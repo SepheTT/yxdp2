@@ -8,9 +8,10 @@ from pathlib import Path
 from typing import Any, Callable
 
 from app.core.config import get_settings
-from app.core.database import fetch_one, get_conn
+from app.core.database import fetch_all, fetch_one, get_conn
 from app.services.agent_runtime_contracts import canonical_sha256, validate_contract
 from app.services.agent_runtime_phase6_host_service import (
+    AgentHostPolicyError,
     capability_state_from_json,
     orchestration_state_from_json,
     persist_host_tool_states,
@@ -52,7 +53,8 @@ def _load_job(conn, invocation_id: str, *, lock: bool) -> dict[str, Any] | None:
         f"""SELECT job.*,invocation.*,run.session_id,
                    run.attempt_id AS binding_attempt_id,host.attempt_id AS host_attempt_id,
                    session.subject_user_id,session.department_id,session.resource_id,
-                   session.runtime_profile,host.capability_state_json,
+                   session.runtime_profile,host.state_version AS host_state_version,
+                   host.current_round AS host_current_round,host.capability_state_json,
                    host.orchestration_state_json,host.runtime_counters_json,
                    host.frozen_target_json,host.sandbox_workspace_ref,host.state AS host_state
               FROM domain_tool_jobs job
@@ -63,6 +65,79 @@ def _load_job(conn, invocation_id: str, *, lock: bool) -> dict[str, Any] | None:
              WHERE job.invocation_id=%s{suffix}""",
         (invocation_id,),
     )
+
+
+def _frozen_tool_spec(row: dict[str, Any]) -> dict[str, Any] | None:
+    frozen = row.get("frozen_target_json")
+    if not isinstance(frozen, dict):
+        return None
+    for item in frozen.get("tool_specs") or []:
+        if isinstance(item, dict) and str(item.get("name") or "") == str(row.get("tool_name") or ""):
+            return item
+    return None
+
+
+def _late_read_is_discardable(row: dict[str, Any]) -> bool:
+    spec = _frozen_tool_spec(row)
+    return bool(
+        spec
+        and str(spec.get("replay_policy") or "") == "safe"
+        and str(spec.get("max_effect") or "") == "read"
+        and str(row.get("replay_policy") or "") == "safe"
+    )
+
+
+def _elapsed_ms(start: datetime, end: datetime) -> int:
+    return max(0, int((end - start).total_seconds() * 1000))
+
+
+def _discard_invalid_snapshot(
+    conn,
+    *,
+    row: dict[str, Any],
+    invocation_id: str,
+    error_code: str,
+    execution_timing: dict[str, int],
+    completed_at: datetime,
+) -> dict[str, Any]:
+    if not _late_read_is_discardable(row):
+        _suspend_job_and_block_host(
+            conn,
+            row=row,
+            invocation_id=invocation_id,
+            error_code=(
+                "agent_tool_late_unknown_effect"
+                if error_code == "agent_tool_deadline_expired_after_dispatch"
+                else error_code
+            ),
+            now=completed_at,
+        )
+        return {"invocation_id": invocation_id, "claimed": False, "result_discarded": True}
+    discarded = {
+        "ok": False,
+        "error": error_code,
+        "discarded_after_execution": True,
+        "_host_execution": execution_timing,
+    }
+    receipt = write_tool_receipt(
+        conn,
+        invocation=row,
+        status="failed",
+        effect_committed=False,
+        termination_eligible=False,
+        result=discarded,
+        error_code=error_code,
+        error_message_safe="tool result arrived after its valid host snapshot",
+        now=completed_at,
+    )
+    fetch_one(
+        conn,
+        """UPDATE domain_tool_jobs SET state='terminal',terminal_at=%s,
+                  lease_owner_id=NULL,lease_expires_at=NULL,error_code=%s,updated_at=%s
+             WHERE invocation_id=%s RETURNING invocation_id""",
+        (completed_at, error_code, completed_at, invocation_id),
+    )
+    return receipt
 
 
 def claim_agent_runtime_tool_job(
@@ -209,6 +284,26 @@ def _workspace(run_id: str) -> tuple[str, Path, Path]:
     return f"workspace:{workspace_id}", root, input_dir
 
 
+def _kb_search_invocation_ordinal(conn, invocation: dict[str, Any]) -> int | None:
+    """Return this persisted search invocation's stable per-attempt position."""
+
+    if str(invocation.get("tool_name") or "") != "search_skill_kb":
+        return None
+    rows = fetch_all(
+        conn,
+        """SELECT invocation_id
+             FROM domain_tool_invocations
+            WHERE run_id=%s AND attempt_id=%s AND tool_name='search_skill_kb'
+            ORDER BY created_at,tool_batch_id,tool_batch_index,invocation_id""",
+        (invocation["run_id"], invocation["attempt_id"]),
+    )
+    target = str(invocation["invocation_id"])
+    for index, row in enumerate(rows):
+        if str(row.get("invocation_id") or "") == target:
+            return index + 1
+    raise AgentDefaultToolExecutionError("agent_host_tool_invocation_ordinal_missing", status_code=409)
+
+
 def _dispatch(invocation: dict[str, Any]) -> tuple[dict[str, Any], SandboxDispatchContext]:
     frozen = dict(invocation.get("frozen_target_json") or {})
     frozen_specs = {
@@ -244,6 +339,7 @@ def _dispatch(invocation: dict[str, Any]) -> tuple[dict[str, Any], SandboxDispat
             run_id=str(invocation["run_id"]),
             workspace_dir=str(workspace_root),
         )
+        kb_search_ordinal = _kb_search_invocation_ordinal(conn, invocation)
         run_ctx = RunToolContext.from_run(
             run_id=str(invocation["run_id"]), user_id=str(invocation["subject_user_id"]),
             role=str(frozen.get("caller_role") or "member"),
@@ -255,6 +351,11 @@ def _dispatch(invocation: dict[str, Any]) -> tuple[dict[str, Any], SandboxDispat
                 "chat_session_id": str(invocation["resource_id"]),
                 "current_user_message": str(frozen.get("current_user_message") or ""),
                 "runtime_file_ids": list(frozen.get("runtime_file_ids") or []),
+                **(
+                    {"default_agent_kb_search_ordinal": kb_search_ordinal}
+                    if kb_search_ordinal is not None
+                    else {}
+                ),
                 **({"structured_skill_target": frozen["structured_skill_target"]}
                    if isinstance(frozen.get("structured_skill_target"), dict) else {}),
             },
@@ -349,6 +450,7 @@ def execute_agent_runtime_tool_job_sync(
     worker_id: str,
     dispatcher: Callable[[dict[str, Any]], tuple[dict[str, Any], SandboxDispatchContext]] | None = None,
     now: datetime | None = None,
+    completion_clock: Callable[[], datetime] | None = None,
 ) -> dict[str, Any]:
     with get_conn() as conn:
         claimed = claim_agent_runtime_tool_job(
@@ -357,7 +459,9 @@ def execute_agent_runtime_tool_job_sync(
         conn.commit()
     if claimed is None:
         return {"invocation_id": invocation_id, "claimed": False}
-    if _utc(claimed["deadline_at"]) <= _utc(now):
+    dispatch_started_at = _utc(now)
+    dispatched = _utc(claimed["deadline_at"]) > dispatch_started_at
+    if not dispatched:
         payload, dispatch_ctx = ({"ok": False, "error": "agent_tool_deadline_expired"}, None)
         dispatch_raised = False
     else:
@@ -367,14 +471,12 @@ def execute_agent_runtime_tool_job_sync(
         except Exception as exc:  # noqa: BLE001
             payload, dispatch_ctx = ({"ok": False, "error": type(exc).__name__}, None)
             dispatch_raised = True
-    result, receipt_evidence_refs = _attach_finalizer_facts(
-        _normalize_result(str(claimed["tool_name"]), payload), dispatch_ctx,
-    )
+    normalized_result = _normalize_result(str(claimed["tool_name"]), payload)
     failed_statuses = {"error", "failed", "blocked", "cancelled"}
     succeeded = (
-        result.get("ok") is not False
-        and not str(result.get("error") or "")
-        and str(result.get("status") or "").lower() not in failed_statuses
+        normalized_result.get("ok") is not False
+        and not str(normalized_result.get("error") or "")
+        and str(normalized_result.get("status") or "").lower() not in failed_statuses
     )
     with get_conn() as conn:
         current = _load_job(conn, invocation_id, lock=True)
@@ -388,6 +490,12 @@ def execute_agent_runtime_tool_job_sync(
         if existing is not None:
             conn.commit()
             return existing
+        completed_at = _utc(completion_clock()) if completion_clock is not None else _utc()
+        execution_timing = {
+            "queue_wait_ms": _elapsed_ms(_utc(current["created_at"]), dispatch_started_at),
+            "dispatch_elapsed_ms": _elapsed_ms(dispatch_started_at, completed_at),
+            "deadline_overrun_ms": max(0, _elapsed_ms(_utc(current["deadline_at"]), completed_at)),
+        }
         if (
             str(current.get("attempt_id") or "") != str(current.get("binding_attempt_id") or "")
             or str(current.get("attempt_id") or "") != str(current.get("host_attempt_id") or "")
@@ -404,6 +512,25 @@ def execute_agent_runtime_tool_job_sync(
         ):
             conn.commit()
             return {"invocation_id": invocation_id, "claimed": False, "result_discarded": True}
+        snapshot_stale = (
+            int(current.get("host_state_version") or 0) != int(claimed.get("host_state_version") or 0)
+            or int(current.get("host_current_round") or 0)
+            != int(claimed.get("host_current_round") or 0)
+        )
+        late_error_code = (
+            "agent_tool_deadline_expired_after_dispatch"
+            if dispatched and completed_at >= _utc(current["deadline_at"])
+            else "agent_host_tool_snapshot_stale"
+            if snapshot_stale
+            else None
+        )
+        if late_error_code is not None:
+            discarded = _discard_invalid_snapshot(
+                conn, row=current, invocation_id=invocation_id, error_code=late_error_code,
+                execution_timing=execution_timing, completed_at=completed_at,
+            )
+            conn.commit()
+            return discarded
         if dispatch_raised and str(current.get("replay_policy") or "") == "never":
             _suspend_job_and_block_host(
                 conn, row=current, invocation_id=invocation_id,
@@ -411,12 +538,25 @@ def execute_agent_runtime_tool_job_sync(
             )
             conn.commit()
             return {"invocation_id": invocation_id, "claimed": False, "result_discarded": True}
+        result, receipt_evidence_refs = _attach_finalizer_facts(normalized_result, dispatch_ctx)
+        result["_host_execution"] = execution_timing
         if dispatch_ctx is not None:
-            persist_host_tool_states(
-                conn, runtime_run_id=str(current["run_id"]), attempt_id=str(current["attempt_id"]),
-                capability=dispatch_ctx.capability_decision_state,
-                orchestration=dispatch_ctx.orchestration_state, counters=dispatch_ctx.counters, now=now,
-            )
+            try:
+                persist_host_tool_states(
+                    conn, runtime_run_id=str(current["run_id"]), attempt_id=str(current["attempt_id"]),
+                    capability=dispatch_ctx.capability_decision_state,
+                    orchestration=dispatch_ctx.orchestration_state, counters=dispatch_ctx.counters,
+                    expected_state_version=int(claimed["host_state_version"]), now=completed_at,
+                )
+            except AgentHostPolicyError as exc:
+                if exc.code != "agent_host_tool_snapshot_stale":
+                    raise
+                discarded = _discard_invalid_snapshot(
+                    conn, row=current, invocation_id=invocation_id, error_code=exc.code,
+                    execution_timing=execution_timing, completed_at=completed_at,
+                )
+                conn.commit()
+                return discarded
             ledger = dispatch_ctx.evidence_ledger
             if isinstance(ledger, EvidenceTokenLedger):
                 for sequence, token in ledger.canonical_items():
@@ -443,14 +583,14 @@ def execute_agent_runtime_tool_job_sync(
                 *[str(item) for item in result.get("evidence_refs") or []],
                 *receipt_evidence_refs,
             ])),
-            artifact_refs=_artifact_refs(result), now=now,
+            artifact_refs=_artifact_refs(result), now=completed_at,
         )
         fetch_one(
             conn,
             """UPDATE domain_tool_jobs SET state='terminal',terminal_at=%s,
                       lease_owner_id=NULL,lease_expires_at=NULL,error_code=%s,updated_at=%s
                  WHERE invocation_id=%s RETURNING invocation_id""",
-            (_utc(now), receipt.get("error_code"), _utc(now), invocation_id),
+            (completed_at, receipt.get("error_code"), completed_at, invocation_id),
         )
         conn.commit()
         return receipt

@@ -168,14 +168,17 @@ class RerankerStatusTests(unittest.TestCase):
         self._orig_reranker = mod._reranker
         self._orig_failed = mod._reranker_load_failed
         self._orig_last_error = mod._reranker_last_error
+        self._orig_scoring_ready = mod._reranker_scoring_ready
         mod._reranker = None
         mod._reranker_load_failed = False
         mod._reranker_last_error = ""
+        mod._reranker_scoring_ready = False
 
     def tearDown(self) -> None:
         self._mod._reranker = self._orig_reranker
         self._mod._reranker_load_failed = self._orig_failed
         self._mod._reranker_last_error = self._orig_last_error
+        self._mod._reranker_scoring_ready = self._orig_scoring_ready
 
     @patch("app.retrieval.reranker.get_settings")
     def test_assert_ready_returns_when_disabled(self, mock_settings) -> None:
@@ -261,16 +264,17 @@ class RerankerStatusTests(unittest.TestCase):
                 return [0.75]
 
         fake = FakeReranker()
+        self._mod._reranker = fake
         mock_settings.return_value = SimpleNamespace(
             reranker_enabled=True,
             reranker_model_name="BAAI/bge-reranker-v2-m3",
             reranker_use_fp16=False,
         )
-        with patch("app.retrieval.reranker._get_reranker", return_value=fake):
-            status = self._mod.assert_reranker_ready(load_model=True)
+        status = self._mod.assert_reranker_ready(load_model=True)
 
         self.assertTrue(status["scoring_checked"])
         self.assertTrue(status["scoring_ready"])
+        self.assertTrue(self._mod.is_reranker_ready_in_process())
         self.assertEqual(status["scoring_probe_score"], 0.75)
         self.assertTrue(fake.normalize)
         self.assertEqual(len(fake.pairs), 1)

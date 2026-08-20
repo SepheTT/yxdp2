@@ -89,12 +89,29 @@ def embed_texts_with_status(
     this function preserves the failure reason so callers (e.g. skill matching)
     can decide whether to use the vectors for ranking.
     """
+    vectors, status, _diagnostic = embed_texts_with_diagnostics(
+        texts,
+        model=model,
+        timeout=timeout,
+    )
+    return vectors, status
+
+
+def embed_texts_with_diagnostics(
+    texts: list[str], *, model: str | None = None, timeout: float | None = None
+) -> tuple[list[list[float]], str, dict[str, Any]]:
+    """Default-Agent diagnostic variant with a bounded, secret-free taxonomy."""
+
     settings = get_settings()
     model_name = model or settings.embedding_model_name
     api_key = settings.embedding_api_key or settings.llm_api_key
 
     if not api_key:
-        return [_hash_embed(text, dim=settings.embedding_dim) for text in texts], "placeholder"
+        return (
+            [_hash_embed(text, dim=settings.embedding_dim) for text in texts],
+            "placeholder",
+            {"failure_kind": "no_api_key"},
+        )
 
     url = _embedding_url(settings.embedding_api_base or settings.llm_api_base)
     payload = {
@@ -106,6 +123,7 @@ def embed_texts_with_status(
         payload["dimensions"] = settings.embedding_dim
 
     effective_timeout = timeout if timeout is not None else settings.embedding_timeout_seconds
+    fallback = lambda: [_hash_embed(text, dim=settings.embedding_dim) for text in texts]
     try:
         resp = httpx.post(
             url,
@@ -116,19 +134,40 @@ def embed_texts_with_status(
             },
             timeout=effective_timeout,
         )
+    except httpx.TimeoutException:
+        return fallback(), "timeout", {"failure_kind": "timeout"}
+    except httpx.RequestError:
+        return fallback(), "error", {"failure_kind": "transport"}
+    except Exception:
+        return fallback(), "error", {"failure_kind": "adapter_error"}
+
+    try:
         resp.raise_for_status()
+    except httpx.HTTPStatusError as exc:
+        return fallback(), "error", {
+            "failure_kind": "http_status",
+            "http_status": int(exc.response.status_code),
+        }
+    except Exception:
+        return fallback(), "error", {"failure_kind": "http_status"}
+
+    try:
         body = resp.json()
-        data = body.get("data", [])
+    except Exception:
+        return fallback(), "error", {"failure_kind": "response_shape"}
+    if not isinstance(body, dict) or not isinstance(body.get("data"), list):
+        return fallback(), "error", {"failure_kind": "response_shape"}
+    data = list(body["data"])
+    try:
         data.sort(key=lambda item: item.get("index", 0))
         result = [item["embedding"] for item in data]
-        if len(result) == len(texts):
-            return result, "remote_ok"
-        # Unexpected result count — treat as error
-        return [_hash_embed(text, dim=settings.embedding_dim) for text in texts], "error"
-    except httpx.TimeoutException:
-        return [_hash_embed(text, dim=settings.embedding_dim) for text in texts], "timeout"
-    except Exception:
-        return [_hash_embed(text, dim=settings.embedding_dim) for text in texts], "error"
+    except (AttributeError, KeyError, TypeError):
+        return fallback(), "error", {"failure_kind": "response_shape"}
+    if len(result) != len(texts):
+        return fallback(), "error", {"failure_kind": "result_count"}
+    if any(not isinstance(vector, list) for vector in result):
+        return fallback(), "error", {"failure_kind": "response_shape"}
+    return result, "remote_ok", {"failure_kind": None}
 
 
 def embed_single(text: str, *, model: str | None = None) -> list[float]:

@@ -17,6 +17,7 @@ from app.services.agent_completion_service import AgentCompletionError, verify_c
 from app.services.agent_default_finalizer_service import finalize_default_agent_assistant
 from app.services.agent_default_finalizer_service import AgentAssistantFinalizationError
 from app.services.agent_default_tool_executor_service import (
+    _kb_search_invocation_ordinal,
     claim_agent_runtime_tool_job,
     execute_agent_runtime_tool_job_sync,
 )
@@ -1307,7 +1308,8 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
             raise RuntimeError("effect boundary became unknown")
 
         result = execute_agent_runtime_tool_job_sync(
-            invocation_id, worker_id="worker-exception", now=self.now, dispatcher=unknown_effect,
+            invocation_id, worker_id="worker-exception", now=self.now,
+            completion_clock=lambda: self.now + timedelta(seconds=1), dispatcher=unknown_effect,
         )
         self.assertEqual(
             result,
@@ -1349,10 +1351,12 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
             invocation_id,
             worker_id="phase6-test-worker",
             now=self.now,
+            completion_clock=lambda: self.now + timedelta(seconds=1),
             dispatcher=lambda _invocation: ({"ok": True, "results": [], "terminal": False}, None),
         )
         self.assertEqual(receipt["status"], "succeeded")
         self.assertEqual(receipt["invocation_id"], invocation_id)
+        self.assertEqual(receipt["result"]["_host_execution"]["dispatch_elapsed_ms"], 1000)
         replay = execute_agent_runtime_tool_job_sync(
             invocation_id,
             worker_id="phase6-test-worker-replay",
@@ -1360,6 +1364,197 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
             dispatcher=lambda _invocation: self.fail("durable receipt must prevent redispatch"),
         )
         self.assertEqual(replay, {"invocation_id": invocation_id, "claimed": False})
+
+    def test_kb_search_ordinal_survives_tool_rebuild_and_is_attempt_scoped(self) -> None:
+        self._start_host()
+
+        def accept(invocation_id: str, batch: str) -> dict:
+            body = {
+                "schema_version": "agent-runtime.v1", "invocation_id": invocation_id,
+                "run_id": "runtime-run-1", "attempt_id": "attempt-1", "tool_batch_id": batch,
+                "tool_batch_size": 1, "tool_batch_index": 0, "tool_name": "search_skill_kb",
+                "args": {"query": "safe fixture"}, "args_hash": "0" * 64,
+                "grant_id": self.grant["grant_id"], "grant_token": self.grant["grant_token"],
+                "deadline_at": (self.now + timedelta(seconds=20)).isoformat(
+                    timespec="microseconds"
+                ).replace("+00:00", "Z"),
+                "cancellation_id": f"cancel:{invocation_id}", "replay_policy": "safe",
+            }
+            body["args_hash"] = canonical_domain_hash("tool_args_hash", body)
+            accept_async_tool(
+                self.conn, body=body, grant_token=self.grant["grant_token"], now=self.now,
+                derivation_key=self.key, allow_async=True,
+            )
+            return body
+
+        first = accept("018f3d2e-8f00-7abc-8def-012345678901", "batch-search-1")
+        second = accept("018f3d2e-8f00-7abc-8def-012345678902", "batch-search-2")
+        self.conn.commit()
+
+        self.assertEqual(_kb_search_invocation_ordinal(self.conn, first), 1)
+        self.assertEqual(_kb_search_invocation_ordinal(self.conn, second), 2)
+        replay = accept_async_tool(
+            self.conn, body=second, grant_token=self.grant["grant_token"], now=self.now,
+            derivation_key=self.key, allow_async=True,
+        )
+        self.assertEqual(replay["invocation_id"], second["invocation_id"])
+        self.assertEqual(_kb_search_invocation_ordinal(self.conn, second), 2)
+
+    def test_never_replay_job_expired_before_dispatch_gets_failed_receipt(self) -> None:
+        self._start_host()
+        invocation_id = "018f3d2e-8f00-7abc-8def-0123456789c0"
+        body = {
+            "schema_version": "agent-runtime.v1", "invocation_id": invocation_id,
+            "run_id": "runtime-run-1", "attempt_id": "attempt-1", "tool_batch_id": "batch-expired-before-dispatch",
+            "tool_batch_size": 1, "tool_batch_index": 0, "tool_name": "execute_command",
+            "args": {"command": "true"}, "args_hash": "0" * 64,
+            "grant_id": self.grant["grant_id"], "grant_token": self.grant["grant_token"],
+            "deadline_at": (self.now + timedelta(seconds=20)).isoformat(timespec="microseconds").replace("+00:00", "Z"),
+            "cancellation_id": "cancel-expired-before-dispatch", "replay_policy": "never",
+        }
+        body["args_hash"] = canonical_domain_hash("tool_args_hash", body)
+        accept_async_tool(
+            self.conn, body=body, grant_token=self.grant["grant_token"], now=self.now,
+            derivation_key=self.key, allow_async=True,
+        )
+        self.conn.commit()
+
+        receipt = execute_agent_runtime_tool_job_sync(
+            invocation_id, worker_id="expired-before-dispatch-worker",
+            now=self.now + timedelta(seconds=21),
+            dispatcher=lambda _invocation: self.fail("expired job must not dispatch"),
+        )
+        self.assertEqual(receipt["status"], "failed")
+        self.assertEqual(receipt["error_code"], "agent_tool_deadline_expired")
+        self.assertFalse(receipt["effect_committed"])
+        row = self.conn.execute(
+            """SELECT job.state,host.state AS host_state
+                 FROM domain_tool_jobs job
+                 JOIN domain_tool_invocations invocation ON invocation.invocation_id=job.invocation_id
+                 JOIN agent_host_runs host ON host.runtime_run_id=invocation.run_id
+                WHERE job.invocation_id=%s""",
+            (invocation_id,),
+        ).fetchone()
+        self.assertEqual(dict(row), {"state": "terminal", "host_state": "active"})
+
+    def test_safe_read_result_after_deadline_is_discarded_without_host_write(self) -> None:
+        self._start_host()
+        invocation_id = "018f3d2e-8f00-7abc-8def-0123456789c1"
+        body = {
+            "schema_version": "agent-runtime.v1", "invocation_id": invocation_id,
+            "run_id": "runtime-run-1", "attempt_id": "attempt-1", "tool_batch_id": "batch-late-read",
+            "tool_batch_size": 1, "tool_batch_index": 0, "tool_name": "search_skill_kb",
+            "args": {"query": "safe fixture"}, "args_hash": "0" * 64,
+            "grant_id": self.grant["grant_id"], "grant_token": self.grant["grant_token"],
+            "deadline_at": (self.now + timedelta(seconds=20)).isoformat(timespec="microseconds").replace("+00:00", "Z"),
+            "cancellation_id": "cancel-late-read", "replay_policy": "safe",
+        }
+        body["args_hash"] = canonical_domain_hash("tool_args_hash", body)
+        accept_async_tool(
+            self.conn, body=body, grant_token=self.grant["grant_token"], now=self.now,
+            derivation_key=self.key, allow_async=True,
+        )
+        self.conn.commit()
+
+        receipt = execute_agent_runtime_tool_job_sync(
+            invocation_id, worker_id="late-read-worker", now=self.now,
+            completion_clock=lambda: self.now + timedelta(seconds=21),
+            dispatcher=lambda _invocation: ({"ok": True, "results": [{"content": "discard me"}]}, object()),
+        )
+
+        self.assertEqual(receipt["status"], "failed")
+        self.assertEqual(receipt["error_code"], "agent_tool_deadline_expired_after_dispatch")
+        self.assertFalse(receipt["effect_committed"])
+        self.assertTrue(receipt["result"]["discarded_after_execution"])
+        row = self.conn.execute(
+            """SELECT job.state,host.state AS host_state,host.current_round,
+                      (SELECT count(*) FROM agent_host_evidence_tokens WHERE runtime_run_id='runtime-run-1') AS evidence_count
+                 FROM domain_tool_jobs job
+                 JOIN domain_tool_invocations invocation ON invocation.invocation_id=job.invocation_id
+                 JOIN agent_host_runs host ON host.runtime_run_id=invocation.run_id
+                WHERE job.invocation_id=%s""",
+            (invocation_id,),
+        ).fetchone()
+        self.assertEqual(dict(row), {
+            "state": "terminal", "host_state": "active", "current_round": 1, "evidence_count": 0,
+        })
+
+    def test_stale_safe_read_snapshot_cannot_roll_back_new_round(self) -> None:
+        self._start_host()
+        invocation_id = "018f3d2e-8f00-7abc-8def-0123456789c2"
+        body = {
+            "schema_version": "agent-runtime.v1", "invocation_id": invocation_id,
+            "run_id": "runtime-run-1", "attempt_id": "attempt-1", "tool_batch_id": "batch-stale-read",
+            "tool_batch_size": 1, "tool_batch_index": 0, "tool_name": "search_skill_kb",
+            "args": {"query": "safe fixture"}, "args_hash": "0" * 64,
+            "grant_id": self.grant["grant_id"], "grant_token": self.grant["grant_token"],
+            "deadline_at": (self.now + timedelta(seconds=20)).isoformat(timespec="microseconds").replace("+00:00", "Z"),
+            "cancellation_id": "cancel-stale-read", "replay_policy": "safe",
+        }
+        body["args_hash"] = canonical_domain_hash("tool_args_hash", body)
+        accept_async_tool(
+            self.conn, body=body, grant_token=self.grant["grant_token"], now=self.now,
+            derivation_key=self.key, allow_async=True,
+        )
+        self.conn.commit()
+
+        def advance_round(_invocation: dict) -> tuple[dict, None]:
+            with psycopg.connect(os.environ["PG_DSN"], row_factory=dict_row) as concurrent_conn:
+                start_host_round(
+                    concurrent_conn, runtime_run_id="runtime-run-1", attempt_id="attempt-1", round_number=2,
+                    request_hash=canonical_sha256({"round": 2}), now=self.now + timedelta(seconds=1),
+                )
+                concurrent_conn.commit()
+            return {"ok": True, "results": []}, None
+
+        receipt = execute_agent_runtime_tool_job_sync(
+            invocation_id, worker_id="stale-read-worker", now=self.now,
+            completion_clock=lambda: self.now + timedelta(seconds=2), dispatcher=advance_round,
+        )
+        self.assertEqual(receipt["error_code"], "agent_host_tool_snapshot_stale")
+        current_round = self.conn.execute(
+            "SELECT current_round FROM agent_host_runs WHERE runtime_run_id='runtime-run-1'"
+        ).fetchone()["current_round"]
+        self.assertEqual(current_round, 2)
+
+    def test_never_replay_result_after_deadline_blocks_without_receipt(self) -> None:
+        self._start_host()
+        invocation_id = "018f3d2e-8f00-7abc-8def-0123456789c3"
+        body = {
+            "schema_version": "agent-runtime.v1", "invocation_id": invocation_id,
+            "run_id": "runtime-run-1", "attempt_id": "attempt-1", "tool_batch_id": "batch-late-write",
+            "tool_batch_size": 1, "tool_batch_index": 0, "tool_name": "execute_command",
+            "args": {"command": "true"}, "args_hash": "0" * 64,
+            "grant_id": self.grant["grant_id"], "grant_token": self.grant["grant_token"],
+            "deadline_at": (self.now + timedelta(seconds=20)).isoformat(timespec="microseconds").replace("+00:00", "Z"),
+            "cancellation_id": "cancel-late-write", "replay_policy": "never",
+        }
+        body["args_hash"] = canonical_domain_hash("tool_args_hash", body)
+        accept_async_tool(
+            self.conn, body=body, grant_token=self.grant["grant_token"], now=self.now,
+            derivation_key=self.key, allow_async=True,
+        )
+        self.conn.commit()
+
+        result = execute_agent_runtime_tool_job_sync(
+            invocation_id, worker_id="late-write-worker", now=self.now,
+            completion_clock=lambda: self.now + timedelta(seconds=21),
+            dispatcher=lambda _invocation: ({"ok": True}, None),
+        )
+        self.assertTrue(result["result_discarded"])
+        row = self.conn.execute(
+            """SELECT job.state,job.error_code,host.state AS host_state,receipt.receipt_id
+                 FROM domain_tool_jobs job
+                 JOIN domain_tool_invocations invocation ON invocation.invocation_id=job.invocation_id
+                 JOIN agent_host_runs host ON host.runtime_run_id=invocation.run_id
+            LEFT JOIN domain_tool_receipts receipt ON receipt.invocation_id=job.invocation_id
+                WHERE job.invocation_id=%s""",
+            (invocation_id,),
+        ).fetchone()
+        self.assertEqual(dict(row), {
+            "state": "suspended_manual", "error_code": "agent_tool_late_unknown_effect",
+            "host_state": "lifecycle_blocked", "receipt_id": None,
+        })
 
     def test_run_skill_child_without_receipt_suspends_instead_of_restarting(self) -> None:
         self._start_host()

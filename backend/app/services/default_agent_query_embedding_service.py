@@ -5,11 +5,25 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 from app.core.config import get_settings
-from app.llm.embedding import embed_texts_with_status
+from app.llm.embedding import embed_texts_with_diagnostics
 
 
 _MIN_PROVIDER_RESERVE_SECONDS = 1.9
 _MIN_EMBEDDING_ATTEMPT_SECONDS = 0.1
+
+
+def _is_retryable_failure(status: str, diagnostic: dict[str, Any]) -> bool:
+    if status == "timeout":
+        return True
+    failure_kind = str(diagnostic.get("failure_kind") or "")
+    if failure_kind == "transport":
+        return True
+    http_status = diagnostic.get("http_status")
+    return (
+        failure_kind == "http_status"
+        and isinstance(http_status, int)
+        and 500 <= http_status <= 599
+    )
 
 
 @dataclass(frozen=True)
@@ -23,7 +37,7 @@ def embed_default_agent_query(
     query: str,
     *,
     deadline_monotonic: float,
-    embed_fn: Callable[..., tuple[list[list[float]], str]] = embed_texts_with_status,
+    embed_fn: Callable[..., Any] = embed_texts_with_diagnostics,
 ) -> DefaultAgentQueryEmbedding:
     started = time.monotonic()
     settings = get_settings()
@@ -43,10 +57,16 @@ def embed_default_agent_query(
         timeout = min(per_attempt, available)
         attempt_started = time.monotonic()
         try:
-            vectors, status = embed_fn(
+            embed_result = embed_fn(
                 [str(query or "").strip()],
                 model=settings.embedding_model_name,
                 timeout=timeout,
+            )
+            vectors, status = embed_result[:2]
+            diagnostic = (
+                dict(embed_result[2])
+                if len(embed_result) >= 3 and isinstance(embed_result[2], dict)
+                else {"failure_kind": None if status == "remote_ok" else str(status)}
             )
         except Exception as exc:  # Never let a provider adapter escape the lexical fallback.
             vectors = []
@@ -55,6 +75,9 @@ def embed_default_agent_query(
                 if isinstance(exc, TimeoutError) or "timeout" in type(exc).__name__.lower()
                 else "error"
             )
+            diagnostic = {
+                "failure_kind": "timeout" if status == "timeout" else "adapter_error"
+            }
         elapsed_ms = round((time.monotonic() - attempt_started) * 1000, 1)
         vector = vectors[0] if isinstance(vectors, list) and len(vectors) == 1 else None
         if status == "remote_ok" and (
@@ -63,12 +86,19 @@ def embed_default_agent_query(
         ):
             status = "dimension_mismatch"
             vector = None
+            diagnostic = {"failure_kind": "dimension_mismatch"}
         attempts.append(
             {
                 "attempt": attempt_index + 1,
                 "status": str(status),
                 "timeout_ms": round(timeout * 1000, 1),
                 "elapsed_ms": elapsed_ms,
+                "failure_kind": diagnostic.get("failure_kind"),
+                **(
+                    {"http_status": diagnostic["http_status"]}
+                    if isinstance(diagnostic.get("http_status"), int)
+                    else {}
+                ),
             }
         )
         final_status = str(status)
@@ -83,7 +113,7 @@ def embed_default_agent_query(
                     "elapsed_ms": round((time.monotonic() - started) * 1000, 1),
                 },
             )
-        if status != "timeout":
+        if not _is_retryable_failure(str(status), diagnostic):
             break
 
     return DefaultAgentQueryEmbedding(

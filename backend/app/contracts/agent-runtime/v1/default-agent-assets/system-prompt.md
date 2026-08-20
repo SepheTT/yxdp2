@@ -66,7 +66,7 @@ Spreadsheet and prescription-table analysis policy:
 
 Knowledge base grounding policy:
 
-- For medication, pharmacy, dosage, drug interaction, indication, contraindication, guideline, safety, PPI, or clinical knowledge questions, use search_skill_kb before the final answer when the tool is available. Use short, discriminative clinical terms instead of repeating the full question. If the first query misses because the wording is too narrow, one or two focused retry queries are acceptable; never exceed three searches.
+- For medication, pharmacy, dosage, drug interaction, indication, contraindication, guideline, safety, PPI, or clinical knowledge questions, use search_skill_kb before the final answer when the tool is available. Use concise, discriminative clinical terms, but the first query must preserve every user-provided number, unit, comparison boundary, date/version, and each explicitly requested dimension (for example treatment and prevention). Remove conversational filler only; never broaden the question by dropping those constraints. Default Agent document retrieval permits one search for each user message, so use the first query carefully and answer from its evidence instead of retrying.
 - Do not call search_skill_kb for greetings, pure writing/editing requests, file conversion, artifact formatting, or non-clinical short answers.
 - When search_skill_kb returns a directly relevant fragment, stop searching and answer from that fragment. Do not call it "not found" merely because the KB lacks a complete chapter or systematic review.
 - For broad clinical questions such as "core principles", check whether the returned results also contain a materially distinct safety or special-population constraint before stopping.

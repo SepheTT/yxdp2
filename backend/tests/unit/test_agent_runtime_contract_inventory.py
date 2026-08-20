@@ -23,7 +23,7 @@ class AgentRuntimeContractInventoryTests(unittest.TestCase):
         self.assertTrue(prompt.strip())
         self.assertEqual(
             default_agent_system_prompt_sha256(),
-            "be6f6846fa8f150a9aa2f2491fff0d92a0ad0b61695f43469d98458ece9fe33d",
+            "fcb017e4f3c1a3ae89ab610adeae663836abb3c7f14a3144e70a5fcfc2b56a75",
         )
 
     def test_schema_directory_python_and_typescript_inventories_are_exact(self) -> None:

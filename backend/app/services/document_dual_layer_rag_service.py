@@ -14,7 +14,7 @@ from app.core.database import fetch_all
 from app.core.forbidden_models import ForbiddenModelError
 from app.llm.client import get_llm_client
 from app.llm.model_router import resolve_task_model
-from app.retrieval.reranker import rerank
+from app.retrieval.reranker import get_reranker_status, is_reranker_ready_in_process, rerank
 from app.retrieval.query_priority_terms import prioritize_candidates
 from app.services.document_distillation_skill_projection_service import projection_asset_id
 from app.services.document_retrieval_gateway import (
@@ -418,24 +418,29 @@ def retrieve_dual_layer_candidates(
     query_embedding_status: str | None = None,
     query_embedding_trace: dict[str, Any] | None = None,
     semantic_enabled: bool = True,
+    require_preloaded_reranker: bool = False,
+    candidate_pool_limit: int = SOURCE_CANDIDATE_POOL_LIMIT,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    retrieval_started = time.monotonic()
     ordinary_ids = list(scope.get("ordinary_kb_doc_ids") or [])
     distilled_ids = list(scope.get("distilled_kb_doc_ids") or [])
     source_run_ids = list(scope.get("document_source_run_ids") or [])
     candidate_limit = max(top_k, 12)
 
+    gateway_started = time.monotonic()
     kb_hits, gateway_bundle = _gateway_kb_candidates(
         conn,
         query=query,
         scope=scope,
         authorization_context=authorization_context,
-        candidate_budget=SOURCE_CANDIDATE_POOL_LIMIT,
+        candidate_budget=max(top_k, int(candidate_pool_limit)),
         deadline_monotonic=deadline_monotonic,
         query_vector=query_vector,
         query_embedding_status=query_embedding_status,
         query_embedding_trace=query_embedding_trace,
         semantic_enabled=semantic_enabled,
     )
+    gateway_elapsed_ms = round((time.monotonic() - gateway_started) * 1000, 1)
     approved_hits = [
         hit for hit in kb_hits
         if str(hit.get("retrieval_tier") or "") in {"approved_derived", "seed"}
@@ -480,9 +485,28 @@ def retrieve_dual_layer_candidates(
         }
         for candidate in candidates
     ]
+    reranker_status = get_reranker_status(load_model=False) if rerank_fn is rerank else {}
+    reranker_loaded_before = (
+        is_reranker_ready_in_process() if rerank_fn is rerank else None
+    )
+    reranker_skipped_reason: str | None = None
+    if retrieval_status == "degraded":
+        reranker_skipped_reason = "retrieval_degraded"
+    elif (
+        require_preloaded_reranker
+        and rerank_fn is rerank
+        and bool(reranker_status.get("enabled"))
+        and not reranker_loaded_before
+    ):
+        reranker_skipped_reason = "not_ready"
+        retrieval_status = "degraded"
+    elif deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
+        reranker_skipped_reason = "deadline_exhausted"
+        retrieval_status = "degraded"
+    reranker_started = time.monotonic()
     reranked = (
         rerank_candidates[: max(1, int(top_k))]
-        if retrieval_status == "degraded"
+        if reranker_skipped_reason is not None
         else rerank_fn(
             query,
             rerank_candidates,
@@ -491,6 +515,8 @@ def retrieve_dual_layer_candidates(
             score_key="_rerank_score",
         )
     )
+    reranker_elapsed_ms = round((time.monotonic() - reranker_started) * 1000, 1)
+    postprocess_started = time.monotonic()
     combined_for_priority: list[dict[str, Any]] = []
     seen_priority_ids: set[str] = set()
     for candidate in [*reranked, *rerank_candidates]:
@@ -509,7 +535,7 @@ def retrieve_dual_layer_candidates(
     )
     for candidate in reranked:
         candidate.pop("_rerank_text", None)
-    reranker_applied = retrieval_status != "degraded" and any(
+    reranker_applied = reranker_skipped_reason is None and any(
         "_rerank_score" in candidate for candidate in reranked
     )
     reranker_scored_count = sum(
@@ -539,12 +565,22 @@ def retrieve_dual_layer_candidates(
         if source_meta.get("retrieval_mode") == "hybrid" or "hybrid" in kb_modes or has_semantic_hit
         else "lexical_only"
     )
+    limitations = list(gateway_bundle.limitations) if gateway_bundle else []
+    if reranker_skipped_reason in {"not_ready", "deadline_exhausted"}:
+        limitations.append(f"reranker_{reranker_skipped_reason}_degraded")
+    postprocess_elapsed_ms = round((time.monotonic() - postprocess_started) * 1000, 1)
     return reranked, {
         "retrieval_mode": retrieval_mode,
         "retrieval_status": retrieval_status,
         "deadline_exceeded": bool(retrieval_receipt.get("deadline_exceeded")),
         "deadline_stage": retrieval_receipt.get("deadline_stage"),
         "reranker_applied": reranker_applied,
+        "reranker_loaded_before": reranker_loaded_before,
+        "reranker_skipped_reason": reranker_skipped_reason,
+        "gateway_elapsed_ms": gateway_elapsed_ms,
+        "reranker_elapsed_ms": reranker_elapsed_ms,
+        "postprocess_elapsed_ms": postprocess_elapsed_ms,
+        "total_retrieval_elapsed_ms": round((time.monotonic() - retrieval_started) * 1000, 1),
         "reranker_coverage": (
             "complete"
             if reranker_scored_count == len(reranked) and bool(reranked)
@@ -554,6 +590,8 @@ def retrieve_dual_layer_candidates(
         ),
         "reranker_scored_count": reranker_scored_count,
         "source_embedding_status": source_meta.get("embedding_status"),
+        "query_embedding_status": query_embedding_status,
+        "query_embedding_trace": dict(query_embedding_trace or {}),
         "retrieval_contract_version": (
             gateway_bundle.trace.get("retrieval_contract_version") if gateway_bundle else None
         ),
@@ -578,7 +616,7 @@ def retrieve_dual_layer_candidates(
             if gateway_bundle
             else 0
         ),
-        "limitations": list(gateway_bundle.limitations) if gateway_bundle else [],
+        "limitations": list(dict.fromkeys(limitations)),
         "candidate_counts": {
             "approved": len(approved_hits),
             "ordinary_source": len(ordinary_hits),

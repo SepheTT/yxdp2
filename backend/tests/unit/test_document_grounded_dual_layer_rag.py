@@ -49,6 +49,41 @@ def _stable_rerank(_query, documents, *, top_k, text_key, score_key):
 
 
 class DocumentGroundedDualLayerRagTests(unittest.TestCase):
+    def test_interactive_request_skips_cold_reranker_and_marks_degraded(self) -> None:
+        with (
+            patch(
+                "app.services.document_dual_layer_rag_service.search_documents",
+                return_value=_bundle([
+                    {
+                        "chunk_id": "cold-skip",
+                        "doc_id": "doc-1",
+                        "retrieval_tier": "canonical",
+                        "text": "儿童流感证据",
+                    }
+                ]),
+            ),
+            patch(
+                "app.services.document_dual_layer_rag_service.get_reranker_status",
+                return_value={"enabled": True},
+            ),
+            patch(
+                "app.services.document_dual_layer_rag_service.is_reranker_ready_in_process",
+                return_value=False,
+            ),
+            patch("app.retrieval.reranker._get_reranker") as lazy_loader,
+        ):
+            candidates, meta = retrieve_dual_layer_candidates(
+                object(), query="儿童流感", scope={"ordinary_kb_doc_ids": ["doc-1"]},
+                top_k=1, authorization_context=AUTH, require_preloaded_reranker=True,
+            )
+
+        self.assertEqual([item["chunk_id"] for item in candidates], ["cold-skip"])
+        self.assertEqual(meta["retrieval_status"], "degraded")
+        self.assertEqual(meta["reranker_skipped_reason"], "not_ready")
+        self.assertFalse(meta["reranker_loaded_before"])
+        self.assertFalse(meta["reranker_applied"])
+        lazy_loader.assert_not_called()
+
     def test_keep_retrieval_order_skips_cross_encoder_scoring(self) -> None:
         documents = [
             {"candidate_id": "first", "_rerank_text": "第一条"},
@@ -155,6 +190,36 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
         self.assertTrue(calls[0]["semantic_enabled"])
         self.assertEqual(calls[1]["deadline_monotonic"], 123.0)
         self.assertFalse(calls[1]["semantic_enabled"])
+
+    def test_retrieval_meta_preserves_safe_query_embedding_diagnostics(self) -> None:
+        trace = {
+            "attempts": [
+                {
+                    "attempt": 1,
+                    "status": "timeout",
+                    "timeout_ms": 1200.0,
+                    "elapsed_ms": 1201.4,
+                }
+            ],
+            "attempt_count": 1,
+            "status": "timeout",
+            "elapsed_ms": 1201.4,
+        }
+        with patch(
+            "app.services.document_dual_layer_rag_service.search_documents",
+            return_value=_bundle([]),
+        ):
+            _candidates, meta = retrieve_dual_layer_candidates(
+                object(),
+                query="儿童流感",
+                scope={"ordinary_kb_doc_ids": ["doc-1"]},
+                authorization_context=AUTH,
+                query_embedding_status="timeout",
+                query_embedding_trace=trace,
+            )
+
+        self.assertEqual(meta["query_embedding_status"], "timeout")
+        self.assertEqual(meta["query_embedding_trace"], trace)
 
     @patch("app.services.document_dual_layer_rag_service.resolve_task_model", return_value="qwen3.6-27b")
     @patch("app.services.document_dual_layer_rag_service.get_llm_client")

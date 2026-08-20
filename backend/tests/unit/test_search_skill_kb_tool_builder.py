@@ -9,8 +9,8 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 
-def _run_context(run_id: str = "run-1") -> SimpleNamespace:
-    return SimpleNamespace(run_id=run_id)
+def _run_context(run_id: str = "run-1", **audit_context) -> SimpleNamespace:
+    return SimpleNamespace(run_id=run_id, audit_source_context=audit_context)
 
 
 def _gateway_bundle(hits: list[dict]) -> SimpleNamespace:
@@ -116,10 +116,24 @@ class TestSearchSkillKbToolBuilder(unittest.TestCase):
                 dual_layer_scope={"ordinary_kb_doc_ids": ["doc-1"]},
             )
             executor = builder.build_executor(
-                _run_context(), SimpleNamespace(kb_search_audit=[])
+                _run_context(default_agent_kb_search_ordinal=1),
+                SimpleNamespace(kb_search_audit=[]),
             )
             first = executor({"query": "办理时限是多久？"}).payload
-            second = executor({"query": "再次搜索"}).payload
+            rebuilt = build_search_skill_kb_runtime_tool(
+                object(),
+                skill_id="platform-default-agent-chat",
+                user_id="u1",
+                is_admin=False,
+                kb_scope=None,
+                linearrag_trace=[],
+                bound_doc_ids=["doc-1"],
+                dual_layer_scope={"ordinary_kb_doc_ids": ["doc-1"]},
+            )
+            second = rebuilt.build_executor(
+                _run_context(default_agent_kb_search_ordinal=2),
+                SimpleNamespace(kb_search_audit=[]),
+            )({"query": "再次搜索"}).payload
 
         self.assertTrue(first["ok"])
         self.assertEqual(first["results"][0]["content"], candidate["text"])
@@ -133,14 +147,54 @@ class TestSearchSkillKbToolBuilder(unittest.TestCase):
         self.assertNotIn("terminal_reason", first)
         self.assertFalse(second["ok"])
         self.assertTrue(second["search_limit_reached"])
+        self.assertEqual(second["error_code"], "search_limit_reached")
         retrieve.assert_called_once()
         self.assertEqual(retrieve.call_args.kwargs["query"], "办理时限是多久？")
+        self.assertEqual(retrieve.call_args.kwargs["candidate_pool_limit"], 18)
         self.assertLessEqual(retrieve.call_args.kwargs["deadline_monotonic"], before + 8.01)
         self.assertEqual(retrieve.call_args.kwargs["query_embedding_status"], "budget_exhausted")
         self.assertFalse(retrieve.call_args.kwargs["semantic_enabled"])
         authorization = retrieve.call_args.kwargs["authorization_context"]
         self.assertEqual(authorization.kind, "user_chat")
         self.assertIsNone(authorization.persisted_run_id)
+
+    def test_default_agent_augments_query_from_frozen_user_message(self):
+        from app.services.tool_runtime.search_skill_kb_tool import (
+            build_search_skill_kb_runtime_tool,
+        )
+
+        with patch(
+            "app.services.document_dual_layer_rag_service.retrieve_dual_layer_candidates",
+            return_value=([], {"retrieval_status": "complete"}),
+        ) as retrieve, patch(
+            "app.services.default_agent_query_embedding_service.embed_default_agent_query",
+            return_value=SimpleNamespace(
+                vector=None,
+                status="budget_exhausted",
+                trace={"status": "budget_exhausted", "attempt_count": 0},
+            ),
+        ):
+            builder = build_search_skill_kb_runtime_tool(
+                object(), skill_id="platform-default-agent-chat", user_id="u1",
+                is_admin=False, kb_scope=None, linearrag_trace=[], bound_doc_ids=["doc-1"],
+                dual_layer_scope={"ordinary_kb_doc_ids": ["doc-1"]},
+            )
+            result = builder.build_executor(
+                _run_context(
+                    default_agent_kb_search_ordinal=1,
+                    current_user_message="15 kg儿童流感时奥司他韦治疗和预防的剂量及疗程是什么？",
+                ),
+                SimpleNamespace(kb_search_audit=[]),
+            )({"query": "奥司他韦 儿童 流感 剂量", "top_k": 20}).payload
+
+        effective_query = retrieve.call_args.kwargs["query"]
+        self.assertIn("15 kg", effective_query)
+        self.assertIn("治疗", effective_query)
+        self.assertIn("预防", effective_query)
+        self.assertIn("疗程", effective_query)
+        self.assertEqual(retrieve.call_args.kwargs["top_k"], 18)
+        self.assertEqual(retrieve.call_args.kwargs["candidate_pool_limit"], 18)
+        self.assertTrue(result["query_fidelity"]["augmented"])
 
     def test_default_agent_timeout_is_error_not_empty_success(self):
         from app.services.tool_runtime.search_skill_kb_tool import (

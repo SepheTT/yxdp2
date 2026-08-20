@@ -4,6 +4,7 @@ import time
 from typing import Any, Callable
 
 from app.core.database import fetch_all
+from app.retrieval.query_priority_terms import augment_query_with_source_constraints
 from app.services.tool_runtime.evidence_tokens import EvidenceTokenLedger
 from app.services.tool_runtime.registry import ToolBuilder, ToolDispatchResult
 
@@ -32,6 +33,7 @@ SEARCH_SKILL_KB_SCHEMA: dict[str, Any] = {
 }
 
 _MAX_SEARCHES_PER_RUN = 3
+_DEFAULT_AGENT_CANDIDATE_POOL_LIMIT = 18
 _MAX_MODEL_VISIBLE_EVIDENCE = 12
 _MAX_MODEL_VISIBLE_PARENT_CONTEXT_CHARS = 800
 def redact_search_skill_kb_trace_payload(payload: dict[str, Any]) -> dict[str, Any]:
@@ -172,20 +174,43 @@ def build_search_skill_kb_runtime_tool(
         run_ctx: Any,
     ) -> ToolDispatchResult:
         nonlocal search_count
+        audit_context = (
+            run_ctx.audit_source_context
+            if isinstance(getattr(run_ctx, "audit_source_context", None), dict)
+            else {}
+        )
+        persisted_ordinal = audit_context.get("default_agent_kb_search_ordinal")
+        try:
+            persisted_ordinal = int(persisted_ordinal) if persisted_ordinal is not None else None
+        except (TypeError, ValueError):
+            persisted_ordinal = None
         max_searches = 1 if dual_layer_scope is not None else _MAX_SEARCHES_PER_RUN
-        if search_count >= max_searches:
-            return ToolDispatchResult(
-                {
-                    "ok": False,
-                    "error": (
-                        f"本轮知识库检索已达到 {max_searches} 次上限。请使用已有检索结果直接作答，"
-                        "不要继续调用 search_skill_kb。"
-                    ),
-                    "search_limit_reached": True,
-                }
-            )
+        limit_reached = (
+            persisted_ordinal > max_searches
+            if dual_layer_scope is not None and persisted_ordinal is not None
+            else search_count >= max_searches
+        )
+        if limit_reached:
+            payload = {
+                "ok": False,
+                "error": (
+                    f"本轮知识库检索已达到 {max_searches} 次上限。请使用已有检索结果直接作答，"
+                    "不要继续调用 search_skill_kb。"
+                ),
+                "error_code": "search_limit_reached",
+                "search_limit_reached": True,
+            }
+            _record_kb_search_audit(args, payload, dispatch_ctx)
+            return ToolDispatchResult(payload)
         search_count += 1
         execution_args = dict(args)
+        fidelity = None
+        if dual_layer_scope is not None:
+            fidelity = augment_query_with_source_constraints(
+                str(args.get("query") or ""),
+                audit_context.get("current_user_message"),
+            )
+            execution_args["query"] = fidelity.effective_query
         # The internal run identity comes only from the host's persisted
         # RunToolContext.  Tool arguments are model-controlled and must never
         # be able to supply or replace this authority.
@@ -196,13 +221,23 @@ def build_search_skill_kb_runtime_tool(
                 persisted_run_id
             )
         payload = execute(execution_args)
-        _record_kb_search_audit(args, payload, dispatch_ctx)
+        effective_args = {**args, "query": execution_args.get("query", args.get("query"))}
+        if fidelity is not None:
+            payload["query_fidelity"] = {
+                "source_status": fidelity.source_status,
+                "augmented": bool(
+                    fidelity.appended_constraint_count or fidelity.appended_intent_count
+                ),
+                "appended_constraint_count": fidelity.appended_constraint_count,
+                "appended_intent_count": fidelity.appended_intent_count,
+            }
+        _record_kb_search_audit(effective_args, payload, dispatch_ctx)
         if "error" in payload:
             return ToolDispatchResult({"ok": False, **payload})
         ledger = getattr(dispatch_ctx, "evidence_ledger", None)
         results = payload.get("results")
         if isinstance(ledger, EvidenceTokenLedger) and isinstance(results, list):
-            query = str(args.get("query", "")).strip()
+            query = str(execution_args.get("query", "")).strip()
             for idx, result in enumerate(results):
                 if not isinstance(result, dict):
                     continue
@@ -431,13 +466,18 @@ def build_search_skill_kb_payload_executor(
                     conn,
                     query=query,
                     scope=dual_layer_scope,
-                    top_k=max(8, top_k * 2),
+                    top_k=min(
+                        max(8, top_k * 2),
+                        _DEFAULT_AGENT_CANDIDATE_POOL_LIMIT,
+                    ),
                     authorization_context=authorization_context,
                     deadline_monotonic=retrieval_deadline,
                     query_vector=query_embedding.vector,
                     query_embedding_status=query_embedding.status,
                     query_embedding_trace=query_embedding.trace,
                     semantic_enabled=query_embedding.vector is not None,
+                    require_preloaded_reranker=True,
+                    candidate_pool_limit=_DEFAULT_AGENT_CANDIDATE_POOL_LIMIT,
                 )
                 returned_candidates = returned_candidates[: min(top_k, _MAX_MODEL_VISIBLE_EVIDENCE)]
                 retrieval_status = str(
