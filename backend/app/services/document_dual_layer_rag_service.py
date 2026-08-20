@@ -50,7 +50,9 @@ class DocumentRagClaimSupport(BaseModel):
         "",
         description=(
             "The smallest complete subject copied from exact_quote. "
-            "For same_target it must equal the claim target_text exactly; "
+            "For same_target it must be layout-equivalent to claim target_text; "
+            "only Unicode width, case, repeated whitespace, and whitespace "
+            "between CJK and ASCII letters or digits may differ. "
             "leading and trailing modifiers stay only in exact_quote."
         ),
     )
@@ -61,6 +63,10 @@ class DocumentRagResolvedClaim(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     text: str = ""
+    question_span: str = Field(
+        "",
+        description="The exact smallest question clause answered by this claim.",
+    )
     target_text: str = Field(
         "",
         description="One exact value from question_targets, without added modifiers.",
@@ -72,6 +78,10 @@ class DocumentRagUnresolvedClaim(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     text: str = ""
+    question_span: str = Field(
+        "",
+        description="The exact smallest unanswered clause copied from the question.",
+    )
     reason: str = ""
 
 
@@ -669,7 +679,14 @@ _COMPOUND_CONNECTORS = frozenset("-‐‑‒–—―−/／+＋")
 
 def _normalize_target(value: Any) -> str:
     normalized = unicodedata.normalize("NFKC", str(value or "")).casefold()
-    return re.sub(r"\s+", " ", normalized).strip()
+    normalized = re.sub(r"\s+", " ", normalized).strip()
+    # PDF/OCR text commonly inserts layout spaces at CJK/ASCII boundaries
+    # (``抗 IFV 药物``).  Removing only those boundaries fixes identity
+    # comparison without turning medical aliases or distinct Chinese words
+    # into the same target.  The original quote remains byte-for-byte bound.
+    normalized = re.sub(r"(?<=[\u3400-\u9fff])\s+(?=[a-z0-9])", "", normalized)
+    normalized = re.sub(r"(?<=[a-z0-9])\s+(?=[\u3400-\u9fff])", "", normalized)
+    return normalized
 
 
 def _raw_substring(value: Any, container: Any) -> bool:
@@ -738,6 +755,11 @@ def _validate_answerability_result(
     selected_candidate_ids: list[str] = []
     seen_claims: set[str] = set()
     relation_counts = {"same_target": 0, "related_other": 0, "uncertain": 0}
+    support_rejection_codes: list[str] = []
+
+    def reject(code: str) -> None:
+        if code and code not in support_rejection_codes:
+            support_rejection_codes.append(code)
 
     for claim in list(raw_result.get("resolved_claims") or []):
         claim_text = str(claim.get("text") or "").strip()
@@ -745,11 +767,15 @@ def _validate_answerability_result(
         if not claim_text or not claim_key or claim_key in seen_claims:
             continue
         seen_claims.add(claim_key)
+        question_span = str(claim.get("question_span") or "").strip()
+        if question_span not in question:
+            question_span = ""
         target_text = str(claim.get("target_text") or "").strip()
         target_key = _normalize_target(target_text)
         valid_target = targets_by_normalized.get(target_key)
         valid_supports: list[dict[str, Any]] = []
-        for support in list(claim.get("supports") or []):
+        proposed_supports = list(claim.get("supports") or [])
+        for support in proposed_supports:
             relation = str(support.get("target_relation") or "uncertain")
             if relation not in relation_counts:
                 relation = "uncertain"
@@ -758,16 +784,26 @@ def _validate_answerability_result(
             subject = str(support.get("evidence_subject") or "")
             candidate = candidates_by_id.get(candidate_id)
             host_relation = relation
-            if (
-                not valid_target
-                or candidate is None
-                or not _raw_substring(quote, candidate.get("text"))
-                or not _raw_substring(subject, quote)
-                or relation != "same_target"
-                or _normalize_target(subject) != target_key
-            ):
+            if not valid_target:
+                reject("subject_identity_mismatch")
+                host_relation = "uncertain"
+            elif candidate is None:
+                reject("candidate_unknown_or_not_visible")
+                host_relation = "uncertain"
+            elif not _raw_substring(quote, candidate.get("text")):
+                reject("quote_not_found")
+                host_relation = "uncertain"
+            elif not _raw_substring(subject, quote):
+                reject("subject_not_in_quote")
+                host_relation = "uncertain"
+            elif relation != "same_target":
+                reject("subject_identity_mismatch")
                 host_relation = "related_other" if relation == "related_other" else "uncertain"
+            elif _normalize_target(subject) != target_key:
+                reject("subject_identity_mismatch")
+                host_relation = "uncertain"
             elif _subject_is_compound_member(quote, subject):
+                reject("compound_subject_mismatch")
                 host_relation = "related_other"
             relation_counts[host_relation] += 1
             if host_relation != "same_target":
@@ -786,6 +822,7 @@ def _validate_answerability_result(
             resolved.append(
                 {
                     "text": claim_text,
+                    "question_span": question_span,
                     "target_text": valid_target,
                     "supports": valid_supports,
                 }
@@ -794,6 +831,7 @@ def _validate_answerability_result(
             unresolved.append(
                 {
                     "text": claim_text,
+                    "question_span": question_span,
                     "reason": "未找到可逐字回查的同对象证据",
                 }
             )
@@ -804,16 +842,40 @@ def _validate_answerability_result(
         if not text or not key or key in seen_claims:
             continue
         seen_claims.add(key)
+        question_span = str(claim.get("question_span") or "").strip()
+        if question_span not in question:
+            question_span = ""
         unresolved.append(
             {
                 "text": text,
+                "question_span": question_span,
                 "reason": str(claim.get("reason") or "文献候选未充分支持").strip(),
             }
         )
 
+    # Completeness is owned by question units, not by every background claim
+    # proposed by the model. An unresolved proposal may not downgrade a unit
+    # that already has extractively validated support, while a distinct
+    # unanswered question clause remains visible as partial.
+    resolved_question_spans = {
+        _normalize_target(claim.get("question_span"))
+        for claim in resolved
+        if str(claim.get("question_span") or "")
+    }
+    if resolved_question_spans:
+        unresolved = [
+            claim
+            for claim in unresolved
+            if not str(claim.get("question_span") or "")
+            or _normalize_target(claim.get("question_span"))
+            not in resolved_question_spans
+        ]
+
     if resolved:
         answerability: Answerability = "partial" if unresolved else "direct"
     else:
+        if not list(raw_result.get("resolved_claims") or []):
+            reject("model_returned_no_support")
         hint = str(raw_result.get("disposition_hint") or "none")
         answerability = hint if hint in {"needs_clarification", "conflict"} else "none"
     claim_texts = [item["text"] for item in resolved]
@@ -840,6 +902,7 @@ def _validate_answerability_result(
         "resolved_claims": resolved,
         "unresolved_claims": unresolved,
         "object_relation_counts": relation_counts,
+        "support_rejection_codes": support_rejection_codes[:8],
     }
 
 
@@ -863,7 +926,13 @@ def assess_answerability(
             "resolved_claims": [],
             "unresolved_claims": [],
             "object_relation_counts": {"same_target": 0, "related_other": 0, "uncertain": 0},
-        }, {"llm_mode": "not_called", "answerability_call_count": 0, "structured_retry_count": 0}
+            "support_rejection_codes": ["model_returned_no_support"],
+        }, {
+            "llm_mode": "not_called",
+            "answerability_call_count": 0,
+            "structured_retry_count": 0,
+            "visible_candidate_count": 0,
+        }
     attempts = [
         (ANSWERABILITY_PRIMARY_CANDIDATE_LIMIT, ANSWERABILITY_PRIMARY_TEXT_LIMIT),
     ]
@@ -928,6 +997,7 @@ def assess_answerability(
             meta["structured_retry_count"] = attempt_index
             meta["structured_attempt_modes"] = list(attempt_modes)
             meta["answerability_call_count"] = attempt_index + 1
+            meta["visible_candidate_count"] = len(bounded)
             break
         last_error = DocumentRagGenerationError(
             "document_answer_generation_failed"
@@ -983,6 +1053,7 @@ def run_dual_layer_rag(
     winning_retrieval_meta = retrieval_meta
     winning_model_meta = model_meta
     target_rescue_applied = False
+    target_rescue_added_count = 0
     rescue_skip_reason = ""
     rescue_query = " ".join(decision.get("retrieval_focus_terms") or []).strip()
     question_targets = list(decision.get("question_targets") or [])
@@ -995,7 +1066,10 @@ def run_dual_layer_rag(
         and _normalize_target(rescue_query) != _normalize_target(initial_query)
         and any(target in rescue_query for target in question_targets)
     )
-    if rescue_eligible:
+    initial_visible_count = int(model_meta.get("visible_candidate_count") or 0)
+    if rescue_eligible and initial_visible_count >= ANSWERABILITY_PRIMARY_CANDIDATE_LIMIT:
+        rescue_skip_reason = "window_full"
+    elif rescue_eligible:
         try:
             rescue_candidates, rescue_retrieval_meta = retrieve_dual_layer_candidates(
                 conn,
@@ -1008,9 +1082,25 @@ def run_dual_layer_rag(
                 deadline_monotonic=time.monotonic() + 1.2,
                 semantic_enabled=False,
             )
+            initial_ids = {
+                str(candidate.get("candidate_id") or "") for candidate in candidates
+            }
+            new_rescue_candidates = [
+                candidate
+                for candidate in rescue_candidates
+                if str(candidate.get("candidate_id") or "") not in initial_ids
+            ]
+            target_rescue_added_count = len(new_rescue_candidates)
+            remaining_visible_slots = max(
+                0, ANSWERABILITY_PRIMARY_CANDIDATE_LIMIT - initial_visible_count
+            )
+            combined_candidates = [
+                *candidates[:initial_visible_count],
+                *new_rescue_candidates[:remaining_visible_slots],
+            ]
             rescue_decision, rescue_model_meta = assess_answerability(
                 question=question,
-                candidates=rescue_candidates,
+                candidates=combined_candidates,
                 call_fn=answerability_call,
                 retry_call_fn=None,
                 allow_retry=False,
@@ -1030,8 +1120,7 @@ def run_dual_layer_rag(
             )
             if rescue_score > initial_score:
                 decision = rescue_decision
-                winning_candidates = rescue_candidates
-                winning_retrieval_meta = rescue_retrieval_meta
+                winning_candidates = combined_candidates
                 winning_model_meta = rescue_model_meta
             retrieval_meta = {
                 **retrieval_meta,
@@ -1042,6 +1131,7 @@ def run_dual_layer_rag(
                     str(candidate.get("candidate_id") or "")
                     for candidate in rescue_candidates
                 ],
+                "rescue_retrieval_mode": rescue_retrieval_meta.get("retrieval_mode"),
             }
             model_meta["answerability_call_count"] = int(
                 model_meta.get("answerability_call_count") or 0
@@ -1094,7 +1184,12 @@ def run_dual_layer_rag(
                 if key in {"initial_candidate_ids", "rescue_candidate_ids"}
             },
             "target_rescue_applied": target_rescue_applied,
+            "target_rescue_added_count": target_rescue_added_count,
             "target_rescue_skip_reason": rescue_skip_reason or None,
+            "retrieved_candidate_count": len(candidates) + target_rescue_added_count,
+            "visible_candidate_count": int(
+                winning_model_meta.get("visible_candidate_count") or 0
+            ),
             "initial_query_hash": hashlib.sha256(initial_query.encode("utf-8")).hexdigest(),
             "rescue_query_hash": (
                 hashlib.sha256(rescue_query.encode("utf-8")).hexdigest()
@@ -1102,8 +1197,24 @@ def run_dual_layer_rag(
                 else None
             ),
             "object_relation_counts": decision.get("object_relation_counts") or {},
+            "support_rejection_codes": list(
+                decision.get("support_rejection_codes") or []
+            )[:8],
             "answerability_call_count": int(model_meta.get("answerability_call_count") or 0),
             "structured_retry_count": int(model_meta.get("structured_retry_count") or 0),
         },
         "answerability_model_mode": winning_model_meta.get("llm_mode"),
+        "routing_trace": {
+            "retrieved_candidate_count": len(candidates) + target_rescue_added_count,
+            "visible_candidate_count": int(
+                winning_model_meta.get("visible_candidate_count") or 0
+            ),
+            "support_outcome": answerability,
+            "support_reason_codes": list(
+                decision.get("support_rejection_codes") or []
+            )[:8],
+            "target_rescue_attempted": target_rescue_applied,
+            "target_rescue_added_count": target_rescue_added_count,
+            "target_rescue_skip_reason": rescue_skip_reason or None,
+        },
     }

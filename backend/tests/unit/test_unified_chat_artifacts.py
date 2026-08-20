@@ -231,6 +231,11 @@ class TestCoreToUiMessagesInjection(unittest.TestCase):
                 }],
             }],
             "raw_block_matches": [],
+            "routing_trace": {
+                "support_outcome": "direct",
+                "structural_disposition": "not_found",
+                "final_route": "prose_rag",
+            },
         }
         rows = [{
             "message_id": "doc-message",
@@ -247,6 +252,10 @@ class TestCoreToUiMessagesInjection(unittest.TestCase):
         )
         self.assertEqual(out[0]["id"], "doc-message")
         self.assertEqual(out[0]["documentGroundedAnswer"]["answer_status"], answer["answer_status"])
+        self.assertEqual(
+            out[0]["documentGroundedAnswer"]["routing_trace"],
+            answer["routing_trace"],
+        )
         source = out[0]["documentGroundedAnswer"]["knowledge_citations"][0]["source_refs"][0]
         self.assertRegex(source["source_key"], r"^approved_[0-9a-f]{32}$")
         self.assertEqual(out[0]["documentFeedback"]["reaction"], "up")

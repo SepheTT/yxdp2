@@ -502,6 +502,7 @@ def search_run_structural_blocks(run_dir: Path, query: str, *, limit: int = 5) -
 
 V2_CONTRACT_VERSION = "default_agent_kb_decision_v2"
 V2_ANSWER_MAX_BYTES = 128 * 1024
+ROUTING_TRACE_MAX_BYTES = 4 * 1024
 V2_PUBLIC_ANSWER_FIELDS = (
     "contract_version",
     "decision_status",
@@ -530,10 +531,123 @@ V2_PUBLIC_ANSWER_FIELDS = (
     "deep_checked_candidate_ids",
     "checked_candidate_count",
     "omitted_candidate_count",
+    "routing_trace",
 )
 V2_VALIDATION_FAILURE_TEXT = (
     "已检索到候选内容，但证据引用校验未通过。本次未生成可引用答案，请重试。"
 )
+
+_OPEN_ENUMERATION_RE = re.compile(r"哪些|有哪些|全部|所有|分别|列出|包括什么")
+_EXPLICIT_STRUCTURE_RE = re.compile(
+    r"表格|表中|表内|第\s*[一二三四五六七八九十0-9]+\s*表|单元格|哪一列|哪一行|行列|流程图|箭头|分支|路径|节点"
+)
+_ROUTING_TRACE_FIELDS = (
+    "retrieved_candidate_count",
+    "visible_candidate_count",
+    "support_outcome",
+    "support_reason_codes",
+    "structural_disposition",
+    "structural_reason",
+    "target_rescue_attempted",
+    "target_rescue_added_count",
+    "target_rescue_skip_reason",
+    "visual_attempted",
+    "visual_adopted",
+    "visual_reason",
+    "final_route",
+)
+
+
+def _structural_disposition(
+    question: str,
+    answer: dict[str, Any],
+) -> tuple[str, str]:
+    """Classify a validated structural answer as terminal or supplementary.
+
+    Only one narrow ambiguity is supplementary: an implicit single table-slot
+    match for an open enumeration. Explicit structure questions, scalar
+    questions, flow answers, and exhaustive structural executions stay terminal.
+    """
+
+    if str(answer.get("answerability") or "") != "direct":
+        return "terminal", "structural_non_direct"
+    path = str(answer.get("retrieval_path") or "")
+    if not path.startswith("table_"):
+        return "terminal", "non_table_structural_answer"
+    if _EXPLICIT_STRUCTURE_RE.search(str(question or "")):
+        return "terminal", "explicit_structure_request"
+    execution = answer.get("_structural_execution")
+    if isinstance(execution, dict) and str(execution.get("mode") or "") == "exhaustive":
+        return "terminal", "exhaustive_structural_execution"
+    sources = [
+        item
+        for item in answer.get("raw_block_matches") or []
+        if isinstance(item, dict)
+    ]
+    is_single_slot = (
+        len(sources) == 1
+        and str(sources[0].get("unit_kind") or "") == "table_slot"
+    )
+    if is_single_slot and _OPEN_ENUMERATION_RE.search(str(question or "")):
+        return "candidate_only", "implicit_table_slot_open_enumeration"
+    return "terminal", "implicit_scalar_structure_request"
+
+
+def _attach_routing_trace(answer: dict[str, Any], **updates: Any) -> dict[str, Any]:
+    """Attach a bounded, public-safe route explanation without source content."""
+
+    defaults: dict[str, Any] = {
+        "retrieved_candidate_count": 0,
+        "visible_candidate_count": 0,
+        "support_outcome": str(answer.get("answerability") or "none"),
+        "support_reason_codes": [],
+        "structural_disposition": "not_attempted",
+        "structural_reason": None,
+        "target_rescue_attempted": False,
+        "target_rescue_added_count": 0,
+        "target_rescue_skip_reason": None,
+        "visual_attempted": False,
+        "visual_adopted": False,
+        "visual_reason": None,
+        "final_route": "unknown",
+    }
+    existing = answer.get("routing_trace")
+    if isinstance(existing, dict):
+        defaults.update(
+            {key: existing[key] for key in _ROUTING_TRACE_FIELDS if key in existing}
+        )
+    defaults.update({key: value for key, value in updates.items() if key in _ROUTING_TRACE_FIELDS})
+    reasons = defaults.get("support_reason_codes")
+    defaults["support_reason_codes"] = list(
+        dict.fromkeys(str(value) for value in reasons or [] if str(value or ""))
+    )[:8]
+    trace = {key: defaults[key] for key in _ROUTING_TRACE_FIELDS}
+    if len(json.dumps(trace, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) > ROUTING_TRACE_MAX_BYTES:
+        trace["support_reason_codes"] = ["routing_trace_truncated"]
+        trace["structural_reason"] = None
+        trace["visual_reason"] = None
+        trace["target_rescue_skip_reason"] = None
+    answer["routing_trace"] = trace
+    return answer
+
+
+def _structural_partial_answer(
+    structural_answer: dict[str, Any],
+    *,
+    routing_trace: dict[str, Any] | None,
+) -> dict[str, Any]:
+    partial = dict(structural_answer)
+    summary = str(
+        partial.get("answer_markdown") or partial.get("answer_text") or ""
+    ).strip()
+    limitation = "表格仅提供摘要，正文证据绑定未完成，不能视为完整列举。"
+    partial["answerability"] = "partial"
+    partial["answer_status"] = "partial"
+    partial["answer_markdown"] = f"{summary}\n\n{limitation}" if summary else limitation
+    partial["missing_information"] = "正文中的完整列举证据"
+    if isinstance(routing_trace, dict):
+        partial["routing_trace"] = dict(routing_trace)
+    return partial
 
 
 class DocumentViewProjectionError(Exception):
@@ -1402,9 +1516,18 @@ def build_document_grounded_answer(
             kind="flow",
         )
         if visual_answer is not None:
-            return visual_answer
+            return _attach_routing_trace(
+                visual_answer,
+                visual_attempted=True,
+                visual_adopted=True,
+                visual_reason="explicit_flow_question",
+                final_route="flow_visual",
+            )
 
     structural_answer = resolve_structural_question(conn, context, question)
+    candidate_only_structural: dict[str, Any] | None = None
+    structural_disposition = "not_found"
+    structural_reason = "no_structural_answer"
     if structural_answer is not None:
         structural_path = str(structural_answer.get("retrieval_path") or "")
         if structural_path.startswith("flow_") and not flow_visual_attempted:
@@ -1415,24 +1538,64 @@ def build_document_grounded_answer(
                 kind="flow",
             )
             if visual_answer is not None:
-                return visual_answer
+                return _attach_routing_trace(
+                    visual_answer,
+                    structural_disposition="terminal",
+                    structural_reason="flow_structure_located_visual",
+                    visual_attempted=True,
+                    visual_adopted=True,
+                    visual_reason="flow_structure_anchor",
+                    final_route="flow_visual",
+                )
         if str(structural_answer.get("answerability") or "") == "direct":
-            return structural_answer
-        fallback_kind = (
-            "table"
-            if structural_path.startswith("table_")
-            else ""
-        )
-        if fallback_kind:
-            visual_answer = resolve_visual_page_question(
-                conn,
-                context,
+            structural_disposition, structural_reason = _structural_disposition(
                 question,
-                kind=fallback_kind,
+                structural_answer,
             )
-            if visual_answer is not None:
-                return visual_answer
-        return structural_answer
+            if structural_disposition == "candidate_only":
+                candidate_only_structural = structural_answer
+            else:
+                return _attach_routing_trace(
+                    structural_answer,
+                    structural_disposition=structural_disposition,
+                    structural_reason=structural_reason,
+                    visual_attempted=bool(structural_path.startswith("flow_")),
+                    visual_adopted=False,
+                    visual_reason=(
+                        "flow_visual_unavailable"
+                        if structural_path.startswith("flow_")
+                        else None
+                    ),
+                    final_route="structural",
+                )
+        if candidate_only_structural is None:
+            fallback_kind = "table" if structural_path.startswith("table_") else ""
+            if fallback_kind:
+                visual_answer = resolve_visual_page_question(
+                    conn,
+                    context,
+                    question,
+                    kind=fallback_kind,
+                )
+                if visual_answer is not None:
+                    return _attach_routing_trace(
+                        visual_answer,
+                        structural_disposition="terminal",
+                        structural_reason="non_direct_table_structure",
+                        visual_attempted=True,
+                        visual_adopted=True,
+                        visual_reason="validated_table_structure",
+                        final_route="table_visual",
+                    )
+            return _attach_routing_trace(
+                structural_answer,
+                structural_disposition="terminal",
+                structural_reason="structural_non_direct",
+                visual_attempted=bool(fallback_kind),
+                visual_adopted=False,
+                visual_reason="table_visual_unavailable" if fallback_kind else None,
+                final_route="structural",
+            )
     scope = {
         "ordinary_kb_doc_ids": canonical_doc_ids,
         "ordinary_kb_doc_pairs": canonical_doc_pairs,
@@ -1466,19 +1629,57 @@ def build_document_grounded_answer(
         else True
     )
     if rag_answerability == "none" and rag_decision_ok:
-        require_direct_access()
-        for visual_kind in ("flow", "table"):
-            visual_answer = resolve_visual_page_question(
-                conn,
-                context,
-                question,
-                kind=visual_kind,
-                require_anchor=True,
+        if candidate_only_structural is not None:
+            partial = _structural_partial_answer(
+                candidate_only_structural,
+                routing_trace=(
+                    result.get("routing_trace")
+                    if isinstance(result.get("routing_trace"), dict)
+                    else None
+                ),
             )
-            if visual_answer is not None:
-                return visual_answer
-    return fail_closed_if_prose_used_structure(
+            return _attach_routing_trace(
+                partial,
+                structural_disposition=structural_disposition,
+                structural_reason=structural_reason,
+                visual_attempted=False,
+                visual_adopted=False,
+                visual_reason="candidate_only_structure_not_visualized",
+                final_route="structural_partial",
+            )
+        require_direct_access()
+        visual_answer = resolve_visual_page_question(
+            conn,
+            context,
+            question,
+            kind="flow",
+            require_anchor=True,
+        )
+        if visual_answer is not None:
+            return _attach_routing_trace(
+                visual_answer,
+                structural_disposition=structural_disposition,
+                structural_reason=structural_reason,
+                visual_attempted=True,
+                visual_adopted=True,
+                visual_reason="anchored_flow_after_prose_none",
+                final_route="flow_visual",
+            )
+    formatted = fail_closed_if_prose_used_structure(
         _format_dual_layer_answer(result, document_contexts=[context])
+    )
+    return _attach_routing_trace(
+        formatted,
+        structural_disposition=structural_disposition,
+        structural_reason=structural_reason,
+        visual_attempted=bool(rag_answerability == "none" and rag_decision_ok),
+        visual_adopted=False,
+        visual_reason=(
+            "anchored_flow_unavailable"
+            if rag_answerability == "none" and rag_decision_ok
+            else None
+        ),
+        final_route="prose_rag",
     )
 
 
