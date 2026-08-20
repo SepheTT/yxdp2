@@ -9,6 +9,7 @@ import asyncio
 from contextlib import suppress
 import dataclasses
 import logging
+import time
 from typing import Any
 
 from arq import cron
@@ -380,9 +381,41 @@ async def _nl_authoring_ops_loop(ctx: dict[str, Any]) -> None:
             logger.exception("nl-authoring ops scan loop failed")
 
 
+async def _warm_review_worker_reranker(ctx: dict[str, Any], settings: Any) -> None:
+    """Warm and score-probe the reranker in the process that executes Agent jobs."""
+
+    reranker_started = time.monotonic()
+    try:
+        from app.retrieval.reranker import assert_reranker_ready, get_reranker_status
+
+        reranker_status = get_reranker_status(load_model=False)
+        if reranker_status.get("enabled"):
+            reranker_status = await asyncio.wait_for(
+                asyncio.to_thread(assert_reranker_ready, load_model=True),
+                timeout=90.0,
+            )
+        ctx["reranker_readiness"] = {
+            "enabled": bool(reranker_status.get("enabled")),
+            "loaded": bool(reranker_status.get("loaded")),
+            "scoring_ready": bool(reranker_status.get("scoring_ready")),
+            "elapsed_ms": round((time.monotonic() - reranker_started) * 1000, 1),
+        }
+        logger.info("review-worker reranker readiness: %s", ctx["reranker_readiness"])
+    except Exception as exc:
+        ctx["reranker_readiness"] = {
+            "enabled": bool(getattr(settings, "reranker_enabled", False)),
+            "loaded": False,
+            "scoring_ready": False,
+            "elapsed_ms": round((time.monotonic() - reranker_started) * 1000, 1),
+            "error": type(exc).__name__,
+        }
+        logger.exception("review-worker reranker warmup failed; interactive retrieval will degrade")
+
+
 async def _review_worker_startup(ctx: dict[str, Any]) -> None:
     global _WORKER_METRICS_SERVER_STARTED
     settings = get_settings()
+    await _warm_review_worker_reranker(ctx, settings)
     if (
         not _WORKER_METRICS_SERVER_STARTED
         and start_http_server is not None

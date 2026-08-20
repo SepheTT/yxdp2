@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.resources
 import re
+import unicodedata
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any, Iterable
@@ -83,6 +84,71 @@ DOSAGE_SIGNAL_RE = re.compile(
 class QueryPriorityProfile:
     entity_terms: tuple[str, ...]
     intent_terms: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class QueryConstraintAugmentation:
+    effective_query: str
+    source_status: str
+    appended_constraint_count: int
+    appended_intent_count: int
+
+
+_HARD_CONSTRAINT_RE = re.compile(
+    r"(?:[<>≤≥]=?\s*)?\d+(?:\.\d+)?(?:\s*(?:[-~～至]\s*)\d+(?:\.\d+)?)?\s*"
+    r"(?:mg\s*/\s*kg|mg|kg|公斤|千克|g|ml|毫升|岁|月龄|个月|月|天|日|周|次|年|版本|版)",
+    re.IGNORECASE,
+)
+
+
+def _constraint_key(value: str) -> str:
+    normalized = unicodedata.normalize("NFKC", str(value or "")).lower()
+    normalized = normalized.replace("公斤", "kg").replace("千克", "kg")
+    normalized = normalized.replace("毫升", "ml").replace("月龄", "个月")
+    normalized = normalized.replace("≤", "<=").replace("≥", ">=")
+    return re.sub(r"\s+", "", normalized)
+
+
+def augment_query_with_source_constraints(query: str, source_message: Any) -> QueryConstraintAugmentation:
+    """Append only user-authored hard literals and requested dimensions.
+
+    The helper deliberately does not infer clinical entities. It preserves
+    numeric/unit boundaries and the existing generic intent vocabulary so the
+    canonical lexical and semantic query cannot silently broaden the question.
+    """
+
+    base = " ".join(str(query or "").strip().split())
+    if not isinstance(source_message, str) or not source_message.strip():
+        return QueryConstraintAugmentation(base, "source_message_unavailable", 0, 0)
+
+    source = unicodedata.normalize("NFKC", source_message.strip())
+    covered = _constraint_key(base)
+    appended_constraints: list[str] = []
+    seen_constraint_keys: set[str] = set()
+    for match in _HARD_CONSTRAINT_RE.finditer(source):
+        literal = " ".join(match.group(0).strip().split())
+        key = _constraint_key(literal)
+        if not key or key in seen_constraint_keys or key in covered:
+            continue
+        seen_constraint_keys.add(key)
+        appended_constraints.append(literal)
+        if len(appended_constraints) >= 12:
+            break
+
+    normalized_base = _clean_term(base)
+    appended_intents = [
+        term
+        for term in QUERY_INTENT_TERMS
+        if term in source and term not in normalized_base
+    ][:_MAX_PRIORITY_TERMS]
+    additions = [*appended_constraints, *appended_intents]
+    effective = " ".join(part for part in (base, *additions) if part).strip()
+    return QueryConstraintAugmentation(
+        effective,
+        "available",
+        len(appended_constraints),
+        len(appended_intents),
+    )
 
 
 def _clean_term(value: str) -> str:

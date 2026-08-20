@@ -32,10 +32,15 @@ async function exerciseManualAdapter(repository, sessionId) {
     faux.setResponses([fauxAssistantMessage("synthetic completed")]);
     const models = createModels();
     models.setProvider(faux.provider);
+    let receiptReconciliationCalls = 0;
     const adapter = await Phase2ManualDriveAdapter.create({
         session,
         models,
         model: faux.getModel(),
+        receiptReconciler: async () => {
+            receiptReconciliationCalls += 1;
+            throw new Error("assistant completion must not reconcile a tool receipt");
+        },
     });
     const body = {
         run_id: "run-phase2-memory",
@@ -112,6 +117,7 @@ async function exerciseManualAdapter(repository, sessionId) {
         assert.equal(driven.value.outcome.runId, prepared.operation_id);
         assert.equal(driven.value.outcome.kind, "completed");
         assert.equal(faux.state.callCount, 1);
+        assert.equal(receiptReconciliationCalls, 0);
         assert.equal(await session.getRegister("pending.entry", prepared.pi_entry_ids.run_binding_entry_id), undefined);
         assert.equal((await session.getEntry(prepared.pi_entry_ids.run_binding_entry_id))?.type, "custom");
     }
@@ -135,7 +141,7 @@ test("critical finalizer failure never commits the raw assistant candidate", asy
     faux.setResponses([fauxAssistantMessage("raw candidate must not commit")]);
     const models = createModels();
     models.setProvider(faux.provider);
-    const finalizerFailure = new Error("assistant finalizer unavailable");
+    const finalizerFailure = new Error("agent_host_round_model_receipt_drift");
     const adapter = await Phase2ManualDriveAdapter.create({
         session,
         models,
@@ -181,6 +187,8 @@ test("critical finalizer failure never commits the raw assistant candidate", asy
         if (terminals[0]?.type !== "custom")
             throw new Error("expected terminal entry");
         assert.equal(terminals[0].data.terminal_outcome, "failed");
+        const terminalLastResult = terminals[0].data.lane_last_result;
+        assert.equal(terminalLastResult.error?.code, "agent_host_round_model_receipt_drift");
         const lastResult = await session.getRegister("lane.lastResult", "main");
         assert.equal(lastResult?.value.operationId, prepared.operation_id);
         assert.equal(lastResult?.value.outcome, "failed");

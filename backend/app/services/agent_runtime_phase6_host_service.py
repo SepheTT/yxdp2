@@ -288,6 +288,7 @@ def persist_host_tool_states(
     capability: CapabilityDecisionState,
     orchestration: OrchestrationState,
     counters: ToolRuntimeCounters,
+    expected_state_version: int,
     now: datetime | None = None,
 ) -> dict[str, Any]:
     host = fetch_one(conn, "SELECT * FROM agent_host_runs WHERE runtime_run_id=%s FOR UPDATE", (runtime_run_id,))
@@ -296,6 +297,11 @@ def persist_host_tool_states(
     _verify_row_hashes(host)
     if str(host["attempt_id"]) != attempt_id or host["state"] != "active":
         raise AgentHostPolicyError("agent_host_tool_state_invalid", status_code=409)
+    if (
+        int(host["state_version"]) != int(expected_state_version)
+        or int(host["current_round"]) != int(capability.current_round)
+    ):
+        raise AgentHostPolicyError("agent_host_tool_snapshot_stale", status_code=409)
     # The acceptance transaction already reserved these monotonic counters.
     reserved_orchestration = orchestration_state_from_json(dict(host["orchestration_state_json"]))
     orchestration.list_skills_calls = max(orchestration.list_skills_calls, reserved_orchestration.list_skills_calls)

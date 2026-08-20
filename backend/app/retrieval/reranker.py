@@ -24,6 +24,7 @@ logger = logging.getLogger(__name__)
 _reranker = None
 _reranker_load_failed = False
 _reranker_last_error = ""
+_reranker_scoring_ready = False
 
 
 def _assert_scoring_compatible(reranker: Any) -> float:
@@ -47,7 +48,7 @@ def _assert_scoring_compatible(reranker: Any) -> float:
 
 def _get_reranker():
     """Lazy-load the BGE reranker model."""
-    global _reranker, _reranker_load_failed, _reranker_last_error
+    global _reranker, _reranker_load_failed, _reranker_last_error, _reranker_scoring_ready
     if _reranker is not None:
         return _reranker
     if _reranker_load_failed:
@@ -67,6 +68,7 @@ def _get_reranker():
         _reranker_last_error = ""
         logger.info("BGE-Reranker loaded: %s use_fp16=%s", model_name, use_fp16)
     except Exception as exc:
+        _reranker_scoring_ready = False
         _reranker_last_error = f"{type(exc).__name__}: {exc}"
         logger.warning(
             "Failed to load BGE-Reranker (%s), falling back to score passthrough: %s. "
@@ -102,7 +104,7 @@ def get_reranker_status(*, load_model: bool = False) -> dict[str, Any]:
         "last_error": _reranker_last_error,
         "load_attempted": False,
         "scoring_checked": False,
-        "scoring_ready": False,
+        "scoring_ready": bool(_reranker is not None and _reranker_scoring_ready),
     }
 
     if load_model and status["enabled"]:
@@ -117,6 +119,7 @@ def get_reranker_status(*, load_model: bool = False) -> dict[str, Any]:
 
 def assert_reranker_ready(*, load_model: bool = True) -> dict[str, Any]:
     """Raise RuntimeError if enabled BGE reranking cannot run."""
+    global _reranker_scoring_ready
     status = get_reranker_status(load_model=False)
     if not status["enabled"]:
         return status
@@ -137,10 +140,18 @@ def assert_reranker_ready(*, load_model: bool = True) -> dict[str, Any]:
         try:
             status["scoring_probe_score"] = _assert_scoring_compatible(reranker)
             status["scoring_ready"] = True
+            _reranker_scoring_ready = True
         except Exception as exc:
+            _reranker_scoring_ready = False
             status["last_error"] = f"{type(exc).__name__}: {exc}"
             raise RuntimeError(status["last_error"]) from exc
     return status
+
+
+def is_reranker_ready_in_process() -> bool:
+    """Return whether this process loaded and exercised the production scorer."""
+
+    return bool(_reranker is not None and _reranker_scoring_ready)
 
 
 def rerank(

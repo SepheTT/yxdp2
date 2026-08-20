@@ -33,6 +33,35 @@ import {
 const RUN_BINDING_HOOK_ID = "yxdp.run-binding.v1";
 const RUN_BINDING_CUSTOM_TYPE = "yxdp.run-binding.v1";
 const RUN_TERMINAL_CUSTOM_TYPE = "yxdp.run-terminal.v1";
+
+function safeDriveFailure(error: unknown): { code: string; message: string } {
+  const errors: Error[] = [];
+  let candidate = error;
+  for (let depth = 0; depth < 4 && candidate instanceof Error; depth += 1) {
+    errors.push(candidate);
+    candidate = candidate.cause;
+  }
+  if (errors.length === 0) {
+    return {
+      code: "agent_runtime_drive_failed",
+      message: "Agent Runtime drive failed before terminal finalization",
+    };
+  }
+  for (const current of [...errors].reverse()) {
+    const normalized = String(current.message ?? "")
+      .replace(/[\u0000-\u001f\u007f]/g, " ")
+      .trim();
+    if (/^[a-z][a-z0-9_.:-]{2,159}$/.test(normalized)) {
+      return { code: normalized, message: normalized };
+    }
+  }
+  const primaryError = errors[0]!;
+  const safeName = String(primaryError.name || "error").toLowerCase().replace(/[^a-z0-9_.:-]/g, "_").slice(0, 80);
+  return {
+    code: `agent_runtime_drive_failed:${safeName || "error"}`,
+    message: "Agent Runtime drive failed before terminal finalization",
+  };
+}
 const RUN_FACT_PREFIX = "yxdp.run/";
 const runtimeConstants = readRuntimeConstants();
 const resumeNamespace = runtimeConstants.AGENT_RUNTIME_RESUME_NAMESPACE;
@@ -517,7 +546,7 @@ export class Phase2ManualDriveAdapter<TContext extends object | undefined = obje
     } catch (error) {
       await drive.catch(() => undefined);
       await this.settleRunPromise(operationId);
-      await this.persistFailedLaneResult(operationId);
+      await this.persistFailedLaneResult(operationId, false, error);
       await this.finalizeRun(operationId);
       throw error;
     }
@@ -525,7 +554,7 @@ export class Phase2ManualDriveAdapter<TContext extends object | undefined = obje
     try {
       await this.finalizeRun(operationId);
     } catch (error) {
-      await this.persistFailedLaneResult(operationId, true);
+      await this.persistFailedLaneResult(operationId, true, error);
       await this.finalizeFailedRun(operationId);
       throw error;
     }
@@ -559,7 +588,11 @@ export class Phase2ManualDriveAdapter<TContext extends object | undefined = obje
     this.runPromises.delete(operationId);
   }
 
-  private async persistFailedLaneResult(operationId: string, overwriteSettled = false): Promise<void> {
+  private async persistFailedLaneResult(
+    operationId: string,
+    overwriteSettled = false,
+    failure?: unknown,
+  ): Promise<void> {
     await this.session.mutate("main", async (mutator) => {
       const [laneLeaf, laneState, priorLastResult, operationState, toolArgs, preparations] = await Promise.all([
         mutator.getRegister("lane.leaf", "main"),
@@ -592,15 +625,13 @@ export class Phase2ManualDriveAdapter<TContext extends object | undefined = obje
           ? [...runState.control.drainedSteer, ...runState.control.drainedFollowUp]
           : []),
       ];
+      const safeFailure = safeDriveFailure(failure);
       const lastResult: LaneLastResult = {
         operationId,
         kind: "run",
         outcome: "failed",
         leafId,
-        error: {
-          code: "agent_runtime_drive_failed",
-          message: "Agent Runtime drive failed before terminal finalization",
-        },
+        error: safeFailure,
       };
       await mutator.commit({
         writes: [
@@ -704,8 +735,32 @@ export class Phase2ManualDriveAdapter<TContext extends object | undefined = obje
         message: String(last.error.message).slice(0, 2_048),
       };
     }
-    const settlement = typeof last.leafId === "string" && this.receiptReconciler !== undefined
-      ? await this.receiptReconciler(last.leafId, {
+    let terminalInvocationId: string | undefined;
+    if (
+      (
+        last.outcome === "aborted" ||
+        (last.outcome === "completed" && last.runCompletion === "terminated_tools")
+      ) &&
+      typeof last.leafId === "string"
+    ) {
+      const terminalLeaf = await this.session.getEntry(last.leafId);
+      const isToolResult = terminalLeaf?.type === "message" && terminalLeaf.message.role === "toolResult";
+      if (!isToolResult && last.outcome === "completed") {
+        throw new Error("agent_terminal_tool_invocation_identity_invalid");
+      }
+      if (terminalLeaf?.type === "message" && terminalLeaf.message.role === "toolResult") {
+        const details = terminalLeaf.message.details;
+        if (
+          typeof details === "object" && details !== null && !Array.isArray(details) &&
+          "invocation_id" in details && details.invocation_id !== last.leafId
+        ) {
+          throw new Error("agent_terminal_tool_invocation_identity_invalid");
+        }
+        terminalInvocationId = last.leafId;
+      }
+    }
+    const settlement = terminalInvocationId !== undefined && this.receiptReconciler !== undefined
+      ? await this.receiptReconciler(terminalInvocationId, {
           run_id: prepared.run_id,
           attempt_id: prepared.attempt_id,
         })

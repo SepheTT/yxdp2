@@ -5,6 +5,7 @@ from unittest import TestCase
 from app.retrieval.linearrag.drug_normalizer import normalize_drug_name
 from app.retrieval.linearrag.medical_ner import extract_entities
 from app.retrieval.query_priority_terms import (
+    augment_query_with_source_constraints,
     dosage_evidence_sufficient,
     prioritize_candidates,
     query_priority_profile,
@@ -12,6 +13,40 @@ from app.retrieval.query_priority_terms import (
 
 
 class QueryPriorityTermsTests(TestCase):
+    def test_augments_missing_numeric_boundary_and_parallel_intents(self) -> None:
+        result = augment_query_with_source_constraints(
+            "奥司他韦 儿童 流感 剂量",
+            "15 kg儿童患流感时，奥司他韦治疗和预防的剂量、次数及疗程分别是什么？",
+        )
+
+        self.assertIn("15 kg", result.effective_query)
+        self.assertIn("治疗", result.effective_query)
+        self.assertIn("预防", result.effective_query)
+        self.assertIn("疗程", result.effective_query)
+        self.assertGreaterEqual(result.appended_constraint_count, 1)
+
+    def test_recognizes_equivalent_units_and_preserves_ranges_dates_and_versions(self) -> None:
+        equivalent = augment_query_with_source_constraints(
+            "儿童 15kg 治疗",
+            "体重15公斤儿童如何治疗？",
+        )
+        self.assertEqual(equivalent.appended_constraint_count, 0)
+
+        bounded = augment_query_with_source_constraints(
+            "指南 儿童",
+            "按2024版指南，年龄≥6岁且体重20~40 kg的儿童预防疗程是什么？",
+        )
+        for literal in ("2024版", "≥6岁", "20~40 kg"):
+            self.assertIn(literal, bounded.effective_query)
+        self.assertIn("预防", bounded.effective_query)
+        self.assertIn("疗程", bounded.effective_query)
+
+    def test_missing_source_does_not_invent_constraints(self) -> None:
+        result = augment_query_with_source_constraints("奥司他韦 剂量", None)
+        self.assertEqual(result.effective_query, "奥司他韦 剂量")
+        self.assertEqual(result.source_status, "source_message_unavailable")
+        self.assertEqual(result.appended_constraint_count, 0)
+
     def test_derives_bare_drug_name_without_changing_linearrag_contract(self) -> None:
         profile = query_priority_profile("玛巴洛沙韦儿童用法用量?")
 
