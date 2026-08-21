@@ -1449,7 +1449,10 @@ document_structure_repairs = Table(
     Column("repair_hash", String, nullable=False),
     Column("created_by", String, nullable=False),
     Column("created_at", String, nullable=False),
-    CheckConstraint("repair_kind IN ('table')", name="ck_document_structure_repairs_kind"),
+    CheckConstraint(
+        "repair_kind IN ('table','figure_graph')",
+        name="ck_document_structure_repairs_kind",
+    ),
     UniqueConstraint(
         "source_document_id", "base_parse_run_id", "source_item_id", "repair_hash",
         name="uq_document_structure_repairs_idempotency",
@@ -5613,7 +5616,7 @@ def init_pg_tables() -> None:
           source_item_id TEXT NOT NULL,
           source_blocks_json TEXT NOT NULL,
           candidate_hash TEXT NOT NULL,
-          repair_kind TEXT NOT NULL CHECK (repair_kind IN ('table')),
+          repair_kind TEXT NOT NULL CHECK (repair_kind IN ('table','figure_graph')),
           repair_payload_json TEXT NOT NULL,
           source_span_receipts_json TEXT NOT NULL,
           repair_hash TEXT NOT NULL,
@@ -5621,6 +5624,32 @@ def init_pg_tables() -> None:
           created_at TEXT NOT NULL,
           UNIQUE(source_document_id,base_parse_run_id,source_item_id,repair_hash))""",
         "CREATE INDEX IF NOT EXISTS idx_document_structure_repairs_document ON document_structure_repairs(source_document_id,created_at)",
+        """DO $$ BEGIN
+             IF EXISTS (
+               SELECT 1 FROM pg_constraint
+                WHERE conname='document_structure_repairs_repair_kind_check'
+                  AND conrelid='document_structure_repairs'::regclass
+             ) THEN
+               ALTER TABLE document_structure_repairs
+                 DROP CONSTRAINT document_structure_repairs_repair_kind_check;
+             END IF;
+             IF EXISTS (
+               SELECT 1 FROM pg_constraint
+                WHERE conname='ck_document_structure_repairs_kind'
+                  AND conrelid='document_structure_repairs'::regclass
+                  AND pg_get_constraintdef(oid) NOT LIKE '%figure_graph%'
+             ) THEN
+               ALTER TABLE document_structure_repairs DROP CONSTRAINT ck_document_structure_repairs_kind;
+             END IF;
+             IF NOT EXISTS (
+               SELECT 1 FROM pg_constraint
+                WHERE conname='ck_document_structure_repairs_kind'
+                  AND conrelid='document_structure_repairs'::regclass
+             ) THEN
+               ALTER TABLE document_structure_repairs ADD CONSTRAINT ck_document_structure_repairs_kind
+                 CHECK (repair_kind IN ('table','figure_graph')) NOT VALID;
+             END IF;
+           END $$""",
         """DO $$ BEGIN
              IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='fk_document_ingest_requests_structure_repair') THEN
                ALTER TABLE document_ingest_requests ADD CONSTRAINT fk_document_ingest_requests_structure_repair

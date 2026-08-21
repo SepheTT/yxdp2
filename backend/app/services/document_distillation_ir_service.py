@@ -15,6 +15,7 @@ from app.services.document_structure_contract import (
     apply_table_matrix_contract,
     validate_figure_graph,
 )
+from app.services.document_structure_serialization_service import render_table_html
 
 
 # D4: v3 retains v2's page anchors and adds first-class figures plus matrix-safe
@@ -43,6 +44,23 @@ def _stable_id(prefix: str, payload: Any, *, length: int = 24) -> str:
 
 def _normalize_text(value: Any) -> str:
     return re.sub(r"[ \t]+\n", "\n", str(value or "").replace("\r\n", "\n").replace("\r", "\n")).strip()
+
+
+def _strict_candidate_isolation_active(manifest: dict[str, Any]) -> bool:
+    snapshot = manifest.get("parse_policy_snapshot")
+    if not isinstance(snapshot, dict):
+        return False
+    visual = snapshot.get("visual_structure")
+    if not isinstance(visual, dict):
+        return False
+    receipt = str(visual.get("table_candidate_negative_benchmark_receipt") or "")
+    return bool(
+        str(visual.get("policy") or "") in {"local_trusted", "external_authorized"}
+        and str(visual.get("mode") or "") == "active"
+        and str(visual.get("table_candidate_isolation_mode") or "") == "active"
+        and visual.get("table_candidate_negative_benchmark_verified") is True
+        and re.fullmatch(r"sha256:[0-9a-f]{64}", receipt)
+    )
 
 
 def _padded_figure_crop_transform(bbox: Any) -> dict[str, Any] | None:
@@ -150,7 +168,39 @@ def build_document_ir(
         "figure_edges": figure_edges,
         "metrics": {},
     }
-    return rebuild_document_ir_derived_fields(ir)
+    ir = rebuild_document_ir_derived_fields(ir)
+    strict_source_items = (
+        mineru_ir.strict_table_candidate_source_item_ids(
+            document_ir=ir,
+            structured_content=structured,
+            raw_artifact_hash=raw_hash,
+        )
+        if _strict_candidate_isolation_active(manifest)
+        else set()
+    )
+    candidate_blocks = [
+        block
+        for block in ir.get("blocks") or []
+        if str(block.get("source_item_id") or (block.get("source_ref") or {}).get("source_item_id") or "")
+        in strict_source_items
+    ]
+    other_retrievable_units = [
+        block
+        for block in ir.get("blocks") or []
+        if block not in candidate_blocks
+        and str(block.get("text") or "").strip()
+        and str(block.get("role_hint") or "")
+        not in {"header", "footer", "bibliography", "reference", "metadata", "publication_metadata"}
+    ]
+    other_retrievable_units.extend(ir.get("tables") or [])
+    if candidate_blocks and other_retrievable_units:
+        for block in candidate_blocks:
+            block["structure_candidate_confidence"] = "high"
+            block["retrieval_exclusion_reason"] = "suspected_visual_table_review_required"
+        ir = rebuild_document_ir_derived_fields(ir)
+    elif candidate_blocks:
+        ir["metrics"]["strict_candidate_isolation_fallback_count"] = len(candidate_blocks)
+    return ir
 
 
 def rebuild_document_ir_derived_fields(document_ir: dict[str, Any]) -> dict[str, Any]:
@@ -166,6 +216,11 @@ def rebuild_document_ir_derived_fields(document_ir: dict[str, Any]) -> dict[str,
     figures = list(ir.get("figures") or [])
     figure_nodes = list(ir.get("figure_nodes") or [])
     figure_edges = list(ir.get("figure_edges") or [])
+    current_parse_run_id = str(ir.get("parse_run_id") or "").strip()
+    if current_parse_run_id:
+        for figure in figures:
+            if isinstance(figure, dict):
+                figure["parse_run_id"] = current_parse_run_id
     for table in tables:
         # Existing immutable tables in a cloned IR already own a finalized
         # slot map and asset hash. Re-finalizing those hashes would make this
@@ -179,6 +234,8 @@ def rebuild_document_ir_derived_fields(document_ir: dict[str, Any]) -> dict[str,
                     "matrix_status": table.get("matrix_status"),
                 }
             )
+        table["structure_html"] = render_table_html(table, table_cells)
+        table["structure_html_hash"] = sha256_uri(table["structure_html"])
     table_rows = _build_table_rows(tables, table_cells)
     ir.update(
         {
@@ -236,6 +293,8 @@ def rebuild_document_ir_derived_fields(document_ir: dict[str, Any]) -> dict[str,
                         "source_boundary_status",
                         "source_boundary_reason",
                         "source_boundary_receipt",
+                        "structure_candidate_confidence",
+                        "retrieval_exclusion_reason",
                         "source_heading_label",
                         "block_hash",
                     )
@@ -257,6 +316,7 @@ def rebuild_document_ir_derived_fields(document_ir: dict[str, Any]) -> dict[str,
                         "column_count",
                         "slot_map_hash",
                         "table_asset_hash",
+                        "structure_html_hash",
                         "source_block_ids",
                     )
                 }

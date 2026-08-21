@@ -4,7 +4,7 @@ import json
 import time
 import unittest
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from unittest.mock import ANY, MagicMock, patch
 
 import psycopg
 from psycopg.rows import dict_row
@@ -100,6 +100,8 @@ class TypedDocumentScopeTests(unittest.TestCase):
                 "cell_ids": ["c21", "c22", "c23"],
                 "row_index": 2,
                 "page_no": 4,
+                "paired_structure_kind": "html",
+                "paired_structure_hash": "sha256:" + "a" * 64,
             },
         }
 
@@ -108,11 +110,242 @@ class TypedDocumentScopeTests(unittest.TestCase):
         self.assertEqual(trusted["table_id"], "table-1")
         self.assertEqual(trusted["row_id"], "row-2")
         self.assertEqual(trusted["cell_ids"], ["c21", "c22", "c23"])
+        self.assertEqual(trusted["paired_structure_kind"], "html")
         self.assertEqual(
             _trusted_structural_ref(
                 {**hit, "paragraph_id": "table:table-1:row:row-other:window:1"}
             ),
             {},
+        )
+
+    def test_figure_edge_structural_ref_requires_matching_projection_identity(self) -> None:
+        from app.services.document_retrieval_gateway import _trusted_structural_ref
+
+        hit = {
+            "paragraph_id": "figure:figure-1:edge:edge-2:window:1",
+            "page_no": 9,
+            "source_ref": {
+                "unit_kind": "figure_edge",
+                "figure_id": "figure-1",
+                "edge_id": "edge-2",
+                "from_node_id": "node-a",
+                "to_node_id": "node-b",
+                "page_no": 9,
+                "graph_hash": "sha256:" + "b" * 64,
+                "asset_hash": "sha256:" + "c" * 64,
+                "paired_structure_kind": "mermaid",
+                "paired_structure_hash": "sha256:" + "d" * 64,
+            },
+        }
+
+        trusted = _trusted_structural_ref(hit)
+
+        self.assertEqual(trusted["unit_kind"], "figure_edge")
+        self.assertEqual(trusted["edge_id"], "edge-2")
+        self.assertEqual(trusted["from_node_id"], "node-a")
+        self.assertEqual(
+            _trusted_structural_ref({**hit, "paragraph_id": "figure:figure-1:edge:edge-other:window:1"}),
+            {},
+        )
+
+    @patch("app.services.document_retrieval_gateway.load_document_ir_view")
+    def test_structure_hydration_attaches_exact_html_to_every_table_hit(self, load_ir) -> None:
+        from app.services.document_retrieval_gateway import _hydrate_structural_refs
+
+        html = "<table><tr><td>值</td></tr></table>"
+        structure_hash = "sha256:" + "e" * 64
+        load_ir.return_value = {
+            "source_document_id": "doc-1",
+            "document_ir": {
+                "tables": [{
+                    "table_id": "table-1",
+                    "structure_html": html,
+                    "structure_html_hash": structure_hash,
+                }],
+            },
+        }
+        candidates = [
+            {
+                "doc_id": "doc-1", "parse_run_id": "parse-1",
+                "exact_evidence_scope": {"active_parse_run_id": "parse-1"},
+                "structural_ref": {
+                    "unit_kind": "table_row", "table_id": "table-1",
+                    "paired_structure_hash": structure_hash,
+                },
+                "source_identity": {},
+            },
+            {
+                "doc_id": "doc-1", "parse_run_id": "parse-1",
+                "exact_evidence_scope": {"active_parse_run_id": "parse-1"},
+                "structural_ref": {
+                    "unit_kind": "table_row", "table_id": "table-1",
+                    "paired_structure_hash": structure_hash,
+                },
+                "source_identity": {},
+            },
+        ]
+
+        _hydrate_structural_refs(object(), candidates)
+
+        self.assertEqual(candidates[0]["structural_ref"]["structure_raw"], html)
+        self.assertEqual(candidates[1]["structural_ref"]["structure_raw"], html)
+        self.assertEqual(candidates[1]["structural_ref"]["structure_hydration_status"], "exact")
+        load_ir.assert_called_once_with(ANY, "parse-1")
+
+    @patch("app.services.document_retrieval_gateway.load_document_ir_view")
+    def test_structure_hydration_drops_only_the_tampered_structural_hit(self, load_ir) -> None:
+        from app.services.document_retrieval_gateway import _hydrate_structural_refs
+
+        load_ir.return_value = {
+            "source_document_id": "doc-1",
+            "document_ir": {
+                "tables": [{
+                    "table_id": "table-1",
+                    "structure_html": "<table></table>",
+                    "structure_html_hash": "sha256:" + "1" * 64,
+                }],
+            },
+        }
+        candidates = [
+            {
+                "doc_id": "doc-1", "parse_run_id": "parse-1",
+                "structural_ref": {
+                    "unit_kind": "table_row", "table_id": "table-1",
+                    "paired_structure_hash": "sha256:" + "2" * 64,
+                },
+            },
+            {"doc_id": "doc-1", "evidence_text": "普通正文"},
+        ]
+
+        _hydrate_structural_refs(object(), candidates)
+
+        self.assertEqual(candidates, [{"doc_id": "doc-1", "evidence_text": "普通正文"}])
+
+    @patch("app.services.document_retrieval_gateway.fetch_all")
+    @patch("app.services.document_retrieval_gateway.load_document_ir_view")
+    def test_structure_hydration_persisted_graph_rejection_overrides_embedded_acceptance(
+        self, load_ir, fetch_reviews
+    ) -> None:
+        from app.services.document_retrieval_gateway import _hydrate_structural_refs
+
+        mermaid = "flowchart TD\n  n1[开始] --> n2[结束]"
+        structure_hash = "sha256:" + "d" * 64
+        graph_hash = "sha256:" + "b" * 64
+        load_ir.return_value = {
+            "source_document_id": "doc-1",
+            "document_ir": {
+                "figures": [{
+                    "figure_id": "figure-1",
+                    "graph_extraction_status": "structured",
+                    "graph_review_status": "accepted",
+                    "graph_hash": graph_hash,
+                    "structure_review": {
+                        "decision": "accepted",
+                        "graph_hash": graph_hash,
+                        "reviewer_user_id": "admin-1",
+                    },
+                    "structure_mermaid": mermaid,
+                    "structure_mermaid_hash": structure_hash,
+                }],
+            },
+        }
+        fetch_reviews.return_value = [{
+            "review_id": "review-2",
+            "figure_id": "figure-1",
+            "graph_hash": graph_hash,
+            "decision": "rejected",
+            "reviewer_user_id": "admin-2",
+            "reviewed_at": "2026-08-21T00:00:00Z",
+        }]
+        candidates = [{
+            "doc_id": "doc-1",
+            "parse_run_id": "parse-1",
+            "exact_evidence_scope": {"active_parse_run_id": "parse-1"},
+            "structural_ref": {
+                "unit_kind": "figure_edge",
+                "figure_id": "figure-1",
+                "edge_id": "edge-1",
+                "graph_hash": graph_hash,
+                "paired_structure_hash": structure_hash,
+            },
+        }]
+
+        _hydrate_structural_refs(object(), candidates)
+
+        self.assertEqual(candidates, [])
+        fetch_reviews.assert_called_once_with(ANY, ANY, ("parse-1",))
+
+    @patch("app.services.document_retrieval_gateway.fetch_all")
+    @patch("app.services.document_retrieval_gateway.load_document_ir_view")
+    def test_graph_review_scan_failure_drops_graph_but_keeps_prose(
+        self, load_ir, fetch_reviews
+    ) -> None:
+        graph_hash = "sha256:" + "b" * 64
+        structure_hash = "sha256:" + "d" * 64
+        load_ir.return_value = {
+            "source_document_id": "doc-1",
+            "document_ir": {
+                "figures": [{
+                    "figure_id": "figure-1",
+                    "graph_extraction_status": "structured",
+                    "graph_review_status": "accepted",
+                    "graph_hash": graph_hash,
+                    "structure_review": {
+                        "decision": "accepted",
+                        "graph_hash": graph_hash,
+                        "reviewer_user_id": "admin-1",
+                    },
+                    "structure_mermaid": "flowchart TD",
+                    "structure_mermaid_hash": structure_hash,
+                }],
+            },
+        }
+        fetch_reviews.side_effect = RuntimeError("review store unavailable")
+        candidates = [
+            {
+                "doc_id": "doc-1",
+                "parse_run_id": "parse-1",
+                "exact_evidence_scope": {"active_parse_run_id": "parse-1"},
+                "structural_ref": {
+                    "unit_kind": "figure_edge",
+                    "figure_id": "figure-1",
+                    "edge_id": "edge-1",
+                    "graph_hash": graph_hash,
+                    "paired_structure_hash": structure_hash,
+                },
+            },
+            {"doc_id": "doc-1", "evidence_text": "普通正文"},
+        ]
+
+        from app.services.document_retrieval_gateway import _hydrate_structural_refs
+        _hydrate_structural_refs(object(), candidates)
+
+        self.assertEqual(candidates, [{"doc_id": "doc-1", "evidence_text": "普通正文"}])
+
+    def test_deadline_degradation_drops_only_unhydrated_structural_candidates(self) -> None:
+        from app.services.document_retrieval_gateway import _drop_unhydrated_structural_candidates
+
+        candidates = [
+            {"chunk_id": "prose-1", "evidence_text": "普通正文"},
+            {
+                "chunk_id": "table-unverified",
+                "structural_ref": {"unit_kind": "table_row"},
+            },
+            {
+                "chunk_id": "flow-exact",
+                "structural_ref": {
+                    "unit_kind": "figure_edge",
+                    "structure_hydration_status": "exact",
+                    "structure_raw": "flowchart TD",
+                },
+            },
+        ]
+
+        _drop_unhydrated_structural_candidates(candidates)
+
+        self.assertEqual(
+            [candidate["chunk_id"] for candidate in candidates],
+            ["prose-1", "flow-exact"],
         )
 
     def test_active_chunk_predicates_pin_parse_and_projection_as_one_pair(self) -> None:

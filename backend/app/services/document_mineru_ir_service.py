@@ -1761,6 +1761,31 @@ def detect_suspected_table_candidates(
     )
 
 
+STRICT_TABLE_SHAPE_REASONS = frozenset(
+    {"wide_region", "multiline_region", "repeated_numbered_rows", "source_boundary_unresolved"}
+)
+
+
+def strict_table_candidate_source_item_ids(
+    *,
+    document_ir: dict[str, Any],
+    structured_content: dict[str, Any] | None,
+    raw_artifact_hash: str = "",
+) -> set[str]:
+    """High-precision isolation subset; deliberately narrower than UI hints."""
+    return {
+        str(candidate.get("source_item_id") or "")
+        for candidate in detect_suspected_table_candidates(
+            document_ir=document_ir,
+            structured_content=structured_content,
+            raw_artifact_hash=raw_artifact_hash,
+        )
+        if str(candidate.get("source_item_type") or "") == "code"
+        and len(STRICT_TABLE_SHAPE_REASONS.intersection(candidate.get("reason_codes") or [])) >= 2
+        and str(candidate.get("source_item_id") or "")
+    }
+
+
 def _block_locator(page_no: int | None, order_index: Any, bbox: Any) -> str:
     parts = []
     if page_no is not None:

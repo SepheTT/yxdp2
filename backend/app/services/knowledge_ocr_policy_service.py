@@ -13,10 +13,12 @@ from __future__ import annotations
 
 import json
 import logging
+from pathlib import Path
 from typing import Any
 
 from app.core.database import execute, fetch_one, utc_now_iso
 from app.services.document_distillation_scope import canonical_hash
+from app.services.document_mineru_ir_service import SUSPECTED_TABLE_DETECTOR_VERSION
 
 logger = logging.getLogger(__name__)
 
@@ -126,6 +128,80 @@ def _adapter_endpoint_identity() -> dict[str, Any]:
     }
 
 
+def _visual_structure_policy_snapshot() -> dict[str, Any]:
+    """Bind derived visual artifacts and isolation behavior to parse identity."""
+    try:
+        from app.core.config import get_settings
+
+        settings = get_settings()
+        configured_receipt = str(
+            getattr(
+                settings,
+                "knowledge_document_table_candidate_negative_benchmark_receipt",
+                "",
+            )
+            or ""
+        )
+        report_path = str(
+            getattr(
+                settings,
+                "knowledge_document_table_candidate_negative_benchmark_report",
+                "",
+            )
+            or ""
+        ).strip()
+        benchmark_verified = False
+        benchmark_report_hash = ""
+        try:
+            path = Path(report_path).expanduser().resolve() if report_path else None
+            if path is not None and path.is_file() and path.stat().st_size <= 4 * 1024 * 1024:
+                report = json.loads(path.read_text(encoding="utf-8"))
+                evidence = {
+                    key: value
+                    for key, value in report.items()
+                    if key not in {"generated_at", "read_only_guarantees", "activation_receipt"}
+                }
+                computed_receipt = canonical_hash(evidence)
+                negative_regions = list(report.get("negative_regions") or [])
+                minimum = int(report.get("minimum_negative_regions") or 0)
+                benchmark_verified = bool(
+                    report.get("schema_version") == "document_visual_candidate_benchmark/v1"
+                    and report.get("detector_version") == SUSPECTED_TABLE_DETECTOR_VERSION
+                    and minimum >= 50
+                    and len(negative_regions) >= minimum
+                    and int(report.get("strict_false_positive_count") or 0) == 0
+                    and not report.get("strict_false_positive_item_ids")
+                    and bool((report.get("positive_case") or {}).get("strict_recalled"))
+                    and report.get("activation_eligible") is True
+                    and str(report.get("activation_receipt") or "") == computed_receipt
+                    and configured_receipt == computed_receipt
+                )
+                benchmark_report_hash = canonical_hash(report)
+        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            benchmark_verified = False
+            benchmark_report_hash = ""
+        return {
+            "policy": str(getattr(settings, "knowledge_document_visual_policy", "disabled") or "disabled"),
+            "mode": str(getattr(settings, "knowledge_document_visual_mode", "off") or "off"),
+            "table_candidate_isolation_mode": str(
+                getattr(settings, "knowledge_document_table_candidate_isolation_mode", "shadow")
+                or "shadow"
+            ),
+            "table_candidate_negative_benchmark_receipt": configured_receipt,
+            "table_candidate_negative_benchmark_verified": benchmark_verified,
+            "table_candidate_negative_benchmark_report_hash": benchmark_report_hash,
+        }
+    except Exception:  # pragma: no cover - config unavailable
+        return {
+            "policy": "disabled",
+            "mode": "off",
+            "table_candidate_isolation_mode": "shadow",
+            "table_candidate_negative_benchmark_receipt": "",
+            "table_candidate_negative_benchmark_verified": False,
+            "table_candidate_negative_benchmark_report_hash": "",
+        }
+
+
 def resolve_parse_policy(
     conn: Any,
     *,
@@ -177,6 +253,7 @@ def resolve_parse_policy(
             if effective in EXTERNAL_PARSE_STRATEGIES
             else "body_only"
         ),
+        "visual_structure": _visual_structure_policy_snapshot(),
     }
     snapshot["parse_policy_hash"] = canonical_hash(
         {key: value for key, value in snapshot.items() if key != "parse_policy_hash"}

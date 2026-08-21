@@ -121,6 +121,16 @@ class DocumentStructureContractTests(unittest.TestCase):
         self.assertTrue(graph_qa_eligible({**base, "graph_extraction_status": "needs_human_review"}))
         self.assertFalse(graph_qa_eligible({**base, "structure_review": {**base["structure_review"], "graph_hash": "sha256:old"}}))
         self.assertFalse(graph_qa_eligible({**base, "graph_extraction_status": "parse_failed"}))
+        self.assertTrue(graph_qa_eligible({
+            **base,
+            "parse_run_id": "parse-2",
+            "structure_review": {**base["structure_review"], "parse_run_id": "parse-2"},
+        }))
+        self.assertFalse(graph_qa_eligible({
+            **base,
+            "parse_run_id": "parse-2",
+            "structure_review": {**base["structure_review"], "parse_run_id": "parse-1"},
+        }))
 
 
 if __name__ == "__main__":

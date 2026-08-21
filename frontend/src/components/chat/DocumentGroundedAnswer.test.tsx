@@ -195,6 +195,37 @@ async function run() {
     assert.equal(view.queryByText(/block_internal/), null);
   });
 
+  await test("a natural-language flow hit carries its exact Mermaid pair", () => {
+    const structured: Envelope = {
+      messageId: "assistant-structure-1",
+      answer: {
+        answer_status: "possible_distillation_gap",
+        answerability: "direct",
+        answer_text: "异常时进入复查。",
+        evidence_tier: "source_document",
+        knowledge_citations: [],
+        raw_block_matches: [{
+          source_key: "raw_structure_1234567890abcdef",
+          page_no: 9,
+          matched_excerpt: "流程连线：检查结果 -> [异常] -> 复查",
+          structural_ref: {
+            unit_kind: "figure_edge",
+            figure_id: "figure-1",
+            edge_id: "edge-1",
+            paired_structure_kind: "mermaid",
+            paired_structure_hash: "sha256:structure",
+            structure_hydration_status: "exact",
+            structure_raw: "flowchart TD\n  n1 -->|异常| n2",
+          },
+        }],
+      },
+    };
+    const view = render(<DocumentGroundedAnswerCard sessionId="session-1" envelope={structured} />);
+    assert.ok(view.getByText("流程连线证据"));
+    assert.ok(view.getByText("查看结构原文（Mermaid）"));
+    assert.ok(view.getByText(/flowchart TD/));
+  });
+
   await test("an over-broad question asks for clarification instead of displaying a related claim", () => {
     const clarification: Envelope = {
       messageId: "assistant-clarify-1",

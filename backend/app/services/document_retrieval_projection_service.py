@@ -29,6 +29,8 @@ from app.services.document_ingest_contract import (
     retrieval_projection_identity_hash,
     unicode_tokenizer_v1,
 )
+from app.services.document_structure_contract import graph_qa_eligible
+from app.services.document_structure_serialization_service import linearize_figure_edge
 
 MAX_CHUNK_CHARS = 1100
 
@@ -38,6 +40,8 @@ CHUNK_KIND_LIST = "list"
 CHUNK_KIND_TABLE_CAPTION = "table_caption"
 CHUNK_KIND_TABLE_ROW = "table_row"
 CHUNK_KIND_TABLE_FOOTNOTE = "table_footnote"
+CHUNK_KIND_FIGURE_NODE = "figure_node"
+CHUNK_KIND_FIGURE_EDGE = "figure_edge"
 CHUNK_KINDS = frozenset(
     {
         CHUNK_KIND_BODY,
@@ -46,6 +50,8 @@ CHUNK_KINDS = frozenset(
         CHUNK_KIND_TABLE_CAPTION,
         CHUNK_KIND_TABLE_ROW,
         CHUNK_KIND_TABLE_FOOTNOTE,
+        CHUNK_KIND_FIGURE_NODE,
+        CHUNK_KIND_FIGURE_EDGE,
     }
 )
 
@@ -177,6 +183,27 @@ def _row_cell_ids_with_merged_origins(
     return list(dict.fromkeys(ids))
 
 
+def render_figure_node_evidence(node: dict[str, Any]) -> str:
+    text = _compact(node.get("text"))
+    return f"流程节点：{text}" if text else ""
+
+
+def render_figure_edge_evidence(
+    edge: dict[str, Any],
+    nodes_by_id: dict[str, dict[str, Any]],
+) -> str:
+    source = _compact((nodes_by_id.get(str(edge.get("from_node_id") or "")) or {}).get("text"))
+    target = _compact((nodes_by_id.get(str(edge.get("to_node_id") or "")) or {}).get("text"))
+    if not source or not target:
+        return ""
+    condition = _compact(edge.get("condition_label"))
+    return (
+        f"流程连线：{source} -> [{condition}] -> {target}"
+        if condition
+        else f"流程连线：{source} -> {target}"
+    )
+
+
 def render_table_row(
     table: dict[str, Any],
     row: dict[str, Any],
@@ -203,6 +230,39 @@ def render_table_row(
     if footnotes:
         pieces.append("表注：" + "；".join(footnotes))
     return "\n".join(piece for piece in pieces if piece and not piece.endswith("："))
+
+
+def linearize_table_row(
+    table: dict[str, Any],
+    row: dict[str, Any],
+    cells_by_id: dict[str, dict[str, Any]],
+) -> str:
+    """Build one embedding-friendly fact sentence without HTML syntax."""
+    caption = "；".join(_compact(value) for value in table.get("caption") or [] if _compact(value))
+    row_cells: list[tuple[str, str]] = []
+    for cell_id in _row_cell_ids_with_merged_origins(table, row):
+        cell = cells_by_id.get(str(cell_id))
+        if not cell:
+            continue
+        value = _compact(cell.get("text"))
+        if not value:
+            continue
+        headers = [text for text in map(_header_label, cell.get("header_path_json") or []) if text]
+        label = " > ".join(dict.fromkeys(headers))
+        row_cells.append((label, value))
+    if not row_cells:
+        return ""
+    row_label = row_cells[0][1]
+    facts = []
+    for label, value in row_cells[1:]:
+        facts.append(f"“{label}”为“{value}”" if label and label != value else f"值为“{value}”")
+    if not facts:
+        label, value = row_cells[0]
+        facts.append(f"“{label}”为“{value}”" if label and label != value else f"内容为“{value}”")
+        row_label = ""
+    prefix = f"在“{caption}”中，" if caption else "在该表格中，"
+    subject = f"对于“{row_label}”，" if row_label else ""
+    return prefix + subject + "；".join(facts) + "。"
 
 
 def _anchor_for_row(table: dict[str, Any], row: dict[str, Any]) -> int | None:
@@ -316,6 +376,17 @@ def build_document_retrieval_projection(
                     "unit_id": block_id,
                     "page_no": _int_or_none(block.get("page_no")),
                     "reason": f"projection_policy_visual_structure_excluded:{block_kind}",
+                }
+            )
+            continue
+        explicit_exclusion = str(block.get("retrieval_exclusion_reason") or "").strip()
+        if explicit_exclusion:
+            excluded.append(
+                {
+                    "unit_kind": "block",
+                    "unit_id": block_id,
+                    "page_no": _int_or_none(block.get("page_no")),
+                    "reason": explicit_exclusion,
                 }
             )
             continue
@@ -1122,6 +1193,11 @@ def build_document_retrieval_projection_v3(
             coverage[("block", block_id)]["reason"] = f"projection_policy_visual_structure_excluded:{block_kind}"
             excluded.append(dict(coverage[("block", block_id)]))
             continue
+        explicit_exclusion = str(block.get("retrieval_exclusion_reason") or "").strip()
+        if explicit_exclusion:
+            coverage[("block", block_id)]["reason"] = explicit_exclusion
+            excluded.append(dict(coverage[("block", block_id)]))
+            continue
         if (
             _requires_verified_source_boundary(block)
             and str(block.get("source_boundary_status") or "") != "verified"
@@ -1209,6 +1285,9 @@ def build_document_retrieval_projection_v3(
                     "table_id": table_id,
                     "caption_index": caption_index,
                     "serialized_evidence_kind": "table_caption/v1",
+                    "retrieval_representation": "natural_language_source",
+                    "paired_structure_kind": "html",
+                    "paired_structure_hash": table.get("structure_html_hash"),
                     "page_no": _int_or_none(table.get("page_no")),
                     "page_order_index": _int_or_none(table.get("page_order_index")),
                 },
@@ -1231,6 +1310,7 @@ def build_document_retrieval_projection_v3(
                 continue
             table_unit_cursor += 1
             evidence = render_table_row(table, row, cells_by_id)
+            linearization = linearize_table_row(table, row, cells_by_id)
             unit_id = _v3_source_unit_id("table_row", table_id, row_id)
             row_segments: list[dict[str, Any]] = [
                 {
@@ -1295,12 +1375,16 @@ def build_document_retrieval_projection_v3(
                     "row_index": _int_or_none(row.get("row_index")),
                     "cell_ids": serialized_cell_ids,
                     "serialized_evidence_kind": "table_row/v1",
+                    "retrieval_representation": "natural_language_linearization",
+                    "paired_structure_kind": "html",
+                    "paired_structure_hash": table.get("structure_html_hash"),
+                    "linearization_hash": chunk_text_hash(linearization) if linearization else "",
                     "page_no": _int_or_none(row.get("page_no") or table.get("page_no")),
                     "page_order_index": _anchor_for_row(table, row),
                     "bbox": table.get("bbox"),
                 },
                 annotation=annotation,
-                search_extra=(f"表格结构状态：{structure_status}",),
+                search_extra=(f"表格结构状态：{structure_status}", linearization),
                 evidence_segments=row_segments,
             )
         for footnote_index, footnote in enumerate(table.get("footnote") or [], start=1):
@@ -1324,6 +1408,9 @@ def build_document_retrieval_projection_v3(
                     "table_id": table_id,
                     "footnote_index": footnote_index,
                     "serialized_evidence_kind": "table_footnote/v1",
+                    "retrieval_representation": "natural_language_source",
+                    "paired_structure_kind": "html",
+                    "paired_structure_hash": table.get("structure_html_hash"),
                     "page_no": _int_or_none(page_numbers[-1] if page_numbers else table.get("page_no")),
                     "page_order_index": _int_or_none(table.get("page_order_index")),
                 },
@@ -1336,6 +1423,133 @@ def build_document_retrieval_projection_v3(
         if len(staged) == emitted_before:
             coverage[("table", table_id)]["reason"] = "no_retrievable_table_content"
             excluded.append(dict(coverage[("table", table_id)]))
+
+    all_figure_nodes = [
+        value for value in document_ir.get("figure_nodes") or [] if isinstance(value, dict)
+    ]
+    all_figure_edges = [
+        value for value in document_ir.get("figure_edges") or [] if isinstance(value, dict)
+    ]
+    for figure in document_ir.get("figures") or []:
+        if not isinstance(figure, dict):
+            continue
+        figure_id = str(figure.get("figure_id") or "").strip()
+        if not figure_id:
+            continue
+        figure_source_unit_id = _v3_source_unit_id("figure", figure_id)
+        _begin_coverage("figure", figure_id, figure_source_unit_id)
+        if not graph_qa_eligible(figure):
+            coverage[("figure", figure_id)]["reason"] = "figure_graph_review_required"
+            excluded.append(dict(coverage[("figure", figure_id)]))
+            continue
+        nodes = [
+            value
+            for value in all_figure_nodes
+            if str(value.get("figure_id") or "") == figure_id
+        ]
+        edges = [
+            value
+            for value in all_figure_edges
+            if str(value.get("figure_id") or "") == figure_id
+        ]
+        nodes_by_id = {
+            str(value.get("node_id") or ""): value
+            for value in nodes
+            if str(value.get("node_id") or "")
+        }
+        edge_linearization = {
+            str(edge.get("edge_id") or ""): linearize_figure_edge(figure, nodes, edge)
+            for edge in edges
+            if str(edge.get("edge_id") or "")
+        }
+        source_sort_index = 0
+        for node in nodes:
+            node_id = str(node.get("node_id") or "").strip()
+            evidence = render_figure_node_evidence(node)
+            if not node_id or not evidence:
+                continue
+            source_sort_index += 1
+            _emit_windows(
+                chunk_kind=CHUNK_KIND_FIGURE_NODE,
+                unit_kind="figure",
+                unit_id=figure_id,
+                source_unit_id=_v3_source_unit_id("figure_node", figure_id, node_id),
+                page_no=figure.get("page_no"),
+                page_order_index=figure.get("page_order_index"),
+                paragraph_prefix=f"figure:{figure_id}:node:{node_id}",
+                source_sort_index=source_sort_index,
+                evidence_source=evidence,
+                source_ref={
+                    "unit_kind": "figure_node",
+                    "figure_id": figure_id,
+                    "node_id": node_id,
+                    "serialized_evidence_kind": "figure_node/v1",
+                    "retrieval_representation": "natural_language_linearization",
+                    "paired_structure_kind": "mermaid",
+                    "paired_structure_hash": figure.get("structure_mermaid_hash"),
+                    "graph_hash": figure.get("graph_hash"),
+                    "asset_hash": figure.get("asset_hash"),
+                    "page_no": _int_or_none(figure.get("page_no")),
+                    "page_order_index": _int_or_none(figure.get("page_order_index")),
+                    "bbox": figure.get("bbox"),
+                    "crop_transform": figure.get("crop_transform"),
+                },
+                annotation=None,
+                search_extra=(f"流程图节点：{_compact(node.get('text'))}",),
+                evidence_segments=[
+                    {"kind": "figure_node", "node_id": node_id, "text_hash": chunk_text_hash(str(node.get("text") or ""))}
+                ],
+            )
+        for edge in edges:
+            edge_id = str(edge.get("edge_id") or "").strip()
+            evidence = render_figure_edge_evidence(edge, nodes_by_id)
+            if not edge_id or not evidence:
+                continue
+            source_sort_index += 1
+            linearization = edge_linearization.get(edge_id, "")
+            _emit_windows(
+                chunk_kind=CHUNK_KIND_FIGURE_EDGE,
+                unit_kind="figure",
+                unit_id=figure_id,
+                source_unit_id=_v3_source_unit_id("figure_edge", figure_id, edge_id),
+                page_no=figure.get("page_no"),
+                page_order_index=figure.get("page_order_index"),
+                paragraph_prefix=f"figure:{figure_id}:edge:{edge_id}",
+                source_sort_index=source_sort_index,
+                evidence_source=evidence,
+                source_ref={
+                    "unit_kind": "figure_edge",
+                    "figure_id": figure_id,
+                    "edge_id": edge_id,
+                    "from_node_id": edge.get("from_node_id"),
+                    "to_node_id": edge.get("to_node_id"),
+                    "serialized_evidence_kind": "figure_edge/v1",
+                    "retrieval_representation": "natural_language_linearization",
+                    "paired_structure_kind": "mermaid",
+                    "paired_structure_hash": figure.get("structure_mermaid_hash"),
+                    "graph_hash": figure.get("graph_hash"),
+                    "asset_hash": figure.get("asset_hash"),
+                    "linearization_hash": chunk_text_hash(linearization) if linearization else "",
+                    "page_no": _int_or_none(figure.get("page_no")),
+                    "page_order_index": _int_or_none(figure.get("page_order_index")),
+                    "bbox": figure.get("bbox"),
+                    "crop_transform": figure.get("crop_transform"),
+                },
+                annotation=None,
+                search_extra=(linearization,),
+                evidence_segments=[
+                    {
+                        "kind": "figure_edge",
+                        "edge_id": edge_id,
+                        "from_node_id": edge.get("from_node_id"),
+                        "to_node_id": edge.get("to_node_id"),
+                        "condition_hash": chunk_text_hash(str(edge.get("condition_label") or "")),
+                    }
+                ],
+            )
+        if coverage[("figure", figure_id)]["status"] != "returned":
+            coverage[("figure", figure_id)]["reason"] = "no_retrievable_figure_content"
+            excluded.append(dict(coverage[("figure", figure_id)]))
 
     ordered = sorted(
         staged,
@@ -1445,6 +1659,43 @@ def rebuild_v3_evidence_text(document_ir: dict[str, Any], chunk: dict[str, Any])
         if not block:
             raise ProjectionV3Error("evidence_source_unit_missing")
         serialized = str(block.get("text") or "")
+    elif unit_kind in {"figure_node", "figure_edge"}:
+        figure_id = str(ref.get("figure_id") or "")
+        figure = next(
+            (
+                value
+                for value in document_ir.get("figures") or []
+                if str(value.get("figure_id") or "") == figure_id
+            ),
+            None,
+        )
+        if not figure or not graph_qa_eligible(figure):
+            raise ProjectionV3Error("evidence_source_unit_missing")
+        nodes_by_id = {
+            str(value.get("node_id") or ""): value
+            for value in document_ir.get("figure_nodes") or []
+            if str(value.get("figure_id") or "") == figure_id
+            and str(value.get("node_id") or "")
+        }
+        if unit_kind == "figure_node":
+            node = nodes_by_id.get(str(ref.get("node_id") or ""))
+            if not node:
+                raise ProjectionV3Error("evidence_source_unit_missing")
+            serialized = render_figure_node_evidence(node)
+        else:
+            edge_id = str(ref.get("edge_id") or "")
+            edge = next(
+                (
+                    value
+                    for value in document_ir.get("figure_edges") or []
+                    if str(value.get("figure_id") or "") == figure_id
+                    and str(value.get("edge_id") or "") == edge_id
+                ),
+                None,
+            )
+            if not edge:
+                raise ProjectionV3Error("evidence_source_unit_missing")
+            serialized = render_figure_edge_evidence(edge, nodes_by_id)
     else:
         table_id = str(ref.get("table_id") or "")
         table = next(

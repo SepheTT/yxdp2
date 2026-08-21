@@ -12,10 +12,16 @@ if str(_BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(_BACKEND_DIR))
 
 
-def _settings(*, policy: str = "local_trusted", mode: str = "shadow") -> SimpleNamespace:
+def _settings(
+    *,
+    policy: str = "local_trusted",
+    mode: str = "shadow",
+    isolation_mode: str = "shadow",
+) -> SimpleNamespace:
     return SimpleNamespace(
         knowledge_document_visual_policy=policy,
         knowledge_document_visual_mode=mode,
+        knowledge_document_table_candidate_isolation_mode=isolation_mode,
     )
 
 
@@ -111,6 +117,18 @@ class _FakeVisionClient:
 
 
 class TestDocumentVisualStructureService(unittest.TestCase):
+    def test_edge_segment_endpoints_are_canonicalized_to_bbox(self) -> None:
+        from app.services.document_visual_structure_service import VisualEdgeCandidate
+
+        vertical = VisualEdgeCandidate.model_validate(
+            {"from_node_key": "n1", "to_node_key": "n2", "source_bbox": [550, 68, 550, 74]}
+        )
+        reversed_x = VisualEdgeCandidate.model_validate(
+            {"from_node_key": "n1", "to_node_key": "n2", "source_bbox": [400, 146, 350, 206]}
+        )
+        self.assertEqual(vertical.source_bbox, [550.0, 68.0, 551.0, 74.0])
+        self.assertEqual(reversed_x.source_bbox, [350.0, 146.0, 400.0, 206.0])
+
     def test_coordinate_bounds_are_in_model_schema_and_runtime_validation(self) -> None:
         from pydantic import ValidationError
 
@@ -163,6 +181,7 @@ class TestDocumentVisualStructureService(unittest.TestCase):
                 )
 
     def test_valid_graph_has_stable_ids_but_is_not_qa_eligible_before_review(self) -> None:
+        from app.services.document_structure_contract import validate_figure_graph
         from app.services.document_visual_structure_service import extract_figure_graph
 
         client = _FakeVisionClient(_candidate())
@@ -197,6 +216,57 @@ class TestDocumentVisualStructureService(unittest.TestCase):
         self.assertEqual([node["node_id"] for node in first_nodes], [node["node_id"] for node in second[1]])
         self.assertEqual([edge["edge_id"] for edge in first_edges], [edge["edge_id"] for edge in second[2]])
         self.assertEqual(client.calls[0]["resolved"].capability, "vision")
+        self.assertEqual(
+            first_patch["graph_hash"],
+            validate_figure_graph({**_figure(), **first_patch}, first_nodes, first_edges)["graph_hash"],
+        )
+
+    def test_duplicate_model_edges_fail_before_projection_identity_collision(self) -> None:
+        from app.services.document_visual_structure_service import VisualStructureError, extract_figure_graph
+
+        candidate = _candidate()
+        candidate["edges"].append(dict(candidate["edges"][1]))
+        with patch(
+            "app.services.document_visual_structure_service.resolve_provider_for_exact_task_route",
+            return_value=_resolved(),
+        ):
+            with self.assertRaisesRegex(VisualStructureError, "visual_graph_validation_failed"):
+                extract_figure_graph(
+                    object(),
+                    figure=_figure(),
+                    image_bytes=b"png",
+                    source_document_id="doc-1",
+                    parse_run_id="run-1",
+                    settings=_settings(),
+                    client=_FakeVisionClient(candidate),
+                )
+
+    def test_branching_node_promotion_is_in_persisted_graph_hash(self) -> None:
+        from app.services.document_structure_contract import validate_figure_graph
+        from app.services.document_visual_structure_service import extract_figure_graph
+
+        candidate = _candidate()
+        candidate["nodes"][1]["node_kind"] = "process"
+        with patch(
+            "app.services.document_visual_structure_service.resolve_provider_for_exact_task_route",
+            return_value=_resolved(),
+        ):
+            graph, nodes, edges = extract_figure_graph(
+                object(),
+                figure=_figure(),
+                image_bytes=b"png",
+                source_document_id="doc-1",
+                parse_run_id="run-1",
+                settings=_settings(),
+                client=_FakeVisionClient(candidate),
+            )
+
+        promoted = next(node for node in nodes if node["text"] == "是否异常")
+        self.assertEqual("decision", promoted["node_kind"])
+        self.assertEqual(
+            graph["graph_hash"],
+            validate_figure_graph({**_figure(), **graph}, nodes, edges)["graph_hash"],
+        )
 
     def test_missing_decision_branch_label_requires_review(self) -> None:
         from app.services.document_visual_structure_service import extract_figure_graph
@@ -217,6 +287,94 @@ class TestDocumentVisualStructureService(unittest.TestCase):
         self.assertEqual(graph["graph_extraction_status"], "needs_human_review")
         self.assertIn("decision_branch_label_missing", graph["ambiguities"])
         self.assertFalse(graph["qa_eligible"])
+
+    def test_auto_promoted_decision_with_missing_label_requires_review(self) -> None:
+        from app.services.document_visual_structure_service import extract_figure_graph
+
+        candidate = _candidate(ambiguous=True)
+        candidate["nodes"][1]["node_kind"] = "process"
+        with patch(
+            "app.services.document_visual_structure_service.resolve_provider_for_exact_task_route",
+            return_value=_resolved(),
+        ):
+            graph, nodes, _ = extract_figure_graph(
+                object(),
+                figure=_figure(),
+                image_bytes=b"png",
+                source_document_id="doc-1",
+                parse_run_id="run-1",
+                settings=_settings(),
+                client=_FakeVisionClient(candidate),
+            )
+        self.assertEqual("decision", nodes[1]["node_kind"])
+        self.assertEqual("needs_human_review", graph["graph_extraction_status"])
+        self.assertIn("decision_branch_label_missing", graph["ambiguities"])
+
+    def test_active_table_candidate_identity_uses_final_ir_hash(self) -> None:
+        from app.services.document_visual_structure_service import prepare_document_ir_visual_structures
+
+        document_ir = {
+            "parse_run_id": "run-1",
+            "figures": [],
+            "figure_nodes": [],
+            "figure_edges": [],
+            "metrics": {},
+            "ir_hash": "base",
+        }
+
+        def promote(_conn, **kwargs):
+            kwargs["document_ir"]["ir_hash"] = "final"
+            return kwargs["document_ir"]
+
+        with (
+            patch(
+                "app.services.document_visual_structure_service._extract_visual_structures_into_ir",
+                side_effect=promote,
+            ),
+            patch(
+                "app.services.document_visual_structure_service._table_shadow_candidates",
+                return_value=[{"source_item_id": "item-1", "candidate_hash": "final-candidate"}],
+            ) as table_candidates,
+        ):
+            active_ir, artifact = prepare_document_ir_visual_structures(
+                object(),
+                source_path=Path("source.pdf"),
+                source_document_id="doc-1",
+                document_ir=document_ir,
+                settings=_settings(mode="active"),
+            )
+
+        self.assertEqual("final", active_ir["ir_hash"])
+        self.assertEqual("final", table_candidates.call_args.kwargs["document_ir"]["ir_hash"])
+        self.assertEqual("final-candidate", artifact["table_candidates"][0]["candidate_hash"])
+
+    def test_table_candidate_extraction_can_be_turned_off_independently(self) -> None:
+        from app.services.document_visual_structure_service import prepare_document_ir_visual_structures
+
+        document_ir = {
+            "parse_run_id": "run-1",
+            "figures": [],
+            "figure_nodes": [],
+            "figure_edges": [],
+            "metrics": {},
+            "ir_hash": "base",
+        }
+        with (
+            patch("app.services.document_visual_structure_service._table_shadow_candidates") as table_candidates,
+            patch(
+                "app.services.document_visual_structure_service._extract_visual_structures_into_ir",
+                return_value={**document_ir},
+            ),
+        ):
+            _, artifact = prepare_document_ir_visual_structures(
+                object(),
+                source_path=Path("source.pdf"),
+                source_document_id="doc-1",
+                document_ir=document_ir,
+                settings=_settings(mode="shadow", isolation_mode="off"),
+            )
+        table_candidates.assert_not_called()
+        self.assertEqual([], artifact["table_candidates"])
 
     def test_crop_edge_contact_preserves_graph_but_requires_review(self) -> None:
         from app.services.document_visual_structure_service import extract_figure_graph
@@ -360,6 +518,88 @@ class TestDocumentVisualStructureService(unittest.TestCase):
         self.assertEqual(shadow["base_document_ir_hash"], "base")
         self.assertEqual(shadow["figures"][0]["graph_extraction_status"], "structured")
         self.assertTrue(str(shadow["artifact_hash"]))
+
+    def test_table_candidate_is_transcribed_only_into_shadow_artifact(self) -> None:
+        from app.services.document_visual_structure_service import prepare_document_ir_visual_structures
+
+        document_ir = {
+            "parse_run_id": "run-1",
+            "figures": [],
+            "figure_nodes": [],
+            "figure_edges": [],
+            "metrics": {},
+            "ir_hash": "base",
+        }
+        detected = {
+            "source_item_id": "item-1",
+            "candidate_hash": "candidate-hash",
+            "page_no": 2,
+            "bbox": [100, 200, 900, 700],
+            "bbox_space": "mineru_normalized_1000",
+            "text": "指标\n≥11.1 mmol/L",
+        }
+        visual = {
+            "contract_version": "document_visual_table/v1",
+            "structure_kind": "table",
+            "caption": [],
+            "row_count": 2,
+            "column_count": 2,
+            "cells": [],
+            "footnotes": [],
+            "key_tokens": [],
+            "needs_human_review": True,
+            "ambiguities": [],
+        }
+        with (
+            patch(
+                "app.services.document_visual_structure_service.detect_suspected_table_candidates",
+                return_value=[detected],
+            ),
+            patch(
+                "app.services.document_visual_structure_service.resolve_provider_for_exact_task_route",
+                return_value=_resolved(),
+            ),
+            patch(
+                "app.services.document_visual_structure_service.render_pdf_bbox_crop",
+                return_value=(b"png", "sha256:asset"),
+            ),
+            patch(
+                "app.services.document_visual_structure_service.extract_visual_table",
+                return_value=(visual, {"validation": {"valid": True, "key_tokens": [">=", "11.1", "mmol/l"]}}),
+            ),
+        ):
+            active_ir, shadow = prepare_document_ir_visual_structures(
+                object(),
+                source_path=Path("source.pdf"),
+                source_document_id="doc-1",
+                document_ir=document_ir,
+                raw_ocr_payload={"schema_version": "mineru_structured/v1"},
+                settings=_settings(mode="shadow"),
+            )
+
+        self.assertIs(active_ir, document_ir)
+        self.assertNotIn("tables", active_ir)
+        assert shadow is not None
+        suggestion = shadow["table_candidates"][0]
+        self.assertEqual(suggestion["status"], "review_required")
+        self.assertEqual(suggestion["visual_crop_bbox"], [84.0, 120.0, 916.0, 820.0])
+        self.assertEqual(suggestion["candidate"], visual)
+
+    def test_source_text_omission_forces_table_review(self) -> None:
+        from app.services.document_visual_structure_service import _table_source_alignment
+
+        alignment = _table_source_alignment(
+            "或服用抗凝或抗血小板药物",
+            {
+                "caption": [],
+                "cells": [{"text": "或服用抗凝或"}],
+                "footnotes": [],
+            },
+            {"key_tokens": []},
+        )
+
+        self.assertEqual(alignment["text_status"], "review_required")
+        self.assertIn("抗", alignment["missing_source_text_tokens"])
 
 
 if __name__ == "__main__":

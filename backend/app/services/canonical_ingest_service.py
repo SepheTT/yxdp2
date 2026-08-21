@@ -187,6 +187,7 @@ def _build_ir_bundle(
     parse_plan: dict[str, Any],
     parse_policy_snapshot: dict[str, Any],
     created_by: str,
+    visual_progress_callback: Any = None,
 ) -> dict[str, Any]:
     from app.services import document_distillation_ir_service as ir_engine
     from app.services import document_distillation_scope as scope_engine
@@ -220,6 +221,8 @@ def _build_ir_bundle(
         source_path=source_path,
         source_document_id=str(document["doc_id"]),
         document_ir=document_ir,
+        raw_ocr_payload=(getattr(parsed, "metadata", None) or {}).get("structured_content"),
+        progress_callback=visual_progress_callback,
     )
     coverage_ledger = build_source_coverage_ledger(document_ir)
     structural_packet, structure_map = scope_engine.build_structure_artifacts(
@@ -3307,6 +3310,7 @@ def _resolve_parse_run(
         parse_plan=plan,
         parse_policy_snapshot=resolved_policy["snapshot"],
         created_by=str(claimed.get("created_by") or "system"),
+        visual_progress_callback=heartbeat.check,
     )
     persisted = ir_repo.persist_document_ir(
         source_document_id=doc_id,

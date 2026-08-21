@@ -1163,6 +1163,92 @@ class DocumentStructuralQaAdapterTests(unittest.TestCase):
 
     @patch("app.services.document_structural_qa_adapter.fetch_all")
     @patch("app.services.document_structural_qa_adapter.load_document_ir")
+    def test_manual_repair_embedded_receipt_enables_flow_without_separate_review_row(self, load_ir, fetch_reviews) -> None:
+        ir = _flow_ir()
+        graph_hash = ir["figures"][0]["graph_hash"]
+        ir["figures"][0]["structure_review"] = {
+            "review_id": "repair-1",
+            "graph_hash": graph_hash,
+            "decision": "accepted",
+            "reviewer_user_id": "admin-1",
+            "reviewed_at": "2026-08-21T00:00:00Z",
+        }
+        load_ir.return_value = _loaded(ir)
+        fetch_reviews.return_value = []
+
+        result = resolve_structural_question(object(), self.context, "流程图中量表评估下一步是什么？")
+
+        self.assertEqual("answered", result["answer_status"])
+
+    @patch("app.services.document_structural_qa_adapter.fetch_all")
+    @patch("app.services.document_structural_qa_adapter.load_document_ir")
+    def test_persisted_rejection_overrides_manual_repair_embedded_receipt(self, load_ir, fetch_reviews) -> None:
+        ir = _flow_ir()
+        graph_hash = ir["figures"][0]["graph_hash"]
+        ir["figures"][0]["structure_review"] = {
+            "review_id": "repair-1",
+            "graph_hash": graph_hash,
+            "decision": "accepted",
+            "reviewer_user_id": "admin-1",
+            "reviewed_at": "2026-08-21T00:00:00Z",
+        }
+        load_ir.return_value = _loaded(ir)
+        fetch_reviews.return_value = [{
+            "review_id": "review-reject", "figure_id": "fig-1", "graph_hash": graph_hash,
+            "decision": "rejected", "reviewer_user_id": "admin-2", "reviewed_at": "2026-08-21T01:00:00Z",
+        }]
+
+        result = resolve_structural_question(object(), self.context, "流程图中量表评估下一步是什么？")
+
+        self.assertEqual("figure_structure_unavailable", result["missing_information"])
+
+    @patch("app.services.document_structural_qa_adapter.fetch_all")
+    @patch("app.services.document_structural_qa_adapter.load_document_ir")
+    def test_review_query_failure_never_falls_back_to_embedded_acceptance(self, load_ir, fetch_reviews) -> None:
+        ir = _flow_ir()
+        graph_hash = ir["figures"][0]["graph_hash"]
+        ir["figures"][0]["structure_review"] = {
+            "review_id": "repair-1",
+            "graph_hash": graph_hash,
+            "decision": "accepted",
+            "reviewer_user_id": "admin-1",
+            "reviewed_at": "2026-08-21T00:00:00Z",
+        }
+        load_ir.return_value = _loaded(ir)
+        fetch_reviews.side_effect = RuntimeError("review store unavailable")
+
+        result = resolve_structural_question(object(), self.context, "流程图中量表评估下一步是什么？")
+
+        self.assertEqual("figure_review_state_unavailable", result["missing_information"])
+
+    @patch("app.services.document_structural_qa_adapter.fetch_all")
+    @patch("app.services.document_structural_qa_adapter.load_document_ir")
+    def test_embedded_repair_acceptance_cannot_cross_into_a_new_parse_run(self, load_ir, fetch_reviews) -> None:
+        ir = _flow_ir()
+        graph_hash = ir["figures"][0]["graph_hash"]
+        ir["parse_run_id"] = "parse-2"
+        ir["figures"][0]["parse_run_id"] = "parse-2"
+        ir["figures"][0]["structure_review"] = {
+            "review_id": "repair-1",
+            "graph_hash": graph_hash,
+            "decision": "accepted",
+            "reviewer_user_id": "admin-1",
+            "reviewed_at": "2026-08-21T00:00:00Z",
+            "parse_run_id": "parse-1",
+        }
+        load_ir.return_value = _loaded(ir)
+        fetch_reviews.return_value = []
+
+        result = resolve_structural_question(
+            object(),
+            {**self.context, "parse_run_id": "parse-2"},
+            "流程图中量表评估下一步是什么？",
+        )
+
+        self.assertEqual("figure_structure_unavailable", result["missing_information"])
+
+    @patch("app.services.document_structural_qa_adapter.fetch_all")
+    @patch("app.services.document_structural_qa_adapter.load_document_ir")
     def test_accepted_needs_review_graph_executes_only_after_exact_review(self, load_ir, fetch_reviews) -> None:
         ir = _flow_ir()
         ir["figures"][0]["graph_extraction_status"] = "needs_human_review"

@@ -17,8 +17,10 @@ from app.services.document_structure_repair_service import (
     build_repaired_ir_bundle,
     create_table_structure_repair,
     get_structure_repair,
+    normalize_figure_graph_repair_payload,
     normalize_table_repair_payload,
 )
+from app.services.document_structure_contract import validate_figure_graph
 
 
 def _base_ir() -> tuple[dict, dict, dict]:
@@ -96,6 +98,138 @@ def _base_ir() -> tuple[dict, dict, dict]:
 
 
 class DocumentStructureRepairServiceTests(unittest.TestCase):
+    def test_figure_graph_repair_requires_labeled_decision_branches(self):
+        payload = {
+            "nodes": [
+                {"node_id": "n1", "node_kind": "start", "text": "开始"},
+                {"node_id": "n2", "node_kind": "process", "text": "是否异常"},
+                {"node_id": "n3", "node_kind": "terminal", "text": "处理"},
+                {"node_id": "n4", "node_kind": "terminal", "text": "观察"},
+            ],
+            "edges": [
+                {"edge_id": "e1", "from_node_id": "n1", "to_node_id": "n2"},
+                {"edge_id": "e2", "from_node_id": "n2", "to_node_id": "n3", "condition_label": ""},
+                {"edge_id": "e3", "from_node_id": "n2", "to_node_id": "n4", "condition_label": "否"},
+            ],
+        }
+        with self.assertRaisesRegex(DocumentStructureRepairError, "figure_graph_decision_condition_required"):
+            normalize_figure_graph_repair_payload(payload, figure_id="fig-1")
+        payload["edges"][1]["condition_label"] = "是"
+        normalized = normalize_figure_graph_repair_payload(payload, figure_id="fig-1")
+        self.assertEqual("decision", normalized["nodes"][1]["node_kind"])
+        self.assertTrue(str(normalized["graph_hash"]).startswith("sha256:"))
+
+    def test_build_figure_graph_repair_creates_accepted_new_ir(self):
+        base_ir, raw, _ = _base_ir()
+        figure = {
+            "figure_id": "fig-1",
+            "page_no": 4,
+            "bbox": [100, 100, 900, 900],
+            "bbox_space": "mineru_normalized_1000",
+            "asset_hash": "sha256:asset",
+            "graph_extraction_status": "needs_human_review",
+            "graph_review_status": "unreviewed",
+            "graph_hash": "",
+        }
+        nodes = [
+            {"figure_id": "fig-1", "node_id": "n1", "node_kind": "start", "text": "开始"},
+            {"figure_id": "fig-1", "node_id": "n2", "node_kind": "process", "text": "旧处理"},
+            {"figure_id": "fig-1", "node_id": "n3", "node_kind": "terminal", "text": "结束"},
+        ]
+        edges = [
+            {"figure_id": "fig-1", "edge_id": "e1", "from_node_id": "n1", "to_node_id": "n2", "condition_label": ""},
+            {"figure_id": "fig-1", "edge_id": "e2", "from_node_id": "n2", "to_node_id": "n3", "condition_label": ""},
+        ]
+        figure["graph_hash"] = validate_figure_graph(figure, nodes, edges)["graph_hash"]
+        base_ir.update({"figures": [figure], "figure_nodes": nodes, "figure_edges": edges})
+        ir_service.rebuild_document_ir_derived_fields(base_ir)
+        normalized = normalize_figure_graph_repair_payload(
+            {
+                "nodes": [
+                    {"node_id": "n1", "node_kind": "start", "text": "开始"},
+                    {"node_id": "n2", "node_kind": "process", "text": "正确处理"},
+                    {"node_id": "n3", "node_kind": "terminal", "text": "结束"},
+                ],
+                "edges": edges,
+            },
+            figure_id="fig-1",
+        )
+        repair = {
+            "repair_id": "repair-figure",
+            "repair_kind": "figure_graph",
+            "repair_hash": "sha256:repair-figure",
+            "created_by": "admin-1",
+            "created_at": "2026-08-21T00:00:00Z",
+            "source_document_id": "doc-1",
+            "source_file_id": "file-1",
+            "source_file_sha256": "sha-source",
+            "base_parse_run_id": "parse-base",
+            "base_document_ir_hash": base_ir["ir_hash"],
+            "raw_artifact_hash": "sha256:raw",
+            "source_item_id": "fig-1",
+            "candidate_hash": figure["graph_hash"],
+            "source_blocks_json": "[]",
+            "repair_payload_json": dumps_json(normalized),
+            "source_span_receipts_json": "[]",
+        }
+        loaded = {
+            "document_ir": base_ir,
+            "raw_ocr_payload": raw,
+            "raw_artifact_hash": "sha256:raw",
+            "manifest": {"parse_run_id": "parse-base"},
+            "source_packet": {"blocks": []},
+            "visual_structure_shadow": {"stale": True},
+        }
+        with (
+            patch("app.services.document_structure_repair_service.fetch_one", return_value=repair),
+            patch("app.services.document_structure_repair_service.load_document_ir", return_value=loaded),
+        ):
+            bundle = build_repaired_ir_bundle(
+                MagicMock(),
+                repair_id="repair-figure",
+                document={
+                    "doc_id": "doc-1",
+                    "source_file_id": "file-1",
+                    "file_sha256": "sha-source",
+                    "active_parse_run_id": "parse-base",
+                },
+                new_parse_run_id="parse-figure-repaired",
+            )
+        repaired_figure = bundle["document_ir"]["figures"][0]
+        self.assertEqual("accepted", repaired_figure["graph_review_status"])
+        self.assertTrue(repaired_figure["qa_eligible"])
+        self.assertEqual("parse-figure-repaired", repaired_figure["parse_run_id"])
+        self.assertEqual(
+            "parse-figure-repaired",
+            repaired_figure["structure_review"]["parse_run_id"],
+        )
+        self.assertIn("正确处理", repaired_figure["structure_mermaid"])
+        self.assertTrue(bundle["visual_structure_shadow"]["serving_disabled"])
+        self.assertEqual(
+            "repair-figure",
+            bundle["visual_structure_shadow"]["superseded_by_repair_id"],
+        )
+
+    def test_exact_alignment_key_normalizes_common_latex_without_losing_operators(self):
+        from app.services.document_structure_repair_service import _exact_alignment_key
+
+        self.assertEqual(
+            _exact_alignment_key(r"$\geq 7.0\,\mathrm{mmol/L}$"),
+            "≥7.0mmol/L",
+        )
+        self.assertNotEqual(_exact_alignment_key(r"$\geq 7.0$"), _exact_alignment_key("7.0"))
+
+    def test_strict_candidate_gate_is_narrower_than_the_review_detector(self) -> None:
+        ir, raw, _candidate = _base_ir()
+
+        selected = mineru_ir.strict_table_candidate_source_item_ids(
+            document_ir=ir,
+            structured_content=raw,
+            raw_artifact_hash="sha256:raw",
+        )
+
+        self.assertEqual(selected, {"mineru_p4_i22"})
+
     def test_source_receipts_keep_success_shape_and_report_failure_location(self) -> None:
         import fitz
 
@@ -133,6 +267,7 @@ class DocumentStructureRepairServiceTests(unittest.TestCase):
                     "native_word_span",
                     "source_page_text_hash",
                     "normalized_fragment_hash",
+                    "exact_fragment_hash",
                     "fragment_text_hash",
                 },
                 set(receipts[0]),
@@ -175,6 +310,32 @@ class DocumentStructureRepairServiceTests(unittest.TestCase):
                         },
                         caught.exception.detail,
                     )
+
+    def test_source_receipt_distinguishes_clinical_operators_and_decimals(self) -> None:
+        import fitz
+
+        with TemporaryDirectory() as temp_dir:
+            source_path = Path(temp_dir) / "threshold.pdf"
+            document = fitz.open()
+            page = document.new_page()
+            page.insert_text((72, 72), ">=7.0 mmol/L", fontname="helv")
+            document.save(source_path)
+            document.close()
+
+            accepted = _page_word_receipts(
+                source_path,
+                page_no=1,
+                fragments=[{"text": ">=7.0 mmol/L", "location": {"field": "matrix", "row": 2, "column": 2}}],
+            )
+            self.assertEqual(1, len(accepted))
+            for wrong in ("7.0 mmol/L", ">=70 mmol/L", ">=7,0 mmol/L"):
+                with self.subTest(wrong=wrong):
+                    with self.assertRaisesRegex(DocumentStructureRepairError, "source_text_not_verified"):
+                        _page_word_receipts(
+                            source_path,
+                            page_no=1,
+                            fragments=[{"text": wrong, "location": {"field": "matrix", "row": 2, "column": 2}}],
+                        )
 
     def test_ingest_conflict_returns_retryable_terminal_api_error(self) -> None:
         from app.services.document_ingest_request_service import IngestRequestConflict

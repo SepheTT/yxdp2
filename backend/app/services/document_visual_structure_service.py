@@ -8,7 +8,11 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import json
+import re
 import unicodedata
+from collections.abc import Callable
+from collections import Counter
 from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
 
@@ -16,8 +20,9 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.core.config import Settings, get_settings
 from app.llm.client import LLMClient
-from app.services.document_distillation_scope import canonical_hash
-from app.services.document_parsed_content_service import render_pdf_figure_crop
+from app.services.document_distillation_scope import canonical_hash, sha256_uri
+from app.services.document_mineru_ir_service import detect_suspected_table_candidates
+from app.services.document_parsed_content_service import render_pdf_bbox_crop, render_pdf_figure_crop
 from app.services.document_structure_contract import (
     GRAPH_NEEDS_REVIEW,
     GRAPH_PARSE_FAILED,
@@ -26,12 +31,18 @@ from app.services.document_structure_contract import (
     GRAPH_UNSUPPORTED,
     validate_figure_graph,
 )
+from app.services.document_structure_serialization_service import (
+    linearize_figure_graph,
+    render_figure_mermaid,
+)
 from app.services.llm_registry_service import (
     DOCUMENT_VISUAL_STRUCTURE_TASK,
+    DOCUMENT_VISUAL_TABLE_TASK,
     ProviderNotConfigured,
     ResolvedProvider,
     resolve_provider_for_exact_task_route,
 )
+from app.services.document_visual_table_service import extract_key_tokens, extract_visual_table
 
 
 VISUAL_STRUCTURE_TASK = DOCUMENT_VISUAL_STRUCTURE_TASK
@@ -39,6 +50,7 @@ VISUAL_STRUCTURE_CONTRACT = "document_visual_structure/v1"
 VISUAL_STRUCTURE_SHADOW_SCHEMA = "document_visual_structure_shadow/v1"
 _NODE_KINDS = {"start", "process", "decision", "terminal", "annotation", "unknown"}
 _EDGE_TOUCH_THRESHOLD = 5
+MAX_VISUAL_TABLE_CANDIDATES_PER_DOCUMENT = 20
 VisualCoordinate = Annotated[float, Field(ge=0, le=1000)]
 
 
@@ -72,14 +84,26 @@ class VisualEdgeCandidate(BaseModel):
     condition_label: str = Field(default="", max_length=500)
     source_bbox: list[VisualCoordinate] | None = Field(default=None, min_length=4, max_length=4)
 
-    @field_validator("source_bbox")
+    @field_validator("source_bbox", mode="before")
     @classmethod
-    def validate_source_bbox(cls, value: list[float] | None) -> list[float] | None:
+    def validate_source_bbox(cls, value: Any) -> Any:
         if value is None:
             return None
-        if any(number < 0 or number > 1000 for number in value) or value[0] >= value[2] or value[1] >= value[3]:
+        if not isinstance(value, list) or len(value) != 4 or not all(isinstance(number, (int, float)) for number in value):
             raise ValueError("visual_bbox_invalid")
-        return value
+        if any(number < 0 or number > 1000 for number in value):
+            raise ValueError("visual_bbox_invalid")
+        # Providers often encode the two endpoints of a straight segment rather
+        # than an ordered area bbox. Canonicalize that harmless geometry here;
+        # the edge identities and directions remain the explicit node keys.
+        x0, y0, x1, y1 = value
+        left, right = min(x0, x1), max(x0, x1)
+        top, bottom = min(y0, y1), max(y0, y1)
+        if left == right:
+            left, right = (left - 1, right) if right == 1000 else (left, right + 1)
+        if top == bottom:
+            top, bottom = (top - 1, bottom) if bottom == 1000 else (top, bottom + 1)
+        return [left, top, right, bottom]
 
 
 class VisualStructureCandidate(BaseModel):
@@ -92,6 +116,19 @@ class VisualStructureCandidate(BaseModel):
     needs_human_review: bool = False
     ambiguities: list[str] = Field(default_factory=list, max_length=100)
 
+    @field_validator("nodes", "edges", "ambiguities", mode="before")
+    @classmethod
+    def parse_provider_json_lists(cls, value: Any) -> Any:
+        if not isinstance(value, str):
+            return value
+        try:
+            parsed = json.loads(value.strip())
+        except json.JSONDecodeError as exc:
+            raise ValueError("visual_json_list_invalid") from exc
+        if not isinstance(parsed, list):
+            raise ValueError("visual_json_list_invalid")
+        return parsed
+
 
 def _stable_id(prefix: str, value: Any) -> str:
     return prefix + "_" + hashlib.sha256(canonical_hash(value).encode("utf-8")).hexdigest()[:24]
@@ -102,14 +139,19 @@ def _is_loopback_api_base(value: str) -> bool:
     return host in {"127.0.0.1", "localhost", "::1"}
 
 
-def _resolve_visual_route(conn: Any, settings: Settings) -> ResolvedProvider:
+def _resolve_visual_route(
+    conn: Any,
+    settings: Settings,
+    *,
+    task_name: str = VISUAL_STRUCTURE_TASK,
+) -> ResolvedProvider:
     policy = str(settings.knowledge_document_visual_policy or "disabled")
     if policy == "disabled":
         raise VisualStructureError("visual_policy_disabled")
     try:
         resolved = resolve_provider_for_exact_task_route(
             conn,
-            task_name=VISUAL_STRUCTURE_TASK,
+            task_name=task_name,
             capability="vision",
         )
     except ProviderNotConfigured as exc:
@@ -119,6 +161,205 @@ def _resolve_visual_route(conn: Any, settings: Settings) -> ResolvedProvider:
     if policy not in {"local_trusted", "external_authorized"}:
         raise VisualStructureError("visual_policy_invalid")
     return resolved
+
+
+def _padded_table_candidate_bbox(value: Any) -> list[float] | None:
+    if not isinstance(value, (list, tuple)) or len(value) != 4:
+        return None
+    try:
+        left, top, right, bottom = [float(number) for number in value]
+    except (TypeError, ValueError):
+        return None
+    if not (0 <= left < right <= 1000 and 0 <= top < bottom <= 1000):
+        return None
+    # MinerU commonly excludes a caption just above and a note just below the
+    # table item. Persist one fixed expansion so extraction and review use the
+    # exact same pixels.
+    return [
+        max(0.0, left - 16),
+        max(0.0, top - 80),
+        min(1000.0, right + 16),
+        min(1000.0, bottom + 120),
+    ]
+
+
+def _source_text_tokens(value: Any) -> list[str]:
+    normalized = unicodedata.normalize("NFKC", str(value or "")).casefold()
+    return [
+        token
+        for token in re.findall(r"[\u3400-\u9fff]|[a-z]+|\d+(?:[.,]\d+)?|[≥≤><±%]", normalized)
+        if token not in {"txt", "html", "markdown"}
+    ]
+
+
+def _table_source_alignment(
+    candidate_text: str,
+    visual_candidate: dict[str, Any],
+    visual_validation: dict[str, Any],
+) -> dict[str, Any]:
+    source_tokens = extract_key_tokens(candidate_text)
+    visual_tokens = [str(value) for value in visual_validation.get("key_tokens") or []]
+    source_counts = Counter(source_tokens)
+    visual_counts = Counter(visual_tokens)
+    missing_from_visual = list((source_counts - visual_counts).elements())[:100]
+    extra_in_visual = list((visual_counts - source_counts).elements())[:100]
+    # Compare the original MinerU item against table cells only. Captions and
+    # notes may be intentionally added by the expanded crop and would otherwise
+    # look like hallucinated text.
+    visual_text = "\n".join(
+        str(item.get("text") or "") for item in visual_candidate.get("cells") or []
+    )
+    source_text_counts = Counter(_source_text_tokens(candidate_text))
+    visual_text_counts = Counter(_source_text_tokens(visual_text))
+    missing_source_text_tokens = list((source_text_counts - visual_text_counts).elements())[:100]
+    extra_visual_text_tokens = list((visual_text_counts - source_text_counts).elements())[:100]
+    key_status = "matched" if not missing_from_visual else "review_required"
+    text_status = (
+        "matched"
+        if not missing_source_text_tokens and not extra_visual_text_tokens
+        else "review_required"
+    )
+    return {
+        "status": "matched" if key_status == "matched" and text_status == "matched" else "review_required",
+        "key_status": key_status,
+        "text_status": text_status,
+        "source_key_tokens": source_tokens[:1000],
+        "visual_key_tokens": visual_tokens[:1000],
+        "missing_from_visual": missing_from_visual,
+        "extra_in_visual": extra_in_visual,
+        "missing_source_text_tokens": missing_source_text_tokens,
+        "extra_visual_text_tokens": extra_visual_text_tokens,
+    }
+
+
+def _table_shadow_candidates(
+    conn: Any,
+    *,
+    source_path: Any,
+    source_document_id: str,
+    document_ir: dict[str, Any],
+    raw_ocr_payload: dict[str, Any] | None,
+    settings: Settings,
+    client: LLMClient | None,
+    progress_callback: Callable[[], None] | None = None,
+) -> list[dict[str, Any]]:
+    candidates = detect_suspected_table_candidates(
+        document_ir=document_ir,
+        structured_content=raw_ocr_payload,
+        raw_artifact_hash=canonical_hash(raw_ocr_payload) if raw_ocr_payload else "",
+    )
+    if not candidates:
+        return []
+    try:
+        resolved = _resolve_visual_route(conn, settings, task_name=DOCUMENT_VISUAL_TABLE_TASK)
+    except VisualStructureError as exc:
+        return [
+            {
+                "source_item_id": candidate.get("source_item_id"),
+                "candidate_hash": candidate.get("candidate_hash"),
+                "status": "failed",
+                "reason": exc.code,
+            }
+            for candidate in candidates
+        ]
+    results: list[dict[str, Any]] = []
+    limited_candidates = candidates[:MAX_VISUAL_TABLE_CANDIDATES_PER_DOCUMENT]
+    for candidate in limited_candidates:
+        if progress_callback is not None:
+            progress_callback()
+        crop_bbox = _padded_table_candidate_bbox(candidate.get("bbox"))
+        base = {
+            "source_item_id": candidate.get("source_item_id"),
+            "candidate_hash": candidate.get("candidate_hash"),
+            "page_no": candidate.get("page_no"),
+            "source_bbox": candidate.get("bbox"),
+            "visual_crop_bbox": crop_bbox,
+            "bbox_space": candidate.get("bbox_space"),
+        }
+        if crop_bbox is None:
+            results.append({**base, "status": "failed", "reason": "visual_table_bbox_unavailable"})
+            continue
+        try:
+            image_bytes, asset_hash = render_pdf_bbox_crop(
+                source_path,
+                page_no=candidate.get("page_no"),
+                bbox=crop_bbox,
+                bbox_space=str(candidate.get("bbox_space") or ""),
+            )
+            payload, receipt = extract_visual_table(
+                image_bytes=image_bytes,
+                image_mime_type="image/png",
+                source_context={
+                    "source_kind": "document_distillation",
+                    "source_id": f"{document_ir.get('parse_run_id')}:{candidate.get('source_item_id')}",
+                    "source_document_id": source_document_id,
+                    "parse_run_id": document_ir.get("parse_run_id"),
+                    "source_item_id": candidate.get("source_item_id"),
+                    "candidate_hash": candidate.get("candidate_hash"),
+                },
+                resolved=resolved,
+                client=client,
+            )
+            validation = dict(receipt.get("validation") or {})
+            source_alignment = _table_source_alignment(
+                str(candidate.get("text") or ""), payload, validation
+            )
+            requires_review = (
+                source_alignment["status"] != "matched"
+                or bool(payload.get("needs_human_review"))
+                or bool(payload.get("ambiguities"))
+                or bool(validation.get("warnings"))
+            )
+            results.append(
+                {
+                    **base,
+                    "status": (
+                        "review_required"
+                        if validation.get("valid") and requires_review
+                        else "suggested"
+                        if validation.get("valid")
+                        else "failed"
+                    ),
+                    "asset_hash": asset_hash,
+                    "candidate": payload,
+                    "validation": validation,
+                    "source_token_alignment": source_alignment,
+                    "extractor_receipt": {
+                        key: receipt.get(key)
+                        for key in (
+                            "task",
+                            "model_id",
+                            "model_name",
+                            "provider_id",
+                            "config_version",
+                            "prompt_hash",
+                            "asset_hash",
+                            "llm_mode",
+                        )
+                    },
+                }
+            )
+        except Exception as exc:  # fail closed per candidate; keep the parse alive
+            results.append(
+                {
+                    **base,
+                    "status": "failed",
+                    "reason": getattr(exc, "code", None) or str(exc) or type(exc).__name__,
+                }
+            )
+        finally:
+            if progress_callback is not None:
+                progress_callback()
+    results.extend(
+        {
+            "source_item_id": candidate.get("source_item_id"),
+            "candidate_hash": candidate.get("candidate_hash"),
+            "status": "skipped",
+            "reason": "visual_table_document_candidate_limit",
+        }
+        for candidate in candidates[MAX_VISUAL_TABLE_CANDIDATES_PER_DOCUMENT:]
+    )
+    return results
 
 
 def _normalize_graph(
@@ -174,17 +415,17 @@ def _normalize_graph(
                 "source_bbox": edge.get("source_bbox"),
             }
         )
-    validation = validate_figure_graph(figure, nodes, edges)
-    if not validation["valid"]:
-        raise VisualStructureError("visual_graph_validation_failed")
     ambiguities = [str(value).strip() for value in candidate.get("ambiguities") or [] if str(value).strip()]
     normalized_texts = [unicodedata.normalize("NFKC", str(node.get("text") or "")).casefold() for node in nodes]
     if len(normalized_texts) != len(set(normalized_texts)):
         ambiguities.append("duplicate_node_text")
     outgoing: dict[str, list[dict[str, Any]]] = {}
-    node_kind_by_id = {str(node["node_id"]): str(node["node_kind"]) for node in nodes}
     for edge in edges:
         outgoing.setdefault(str(edge["from_node_id"]), []).append(edge)
+    for node in nodes:
+        if len(outgoing.get(str(node.get("node_id") or ""), [])) >= 2:
+            node["node_kind"] = "decision"
+    node_kind_by_id = {str(node["node_id"]): str(node["node_kind"]) for node in nodes}
     if any(
         node_kind_by_id.get(node_id) == "decision"
         and len(node_edges) >= 2
@@ -202,16 +443,28 @@ def _normalize_graph(
         for edge in edges
     ):
         ambiguities.append("edge_touches_crop_edge")
+    # Node kinds are part of the canonical graph identity.  Promote branching
+    # nodes before validating/hashing so the persisted hash describes exactly
+    # the graph returned to callers and later reviewed/repaired.
+    validation = validate_figure_graph(figure, nodes, edges)
+    if not validation["valid"]:
+        raise VisualStructureError("visual_graph_validation_failed")
     needs_review = bool(candidate.get("needs_human_review")) or bool(ambiguities)
-    return (
-        {
+    figure_patch = {
             "figure_kind": "flowchart",
             "graph_extraction_status": GRAPH_NEEDS_REVIEW if needs_review else GRAPH_STRUCTURED,
             "graph_review_status": GRAPH_UNREVIEWED,
             "graph_hash": validation["graph_hash"],
             "qa_eligible": False,
             "ambiguities": sorted(set(ambiguities)),
-        },
+        }
+    render_context = {**figure, **figure_patch}
+    figure_patch["structure_mermaid"] = render_figure_mermaid(render_context, nodes, edges)
+    figure_patch["natural_language_paths"] = linearize_figure_graph(render_context, nodes, edges)
+    figure_patch["structure_mermaid_hash"] = sha256_uri(figure_patch["structure_mermaid"])
+    figure_patch["natural_language_paths_hash"] = canonical_hash(figure_patch["natural_language_paths"])
+    return (
+        figure_patch,
         nodes,
         edges,
     )
@@ -374,8 +627,10 @@ def prepare_document_ir_visual_structures(
     source_path: Any,
     source_document_id: str,
     document_ir: dict[str, Any],
+    raw_ocr_payload: dict[str, Any] | None = None,
     settings: Settings | None = None,
     client: LLMClient | None = None,
+    progress_callback: Callable[[], None] | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any] | None]:
     """Return the active IR plus an optional, non-serving shadow artifact.
 
@@ -388,7 +643,23 @@ def prepare_document_ir_visual_structures(
     policy = str(settings.knowledge_document_visual_policy or "disabled")
     if mode == "off" or policy == "disabled":
         return document_ir, None
+    isolation_mode = str(
+        getattr(settings, "knowledge_document_table_candidate_isolation_mode", "shadow")
+        or "shadow"
+    )
+    table_candidates: list[dict[str, Any]] = []
     if mode == "shadow":
+        if isolation_mode != "off":
+            table_candidates = _table_shadow_candidates(
+                conn,
+                source_path=source_path,
+                source_document_id=source_document_id,
+                document_ir=document_ir,
+                raw_ocr_payload=raw_ocr_payload,
+                settings=settings,
+                client=client,
+                progress_callback=progress_callback,
+            )
         shadow_ir = _extract_visual_structures_into_ir(
             conn,
             source_path=source_path,
@@ -410,21 +681,47 @@ def prepare_document_ir_visual_structures(
                 for key, value in (shadow_ir.get("metrics") or {}).items()
                 if key in {"structured_figure_count", "figure_needs_review_count"}
             },
+            "table_candidates": table_candidates,
         }
         artifact["artifact_hash"] = canonical_hash(artifact)
         return document_ir, artifact
     if mode == "active":
-        return (
-            _extract_visual_structures_into_ir(
+        active_ir = _extract_visual_structures_into_ir(
+            conn,
+            source_path=source_path,
+            source_document_id=source_document_id,
+            document_ir=document_ir,
+            settings=settings,
+            client=client,
+        )
+        if isolation_mode != "off":
+            # Candidate identity includes the final active IR hash.  Extracting
+            # after figure promotion keeps the persisted UI join exact.
+            table_candidates = _table_shadow_candidates(
                 conn,
                 source_path=source_path,
                 source_document_id=source_document_id,
-                document_ir=document_ir,
+                document_ir=active_ir,
+                raw_ocr_payload=raw_ocr_payload,
                 settings=settings,
                 client=client,
-            ),
-            None,
-        )
+                progress_callback=progress_callback,
+            )
+        artifact = None
+        if table_candidates:
+            artifact = {
+                "schema_version": VISUAL_STRUCTURE_SHADOW_SCHEMA,
+                "source_document_id": source_document_id,
+                "parse_run_id": str(document_ir.get("parse_run_id") or ""),
+                "base_document_ir_hash": str(document_ir.get("ir_hash") or ""),
+                "figures": [],
+                "figure_nodes": [],
+                "figure_edges": [],
+                "metrics": {},
+                "table_candidates": table_candidates,
+            }
+            artifact["artifact_hash"] = canonical_hash(artifact)
+        return active_ir, artifact
     raise VisualStructureError("visual_mode_invalid")
 
 

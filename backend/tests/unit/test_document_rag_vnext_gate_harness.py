@@ -158,7 +158,7 @@ class ManifestContractTests(unittest.TestCase):
         self.assertEqual(
             gate.FROZEN_CONFIG_VALUES,
             {
-            "parser_contract_version": "kb_parser/v10",
+            "parser_contract_version": "kb_parser/v11",
                 "document_ir_schema_version": "document_ir/v3",
                 "structure_annotation_schema_version": "document_structure_annotation/v2",
                 "structure_ruleset_version": "document_structure_rules/v12",

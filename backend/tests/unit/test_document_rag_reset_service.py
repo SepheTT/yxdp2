@@ -33,6 +33,7 @@ def _inventory() -> dict:
         "documents": [{"doc_id": "doc-1", "hash": "h-doc"}],
         "files": [{"file_id": "file-1", "file_sha256": "h-file"}],
         "parse_runs": [{"parse_run_id": "run-1", "document_ir_hash": "h-ir"}],
+        "repairs": [{"repair_id": "repair-1", "repair_hash": "h-repair"}],
         "annotations": [{"annotation_id": "ann-1", "annotation_hash": "h-ann"}],
         "projections": [{"projection_id": "proj-1", "projection_hash": "h-proj"}],
         "local_chunks": [{"kb_chunk_id": "chunk-1", "text_hash": "h-text", "source_scope": "kb"}],
@@ -58,7 +59,12 @@ def _preserved() -> dict:
 
 
 def _catalog_fks() -> list[dict]:
-    roots = {"kb_documents", "files", "document_parse_runs", "kb_chunks"}
+    roots = {
+        "kb_documents",
+        "files",
+        "document_parse_runs",
+        "kb_chunks",
+    }
     return [
         {
             "source_table": table.name,

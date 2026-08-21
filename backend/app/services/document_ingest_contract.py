@@ -22,7 +22,7 @@ from app.services.document_distillation_scope import canonical_hash, canonical_j
 # These participate in parse_input_identity_hash. Bumping one of them makes
 # every previously parsed document a different identity, so an `ensure` request
 # re-parses instead of reusing a stale projection.
-PARSER_CONTRACT_VERSION = "kb_parser/v10"
+PARSER_CONTRACT_VERSION = "kb_parser/v11"
 DOCUMENT_IR_SCHEMA_VERSION = "document_ir/v3"
 # Compatibility parse-input identity keeps the historical v2 projection
 # constant. Canonical vNext uses the separate v3 constant below; do not point
@@ -31,7 +31,7 @@ RETRIEVAL_PROJECTION_SCHEMA_VERSION = "document_retrieval_projection/v2"
 STRUCTURE_ANNOTATION_SCHEMA_VERSION = "document_structure_annotation/v2"
 VNEXT_RETRIEVAL_PROJECTION_SCHEMA_VERSION = "document_retrieval_projection/v3"
 STRUCTURE_RULESET_VERSION = "document_structure_rules/v12"
-STRUCTURE_REPAIR_CONTRACT_VERSION = "document_structure_repair/v1"
+STRUCTURE_REPAIR_CONTRACT_VERSION = "document_structure_repair/v2"
 
 # v3 chunk/analyzer policy is code-owned and immutable for this contract
 # version.  Environment configuration must not silently change identity.

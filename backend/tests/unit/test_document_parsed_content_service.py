@@ -7,6 +7,7 @@ from unittest.mock import MagicMock, patch
 
 from app.services.document_parsed_content_service import (
     ParsedContentError,
+    _canonical_items,
     get_document_structure,
     get_table_content,
     render_figure_asset,
@@ -15,6 +16,45 @@ from app.services.document_parsed_content_service import (
 
 
 class DocumentParsedContentServiceTests(unittest.TestCase):
+    def test_visual_table_suggestion_binds_only_to_exact_candidate_hash(self) -> None:
+        document_ir = {
+            "parse_run_id": "parse-1",
+            "blocks": [{"block_id": "block-1", "block_kind": "text", "text": "raw"}],
+            "tables": [],
+            "figures": [],
+        }
+        candidate = {
+            "display_block_id": "block-1",
+            "source_item_id": "item-1",
+            "candidate_hash": "candidate-current",
+            "text": "raw",
+        }
+        shadow = {
+            "table_candidates": [
+                {"source_item_id": "item-1", "candidate_hash": "candidate-stale", "status": "suggested"},
+                {
+                    "source_item_id": "item-1",
+                    "candidate_hash": "candidate-current",
+                    "status": "suggested",
+                    "visual_crop_bbox": [84, 120, 916, 820],
+                    "candidate": {"row_count": 2, "column_count": 2},
+                },
+            ]
+        }
+        with patch(
+            "app.services.document_parsed_content_service.detect_suspected_table_candidates",
+            return_value=[candidate],
+        ):
+            items = _canonical_items(
+                document_ir,
+                raw_ocr_payload={},
+                visual_structure_shadow=shadow,
+            )
+
+        bound = items[0]["structure_candidate"]
+        self.assertEqual(bound["visual_suggestion"]["candidate_hash"], "candidate-current")
+        self.assertEqual(bound["visual_crop_bbox"], [84, 120, 916, 820])
+
     def test_structure_view_exposes_verified_nodes_and_unresolved_units(self) -> None:
         snapshot = {
             "row": {
@@ -302,6 +342,31 @@ class DocumentParsedContentServiceTests(unittest.TestCase):
         self.assertEqual(1, mock_execute.call_count)
         self.assertIn("INSERT INTO document_figure_structure_reviews", mock_execute.call_args.args[1])
         self.assertNotIn("UPDATE document_figures", mock_execute.call_args.args[1])
+
+    def test_persisted_acceptance_keeps_parse_binding_and_becomes_eligible(self) -> None:
+        from app.services.document_parsed_content_service import _effective_figure
+
+        effective = _effective_figure(
+            {
+                "figure_id": "figure-1",
+                "parse_run_id": "parse-1",
+                "graph_hash": "sha256:graph",
+                "graph_extraction_status": "structured",
+                "graph_review_status": "unreviewed",
+            },
+            {
+                "review_id": "review-1",
+                "parse_run_id": "parse-1",
+                "figure_id": "figure-1",
+                "graph_hash": "sha256:graph",
+                "decision": "accepted",
+                "reviewer_user_id": "admin-1",
+                "reviewed_at": "2026-08-21T00:00:00Z",
+            },
+        )
+
+        self.assertTrue(effective["qa_eligible"])
+        self.assertEqual("parse-1", effective["structure_review"]["parse_run_id"])
 
     def test_idempotent_rejection_does_not_write_a_second_state(self) -> None:
         conn = MagicMock()

@@ -247,6 +247,7 @@ async def startup() -> None:
                 ensure_document_rag_answer_task_route,
                 ensure_document_visual_qa_task_route,
                 ensure_document_visual_structure_task_route,
+                ensure_document_visual_table_task_route,
                 ensure_exactly_one_active_default,
                 phase0_status,
                 sync_registry_models_from_settings,
@@ -291,6 +292,7 @@ async def startup() -> None:
                         raise RuntimeError("document_visual_structure_requires_model_registry")
                     with conn.transaction():
                         ensure_document_visual_structure_task_route(conn)
+                        ensure_document_visual_table_task_route(conn)
                         ensure_document_visual_qa_task_route(conn)
             except ForbiddenModelError:
                 logger.error(

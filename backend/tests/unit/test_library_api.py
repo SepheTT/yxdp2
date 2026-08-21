@@ -393,6 +393,49 @@ class TestParsedContentRoutes(unittest.TestCase):
         self.assertEqual("STRUCTURE_REVIEW_FORBIDDEN", foreign_response.json()["detail"])
         review.assert_not_called()
 
+    def test_only_admin_exact_owner_can_create_figure_graph_repair(self):
+        body = {
+            "expected_parse_run_id": "parse-1",
+            "expected_document_ir_hash": "sha256:ir",
+            "expected_graph_hash": "sha256:graph",
+            "expected_asset_hash": "sha256:asset",
+            "caption": ["诊疗流程"],
+            "notes": [],
+            "nodes": [
+                {"node_id": "n1", "node_kind": "start", "text": "开始"},
+                {"node_id": "n2", "node_kind": "terminal", "text": "结束"},
+            ],
+            "edges": [
+                {"edge_id": "e1", "from_node_id": "n1", "to_node_id": "n2", "condition_label": ""},
+            ],
+        }
+        member_app = _make_library_app(user=_MEMBER_USER, conn=_mock_conn())
+        with patch("app.api.v1.library.create_figure_graph_structure_repair") as create:
+            response = TestClient(member_app, raise_server_exceptions=False).post(
+                "/api/v1/library/files/f1/parsed-content/figures/figure-1/structure-repairs",
+                json=body,
+            )
+        self.assertEqual(403, response.status_code)
+        create.assert_not_called()
+
+        admin_app = _make_library_app(user=_ADMIN_USER, conn=_mock_conn())
+        result = {"repair_id": "repair-figure", "repair_kind": "figure_graph", "status": "queued"}
+        with patch(
+            "app.api.v1.library.get_file_or_raise",
+            return_value=_user_file("admin-1", doc_id="doc-1"),
+        ), patch(
+            "app.api.v1.library.create_figure_graph_structure_repair",
+            return_value=result,
+        ) as create:
+            response = TestClient(admin_app, raise_server_exceptions=False).post(
+                "/api/v1/library/files/f1/parsed-content/figures/figure-1/structure-repairs",
+                json=body,
+            )
+        self.assertEqual(202, response.status_code)
+        self.assertEqual(result, response.json()["data"])
+        self.assertEqual("figure-1", create.call_args.kwargs["figure_id"])
+        self.assertEqual("admin-1", create.call_args.kwargs["created_by"])
+
     def test_exact_owner_review_and_version_conflict(self):
         from app.services.document_parsed_content_service import ParsedContentError
 

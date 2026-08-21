@@ -408,6 +408,35 @@ def _graph_matches_accepted_review(
     )
 
 
+def _effective_graph_review(
+    figure: dict[str, Any],
+    persisted_review: dict[str, Any] | None,
+    *,
+    current_parse_run_id: str,
+) -> dict[str, Any]:
+    """Prefer the latest persisted decision; repaired IRs carry their own receipt.
+
+    A manual graph repair creates a new immutable parse version.  There is no
+    separate review row for that new parse, so its exact accepted receipt lives
+    inside the IR.  If an administrator later records any decision for that
+    parse, the persisted decision wins (including rejection).
+    """
+    if persisted_review:
+        return persisted_review
+    embedded = figure.get("structure_review")
+    if not isinstance(embedded, dict):
+        return {}
+    figure_parse_run_id = str(figure.get("parse_run_id") or "").strip()
+    embedded_parse_run_id = str(embedded.get("parse_run_id") or "").strip()
+    expected_parse_run_id = str(current_parse_run_id or "").strip()
+    if figure_parse_run_id or embedded_parse_run_id:
+        if not expected_parse_run_id or not (
+            figure_parse_run_id == embedded_parse_run_id == expected_parse_run_id
+        ):
+            return {}
+    return dict(embedded)
+
+
 def _limitation(code: str, message: str, *, kind: str) -> dict[str, Any]:
     return {
         "contract_version": STRUCTURAL_ANSWER_CONTRACT,
@@ -1074,7 +1103,11 @@ def _answer_table(ir: dict[str, Any], question_text: str) -> dict[str, Any] | No
     )
 
 
-def _latest_graph_reviews(conn: Any, parse_run_id: str, figure_ids: list[str]) -> dict[str, dict[str, Any]]:
+def _latest_graph_reviews(
+    conn: Any,
+    parse_run_id: str,
+    figure_ids: list[str],
+) -> dict[str, dict[str, Any]] | None:
     if not figure_ids:
         return {}
     try:
@@ -1086,8 +1119,8 @@ def _latest_graph_reviews(conn: Any, parse_run_id: str, figure_ids: list[str]) -
                 ORDER BY reviewed_at DESC,review_id DESC""",
             (parse_run_id, figure_ids),
         )
-    except Exception:  # noqa: BLE001 - missing review projection is fail-closed
-        return {}
+    except Exception:  # noqa: BLE001 - unavailable review state is distinct from no rows
+        return None
     latest: dict[str, dict[str, Any]] = {}
     for row in rows:
         figure_id = str(row.get("figure_id") or "")
@@ -1202,6 +1235,12 @@ def _answer_flow(conn: Any, ir: dict[str, Any], question_text: str) -> dict[str,
         str(ir.get("parse_run_id") or ""),
         [str(figure.get("figure_id") or "") for figure in figures],
     )
+    if reviews is None:
+        return _limitation(
+            "figure_review_state_unavailable",
+            "流程图复核状态暂时无法核验；本次不使用其路径或分支结论。",
+            kind="flow",
+        )
     nodes_by_figure: dict[str, list[dict[str, Any]]] = {}
     edges_by_figure: dict[str, list[dict[str, Any]]] = {}
     for node in nodes_all:
@@ -1216,7 +1255,11 @@ def _answer_flow(conn: Any, ir: dict[str, Any], question_text: str) -> dict[str,
             figure,
             nodes_by_figure.get(figure_id, []),
             edges_by_figure.get(figure_id, []),
-            reviews.get(figure_id) or {},
+            _effective_graph_review(
+                figure,
+                reviews.get(figure_id),
+                current_parse_run_id=str(ir.get("parse_run_id") or ""),
+            ),
         ):
             eligible.append(figure)
     if not eligible:
@@ -1895,7 +1938,13 @@ def validate_structural_source(
         if not figure or str(figure.get("graph_hash") or "") != str(source.get("graph_hash") or ""):
             raise ValueError("document_source_hash_mismatch")
         reviews = _latest_graph_reviews(conn, parse_run_id, [str(source.get("figure_id") or "")])
-        review = reviews.get(str(source.get("figure_id") or "")) or {}
+        if reviews is None:
+            raise ValueError("document_source_review_state_unavailable")
+        review = _effective_graph_review(
+            figure,
+            reviews.get(str(source.get("figure_id") or "")),
+            current_parse_run_id=parse_run_id,
+        )
         if not _graph_matches_accepted_review(figure, figure_nodes, figure_edges, review):
             raise ValueError("document_source_hash_mismatch")
         nodes = {
