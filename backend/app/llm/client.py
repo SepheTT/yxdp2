@@ -254,6 +254,8 @@ def _task_max_tokens(task_name: str, default_value: int) -> int:
         "chart_qc_0603_map_builder": 4000,
         "chart_qc_0603_fact_extractor": 3000,
         "chart_qc_0603_review": 5000,
+        "document_visual_structure_extract_v1": 12000,
+        "document_visual_table_extract_v1": 12000,
         "general_capability_authoring_v1": 8000,
     }
     if task_name in explicit_budgets:

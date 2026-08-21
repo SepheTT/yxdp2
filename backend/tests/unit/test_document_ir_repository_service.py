@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import sys
 import tempfile
 import unittest
@@ -49,6 +50,42 @@ class TestDocumentIrRepositoryService(unittest.TestCase):
         self.assertEqual(loaded[VISUAL_STRUCTURE_SHADOW_FILE], shadow)
         self.assertEqual(loaded["document_ir.json"], document_ir)
         self.assertIn(VISUAL_STRUCTURE_SHADOW_FILE, paths["hashes"])
+
+    def test_lightweight_ir_view_reads_and_verifies_only_document_ir(self) -> None:
+        from app.services.document_ir_repository_service import (
+            RAW_OCR_FILE,
+            load_document_ir_view,
+            persist_document_ir,
+        )
+
+        document_ir = {"schema_version": "document_ir/v3", "ir_hash": "base-ir"}
+        with tempfile.TemporaryDirectory() as temp_dir, patch.dict(
+            "os.environ", {"DOCUMENT_IR_STORAGE_ROOT": temp_dir}
+        ):
+            persisted = persist_document_ir(
+                source_document_id="doc-1",
+                parse_run_id="run-1",
+                projection_write_token="token-1",
+                manifest={},
+                source_packet={},
+                document_ir=document_ir,
+                raw_ocr_payload={"large": "payload"},
+            )
+            paths = persisted["artifact_paths"]
+            Path(paths["files"][RAW_OCR_FILE]).write_text("not json", encoding="utf-8")
+            row = {
+                "parse_run_id": "run-1",
+                "source_document_id": "doc-1",
+                "document_ir_hash": "base-ir",
+                "artifact_paths_json": json.dumps(paths),
+            }
+            with patch(
+                "app.services.document_ir_repository_service.fetch_one",
+                return_value=row,
+            ):
+                loaded = load_document_ir_view(object(), "run-1")
+
+        self.assertEqual(loaded["document_ir"], document_ir)
 
 
 if __name__ == "__main__":

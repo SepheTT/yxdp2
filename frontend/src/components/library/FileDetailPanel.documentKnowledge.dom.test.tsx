@@ -306,8 +306,9 @@ async function run() {
     assert.equal(parsedContentUrls.length, 2);
     assert.match(parsedContentUrls[1], /\/parsed-content\/tables\/t1$/);
     fireEvent.click(view.getByRole("button", { name: "查看结构状态" }));
-    await waitFor(() => assert.ok(view.getByRole("button", { name: "接受整图结构" })));
-    assert.ok(view.getByText("start：起点"));
+    await waitFor(() => assert.ok(view.getByRole("button", { name: "确认无误" })));
+    assert.ok(view.getByRole("button", { name: "需要修改" }));
+    assert.ok(view.getByText("起点 → [阳性] 终点"));
     assert.ok(view.getByRole("button", { name: "拒绝结构" }));
     cleanup();
   }

@@ -141,6 +141,12 @@ class Settings:
     grounded_extraction_engine: str  # current | langextract
     knowledge_document_visual_policy: str  # disabled | local_trusted | external_authorized
     knowledge_document_visual_mode: str  # off | shadow | active
+    knowledge_document_table_candidate_isolation_mode: str  # off | shadow | active
+    # Exact sha256 receipt of the reviewed >=50-region negative benchmark.
+    # The configured report must independently reproduce this receipt; an
+    # arbitrary sha256-looking value never activates strict isolation.
+    knowledge_document_table_candidate_negative_benchmark_receipt: str
+    knowledge_document_table_candidate_negative_benchmark_report: str
     anydoc_max_input_bytes: int
     anydoc_timeout_seconds: int
     anydoc_max_rss_bytes: int
@@ -354,6 +360,7 @@ _VALID_NON_PDF_PARSER_BACKENDS = {"legacy", "anydoc"}
 _VALID_GROUNDED_EXTRACTION_ENGINES = {"current", "langextract"}
 _VALID_KNOWLEDGE_DOCUMENT_VISUAL_POLICIES = {"disabled", "local_trusted", "external_authorized"}
 _VALID_KNOWLEDGE_DOCUMENT_VISUAL_MODES = {"off", "shadow", "active"}
+_VALID_KNOWLEDGE_DOCUMENT_TABLE_CANDIDATE_ISOLATION_MODES = {"off", "shadow", "active"}
 _REMOVED_PDF_PARSE_ENGINE_DEFAULTS = {"legacy", "opendataloader", "adaptive"}
 
 
@@ -653,6 +660,17 @@ def _get_settings_cached() -> Settings:
             "off",
             _VALID_KNOWLEDGE_DOCUMENT_VISUAL_MODES,
         ),
+        knowledge_document_table_candidate_isolation_mode=_validated_enum_env(
+            "KNOWLEDGE_DOCUMENT_TABLE_CANDIDATE_ISOLATION_MODE",
+            "shadow",
+            _VALID_KNOWLEDGE_DOCUMENT_TABLE_CANDIDATE_ISOLATION_MODES,
+        ),
+        knowledge_document_table_candidate_negative_benchmark_receipt=str(
+            os.getenv("KNOWLEDGE_DOCUMENT_TABLE_CANDIDATE_NEGATIVE_BENCHMARK_RECEIPT", "") or ""
+        ).strip(),
+        knowledge_document_table_candidate_negative_benchmark_report=str(
+            os.getenv("KNOWLEDGE_DOCUMENT_TABLE_CANDIDATE_NEGATIVE_BENCHMARK_REPORT", "") or ""
+        ).strip(),
         anydoc_max_input_bytes=int(os.getenv("ANYDOC_MAX_INPUT_BYTES", str(50 * 1024 * 1024))),
         anydoc_timeout_seconds=int(os.getenv("ANYDOC_TIMEOUT_SECONDS", "120")),
         anydoc_max_rss_bytes=int(os.getenv("ANYDOC_MAX_RSS_BYTES", str(512 * 1024 * 1024))),

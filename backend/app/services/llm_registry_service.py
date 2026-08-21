@@ -79,6 +79,9 @@ DOCUMENT_MODEL_GENERAL_ROUTE_DESCRIPTION = "Explicit model-general supplement fo
 DOCUMENT_VISUAL_STRUCTURE_TASK = "document_visual_structure_extract_v1"
 DOCUMENT_VISUAL_STRUCTURE_MODEL = DOCUMENT_RAG_ANSWER_MODEL
 DOCUMENT_VISUAL_STRUCTURE_ROUTE_DESCRIPTION = "Document visual structure extraction"
+DOCUMENT_VISUAL_TABLE_TASK = "document_visual_table_extract_v1"
+DOCUMENT_VISUAL_TABLE_MODEL = DOCUMENT_RAG_ANSWER_MODEL
+DOCUMENT_VISUAL_TABLE_ROUTE_DESCRIPTION = "Document visual table extraction"
 DOCUMENT_VISUAL_QA_TASK = "document_visual_page_qa_v1"
 DOCUMENT_VISUAL_QA_MODEL = DOCUMENT_RAG_ANSWER_MODEL
 DOCUMENT_VISUAL_QA_ROUTE_DESCRIPTION = "Document original-page visual Q&A"
@@ -948,6 +951,16 @@ def ensure_document_visual_structure_task_route(conn) -> dict[str, Any]:
         model_name=DOCUMENT_VISUAL_STRUCTURE_MODEL,
         description=DOCUMENT_VISUAL_STRUCTURE_ROUTE_DESCRIPTION,
         error_prefix="document_visual_structure",
+    )
+
+
+def ensure_document_visual_table_task_route(conn) -> dict[str, Any]:
+    return _ensure_document_visual_task_route(
+        conn,
+        task_name=DOCUMENT_VISUAL_TABLE_TASK,
+        model_name=DOCUMENT_VISUAL_TABLE_MODEL,
+        description=DOCUMENT_VISUAL_TABLE_ROUTE_DESCRIPTION,
+        error_prefix="document_visual_table",
     )
 
 

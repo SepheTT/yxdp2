@@ -98,7 +98,7 @@ def _figure_reviews(conn: Any, parse_run_id: str, figure_ids: list[str]) -> dict
     try:
         rows = fetch_all(
             conn,
-            """SELECT review_id,figure_id,graph_hash,decision,reason,reviewer_user_id,reviewed_at
+            """SELECT review_id,parse_run_id,figure_id,graph_hash,decision,reason,reviewer_user_id,reviewed_at
                  FROM document_figure_structure_reviews
                 WHERE parse_run_id=%s AND figure_id = ANY(%s)
                 ORDER BY reviewed_at DESC, review_id DESC""",
@@ -124,6 +124,7 @@ def _effective_figure(figure: dict[str, Any], review: dict[str, Any] | None = No
             "reason": review.get("reason"),
             "reviewer_user_id": review.get("reviewer_user_id"),
             "reviewed_at": review.get("reviewed_at"),
+            "parse_run_id": review.get("parse_run_id"),
         }
         effective["graph_review_status"] = str(review.get("decision") or "unreviewed")
     effective["qa_eligible"] = graph_qa_eligible(effective)
@@ -136,6 +137,7 @@ def _canonical_items(
     *,
     raw_ocr_payload: dict[str, Any] | None = None,
     raw_artifact_hash: str = "",
+    visual_structure_shadow: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     items: list[dict[str, Any]] = []
     candidates = detect_suspected_table_candidates(
@@ -148,6 +150,17 @@ def _canonical_items(
         for candidate in candidates
         if str(candidate.get("display_block_id") or "")
     }
+    serving_shadow = (
+        visual_structure_shadow
+        if isinstance(visual_structure_shadow, dict)
+        and not bool(visual_structure_shadow.get("serving_disabled"))
+        else {}
+    )
+    visual_suggestions = {
+        (str(item.get("source_item_id") or ""), str(item.get("candidate_hash") or "")): item
+        for item in serving_shadow.get("table_candidates") or []
+        if isinstance(item, dict)
+    }
     for block in document_ir.get("blocks") or []:
         if str(block.get("block_kind") or "") == "figure":
             continue
@@ -156,6 +169,16 @@ def _canonical_items(
             continue
         block_id = str(block.get("block_id") or "")
         candidate = candidates_by_block.get(block_id)
+        if candidate:
+            suggestion = visual_suggestions.get(
+                (str(candidate.get("source_item_id") or ""), str(candidate.get("candidate_hash") or ""))
+            )
+            if suggestion:
+                candidate = {
+                    **candidate,
+                    "visual_crop_bbox": suggestion.get("visual_crop_bbox"),
+                    "visual_suggestion": suggestion,
+                }
         items.append(
             {
                 "kind": "text",
@@ -356,6 +379,7 @@ def list_parsed_content(
             conn,
             raw_ocr_payload=loaded.get("raw_ocr_payload"),
             raw_artifact_hash=str(loaded.get("raw_artifact_hash") or ""),
+            visual_structure_shadow=loaded.get("visual_structure_shadow"),
         )
         document_ir_hash = str(document_ir.get("ir_hash") or "")
         document_id = str(row.get("doc_id") or loaded.get("source_document_id") or "")
@@ -678,12 +702,29 @@ def get_structure_candidate(
     )
     if not candidate:
         raise ParsedContentError("structure_candidate_not_found", status=404)
+    visual_shadow = loaded.get("visual_structure_shadow") or {}
+    visual_suggestion = next(
+        (
+            item
+            for item in (
+                visual_shadow.get("table_candidates") or []
+                if not bool(visual_shadow.get("serving_disabled"))
+                else []
+            )
+            if isinstance(item, dict)
+            and str(item.get("source_item_id") or "") == str(candidate.get("source_item_id") or "")
+            and str(item.get("candidate_hash") or "") == str(candidate.get("candidate_hash") or "")
+        ),
+        None,
+    )
     return {
         **candidate,
         "source_document_id": row.get("doc_id") or loaded.get("source_document_id"),
         "parse_run_id": parse_run_id,
         "document_ir_hash": document_ir.get("ir_hash"),
         "source_file_sha256": document_ir.get("source_file_sha256"),
+        "visual_crop_bbox": (visual_suggestion or {}).get("visual_crop_bbox"),
+        "visual_suggestion": visual_suggestion,
     }
 
 
@@ -896,7 +937,7 @@ def render_structure_candidate_asset(
         return render_pdf_bbox_crop(
             source_path,
             page_no=candidate.get("page_no"),
-            bbox=candidate.get("bbox"),
+            bbox=candidate.get("visual_crop_bbox") or candidate.get("bbox"),
             bbox_space=str(candidate.get("bbox_space") or ""),
         )
     except ParsedContentError as exc:

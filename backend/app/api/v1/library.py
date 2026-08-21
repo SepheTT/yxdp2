@@ -95,6 +95,7 @@ from app.services.document_parsed_content_service import (
 )
 from app.services.document_structure_repair_service import (
     DocumentStructureRepairError,
+    create_figure_graph_structure_repair,
     create_table_structure_repair,
     get_structure_repair,
 )
@@ -1237,6 +1238,32 @@ class FigureStructureReviewBody(BaseModel):
     reason: Optional[str] = Field(default=None, max_length=2000)
 
 
+class FigureGraphRepairNode(BaseModel):
+    node_id: str = Field(min_length=1, max_length=200)
+    node_kind: str = Field(pattern="^(start|process|decision|terminal|annotation|unknown)$")
+    text: str = Field(min_length=1, max_length=1000)
+    bbox: Optional[list[float]] = Field(default=None, min_length=4, max_length=4)
+
+
+class FigureGraphRepairEdge(BaseModel):
+    edge_id: str = Field(min_length=1, max_length=200)
+    from_node_id: str = Field(min_length=1, max_length=200)
+    to_node_id: str = Field(min_length=1, max_length=200)
+    condition_label: str = Field(default="", max_length=500)
+    source_bbox: Optional[list[float]] = Field(default=None, min_length=4, max_length=4)
+
+
+class FigureGraphStructureRepairBody(BaseModel):
+    expected_parse_run_id: str = Field(min_length=1)
+    expected_document_ir_hash: str = Field(min_length=1)
+    expected_graph_hash: str = Field(min_length=1)
+    expected_asset_hash: str = Field(min_length=1)
+    caption: list[str] = Field(default_factory=list, max_length=50)
+    notes: list[str] = Field(default_factory=list, max_length=100)
+    nodes: list[FigureGraphRepairNode] = Field(min_length=2, max_length=200)
+    edges: list[FigureGraphRepairEdge] = Field(min_length=1, max_length=400)
+
+
 @router.post("/files/{file_id}/parsed-content/figures/{figure_id}/structure-review")
 def post_parsed_figure_structure_review(
     file_id: str,
@@ -1260,6 +1287,46 @@ def post_parsed_figure_structure_review(
             reviewer_user_id=current_user.user_id,
         )
         return ok(figure)
+    except ValueError as exc:
+        if isinstance(exc, ParsedContentError):
+            _raise_parsed_content_http_error(exc)
+        raise HTTPException(status_code=404, detail="FILE_NOT_FOUND") from exc
+
+
+@router.post(
+    "/files/{file_id}/parsed-content/figures/{figure_id}/structure-repairs",
+    status_code=202,
+)
+def post_parsed_figure_graph_structure_repair(
+    file_id: str,
+    figure_id: str,
+    body: FigureGraphStructureRepairBody,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("admin")),
+):
+    try:
+        row = get_file_or_raise(conn, file_id=file_id, user_id=current_user.user_id, is_admin=True)
+        if str(row.get("owner_user_id") or "") != str(current_user.user_id or ""):
+            raise HTTPException(status_code=403, detail="STRUCTURE_REPAIR_FORBIDDEN")
+        result = create_figure_graph_structure_repair(
+            conn,
+            row,
+            figure_id=figure_id,
+            expected_parse_run_id=body.expected_parse_run_id,
+            expected_document_ir_hash=body.expected_document_ir_hash,
+            expected_graph_hash=body.expected_graph_hash,
+            expected_asset_hash=body.expected_asset_hash,
+            payload={
+                "caption": body.caption,
+                "notes": body.notes,
+                "nodes": [value.model_dump() for value in body.nodes],
+                "edges": [value.model_dump() for value in body.edges],
+            },
+            created_by=current_user.user_id,
+        )
+        return ok(result)
+    except DocumentStructureRepairError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.detail or exc.code) from exc
     except ValueError as exc:
         if isinstance(exc, ParsedContentError):
             _raise_parsed_content_http_error(exc)

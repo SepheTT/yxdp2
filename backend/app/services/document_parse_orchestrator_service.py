@@ -724,6 +724,8 @@ def load_document_table_preview(
         "slot_map_hash": ir_table.get("slot_map_hash") or table.get("slot_map_hash"),
         "slot_map": ir_table.get("slot_map") or [],
         "slot_map_unknown_reasons": ir_table.get("slot_map_unknown_reasons") or [],
+        "structure_html": ir_table.get("structure_html") or "",
+        "structure_html_hash": ir_table.get("structure_html_hash") or "",
         "cells": [
             {
                 "row_id": row.get("row_id"),

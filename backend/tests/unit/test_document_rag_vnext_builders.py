@@ -42,6 +42,8 @@ from app.services.document_structure_annotation_service import (
     build_document_structure_annotation,
     validate_document_structure_annotation,
 )
+from app.services.document_structure_contract import validate_figure_graph
+from app.services.document_structure_serialization_service import render_figure_mermaid
 
 
 def _block(
@@ -169,6 +171,20 @@ def _projection(ir: dict, annotation: dict) -> dict:
 
 
 class DocumentStructureAnnotationBuilderTests(unittest.TestCase):
+    def test_high_confidence_visual_table_candidate_is_excluded_from_projection(self):
+        ir = _document_ir()
+        target = next(block for block in ir["blocks"] if block["block_id"] == "b2")
+        target["retrieval_exclusion_reason"] = "suspected_visual_table_review_required"
+        ir["ir_hash"] = canonical_hash(ir)
+        annotation = _annotation(ir)
+        projection = _projection(ir, annotation)
+
+        self.assertFalse(
+            any((chunk.get("source_ref") or {}).get("block_id") == "b2" for chunk in projection["chunks"])
+        )
+        excluded = next(item for item in projection["excluded_units"] if item.get("unit_id") == "b2")
+        self.assertEqual(excluded["reason"], "suspected_visual_table_review_required")
+
     def test_numbered_hierarchy_flat_parser_boundary_and_span_local_conflict(self):
         ir = _document_ir()
         annotation = _annotation(ir)
@@ -834,6 +850,59 @@ class DocumentStructureAnnotationBuilderTests(unittest.TestCase):
 
 
 class DocumentProjectionV3BuilderTests(unittest.TestCase):
+    def test_accepted_figure_edges_embed_natural_language_and_replay_exact_evidence(self):
+        ir = _document_ir()
+        figure = {
+            "figure_id": "fig-1",
+            "page_no": 1,
+            "page_order_index": 14,
+            "bbox": [100, 100, 900, 900],
+            "asset_hash": "sha256:asset",
+            "graph_extraction_status": "structured",
+            "graph_review_status": "accepted",
+            "graph_hash": "",
+        }
+        nodes = [
+            {"figure_id": "fig-1", "node_id": "n1", "node_kind": "start", "text": "检验值异常"},
+            {"figure_id": "fig-1", "node_id": "n2", "node_kind": "terminal", "text": "调整治疗"},
+        ]
+        edges = [
+            {"figure_id": "fig-1", "edge_id": "e1", "from_node_id": "n1", "to_node_id": "n2", "condition_label": "存在禁忌"},
+        ]
+        figure["graph_hash"] = validate_figure_graph(figure, nodes, edges)["graph_hash"]
+        figure["structure_review"] = {
+            "review_id": "repair-1",
+            "graph_hash": figure["graph_hash"],
+            "decision": "accepted",
+            "reviewer_user_id": "admin-1",
+        }
+        figure["structure_mermaid"] = render_figure_mermaid(figure, nodes, edges)
+        figure["structure_mermaid_hash"] = sha256_uri(figure["structure_mermaid"])
+        ir.update({"figures": [figure], "figure_nodes": nodes, "figure_edges": edges})
+        ir["ir_hash"] = canonical_hash(ir)
+        annotation = _annotation(ir)
+        projection = _projection(ir, annotation)
+        edge_chunk = next(
+            chunk
+            for chunk in projection["chunks"]
+            if (chunk.get("source_ref") or {}).get("unit_kind") == "figure_edge"
+        )
+        self.assertEqual(
+            "流程连线：检验值异常 -> [存在禁忌] -> 调整治疗",
+            edge_chunk["evidence_text"],
+        )
+        self.assertIn(
+            "流程图路径：从“检验值异常”在“存在禁忌”条件下进入“调整治疗”。",
+            edge_chunk["search_context"],
+        )
+        self.assertEqual("mermaid", edge_chunk["source_ref"]["paired_structure_kind"])
+        self.assertEqual(figure["structure_mermaid_hash"], edge_chunk["source_ref"]["paired_structure_hash"])
+        validate_document_retrieval_projection_v3(
+            projection,
+            document_ir=ir,
+            structure_annotation=annotation,
+        )
+
     def test_tokenizer_offsets_and_oversized_sentence_windows_are_exact(self):
         text = "Aβ 质子泵20mg。"
         tokens = deterministic_unicode_token_spans(text)
@@ -913,7 +982,10 @@ class DocumentProjectionV3BuilderTests(unittest.TestCase):
 
         table_row = next(chunk for chunk in projection["chunks"] if chunk["chunk_kind"] == "table_row")
         self.assertIn("表格结构状态：structured", table_row["search_text"])
+        self.assertIn("在“适应症”中，对于“药物”，“适应症”为“反流性食管炎”", table_row["search_text"])
         self.assertNotIn("表格结构状态", table_row["evidence_text"])
+        self.assertNotIn("<table", table_row["search_text"])
+        self.assertEqual(table_row["source_ref"]["retrieval_representation"], "natural_language_linearization")
         self.assertEqual(rebuild_v3_evidence_text(ir, table_row), table_row["evidence_text"])
         self.assertTrue(table_row["evidence_segments"])
         table_kinds = [

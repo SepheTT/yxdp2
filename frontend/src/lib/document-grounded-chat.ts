@@ -94,11 +94,22 @@ export type DocumentRawMatch = {
   document_id?: string;
   document_title?: string;
   structural_ref?: {
-    unit_kind?: "table_row";
+    unit_kind?: "table_row" | "figure_node" | "figure_edge";
     table_id?: string;
     row_id?: string;
     cell_ids?: string[];
     row_index?: number | null;
+    figure_id?: string;
+    node_id?: string;
+    edge_id?: string;
+    from_node_id?: string;
+    to_node_id?: string;
+    graph_hash?: string;
+    asset_hash?: string;
+    paired_structure_kind?: "html" | "mermaid";
+    paired_structure_hash?: string;
+    structure_raw?: string;
+    structure_hydration_status?: "exact";
     page_no?: number | string | null;
   };
 };

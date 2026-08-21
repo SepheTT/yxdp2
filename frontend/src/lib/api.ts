@@ -8569,6 +8569,42 @@ export type LibraryStructureCandidate = {
   }>;
   raw_artifact_hash: string;
   document_ir_hash: string;
+  visual_crop_bbox?: number[] | null;
+  visual_suggestion?: {
+    status: "suggested" | "review_required" | "failed" | "skipped" | string;
+    reason?: string | null;
+    asset_hash?: string | null;
+    visual_crop_bbox?: number[] | null;
+    validation?: {
+      valid?: boolean;
+      errors?: string[];
+      warnings?: string[];
+    };
+    source_token_alignment?: {
+      status?: "matched" | "review_required" | string;
+      missing_from_visual?: string[];
+      extra_in_visual?: string[];
+      missing_source_text_tokens?: string[];
+      extra_visual_text_tokens?: string[];
+    };
+    candidate?: {
+      structure_kind?: "table" | "not_table" | "multiple_tables" | string;
+      row_count?: number;
+      column_count?: number;
+      caption?: Array<{ text?: string }>;
+      cells?: Array<{
+        row_index?: number;
+        column_index?: number;
+        text?: string;
+        rowspan?: number;
+        colspan?: number;
+        is_header?: boolean;
+      }>;
+      footnotes?: Array<{ text?: string }>;
+      needs_human_review?: boolean;
+      ambiguities?: string[];
+    };
+  } | null;
 };
 
 export type LibraryParsedContentItem = {
@@ -8594,6 +8630,8 @@ export type LibraryParsedContentItem = {
   column_count?: number | null;
   slot_map_hash?: string | null;
   slot_map_unknown_reasons?: string[];
+  structure_html?: string;
+  structure_html_hash?: string;
   hydrate_url?: string;
   figure_kind?: string;
   asset_ref?: string | null;
@@ -8714,6 +8752,8 @@ export type LibraryParsedTable = {
   matrix_status?: string | null;
   slot_map_hash?: string | null;
   slot_map_unknown_reasons?: string[];
+  structure_html?: string;
+  structure_html_hash?: string;
   slot_map?: Array<{
     slot_id: string;
     row_index: number;
@@ -8747,6 +8787,9 @@ export type LibraryParsedTable = {
 export type LibraryParsedFigure = LibraryParsedContentItem & {
   nodes: Array<Record<string, unknown>>;
   edges: Array<Record<string, unknown>>;
+  structure_mermaid?: string;
+  structure_mermaid_hash?: string;
+  natural_language_paths?: string[];
   structure_review?: {
     review_id?: string | null;
     graph_hash?: string | null;
@@ -8762,6 +8805,7 @@ export type LibraryParsedFigure = LibraryParsedContentItem & {
 
 export type LibraryStructureRepair = {
   repair_id: string;
+  repair_kind?: "table" | "figure_graph" | string;
   request_id?: string | null;
   status: "queued" | "running" | "active" | "failed" | "stale" | "blocked" | string;
   request_status: string;
@@ -9190,6 +9234,37 @@ export async function reviewLibraryParsedFigure(
 ): Promise<LibraryParsedFigure> {
   return requestJson<LibraryParsedFigure>(
     `/library/files/${encodeURIComponent(fileId)}/parsed-content/figures/${encodeURIComponent(figureId)}/structure-review`,
+    { method: "POST", headers: libraryHeaders(), body: JSON.stringify(payload) },
+  );
+}
+
+export async function createLibraryFigureGraphRepair(
+  fileId: string,
+  figureId: string,
+  payload: {
+    expected_parse_run_id: string;
+    expected_document_ir_hash: string;
+    expected_graph_hash: string;
+    expected_asset_hash: string;
+    caption: string[];
+    notes: string[];
+    nodes: Array<{
+      node_id: string;
+      node_kind: "start" | "process" | "decision" | "terminal" | "annotation" | "unknown";
+      text: string;
+      bbox?: number[] | null;
+    }>;
+    edges: Array<{
+      edge_id: string;
+      from_node_id: string;
+      to_node_id: string;
+      condition_label: string;
+      source_bbox?: number[] | null;
+    }>;
+  },
+): Promise<LibraryStructureRepair> {
+  return requestJson<LibraryStructureRepair>(
+    `/library/files/${encodeURIComponent(fileId)}/parsed-content/figures/${encodeURIComponent(figureId)}/structure-repairs`,
     { method: "POST", headers: libraryHeaders(), body: JSON.stringify(payload) },
   );
 }

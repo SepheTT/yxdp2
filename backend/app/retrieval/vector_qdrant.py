@@ -1461,6 +1461,7 @@ def scroll_qdrant_chunk_identities_by_run(
                 continue
             identities.append(
                 {
+                    "point_id": str(point.get("id") or ""),
                     "chunk_id": chunk_id,
                     "text_hash": point_payload.get("text_hash"),
                     "evidence_text_hash": point_payload.get("evidence_text_hash") or point_payload.get("text_hash"),

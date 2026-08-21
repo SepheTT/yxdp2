@@ -92,6 +92,7 @@ def _spec(
 DEPENDENCY_REGISTRY: tuple[dict[str, Any], ...] = (
     _spec("files.kb_documents", storage="postgres_fk", owner="kb_documents", fields=("source_file_id",), target=("files", "file_id"), action="delete_with_source", resolver="not_applicable", restore_source="postgres_snapshot"),
     _spec("files.document_parse_runs", storage="postgres_fk", owner="document_parse_runs", fields=("source_file_id",), target=("files", "file_id"), action="delete_with_source", resolver="not_applicable", restore_source="postgres_snapshot"),
+    _spec("files.document_structure_repairs", storage="postgres_fk", owner="document_structure_repairs", fields=("source_file_id",), target=("files", "file_id"), action="delete_with_source", resolver="not_applicable", restore_source="postgres_snapshot"),
     _spec("files.skill_versions", storage="postgres_fk", owner="skill_versions", fields=("skill_md_file_id",), target=("files", "file_id"), action="preserve", resolver="file_or_snapshot", restore_source="postgres_snapshot"),
     _spec("files.review_case_files", storage="postgres_fk", owner="review_case_files", fields=("file_id",), target=("files", "file_id"), action="preserve", resolver="file_or_snapshot", restore_source="postgres_snapshot"),
     _spec("files.source_file", storage="postgres_fk", owner="source_file", fields=("storage_file_id",), target=("files", "file_id"), action="preserve", resolver="file_or_snapshot", restore_source="postgres_snapshot"),
@@ -104,20 +105,30 @@ DEPENDENCY_REGISTRY: tuple[dict[str, Any], ...] = (
     _spec("kb_documents.rule_collections", storage="postgres_fk", owner="rule_collections", fields=("asset_doc_id",), target=("kb_documents", "doc_id"), action="block_or_rebind", resolver="republished_rule_asset", restore_source="postgres_snapshot"),
     _spec("kb_documents.rule_asset_sources", storage="postgres_fk", owner="rule_asset_sources", fields=("kb_doc_id",), target=("kb_documents", "doc_id"), action="escrow_then_block_or_rebind", resolver="active_evidence_or_escrow", restore_source="postgres_snapshot"),
     _spec("kb_documents.document_ingest_requests", storage="postgres_fk", owner="document_ingest_requests", fields=("source_document_id",), target=("kb_documents", "doc_id"), action="delete_with_source", resolver="not_applicable", restore_source="postgres_snapshot"),
+    _spec("kb_documents.document_parse_runs", storage="postgres_fk", owner="document_parse_runs", fields=("source_document_id",), target=("kb_documents", "doc_id"), action="delete_with_source", resolver="not_applicable", restore_source="postgres_snapshot"),
     _spec("kb_documents.distilled_documents", storage="postgres_fk", owner="distilled_documents", fields=("source_document_id",), target=("kb_documents", "doc_id"), action="delete_with_source", resolver="not_applicable", restore_source="postgres_snapshot"),
     _spec("kb_documents.kb_chunks", storage="postgres_fk", owner="kb_chunks", fields=("doc_id",), target=("kb_documents", "doc_id"), action="delete_with_source", resolver="not_applicable", restore_source="postgres_snapshot"),
     _spec("kb_documents.document_structure_annotations", storage="postgres_fk", owner="document_structure_annotations", fields=("source_document_id",), target=("kb_documents", "doc_id"), action="delete_with_source", resolver="not_applicable", restore_source="postgres_snapshot"),
     _spec("kb_documents.document_retrieval_projections", storage="postgres_fk", owner="document_retrieval_projections", fields=("source_document_id",), target=("kb_documents", "doc_id"), action="delete_with_source", resolver="not_applicable", restore_source="postgres_snapshot"),
+    _spec("kb_documents.document_structure_repairs", storage="postgres_fk", owner="document_structure_repairs", fields=("source_document_id",), target=("kb_documents", "doc_id"), action="delete_with_source", resolver="not_applicable", restore_source="postgres_snapshot"),
+    _spec("document_structure_annotations.nodes", storage="postgres_fk", owner="document_structure_nodes", fields=("annotation_id",), target=("document_structure_annotations", "annotation_id"), action="delete_with_source", resolver="not_applicable", restore_source="postgres_snapshot"),
     _spec("document_parse_runs.annotation", storage="postgres_fk", owner="document_structure_annotations", fields=("parse_run_id",), target=("document_parse_runs", "parse_run_id"), action="delete_with_source", resolver="not_applicable", restore_source="postgres_snapshot"),
     _spec("document_parse_runs.distilled_versions", storage="postgres_fk", owner="distilled_document_versions", fields=("parse_run_id",), target=("document_parse_runs", "parse_run_id"), action="delete_with_source", resolver="not_applicable", restore_source="postgres_snapshot"),
     _spec("document_parse_runs.projection", storage="postgres_fk", owner="document_retrieval_projections", fields=("parse_run_id",), target=("document_parse_runs", "parse_run_id"), action="delete_with_source", resolver="not_applicable", restore_source="postgres_snapshot"),
     _spec("document_parse_runs.ir_rows", storage="postgres_fk", owner="document_blocks|document_tables|document_table_cells|document_figures|document_figure_nodes|document_figure_edges|document_figure_structure_reviews|document_coverage_units", fields=("parse_run_id",), target=("document_parse_runs", "parse_run_id"), action="delete_with_source", resolver="not_applicable", restore_source="postgres_snapshot"),
     _spec("document_parse_runs.projection_assets", storage="postgres_fk", owner="document_projection_assets", fields=("parse_run_id",), target=("document_parse_runs", "parse_run_id"), action="delete_with_source", resolver="not_applicable", restore_source="postgres_snapshot"),
+    _spec("document_parse_runs.ingest_target", storage="postgres_fk", owner="document_ingest_requests", fields=("target_parse_run_id",), target=("document_parse_runs", "parse_run_id"), action="delete_with_source", resolver="not_applicable", restore_source="postgres_snapshot"),
+    _spec("document_parse_runs.kb_document_pointers", storage="postgres_fk", owner="kb_documents", fields=("active_parse_run_id", "latest_parse_run_id"), target=("document_parse_runs", "parse_run_id"), action="clear_pointer_before_delete", resolver="not_applicable", restore_source="postgres_snapshot"),
+    _spec("document_parse_runs.structure_repairs", storage="postgres_fk", owner="document_structure_repairs", fields=("base_parse_run_id",), target=("document_parse_runs", "parse_run_id"), action="delete_with_source", resolver="not_applicable", restore_source="postgres_snapshot"),
+    _spec("document_structure_repairs.ingest_requests", storage="postgres_fk", owner="document_ingest_requests", fields=("structure_repair_id",), target=("document_structure_repairs", "repair_id"), action="delete_with_source", resolver="not_applicable", restore_source="postgres_snapshot"),
+    _spec("document_structure_repairs.parse_runs", storage="postgres_fk", owner="document_parse_runs", fields=("structure_repair_id",), target=("document_structure_repairs", "repair_id"), action="delete_with_source", resolver="not_applicable", restore_source="postgres_snapshot"),
     _spec("kb_chunks.projection", storage="postgres_fk", owner="kb_chunks", fields=("projection_id", "structure_annotation_id"), action="delete_with_source", resolver="not_applicable", restore_source="postgres_snapshot"),
     _spec("skill_versions.source_documents", storage="postgres_semantic", owner="skill_versions", fields=("method_source_doc_id", "source_doc_ids_json", "skill_config_json", "authoring_meta_json", "runtime_bundle_json", "authoring_bundle_json"), action="escrow_then_block_or_rebind", resolver="republished_skill_version_or_escrow", restore_source="postgres_snapshot"),
     _spec("distillation.source_assets", storage="postgres_semantic", owner="distilled_documents|distilled_document_versions|distilled_document_version_events|document_projection_assets", fields=("source_file_id", "source_document_id", "parse_run_id", "source_manifest_id", "artifact_path", "metadata_json"), action="delete_with_source", resolver="not_applicable", restore_source="postgres_snapshot+artifact_snapshot"),
     _spec("targeted_derivation.source_refs", storage="postgres_semantic", owner="document_target_results", fields=("source_document_id", "parse_run_id", "document_ir_hash", "result_items_json"), action="delete_with_source", resolver="not_applicable", restore_source="postgres_snapshot"),
     _spec("document_chat.source_refs", storage="postgres_semantic", owner="chat_sessions|chat_messages|document_chat_message_feedback|document_distillation_remediation_cases", fields=("document_context_json", "tool_args_json", "tool_result_json", "context_json", "source_ref_hashes_json"), action="delete_with_source", resolver="not_applicable", restore_source="postgres_snapshot"),
+    _spec("chat_sessions.messages", storage="postgres_fk", owner="chat_messages", fields=("session_id",), target=("chat_sessions", "session_id"), action="delete_with_source", resolver="not_applicable", restore_source="postgres_snapshot"),
+    _spec("document_chat.paired_tool_calls", storage="postgres_derived", owner="chat_messages", fields=("session_id", "tool_call_id"), action="delete_with_source", resolver="not_applicable", restore_source="postgres_snapshot"),
     _spec("evidence_capsules.source_refs", storage="postgres_semantic", owner="evidence_capsules", fields=("source_doc_id", "source_chunk_id", "quote_text", "quote_hash", "paragraph_id"), action="escrow_then_preserve", resolver="active_evidence_or_escrow", restore_source="audit_escrow+postgres_snapshot"),
     _spec("knowledge_items.source_refs", storage="postgres_semantic", owner="knowledge_items", fields=("source_doc_id", "source_refs_json", "evidence_capsule_ids_json", "source_manifest_id"), action="escrow_then_preserve", resolver="active_evidence_or_escrow", restore_source="audit_escrow+postgres_snapshot"),
     _spec("findings.evidence_links", storage="postgres_semantic", owner="findings|evidence_links|artifact_block_evidence|review_document_access_log", fields=("source_id", "source_chunk_id", "source_parse_run_id", "kb_chunk_id", "provenance_json"), action="escrow_then_preserve", resolver="active_evidence_or_escrow", restore_source="audit_escrow+postgres_snapshot"),
@@ -135,6 +146,7 @@ _INVENTORY_ID_FIELDS: dict[str, tuple[str, ...]] = {
     "documents": ("doc_id", "source_document_id", "id"),
     "files": ("file_id", "id"),
     "parse_runs": ("parse_run_id", "id"),
+    "repairs": ("repair_id", "id"),
     "annotations": ("annotation_id", "structure_annotation_id", "id"),
     "projections": ("projection_id", "id"),
     "local_chunks": ("kb_chunk_id", "chunk_id", "id"),
@@ -142,7 +154,7 @@ _INVENTORY_ID_FIELDS: dict[str, tuple[str, ...]] = {
     "qdrant_points": ("point_id", "chunk_id", "id"),
     "graph_entities": ("entity_id", "id"),
     "graph_edges": ("edge_id", "id"),
-    "ir_rows": ("document_block_id", "document_table_id", "document_table_cell_id", "document_figure_id", "id"),
+    "ir_rows": ("document_block_id", "document_table_id", "document_table_cell_id", "document_figure_id", "document_figure_node_id", "document_figure_edge_id", "review_id", "id"),
     "coverage_rows": ("coverage_unit_id", "id"),
     "artifacts": ("artifact_path", "path", "id"),
 }
@@ -156,7 +168,13 @@ _PRESERVED_ID_FIELDS: dict[str, tuple[str, ...]] = {
 }
 REQUIRED_INVENTORY_CATEGORIES = tuple(_INVENTORY_ID_FIELDS)
 REQUIRED_PRESERVED_CATEGORIES = ("cases", "reviews", "seed", "approved", "users", "skills")
-_ROOT_CATALOG_TARGETS = {"kb_documents", "files", "document_parse_runs", "kb_chunks"}
+_ROOT_CATALOG_TARGETS = {
+    "kb_documents",
+    "files",
+    "document_parse_runs",
+    "document_structure_repairs",
+    "kb_chunks",
+}
 
 
 def dependency_registry() -> dict[str, Any]:

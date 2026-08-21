@@ -59,6 +59,17 @@ function sourcePreview(kind: "approved" | "raw", source: DocumentSourceRef | Doc
   return "";
 }
 
+function sourceStructure(source: DocumentSourceRef | DocumentRawMatch) {
+  return "structural_ref" in source && source.structural_ref ? source.structural_ref : null;
+}
+
+function structureLabel(unitKind?: string): string {
+  if (unitKind === "table_row") return "表格行证据";
+  if (unitKind === "figure_node") return "流程节点证据";
+  if (unitKind === "figure_edge") return "流程连线证据";
+  return "";
+}
+
 function SourceCard({ sessionId, messageId, kind, source, allowFullSource = true }: SourceCardProps) {
   const [expanded, setExpanded] = useState(false);
   const [detail, setDetail] = useState<DocumentSourceDetail | null>(null);
@@ -68,6 +79,8 @@ function SourceCard({ sessionId, messageId, kind, source, allowFullSource = true
   const locator = sourceLocator(source);
   const isLong = preview.length > 260;
   const visibleText = isLong && !expanded ? `${preview.slice(0, 260).trim()}…` : preview;
+  const structure = sourceStructure(source);
+  const structuralLabel = structureLabel(structure?.unit_kind);
 
   async function loadFullSource() {
     if (detail) {
@@ -101,6 +114,7 @@ function SourceCard({ sessionId, messageId, kind, source, allowFullSource = true
         </span>
         <span className="text-muted-foreground">{sourcePage(source)}</span>
         {locator ? <span className="text-muted-foreground">· {locator}</span> : null}
+        {structuralLabel ? <span className="rounded-full border border-border bg-card px-2 py-0.5 text-foreground">{structuralLabel}</span> : null}
       </div>
       {visibleText ? (
         <blockquote className="mt-2 whitespace-pre-wrap text-[13px] leading-6 text-foreground">
@@ -137,6 +151,16 @@ function SourceCard({ sessionId, messageId, kind, source, allowFullSource = true
             {detail.source_text}
           </div>
         </div>
+      ) : null}
+      {structure?.structure_raw ? (
+        <details className="mt-3 border-t border-faint pt-3 text-xs">
+          <summary className="cursor-pointer font-medium text-primary">
+            查看结构原文（{structure.paired_structure_kind === "html" ? "HTML" : "Mermaid"}）
+          </summary>
+          <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap break-all rounded bg-card p-2 font-mono text-[11px] leading-5 text-muted-foreground">
+            {structure.structure_raw}
+          </pre>
+        </details>
       ) : null}
       {error ? <div className="mt-2 text-xs text-danger-fg">{error}</div> : null}
     </div>

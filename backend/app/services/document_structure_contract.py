@@ -219,12 +219,20 @@ def apply_table_matrix_contract(table: dict[str, Any], cells: list[dict[str, Any
 def graph_qa_eligible(figure: dict[str, Any]) -> bool:
     """Only an exact accepted graph may enter structure-aware QA."""
     review = figure.get("structure_review") if isinstance(figure.get("structure_review"), dict) else {}
+    figure_parse_run_id = str(figure.get("parse_run_id") or "").strip()
+    review_parse_run_id = str(review.get("parse_run_id") or "").strip()
+    parse_binding_valid = (
+        figure_parse_run_id == review_parse_run_id
+        if figure_parse_run_id or review_parse_run_id
+        else True
+    )
     return (
         str(figure.get("graph_extraction_status") or "") in GRAPH_REVIEWABLE_STATUSES
         and str(figure.get("graph_review_status") or "") == GRAPH_ACCEPTED
         and bool(str(figure.get("graph_hash") or ""))
         and str(review.get("graph_hash") or "") == str(figure.get("graph_hash") or "")
         and bool(str(review.get("reviewer_user_id") or ""))
+        and parse_binding_valid
     )
 
 
@@ -236,11 +244,14 @@ def validate_figure_graph(
     """Validate graph references without claiming visual correctness."""
     figure_id = str(figure.get("figure_id") or "")
     node_ids = {str(node.get("node_id") or "") for node in nodes if node.get("node_id")}
+    edge_ids = {str(edge.get("edge_id") or "") for edge in edges if edge.get("edge_id")}
     errors: list[str] = []
     if not figure_id:
         errors.append("figure_id_missing")
     if len(node_ids) != len([node for node in nodes if node.get("node_id")]):
         errors.append("duplicate_node_id")
+    if len(edge_ids) != len([edge for edge in edges if edge.get("edge_id")]):
+        errors.append("duplicate_edge_id")
     for edge in edges:
         if str(edge.get("figure_id") or "") != figure_id:
             errors.append("edge_figure_mismatch")

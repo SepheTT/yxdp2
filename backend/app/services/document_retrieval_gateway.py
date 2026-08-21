@@ -34,6 +34,8 @@ from app.services.library_access_service import (
     resolve_readable_doc_ids_for_skill,
 )
 from app.services.document_ingest_contract import unicode_tokenizer_v1
+from app.services.document_ir_repository_service import DocumentIrRepositoryError, load_document_ir_view
+from app.services.document_structure_contract import graph_qa_eligible
 from app.retrieval.query_priority_terms import prioritize_candidates
 
 
@@ -48,6 +50,7 @@ MAX_RETRIEVAL_DEADLINE_SECONDS = 8.0
 # closed before doing work that cannot be cancelled. Normal requests retain
 # the full hybrid/LinearRAG routes.
 MIN_PROVIDER_START_BUDGET_SECONDS = 1.9
+_SHA256_URI_RE = re.compile(r"sha256:[0-9a-f]{64}")
 # A host-declared lexical-only fallback performs no embedding and never enters
 # LinearRAG, so it can safely use the remaining request budget after a slow or
 # failed primary embedding attempt.
@@ -1194,39 +1197,183 @@ def _scope_for_hit(hit: dict[str, Any], scope: ResolvedRetrievalScope) -> ExactE
 
 
 def _trusted_structural_ref(hit: dict[str, Any]) -> dict[str, Any]:
-    """Bind only projection-owned table row identity to an immutable child."""
+    """Bind projection-owned table/graph identity to an immutable child."""
 
     raw = hit.get("source_ref")
     if not isinstance(raw, dict):
         return {}
     unit_kind = str(raw.get("unit_kind") or "").strip()
-    if unit_kind != "table_row":
-        return {}
-    table_id = str(raw.get("table_id") or "").strip()
-    row_id = str(raw.get("row_id") or "").strip()
-    cell_ids = [
-        str(value).strip()
-        for value in raw.get("cell_ids") or []
-        if str(value or "").strip()
-    ][:128]
     paragraph_id = str(hit.get("paragraph_id") or "")
-    expected_prefix = f"table:{table_id}:row:{row_id}:"
+    if raw.get("page_no") != hit.get("page_no"):
+        return {}
+    paired_kind = str(raw.get("paired_structure_kind") or "").strip()
+    paired_hash = str(raw.get("paired_structure_hash") or "").strip()
+    if unit_kind == "table_row":
+        table_id = str(raw.get("table_id") or "").strip()
+        row_id = str(raw.get("row_id") or "").strip()
+        cell_ids = [
+            str(value).strip()
+            for value in raw.get("cell_ids") or []
+            if str(value or "").strip()
+        ][:128]
+        if (
+            not table_id
+            or not row_id
+            or not cell_ids
+            or not paragraph_id.startswith(f"table:{table_id}:row:{row_id}:")
+            or paired_kind != "html"
+            or not _SHA256_URI_RE.fullmatch(paired_hash)
+        ):
+            return {}
+        return {
+            "unit_kind": unit_kind,
+            "table_id": table_id,
+            "row_id": row_id,
+            "cell_ids": cell_ids,
+            "row_index": raw.get("row_index"),
+            "page_no": raw.get("page_no"),
+            "paired_structure_kind": paired_kind,
+            "paired_structure_hash": paired_hash,
+            "linearization_hash": raw.get("linearization_hash"),
+        }
+    if unit_kind not in {"figure_node", "figure_edge"}:
+        return {}
+    figure_id = str(raw.get("figure_id") or "").strip()
+    member_key = "node_id" if unit_kind == "figure_node" else "edge_id"
+    member_id = str(raw.get(member_key) or "").strip()
+    expected_prefix = f"figure:{figure_id}:{'node' if unit_kind == 'figure_node' else 'edge'}:{member_id}:"
+    graph_hash = str(raw.get("graph_hash") or "").strip()
     if (
-        not table_id
-        or not row_id
-        or not cell_ids
+        not figure_id
+        or not member_id
         or not paragraph_id.startswith(expected_prefix)
-        or raw.get("page_no") != hit.get("page_no")
+        or paired_kind != "mermaid"
+        or not _SHA256_URI_RE.fullmatch(paired_hash)
+        or not _SHA256_URI_RE.fullmatch(graph_hash)
     ):
         return {}
-    return {
+    trusted = {
         "unit_kind": unit_kind,
-        "table_id": table_id,
-        "row_id": row_id,
-        "cell_ids": cell_ids,
-        "row_index": raw.get("row_index"),
+        "figure_id": figure_id,
+        member_key: member_id,
         "page_no": raw.get("page_no"),
+        "graph_hash": graph_hash,
+        "asset_hash": raw.get("asset_hash"),
+        "paired_structure_kind": paired_kind,
+        "paired_structure_hash": paired_hash,
+        "linearization_hash": raw.get("linearization_hash"),
     }
+    if unit_kind == "figure_edge":
+        trusted["from_node_id"] = raw.get("from_node_id")
+        trusted["to_node_id"] = raw.get("to_node_id")
+    return trusted
+
+
+def _hydrate_structural_refs(conn: Any, candidates: list[dict[str, Any]]) -> None:
+    """Attach exact syntax and drop only structurally unverifiable candidates."""
+    loaded_by_parse: dict[str, dict[str, Any] | None] = {}
+    reviews_by_parse: dict[str, dict[str, dict[str, Any]]] = {}
+    failed_review_scans: set[str] = set()
+    verified: list[dict[str, Any]] = []
+    for candidate in candidates:
+        structural_ref = candidate.get("structural_ref")
+        if not isinstance(structural_ref, dict) or not structural_ref:
+            verified.append(candidate)
+            continue
+        exact_scope = candidate.get("exact_evidence_scope")
+        scope_parse_run_id = ""
+        if isinstance(exact_scope, dict):
+            scope_parse_run_id = str(
+                exact_scope.get("active_parse_run_id")
+                or exact_scope.get("parse_run_id")
+                or ""
+            ).strip()
+        parse_run_id = scope_parse_run_id or str(candidate.get("parse_run_id") or "").strip()
+        if not parse_run_id:
+            continue
+        if parse_run_id not in loaded_by_parse:
+            try:
+                loaded_by_parse[parse_run_id] = load_document_ir_view(conn, parse_run_id)
+            except DocumentIrRepositoryError:
+                loaded_by_parse[parse_run_id] = None
+        loaded = loaded_by_parse[parse_run_id]
+        if loaded is None:
+            continue
+        if str(loaded.get("source_document_id") or "") != str(candidate.get("doc_id") or ""):
+            continue
+        ir = loaded.get("document_ir") or {}
+        unit_kind = str(structural_ref.get("unit_kind") or "")
+        if unit_kind == "table_row":
+            unit_id = str(structural_ref.get("table_id") or "")
+            table = next(
+                (value for value in ir.get("tables") or [] if str(value.get("table_id") or "") == unit_id),
+                None,
+            )
+            raw_structure = str((table or {}).get("structure_html") or "")
+            actual_hash = str((table or {}).get("structure_html_hash") or "")
+        else:
+            unit_id = str(structural_ref.get("figure_id") or "")
+            figure = next(
+                (value for value in ir.get("figures") or [] if str(value.get("figure_id") or "") == unit_id),
+                None,
+            )
+            if not figure or not graph_qa_eligible(figure):
+                continue
+            if parse_run_id not in reviews_by_parse:
+                try:
+                    review_rows = fetch_all(
+                        conn,
+                        """SELECT review_id,figure_id,graph_hash,decision,reviewer_user_id,reviewed_at
+                             FROM document_figure_structure_reviews
+                            WHERE parse_run_id=%s
+                            ORDER BY reviewed_at DESC,review_id DESC""",
+                        (parse_run_id,),
+                    )
+                except Exception:  # noqa: BLE001 - drop graph evidence, keep unrelated prose
+                    review_rows = []
+                    failed_review_scans.add(parse_run_id)
+                latest: dict[str, dict[str, Any]] = {}
+                for review_row in review_rows:
+                    review_figure_id = str(review_row.get("figure_id") or "")
+                    if review_figure_id and review_figure_id not in latest:
+                        latest[review_figure_id] = dict(review_row)
+                reviews_by_parse[parse_run_id] = latest
+            if parse_run_id in failed_review_scans:
+                continue
+            persisted_review = reviews_by_parse[parse_run_id].get(unit_id)
+            if persisted_review and (
+                str(persisted_review.get("decision") or "") != "accepted"
+                or str(persisted_review.get("graph_hash") or "")
+                != str(figure.get("graph_hash") or "")
+                or not str(persisted_review.get("reviewer_user_id") or "").strip()
+            ):
+                continue
+            if str(figure.get("graph_hash") or "") != str(structural_ref.get("graph_hash") or ""):
+                continue
+            raw_structure = str(figure.get("structure_mermaid") or "")
+            actual_hash = str(figure.get("structure_mermaid_hash") or "")
+        expected_hash = str(structural_ref.get("paired_structure_hash") or "")
+        if not raw_structure or not actual_hash or actual_hash != expected_hash:
+            continue
+        structural_ref["structure_raw"] = raw_structure
+        structural_ref["structure_hydration_status"] = "exact"
+        source_identity = candidate.get("source_identity")
+        if isinstance(source_identity, dict):
+            source_identity["structural_ref"] = dict(structural_ref)
+        verified.append(candidate)
+    candidates[:] = verified
+
+
+def _drop_unhydrated_structural_candidates(candidates: list[dict[str, Any]]) -> None:
+    """Keep prose and exact structural evidence when a deadline interrupts hydration."""
+    candidates[:] = [
+        candidate
+        for candidate in candidates
+        if not isinstance(candidate.get("structural_ref"), dict)
+        or not candidate.get("structural_ref")
+        or str(candidate["structural_ref"].get("structure_hydration_status") or "")
+        == "exact"
+    ]
 
 
 def _validated_candidates(
@@ -1803,6 +1950,7 @@ def search(
                 *_validated_document_source_candidates(source_hits, scope),
             ]
             candidates = _rank_validated_candidates(query, candidates, candidate_limit)
+            _drop_unhydrated_structural_candidates(candidates)
             if candidates:
                 return _degraded_deadline_bundle(
                     scope=scope,
@@ -1829,6 +1977,8 @@ def search(
     ]
     candidates = _rank_validated_candidates(query, candidates, candidate_limit)
     try:
+        with deadline_budget.in_stage("structure_hydration"):
+            _hydrate_structural_refs(guarded_conn, candidates)
         with deadline_budget.in_stage("parent_hydration_sql"):
             parent_contexts, context_truncated, omitted_parent_ids = _expand_parent_contexts(
                 guarded_conn,
@@ -1839,6 +1989,7 @@ def search(
                 max_expanded_parents=4,
             )
     except _RetrievalDeadlineExceeded as exc:
+        _drop_unhydrated_structural_candidates(candidates)
         if (
             authorization_context.kind in {"user_chat", "admin_diagnostic"}
             and candidates

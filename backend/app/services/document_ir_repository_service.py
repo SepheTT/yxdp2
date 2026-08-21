@@ -252,5 +252,47 @@ def load_document_ir(conn: Any, parse_run_id: str) -> dict[str, Any]:
     }
 
 
+def load_document_ir_view(conn: Any, parse_run_id: str) -> dict[str, Any]:
+    """Load only the immutable Document IR needed by retrieval hydration.
+
+    The full repository loader verifies every parse artifact, including the raw
+    OCR payload. Retrieval only needs ``document_ir.json`` and has a strict
+    deadline, so re-reading and re-hashing the whole generation on every Chat
+    request is both unnecessary and unsafe for availability. This lightweight
+    view remains fail-closed: the DB-pinned file hash and the IR identity stored
+    on ``document_parse_runs`` must both match.
+    """
+    run_key = str(parse_run_id or "").strip()
+    if not run_key:
+        raise DocumentIrRepositoryError("parse_run_id_required")
+    row = fetch_one(
+        conn,
+        """SELECT parse_run_id, source_document_id, document_ir_hash, artifact_paths_json
+             FROM document_parse_runs WHERE parse_run_id = %s""",
+        (run_key,),
+    )
+    if not row:
+        raise DocumentIrRepositoryError("parse_run_not_found")
+    artifact_paths = loads_json(row.get("artifact_paths_json"), {}) or {}
+    files = artifact_paths.get("files") if isinstance(artifact_paths, dict) else None
+    hashes = artifact_paths.get("hashes") if isinstance(artifact_paths, dict) else None
+    document_ir_path = str((files or {}).get(DOCUMENT_IR_FILE) or "").strip()
+    expected_file_hash = str((hashes or {}).get(DOCUMENT_IR_FILE) or "").strip()
+    if not document_ir_path or not expected_file_hash:
+        raise DocumentIrRepositoryError("document_ir_artifact_identity_missing")
+    document_ir = _read_json(Path(document_ir_path))
+    if canonical_hash(document_ir) != expected_file_hash:
+        raise DocumentIrRepositoryError(f"artifact_hash_mismatch:{DOCUMENT_IR_FILE}")
+    expected_ir_hash = str(row.get("document_ir_hash") or "").strip()
+    if expected_ir_hash and str(document_ir.get("ir_hash") or "") != expected_ir_hash:
+        raise DocumentIrRepositoryError("document_ir_hash_mismatch")
+    return {
+        "parse_run_id": run_key,
+        "source_document_id": row.get("source_document_id"),
+        "document_ir": document_ir,
+        "artifact_paths": artifact_paths,
+    }
+
+
 def artifact_paths_json(artifact_paths: dict[str, Any]) -> str:
     return dumps_json(artifact_paths)

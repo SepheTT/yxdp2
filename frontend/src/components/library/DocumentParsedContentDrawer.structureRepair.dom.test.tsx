@@ -51,6 +51,14 @@ Object.defineProperty(globalThis, "ResizeObserver", {
 Object.defineProperty(globalThis.URL, "createObjectURL", { value: () => "blob:table-candidate", configurable: true });
 Object.defineProperty(globalThis.URL, "revokeObjectURL", { value() {}, configurable: true });
 
+const authPath = require.resolve("../../lib/auth-context");
+require.cache[authPath] = {
+  id: authPath,
+  filename: authPath,
+  loaded: true,
+  exports: { useAuth: () => ({ user: { role: "admin", user_id: "admin-1" } }) },
+} as never;
+
 let postMode: "source-error" | "success" = "source-error";
 const submittedBodies: Array<Record<string, unknown>> = [];
 Object.defineProperty(globalThis, "fetch", {
@@ -88,7 +96,7 @@ Object.defineProperty(globalThis, "fetch", {
 
 async function run() {
   const { cleanup, fireEvent, render, waitFor } = await import("@testing-library/react");
-  const { TableStructureRepairSheet } = await import("./DocumentParsedContentDrawer");
+  const { FigureItem, TableStructureRepairSheet } = await import("./DocumentParsedContentDrawer");
   const { DocumentTableMatrixEditor } = await import("./DocumentTableMatrixEditor");
 
   function MatrixHarness() {
@@ -153,7 +161,7 @@ async function run() {
   fireEvent.change(view.getByTestId("matrix-cell-2-1"), { target: { value: "错误内容" } });
   fireEvent.change(view.getByTestId("matrix-cell-2-2"), { target: { value: "使用PPIs" } });
 
-  const submit = view.getByRole("button", { name: "生成新的解析版本" });
+  const submit = view.getByRole("button", { name: "确认并生成新版本" });
   assert.equal(submit.hasAttribute("disabled"), false);
   fireEvent.click(submit);
   await waitFor(() => {
@@ -163,7 +171,7 @@ async function run() {
 
   postMode = "success";
   fireEvent.change(view.getByTestId("matrix-cell-2-1"), { target: { value: "呼吸衰竭" } });
-  fireEvent.click(view.getByRole("button", { name: "生成新的解析版本" }));
+  fireEvent.click(view.getByRole("button", { name: "确认并生成新版本" }));
   await waitFor(() => assert.equal(repaired, 1));
 
   const lastBody = submittedBodies.at(-1) || {};
@@ -171,6 +179,44 @@ async function run() {
     ["危险因素", "预防建议"],
     ["呼吸衰竭", "使用PPIs"],
   ]);
+  cleanup();
+
+  let figureRepaired = 0;
+  const figureView = render(
+    <FigureItem
+      fileId="file-1"
+      item={{
+        kind: "figure", id: "figure-1", page_no: 9, figure_kind: "flowchart",
+        graph_extraction_status: "needs_human_review", graph_hash: "sha256:graph-old",
+        qa_eligible: false, node_count: 2, edge_count: 1,
+      } as never}
+      detail={{
+        figure_id: "figure-1", page_no: 9, figure_kind: "flowchart",
+        parse_run_id: "parse-1", document_ir_hash: "sha256:ir",
+        asset_hash: "sha256:asset", graph_hash: "sha256:graph-old",
+        graph_extraction_status: "needs_human_review", qa_eligible: false,
+        caption: ["图 1 诊疗流程"], note: ["注：示例"],
+        nodes: [
+          { node_id: "start-1", node_kind: "start", text: "开始" },
+          { node_id: "terminal-1", node_kind: "terminal", text: "结束" },
+        ],
+        edges: [
+          { edge_id: "edge-1", from_node_id: "start-1", to_node_id: "terminal-1", condition_label: "原条件" },
+        ],
+      } as never}
+      loading={false}
+      onLoad={() => {}}
+      onRepaired={async () => { figureRepaired += 1; }}
+    />,
+  );
+  fireEvent.click(figureView.getByRole("button", { name: "需要修改" }));
+  assert.ok(figureView.getByTestId("figure-graph-editor"));
+  fireEvent.change(figureView.getByRole("textbox", { name: "连线 1 条件" }), { target: { value: "修订条件" } });
+  fireEvent.click(figureView.getByRole("button", { name: "确认修改并生成新版本" }));
+  await waitFor(() => assert.equal(figureRepaired, 1));
+  const figureBody = submittedBodies.at(-1) || {};
+  assert.equal(figureBody.expected_graph_hash, "sha256:graph-old");
+  assert.equal((figureBody.edges as Array<Record<string, unknown>>)[0].condition_label, "修订条件");
   console.log("DocumentParsedContentDrawer structure repair DOM test: passed");
   cleanup();
 }
