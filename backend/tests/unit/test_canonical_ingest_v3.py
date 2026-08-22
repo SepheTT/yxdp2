@@ -393,6 +393,38 @@ class CanonicalV3StagingTests(unittest.TestCase):
             canonical._projection_content_signature(second),
         )
 
+    def test_repair_signature_allows_search_unit_builder_upgrade_only(self):
+        first = _projection()
+        upgraded = dict(first)
+        upgraded["semantic_search_units"] = [
+            dict(
+                unit,
+                builder_version="document_semantic_search_unit/v-next",
+                search_text_hash=f"upgraded-{index}",
+            )
+            for index, unit in enumerate(first.get("semantic_search_units") or [])
+        ]
+        upgraded["semantic_search_unit_members"] = [
+            dict(member, membership_role="context")
+            for member in first.get("semantic_search_unit_members") or []
+        ]
+
+        self.assertNotEqual(
+            canonical._projection_content_signature(first),
+            canonical._projection_content_signature(upgraded),
+        )
+        self.assertEqual(
+            canonical._projection_content_signature(first, include_search_units=False),
+            canonical._projection_content_signature(upgraded, include_search_units=False),
+        )
+
+        upgraded["chunks"] = [dict(chunk) for chunk in upgraded["chunks"]]
+        upgraded["chunks"][0]["evidence_text_hash"] = "tampered-canonical-evidence"
+        self.assertNotEqual(
+            canonical._projection_content_signature(first, include_search_units=False),
+            canonical._projection_content_signature(upgraded, include_search_units=False),
+        )
+
 
 class CanonicalV3ActivationTests(unittest.TestCase):
     def test_ensure_and_repair_activation_cannot_revive_superseded_projection(self):

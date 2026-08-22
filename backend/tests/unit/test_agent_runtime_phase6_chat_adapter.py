@@ -498,6 +498,45 @@ class AgentRuntimePhase6ChatAdapterTests(unittest.TestCase):
         )
         freeze_route.assert_called_once_with(conn, session_id="runtime-session-1")
 
+    def test_dispatch_narrows_medical_question_to_terminal_kb_tool(self) -> None:
+        from app.services.agent_runtime_chat_adapter import dispatch_turn
+
+        conn, context = self._conn_context()
+        turn = {
+            "turn_id": "turn-kb", "runtime_session_id": "runtime-session-1",
+            "runtime_run_id": None, "user_message_id": "message-1",
+            "chat_session_id": "chat-1", "client_message_id": "client-1",
+            "dispatch_context_json": {"runtime_run_id": "runtime-run-1"},
+        }
+        specs = [
+            {"name": "answer_from_kb", "max_effect": "read"},
+            {"name": "list_files", "max_effect": "read"},
+            {"name": "execute_command", "max_effect": "artifact_write"},
+        ]
+        with patch(
+            "app.services.agent_runtime_chat_adapter.get_conn", return_value=context,
+        ), patch(
+            "app.services.agent_runtime_chat_adapter.fetch_one",
+            side_effect=[
+                turn,
+                {"content": "幽门螺杆菌高剂量二联疗法如何用药？", "created_at": "now"},
+                {**turn, "runtime_run_id": "runtime-run-1", "state": "running"},
+            ],
+        ), patch(
+            "app.services.agent_runtime_chat_adapter.ensure_route_binding",
+            return_value=({"route_binding_id": "route-1"}, object()),
+        ), patch("app.services.agent_runtime_chat_adapter.execute"), patch(
+            "app.services.agent_runtime_chat_adapter.get_default_agent_tool_specs",
+            return_value=specs,
+        ), patch(
+            "app.services.agent_runtime_chat_adapter.provision_run",
+            return_value={"binding": {}, "node": {"engine_state": "running"}},
+        ) as provision:
+            dispatch_turn(turn_id="turn-kb", node=MagicMock())
+
+        self.assertEqual(provision.call_args.kwargs["allowed_tools"], ["answer_from_kb"])
+        self.assertEqual(provision.call_args.kwargs["max_effect"], "read")
+
     def test_specialized_retry_reuses_message_and_conflict_is_409(self) -> None:
         from app.api.v1.chat import _accept_specialized_user_message
 

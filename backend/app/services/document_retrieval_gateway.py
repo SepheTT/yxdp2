@@ -39,8 +39,8 @@ from app.services.document_structure_contract import graph_qa_eligible
 from app.retrieval.query_priority_terms import prioritize_candidates
 
 
-RETRIEVAL_CONTRACT_VERSION = "document_retrieval_gateway/v3"
-RETRIEVAL_RECEIPT_VERSION = "document_retrieval_receipt/v1"
+RETRIEVAL_CONTRACT_VERSION = "document_retrieval_gateway/v4"
+RETRIEVAL_RECEIPT_VERSION = "document_retrieval_receipt/v2"
 MAX_CANDIDATE_BUDGET = 36
 MAX_CONTEXT_TOKEN_BUDGET = 3200
 DEFAULT_RETRIEVAL_DEADLINE_SECONDS = 3.5
@@ -379,11 +379,13 @@ class RetrievedContextBundle:
     trace: dict[str, Any]
     receipt: dict[str, Any]
     limitations: tuple[str, ...] = ()
+    candidate_groups: tuple[dict[str, Any], ...] = ()
 
     def as_dict(self) -> dict[str, Any]:
         return {
             "contract_version": RETRIEVAL_CONTRACT_VERSION,
             "candidates": [dict(item) for item in self.candidates],
+            "candidate_groups": [dict(item) for item in self.candidate_groups],
             "parent_contexts": [dict(item) for item in self.parent_contexts],
             "resolved_scope": _public_scope(self.resolved_scope),
             "trace": dict(self.trace),
@@ -1445,6 +1447,154 @@ def _validated_candidates(
     return candidates[: max(0, int(limit))] if limit is not None else candidates
 
 
+def _canonical_scope_for_search_unit(
+    hit: dict[str, Any], scope: ResolvedRetrievalScope
+) -> CanonicalDocumentScope:
+    doc_id = str(hit.get("doc_id") or "").strip()
+    parse_run_id = str(hit.get("parse_run_id") or hit.get("run_id") or "").strip()
+    projection_id = str(hit.get("projection_id") or "").strip()
+    matches = [
+        item
+        for item in scope.canonical_scopes
+        if item.doc_id == doc_id
+        and item.active_parse_run_id == parse_run_id
+        and item.active_projection_id == projection_id
+    ]
+    if len(matches) != 1:
+        raise DocumentRetrievalGatewayError("semantic_search_unit_scope_mismatch")
+    if (
+        str(hit.get("retrieval_tier") or "") != "semantic_search_unit"
+        or hit.get("is_citable") is not False
+        or hit.get("source_ref") not in (None, "", {})
+        or hit.get("evidence_text") not in (None, "")
+    ):
+        raise DocumentRetrievalGatewayError("semantic_search_unit_citation_leak")
+    return matches[0]
+
+
+def _hydrate_search_unit_groups(
+    conn: Any,
+    *,
+    unit_hits: list[dict[str, Any]],
+    scope: ResolvedRetrievalScope,
+    limit: int,
+) -> list[dict[str, Any]]:
+    """Batch-hydrate non-citable matches into ordered exact evidence groups."""
+    if not unit_hits or limit <= 0:
+        return []
+    selected: list[tuple[dict[str, Any], CanonicalDocumentScope]] = []
+    seen: set[str] = set()
+    for hit in unit_hits:
+        unit_id = str(hit.get("chunk_id") or "").strip()
+        if not unit_id or unit_id in seen:
+            continue
+        exact_scope = _canonical_scope_for_search_unit(hit, scope)
+        seen.add(unit_id)
+        selected.append((hit, exact_scope))
+        if len(selected) >= limit:
+            break
+    if not selected:
+        return []
+    unit_ids = [str(hit.get("chunk_id") or "") for hit, _scope in selected]
+    from app.retrieval.pg_fts import (
+        get_retrieval_chunks_table,
+        get_semantic_search_unit_members_table,
+    )
+
+    members_table = get_semantic_search_unit_members_table()
+    chunks_table = get_retrieval_chunks_table()
+    rows = fetch_all(
+        conn,
+        f"""SELECT m.search_unit_id,m.member_chunk_id,m.member_order,m.membership_role,
+                  m.member_evidence_text_hash,
+                  c.chunk_id,c.doc_id,c.run_id,c.projection_id,c.retrieval_tier,
+                  c.doc_title,c.doc_version,c.page_no,c.paragraph_id,c.file_id,
+                  c.evidence_text,c.evidence_text_hash,c.search_text_hash,
+                  c.structure_annotation_id,c.source_unit_id,c.semantic_parent_id,
+                  c.child_order_in_parent,c.window_index,c.window_count,
+                  c.section_path_json,c.structure_source_kind,c.source_ref_json,
+                  c.lifecycle_identity,c.lifecycle_hash,c.is_citable
+             FROM {members_table} m
+             JOIN {chunks_table} c ON c.chunk_id=m.member_chunk_id
+            WHERE m.search_unit_id=ANY(%s)
+            ORDER BY m.search_unit_id,m.member_order""",
+        (unit_ids,),
+    )
+    rows_by_unit: dict[str, list[dict[str, Any]]] = {}
+    for row in rows:
+        rows_by_unit.setdefault(str(row.get("search_unit_id") or ""), []).append(dict(row))
+    groups: list[dict[str, Any]] = []
+    for hit, exact_scope in selected:
+        unit_id = str(hit.get("chunk_id") or "")
+        member_rows = rows_by_unit.get(unit_id, [])
+        if not member_rows or len(member_rows) != int(hit.get("member_count") or len(member_rows)):
+            continue
+        raw_hits: list[dict[str, Any]] = []
+        for row in member_rows:
+            if (
+                str(row.get("projection_id") or "") != exact_scope.active_projection_id
+                or str(row.get("run_id") or "") != exact_scope.active_parse_run_id
+                or str(row.get("retrieval_tier") or "") != "canonical"
+                or row.get("is_citable") is False
+                or str(row.get("member_evidence_text_hash") or "")
+                != str(row.get("evidence_text_hash") or "")
+            ):
+                raw_hits = []
+                break
+            raw_hits.append(
+                {
+                    **row,
+                    "source_ref": row.get("source_ref_json"),
+                    "retrieval_score": float(hit.get("retrieval_score") or hit.get("score") or 0.0),
+                }
+            )
+        validated_atoms = _validated_candidates(raw_hits, scope)
+        if not validated_atoms or len(validated_atoms) != len(member_rows):
+            continue
+        # Validation intentionally has its own deterministic rank order.  A
+        # semantic unit, however, is an ordered evidence group: caption -> row
+        # -> footnote and heading -> body -> recommendation metadata must be
+        # returned in the membership order persisted by the builder.
+        atoms_by_id = {
+            str(atom.get("chunk_id") or ""): atom for atom in validated_atoms
+        }
+        evidence_atoms = [
+            atoms_by_id[str(row.get("member_chunk_id") or "")]
+            for row in member_rows
+            if str(row.get("member_chunk_id") or "") in atoms_by_id
+        ]
+        if len(evidence_atoms) != len(member_rows):
+            continue
+        groups.append(
+            {
+                "retrieval_match": {
+                    "search_unit_id": unit_id,
+                    "unit_kind": hit.get("unit_kind"),
+                    "search_text": str(hit.get("text") or hit.get("search_text") or ""),
+                    "search_text_hash": hit.get("search_text_hash"),
+                    "score": float(hit.get("retrieval_score") or hit.get("score") or 0.0),
+                    "is_citable": False,
+                    "page_start": hit.get("page_start"),
+                    "page_end": hit.get("page_end"),
+                },
+                "evidence_atoms": evidence_atoms,
+                "parent_context": None,
+                "membership_hash": _stable_hash(
+                    [
+                        [
+                            row.get("member_chunk_id"),
+                            row.get("member_order"),
+                            row.get("membership_role"),
+                            row.get("member_evidence_text_hash"),
+                        ]
+                        for row in member_rows
+                    ]
+                ),
+            }
+        )
+    return groups
+
+
 def _validated_document_source_candidates(
     hits: list[dict[str, Any]],
     scope: ResolvedRetrievalScope,
@@ -1741,6 +1891,38 @@ def _rank_validated_candidates(
     ][: int(limit)]
 
 
+def _scope_has_semantic_search_units(conn: Any, scope: ResolvedRetrievalScope) -> bool:
+    triples = [
+        (item.doc_id, item.active_parse_run_id, item.active_projection_id)
+        for item in scope.canonical_scopes
+    ]
+    if not triples:
+        return False
+    raw_conn = getattr(conn, "_conn", conn)
+    if not callable(getattr(raw_conn, "execute", None)):
+        # Unit tests and compatibility callers may supply an opaque connection
+        # while patching every persistence read. They cannot prove a unit index
+        # exists, so retain the legacy provider route.
+        return False
+    from app.retrieval.pg_fts import get_retrieval_chunks_table
+
+    row = fetch_one(
+        conn,
+        f"""SELECT 1 AS ok FROM {get_retrieval_chunks_table()}
+             WHERE retrieval_tier='semantic_search_unit'
+               AND lifecycle_status='active' AND is_searchable=TRUE
+               AND (doc_id,run_id,projection_id) IN
+                   (SELECT * FROM unnest(%s::text[],%s::text[],%s::text[]))
+             LIMIT 1""",
+        (
+            [item[0] for item in triples],
+            [item[1] for item in triples],
+            [item[2] for item in triples],
+        ),
+    )
+    return bool(row)
+
+
 def search(
     conn: Any,
     *,
@@ -1846,6 +2028,9 @@ def search(
 
                 settings = get_settings()
                 authoritative_query_embedding = query_embedding_status is not None
+                canonical_has_search_units = _scope_has_semantic_search_units(
+                    guarded_conn, scope
+                )
                 # LinearRAG activation owns a separate embedding call. Interactive
                 # dual-layer retrieval supplies one already-attempted query embedding,
                 # so it must stay on the hybrid provider to preserve one-embedding and
@@ -1853,6 +2038,7 @@ def search(
                 # enter semantic graph activation.
                 use_linearrag = (
                     bool(getattr(settings, "feature_linearrag", False))
+                    and not canonical_has_search_units
                     and not authoritative_query_embedding
                     and bool(semantic_enabled)
                 )
@@ -1946,7 +2132,14 @@ def search(
     except _RetrievalDeadlineExceeded as exc:
         if authorization_context.kind in {"user_chat", "admin_diagnostic"}:
             candidates = [
-                *_validated_candidates([*clause_anchor_hits, *hits], scope),
+                *_validated_candidates(
+                    [
+                        item
+                        for item in [*clause_anchor_hits, *hits]
+                        if str(item.get("retrieval_tier") or "") != "semantic_search_unit"
+                    ],
+                    scope,
+                ),
                 *_validated_document_source_candidates(source_hits, scope),
             ]
             candidates = _rank_validated_candidates(query, candidates, candidate_limit)
@@ -1971,11 +2164,37 @@ def search(
             stage=exc.stage,
         )
 
-    candidates = [
-        *_validated_candidates([*clause_anchor_hits, *hits], scope),
+    unit_hits = [
+        item
+        for item in hits
+        if str(item.get("retrieval_tier") or "") == "semantic_search_unit"
+    ]
+    direct_hits = [
+        item
+        for item in [*clause_anchor_hits, *hits]
+        if str(item.get("retrieval_tier") or "") != "semantic_search_unit"
+    ]
+    candidate_groups = _hydrate_search_unit_groups(
+        guarded_conn,
+        unit_hits=unit_hits,
+        scope=scope,
+        limit=min(candidate_limit, 12),
+    )
+    grouped_candidates = [
+        atom
+        for group in candidate_groups
+        for atom in group.get("evidence_atoms") or []
+    ]
+    grouped_ids = {str(item.get("chunk_id") or "") for item in grouped_candidates}
+    direct_candidates = [
+        *_validated_candidates(direct_hits, scope),
         *_validated_document_source_candidates(source_hits, scope),
     ]
-    candidates = _rank_validated_candidates(query, candidates, candidate_limit)
+    direct_candidates = _rank_validated_candidates(query, direct_candidates, candidate_limit)
+    candidates = [
+        *grouped_candidates,
+        *(item for item in direct_candidates if str(item.get("chunk_id") or "") not in grouped_ids),
+    ]
     try:
         with deadline_budget.in_stage("structure_hydration"):
             _hydrate_structural_refs(guarded_conn, candidates)
@@ -2045,6 +2264,7 @@ def search(
         "candidate_budget": candidate_limit,
         "context_token_budget": context_budget,
         "candidate_count": len(candidates),
+        "candidate_group_count": len(candidate_groups),
         "parent_context_count": len(parent_contexts),
         "context_truncated": context_truncated,
         "omitted_parent_ids": omitted_parent_ids,
@@ -2063,6 +2283,18 @@ def search(
         "authorization_scope_hash": scope.authorization_scope_hash,
         "query_hash": _stable_hash(str(query or "")),
         "candidate_ids": [str(item["chunk_id"]) for item in candidates],
+        "matched_search_units": [
+            {
+                "search_unit_id": group["retrieval_match"]["search_unit_id"],
+                "search_text_hash": group["retrieval_match"].get("search_text_hash"),
+                "membership_hash": group.get("membership_hash"),
+                "member_chunk_ids": [
+                    str(item.get("chunk_id") or "")
+                    for item in group.get("evidence_atoms") or []
+                ],
+            }
+            for group in candidate_groups
+        ],
         "candidate_scope_hashes": [
             _stable_hash(item["exact_evidence_scope"]) for item in candidates
         ],
@@ -2083,6 +2315,7 @@ def search(
         trace,
         receipt,
         tuple(dict.fromkeys(limitations)),
+        tuple(candidate_groups),
     )
 
 

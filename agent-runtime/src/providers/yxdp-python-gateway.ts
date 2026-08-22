@@ -34,6 +34,7 @@ export interface GatewayAuthorization {
   grantId: string;
   grantToken: string;
   grantExpiresAt?: string;
+  allowedToolNames?: string[];
 }
 
 export interface GatewayProviderOptions {

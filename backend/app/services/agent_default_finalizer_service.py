@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 import hashlib
 import json
+import re
 import uuid
 from typing import Any
 
@@ -20,7 +21,12 @@ from app.services.grounded_extraction.chat_projection import (
     grounded_fact_sets_from_run_result,
     project_grounded_fact_sets_to_chat_answer,
 )
-from app.services.knowledge_source_projection_service import HostReceiptRegistry, SCOPE_SYSTEM_KB
+from app.services.knowledge_source_projection_service import (
+    HostReceiptRegistry,
+    SCOPE_SYSTEM_KB,
+    USAGE_CITATION,
+    project_receipt_refs_with_usage,
+)
 from app.services.tool_runtime.kb_citation_audit import audit_kb_citations, project_audited_kb_citations
 
 
@@ -338,6 +344,26 @@ def finalize_default_agent_assistant(
     ]
     if len(kb_terminal) > 1:
         _fatal(conn, run_id, "agent_finalizer_kb_v2_not_unique", now)
+    frozen_target = host.get("frozen_target_json")
+    if isinstance(frozen_target, str):
+        try:
+            frozen_target = json.loads(frozen_target)
+        except json.JSONDecodeError:
+            frozen_target = {}
+    frozen_tool_names = {
+        str(item.get("name") or "")
+        for item in (frozen_target or {}).get("tool_specs") or []
+        if isinstance(item, dict)
+    }
+    kb_answer_rows = [row for row in rows if str(row.get("tool_name") or "") == "answer_from_kb"]
+    kb_terminal_required = frozen_tool_names == {"answer_from_kb"}
+    if kb_terminal_required and not kb_terminal:
+        _fatal(
+            conn,
+            run_id,
+            "agent_finalizer_kb_terminal_failed" if kb_answer_rows else "agent_finalizer_kb_terminal_required",
+            now,
+        )
     try:
         artifact_projection = _artifact_projection(
             conn, rows=rows, chat_session_id=str(host["chat_session_id"]), run_id=run_id,
@@ -373,19 +399,65 @@ def finalize_default_agent_assistant(
         token_ids = _collect_token_ids(result)
         durable_tokens = fetch_all(
             conn,
-            """SELECT token_id FROM agent_host_evidence_tokens
+            """SELECT token_id,canonical_payload_json FROM agent_host_evidence_tokens
                 WHERE runtime_run_id=%s AND source_invocation_id=%s""",
             (run_id, terminal["invocation_id"]),
         )
         answerability = str(result.get("answerability") or (trace_step or {}).get("answerability") or "")
+        if answerability == "generation_error":
+            output = str(result.get("output") or "")
+            if (
+                list(result.get("resolved_claims") or [])
+                or list(result.get("adopted_sources") or [])
+                or list(result.get("adopted_source_refs") or [])
+                or token_ids
+                or re.search(r"《|第\s*\d+\s*页|\[\s*\d+\s*\]|【\s*\d+\s*】|https?://|\bdoi\s*:", output, re.IGNORECASE)
+            ):
+                _fatal(conn, run_id, "agent_finalizer_kb_generation_error_not_empty", now)
         if answerability in {"direct", "partial", "conflict"} and not token_ids:
             _fatal(conn, run_id, "agent_finalizer_kb_v2_evidence_required", now)
         if token_ids != {str(row["token_id"]) for row in durable_tokens} or not token_ids.issubset(
             {str(item) for item in terminal.get("evidence_refs") or []}
         ):
             _fatal(conn, run_id, "agent_finalizer_kb_v2_evidence_invalid", now)
+        adopted_source_refs = [str(item) for item in result.get("adopted_source_refs") or []]
+        durable_source_refs = {
+            str((row.get("canonical_payload_json") or {}).get("source_ref") or "")
+            for row in durable_tokens
+            if isinstance(row.get("canonical_payload_json"), dict)
+        }
+        if str(terminal.get("tool_name") or "") == "answer_from_kb":
+            if (
+                not all(durable_source_refs)
+                or len(adopted_source_refs) != len(set(adopted_source_refs))
+                or set(adopted_source_refs) != durable_source_refs
+                or any(registry.get(ref) is None for ref in adopted_source_refs)
+            ):
+                _fatal(conn, run_id, "agent_finalizer_kb_v2_source_ref_invalid", now)
+            grounding = project_receipt_refs_with_usage(
+                registry, adopted_source_refs, usage=USAGE_CITATION,
+            )
+            artifact_projection["knowledge_grounding"] = grounding
+            verified_source_count = len(grounding.get("sources") or [])
+            if answerability in {"direct", "conflict"}:
+                validation_status = "verified"
+            elif answerability == "partial":
+                validation_status = "partial"
+            elif answerability == "generation_error":
+                validation_status = "error"
+            else:
+                validation_status = "none"
+            artifact_projection["citation_validation_summary"] = {
+                "status": validation_status,
+                "verified_source_count": verified_source_count,
+                "removed_citation_count": int((trace_step or {}).get("removed_citation_count") or 0),
+                "answerability": answerability,
+                "unanswered_unit_count": int((trace_step or {}).get("unanswered_unit_count") or 0),
+            }
         finalization_kind = "default_agent_kb_v2"
-        final_text = str(projected["output"])
+        from app.services.tool_runtime.kb_evidence_policy import enforce_dosage_evidence_policy
+
+        final_text = enforce_dosage_evidence_policy(str(projected["output"]), kb_events)
     else:
         candidate = str(body["candidate_text"])
         if not candidate.strip():
@@ -399,6 +471,20 @@ def finalize_default_agent_assistant(
         grounding = project_audited_kb_citations(audit, registry, kb_events)
         if grounding is not None:
             artifact_projection["knowledge_grounding"] = grounding.knowledge_grounding
+            source_count = len(grounding.knowledge_grounding.get("sources") or [])
+            artifact_projection["citation_validation_summary"] = {
+                "status": "verified" if source_count else "not_used",
+                "verified_source_count": source_count,
+                "removed_citation_count": len((audit.trace_step or {}).get("stripped") or []),
+                "answerability": "legacy_generic",
+            }
+        elif kb_events:
+            artifact_projection["citation_validation_summary"] = {
+                "status": "not_used",
+                "verified_source_count": 0,
+                "removed_citation_count": len((audit.trace_step or {}).get("stripped") or []),
+                "answerability": "legacy_generic",
+            }
         finalization_kind = "generic_citation_audit"
     row = fetch_one(
         conn,

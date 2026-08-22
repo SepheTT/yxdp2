@@ -15,7 +15,10 @@ import re
 from typing import Any
 
 from app.core.database import fetch_all, fetch_one
-from app.services.chat_artifact_service import validate_knowledge_grounding
+from app.services.chat_artifact_service import (
+    validate_citation_validation_summary,
+    validate_knowledge_grounding,
+)
 
 
 ACTIVITY_CONTRACT_VERSION = "pi_chat_activity/v1"
@@ -25,6 +28,7 @@ _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]+")
 _SPACE_RE = re.compile(r"\s+")
 
 _TOOL_PRESENTATION: dict[str, tuple[str, str]] = {
+    "answer_from_kb": ("knowledge_search", "核对知识库依据"),
     "list_skills": ("skill_call", "查找可用能力"),
     "request_skill_selection": ("skill_call", "等待选择能力"),
     "run_skill": ("skill_call", "调用专业能力"),
@@ -75,7 +79,19 @@ def _tool_action(row: dict[str, Any]) -> dict[str, Any]:
     tool_name = str(row.get("tool_name") or "")
     args = row.get("args_json") if isinstance(row.get("args_json"), dict) else {}
     result = row.get("result_json") if isinstance(row.get("result_json"), dict) else {}
-    if tool_name == "search_skill_kb":
+    if tool_name == "answer_from_kb":
+        answerability = str(result.get("answerability") or "")
+        kind, title = _TOOL_PRESENTATION[tool_name]
+        summary = (
+            "知识答案生成失败，请重试"
+            if answerability == "generation_error"
+            else "指定条件或来源证据不足"
+            if answerability in {"constraint_blocked", "source_blocked"}
+            else "已检索，证据不足"
+            if answerability in {"none", "needs_clarification"}
+            else "已检索并核对可用依据"
+        )
+    elif tool_name == "search_skill_kb":
         query = _safe_query(args.get("query"))
         title = f"检索：{query}" if query else "检索知识库"
         retrieval_status = str(result.get("retrieval_status") or "")
@@ -229,6 +245,11 @@ def project_pi_chat_activity(
         if isinstance((finalization or {}).get("artifact_projection_json"), dict)
         else None
     )
+    citation_summary = validate_citation_validation_summary(
+        (finalization or {}).get("artifact_projection_json", {}).get("citation_validation_summary")
+        if isinstance((finalization or {}).get("artifact_projection_json"), dict)
+        else None
+    )
     adopted_documents = len({
         str(item.get("document_id") or "")
         for item in (grounding or {}).get("sources") or []
@@ -238,13 +259,23 @@ def project_pi_chat_activity(
     actions = [_tool_action(dict(row)) for row in rows]
     if finalization is not None:
         final_status = "success" if qualified else "failed" if completion is not None else "running"
-        final_summary = (
-            f"采用 {adopted_documents} 份文献 · 引用验证通过"
-            if qualified and adopted_documents > 0
-            else "验证通过" if qualified
-            else "正在生成并验证" if completion is None
-            else "验证未通过"
-        )
+        citation_status = str((citation_summary or {}).get("status") or "")
+        if qualified and citation_status == "verified" and adopted_documents > 0:
+            final_summary = f"采用 {adopted_documents} 份文献 · 引用验证通过"
+        elif qualified and citation_status == "partial":
+            final_summary = f"采用 {adopted_documents} 份文献 · 部分证据可回答"
+        elif qualified and citation_status == "none":
+            final_summary = "已检索，知识库证据不足"
+        elif qualified and citation_status == "error":
+            final_summary = "知识答案生成失败，请重试"
+        elif qualified and adopted_documents > 0:
+            final_summary = f"已绑定 {adopted_documents} 份来源"
+        elif qualified:
+            final_summary = "答案已生成"
+        elif completion is None:
+            final_summary = "正在生成并验证"
+        else:
+            final_summary = "验证未通过"
         final_action: dict[str, Any] = {
             "action_id": "finalization",
             "kind": "finalization",

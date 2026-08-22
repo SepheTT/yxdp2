@@ -757,7 +757,8 @@ def get_file_or_raise(
         f"""SELECT f.*, kd.doc_id, kd.doc_type, kd.parse_status, kd.index_status, kd.parse_strategy,
                    kd.is_searchable, kd.graph_status,
                    kd.availability_state, kd.ingest_warning_codes_json,
-                   kd.active_parse_run_id, kd.latest_parse_run_id
+                   kd.active_parse_run_id, kd.latest_parse_run_id,
+                   kd.active_retrieval_projection_id
             FROM files f
             LEFT JOIN kb_documents kd ON kd.source_file_id = f.file_id
             WHERE f.file_id = %s

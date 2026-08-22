@@ -1,0 +1,96 @@
+{
+  "source": {
+    "file_id": "aab56ff3-9154-4302-81b4-0f0155b07d73",
+    "parse_run_id": "prun_0e7aa913b5d5c7f45c3ce9955fc8ed27",
+    "captured_at": "2026-08-22",
+    "note": "Frozen non-PHI active-IR shapes. Non-indication tables retain the real caption/header and one representative row as routing distractors; both indication matrices are complete."
+  },
+  "tables": [
+    {
+      "table_id": "dose-table-distractor",
+      "caption": "表 3 PPIs 常规剂量与维持剂量 (mg)Tab 3 Regulardosesandmaintenance dosesof PPIs(mg)",
+      "footnote": [],
+      "matrix": [
+        ["药物名称", "口服常规剂量", "口服维持剂量", "注射常规剂量/次"],
+        ["奥美拉唑", "20 mg,每日1~2次", "20 mg,每日1次", "40 mg,每日1~2次"]
+      ]
+    },
+    {
+      "table_id": "bleeding-risk-distractor",
+      "caption": "表 5 非重症患者 SU 致消化道出血的临床风险评分系统Tab 5 Clinical risk scoring system for nosocomial gastrointestinal bleeding in hospitalized patients outside of the intensive care unit",
+      "footnote": [],
+      "matrix": [
+        ["危险因素", "评分"],
+        ["年龄>60岁", "2"]
+      ]
+    },
+    {
+      "table_id": "nsaids-risk-distractor",
+      "caption": "表 6 服用 NSAIDs 患者发生胃肠道副反应的危险分级Tab 6 Patients at increased risk for NSAIDs GI toxicity",
+      "footnote": [],
+      "matrix": [
+        ["危险分级", "危险因素"],
+        ["低风险", "没有危险因素"]
+      ]
+    },
+    {
+      "table_id": "injection-preparation-distractor",
+      "caption": "表 7 不同 PPIs 静脉配制方法Tab 7 Preparation of different PPIs for injection",
+      "footnote": [],
+      "matrix": [
+        ["药品名称", "给药途径", "溶媒选择", "输注时间", "配制后保存", "注意事项"],
+        ["奥美拉唑", "静脉滴注", "0.9%氯化钠注射液", "20~30 min", "按说明书", "单独使用"]
+      ]
+    },
+    {
+      "table_id": "organ-dose-distractor",
+      "caption": "表 8 肝肾功能不全患者 PPIs 剂量调整Tab 8 Dosage adjustment of PPIs inpatients with hepatic and renal dysfunction",
+      "footnote": [],
+      "matrix": [
+        ["药品名称", "肝功能异常", "肾功能异常"],
+        ["奥美拉唑钠", "严重肝功能不全时日剂量不超过20mg", "无需调整剂量"]
+      ]
+    },
+    {
+      "table_id": "interaction-distractor",
+      "caption": "表 9 其他可能与 PPIs 发生相互作用的药物及用药建议Tab 9 Other drugs that may interact with PPIs and medication adjustment suggestions",
+      "footnote": [],
+      "matrix": [
+        ["作用机制", "合并用药", "奥美拉唑[143]", "兰索拉唑[144]", "泮托拉唑[145]", "雷贝拉唑[146]", "艾司奥美拉唑[147]", "艾普拉唑"],
+        ["PPIs 抑制胃酸分泌,药物吸收增加", "地高辛", "注意监测地高辛浓度", "注意监测地高辛浓度", "NA", "NA", "注意监测地高辛浓度", "NA"]
+      ]
+    },
+    {
+      "table_id": "oral-indications",
+      "caption": "Tab 1 Indications of oral PPIs",
+      "footnote": [
+        "注(note):适应证均参考原研制剂说明书;^{a}H. pylori:幽门螺杆菌, GERD:胃食管反流病, NSAIDs:非甾体抗炎药;^{b}仅限于H. pylori感染相关的十二指肠溃疡的愈合治疗及预防H. pylori相关的消化性溃疡复发治疗;^{c}艾普拉唑说明书适应证仅含十二指肠溃疡。"
+      ],
+      "matrix": [
+        ["药物名称", "消化性溃疡", "吻合口溃疡", "与适当的抗菌药物联合根除H. pylori $^{a}$", "反流性食管炎", "GERD $^{a}$ 症状控制", "NSAIDs $^{a}$ 引起的胃黏膜损伤", "预防NSAIDs引起的胃黏膜损伤", "酸性消化不良", "卓-艾综合征"],
+        ["奥美拉唑", "+", "-", "+", "+", "+", "+", "+", "+", "+"],
+        ["兰索拉唑", "+", "+", "-", "+", "-", "-", "-", "-", "+"],
+        ["艾司奥美拉唑", "$+^b$", "-", "+", "+", "+", "+", "-", "-", "-"],
+        ["泮托拉唑", "+", "", "+", "+", "-", "-", "-", "-", "-"],
+        ["雷贝拉唑", "+", "+", "+", "+", "-", "-", "-", "-", "+"],
+        ["艾普拉唑", "$+^c$", "-", "-", "+", "-", "-", "-", "-", "-"]
+      ]
+    },
+    {
+      "table_id": "injection-indications",
+      "caption": "Tab 2 Indications of PPIs for injection",
+      "footnote": [
+        "注(note):适应证均参考原研制剂说明书;兰索拉唑原研的注射剂型已退市,表中参考国内仿制品种说明书;雷贝拉唑原研注射液剂型未在中国上市,表中参考国内仿制品种说明书;a GERD:胃食管反流病,NASIDs:非甾体抗炎药。"
+      ],
+      "matrix": [
+        ["药物名称", "消化性溃疡", "急性胃黏膜损伤", "$GERD^a$", "$NSAIDs^a$ 引起的胃黏膜损伤", "上消化道出血", "预防应激性胃黏膜损伤", "卓-艾综合征"],
+        ["奥美拉唑", "+", "+", "+", "+", "+", "+", "+"],
+        ["兰索拉唑", "-", "-", "-", "-", "+", "-", "-"],
+        ["艾司奥美拉唑", "-", "-", "+", "-", "+", "-", "-"],
+        ["泮托拉唑", "+", "-", "+", "-", "+", "-", "-"],
+        ["雷贝拉唑", "-", "-", "-", "-", "+", "-", "-"],
+        ["艾普拉唑", "-", "-", "-", "-", "+", "-", "-"]
+      ]
+    }
+  ]
+}

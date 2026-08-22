@@ -35,6 +35,7 @@ SEARCH_SKILL_KB_SCHEMA: dict[str, Any] = {
 _MAX_SEARCHES_PER_RUN = 3
 _DEFAULT_AGENT_CANDIDATE_POOL_LIMIT = 18
 _MAX_MODEL_VISIBLE_EVIDENCE = 12
+_MAX_MODEL_VISIBLE_EVIDENCE_ATOMS = 24
 _MAX_MODEL_VISIBLE_PARENT_CONTEXT_CHARS = 800
 def redact_search_skill_kb_trace_payload(payload: dict[str, Any]) -> dict[str, Any]:
     redacted = dict(payload or {})
@@ -448,6 +449,7 @@ def build_search_skill_kb_payload_executor(
                     embed_default_agent_query,
                 )
                 from app.services.document_dual_layer_rag_service import (
+                    _take_complete_retrieval_groups,
                     retrieve_dual_layer_candidates,
                 )
 
@@ -479,7 +481,16 @@ def build_search_skill_kb_payload_executor(
                     require_preloaded_reranker=True,
                     candidate_pool_limit=_DEFAULT_AGENT_CANDIDATE_POOL_LIMIT,
                 )
-                returned_candidates = returned_candidates[: min(top_k, _MAX_MODEL_VISIBLE_EVIDENCE)]
+                # ``top_k`` is a semantic-group budget on this route. Cutting
+                # the expanded atom list here used to separate table headers,
+                # row values, recommendation strength, and notes that belong
+                # to one retrievable unit. Keep whole groups and enforce a
+                # separate hard atom ceiling.
+                returned_candidates = _take_complete_retrieval_groups(
+                    returned_candidates,
+                    group_limit=min(top_k, _MAX_MODEL_VISIBLE_EVIDENCE),
+                    atom_limit=_MAX_MODEL_VISIBLE_EVIDENCE_ATOMS,
+                )
                 retrieval_status = str(
                     retrieval_meta.get("retrieval_status") or "complete"
                 )

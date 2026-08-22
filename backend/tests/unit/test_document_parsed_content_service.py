@@ -8,6 +8,7 @@ from unittest.mock import MagicMock, patch
 from app.services.document_parsed_content_service import (
     ParsedContentError,
     _canonical_items,
+    get_document_workspace_summary,
     get_document_structure,
     get_table_content,
     render_figure_asset,
@@ -16,6 +17,37 @@ from app.services.document_parsed_content_service import (
 
 
 class DocumentParsedContentServiceTests(unittest.TestCase):
+    def test_workspace_explains_exact_owner_requirement_for_non_owner_admin(self) -> None:
+        row = {
+            "file_id": "file-1",
+            "doc_id": "doc-1",
+            "original_name": "source.pdf",
+            "owner_user_id": "owner-1",
+            "active_parse_run_id": "parse-1",
+            "active_retrieval_projection_id": "projection-1",
+            "availability_state": "ready",
+            "is_searchable": True,
+        }
+        with patch(
+            "app.services.document_parsed_content_service.load_document_ir",
+            return_value={
+                "document_ir": {"ir_hash": "sha256:ir", "blocks": [], "tables": [], "figures": []},
+                "raw_ocr_payload": {},
+            },
+        ), patch(
+            "app.services.document_parsed_content_service.load_active_structural_snapshot",
+            return_value={"annotation": {"structure_nodes": []}},
+        ):
+            result = get_document_workspace_summary(
+                MagicMock(), row, user_id="admin-2", is_admin=True
+            )
+
+        self.assertFalse(result["capabilities"]["can_modify_structure"])
+        self.assertEqual(
+            "owner_required",
+            result["capabilities"]["modify_structure_block_reason"],
+        )
+
     def test_visual_table_suggestion_binds_only_to_exact_candidate_hash(self) -> None:
         document_ir = {
             "parse_run_id": "parse-1",

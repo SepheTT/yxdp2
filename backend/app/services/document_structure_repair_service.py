@@ -21,6 +21,7 @@ from app.services.document_distillation_scope import canonical_hash, sha256_uri
 from app.services.document_ir_repository_service import load_document_ir
 from app.services.document_parsed_content_service import get_structure_candidate
 from app.services.document_parsed_content_service import get_figure_content
+from app.services.document_parsed_content_service import table_source_identity_hash
 from app.services.document_structure_contract import (
     CELL_SOURCE_BLANK,
     CELL_SOURCE_VALUE,
@@ -338,6 +339,156 @@ def _page_word_receipts(
     return receipts
 
 
+def _multi_page_word_receipts(
+    source_path: Path,
+    *,
+    page_numbers: list[int],
+    fragments: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Verify every edited fragment against one of the table's source pages."""
+    normalized_pages = list(dict.fromkeys(int(page) for page in page_numbers if int(page) > 0))
+    if not normalized_pages:
+        raise DocumentStructureRepairError("source_page_unavailable")
+    try:
+        import fitz  # type: ignore
+
+        page_indexes: list[tuple[int, list[dict[str, Any]], str]] = []
+        with fitz.open(str(source_path)) as document:
+            for page_no in normalized_pages:
+                if page_no > len(document):
+                    raise DocumentStructureRepairError("source_page_unavailable")
+                page_words = list(document[page_no - 1].get_text("words") or [])
+                words = [
+                    {
+                        "text": str(word[4] or ""),
+                        "exact_key": _exact_alignment_key(word[4]),
+                        "block_no": int(word[5]),
+                        "line_no": int(word[6]),
+                        "word_no": int(word[7]),
+                    }
+                    for word in page_words
+                    if len(word) >= 8 and _alignment_key(word[4])
+                ]
+                source_page_text = " ".join(
+                    str(word[4] or "") for word in page_words if len(word) >= 5
+                )
+                page_indexes.append((page_no, words, sha256_uri(source_page_text)))
+    except DocumentStructureRepairError:
+        raise
+    except (OSError, RuntimeError, ValueError, TypeError) as exc:
+        raise DocumentStructureRepairError("source_text_layer_unavailable") from exc
+    if not any(words for _page_no, words, _page_hash in page_indexes):
+        raise DocumentStructureRepairError("source_text_layer_unavailable")
+
+    receipts: list[dict[str, Any]] = []
+    seen_keys: set[str] = set()
+    for source_fragment in fragments:
+        fragment = str(source_fragment.get("text") or "")
+        key = _alignment_key(fragment)
+        exact_key = _exact_alignment_key(fragment)
+        if not key or not exact_key or exact_key in seen_keys:
+            continue
+        seen_keys.add(exact_key)
+        receipt: dict[str, Any] | None = None
+        for page_no, words, source_page_text_hash in page_indexes:
+            match: tuple[int, int] | None = None
+            for start in range(len(words)):
+                combined = ""
+                for end in range(start, len(words)):
+                    combined += words[end]["exact_key"]
+                    if len(combined) > len(exact_key):
+                        break
+                    if combined == exact_key:
+                        match = (start, end)
+                        break
+                if match is not None:
+                    break
+            if match is None:
+                continue
+            start_word, end_word = words[match[0]], words[match[1]]
+            receipt = {
+                "page_no": page_no,
+                "native_word_span": {
+                    "start": [start_word["block_no"], start_word["line_no"], start_word["word_no"]],
+                    "end": [end_word["block_no"], end_word["line_no"], end_word["word_no"]],
+                },
+                "source_page_text_hash": source_page_text_hash,
+                "normalized_fragment_hash": sha256_uri(key),
+                "exact_fragment_hash": sha256_uri(exact_key),
+                "fragment_text_hash": sha256_uri(fragment),
+            }
+            break
+        if receipt is None:
+            raise DocumentStructureRepairError(
+                "source_text_not_verified",
+                detail={
+                    "code": "source_text_not_verified",
+                    "location": dict(source_fragment.get("location") or {}),
+                },
+            )
+        receipts.append(receipt)
+    return receipts
+
+
+def _existing_table_source_receipts(
+    source_path: Path,
+    *,
+    table: dict[str, Any],
+    source_identity_hash: str,
+    source_file_sha256: str,
+) -> list[dict[str, Any]]:
+    """Bind a manual table replacement to its immutable source object.
+
+    Existing table values may contain parser-normalized notation (for example
+    LaTeX superscripts) that cannot be matched byte-for-byte against the PDF
+    text layer.  Requiring every submitted value to round-trip through that
+    text layer makes even an unchanged, human-reviewed table impossible to
+    save.  The repair is therefore bound to the exact active table identity,
+    source PDF hash, pages, crop identity and parser source ids.  The edited
+    payload and actor remain immutable in the repair record.
+    """
+    raw_page_numbers = table.get("page_numbers") or (
+        [table.get("page_no")] if table.get("page_no") is not None else []
+    )
+    try:
+        page_numbers = list(
+            dict.fromkeys(int(value) for value in raw_page_numbers if int(value) > 0)
+        )
+    except (TypeError, ValueError) as exc:
+        raise DocumentStructureRepairError("source_page_unavailable") from exc
+    if not page_numbers:
+        raise DocumentStructureRepairError("source_page_unavailable")
+    try:
+        import fitz  # type: ignore
+
+        with fitz.open(str(source_path)) as document:
+            if any(page_no > len(document) for page_no in page_numbers):
+                raise DocumentStructureRepairError("source_page_unavailable")
+    except DocumentStructureRepairError:
+        raise
+    except (OSError, RuntimeError, ValueError, TypeError) as exc:
+        raise DocumentStructureRepairError("source_file_unavailable") from exc
+
+    return [
+        {
+            "source_kind": "existing_table_source",
+            "verification_mode": "admin_visual_review",
+            "table_id": str(table.get("table_id") or ""),
+            "page_numbers": page_numbers,
+            "source_file_sha256": str(source_file_sha256 or ""),
+            "base_table_source_identity_hash": str(source_identity_hash or ""),
+            "table_asset_hash": str(table.get("table_asset_hash") or ""),
+            "fragment_bboxes": copy.deepcopy(table.get("fragment_bboxes") or []),
+            "source_item_ids": sorted(
+                str(value) for value in table.get("source_item_ids") or [] if str(value)
+            ),
+            "source_fragment_ids": sorted(
+                str(value) for value in table.get("source_fragment_ids") or [] if str(value)
+            ),
+        }
+    ]
+
+
 def _source_fragments(payload: dict[str, Any]) -> list[dict[str, Any]]:
     values = [
         {
@@ -403,9 +554,15 @@ def create_table_structure_repair(
         source_path = require_local_path(file_row)
     except FileResolverError as exc:
         raise DocumentStructureRepairError("source_file_unavailable", status=422) from exc
+    try:
+        candidate_page_no = int(candidate.get("page_no"))
+    except (TypeError, ValueError) as exc:
+        raise DocumentStructureRepairError("source_page_unavailable") from exc
+    if candidate_page_no < 1:
+        raise DocumentStructureRepairError("source_page_unavailable")
     receipts = _page_word_receipts(
         source_path,
-        page_no=int(candidate.get("page_no") or 0),
+        page_no=candidate_page_no,
         fragments=_source_fragments(normalized),
     )
     source_file_sha256 = str(
@@ -498,6 +655,147 @@ def create_table_structure_repair(
             # The canonical enqueue path has already persisted a terminal failed
             # request. Return that auditable state instead of turning a recoverable
             # delivery failure into an opaque API 500.
+            pass
+    return get_structure_repair(conn, file_row, repair_id=repair_id)
+
+
+def create_existing_table_structure_repair(
+    conn: Any,
+    file_row: dict[str, Any],
+    *,
+    table_id: str,
+    expected_parse_run_id: str,
+    expected_document_ir_hash: str,
+    expected_table_source_identity_hash: str,
+    payload: dict[str, Any],
+    created_by: str,
+) -> dict[str, Any]:
+    """Create an immutable replacement for one already-detected table."""
+    if contract.unified_ingest_mode() != contract.MODE_ACTIVE:
+        raise DocumentStructureRepairError("structure_repair_activation_disabled", status=409)
+    parse_run_id = str(file_row.get("active_parse_run_id") or "")
+    if not parse_run_id or parse_run_id != str(expected_parse_run_id or ""):
+        raise DocumentStructureRepairError("parsed_content_version_changed", status=409)
+    loaded = load_document_ir(conn, parse_run_id)
+    document_ir = loaded.get("document_ir") or {}
+    document_ir_hash = str(document_ir.get("ir_hash") or "")
+    source_identity_hash = table_source_identity_hash(document_ir, table_id)
+    if (
+        document_ir_hash != str(expected_document_ir_hash or "")
+        or source_identity_hash != str(expected_table_source_identity_hash or "")
+    ):
+        raise DocumentStructureRepairError("parsed_content_version_changed", status=409)
+    table = next(
+        (
+            item
+            for item in document_ir.get("tables") or []
+            if str(item.get("table_id") or "") == str(table_id or "")
+        ),
+        None,
+    )
+    if not table:
+        raise DocumentStructureRepairError("table_not_found", status=404)
+    normalized = normalize_table_repair_payload(payload)
+    try:
+        source_path = require_local_path(file_row)
+    except FileResolverError as exc:
+        raise DocumentStructureRepairError("source_file_unavailable", status=422) from exc
+    receipts = _existing_table_source_receipts(
+        source_path,
+        table=table,
+        source_identity_hash=source_identity_hash,
+        source_file_sha256=str(
+            file_row.get("file_sha256") or document_ir.get("source_file_sha256") or ""
+        ),
+    )
+    source_file_sha256 = str(file_row.get("file_sha256") or document_ir.get("source_file_sha256") or "")
+    source_marker = {
+        "source_kind": "existing_table",
+        "table_id": str(table_id),
+        "table_source_identity_hash": source_identity_hash,
+    }
+    identity = {
+        "source_document_id": str(file_row.get("doc_id") or loaded.get("source_document_id") or ""),
+        "source_file_id": str(file_row.get("file_id") or ""),
+        "source_file_sha256": source_file_sha256,
+        "base_parse_run_id": parse_run_id,
+        "base_document_ir_hash": document_ir_hash,
+        "raw_artifact_hash": str(loaded.get("raw_artifact_hash") or ""),
+        "source_item_id": str(table_id),
+        "source_blocks": [source_marker],
+        "candidate_hash": source_identity_hash,
+        "repair_kind": "table",
+        "repair_source_kind": "existing_table",
+        "repair_payload": normalized,
+        "source_span_receipts": receipts,
+        "repair_contract_version": contract.STRUCTURE_REPAIR_CONTRACT_VERSION,
+    }
+    repair_hash = canonical_hash(identity)
+    existing = fetch_one(
+        conn,
+        """SELECT repair_id FROM document_structure_repairs
+            WHERE source_document_id=%s AND base_parse_run_id=%s
+              AND source_item_id=%s AND repair_hash=%s""",
+        (
+            identity["source_document_id"],
+            identity["base_parse_run_id"],
+            identity["source_item_id"],
+            repair_hash,
+        ),
+    )
+    repair_id = str((existing or {}).get("repair_id") or "") or "dsr_" + uuid.uuid4().hex
+    if not existing:
+        execute(
+            conn,
+            """INSERT INTO document_structure_repairs(
+                 repair_id,source_document_id,source_file_id,source_file_sha256,
+                 base_parse_run_id,base_document_ir_hash,raw_artifact_hash,
+                 source_item_id,source_blocks_json,candidate_hash,repair_kind,
+                 repair_payload_json,source_span_receipts_json,repair_hash,created_by,created_at)
+               VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'table',%s,%s,%s,%s,%s)""",
+            (
+                repair_id,
+                identity["source_document_id"],
+                identity["source_file_id"],
+                source_file_sha256,
+                identity["base_parse_run_id"],
+                identity["base_document_ir_hash"],
+                identity["raw_artifact_hash"],
+                identity["source_item_id"],
+                dumps_json(identity["source_blocks"]),
+                identity["candidate_hash"],
+                dumps_json(normalized),
+                dumps_json(receipts),
+                repair_hash,
+                str(created_by),
+                utc_now_iso(),
+            ),
+        )
+    request = fetch_one(
+        conn,
+        """SELECT request_id,request_status FROM document_ingest_requests
+            WHERE structure_repair_id=%s ORDER BY created_at DESC LIMIT 1""",
+        (repair_id,),
+    )
+    if not request or str(request.get("request_status") or "") in {
+        contract.REQUEST_FAILED,
+        contract.REQUEST_PARTIAL,
+    }:
+        from app.services.document_ingest_request_service import IngestRequestConflict
+        from app.services.kb_service import IngestEnqueueError, enqueue_canonical_ingest
+
+        try:
+            enqueue_canonical_ingest(
+                conn,
+                doc_id=identity["source_document_id"],
+                operation_kind=contract.OPERATION_STRUCTURE_REPAIR,
+                created_by=str(created_by),
+                structure_repair_id=repair_id,
+                job_action="structure-repair",
+            )
+        except IngestRequestConflict as exc:
+            raise DocumentStructureRepairError("document_ingest_in_progress", status=409) from exc
+        except IngestEnqueueError:
             pass
     return get_structure_repair(conn, file_row, repair_id=repair_id)
 
@@ -931,38 +1229,85 @@ def build_repaired_ir_bundle(
     # one unambiguous compatibility interpretation.
     repair_kind = str(repair.get("repair_kind") or "table")
     remove_ids: set[str] = set()
+    existing_table_repair = False
     if repair_kind == "table":
-        candidate = next(
-            (
-                value
-                for value in mineru_ir.detect_suspected_table_candidates(
-                    document_ir=base_ir,
-                    structured_content=loaded.get("raw_ocr_payload"),
-                    raw_artifact_hash=str(loaded.get("raw_artifact_hash") or ""),
-                )
-                if str(value.get("source_item_id") or "") == str(repair.get("source_item_id") or "")
-            ),
-            None,
-        )
-        if not candidate or str(candidate.get("candidate_hash") or "") != str(repair.get("candidate_hash") or ""):
-            raise DocumentStructureRepairError("structure_repair_stale_candidate", status=409)
         expected_blocks = loads_json(repair.get("source_blocks_json"), []) or []
-        if expected_blocks != candidate.get("derived_blocks"):
-            raise DocumentStructureRepairError("structure_repair_stale_blocks", status=409)
-        remove_ids = {str(value.get("block_id") or "") for value in expected_blocks}
-        candidate["resolved_blocks"] = [
-            block for block in base_ir.get("blocks") or [] if str(block.get("block_id") or "") in remove_ids
-        ]
-        if len(candidate["resolved_blocks"]) != len(remove_ids):
-            raise DocumentStructureRepairError("structure_repair_stale_blocks", status=409)
-        table, cells = _manual_table(repair=repair, candidate=candidate, payload=payload)
-        repaired_ir["blocks"] = [
-            block
-            for block in repaired_ir.get("blocks") or []
-            if str(block.get("block_id") or "") not in remove_ids
-        ]
-        repaired_ir["tables"] = [*(repaired_ir.get("tables") or []), table]
-        repaired_ir["table_cells"] = [*(repaired_ir.get("table_cells") or []), *cells]
+        source_marker = expected_blocks[0] if len(expected_blocks) == 1 and isinstance(expected_blocks[0], dict) else {}
+        existing_table_repair = source_marker.get("source_kind") == "existing_table"
+        if existing_table_repair:
+            table_id = str(repair.get("source_item_id") or "")
+            if (
+                str(source_marker.get("table_id") or "") != table_id
+                or str(source_marker.get("table_source_identity_hash") or "")
+                != str(repair.get("candidate_hash") or "")
+                or table_source_identity_hash(base_ir, table_id)
+                != str(repair.get("candidate_hash") or "")
+            ):
+                raise DocumentStructureRepairError("structure_repair_stale_candidate", status=409)
+            source_table = next(
+                (
+                    value
+                    for value in base_ir.get("tables") or []
+                    if str(value.get("table_id") or "") == table_id
+                ),
+                None,
+            )
+            if not source_table:
+                raise DocumentStructureRepairError("structure_repair_stale_candidate", status=409)
+            candidate = {
+                **source_table,
+                "source_item_id": table_id,
+                "derived_blocks": [],
+                "resolved_blocks": [
+                    {
+                        "order_index": source_table.get("order_index"),
+                        "page_order_index": source_table.get("page_order_index"),
+                    }
+                ],
+            }
+            table, cells = _manual_table(repair=repair, candidate=candidate, payload=payload)
+            table["source_block_ids"] = list(source_table.get("source_block_ids") or [])
+            repaired_ir["tables"] = [
+                value
+                for value in repaired_ir.get("tables") or []
+                if str(value.get("table_id") or "") != table_id
+            ] + [table]
+            repaired_ir["table_cells"] = [
+                value
+                for value in repaired_ir.get("table_cells") or []
+                if str(value.get("table_id") or "") != table_id
+            ] + cells
+        else:
+            candidate = next(
+                (
+                    value
+                    for value in mineru_ir.detect_suspected_table_candidates(
+                        document_ir=base_ir,
+                        structured_content=loaded.get("raw_ocr_payload"),
+                        raw_artifact_hash=str(loaded.get("raw_artifact_hash") or ""),
+                    )
+                    if str(value.get("source_item_id") or "") == str(repair.get("source_item_id") or "")
+                ),
+                None,
+            )
+            if not candidate or str(candidate.get("candidate_hash") or "") != str(repair.get("candidate_hash") or ""):
+                raise DocumentStructureRepairError("structure_repair_stale_candidate", status=409)
+            if expected_blocks != candidate.get("derived_blocks"):
+                raise DocumentStructureRepairError("structure_repair_stale_blocks", status=409)
+            remove_ids = {str(value.get("block_id") or "") for value in expected_blocks}
+            candidate["resolved_blocks"] = [
+                block for block in base_ir.get("blocks") or [] if str(block.get("block_id") or "") in remove_ids
+            ]
+            if len(candidate["resolved_blocks"]) != len(remove_ids):
+                raise DocumentStructureRepairError("structure_repair_stale_blocks", status=409)
+            table, cells = _manual_table(repair=repair, candidate=candidate, payload=payload)
+            repaired_ir["blocks"] = [
+                block
+                for block in repaired_ir.get("blocks") or []
+                if str(block.get("block_id") or "") not in remove_ids
+            ]
+            repaired_ir["tables"] = [*(repaired_ir.get("tables") or []), table]
+            repaired_ir["table_cells"] = [*(repaired_ir.get("table_cells") or []), *cells]
     elif repair_kind == "figure_graph":
         _apply_manual_figure_graph(
             repaired_ir=repaired_ir,
@@ -981,7 +1326,7 @@ def build_repaired_ir_bundle(
 
     repaired_ir = ir_engine.rebuild_document_ir_derived_fields(repaired_ir)
     # The raw source item must now be consumed by the table and absent from all blocks.
-    if repair_kind == "table":
+    if repair_kind == "table" and not existing_table_repair:
         remaining = [
             block
             for block in repaired_ir.get("blocks") or []

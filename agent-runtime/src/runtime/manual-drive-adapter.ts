@@ -306,6 +306,10 @@ export class Phase2ManualDriveAdapter<TContext extends object | undefined = obje
     });
   }
 
+  setActiveTools(names: string[]): void {
+    this.harness.setActiveTools(names);
+  }
+
   static async create<TContext extends object | undefined = object | undefined>(
     options: Phase2ManualDriveAdapterOptions<TContext>,
   ): Promise<Phase2ManualDriveAdapter<TContext>> {
@@ -744,19 +748,28 @@ export class Phase2ManualDriveAdapter<TContext extends object | undefined = obje
       typeof last.leafId === "string"
     ) {
       const terminalLeaf = await this.session.getEntry(last.leafId);
-      const isToolResult = terminalLeaf?.type === "message" && terminalLeaf.message.role === "toolResult";
+      let terminalToolResult = terminalLeaf;
+      if (
+        terminalLeaf?.type === "custom" &&
+        typeof terminalLeaf.data === "object" && terminalLeaf.data !== null && !Array.isArray(terminalLeaf.data) &&
+        typeof terminalLeaf.data.invocation_id === "string"
+      ) {
+        terminalToolResult = await this.session.getEntry(terminalLeaf.data.invocation_id);
+      }
+      const isToolResult = terminalToolResult?.type === "message" && terminalToolResult.message.role === "toolResult";
       if (!isToolResult && last.outcome === "completed") {
         throw new Error("agent_terminal_tool_invocation_identity_invalid");
       }
-      if (terminalLeaf?.type === "message" && terminalLeaf.message.role === "toolResult") {
-        const details = terminalLeaf.message.details;
-        if (
+      if (terminalToolResult?.type === "message" && terminalToolResult.message.role === "toolResult") {
+        const details = terminalToolResult.message.details;
+        const invocationId = (
           typeof details === "object" && details !== null && !Array.isArray(details) &&
-          "invocation_id" in details && details.invocation_id !== last.leafId
-        ) {
+          typeof details.invocation_id === "string"
+        ) ? details.invocation_id : undefined;
+        if (invocationId === undefined || terminalToolResult.id !== invocationId) {
           throw new Error("agent_terminal_tool_invocation_identity_invalid");
         }
-        terminalInvocationId = last.leafId;
+        terminalInvocationId = invocationId;
       }
     }
     const settlement = terminalInvocationId !== undefined && this.receiptReconciler !== undefined

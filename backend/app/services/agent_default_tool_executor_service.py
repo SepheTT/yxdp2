@@ -285,17 +285,18 @@ def _workspace(run_id: str) -> tuple[str, Path, Path]:
 
 
 def _kb_search_invocation_ordinal(conn, invocation: dict[str, Any]) -> int | None:
-    """Return this persisted search invocation's stable per-attempt position."""
+    """Return this persisted KB invocation's stable per-attempt position."""
 
-    if str(invocation.get("tool_name") or "") != "search_skill_kb":
+    tool_name = str(invocation.get("tool_name") or "")
+    if tool_name not in {"search_skill_kb", "answer_from_kb"}:
         return None
     rows = fetch_all(
         conn,
         """SELECT invocation_id
              FROM domain_tool_invocations
-            WHERE run_id=%s AND attempt_id=%s AND tool_name='search_skill_kb'
+            WHERE run_id=%s AND attempt_id=%s AND tool_name=%s
             ORDER BY created_at,tool_batch_id,tool_batch_index,invocation_id""",
-        (invocation["run_id"], invocation["attempt_id"]),
+        (invocation["run_id"], invocation["attempt_id"], tool_name),
     )
     target = str(invocation["invocation_id"])
     for index, row in enumerate(rows):

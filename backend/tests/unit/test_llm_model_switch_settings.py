@@ -21,6 +21,7 @@ class TestLlmModelSwitchSettings(unittest.TestCase):
             "qwen3.6-27b",
         )
         self.assertEqual(_task_max_tokens("document_rag_answerability", 2000), 1800)
+        self.assertEqual(_task_max_tokens("document_rag_question_plan", 2000), 1600)
         self.assertEqual(_task_max_tokens("document_model_general_answer", 2000), 900)
 
     def test_document_answer_prompt_requires_claim_target_and_exact_support(self):
@@ -29,7 +30,7 @@ class TestLlmModelSwitchSettings(unittest.TestCase):
 
         self.assertIn("question_targets", prompt)
         self.assertIn("exact_quote", prompt)
-        self.assertIn("target_relation", prompt)
+        self.assertIn("subject_relation", prompt)
         self.assertIn("宿主", prompt)
 
     def test_force_default_model_for_tasks_overrides_legacy_hardcoded_task_default(self):

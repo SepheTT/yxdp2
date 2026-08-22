@@ -87,6 +87,7 @@ export declare class Phase2ManualDriveAdapter<TContext extends object | undefine
     private readonly runtimeObserver;
     private readonly pendingCommittedEntries;
     private constructor();
+    setActiveTools(names: string[]): void;
     static create<TContext extends object | undefined = object | undefined>(options: Phase2ManualDriveAdapterOptions<TContext>): Promise<Phase2ManualDriveAdapter<TContext>>;
     prepare(options: Phase2PrepareOptions): Promise<Phase2PreparedRun>;
     activateGrant(operationId: string, grantId: string, grantExpiresAt: string): Promise<void>;

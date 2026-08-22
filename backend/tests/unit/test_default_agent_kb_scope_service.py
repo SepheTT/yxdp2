@@ -41,6 +41,12 @@ DOCS: dict[str, dict] = {
     # should not silently exclude the doc.
     "future-file-1": {"doc_title": "未来导入来源", "index_status": "success",
                       "source_channel": "api", "source_file_id": "f-future-1", "is_searchable": True},
+    "dup-old": {"doc_title": "重复指南旧版", "index_status": "success",
+                "source_channel": "library_upload", "source_file_id": "f-dup-old", "is_searchable": True},
+    "dup-new": {"doc_title": "重复指南新版", "index_status": "success",
+                "source_channel": "library_upload", "source_file_id": "f-dup-new", "is_searchable": True},
+    "dup-empty-new": {"doc_title": "重复指南空壳新版", "index_status": "success",
+                      "source_channel": "library_upload", "source_file_id": "f-dup-empty-new", "is_searchable": True},
     # non-formal channels (must be withheld from default scope)
     "chat-1": {"doc_title": "临时上传报告", "index_status": "success",
                "source_channel": "chat_upload", "source_file_id": "f-chat-1", "is_searchable": True},
@@ -63,7 +69,19 @@ FILE_CHANNEL = {
     "f-flow-1": "user_uploaded_flowchart", "f-ext-1": "external_facade",
     "f-pending-1": "kb_upload", "f-repair-1": "system_kb_repair",
     "f-future-1": "future_ingest_repair",
+    "f-dup-old": "library_upload", "f-dup-new": "library_upload",
+    "f-dup-empty-new": "library_upload",
 }
+FILE_SHA = {
+    "f-dup-old": "sha256:same", "f-dup-new": "sha256:same",
+    "f-dup-empty-new": "sha256:same",
+}
+CREATED_AT = {
+    "dup-old": "2026-01-01T00:00:00+00:00",
+    "dup-new": "2026-02-01T00:00:00+00:00",
+    "dup-empty-new": "2026-03-01T00:00:00+00:00",
+}
+CHUNK_COUNTS = {"dup-old": 20, "dup-new": 30, "dup-empty-new": 0}
 FILE_FOLDER = {"f-lib-1": "col-A", "f-api-1": "col-A", "f-chat-1": "col-chat"}
 
 # per-test toggles
@@ -74,6 +92,21 @@ SESSIONS: dict[str, str | None] = {}
 def _fake_fetch_all(conn, sql: str, params: tuple):
     sql_l = " ".join(sql.split()).lower()
     ids = list(params[0]) if params else []
+    if "count(*) from retrieval_chunks" in sql_l:
+        out = []
+        for d in ids:
+            doc = DOCS.get(d)
+            if not doc:
+                continue
+            fid = doc.get("source_file_id")
+            out.append({
+                "doc_id": d,
+                "file_sha256": FILE_SHA.get(fid),
+                "doc_created_at": CREATED_AT.get(d, "2025-01-01T00:00:00+00:00"),
+                "file_created_at": CREATED_AT.get(d, "2025-01-01T00:00:00+00:00"),
+                "chunk_count": CHUNK_COUNTS.get(d, 1),
+            })
+        return out
     if "d.source_file_id = any(%s)" in sql_l:
         return [{"doc_id": d} for d, doc in DOCS.items()
                 if doc.get("source_file_id") in ids and doc.get("is_searchable")]
@@ -185,6 +218,17 @@ class TestDefaultScopeAllowlist(_ResolverTestBase):
         self.assertEqual(summary["mode"], svc.MODE_NO_READABLE_KB)
         self.assertEqual(summary["excluded_reason_counts"].get("chat_upload"), 1)
         self.assertEqual(summary["excluded_reason_counts"].get("harness_stage1_demo"), 1)
+
+    def test_duplicate_file_sha_keeps_newest_doc_that_has_real_chunks(self):
+        doc_ids, summary = self._resolve(["dup-old", "dup-new", "dup-empty-new"])
+
+        self.assertEqual(doc_ids, ["dup-new"])
+        self.assertEqual(summary["excluded_reason_counts"].get("duplicate_source_sha"), 2)
+
+    def test_missing_sha_is_not_collapsed_with_other_missing_sha_docs(self):
+        doc_ids, _summary = self._resolve(["lib-1", "api-1"])
+
+        self.assertEqual(doc_ids, ["lib-1", "api-1"])
 
 
 class TestExplicitScope(_ResolverTestBase):

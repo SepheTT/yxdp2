@@ -404,6 +404,270 @@ class DocumentStructuralQaAdapterTests(unittest.TestCase):
         self.assertEqual(len(wrapped["receipt"]["empty_observed_unit_ids"]), 1)
         self.assertEqual(len(wrapped["records"]), 2)
 
+    @patch("app.services.document_structural_qa_adapter.load_document_ir")
+    def test_natural_indication_question_scans_each_matching_row_across_tables(self, load_ir) -> None:
+        oral = _matrix_table(
+            "table-oral",
+            "Tab 1 Indications of oral PPIs",
+            [
+                ["药物名称", "消化性溃疡", "吻合口溃疡", "GERD"],
+                ["奥美拉唑", "+", "-", "$+^b$"],
+            ],
+            footnote=["^{b}仅限于反流性食管炎的维持治疗"],
+        )
+        injection = _matrix_table(
+            "table-injection",
+            "Tab 2 Indications of PPIs for injection",
+            [
+                ["药物名称", "消化性溃疡", "上消化道出血"],
+                ["奥美拉唑", "+", "+"],
+            ],
+        )
+        preparation = _matrix_table(
+            "table-preparation",
+            "表 7 不同 PPIs 静脉配制方法",
+            [
+                ["药物名称", "给药方式", "配制方法"],
+                ["奥美拉唑", "静脉滴注", "奥美拉唑专用溶媒"],
+            ],
+        )
+        load_ir.return_value = _loaded(_table_only_ir(oral, injection, preparation))
+
+        for question in (
+            "奥美拉唑的适应症是什么？",
+            "奥美拉唑有哪些适应证？",
+            "奥美拉唑用于哪些疾病？",
+        ):
+            with self.subTest(question=question):
+                result = resolve_structural_question(object(), self.context, question)
+                self.assertEqual("answered", result["answer_status"])
+                self.assertIn("Tab 1 Indications of oral PPIs", result["answer_text"])
+                self.assertIn("Tab 2 Indications of PPIs for injection", result["answer_text"])
+                self.assertIn("消化性溃疡", result["answer_text"])
+                self.assertIn("上消化道出血", result["answer_text"])
+                self.assertIn("GERD（源表标记：$+^b$）", result["answer_text"])
+                self.assertIn("相关备注：b：仅限于反流性食管炎的维持治疗", result["answer_text"])
+                self.assertNotIn("吻合口溃疡", result["answer_text"])
+                self.assertNotIn("静脉滴注", result["answer_text"])
+                execution = result["_structural_execution"]
+                self.assertEqual("table_row_positive_column_scan", execution["predicate"]["operation"])
+                self.assertEqual(5, len(execution["sources"]))
+                self.assertEqual(4, len(result["raw_block_matches"]))
+
+        oral_only = resolve_structural_question(object(), self.context, "奥美拉唑的口服适应症有哪些？")
+        self.assertEqual("answered", oral_only["answer_status"])
+        self.assertIn("口服制剂", oral_only["answer_text"])
+        self.assertNotIn("Tab 2 Indications of PPIs for injection", oral_only["answer_text"])
+
+        negative = resolve_structural_question(object(), self.context, "奥美拉唑用于吻合口溃疡吗？")
+        self.assertEqual("answered", negative["answer_status"])
+        self.assertIn("奥美拉唑 × 吻合口溃疡 = -", negative["answer_text"])
+
+    @patch("app.services.document_structural_qa_adapter.load_document_ir")
+    def test_indication_column_scan_excludes_explicit_negative_markers(self, load_ir) -> None:
+        table = _matrix_table(
+            "table-indications",
+            "表1 药物适应证",
+            [
+                ["药物", "GERD"],
+                ["药物甲", "+"],
+                ["药物乙", "-"],
+                ["药物丙", ""],
+            ],
+        )
+        load_ir.return_value = _loaded(_table_only_ir(table))
+
+        result = resolve_structural_question(object(), self.context, "哪些药物适用于GERD？")
+
+        self.assertEqual("answered", result["answer_status"])
+        self.assertIn("药物甲", result["answer_text"])
+        self.assertNotIn("药物乙", result["answer_text"])
+        self.assertNotIn("药物丙", result["answer_text"])
+        self.assertEqual(3, len(result["_structural_execution"]["sources"]))
+
+    @patch("app.services.document_structural_qa_adapter.load_document_ir")
+    def test_indication_row_scan_fails_closed_on_unknown_marker_semantics(self, load_ir) -> None:
+        table = _matrix_table(
+            "table-indications",
+            "表1 药物适应证",
+            [
+                ["药物", "适应证甲", "适应证乙"],
+                ["药物甲", "+", "待定"],
+            ],
+        )
+        load_ir.return_value = _loaded(_table_only_ir(table))
+
+        result = resolve_structural_question(object(), self.context, "药物甲有哪些适应症？")
+
+        self.assertEqual("needs_clarification", result["answer_status"])
+        self.assertEqual("table_marker_semantics_unknown", result["missing_information"])
+        self.assertIn("待定", result["clarifying_question"])
+
+    @patch("app.services.document_structural_qa_adapter.load_document_ir")
+    def test_untrusted_indication_tables_return_review_target_not_generic_prose_failure(self, load_ir) -> None:
+        ir = _table_ir(trusted=False)
+        load_ir.return_value = _loaded(ir)
+        context = {**self.context, "library_file_id": "file-1"}
+
+        result = resolve_structural_question(object(), context, "奥美拉唑的适应症是什么？")
+
+        self.assertEqual("table_structure_untrusted", result["missing_information"])
+        self.assertIn("表1-1 不同质子泵抑制剂口服剂的适应证", result["clarifying_question"])
+        self.assertEqual(
+            {"file_id": "file-1", "mode": "review", "target_kind": "table"},
+            result["review_context"],
+        )
+        self.assertIn("review_document_structure", result["safe_actions"])
+
+    @patch("app.services.document_structural_qa_adapter.load_document_ir")
+    def test_mixed_trust_indication_tables_return_partial_with_explicit_gap(self, load_ir) -> None:
+        oral = _matrix_table(
+            "table-oral",
+            "Tab 1 Indications of oral PPIs",
+            [["药物", "GERD"], ["奥美拉唑", "+"]],
+        )
+        injection = _matrix_table(
+            "table-injection",
+            "Tab 2 Indications of PPIs for injection",
+            [["药物", "上消化道出血"], ["奥美拉唑", "+"]],
+        )
+        injection[0]["matrix_status"] = "untrusted"
+        load_ir.return_value = _loaded(_table_only_ir(oral, injection))
+        context = {**self.context, "library_file_id": "file-1"}
+
+        result = resolve_structural_question(object(), context, "奥美拉唑有哪些适应证？")
+
+        self.assertEqual("partial", result["answer_status"])
+        self.assertIn("GERD", result["answer_text"])
+        self.assertNotIn("上消化道出血", result["answer_text"])
+        self.assertEqual("table_structure_partially_untrusted", result["missing_information"])
+        self.assertIn("Tab 2 Indications of PPIs for injection", result["clarifying_question"])
+        self.assertEqual("file-1", result["review_context"]["file_id"])
+
+    @patch("app.services.document_structural_qa_adapter.load_document_ir")
+    def test_frozen_real_ppi_indication_shapes_cover_scalar_reverse_intersection_and_notes(self, load_ir) -> None:
+        fixture_path = (
+            Path(__file__).resolve().parents[1]
+            / "fixtures"
+            / "document_structural_qa"
+            / "ppi_indications_real_shapes.json"
+        )
+        fixture = json.loads(fixture_path.read_text(encoding="utf-8"))
+        tables = [
+            _matrix_table(
+                item["table_id"],
+                item["caption"],
+                item["matrix"],
+                footnote=item["footnote"],
+            )
+            for item in fixture["tables"]
+        ]
+        load_ir.return_value = _loaded(_table_only_ir(*tables))
+
+        esomeprazole = resolve_structural_question(object(), self.context, "艾司奥美拉唑的适应症是什么？")
+        self.assertEqual("answered", esomeprazole["answer_status"])
+        self.assertIn("消化性溃疡（源表标记：$+^b$）", esomeprazole["answer_text"])
+        self.assertIn("相关备注：b：仅限于H. pylori感染相关", esomeprazole["answer_text"])
+        self.assertNotIn("中，奥美拉唑明确标示的适应证", esomeprazole["answer_text"])
+
+        ilaprazole = resolve_structural_question(object(), self.context, "艾普拉唑的适应症是什么？")
+        self.assertEqual("answered", ilaprazole["answer_status"])
+        self.assertIn("消化性溃疡（源表标记：$+^c$）", ilaprazole["answer_text"])
+        self.assertIn("相关备注：c：艾普拉唑说明书适应证仅含十二指肠溃疡", ilaprazole["answer_text"])
+
+        reverse = resolve_structural_question(object(), self.context, "哪些药物适用于消化性溃疡？")
+        self.assertEqual("answered", reverse["answer_status"])
+        self.assertIn("艾司奥美拉唑", reverse["answer_text"])
+        self.assertIn("泮托拉唑", reverse["answer_text"])
+
+        intersection = resolve_structural_question(
+            object(),
+            self.context,
+            "哪些药物同时适用于消化性溃疡和上消化道出血？",
+        )
+        self.assertEqual("answered", intersection["answer_status"])
+        self.assertIn("奥美拉唑", intersection["answer_text"])
+        self.assertIn("泮托拉唑", intersection["answer_text"])
+        self.assertNotIn("兰索拉唑", intersection["answer_text"].split("项目：", 1)[-1])
+
+        natural = resolve_structural_question(object(), self.context, "奥美拉唑可以用于酸性消化不良吗？")
+        self.assertEqual("answered", natural["answer_status"])
+        self.assertIn("奥美拉唑 × 酸性消化不良 = +", natural["answer_text"])
+        self.assertNotIn("Tab 2", natural["answer_text"])
+
+        exact_blank = resolve_structural_question(object(), self.context, "泮托拉唑的吻合口溃疡适应证是什么？")
+        self.assertEqual("answered", exact_blank["answer_status"])
+        self.assertIn("源表单元格为空/未标示", exact_blank["answer_text"])
+        self.assertNotIn("上消化道出血", exact_blank["answer_text"])
+
+        qualified = resolve_structural_question(object(), self.context, "Tab 1 中奥美拉唑的适应症是什么？")
+        self.assertEqual("answered", qualified["answer_status"])
+        self.assertIn("Tab 1 Indications of oral PPIs", qualified["answer_text"])
+        self.assertNotIn("Tab 2 Indications of PPIs for injection", qualified["answer_text"])
+
+        nested_multi_row = resolve_structural_question(
+            object(),
+            self.context,
+            "奥美拉唑、艾司奥美拉唑和雷贝拉唑的适应证分别是什么？",
+        )
+        self.assertEqual("answered", nested_multi_row["answer_status"])
+        self.assertIn("中，奥美拉唑明确标示的适应证", nested_multi_row["answer_text"])
+        self.assertIn("中，艾司奥美拉唑明确标示的适应证", nested_multi_row["answer_text"])
+        self.assertIn("中，雷贝拉唑明确标示的适应证", nested_multi_row["answer_text"])
+        self.assertTrue(nested_multi_row["structural_execution"]["complete"])
+
+        wrong_disease = resolve_structural_question(
+            object(),
+            self.context,
+            "奥美拉唑可以用于功能性消化不良吗？",
+        )
+        self.assertIsNone(wrong_disease)
+
+        stress_prevention = resolve_structural_question(
+            object(),
+            self.context,
+            "奥美拉唑用于预防应激性胃黏膜损伤吗？",
+        )
+        self.assertEqual("answered", stress_prevention["answer_status"])
+        self.assertIn("奥美拉唑 × 预防应激性胃黏膜损伤 = +", stress_prevention["answer_text"])
+        self.assertNotIn("急性胃黏膜损伤", stress_prevention["answer_text"])
+        self.assertNotIn("NSAIDs", stress_prevention["answer_text"])
+
+        prefixed_natural = resolve_structural_question(
+            object(),
+            self.context,
+            "服用奥美拉唑可以用于酸性消化不良吗？",
+        )
+        self.assertEqual("answered", prefixed_natural["answer_status"])
+        self.assertIn("奥美拉唑 × 酸性消化不良 = +", prefixed_natural["answer_text"])
+        self.assertNotIn("表 6", prefixed_natural["answer_text"])
+
+        specific_gerd = resolve_structural_question(
+            object(),
+            self.context,
+            "艾司奥美拉唑可以用于GERD症状控制吗？",
+        )
+        self.assertEqual("answered", specific_gerd["answer_status"])
+        self.assertIn("艾司奥美拉唑 × GERD $^{a}$ 症状控制 = +", specific_gerd["answer_text"])
+        self.assertNotIn("Tab 2", specific_gerd["answer_text"])
+
+        nsaids_treatment = resolve_structural_question(
+            object(),
+            self.context,
+            "艾司奥美拉唑可以用于NSAIDs引起的胃黏膜损伤吗？",
+        )
+        self.assertEqual("needs_clarification", nsaids_treatment["answer_status"])
+        self.assertEqual("table_target_ambiguous", nsaids_treatment["missing_information"])
+
+        oral_nsaids_treatment = resolve_structural_question(
+            object(),
+            self.context,
+            "艾司奥美拉唑口服用于NSAIDs引起的胃黏膜损伤吗？",
+        )
+        self.assertEqual("answered", oral_nsaids_treatment["answer_status"])
+        self.assertIn("NSAIDs $^{a}$ 引起的胃黏膜损伤 = +", oral_nsaids_treatment["answer_text"])
+        self.assertNotIn("预防NSAIDs", oral_nsaids_treatment["answer_text"])
+
     @patch("app.services.document_structural_qa_adapter._load_active_structural_artifacts")
     @patch("app.services.document_structural_qa_adapter.load_document_ir")
     def test_v3_table_entry_publishes_unified_exhaustive_result(
@@ -559,6 +823,26 @@ class DocumentStructuralQaAdapterTests(unittest.TestCase):
                     document_contexts=[self.context],
                 )
                 self.assertEqual("已校验结构证据", validated["trust_label"])
+
+    @patch("app.services.document_structural_qa_adapter.load_document_ir")
+    def test_column_header_alpha_marker_resolves_its_table_note(self, load_ir) -> None:
+        table = _matrix_table(
+            "table-header-note",
+            "表9 通用适应证",
+            [["药物", "GERD $^{a}$"], ["药物甲", "+"]],
+            footnote=["^{a}GERD：胃食管反流病"],
+        )
+        load_ir.return_value = _loaded(_table_only_ir(table))
+
+        result = resolve_structural_question(
+            object(),
+            self.context,
+            "表9中药物甲在GERD一栏的脚注标记表示什么？",
+        )
+
+        self.assertEqual("answered", result["answer_status"])
+        self.assertIn("标记“a”表示：GERD：胃食管反流病", result["answer_text"])
+        self.assertEqual("table_footnote", result["raw_block_matches"][0]["claim_kind"])
 
     @patch("app.services.document_structural_qa_adapter.load_document_ir")
     def test_top_left_axis_header_is_not_executed_as_a_data_column(self, load_ir) -> None:

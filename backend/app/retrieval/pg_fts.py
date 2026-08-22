@@ -67,9 +67,17 @@ def _table_name() -> str:
     return f"{_schema_name()}.retrieval_chunks"
 
 
+def _members_table_name() -> str:
+    return f"{_schema_name()}.document_semantic_search_unit_members"
+
+
 def get_retrieval_chunks_table() -> str:
     """Return the schema-qualified retrieval_chunks table name."""
     return _table_name()
+
+
+def get_semantic_search_unit_members_table() -> str:
+    return _members_table_name()
 
 
 _schema_verified = False
@@ -83,6 +91,7 @@ def ensure_pg_schema(conn: Any | None = None) -> bool:
         return False
 
     table_name = _table_name()
+    members_table_name = _members_table_name()
     schema_sql = f"""
     CREATE SCHEMA IF NOT EXISTS {_schema_name()};
 
@@ -145,11 +154,36 @@ def ensure_pg_schema(conn: Any | None = None) -> bool:
     ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS lifecycle_identity TEXT;
     ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS lifecycle_hash TEXT;
     ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS lexical_analyzer_version TEXT;
+    ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS is_citable BOOLEAN DEFAULT TRUE;
+    ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS semantic_unit_kind TEXT;
+    ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS semantic_builder_version TEXT;
+    ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS page_start INTEGER;
+    ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS page_end INTEGER;
+    ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS member_count INTEGER;
+    ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS short_unit_reason TEXT;
     CREATE INDEX IF NOT EXISTS idx_retrieval_chunks_doc_run ON {table_name}(source_scope, doc_id, run_id);
     CREATE INDEX IF NOT EXISTS idx_retrieval_chunks_doc_run_projection ON {table_name}(source_scope, doc_id, run_id, projection_id);
     CREATE INDEX IF NOT EXISTS idx_retrieval_chunks_parent ON {table_name}(projection_id, semantic_parent_id, child_order_in_parent);
     CREATE INDEX IF NOT EXISTS idx_retrieval_chunks_tier_lifecycle ON {table_name}(retrieval_tier, lifecycle_identity, lifecycle_hash);
     CREATE INDEX IF NOT EXISTS idx_retrieval_chunks_run_token ON {table_name}(run_id, projection_write_token);
+    CREATE INDEX IF NOT EXISTS idx_retrieval_chunks_projection_tier ON {table_name}(projection_id, retrieval_tier, is_searchable);
+
+    CREATE TABLE IF NOT EXISTS {members_table_name} (
+      projection_id TEXT NOT NULL,
+      search_unit_id TEXT NOT NULL REFERENCES {table_name}(chunk_id) ON DELETE CASCADE,
+      member_chunk_id TEXT NOT NULL REFERENCES {table_name}(chunk_id) ON DELETE CASCADE,
+      member_order INTEGER NOT NULL CHECK (member_order >= 0),
+      membership_role TEXT NOT NULL,
+      member_evidence_text_hash TEXT NOT NULL,
+      projection_write_token TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      PRIMARY KEY (projection_id, search_unit_id, member_order),
+      UNIQUE (projection_id, search_unit_id, member_chunk_id, membership_role)
+    );
+    CREATE INDEX IF NOT EXISTS idx_semantic_unit_members_member
+      ON {members_table_name}(projection_id, member_chunk_id);
+    CREATE INDEX IF NOT EXISTS idx_semantic_unit_members_token
+      ON {members_table_name}(projection_id, projection_write_token);
     """
 
     try:
@@ -173,7 +207,7 @@ def _tokenize_query(query: str) -> list[str]:
     return lexical_terms(query, limit=24)
 
 
-def _build_tsquery(query: str) -> str:
+def _build_tsquery(query: str, *, operator: str = " | ") -> str:
     terms = _tokenize_query(query)
     if not terms:
         return ""
@@ -181,7 +215,9 @@ def _build_tsquery(query: str) -> str:
     escaped = [term for term in escaped if term]
     if not escaped:
         return ""
-    return " | ".join(f"{term}:*" for term in escaped[:24])
+    if operator not in {" | ", " & "}:
+        raise ValueError("unsupported_tsquery_operator")
+    return operator.join(f"{term}:*" for term in escaped[:24])
 
 
 def upsert_retrieval_chunks(
@@ -211,7 +247,8 @@ def upsert_retrieval_chunks(
       source_unit_id, semantic_parent_id, child_order_in_parent, window_index, window_count,
       evidence_text, search_text, evidence_text_hash, search_text_hash, section_path_json,
       structure_source_kind, retrieval_tier, lifecycle_identity, lifecycle_hash,
-      lexical_analyzer_version, source_ref_json
+      lexical_analyzer_version, source_ref_json, is_citable, semantic_unit_kind,
+      semantic_builder_version, page_start, page_end, member_count, short_unit_reason
     ) VALUES (
       %(chunk_id)s, %(source_scope)s, %(run_id)s, %(case_id)s, %(case_version)s, %(doc_id)s, %(doc_title)s, %(doc_version)s,
       %(page_no)s, %(paragraph_id)s, %(chunk_text)s, to_tsvector('simple', %(lexical_document)s), now(), now(),
@@ -220,7 +257,9 @@ def upsert_retrieval_chunks(
       %(source_unit_id)s, %(semantic_parent_id)s, %(child_order_in_parent)s, %(window_index)s, %(window_count)s,
       %(evidence_text)s, %(search_text)s, %(evidence_text_hash)s, %(search_text_hash)s, %(section_path_json)s::jsonb,
       %(structure_source_kind)s, %(retrieval_tier)s, %(lifecycle_identity)s, %(lifecycle_hash)s,
-      %(lexical_analyzer_version)s, %(source_ref_json)s::jsonb
+      %(lexical_analyzer_version)s, %(source_ref_json)s::jsonb, %(is_citable)s,
+      %(semantic_unit_kind)s, %(semantic_builder_version)s, %(page_start)s, %(page_end)s,
+      %(member_count)s, %(short_unit_reason)s
     )
     ON CONFLICT(chunk_id) DO UPDATE SET
       text_hash = EXCLUDED.text_hash,
@@ -243,6 +282,13 @@ def upsert_retrieval_chunks(
       lifecycle_identity = EXCLUDED.lifecycle_identity,
       lifecycle_hash = EXCLUDED.lifecycle_hash,
       lexical_analyzer_version = EXCLUDED.lexical_analyzer_version,
+      is_citable = EXCLUDED.is_citable,
+      semantic_unit_kind = EXCLUDED.semantic_unit_kind,
+      semantic_builder_version = EXCLUDED.semantic_builder_version,
+      page_start = EXCLUDED.page_start,
+      page_end = EXCLUDED.page_end,
+      member_count = EXCLUDED.member_count,
+      short_unit_reason = EXCLUDED.short_unit_reason,
       source_scope = EXCLUDED.source_scope,
       run_id = EXCLUDED.run_id,
       case_id = EXCLUDED.case_id,
@@ -266,10 +312,24 @@ def upsert_retrieval_chunks(
     payload: list[dict[str, Any]] = []
     for item in chunks:
         chunk_id = str(item.get("chunk_id") or "").strip()
-        evidence_text = str(item.get("evidence_text") or item.get("text") or "").strip()
-        search_text = str(item.get("search_text") or evidence_text).strip()
+        tier = str(item.get("retrieval_tier") or "").strip()
+        is_semantic_unit = tier == "semantic_search_unit"
+        evidence_text = str(item.get("evidence_text") or "").strip()
+        if not evidence_text and not is_semantic_unit:
+            evidence_text = str(item.get("text") or "").strip()
+        search_text = str(item.get("search_text") or evidence_text or item.get("text") or "").strip()
         scope = str(item.get("source_scope") or "").strip().lower()
-        if not chunk_id or not evidence_text or not search_text or scope not in {"kb", "case", "document_source"}:
+        if (
+            not chunk_id
+            or not search_text
+            or (not evidence_text and not is_semantic_unit)
+            or scope not in {"kb", "case", "document_source"}
+        ):
+            continue
+        if is_semantic_unit and (
+            bool(item.get("is_citable", False))
+            or isinstance(item.get("source_ref") or item.get("source_ref_json"), (dict, list))
+        ):
             continue
         payload.append(
             {
@@ -283,7 +343,7 @@ def upsert_retrieval_chunks(
                 "doc_version": str(item.get("doc_version") or "").strip() or None,
                 "page_no": int(item.get("page_no")) if item.get("page_no") is not None else None,
                 "paragraph_id": str(item.get("paragraph_id") or "").strip() or None,
-                "chunk_text": evidence_text[:6000],
+                "chunk_text": (search_text if is_semantic_unit else evidence_text)[:6000],
                 "visibility_scope": str(item.get("visibility_scope") or "user"),
                 "owner_user_id": item.get("owner_user_id") or None,
                 "file_id": item.get("file_id") or None,
@@ -293,7 +353,7 @@ def upsert_retrieval_chunks(
                 # Computed by the canonical builder over the *full* chunk text;
                 # chunk_text above is truncated for display/transport only, so a
                 # three-way consistency gate must never re-derive it from there.
-                "text_hash": str(item.get("text_hash") or item.get("evidence_text_hash") or "").strip() or None,
+                "text_hash": str(item.get("text_hash") or item.get("evidence_text_hash") or item.get("search_text_hash") or "").strip() or None,
                 "projection_write_token": str(item.get("projection_write_token") or "").strip() or None,
                 "projection_id": str(item.get("projection_id") or "").strip() or None,
                 "structure_annotation_id": str(item.get("structure_annotation_id") or "").strip() or None,
@@ -302,7 +362,7 @@ def upsert_retrieval_chunks(
                 "child_order_in_parent": int(item.get("child_order_in_parent")) if item.get("child_order_in_parent") is not None else None,
                 "window_index": int(item.get("window_index")) if item.get("window_index") is not None else None,
                 "window_count": int(item.get("window_count")) if item.get("window_count") is not None else None,
-                "evidence_text": evidence_text[:6000],
+                "evidence_text": evidence_text[:6000] or None,
                 "search_text": search_text[:12000],
                 "lexical_document": analyze_search_text(search_text[:12000]),
                 "evidence_text_hash": str(item.get("evidence_text_hash") or item.get("text_hash") or "").strip() or None,
@@ -315,10 +375,17 @@ def upsert_retrieval_chunks(
                     sort_keys=True,
                     separators=(",", ":"),
                 ) if isinstance(item.get("source_ref") or item.get("source_ref_json"), (dict, list)) else None,
-                "retrieval_tier": str(item.get("retrieval_tier") or "").strip() or None,
+                "retrieval_tier": tier or None,
                 "lifecycle_identity": str(item.get("lifecycle_identity") or "").strip() or None,
                 "lifecycle_hash": str(item.get("lifecycle_hash") or "").strip() or None,
                 "lexical_analyzer_version": str(item.get("lexical_analyzer_version") or LEXICAL_ANALYZER_VERSION),
+                "is_citable": False if is_semantic_unit else bool(item.get("is_citable", True)),
+                "semantic_unit_kind": str(item.get("unit_kind") or item.get("semantic_unit_kind") or "").strip() or None,
+                "semantic_builder_version": str(item.get("builder_version") or item.get("semantic_builder_version") or "").strip() or None,
+                "page_start": int(item.get("page_start")) if item.get("page_start") is not None else None,
+                "page_end": int(item.get("page_end")) if item.get("page_end") is not None else None,
+                "member_count": int(item.get("member_count")) if item.get("member_count") is not None else None,
+                "short_unit_reason": str(item.get("short_unit_reason") or "").strip() or None,
             }
         )
 
@@ -342,6 +409,88 @@ def upsert_retrieval_chunks(
         return 0
 
 
+def replace_semantic_search_unit_members(
+    *,
+    projection_id: str,
+    projection_write_token: str,
+    memberships: list[dict[str, Any]],
+    conn: Any,
+) -> int:
+    """Replace one staged projection's normalized unit membership atomically."""
+    if not ensure_pg_schema(conn):
+        raise RuntimeError("semantic search unit membership schema is not available")
+    projection_key = str(projection_id or "").strip()
+    token = str(projection_write_token or "").strip()
+    if not projection_key or not token:
+        raise ValueError("semantic_search_unit_members_scope_required")
+    table_name = _members_table_name()
+    with conn.cursor() as cur:
+        cur.execute(
+            f"DELETE FROM {table_name} WHERE projection_id=%s AND projection_write_token=%s",
+            (projection_key, token),
+        )
+        if memberships:
+            cur.executemany(
+                f"""INSERT INTO {table_name}(
+                       projection_id,search_unit_id,member_chunk_id,member_order,
+                       membership_role,member_evidence_text_hash,projection_write_token)
+                     VALUES(%(projection_id)s,%(search_unit_id)s,%(member_chunk_id)s,
+                            %(member_order)s,%(membership_role)s,
+                            %(member_evidence_text_hash)s,%(projection_write_token)s)""",
+                [
+                    {
+                        "projection_id": projection_key,
+                        "search_unit_id": str(item.get("search_unit_id") or ""),
+                        "member_chunk_id": str(item.get("member_chunk_id") or ""),
+                        "member_order": int(item.get("member_order") or 0),
+                        "membership_role": str(item.get("membership_role") or "content"),
+                        "member_evidence_text_hash": str(item.get("member_evidence_text_hash") or ""),
+                        "projection_write_token": token,
+                    }
+                    for item in memberships
+                ],
+            )
+    return len(memberships)
+
+
+def list_semantic_search_unit_members(
+    *,
+    projection_id: str,
+    search_unit_ids: list[str] | tuple[str, ...] | None = None,
+    projection_write_token: str | None = None,
+    conn: Any,
+) -> list[dict[str, Any]]:
+    projection_key = str(projection_id or "").strip()
+    if not projection_key:
+        return []
+    where = ["projection_id=%s"]
+    params: list[Any] = [projection_key]
+    unit_ids = list(
+        dict.fromkeys(
+            str(item or "").strip()
+            for item in (search_unit_ids or [])
+            if str(item or "").strip()
+        )
+    )
+    if unit_ids:
+        where.append("search_unit_id=ANY(%s)")
+        params.append(unit_ids)
+    token = str(projection_write_token or "").strip()
+    if token:
+        where.append("projection_write_token=%s")
+        params.append(token)
+    with conn.cursor() as cur:
+        cur.execute(
+            f"""SELECT projection_id,search_unit_id,member_chunk_id,member_order,
+                       membership_role,member_evidence_text_hash,projection_write_token
+                  FROM {_members_table_name()}
+                 WHERE {' AND '.join(where)}
+                 ORDER BY search_unit_id,member_order""",
+            tuple(params),
+        )
+        return [dict(row) for row in (cur.fetchall() or [])]
+
+
 def search_retrieval_chunks_fts(
     query: str,
     *,
@@ -359,6 +508,7 @@ def search_retrieval_chunks_fts(
     require_searchable: bool = False,
     conn: Any | None = None,
     deadline_monotonic: float | None = None,
+    retrieval_tiers: list[str] | tuple[str, ...] | None = None,
 ) -> list[dict[str, Any]]:
     """Lexical retrieval.
 
@@ -390,6 +540,7 @@ def search_retrieval_chunks_fts(
         return []
 
     tsquery = _build_tsquery(query)
+    conjunctive_tsquery = _build_tsquery(query, operator=" & ")
     lowered = " ".join(str(query or "").split()).lower()
     like_query = f"%{lowered}%" if lowered else "%"
     like_patterns = (
@@ -404,6 +555,12 @@ def search_retrieval_chunks_fts(
 
     where_clauses = ["source_scope = %s"]
     params: list[Any] = [source_scope]
+    exact_tiers = list(
+        dict.fromkeys(str(item or "").strip() for item in (retrieval_tiers or []) if str(item or "").strip())
+    )
+    if exact_tiers:
+        where_clauses.append("retrieval_tier = ANY(%s)")
+        params.append(exact_tiers)
 
     if source_scope == "case":
         case_key = str(case_id or "").strip()
@@ -524,8 +681,18 @@ def search_retrieval_chunks_fts(
               structure_annotation_id, source_unit_id, semantic_parent_id, child_order_in_parent,
               window_index, window_count, section_path_json, structure_source_kind,
               source_ref_json, retrieval_tier, lifecycle_identity, lifecycle_hash, updated_at,
+              is_citable, semantic_unit_kind, semantic_builder_version, page_start, page_end,
+              member_count, short_unit_reason,
               GREATEST(
                 ts_rank_cd(chunk_tsv, to_tsquery('simple', %s), 32),
+                CASE
+                  WHEN chunk_tsv @@ to_tsquery('simple', %s) THEN 2.0
+                  ELSE 0.0
+                END,
+                CASE
+                  WHEN position(%s in lower(COALESCE(search_text, chunk_text))) > 0 THEN 0.35
+                  ELSE 0.0
+                END,
                 CASE WHEN lower(chunk_text) LIKE ANY(%s) THEN 0.08 ELSE 0.0 END,
                 CASE WHEN lower(search_text) LIKE ANY(%s) THEN 0.08 ELSE 0.0 END
               ) AS content_score,
@@ -560,6 +727,8 @@ def search_retrieval_chunks_fts(
               structure_annotation_id, source_unit_id, semantic_parent_id, child_order_in_parent,
               window_index, window_count, section_path_json, structure_source_kind,
               source_ref_json, retrieval_tier, lifecycle_identity, lifecycle_hash, updated_at,
+              is_citable, semantic_unit_kind, semantic_builder_version, page_start, page_end,
+              member_count, short_unit_reason,
               content_score
                 + CASE
                     WHEN strong_title_match AND title_fallback_rank <= 2 THEN 1.0
@@ -574,6 +743,8 @@ def search_retrieval_chunks_fts(
             """
             params_with_query = [
                 tsquery,
+                conjunctive_tsquery,
+                lowered,
                 like_patterns,
                 like_patterns,
                 like_patterns,
@@ -594,13 +765,27 @@ def search_retrieval_chunks_fts(
               structure_annotation_id, source_unit_id, semantic_parent_id, child_order_in_parent,
               window_index, window_count, section_path_json, structure_source_kind,
               source_ref_json, retrieval_tier, lifecycle_identity, lifecycle_hash, updated_at,
-              ts_rank_cd(chunk_tsv, to_tsquery('simple', %s), 32) AS lexical_score
+              is_citable, semantic_unit_kind, semantic_builder_version, page_start, page_end,
+              member_count, short_unit_reason,
+              GREATEST(
+                ts_rank_cd(chunk_tsv, to_tsquery('simple', %s), 32),
+                CASE
+                  WHEN chunk_tsv @@ to_tsquery('simple', %s) THEN 2.0
+                  ELSE 0.0
+                END
+              ) AS lexical_score
             FROM {table_name}
             WHERE ({where_sql}) AND chunk_tsv @@ to_tsquery('simple', %s)
             ORDER BY lexical_score DESC, updated_at DESC, chunk_id ASC
             LIMIT %s
             """
-            params_with_query = [tsquery, *params, tsquery, int(limit)]
+            params_with_query = [
+                tsquery,
+                conjunctive_tsquery,
+                *params,
+                tsquery,
+                int(limit),
+            ]
     else:
         sql = f"""
         SELECT
@@ -610,6 +795,8 @@ def search_retrieval_chunks_fts(
           structure_annotation_id, source_unit_id, semantic_parent_id, child_order_in_parent,
           window_index, window_count, section_path_json, structure_source_kind,
           source_ref_json, retrieval_tier, lifecycle_identity, lifecycle_hash, updated_at,
+          is_citable, semantic_unit_kind, semantic_builder_version, page_start, page_end,
+          member_count, short_unit_reason,
           CASE
             WHEN position(lower(%s) in lower(COALESCE(search_text, chunk_text))) > 0 THEN 0.35
             ELSE 0.05
@@ -638,7 +825,12 @@ def search_retrieval_chunks_fts(
 
     output: list[dict[str, Any]] = []
     for row in rows:
-        text = str(row.get("evidence_text") or row.get("chunk_text") or "").strip()
+        is_semantic_unit = str(row.get("retrieval_tier") or "") == "semantic_search_unit"
+        text = str(
+            row.get("search_text")
+            if is_semantic_unit
+            else row.get("evidence_text") or row.get("chunk_text") or ""
+        ).strip()
         if not text:
             continue
         if lowered and lowered not in text.lower() and tsquery == "":
@@ -659,7 +851,7 @@ def search_retrieval_chunks_fts(
                 "paragraph_id": row.get("paragraph_id"),
                 "text": text,
                 "text_hash": row.get("text_hash"),
-                "evidence_text": text,
+                "evidence_text": None if is_semantic_unit else text,
                 "search_text_hash": row.get("search_text_hash"),
                 "evidence_text_hash": row.get("evidence_text_hash") or row.get("text_hash"),
                 "projection_id": row.get("projection_id"),
@@ -673,6 +865,13 @@ def search_retrieval_chunks_fts(
                 "structure_source_kind": row.get("structure_source_kind"),
                 "source_ref": row.get("source_ref_json"),
                 "retrieval_tier": row.get("retrieval_tier"),
+                "is_citable": False if is_semantic_unit else bool(row.get("is_citable", True)),
+                "unit_kind": row.get("semantic_unit_kind"),
+                "builder_version": row.get("semantic_builder_version"),
+                "page_start": row.get("page_start"),
+                "page_end": row.get("page_end"),
+                "member_count": row.get("member_count"),
+                "short_unit_reason": row.get("short_unit_reason"),
                 "lifecycle_identity": row.get("lifecycle_identity"),
                 "lifecycle_hash": row.get("lifecycle_hash"),
                 # D15: the union of several pair batches has to be truncated by
@@ -815,6 +1014,7 @@ def list_retrieval_chunk_identities_by_run(
     source_scope: str = "kb",
     projection_id: str | None = None,
     projection_write_token: str | None = None,
+    retrieval_tier: str | None = None,
     conn: Any | None = None,
 ) -> list[dict[str, Any]]:
     """Exact-run admin read used by the three-way consistency gate (§9.2).
@@ -832,7 +1032,8 @@ def list_retrieval_chunk_identities_by_run(
         f"SELECT chunk_id, text_hash, evidence_text_hash, search_text_hash, "
         f"source_unit_id, semantic_parent_id, child_order_in_parent, projection_id, "
         f"source_ref_json, "
-        f"projection_write_token, is_searchable "
+        f"projection_write_token, is_searchable, retrieval_tier, is_citable, "
+        f"semantic_unit_kind, semantic_builder_version, member_count "
         f"FROM {table_name} WHERE run_id = %s AND source_scope = %s"
     )
     params: list[Any] = [run_key, str(source_scope or "kb")]
@@ -844,6 +1045,10 @@ def list_retrieval_chunk_identities_by_run(
     if token:
         sql += " AND projection_write_token = %s"
         params.append(token)
+    tier = str(retrieval_tier or "").strip()
+    if tier:
+        sql += " AND retrieval_tier = %s"
+        params.append(tier)
 
     def _run(cursor_conn: Any) -> list[dict[str, Any]]:
         with cursor_conn.cursor() as cur:

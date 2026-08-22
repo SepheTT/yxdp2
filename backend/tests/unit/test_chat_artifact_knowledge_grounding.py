@@ -12,11 +12,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from app.services.chat_artifact_service import (
     artifact_json_has_artifact,
     artifact_to_summary,
+    extract_citation_validation_summary,
     extract_knowledge_grounding,
     merge_knowledge_grounding,
     restore_artifact_as_plaintext,
     restore_artifact_in_content,
     validate_knowledge_grounding,
+    validate_citation_validation_summary,
 )
 from app.services.chat_message_adapter import core_to_ui_messages
 from app.services.knowledge_source_projection_service import (
@@ -292,6 +294,17 @@ class TestArtifactJsonHasArtifact(unittest.TestCase):
         # Legacy / unparseable values keep their historical truthiness.
         self.assertTrue(artifact_json_has_artifact("not json"))
         self.assertTrue(artifact_json_has_artifact(json.dumps({"document_grounded_answer": {}})))
+
+    def test_host_citation_summary_is_metadata_not_an_artifact(self):
+        summary = {
+            "status": "none", "verified_source_count": 0,
+            "removed_citation_count": 0, "answerability": "none",
+        }
+        raw = json.dumps({"citation_validation_summary": summary})
+        self.assertEqual(validate_citation_validation_summary(summary), summary)
+        self.assertEqual(extract_citation_validation_summary(raw), summary)
+        self.assertFalse(artifact_json_has_artifact(raw))
+        self.assertIsNone(validate_citation_validation_summary({**summary, "extra": True}))
 
 
 class TestExistingArtifactBehaviorPreserved(unittest.TestCase):

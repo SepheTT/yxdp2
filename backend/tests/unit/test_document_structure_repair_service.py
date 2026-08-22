@@ -9,9 +9,12 @@ from app.core.database import dumps_json
 from app.services import document_distillation_ir_service as ir_service
 from app.services import document_mineru_ir_service as mineru_ir
 from app.services.document_retrieval_projection_service import render_table_row
+from app.services.document_parsed_content_service import table_source_identity_hash
 from app.services.document_structure_repair_service import (
     DocumentStructureRepairError,
+    _existing_table_source_receipts,
     _manual_table,
+    _multi_page_word_receipts,
     _page_word_receipts,
     _source_fragments,
     build_repaired_ir_bundle,
@@ -98,6 +101,94 @@ def _base_ir() -> tuple[dict, dict, dict]:
 
 
 class DocumentStructureRepairServiceTests(unittest.TestCase):
+    def test_build_bundle_replaces_an_existing_untrusted_table(self) -> None:
+        base_ir, raw, candidate = _base_ir()
+        candidate["resolved_blocks"] = [
+            {"block_id": "block-code", "order_index": 22, "page_order_index": 22}
+        ]
+        source_repair = {
+            "repair_id": "source-table",
+            "repair_hash": "sha256:source-table",
+            "raw_artifact_hash": "sha256:raw",
+            "source_span_receipts_json": "[]",
+        }
+        source_payload = normalize_table_repair_payload(
+            {
+                "caption": ["表4"],
+                "matrix": [["危险因素", "预防建议"], ["呼吸衰竭", "旧建议"]],
+                "footnote": [],
+            }
+        )
+        source_table, source_cells = _manual_table(
+            repair=source_repair,
+            candidate=candidate,
+            payload=source_payload,
+        )
+        source_table["matrix_status"] = "untrusted"
+        base_ir["tables"] = [source_table]
+        base_ir["table_cells"] = source_cells
+        ir_service.rebuild_document_ir_derived_fields(base_ir)
+        source_identity = table_source_identity_hash(base_ir, source_table["table_id"])
+        replacement_payload = normalize_table_repair_payload(
+            {
+                "caption": ["表4 修订"],
+                "matrix": [["危险因素", "预防建议"], ["呼吸衰竭", "使用PPIs"]],
+                "footnote": ["已核对"],
+            }
+        )
+        repair = {
+            "repair_id": "repair-existing-table",
+            "repair_kind": "table",
+            "repair_hash": "sha256:repair-existing-table",
+            "source_document_id": "doc-1",
+            "source_file_id": "file-1",
+            "source_file_sha256": "sha-source",
+            "base_parse_run_id": "parse-base",
+            "base_document_ir_hash": base_ir["ir_hash"],
+            "raw_artifact_hash": "sha256:raw",
+            "source_item_id": source_table["table_id"],
+            "candidate_hash": source_identity,
+            "source_blocks_json": dumps_json(
+                [{
+                    "source_kind": "existing_table",
+                    "table_id": source_table["table_id"],
+                    "table_source_identity_hash": source_identity,
+                }]
+            ),
+            "repair_payload_json": dumps_json(replacement_payload),
+            "source_span_receipts_json": "[]",
+        }
+        loaded = {
+            "document_ir": base_ir,
+            "raw_ocr_payload": raw,
+            "raw_artifact_hash": "sha256:raw",
+            "manifest": {"parse_run_id": "parse-base"},
+            "source_packet": {"blocks": []},
+            "visual_structure_shadow": None,
+        }
+        with (
+            patch("app.services.document_structure_repair_service.fetch_one", return_value=repair),
+            patch("app.services.document_structure_repair_service.load_document_ir", return_value=loaded),
+        ):
+            bundle = build_repaired_ir_bundle(
+                MagicMock(),
+                repair_id=repair["repair_id"],
+                document={
+                    "doc_id": "doc-1",
+                    "source_file_id": "file-1",
+                    "file_sha256": "sha-source",
+                    "active_parse_run_id": "parse-base",
+                },
+                new_parse_run_id="parse-repaired",
+            )
+
+        repaired = bundle["document_ir"]
+        self.assertEqual(1, len(repaired["tables"]))
+        self.assertNotEqual(source_table["table_id"], repaired["tables"][0]["table_id"])
+        self.assertEqual("matrix_safe", repaired["tables"][0]["matrix_status"])
+        self.assertIn("使用PPIs", [cell["text"] for cell in repaired["table_cells"]])
+        self.assertNotIn("旧建议", [cell["text"] for cell in repaired["table_cells"]])
+
     def test_figure_graph_repair_requires_labeled_decision_branches(self):
         payload = {
             "nodes": [
@@ -336,6 +427,81 @@ class DocumentStructureRepairServiceTests(unittest.TestCase):
                             page_no=1,
                             fragments=[{"text": wrong, "location": {"field": "matrix", "row": 2, "column": 2}}],
                         )
+
+    def test_multi_page_receipts_bind_fragments_to_their_actual_source_pages(self) -> None:
+        import fitz
+
+        with TemporaryDirectory() as temp_dir:
+            source_path = Path(temp_dir) / "multi-page.pdf"
+            document = fitz.open()
+            first = document.new_page()
+            first.insert_text((72, 72), "HeaderA HeaderB CellA", fontname="helv")
+            second = document.new_page()
+            second.insert_text((72, 72), "CellB Footnote", fontname="helv")
+            document.save(source_path)
+            document.close()
+
+            receipts = _multi_page_word_receipts(
+                source_path,
+                page_numbers=[1, 2],
+                fragments=[
+                    {"text": "HeaderA", "location": {"field": "matrix", "row": 1, "column": 1}},
+                    {"text": "CellB", "location": {"field": "matrix", "row": 2, "column": 2}},
+                ],
+            )
+
+        self.assertEqual([1, 2], [receipt["page_no"] for receipt in receipts])
+        with self.assertRaisesRegex(DocumentStructureRepairError, "source_page_unavailable"):
+            _multi_page_word_receipts(source_path, page_numbers=[], fragments=[])
+
+    def test_existing_table_receipt_uses_source_identity_not_normalized_cell_text(self) -> None:
+        import fitz
+
+        with TemporaryDirectory() as temp_dir:
+            source_path = Path(temp_dir) / "existing-table.pdf"
+            document = fitz.open()
+            page = document.new_page()
+            page.insert_text((72, 72), "H. pylori a", fontname="helv")
+            document.save(source_path)
+            document.close()
+
+            receipts = _existing_table_source_receipts(
+                source_path,
+                table={
+                    "table_id": "table-1",
+                    "page_numbers": [1],
+                    "table_asset_hash": "sha256:asset",
+                    "fragment_bboxes": [[92, 521, 904, 636]],
+                    "source_item_ids": ["mineru_p1_i2"],
+                    "source_fragment_ids": ["fragment-1"],
+                },
+                source_identity_hash="sha256:table-source",
+                source_file_sha256="sha256:file",
+            )
+
+        self.assertEqual(1, len(receipts))
+        self.assertEqual("existing_table_source", receipts[0]["source_kind"])
+        self.assertEqual("admin_visual_review", receipts[0]["verification_mode"])
+        self.assertEqual([1], receipts[0]["page_numbers"])
+        self.assertEqual("sha256:table-source", receipts[0]["base_table_source_identity_hash"])
+
+    def test_existing_table_receipt_rejects_missing_source_page(self) -> None:
+        import fitz
+
+        with TemporaryDirectory() as temp_dir:
+            source_path = Path(temp_dir) / "one-page.pdf"
+            document = fitz.open()
+            document.new_page()
+            document.save(source_path)
+            document.close()
+
+            with self.assertRaisesRegex(DocumentStructureRepairError, "source_page_unavailable"):
+                _existing_table_source_receipts(
+                    source_path,
+                    table={"table_id": "table-1", "page_numbers": [2]},
+                    source_identity_hash="sha256:table-source",
+                    source_file_sha256="sha256:file",
+                )
 
     def test_ingest_conflict_returns_retryable_terminal_api_error(self) -> None:
         from app.services.document_ingest_request_service import IngestRequestConflict

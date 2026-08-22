@@ -294,7 +294,12 @@ class DocumentSourceRetrievalServiceTests(unittest.TestCase):
         self.assertIn("run_id = ANY(%s)", captured["sql"])
         self.assertIn("lower(chunk_text) LIKE ANY(%s)", captured["sql"])
         self.assertIn(["run-allowed"], captured["params"])
-        self.assertIn("%年龄%", captured["params"][1])
+        self.assertTrue(
+            any(
+                isinstance(value, list) and "%年龄%" in value
+                for value in captured["params"]
+            )
+        )
         self.assertEqual(
             pg_fts.search_retrieval_chunks_fts("年龄范围", source_scope="document_source"),
             [],
@@ -334,7 +339,7 @@ class DocumentSourceRetrievalServiceTests(unittest.TestCase):
         ensure.assert_not_called()
         connect.assert_not_called()
 
-    def test_like_expansion_is_limited_to_document_source_scope(self) -> None:
+    def test_like_expansion_is_limited_to_knowledge_document_scopes(self) -> None:
         from app.retrieval import pg_fts
 
         captured_sql = []
@@ -377,7 +382,7 @@ class DocumentSourceRetrievalServiceTests(unittest.TestCase):
             )
 
         self.assertEqual(len(captured_sql), 3)
-        self.assertNotIn("lower(chunk_text) LIKE ANY(%s)", captured_sql[0])
+        self.assertIn("lower(chunk_text) LIKE ANY(%s)", captured_sql[0])
         self.assertNotIn("lower(chunk_text) LIKE ANY(%s)", captured_sql[1])
         self.assertIn("lower(chunk_text) LIKE ANY(%s)", captured_sql[2])
 

@@ -355,7 +355,9 @@ def _insert_retrieval_projection_record(conn: Any, record: dict[str, Any]) -> No
     )
 
 
-def _projection_content_signature(projection: dict[str, Any]) -> str:
+def _projection_content_signature(
+    projection: dict[str, Any], *, include_search_units: bool = True
+) -> str:
     """Compare deterministic content while excluding projection-scoped IDs.
 
     A repair must mint a new random projection ID; child and parent IDs embed
@@ -416,6 +418,25 @@ def _projection_content_signature(projection: dict[str, Any]) -> str:
                 }
                 for parent in projection.get("semantic_parents") or []
             ],
+            "semantic_search_units": [
+                {
+                    "unit_kind": unit.get("unit_kind"),
+                    "search_text_hash": unit.get("search_text_hash"),
+                    "builder_version": unit.get("builder_version"),
+                    "member_count": unit.get("member_count"),
+                    "page_start": unit.get("page_start"),
+                    "page_end": unit.get("page_end"),
+                }
+                for unit in projection.get("semantic_search_units") or []
+            ] if include_search_units else [],
+            "semantic_search_unit_members": [
+                {
+                    "member_order": member.get("member_order"),
+                    "membership_role": member.get("membership_role"),
+                    "member_evidence_text_hash": member.get("member_evidence_text_hash"),
+                }
+                for member in projection.get("semantic_search_unit_members") or []
+            ] if include_search_units else [],
             "excluded_units": projection.get("excluded_units") or [],
             "unit_coverage": [
                 {
@@ -666,8 +687,18 @@ def _resolve_v3_derived_layers(
                     document_ir=document_ir,
                     structure_annotation=annotation,
                 )
-                if _projection_content_signature(existing_projection) != _projection_content_signature(
-                    projection
+                # Search units are a versioned, rebuildable retrieval view over
+                # canonical atoms.  A projection repair is the mechanism used
+                # to roll out a new unit builder, so including those derived
+                # rows in the determinism signature would make every legitimate
+                # builder upgrade look nondeterministic.  Keep the guard over
+                # canonical atoms, parents, evidence hashes and source refs.
+                if _projection_content_signature(
+                    existing_projection,
+                    include_search_units=False,
+                ) != _projection_content_signature(
+                    projection,
+                    include_search_units=False,
                 ):
                     raise CanonicalIngestError(
                         contract.STAGE_RETRIEVAL_PROJECTION_BUILT,
@@ -861,6 +892,59 @@ def _retrieval_payloads_v3(
     return payloads
 
 
+def _semantic_retrieval_payloads_v3(
+    projection: dict[str, Any], *, write_token: str
+) -> list[dict[str, Any]]:
+    payloads: list[dict[str, Any]] = []
+    for unit in projection.get("semantic_search_units") or []:
+        payloads.append(
+            {
+                "chunk_id": unit["search_unit_id"],
+                "retrieval_tier": "semantic_search_unit",
+                "is_citable": False,
+                "source_scope": "kb",
+                "run_id": projection["parse_run_id"],
+                "parse_run_id": projection["parse_run_id"],
+                "projection_id": projection["projection_id"],
+                "structure_annotation_id": projection["structure_annotation_id"],
+                "doc_id": projection["source_document_id"],
+                "doc_title": unit.get("doc_title"),
+                "doc_version": unit.get("doc_version"),
+                "page_no": unit.get("page_no"),
+                "page_start": unit.get("page_start"),
+                "page_end": unit.get("page_end"),
+                "paragraph_id": unit.get("paragraph_id"),
+                "source_unit_id": None,
+                "semantic_parent_id": None,
+                "evidence_text": None,
+                "search_text": unit["search_text"],
+                "lexical_text": unit["lexical_text"],
+                "evidence_text_hash": None,
+                "search_text_hash": unit["search_text_hash"],
+                "text": unit["search_text"],
+                "text_hash": unit["search_text_hash"],
+                "source_ref": None,
+                "projection_write_token": write_token,
+                "visibility_scope": unit.get("visibility_scope") or "user",
+                "owner_user_id": unit.get("owner_user_id"),
+                "file_id": unit.get("file_id"),
+                "folder_id": unit.get("folder_id"),
+                "lifecycle_status": "staged",
+                "is_searchable": False,
+                "section_path_json": unit.get("section_path_json") or [],
+                "structure_source_kind": "semantic_search_unit",
+                "lexical_analyzer_version": projection.get("lexical_analyzer_version"),
+                "lifecycle_identity": None,
+                "lifecycle_hash": None,
+                "unit_kind": unit.get("unit_kind"),
+                "builder_version": unit.get("builder_version"),
+                "member_count": unit.get("member_count"),
+                "short_unit_reason": unit.get("short_unit_reason"),
+            }
+        )
+    return payloads
+
+
 def _stage_local_chunks_v3(
     conn: Any,
     *,
@@ -950,10 +1034,11 @@ def _stage_local_chunks_v3(
 
 
 def _stage_pg_projection_v3(
-    *, projection: dict[str, Any], write_token: str
+    conn: Any, *, projection: dict[str, Any], write_token: str
 ) -> int:
     from app.retrieval.pg_fts import (
         list_retrieval_chunk_identities_by_run,
+        replace_semantic_search_unit_members,
         upsert_retrieval_chunks,
     )
 
@@ -966,11 +1051,26 @@ def _stage_pg_projection_v3(
         raise CanonicalIngestError(
             contract.STAGE_PG_STAGED, "stale_projection_writer", projection_id
         )
-    payloads = _retrieval_payloads_v3(projection, write_token=write_token)
-    written = upsert_retrieval_chunks(payloads, raise_on_error=True)
+    payloads = [
+        *_retrieval_payloads_v3(projection, write_token=write_token),
+        *_semantic_retrieval_payloads_v3(projection, write_token=write_token),
+    ]
+    written = upsert_retrieval_chunks(payloads, raise_on_error=True, conn=conn)
     if written != len(payloads):
         raise CanonicalIngestError(
             contract.STAGE_PG_STAGED, "pg_staging_incomplete", f"{written}/{len(payloads)}"
+        )
+    member_count = replace_semantic_search_unit_members(
+        projection_id=projection_id,
+        projection_write_token=write_token,
+        memberships=list(projection.get("semantic_search_unit_members") or []),
+        conn=conn,
+    )
+    if member_count != len(projection.get("semantic_search_unit_members") or []):
+        raise CanonicalIngestError(
+            contract.STAGE_PG_STAGED,
+            "semantic_membership_staging_incomplete",
+            f"{member_count}/{len(projection.get('semantic_search_unit_members') or [])}",
         )
     return written
 
@@ -994,7 +1094,10 @@ def _stage_qdrant_projection_v3(
         raise CanonicalIngestError(
             contract.STAGE_QDRANT_STAGED, "stale_projection_writer", projection_id
         )
-    payloads = _retrieval_payloads_v3(projection, write_token=write_token)
+    payloads = [
+        *_retrieval_payloads_v3(projection, write_token=write_token),
+        *_semantic_retrieval_payloads_v3(projection, write_token=write_token),
+    ]
     written = upsert_semantic_chunks(payloads, raise_on_error=True)
     if existing is not None and written != len(payloads):
         raise CanonicalIngestError(
@@ -1022,6 +1125,31 @@ def _v3_identity_tuple(row: dict[str, Any]) -> tuple[Any, ...]:
         if row.get("child_order_in_parent") is not None
         else None,
         _source_ref_hash(row.get("source_ref") or row.get("source_ref_json")),
+    )
+
+
+def _semantic_unit_identity_tuple(
+    row: dict[str, Any], *, expected_write_token: str | None = None
+) -> tuple[Any, ...]:
+    return (
+        str(row.get("search_unit_id") or row.get("chunk_id") or ""),
+        str(row.get("search_text_hash") or row.get("text_hash") or ""),
+        str(row.get("unit_kind") or row.get("semantic_unit_kind") or ""),
+        str(row.get("builder_version") or row.get("semantic_builder_version") or ""),
+        str(row.get("projection_id") or ""),
+        str(expected_write_token if expected_write_token is not None else row.get("projection_write_token") or ""),
+        False if row.get("is_citable") is False else bool(row.get("is_citable", True)),
+    )
+
+
+def _semantic_membership_tuple(row: dict[str, Any]) -> tuple[Any, ...]:
+    return (
+        str(row.get("projection_id") or ""),
+        str(row.get("search_unit_id") or ""),
+        str(row.get("member_chunk_id") or ""),
+        int(row.get("member_order") or 0),
+        str(row.get("membership_role") or ""),
+        str(row.get("member_evidence_text_hash") or ""),
     )
 
 
@@ -1067,13 +1195,25 @@ def _verify_three_way_v3(
 ) -> dict[str, Any]:
     """Compare exact projection child identities across local, PG and Qdrant."""
     from app.core.config import get_settings
-    from app.retrieval.pg_fts import list_retrieval_chunk_identities_by_run
+    from app.retrieval.pg_fts import (
+        list_retrieval_chunk_identities_by_run,
+        list_semantic_search_unit_members,
+    )
     from app.retrieval.vector_qdrant import scroll_qdrant_chunk_identities_by_run
 
     validate_document_retrieval_projection_v3(projection)
     _validate_projection_parent_membership(projection)
     projection_id = str(projection["projection_id"])
     expected = {_v3_identity_tuple(chunk) for chunk in projection.get("chunks") or []}
+    expected_units = {
+        _semantic_unit_identity_tuple(unit, expected_write_token=write_token)
+        for unit in projection.get("semantic_search_units") or []
+    }
+    expected_memberships = {
+        _semantic_membership_tuple(item)
+        for item in projection.get("semantic_search_unit_members") or []
+    }
+    unit_verification_supported = callable(getattr(conn, "cursor", None))
     local_rows = fetch_all(
         conn,
         """SELECT kb_chunk_id, evidence_text_hash, search_text_hash, source_unit_id,
@@ -1089,7 +1229,29 @@ def _verify_three_way_v3(
         source_scope="kb",
         projection_id=projection_id,
         projection_write_token=write_token,
+        retrieval_tier="canonical",
         conn=conn,
+    )
+    pg_unit_rows = (
+        list_retrieval_chunk_identities_by_run(
+            parse_run_id,
+            source_scope="kb",
+            projection_id=projection_id,
+            projection_write_token=write_token,
+            retrieval_tier="semantic_search_unit",
+            conn=conn,
+        )
+        if unit_verification_supported
+        else []
+    )
+    pg_memberships = (
+        list_semantic_search_unit_members(
+            projection_id=projection_id,
+            projection_write_token=write_token,
+            conn=conn,
+        )
+        if unit_verification_supported
+        else []
     )
     settings = get_settings()
     qdrant_enabled = bool(settings.vector_backend == "qdrant" and settings.qdrant_url)
@@ -1098,11 +1260,26 @@ def _verify_three_way_v3(
             parse_run_id,
             projection_id=projection_id,
             projection_write_token=write_token,
+            retrieval_tier="canonical",
+        )
+        if qdrant_enabled
+        else None
+    )
+    qdrant_unit_rows = (
+        scroll_qdrant_chunk_identities_by_run(
+            parse_run_id,
+            projection_id=projection_id,
+            projection_write_token=write_token,
+            retrieval_tier="semantic_search_unit",
         )
         if qdrant_enabled
         else None
     )
     if qdrant_enabled and qdrant_rows is None:
+        raise CanonicalIngestError(
+            contract.STAGE_VERIFIED, "qdrant_verification_unavailable", projection_id
+        )
+    if qdrant_enabled and unit_verification_supported and qdrant_unit_rows is None:
         raise CanonicalIngestError(
             contract.STAGE_VERIFIED, "qdrant_verification_unavailable", projection_id
         )
@@ -1119,6 +1296,29 @@ def _verify_three_way_v3(
             "three_way_mismatch",
             ";".join(f"{name}:{len(comparisons[name])}!={len(expected)}" for name in problems),
         )
+    unit_comparisons = {
+        "pg_units": {_semantic_unit_identity_tuple(dict(row)) for row in pg_unit_rows},
+        "pg_memberships": {_semantic_membership_tuple(dict(row)) for row in pg_memberships},
+    }
+    if qdrant_enabled and unit_verification_supported:
+        unit_comparisons["qdrant_units"] = {
+            _semantic_unit_identity_tuple(dict(row)) for row in qdrant_unit_rows or []
+        }
+    unit_problems = [
+        name
+        for name, identities in unit_comparisons.items()
+        if identities != (expected_memberships if name == "pg_memberships" else expected_units)
+    ]
+    if unit_verification_supported and unit_problems:
+        raise CanonicalIngestError(
+            contract.STAGE_VERIFIED,
+            "semantic_unit_three_way_mismatch",
+            ";".join(
+                f"{name}:{len(unit_comparisons[name])}!="
+                f"{len(expected_memberships if name == 'pg_memberships' else expected_units)}"
+                for name in unit_problems
+            ),
+        )
     return {
         "doc_id": doc_id,
         "parse_run_id": parse_run_id,
@@ -1129,9 +1329,14 @@ def _verify_three_way_v3(
         "projection_write_token": write_token,
         "chunk_count": len(expected),
         "parent_count": len(projection.get("semantic_parents") or []),
+        "search_unit_count": len(expected_units) if unit_verification_supported else 0,
+        "search_unit_member_count": len(expected_memberships) if unit_verification_supported else 0,
         "local_count": len(comparisons["local"]),
         "pg_count": len(comparisons["pg"]),
         "qdrant_count": len(comparisons.get("qdrant", set())) if qdrant_enabled else None,
+        "pg_search_unit_count": len(unit_comparisons["pg_units"]),
+        "qdrant_search_unit_count": len(unit_comparisons.get("qdrant_units", set())) if qdrant_enabled else None,
+        "pg_membership_count": len(unit_comparisons["pg_memberships"]),
         "qdrant_enabled": qdrant_enabled,
     }
 
@@ -1349,7 +1554,7 @@ def _supersede_active_projection(
     active = fetch_one(
         conn,
         """SELECT projection_id, source_document_id, parse_run_id, write_token,
-                  chunk_count, status
+                  chunk_count, stats_json, status
              FROM document_retrieval_projections
             WHERE projection_id = %s AND source_document_id = %s AND parse_run_id = %s
             FOR UPDATE""",
@@ -1363,7 +1568,8 @@ def _supersede_active_projection(
             f"active_projection:{parse_run_id}/{projection_id}",
         )
     try:
-        expected_count = int(active["chunk_count"])
+        stats = loads_json(active.get("stats_json"), {})
+        expected_count = int(active["chunk_count"]) + int(stats.get("search_unit_count") or 0)
     except (KeyError, TypeError, ValueError) as exc:
         raise CanonicalIngestError(
             contract.STAGE_ACTIVATED,
@@ -1596,11 +1802,12 @@ def activate_projection_pair(
         (doc_id, parse_run_id, projection_id, write_token),
     )
     expected_count = len(projection.get("chunks") or [])
-    if int((local_verified or {}).get("n") or 0) != expected_count or int(pg_searchable) != expected_count:
+    expected_pg_count = expected_count + int(verification.get("search_unit_count") or 0)
+    if int((local_verified or {}).get("n") or 0) != expected_count or int(pg_searchable) != expected_pg_count:
         raise CanonicalIngestError(
             contract.STAGE_ACTIVATED,
             "projection_scope_mismatch",
-            f"searchable_rows:{int((local_verified or {}).get('n') or 0)}/{pg_searchable}/{expected_count}",
+            f"searchable_rows:{int((local_verified or {}).get('n') or 0)}/{pg_searchable}/{expected_count}/{expected_pg_count}",
         )
 
     availability = (
@@ -1996,7 +2203,8 @@ def rollback_active_projection_pair(
         lifecycle_status="active",
         conn=conn,
     )
-    if int(pg_count) != expected_count:
+    expected_pg_count = expected_count + int(verification.get("search_unit_count") or 0)
+    if int(pg_count) != expected_pg_count:
         raise CanonicalIngestError(
             contract.STAGE_ACTIVATED, "rollback_target_unavailable", "pg_rows"
         )
@@ -2676,7 +2884,7 @@ def _run_v3_projection_flow(
         heartbeat.fence(conn)
         if built_projection:
             pg_count = _stage_pg_projection_v3(
-                projection=projection, write_token=write_token
+                conn, projection=projection, write_token=write_token
             )
         else:
             pg_count = len(

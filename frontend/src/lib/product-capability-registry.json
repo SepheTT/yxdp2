@@ -499,6 +499,23 @@
       "backendPolicyRef": "viewer_resource_acl"
     },
     {
+      "id": "knowledge.document_workspace",
+      "label": "文档工作台",
+      "description": "连续阅读文档并核对表格、流程图和来源证据",
+      "route": "/library/files/[fileId]/document",
+      "sourceFile": "src/app/(admin)/library/files/[fileId]/document/page.tsx",
+      "ownerDomain": "knowledge",
+      "audience": ["viewer", "member", "admin"],
+      "accessProfiles": ["standard"],
+      "searchableKeywords": ["文档阅读", "表格核对", "证据来源"],
+      "parentId": "knowledge.library",
+      "showInPrimaryNav": false,
+      "showInManagementDirectory": false,
+      "showInGlobalSearch": false,
+      "entrySurface": "contextual",
+      "backendPolicyRef": "viewer_resource_acl"
+    },
+    {
       "id": "knowledge.submissions",
       "label": "资料提交与审批",
       "description": "查看自己的知识提交或审批部门申请",

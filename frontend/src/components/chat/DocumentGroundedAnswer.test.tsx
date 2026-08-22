@@ -6,6 +6,7 @@ const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http:
 Object.defineProperty(globalThis, "window", { value: dom.window, configurable: true });
 Object.defineProperty(globalThis, "document", { value: dom.window.document, configurable: true });
 Object.defineProperty(globalThis, "navigator", { value: dom.window.navigator, configurable: true });
+Object.defineProperty(globalThis, "self", { value: dom.window, configurable: true });
 Object.defineProperty(globalThis, "HTMLElement", { value: dom.window.HTMLElement, configurable: true });
 Object.defineProperty(globalThis, "Element", { value: dom.window.Element, configurable: true });
 Object.defineProperty(globalThis, "Node", { value: dom.window.Node, configurable: true });
@@ -226,6 +227,39 @@ async function run() {
     assert.ok(view.getByText(/flowchart TD/));
   });
 
+  await test("a deterministic table scan shows completeness and slot evidence", () => {
+    const tableAnswer: Envelope = {
+      messageId: "assistant-table-complete-1",
+      answer: {
+        answer_status: "answered",
+        answerability: "direct",
+        answer_text: "奥美拉唑明确标示的适应证：消化性溃疡、GERD。",
+        evidence_tier: "source_document",
+        knowledge_citations: [],
+        structural_execution: {
+          complete: true,
+          operation: "table_row_positive_column_scan",
+          traversed_unit_count: 9,
+          returned_unit_count: 8,
+        },
+        raw_block_matches: [{
+          source_key: "table-slot-1",
+          unit_kind: "table_slot",
+          table_id: "table-1",
+          slot_id: "slot-1",
+          page_no: 2,
+          quote_text: "表题：口服适应证\n行：奥美拉唑\n列：GERD\n单元格：+",
+        }],
+      },
+    };
+
+    const view = render(<DocumentGroundedAnswerCard sessionId="session-1" envelope={tableAnswer} />);
+
+    assert.ok(view.getByText("已完整遍历 9 个结构单元"));
+    fireEvent.click(view.getByText("查看依据"));
+    assert.ok(view.getByText("表格单元格证据"));
+  });
+
   await test("an over-broad question asks for clarification instead of displaying a related claim", () => {
     const clarification: Envelope = {
       messageId: "assistant-clarify-1",
@@ -243,6 +277,61 @@ async function run() {
     assert.ok(view.getByText("需要进一步明确"));
     assert.ok(view.getByText(/请明确具体抗癫痫药物/));
     assert.equal(view.queryByText("查看依据"), null);
+  });
+
+  await test("an untrusted table explains the blocker and links to structure review", () => {
+    const untrustedTable: Envelope = {
+      messageId: "assistant-table-review-1",
+      answer: {
+        answer_status: "needs_clarification",
+        answerability: "needs_clarification",
+        answer_text: "",
+        clarifying_question: "已定位到口服和注射适应证表，但表格尚未通过完整矩阵校验。",
+        missing_information: "table_structure_untrusted",
+        evidence_tier: "none",
+        knowledge_citations: [],
+        raw_block_matches: [],
+        safe_actions: ["review_document_structure"],
+        review_context: {
+          file_id: "file-1",
+          mode: "review",
+          target_kind: "table",
+        },
+      },
+    };
+
+    const view = render(<DocumentGroundedAnswerCard sessionId="session-1" envelope={untrustedTable} />);
+
+    assert.ok(view.getByText("表格结构待复核"));
+    assert.ok(view.getByText(/表格尚未通过完整矩阵校验/));
+    const link = view.getByRole("link", { name: "去复核相关表格" });
+    assert.equal(link.getAttribute("href"), "/library/files/file-1/document?mode=review");
+    assert.ok(view.getByText(/行列、正负标记和表注/));
+  });
+
+  await test("a partially trusted table answer keeps verified facts and names the review gap", () => {
+    const partialTable: Envelope = {
+      messageId: "assistant-table-partial-1",
+      answer: {
+        answer_status: "partial",
+        answerability: "partial",
+        answer_text: "口服适应证：GERD。",
+        clarifying_question: "注射适应证表尚未通过完整矩阵校验，未纳入上述结果。",
+        missing_information: "table_structure_partially_untrusted",
+        evidence_tier: "source_document",
+        knowledge_citations: [],
+        raw_block_matches: [],
+        review_context: { file_id: "file-1", mode: "review", target_kind: "table" },
+      },
+    };
+
+    const view = render(<DocumentGroundedAnswerCard sessionId="session-1" envelope={partialTable} />);
+
+    assert.ok(view.getByText("已回答部分，仍有表格待复核"));
+    assert.ok(view.getByText("口服适应证：GERD。"));
+    assert.ok(view.getByText(/注射适应证表尚未通过/));
+    assert.ok(view.getByRole("link", { name: "去复核相关表格" }));
+    assert.equal(view.queryByText(/table_structure_partially_untrusted/), null);
   });
 
   await test("contract validation failure is distinct from document not found", () => {

@@ -8734,13 +8734,91 @@ export type LibraryParsedContentPage = {
   limitations: string[];
   suspected_table_candidate_count?: number;
   total: number;
+  page_item_total?: number | null;
+  document_item_total?: number;
+  previous_page_no?: number | null;
+  next_page_no?: number | null;
   items: LibraryParsedContentItem[];
   next_cursor: string | null;
   generated_at: string;
 };
 
+export type LibraryDocumentWorkspaceSummary = {
+  file_id: string;
+  document_id: string;
+  title: string;
+  page_count: number;
+  pages: number[];
+  state: string;
+  capabilities: {
+    can_read: boolean;
+    can_review: boolean;
+    can_modify_structure: boolean;
+    modify_structure_block_reason?: "admin_required" | "owner_required" | null;
+    can_view_search_units: boolean;
+    can_view_diagnostics: boolean;
+  };
+  review_count: number | null;
+  outline: Array<{
+    id: string;
+    label: string;
+    level?: number | null;
+    page_start?: number | null;
+    page_end?: number | null;
+    eligibility?: string | null;
+  }>;
+  object_counts: { text: number; table: number; figure: number };
+  active_identity?: {
+    parse_run_id: string;
+    projection_id: string;
+    document_ir_hash?: string | null;
+  } | null;
+};
+
+export type DocumentWorkspaceReviewQueue = {
+  items: Array<{
+    object_id: string;
+    kind: ParsedContentKind;
+    figure_kind?: string | null;
+    page_no?: number | null;
+    caption: string[];
+    reason: string;
+    asset_url?: string | null;
+    graph_hash?: string | null;
+    structure_html_hash?: string | null;
+    editable: boolean;
+  }>;
+  total: number;
+  parse_run_id: string;
+};
+
+export type DocumentWorkspaceSearchUnits = {
+  items: Array<{
+    search_unit_id: string;
+    unit_kind: string;
+    search_text: string;
+    page_start?: number | null;
+    page_end?: number | null;
+    member_count: number;
+    short_unit_reason?: string | null;
+    object_ids: string[];
+    members: Array<{
+      chunk_id: string;
+      order: number;
+      role: string;
+      page_no?: number | null;
+      object_id?: string | null;
+      evidence_preview: string;
+    }>;
+    diagnostics?: Record<string, unknown>;
+  }>;
+  total: number;
+  projection_id: string;
+};
+
 export type LibraryParsedTable = {
   table_id: string;
+  table_source_identity_hash?: string | null;
   page_no: number | null;
   page_numbers: number[];
   caption: string[];
@@ -9153,6 +9231,29 @@ export async function getLibraryParsedContent(
   }));
 }
 
+export async function getDocumentWorkspaceSummary(fileId: string): Promise<LibraryDocumentWorkspaceSummary> {
+  return requestJson<LibraryDocumentWorkspaceSummary>(
+    `/library/files/${encodeURIComponent(fileId)}/document-workspace/summary`,
+  );
+}
+
+export async function getDocumentWorkspaceReviewQueue(fileId: string): Promise<DocumentWorkspaceReviewQueue> {
+  return requestJson<DocumentWorkspaceReviewQueue>(
+    `/library/files/${encodeURIComponent(fileId)}/document-workspace/review-queue`,
+  );
+}
+
+export async function getDocumentWorkspaceSearchUnits(
+  fileId: string,
+  options: { diagnostics?: boolean } = {},
+): Promise<DocumentWorkspaceSearchUnits> {
+  return requestJson<DocumentWorkspaceSearchUnits>(
+    withQuery(`/library/files/${encodeURIComponent(fileId)}/document-workspace/search-units`, {
+      diagnostics: options.diagnostics ? "true" : undefined,
+    }),
+  );
+}
+
 export async function getLibraryDocumentStructure(
   fileId: string,
   options: { cursor?: string | null; limit?: number } = {},
@@ -9209,6 +9310,24 @@ export async function createLibraryStructureRepair(
 ): Promise<LibraryStructureRepair> {
   return requestJson<LibraryStructureRepair>(
     `/library/files/${encodeURIComponent(fileId)}/parsed-content/structure-repairs`,
+    { method: "POST", headers: libraryHeaders(), body: JSON.stringify(payload) },
+  );
+}
+
+export async function createLibraryExistingTableStructureRepair(
+  fileId: string,
+  tableId: string,
+  payload: {
+    expected_parse_run_id: string;
+    expected_document_ir_hash: string;
+    expected_table_source_identity_hash: string;
+    caption: string[];
+    matrix: string[][];
+    footnote: string[];
+  },
+): Promise<LibraryStructureRepair> {
+  return requestJson<LibraryStructureRepair>(
+    `/library/files/${encodeURIComponent(fileId)}/parsed-content/tables/${encodeURIComponent(tableId)}/structure-repairs`,
     { method: "POST", headers: libraryHeaders(), body: JSON.stringify(payload) },
   );
 }

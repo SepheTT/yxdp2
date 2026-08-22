@@ -260,7 +260,7 @@ async function run() {
     );
     await waitFor(() => assert.ok(view.getByTestId("document-parsed-content-action")));
     const contentButton = view.getByTestId("document-parsed-content-action");
-    assert.equal(contentButton.textContent?.replace(/\s+/g, ""), "查看解析内容");
+    assert.equal(contentButton.textContent?.replace(/\s+/g, ""), "打开文档工作台");
     assert.equal(view.queryByText("查看资料库索引切片"), null);
     assert.equal(view.queryByText("查看原文切片"), null);
     assert.equal(view.queryByText("查看文档知识"), null);
@@ -271,7 +271,7 @@ async function run() {
     fireEvent.click(view.getByTestId("library-document-ask-primary"));
     assert.deepEqual(askedFileIds.splice(0), ["file-1"]);
 
-    fireEvent.click(contentButton);
+    fireEvent.click(view.getByTestId("document-parsed-content-diagnostic-action"));
     await waitFor(() => assert.ok(view.getByTestId("document-parsed-content-drawer")));
     await waitFor(() => assert.ok(view.getAllByText("1.1 用药原则").length >= 2));
     assert.equal(view.getByRole("tab", { name: "文档结构" }).getAttribute("aria-selected"), "true");
@@ -319,7 +319,7 @@ async function run() {
     parsedTableDetailMode = "known_cell";
     parsedContentUrls.length = 0;
     const view = await mount(makeFile({ active_parse_run_id: "parse-1" }), READY_KNOWLEDGE);
-    fireEvent.click(view.getByTestId("document-parsed-content-action"));
+    fireEvent.click(view.getByTestId("document-parsed-content-diagnostic-action"));
     await waitFor(() => assert.ok(view.getAllByText("1.1 用药原则").length >= 2));
     fireEvent.click(view.getByRole("tab", { name: "原文内容" }));
     await waitFor(() => assert.ok(view.getByText("原文正文")));
@@ -337,7 +337,7 @@ async function run() {
     parsedTableDetailMode = "unknown_dimensions";
     parsedContentUrls.length = 0;
     const view = await mount(makeFile({ active_parse_run_id: "parse-1" }), READY_KNOWLEDGE);
-    fireEvent.click(view.getByTestId("document-parsed-content-action"));
+    fireEvent.click(view.getByTestId("document-parsed-content-diagnostic-action"));
     await waitFor(() => assert.ok(view.getAllByText("1.1 用药原则").length >= 2));
     fireEvent.click(view.getByRole("tab", { name: "原文内容" }));
     await waitFor(() => assert.ok(view.getByText("原文正文")));

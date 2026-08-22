@@ -304,6 +304,13 @@ def _upsert_qdrant_points(
                 "structure_source_kind": chunk.get("structure_source_kind"),
                 "source_ref": chunk.get("source_ref") or chunk.get("source_ref_json"),
                 "retrieval_tier": chunk.get("retrieval_tier"),
+                "is_citable": False if str(chunk.get("retrieval_tier") or "") == "semantic_search_unit" else bool(chunk.get("is_citable", True)),
+                "unit_kind": chunk.get("unit_kind") or chunk.get("semantic_unit_kind"),
+                "builder_version": chunk.get("builder_version") or chunk.get("semantic_builder_version"),
+                "page_start": chunk.get("page_start"),
+                "page_end": chunk.get("page_end"),
+                "member_count": chunk.get("member_count"),
+                "short_unit_reason": chunk.get("short_unit_reason"),
                 "lifecycle_identity": chunk.get("lifecycle_identity"),
                 "lifecycle_hash": chunk.get("lifecycle_hash"),
                 "projection_write_token": chunk.get("projection_write_token"),
@@ -681,6 +688,7 @@ def search_semantic_remote(
     query_vector: list[float] | None = None,
     query_vector_is_authoritative: bool = False,
     deadline_monotonic: float | None = None,
+    retrieval_tiers: list[str] | tuple[str, ...] | None = None,
 ) -> list[dict]:
     """Semantic retrieval.
 
@@ -707,6 +715,11 @@ def search_semantic_remote(
         return []
 
     must_filters: list[dict[str, Any]] = [{"key": "source_scope", "match": {"value": source_scope}}]
+    exact_tiers = list(
+        dict.fromkeys(str(item or "").strip() for item in (retrieval_tiers or []) if str(item or "").strip())
+    )
+    if exact_tiers:
+        must_filters.append({"key": "retrieval_tier", "match": {"any": exact_tiers}})
     if source_scope == "case":
         case_key = str(case_id or "").strip()
         run_key = str(run_id or "").strip()
@@ -883,6 +896,7 @@ def search_semantic_remote(
             continue
 
         text = str(chunk_payload.get("text") or "").strip()
+        is_semantic_unit = str(chunk_payload.get("retrieval_tier") or "") == "semantic_search_unit"
         hits.append(
             {
                 "chunk_id": chunk_id,
@@ -898,8 +912,8 @@ def search_semantic_remote(
                 "paragraph_id": chunk_payload.get("paragraph_id"),
                 "text": text,
                 "text_hash": chunk_payload.get("text_hash"),
-                "evidence_text": text,
-                "evidence_text_hash": chunk_payload.get("evidence_text_hash") or chunk_payload.get("text_hash"),
+                "evidence_text": None if is_semantic_unit else text,
+                "evidence_text_hash": None if is_semantic_unit else chunk_payload.get("evidence_text_hash") or chunk_payload.get("text_hash"),
                 "search_text_hash": chunk_payload.get("search_text_hash"),
                 "projection_id": chunk_payload.get("projection_id"),
                 "structure_annotation_id": chunk_payload.get("structure_annotation_id"),
@@ -912,6 +926,13 @@ def search_semantic_remote(
                 "structure_source_kind": chunk_payload.get("structure_source_kind"),
                 "source_ref": chunk_payload.get("source_ref"),
                 "retrieval_tier": chunk_payload.get("retrieval_tier"),
+                "is_citable": bool(chunk_payload.get("is_citable", True)),
+                "unit_kind": chunk_payload.get("unit_kind"),
+                "builder_version": chunk_payload.get("builder_version"),
+                "page_start": chunk_payload.get("page_start"),
+                "page_end": chunk_payload.get("page_end"),
+                "member_count": chunk_payload.get("member_count"),
+                "short_unit_reason": chunk_payload.get("short_unit_reason"),
                 "lifecycle_identity": chunk_payload.get("lifecycle_identity"),
                 "lifecycle_hash": chunk_payload.get("lifecycle_hash"),
                 "_semantic_score": float(row.get("score") or 0.0),
@@ -1373,6 +1394,7 @@ def _kb_run_filter(
     *,
     projection_id: str | None = None,
     projection_write_token: str | None = None,
+    retrieval_tier: str | None = None,
 ) -> dict[str, Any]:
     must: list[dict[str, Any]] = [
         {"key": "run_id", "match": {"value": str(run_id)}},
@@ -1384,6 +1406,9 @@ def _kb_run_filter(
         must.append({"key": "projection_id", "match": {"value": projection_key}})
     if token:
         must.append({"key": "projection_write_token", "match": {"value": token}})
+    tier = str(retrieval_tier or "").strip()
+    if tier:
+        must.append({"key": "retrieval_tier", "match": {"value": tier}})
     return {"must": must}
 
 
@@ -1392,6 +1417,7 @@ def count_qdrant_points_by_run(
     *,
     projection_id: str | None = None,
     projection_write_token: str | None = None,
+    retrieval_tier: str | None = None,
 ) -> int | None:
     """Exact-run point count. None means Qdrant is disabled, not zero."""
     run_key = str(run_id or "").strip()
@@ -1405,7 +1431,7 @@ def count_qdrant_points_by_run(
     code, data = _qdrant_request(
         "POST",
         f"{base}/collections/{collection}/points/count",
-        {"filter": _kb_run_filter(run_key, projection_id=projection_id, projection_write_token=projection_write_token), "exact": True},
+        {"filter": _kb_run_filter(run_key, projection_id=projection_id, projection_write_token=projection_write_token, retrieval_tier=retrieval_tier), "exact": True},
     )
     if code >= 300:
         raise RuntimeError(f"Qdrant count failed: status={code}")
@@ -1420,6 +1446,7 @@ def scroll_qdrant_chunk_identities_by_run(
     *,
     projection_id: str | None = None,
     projection_write_token: str | None = None,
+    retrieval_tier: str | None = None,
     page_size: int = 512,
     max_points: int = 200_000,
 ) -> list[dict[str, Any]] | None:
@@ -1440,7 +1467,7 @@ def scroll_qdrant_chunk_identities_by_run(
     next_offset: Any = None
     while True:
         payload: dict[str, Any] = {
-            "filter": _kb_run_filter(run_key, projection_id=projection_id, projection_write_token=projection_write_token),
+            "filter": _kb_run_filter(run_key, projection_id=projection_id, projection_write_token=projection_write_token, retrieval_tier=retrieval_tier),
             "limit": int(max(1, min(page_size, 1024))),
             "with_payload": True,
             "with_vector": False,
@@ -1472,6 +1499,11 @@ def scroll_qdrant_chunk_identities_by_run(
                     "projection_id": point_payload.get("projection_id"),
                     "source_ref": point_payload.get("source_ref"),
                     "projection_write_token": point_payload.get("projection_write_token"),
+                    "retrieval_tier": point_payload.get("retrieval_tier"),
+                    "is_citable": point_payload.get("is_citable"),
+                    "unit_kind": point_payload.get("unit_kind"),
+                    "builder_version": point_payload.get("builder_version"),
+                    "member_count": point_payload.get("member_count"),
                 }
             )
             if len(identities) >= max_points:

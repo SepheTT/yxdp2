@@ -132,7 +132,15 @@ class PiChatActivityProjectionTests(TestCase):
         }
         finalization = {
             "receipt_id": "final-1",
-            "artifact_projection_json": {"knowledge_grounding": grounding},
+            "artifact_projection_json": {
+                "knowledge_grounding": grounding,
+                "citation_validation_summary": {
+                    "status": "verified",
+                    "verified_source_count": 1,
+                    "removed_citation_count": 0,
+                    "answerability": "direct",
+                },
+            },
             "created_at": NOW + timedelta(seconds=5),
         }
         completion = {
@@ -159,6 +167,36 @@ class PiChatActivityProjectionTests(TestCase):
         self.assertEqual(result["actions"][-1]["summary"], "采用 1 份文献 · 引用验证通过")
         self.assertEqual(result["admin"]["run_id"], "run-1")
         self.assertEqual(result["admin"]["model_calls"], 3)
+
+    def test_legacy_grounding_does_not_claim_validation_without_host_summary(self) -> None:
+        grounding = {
+            "status": "used",
+            "scope": "skill_kb",
+            "sources": [{
+                "source_ref": "src1-a", "source_kind": "kb", "document_id": "doc-1",
+                "document_name": "说明书", "chunk_id": None, "page_no": 3,
+                "locator_kind": "page", "excerpt": "适应证原文", "usage": "citation",
+                "runtime_owner": "tool_runtime", "origin_run_id": "run-1",
+            }],
+        }
+        finalization = {
+            "receipt_id": "final-legacy",
+            "artifact_projection_json": {"knowledge_grounding": grounding},
+            "created_at": NOW + timedelta(seconds=5),
+        }
+        completion = {
+            "completion_receipt_id": "completion-legacy", "qualified": True,
+            "created_at": NOW + timedelta(seconds=6),
+        }
+        with patch(
+            "app.services.agent_runtime_chat_activity_service.fetch_one",
+            side_effect=[host(state="terminal"), finalization, completion],
+        ), patch(
+            "app.services.agent_runtime_chat_activity_service.fetch_all", return_value=[],
+        ):
+            result = project_pi_chat_activity(MagicMock(), run_id="run-1")
+
+        self.assertEqual(result["actions"][-1]["summary"], "已绑定 1 份来源")
 
     def test_member_terminal_activity_omits_all_receipt_identifiers(self) -> None:
         finalization = {

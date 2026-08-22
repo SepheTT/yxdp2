@@ -185,7 +185,15 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
     const startMatch = /^\/internal\/v1\/runs\/([^/]+)\/(start|resume)$/.exec(url.pathname);
     if (request.method === "POST" && startMatch?.[1] !== undefined && startMatch[2] !== undefined) {
       const input = await body(request);
-      requireExactKeys(input, ["attempt_id", "grant_id", "grant_token"], "agent_runtime_start_schema_invalid");
+      const startKeys = Object.keys(input).sort().join(",");
+      if (
+        startKeys !== ["attempt_id", "grant_id", "grant_token"].sort().join(",") &&
+        startKeys !== ["allowed_tool_names", "attempt_id", "grant_id", "grant_token"].sort().join(",")
+      ) throw new Error("agent_runtime_start_schema_invalid");
+      if (
+        "allowed_tool_names" in input &&
+        (!Array.isArray(input.allowed_tool_names) || input.allowed_tool_names.some((name) => typeof name !== "string"))
+      ) throw new Error("agent_runtime_start_schema_invalid");
       const requestedMode = optionalHeader(request, "x-agent-reconciliation-mode") ?? "authorized";
       if (!["authorized", "receipt_only", "authorization_denied"].includes(requestedMode)) {
         throw new Error("agent_runtime_reconciliation_mode_invalid");
@@ -198,6 +206,7 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
         header(request, "x-agent-grant-expires-at"),
         startMatch[2] === "resume",
         requestedMode as "authorized" | "receipt_only" | "authorization_denied",
+        Array.isArray(input.allowed_tool_names) ? input.allowed_tool_names.map(String) : undefined,
       ));
       return;
     }

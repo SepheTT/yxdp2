@@ -196,6 +196,46 @@ class TestSearchSkillKbToolBuilder(unittest.TestCase):
         self.assertEqual(retrieve.call_args.kwargs["candidate_pool_limit"], 18)
         self.assertTrue(result["query_fidelity"]["augmented"])
 
+    def test_default_agent_never_cuts_a_semantic_evidence_group(self):
+        from app.services.tool_runtime.search_skill_kb_tool import (
+            build_search_skill_kb_runtime_tool,
+        )
+
+        grouped = [
+            {
+                "candidate_id": f"c-{index}",
+                "retrieval_group_id": "table-row-group",
+                "evidence_tier": "source_document",
+                "doc_title": "指南",
+                "page_no": 7,
+                "text": text,
+                "source_chunk_id": f"chunk-{index}",
+                "retrieval_scores": {"lexical": 1.0},
+            }
+            for index, text in enumerate(("表头：年龄与剂量", "老年患者应从低剂量开始"), 1)
+        ]
+        with patch(
+            "app.services.document_dual_layer_rag_service.retrieve_dual_layer_candidates",
+            return_value=(grouped, {"retrieval_status": "complete"}),
+        ), patch(
+            "app.services.default_agent_query_embedding_service.embed_default_agent_query",
+            return_value=SimpleNamespace(vector=None, status="budget_exhausted", trace={}),
+        ):
+            builder = build_search_skill_kb_runtime_tool(
+                object(), skill_id="platform-default-agent-chat", user_id="u1",
+                is_admin=False, kb_scope=None, linearrag_trace=[], bound_doc_ids=["doc-1"],
+                dual_layer_scope={"ordinary_kb_doc_ids": ["doc-1"]},
+            )
+            result = builder.build_executor(
+                _run_context(), SimpleNamespace(kb_search_audit=[])
+            )({"query": "老年患者剂量", "top_k": 1}).payload
+
+        self.assertEqual(result["total"], 2)
+        self.assertEqual(
+            [item["content"] for item in result["results"]],
+            ["表头：年龄与剂量", "老年患者应从低剂量开始"],
+        )
+
     def test_default_agent_timeout_is_error_not_empty_success(self):
         from app.services.tool_runtime.search_skill_kb_tool import (
             build_search_skill_kb_runtime_tool,

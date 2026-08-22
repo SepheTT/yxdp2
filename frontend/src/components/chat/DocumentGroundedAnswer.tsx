@@ -59,11 +59,18 @@ function sourcePreview(kind: "approved" | "raw", source: DocumentSourceRef | Doc
   return "";
 }
 
-function sourceStructure(source: DocumentSourceRef | DocumentRawMatch) {
-  return "structural_ref" in source && source.structural_ref ? source.structural_ref : null;
+function sourceStructure(
+  source: DocumentSourceRef | DocumentRawMatch,
+): NonNullable<DocumentRawMatch["structural_ref"]> | null {
+  if ("structural_ref" in source && source.structural_ref) return source.structural_ref;
+  if ("unit_kind" in source && source.unit_kind === "table_slot") {
+    return { unit_kind: "table_slot", table_id: source.table_id, slot_id: source.slot_id };
+  }
+  return null;
 }
 
 function structureLabel(unitKind?: string): string {
+  if (unitKind === "table_slot") return "表格单元格证据";
   if (unitKind === "table_row") return "表格行证据";
   if (unitKind === "figure_node") return "流程节点证据";
   if (unitKind === "figure_edge") return "流程连线证据";
@@ -368,6 +375,17 @@ export function DocumentGroundedAnswerCard({
     answer.answerability === "partial" || answer.answer_status === "partial"
   ) && Boolean(answer.missing_information);
   const groundedFacts = answer.contract_version === "grounded_fact_set/v1";
+  const structureReviewRequired = (
+    answer.answer_status === "needs_clarification" || answer.answer_status === "partial"
+  )
+    && Boolean(answer.review_context?.file_id)
+    && (
+      answer.missing_information === "table_structure_untrusted"
+      || answer.missing_information === "table_structure_partially_untrusted"
+      || answer.missing_information === "table_matrix_drift"
+      || answer.missing_information === "table_cell_unknown"
+      || answer.missing_information === "table_marker_semantics_unknown"
+    );
   const failureText = documentAnswerFailureText(answer);
   const evidenceValidationFailed = Boolean(failureText);
   const modern = Boolean(
@@ -390,9 +408,13 @@ export function DocumentGroundedAnswerCard({
         ? "证据引用校验失败"
         : "回答生成未完成"
       : answer.answer_status === "partial"
-      ? "文档只能回答部分内容"
+      ? structureReviewRequired
+        ? "已回答部分，仍有表格待复核"
+        : "文档只能回答部分内容"
       : answer.answer_status === "needs_clarification"
-        ? "需要进一步明确"
+        ? structureReviewRequired
+          ? "表格结构待复核"
+          : "需要进一步明确"
         : answer.answer_status === "evidence_conflict"
           ? "文献依据存在冲突"
           : answer.evidence_tier === "approved_knowledge"
@@ -438,6 +460,12 @@ export function DocumentGroundedAnswerCard({
         {modern && answer.evidence_tier === "source_document" ? (
           <span className="text-xs text-muted-foreground">尚未整理为已审核知识</span>
         ) : null}
+        {answer.structural_execution ? (
+          <span className="rounded-full border border-border bg-card px-2 py-0.5 text-xs text-muted-foreground">
+            {answer.structural_execution.complete ? "已完整遍历" : "部分遍历"}
+            {` ${answer.structural_execution.traversed_unit_count} 个结构单元`}
+          </span>
+        ) : null}
         {!evidenceValidationFailed && (
           modelGeneral
           || ((approved || multiApproved || modern) && answer.evidence_tier !== "none")
@@ -463,7 +491,21 @@ export function DocumentGroundedAnswerCard({
             </p>
           )}
           {answer.answer_status === "partial" && answer.missing_information ? (
-            <p className="mt-2 text-sm leading-6 text-muted-foreground">尚不能确定：{answer.missing_information}</p>
+            <p className="mt-2 text-sm leading-6 text-muted-foreground">
+              尚不能确定：{answer.clarifying_question || answer.missing_information}
+            </p>
+          ) : null}
+          {structureReviewRequired && answer.review_context ? (
+            <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-faint pt-3">
+              <Button asChild type="button" variant="outline" size="sm">
+                <Link href={`/library/files/${encodeURIComponent(answer.review_context.file_id)}/document?mode=review`}>
+                  去复核相关表格
+                </Link>
+              </Button>
+              <span className="text-xs leading-5 text-muted-foreground">
+                复核并生成新版本后，新会话会按已确认的行列、正负标记和表注回答。
+              </span>
+            </div>
           ) : null}
           {groundedFacts && answer.coverage ? (
             <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 border-y border-faint py-2 text-xs text-muted-foreground">

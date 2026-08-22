@@ -73,6 +73,9 @@ from app.services.tool_runtime.required_coverage import (
 from app.services.tool_runtime.search_skill_kb_tool import (
     build_search_skill_kb_runtime_tool,
 )
+from app.services.tool_runtime.answer_from_kb_tool import (
+    build_answer_from_kb_runtime_tool,
+)
 from app.services.default_agent_kb_scope_service import (
     MODE_DOCUMENT_CONTEXT_SESSION,
     resolve_default_agent_retrieval_scope,
@@ -378,6 +381,9 @@ def _project_default_agent_kb_v2_terminal(
         "none",
         "needs_clarification",
         "conflict",
+        "constraint_blocked",
+        "source_blocked",
+        "generation_error",
     }
     valid = (
         bool(payload.get("terminal"))
@@ -387,7 +393,13 @@ def _project_default_agent_kb_v2_terminal(
         and (
             (
                 status == "success"
-                and decision_status == "ok"
+                and (
+                    decision_status == "ok"
+                    or (
+                        decision_status == "error"
+                        and answerability == "generation_error"
+                    )
+                )
                 and answerability in valid_answerabilities
                 and not error
             )
@@ -2325,6 +2337,57 @@ def _build_tool_runtime_tool_set(
         catalog.update(build_rich_document_draft_tool_catalog())
     host_tools = load_tool_runtime_tools(dispatch_ctx.version_meta.get("tool_runtime_tools_json"))
     enabled_tools = set((host_tools or {}).get("enabled_tools") or [])
+    if "answer_from_kb" in enabled_tools:
+        if dispatch_ctx.host_conn is None:
+            raise DeepAgentError("tool_runtime answer_from_kb requires host_conn")
+        if not _is_default_agent_chat_substrate(dispatch_ctx.version_meta):
+            raise DeepAgentError("tool_runtime answer_from_kb is default-agent only")
+        audit_ctx = (
+            run_ctx.audit_source_context
+            if isinstance(run_ctx.audit_source_context, dict)
+            else {}
+        )
+        retrieval_scope, scope_summary = resolve_default_agent_retrieval_scope(
+            dispatch_ctx.host_conn,
+            user_id=run_ctx.user_id,
+            is_admin=run_ctx.is_admin,
+            kb_scope=run_ctx.kb_scope,
+            runtime_file_ids=None,
+            chat_session_id=str(audit_ctx.get("chat_session_id") or "").strip() or None,
+        )
+        dispatch_ctx.default_agent_kb_scope = scope_summary
+        if dispatch_ctx.knowledge_receipt_registry is None:
+            dispatch_ctx.knowledge_receipt_registry = HostReceiptRegistry(
+                request_id=str(run_ctx.run_id or "default-agent-run"),
+                scope=SCOPE_SYSTEM_KB,
+                run_id=str(run_ctx.run_id or "") or None,
+            )
+        builder = build_answer_from_kb_runtime_tool(
+            dispatch_ctx.host_conn,
+            user_id=run_ctx.user_id,
+            question=str(audit_ctx.get("current_user_message") or ""),
+            dual_layer_scope=retrieval_scope,
+            invocation_ordinal=int(audit_ctx.get("default_agent_kb_search_ordinal") or 1),
+            receipt_minter=_build_default_agent_kb_receipt_minter(
+                dispatch_ctx.knowledge_receipt_registry
+            ),
+        )
+        if builder is None:
+            dispatch_ctx.warnings.append("tool_runtime_answer_from_kb_no_readable_docs")
+        else:
+            if dispatch_ctx.evidence_ledger is None:
+                dispatch_ctx.evidence_ledger = EvidenceTokenLedger(run_id=run_ctx.run_id)
+            specs.append(
+                ToolSpec(
+                    name="answer_from_kb",
+                    realm=Realm.HOST_DB,
+                    access="read",
+                    side_effect=False,
+                    mints_evidence=True,
+                    required_context=("user_id", "is_admin"),
+                )
+            )
+            catalog["answer_from_kb"] = builder
     if "search_skill_kb" in enabled_tools:
         if dispatch_ctx.host_conn is None:
             raise DeepAgentError("tool_runtime host tool declared but host_conn is missing")

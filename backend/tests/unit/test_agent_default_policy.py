@@ -78,6 +78,7 @@ class AgentDefaultPolicyTests(unittest.TestCase):
             "run_skill",
             "create_rich_artifact",
             "search_skill_kb",
+            "answer_from_kb",
         }.issubset(names))
 
     def test_executor_rejects_frozen_policy_drift_before_dispatch_context(self) -> None:

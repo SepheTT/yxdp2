@@ -2451,6 +2451,35 @@ class HybridLifecycleScopeTests(unittest.TestCase):
         self.assertEqual(lexical.call_args.kwargs["lifecycle_scopes"], exact)
         self.assertEqual(semantic.call_args.kwargs["lifecycle_scopes"], exact)
 
+    @patch("app.retrieval.pg_qdrant_stack.search_retrieval_chunks_fts")
+    def test_deadline_baseline_queries_only_citable_canonical_atoms(
+        self, lexical: MagicMock
+    ) -> None:
+        from app.retrieval.pg_qdrant_stack import search_kb_hybrid
+
+        lexical.return_value = [{
+            "chunk_id": "canonical-1",
+            "doc_id": "doc-1",
+            "run_id": "parse-1",
+            "projection_id": "projection-1",
+            "retrieval_tier": "canonical",
+            "is_citable": True,
+            "_lexical_score": 1.0,
+        }]
+
+        hits = search_kb_hybrid(
+            query="奥美拉唑 适应证",
+            doc_ids=["doc-1"],
+            doc_projection_triples=[("doc-1", "parse-1", "projection-1")],
+            conn=object(),
+            semantic_enabled=False,
+            semantic_search_units_enabled=False,
+        )
+
+        self.assertEqual([hit["chunk_id"] for hit in hits], ["canonical-1"])
+        lexical.assert_called_once()
+        self.assertEqual(lexical.call_args.kwargs["retrieval_tiers"], ("canonical",))
+
 
 class LinearRagProjectionTests(unittest.TestCase):
     def test_canonical_builder_requires_projection(self) -> None:
@@ -2506,6 +2535,9 @@ class LinearRagProjectionTests(unittest.TestCase):
         self.assertTrue(meta["deadline_exceeded"])
         self.assertEqual(meta["retrieval_mode"], "lexical_only")
         self.assertFalse(hybrid.call_args_list[0].kwargs["semantic_enabled"])
+        self.assertFalse(
+            hybrid.call_args_list[0].kwargs["semantic_search_units_enabled"]
+        )
 
     @patch("app.retrieval.linearrag.trigraph_builder.fetch_all", return_value=[])
     @patch("app.retrieval.linearrag.trigraph_builder.execute")

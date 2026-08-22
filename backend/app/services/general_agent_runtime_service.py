@@ -625,6 +625,8 @@ def _export_parsed_text_for_pdfs(staged_dir: Path, runtime_files: list[dict]) ->
                           AND source_scope = 'kb'
                           AND run_id IS NOT DISTINCT FROM %s
                           AND projection_id IS NOT DISTINCT FROM %s
+                          AND retrieval_tier = 'canonical'
+                          AND is_citable IS TRUE
                         ORDER BY paragraph_id""",
                     (
                         doc_row["doc_id"],

@@ -31,6 +31,7 @@ from app.services.document_version_scope_service import active_version_predicate
 
 
 MAX_CONTENT_LIMIT = 100
+MAX_PAGE_CONTENT_LIMIT = 500
 CONTENT_KINDS = frozenset({"all", "text", "table", "figure"})
 _ACTIVE_CHUNK_VERSION = active_version_predicate(alias="kc")
 
@@ -40,6 +41,39 @@ class ParsedContentError(ValueError):
         super().__init__(code)
         self.code = code
         self.status = status
+
+
+def table_source_identity_hash(document_ir: dict[str, Any], table_id: str) -> str:
+    """Hash the exact source table and cells that an edited version replaces."""
+    table = next(
+        (
+            item
+            for item in document_ir.get("tables") or []
+            if str(item.get("table_id") or "") == str(table_id or "")
+        ),
+        None,
+    )
+    if not table:
+        raise ParsedContentError("table_not_found", status=404)
+    cells = sorted(
+        (
+            item
+            for item in document_ir.get("table_cells") or []
+            if str(item.get("table_id") or "") == str(table_id or "")
+        ),
+        key=lambda item: (
+            int(item.get("row_index") or 0),
+            int(item.get("column_index") or 0),
+            str(item.get("cell_id") or ""),
+        ),
+    )
+    payload = json.dumps(
+        {"table": table, "cells": cells},
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return "sha256:" + hashlib.sha256(payload).hexdigest()
 
 
 def _cursor_secret() -> bytes:
@@ -362,7 +396,7 @@ def list_parsed_content(
     normalized_kind = str(kind or "all").strip().lower()
     if normalized_kind not in CONTENT_KINDS:
         raise ParsedContentError("parsed_content_kind_invalid", status=422)
-    if limit < 1 or limit > MAX_CONTENT_LIMIT:
+    if limit < 1 or limit > (MAX_PAGE_CONTENT_LIMIT if page_no is not None else MAX_CONTENT_LIMIT):
         raise ParsedContentError("parsed_content_limit_invalid", status=422)
 
     parse_run_id = str(row.get("active_parse_run_id") or "").strip() or None
@@ -401,10 +435,14 @@ def list_parsed_content(
         and (page_no is None or item.get("page_no") == page_no)
     ]
     identity = _active_identity(row, parse_run_id=parse_run_id, document_ir_hash=document_ir_hash)
-    offset = _apply_cursor(filtered, cursor=cursor, identity=identity, kind=normalized_kind, page_no=page_no)
-    page_items = filtered[offset : offset + limit]
+    if page_no is not None and len(filtered) > MAX_PAGE_CONTENT_LIMIT:
+        raise ParsedContentError("page_too_large", status=422)
+    offset = 0 if page_no is not None else _apply_cursor(
+        filtered, cursor=cursor, identity=identity, kind=normalized_kind, page_no=page_no
+    )
+    page_items = filtered if page_no is not None else filtered[offset : offset + limit]
     next_cursor = None
-    if offset + len(page_items) < len(filtered):
+    if page_no is None and offset + len(page_items) < len(filtered):
         next_cursor = _encode_cursor(
             {
                 "identity": identity,
@@ -431,6 +469,19 @@ def list_parsed_content(
             limitations.append("figure_structure_unavailable")
         if any(item.get("structure_candidate") for item in all_items):
             limitations.append("suspected_missing_table")
+    document_pages = sorted(
+        {
+            int(item["page_no"])
+            for item in all_items
+            if isinstance(item.get("page_no"), int) and not isinstance(item.get("page_no"), bool)
+        }
+    )
+    previous_page_no = None
+    next_page_no = None
+    if page_no is not None and page_no in document_pages:
+        page_index = document_pages.index(page_no)
+        previous_page_no = document_pages[page_index - 1] if page_index > 0 else None
+        next_page_no = document_pages[page_index + 1] if page_index + 1 < len(document_pages) else None
     return {
         "source_kind": source_kind,
         "source_document_id": document_id,
@@ -456,10 +507,264 @@ def list_parsed_content(
             1 for item in all_items if item.get("structure_candidate")
         ),
         "total": len(filtered),
+        "page_item_total": len(filtered) if page_no is not None else None,
+        "document_item_total": len(all_items),
+        "previous_page_no": previous_page_no,
+        "next_page_no": next_page_no,
         "items": page_items,
         "next_cursor": next_cursor,
         "generated_at": utc_now_iso(),
     }
+
+
+def get_document_workspace_summary(
+    conn: Any,
+    row: dict[str, Any],
+    *,
+    user_id: str,
+    is_admin: bool,
+) -> dict[str, Any]:
+    parse_run_id = str(row.get("active_parse_run_id") or "").strip()
+    projection_id = str(row.get("active_retrieval_projection_id") or "").strip()
+    if not parse_run_id or not row.get("doc_id"):
+        raise ParsedContentError("document_workspace_unavailable", status=409)
+    try:
+        loaded = load_document_ir(conn, parse_run_id)
+    except DocumentIrRepositoryError as exc:
+        raise ParsedContentError("document_workspace_unavailable", status=409) from exc
+    document_ir = loaded.get("document_ir") or {}
+    items = _canonical_items(
+        document_ir,
+        conn,
+        raw_ocr_payload=loaded.get("raw_ocr_payload"),
+        raw_artifact_hash=str(loaded.get("raw_artifact_hash") or ""),
+        visual_structure_shadow=loaded.get("visual_structure_shadow"),
+    )
+    pages = sorted(
+        {
+            int(item["page_no"])
+            for item in items
+            if isinstance(item.get("page_no"), int) and not isinstance(item.get("page_no"), bool)
+        }
+    )
+    outline: list[dict[str, Any]] = []
+    try:
+        snapshot = load_active_structural_snapshot(conn, str(row["doc_id"]), verify_index=False)
+        annotation = snapshot.get("annotation") or {}
+        for node in sorted(
+            annotation.get("structure_nodes") or [],
+            key=lambda item: (int(item.get("start_unit_order") or 0), str(item.get("structure_node_id") or "")),
+        ):
+            # The reader outline is navigation, not a structural debugger.
+            # List/semantic grouping nodes are useful internally but labels
+            # such as ``list_group`` have no user-facing meaning.
+            if str(node.get("node_kind") or "") not in {"document", "section"}:
+                continue
+            label = str(node.get("label") or node.get("numbering") or "").strip()
+            if label:
+                outline.append(
+                    {
+                        "id": node.get("structure_node_id"),
+                        "label": label,
+                        "level": node.get("level"),
+                        "page_start": node.get("start_page_number"),
+                        "page_end": node.get("end_page_number"),
+                        "eligibility": node.get("eligibility"),
+                    }
+                )
+    except DocumentRetrievalDiagnosticsError:
+        outline = []
+    review_count = sum(
+        1
+        for item in items
+        if (
+            item.get("structure_candidate")
+            or (item.get("kind") == "table" and item.get("matrix_status") != "matrix_safe")
+            or (
+                item.get("kind") == "figure"
+                and (
+                    item.get("graph_review_status") != "accepted"
+                    or item.get("graph_extraction_status") in {"unsupported", "parse_failed", "needs_human_review"}
+                )
+            )
+        )
+    )
+    owner = str(row.get("owner_user_id") or "") == str(user_id or "")
+    modify_structure_block_reason = (
+        None
+        if is_admin and owner
+        else "owner_required"
+        if is_admin
+        else "admin_required"
+    )
+    return {
+        "file_id": row.get("file_id"),
+        "document_id": row.get("doc_id"),
+        "title": row.get("original_name") or document_ir.get("source_title") or "未命名文档",
+        "page_count": max(pages) if pages else 0,
+        "pages": pages,
+        "state": row.get("availability_state") or ("ready" if row.get("is_searchable") else "partial_ready"),
+        "capabilities": {
+            "can_read": True,
+            "can_review": bool(is_admin),
+            "can_modify_structure": bool(is_admin and owner),
+            "modify_structure_block_reason": modify_structure_block_reason,
+            "can_view_search_units": bool(is_admin),
+            "can_view_diagnostics": bool(is_admin),
+        },
+        "review_count": review_count if is_admin else None,
+        "outline": outline,
+        "object_counts": {
+            "text": sum(1 for item in items if item.get("kind") == "text"),
+            "table": sum(1 for item in items if item.get("kind") == "table"),
+            "figure": sum(1 for item in items if item.get("kind") == "figure"),
+        },
+        "active_identity": (
+            {
+                "parse_run_id": parse_run_id,
+                "projection_id": projection_id,
+                "document_ir_hash": document_ir.get("ir_hash"),
+            }
+            if is_admin
+            else None
+        ),
+    }
+
+
+def get_document_workspace_review_queue(
+    conn: Any,
+    row: dict[str, Any],
+) -> dict[str, Any]:
+    parse_run_id = str(row.get("active_parse_run_id") or "").strip()
+    if not parse_run_id:
+        raise ParsedContentError("document_workspace_unavailable", status=409)
+    loaded = load_document_ir(conn, parse_run_id)
+    document_ir = loaded.get("document_ir") or {}
+    items = _canonical_items(
+        document_ir,
+        conn,
+        raw_ocr_payload=loaded.get("raw_ocr_payload"),
+        raw_artifact_hash=str(loaded.get("raw_artifact_hash") or ""),
+        visual_structure_shadow=loaded.get("visual_structure_shadow"),
+    )
+    queue: list[dict[str, Any]] = []
+    for item in items:
+        reason = None
+        if item.get("structure_candidate"):
+            reason = "疑似表格未恢复"
+        elif item.get("kind") == "table" and item.get("matrix_status") != "matrix_safe":
+            reason = "表格结构需要核对"
+        elif item.get("kind") == "figure" and item.get("graph_extraction_status") in {"unsupported", "parse_failed"}:
+            reason = "当前仅保留原图，暂不支持结构化"
+        elif item.get("kind") == "figure" and item.get("graph_review_status") != "accepted":
+            reason = "流程结构需要核对"
+        if reason:
+            queue.append(
+                {
+                    "object_id": item.get("id"),
+                    "kind": item.get("kind"),
+                    "figure_kind": item.get("figure_kind"),
+                    "page_no": item.get("page_no"),
+                    "caption": list(item.get("caption") or []),
+                    "reason": reason,
+                    "asset_url": item.get("asset_url") or item.get("candidate_asset_url"),
+                    "graph_hash": item.get("graph_hash"),
+                    "structure_html_hash": item.get("structure_html_hash"),
+                    "editable": item.get("kind") == "table" or (
+                        item.get("kind") == "figure" and item.get("figure_kind") == "flowchart"
+                    ),
+                }
+            )
+    return {"items": queue, "total": len(queue), "parse_run_id": parse_run_id}
+
+
+def get_document_workspace_search_units(
+    conn: Any,
+    row: dict[str, Any],
+    *,
+    include_diagnostics: bool = False,
+) -> dict[str, Any]:
+    from app.retrieval.pg_fts import (
+        get_retrieval_chunks_table,
+        get_semantic_search_unit_members_table,
+    )
+
+    doc_id = str(row.get("doc_id") or "").strip()
+    parse_run_id = str(row.get("active_parse_run_id") or "").strip()
+    projection_id = str(row.get("active_retrieval_projection_id") or "").strip()
+    if not doc_id or not parse_run_id or not projection_id:
+        raise ParsedContentError("document_workspace_unavailable", status=409)
+    chunks_table = get_retrieval_chunks_table()
+    members_table = get_semantic_search_unit_members_table()
+    units = fetch_all(
+        conn,
+        f"""SELECT chunk_id,semantic_unit_kind,search_text,page_start,page_end,
+                  member_count,short_unit_reason,search_text_hash,
+                  semantic_builder_version,projection_write_token
+             FROM {chunks_table}
+            WHERE doc_id=%s AND run_id=%s AND projection_id=%s
+              AND retrieval_tier='semantic_search_unit'
+              AND lifecycle_status='active' AND is_searchable=TRUE
+            ORDER BY page_start,chunk_id""",
+        (doc_id, parse_run_id, projection_id),
+    )
+    unit_ids = [str(item.get("chunk_id") or "") for item in units]
+    member_rows = fetch_all(
+        conn,
+        f"""SELECT m.search_unit_id,m.member_order,m.membership_role,m.member_chunk_id,
+                  c.page_no,c.evidence_text,c.source_ref_json
+             FROM {members_table} m
+             JOIN {chunks_table} c ON c.chunk_id=m.member_chunk_id
+            WHERE m.projection_id=%s AND m.search_unit_id=ANY(%s)
+            ORDER BY m.search_unit_id,m.member_order""",
+        (projection_id, unit_ids or [""]),
+    )
+    by_unit: dict[str, list[dict[str, Any]]] = {}
+    for member in member_rows:
+        source_ref = member.get("source_ref_json")
+        if isinstance(source_ref, str):
+            try:
+                source_ref = json.loads(source_ref)
+            except json.JSONDecodeError:
+                source_ref = {}
+        source_ref = source_ref if isinstance(source_ref, dict) else {}
+        object_id = str(source_ref.get("table_id") or source_ref.get("figure_id") or "") or None
+        by_unit.setdefault(str(member.get("search_unit_id") or ""), []).append(
+            {
+                "chunk_id": member.get("member_chunk_id"),
+                "order": member.get("member_order"),
+                "role": member.get("membership_role"),
+                "page_no": member.get("page_no"),
+                "object_id": object_id,
+                "evidence_preview": str(member.get("evidence_text") or "")[:240],
+            }
+        )
+    items = []
+    for unit in units:
+        unit_id = str(unit.get("chunk_id") or "")
+        item = {
+            "search_unit_id": unit_id,
+            "unit_kind": unit.get("semantic_unit_kind"),
+            "search_text": unit.get("search_text"),
+            "page_start": unit.get("page_start"),
+            "page_end": unit.get("page_end"),
+            "member_count": unit.get("member_count"),
+            "short_unit_reason": unit.get("short_unit_reason"),
+            "members": by_unit.get(unit_id, []),
+            "object_ids": list(dict.fromkeys(
+                str(member.get("object_id") or "")
+                for member in by_unit.get(unit_id, [])
+                if str(member.get("object_id") or "")
+            )),
+        }
+        if include_diagnostics:
+            item["diagnostics"] = {
+                "search_text_hash": unit.get("search_text_hash"),
+                "builder_version": unit.get("semantic_builder_version"),
+                "projection_write_token": unit.get("projection_write_token"),
+            }
+        items.append(item)
+    return {"items": items, "total": len(items), "projection_id": projection_id}
 
 
 def get_document_structure(
@@ -750,6 +1055,7 @@ def get_table_content(conn: Any, row: dict[str, Any], table_id: str) -> dict[str
             "source_document_id": row.get("doc_id") or loaded.get("source_document_id"),
             "parse_run_id": parse_run_id,
             "document_ir_hash": document_ir.get("ir_hash"),
+            "table_source_identity_hash": table_source_identity_hash(document_ir, table_id),
         }
     )
     return preview

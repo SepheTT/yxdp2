@@ -271,6 +271,11 @@ def _task_max_tokens(task_name: str, default_value: int) -> int:
         "generate_artifact_from_blueprint": 4000,
         "skill_platform_product_intent_resolution": 600,
         "document_rag_answerability": 1800,
+        # qwen3.6 may spend part of the completion budget on hidden reasoning
+        # before emitting the small structured plan.  An 800-token ceiling was
+        # observed to truncate both the schema call and its retry, degrading a
+        # one-unit question to semantic fallback despite successful HTTP 200s.
+        "document_rag_question_plan": 1600,
         "document_model_general_answer": 900,
     }
     cap = caps.get(task_name, default_value)
@@ -1189,6 +1194,19 @@ class LLMClient:
                 "unresolved_claims": [
                     {"text": "mock mode 未执行文档事实判定", "reason": "mock_mode"}
                 ],
+            }
+
+        if task_name == "document_rag_question_plan":
+            return {
+                "units": [
+                    {
+                        "unit_id": str(item.get("unit_id") or ""),
+                        "fact_targets": [],
+                        "requested_dimensions": [],
+                    }
+                    for item in context.get("proposed_units") or []
+                    if isinstance(item, dict) and str(item.get("unit_id") or "")
+                ]
             }
 
         if task_name == "document_model_general_answer":

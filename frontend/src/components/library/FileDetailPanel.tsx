@@ -691,25 +691,37 @@ export default function FileDetailPanel({
             className="w-full"
             data-testid="document-parsed-content-action"
             disabled={!parsedContentAvailable}
-            onClick={() => setParsedContentOpen(true)}
+            onClick={() => window.location.assign(`/library/files/${encodeURIComponent(file.file_id)}/document`)}
           >
             <Eye className="mr-2 h-4 w-4" />
-            查看解析内容
+            打开文档工作台
           </Button>
           <div className="text-xs leading-5 text-muted-foreground">
-            统一展示当前活动解析版本的正文、表格矩阵和图形结构状态。
+            连续阅读正文和结构对象；管理员可在工作台处理待复核内容。
           </div>
-          {showIndexDiagnostics ? (
+          {user?.role === "admin" && parsedContentAvailable ? (
             <Button
               variant="ghost"
               size="sm"
               className="w-full justify-start text-muted-foreground"
-              onClick={() => setIndexDiagnosticsOpen(true)}
-              data-testid="document-index-diagnostics-action"
+              onClick={() => setParsedContentOpen(true)}
+              data-testid="document-parsed-content-diagnostic-action"
             >
               <Eye className="mr-2 h-4 w-4" />
-              索引诊断（管理员）
+              解析诊断（管理员）
             </Button>
+          ) : null}
+          {showIndexDiagnostics ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="w-full justify-start text-muted-foreground"
+                onClick={() => setIndexDiagnosticsOpen(true)}
+                data-testid="document-index-diagnostics-action"
+              >
+                <Eye className="mr-2 h-4 w-4" />
+                索引诊断（管理员）
+              </Button>
           ) : null}
           {sourceFileKnownUnavailable ? (
             <div className="text-xs leading-5 text-muted-foreground">

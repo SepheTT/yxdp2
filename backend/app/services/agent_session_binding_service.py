@@ -598,6 +598,7 @@ def provision_run(
         binding=binding,
         lookup=lookup,
         grant=grant,
+        allowed_tools=allowed_tools,
         node=node,
         now=current,
         timeout_ms=settings.agent_runtime_start_timeout_ms,
@@ -654,6 +655,7 @@ def _start_bound_run(
     binding: dict[str, Any],
     lookup: dict[str, Any],
     grant: dict[str, Any] | None,
+    allowed_tools: list[str],
     node: AgentRuntimeNodeClient,
     now: datetime,
     timeout_ms: int,
@@ -739,6 +741,7 @@ def _start_bound_run(
         grant_id=str(grant["grant_id"]),
         grant_token=str(grant["grant_token"]),
         grant_expires_at=str(grant["expires_at"]),
+        allowed_tool_names=list(allowed_tools),
         resume=resume,
     )
     with get_conn() as conn:
@@ -985,6 +988,9 @@ def reconcile_once(
                             now=current,
                         )
                         reconciliation_mode = str(resume_grant["reconciliation_mode"])
+                    grant_parameters = get_grant_parameters(
+                        conn, grant_id=str(binding["initial_grant_id"])
+                    )
                     conn.commit()
                 resumed = node.start_run(
                     run_id=str(binding["run_id"]),
@@ -992,6 +998,7 @@ def reconcile_once(
                     grant_id=str(resume_grant["grant_id"]),
                     grant_token=str(resume_grant.get("grant_token") or ""),
                     grant_expires_at=str(resume_grant["expires_at"]),
+                    allowed_tool_names=list(grant_parameters["allowed_tools"]),
                     resume=True,
                     reconciliation_mode=reconciliation_mode,
                 )
@@ -1056,6 +1063,9 @@ def reconcile_once(
                     requested_resume_id=resume_id,
                     now=current,
                 )
+                grant_parameters = get_grant_parameters(
+                    conn, grant_id=str(binding["initial_grant_id"])
+                )
                 conn.commit()
             node.start_run(
                 run_id=str(binding["run_id"]),
@@ -1063,6 +1073,7 @@ def reconcile_once(
                 grant_id=str(child["grant_id"]),
                 grant_token=str(child["grant_token"]),
                 grant_expires_at=str(child["expires_at"]),
+                allowed_tool_names=list(grant_parameters["allowed_tools"]),
                 resume=True,
             )
         except (AgentGrantError, AgentRuntimeNodeError):

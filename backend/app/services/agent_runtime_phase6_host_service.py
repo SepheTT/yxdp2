@@ -428,7 +428,19 @@ def create_default_host_run_from_binding(
         context = json.loads(context)
     if not isinstance(context, dict):
         raise AgentHostPolicyError("agent_host_dispatch_context_invalid", status_code=409)
-    tool_specs = get_default_agent_tool_specs()
+    from app.services.default_agent_turn_tool_policy import (
+        allowed_default_agent_tool_names,
+    )
+
+    all_tool_specs = get_default_agent_tool_specs()
+    allowed_names = set(allowed_default_agent_tool_names(
+        question=str(row.get("current_user_message") or ""),
+        dispatch_context=context,
+        all_tool_names=[str(item["name"]) for item in all_tool_specs],
+    ))
+    tool_specs = [item for item in all_tool_specs if str(item.get("name") or "") in allowed_names]
+    if not tool_specs:
+        raise AgentHostPolicyError("agent_host_turn_tool_policy_empty", status_code=503)
     version_metadata = synthetic_default_agent_version_metadata(tool_specs=tool_specs)
     validate_synthetic_default_agent_version_metadata(
         version_metadata,

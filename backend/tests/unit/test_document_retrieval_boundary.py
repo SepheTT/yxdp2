@@ -153,6 +153,13 @@ _ALLOWED_LOW_LEVEL = {
     ("app/services/document_source_retrieval_service.py", "retry_document_source_index", "get_retrieval_chunks_table"),
     ("app/services/document_grounded_chat_service.py", "_document_source_record", "get_retrieval_chunks_table"),
     ("app/services/document_grounded_chat_service.py", "_canonical_source_chunk", "get_retrieval_chunks_table"),
+    # Exact active-projection readiness, semantic-unit hydration and workspace
+    # inspection. These do not perform an alternate ranked user query.
+    ("app/services/library_document_chat_service.py", "<module>", "get_retrieval_chunks_table"),
+    ("app/services/library_document_chat_service.py", "_active_chunk_counts", "get_retrieval_chunks_table"),
+    ("app/services/document_retrieval_gateway.py", "_hydrate_search_unit_groups", "get_retrieval_chunks_table"),
+    ("app/services/document_retrieval_gateway.py", "_scope_has_semantic_search_units", "get_retrieval_chunks_table"),
+    ("app/services/document_parsed_content_service.py", "get_document_workspace_search_units", "get_retrieval_chunks_table"),
 }
 
 # These are build/schema/repair paths or gateway-scoped exact identity readers.
@@ -171,6 +178,9 @@ _ALLOWED_DIRECT_SQL = {
     ("app/services/document_retrieval_gateway.py", "fetch_evidence", "kb_chunks"),
     ("app/services/document_retrieval_gateway.py", "traverse_structure", "kb_chunks"),
     ("app/services/general_agent_runtime_service.py", "_export_parsed_text_for_pdfs", "retrieval_chunks"),
+    # Scope hygiene only: counts whether each duplicate-source candidate owns
+    # any persisted retrieval atoms; it neither ranks nor returns chunk text.
+    ("app/services/default_agent_kb_scope_service.py", "_canonicalize_duplicate_sources", "retrieval_chunks"),
     ("app/services/general_task_service.py", "_exec_read_uploaded", "kb_chunks"),
     ("app/services/general_workflow_runtime.py", "_remint_child_grounding", "kb_chunks"),
     ("app/services/storage_cleanup_service.py", "_target_chunk_count", "kb_chunks"),

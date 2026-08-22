@@ -9548,13 +9548,11 @@ class TestRuntimeFilesStaging(unittest.TestCase):
             mock_ctx = MagicMock()
             mock_ctx.__enter__.return_value = mock_conn
             mock_ctx.__exit__.return_value = False
+            fetch_chunks = MagicMock(return_value=[{"page_no": 1, "chunk_text": "PDF page text"}])
 
             with patch("app.core.database.get_conn", return_value=mock_ctx), \
                  patch("app.core.database.fetch_one", return_value={"doc_id": "doc-1"}), \
-                 patch(
-                     "app.core.database.fetch_all",
-                     return_value=[{"page_no": 1, "chunk_text": "PDF page text"}],
-                 ), \
+                 patch("app.core.database.fetch_all", fetch_chunks), \
                  patch("app.services.general_task_service._clean_ocr_html", side_effect=lambda text: text):
                 _export_parsed_text_for_pdfs(staged_dir, runtime_files)
 
@@ -9562,6 +9560,9 @@ class TestRuntimeFilesStaging(unittest.TestCase):
             self.assertTrue(parsed_path.exists())
             self.assertIn("<<<PAGE 1>>>", parsed_path.read_text(encoding="utf-8"))
             self.assertIn("PDF page text", parsed_path.read_text(encoding="utf-8"))
+            export_sql = fetch_chunks.call_args.args[1]
+            self.assertIn("retrieval_tier = 'canonical'", export_sql)
+            self.assertIn("is_citable IS TRUE", export_sql)
         finally:
             shutil.rmtree(tmpdir)
 

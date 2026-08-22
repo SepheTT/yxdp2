@@ -7,7 +7,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from app.services.skill_access_policy import HIDDEN_SKILL_FIELDS
-from app.services.tool_runtime.tool_authority import normalize_tool_runtime_tools
+from app.services.tool_runtime.tool_authority import (
+    load_tool_runtime_tools,
+    normalize_tool_runtime_tools,
+)
 
 
 class TestToolRuntimeToolsAuthority(unittest.TestCase):
@@ -39,6 +42,22 @@ class TestToolRuntimeToolsAuthority(unittest.TestCase):
                 "enabled_tools": ["search_skill_kb"],
             },
         )
+
+    def test_answer_from_kb_survives_normalization_and_runtime_load(self):
+        normalized = normalize_tool_runtime_tools(
+            ["answer_from_kb"],
+            runtime_mode="deep_agent",
+            execution_protocol="tool_runtime_v1",
+        )
+
+        self.assertEqual(
+            normalized,
+            {
+                "schema_version": "tool_runtime_tools_v1",
+                "enabled_tools": ["answer_from_kb"],
+            },
+        )
+        self.assertEqual(load_tool_runtime_tools(normalized), normalized)
 
     def test_read_case_context_normalizes_and_deduplicates_with_search(self):
         self.assertEqual(

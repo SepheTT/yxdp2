@@ -150,6 +150,7 @@ def _grouped_lexical_candidates(
     require_searchable: bool,
     conn: Any | None,
     deadline_monotonic: float | None,
+    include_semantic_search_units: bool = True,
 ) -> list[dict[str, Any]]:
     """Union of per-batch lexical candidates, truncated by the global key (D15)."""
     from app.retrieval.pg_fts import lexical_candidate_sort_key
@@ -158,8 +159,11 @@ def _grouped_lexical_candidates(
         return []
     collected: list[dict[str, Any]] = []
     for batch in _triple_batches(scope.canonical_triples):
-        collected.extend(
-            search_retrieval_chunks_fts(
+        # Fetch citable atoms first.  The LineaRAG deadline baseline can then
+        # survive an exhausted budget without returning only non-citable unit
+        # matches that the gateway must discard before hydration.
+        try:
+            collected.extend(search_retrieval_chunks_fts(
                 query,
                 source_scope="kb",
                 doc_projection_triples=batch,
@@ -167,8 +171,23 @@ def _grouped_lexical_candidates(
                 require_searchable=require_searchable,
                 conn=conn,
                 deadline_monotonic=deadline_monotonic,
-            )
-        )
+                retrieval_tiers=("canonical",),
+            ))
+            if include_semantic_search_units:
+                collected.extend(search_retrieval_chunks_fts(
+                    query,
+                    source_scope="kb",
+                    doc_projection_triples=batch,
+                    limit=candidate_limit,
+                    require_searchable=require_searchable,
+                    conn=conn,
+                    deadline_monotonic=deadline_monotonic,
+                    retrieval_tiers=("semantic_search_unit",),
+                ))
+        except RetrievalDeadlineExceeded:
+            deduped = _dedupe_by_chunk_id(collected)
+            deduped.sort(key=lexical_candidate_sort_key)
+            return deduped[:candidate_limit]
     for batch in _lifecycle_batches(scope.lifecycle_scopes):
         collected.extend(
             search_retrieval_chunks_fts(
@@ -179,6 +198,7 @@ def _grouped_lexical_candidates(
                 require_searchable=require_searchable,
                 conn=conn,
                 deadline_monotonic=deadline_monotonic,
+                retrieval_tiers=("canonical",),
             )
         )
     projected_pairs = {
@@ -196,6 +216,7 @@ def _grouped_lexical_candidates(
                 require_searchable=require_searchable,
                 conn=conn,
                 deadline_monotonic=deadline_monotonic,
+                retrieval_tiers=("canonical",),
             )
         )
     if scope.legacy_doc_ids:
@@ -208,6 +229,7 @@ def _grouped_lexical_candidates(
                 require_searchable=require_searchable,
                 conn=conn,
                 deadline_monotonic=deadline_monotonic,
+                retrieval_tiers=("canonical",),
             )
         )
     deduped = _dedupe_by_chunk_id(collected)
@@ -239,7 +261,22 @@ def _grouped_semantic_candidates(
     if query_vector_is_authoritative:
         base_kwargs.update({"query_vector": query_vector, "query_vector_is_authoritative": True})
     for batch in _triple_batches(scope.canonical_triples):
-        collected.extend(search_semantic_remote(**base_kwargs, doc_projection_triples=batch))
+        unit_hits = search_semantic_remote(
+            **base_kwargs,
+            doc_projection_triples=batch,
+            retrieval_tiers=("semantic_search_unit",),
+        )
+        collected.extend(unit_hits)
+        matched_docs = {str(hit.get("doc_id") or "") for hit in unit_hits}
+        fallback_batch = [item for item in batch if item[0] not in matched_docs]
+        if fallback_batch:
+            collected.extend(
+                search_semantic_remote(
+                    **base_kwargs,
+                    doc_projection_triples=fallback_batch,
+                    retrieval_tiers=("canonical",),
+                )
+            )
     for batch in _lifecycle_batches(scope.lifecycle_scopes):
         collected.extend(search_semantic_remote(**base_kwargs, lifecycle_scopes=batch))
     projected_pairs = {
@@ -248,10 +285,20 @@ def _grouped_semantic_candidates(
     for batch in _pair_batches(
         tuple(pair for pair in scope.canonical_pairs if pair not in projected_pairs)
     ):
-        collected.extend(search_semantic_remote(**base_kwargs, doc_run_pairs=batch))
+        collected.extend(
+            search_semantic_remote(
+                **base_kwargs,
+                doc_run_pairs=batch,
+                retrieval_tiers=("canonical",),
+            )
+        )
     if scope.legacy_doc_ids:
         collected.extend(
-            search_semantic_remote(**base_kwargs, legacy_doc_ids=list(scope.legacy_doc_ids))
+            search_semantic_remote(
+                **base_kwargs,
+                legacy_doc_ids=list(scope.legacy_doc_ids),
+                retrieval_tiers=("canonical",),
+            )
         )
     deduped = _dedupe_by_chunk_id(collected)
     deduped.sort(
@@ -447,6 +494,7 @@ def search_kb_hybrid(
     query_embedding_status: str | None = None,
     deadline_monotonic: float | None = None,
     semantic_enabled: bool = True,
+    semantic_search_units_enabled: bool = True,
 ) -> list[dict[str, Any]]:
     requested_lifecycle_scopes = list(lifecycle_scopes or [])
     exact_lifecycle_scopes = list(
@@ -598,6 +646,7 @@ def search_kb_hybrid(
             require_searchable=require_searchable,
             conn=conn,
             deadline_monotonic=deadline_monotonic,
+            include_semantic_search_units=semantic_search_units_enabled,
         )
         if lexical_doc_ids
         else []
@@ -930,6 +979,7 @@ def search_kb_linearrag_with_meta(
                 conn=conn,
                 deadline_monotonic=deadline_monotonic,
                 semantic_enabled=semantic_enabled,
+                semantic_search_units_enabled=semantic_enabled,
             )
         if exact_pairs:
             return search_kb_hybrid(
@@ -940,6 +990,7 @@ def search_kb_linearrag_with_meta(
                 conn=conn,
                 deadline_monotonic=deadline_monotonic,
                 semantic_enabled=semantic_enabled,
+                semantic_search_units_enabled=semantic_enabled,
             )
         # Legacy direct callers remain compatible. v3 gateway scopes never use
         # this branch because projection-less/null-run evidence fails closed.
@@ -950,6 +1001,7 @@ def search_kb_linearrag_with_meta(
             conn=conn,
             deadline_monotonic=deadline_monotonic,
             semantic_enabled=semantic_enabled,
+            semantic_search_units_enabled=semantic_enabled,
         )
 
     # Always establish a cheap, scope-pinned lexical safety net before graph

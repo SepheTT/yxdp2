@@ -42,12 +42,20 @@ test("default agent finalizes model text before commit and qualifies only the co
                     session_id: sessionId,
                     runtime_profile: "default_agent_v1",
                     binding_state: "active",
-                    tool_specs: [{
+                    tool_specs: [
+                        {
                             name: "task_list", label: "List tasks", description: "List local tasks.",
                             parameters: { type: "object", properties: {}, additionalProperties: false },
                             owner: "node", execution_mode: "immediate", timeout_ms: 1_000,
                             replay_policy: "safe", max_effect: "read",
-                        }],
+                        },
+                        {
+                            name: "answer_from_kb", label: "Answer from KB", description: "Answer from KB.",
+                            parameters: { type: "object", properties: {}, additionalProperties: false },
+                            owner: "python", execution_mode: "async_job", timeout_ms: 90_000,
+                            replay_policy: "safe", max_effect: "read",
+                        },
+                    ],
                 });
                 return;
             }
@@ -86,6 +94,8 @@ test("default agent finalizes model text before commit and qualifies only the co
             if (request.method === "POST" && request.url === "/internal/agent-runtime/v1/model/stream") {
                 assert.equal(currentRound, 1);
                 const body = await jsonBody(request);
+                const context = body.context;
+                assert.deepEqual(context.tools?.map((tool) => tool.name), ["task_list"]);
                 const logicalCallId = String(body.logical_call_id);
                 callOrder.push("model");
                 const events = [
@@ -180,7 +190,7 @@ test("default agent finalizes model text before commit and qualifies only the co
             initial_grant_id: "grant-default-agent", prepare_request_id: "prepare-default-agent",
         };
         const prepared = await service.prepare(prepareBody, "2099-08-16T02:02:03.004000Z");
-        await service.start(runId, prepared.attempt_id, prepared.initial_grant_id, grantToken, "2099-08-16T02:02:03.004000Z");
+        await service.start(runId, prepared.attempt_id, prepared.initial_grant_id, grantToken, "2099-08-16T02:02:03.004000Z", false, "authorized", ["task_list"]);
         let lookup = await service.lookupRun(runId);
         for (let attempt = 0; attempt < 400 && lookup.engine_state !== "terminal"; attempt++) {
             await new Promise((resolve) => setTimeout(resolve, 5));

@@ -54,6 +54,7 @@ from app.services.agent_runtime_chat_adapter import (
 )
 from app.services.agent_runtime_chat_activity_service import project_pi_chat_activity
 from app.services.agent_runtime_node_client import AgentRuntimeNodeError
+from app.services.knowledge_source_projection_service import HostReceiptRegistry
 
 
 PG_DSN = os.getenv("PG_DSN", "postgresql://postgres:postgres@127.0.0.1:5432/pharmacy_review")
@@ -700,7 +701,11 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
             allow_default_agent=True,
         )
         frozen = dict(host["frozen_target_json"])
-        tool_specs = get_default_agent_tool_specs()
+        tool_specs = list(frozen["tool_specs"])
+        self.assertEqual(
+            [item["name"] for item in tool_specs],
+            ["answer_from_kb"],
+        )
         expected = synthetic_default_agent_version_metadata(tool_specs=tool_specs)
         self.assertEqual(frozen["default_agent_version_metadata"], expected)
         self.assertEqual(frozen["structured_skill_target"], structured_target)
@@ -1068,6 +1073,200 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
             "SELECT state FROM agent_host_runs WHERE runtime_run_id='runtime-run-1'"
         ).fetchone()
         self.assertEqual(host["state"], "lifecycle_blocked")
+
+    def test_answer_from_kb_terminal_projects_only_same_invocation_receipts(self) -> None:
+        answer_spec = [
+            item for item in get_default_agent_tool_specs()
+            if item.get("name") == "answer_from_kb"
+        ]
+        self._start_host(tool_specs=answer_spec)
+        self._insert_model_audit()
+        invocation_id = "018f3d2e-8f00-7abc-8def-0123456789c1"
+        token_id = "evtk_phase6_answer_source"
+        registry = HostReceiptRegistry(request_id="fixture", run_id="runtime-run-1")
+        source = registry.mint(
+            document_id="doc-1", document_name="儿童流感指南.pdf",
+            usage="citation", runtime_owner="tool_runtime", chunk_id="chunk-1",
+            page_no=8, excerpt="15~23 kg儿童每次45 mg，每日2次。",
+            origin_run_id="runtime-run-1",
+        ).to_public()
+        result = {
+            "ok": True, "status": "success", "terminal": True, "control": "terminate",
+            "terminal_reason": "default_agent_kb_v2",
+            "contract_version": "default_agent_kb_decision_v2", "decision_status": "ok",
+            "answerability": "direct", "output": "18 kg儿童每次45 mg，每日2次。", "error": "",
+            "trace_step": {
+                "step": "default_agent_kb_grounding_v2_finalize",
+                "contract_version": "default_agent_kb_decision_v2", "decision_status": "ok",
+                "answerability": "direct", "evidence_token_id": token_id,
+                "removed_citation_count": 0,
+            },
+            "adopted_sources": [{
+                "source_ref": source["source_ref"], "evidence_token_id": token_id,
+            }],
+            "adopted_source_refs": [source["source_ref"]],
+            "evidence_refs": [token_id],
+            "_host_finalizer": {
+                "kb_search_audit": [{
+                    "query": "18kg儿童奥司他韦剂量", "status": "success",
+                    "retrieval_status": "complete",
+                    "results": [{"doc_title": "儿童流感指南.pdf", "page_no": 8}],
+                    "dosage_evidence_sufficient": True,
+                }],
+                "knowledge_scope": "skill_kb", "source_receipts": [source],
+            },
+        }
+        self._insert_tool_receipt(
+            invocation_id=invocation_id, receipt_id="tool-receipt-answer-source",
+            tool_name="answer_from_kb", result=result, evidence_refs=[token_id],
+            termination_eligible=True,
+        )
+        token = {
+            "token_id": token_id, "tool_name": "answer_from_kb",
+            "query": "18kg儿童奥司他韦剂量", "result_index": 0,
+            "doc_title": "儿童流感指南.pdf", "page_no": 8,
+            "quote_text": "15~23 kg儿童每次45 mg，每日2次。",
+            "ref_id": None, "source_chunk_id": "chunk-1", "retrieval_score": 1.0,
+            "source_ref": source["source_ref"],
+        }
+        self.conn.execute(
+            """INSERT INTO agent_host_evidence_tokens (
+                 token_id,runtime_run_id,source_invocation_id,sequence,canonical_payload_json,
+                 canonical_payload_hash,created_at
+               ) VALUES (%s,'runtime-run-1',%s,1,%s::jsonb,%s,%s)""",
+            (token_id, invocation_id, json.dumps(token), canonical_sha256(token), self.now),
+        )
+        request = {
+            "schema_version": "agent-runtime.v1", "request_id": "finalize-answer-source",
+            "request_hash": "", "attempt_id": "attempt-1", "candidate_text": "ignored",
+            "candidate_text_hash": hashlib.sha256(b"ignored").hexdigest(),
+            "tool_receipt_refs": ["tool-receipt-answer-source"],
+            "model_receipt_refs": ["audit-1"],
+        }
+        request["request_hash"] = canonical_domain_hash("assistant_finalization_request_hash", request)
+
+        receipt = finalize_default_agent_assistant(
+            self.conn, run_id="runtime-run-1", body=request, now=self.now,
+            allow_default_agent=True,
+        )
+
+        self.assertEqual(receipt["final_text"], result["output"])
+        self.assertEqual(
+            receipt["artifact_projection_json"]["citation_validation_summary"]["status"],
+            "verified",
+        )
+        sources = receipt["artifact_projection_json"]["knowledge_grounding"]["sources"]
+        self.assertEqual([item["document_id"] for item in sources], ["doc-1"])
+
+    def test_kb_only_turn_cannot_finalize_without_terminal_answer_tool(self) -> None:
+        answer_spec = [
+            item for item in get_default_agent_tool_specs()
+            if item.get("name") == "answer_from_kb"
+        ]
+        self._start_host(tool_specs=answer_spec)
+        self._insert_model_audit()
+        request = {
+            "schema_version": "agent-runtime.v1", "request_id": "finalize-kb-bypass",
+            "request_hash": "", "attempt_id": "attempt-1", "candidate_text": "model bypass",
+            "candidate_text_hash": hashlib.sha256(b"model bypass").hexdigest(),
+            "tool_receipt_refs": [], "model_receipt_refs": ["audit-1"],
+        }
+        request["request_hash"] = canonical_domain_hash("assistant_finalization_request_hash", request)
+
+        with self.assertRaisesRegex(
+            AgentAssistantFinalizationError, "agent_finalizer_kb_terminal_required",
+        ):
+            finalize_default_agent_assistant(
+                self.conn, run_id="runtime-run-1", body=request, now=self.now,
+                allow_default_agent=True,
+            )
+
+    def test_generation_error_terminal_is_safe_without_evidence(self) -> None:
+        answer_spec = [
+            item for item in get_default_agent_tool_specs()
+            if item.get("name") == "answer_from_kb"
+        ]
+        self._start_host(tool_specs=answer_spec)
+        self._insert_model_audit()
+        invocation_id = "018f3d2e-8f00-7abc-8def-0123456789d1"
+        result = {
+            "ok": True, "status": "success", "terminal": True, "control": "terminate",
+            "terminal_reason": "default_agent_kb_v2",
+            "contract_version": "default_agent_kb_decision_v2", "decision_status": "error",
+            "answerability": "generation_error", "output": "知识答案生成失败，请重试。", "error": "",
+            "trace_step": {
+                "step": "default_agent_kb_grounding_v2_finalize",
+                "contract_version": "default_agent_kb_decision_v2",
+                "decision_status": "error", "answerability": "generation_error",
+                "removed_citation_count": 0, "unanswered_unit_count": 1,
+            },
+            "resolved_claims": [], "adopted_sources": [],
+            "adopted_source_refs": [], "evidence_refs": [],
+        }
+        self._insert_tool_receipt(
+            invocation_id=invocation_id, receipt_id="tool-receipt-generation-error",
+            tool_name="answer_from_kb", result=result, termination_eligible=True,
+        )
+        request = {
+            "schema_version": "agent-runtime.v1", "request_id": "finalize-generation-error",
+            "request_hash": "", "attempt_id": "attempt-1", "candidate_text": "ignored",
+            "candidate_text_hash": hashlib.sha256(b"ignored").hexdigest(),
+            "tool_receipt_refs": ["tool-receipt-generation-error"],
+            "model_receipt_refs": ["audit-1"],
+        }
+        request["request_hash"] = canonical_domain_hash("assistant_finalization_request_hash", request)
+
+        receipt = finalize_default_agent_assistant(
+            self.conn, run_id="runtime-run-1", body=request, now=self.now,
+            allow_default_agent=True,
+        )
+
+        self.assertEqual(receipt["final_text"], result["output"])
+        summary = receipt["artifact_projection_json"]["citation_validation_summary"]
+        self.assertEqual(summary["status"], "error")
+        self.assertEqual(summary["unanswered_unit_count"], 1)
+
+    def test_generation_error_with_claims_fails_closed(self) -> None:
+        answer_spec = [
+            item for item in get_default_agent_tool_specs()
+            if item.get("name") == "answer_from_kb"
+        ]
+        self._start_host(tool_specs=answer_spec)
+        self._insert_model_audit()
+        invocation_id = "018f3d2e-8f00-7abc-8def-0123456789d2"
+        result = {
+            "ok": True, "status": "success", "terminal": True, "control": "terminate",
+            "terminal_reason": "default_agent_kb_v2",
+            "contract_version": "default_agent_kb_decision_v2", "decision_status": "error",
+            "answerability": "generation_error", "output": "知识答案生成失败，请重试。", "error": "",
+            "trace_step": {
+                "step": "default_agent_kb_grounding_v2_finalize",
+                "contract_version": "default_agent_kb_decision_v2",
+                "decision_status": "error", "answerability": "generation_error",
+            },
+            "resolved_claims": [{"text": "不得残留"}],
+            "adopted_sources": [], "adopted_source_refs": [], "evidence_refs": [],
+        }
+        self._insert_tool_receipt(
+            invocation_id=invocation_id, receipt_id="tool-receipt-generation-error-claim",
+            tool_name="answer_from_kb", result=result, termination_eligible=True,
+        )
+        request = {
+            "schema_version": "agent-runtime.v1", "request_id": "finalize-generation-error-claim",
+            "request_hash": "", "attempt_id": "attempt-1", "candidate_text": "ignored",
+            "candidate_text_hash": hashlib.sha256(b"ignored").hexdigest(),
+            "tool_receipt_refs": ["tool-receipt-generation-error-claim"],
+            "model_receipt_refs": ["audit-1"],
+        }
+        request["request_hash"] = canonical_domain_hash("assistant_finalization_request_hash", request)
+
+        with self.assertRaisesRegex(
+            AgentAssistantFinalizationError, "agent_finalizer_kb_generation_error_not_empty",
+        ):
+            finalize_default_agent_assistant(
+                self.conn, run_id="runtime-run-1", body=request, now=self.now,
+                allow_default_agent=True,
+            )
 
     def test_malformed_run_skill_contract_blocks_finalization(self) -> None:
         self._start_host()

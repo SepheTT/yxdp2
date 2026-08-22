@@ -93,6 +93,16 @@ def extract_artifact(raw_text: str) -> tuple[str, Optional[dict[str, str]]]:
 
 
 KNOWLEDGE_GROUNDING_KEY = "knowledge_grounding"
+CITATION_VALIDATION_SUMMARY_KEY = "citation_validation_summary"
+_METADATA_ONLY_ARTIFACT_KEYS = frozenset({
+    KNOWLEDGE_GROUNDING_KEY,
+    CITATION_VALIDATION_SUMMARY_KEY,
+})
+_CITATION_SUMMARY_KEYS = frozenset({
+    "status", "verified_source_count", "removed_citation_count", "answerability",
+})
+_CITATION_SUMMARY_OPTIONAL_KEYS = frozenset({"unanswered_unit_count"})
+_CITATION_SUMMARY_STATUSES = frozenset({"verified", "partial", "none", "not_used", "error"})
 
 # The frozen display schema of app.services.knowledge_source_projection_service.
 # Validation here is fail-closed: anything that is not exactly that shape is
@@ -316,6 +326,39 @@ def extract_knowledge_grounding(artifact_json_raw: Optional[str]) -> Optional[di
     return validate_knowledge_grounding(payload.get(KNOWLEDGE_GROUNDING_KEY))
 
 
+def validate_citation_validation_summary(value: Any) -> Optional[dict[str, Any]]:
+    """Validate the host-owned UI status; model-authored labels are rejected."""
+    if (
+        not isinstance(value, dict)
+        or not _CITATION_SUMMARY_KEYS.issubset(value)
+        or not set(value).issubset(_CITATION_SUMMARY_KEYS | _CITATION_SUMMARY_OPTIONAL_KEYS)
+    ):
+        return None
+    if value.get("status") not in _CITATION_SUMMARY_STATUSES:
+        return None
+    for key in ("verified_source_count", "removed_citation_count"):
+        if isinstance(value.get(key), bool) or not isinstance(value.get(key), int) or value[key] < 0:
+            return None
+    if "unanswered_unit_count" in value and (
+        isinstance(value.get("unanswered_unit_count"), bool)
+        or not isinstance(value.get("unanswered_unit_count"), int)
+        or value["unanswered_unit_count"] < 0
+    ):
+        return None
+    if not isinstance(value.get("answerability"), str) or len(value["answerability"]) > 40:
+        return None
+    return value
+
+
+def extract_citation_validation_summary(
+    artifact_json_raw: Optional[str],
+) -> Optional[dict[str, Any]]:
+    payload = _load_artifact_payload(artifact_json_raw)
+    if payload is None:
+        return None
+    return validate_citation_validation_summary(payload.get(CITATION_VALIDATION_SUMMARY_KEY))
+
+
 def artifact_json_has_artifact(artifact_json_raw: Optional[str]) -> bool:
     """False only for a payload that carries nothing but `knowledge_grounding`.
 
@@ -327,7 +370,7 @@ def artifact_json_has_artifact(artifact_json_raw: Optional[str]) -> bool:
     payload = _load_artifact_payload(artifact_json_raw)
     if payload is None:
         return True
-    return set(payload.keys()) != {KNOWLEDGE_GROUNDING_KEY}
+    return bool(set(payload.keys()) - _METADATA_ONLY_ARTIFACT_KEYS)
 
 
 def restore_artifact_in_content(content: str, artifact_json_raw: Optional[str]) -> str:

@@ -960,9 +960,19 @@ def _projection_v3_hash_payload(projection: dict[str, Any]) -> dict[str, Any]:
             for chunk in projection.get("chunks") or []
         ],
         "semantic_parents": projection.get("semantic_parents") or [],
+        "semantic_search_units": projection.get("semantic_search_units") or [],
+        "semantic_search_unit_members": projection.get("semantic_search_unit_members") or [],
         "excluded_units": projection.get("excluded_units") or [],
         "unit_coverage": projection.get("unit_coverage") or [],
     }
+
+
+def _projection_v3_legacy_hash_payload(projection: dict[str, Any]) -> dict[str, Any]:
+    """Hash payload used by v3 artifacts written before Search Units existed."""
+    payload = _projection_v3_hash_payload(projection)
+    payload.pop("semantic_search_units", None)
+    payload.pop("semantic_search_unit_members", None)
+    return payload
 
 
 def build_document_retrieval_projection_v3(
@@ -1619,16 +1629,32 @@ def build_document_retrieval_projection_v3(
         "projection_identity_hash": identity_hash,
         "chunks": ordered,
         "semantic_parents": parents,
+        "semantic_search_units": [],
+        "semantic_search_unit_members": [],
         "excluded_units": excluded,
         "unit_coverage": unit_coverage,
         "stats": {
             "chunk_count": len(ordered),
             "parent_count": len(parents),
+            "search_unit_count": 0,
+            "search_unit_member_count": 0,
             "excluded_unit_count": len(excluded),
             "resolved_chunk_count": sum(1 for chunk in ordered if chunk["resolution_status"] == "resolved"),
             "unresolved_chunk_count": sum(1 for chunk in ordered if chunk["resolution_status"] == "unresolved"),
         },
     }
+    from app.services.document_semantic_search_unit_service import (
+        build_semantic_search_units,
+    )
+
+    semantic_units, semantic_memberships = build_semantic_search_units(
+        projection,
+        document_ir=document_ir,
+    )
+    projection["semantic_search_units"] = semantic_units
+    projection["semantic_search_unit_members"] = semantic_memberships
+    projection["stats"]["search_unit_count"] = len(semantic_units)
+    projection["stats"]["search_unit_member_count"] = len(semantic_memberships)
     projection["projection_hash"] = canonical_hash(_projection_v3_hash_payload(projection))
     return projection
 
@@ -1776,8 +1802,15 @@ def validate_document_retrieval_projection_v3(
     )
     if str(projection["projection_identity_hash"]) != expected_identity:
         raise ProjectionV3Error("projection_identity_mismatch")
-    if str(projection["projection_hash"]) != canonical_hash(_projection_v3_hash_payload(projection)):
-        raise ProjectionV3Error("projection_hash_mismatch")
+    has_search_unit_contract = (
+        "semantic_search_units" in projection
+        or "semantic_search_unit_members" in projection
+    )
+    expected_hash = canonical_hash(_projection_v3_hash_payload(projection))
+    if str(projection["projection_hash"]) != expected_hash:
+        legacy_hash = canonical_hash(_projection_v3_legacy_hash_payload(projection))
+        if has_search_unit_contract or str(projection["projection_hash"]) != legacy_hash:
+            raise ProjectionV3Error("projection_hash_mismatch")
 
     chunks = list(projection.get("chunks") or [])
     chunk_ids = [str(chunk.get("chunk_id") or "") for chunk in chunks]
@@ -1799,8 +1832,26 @@ def validate_document_retrieval_projection_v3(
             1 for chunk in chunks if chunk.get("resolution_status") == "unresolved"
         ),
     }
+    if has_search_unit_contract:
+        expected_stats.update(
+            {
+                "search_unit_count": len(projection.get("semantic_search_units") or []),
+                "search_unit_member_count": len(
+                    projection.get("semantic_search_unit_members") or []
+                ),
+            }
+        )
     if any(stats.get(key) != value for key, value in expected_stats.items()):
         raise ProjectionV3Error("projection_stats_mismatch")
+    from app.services.document_semantic_search_unit_service import (
+        validate_semantic_search_units,
+    )
+
+    validate_semantic_search_units(
+        projection,
+        units=list(projection.get("semantic_search_units") or []),
+        memberships=list(projection.get("semantic_search_unit_members") or []),
+    )
     for chunk in chunks:
         if str(chunk.get("retrieval_tier") or "") != "canonical":
             raise ProjectionV3Error("projection_retrieval_tier_invalid")
@@ -1932,6 +1983,7 @@ def retrieval_payload_v3(
     return {
         "chunk_id": chunk["chunk_id"],
         "retrieval_tier": chunk["retrieval_tier"],
+        "is_citable": True,
         "source_scope": "kb",
         "run_id": chunk["parse_run_id"],
         "parse_run_id": chunk["parse_run_id"],

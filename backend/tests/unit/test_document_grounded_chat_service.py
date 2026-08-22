@@ -12,6 +12,7 @@ from unittest.mock import patch
 from pydantic import ValidationError
 
 from app.services.document_grounded_chat_service import (
+    _v2_public_answer,
     build_document_grounded_answer,
     build_document_model_general_answer,
     build_multi_document_grounded_answer,
@@ -21,6 +22,7 @@ from app.services.document_grounded_chat_service import (
     search_run_structural_blocks,
 )
 from app.services.document_dual_layer_rag_service import keep_retrieval_order
+from app.services.document_structure_contract import apply_table_matrix_contract
 from app.skills_runtime.structured_asset_provenance import quote_hash
 from app.services.knowledge_item_service import (
     _source_grounding_score,
@@ -605,6 +607,66 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
         self.assertIs(structural, answer)
         rag.assert_not_called()
 
+    def test_natural_indication_row_scan_runs_through_production_chat_path(self) -> None:
+        table = {
+            "table_id": "table-indications",
+            "page_no": 2,
+            "bbox": [0, 0, 100, 100],
+            "caption": ["Tab 1 Indications of oral PPIs"],
+            "footnote": ["^{b}仅限于反流性食管炎的维持治疗"],
+            "header_rows_json": [1],
+            "row_count": 2,
+            "column_count": 4,
+            "structure_status": "structured",
+            "matrix_source_version": "v3",
+        }
+        cells = [
+            {"table_id": "table-indications", "cell_id": "c11", "row_index": 1, "column_index": 1, "text": "药物", "cell_value_state": "source_value"},
+            {"table_id": "table-indications", "cell_id": "c12", "row_index": 1, "column_index": 2, "text": "消化性溃疡", "cell_value_state": "source_value"},
+            {"table_id": "table-indications", "cell_id": "c13", "row_index": 1, "column_index": 3, "text": "吻合口溃疡", "cell_value_state": "source_value"},
+            {"table_id": "table-indications", "cell_id": "c14", "row_index": 1, "column_index": 4, "text": "GERD $^{b}$", "cell_value_state": "source_value"},
+            {"table_id": "table-indications", "cell_id": "c21", "row_index": 2, "column_index": 1, "text": "奥美拉唑", "cell_value_state": "source_value"},
+            {"table_id": "table-indications", "cell_id": "c22", "row_index": 2, "column_index": 2, "text": "+", "cell_value_state": "source_value"},
+            {"table_id": "table-indications", "cell_id": "c23", "row_index": 2, "column_index": 3, "text": "-", "cell_value_state": "source_value"},
+            {"table_id": "table-indications", "cell_id": "c24", "row_index": 2, "column_index": 4, "text": "+", "cell_value_state": "source_value"},
+        ]
+        apply_table_matrix_contract(table, cells)
+        ir = {
+            "schema_version": "document_ir/v3",
+            "source_id": "doc-1",
+            "parse_run_id": "parse-1",
+            "ir_hash": "sha256:production-path",
+            "tables": [table],
+            "table_cells": cells,
+            "figures": [],
+            "figure_nodes": [],
+            "figure_edges": [],
+        }
+        context = {
+            "source_document_id": "doc-1",
+            "parse_run_id": "parse-1",
+            "library_file_id": "file-1",
+        }
+        with patch(
+            "app.services.document_structural_qa_adapter.load_document_ir",
+            return_value={"source_document_id": "doc-1", "document_ir": ir},
+        ), patch("app.services.document_grounded_chat_service.run_dual_layer_rag") as rag:
+            answer = build_document_grounded_answer(
+                _trusted_chat_conn(),
+                context,
+                "奥美拉唑的适应症是什么？",
+                actor_user_id=_TEST_ACTOR_USER_ID,
+                session_id=_TEST_SESSION_ID,
+            )
+
+        rag.assert_not_called()
+        self.assertEqual("answered", answer["answer_status"])
+        self.assertIn("消化性溃疡", answer["answer_text"])
+        self.assertIn("GERD", answer["answer_text"])
+        self.assertNotIn("吻合口溃疡", answer["answer_text"])
+        self.assertIn("相关备注：b", answer["answer_text"])
+        self.assertEqual("terminal", answer["routing_trace"]["structural_disposition"])
+
     def test_implicit_table_slot_does_not_short_circuit_open_enumeration(self) -> None:
         structural = {
             "contract_version": "document_structure_answer/v1",
@@ -662,6 +724,81 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
         self.assertIn("六类", answer["answer_text"])
         self.assertEqual(answer["routing_trace"]["structural_disposition"], "candidate_only")
         self.assertEqual(answer["routing_trace"]["final_route"], "prose_rag")
+
+    def test_non_direct_structural_table_result_is_terminal_and_never_overwritten_by_page_vision(self) -> None:
+        cases = (
+            ("table_structure_untrusted", "needs_clarification"),
+            ("table_marker_semantics_unknown", "needs_clarification"),
+            ("table_structure_partially_untrusted", "partial"),
+        )
+        for missing_information, answer_status in cases:
+            with self.subTest(missing_information=missing_information):
+                structural = {
+                    "contract_version": "document_structure_answer/v1",
+                    "answer_status": answer_status,
+                    "answerability": answer_status,
+                    "answer_text": "已核验的口服适应证：GERD。" if answer_status == "partial" else "",
+                    "answer_markdown": "已核验的口服适应证：GERD。" if answer_status == "partial" else "",
+                    "clarifying_question": "请复核相关表格的行列和标记。",
+                    "missing_information": missing_information,
+                    "retrieval_path": "table_deterministic_adapter",
+                    "raw_block_matches": [],
+                    "review_context": {
+                        "file_id": "file-1",
+                        "mode": "review",
+                        "target_kind": "table",
+                    },
+                    "structural_execution": {
+                        "complete": False,
+                        "operation": "table_row_positive_column_scan",
+                        "traversed_unit_count": 4,
+                        "returned_unit_count": 2,
+                        "gap_reason": missing_information,
+                    },
+                }
+                with patch(
+                    "app.services.document_grounded_chat_service.resolve_structural_question",
+                    return_value=structural,
+                ), patch(
+                    "app.services.document_grounded_chat_service.resolve_visual_page_question",
+                ) as visual, patch(
+                    "app.services.document_grounded_chat_service.run_dual_layer_rag",
+                ) as rag:
+                    answer = build_document_grounded_answer(
+                        _trusted_chat_conn(),
+                        {"source_document_id": "doc-1", "parse_run_id": "parse-1", "library_file_id": "file-1"},
+                        "奥美拉唑的适应症是什么？",
+                        actor_user_id=_TEST_ACTOR_USER_ID,
+                        session_id=_TEST_SESSION_ID,
+                    )
+
+                visual.assert_not_called()
+                rag.assert_not_called()
+                self.assertEqual(missing_information, answer["missing_information"])
+                self.assertEqual("file-1", answer["review_context"]["file_id"])
+                self.assertFalse(answer["structural_execution"]["complete"])
+                self.assertEqual("structural", answer["routing_trace"]["final_route"])
+                self.assertFalse(answer["routing_trace"]["visual_attempted"])
+
+    def test_v2_public_answer_preserves_structure_review_and_execution_fields(self) -> None:
+        public = _v2_public_answer({
+            "answer_status": "partial",
+            "answerability": "partial",
+            "answer_text": "已核验部分。",
+            "review_context": {"file_id": "file-1", "mode": "review", "target_kind": "table"},
+            "structural_execution": {
+                "complete": False,
+                "operation": "table_row_positive_column_scan",
+                "traversed_unit_count": 10,
+                "returned_unit_count": 8,
+                "gap_reason": "table_structure_partially_untrusted",
+            },
+            "private_debug_field": "must-not-leak",
+        })
+
+        self.assertEqual("file-1", public["review_context"]["file_id"])
+        self.assertEqual(10, public["structural_execution"]["traversed_unit_count"])
+        self.assertNotIn("private_debug_field", public)
 
     def test_implicit_scalar_table_slot_still_short_circuits_prose(self) -> None:
         structural = {
@@ -795,7 +932,7 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
         structural_call.assert_called_once()
         rag.assert_not_called()
 
-    def test_untrusted_table_falls_back_to_original_page(self) -> None:
+    def test_untrusted_table_does_not_fall_back_to_an_unanchored_original_page(self) -> None:
         structural = {
             "contract_version": "document_structure_answer/v1",
             "answer_status": "needs_clarification",
@@ -826,8 +963,10 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
                 actor_user_id=_TEST_ACTOR_USER_ID,
                 session_id=_TEST_SESSION_ID,
             )
-        self.assertIs(visual, answer)
-        self.assertEqual("table", visual_call.call_args.kwargs["kind"])
+        self.assertIs(structural, answer)
+        visual_call.assert_not_called()
+        self.assertEqual("structural", answer["routing_trace"]["final_route"])
+        self.assertEqual("table_structure_fail_closed", answer["routing_trace"]["visual_reason"])
         rag.assert_not_called()
 
     def test_structurally_detected_flow_without_flow_keywords_uses_original_page(self) -> None:

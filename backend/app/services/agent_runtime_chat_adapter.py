@@ -26,6 +26,9 @@ from app.services.default_agent_model_governance import (
     list_qualified_models,
     resolve_qualified_model,
 )
+from app.services.default_agent_turn_tool_policy import (
+    allowed_default_agent_tool_names,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -402,7 +405,16 @@ def dispatch_turn(*, turn_id: str, node: AgentRuntimeNodeClient) -> dict[str, An
         conn.commit()
 
     specs = get_default_agent_tool_specs()
-    effects = [str(item.get("max_effect") or "read") for item in specs]
+    allowed_tool_names = allowed_default_agent_tool_names(
+        question=str(user.get("content") or ""),
+        dispatch_context=context,
+        all_tool_names=[str(item["name"]) for item in specs],
+    )
+    allowed_set = set(allowed_tool_names)
+    allowed_specs = [item for item in specs if str(item.get("name") or "") in allowed_set]
+    if not allowed_specs:
+        raise AgentChatAdapterError("agent_chat_turn_tool_policy_empty", status_code=503)
+    effects = [str(item.get("max_effect") or "read") for item in allowed_specs]
     max_effect = max(effects, key=lambda item: _EFFECT_RANK.get(item, -1))
     timestamp = int(time.time() * 1000)
     result = provision_run(
@@ -412,7 +424,7 @@ def dispatch_turn(*, turn_id: str, node: AgentRuntimeNodeClient) -> dict[str, An
             "initial_messages": [{"role": "user", "content": str(user.get("content") or ""), "timestamp": timestamp}],
             "prepare_request_id": f"chat-turn:{turn['chat_session_id']}:{turn['client_message_id']}",
         },
-        allowed_tools=[str(item["name"]) for item in specs],
+        allowed_tools=allowed_tool_names,
         max_effect=max_effect,
         grant_expires_at=_utc() + timedelta(hours=2),
         node=node,

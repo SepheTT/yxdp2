@@ -33,7 +33,7 @@ DEFAULT_AGENT_POLICY: dict[str, Any] = {
 
 DEFAULT_AGENT_TOOL_RUNTIME_TOOLS: dict[str, Any] = {
     "schema_version": "tool_runtime_tools_v1",
-    "enabled_tools": ["search_skill_kb"],
+    "enabled_tools": ["answer_from_kb"],
 }
 DEFAULT_AGENT_METHOD_VERSION = "pi-default-agent.v1"
 

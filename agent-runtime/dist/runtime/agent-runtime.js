@@ -164,7 +164,7 @@ export class AgentRuntimeService {
             controller_active: this.drives.has(runId),
         };
     }
-    async start(runId, attemptId, grantId, grantToken, grantExpiresAt, pollDeferred = false, reconciliationMode = "authorized") {
+    async start(runId, attemptId, grantId, grantToken, grantExpiresAt, pollDeferred = false, reconciliationMode = "authorized", allowedToolNames) {
         const row = await this.operationByRun(runId);
         if (row === undefined)
             throw new Error("agent_runtime_run_not_found");
@@ -188,6 +188,11 @@ export class AgentRuntimeService {
         if (row.engine_state === "terminal")
             return this.lookupRun(runId);
         const profile = await this.resolveExecutionProfile(prepared.session_id, "materialize_or_run");
+        const profileToolNames = new Set(profile.toolSpecs.map((spec) => spec.name));
+        const activeToolNames = allowedToolNames ?? [...profileToolNames];
+        if (profile.runtimeProfile === "default_agent_v1" &&
+            (activeToolNames.length === 0 || activeToolNames.some((name) => !profileToolNames.has(name))))
+            throw new Error("agent_runtime_active_tools_invalid");
         if (!authorizationDeniedReconciliation) {
             await this.requirePythonGatewayReady(receiptOnlyReconciliation ? "receipt_only" : "full", profile.runtimeProfile);
         }
@@ -226,7 +231,11 @@ export class AgentRuntimeService {
             grantId,
             grantToken,
             grantExpiresAt,
+            allowedToolNames: activeToolNames,
         };
+        if (!receiptOnlyReconciliation && profile.runtimeProfile === "default_agent_v1") {
+            runtime.adapter.setActiveTools(activeToolNames);
+        }
         if (!receiptOnlyReconciliation) {
             await runtime.adapter.activateGrant(prepared.operation_id, grantId, grantExpiresAt);
         }

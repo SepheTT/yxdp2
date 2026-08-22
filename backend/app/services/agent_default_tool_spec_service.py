@@ -16,6 +16,7 @@ from app.services.tool_runtime.network_tools import build_network_tool_catalog
 from app.services.tool_runtime.orchestration_tools import build_orchestration_tool_catalog
 from app.services.tool_runtime.rich_artifact_tools import build_rich_artifact_tool_catalog
 from app.services.tool_runtime.search_skill_kb_tool import SEARCH_SKILL_KB_SCHEMA
+from app.services.tool_runtime.answer_from_kb_tool import ANSWER_FROM_KB_SCHEMA
 from app.services.tool_runtime.task_tools import build_task_tool_catalog
 
 
@@ -38,7 +39,7 @@ def _catalog_schemas(*, include_web_search: bool) -> list[dict[str, Any]]:
         build_orchestration_tool_catalog(),
         build_network_tool_catalog(web_search_enabled=include_web_search),
     ]
-    schemas: list[dict[str, Any]] = [SEARCH_SKILL_KB_SCHEMA]
+    schemas: list[dict[str, Any]] = [SEARCH_SKILL_KB_SCHEMA, ANSWER_FROM_KB_SCHEMA]
     for catalog in catalogs:
         schemas.extend(builder.schema for builder in catalog.values())
     return schemas
@@ -46,6 +47,8 @@ def _catalog_schemas(*, include_web_search: bool) -> list[dict[str, Any]]:
 
 def _timeout_ms(name: str) -> int:
     settings = get_settings()
+    if name == "answer_from_kb":
+        return 90_000
     if name == "run_skill":
         # The worker still clamps this against the immutable invocation
         # deadline and its own ARQ timeout.  V1's contract ceiling is 30 min;

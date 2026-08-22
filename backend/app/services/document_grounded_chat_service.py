@@ -520,6 +520,8 @@ V2_PUBLIC_ANSWER_FIELDS = (
     "answer_interpretation",
     "limitations",
     "safe_actions",
+    "review_context",
+    "structural_execution",
     "audit",
     "retrieval_path",
     "retrieval_mode",
@@ -1571,29 +1573,29 @@ def build_document_grounded_answer(
         if candidate_only_structural is None:
             fallback_kind = "table" if structural_path.startswith("table_") else ""
             if fallback_kind:
-                visual_answer = resolve_visual_page_question(
-                    conn,
-                    context,
-                    question,
-                    kind=fallback_kind,
+                # The deterministic resolver has already located the relevant
+                # table and explained why it cannot answer safely (untrusted
+                # matrix, unknown marker, missing slot, or ambiguity).  A page
+                # level vision retry can select a different nearby table and
+                # overwrite that precise review target.  Keep the fail-closed
+                # structural result terminal; visual table QA is only safe
+                # when it starts from a validated table-region locator.
+                return _attach_routing_trace(
+                    structural_answer,
+                    structural_disposition="terminal",
+                    structural_reason="structural_table_requires_review",
+                    visual_attempted=False,
+                    visual_adopted=False,
+                    visual_reason="table_structure_fail_closed",
+                    final_route="structural",
                 )
-                if visual_answer is not None:
-                    return _attach_routing_trace(
-                        visual_answer,
-                        structural_disposition="terminal",
-                        structural_reason="non_direct_table_structure",
-                        visual_attempted=True,
-                        visual_adopted=True,
-                        visual_reason="validated_table_structure",
-                        final_route="table_visual",
-                    )
             return _attach_routing_trace(
                 structural_answer,
                 structural_disposition="terminal",
                 structural_reason="structural_non_direct",
-                visual_attempted=bool(fallback_kind),
+                visual_attempted=False,
                 visual_adopted=False,
-                visual_reason="table_visual_unavailable" if fallback_kind else None,
+                visual_reason=None,
                 final_route="structural",
             )
     scope = {

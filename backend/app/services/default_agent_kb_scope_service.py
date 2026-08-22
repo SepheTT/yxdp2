@@ -258,6 +258,82 @@ def _filter_formal_sources(
     return kept_ids, titles, excluded
 
 
+def _canonicalize_duplicate_sources(
+    conn: Any,
+    doc_ids: list[str],
+) -> tuple[list[str], dict[str, int]]:
+    """Collapse byte-identical source documents after authorization filtering.
+
+    A SHA group is collapsed only when at least one member has persisted
+    retrieval chunks.  This prevents a newer, searchable-looking shell row
+    from replacing an older document that can actually be retrieved.  Missing
+    hashes are treated as unknown identity and are never collapsed together.
+    """
+    if len(doc_ids) < 2:
+        return list(doc_ids), {}
+    rows = fetch_all(
+        conn,
+        """
+        SELECT d.doc_id,
+               f.file_sha256,
+               d.created_at AS doc_created_at,
+               f.created_at AS file_created_at,
+               (SELECT COUNT(*) FROM retrieval_chunks c WHERE c.doc_id=d.doc_id) AS chunk_count
+        FROM kb_documents d
+        LEFT JOIN files f ON f.file_id=d.source_file_id
+        WHERE d.doc_id = ANY(%s)
+        """,
+        (list(doc_ids),),
+    )
+    by_id = {str(row.get("doc_id") or ""): row for row in rows}
+    sha_groups: dict[str, list[str]] = {}
+    for doc_id in doc_ids:
+        digest = str((by_id.get(doc_id) or {}).get("file_sha256") or "").strip().lower()
+        if digest:
+            sha_groups.setdefault(digest, []).append(doc_id)
+
+    selected_by_sha: dict[str, str] = {}
+    for digest, members in sha_groups.items():
+        if len(members) < 2:
+            continue
+        retrievable = [
+            doc_id
+            for doc_id in members
+            if int((by_id.get(doc_id) or {}).get("chunk_count") or 0) > 0
+        ]
+        if not retrievable:
+            # No member can currently satisfy retrieval. Preserve the set so
+            # operators can repair it without an arbitrary canonical choice.
+            continue
+        selected_by_sha[digest] = max(
+            retrievable,
+            key=lambda doc_id: (
+                str((by_id.get(doc_id) or {}).get("doc_created_at") or ""),
+                str((by_id.get(doc_id) or {}).get("file_created_at") or ""),
+                doc_id,
+            ),
+        )
+
+    output: list[str] = []
+    dropped = 0
+    for doc_id in doc_ids:
+        digest = str((by_id.get(doc_id) or {}).get("file_sha256") or "").strip().lower()
+        selected = selected_by_sha.get(digest) if digest else None
+        if selected and doc_id != selected:
+            dropped += 1
+            continue
+        output.append(doc_id)
+    return output, ({"duplicate_source_sha": dropped} if dropped else {})
+
+
+def _merge_reason_counts(*values: dict[str, int]) -> dict[str, int]:
+    merged: dict[str, int] = {}
+    for value in values:
+        for key, count in value.items():
+            merged[key] = merged.get(key, 0) + int(count or 0)
+    return merged
+
+
 def _chat_sessions_has_document_context_column(conn: Any) -> bool | None:
     """True when chat_sessions.document_context_json exists on this database.
 
@@ -462,7 +538,7 @@ def resolve_default_agent_kb_doc_ids(
         candidate |= {doc_id for doc_id in explicit_doc_ids if doc_id in readable_set}
         candidate |= _docs_in_collections(conn, readable_set, explicit_collection_ids)
         candidate |= _docs_for_files(conn, readable_set, file_ids)
-        scoped = sorted(candidate)
+        scoped, dedupe_reasons = _canonicalize_duplicate_sources(conn, sorted(candidate))
         if not scoped:
             requested = len(explicit_doc_ids) + len(explicit_collection_ids) + len(file_ids)
             return [], _scope_summary(
@@ -475,7 +551,7 @@ def resolve_default_agent_kb_doc_ids(
             mode=MODE_EXPLICIT_DOCS,
             doc_ids=scoped,
             sample_titles=_titles_for(conn, scoped),
-            excluded_reason_counts={},
+            excluded_reason_counts=dedupe_reasons,
         )
 
     # 3. Document-bound session: first try to target a readable distilled KB doc
@@ -485,11 +561,15 @@ def resolve_default_agent_kb_doc_ids(
     if document_context is not None:
         context_doc_ids, context_titles = _docs_for_document_context(conn, readable_set, document_context)
         if context_doc_ids:
+            context_doc_ids, dedupe_reasons = _canonicalize_duplicate_sources(
+                conn, context_doc_ids
+            )
+            context_titles = _titles_for(conn, context_doc_ids)
             return context_doc_ids, _scope_summary(
                 mode=MODE_DOCUMENT_CONTEXT_KB_DOCS,
                 doc_ids=context_doc_ids,
                 sample_titles=context_titles,
-                excluded_reason_counts={},
+                excluded_reason_counts=dedupe_reasons,
             )
         return [], _scope_summary(
             mode=MODE_DOCUMENT_CONTEXT_SESSION,
@@ -520,11 +600,13 @@ def resolve_default_agent_kb_doc_ids(
             sample_titles=[],
             excluded_reason_counts=excluded,
         )
+    formal_ids, dedupe_reasons = _canonicalize_duplicate_sources(conn, formal_ids)
+    sample_titles = _titles_for(conn, formal_ids)
     return formal_ids, _scope_summary(
         mode=MODE_ALL_READABLE_FORMAL_KB,
         doc_ids=formal_ids,
         sample_titles=sample_titles,
-        excluded_reason_counts=excluded,
+        excluded_reason_counts=_merge_reason_counts(excluded, dedupe_reasons),
     )
 
 

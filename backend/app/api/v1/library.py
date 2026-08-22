@@ -85,6 +85,9 @@ from app.services.document_knowledge_availability_service import (
 from app.services.document_parsed_content_service import (
     ParsedContentError,
     get_document_structure,
+    get_document_workspace_review_queue,
+    get_document_workspace_search_units,
+    get_document_workspace_summary,
     get_figure_content,
     get_structure_candidate,
     get_table_content,
@@ -95,6 +98,7 @@ from app.services.document_parsed_content_service import (
 )
 from app.services.document_structure_repair_service import (
     DocumentStructureRepairError,
+    create_existing_table_structure_repair,
     create_figure_graph_structure_repair,
     create_table_structure_repair,
     get_structure_repair,
@@ -1062,7 +1066,7 @@ def create_library_document_chat_session(
 def get_parsed_content(
     file_id: str,
     cursor: str | None = Query(default=None),
-    limit: int = Query(default=50, ge=1, le=100),
+    limit: int = Query(default=50, ge=1, le=500),
     kind: str = Query(default="all"),
     page_no: int | None = Query(default=None, ge=1),
     conn=Depends(get_db),
@@ -1072,6 +1076,72 @@ def get_parsed_content(
     try:
         row = get_file_or_raise(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
         return ok(list_parsed_content(conn, row, cursor=cursor, limit=limit, kind=kind, page_no=page_no))
+    except ValueError as exc:
+        if isinstance(exc, ParsedContentError):
+            _raise_parsed_content_http_error(exc)
+        raise HTTPException(status_code=404, detail="FILE_NOT_FOUND") from exc
+
+
+@router.get("/files/{file_id}/document-workspace/summary")
+def get_document_workspace_summary_api(
+    file_id: str,
+    conn=Depends(get_db),
+    user_id: str = Depends(get_user_id),
+    is_admin: bool = Depends(get_is_admin),
+):
+    try:
+        row = get_file_or_raise(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
+        return ok(
+            get_document_workspace_summary(
+                conn, row, user_id=user_id, is_admin=is_admin
+            )
+        )
+    except ValueError as exc:
+        if isinstance(exc, ParsedContentError):
+            _raise_parsed_content_http_error(exc)
+        raise HTTPException(status_code=404, detail="FILE_NOT_FOUND") from exc
+
+
+@router.get("/files/{file_id}/document-workspace/review-queue")
+def get_document_workspace_review_queue_api(
+    file_id: str,
+    conn=Depends(get_db),
+    user_id: str = Depends(get_user_id),
+    is_admin: bool = Depends(get_is_admin),
+):
+    if not is_admin:
+        raise HTTPException(status_code=403, detail="ADMIN_REQUIRED")
+    try:
+        row = get_file_or_raise(conn, file_id=file_id, user_id=user_id, is_admin=True)
+        return ok(get_document_workspace_review_queue(conn, row))
+    except ValueError as exc:
+        if isinstance(exc, ParsedContentError):
+            _raise_parsed_content_http_error(exc)
+        raise HTTPException(status_code=404, detail="FILE_NOT_FOUND") from exc
+
+
+@router.get("/files/{file_id}/document-workspace/search-units")
+def get_document_workspace_search_units_api(
+    file_id: str,
+    diagnostics: bool = Query(default=False),
+    conn=Depends(get_db),
+    user_id: str = Depends(get_user_id),
+    is_admin: bool = Depends(get_is_admin),
+):
+    if not is_admin:
+        raise HTTPException(status_code=403, detail="ADMIN_REQUIRED")
+    if diagnostics:
+        # The HTTP workspace route has ordinary admin authorization only. Raw
+        # lifecycle/hash diagnostics require the separate admin_diagnostic
+        # retrieval context and must not be unlocked by a query-string flag.
+        raise HTTPException(status_code=403, detail="ADMIN_DIAGNOSTIC_CONTEXT_REQUIRED")
+    try:
+        row = get_file_or_raise(conn, file_id=file_id, user_id=user_id, is_admin=True)
+        return ok(
+            get_document_workspace_search_units(
+                conn, row, include_diagnostics=diagnostics
+            )
+        )
     except ValueError as exc:
         if isinstance(exc, ParsedContentError):
             _raise_parsed_content_http_error(exc)
@@ -1146,6 +1216,61 @@ class TableStructureRepairBody(BaseModel):
     caption: list[str] = Field(default_factory=list)
     matrix: list[list[str]]
     footnote: list[str] = Field(default_factory=list)
+
+
+class ExistingTableStructureRepairBody(BaseModel):
+    expected_parse_run_id: str = Field(min_length=1)
+    expected_document_ir_hash: str = Field(min_length=1)
+    expected_table_source_identity_hash: str = Field(min_length=1)
+    caption: list[str] = Field(default_factory=list)
+    matrix: list[list[str]]
+    footnote: list[str] = Field(default_factory=list)
+
+
+@router.post(
+    "/files/{file_id}/parsed-content/tables/{table_id}/structure-repairs",
+    status_code=202,
+)
+def post_existing_table_structure_repair(
+    file_id: str,
+    table_id: str,
+    body: ExistingTableStructureRepairBody,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("admin")),
+):
+    try:
+        row = get_file_or_raise(
+            conn,
+            file_id=file_id,
+            user_id=current_user.user_id,
+            is_admin=True,
+        )
+        if str(row.get("owner_user_id") or "") != str(current_user.user_id or ""):
+            raise HTTPException(status_code=403, detail="STRUCTURE_REPAIR_FORBIDDEN")
+        result = create_existing_table_structure_repair(
+            conn,
+            row,
+            table_id=table_id,
+            expected_parse_run_id=body.expected_parse_run_id,
+            expected_document_ir_hash=body.expected_document_ir_hash,
+            expected_table_source_identity_hash=body.expected_table_source_identity_hash,
+            payload={
+                "caption": body.caption,
+                "matrix": body.matrix,
+                "footnote": body.footnote,
+            },
+            created_by=current_user.user_id,
+        )
+        return ok(result)
+    except DocumentStructureRepairError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.detail or exc.code) from exc
+    except ValueError as exc:
+        if isinstance(exc, ParsedContentError):
+            _raise_parsed_content_http_error(exc)
+        code = str(exc)
+        if code == "structure_repair_activation_disabled":
+            raise HTTPException(status_code=409, detail=code) from exc
+        raise HTTPException(status_code=404, detail="FILE_NOT_FOUND") from exc
 
 
 @router.post("/files/{file_id}/parsed-content/structure-repairs", status_code=202)

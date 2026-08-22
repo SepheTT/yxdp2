@@ -90,12 +90,17 @@ export type DocumentRawMatch = {
   raw_text_hash?: string;
   source_bucket?: string;
   locator_quality?: string;
+  unit_kind?: "table_slot" | "table_row" | "figure_node" | "figure_edge" | "visual_page" | "projection_chunk";
+  table_id?: string;
+  slot_id?: string;
+  origin_cell_id?: string;
   /** Exact owning pinned document of this source. */
   document_id?: string;
   document_title?: string;
   structural_ref?: {
-    unit_kind?: "table_row" | "figure_node" | "figure_edge";
+    unit_kind?: "table_slot" | "table_row" | "figure_node" | "figure_edge" | "visual_page" | "projection_chunk";
     table_id?: string;
+    slot_id?: string;
     row_id?: string;
     cell_ids?: string[];
     row_index?: number | null;
@@ -151,6 +156,18 @@ export type DocumentGroundedAnswer = {
   answer_interpretation?: string;
   limitations?: string[];
   safe_actions?: string[];
+  review_context?: {
+    file_id: string;
+    mode: "review";
+    target_kind: "table" | "flow";
+  };
+  structural_execution?: {
+    complete: boolean;
+    operation: string;
+    traversed_unit_count: number;
+    returned_unit_count: number;
+    gap_reason?: string;
+  };
   grounded_facts?: Array<{
     fact_id: string;
     fact_type: string;

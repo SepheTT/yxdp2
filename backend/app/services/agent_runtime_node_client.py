@@ -154,13 +154,22 @@ class AgentRuntimeNodeClient:
         grant_id: str,
         grant_token: str,
         grant_expires_at: str,
+        allowed_tool_names: list[str] | None = None,
         resume: bool = False,
         reconciliation_mode: Literal["authorized", "receipt_only", "authorization_denied"] = "authorized",
     ) -> dict[str, Any]:
         return self._request(
             "POST",
             f"/internal/v1/runs/{run_id}/{'resume' if resume else 'start'}",
-            json_body={"attempt_id": attempt_id, "grant_id": grant_id, "grant_token": grant_token},
+            json_body={
+                "attempt_id": attempt_id,
+                "grant_id": grant_id,
+                "grant_token": grant_token,
+                **(
+                    {"allowed_tool_names": list(allowed_tool_names)}
+                    if allowed_tool_names is not None else {}
+                ),
+            },
             transport_headers={
                 "X-Agent-Grant-Expires-At": grant_expires_at,
                 "X-Agent-Reconciliation-Mode": reconciliation_mode,

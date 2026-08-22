@@ -59,12 +59,38 @@ _TABLE_EXPLICIT_RE = re.compile(
     r"表格|表中|表内|第\s*[一二三四五六七八九十0-9-]+\s*表|表\s*\d+(?:\s*[-－]\s*\d+)?|"
     r"单元格|行列|哪一列|哪一行|源表.*空白|空白格|矩阵"
 )
+_TABLE_NUMBER_QUERY_RE = re.compile(
+    r"(?:表|Tab)\s*\d+(?:\s*[-－]\s*\d+)?",
+    re.IGNORECASE,
+)
 _FLOW_EXPLICIT_RE = re.compile(
     r"流程图|诊疗流程|治疗流程|处理流程|临床路径|箭头|分支|路径|节点|流转|决策框|"
     r"如果.*(?:然后|下一步)|先.*再.*(?:处理|进入)"
 )
 _REVERSE_RE = re.compile(r"哪些|哪几|全部|所有|列出|分别有|有哪")
 _COMPARE_RE = re.compile(r"比较|对比|区别|分别|口服.*注射|注射.*口服")
+_ROW_POSITIVE_COLUMN_RE = re.compile(
+    r"适应[证症]|适用范围|用途|用于哪些(?:疾病|病症|情况)|治疗哪些(?:疾病|病症|情况)"
+)
+_NATURAL_INDICATION_USE_RE = re.compile(r"(?:可|可以|能|能够)?用于")
+_TABLE_ROLE_PATTERNS: dict[str, re.Pattern[str]] = {
+    "indications": re.compile(r"适应[证症]|indications?", re.IGNORECASE),
+}
+_TABLE_QUERY_ROLE_PATTERNS: dict[str, re.Pattern[str]] = {
+    "indications": re.compile(
+        r"适应[证症]|适用范围|适用于|用途|用于哪些(?:疾病|病症|情况)|治疗哪些(?:疾病|病症|情况)",
+        re.IGNORECASE,
+    ),
+}
+_DOSAGE_FORM_PATTERNS: dict[str, re.Pattern[str]] = {
+    "oral": re.compile(r"口服|oral", re.IGNORECASE),
+    "injection": re.compile(r"注射|静脉|针剂|injection|intravenous", re.IGNORECASE),
+}
+_POSITIVE_MARKER_RE = re.compile(
+    r"^(?:\+|＋|√|✓|✔|yes|是|有|适用|推荐)(?:\s*(?:\^\s*\{?\s*[a-z0-9]+\s*\}?|[a-z0-9]+))?$",
+    re.IGNORECASE,
+)
+_NEGATIVE_MARKER_RE = re.compile(r"^(?:-|－|—|–|−|no|否|无|不适用)$", re.IGNORECASE)
 _INTERSECTION_RE = re.compile(
     r"同时|共同|交集|并且|而且|既.+又|"
     r"(?:都|均)(?:被)?(?:可)?(?:标注|适用|用于|满足|包含|存在|有|为)|"
@@ -73,6 +99,8 @@ _INTERSECTION_RE = re.compile(
 )
 _FOOTNOTE_QUERY_RE = re.compile(r"脚注|表注|备注|星号|上标|标记.*(?:表示|含义|意思)|(?:表示|含义|意思).*标记")
 _FOOTNOTE_MARKER_RE = re.compile(r"\*{1,4}|[†‡§¶]|[①-⑳]")
+_FOOTNOTE_ALPHA_RE = re.compile(r"\^\s*\{?\s*([A-Za-z0-9]+)\s*\}?")
+_FOOTNOTE_BARE_ALPHA_RE = re.compile(r"(?:^|[;；])\s*([a-z])\s+(?=[A-Za-z\u4e00-\u9fff])", re.IGNORECASE)
 _NEXT_RE = re.compile(r"下一步|之后|后续|分支|流向|走向|箭头")
 _FIRST_STEP_RE = re.compile(r"第一步|起始(?:步骤|节点)|开始(?:步骤|节点)|从哪里开始")
 _FLOW_DEICTIC_RE = re.compile(r"(?:这|该|本)(?:张)?流程图|图中(?:的)?")
@@ -497,6 +525,12 @@ def _direct(
             "sources": [dict(item) for item in exhaustive_sources],
             "predicate": dict(exhaustive_predicate or {}),
         }
+        answer["structural_execution"] = {
+            "complete": True,
+            "operation": str((exhaustive_predicate or {}).get("operation") or "structural_scan"),
+            "traversed_unit_count": len(exhaustive_sources),
+            "returned_unit_count": len(sources),
+        }
     return answer
 
 
@@ -683,15 +717,151 @@ def _caption_text(table: dict[str, Any]) -> str:
     return "；".join(str(value).strip() for value in table.get("caption") or [] if str(value).strip())
 
 
-def _caption_qualifiers(table: dict[str, Any]) -> list[str]:
+def _caption_number_qualifiers(table: dict[str, Any]) -> list[str]:
     caption = _caption_text(table)
     values: list[str] = []
-    values.extend(re.findall(r"表\s*\d+(?:\s*[-－]\s*\d+)?", caption, flags=re.IGNORECASE))
-    reduced = caption
+    for match in re.finditer(
+        r"(?:表|Tab)\s*(\d+(?:\s*[-－]\s*\d+)?)",
+        caption,
+        flags=re.IGNORECASE,
+    ):
+        number = re.sub(r"\s+", "", match.group(1)).replace("－", "-")
+        values.extend((match.group(0), f"表{number}", f"Tab {number}"))
+    return list(dict.fromkeys(values))
+
+
+def _caption_qualifiers(table: dict[str, Any]) -> list[str]:
+    caption = _caption_text(table)
+    values = _caption_number_qualifiers(table)
+    reduced = re.sub(
+        r"(?:表|Tab)\s*\d+(?:\s*[-－]\s*\d+)?",
+        " ",
+        caption,
+        flags=re.IGNORECASE,
+    )
     for phrase in _CAPTION_STOP_PHRASES:
         reduced = reduced.replace(phrase, " ")
     values.extend(re.findall(r"[A-Za-z0-9.]+|[\u4e00-\u9fff]{2,8}", reduced))
     return [value for value in dict.fromkeys(values) if len(_normalize(value)) >= 2]
+
+
+def _query_table_roles(question_text: str) -> set[str]:
+    normalized = unicodedata.normalize("NFKC", str(question_text or ""))
+    return {
+        role
+        for role, pattern in _TABLE_QUERY_ROLE_PATTERNS.items()
+        if pattern.search(normalized)
+    }
+
+
+def _table_roles(table: dict[str, Any]) -> set[str]:
+    normalized = unicodedata.normalize("NFKC", _caption_text(table))
+    return {
+        role
+        for role, pattern in _TABLE_ROLE_PATTERNS.items()
+        if pattern.search(normalized)
+    }
+
+
+def _query_dosage_forms(question_text: str) -> set[str]:
+    normalized = unicodedata.normalize("NFKC", str(question_text or ""))
+    return {
+        form
+        for form, pattern in _DOSAGE_FORM_PATTERNS.items()
+        if pattern.search(normalized)
+    }
+
+
+def _table_dosage_forms(table: dict[str, Any]) -> set[str]:
+    caption = unicodedata.normalize("NFKC", _caption_text(table))
+    return {
+        form
+        for form, pattern in _DOSAGE_FORM_PATTERNS.items()
+        if pattern.search(caption)
+    }
+
+
+def _display_table_label(value: Any) -> str:
+    text = unicodedata.normalize("NFKC", str(value or ""))
+    text = re.sub(r"\$?\^\s*\{?\s*[A-Za-z0-9]+\s*\}?\$?", "", text)
+    return re.sub(r"\s+", " ", text.replace("$", "")).strip()
+
+
+def _table_group_caption(table: dict[str, Any]) -> str:
+    caption = _caption_text(table) or str(table.get("table_id") or "表格")
+    normalized = _normalize(caption)
+    if "口服" in caption or "oral" in normalized:
+        return f"口服制剂（{caption}）"
+    if "注射" in caption or "injection" in normalized:
+        return f"注射制剂（{caption}）"
+    return caption
+
+
+def _column_mentioned(question: str, value: Any) -> bool:
+    display = _display_table_label(value)
+    if _mentioned(question, value) or _mentioned(question, display):
+        return True
+    return False
+
+
+def _marker_polarity(value: Any) -> bool | None:
+    """Return explicit positive/negative marker semantics, else unknown.
+
+    Row-to-column enumeration is only complete when every traversed source cell
+    has known polarity.  Arbitrary non-empty text must never be silently treated
+    as a positive clinical indication.
+    """
+    # Real MinerU tables commonly preserve LaTeX math delimiters and append a
+    # footnote marker to the polarity sign (for example ``$+^b$``).  Footnote
+    # binding still uses the raw value; only the polarity classifier consumes
+    # the display-normalized sign.
+    text = _display_table_label(value)
+    if _POSITIVE_MARKER_RE.fullmatch(text):
+        return True
+    if _NEGATIVE_MARKER_RE.fullmatch(text):
+        return False
+    return None
+
+
+def _matched_row_coordinates(
+    question: str,
+    row_labels: dict[int, dict[str, Any]],
+) -> list[int]:
+    """Match all independently named rows while removing nested aliases.
+
+    Chinese drug names commonly nest (``奥美拉唑`` is a suffix of
+    ``艾司奥美拉唑``).  When both labels match the same query span, only the
+    longest exact label is the intended row.  Distinct non-nested rows remain
+    available for genuine multi-row questions.
+    """
+    matched = [
+        (row, _normalize(slot.get("text")))
+        for row, slot in row_labels.items()
+        if _mentioned(question, slot.get("text"))
+    ]
+    spans_by_label: dict[str, list[tuple[int, int]]] = {}
+    for _row, label in matched:
+        spans_by_label[label] = [
+            (match.start(), match.end())
+            for match in re.finditer(re.escape(label), question)
+        ]
+
+    def only_nested_occurrences(label: str) -> bool:
+        spans = spans_by_label.get(label) or []
+        if not spans:
+            return False
+        longer_spans = [
+            span
+            for other_label, other_spans in spans_by_label.items()
+            if label != other_label and label and label in other_label
+            for span in other_spans
+        ]
+        return bool(longer_spans) and all(
+            any(other_start <= start and end <= other_end for other_start, other_end in longer_spans)
+            for start, end in spans
+        )
+
+    return [row for row, label in matched if not only_nested_occurrences(label)]
 
 
 def _resolved_slot(table: dict[str, Any], slot: dict[str, Any]) -> dict[str, Any]:
@@ -763,12 +933,25 @@ def _slot_by_coordinate(table: dict[str, Any]) -> dict[tuple[int, int], dict[str
 
 def _footnote_markers(value: Any) -> list[str]:
     """Return ordered unique source markers without interpreting typography."""
-    return list(dict.fromkeys(_FOOTNOTE_MARKER_RE.findall(str(value or ""))))
+    text = str(value or "")
+    return list(dict.fromkeys([
+        *_FOOTNOTE_MARKER_RE.findall(text),
+        *(match.group(1).casefold() for match in _FOOTNOTE_ALPHA_RE.finditer(text)),
+    ]))
 
 
 def _footnote_entries(table: dict[str, Any]) -> dict[str, list[str]]:
     """Map conventional table-note markers to their source explanations."""
     entries: dict[str, list[str]] = {}
+
+    def add_first(marker: str, explanation: str) -> None:
+        # Bilingual tables often repeat the same superscript before the
+        # translated note.  The first occurrence is the source-language note;
+        # publishing both creates a duplicate and can leave dangling brackets.
+        bucket = entries.setdefault(marker, [])
+        if explanation and not bucket:
+            bucket.append(explanation)
+
     for raw_note in table.get("footnote") or []:
         note = str(raw_note or "").strip()
         if not note:
@@ -779,9 +962,24 @@ def _footnote_entries(table: dict[str, Any]) -> dict[str, list[str]]:
             explanation = note[match.end():end]
             explanation = re.split(r"[;；\n]", explanation, maxsplit=1)[0]
             explanation = re.sub(r"^[\s:：、,，.．^{}$+-]+", "", explanation).strip()
-            explanation = explanation.rstrip(" ，,。.；;")
+            explanation = explanation.rstrip(" ，,。.；;（(")
             if explanation:
-                entries.setdefault(match.group(0), []).append(explanation)
+                add_first(match.group(0), explanation)
+        alpha_matches = list(_FOOTNOTE_ALPHA_RE.finditer(note))
+        for index, match in enumerate(alpha_matches):
+            end = alpha_matches[index + 1].start() if index + 1 < len(alpha_matches) else len(note)
+            explanation = note[match.end():end]
+            explanation = re.split(r"[;；\n]", explanation, maxsplit=1)[0]
+            explanation = re.sub(r"^[\s:：、,，.．^{}$+-]+", "", explanation).strip()
+            explanation = explanation.rstrip(" ，,。.；;（(")
+            if explanation:
+                add_first(match.group(1).casefold(), explanation)
+        for match in _FOOTNOTE_BARE_ALPHA_RE.finditer(note):
+            explanation = note[match.end():]
+            explanation = re.split(r"[;；\n]", explanation, maxsplit=1)[0]
+            explanation = explanation.rstrip(" ，,。.；;（(").strip()
+            if explanation:
+                add_first(match.group(1).casefold(), explanation)
     return entries
 
 
@@ -805,6 +1003,23 @@ def _resolved_footnote_explanations(
     ]
 
 
+def _footnote_explanations_for_values(
+    table: dict[str, Any],
+    *values: Any,
+) -> list[tuple[str, str]]:
+    markers = list(dict.fromkeys(
+        marker
+        for value in values
+        for marker in _footnote_markers(value)
+    ))
+    entries = _footnote_entries(table)
+    return [
+        (marker, explanation)
+        for marker in markers
+        for explanation in entries.get(marker) or []
+    ]
+
+
 def _positive_rows_for_column(
     *,
     ir: dict[str, Any],
@@ -813,6 +1028,7 @@ def _positive_rows_for_column(
     column_labels: dict[int, dict[str, Any]],
     slots: dict[tuple[int, int], dict[str, Any]],
     column: int,
+    positive_markers_only: bool = False,
 ) -> tuple[dict[str, tuple[str, dict[str, Any]]], list[dict[str, Any]], dict[str, Any] | None]:
     positive: dict[str, tuple[str, dict[str, Any]]] = {}
     exhaustive_sources: list[dict[str, Any]] = []
@@ -835,19 +1051,47 @@ def _positive_rows_for_column(
             claim_kind="table_blank" if state == CELL_SOURCE_BLANK else "table_comparison",
         )
         exhaustive_sources.append(source)
-        if state in {CELL_SOURCE_VALUE, CELL_MERGED_INHERITED} and str(slot.get("text") or "").strip():
+        value = str(slot.get("text") or "").strip()
+        if state in {CELL_SOURCE_VALUE, CELL_MERGED_INHERITED} and value:
+            if positive_markers_only:
+                polarity = _marker_polarity(value)
+                if polarity is None:
+                    return {}, [], _limitation(
+                        "table_marker_semantics_unknown",
+                        f"{_caption_text(table) or '相关表格'}中“{row_label} × {column_label}”的标记“{value}”无法安全解释为肯定或否定，请先复核表格。",
+                        kind="table",
+                    )
+                if not polarity:
+                    continue
             normalized = _normalize(row_label)
             if normalized:
                 positive[normalized] = (row_label, source)
     return positive, exhaustive_sources, None
 
 
-def _table_match(table: dict[str, Any], question: str) -> dict[str, Any]:
+def _table_match(
+    table: dict[str, Any],
+    question: str,
+    *,
+    query_roles: set[str] | None = None,
+    query_dosage_forms: set[str] | None = None,
+) -> dict[str, Any]:
     row_labels, column_labels = _table_axes(table)
-    rows = [row for row, slot in row_labels.items() if _mentioned(question, slot.get("text"))]
-    columns = [column for column, slot in column_labels.items() if _mentioned(question, slot.get("text"))]
+    rows = _matched_row_coordinates(question, row_labels)
+    columns = [column for column, slot in column_labels.items() if _column_mentioned(question, slot.get("text"))]
     qualifiers = [value for value in _caption_qualifiers(table) if _mentioned(question, value)]
-    score = len(rows) * 4 + len(columns) * 4 + len(qualifiers) * 6
+    number_qualifiers = [value for value in _caption_number_qualifiers(table) if _mentioned(question, value)]
+    requested_roles = set(query_roles or ())
+    role_matches = sorted(requested_roles.intersection(_table_roles(table)))
+    requested_forms = set(query_dosage_forms or ())
+    dosage_form_matches = sorted(requested_forms.intersection(_table_dosage_forms(table)))
+    score = (
+        len(rows) * 4
+        + len(columns) * 4
+        + len(qualifiers) * 6
+        + len(role_matches) * 12
+        + len(dosage_form_matches) * 20
+    )
     return {
         "table": table,
         "row_labels": row_labels,
@@ -855,8 +1099,104 @@ def _table_match(table: dict[str, Any], question: str) -> dict[str, Any]:
         "rows": rows,
         "columns": columns,
         "qualifiers": qualifiers,
+        "number_qualifiers": number_qualifiers,
+        "role_matches": role_matches,
+        "dosage_form_matches": dosage_form_matches,
         "score": score,
     }
+
+
+def _remove_nested_column_alias_matches(
+    matches: list[dict[str, Any]],
+    question: str,
+) -> None:
+    """Prefer an explicitly named longer column over its nested alias.
+
+    For example, a question naming ``GERD 症状控制`` must not also execute a
+    different table's generic ``GERD`` column.  Equal labels in multiple
+    dosage-form tables remain valid and are not deduplicated.
+    """
+    candidates: list[tuple[dict[str, Any], int, str]] = []
+    for table_match in matches:
+        for column in table_match["columns"]:
+            label = _normalize(_display_table_label(table_match["column_labels"][column].get("text")))
+            if label:
+                candidates.append((table_match, column, label))
+    spans_by_label = {
+        label: [(item.start(), item.end()) for item in re.finditer(re.escape(label), question)]
+        for _table_match, _column, label in candidates
+    }
+
+    def only_nested(label: str) -> bool:
+        spans = spans_by_label.get(label) or []
+        if not spans:
+            return False
+        longer_spans = [
+            span
+            for other_label, other_spans in spans_by_label.items()
+            if label != other_label and label in other_label
+            for span in other_spans
+        ]
+        return bool(longer_spans) and all(
+            any(other_start <= start and end <= other_end for other_start, other_end in longer_spans)
+            for start, end in spans
+        )
+
+    for table_match in matches:
+        original_count = len(table_match["columns"])
+        table_match["columns"] = [
+            column
+            for column in table_match["columns"]
+            if not only_nested(
+                _normalize(_display_table_label(table_match["column_labels"][column].get("text")))
+            )
+        ]
+        table_match["score"] -= (original_count - len(table_match["columns"])) * 4
+
+
+def _positive_columns_for_row(
+    *,
+    ir: dict[str, Any],
+    table: dict[str, Any],
+    row_labels: dict[int, dict[str, Any]],
+    column_labels: dict[int, dict[str, Any]],
+    slots: dict[tuple[int, int], dict[str, Any]],
+    row: int,
+) -> tuple[list[tuple[str, str, dict[str, Any]]], list[dict[str, Any]], dict[str, Any] | None]:
+    row_label = str(row_labels[row].get("text") or "")
+    positive: list[tuple[str, str, dict[str, Any]]] = []
+    exhaustive_sources: list[dict[str, Any]] = []
+    for column, column_slot in sorted(column_labels.items()):
+        slot = slots.get((row, column))
+        if not slot:
+            return [], [], _limitation("table_matrix_drift", "表格槽位在读取时不完整，不能回答。", kind="table")
+        slot = _resolved_slot(table, slot)
+        state = str(slot.get("cell_value_state") or CELL_PARSE_UNKNOWN)
+        if state == CELL_PARSE_UNKNOWN:
+            return [], [], _limitation("table_cell_unknown", "相关单元格解析状态未知，不能把它当作空白或否定。", kind="table")
+        column_label = str(column_slot.get("text") or "")
+        source = _table_source(
+            ir=ir,
+            table=table,
+            row_label=row_label,
+            column_label=column_label,
+            slot=slot,
+            claim_kind="table_blank" if state == CELL_SOURCE_BLANK else "table_marker",
+        )
+        exhaustive_sources.append(source)
+        if state == CELL_SOURCE_BLANK:
+            continue
+        marker = str(slot.get("text") or "").strip()
+        polarity = _marker_polarity(marker)
+        if polarity is None:
+            return [], [], _limitation(
+                "table_marker_semantics_unknown",
+                f"{_caption_text(table) or '相关表格'}中“{row_label} × {column_label}”的标记“{marker}”无法安全解释为肯定或否定，请先复核表格。",
+                kind="table",
+            )
+        if polarity:
+            positive.append((column_label, marker, source))
+    return positive, exhaustive_sources, None
 
 
 def _table_source(
@@ -910,12 +1250,84 @@ def _answer_table(ir: dict[str, Any], question_text: str) -> dict[str, Any] | No
     tables = [table for table in ir.get("tables") or [] if isinstance(table, dict)]
     if not tables:
         return None
-    matches = [_table_match(table, question) for table in tables]
+    query_roles = _query_table_roles(question_text)
+    query_dosage_forms = _query_dosage_forms(question_text)
+    matches = [
+        _table_match(
+            table,
+            question,
+            query_roles=query_roles,
+            query_dosage_forms=query_dosage_forms,
+        )
+        for table in tables
+    ]
+    # Natural scalar questions such as “奥美拉唑可以用于酸性消化不良吗” do
+    # not say “适应证”, but an exact indication-column match provides the
+    # missing semantic role.  Infer the role only from a matched column in an
+    # indication table, never from the generic word “用于” alone.
+    if (
+        not query_roles
+        and _NATURAL_INDICATION_USE_RE.search(question_text)
+        and any(
+            match["columns"] and "indications" in _table_roles(match["table"])
+            for match in matches
+        )
+    ):
+        query_roles = {"indications"}
+        matches = [
+            _table_match(
+                table,
+                question,
+                query_roles=query_roles,
+                query_dosage_forms=query_dosage_forms,
+            )
+            for table in tables
+        ]
+    _remove_nested_column_alias_matches(matches, question)
     explicit = bool(_TABLE_EXPLICIT_RE.search(question_text))
-    implicit = any(match["rows"] and match["columns"] for match in matches)
+    reverse_query = bool(_REVERSE_RE.search(question_text))
+    has_named_column = any(
+        match["columns"]
+        and (not query_roles or match["role_matches"])
+        and (not query_dosage_forms or match["dosage_form_matches"])
+        for match in matches
+    )
+    implicit = any(match["rows"] and match["columns"] for match in matches) or any(
+        reverse_query and match["columns"] and match["role_matches"]
+        for match in matches
+    )
+    row_enumeration = bool(
+        query_roles
+        and not has_named_column
+        and _ROW_POSITIVE_COLUMN_RE.search(question_text)
+        and any(match["rows"] and match["role_matches"] for match in matches)
+    )
+    implicit = implicit or row_enumeration
     if not explicit and not implicit:
         return None
     relevant = [match for match in matches if match["score"] > 0]
+    if _TABLE_NUMBER_QUERY_RE.search(question_text):
+        number_qualifier_relevant = [match for match in relevant if match["number_qualifiers"]]
+        if number_qualifier_relevant:
+            relevant = number_qualifier_relevant
+    if query_roles:
+        role_relevant = [match for match in relevant if match["role_matches"]]
+        if role_relevant:
+            relevant = role_relevant
+    if query_dosage_forms:
+        form_relevant = [match for match in relevant if match["dosage_form_matches"]]
+        if form_relevant:
+            relevant = form_relevant
+    if has_named_column:
+        # A named column is a scalar/coordinate query.  Tables that only match
+        # the row must not degrade into “enumerate the whole row”, otherwise a
+        # blank in one table can be polluted by unrelated columns in another.
+        column_relevant = [match for match in relevant if match["columns"]]
+        if column_relevant:
+            relevant = column_relevant
+    role_enumeration = bool(row_enumeration or (reverse_query and query_roles))
+    if row_enumeration:
+        relevant = [match for match in relevant if match["rows"] and match["role_matches"]]
     if not relevant:
         return _limitation(
             "table_target_ambiguous",
@@ -923,10 +1335,17 @@ def _answer_table(ir: dict[str, Any], question_text: str) -> dict[str, Any] | No
             kind="table",
         )
     trusted = [match for match in relevant if str(match["table"].get("matrix_status") or "") == TABLE_MATRIX_SAFE]
+    untrusted = [match for match in relevant if str(match["table"].get("matrix_status") or "") != TABLE_MATRIX_SAFE]
     if not trusted:
+        captions = "、".join(
+            dict.fromkeys(
+                _caption_text(item["table"]) or str(item["table"].get("table_id") or "相关表格")
+                for item in untrusted or relevant
+            )
+        )
         return _limitation(
             "table_structure_untrusted",
-            "相关表格尚未通过完整矩阵校验；本次不把普通行文本改写成表格结论。",
+            f"已定位到{captions}，但表格尚未通过完整矩阵校验；请先复核行列、正负标记及表注，本次不把普通行文本改写成表格结论。",
             kind="table",
         )
 
@@ -934,7 +1353,11 @@ def _answer_table(ir: dict[str, Any], question_text: str) -> dict[str, Any] | No
     trusted.sort(key=lambda item: (-int(item["score"]), str(item["table"].get("table_id") or "")))
     top_score = int(trusted[0]["score"])
     selected = [item for item in trusted if int(item["score"]) == top_score]
-    if comparison:
+    if row_enumeration:
+        selected = [item for item in trusted if item["rows"] and item["role_matches"]]
+    elif reverse_query and query_roles:
+        selected = [item for item in trusted if item["columns"] and item["role_matches"]]
+    elif comparison:
         selected = [item for item in trusted if item["rows"] and item["columns"] and (item["qualifiers"] or len(trusted) == 1)] or selected
     elif len(selected) > 1:
         captions = "、".join(_caption_text(item["table"]) or str(item["table"].get("table_id")) for item in selected)
@@ -949,7 +1372,7 @@ def _answer_table(ir: dict[str, Any], question_text: str) -> dict[str, Any] | No
     answers: list[str] = []
     sources: list[dict[str, Any]] = []
     traversed_sources: list[dict[str, Any]] = []
-    reverse = bool(_REVERSE_RE.search(question_text))
+    reverse = reverse_query
     intersection = reverse and bool(_INTERSECTION_RE.search(question_text))
 
     if intersection:
@@ -971,6 +1394,7 @@ def _answer_table(ir: dict[str, Any], question_text: str) -> dict[str, Any] | No
                     column_labels=column_labels,
                     slots=slots,
                     column=column,
+                    positive_markers_only="indications" in _table_roles(table),
                 )
                 if error is not None:
                     return error
@@ -1025,6 +1449,46 @@ def _answer_table(ir: dict[str, Any], question_text: str) -> dict[str, Any] | No
         row_coordinates = list(match["rows"])
         column_coordinates = list(match["columns"])
 
+        if row_enumeration and row_coordinates and not column_coordinates:
+            for row in row_coordinates:
+                positive, row_sources, error = _positive_columns_for_row(
+                    ir=ir,
+                    table=table,
+                    row_labels=row_labels,
+                    column_labels=column_labels,
+                    slots=slots,
+                    row=row,
+                )
+                if error is not None:
+                    return error
+                row_label = str(row_labels[row].get("text") or "")
+                labels: list[str] = []
+                table_notes: list[tuple[str, str]] = []
+                for label, marker, _source in positive:
+                    display_label = _display_table_label(label)
+                    rendered = (
+                        display_label
+                        if marker in {"+", "＋", "√", "✓", "✔", "是", "有", "适用", "推荐"}
+                        else f"{display_label}（源表标记：{marker}）"
+                    )
+                    explanations = _footnote_explanations_for_values(table, label, marker)
+                    table_notes.extend(explanations)
+                    labels.append(rendered)
+                statement = (
+                    f"{_table_group_caption(table)}中，{row_label}明确标示的适应证："
+                    f"{'、'.join(labels) if labels else '没有阳性标记'}。"
+                )
+                unique_notes = list(dict.fromkeys(table_notes))
+                if unique_notes:
+                    statement += " 相关备注：" + "；".join(
+                        f"{note_marker}：{explanation}"
+                        for note_marker, explanation in unique_notes
+                    ) + "。"
+                answers.append(statement)
+                sources.extend(source for _label, _marker, source in positive)
+                traversed_sources.extend(row_sources)
+            continue
+
         if reverse and column_coordinates and not row_coordinates:
             for column in column_coordinates:
                 column_label = str(column_labels[column].get("text") or "")
@@ -1035,13 +1499,23 @@ def _answer_table(ir: dict[str, Any], question_text: str) -> dict[str, Any] | No
                     column_labels=column_labels,
                     slots=slots,
                     column=column,
+                    positive_markers_only="indications" in _table_roles(table),
                 )
                 if error is not None:
                     return error
                 positive_labels = [item[0] for item in positive.values()]
                 sources.extend(item[1] for item in positive.values())
                 traversed_sources.extend(criterion_sources)
-                answers.append(f"{caption}中，{column_label}列有明确标示的项目：{'、'.join(positive_labels) if positive_labels else '没有源值标示'}。")
+                statement = (
+                    f"{_table_group_caption(table)}中，{_display_table_label(column_label)}列有明确标示的项目："
+                    f"{'、'.join(positive_labels) if positive_labels else '没有阳性标记'}。"
+                )
+                notes = list(dict.fromkeys(_footnote_explanations_for_values(table, column_label)))
+                if notes:
+                    statement += " 相关备注：" + "；".join(
+                        f"{marker}：{explanation}" for marker, explanation in notes
+                    ) + "。"
+                answers.append(statement)
             continue
 
         if not row_coordinates or not column_coordinates:
@@ -1070,6 +1544,12 @@ def _answer_table(ir: dict[str, Any], question_text: str) -> dict[str, Any] | No
                         cell_value=slot.get("text"),
                         question_text=question_text,
                     )
+                    if not footnote_explanations and _FOOTNOTE_QUERY_RE.search(question_text):
+                        footnote_explanations = _footnote_explanations_for_values(
+                            table,
+                            column_label,
+                            slot.get("text"),
+                        )
                     if footnote_explanations:
                         explanation = "；".join(
                             f"标记“{marker}”表示：{text}"
@@ -1093,14 +1573,55 @@ def _answer_table(ir: dict[str, Any], question_text: str) -> dict[str, Any] | No
                 )
     if not answers or (not sources and not traversed_sources):
         return _limitation("table_evidence_missing", "没有形成可核验的表格槽位证据。", kind="table")
-    return _direct(
+    answer = _direct(
         "\n".join(answers),
         sources or traversed_sources,
         kind="table",
-        absence_proven=bool(reverse and not sources),
-        exhaustive_sources=traversed_sources if reverse else None,
-        exhaustive_predicate={"operation": "table_column_scan"} if reverse else None,
+        absence_proven=bool((reverse or row_enumeration) and not sources),
+        exhaustive_sources=traversed_sources if reverse or row_enumeration else None,
+        exhaustive_predicate=(
+            {"operation": "table_row_positive_column_scan", "semantic_roles": sorted(query_roles)}
+            if row_enumeration
+            else {"operation": "table_column_scan"}
+            if reverse
+            else None
+        ),
     )
+    if (reverse or row_enumeration) and isinstance(answer.get("structural_execution"), dict):
+        answer["structural_execution"] = {
+            **answer["structural_execution"],
+            "returned_unit_count": len(sources),
+        }
+    if role_enumeration and untrusted:
+        untrusted_captions = "、".join(
+            dict.fromkeys(
+                _caption_text(item["table"]) or str(item["table"].get("table_id") or "相关表格")
+                for item in untrusted
+            )
+        )
+        gap = f"以下相关表格尚未通过完整矩阵校验，未纳入上述结果：{untrusted_captions}。"
+        answer.update({
+            "answer_status": "partial",
+            "answerability": "partial",
+            "answer_markdown": f"{answer['answer_text']}\n\n{gap}",
+            "clarifying_question": gap,
+            "missing_information": "table_structure_partially_untrusted",
+            "limitations": list(dict.fromkeys([
+                *(answer.get("limitations") or []),
+                "table_structure_partially_untrusted",
+            ])),
+            "safe_actions": list(dict.fromkeys([
+                *(answer.get("safe_actions") or []),
+                "review_document_structure",
+            ])),
+        })
+        if isinstance(answer.get("structural_execution"), dict):
+            answer["structural_execution"] = {
+                **answer["structural_execution"],
+                "complete": False,
+                "gap_reason": "table_structure_partially_untrusted",
+            }
+    return answer
 
 
 def _latest_graph_reviews(
@@ -1487,6 +2008,26 @@ def resolve_structural_question(conn: Any, context: dict[str, Any], question: st
     assert ir is not None
     table = _answer_table(ir, question)
     if table is not None:
+        file_id = str(context.get("library_file_id") or "").strip()
+        if (
+            file_id
+            and str(table.get("missing_information") or "") in {
+                "table_structure_untrusted",
+                "table_structure_partially_untrusted",
+                "table_matrix_drift",
+                "table_cell_unknown",
+                "table_marker_semantics_unknown",
+            }
+        ):
+            table["review_context"] = {
+                "file_id": file_id,
+                "mode": "review",
+                "target_kind": "table",
+            }
+            table["safe_actions"] = list(dict.fromkeys([
+                *(table.get("safe_actions") or []),
+                "review_document_structure",
+            ]))
         return table
     return _answer_flow(conn, ir, question)
 
