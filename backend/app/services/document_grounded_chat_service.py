@@ -515,6 +515,7 @@ V2_PUBLIC_ANSWER_FIELDS = (
     "missing_information",
     "knowledge_citations",
     "raw_block_matches",
+    "related_evidence",
     "document_groups",
     "absence_proven",
     "answer_interpretation",

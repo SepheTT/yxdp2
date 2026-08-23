@@ -151,6 +151,20 @@ export type DocumentGroundedAnswer = {
   knowledge_citations: DocumentKnowledgeCitation[];
   document_groups?: DocumentAnswerGroup[];
   raw_block_matches: DocumentRawMatch[];
+  related_evidence?: {
+    status: "available" | "none";
+    message: string;
+    items: Array<{
+      candidate_id: string;
+      exact_excerpt: string;
+      doc_id: string;
+      doc_title: string;
+      page_no: number | string | null;
+      source_type: "prose";
+      source_identity: Record<string, unknown>;
+      evidence_text_hash: string | null;
+    }>;
+  };
   multi_source_notice?: string | null;
   absence_proven?: boolean;
   answer_interpretation?: string;

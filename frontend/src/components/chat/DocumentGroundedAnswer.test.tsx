@@ -196,6 +196,103 @@ async function run() {
     assert.equal(view.queryByText(/block_internal/), null);
   });
 
+  await test("unanswered prose RAG displays conservative related evidence", () => {
+    const unanswered: Envelope = {
+      messageId: "assistant-related-evidence-1",
+      answer: {
+        answer_status: "not_found_in_document",
+        answerability: "none",
+        answer_text: "",
+        evidence_tier: "none",
+        knowledge_citations: [],
+        raw_block_matches: [],
+        related_evidence: {
+          status: "available",
+          message: "未能从文献中形成可验证答案。以下为检索到的相关原文片段，仅供核对，不代表完整医学结论。",
+          items: [{
+            candidate_id: "candidate-1",
+            exact_excerpt: "这是与问题相关、但尚不足以形成可验证答案的原文片段。",
+            doc_id: "doc-1",
+            doc_title: "儿童流感诊疗指南",
+            page_no: 6,
+            source_type: "prose",
+            source_identity: { file_id: "file-1" },
+            evidence_text_hash: "sha256:evidence",
+          }],
+        },
+      },
+    };
+    const view = render(<DocumentGroundedAnswerCard sessionId="session-1" envelope={unanswered} />);
+    assert.ok(view.getByText("相关原文（尚未形成可验证答案）"));
+    assert.ok(view.getByText(/不代表完整医学结论，请结合原文上下文核对/));
+    assert.ok(view.getByText("儿童流感诊疗指南"));
+    assert.ok(view.getByText("第 6 页"));
+    assert.ok(view.getByText(/这是与问题相关/));
+    assert.equal(
+      view.getByRole("link", { name: "查看文档" }).getAttribute("href"),
+      "/library/files/file-1/document?mode=review",
+    );
+  });
+
+  await test("related evidence status none stays hidden", () => {
+    const view = render(
+      <DocumentGroundedAnswerCard
+        sessionId="session-1"
+        envelope={{
+          messageId: "assistant-related-evidence-none",
+          answer: {
+            answer_status: "not_found_in_document",
+            answerability: "none",
+            evidence_tier: "none",
+            knowledge_citations: [],
+            raw_block_matches: [],
+            related_evidence: { status: "none", message: "", items: [] },
+          },
+        }}
+      />,
+    );
+    assert.equal(view.queryByTestId("related-evidence-preview"), null);
+  });
+
+  await test("defensive UI never shows related evidence beside direct or partial content", () => {
+    for (const answerability of ["direct", "partial"] as const) {
+      cleanup();
+      const view = render(
+        <DocumentGroundedAnswerCard
+          sessionId="session-1"
+          envelope={{
+            messageId: `assistant-related-evidence-${answerability}`,
+            answer: {
+              answer_status: answerability === "direct" ? "answered" : "partial",
+              answerability,
+              answer_text: "这是已形成的答案。",
+              evidence_tier: "source_document",
+              knowledge_citations: [],
+              raw_block_matches: [],
+              related_evidence: {
+                status: "available",
+                message: "不应显示",
+                items: [{
+                  candidate_id: "candidate-hidden",
+                  exact_excerpt: "不应与答案并列显示的片段",
+                  doc_id: "doc-1",
+                  doc_title: "文档",
+                  page_no: 1,
+                  source_type: "prose",
+                  source_identity: {},
+                  evidence_text_hash: null,
+                }],
+              },
+            },
+          }}
+        />,
+      );
+      assert.ok(view.getByText("这是已形成的答案。"));
+      assert.equal(view.queryByTestId("related-evidence-preview"), null);
+      assert.equal(view.queryByText(/不应与答案并列显示/), null);
+    }
+  });
+
   await test("a natural-language flow hit carries its exact Mermaid pair", () => {
     const structured: Envelope = {
       messageId: "assistant-structure-1",

@@ -10,6 +10,7 @@ from typing import Any, Callable, Literal
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
+from app.core.config import get_settings
 from app.core.database import fetch_all
 from app.core.forbidden_models import ForbiddenModelError
 from app.llm.client import get_llm_client
@@ -25,6 +26,9 @@ from app.services.document_retrieval_gateway import (
 )
 from app.services.knowledge_item_service import (
     build_approved_source_grounding_candidates,
+)
+from app.services.document_related_evidence_service import (
+    build_related_evidence_preview,
 )
 
 
@@ -3131,6 +3135,16 @@ def run_dual_layer_rag(
         answer_status = "evidence_conflict"
     else:
         answer_status = "not_found_in_document"
+    settings = get_settings()
+    related_evidence, related_evidence_audit = build_related_evidence_preview(
+        enabled=settings.document_rag_related_evidence_preview_enabled,
+        final_route="prose_rag",
+        answerability=answerability,
+        resolved_claims=decision.get("resolved_claims") or [],
+        winning_candidates=winning_candidates,
+        max_items=settings.document_rag_related_evidence_preview_max_items,
+        max_chars=settings.document_rag_related_evidence_preview_max_chars,
+    )
     return {
         "answer_status": answer_status,
         "answerability": answerability,
@@ -3139,6 +3153,7 @@ def run_dual_layer_rag(
         "missing_information": decision["missing_information"],
         "evidence_tier": evidence_tier,
         "selected_candidates": selected,
+        "related_evidence": related_evidence,
         "retrieval_mode": winning_retrieval_meta.get("retrieval_mode", "lexical_only"),
         "reranker_applied": bool(winning_retrieval_meta.get("reranker_applied")),
         "retrieval_meta": {
@@ -3167,6 +3182,7 @@ def run_dual_layer_rag(
             )[:8],
             "answerability_call_count": int(model_meta.get("answerability_call_count") or 0),
             "structured_retry_count": int(model_meta.get("structured_retry_count") or 0),
+            "related_evidence_preview": related_evidence_audit,
         },
         "answerability_model_mode": winning_model_meta.get("llm_mode"),
         "routing_trace": {
