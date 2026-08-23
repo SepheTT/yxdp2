@@ -486,6 +486,137 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
         self.assertEqual(answer["answer_interpretation"], "selected_evidence_only")
         self.assertIn("不代表文档一定没有", answer["answer_markdown"])
 
+    def test_enabled_preview_is_attached_only_after_final_prose_route(self) -> None:
+        exact_scope = {
+            "doc_id": "doc-1",
+            "active_parse_run_id": "parse-1",
+            "active_projection_id": "projection-1",
+        }
+        candidate = {
+            "candidate_id": "candidate-1",
+            "evidence_tier": "source_document",
+            "doc_id": "doc-1",
+            "doc_title": "测试文档",
+            "file_id": "file-1",
+            "page_no": 7,
+            "projection_id": "projection-1",
+            "source_type": "paragraph",
+            "paragraph_id": "paragraph-7",
+            "text": "检索到了相关正文，但尚不足以形成可验证答案。",
+            "exact_evidence_scope": exact_scope,
+            "source_identity": {
+                "doc_id": "doc-1",
+                "file_id": "file-1",
+                "page_no": 7,
+                "exact_evidence_scope": exact_scope,
+            },
+        }
+        settings = SimpleNamespace(
+            document_rag_related_evidence_preview_enabled=True,
+            document_rag_related_evidence_preview_max_items=3,
+            document_rag_related_evidence_preview_max_chars=600,
+        )
+
+        def run_rag(_conn, **kwargs):
+            kwargs["related_evidence_context"].update({
+                "winning_candidates": [candidate],
+                "resolved_claim_count": 0,
+            })
+            return {
+                "answer_status": "not_found_in_document",
+                "answerability": "none",
+                "answer_text": "",
+                "evidence_tier": "none",
+                "selected_candidates": [],
+                "retrieval_mode": "lexical_only",
+                "reranker_applied": False,
+                "retrieval_meta": {},
+            }
+
+        with patch(
+            "app.services.document_grounded_chat_service.get_settings",
+            return_value=settings,
+        ), patch(
+            "app.services.document_grounded_chat_service.run_dual_layer_rag",
+            side_effect=run_rag,
+        ), patch(
+            "app.services.document_grounded_chat_service.resolve_structural_question",
+            return_value=None,
+        ), patch(
+            "app.services.document_grounded_chat_service.resolve_visual_page_question",
+            return_value=None,
+        ):
+            answer = build_document_grounded_answer(
+                _trusted_chat_conn(),
+                {"collection_id": "c1"},
+                "普通正文问题",
+                self.run_dir,
+                actor_user_id=_TEST_ACTOR_USER_ID,
+                session_id=_TEST_SESSION_ID,
+            )
+
+        self.assertEqual(answer["routing_trace"]["final_route"], "prose_rag")
+        self.assertEqual(answer["related_evidence"]["status"], "available")
+        self.assertEqual(answer["related_evidence"]["items"][0]["candidate_id"], "candidate-1")
+
+    def test_visual_fallback_never_inherits_prose_preview(self) -> None:
+        settings = SimpleNamespace(
+            document_rag_related_evidence_preview_enabled=True,
+            document_rag_related_evidence_preview_max_items=3,
+            document_rag_related_evidence_preview_max_chars=600,
+        )
+
+        def run_rag(_conn, **kwargs):
+            kwargs["related_evidence_context"].update({
+                "winning_candidates": [{"candidate_id": "must-not-leak"}],
+                "resolved_claim_count": 0,
+            })
+            return {
+                "answer_status": "not_found_in_document",
+                "answerability": "none",
+                "answer_text": "",
+                "evidence_tier": "none",
+                "selected_candidates": [],
+                "retrieval_mode": "lexical_only",
+                "reranker_applied": False,
+            }
+
+        visual_answer = {
+            "answer_status": "answered",
+            "answerability": "direct",
+            "answer_text": "由原始页面视觉路径回答。",
+            "knowledge_citations": [],
+            "raw_block_matches": [],
+        }
+        with patch(
+            "app.services.document_grounded_chat_service.get_settings",
+            return_value=settings,
+        ), patch(
+            "app.services.document_grounded_chat_service.is_flow_visual_question",
+            return_value=False,
+        ), patch(
+            "app.services.document_grounded_chat_service.resolve_structural_question",
+            return_value=None,
+        ), patch(
+            "app.services.document_grounded_chat_service.run_dual_layer_rag",
+            side_effect=run_rag,
+        ), patch(
+            "app.services.document_grounded_chat_service.resolve_visual_page_question",
+            return_value=visual_answer,
+        ):
+            answer = build_document_grounded_answer(
+                _trusted_chat_conn(),
+                {"collection_id": "c1"},
+                "普通问题",
+                self.run_dir,
+                actor_user_id=_TEST_ACTOR_USER_ID,
+                session_id=_TEST_SESSION_ID,
+            )
+
+        self.assertEqual(answer["routing_trace"]["final_route"], "flow_visual")
+        self.assertNotIn("related_evidence", answer)
+        self.assertNotIn("must-not-leak", repr(answer))
+
     def test_contract_invalid_is_not_rendered_as_document_not_found(self) -> None:
         with patch(
             "app.services.document_grounded_chat_service.run_dual_layer_rag",

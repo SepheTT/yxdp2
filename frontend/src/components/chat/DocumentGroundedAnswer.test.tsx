@@ -4,6 +4,7 @@ import { JSDOM } from "jsdom";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://127.0.0.1/chat/session-1" });
 Object.defineProperty(globalThis, "window", { value: dom.window, configurable: true });
+Object.defineProperty(globalThis, "self", { value: dom.window, configurable: true });
 Object.defineProperty(globalThis, "document", { value: dom.window.document, configurable: true });
 Object.defineProperty(globalThis, "navigator", { value: dom.window.navigator, configurable: true });
 Object.defineProperty(globalThis, "HTMLElement", { value: dom.window.HTMLElement, configurable: true });
@@ -484,6 +485,182 @@ async function run() {
     );
     fireEvent.click(view.getByRole("button", { name: "使用模型通用知识补充" }));
     assert.equal(requested, 1);
+  });
+
+  await test("unanswered prose RAG shows related source text with safety copy and document link", () => {
+    const view = render(
+      <DocumentGroundedAnswerCard
+        sessionId="session-1"
+        envelope={{
+          messageId: "assistant-related-1",
+          answer: {
+            answer_status: "not_found_in_document",
+            answerability: "none",
+            answer_text: "",
+            evidence_tier: "none",
+            knowledge_citations: [],
+            raw_block_matches: [],
+            related_evidence: {
+              status: "available",
+              message: "未能从文献中形成可验证答案。以下为检索到的相关原文片段，仅供核对，不代表完整医学结论。",
+              items: [{
+                candidate_id: "candidate-related-1",
+                exact_excerpt: "这是检索到的连续原文片段。",
+                excerpt_truncated: false,
+                doc_id: "doc-1",
+                doc_title: "治疗共识.pdf",
+                page_no: 9,
+                source_type: "prose",
+                source_identity: {
+                  doc_id: "doc-1",
+                  file_id: "file-1",
+                  page_no: 9,
+                  version_id: null,
+                  active_parse_run_id: "parse-1",
+                  active_projection_id: "projection-1",
+                },
+                evidence_text_hash: "sha256:evidence",
+              }],
+            },
+          },
+        }}
+      />,
+    );
+
+    assert.ok(view.getByTestId("related-evidence-preview"));
+    assert.ok(view.getByText("相关原文（尚未形成可验证答案）"));
+    assert.ok(view.getByText("以下内容是检索到的原文片段，不代表完整医学结论，请结合原文上下文核对。"));
+    assert.ok(view.getByText("治疗共识.pdf"));
+    assert.ok(view.getByText("第 9 页"));
+    assert.ok(view.getByText(/这是检索到的连续原文片段/));
+    const link = view.getByRole("link", { name: "查看文档" });
+    assert.equal(link.getAttribute("href"), "/library/files/file-1/document?mode=review");
+  });
+
+  await test("none related evidence stays hidden", () => {
+    const view = render(
+      <DocumentGroundedAnswerCard
+        sessionId="session-1"
+        envelope={{
+          messageId: "assistant-related-none",
+          answer: {
+            answer_status: "not_found_in_document",
+            answerability: "none",
+            evidence_tier: "none",
+            knowledge_citations: [],
+            raw_block_matches: [],
+            related_evidence: {
+              status: "none",
+              message: "未能从文献中形成可验证答案。以下为检索到的相关原文片段，仅供核对，不代表完整医学结论。",
+              items: [],
+            },
+          },
+        }}
+      />,
+    );
+
+    assert.equal(view.queryByTestId("related-evidence-preview"), null);
+  });
+
+  await test("truncated related evidence shows an external excerpt marker", () => {
+    const view = render(
+      <DocumentGroundedAnswerCard
+        sessionId="session-1"
+        envelope={{
+          messageId: "assistant-related-truncated",
+          answer: {
+            answer_status: "not_found_in_selected_documents",
+            answerability: "none",
+            evidence_tier: "none",
+            knowledge_citations: [],
+            raw_block_matches: [],
+            related_evidence: {
+              status: "available",
+              message: "未能从文献中形成可验证答案。以下为检索到的相关原文片段，仅供核对，不代表完整医学结论。",
+              items: [{
+                candidate_id: "candidate-truncated",
+                exact_excerpt: "没有省略号进入逐字引文",
+                excerpt_truncated: true,
+                doc_id: "doc-2",
+                doc_title: "指南.pdf",
+                page_no: 3,
+                source_type: "prose",
+                source_identity: {
+                  doc_id: "doc-2",
+                  file_id: null,
+                  page_no: 3,
+                  version_id: "version-2",
+                  active_parse_run_id: null,
+                  active_projection_id: null,
+                },
+                evidence_text_hash: null,
+              }],
+            },
+          },
+        }}
+      />,
+    );
+
+    assert.ok(view.getByText("节选"));
+    assert.ok(view.getByText(/没有省略号进入逐字引文/));
+    assert.equal(view.queryByRole("link", { name: "查看文档" }), null);
+  });
+
+  await test("direct and partial answers suppress related evidence defensively", () => {
+    const related = {
+      status: "available" as const,
+      message: "不应显示",
+      items: [{
+        candidate_id: "candidate-hidden",
+        exact_excerpt: "不应显示的相关原文",
+        excerpt_truncated: false,
+        doc_id: "doc-hidden",
+        doc_title: "隐藏文档",
+        page_no: 1,
+        source_type: "prose" as const,
+        source_identity: {
+          doc_id: "doc-hidden",
+          file_id: null,
+          page_no: 1,
+          version_id: "version-hidden",
+          active_parse_run_id: null,
+          active_projection_id: null,
+        },
+        evidence_text_hash: null,
+      }],
+    };
+    const answers: Envelope["answer"][] = [
+      {
+        answer_status: "answered",
+        answerability: "direct",
+        answer_text: "正式直接答案",
+        evidence_tier: "source_document",
+        knowledge_citations: [],
+        raw_block_matches: [],
+        related_evidence: related,
+      },
+      {
+        answer_status: "partial",
+        answerability: "partial",
+        answer_text: "正式部分答案",
+        evidence_tier: "source_document",
+        knowledge_citations: [],
+        raw_block_matches: [],
+        related_evidence: related,
+      },
+    ];
+
+    for (const answer of answers) {
+      cleanup();
+      const view = render(
+        <DocumentGroundedAnswerCard
+          sessionId="session-1"
+          envelope={{ messageId: `assistant-${answer.answer_status}`, answer }}
+        />,
+      );
+      assert.equal(view.queryByTestId("related-evidence-preview"), null);
+      assert.equal(view.queryByText("不应显示的相关原文"), null);
+    }
   });
 
   await test("partial answer exposes the narrower supplement action once", () => {

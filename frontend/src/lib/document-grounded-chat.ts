@@ -114,6 +114,29 @@ export type DocumentRawMatch = {
   };
 };
 
+export type DocumentRelatedEvidence = {
+  status: "available" | "none";
+  message: string;
+  items: Array<{
+    candidate_id: string;
+    exact_excerpt: string;
+    excerpt_truncated: boolean;
+    doc_id: string;
+    doc_title: string;
+    page_no: number | string | null;
+    source_type: "prose";
+    source_identity: {
+      doc_id: string;
+      file_id: string | null;
+      page_no: number | string | null;
+      version_id: string | null;
+      active_parse_run_id: string | null;
+      active_projection_id: string | null;
+    };
+    evidence_text_hash: string | null;
+  }>;
+};
+
 export type DocumentGroundedAnswer = {
   answer_status:
     | "answered"
@@ -146,6 +169,7 @@ export type DocumentGroundedAnswer = {
   knowledge_citations: DocumentKnowledgeCitation[];
   document_groups?: DocumentAnswerGroup[];
   raw_block_matches: DocumentRawMatch[];
+  related_evidence?: DocumentRelatedEvidence;
   multi_source_notice?: string | null;
   absence_proven?: boolean;
   answer_interpretation?: string;

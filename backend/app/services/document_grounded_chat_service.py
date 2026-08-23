@@ -11,6 +11,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
+from app.core.config import get_settings
 from app.core.database import execute, fetch_all, fetch_one, utc_now_iso
 from app.llm.client import get_llm_client
 from app.llm.model_router import resolve_task_model
@@ -24,6 +25,7 @@ from app.services.document_dual_layer_rag_service import (
     run_dual_layer_rag,
 )
 from app.services.document_source_retrieval_service import ensure_document_source_index
+from app.services.document_related_evidence_service import build_related_evidence_preview
 from app.services.document_structural_qa_adapter import (
     STRUCTURAL_ANSWER_CONTRACT,
     fail_closed_if_prose_used_structure,
@@ -515,6 +517,7 @@ V2_PUBLIC_ANSWER_FIELDS = (
     "missing_information",
     "knowledge_citations",
     "raw_block_matches",
+    "related_evidence",
     "document_groups",
     "absence_proven",
     "answer_interpretation",
@@ -1239,6 +1242,40 @@ def _format_dual_layer_answer(
     return projected
 
 
+def _attach_related_evidence_preview(
+    result: dict[str, Any],
+    *,
+    final_route: str,
+    runtime_context: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """Attach a public preview only after the winning route is known."""
+
+    settings = get_settings()
+    context = runtime_context or {}
+    related_evidence, preview_audit = build_related_evidence_preview(
+        enabled=settings.document_rag_related_evidence_preview_enabled,
+        final_route=final_route,
+        answerability=str(result.get("answerability") or ""),
+        answer_status=str(result.get("answer_status") or ""),
+        answer_text=str(result.get("answer_text") or ""),
+        resolved_claim_count=int(context.get("resolved_claim_count") or 0),
+        winning_candidates=context.get("winning_candidates") or [],
+        max_items=settings.document_rag_related_evidence_preview_max_items,
+        max_chars=settings.document_rag_related_evidence_preview_max_chars,
+    )
+    retrieval_meta = (
+        dict(result.get("retrieval_meta") or {})
+        if isinstance(result.get("retrieval_meta"), dict)
+        else {}
+    )
+    retrieval_meta["related_evidence_preview"] = preview_audit
+    return {
+        **result,
+        "related_evidence": related_evidence,
+        "retrieval_meta": retrieval_meta,
+    }
+
+
 def _format_legacy_dual_layer_answer(
     result: dict[str, Any],
     *,
@@ -1603,6 +1640,10 @@ def build_document_grounded_answer(
         "document_source_run_ids": source_run_ids,
         "exclude_raw_structural_candidates": True,
     }
+    preview_settings = get_settings()
+    related_evidence_context: dict[str, Any] | None = (
+        {} if preview_settings.document_rag_related_evidence_preview_enabled else None
+    )
     result = run_dual_layer_rag(
         conn,
         question=question,
@@ -1612,6 +1653,11 @@ def build_document_grounded_answer(
         **(
             {"rerank_fn": keep_retrieval_order}
             if context.get("context_type") == "document_source_qa"
+            else {}
+        ),
+        **(
+            {"related_evidence_context": related_evidence_context}
+            if related_evidence_context is not None
             else {}
         ),
     )
@@ -1665,6 +1711,11 @@ def build_document_grounded_answer(
                 visual_reason="anchored_flow_after_prose_none",
                 final_route="flow_visual",
             )
+    result = _attach_related_evidence_preview(
+        result,
+        final_route="prose_rag",
+        runtime_context=related_evidence_context,
+    )
     formatted = fail_closed_if_prose_used_structure(
         _format_dual_layer_answer(result, document_contexts=[context])
     )
@@ -1781,6 +1832,10 @@ def build_multi_document_grounded_answer(
     )
     canonical_doc_ids = list(dict.fromkeys([*canonical_doc_ids, *ordinary_doc_ids]))
     ordinary_doc_pairs = list(dict.fromkeys(ordinary_doc_pairs))
+    preview_settings = get_settings()
+    related_evidence_context: dict[str, Any] | None = (
+        {} if preview_settings.document_rag_related_evidence_preview_enabled else None
+    )
     result = run_dual_layer_rag(
         conn,
         question=question,
@@ -1794,6 +1849,16 @@ def build_multi_document_grounded_answer(
         },
         top_k=max(1, min(int(total_limit), max(1, int(per_document_limit)) * len(documents))),
         authorization_context=authorization_context,
+        **(
+            {"related_evidence_context": related_evidence_context}
+            if related_evidence_context is not None
+            else {}
+        ),
+    )
+    result = _attach_related_evidence_preview(
+        result,
+        final_route="prose_rag",
+        runtime_context=related_evidence_context,
     )
     return fail_closed_if_prose_used_structure(
         _format_dual_layer_answer(

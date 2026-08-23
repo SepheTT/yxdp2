@@ -1028,6 +1028,7 @@ def run_dual_layer_rag(
     rerank_fn: Callable[..., list[dict[str, Any]]] = rerank,
     answerability_call: Callable[[dict[str, Any]], tuple[dict[str, Any], dict[str, Any]]] = _default_answerability_call,
     authorization_context: AuthorizationContext | None = None,
+    related_evidence_context: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     initial_query = str(retrieval_query or question)
     candidates, retrieval_meta = retrieve_dual_layer_candidates(
@@ -1166,6 +1167,14 @@ def run_dual_layer_rag(
         answer_status = "evidence_conflict"
     else:
         answer_status = "not_found_in_document"
+    if related_evidence_context is not None:
+        related_evidence_context.clear()
+        related_evidence_context.update(
+            {
+                "winning_candidates": list(winning_candidates),
+                "resolved_claim_count": len(decision.get("resolved_claims") or []),
+            }
+        )
     return {
         "answer_status": answer_status,
         "answerability": answerability,
