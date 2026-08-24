@@ -25,6 +25,7 @@ import {
   type DocumentSourceDetail,
   type DocumentSourceRef,
 } from "@/lib/document-grounded-chat";
+import { buildDocumentWorkbenchBackTarget } from "@/lib/document-distillation-workbench";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -492,7 +493,10 @@ export function DocumentGroundedAnswerCard({
               </p>
               <div className="mt-3 space-y-3">
                 {answer.related_evidence?.items.map((item) => {
-                  const fileId = item.source_identity.file_id || "";
+                  const fileId = String(item.source_identity.file_id || "").trim();
+                  const libraryTarget = fileId
+                    ? buildDocumentWorkbenchBackTarget({ entry: "library", libraryFileId: fileId })
+                    : null;
                   return (
                     <article key={item.candidate_id} className="border-l-2 border-border pl-3">
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
@@ -501,10 +505,10 @@ export function DocumentGroundedAnswerCard({
                         {item.excerpt_truncated ? (
                           <span className="rounded-full border border-border bg-card px-1.5 py-0.5">节选</span>
                         ) : null}
-                        {fileId ? (
+                        {libraryTarget ? (
                           <Link
                             className="font-medium text-primary hover:underline"
-                            href={`/library/files/${encodeURIComponent(fileId)}/document?mode=review`}
+                            href={libraryTarget}
                           >
                             查看文档
                           </Link>

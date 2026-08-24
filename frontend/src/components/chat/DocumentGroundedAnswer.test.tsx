@@ -534,7 +534,96 @@ async function run() {
     assert.ok(view.getByText("第 9 页"));
     assert.ok(view.getByText(/这是检索到的连续原文片段/));
     const link = view.getByRole("link", { name: "查看文档" });
-    assert.equal(link.getAttribute("href"), "/library/files/file-1/document?mode=review");
+    assert.equal(link.getAttribute("href"), "/library?category=my_files&file_id=file-1");
+    assert.equal(link.getAttribute("href")?.startsWith("/library/files/"), false);
+  });
+
+  await test("related evidence document link encodes a special-character file id", () => {
+    const view = render(
+      <DocumentGroundedAnswerCard
+        sessionId="session-1"
+        envelope={{
+          messageId: "assistant-related-special-file-id",
+          answer: {
+            answer_status: "not_found_in_document",
+            answerability: "none",
+            answer_text: "",
+            evidence_tier: "none",
+            knowledge_citations: [],
+            raw_block_matches: [],
+            related_evidence: {
+              status: "available",
+              message: "相关原文",
+              items: [{
+                candidate_id: "candidate-special-file-id",
+                exact_excerpt: "连续原文",
+                excerpt_truncated: false,
+                doc_id: "doc-special",
+                doc_title: "指南.pdf",
+                page_no: 1,
+                source_type: "prose",
+                source_identity: {
+                  doc_id: "doc-special",
+                  file_id: "a b&c=d",
+                  page_no: 1,
+                  version_id: null,
+                  active_parse_run_id: "parse-special",
+                  active_projection_id: "projection-special",
+                },
+                evidence_text_hash: null,
+              }],
+            },
+          },
+        }}
+      />,
+    );
+
+    const link = view.getByRole("link", { name: "查看文档" });
+    assert.equal(link.getAttribute("href"), "/library?category=my_files&file_id=a+b%26c%3Dd");
+    assert.equal(link.getAttribute("href")?.includes("/library/files/"), false);
+  });
+
+  await test("related evidence hides the document link for an empty file id", () => {
+    const view = render(
+      <DocumentGroundedAnswerCard
+        sessionId="session-1"
+        envelope={{
+          messageId: "assistant-related-empty-file-id",
+          answer: {
+            answer_status: "not_found_in_document",
+            answerability: "none",
+            answer_text: "",
+            evidence_tier: "none",
+            knowledge_citations: [],
+            raw_block_matches: [],
+            related_evidence: {
+              status: "available",
+              message: "相关原文",
+              items: [{
+                candidate_id: "candidate-empty-file-id",
+                exact_excerpt: "连续原文",
+                excerpt_truncated: false,
+                doc_id: "doc-empty",
+                doc_title: "指南.pdf",
+                page_no: 1,
+                source_type: "prose",
+                source_identity: {
+                  doc_id: "doc-empty",
+                  file_id: "   ",
+                  page_no: 1,
+                  version_id: null,
+                  active_parse_run_id: "parse-empty",
+                  active_projection_id: "projection-empty",
+                },
+                evidence_text_hash: null,
+              }],
+            },
+          },
+        }}
+      />,
+    );
+
+    assert.equal(view.queryByRole("link", { name: "查看文档" }), null);
   });
 
   await test("none related evidence stays hidden", () => {
