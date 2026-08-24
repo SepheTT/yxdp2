@@ -246,8 +246,8 @@ def build_related_evidence_preview(
     char_limit = min(600, max(1, int(max_chars)))
     items: list[dict[str, Any]] = []
     seen_candidate_ids: set[str] = set()
-    seen_source_texts: set[str] = set()
-    seen_excerpts: set[str] = set()
+    seen_source_texts: set[tuple[tuple[Any, ...], str]] = set()
+    seen_excerpts: set[tuple[tuple[Any, ...], str]] = set()
     for candidate in candidates:
         if len(items) >= item_limit:
             break
@@ -258,7 +258,6 @@ def build_related_evidence_preview(
         seen_candidate_ids.add(candidate_id)
         if (
             not text.strip()
-            or text in seen_source_texts
             or str(candidate.get("evidence_tier") or "") != "source_document"
             or _is_structural_candidate(candidate)
         ):
@@ -267,11 +266,23 @@ def build_related_evidence_preview(
         if identity is None:
             continue
         doc_id, page_no, public_identity, evidence_text_hash = identity
-        excerpt, truncated = _bounded_exact_excerpt(text, char_limit)
-        if not excerpt or excerpt in seen_excerpts:
+        source_identity_key = (
+            public_identity["doc_id"],
+            public_identity["file_id"],
+            public_identity["page_no"],
+            public_identity["version_id"],
+            public_identity["active_parse_run_id"],
+            public_identity["active_projection_id"],
+        )
+        source_text_key = (source_identity_key, text)
+        if source_text_key in seen_source_texts:
             continue
-        seen_source_texts.add(text)
-        seen_excerpts.add(excerpt)
+        excerpt, truncated = _bounded_exact_excerpt(text, char_limit)
+        source_excerpt_key = (source_identity_key, excerpt)
+        if not excerpt or source_excerpt_key in seen_excerpts:
+            continue
+        seen_source_texts.add(source_text_key)
+        seen_excerpts.add(source_excerpt_key)
         items.append(
             {
                 "candidate_id": candidate_id,

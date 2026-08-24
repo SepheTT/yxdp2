@@ -1242,38 +1242,50 @@ def _format_dual_layer_answer(
     return projected
 
 
-def _attach_related_evidence_preview(
-    result: dict[str, Any],
+def _attach_related_evidence_preview_to_public_answer(
+    answer: dict[str, Any],
     *,
     final_route: str,
     runtime_context: dict[str, Any] | None,
 ) -> dict[str, Any]:
-    """Attach a public preview only after the winning route is known."""
+    """Attach a discardable Preview overlay after formal answer projection."""
 
     settings = get_settings()
-    context = runtime_context or {}
+    if (
+        not settings.document_rag_related_evidence_preview_enabled
+        or runtime_context is None
+    ):
+        return answer
+
+    context = runtime_context
     related_evidence, preview_audit = build_related_evidence_preview(
-        enabled=settings.document_rag_related_evidence_preview_enabled,
+        enabled=True,
         final_route=final_route,
-        answerability=str(result.get("answerability") or ""),
-        answer_status=str(result.get("answer_status") or ""),
-        answer_text=str(result.get("answer_text") or ""),
+        answerability=str(answer.get("answerability") or ""),
+        answer_status=str(answer.get("answer_status") or ""),
+        answer_text=str(answer.get("answer_text") or ""),
         resolved_claim_count=int(context.get("resolved_claim_count") or 0),
         winning_candidates=context.get("winning_candidates") or [],
         max_items=settings.document_rag_related_evidence_preview_max_items,
         max_chars=settings.document_rag_related_evidence_preview_max_chars,
     )
     retrieval_meta = (
-        dict(result.get("retrieval_meta") or {})
-        if isinstance(result.get("retrieval_meta"), dict)
+        dict(answer.get("retrieval_meta") or {})
+        if isinstance(answer.get("retrieval_meta"), dict)
         else {}
     )
     retrieval_meta["related_evidence_preview"] = preview_audit
-    return {
-        **result,
+    tentative_answer = {
+        **answer,
         "related_evidence": related_evidence,
         "retrieval_meta": retrieval_meta,
     }
+    if (
+        str(answer.get("contract_version") or "") == V2_CONTRACT_VERSION
+        and _v2_answer_byte_size(tentative_answer) > V2_ANSWER_MAX_BYTES
+    ):
+        return answer
+    return tentative_answer
 
 
 def _format_legacy_dual_layer_answer(
@@ -1711,15 +1723,10 @@ def build_document_grounded_answer(
                 visual_reason="anchored_flow_after_prose_none",
                 final_route="flow_visual",
             )
-    result = _attach_related_evidence_preview(
-        result,
-        final_route="prose_rag",
-        runtime_context=related_evidence_context,
-    )
     formatted = fail_closed_if_prose_used_structure(
         _format_dual_layer_answer(result, document_contexts=[context])
     )
-    return _attach_routing_trace(
+    public_answer = _attach_routing_trace(
         formatted,
         structural_disposition=structural_disposition,
         structural_reason=structural_reason,
@@ -1731,6 +1738,11 @@ def build_document_grounded_answer(
             else None
         ),
         final_route="prose_rag",
+    )
+    return _attach_related_evidence_preview_to_public_answer(
+        public_answer,
+        final_route="prose_rag",
+        runtime_context=related_evidence_context,
     )
 
 
@@ -1855,12 +1867,7 @@ def build_multi_document_grounded_answer(
             else {}
         ),
     )
-    result = _attach_related_evidence_preview(
-        result,
-        final_route="prose_rag",
-        runtime_context=related_evidence_context,
-    )
-    return fail_closed_if_prose_used_structure(
+    public_answer = fail_closed_if_prose_used_structure(
         _format_dual_layer_answer(
             result,
             selected_document_count=len(documents),
@@ -1868,6 +1875,11 @@ def build_multi_document_grounded_answer(
                 document for document in documents if isinstance(document, dict)
             ],
         )
+    )
+    return _attach_related_evidence_preview_to_public_answer(
+        public_answer,
+        final_route="prose_rag",
+        runtime_context=related_evidence_context,
     )
 
 

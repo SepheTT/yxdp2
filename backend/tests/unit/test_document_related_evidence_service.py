@@ -6,7 +6,9 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from app.services.document_grounded_chat_service import (
-    _attach_related_evidence_preview,
+    V2_ANSWER_MAX_BYTES,
+    _attach_related_evidence_preview_to_public_answer,
+    _v2_answer_byte_size,
 )
 from app.services.document_related_evidence_service import (
     RELATED_EVIDENCE_MESSAGE,
@@ -73,6 +75,65 @@ def _build(
     }
     arguments.update(overrides)
     return build_related_evidence_preview(**arguments)  # type: ignore[arg-type]
+
+
+def _source_candidate(
+    candidate_id: str,
+    *,
+    doc_id: str,
+    file_id: str,
+    page_no: int,
+    text: str,
+) -> dict[str, object]:
+    exact_scope = {
+        "doc_id": doc_id,
+        "active_parse_run_id": f"parse-{doc_id}",
+        "active_projection_id": f"projection-{doc_id}",
+        "retrieval_tier": "canonical",
+    }
+    return _candidate(
+        candidate_id,
+        text,
+        doc_id=doc_id,
+        file_id=file_id,
+        page_no=page_no,
+        projection_id=f"projection-{doc_id}",
+        paragraph_id=f"paragraph-{page_no}",
+        exact_evidence_scope=exact_scope,
+        source_identity={
+            "doc_id": doc_id,
+            "file_id": file_id,
+            "page_no": page_no,
+            "exact_evidence_scope": exact_scope,
+        },
+    )
+
+
+def _preview_settings(enabled: bool) -> SimpleNamespace:
+    return SimpleNamespace(
+        document_rag_related_evidence_preview_enabled=enabled,
+        document_rag_related_evidence_preview_max_items=3,
+        document_rag_related_evidence_preview_max_chars=600,
+    )
+
+
+def _public_v2_answer() -> dict[str, object]:
+    return {
+        "contract_version": "default_agent_kb_decision_v2",
+        "decision_status": "ok",
+        "answer_status": "not_found_in_document",
+        "answerability": "none",
+        "answer_text": "",
+        "answer_markdown": "当前文档未检索到足够依据。",
+        "answer_origin": "document_evidence",
+        "evidence_tier": "none",
+        "knowledge_citations": [],
+        "raw_block_matches": [],
+        "routing_trace": {"final_route": "prose_rag"},
+        "retrieval_meta": {"existing": True, "padding": ""},
+        "limitations": ["document_scope_only"],
+        "safe_actions": ["clarify_question"],
+    }
 
 
 class DocumentRelatedEvidenceServiceTests(unittest.TestCase):
@@ -254,6 +315,92 @@ class DocumentRelatedEvidenceServiceTests(unittest.TestCase):
             "candidate-4",
         ])
 
+    def test_same_text_from_different_documents_is_preserved(self) -> None:
+        preview, _audit = _build([
+            _source_candidate(
+                "doc-1-page-1",
+                doc_id="doc-1",
+                file_id="file-1",
+                page_no=1,
+                text="两份文档中的相同原文。",
+            ),
+            _source_candidate(
+                "doc-2-page-9",
+                doc_id="doc-2",
+                file_id="file-2",
+                page_no=9,
+                text="两份文档中的相同原文。",
+            ),
+        ])
+
+        self.assertEqual(
+            [item["candidate_id"] for item in preview["items"]],  # type: ignore[index]
+            ["doc-1-page-1", "doc-2-page-9"],
+        )
+
+    def test_same_text_from_different_pages_is_preserved(self) -> None:
+        preview, _audit = _build([
+            _source_candidate(
+                "doc-1-page-1",
+                doc_id="doc-1",
+                file_id="file-1",
+                page_no=1,
+                text="同一文档不同页面的相同原文。",
+            ),
+            _source_candidate(
+                "doc-1-page-2",
+                doc_id="doc-1",
+                file_id="file-1",
+                page_no=2,
+                text="同一文档不同页面的相同原文。",
+            ),
+        ])
+
+        self.assertEqual(
+            [item["page_no"] for item in preview["items"]],  # type: ignore[index]
+            [1, 2],
+        )
+
+    def test_same_text_from_the_same_source_identity_is_deduplicated(self) -> None:
+        preview, _audit = _build([
+            _source_candidate(
+                "same-source-1",
+                doc_id="doc-1",
+                file_id="file-1",
+                page_no=1,
+                text="同一来源的相同原文。",
+            ),
+            _source_candidate(
+                "same-source-2",
+                doc_id="doc-1",
+                file_id="file-1",
+                page_no=1,
+                text="同一来源的相同原文。",
+            ),
+        ])
+
+        self.assertEqual(
+            [item["candidate_id"] for item in preview["items"]],  # type: ignore[index]
+            ["same-source-1"],
+        )
+
+    def test_distinct_sources_with_same_text_still_obey_item_limit(self) -> None:
+        preview, _audit = _build([
+            _source_candidate(
+                f"source-{index}",
+                doc_id=f"doc-{index}",
+                file_id=f"file-{index}",
+                page_no=index,
+                text="四个来源中的相同原文。",
+            )
+            for index in range(1, 5)
+        ])
+
+        self.assertEqual(
+            [item["candidate_id"] for item in preview["items"]],  # type: ignore[index]
+            ["source-1", "source-2", "source-3"],
+        )
+
     def test_approved_or_empty_candidate_is_excluded(self) -> None:
         preview, _audit = _build([
             _candidate("approved", evidence_tier="approved_knowledge"),
@@ -263,34 +410,27 @@ class DocumentRelatedEvidenceServiceTests(unittest.TestCase):
         self.assertEqual(preview["status"], "none")
 
     def test_attachment_changes_only_preview_and_non_content_audit(self) -> None:
-        result = {
-            "answer_status": "not_found_in_document",
-            "answerability": "none",
-            "answer_text": "",
-            "citations": [{"source": "unchanged"}],
-            "selected_candidates": [{"candidate_id": "selected-unchanged"}],
-            "retrieval_meta": {"existing": True},
-        }
+        result = _public_v2_answer()
+        result["citations"] = [{"source": "unchanged"}]
+        result["selected_candidates"] = [{"candidate_id": "selected-unchanged"}]
         original = copy.deepcopy(result)
-        settings = SimpleNamespace(
-            document_rag_related_evidence_preview_enabled=True,
-            document_rag_related_evidence_preview_max_items=3,
-            document_rag_related_evidence_preview_max_chars=600,
-        )
+        runtime_context = {
+            "resolved_claim_count": 0,
+            "winning_candidates": [_candidate()],
+        }
+        original_runtime_context = copy.deepcopy(runtime_context)
         with patch(
             "app.services.document_grounded_chat_service.get_settings",
-            return_value=settings,
+            return_value=_preview_settings(True),
         ), patch("app.llm.client.get_llm_client") as llm:
-            attached = _attach_related_evidence_preview(
+            attached = _attach_related_evidence_preview_to_public_answer(
                 result,
                 final_route="prose_rag",
-                runtime_context={
-                    "resolved_claim_count": 0,
-                    "winning_candidates": [_candidate()],
-                },
+                runtime_context=runtime_context,
             )
 
         self.assertEqual(result, original)
+        self.assertEqual(runtime_context, original_runtime_context)
         for field in (
             "answer_status",
             "answerability",
@@ -303,6 +443,86 @@ class DocumentRelatedEvidenceServiceTests(unittest.TestCase):
         self.assertTrue(attached["retrieval_meta"]["existing"])
         self.assertNotIn("exact_excerpt", repr(attached["retrieval_meta"]))
         llm.assert_not_called()
+
+    def test_disabled_or_missing_runtime_context_is_byte_transparent(self) -> None:
+        answer = _public_v2_answer()
+        original = copy.deepcopy(answer)
+        runtime_context = {
+            "resolved_claim_count": 0,
+            "winning_candidates": [_candidate()],
+        }
+
+        with patch(
+            "app.services.document_grounded_chat_service.get_settings",
+            return_value=_preview_settings(False),
+        ):
+            disabled = _attach_related_evidence_preview_to_public_answer(
+                answer,
+                final_route="prose_rag",
+                runtime_context=runtime_context,
+            )
+        with patch(
+            "app.services.document_grounded_chat_service.get_settings",
+            return_value=_preview_settings(True),
+        ):
+            missing_context = _attach_related_evidence_preview_to_public_answer(
+                answer,
+                final_route="prose_rag",
+                runtime_context=None,
+            )
+
+        self.assertIs(disabled, answer)
+        self.assertIs(missing_context, answer)
+        self.assertEqual(answer, original)
+        self.assertEqual(_v2_answer_byte_size(disabled), _v2_answer_byte_size(original))
+        self.assertNotIn("related_evidence", disabled)
+        self.assertNotIn("related_evidence_preview", disabled["retrieval_meta"])
+
+    def test_v2_overlay_accepts_exact_limit_and_drops_preview_one_byte_over(self) -> None:
+        runtime_context = {
+            "resolved_claim_count": 0,
+            "winning_candidates": [_candidate()],
+        }
+        base = _public_v2_answer()
+        with patch(
+            "app.services.document_grounded_chat_service.get_settings",
+            return_value=_preview_settings(True),
+        ):
+            small = _attach_related_evidence_preview_to_public_answer(
+                base,
+                final_route="prose_rag",
+                runtime_context=runtime_context,
+            )
+        remaining = V2_ANSWER_MAX_BYTES - _v2_answer_byte_size(small)
+        self.assertGreater(remaining, 1)
+
+        exact = _public_v2_answer()
+        exact["retrieval_meta"]["padding"] = "x" * remaining  # type: ignore[index]
+        over = _public_v2_answer()
+        over["retrieval_meta"]["padding"] = "x" * (remaining + 1)  # type: ignore[index]
+        over_original = copy.deepcopy(over)
+        with patch(
+            "app.services.document_grounded_chat_service.get_settings",
+            return_value=_preview_settings(True),
+        ):
+            exact_output = _attach_related_evidence_preview_to_public_answer(
+                exact,
+                final_route="prose_rag",
+                runtime_context=runtime_context,
+            )
+            over_output = _attach_related_evidence_preview_to_public_answer(
+                over,
+                final_route="prose_rag",
+                runtime_context=runtime_context,
+            )
+
+        self.assertEqual(_v2_answer_byte_size(exact_output), V2_ANSWER_MAX_BYTES)
+        self.assertIn("related_evidence", exact_output)
+        self.assertIs(over_output, over)
+        self.assertEqual(over_output, over_original)
+        self.assertNotIn("related_evidence", over_output)
+        self.assertNotIn("related_evidence_preview", over_output["retrieval_meta"])
+        self.assertNotEqual(over_output.get("answer_status"), "evidence_validation_failed")
 
 
 if __name__ == "__main__":
