@@ -10,14 +10,13 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.core.config import get_settings
-from app.core.database import get_conn, loads_json
+from app.core.database import fetch_one, get_conn, loads_json
 from app.llm.prompt_loader import load_prompt
 from app.llm.registry_runtime import (
     ChatCompletionTarget,
     LLMProviderResponseError,
     post_chat_completion_to_target,
 )
-from app.services.agent_model_qualification import latest_qualification_row
 from app.services.llm_registry_service import (
     ProviderNotConfigured,
     qualification_model_configuration_matches,
@@ -125,18 +124,58 @@ def _profile_from_row(row: dict[str, Any] | None) -> AnswerabilityRuntimeProfile
         return None
 
 
+def latest_passing_answerability_qualification_row(
+    conn: Any,
+    resolved: Any,
+    *,
+    fetcher=fetch_one,
+) -> dict[str, Any] | None:
+    """Return the newest passing profile for the exact configured route.
+
+    This query is intentionally role-local.  Other Agent qualification suites
+    retain their existing newest-record semantics, while a failed
+    document-RAG run remains auditable without revoking an older passing
+    profile for the same immutable configuration.
+    """
+
+    return fetcher(
+        conn,
+        """
+        SELECT passed, case_results, config_version, created_at
+        FROM llm_capability_health
+        WHERE gate_phase = 'manual'
+          AND passed = TRUE
+          AND provider_id = %s
+          AND model_id = %s
+          AND config_version = %s
+          AND case_results @> %s::jsonb
+        ORDER BY created_at DESC
+        LIMIT 1
+        """,
+        (
+            str(resolved.provider_id or ""),
+            str(resolved.model_id or ""),
+            int(resolved.config_version or 0),
+            json.dumps(
+                [
+                    {
+                        "suite": ANSWERABILITY_QUALIFICATION_SUITE,
+                        "case": ANSWERABILITY_PROFILE_CASE,
+                        "passed": True,
+                    }
+                ]
+            ),
+        ),
+    )
+
+
 def resolve_qualified_answerability_profile(conn: Any) -> tuple[Any, AnswerabilityRuntimeProfile]:
     resolved = resolve_provider_for_exact_task_route(
         conn,
         task_name=ANSWERABILITY_TASK,
         capability="chat",
     )
-    row = latest_qualification_row(
-        conn,
-        resolved,
-        suite=ANSWERABILITY_QUALIFICATION_SUITE,
-        gate_phase="manual",
-    )
+    row = latest_passing_answerability_qualification_row(conn, resolved)
     if not row or not qualification_model_configuration_matches(
         conn,
         provider_id=str(resolved.provider_id or ""),
@@ -301,12 +340,57 @@ def _retryable(exc: Exception) -> bool:
         (
             httpx.TimeoutException,
             httpx.RequestError,
-            json.JSONDecodeError,
-            ValidationError,
-            TypeError,
-            ValueError,
         ),
     )
+
+
+def _response_diagnostics(data: dict[str, Any] | None) -> dict[str, Any]:
+    if not isinstance(data, dict):
+        return {
+            "http_status": None,
+            "finish_reason": None,
+            "prompt_tokens": None,
+            "completion_tokens": None,
+            "actual_model": None,
+            "response_content_state": "unavailable",
+        }
+    choices = data.get("choices")
+    first = choices[0] if isinstance(choices, list) and choices else None
+    message = first.get("message") if isinstance(first, dict) else None
+    content = message.get("content") if isinstance(message, dict) else None
+    usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
+    return {
+        "http_status": 200,
+        "finish_reason": (
+            str(first.get("finish_reason") or "").strip() or None
+            if isinstance(first, dict)
+            else None
+        ),
+        "prompt_tokens": usage.get("prompt_tokens"),
+        "completion_tokens": usage.get("completion_tokens"),
+        "actual_model": data.get("model"),
+        "response_content_state": (
+            "non_string"
+            if content is not None and not isinstance(content, str)
+            else "empty"
+            if not str(content or "")
+            else "present"
+        ),
+    }
+
+
+def _failure_http_status(exc: Exception) -> int | None:
+    if isinstance(exc, httpx.HTTPStatusError):
+        return int(exc.response.status_code)
+    if isinstance(exc, LLMProviderResponseError):
+        value = getattr(exc, "status_code", None)
+        if value is None:
+            value = getattr(exc, "provider_status_code", None)
+        try:
+            return int(value) if value is not None else None
+        except (TypeError, ValueError):
+            return None
+    return None
 
 
 @dataclass
@@ -386,6 +470,7 @@ class AnswerabilityRuntimeSession:
                 break
             self.http_call_count += 1
             started = time.monotonic()
+            data: dict[str, Any] | None = None
             try:
                 target = _target_for_resolved(
                     self.resolved,
@@ -413,7 +498,7 @@ class AnswerabilityRuntimeSession:
                 )
                 parsed = self.output_model.model_validate(raw).model_dump()
                 elapsed_ms = round((time.monotonic() - started) * 1000, 1)
-                usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
+                diagnostics = _response_diagnostics(data)
                 self.attempts.append(
                     {
                         "stage": stage,
@@ -424,10 +509,8 @@ class AnswerabilityRuntimeSession:
                         "schema_success": True,
                         "timeout_seconds": round(call_timeout, 3),
                         "elapsed_ms": elapsed_ms,
+                        **diagnostics,
                         "finish_reason": finish_reason,
-                        "prompt_tokens": usage.get("prompt_tokens"),
-                        "completion_tokens": usage.get("completion_tokens"),
-                        "actual_model": data.get("model"),
                     }
                 )
                 return parsed, self.telemetry(snapshot=snapshot)
@@ -435,6 +518,7 @@ class AnswerabilityRuntimeSession:
                 last_error = exc
                 kind = _failure_kind(exc)
                 elapsed_ms = round((time.monotonic() - started) * 1000, 1)
+                diagnostics = _response_diagnostics(data)
                 self.attempts.append(
                     {
                         "stage": stage,
@@ -445,13 +529,21 @@ class AnswerabilityRuntimeSession:
                         "schema_success": False if kind == "schema" else None,
                         "timeout_seconds": round(call_timeout, 3),
                         "elapsed_ms": elapsed_ms,
-                        "finish_reason": None,
-                        "prompt_tokens": None,
-                        "completion_tokens": None,
-                        "actual_model": None,
+                        **diagnostics,
+                        "http_status": diagnostics["http_status"]
+                        or _failure_http_status(exc),
                     }
                 )
                 if attempt_index + 1 >= max_attempts or not _retryable(exc):
+                    break
+                consumed_fraction = 1.0 - (
+                    self.remaining_seconds()
+                    / float(self.profile.total_budget_seconds)
+                )
+                if consumed_fraction >= 0.8:
+                    self.attempts[-1]["retry_suppressed_reason"] = (
+                        "first_attempt_consumed_80_percent_budget"
+                    )
                     break
                 self.interface_retries_used += 1
         telemetry = self.telemetry(snapshot=snapshot)

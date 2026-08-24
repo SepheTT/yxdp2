@@ -18,6 +18,7 @@ from app.services.document_rag_answerability_runtime import (
     AnswerabilityRuntimeSession,
     DocumentRagAnswerabilityUnavailable,
     build_answerability_snapshot,
+    latest_passing_answerability_qualification_row,
     resolve_qualified_answerability_profile,
 )
 
@@ -180,6 +181,124 @@ class DocumentRagAnswerabilityRuntimeTests(unittest.TestCase):
         self.assertEqual(meta["structured_retry_count"], 1)
         self.assertEqual(meta["answerability_call_count"], 2)
 
+    def test_schema_failure_is_not_retried(self) -> None:
+        invalid = _response()
+        invalid["choices"][0]["message"]["content"] = "{"
+        with patch(
+            "app.services.document_rag_answerability_runtime.post_chat_completion_to_target",
+            return_value=invalid,
+        ) as post, self.assertRaises(DocumentRagAnswerabilityUnavailable) as raised:
+            self._session().call_snapshot(_snapshot(), stage="initial")
+
+        self.assertEqual(post.call_count, 1)
+        self.assertEqual(raised.exception.telemetry["failure_kind"], "schema")
+        self.assertEqual(
+            raised.exception.telemetry["answerability_attempts"][0][
+                "response_content_state"
+            ],
+            "present",
+        )
+
+    def test_host_validation_failure_does_not_retry(self) -> None:
+        invalid_support = {
+            "question_targets": ["正文"],
+            "retrieval_focus_terms": [],
+            "disposition_hint": "none",
+            "clarifying_question": "",
+            "resolved_claims": [
+                {
+                    "text": "结论",
+                    "question_span": "正文",
+                    "target_text": "正文",
+                    "supports": [
+                        {
+                            "candidate_id": "unknown",
+                            "exact_quote": "外部文字",
+                            "evidence_subject": "正文",
+                            "target_relation": "same_target",
+                        }
+                    ],
+                }
+            ],
+            "unresolved_claims": [],
+        }
+        with patch(
+            "app.services.document_rag_answerability_runtime.post_chat_completion_to_target",
+            return_value=_response(invalid_support),
+        ) as post:
+            _result, meta = assess_answerability(
+                question="正文说明了什么？",
+                candidates=[
+                    {
+                        "candidate_id": "candidate-1",
+                        "evidence_tier": "source_document",
+                        "text": "正文内容。",
+                    }
+                ],
+                runtime_session=self._session(),
+            )
+
+        self.assertEqual(post.call_count, 1)
+        self.assertFalse(meta["host_validation_success"])
+
+    def test_retry_uses_remaining_shared_budget(self) -> None:
+        session = self._session()
+        timeouts: list[float] = []
+
+        def post(_target, **kwargs):
+            timeouts.append(float(kwargs["timeout"]))
+            if len(timeouts) == 1:
+                session.deadline_monotonic = time.monotonic() + 10
+                raise httpx.ReadTimeout("slow")
+            return _response()
+
+        with patch(
+            "app.services.document_rag_answerability_runtime.post_chat_completion_to_target",
+            side_effect=post,
+        ):
+            session.call_snapshot(_snapshot(), stage="initial")
+
+        self.assertEqual(len(timeouts), 2)
+        self.assertLess(timeouts[1], timeouts[0])
+        self.assertLessEqual(timeouts[1], 10)
+
+    def test_first_attempt_using_80_percent_budget_suppresses_retry(self) -> None:
+        session = self._session()
+
+        def post(_target, **_kwargs):
+            session.deadline_monotonic = time.monotonic() + 5
+            raise httpx.ReadTimeout("slow")
+
+        with patch(
+            "app.services.document_rag_answerability_runtime.post_chat_completion_to_target",
+            side_effect=post,
+        ) as mocked, self.assertRaises(DocumentRagAnswerabilityUnavailable) as raised:
+            session.call_snapshot(_snapshot(), stage="initial")
+
+        self.assertEqual(mocked.call_count, 1)
+        self.assertEqual(
+            raised.exception.telemetry["answerability_attempts"][0][
+                "retry_suppressed_reason"
+            ],
+            "first_attempt_consumed_80_percent_budget",
+        )
+
+    def test_retryable_5xx_is_retried_once(self) -> None:
+        request = httpx.Request("POST", "https://model.example/v1/chat")
+        response = httpx.Response(503, request=request)
+        failure = httpx.HTTPStatusError(
+            "unavailable",
+            request=request,
+            response=response,
+        )
+        with patch(
+            "app.services.document_rag_answerability_runtime.post_chat_completion_to_target",
+            side_effect=[failure, _response()],
+        ) as post:
+            self._session().call_snapshot(_snapshot(), stage="initial")
+
+        self.assertEqual(post.call_count, 2)
+
     def test_semantic_none_is_not_retried(self) -> None:
         with patch(
             "app.services.document_rag_answerability_runtime.post_chat_completion_to_target",
@@ -262,7 +381,7 @@ class DocumentRagAnswerabilityRuntimeTests(unittest.TestCase):
             "app.services.document_rag_answerability_runtime.resolve_provider_for_exact_task_route",
             return_value=_resolved(),
         ), patch(
-            "app.services.document_rag_answerability_runtime.latest_qualification_row",
+            "app.services.document_rag_answerability_runtime.latest_passing_answerability_qualification_row",
             return_value=row,
         ), patch(
             "app.services.document_rag_answerability_runtime.qualification_model_configuration_matches",
@@ -278,7 +397,7 @@ class DocumentRagAnswerabilityRuntimeTests(unittest.TestCase):
             "app.services.document_rag_answerability_runtime.resolve_provider_for_exact_task_route",
             return_value=_resolved(),
         ), patch(
-            "app.services.document_rag_answerability_runtime.latest_qualification_row",
+            "app.services.document_rag_answerability_runtime.latest_passing_answerability_qualification_row",
             return_value={"passed": True, "config_version": 6, "case_results": []},
         ), patch(
             "app.services.document_rag_answerability_runtime.qualification_model_configuration_matches",
@@ -286,6 +405,27 @@ class DocumentRagAnswerabilityRuntimeTests(unittest.TestCase):
         ):
             with self.assertRaisesRegex(Exception, "profile_unqualified"):
                 resolve_qualified_answerability_profile(object())
+
+    def test_passing_profile_query_ignores_later_failed_rows(self) -> None:
+        captured: dict[str, object] = {}
+
+        def fetcher(_conn, query, params):
+            captured["query"] = query
+            captured["params"] = params
+            return {"passed": True, "config_version": 7, "case_results": []}
+
+        row = latest_passing_answerability_qualification_row(
+            object(),
+            _resolved(),
+            fetcher=fetcher,
+        )
+
+        self.assertTrue(row["passed"])
+        query = str(captured["query"])
+        self.assertIn("passed = TRUE", query)
+        self.assertIn("config_version = %s", query)
+        self.assertIn("ORDER BY created_at DESC", query)
+        self.assertEqual(captured["params"][2], 7)
 
 
 if __name__ == "__main__":

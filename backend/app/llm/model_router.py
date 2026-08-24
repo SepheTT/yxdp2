@@ -15,6 +15,10 @@ _DEFAULT_TASK_MODELS: dict[str, str] = {
     "run_reasoning_units": "deepseek-v4-flash",
     "strategy_review": "deepseek-v4-flash",
     "evidence_verifier": "deepseek-v4-flash",
+    # Compatibility rail for DOCUMENT_RAG_ANSWERABILITY_RUNTIME_MODE=legacy.
+    # The qualified runtime never reads this map; it resolves an exact Registry
+    # route plus an explicitly passed qualification profile instead.
+    "document_rag_answerability": "qwen3.6-27b",
 }
 
 

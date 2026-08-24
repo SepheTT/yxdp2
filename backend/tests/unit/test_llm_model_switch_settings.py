@@ -12,11 +12,14 @@ if str(_BACKEND_DIR) not in sys.path:
 
 
 class TestLlmModelSwitchSettings(unittest.TestCase):
-    def test_document_answer_task_has_no_model_name_default(self):
+    def test_document_answer_legacy_rail_keeps_mainline_model_default(self):
         from app.llm.client import _task_max_tokens
         from app.llm.model_router import default_task_model_map
 
-        self.assertNotIn("document_rag_answerability", default_task_model_map())
+        self.assertEqual(
+            default_task_model_map()["document_rag_answerability"],
+            "qwen3.6-27b",
+        )
         self.assertEqual(_task_max_tokens("document_rag_answerability", 2000), 1800)
         self.assertEqual(_task_max_tokens("document_model_general_answer", 2000), 900)
 
