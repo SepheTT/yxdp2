@@ -84,6 +84,41 @@ def _response(raw: dict | None = None) -> dict:
     }
 
 
+def _raw_support(
+    *,
+    question_target: str = "正文",
+    candidate_id: str = "candidate-1",
+    exact_quote: str = "正文内容。",
+    evidence_subject: str = "正文",
+    target_relation: str = "same_target",
+    extra_supports: list[dict] | None = None,
+) -> dict:
+    supports = [
+        {
+            "candidate_id": candidate_id,
+            "exact_quote": exact_quote,
+            "evidence_subject": evidence_subject,
+            "target_relation": target_relation,
+        }
+    ]
+    supports.extend(extra_supports or [])
+    return {
+        "question_targets": [question_target],
+        "retrieval_focus_terms": [],
+        "disposition_hint": "none",
+        "clarifying_question": "",
+        "resolved_claims": [
+            {
+                "text": "结论",
+                "question_span": question_target,
+                "target_text": question_target,
+                "supports": supports,
+            }
+        ],
+        "unresolved_claims": [],
+    }
+
+
 def _snapshot() -> dict:
     return build_answerability_snapshot(
         question="正文说明了什么？",
@@ -200,33 +235,11 @@ class DocumentRagAnswerabilityRuntimeTests(unittest.TestCase):
         )
 
     def test_host_validation_failure_does_not_retry(self) -> None:
-        invalid_support = {
-            "question_targets": ["正文"],
-            "retrieval_focus_terms": [],
-            "disposition_hint": "none",
-            "clarifying_question": "",
-            "resolved_claims": [
-                {
-                    "text": "结论",
-                    "question_span": "正文",
-                    "target_text": "正文",
-                    "supports": [
-                        {
-                            "candidate_id": "unknown",
-                            "exact_quote": "外部文字",
-                            "evidence_subject": "正文",
-                            "target_relation": "same_target",
-                        }
-                    ],
-                }
-            ],
-            "unresolved_claims": [],
-        }
         with patch(
             "app.services.document_rag_answerability_runtime.post_chat_completion_to_target",
-            return_value=_response(invalid_support),
-        ) as post:
-            _result, meta = assess_answerability(
+            return_value=_response(_raw_support(candidate_id="unknown")),
+        ) as post, self.assertRaises(DocumentRagAnswerabilityUnavailable) as raised:
+            assess_answerability(
                 question="正文说明了什么？",
                 candidates=[
                     {
@@ -239,7 +252,90 @@ class DocumentRagAnswerabilityRuntimeTests(unittest.TestCase):
             )
 
         self.assertEqual(post.call_count, 1)
-        self.assertFalse(meta["host_validation_success"])
+        self.assertEqual(raised.exception.code, "answerability_host_validation_failed")
+        self.assertEqual(raised.exception.telemetry["failure_kind"], "host_validation")
+        self.assertTrue(raised.exception.telemetry["schema_success"])
+        self.assertFalse(raised.exception.telemetry["host_validation_success"])
+        self.assertEqual(raised.exception.telemetry["structured_retry_count"], 0)
+        self.assertIn(
+            "candidate_unknown_or_not_visible",
+            raised.exception.telemetry["host_validation_rejection_codes"],
+        )
+
+    def test_each_host_validation_rejection_fails_the_whole_qualified_result(self) -> None:
+        cases = [
+            (
+                "quote_not_found",
+                "正文说明了什么？",
+                "正文内容。",
+                _raw_support(exact_quote="不存在的引文"),
+                "quote_not_found",
+            ),
+            (
+                "subject_not_in_quote",
+                "正文说明了什么？",
+                "正文内容。",
+                _raw_support(evidence_subject="别名"),
+                "subject_not_in_quote",
+            ),
+            (
+                "subject_identity_mismatch",
+                "另一对象说明了什么？",
+                "正文内容。",
+                _raw_support(question_target="另一对象", evidence_subject="正文"),
+                "subject_identity_mismatch",
+            ),
+            (
+                "compound_subject_mismatch",
+                "药物A是什么？",
+                "药物A/药物B联合。",
+                _raw_support(
+                    question_target="药物A",
+                    exact_quote="药物A/药物B联合。",
+                    evidence_subject="药物A",
+                ),
+                "compound_subject_mismatch",
+            ),
+            (
+                "mixed_valid_invalid",
+                "正文说明了什么？",
+                "正文内容。",
+                _raw_support(
+                    extra_supports=[
+                        {
+                            "candidate_id": "unknown",
+                            "exact_quote": "正文内容。",
+                            "evidence_subject": "正文",
+                            "target_relation": "same_target",
+                        }
+                    ]
+                ),
+                "candidate_unknown_or_not_visible",
+            ),
+        ]
+        for name, question, candidate_text, raw, expected_code in cases:
+            with self.subTest(name=name), patch(
+                "app.services.document_rag_answerability_runtime.post_chat_completion_to_target",
+                return_value=_response(raw),
+            ) as post, self.assertRaises(DocumentRagAnswerabilityUnavailable) as raised:
+                assess_answerability(
+                    question=question,
+                    candidates=[
+                        {
+                            "candidate_id": "candidate-1",
+                            "evidence_tier": "source_document",
+                            "text": candidate_text,
+                        }
+                    ],
+                    runtime_session=self._session(),
+                )
+
+            self.assertEqual(post.call_count, 1)
+            self.assertIn(
+                expected_code,
+                raised.exception.telemetry["host_validation_rejection_codes"],
+            )
+            self.assertEqual(raised.exception.telemetry["structured_retry_count"], 0)
 
     def test_retry_uses_remaining_shared_budget(self) -> None:
         session = self._session()

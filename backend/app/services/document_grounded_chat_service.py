@@ -1306,6 +1306,7 @@ def _attach_related_evidence_preview_to_public_answer(
     if (
         not settings.document_rag_related_evidence_preview_enabled
         or runtime_context is None
+        or runtime_context.get("skip_preview") is True
     ):
         return answer
 
@@ -1332,6 +1333,56 @@ def _attach_related_evidence_preview_to_public_answer(
         "related_evidence": related_evidence,
         "retrieval_meta": retrieval_meta,
     }
+    if (
+        str(answer.get("contract_version") or "") == V2_CONTRACT_VERSION
+        and _v2_answer_byte_size(tentative_answer) > V2_ANSWER_MAX_BYTES
+    ):
+        return answer
+    return tentative_answer
+
+
+def _attach_answerability_runtime_telemetry_to_public_answer(
+    answer: dict[str, Any],
+    *,
+    runtime_context: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """Attach discardable Phase 1 telemetry after all formal projections."""
+
+    if runtime_context is None or runtime_context.get("mode") in {None, "legacy"}:
+        return answer
+    retrieval_meta = (
+        dict(answer.get("retrieval_meta") or {})
+        if isinstance(answer.get("retrieval_meta"), dict)
+        else {}
+    )
+    public_fields = {
+        "mode",
+        "profile_status",
+        "fallback_reason",
+        "transport",
+        "profile_version",
+        "schema_success",
+        "host_validation_success",
+        "host_validation_rejection_codes",
+        "failure_kind",
+        "call_count",
+        "retry_count",
+        "elapsed_ms",
+        "retry_elapsed_ms",
+        "embedding_elapsed_ms",
+        "retrieval_elapsed_ms",
+        "total_pipeline_elapsed_ms",
+        "snapshot_hash",
+        "candidate_snapshot_hash",
+        "requested_model",
+        "attempts",
+    }
+    retrieval_meta["answerability_runtime"] = {
+        key: value
+        for key, value in runtime_context.items()
+        if key in public_fields
+    }
+    tentative_answer = {**answer, "retrieval_meta": retrieval_meta}
     if (
         str(answer.get("contract_version") or "") == V2_CONTRACT_VERSION
         and _v2_answer_byte_size(tentative_answer) > V2_ANSWER_MAX_BYTES
@@ -1746,6 +1797,7 @@ def build_document_grounded_answer(
     related_evidence_context: dict[str, Any] | None = (
         {} if preview_settings.document_rag_related_evidence_preview_enabled else None
     )
+    answerability_runtime_context: dict[str, Any] = {}
     result = run_dual_layer_rag(
         conn,
         question=question,
@@ -1762,6 +1814,7 @@ def build_document_grounded_answer(
             if related_evidence_context is not None
             else {}
         ),
+        answerability_runtime_context=answerability_runtime_context,
     )
     # Parsed table/figure text is intentionally excluded from prose RAG so it
     # cannot be rewritten as an unsupported structural claim.  If prose RAG
@@ -1830,10 +1883,14 @@ def build_document_grounded_answer(
         ),
         final_route="prose_rag",
     )
-    return _attach_related_evidence_preview_to_public_answer(
+    public_answer = _attach_related_evidence_preview_to_public_answer(
         public_answer,
         final_route="prose_rag",
         runtime_context=related_evidence_context,
+    )
+    return _attach_answerability_runtime_telemetry_to_public_answer(
+        public_answer,
+        runtime_context=answerability_runtime_context,
     )
 
 
@@ -1939,6 +1996,7 @@ def build_multi_document_grounded_answer(
     related_evidence_context: dict[str, Any] | None = (
         {} if preview_settings.document_rag_related_evidence_preview_enabled else None
     )
+    answerability_runtime_context: dict[str, Any] = {}
     result = run_dual_layer_rag(
         conn,
         question=question,
@@ -1957,6 +2015,7 @@ def build_multi_document_grounded_answer(
             if related_evidence_context is not None
             else {}
         ),
+        answerability_runtime_context=answerability_runtime_context,
     )
     public_answer = fail_closed_if_prose_used_structure(
         _format_dual_layer_answer(
@@ -1967,10 +2026,14 @@ def build_multi_document_grounded_answer(
             ],
         )
     )
-    return _attach_related_evidence_preview_to_public_answer(
+    public_answer = _attach_related_evidence_preview_to_public_answer(
         public_answer,
         final_route="prose_rag",
         runtime_context=related_evidence_context,
+    )
+    return _attach_answerability_runtime_telemetry_to_public_answer(
+        public_answer,
+        runtime_context=answerability_runtime_context,
     )
 
 

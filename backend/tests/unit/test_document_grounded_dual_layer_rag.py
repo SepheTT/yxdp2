@@ -665,6 +665,7 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
             "embedding_elapsed_ms": 2.0,
             "total_retrieval_elapsed_ms": 4.0,
         }
+        runtime_context: dict = {}
         with patch(
             "app.services.document_dual_layer_rag_service.get_settings",
             return_value=SimpleNamespace(
@@ -688,12 +689,14 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
                 question="候选正文是什么？",
                 scope={"ordinary_kb_doc_ids": ["doc-1"]},
                 authorization_context=AUTH,
+                answerability_runtime_context=runtime_context,
             )
 
         self.assertEqual(result["answer_status"], "generation_error")
         self.assertEqual(result["decision_status"], "model_error")
         self.assertEqual(result["answerability"], "none")
-        self.assertEqual(result["retrieval_meta"]["answerability_failure_kind"], "model_route")
+        self.assertEqual(runtime_context["failure_kind"], "model_route")
+        self.assertNotIn("answerability_failure_kind", result["retrieval_meta"])
 
     def test_embedding_failure_without_lexical_candidates_returns_retrieval_error(self) -> None:
         retrieval_meta = {
@@ -704,6 +707,7 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
             "embedding_elapsed_ms": 3000.0,
             "total_retrieval_elapsed_ms": 3001.0,
         }
+        runtime_context: dict = {}
         with patch(
             "app.services.document_dual_layer_rag_service.get_settings",
             return_value=SimpleNamespace(
@@ -723,12 +727,14 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
                 question="问题",
                 scope={"ordinary_kb_doc_ids": ["doc-1"]},
                 authorization_context=AUTH,
+                answerability_runtime_context=runtime_context,
             )
 
         open_runtime.assert_not_called()
         self.assertEqual(result["answer_status"], "retrieval_error")
         self.assertEqual(result["decision_status"], "retrieval_error")
         self.assertNotEqual(result["answer_status"], "not_found_in_document")
+        self.assertEqual(runtime_context["failure_kind"], "embedding_timeout")
 
     def test_default_legacy_mode_keeps_mainline_transport_and_retrieval(self) -> None:
         candidate = {
@@ -754,6 +760,7 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
                 {"llm_mode": "remote"},
             )
 
+        runtime_context: dict = {}
         with patch(
             "app.services.document_dual_layer_rag_service.get_settings",
             return_value=SimpleNamespace(
@@ -771,19 +778,16 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
                 scope={"ordinary_kb_doc_ids": ["doc-1"]},
                 answerability_call=none_call,
                 authorization_context=AUTH,
+                answerability_runtime_context=runtime_context,
             )
 
         resolve_profile.assert_not_called()
         self.assertFalse(retrieve.call_args.kwargs["prepare_query_embedding"])
         self.assertEqual(result["answer_status"], "not_found_in_document")
-        self.assertEqual(
-            result["retrieval_meta"]["answerability_runtime_mode"],
-            "legacy",
-        )
-        self.assertEqual(
-            result["retrieval_meta"]["answerability_profile_status"],
-            "not_required",
-        )
+        self.assertEqual(runtime_context, {"mode": "legacy"})
+        self.assertNotIn("answerability_runtime_mode", result["retrieval_meta"])
+        self.assertNotIn("answerability_profile_status", result["retrieval_meta"])
+        self.assertNotIn("embedding_elapsed_ms", result["retrieval_meta"])
 
     def test_qualified_fallback_without_profile_uses_legacy(self) -> None:
         candidate = {
@@ -792,7 +796,10 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
             "text": "候选正文",
         }
 
-        def none_call(_context):
+        calls: list[dict] = []
+
+        def none_call(context):
+            calls.append(context)
             return (
                 {
                     "question_targets": [],
@@ -805,6 +812,7 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
                 {"llm_mode": "remote"},
             )
 
+        runtime_context: dict = {}
         with patch(
             "app.services.document_dual_layer_rag_service.get_settings",
             return_value=SimpleNamespace(
@@ -826,18 +834,20 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
                 scope={"ordinary_kb_doc_ids": ["doc-1"]},
                 answerability_call=none_call,
                 authorization_context=AUTH,
+                answerability_runtime_context=runtime_context,
             )
 
         self.assertFalse(retrieve.call_args.kwargs["prepare_query_embedding"])
+        self.assertEqual(len(calls), 1)
         self.assertEqual(result["answer_status"], "not_found_in_document")
+        self.assertEqual(runtime_context["mode"], "qualified_fallback")
+        self.assertEqual(runtime_context["profile_status"], "unavailable")
         self.assertEqual(
-            result["retrieval_meta"]["answerability_profile_status"],
-            "unavailable",
-        )
-        self.assertEqual(
-            result["retrieval_meta"]["answerability_fallback_reason"],
+            runtime_context["fallback_reason"],
             "qualified_profile_unavailable",
         )
+        self.assertNotIn("answerability_profile_status", result["retrieval_meta"])
+        self.assertNotIn("answerability_fallback_reason", result["retrieval_meta"])
 
     def test_qualified_fallback_with_passing_profile_uses_new_runtime(self) -> None:
         candidate = {
@@ -875,6 +885,7 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
                 }
 
         session = RuntimeSession()
+        runtime_context: dict = {}
         with patch(
             "app.services.document_dual_layer_rag_service.get_settings",
             return_value=SimpleNamespace(
@@ -898,21 +909,18 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
                 question="候选正文是什么？",
                 scope={"ordinary_kb_doc_ids": ["doc-1"]},
                 authorization_context=AUTH,
+                answerability_runtime_context=runtime_context,
             )
 
         self.assertTrue(retrieve.call_args.kwargs["prepare_query_embedding"])
         self.assertEqual(result["answer_status"], "not_found_in_document")
-        self.assertEqual(
-            result["retrieval_meta"]["answerability_profile_status"],
-            "qualified",
-        )
-        self.assertEqual(
-            result["retrieval_meta"]["answerability_transport"],
-            "native_json_schema",
-        )
+        self.assertEqual(runtime_context["profile_status"], "qualified")
+        self.assertEqual(runtime_context["transport"], "native_json_schema")
+        self.assertNotIn("answerability_transport", result["retrieval_meta"])
         self.assertEqual(session.assert_stage, "initial")
 
     def test_enforce_without_profile_returns_generation_error_before_retrieval(self) -> None:
+        runtime_context: dict = {}
         with patch(
             "app.services.document_dual_layer_rag_service.get_settings",
             return_value=SimpleNamespace(
@@ -929,15 +937,15 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
                 question="问题",
                 scope={"ordinary_kb_doc_ids": ["doc-1"]},
                 authorization_context=AUTH,
+                answerability_runtime_context=runtime_context,
             )
 
         retrieve.assert_not_called()
         self.assertEqual(result["answer_status"], "generation_error")
         self.assertEqual(result["answerability"], "none")
-        self.assertEqual(
-            result["retrieval_meta"]["answerability_runtime_mode"],
-            "enforce",
-        )
+        self.assertEqual(runtime_context["mode"], "enforce")
+        self.assertEqual(runtime_context["failure_kind"], "model_route")
+        self.assertNotIn("answerability_runtime_mode", result["retrieval_meta"])
 
     def test_legacy_mode_preserves_direct_evidence_receipt_and_preview_context(self) -> None:
         candidate = {
@@ -1005,6 +1013,156 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
         self.assertEqual(result["selected_candidates"], [candidate])
         self.assertIs(result["retrieval_meta"]["retrieval_receipt"], receipt)
         self.assertEqual(related["winning_candidates"], [candidate])
+
+    def test_qualified_host_validation_failure_fails_closed_before_rescue_or_preview(self) -> None:
+        candidate = {
+            "candidate_id": "candidate-1",
+            "evidence_tier": "source_document",
+            "text": "正文内容。",
+        }
+        related: dict = {}
+        runtime_context: dict = {}
+
+        class RuntimeSession:
+            def call_snapshot(self, _snapshot, *, stage):
+                self.stage = stage
+                return (
+                    {
+                        "question_targets": ["正文"],
+                        "retrieval_focus_terms": ["正文"],
+                        "disposition_hint": "none",
+                        "clarifying_question": "",
+                        "resolved_claims": [
+                            {
+                                "text": "结论",
+                                "question_span": "正文",
+                                "target_text": "正文",
+                                "supports": [
+                                    {
+                                        "candidate_id": "unknown",
+                                        "exact_quote": "正文内容。",
+                                        "evidence_subject": "正文",
+                                        "target_relation": "same_target",
+                                    }
+                                ],
+                            }
+                        ],
+                        "unresolved_claims": [],
+                    },
+                    {
+                        "llm_mode": "remote",
+                        "answerability_call_count": 1,
+                        "structured_retry_count": 0,
+                    },
+                )
+
+            def telemetry(self):
+                return {
+                    "llm_mode": "remote",
+                    "answerability_call_count": 1,
+                    "structured_retry_count": 0,
+                }
+
+        session = RuntimeSession()
+        with patch(
+            "app.services.document_dual_layer_rag_service.get_settings",
+            return_value=SimpleNamespace(
+                document_rag_answerability_runtime_mode="enforce"
+            ),
+        ), patch(
+            "app.services.document_dual_layer_rag_service.resolve_qualified_answerability_profile",
+            return_value=(object(), object()),
+        ), patch(
+            "app.services.document_dual_layer_rag_service.open_answerability_runtime_session",
+            return_value=session,
+        ), patch(
+            "app.services.document_dual_layer_rag_service.retrieve_dual_layer_candidates",
+            return_value=(
+                [candidate],
+                {"retrieval_mode": "lexical_only", "reranker_applied": False},
+            ),
+        ) as retrieve:
+            result = run_dual_layer_rag(
+                object(),
+                question="正文说明了什么？",
+                scope={"ordinary_kb_doc_ids": ["doc-1"]},
+                authorization_context=AUTH,
+                related_evidence_context=related,
+                answerability_runtime_context=runtime_context,
+            )
+
+        self.assertEqual(retrieve.call_count, 1)
+        self.assertEqual(session.stage, "initial")
+        self.assertEqual(result["answer_status"], "generation_error")
+        self.assertEqual(result["decision_status"], "model_error")
+        self.assertEqual(result["answerability"], "none")
+        self.assertEqual(result["selected_candidates"], [])
+        self.assertEqual(result["routing_trace"]["support_outcome"], "generation_error")
+        self.assertTrue(related["skip_preview"])
+        self.assertEqual(runtime_context["failure_kind"], "host_validation")
+        self.assertTrue(runtime_context["schema_success"])
+        self.assertFalse(runtime_context["host_validation_success"])
+        self.assertEqual(runtime_context["retry_count"], 0)
+
+    def test_legacy_host_validation_behavior_remains_base_compatible(self) -> None:
+        candidate = {
+            "candidate_id": "candidate-1",
+            "evidence_tier": "source_document",
+            "text": "正文内容。",
+        }
+        runtime_context: dict = {}
+        with patch(
+            "app.services.document_dual_layer_rag_service.get_settings",
+            return_value=SimpleNamespace(
+                document_rag_answerability_runtime_mode="legacy"
+            ),
+        ), patch(
+            "app.services.document_dual_layer_rag_service.retrieve_dual_layer_candidates",
+            return_value=(
+                [candidate],
+                {"retrieval_mode": "lexical_only", "reranker_applied": False},
+            ),
+        ):
+            result = run_dual_layer_rag(
+                object(),
+                question="正文说明了什么？",
+                scope={"ordinary_kb_doc_ids": ["doc-1"]},
+                answerability_call=lambda _context: (
+                    {
+                        "question_targets": ["正文"],
+                        "retrieval_focus_terms": [],
+                        "disposition_hint": "none",
+                        "clarifying_question": "",
+                        "resolved_claims": [
+                            {
+                                "text": "结论",
+                                "question_span": "正文",
+                                "target_text": "正文",
+                                "supports": [
+                                    {
+                                        "candidate_id": "unknown",
+                                        "exact_quote": "正文内容。",
+                                        "evidence_subject": "正文",
+                                        "target_relation": "same_target",
+                                    }
+                                ],
+                            }
+                        ],
+                        "unresolved_claims": [],
+                    },
+                    {"llm_mode": "remote"},
+                ),
+                authorization_context=AUTH,
+                answerability_runtime_context=runtime_context,
+            )
+
+        self.assertEqual(result["answer_status"], "not_found_in_document")
+        self.assertNotEqual(result["answer_status"], "generation_error")
+        self.assertIn(
+            "candidate_unknown_or_not_visible",
+            result["retrieval_meta"]["support_rejection_codes"],
+        )
+        self.assertEqual(runtime_context, {"mode": "legacy"})
 
     def test_answer_generation_does_not_retry_or_change_semantic_snapshot(self) -> None:
         contexts: list[dict] = []
