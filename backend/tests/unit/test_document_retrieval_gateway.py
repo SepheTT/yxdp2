@@ -18,6 +18,7 @@ from app.services.document_retrieval_gateway import (
     AuthorizationContext,
     DocumentRetrievalGatewayError,
     RequestedScope,
+    ResolvedRetrievalScope,
     fetch_evidence,
     resolve_retrieval_scope,
     search,
@@ -25,6 +26,8 @@ from app.services.document_retrieval_gateway import (
     _explicit_clause_references,
     _is_exact_clause_prefix,
     _expand_parent_contexts,
+    _evidence_text_hash,
+    _hydrate_search_unit_groups,
     _DeadlineBudget,
     _PostgresDeadlineConnection,
     _RetrievalDeadlineExceeded,
@@ -1880,6 +1883,263 @@ class GatewayScopeTests(unittest.TestCase):
         self.assertEqual(contexts[0]["included_child_ids"], ["child-1"])
         self.assertEqual(len(contexts), 1)
         self.assertEqual(omitted_parents, ["parent-2"])
+
+
+class SemanticSearchUnitGatewayTests(unittest.TestCase):
+    def _scope(self) -> ResolvedRetrievalScope:
+        from app.services import document_retrieval_gateway as gateway
+
+        canonical = CanonicalDocumentScope("doc-1", "parse-1", "projection-1")
+        version_scope = DocumentVersionScope(
+            canonical_pairs=(("doc-1", "parse-1"),),
+            canonical_scopes=(canonical,),
+        )
+        return ResolvedRetrievalScope(
+            authorization_scope_hash="sha256:scope",
+            authorization_kind="user_chat",
+            actor_user_id="user-1",
+            canonical_scopes=(canonical,),
+            approved_derived_scopes=(),
+            seed_scopes=(),
+            document_source_scopes=(),
+            denied_requested_ids=(),
+            denied_source_run_ids=(),
+            _version_scope=version_scope,
+            _display_metadata=(
+                gateway._DocumentDisplayMetadata("doc-1", "Document 1"),
+            ),
+            _seal=gateway._RESOLVED_SCOPE_SEAL,
+        )
+
+    def _unit_hit(self, **overrides) -> dict:
+        hit = {
+            "chunk_id": "search-unit-1",
+            "doc_id": "doc-1",
+            "run_id": "parse-1",
+            "projection_id": "projection-1",
+            "retrieval_tier": "semantic_search_unit",
+            "is_citable": False,
+            "source_ref": None,
+            "evidence_text": None,
+            "text": "聚合检索文本，绝不可引用。",
+            "search_text_hash": "sha256:unit-search",
+            "member_count": 2,
+            "retrieval_score": 0.91,
+        }
+        hit.update(overrides)
+        return hit
+
+    def _member_rows(self) -> list[dict]:
+        rows = []
+        for order, text in enumerate(("第一条原子证据。", "第二条原子证据。")):
+            evidence_hash = _evidence_text_hash(text)
+            rows.append(
+                {
+                    "membership_projection_id": "projection-1",
+                    "search_unit_id": "search-unit-1",
+                    "member_chunk_id": f"atom-{order + 1}",
+                    "member_order": order,
+                    "membership_role": "body",
+                    "member_evidence_text_hash": evidence_hash,
+                    "membership_write_token": "write-token-1",
+                    "unit_doc_id": "doc-1",
+                    "unit_run_id": "parse-1",
+                    "unit_projection_id": "projection-1",
+                    "unit_retrieval_tier": "semantic_search_unit",
+                    "unit_is_citable": False,
+                    "unit_source_ref": None,
+                    "unit_evidence_text": None,
+                    "unit_search_text_hash": "sha256:unit-search",
+                    "unit_kind": "section_bundle",
+                    "unit_page_start": 3,
+                    "unit_page_end": 4,
+                    "unit_member_count": 2,
+                    "unit_lifecycle_status": "active",
+                    "unit_is_searchable": True,
+                    "unit_write_token": "write-token-1",
+                    "chunk_id": f"atom-{order + 1}",
+                    "doc_id": "doc-1",
+                    "parse_run_id": "parse-1",
+                    "run_id": "parse-1",
+                    "projection_id": "projection-1",
+                    "retrieval_tier": "canonical",
+                    "doc_title": "stale title",
+                    "doc_version": "v1",
+                    "page_no": order + 3,
+                    "paragraph_id": f"block:block-{order + 1}:window:1",
+                    "file_id": "file-1",
+                    "evidence_text": text,
+                    "evidence_text_hash": evidence_hash,
+                    "structure_annotation_id": "annotation-1",
+                    "source_unit_id": f"block-{order + 1}",
+                    "semantic_parent_id": None,
+                    "child_order_in_parent": order,
+                    "window_index": 0,
+                    "window_count": 1,
+                    "section_path_json": ["3 机制"],
+                    "structure_source_kind": "block",
+                    "source_ref_json": {
+                        "unit_kind": "block",
+                        "block_id": f"block-{order + 1}",
+                        "page_no": order + 3,
+                    },
+                    "is_citable": True,
+                    "atom_write_token": "write-token-1",
+                }
+            )
+        return rows
+
+    def _search(self, hits: list[dict], rows: list[dict], *, budget: int = 4):
+        with patch(
+            "app.services.document_retrieval_gateway.resolve_retrieval_scope",
+            return_value=self._scope(),
+        ), patch(
+            "app.services.document_retrieval_gateway._explicit_clause_anchor_hits",
+            return_value=([], ()),
+        ), patch(
+            "app.services.document_retrieval_gateway.fetch_all",
+            return_value=rows,
+        ), patch(
+            "app.services.document_retrieval_gateway._expand_parent_contexts",
+            return_value=([], False, []),
+        ), patch(
+            "app.core.config.get_settings",
+            return_value=SimpleNamespace(feature_linearrag=False),
+        ), patch(
+            "app.retrieval.pg_qdrant_stack.search_kb_hybrid",
+            return_value=hits,
+        ):
+            return search(
+                object(),
+                query="抑酸机制是什么？",
+                authorization_context=AuthorizationContext(
+                    kind="user_chat", actor_user_id="user-1"
+                ),
+                requested_scope=RequestedScope(requested_doc_ids=("doc-1",)),
+                candidate_budget=budget,
+                context_token_budget=0,
+                query_vector=[0.1, 0.2],
+                query_embedding_status="remote_ok",
+            )
+
+    def test_search_unit_bypasses_direct_scope_path_and_hydrates_ordered_atoms(
+        self,
+    ) -> None:
+        from app.services import document_retrieval_gateway as gateway
+
+        direct_duplicate = {
+            **self._member_rows()[1],
+            "source_ref": self._member_rows()[1]["source_ref_json"],
+            "retrieval_score": 0.6,
+        }
+        with patch(
+            "app.services.document_retrieval_gateway._scope_for_hit",
+            wraps=gateway._scope_for_hit,
+        ) as scope_for_hit:
+            bundle = self._search(
+                [self._unit_hit(), direct_duplicate], self._member_rows()
+            )
+
+        self.assertEqual(
+            [candidate["chunk_id"] for candidate in bundle.candidates],
+            ["atom-1", "atom-2"],
+        )
+        self.assertTrue(
+            all(
+                call.args[0].get("retrieval_tier") == "canonical"
+                for call in scope_for_hit.call_args_list
+            )
+        )
+        self.assertTrue(
+            all(
+                candidate["retrieval_tier"] == "canonical"
+                and candidate["exact_evidence_scope"]["active_projection_id"]
+                == "projection-1"
+                for candidate in bundle.candidates
+            )
+        )
+        self.assertNotIn("search-unit-1", bundle.receipt["candidate_ids"])
+        serialized = json.dumps(bundle.as_dict(), ensure_ascii=False)
+        self.assertNotIn("聚合检索文本", serialized)
+        self.assertNotIn("search_text", bundle.candidate_groups[0]["retrieval_match"])
+        self.assertEqual(bundle.trace["semantic_search_unit_hit_count"], 1)
+        self.assertEqual(bundle.trace["hydrated_search_unit_group_count"], 1)
+        self.assertEqual(bundle.trace["hydrated_atomic_evidence_count"], 2)
+        self.assertEqual(bundle.trace["ignored_non_citable_unit_count"], 0)
+        self.assertEqual(bundle.trace["duplicate_atomic_evidence_count"], 1)
+
+    def test_invalid_search_unit_citation_fields_are_rejected(self) -> None:
+        invalid_hits = (
+            self._unit_hit(is_citable=True),
+            self._unit_hit(source_ref={"page_no": 1}),
+            self._unit_hit(evidence_text="伪造可引用文本"),
+        )
+        for hit in invalid_hits:
+            with self.subTest(hit=hit):
+                with patch(
+                    "app.services.document_retrieval_gateway.fetch_all"
+                ) as fetch_rows:
+                    with self.assertRaisesRegex(
+                        DocumentRetrievalGatewayError,
+                        "semantic_search_unit_citation_leak",
+                    ):
+                        _hydrate_search_unit_groups(
+                            object(), unit_hits=[hit], scope=self._scope()
+                        )
+                fetch_rows.assert_not_called()
+
+    def test_search_unit_projection_mismatch_is_rejected(self) -> None:
+        with self.assertRaisesRegex(
+            DocumentRetrievalGatewayError, "semantic_search_unit_scope_mismatch"
+        ):
+            _hydrate_search_unit_groups(
+                object(),
+                unit_hits=[self._unit_hit(projection_id="projection-old")],
+                scope=self._scope(),
+            )
+
+    def test_unknown_or_wrong_tier_members_fail_closed(self) -> None:
+        cases = []
+        unknown = self._member_rows()
+        unknown[0] = {**unknown[0], "chunk_id": None, "doc_id": None}
+        cases.append(unknown)
+        wrong_tier = self._member_rows()
+        wrong_tier[0] = {**wrong_tier[0], "retrieval_tier": "seed"}
+        cases.append(wrong_tier)
+        wrong_scope = self._member_rows()
+        wrong_scope[0] = {**wrong_scope[0], "projection_id": "projection-old"}
+        cases.append(wrong_scope)
+        wrong_hash = self._member_rows()
+        wrong_hash[0] = {
+            **wrong_hash[0],
+            "member_evidence_text_hash": "sha256:wrong",
+        }
+        cases.append(wrong_hash)
+
+        for rows in cases:
+            with self.subTest(rows=rows):
+                with patch(
+                    "app.services.document_retrieval_gateway.fetch_all",
+                    return_value=rows,
+                ):
+                    with self.assertRaisesRegex(
+                        DocumentRetrievalGatewayError,
+                        "semantic_search_unit_membership_mismatch",
+                    ):
+                        _hydrate_search_unit_groups(
+                            object(),
+                            unit_hits=[self._unit_hit()],
+                            scope=self._scope(),
+                        )
+
+    def test_candidate_budget_skips_whole_group_instead_of_partial_atoms(self) -> None:
+        bundle = self._search([self._unit_hit()], self._member_rows(), budget=1)
+
+        self.assertEqual(bundle.candidates, ())
+        self.assertEqual(bundle.candidate_groups, ())
+        self.assertEqual(bundle.trace["hydrated_search_unit_group_count"], 0)
+        self.assertEqual(bundle.trace["hydrated_atomic_evidence_count"], 0)
+        self.assertEqual(bundle.trace["ignored_non_citable_unit_count"], 1)
 
 
 class _DeadlineFakeCursor:

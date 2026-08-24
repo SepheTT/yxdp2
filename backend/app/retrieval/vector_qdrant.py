@@ -883,6 +883,8 @@ def search_semantic_remote(
             continue
 
         text = str(chunk_payload.get("text") or "").strip()
+        retrieval_tier = str(chunk_payload.get("retrieval_tier") or "")
+        is_semantic_search_unit = retrieval_tier == "semantic_search_unit"
         hits.append(
             {
                 "chunk_id": chunk_id,
@@ -898,8 +900,13 @@ def search_semantic_remote(
                 "paragraph_id": chunk_payload.get("paragraph_id"),
                 "text": text,
                 "text_hash": chunk_payload.get("text_hash"),
-                "evidence_text": text,
-                "evidence_text_hash": chunk_payload.get("evidence_text_hash") or chunk_payload.get("text_hash"),
+                "evidence_text": None if is_semantic_search_unit else text,
+                "evidence_text_hash": (
+                    None
+                    if is_semantic_search_unit
+                    else chunk_payload.get("evidence_text_hash")
+                    or chunk_payload.get("text_hash")
+                ),
                 "search_text_hash": chunk_payload.get("search_text_hash"),
                 "projection_id": chunk_payload.get("projection_id"),
                 "structure_annotation_id": chunk_payload.get("structure_annotation_id"),
@@ -911,7 +918,12 @@ def search_semantic_remote(
                 "section_path_json": chunk_payload.get("section_path_json"),
                 "structure_source_kind": chunk_payload.get("structure_source_kind"),
                 "source_ref": chunk_payload.get("source_ref"),
-                "retrieval_tier": chunk_payload.get("retrieval_tier"),
+                "retrieval_tier": retrieval_tier,
+                "is_citable": chunk_payload.get("is_citable"),
+                "unit_kind": chunk_payload.get("unit_kind"),
+                "page_start": chunk_payload.get("page_start"),
+                "page_end": chunk_payload.get("page_end"),
+                "member_count": chunk_payload.get("member_count"),
                 "lifecycle_identity": chunk_payload.get("lifecycle_identity"),
                 "lifecycle_hash": chunk_payload.get("lifecycle_hash"),
                 "_semantic_score": float(row.get("score") or 0.0),

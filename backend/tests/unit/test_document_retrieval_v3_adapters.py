@@ -85,6 +85,43 @@ class DocumentRetrievalV3AdapterTests(unittest.TestCase):
         self.assertEqual(hits[0]["source_unit_id"], "unit-1")
         self.assertEqual(hits[0]["source_ref"], {"block_id": "block-1"})
 
+    def test_pg_search_unit_exposes_retrieval_text_but_not_citable_evidence(self):
+        conn = _Connection(
+            [
+                {
+                    "chunk_id": "search-unit-1",
+                    "source_scope": "kb",
+                    "doc_id": "doc-1",
+                    "run_id": "run-1",
+                    "projection_id": "projection-1",
+                    "chunk_text": "group retrieval text",
+                    "evidence_text": None,
+                    "search_text": "group retrieval text",
+                    "search_text_hash": "sha256:search",
+                    "source_ref_json": None,
+                    "retrieval_tier": "semantic_search_unit",
+                    "is_citable": False,
+                    "semantic_unit_kind": "section_bundle",
+                    "member_count": 2,
+                    "lexical_score": 0.9,
+                }
+            ]
+        )
+        with patch.object(pg_fts, "pg_available", return_value=True):
+            hits = pg_fts.search_retrieval_chunks_fts(
+                "group",
+                source_scope="kb",
+                doc_projection_triples=[("doc-1", "run-1", "projection-1")],
+                conn=conn,
+            )
+
+        self.assertEqual(hits[0]["text"], "group retrieval text")
+        self.assertIsNone(hits[0]["evidence_text"])
+        self.assertIsNone(hits[0]["evidence_text_hash"])
+        self.assertFalse(hits[0]["is_citable"])
+        self.assertEqual(hits[0]["unit_kind"], "section_bundle")
+        self.assertNotIn("search_text", hits[0])
+
     def test_pg_activation_sets_searchable_and_active_lifecycle_together(self):
         conn = _Connection([{"chunk_id": "child-1"}])
         with (
@@ -190,6 +227,57 @@ class DocumentRetrievalV3AdapterTests(unittest.TestCase):
         self.assertEqual(hits[0]["source_unit_id"], "unit-1")
         self.assertEqual(hits[0]["projection_id"], "projection-1")
         self.assertEqual(hits[0]["source_ref"], {"block_id": "block-1"})
+
+    def test_qdrant_search_unit_never_exposes_payload_text_as_evidence(self):
+        settings = SimpleNamespace(
+            vector_backend="qdrant",
+            qdrant_url="http://qdrant",
+            qdrant_collection="chunks",
+            embedding_dim=2,
+            qdrant_timeout_seconds=1,
+            qdrant_api_key="",
+        )
+
+        def fake_request(_method, _url, _payload, **_kwargs):
+            return 200, {
+                "result": [
+                    {
+                        "score": 0.8,
+                        "payload": {
+                            "chunk_id": "search-unit-1",
+                            "source_scope": "kb",
+                            "doc_id": "doc-1",
+                            "run_id": "run-1",
+                            "projection_id": "projection-1",
+                            "retrieval_tier": "semantic_search_unit",
+                            "is_citable": False,
+                            "unit_kind": "section_bundle",
+                            "member_count": 2,
+                            "search_text_hash": "sha256:search",
+                            "text": "group retrieval text",
+                        },
+                    }
+                ]
+            }
+
+        with (
+            patch.object(vector_qdrant, "get_settings", return_value=settings),
+            patch.object(vector_qdrant, "_qdrant_request", side_effect=fake_request),
+        ):
+            hits = vector_qdrant.search_semantic_remote(
+                query="group",
+                source_scope="kb",
+                doc_projection_triples=[("doc-1", "run-1", "projection-1")],
+                query_vector=[0.0, 1.0],
+                query_vector_is_authoritative=True,
+                deadline_monotonic=time.monotonic() + 10,
+            )
+
+        self.assertEqual(hits[0]["text"], "group retrieval text")
+        self.assertIsNone(hits[0]["evidence_text"])
+        self.assertIsNone(hits[0]["evidence_text_hash"])
+        self.assertFalse(hits[0]["is_citable"])
+        self.assertEqual(hits[0]["retrieval_tier"], "semantic_search_unit")
 
     def test_qdrant_embedding_uses_remaining_deadline_and_never_searches_after_timeout(self):
         settings = SimpleNamespace(

@@ -524,6 +524,11 @@ def search_retrieval_chunks_fts(
               structure_annotation_id, source_unit_id, semantic_parent_id, child_order_in_parent,
               window_index, window_count, section_path_json, structure_source_kind,
               source_ref_json, retrieval_tier, lifecycle_identity, lifecycle_hash, updated_at,
+              (to_jsonb(rc)->>'is_citable')::boolean AS is_citable,
+              to_jsonb(rc)->>'semantic_unit_kind' AS semantic_unit_kind,
+              (to_jsonb(rc)->>'page_start')::integer AS page_start,
+              (to_jsonb(rc)->>'page_end')::integer AS page_end,
+              (to_jsonb(rc)->>'member_count')::integer AS member_count,
               GREATEST(
                 ts_rank_cd(chunk_tsv, to_tsquery('simple', %s), 32),
                 CASE WHEN lower(chunk_text) LIKE ANY(%s) THEN 0.08 ELSE 0.0 END,
@@ -537,7 +542,7 @@ def search_retrieval_chunks_fts(
                 regexp_replace(lower(COALESCE(doc_title, '')), '[.](pdf|docx?|md|txt)$', '', 'i')
                 IN %s
               ) > 0 AS strong_title_match
-            FROM {table_name}
+            FROM {table_name} AS rc
             WHERE ({where_sql})
               AND (
                 chunk_tsv @@ to_tsquery('simple', %s)
@@ -560,6 +565,7 @@ def search_retrieval_chunks_fts(
               structure_annotation_id, source_unit_id, semantic_parent_id, child_order_in_parent,
               window_index, window_count, section_path_json, structure_source_kind,
               source_ref_json, retrieval_tier, lifecycle_identity, lifecycle_hash, updated_at,
+              is_citable, semantic_unit_kind, page_start, page_end, member_count,
               content_score
                 + CASE
                     WHEN strong_title_match AND title_fallback_rank <= 2 THEN 1.0
@@ -594,8 +600,13 @@ def search_retrieval_chunks_fts(
               structure_annotation_id, source_unit_id, semantic_parent_id, child_order_in_parent,
               window_index, window_count, section_path_json, structure_source_kind,
               source_ref_json, retrieval_tier, lifecycle_identity, lifecycle_hash, updated_at,
+              (to_jsonb(rc)->>'is_citable')::boolean AS is_citable,
+              to_jsonb(rc)->>'semantic_unit_kind' AS semantic_unit_kind,
+              (to_jsonb(rc)->>'page_start')::integer AS page_start,
+              (to_jsonb(rc)->>'page_end')::integer AS page_end,
+              (to_jsonb(rc)->>'member_count')::integer AS member_count,
               ts_rank_cd(chunk_tsv, to_tsquery('simple', %s), 32) AS lexical_score
-            FROM {table_name}
+            FROM {table_name} AS rc
             WHERE ({where_sql}) AND chunk_tsv @@ to_tsquery('simple', %s)
             ORDER BY lexical_score DESC, updated_at DESC, chunk_id ASC
             LIMIT %s
@@ -610,11 +621,16 @@ def search_retrieval_chunks_fts(
           structure_annotation_id, source_unit_id, semantic_parent_id, child_order_in_parent,
           window_index, window_count, section_path_json, structure_source_kind,
           source_ref_json, retrieval_tier, lifecycle_identity, lifecycle_hash, updated_at,
+          (to_jsonb(rc)->>'is_citable')::boolean AS is_citable,
+          to_jsonb(rc)->>'semantic_unit_kind' AS semantic_unit_kind,
+          (to_jsonb(rc)->>'page_start')::integer AS page_start,
+          (to_jsonb(rc)->>'page_end')::integer AS page_end,
+          (to_jsonb(rc)->>'member_count')::integer AS member_count,
           CASE
             WHEN position(lower(%s) in lower(COALESCE(search_text, chunk_text))) > 0 THEN 0.35
             ELSE 0.05
           END AS lexical_score
-        FROM {table_name}
+        FROM {table_name} AS rc
         WHERE ({where_sql})
         ORDER BY lexical_score DESC, updated_at DESC, chunk_id ASC
         LIMIT %s
@@ -638,7 +654,13 @@ def search_retrieval_chunks_fts(
 
     output: list[dict[str, Any]] = []
     for row in rows:
-        text = str(row.get("evidence_text") or row.get("chunk_text") or "").strip()
+        retrieval_tier = str(row.get("retrieval_tier") or "")
+        is_semantic_search_unit = retrieval_tier == "semantic_search_unit"
+        text = str(
+            (row.get("search_text") or row.get("chunk_text") or "")
+            if is_semantic_search_unit
+            else row.get("evidence_text") or row.get("chunk_text") or ""
+        ).strip()
         if not text:
             continue
         if lowered and lowered not in text.lower() and tsquery == "":
@@ -659,9 +681,13 @@ def search_retrieval_chunks_fts(
                 "paragraph_id": row.get("paragraph_id"),
                 "text": text,
                 "text_hash": row.get("text_hash"),
-                "evidence_text": text,
+                "evidence_text": None if is_semantic_search_unit else text,
                 "search_text_hash": row.get("search_text_hash"),
-                "evidence_text_hash": row.get("evidence_text_hash") or row.get("text_hash"),
+                "evidence_text_hash": (
+                    None
+                    if is_semantic_search_unit
+                    else row.get("evidence_text_hash") or row.get("text_hash")
+                ),
                 "projection_id": row.get("projection_id"),
                 "structure_annotation_id": row.get("structure_annotation_id"),
                 "source_unit_id": row.get("source_unit_id"),
@@ -672,7 +698,12 @@ def search_retrieval_chunks_fts(
                 "section_path_json": row.get("section_path_json"),
                 "structure_source_kind": row.get("structure_source_kind"),
                 "source_ref": row.get("source_ref_json"),
-                "retrieval_tier": row.get("retrieval_tier"),
+                "retrieval_tier": retrieval_tier,
+                "is_citable": row.get("is_citable"),
+                "unit_kind": row.get("semantic_unit_kind"),
+                "page_start": row.get("page_start"),
+                "page_end": row.get("page_end"),
+                "member_count": row.get("member_count"),
                 "lifecycle_identity": row.get("lifecycle_identity"),
                 "lifecycle_hash": row.get("lifecycle_hash"),
                 # D15: the union of several pair batches has to be truncated by

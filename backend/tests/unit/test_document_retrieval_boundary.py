@@ -134,6 +134,11 @@ _ALLOWED_LOW_LEVEL = {
     ("app/services/document_retrieval_gateway.py", "search", "search_document_source_hybrid"),
     ("app/services/document_retrieval_gateway.py", "search", "search_kb_hybrid"),
     ("app/services/document_retrieval_gateway.py", "search", "search_kb_linearrag_with_meta"),
+    (
+        "app/services/document_retrieval_gateway.py",
+        "_semantic_search_unit_tables",
+        "get_retrieval_chunks_table",
+    ),
     # Seed/projection writers and repair/diagnostic owners.
     ("app/services/bootstrap.py", "<module>", "get_retrieval_chunks_table"),
     ("app/services/bootstrap.py", "_ensure_seed_reference_kb", "get_retrieval_chunks_table"),
