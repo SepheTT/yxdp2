@@ -431,6 +431,12 @@ def search_retrieval_chunks_fts(
         where_clauses.append("run_id = ANY(%s)")
         params.append(exact_run_ids)
     if source_scope == "kb":
+        # Semantic Search Units are retrieval-only helper objects. This
+        # compatibility reader only returns evidence-bearing KB chunks, while
+        # preserving NULL/legacy retrieval tiers.
+        where_clauses.append(
+            "retrieval_tier IS DISTINCT FROM 'semantic_search_unit'"
+        )
         exact_lifecycle_scopes = [
             (
                 str(doc).strip(),

@@ -850,18 +850,25 @@ def search_semantic_remote(
     if must_filters:
         payload["filter"] = {"must": must_filters}
         if source_scope == "kb":
+            must_not_filters: list[dict[str, Any]] = [
+                {
+                    "key": "retrieval_tier",
+                    "match": {"value": "semantic_search_unit"},
+                }
+            ]
             # Distilled projections must enter through
             # search_distilled_semantic_remote(), which re-resolves lifecycle
             # and embedding identity from PostgreSQL. A caller that omits that
             # strict path may still use lexical retrieval, but cannot consume
             # the distilled Qdrant projection through this compatibility API.
             if not exact_lifecycle_scopes:
-                payload["filter"]["must_not"] = [
+                must_not_filters.append(
                     {
                         "key": "projection_kind",
                         "match": {"value": DISTILLED_PROJECTION_KIND},
                     }
-                ]
+                )
+            payload["filter"]["must_not"] = must_not_filters
 
     code, data = _qdrant_request(
         "POST",

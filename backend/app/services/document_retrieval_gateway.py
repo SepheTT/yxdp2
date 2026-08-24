@@ -41,6 +41,8 @@ from app.retrieval.query_priority_terms import prioritize_candidates
 
 RETRIEVAL_CONTRACT_VERSION = "document_retrieval_gateway/v3"
 RETRIEVAL_RECEIPT_VERSION = "document_retrieval_receipt/v1"
+UNSUPPORTED_SEARCH_UNIT_TIER = "semantic_search_unit"
+UNSUPPORTED_SEARCH_UNIT_LIMITATION = "unsupported_semantic_search_unit_ignored"
 MAX_CANDIDATE_BUDGET = 36
 MAX_CONTEXT_TOKEN_BUDGET = 3200
 DEFAULT_RETRIEVAL_DEADLINE_SECONDS = 3.5
@@ -1196,6 +1198,55 @@ def _scope_for_hit(hit: dict[str, Any], scope: ResolvedRetrievalScope) -> ExactE
     return matches[0]
 
 
+def _partition_unsupported_search_unit_hits(
+    hits: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], int]:
+    """Remove valid unsupported units before evidence-scope validation.
+
+    A Search Unit is never evidence. Any citation-bearing or malformed object
+    using that tier is rejected instead of being silently laundered into the
+    canonical candidate path.
+    """
+
+    direct_hits: list[dict[str, Any]] = []
+    ignored_count = 0
+    for hit in hits:
+        tier = str(hit.get("retrieval_tier") or "").strip().lower().replace("-", "_")
+        if tier != UNSUPPORTED_SEARCH_UNIT_TIER:
+            direct_hits.append(hit)
+            continue
+
+        source_ref = hit.get("source_ref")
+        source_ref_is_empty = (
+            source_ref is None
+            or (isinstance(source_ref, str) and not source_ref.strip())
+            or (isinstance(source_ref, (dict, list, tuple)) and not source_ref)
+        )
+        evidence_text = hit.get("evidence_text")
+        evidence_text_is_empty = evidence_text is None or (
+            isinstance(evidence_text, str) and not evidence_text.strip()
+        )
+        identifiers_are_complete = all(
+            isinstance(value, str) and bool(value.strip())
+            for value in (
+                hit.get("doc_id"),
+                hit.get("parse_run_id") or hit.get("run_id"),
+                hit.get("projection_id"),
+            )
+        )
+        if (
+            hit.get("is_citable") is not False
+            or not source_ref_is_empty
+            or not evidence_text_is_empty
+            or not identifiers_are_complete
+        ):
+            raise DocumentRetrievalGatewayError(
+                "semantic_search_unit_citation_leak"
+            )
+        ignored_count += 1
+    return direct_hits, ignored_count
+
+
 def _trusted_structural_ref(hit: dict[str, Any]) -> dict[str, Any]:
     """Bind projection-owned table/graph identity to an immutable child."""
 
@@ -1615,6 +1666,7 @@ def _empty_bundle(
         "retrieval_contract_version": RETRIEVAL_CONTRACT_VERSION,
         "authorization_scope_hash": scope.authorization_scope_hash if scope else None,
         "candidate_count": 0,
+        "ignored_unsupported_search_unit_count": 0,
         "elapsed_ms": round((time.monotonic() - started) * 1000, 1),
     }
     receipt = {
@@ -1634,12 +1686,16 @@ def _deadline_bundle(
     started: float,
     effective_deadline: float,
     stage: str,
+    ignored_unsupported_search_unit_count: int = 0,
 ) -> RetrievedContextBundle:
-    limitation = "retrieval_deadline_exceeded"
+    limitations = ["retrieval_deadline_exceeded"]
+    if ignored_unsupported_search_unit_count:
+        limitations.append(UNSUPPORTED_SEARCH_UNIT_LIMITATION)
     trace = {
         "retrieval_contract_version": RETRIEVAL_CONTRACT_VERSION,
         "authorization_scope_hash": scope.authorization_scope_hash if scope else None,
         "candidate_count": 0,
+        "ignored_unsupported_search_unit_count": ignored_unsupported_search_unit_count,
         "parent_context_count": 0,
         "deadline_ms": max(0, int((effective_deadline - started) * 1000)),
         "deadline_exceeded": True,
@@ -1655,10 +1711,10 @@ def _deadline_bundle(
         "deadline_exceeded": True,
         "deadline_stage": trace["deadline_stage"],
         "retrieval_status": "failed",
-        "limitations": [limitation],
+        "limitations": limitations,
     }
     receipt["receipt_hash"] = _stable_hash(receipt)
-    return RetrievedContextBundle((), (), scope, trace, receipt, (limitation,))
+    return RetrievedContextBundle((), (), scope, trace, receipt, tuple(limitations))
 
 
 def _degraded_deadline_bundle(
@@ -1673,14 +1729,18 @@ def _degraded_deadline_bundle(
     context_token_budget: int,
     explicit_clause_references: tuple[str, ...],
     explicit_clause_anchor_count: int,
+    ignored_unsupported_search_unit_count: int = 0,
 ) -> RetrievedContextBundle:
-    limitations = ("retrieval_deadline_exceeded", "semantic_timeout_degraded")
+    limitations = ["retrieval_deadline_exceeded", "semantic_timeout_degraded"]
+    if ignored_unsupported_search_unit_count:
+        limitations.append(UNSUPPORTED_SEARCH_UNIT_LIMITATION)
     trace = {
         "retrieval_contract_version": RETRIEVAL_CONTRACT_VERSION,
         "authorization_scope_hash": scope.authorization_scope_hash,
         "candidate_budget": candidate_budget,
         "context_token_budget": context_token_budget,
         "candidate_count": len(candidates),
+        "ignored_unsupported_search_unit_count": ignored_unsupported_search_unit_count,
         "parent_context_count": 0,
         "context_truncated": False,
         "omitted_parent_ids": [],
@@ -1710,7 +1770,7 @@ def _degraded_deadline_bundle(
     }
     receipt["receipt_hash"] = _stable_hash(receipt)
     return RetrievedContextBundle(
-        tuple(candidates), (), scope, trace, receipt, limitations
+        tuple(candidates), (), scope, trace, receipt, tuple(limitations)
     )
 
 
@@ -1812,6 +1872,7 @@ def search(
     clause_anchor_hits: list[dict[str, Any]] = []
     clause_references: tuple[str, ...] = ()
     provider_meta: dict[str, Any] = {"provider": "none"}
+    ignored_unsupported_search_unit_count = 0
 
     try:
         with deadline_budget.in_stage("exact_clause_anchor_sql"):
@@ -1944,6 +2005,9 @@ def search(
                 if query_embedding_trace:
                     provider_meta["query_embedding"] = dict(query_embedding_trace)
     except _RetrievalDeadlineExceeded as exc:
+        hits, ignored_unsupported_search_unit_count = (
+            _partition_unsupported_search_unit_hits(hits)
+        )
         if authorization_context.kind in {"user_chat", "admin_diagnostic"}:
             candidates = [
                 *_validated_candidates([*clause_anchor_hits, *hits], scope),
@@ -1963,14 +2027,25 @@ def search(
                     context_token_budget=context_budget,
                     explicit_clause_references=clause_references,
                     explicit_clause_anchor_count=len(clause_anchor_hits),
+                    ignored_unsupported_search_unit_count=(
+                        ignored_unsupported_search_unit_count
+                    ),
                 )
         return _deadline_bundle(
             scope=scope,
             started=started,
             effective_deadline=effective_deadline,
             stage=exc.stage,
+            ignored_unsupported_search_unit_count=(
+                ignored_unsupported_search_unit_count
+            ),
         )
 
+    hits, ignored_unsupported_search_unit_count = (
+        _partition_unsupported_search_unit_hits(hits)
+    )
+    if ignored_unsupported_search_unit_count:
+        limitations.append(UNSUPPORTED_SEARCH_UNIT_LIMITATION)
     candidates = [
         *_validated_candidates([*clause_anchor_hits, *hits], scope),
         *_validated_document_source_candidates(source_hits, scope),
@@ -2005,12 +2080,18 @@ def search(
                 context_token_budget=context_budget,
                 explicit_clause_references=clause_references,
                 explicit_clause_anchor_count=len(clause_anchor_hits),
+                ignored_unsupported_search_unit_count=(
+                    ignored_unsupported_search_unit_count
+                ),
             )
         return _deadline_bundle(
             scope=scope,
             started=started,
             effective_deadline=effective_deadline,
             stage=exc.stage,
+            ignored_unsupported_search_unit_count=(
+                ignored_unsupported_search_unit_count
+            ),
         )
     if context_truncated:
         limitations.append("context_truncated")
@@ -2045,6 +2126,7 @@ def search(
         "candidate_budget": candidate_limit,
         "context_token_budget": context_budget,
         "candidate_count": len(candidates),
+        "ignored_unsupported_search_unit_count": ignored_unsupported_search_unit_count,
         "parent_context_count": len(parent_contexts),
         "context_truncated": context_truncated,
         "omitted_parent_ids": omitted_parent_ids,
