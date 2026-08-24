@@ -1059,11 +1059,46 @@ def project_v2_document_answer(
     """Project a validated V2 decision onto the document answer view."""
 
     multi_document = len(document_contexts) > 1
+    decision_status = str(result.get("decision_status") or "")
+    candidate_by_id: dict[str, dict[str, Any]] = {}
+    candidate_identity_conflict = False
+    for candidate in result.get("candidate_records") or []:
+        if not isinstance(candidate, dict):
+            continue
+        candidate_id = str(candidate.get("candidate_id") or "")
+        if not candidate_id:
+            continue
+        existing = candidate_by_id.get(candidate_id)
+        if existing is not None and existing != candidate:
+            candidate_identity_conflict = True
+            break
+        candidate_by_id.setdefault(candidate_id, candidate)
     try:
+        if candidate_identity_conflict:
+            raise DocumentViewProjectionError("document_view_candidate_ambiguous")
+        selected_candidates: list[dict[str, Any]] = []
+        selected_candidate_ids: set[str] = set()
+        if decision_status == "ok":
+            for claim in result.get("resolved_claims") or []:
+                if not isinstance(claim, dict):
+                    raise DocumentViewProjectionError("document_view_claim_invalid")
+                for support in claim.get("supports") or []:
+                    if not isinstance(support, dict):
+                        raise DocumentViewProjectionError("document_view_claim_invalid")
+                    candidate_id = str(support.get("candidate_id") or "")
+                    candidate = candidate_by_id.get(candidate_id)
+                    if candidate is None:
+                        raise DocumentViewProjectionError(
+                            "document_view_candidate_unknown"
+                        )
+                    if candidate_id not in selected_candidate_ids:
+                        selected_candidate_ids.add(candidate_id)
+                        selected_candidates.append(candidate)
         resolve_authoritative_retrieval_provenance(
             result.get("retrieval_meta")
             if isinstance(result.get("retrieval_meta"), dict)
-            else None
+            else None,
+            selected_candidates=selected_candidates,
         )
     except RetrievalProvenanceError:
         return _v2_projection_failure(
@@ -1071,7 +1106,12 @@ def project_v2_document_answer(
             kind="document_retrieval_provenance_invalid",
             multi_document=multi_document,
         )
-    decision_status = str(result.get("decision_status") or "")
+    except DocumentViewProjectionError as exc:
+        return _v2_projection_failure(
+            result,
+            kind=exc.kind,
+            multi_document=multi_document,
+        )
     if decision_status != "ok":
         return _v2_public_answer(
             {
@@ -1090,11 +1130,6 @@ def project_v2_document_answer(
         )
 
     answerability = str(result.get("answerability") or "none")
-    candidate_by_id = {
-        str(candidate.get("candidate_id") or ""): candidate
-        for candidate in result.get("candidate_records") or []
-        if isinstance(candidate, dict) and str(candidate.get("candidate_id") or "")
-    }
     try:
         claim_texts: list[str] = []
         citations: list[dict[str, Any]] = []
@@ -1314,7 +1349,12 @@ def _format_legacy_dual_layer_answer(
         resolve_authoritative_retrieval_provenance(
             result.get("retrieval_meta")
             if isinstance(result.get("retrieval_meta"), dict)
-            else None
+            else None,
+            selected_candidates=(
+                list(result.get("selected_candidates") or [])
+                if isinstance(result.get("selected_candidates"), list)
+                else []
+            ),
         )
     except RetrievalProvenanceError:
         audit = dict(result.get("audit") or {})

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import unittest
@@ -1127,6 +1128,32 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
                 related_evidence_context=related_evidence_context,
             )
 
+    def _valid_receipt_chain_result(
+        self,
+        *,
+        mixed_support: bool = False,
+    ) -> tuple[dict, dict, dict]:
+        initial = _rescue_candidate(
+            "initial",
+            "initial-chunk",
+            "药物初始材料。",
+        )
+        rescued = _rescue_candidate(
+            "rescued",
+            "rescue-chunk",
+            "药物有明确剂量。",
+        )
+        selected = [initial, rescued] if mixed_support else [rescued]
+        return (
+            self._run_receipt_rescue(
+                initial_candidates=[initial],
+                rescue_candidates=[rescued],
+                rescue_selected=selected,
+            ),
+            initial,
+            rescued,
+        )
+
     def test_one_lexical_rescue_appends_without_replacing_initial_candidates(self) -> None:
         initial = _rescue_candidate(
             "compound",
@@ -1343,7 +1370,10 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
             {"initial", "target_rescue"},
         )
         self.assertEqual(
-            resolve_authoritative_retrieval_provenance(result["retrieval_meta"]),
+            resolve_authoritative_retrieval_provenance(
+                result["retrieval_meta"],
+                selected_candidates=result["selected_candidates"],
+            ),
             chain,
         )
         self.assertTrue(result["retrieval_meta"]["target_rescue_attempted"])
@@ -1474,6 +1504,236 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
                     "retrieval_receipt_chain": {},
                 }
             )
+
+    def test_authoritative_resolver_accepts_exact_selected_candidate_coverage(self) -> None:
+        result, _initial, _rescued = self._valid_receipt_chain_result(
+            mixed_support=True
+        )
+
+        self.assertIs(
+            resolve_authoritative_retrieval_provenance(
+                result["retrieval_meta"],
+                selected_candidates=result["selected_candidates"],
+            ),
+            result["retrieval_meta"]["retrieval_receipt_chain"],
+        )
+
+    def test_authoritative_resolver_rejects_missing_or_nonexact_coverage(self) -> None:
+        result, initial, rescued = self._valid_receipt_chain_result()
+        valid_meta = result["retrieval_meta"]
+        selected = result["selected_candidates"]
+        valid_entry = valid_meta["retrieval_receipt_chain"][
+            "selected_candidate_coverage"
+        ][0]
+        initial_receipt = valid_meta["retrieval_receipt"]
+
+        invalid_metas: dict[str, dict] = {}
+
+        empty_coverage = copy.deepcopy(valid_meta)
+        empty_coverage["retrieval_receipt_chain"]["selected_candidate_coverage"] = []
+        invalid_metas["empty_coverage"] = empty_coverage
+
+        nonexistent_candidate = copy.deepcopy(valid_meta)
+        nonexistent_candidate["retrieval_receipt_chain"][
+            "selected_candidate_coverage"
+        ][0]["candidate_id"] = "not-selected"
+        invalid_metas["nonexistent_candidate"] = nonexistent_candidate
+
+        duplicate_candidate = copy.deepcopy(valid_meta)
+        duplicate_candidate["retrieval_receipt_chain"][
+            "selected_candidate_coverage"
+        ].append(copy.deepcopy(valid_entry))
+        invalid_metas["duplicate_candidate_id"] = duplicate_candidate
+
+        wrong_retrieval_candidate = copy.deepcopy(valid_meta)
+        wrong_retrieval_candidate["retrieval_receipt_chain"][
+            "selected_candidate_coverage"
+        ][0]["retrieval_candidate_id"] = "unknown-chunk"
+        invalid_metas["wrong_retrieval_candidate_id"] = wrong_retrieval_candidate
+
+        wrong_stage = copy.deepcopy(valid_meta)
+        wrong_stage["retrieval_receipt_chain"]["selected_candidate_coverage"][0][
+            "retrieval_stage"
+        ] = "unknown"
+        invalid_metas["wrong_stage"] = wrong_stage
+
+        wrong_receipt_hash = copy.deepcopy(valid_meta)
+        wrong_receipt_hash["retrieval_receipt_chain"][
+            "selected_candidate_coverage"
+        ][0]["receipt_hash"] = "sha256:wrong"
+        invalid_metas["wrong_receipt_hash"] = wrong_receipt_hash
+
+        wrong_scope_hash = copy.deepcopy(valid_meta)
+        wrong_scope_hash["retrieval_receipt_chain"][
+            "selected_candidate_coverage"
+        ][0]["candidate_scope_hash"] = "sha256:wrong"
+        invalid_metas["wrong_scope_hash"] = wrong_scope_hash
+
+        missing_field = copy.deepcopy(valid_meta)
+        missing_field["retrieval_receipt_chain"]["selected_candidate_coverage"][
+            0
+        ].pop("receipt_hash")
+        invalid_metas["missing_coverage_field"] = missing_field
+
+        extra_coverage = copy.deepcopy(valid_meta)
+        extra_coverage["retrieval_receipt_chain"][
+            "selected_candidate_coverage"
+        ].append({
+            "candidate_id": "unused-initial",
+            "retrieval_candidate_id": initial["chunk_id"],
+            "candidate_scope_hash": _receipt_hash(initial["exact_evidence_scope"]),
+            "receipt_hash": initial_receipt["receipt_hash"],
+            "retrieval_stage": "initial",
+        })
+        invalid_metas["extra_unselected_candidate"] = extra_coverage
+
+        for name, retrieval_meta in invalid_metas.items():
+            with self.subTest(case=name):
+                with self.assertRaises(RetrievalProvenanceError):
+                    resolve_authoritative_retrieval_provenance(
+                        retrieval_meta,
+                        selected_candidates=selected,
+                    )
+
+        with self.subTest(case="selected_candidates_not_provided"):
+            with self.assertRaisesRegex(
+                RetrievalProvenanceError,
+                "retrieval_provenance_selected_candidates_missing",
+            ):
+                resolve_authoritative_retrieval_provenance(valid_meta)
+        with self.subTest(case="selected_candidates_empty"):
+            with self.assertRaisesRegex(
+                RetrievalProvenanceError,
+                "retrieval_provenance_selected_candidates_missing",
+            ):
+                resolve_authoritative_retrieval_provenance(
+                    valid_meta,
+                    selected_candidates=[],
+                )
+        with self.subTest(case="selected_candidate_missing_chunk_id"):
+            invalid_selected = [copy.deepcopy(rescued)]
+            invalid_selected[0].pop("chunk_id")
+            with self.assertRaises(RetrievalProvenanceError):
+                resolve_authoritative_retrieval_provenance(
+                    valid_meta,
+                    selected_candidates=invalid_selected,
+                )
+        with self.subTest(case="selected_candidate_missing_exact_scope"):
+            invalid_selected = [copy.deepcopy(rescued)]
+            invalid_selected[0].pop("exact_evidence_scope")
+            with self.assertRaises(RetrievalProvenanceError):
+                resolve_authoritative_retrieval_provenance(
+                    valid_meta,
+                    selected_candidates=invalid_selected,
+                )
+        with self.subTest(case="duplicate_selected_candidate_id"):
+            with self.assertRaises(RetrievalProvenanceError):
+                resolve_authoritative_retrieval_provenance(
+                    valid_meta,
+                    selected_candidates=[rescued, copy.deepcopy(rescued)],
+                )
+        with self.subTest(case="conflicting_selected_candidate_identity"):
+            conflicting = copy.deepcopy(rescued)
+            conflicting["chunk_id"] = "different-chunk"
+            with self.assertRaises(RetrievalProvenanceError):
+                resolve_authoritative_retrieval_provenance(
+                    valid_meta,
+                    selected_candidates=[rescued, conflicting],
+                )
+
+    def test_authoritative_resolver_rejects_missing_final_candidate_coverage(self) -> None:
+        result, _initial, _rescued = self._valid_receipt_chain_result(
+            mixed_support=True
+        )
+        retrieval_meta = copy.deepcopy(result["retrieval_meta"])
+        retrieval_meta["retrieval_receipt_chain"][
+            "selected_candidate_coverage"
+        ].pop()
+
+        with self.assertRaises(RetrievalProvenanceError):
+            resolve_authoritative_retrieval_provenance(
+                retrieval_meta,
+                selected_candidates=result["selected_candidates"],
+            )
+
+    def test_authoritative_resolver_revalidates_receipt_identity(self) -> None:
+        result, initial, _rescued = self._valid_receipt_chain_result()
+        selected = result["selected_candidates"]
+        valid_meta = result["retrieval_meta"]
+
+        candidate_count_mismatch = copy.deepcopy(valid_meta)
+        rescue_receipt = candidate_count_mismatch["retrieval_receipt_chain"][
+            "receipts"
+        ][1]["receipt"]
+        rescue_receipt["candidate_scope_hashes"] = []
+        rescue_payload = {
+            key: value for key, value in rescue_receipt.items() if key != "receipt_hash"
+        }
+        rescue_receipt["receipt_hash"] = _receipt_hash(rescue_payload)
+
+        within_stage_scope_conflict = copy.deepcopy(valid_meta)
+        rescue_receipt = within_stage_scope_conflict["retrieval_receipt_chain"][
+            "receipts"
+        ][1]["receipt"]
+        rescue_receipt["candidate_ids"] = ["rescue-chunk", "rescue-chunk"]
+        rescue_receipt["candidate_scope_hashes"] = [
+            _receipt_hash(_exact_scope("rescue-chunk")),
+            "sha256:conflicting-scope",
+        ]
+        rescue_payload = {
+            key: value for key, value in rescue_receipt.items() if key != "receipt_hash"
+        }
+        rescue_receipt["receipt_hash"] = _receipt_hash(rescue_payload)
+
+        cross_stage_scope_conflict = copy.deepcopy(valid_meta)
+        rescue_receipt = cross_stage_scope_conflict["retrieval_receipt_chain"][
+            "receipts"
+        ][1]["receipt"]
+        rescue_receipt["candidate_ids"] = [initial["chunk_id"]]
+        rescue_payload = {
+            key: value for key, value in rescue_receipt.items() if key != "receipt_hash"
+        }
+        rescue_receipt["receipt_hash"] = _receipt_hash(rescue_payload)
+
+        wrong_contract = copy.deepcopy(valid_meta)
+        rescue_receipt = wrong_contract["retrieval_receipt_chain"]["receipts"][1][
+            "receipt"
+        ]
+        rescue_receipt["contract_version"] = "document_retrieval_receipt/v0"
+        rescue_payload = {
+            key: value for key, value in rescue_receipt.items() if key != "receipt_hash"
+        }
+        rescue_receipt["receipt_hash"] = _receipt_hash(rescue_payload)
+
+        tampered_hash = copy.deepcopy(valid_meta)
+        tampered_hash["retrieval_receipt_chain"]["receipts"][1]["receipt"][
+            "receipt_hash"
+        ] = "sha256:tampered"
+
+        unknown_stage = copy.deepcopy(valid_meta)
+        unknown_stage["retrieval_receipt_chain"]["receipts"].append(
+            copy.deepcopy(
+                unknown_stage["retrieval_receipt_chain"]["receipts"][1]
+            )
+        )
+        unknown_stage["retrieval_receipt_chain"]["receipts"][2][
+            "retrieval_stage"
+        ] = "third_stage"
+
+        for name, retrieval_meta in {
+            "candidate_scope_count_mismatch": candidate_count_mismatch,
+            "within_stage_scope_conflict": within_stage_scope_conflict,
+            "cross_stage_scope_conflict": cross_stage_scope_conflict,
+            "wrong_contract": wrong_contract,
+            "tampered_receipt_hash": tampered_hash,
+            "unknown_third_stage": unknown_stage,
+        }.items():
+            with self.subTest(case=name):
+                with self.assertRaises(RetrievalProvenanceError):
+                    resolve_authoritative_retrieval_provenance(
+                        retrieval_meta,
+                        selected_candidates=selected,
+                    )
 
     def test_rescue_unknown_receipt_candidate_keeps_initial_none_decision(self) -> None:
         initial = _rescue_candidate("initial", "initial-chunk", "药物初始材料。")

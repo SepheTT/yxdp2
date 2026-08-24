@@ -1801,8 +1801,16 @@ def _canonical_candidate(**overrides: Any) -> dict[str, Any]:
 
 
 def _approved_candidate(**overrides: Any) -> dict[str, Any]:
+    exact_evidence_scope = {
+        "doc_id": APPROVED_CONTEXT["kb_doc_id"],
+        "active_parse_run_id": "parse-approved",
+        "active_projection_id": "projection-approved",
+        "retrieval_tier": "approved_derived",
+    }
     candidate = {
         "candidate_id": "cand-approved",
+        "chunk_id": "chunk-approved",
+        "exact_evidence_scope": exact_evidence_scope,
         "evidence_tier": "approved_knowledge",
         "source_bucket": "approved_knowledge",
         "version_id": APPROVED_CONTEXT["version_id"],
@@ -1877,23 +1885,47 @@ def _approved_claim(unit_id: str = "q1") -> dict[str, Any]:
     }
 
 
-def _v2_receipt_chain_meta(*, padding_chars: int = 0) -> dict[str, Any]:
-    initial_receipt = {
+def _provenance_hash(payload: Any) -> str:
+    encoded = json.dumps(
+        payload,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return "sha256:" + hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+def _v2_receipt_chain_meta(
+    *,
+    selected_candidates: list[dict[str, Any]] | None = None,
+    padding_chars: int = 0,
+) -> dict[str, Any]:
+    selected = list(selected_candidates or [_approved_candidate()])
+    initial_payload = {
         "contract_version": "document_retrieval_receipt/v1",
         "authorization_scope_hash": "sha256:scope",
         "query_hash": "sha256:initial-query",
         "candidate_ids": ["initial-chunk"],
-        "candidate_scope_hashes": ["sha256:initial-scope"],
-        "receipt_hash": "sha256:initial-receipt",
+        "candidate_scope_hashes": [_provenance_hash({"stage": "initial"})],
     }
-    rescue_receipt = {
+    initial_receipt = {
+        **initial_payload,
+        "receipt_hash": _provenance_hash(initial_payload),
+    }
+    rescue_payload = {
         "contract_version": "document_retrieval_receipt/v1",
         "authorization_scope_hash": "sha256:scope",
         "query_hash": "sha256:rescue-query",
-        "candidate_ids": ["chunk-approved"],
-        "candidate_scope_hashes": ["sha256:rescue-scope"],
+        "candidate_ids": [str(candidate["chunk_id"]) for candidate in selected],
+        "candidate_scope_hashes": [
+            _provenance_hash(candidate["exact_evidence_scope"])
+            for candidate in selected
+        ],
         "limitations": ["x" * max(0, int(padding_chars))],
-        "receipt_hash": "sha256:rescue-receipt",
+    }
+    rescue_receipt = {
+        **rescue_payload,
+        "receipt_hash": _provenance_hash(rescue_payload),
     }
     chain = {
         "mode": "receipt_chain",
@@ -1902,13 +1934,18 @@ def _v2_receipt_chain_meta(*, padding_chars: int = 0) -> dict[str, Any]:
             {"retrieval_stage": "initial", "receipt": initial_receipt},
             {"retrieval_stage": "target_rescue", "receipt": rescue_receipt},
         ],
-        "selected_candidate_coverage": [{
-            "candidate_id": "cand-approved",
-            "retrieval_candidate_id": "chunk-approved",
-            "candidate_scope_hash": "sha256:rescue-scope",
-            "receipt_hash": "sha256:rescue-receipt",
-            "retrieval_stage": "target_rescue",
-        }],
+        "selected_candidate_coverage": [
+            {
+                "candidate_id": str(candidate["candidate_id"]),
+                "retrieval_candidate_id": str(candidate["chunk_id"]),
+                "candidate_scope_hash": _provenance_hash(
+                    candidate["exact_evidence_scope"]
+                ),
+                "receipt_hash": rescue_receipt["receipt_hash"],
+                "retrieval_stage": "target_rescue",
+            }
+            for candidate in selected
+        ],
     }
     return {
         "retrieval_receipt": initial_receipt,
@@ -2333,13 +2370,148 @@ class DocumentViewV2ProjectionTests(unittest.TestCase):
             "initial_stage",
         )
         self.assertEqual(
-            resolve_authoritative_retrieval_provenance(answer["retrieval_meta"]),
+            resolve_authoritative_retrieval_provenance(
+                answer["retrieval_meta"],
+                selected_candidates=[_approved_candidate()],
+            ),
             answer["retrieval_meta"]["retrieval_receipt_chain"],
         )
         serialized = json.dumps(answer["retrieval_meta"], ensure_ascii=False)
         self.assertNotIn("原始问题", serialized)
         self.assertNotIn("api_key", serialized)
         self.assertNotIn("endpoint", serialized)
+
+    def test_rescue_receipt_chain_preserves_partial_answer_and_citation(self) -> None:
+        candidate = _approved_candidate()
+        result = _v2_result(
+            answerability="partial",
+            resolved=[_approved_claim()],
+            unresolved=[{"question_unit_id": "q2", "text": "尚缺少剂量证据"}],
+            candidates=[candidate],
+        )
+        result["retrieval_meta"] = _v2_receipt_chain_meta(
+            selected_candidates=[candidate]
+        )
+
+        answer = self._project(result, [APPROVED_CONTEXT])
+
+        self.assertEqual(answer["answerability"], "partial")
+        self.assertEqual(answer["answer_status"], "partial")
+        self.assertEqual(len(answer["knowledge_citations"]), 1)
+
+    def test_v2_receipt_chain_coverage_must_exactly_match_final_supports(self) -> None:
+        first = _approved_candidate()
+        second = _approved_candidate(
+            candidate_id="cand-approved-2",
+            chunk_id="chunk-approved-2",
+            exact_evidence_scope={
+                "doc_id": APPROVED_CONTEXT["kb_doc_id"],
+                "active_parse_run_id": "parse-approved",
+                "active_projection_id": "projection-approved",
+                "retrieval_tier": "approved_derived:second",
+            },
+            item_id="item-approved-2",
+        )
+        second_claim = {
+            "question_unit_id": "q2",
+            "text": "第二条已审核结论",
+            "supports": [{
+                "candidate_id": second["candidate_id"],
+                "exact_quote": APPROVED_EXCERPT,
+            }],
+        }
+
+        empty = _v2_result(
+            resolved=[_approved_claim()],
+            candidates=[first],
+        )
+        empty["retrieval_meta"] = _v2_receipt_chain_meta(
+            selected_candidates=[first]
+        )
+        empty["retrieval_meta"]["retrieval_receipt_chain"][
+            "selected_candidate_coverage"
+        ] = []
+
+        wrong_candidate = _v2_result(
+            resolved=[_approved_claim()],
+            candidates=[first],
+        )
+        wrong_candidate["retrieval_meta"] = _v2_receipt_chain_meta(
+            selected_candidates=[first]
+        )
+        wrong_candidate["retrieval_meta"]["retrieval_receipt_chain"][
+            "selected_candidate_coverage"
+        ][0]["candidate_id"] = "not-selected"
+
+        missing_support = _v2_result(
+            resolved=[_approved_claim(), second_claim],
+            candidates=[first, second],
+        )
+        missing_support["retrieval_meta"] = _v2_receipt_chain_meta(
+            selected_candidates=[first]
+        )
+
+        extra_unselected = _v2_result(
+            resolved=[_approved_claim()],
+            candidates=[first, second],
+        )
+        extra_unselected["retrieval_meta"] = _v2_receipt_chain_meta(
+            selected_candidates=[first, second]
+        )
+
+        no_final_evidence = _v2_result(
+            answerability="none",
+            resolved=[],
+            candidates=[first],
+        )
+        no_final_evidence["retrieval_meta"] = _v2_receipt_chain_meta(
+            selected_candidates=[first]
+        )
+
+        for name, result in {
+            "empty_coverage": empty,
+            "wrong_candidate": wrong_candidate,
+            "missing_final_support": missing_support,
+            "extra_unselected_candidate": extra_unselected,
+            "chain_without_final_selected_evidence": no_final_evidence,
+        }.items():
+            with self.subTest(case=name):
+                answer = self._project(result, [APPROVED_CONTEXT])
+                self.assertEqual(answer["answerability"], "none")
+                self.assertEqual(
+                    answer["answer_status"],
+                    "evidence_validation_failed",
+                )
+                self.assertEqual(answer["knowledge_citations"], [])
+                self.assertEqual(answer["raw_block_matches"], [])
+                self.assertEqual(
+                    answer["audit"]["validation_error_kind"],
+                    "document_retrieval_provenance_invalid",
+                )
+
+    def test_v2_dedupes_one_candidate_supporting_multiple_claims_for_coverage(self) -> None:
+        candidate = _approved_candidate()
+        result = _v2_result(
+            resolved=[_approved_claim("q1"), _approved_claim("q2")],
+            candidates=[candidate],
+        )
+        result["retrieval_meta"] = _v2_receipt_chain_meta(
+            selected_candidates=[candidate]
+        )
+
+        answer = self._project(result, [APPROVED_CONTEXT])
+
+        self.assertEqual(answer["answerability"], "direct")
+        self.assertEqual(answer["answer_status"], "answered")
+        self.assertEqual(len(answer["knowledge_citations"]), 1)
+        self.assertEqual(
+            len(
+                answer["retrieval_meta"]["retrieval_receipt_chain"][
+                    "selected_candidate_coverage"
+                ]
+            ),
+            1,
+        )
 
     def test_v2_accepts_complete_receipt_chain_at_exact_payload_limit(self) -> None:
         from app.services.document_grounded_chat_service import (
@@ -2754,6 +2926,109 @@ class DocumentViewLegacyCompatibilityTests(unittest.TestCase):
             document_contexts=[SOURCE_CONTEXT],
         )
         self.assertEqual(attach_document_answer_source_keys(answer), answer)
+
+    def test_legacy_receipt_chain_publishes_only_exact_coverage(self) -> None:
+        from app.services.document_grounded_chat_service import (
+            _format_legacy_dual_layer_answer,
+        )
+
+        candidate = _approved_candidate()
+        result = self._legacy(
+            selected_candidates=[candidate],
+            retrieval_meta=_v2_receipt_chain_meta(
+                selected_candidates=[candidate]
+            ),
+        )
+
+        answer = _format_legacy_dual_layer_answer(result)
+
+        self.assertEqual(answer["answerability"], "direct")
+        self.assertEqual(answer["answer_status"], "answered")
+        self.assertEqual(len(answer["knowledge_citations"]), 1)
+
+    def test_legacy_receipt_chain_fails_closed_for_coverage_mismatch(self) -> None:
+        from app.services.document_grounded_chat_service import (
+            _format_legacy_dual_layer_answer,
+        )
+
+        first = _approved_candidate()
+        second = _approved_candidate(
+            candidate_id="cand-approved-2",
+            chunk_id="chunk-approved-2",
+            exact_evidence_scope={
+                "doc_id": APPROVED_CONTEXT["kb_doc_id"],
+                "active_parse_run_id": "parse-approved",
+                "active_projection_id": "projection-approved",
+                "retrieval_tier": "approved_derived:second",
+            },
+            item_id="item-approved-2",
+        )
+
+        empty = self._legacy(
+            selected_candidates=[first],
+            retrieval_meta=_v2_receipt_chain_meta(
+                selected_candidates=[first]
+            ),
+        )
+        empty["retrieval_meta"]["retrieval_receipt_chain"][
+            "selected_candidate_coverage"
+        ] = []
+
+        wrong_candidate = self._legacy(
+            selected_candidates=[first],
+            retrieval_meta=_v2_receipt_chain_meta(
+                selected_candidates=[first]
+            ),
+        )
+        wrong_candidate["retrieval_meta"]["retrieval_receipt_chain"][
+            "selected_candidate_coverage"
+        ][0]["candidate_id"] = "not-selected"
+
+        missing_candidate = self._legacy(
+            selected_candidates=[first, second],
+            retrieval_meta=_v2_receipt_chain_meta(
+                selected_candidates=[first]
+            ),
+        )
+
+        extra_candidate = self._legacy(
+            selected_candidates=[first],
+            retrieval_meta=_v2_receipt_chain_meta(
+                selected_candidates=[first, second]
+            ),
+        )
+
+        no_final_evidence = self._legacy(
+            answer_status="not_found_in_document",
+            answerability="none",
+            answer_text="",
+            selected_candidates=[],
+            evidence_tier="none",
+            retrieval_meta=_v2_receipt_chain_meta(
+                selected_candidates=[first]
+            ),
+        )
+
+        for name, result in {
+            "empty_coverage": empty,
+            "wrong_candidate": wrong_candidate,
+            "missing_final_candidate": missing_candidate,
+            "extra_unselected_candidate": extra_candidate,
+            "chain_without_final_selected_evidence": no_final_evidence,
+        }.items():
+            with self.subTest(case=name):
+                answer = _format_legacy_dual_layer_answer(result)
+                self.assertEqual(answer["answerability"], "none")
+                self.assertEqual(
+                    answer["answer_status"],
+                    "evidence_validation_failed",
+                )
+                self.assertEqual(answer["knowledge_citations"], [])
+                self.assertEqual(answer["raw_block_matches"], [])
+                self.assertEqual(
+                    answer["audit"]["validation_error_kind"],
+                    "document_retrieval_provenance_invalid",
+                )
 
 
 def _retrieval_chunk_columns() -> set[str]:

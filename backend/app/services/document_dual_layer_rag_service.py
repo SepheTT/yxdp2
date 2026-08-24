@@ -107,6 +107,8 @@ class RetrievalProvenanceError(RuntimeError):
 
 def resolve_authoritative_retrieval_provenance(
     retrieval_meta: dict[str, Any] | None,
+    *,
+    selected_candidates: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any] | None:
     """Return the one authoritative provenance object for a final RAG answer.
 
@@ -133,6 +135,12 @@ def resolve_authoritative_retrieval_provenance(
         return None
     if mode != "receipt_chain":
         raise RetrievalProvenanceError("retrieval_provenance_mode_unknown")
+    if selected_candidates is None or selected_candidates == []:
+        raise RetrievalProvenanceError(
+            "retrieval_provenance_selected_candidates_missing"
+        )
+    if not isinstance(selected_candidates, list):
+        raise RetrievalProvenanceError("retrieval_provenance_coverage_invalid")
     if str(retrieval_meta.get("retrieval_receipt_role") or "") != "initial_stage":
         raise RetrievalProvenanceError("retrieval_receipt_role_invalid")
 
@@ -146,6 +154,8 @@ def resolve_authoritative_retrieval_provenance(
     receipts = chain.get("receipts")
     if not isinstance(coverage, list) or not isinstance(receipts, list):
         raise RetrievalProvenanceError("retrieval_receipt_chain_shape_invalid")
+    if not coverage:
+        raise RetrievalProvenanceError("retrieval_provenance_coverage_invalid")
 
     receipts_by_stage: dict[str, dict[str, Any]] = {}
     for entry in receipts:
@@ -155,19 +165,137 @@ def resolve_authoritative_retrieval_provenance(
         if not stage or stage in receipts_by_stage:
             raise RetrievalProvenanceError("retrieval_receipt_chain_stage_invalid")
         receipts_by_stage[stage] = entry["receipt"]
-    if "initial" not in receipts_by_stage or "target_rescue" not in receipts_by_stage:
+    if set(receipts_by_stage) != {"initial", "target_rescue"}:
         raise RetrievalProvenanceError("retrieval_receipt_chain_stage_missing")
     if receipts_by_stage["initial"] != initial_receipt:
         raise RetrievalProvenanceError("initial_retrieval_receipt_conflict")
     chain_scope_hash = str(chain.get("authorization_scope_hash") or "").strip()
     if not chain_scope_hash:
         raise RetrievalProvenanceError("retrieval_receipt_chain_scope_missing")
-    for receipt in receipts_by_stage.values():
+    receipt_indexes: dict[str, dict[str, str]] = {}
+    receipt_hashes: dict[str, str] = {}
+    combined_receipt_scopes: dict[str, str] = {}
+    for stage, receipt in receipts_by_stage.items():
         if (
             str(receipt.get("authorization_scope_hash") or "").strip()
             != chain_scope_hash
         ):
             raise RetrievalProvenanceError("retrieval_receipt_chain_scope_conflict")
+        if str(receipt.get("contract_version") or "") != RETRIEVAL_RECEIPT_VERSION:
+            raise RetrievalProvenanceError("retrieval_provenance_coverage_invalid")
+        receipt_hash = str(receipt.get("receipt_hash") or "").strip()
+        receipt_payload = {
+            key: value for key, value in receipt.items() if key != "receipt_hash"
+        }
+        if not receipt_hash or _stable_payload_hash(receipt_payload) != receipt_hash:
+            raise RetrievalProvenanceError("retrieval_provenance_coverage_invalid")
+        candidate_ids = receipt.get("candidate_ids")
+        candidate_scope_hashes = receipt.get("candidate_scope_hashes")
+        if (
+            not isinstance(candidate_ids, list)
+            or not isinstance(candidate_scope_hashes, list)
+            or len(candidate_ids) != len(candidate_scope_hashes)
+        ):
+            raise RetrievalProvenanceError("retrieval_provenance_coverage_invalid")
+        stage_index: dict[str, str] = {}
+        for raw_candidate_id, raw_scope_hash in zip(
+            candidate_ids,
+            candidate_scope_hashes,
+        ):
+            retrieval_candidate_id = str(raw_candidate_id or "").strip()
+            candidate_scope_hash = str(raw_scope_hash or "").strip()
+            if not retrieval_candidate_id or not candidate_scope_hash:
+                raise RetrievalProvenanceError(
+                    "retrieval_provenance_coverage_invalid"
+                )
+            existing_stage_scope = stage_index.get(retrieval_candidate_id)
+            if (
+                existing_stage_scope is not None
+                and existing_stage_scope != candidate_scope_hash
+            ):
+                raise RetrievalProvenanceError(
+                    "retrieval_provenance_coverage_invalid"
+                )
+            existing_chain_scope = combined_receipt_scopes.get(
+                retrieval_candidate_id
+            )
+            if (
+                existing_chain_scope is not None
+                and existing_chain_scope != candidate_scope_hash
+            ):
+                raise RetrievalProvenanceError(
+                    "retrieval_provenance_coverage_invalid"
+                )
+            stage_index.setdefault(retrieval_candidate_id, candidate_scope_hash)
+            combined_receipt_scopes.setdefault(
+                retrieval_candidate_id,
+                candidate_scope_hash,
+            )
+        receipt_indexes[stage] = stage_index
+        receipt_hashes[stage] = receipt_hash
+
+    expected_candidates: dict[str, dict[str, str]] = {}
+    for candidate in selected_candidates:
+        if not isinstance(candidate, dict):
+            raise RetrievalProvenanceError("retrieval_provenance_coverage_invalid")
+        candidate_id = str(candidate.get("candidate_id") or "").strip()
+        retrieval_candidate_id = str(candidate.get("chunk_id") or "").strip()
+        exact_evidence_scope = candidate.get("exact_evidence_scope")
+        if (
+            not candidate_id
+            or candidate_id in expected_candidates
+            or not retrieval_candidate_id
+            or not isinstance(exact_evidence_scope, dict)
+            or not exact_evidence_scope
+        ):
+            raise RetrievalProvenanceError("retrieval_provenance_coverage_invalid")
+        expected_candidates[candidate_id] = {
+            "retrieval_candidate_id": retrieval_candidate_id,
+            "candidate_scope_hash": _stable_payload_hash(exact_evidence_scope),
+        }
+
+    coverage_by_candidate_id: dict[str, dict[str, str]] = {}
+    required_coverage_fields = (
+        "candidate_id",
+        "retrieval_candidate_id",
+        "candidate_scope_hash",
+        "receipt_hash",
+        "retrieval_stage",
+    )
+    for entry in coverage:
+        if not isinstance(entry, dict):
+            raise RetrievalProvenanceError("retrieval_provenance_coverage_invalid")
+        normalized = {
+            field: str(entry.get(field) or "").strip()
+            for field in required_coverage_fields
+        }
+        if not all(normalized.values()):
+            raise RetrievalProvenanceError("retrieval_provenance_coverage_invalid")
+        candidate_id = normalized["candidate_id"]
+        stage = normalized["retrieval_stage"]
+        retrieval_candidate_id = normalized["retrieval_candidate_id"]
+        candidate_scope_hash = normalized["candidate_scope_hash"]
+        if candidate_id in coverage_by_candidate_id:
+            raise RetrievalProvenanceError("retrieval_provenance_coverage_invalid")
+        if stage not in {"initial", "target_rescue"}:
+            raise RetrievalProvenanceError("retrieval_provenance_coverage_invalid")
+        if normalized["receipt_hash"] != receipt_hashes[stage]:
+            raise RetrievalProvenanceError("retrieval_provenance_coverage_invalid")
+        if receipt_indexes[stage].get(retrieval_candidate_id) != candidate_scope_hash:
+            raise RetrievalProvenanceError("retrieval_provenance_coverage_invalid")
+        coverage_by_candidate_id[candidate_id] = normalized
+
+    if set(coverage_by_candidate_id) != set(expected_candidates):
+        raise RetrievalProvenanceError("retrieval_provenance_coverage_invalid")
+    for candidate_id, expected in expected_candidates.items():
+        covered = coverage_by_candidate_id[candidate_id]
+        if (
+            covered["retrieval_candidate_id"]
+            != expected["retrieval_candidate_id"]
+            or covered["candidate_scope_hash"]
+            != expected["candidate_scope_hash"]
+        ):
+            raise RetrievalProvenanceError("retrieval_provenance_coverage_invalid")
     return chain
 
 
