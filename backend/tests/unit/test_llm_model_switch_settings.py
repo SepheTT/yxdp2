@@ -12,14 +12,11 @@ if str(_BACKEND_DIR) not in sys.path:
 
 
 class TestLlmModelSwitchSettings(unittest.TestCase):
-    def test_document_answer_task_uses_reliable_chat_model(self):
+    def test_document_answer_task_has_no_model_name_default(self):
         from app.llm.client import _task_max_tokens
         from app.llm.model_router import default_task_model_map
 
-        self.assertEqual(
-            default_task_model_map()["document_rag_answerability"],
-            "qwen3.6-27b",
-        )
+        self.assertNotIn("document_rag_answerability", default_task_model_map())
         self.assertEqual(_task_max_tokens("document_rag_answerability", 2000), 1800)
         self.assertEqual(_task_max_tokens("document_model_general_answer", 2000), 900)
 
@@ -566,7 +563,7 @@ class TestLlmModelSwitchSettings(unittest.TestCase):
             "task_name": service.DOCUMENT_RAG_ANSWER_TASK,
             "capability": "chat",
             "model_id": "model-qwen",
-            "model_name": service.DOCUMENT_RAG_ANSWER_MODEL,
+            "model_name": "operator-selected-answerability-model",
             "capabilities": ["chat"],
             "model_status": "enabled",
             "provider_status": "enabled",

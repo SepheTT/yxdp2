@@ -9,7 +9,6 @@ from unittest.mock import patch
 from app.services.document_dual_layer_rag_service import (
     DocumentRagGenerationError,
     RetrievalProvenanceError,
-    _json_answerability_retry_call,
     _normalize_hit,
     assess_answerability,
     keep_retrieval_order,
@@ -20,6 +19,9 @@ from app.services.document_dual_layer_rag_service import (
 from app.services.document_retrieval_gateway import (
     AuthorizationContext,
     RetrievedContextBundle,
+)
+from app.services.document_rag_answerability_runtime import (
+    DocumentRagAnswerabilityUnavailable,
 )
 
 
@@ -349,24 +351,31 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
         self.assertEqual(meta["query_embedding_status"], "timeout")
         self.assertEqual(meta["query_embedding_trace"], trace)
 
-    @patch("app.services.document_dual_layer_rag_service.resolve_task_model", return_value="qwen3.6-27b")
-    @patch("app.services.document_dual_layer_rag_service.get_llm_client")
-    def test_json_retry_transport_does_not_send_internal_marker(
-        self,
-        mock_get_client,
-        _mock_resolve,
-    ) -> None:
-        mock_get_client.return_value.call_structured.return_value = ({}, {})
+    def test_query_embedding_failure_is_classified_and_forces_lexical_only(self) -> None:
+        with patch(
+            "app.services.document_dual_layer_rag_service.embed_texts_with_diagnostics",
+            return_value=([[0.1]], "error", {"failure_kind": "http_status", "http_status": 503}),
+        ), patch(
+            "app.services.document_dual_layer_rag_service._gateway_kb_candidates",
+            return_value=([], None),
+        ) as gateway, patch(
+            "app.services.document_dual_layer_rag_service._hydrate_approved_source_refs"
+        ):
+            _candidates, meta = retrieve_dual_layer_candidates(
+                object(),
+                query="问题",
+                scope={"ordinary_kb_doc_ids": ["doc-1"]},
+                authorization_context=AUTH,
+                prepare_query_embedding=True,
+                rerank_fn=_stable_rerank,
+            )
 
-        _json_answerability_retry_call(
-            {
-                "question": "问题",
-                "candidates": [],
-            }
-        )
-
-        kwargs = mock_get_client.return_value.call_structured.call_args.kwargs
-        self.assertIsNone(kwargs["response_json_schema"])
+        kwargs = gateway.call_args.kwargs
+        self.assertFalse(kwargs["semantic_enabled"])
+        self.assertIsNone(kwargs["query_vector"])
+        self.assertEqual(kwargs["query_embedding_status"], "error")
+        self.assertEqual(meta["query_embedding_trace"]["failure_kind"], "http_status")
+        self.assertGreaterEqual(meta["embedding_elapsed_ms"], 0)
 
     def test_normalize_preserves_exact_gateway_candidate_identity(self) -> None:
         first = _normalize_hit(
@@ -640,25 +649,75 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
                 ],
                 call_fn=fail,
             )
-        self.assertEqual(calls, 2)
+        self.assertEqual(calls, 1)
 
-    def test_answer_generation_retries_once_with_smaller_evidence_window(self) -> None:
+    def test_unavailable_model_route_returns_generation_error_not_document_miss(self) -> None:
+        candidate = {
+            "candidate_id": "candidate-1",
+            "evidence_tier": "source_document",
+            "text": "候选正文",
+        }
+        retrieval_meta = {
+            "retrieval_mode": "lexical_only",
+            "reranker_applied": False,
+            "query_embedding_status": "remote_ok",
+            "embedding_elapsed_ms": 2.0,
+            "total_retrieval_elapsed_ms": 4.0,
+        }
+        with patch(
+            "app.services.document_dual_layer_rag_service.retrieve_dual_layer_candidates",
+            return_value=([candidate], retrieval_meta),
+        ), patch(
+            "app.services.document_dual_layer_rag_service.open_answerability_runtime_session",
+            side_effect=DocumentRagAnswerabilityUnavailable(
+                "answerability_route_unavailable",
+                telemetry={"failure_kind": "model_route"},
+            ),
+        ):
+            result = run_dual_layer_rag(
+                object(),
+                question="候选正文是什么？",
+                scope={"ordinary_kb_doc_ids": ["doc-1"]},
+                authorization_context=AUTH,
+            )
+
+        self.assertEqual(result["answer_status"], "generation_error")
+        self.assertEqual(result["decision_status"], "model_error")
+        self.assertEqual(result["answerability"], "none")
+        self.assertEqual(result["retrieval_meta"]["answerability_failure_kind"], "model_route")
+
+    def test_embedding_failure_without_lexical_candidates_returns_retrieval_error(self) -> None:
+        retrieval_meta = {
+            "retrieval_mode": "lexical_only",
+            "reranker_applied": False,
+            "query_embedding_status": "timeout",
+            "query_embedding_trace": {"failure_kind": "timeout"},
+            "embedding_elapsed_ms": 3000.0,
+            "total_retrieval_elapsed_ms": 3001.0,
+        }
+        with patch(
+            "app.services.document_dual_layer_rag_service.retrieve_dual_layer_candidates",
+            return_value=([], retrieval_meta),
+        ), patch(
+            "app.services.document_dual_layer_rag_service.open_answerability_runtime_session",
+        ) as open_runtime:
+            result = run_dual_layer_rag(
+                object(),
+                question="问题",
+                scope={"ordinary_kb_doc_ids": ["doc-1"]},
+                authorization_context=AUTH,
+            )
+
+        open_runtime.assert_not_called()
+        self.assertEqual(result["answer_status"], "retrieval_error")
+        self.assertEqual(result["decision_status"], "retrieval_error")
+        self.assertNotEqual(result["answer_status"], "not_found_in_document")
+
+    def test_answer_generation_does_not_retry_or_change_semantic_snapshot(self) -> None:
         contexts: list[dict] = []
 
         def generate(context):
             contexts.append(context)
-            if len(contexts) == 1:
-                return (
-                    {
-                        "question_targets": ["444"],
-                        "retrieval_focus_terms": [],
-                        "disposition_hint": "none",
-                        "clarifying_question": "",
-                        "resolved_claims": [],
-                        "unresolved_claims": [],
-                    },
-                    {"llm_mode": "remote_fallback", "validation_error": "invalid json"},
-                )
             return (
                 {
                     "question_targets": ["444"],
@@ -704,27 +763,16 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
             call_fn=generate,
         )
 
-        self.assertEqual(len(contexts), 2)
+        self.assertEqual(len(contexts), 1)
         self.assertEqual(len(contexts[0]["candidates"]), 8)
         self.assertEqual(len(contexts[0]["candidates"][0]["text"]), 1200)
         self.assertEqual(
             len(contexts[0]["candidates"][0]["parent_context"]["text"]),
             1200,
         )
-        self.assertEqual(len(contexts[1]["candidates"]), 4)
-        self.assertEqual(len(contexts[1]["candidates"][0]["text"]), 800)
         self.assertNotIn("_structured_transport", contexts[0])
-        self.assertNotIn("_structured_transport", contexts[1])
-        self.assertEqual(
-            len(contexts[1]["candidates"][0]["parent_context"]["text"]),
-            800,
-        )
         self.assertEqual(result["selected_candidate_ids"], ["candidate-4"])
-        self.assertEqual(meta["structured_retry_count"], 1)
-        self.assertEqual(
-            meta["structured_attempt_modes"],
-            ["remote_fallback", "remote"],
-        )
+        self.assertEqual(meta["structured_retry_count"], 0)
 
     def test_source_only_direct_answer_is_a_normal_answer(self) -> None:
         candidate = {

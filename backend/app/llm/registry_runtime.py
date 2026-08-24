@@ -554,6 +554,7 @@ def post_chat_completion_with_receipt(
         timeout=timeout,
         deterministic=False,
         max_attempts=max_attempts,
+        apply_request_options=True,
         include_receipt=True,
     )
     if receipt is None:
@@ -571,6 +572,7 @@ def post_chat_completion_to_target_with_receipt(
     extra_payload: dict[str, Any] | None = None,
     timeout: float | None = None,
     max_attempts: int | None = None,
+    apply_request_options: bool = True,
 ) -> tuple[dict[str, Any], ChatCompletionReceipt]:
     if target.registry_mode != "true" or target.resolved is None:
         raise ProviderResolverNotInitialized("document_distillation_registry_target_required")
@@ -584,6 +586,7 @@ def post_chat_completion_to_target_with_receipt(
         timeout=timeout,
         deterministic=False,
         max_attempts=max_attempts,
+        apply_request_options=apply_request_options,
         include_receipt=True,
     )
     if receipt is None:
@@ -602,6 +605,7 @@ def post_chat_completion_to_target(
     timeout: float | None = None,
     deterministic: bool = False,
     max_attempts: int | None = None,
+    apply_request_options: bool = True,
 ) -> dict[str, Any]:
     data, _receipt = _post_chat_completion_to_target(
         target,
@@ -613,6 +617,7 @@ def post_chat_completion_to_target(
         timeout=timeout,
         deterministic=deterministic,
         max_attempts=max_attempts,
+        apply_request_options=apply_request_options,
         include_receipt=False,
     )
     return data
@@ -629,6 +634,7 @@ def _post_chat_completion_to_target(
     timeout: float | None = None,
     deterministic: bool = False,
     max_attempts: int | None = None,
+    apply_request_options: bool,
     include_receipt: bool,
 ) -> tuple[dict[str, Any], ChatCompletionReceipt | None]:
     payload: dict[str, Any] = {
@@ -646,19 +652,24 @@ def _post_chat_completion_to_target(
         payload["temperature"] = DETERMINISTIC_TEMPERATURE
         payload["top_p"] = DETERMINISTIC_TOP_P
         payload["seed"] = DETERMINISTIC_SEED
-    apply_llm_request_options(
-        payload,
-        model_name=target.model_name,
-        qwen36_thinking_mode=target.qwen36_thinking_mode,
-        reasoning_split=target.settings.llm_reasoning_split,
-        legacy_enable_thinking=getattr(target.settings, "llm_enable_thinking", False),
-    )
+    if apply_request_options:
+        apply_llm_request_options(
+            payload,
+            model_name=target.model_name,
+            qwen36_thinking_mode=target.qwen36_thinking_mode,
+            reasoning_split=target.settings.llm_reasoning_split,
+            legacy_enable_thinking=getattr(target.settings, "llm_enable_thinking", False),
+        )
 
     generation_params = {
         "temperature": payload.get("temperature"),
         "top_p": payload.get("top_p"),
         "seed": payload.get("seed"),
         "deterministic": bool(deterministic),
+        "request_options_owner": "shared" if apply_request_options else "caller",
+        "enable_thinking": payload.get("enable_thinking"),
+        "preserve_thinking": payload.get("preserve_thinking"),
+        "chat_template_kwargs": payload.get("chat_template_kwargs"),
         **qwen36_thinking_metadata(
             model_name=target.model_name,
             qwen36_thinking_mode=target.qwen36_thinking_mode,

@@ -1418,10 +1418,21 @@ def _format_legacy_dual_layer_answer(
     evidence_validation_failed = decision_status in {
         "schema_invalid",
         "model_error",
+        "retrieval_error",
         "contract_invalid",
     }
     multi_document = selected_document_count is not None
-    if evidence_validation_failed:
+    if decision_status == "model_error":
+        answer_markdown = (
+            "文档回答模型当前不可用，系统未能判断检索候选是否足以回答问题。"
+            "这不代表文档没有相关依据，请稍后重试。"
+        )
+    elif decision_status == "retrieval_error":
+        answer_markdown = (
+            "文档检索当前不完整，系统无法可靠判断是否存在相关依据。"
+            "这不代表文档没有相关内容，请稍后重试。"
+        )
+    elif evidence_validation_failed:
         answer_markdown = (
             "已检索到候选内容，但证据引用校验未通过。"
             "本次未生成可引用答案，请重试。"
@@ -1438,7 +1449,11 @@ def _format_legacy_dual_layer_answer(
         target = "当前所选文档" if multi_document else "当前文档"
         answer_markdown = f"{target}未检索到足够依据。这不代表文档一定没有相关内容；可以换一种问法，或明确具体药物和人群。"
     answer_status = str(result.get("answer_status") or "not_found_in_document")
-    if evidence_validation_failed:
+    if decision_status == "model_error":
+        answer_status = "generation_error"
+    elif decision_status == "retrieval_error":
+        answer_status = "retrieval_error"
+    elif evidence_validation_failed:
         answer_status = "evidence_validation_failed"
     elif multi_document and answer_status == "not_found_in_document":
         answer_status = "not_found_in_selected_documents"
@@ -1759,7 +1774,8 @@ def build_document_grounded_answer(
     rag_decision_ok = (
         str(result.get("decision_status") or "") == "ok"
         if rag_contract == V2_CONTRACT_VERSION
-        else True
+        else str(result.get("answer_status") or "")
+        not in {"generation_error", "retrieval_error"}
     )
     if rag_answerability == "none" and rag_decision_ok:
         if candidate_only_structural is not None:

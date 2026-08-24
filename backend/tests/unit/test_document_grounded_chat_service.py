@@ -15,6 +15,7 @@ from pydantic import ValidationError
 from app.services.document_grounded_chat_service import (
     V2_ANSWER_MAX_BYTES,
     _attach_related_evidence_preview_to_public_answer,
+    _format_dual_layer_answer,
     _v2_answer_byte_size,
     build_document_grounded_answer,
     build_document_model_general_answer,
@@ -117,6 +118,22 @@ def _no_canonical_conn():
 
 
 class DocumentGroundedChatServiceTests(unittest.TestCase):
+    def test_generation_error_is_rendered_as_model_unavailable_not_document_miss(self) -> None:
+        result = _format_dual_layer_answer(
+            {
+                "decision_status": "model_error",
+                "answer_status": "generation_error",
+                "answerability": "none",
+                "answer_text": "",
+                "selected_candidates": [],
+                "retrieval_meta": {},
+            }
+        )
+
+        self.assertEqual(result["answer_status"], "generation_error")
+        self.assertIn("模型当前不可用", result["answer_markdown"])
+        self.assertIn("不代表文档没有", result["answer_markdown"])
+
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.direct_access_patcher = patch(
