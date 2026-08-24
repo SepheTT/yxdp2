@@ -491,6 +491,197 @@ class GatewayScopeTests(unittest.TestCase):
             canonical_scopes=(canonical,),
         )
 
+    @staticmethod
+    def _valid_unsupported_search_unit(**overrides: object) -> dict[str, object]:
+        hit: dict[str, object] = {
+            "chunk_id": "search-unit-1",
+            "doc_id": "readable",
+            "parse_run_id": "parse-1",
+            "projection_id": "projection-1",
+            "retrieval_tier": "semantic_search_unit",
+            "is_citable": False,
+            "source_ref": None,
+            "evidence_text": None,
+            "text": "retrieval-only rerank text",
+            "retrieval_score": 0.99,
+        }
+        hit.update(overrides)
+        return hit
+
+    def test_semantic_search_unit_citation_leaks_fail_closed(self) -> None:
+        from app.services import document_retrieval_gateway as gateway
+
+        invalid_overrides = (
+            {"is_citable": True},
+            {"source_ref": {"page_no": 1}},
+            {"evidence_text": "疑似可引用原文"},
+            {"projection_id": ""},
+        )
+        for overrides in invalid_overrides:
+            with self.subTest(overrides=overrides):
+                with self.assertRaisesRegex(
+                    DocumentRetrievalGatewayError,
+                    "^semantic_search_unit_citation_leak$",
+                ):
+                    gateway._partition_unsupported_search_unit_hits(
+                        [self._valid_unsupported_search_unit(**overrides)]
+                    )
+
+    @patch(
+        "app.services.document_retrieval_gateway.resolve_document_version_scope"
+    )
+    @patch(
+        "app.services.document_retrieval_gateway.resolve_readable_doc_ids",
+        return_value=["readable"],
+    )
+    @patch(
+        "app.services.document_retrieval_gateway.fetch_one",
+        return_value={"user_id": "user-1", "role": "member", "is_active": True},
+    )
+    def test_only_valid_unsupported_search_unit_returns_empty_with_limitation(
+        self,
+        _fetch_one: MagicMock,
+        _readable: MagicMock,
+        resolve_version: MagicMock,
+    ) -> None:
+        resolve_version.return_value = self._canonical_version_scope()
+        with patch(
+            "app.core.config.get_settings",
+            return_value=SimpleNamespace(feature_linearrag=False),
+        ), patch(
+            "app.retrieval.pg_qdrant_stack.search_kb_hybrid",
+            return_value=[self._valid_unsupported_search_unit()],
+        ), patch(
+            "app.services.document_retrieval_gateway._scope_for_hit"
+        ) as scope_for_hit:
+            bundle = search(
+                object(),
+                query="问题",
+                authorization_context=AuthorizationContext(
+                    kind="user_chat", actor_user_id="user-1"
+                ),
+                requested_scope=RequestedScope(requested_doc_ids=("readable",)),
+            )
+
+        scope_for_hit.assert_not_called()
+        self.assertEqual(bundle.candidates, ())
+        self.assertEqual(bundle.parent_contexts, ())
+        self.assertEqual(bundle.receipt["candidate_ids"], [])
+        self.assertEqual(
+            bundle.trace["ignored_unsupported_search_unit_count"], 1
+        )
+        self.assertIn(
+            "unsupported_semantic_search_unit_ignored", bundle.limitations
+        )
+        self.assertNotIn("tier_scope_mismatch", bundle.limitations)
+        self.assertEqual(
+            bundle.trace["retrieval_contract_version"],
+            "document_retrieval_gateway/v3",
+        )
+        self.assertEqual(
+            bundle.receipt["contract_version"],
+            "document_retrieval_receipt/v1",
+        )
+
+    @patch(
+        "app.services.document_retrieval_gateway.resolve_document_version_scope"
+    )
+    @patch(
+        "app.services.document_retrieval_gateway.resolve_readable_doc_ids",
+        return_value=["readable"],
+    )
+    @patch(
+        "app.services.document_retrieval_gateway.fetch_one",
+        return_value={"user_id": "user-1", "role": "member", "is_active": True},
+    )
+    def test_canonical_hit_survives_alongside_ignored_search_unit(
+        self,
+        _fetch_one: MagicMock,
+        _readable: MagicMock,
+        resolve_version: MagicMock,
+    ) -> None:
+        from app.services import document_retrieval_gateway as gateway
+
+        resolve_version.return_value = self._canonical_version_scope()
+        canonical_hit = {
+            "chunk_id": "canonical-child-1",
+            "doc_id": "readable",
+            "parse_run_id": "parse-1",
+            "projection_id": "projection-1",
+            "retrieval_tier": "canonical",
+            "evidence_text": "可信原文",
+            "retrieval_score": 0.7,
+        }
+        with patch(
+            "app.core.config.get_settings",
+            return_value=SimpleNamespace(feature_linearrag=False),
+        ), patch(
+            "app.retrieval.pg_qdrant_stack.search_kb_hybrid",
+            return_value=[self._valid_unsupported_search_unit(), canonical_hit],
+        ), patch(
+            "app.services.document_retrieval_gateway._scope_for_hit",
+            wraps=gateway._scope_for_hit,
+        ) as scope_for_hit:
+            bundle = search(
+                object(),
+                query="问题",
+                authorization_context=AuthorizationContext(
+                    kind="user_chat", actor_user_id="user-1"
+                ),
+                requested_scope=RequestedScope(requested_doc_ids=("readable",)),
+            )
+
+        self.assertEqual(scope_for_hit.call_count, 1)
+        self.assertEqual(
+            scope_for_hit.call_args.args[0]["retrieval_tier"], "canonical"
+        )
+        self.assertEqual(
+            [candidate["child_id"] for candidate in bundle.candidates],
+            ["canonical-child-1"],
+        )
+        self.assertEqual(
+            [candidate["retrieval_tier"] for candidate in bundle.candidates],
+            ["canonical"],
+        )
+        self.assertEqual(bundle.receipt["candidate_ids"], ["canonical-child-1"])
+        self.assertEqual(
+            bundle.trace["ignored_unsupported_search_unit_count"], 1
+        )
+
+    def test_seed_candidate_validation_remains_unchanged(self) -> None:
+        from app.services import document_retrieval_gateway as gateway
+
+        seed_scope = SeedScope("seed-doc", "revision-1", "seed-hash-1")
+        scope = gateway.ResolvedRetrievalScope(
+            authorization_scope_hash="sha256:scope",
+            authorization_kind="user_chat",
+            actor_user_id="user-1",
+            canonical_scopes=(),
+            approved_derived_scopes=(),
+            seed_scopes=(seed_scope,),
+            document_source_scopes=(),
+            denied_requested_ids=(),
+            denied_source_run_ids=(),
+            _display_metadata=(
+                gateway._DocumentDisplayMetadata("seed-doc", "Seed Document"),
+            ),
+            _seal=gateway._RESOLVED_SCOPE_SEAL,
+        )
+        candidates = gateway._validated_candidates(
+            [{
+                "chunk_id": "seed-child-1",
+                "doc_id": "seed-doc",
+                "retrieval_tier": "seed",
+                "lifecycle_identity": "revision-1",
+                "lifecycle_hash": "seed-hash-1",
+                "evidence_text": "种子证据",
+            }],
+            scope,
+        )
+
+        self.assertEqual(candidates[0]["retrieval_tier"], "seed")
+        self.assertEqual(candidates[0]["evidence_text"], "种子证据")
+
     @patch(
         "app.services.document_retrieval_gateway.resolve_document_version_scope"
     )

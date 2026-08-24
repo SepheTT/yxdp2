@@ -78,6 +78,10 @@ class DocumentRetrievalV3AdapterTests(unittest.TestCase):
             )
 
         self.assertIn("(doc_id, run_id, projection_id) IN", conn.cursor_value.sql)
+        self.assertIn(
+            "retrieval_tier IS DISTINCT FROM 'semantic_search_unit'",
+            conn.cursor_value.sql,
+        )
         self.assertEqual(hits[0]["text"], "exact evidence")
         self.assertEqual(hits[0]["evidence_text"], "exact evidence")
         self.assertNotIn("search_text", hits[0])
@@ -186,6 +190,20 @@ class DocumentRetrievalV3AdapterTests(unittest.TestCase):
 
         version_group = captured["payload"]["filter"]["must"][1]["should"][0]["must"]
         self.assertIn({"key": "projection_id", "match": {"value": "projection-1"}}, version_group)
+        self.assertIn(
+            {
+                "key": "retrieval_tier",
+                "match": {"value": "semantic_search_unit"},
+            },
+            captured["payload"]["filter"]["must_not"],
+        )
+        self.assertIn(
+            {
+                "key": "projection_kind",
+                "match": {"value": vector_qdrant.DISTILLED_PROJECTION_KIND},
+            },
+            captured["payload"]["filter"]["must_not"],
+        )
         self.assertEqual(hits[0]["text"], "exact evidence")
         self.assertEqual(hits[0]["source_unit_id"], "unit-1")
         self.assertEqual(hits[0]["projection_id"], "projection-1")
@@ -290,7 +308,13 @@ class DocumentRetrievalV3AdapterTests(unittest.TestCase):
             )
 
         query_filter = captured["payload"]["filter"]
-        self.assertNotIn("must_not", query_filter)
+        self.assertEqual(
+            query_filter["must_not"],
+            [{
+                "key": "retrieval_tier",
+                "match": {"value": "semantic_search_unit"},
+            }],
+        )
         group = query_filter["must"][1]["should"][0]["must"]
         self.assertIn({"is_empty": {"key": "run_id"}}, group)
         self.assertIn({"is_empty": {"key": "projection_id"}}, group)
