@@ -31,10 +31,11 @@ from app.services.knowledge_item_service import (
 ANSWERABILITY_TASK = "document_rag_answerability"
 # Keep retrieval recall wider than the model-visible evidence window.
 SOURCE_CANDIDATE_POOL_LIMIT = 36
-ANSWERABILITY_PRIMARY_CANDIDATE_LIMIT = 8
+ANSWERABILITY_PRIMARY_GROUP_LIMIT = 8
 ANSWERABILITY_PRIMARY_TEXT_LIMIT = 1200
-ANSWERABILITY_RETRY_CANDIDATE_LIMIT = 4
+ANSWERABILITY_RETRY_GROUP_LIMIT = 4
 ANSWERABILITY_RETRY_TEXT_LIMIT = 800
+ANSWERABILITY_ATOM_LIMIT = SOURCE_CANDIDATE_POOL_LIMIT
 MODEL_PARENT_CONTEXT_TEXT_LIMIT = 1600
 EvidenceTier = Literal["approved_knowledge", "source_document"]
 Answerability = Literal["direct", "partial", "none", "needs_clarification", "conflict"]
@@ -324,6 +325,208 @@ def _dedupe_candidates(candidates: list[dict[str, Any]]) -> list[dict[str, Any]]
     return output
 
 
+def _candidate_group_identity(candidate: dict[str, Any]) -> str:
+    return str(
+        candidate.get("retrieval_group_id")
+        or candidate.get("candidate_id")
+        or ""
+    )
+
+
+def _ordered_candidate_groups(
+    candidates: list[dict[str, Any]],
+) -> list[tuple[str, list[dict[str, Any]]]]:
+    groups: list[tuple[str, list[dict[str, Any]]]] = []
+    index_by_id: dict[str, int] = {}
+    for candidate in candidates:
+        group_id = _candidate_group_identity(candidate)
+        if not group_id:
+            continue
+        if group_id not in index_by_id:
+            index_by_id[group_id] = len(groups)
+            groups.append((group_id, []))
+        groups[index_by_id[group_id]][1].append(candidate)
+    for _group_id, members in groups:
+        members.sort(
+            key=lambda item: int(item.get("retrieval_group_order") or 0)
+        )
+    return groups
+
+
+def _select_complete_candidate_groups(
+    candidates: list[dict[str, Any]],
+    *,
+    group_limit: int,
+    atom_limit: int = ANSWERABILITY_ATOM_LIMIT,
+) -> tuple[list[dict[str, Any]], int, int]:
+    selected: list[dict[str, Any]] = []
+    selected_group_count = 0
+    skipped_complete_group_count = 0
+    for _group_id, members in _ordered_candidate_groups(candidates):
+        if selected_group_count >= max(0, int(group_limit)):
+            break
+        if len(selected) + len(members) > max(0, int(atom_limit)):
+            skipped_complete_group_count += 1
+            continue
+        selected.extend(members)
+        selected_group_count += 1
+    return selected, selected_group_count, skipped_complete_group_count
+
+
+def _semantic_group_id(search_unit_id: str, membership_hash: str) -> str:
+    return _candidate_id(
+        "group",
+        {
+            "search_unit_id": str(search_unit_id or ""),
+            "membership_hash": str(membership_hash or ""),
+        },
+    )
+
+
+def _singleton_rerank_group(candidate: dict[str, Any]) -> dict[str, Any]:
+    group_id = str(candidate.get("candidate_id") or "")
+    member = {**candidate, "retrieval_group_id": group_id, "retrieval_group_order": 0}
+    rerank_text = "\n".join(
+        part
+        for part in (
+            str(candidate.get("doc_title") or "").strip(),
+            str(candidate.get("text") or "").strip(),
+        )
+        if part
+    )
+    return {
+        "candidate_id": group_id,
+        "chunk_id": group_id,
+        "text": rerank_text,
+        "_rerank_text": rerank_text,
+        "_group_members": [member],
+        "retrieval_score": float(
+            (candidate.get("retrieval_scores") or {}).get("hybrid") or 0.0
+        ),
+        "exact_clause_anchor": bool(candidate.get("exact_clause_anchor")),
+    }
+
+
+def _semantic_rerank_groups(
+    gateway_bundle: RetrievedContextBundle | None,
+    normalized_by_chunk_id: dict[str, dict[str, Any]],
+) -> tuple[list[dict[str, Any]], set[str]]:
+    groups: list[dict[str, Any]] = []
+    member_candidate_ids: set[str] = set()
+    if gateway_bundle is None:
+        return groups, member_candidate_ids
+    for raw_group in gateway_bundle.candidate_groups:
+        retrieval_match = (
+            raw_group.get("retrieval_match")
+            if isinstance(raw_group.get("retrieval_match"), dict)
+            else {}
+        )
+        search_unit_id = str(retrieval_match.get("search_unit_id") or "")
+        membership_hash = str(raw_group.get("membership_hash") or "")
+        internal_text = str(raw_group.get("_internal_rerank_text") or "")
+        if not search_unit_id or not membership_hash or not internal_text:
+            raise DocumentRagGenerationError(
+                "semantic_search_unit_rerank_group_invalid"
+            )
+        group_id = _semantic_group_id(search_unit_id, membership_hash)
+        members: list[dict[str, Any]] = []
+        for order, atom in enumerate(raw_group.get("evidence_atoms") or []):
+            chunk_id = str(atom.get("chunk_id") or "")
+            candidate = normalized_by_chunk_id.get(chunk_id)
+            if candidate is None:
+                raise DocumentRagGenerationError(
+                    "semantic_search_unit_group_member_missing"
+                )
+            member = {
+                **candidate,
+                "retrieval_group_id": group_id,
+                "retrieval_group_order": order,
+            }
+            candidate_id = str(member.get("candidate_id") or "")
+            if not candidate_id or candidate_id in member_candidate_ids:
+                raise DocumentRagGenerationError(
+                    "semantic_search_unit_group_overlap"
+                )
+            member_candidate_ids.add(candidate_id)
+            members.append(member)
+        if not members:
+            raise DocumentRagGenerationError(
+                "semantic_search_unit_group_member_missing"
+            )
+        groups.append(
+            {
+                "candidate_id": group_id,
+                "chunk_id": group_id,
+                "text": internal_text,
+                "_rerank_text": internal_text,
+                "_group_members": members,
+                "retrieval_score": float(retrieval_match.get("score") or 0.0),
+                "exact_clause_anchor": False,
+            }
+        )
+    return groups, member_candidate_ids
+
+
+def _preserve_exact_anchor_groups(
+    ranked_groups: list[dict[str, Any]],
+    all_groups: list[dict[str, Any]],
+    *,
+    group_limit: int,
+) -> list[dict[str, Any]]:
+    limit = max(0, int(group_limit))
+    if limit <= 0:
+        return []
+    ranked_by_id = {
+        str(group.get("candidate_id") or ""): group for group in ranked_groups
+    }
+    exact_groups = [
+        ranked_by_id.get(str(group.get("candidate_id") or ""), group)
+        for group in all_groups
+        if group.get("exact_clause_anchor")
+    ]
+    selected: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for group in [*exact_groups, *ranked_groups, *all_groups]:
+        group_id = str(group.get("candidate_id") or "")
+        if not group_id or group_id in seen:
+            continue
+        seen.add(group_id)
+        selected.append(group)
+        if len(selected) >= limit:
+            break
+    return selected
+
+
+def _expand_reranked_groups(
+    groups: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], int]:
+    candidates: list[dict[str, Any]] = []
+    seen_candidate_ids: set[str] = set()
+    skipped_complete_group_count = 0
+    for group in groups:
+        members = list(group.get("_group_members") or [])
+        member_ids = [str(member.get("candidate_id") or "") for member in members]
+        if (
+            not members
+            or any(not member_id for member_id in member_ids)
+            or any(member_id in seen_candidate_ids for member_id in member_ids)
+        ):
+            skipped_complete_group_count += 1
+            continue
+        group_score = group.get("_rerank_score")
+        for member, member_id in zip(members, member_ids):
+            expanded = dict(member)
+            if group_score is not None:
+                expanded["_rerank_score"] = float(group_score)
+                expanded["retrieval_scores"] = {
+                    **dict(expanded.get("retrieval_scores") or {}),
+                    "reranker": float(group_score),
+                }
+            seen_candidate_ids.add(member_id)
+            candidates.append(expanded)
+    return candidates, skipped_complete_group_count
+
+
 def _attach_model_parent_context(
     candidates: list[dict[str, Any]],
     parent_contexts: tuple[dict[str, Any], ...] | list[dict[str, Any]],
@@ -435,7 +638,6 @@ def retrieve_dual_layer_candidates(
     ordinary_ids = list(scope.get("ordinary_kb_doc_ids") or [])
     distilled_ids = list(scope.get("distilled_kb_doc_ids") or [])
     source_run_ids = list(scope.get("document_source_run_ids") or [])
-    candidate_limit = max(top_k, 12)
 
     gateway_started = time.monotonic()
     kb_hits, gateway_bundle = _gateway_kb_candidates(
@@ -469,32 +671,46 @@ def retrieve_dual_layer_candidates(
         else {}
     )
 
-    candidates = [
+    normalized_candidates = [
         *(_normalize_hit(hit, tier="approved_knowledge") for hit in approved_hits),
         *(_normalize_hit(hit, tier="source_document") for hit in ordinary_hits),
         *(_normalize_hit(hit, tier="source_document") for hit in source_hits),
     ]
-    _hydrate_approved_source_refs(conn, candidates)
-    candidates = _dedupe_candidates(candidates)
+    _hydrate_approved_source_refs(conn, normalized_candidates)
+    normalized_by_chunk_id = {
+        str(candidate.get("chunk_id") or ""): candidate
+        for candidate in normalized_candidates
+        if str(candidate.get("chunk_id") or "")
+    }
+    semantic_groups, semantic_member_candidate_ids = _semantic_rerank_groups(
+        gateway_bundle,
+        normalized_by_chunk_id,
+    )
+    singleton_candidates = _dedupe_candidates(
+        [
+            candidate
+            for candidate in normalized_candidates
+            if str(candidate.get("candidate_id") or "")
+            not in semantic_member_candidate_ids
+        ]
+    )
+    exact_singleton_groups = [
+        _singleton_rerank_group(candidate)
+        for candidate in singleton_candidates
+        if candidate.get("exact_clause_anchor")
+    ]
+    other_singleton_groups = [
+        _singleton_rerank_group(candidate)
+        for candidate in singleton_candidates
+        if not candidate.get("exact_clause_anchor")
+    ]
+    rerank_groups = [
+        *exact_singleton_groups,
+        *semantic_groups,
+        *other_singleton_groups,
+    ]
     retrieval_receipt = gateway_bundle.receipt if gateway_bundle else {}
     retrieval_status = str(retrieval_receipt.get("retrieval_status") or "complete")
-    # Preserve document-title context through reranking. Named-document
-    # questions otherwise lose the metadata signal after lexical recall because
-    # the cross-encoder used to see only the chunk body.
-    rerank_candidates = [
-        {
-            **candidate,
-            "_rerank_text": "\n".join(
-                part
-                for part in (
-                    str(candidate.get("doc_title") or "").strip(),
-                    str(candidate.get("text") or "").strip(),
-                )
-                if part
-            ),
-        }
-        for candidate in candidates
-    ]
     reranker_status = get_reranker_status(load_model=False) if rerank_fn is rerank else {}
     reranker_loaded_before = (
         is_reranker_ready_in_process() if rerank_fn is rerank else None
@@ -514,12 +730,12 @@ def retrieve_dual_layer_candidates(
         reranker_skipped_reason = "deadline_exhausted"
         retrieval_status = "degraded"
     reranker_started = time.monotonic()
-    reranked = (
-        rerank_candidates[: max(1, int(top_k))]
+    reranked_groups = (
+        rerank_groups[: max(1, int(top_k))]
         if reranker_skipped_reason is not None
         else rerank_fn(
             query,
-            rerank_candidates,
+            rerank_groups,
             top_k=max(1, int(top_k)),
             text_key="_rerank_text",
             score_key="_rerank_score",
@@ -529,46 +745,44 @@ def retrieve_dual_layer_candidates(
     postprocess_started = time.monotonic()
     combined_for_priority: list[dict[str, Any]] = []
     seen_priority_ids: set[str] = set()
-    for candidate in [*reranked, *rerank_candidates]:
-        identity = str(candidate.get("candidate_id") or candidate.get("chunk_id") or "")
+    for group in [*reranked_groups, *rerank_groups]:
+        identity = str(group.get("candidate_id") or group.get("chunk_id") or "")
         if identity and identity in seen_priority_ids:
             continue
         if identity:
             seen_priority_ids.add(identity)
-        combined_for_priority.append(candidate)
-    reranked = prioritize_candidates(
+        combined_for_priority.append(group)
+    prioritized_groups = prioritize_candidates(
         query,
         combined_for_priority,
         max(1, int(top_k)),
         score_keys=("_rerank_score", "retrieval_score"),
         prefer_score_key="_rerank_score",
     )
-    for candidate in reranked:
-        candidate.pop("_rerank_text", None)
+    selected_groups = _preserve_exact_anchor_groups(
+        prioritized_groups,
+        rerank_groups,
+        group_limit=max(1, int(top_k)),
+    )
     reranker_applied = reranker_skipped_reason is None and any(
-        "_rerank_score" in candidate for candidate in reranked
+        "_rerank_score" in group for group in selected_groups
     )
     reranker_scored_count = sum(
-        1 for candidate in reranked if "_rerank_score" in candidate
+        1 for group in selected_groups if "_rerank_score" in group
     )
-    if reranker_applied:
-        for candidate in reranked:
-            if "_rerank_score" in candidate:
-                candidate["retrieval_scores"]["reranker"] = float(
-                    candidate.get("_rerank_score") or 0.0
-                )
+    candidates, group_split_count = _expand_reranked_groups(selected_groups)
     attached_parent_context_count = _attach_model_parent_context(
-        reranked,
+        candidates,
         list(gateway_bundle.parent_contexts) if gateway_bundle else [],
     )
     kb_modes = {
         str(candidate.get("retrieval_mode") or "")
-        for candidate in reranked
+        for candidate in candidates
         if candidate.get("retrieval_mode")
     }
     has_semantic_hit = any(
         float((candidate.get("retrieval_scores") or {}).get("semantic") or 0.0) != 0.0
-        for candidate in reranked
+        for candidate in candidates
     )
     retrieval_mode = (
         "hybrid"
@@ -579,7 +793,7 @@ def retrieve_dual_layer_candidates(
     if reranker_skipped_reason in {"not_ready", "deadline_exhausted"}:
         limitations.append(f"reranker_{reranker_skipped_reason}_degraded")
     postprocess_elapsed_ms = round((time.monotonic() - postprocess_started) * 1000, 1)
-    return reranked, {
+    return candidates, {
         "retrieval_mode": retrieval_mode,
         "retrieval_status": retrieval_status,
         "deadline_exceeded": bool(retrieval_receipt.get("deadline_exceeded")),
@@ -588,17 +802,32 @@ def retrieve_dual_layer_candidates(
         "reranker_loaded_before": reranker_loaded_before,
         "reranker_skipped_reason": reranker_skipped_reason,
         "gateway_elapsed_ms": gateway_elapsed_ms,
+        "gateway_stage_elapsed_ms": (
+            dict(gateway_bundle.trace.get("stage_elapsed_ms") or {})
+            if gateway_bundle
+            else {}
+        ),
         "reranker_elapsed_ms": reranker_elapsed_ms,
         "postprocess_elapsed_ms": postprocess_elapsed_ms,
         "total_retrieval_elapsed_ms": round((time.monotonic() - retrieval_started) * 1000, 1),
         "reranker_coverage": (
             "complete"
-            if reranker_scored_count == len(reranked) and bool(reranked)
+            if reranker_scored_count == len(selected_groups) and bool(selected_groups)
             else "partial"
             if reranker_scored_count
             else "none"
         ),
         "reranker_scored_count": reranker_scored_count,
+        "reranked_group_count": len(selected_groups),
+        "semantic_group_count": len(semantic_groups),
+        "direct_singleton_group_count": len(exact_singleton_groups)
+        + len(other_singleton_groups),
+        "group_split_count": group_split_count,
+        "skipped_complete_group_count": int(
+            gateway_bundle.trace.get("skipped_complete_group_count") or 0
+        )
+        if gateway_bundle
+        else 0,
         "source_embedding_status": source_meta.get("embedding_status"),
         "query_embedding_status": query_embedding_status,
         "query_embedding_trace": dict(query_embedding_trace or {}),
@@ -932,23 +1161,42 @@ def assess_answerability(
             "answerability_call_count": 0,
             "structured_retry_count": 0,
             "visible_candidate_count": 0,
+            "visible_group_count": 0,
+            "group_split_count": 0,
+            "skipped_complete_group_count": 0,
+            "answerability_model_elapsed_ms": 0.0,
         }
     attempts = [
-        (ANSWERABILITY_PRIMARY_CANDIDATE_LIMIT, ANSWERABILITY_PRIMARY_TEXT_LIMIT),
+        (ANSWERABILITY_PRIMARY_GROUP_LIMIT, ANSWERABILITY_PRIMARY_TEXT_LIMIT),
     ]
     if allow_retry:
         attempts.append(
-            (ANSWERABILITY_RETRY_CANDIDATE_LIMIT, ANSWERABILITY_RETRY_TEXT_LIMIT)
+            (ANSWERABILITY_RETRY_GROUP_LIMIT, ANSWERABILITY_RETRY_TEXT_LIMIT)
         )
     last_error: Exception | None = None
     result: dict[str, Any] | None = None
     meta: dict[str, Any] = {}
     visible_candidate_ids: set[str] = set()
     attempt_modes: list[str] = []
-    for attempt_index, (candidate_limit, text_limit) in enumerate(attempts):
+    answerability_model_elapsed_ms = 0.0
+    for attempt_index, (group_limit, text_limit) in enumerate(attempts):
+        (
+            bounded_candidates,
+            visible_group_count,
+            skipped_complete_group_count,
+        ) = _select_complete_candidate_groups(
+            candidates,
+            group_limit=group_limit,
+            atom_limit=ANSWERABILITY_ATOM_LIMIT,
+        )
         bounded = [
             {
                 "candidate_id": candidate["candidate_id"],
+                **(
+                    {"retrieval_group_id": candidate["retrieval_group_id"]}
+                    if candidate.get("retrieval_group_id")
+                    else {}
+                ),
                 "evidence_tier": candidate["evidence_tier"],
                 "doc_title": candidate.get("doc_title"),
                 "page_no": candidate.get("page_no"),
@@ -966,8 +1214,9 @@ def assess_answerability(
                     else {}
                 ),
             }
-            for candidate in candidates[:candidate_limit]
+            for candidate in bounded_candidates
         ]
+        attempt_started = time.monotonic()
         try:
             call_context = {
                 "source_kind": "document_rag",
@@ -979,11 +1228,17 @@ def assess_answerability(
             raw, current_meta = active_call_fn(call_context)
             current_result = DocumentRagAnswerabilityResult.model_validate(raw).model_dump()
         except Exception as exc:  # noqa: BLE001 - one bounded retry is intentional
+            answerability_model_elapsed_ms += (
+                time.monotonic() - attempt_started
+            ) * 1000
             last_error = exc
             attempt_modes.append("exception")
             if attempt_index + 1 < len(attempts):
                 continue
             break
+        answerability_model_elapsed_ms += (
+            time.monotonic() - attempt_started
+        ) * 1000
         current_mode = str(current_meta.get("llm_mode") or "")
         attempt_modes.append(current_mode or "unknown")
         if current_mode in {"remote", "mock"} and not current_meta.get(
@@ -998,6 +1253,12 @@ def assess_answerability(
             meta["structured_attempt_modes"] = list(attempt_modes)
             meta["answerability_call_count"] = attempt_index + 1
             meta["visible_candidate_count"] = len(bounded)
+            meta["visible_group_count"] = visible_group_count
+            meta["group_split_count"] = 0
+            meta["skipped_complete_group_count"] = skipped_complete_group_count
+            meta["answerability_model_elapsed_ms"] = round(
+                answerability_model_elapsed_ms, 1
+            )
             break
         last_error = DocumentRagGenerationError(
             "document_answer_generation_failed"
@@ -1054,6 +1315,7 @@ def run_dual_layer_rag(
     winning_model_meta = model_meta
     target_rescue_applied = False
     target_rescue_added_count = 0
+    target_rescue_added_group_count = 0
     rescue_skip_reason = ""
     rescue_query = " ".join(decision.get("retrieval_focus_terms") or []).strip()
     question_targets = list(decision.get("question_targets") or [])
@@ -1066,8 +1328,20 @@ def run_dual_layer_rag(
         and _normalize_target(rescue_query) != _normalize_target(initial_query)
         and any(target in rescue_query for target in question_targets)
     )
-    initial_visible_count = int(model_meta.get("visible_candidate_count") or 0)
-    if rescue_eligible and initial_visible_count >= ANSWERABILITY_PRIMARY_CANDIDATE_LIMIT:
+    (
+        initial_visible_candidates,
+        initial_visible_group_count,
+        _initial_skipped_complete_group_count,
+    ) = _select_complete_candidate_groups(
+        candidates,
+        group_limit=ANSWERABILITY_PRIMARY_GROUP_LIMIT,
+        atom_limit=ANSWERABILITY_ATOM_LIMIT,
+    )
+    initial_visible_count = len(initial_visible_candidates)
+    if (
+        rescue_eligible
+        and initial_visible_group_count >= ANSWERABILITY_PRIMARY_GROUP_LIMIT
+    ):
         rescue_skip_reason = "window_full"
     elif rescue_eligible:
         try:
@@ -1082,21 +1356,46 @@ def run_dual_layer_rag(
                 deadline_monotonic=time.monotonic() + 1.2,
                 semantic_enabled=False,
             )
-            initial_ids = {
-                str(candidate.get("candidate_id") or "") for candidate in candidates
+            initial_group_ids = {
+                group_id
+                for group_id, _members in _ordered_candidate_groups(
+                    initial_visible_candidates
+                )
             }
-            new_rescue_candidates = [
-                candidate
-                for candidate in rescue_candidates
-                if str(candidate.get("candidate_id") or "") not in initial_ids
-            ]
-            target_rescue_added_count = len(new_rescue_candidates)
-            remaining_visible_slots = max(
-                0, ANSWERABILITY_PRIMARY_CANDIDATE_LIMIT - initial_visible_count
+            initial_candidate_ids = {
+                str(candidate.get("candidate_id") or "")
+                for candidate in initial_visible_candidates
+            }
+            eligible_rescue_candidates: list[dict[str, Any]] = []
+            for group_id, members in _ordered_candidate_groups(rescue_candidates):
+                member_ids = {
+                    str(candidate.get("candidate_id") or "")
+                    for candidate in members
+                }
+                if group_id in initial_group_ids or member_ids & initial_candidate_ids:
+                    continue
+                eligible_rescue_candidates.extend(members)
+            remaining_group_slots = max(
+                0,
+                ANSWERABILITY_PRIMARY_GROUP_LIMIT - initial_visible_group_count,
             )
+            remaining_atom_slots = max(
+                0,
+                ANSWERABILITY_ATOM_LIMIT - initial_visible_count,
+            )
+            (
+                new_rescue_candidates,
+                target_rescue_added_group_count,
+                rescue_skipped_complete_group_count,
+            ) = _select_complete_candidate_groups(
+                eligible_rescue_candidates,
+                group_limit=remaining_group_slots,
+                atom_limit=remaining_atom_slots,
+            )
+            target_rescue_added_count = len(new_rescue_candidates)
             combined_candidates = [
-                *candidates[:initial_visible_count],
-                *new_rescue_candidates[:remaining_visible_slots],
+                *initial_visible_candidates,
+                *new_rescue_candidates,
             ]
             rescue_decision, rescue_model_meta = assess_answerability(
                 question=question,
@@ -1136,6 +1435,17 @@ def run_dual_layer_rag(
             model_meta["answerability_call_count"] = int(
                 model_meta.get("answerability_call_count") or 0
             ) + int(rescue_model_meta.get("answerability_call_count") or 0)
+            model_meta["answerability_model_elapsed_ms"] = round(
+                float(model_meta.get("answerability_model_elapsed_ms") or 0.0)
+                + float(
+                    rescue_model_meta.get("answerability_model_elapsed_ms") or 0.0
+                ),
+                1,
+            )
+            model_meta["skipped_complete_group_count"] = (
+                int(model_meta.get("skipped_complete_group_count") or 0)
+                + rescue_skipped_complete_group_count
+            )
         except ForbiddenModelError:
             raise
         except Exception as exc:  # noqa: BLE001 - rescue is bounded and optional
@@ -1147,6 +1457,14 @@ def run_dual_layer_rag(
         candidate["candidate_id"]: candidate for candidate in winning_candidates
     }
     selected = [by_id[value] for value in decision["selected_candidate_ids"] if value in by_id]
+    selected = [
+        {
+            key: value
+            for key, value in candidate.items()
+            if key not in {"retrieval_group_id", "retrieval_group_order"}
+        }
+        for candidate in selected
+    ]
     tiers = {candidate["evidence_tier"] for candidate in selected}
     evidence_tier = (
         "mixed"
@@ -1185,6 +1503,7 @@ def run_dual_layer_rag(
             },
             "target_rescue_applied": target_rescue_applied,
             "target_rescue_added_count": target_rescue_added_count,
+            "target_rescue_added_group_count": target_rescue_added_group_count,
             "target_rescue_skip_reason": rescue_skip_reason or None,
             "retrieved_candidate_count": len(candidates) + target_rescue_added_count,
             "visible_candidate_count": int(
@@ -1202,6 +1521,22 @@ def run_dual_layer_rag(
             )[:8],
             "answerability_call_count": int(model_meta.get("answerability_call_count") or 0),
             "structured_retry_count": int(model_meta.get("structured_retry_count") or 0),
+            "answerability_model_elapsed_ms": float(
+                model_meta.get("answerability_model_elapsed_ms") or 0.0
+            ),
+            "visible_group_count": int(
+                winning_model_meta.get("visible_group_count") or 0
+            ),
+            "group_split_count": int(
+                model_meta.get("group_split_count") or 0
+            )
+            + int(winning_retrieval_meta.get("group_split_count") or 0),
+            "skipped_complete_group_count": int(
+                model_meta.get("skipped_complete_group_count") or 0
+            )
+            + int(
+                winning_retrieval_meta.get("skipped_complete_group_count") or 0
+            ),
         },
         "answerability_model_mode": winning_model_meta.get("llm_mode"),
         "routing_trace": {
@@ -1214,7 +1549,19 @@ def run_dual_layer_rag(
                 decision.get("support_rejection_codes") or []
             )[:8],
             "target_rescue_attempted": target_rescue_applied,
+            "target_rescue_count": 1 if target_rescue_applied else 0,
             "target_rescue_added_count": target_rescue_added_count,
+            "target_rescue_added_group_count": target_rescue_added_group_count,
             "target_rescue_skip_reason": rescue_skip_reason or None,
+            "group_split_count": int(
+                model_meta.get("group_split_count") or 0
+            )
+            + int(winning_retrieval_meta.get("group_split_count") or 0),
+            "skipped_complete_group_count": int(
+                model_meta.get("skipped_complete_group_count") or 0
+            )
+            + int(
+                winning_retrieval_meta.get("skipped_complete_group_count") or 0
+            ),
         },
     }

@@ -39,8 +39,8 @@ from app.services.document_structure_contract import graph_qa_eligible
 from app.retrieval.query_priority_terms import prioritize_candidates
 
 
-RETRIEVAL_CONTRACT_VERSION = "document_retrieval_gateway/v3"
-RETRIEVAL_RECEIPT_VERSION = "document_retrieval_receipt/v1"
+RETRIEVAL_CONTRACT_VERSION = "document_retrieval_gateway/v4"
+RETRIEVAL_RECEIPT_VERSION = "document_retrieval_receipt/v2"
 MAX_CANDIDATE_BUDGET = 36
 MAX_CONTEXT_TOKEN_BUDGET = 3200
 DEFAULT_RETRIEVAL_DEADLINE_SECONDS = 3.5
@@ -102,6 +102,7 @@ class _DeadlineBudget:
     stage: str = "initialization"
     resolved_scope: ResolvedRetrievalScope | None = None
     cancelled_stage: str | None = None
+    stage_elapsed_ms: dict[str, float] = field(default_factory=dict)
 
     def check(self, stage: str | None = None) -> None:
         effective_stage = str(stage or self.cancelled_stage or self.stage or "unknown")
@@ -123,11 +124,16 @@ class _DeadlineBudget:
     def in_stage(self, stage: str) -> Iterator[None]:
         previous = self.stage
         self.stage = str(stage or "unknown")
+        stage_started = time.perf_counter()
         try:
             self.check()
             yield
             self.check()
         finally:
+            elapsed_ms = (time.perf_counter() - stage_started) * 1000
+            self.stage_elapsed_ms[self.stage] = (
+                self.stage_elapsed_ms.get(self.stage, 0.0) + elapsed_ms
+            )
             self.stage = previous
 
 
@@ -371,6 +377,25 @@ class ResolvedRetrievalScope:
         return not self.doc_ids and not self.document_source_scopes
 
 
+def _public_candidate_group(group: dict[str, Any]) -> dict[str, Any]:
+    """Project an internal rerank group to replay-safe public identities."""
+    retrieval_match = (
+        group.get("retrieval_match")
+        if isinstance(group.get("retrieval_match"), dict)
+        else {}
+    )
+    return {
+        "search_unit_id": retrieval_match.get("search_unit_id"),
+        "search_text_hash": retrieval_match.get("search_text_hash"),
+        "membership_hash": group.get("membership_hash"),
+        "member_chunk_ids": [
+            str(item.get("chunk_id") or "")
+            for item in group.get("evidence_atoms") or []
+            if isinstance(item, dict) and str(item.get("chunk_id") or "")
+        ],
+    }
+
+
 @dataclass(frozen=True)
 class RetrievedContextBundle:
     candidates: tuple[dict[str, Any], ...]
@@ -385,7 +410,9 @@ class RetrievedContextBundle:
         return {
             "contract_version": RETRIEVAL_CONTRACT_VERSION,
             "candidates": [dict(item) for item in self.candidates],
-            "candidate_groups": [dict(item) for item in self.candidate_groups],
+            "candidate_groups": [
+                _public_candidate_group(item) for item in self.candidate_groups
+            ],
             "parent_contexts": [dict(item) for item in self.parent_contexts],
             "resolved_scope": _public_scope(self.resolved_scope),
             "trace": dict(self.trace),
@@ -1511,8 +1538,9 @@ def _hydrate_search_unit_groups(
 ) -> tuple[list[dict[str, Any]], int]:
     """Hydrate retrieval-only matches into ordered, exact canonical atoms.
 
-    The unit's search text is deliberately never selected. Only membership and
-    canonical evidence rows cross the citable boundary.
+    The unit's authoritative search text remains private in memory for group
+    reranking. Only membership identities and canonical evidence rows cross
+    the public/citable boundary.
     """
     if not unit_hits:
         return [], 0
@@ -1546,6 +1574,7 @@ def _hydrate_search_unit_groups(
                       u.is_citable AS unit_is_citable,
                       u.source_ref_json AS unit_source_ref,
                       u.evidence_text AS unit_evidence_text,
+                      u.search_text AS unit_search_text,
                       u.search_text_hash AS unit_search_text_hash,
                       u.semantic_unit_kind AS unit_kind,
                       u.page_start AS unit_page_start,u.page_end AS unit_page_end,
@@ -1623,8 +1652,14 @@ def _hydrate_search_unit_groups(
         authoritative_search_hash = str(
             first.get("unit_search_text_hash") or ""
         ).strip()
+        authoritative_search_text = str(
+            first.get("unit_search_text") or ""
+        )
         if (
-            not authoritative_search_hash
+            not authoritative_search_text
+            or not authoritative_search_hash
+            or _evidence_text_hash(authoritative_search_text)
+            != authoritative_search_hash
             or str(hit.get("search_text_hash") or "").strip()
             != authoritative_search_hash
         ):
@@ -1694,9 +1729,15 @@ def _hydrate_search_unit_groups(
                 raise DocumentRetrievalGatewayError(
                     "semantic_search_unit_membership_mismatch"
                 )
+            atom_row = {
+                key: value
+                for key, value in row.items()
+                if not key.startswith(("unit_", "membership_", "member_"))
+                and key != "search_unit_id"
+            }
             raw_atoms.append(
                 {
-                    **row,
+                    **atom_row,
                     "source_ref": source_ref,
                     "retrieval_score": float(
                         hit.get("retrieval_score") or hit.get("score") or 0.0
@@ -1727,6 +1768,7 @@ def _hydrate_search_unit_groups(
                     "page_end": first.get("unit_page_end"),
                 },
                 "evidence_atoms": evidence_atoms,
+                "_internal_rerank_text": authoritative_search_text,
                 "membership_hash": _stable_hash(
                     [
                         [
@@ -1747,10 +1789,12 @@ def _select_complete_search_unit_groups(
     groups: list[dict[str, Any]],
     *,
     candidate_limit: int,
+    blocked_atom_ids: set[str] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], set[str], int, int]:
     selected_groups: list[dict[str, Any]] = []
     selected_atoms: list[dict[str, Any]] = []
     selected_ids: set[str] = set()
+    blocked_ids = set(blocked_atom_ids or set())
     ignored_group_count = 0
     duplicate_count = 0
     for group in groups:
@@ -1760,15 +1804,18 @@ def _select_complete_search_unit_groups(
             raise DocumentRetrievalGatewayError(
                 "semantic_search_unit_membership_mismatch"
             )
-        new_atom_count = sum(atom_id not in selected_ids for atom_id in atom_ids)
-        if len(selected_atoms) + new_atom_count > candidate_limit:
+        overlapping_ids = (set(atom_ids) & blocked_ids) | (
+            set(atom_ids) & selected_ids
+        )
+        if overlapping_ids:
+            duplicate_count += len(overlapping_ids)
+            ignored_group_count += 1
+            continue
+        if len(selected_atoms) + len(atom_ids) > candidate_limit:
             ignored_group_count += 1
             continue
         selected_groups.append(group)
         for atom, atom_id in zip(atoms, atom_ids):
-            if atom_id in selected_ids:
-                duplicate_count += 1
-                continue
             selected_ids.add(atom_id)
             selected_atoms.append(atom)
     return (
@@ -1955,6 +2002,9 @@ def _empty_bundle(
         "hydrated_atomic_evidence_count": 0,
         "ignored_non_citable_unit_count": 0,
         "duplicate_atomic_evidence_count": 0,
+        "preserved_exact_anchor_count": 0,
+        "skipped_complete_group_count": 0,
+        "direct_singleton_count": 0,
         "elapsed_ms": round((time.monotonic() - started) * 1000, 1),
     }
     receipt = {
@@ -1979,6 +2029,9 @@ def _deadline_bundle(
     hydrated_atomic_evidence_count: int = 0,
     ignored_non_citable_unit_count: int = 0,
     duplicate_atomic_evidence_count: int = 0,
+    preserved_exact_anchor_count: int = 0,
+    skipped_complete_group_count: int = 0,
+    direct_singleton_count: int = 0,
 ) -> RetrievedContextBundle:
     limitation = "retrieval_deadline_exceeded"
     trace = {
@@ -1990,6 +2043,9 @@ def _deadline_bundle(
         "hydrated_atomic_evidence_count": hydrated_atomic_evidence_count,
         "ignored_non_citable_unit_count": ignored_non_citable_unit_count,
         "duplicate_atomic_evidence_count": duplicate_atomic_evidence_count,
+        "preserved_exact_anchor_count": preserved_exact_anchor_count,
+        "skipped_complete_group_count": skipped_complete_group_count,
+        "direct_singleton_count": direct_singleton_count,
         "parent_context_count": 0,
         "deadline_ms": max(0, int((effective_deadline - started) * 1000)),
         "deadline_exceeded": True,
@@ -2028,6 +2084,9 @@ def _degraded_deadline_bundle(
     hydrated_atomic_evidence_count: int = 0,
     ignored_non_citable_unit_count: int = 0,
     duplicate_atomic_evidence_count: int = 0,
+    preserved_exact_anchor_count: int = 0,
+    skipped_complete_group_count: int = 0,
+    direct_singleton_count: int = 0,
     candidate_groups: list[dict[str, Any]] | None = None,
 ) -> RetrievedContextBundle:
     limitations = ("retrieval_deadline_exceeded", "semantic_timeout_degraded")
@@ -2042,6 +2101,9 @@ def _degraded_deadline_bundle(
         "hydrated_atomic_evidence_count": hydrated_atomic_evidence_count,
         "ignored_non_citable_unit_count": ignored_non_citable_unit_count,
         "duplicate_atomic_evidence_count": duplicate_atomic_evidence_count,
+        "preserved_exact_anchor_count": preserved_exact_anchor_count,
+        "skipped_complete_group_count": skipped_complete_group_count,
+        "direct_singleton_count": direct_singleton_count,
         "parent_context_count": 0,
         "context_truncated": False,
         "omitted_parent_ids": [],
@@ -2409,6 +2471,12 @@ def search(
                 explicit_clause_anchor_count=len(clause_anchor_hits),
                 semantic_search_unit_hit_count=len(unit_hits),
                 ignored_non_citable_unit_count=len(unit_hits),
+                preserved_exact_anchor_count=sum(
+                    1
+                    for candidate in direct_candidates
+                    if candidate.get("exact_clause_anchor")
+                ),
+                direct_singleton_count=len(direct_candidates),
             )
         return _deadline_bundle(
             scope=scope,
@@ -2423,6 +2491,9 @@ def search(
     candidate_groups: list[dict[str, Any]] = []
     grouped_ids: set[str] = set()
     duplicate_atomic_evidence_count = 0
+    preserved_exact_anchor_count = 0
+    skipped_complete_group_count = 0
+    direct_singleton_count = 0
     try:
         with deadline_budget.in_stage("structure_hydration"):
             _hydrate_structural_refs(guarded_conn, direct_candidates)
@@ -2433,9 +2504,48 @@ def search(
                 _hydrate_structural_refs(guarded_conn, atoms)
                 if [str(atom.get("chunk_id") or "") for atom in atoms] != expected_ids:
                     ignored_unit_count += 1
+                    skipped_complete_group_count += 1
                     continue
                 group["evidence_atoms"] = atoms
                 structurally_complete_groups.append(group)
+            exact_anchor_candidates = [
+                candidate
+                for candidate in direct_candidates
+                if candidate.get("exact_clause_anchor")
+            ][:candidate_limit]
+            exact_anchor_ids = {
+                str(candidate.get("chunk_id") or "")
+                for candidate in exact_anchor_candidates
+                if str(candidate.get("chunk_id") or "")
+            }
+            other_direct_candidates = [
+                candidate
+                for candidate in direct_candidates
+                if str(candidate.get("chunk_id") or "") not in exact_anchor_ids
+            ]
+            all_group_member_ids = {
+                str(atom.get("chunk_id") or "")
+                for group in structurally_complete_groups
+                for atom in group.get("evidence_atoms") or []
+                if str(atom.get("chunk_id") or "")
+            }
+            has_unique_direct_singleton = any(
+                str(candidate.get("chunk_id") or "")
+                not in all_group_member_ids
+                for candidate in other_direct_candidates
+            )
+            reserved_direct_slots = (
+                1
+                if has_unique_direct_singleton
+                and len(exact_anchor_candidates) < candidate_limit
+                else 0
+            )
+            group_atom_budget = max(
+                0,
+                candidate_limit
+                - len(exact_anchor_candidates)
+                - reserved_direct_slots,
+            )
             (
                 candidate_groups,
                 grouped_candidates,
@@ -2444,11 +2554,14 @@ def search(
                 duplicate_atomic_evidence_count,
             ) = _select_complete_search_unit_groups(
                 structurally_complete_groups,
-                candidate_limit=candidate_limit,
+                candidate_limit=group_atom_budget,
+                blocked_atom_ids=exact_anchor_ids,
             )
             ignored_unit_count += budget_ignored_group_count
+            skipped_complete_group_count += budget_ignored_group_count
+            candidates.extend(exact_anchor_candidates)
             candidates.extend(grouped_candidates)
-            for candidate in direct_candidates:
+            for candidate in other_direct_candidates:
                 candidate_id = str(candidate.get("chunk_id") or "")
                 if candidate_id in grouped_ids:
                     duplicate_atomic_evidence_count += 1
@@ -2456,6 +2569,8 @@ def search(
                 if len(candidates) >= candidate_limit:
                     break
                 candidates.append(candidate)
+            preserved_exact_anchor_count = len(exact_anchor_candidates)
+            direct_singleton_count = len(candidates) - len(grouped_candidates)
         with deadline_budget.in_stage("parent_hydration_sql"):
             parent_contexts, context_truncated, omitted_parent_ids = _expand_parent_contexts(
                 guarded_conn,
@@ -2470,6 +2585,12 @@ def search(
             candidates = direct_candidates[:candidate_limit]
             ignored_unit_count = len(unit_hits)
             candidate_groups = []
+            grouped_ids = set()
+            preserved_exact_anchor_count = sum(
+                1 for candidate in candidates if candidate.get("exact_clause_anchor")
+            )
+            skipped_complete_group_count = len(hydrated_groups)
+            direct_singleton_count = len(candidates)
         _drop_unhydrated_structural_candidates(candidates)
         if (
             authorization_context.kind in {"user_chat", "admin_diagnostic"}
@@ -2491,6 +2612,9 @@ def search(
                 hydrated_atomic_evidence_count=len(grouped_ids),
                 ignored_non_citable_unit_count=ignored_unit_count,
                 duplicate_atomic_evidence_count=duplicate_atomic_evidence_count,
+                preserved_exact_anchor_count=preserved_exact_anchor_count,
+                skipped_complete_group_count=skipped_complete_group_count,
+                direct_singleton_count=direct_singleton_count,
                 candidate_groups=candidate_groups,
             )
         return _deadline_bundle(
@@ -2503,6 +2627,9 @@ def search(
             hydrated_atomic_evidence_count=len(grouped_ids),
             ignored_non_citable_unit_count=ignored_unit_count,
             duplicate_atomic_evidence_count=duplicate_atomic_evidence_count,
+            preserved_exact_anchor_count=preserved_exact_anchor_count,
+            skipped_complete_group_count=skipped_complete_group_count,
+            direct_singleton_count=direct_singleton_count,
         )
     if context_truncated:
         limitations.append("context_truncated")
@@ -2542,6 +2669,9 @@ def search(
         "hydrated_atomic_evidence_count": len(grouped_ids),
         "ignored_non_citable_unit_count": ignored_unit_count,
         "duplicate_atomic_evidence_count": duplicate_atomic_evidence_count,
+        "preserved_exact_anchor_count": preserved_exact_anchor_count,
+        "skipped_complete_group_count": skipped_complete_group_count,
+        "direct_singleton_count": direct_singleton_count,
         "parent_context_count": len(parent_contexts),
         "context_truncated": context_truncated,
         "omitted_parent_ids": omitted_parent_ids,
@@ -2553,6 +2683,16 @@ def search(
         "provider": provider_meta,
         "explicit_clause_references": list(clause_references),
         "explicit_clause_anchor_count": len(clause_anchor_hits),
+        "stage_elapsed_ms": {
+            stage: round(deadline_budget.stage_elapsed_ms.get(stage, 0.0), 1)
+            for stage in (
+                "scope_acl_sql",
+                "provider_retrieval",
+                "search_unit_membership_hydration",
+                "structure_hydration",
+                "parent_hydration_sql",
+            )
+        },
         "elapsed_ms": round((time.monotonic() - started) * 1000, 1),
     }
     receipt = {

@@ -17,6 +17,8 @@ import app.retrieval.pg_qdrant_stack  # noqa: F401
 from app.services.document_retrieval_gateway import (
     AuthorizationContext,
     DocumentRetrievalGatewayError,
+    RETRIEVAL_CONTRACT_VERSION,
+    RETRIEVAL_RECEIPT_VERSION,
     RequestedScope,
     ResolvedRetrievalScope,
     fetch_evidence,
@@ -1922,16 +1924,19 @@ class SemanticSearchUnitGatewayTests(unittest.TestCase):
             "source_ref": None,
             "evidence_text": None,
             "text": "聚合检索文本，绝不可引用。",
-            "search_text_hash": "sha256:unit-search",
+            "search_text_hash": _evidence_text_hash(
+                "聚合检索文本，绝不可引用。"
+            ),
             "member_count": 2,
             "retrieval_score": 0.91,
         }
         hit.update(overrides)
         return hit
 
-    def _member_rows(self) -> list[dict]:
+    def _member_rows(self, count: int = 2) -> list[dict]:
         rows = []
-        for order, text in enumerate(("第一条原子证据。", "第二条原子证据。")):
+        for order in range(count):
+            text = f"第 {order + 1} 条原子证据。"
             evidence_hash = _evidence_text_hash(text)
             rows.append(
                 {
@@ -1949,11 +1954,14 @@ class SemanticSearchUnitGatewayTests(unittest.TestCase):
                     "unit_is_citable": False,
                     "unit_source_ref": None,
                     "unit_evidence_text": None,
-                    "unit_search_text_hash": "sha256:unit-search",
+                    "unit_search_text": "聚合检索文本，绝不可引用。",
+                    "unit_search_text_hash": _evidence_text_hash(
+                        "聚合检索文本，绝不可引用。"
+                    ),
                     "unit_kind": "section_bundle",
                     "unit_page_start": 3,
-                    "unit_page_end": 4,
-                    "unit_member_count": 2,
+                    "unit_page_end": 3 + count - 1,
+                    "unit_member_count": count,
                     "unit_lifecycle_status": "active",
                     "unit_is_searchable": True,
                     "unit_write_token": "write-token-1",
@@ -2061,7 +2069,24 @@ class SemanticSearchUnitGatewayTests(unittest.TestCase):
         self.assertNotIn("search-unit-1", bundle.receipt["candidate_ids"])
         serialized = json.dumps(bundle.as_dict(), ensure_ascii=False)
         self.assertNotIn("聚合检索文本", serialized)
+        self.assertNotIn("_internal_rerank_text", serialized)
+        self.assertTrue(
+            all("search_unit_id" not in candidate for candidate in bundle.candidates)
+        )
         self.assertNotIn("search_text", bundle.candidate_groups[0]["retrieval_match"])
+        self.assertEqual(bundle.as_dict()["candidate_groups"], [{
+            "search_unit_id": "search-unit-1",
+            "search_text_hash": self._unit_hit()["search_text_hash"],
+            "membership_hash": bundle.candidate_groups[0]["membership_hash"],
+            "member_chunk_ids": ["atom-1", "atom-2"],
+        }])
+        self.assertEqual(RETRIEVAL_CONTRACT_VERSION, "document_retrieval_gateway/v4")
+        self.assertEqual(RETRIEVAL_RECEIPT_VERSION, "document_retrieval_receipt/v2")
+        self.assertEqual(bundle.receipt["contract_version"], RETRIEVAL_RECEIPT_VERSION)
+        self.assertEqual(
+            bundle.receipt["matched_search_units"][0]["member_chunk_ids"],
+            bundle.receipt["candidate_ids"],
+        )
         self.assertEqual(bundle.trace["semantic_search_unit_hit_count"], 1)
         self.assertEqual(bundle.trace["hydrated_search_unit_group_count"], 1)
         self.assertEqual(bundle.trace["hydrated_atomic_evidence_count"], 2)
@@ -2140,6 +2165,47 @@ class SemanticSearchUnitGatewayTests(unittest.TestCase):
         self.assertEqual(bundle.trace["hydrated_search_unit_group_count"], 0)
         self.assertEqual(bundle.trace["hydrated_atomic_evidence_count"], 0)
         self.assertEqual(bundle.trace["ignored_non_citable_unit_count"], 1)
+
+    def test_exact_anchor_is_preserved_when_complete_group_has_36_atoms(self) -> None:
+        rows = self._member_rows(36)
+        exact_anchor = {
+            **rows[0],
+            "source_ref": rows[0]["source_ref_json"],
+            "exact_clause_anchor": True,
+            "retrieval_score": 1.0,
+        }
+        bundle = self._search(
+            [self._unit_hit(member_count=36), exact_anchor],
+            rows,
+            budget=36,
+        )
+
+        self.assertEqual(
+            [candidate["chunk_id"] for candidate in bundle.candidates],
+            ["atom-1"],
+        )
+        self.assertTrue(bundle.candidates[0]["exact_clause_anchor"])
+        self.assertEqual(bundle.candidate_groups, ())
+        self.assertEqual(bundle.trace["preserved_exact_anchor_count"], 1)
+        self.assertEqual(bundle.trace["skipped_complete_group_count"], 1)
+        self.assertEqual(bundle.trace["direct_singleton_count"], 1)
+
+    def test_authoritative_search_text_hash_mismatch_fails_closed(self) -> None:
+        rows = self._member_rows()
+        rows[0] = {**rows[0], "unit_search_text": "被篡改的检索文本"}
+        with patch(
+            "app.services.document_retrieval_gateway.fetch_all",
+            return_value=rows,
+        ):
+            with self.assertRaisesRegex(
+                DocumentRetrievalGatewayError,
+                "semantic_search_unit_identity_mismatch",
+            ):
+                _hydrate_search_unit_groups(
+                    object(),
+                    unit_hits=[self._unit_hit()],
+                    scope=self._scope(),
+                )
 
 
 class _DeadlineFakeCursor:

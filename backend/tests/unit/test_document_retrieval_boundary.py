@@ -139,6 +139,18 @@ _ALLOWED_LOW_LEVEL = {
         "_semantic_search_unit_tables",
         "get_retrieval_chunks_table",
     ),
+    # Library chat lifecycle readiness reads active projection counts; it does
+    # not perform user-query retrieval or bypass the Gateway.
+    (
+        "app/services/library_document_chat_service.py",
+        "<module>",
+        "get_retrieval_chunks_table",
+    ),
+    (
+        "app/services/library_document_chat_service.py",
+        "_active_chunk_counts",
+        "get_retrieval_chunks_table",
+    ),
     # Seed/projection writers and repair/diagnostic owners.
     ("app/services/bootstrap.py", "<module>", "get_retrieval_chunks_table"),
     ("app/services/bootstrap.py", "_ensure_seed_reference_kb", "get_retrieval_chunks_table"),

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import unittest
 from unittest.mock import patch
 
@@ -7,6 +8,7 @@ from app.services.document_dual_layer_rag_service import (
     DocumentRagGenerationError,
     _json_answerability_retry_call,
     _normalize_hit,
+    _select_complete_candidate_groups,
     assess_answerability,
     keep_retrieval_order,
     retrieve_dual_layer_candidates,
@@ -25,18 +27,20 @@ def _bundle(
     candidates: list[dict],
     *,
     parent_contexts: tuple[dict, ...] = (),
+    candidate_groups: tuple[dict, ...] = (),
 ) -> RetrievedContextBundle:
     return RetrievedContextBundle(
         candidates=tuple(candidates),
         parent_contexts=parent_contexts,
         resolved_scope=None,
         trace={
-            "retrieval_contract_version": "document_retrieval_gateway/v3",
+            "retrieval_contract_version": "document_retrieval_gateway/v4",
             "authorization_scope_hash": "sha256:test",
             "provider": {"provider": "hybrid", "document_source": {}},
         },
-        receipt={"contract_version": "document_retrieval_receipt/v1"},
+        receipt={"contract_version": "document_retrieval_receipt/v2"},
         limitations=(),
+        candidate_groups=candidate_groups,
     )
 
 
@@ -318,6 +322,99 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
         self.assertEqual(candidates[0]["evidence_tier"], "approved_knowledge")
         self.assertTrue(meta["reranker_applied"])
 
+    def test_semantic_group_reranks_on_private_unit_text_and_expands_whole_group(
+        self,
+    ) -> None:
+        atoms = [
+            {
+                "chunk_id": chunk_id,
+                "doc_id": "doc-1",
+                "retrieval_tier": "canonical",
+                "text": text,
+            }
+            for chunk_id, text in (
+                ("caption", "表 1 推荐意见"),
+                ("row", "质子泵抑制剂抑制 H-K ATP 酶"),
+                ("footnote", "注：适用于胃酸相关疾病"),
+            )
+        ]
+        direct = {
+            "chunk_id": "direct",
+            "doc_id": "doc-1",
+            "retrieval_tier": "canonical",
+            "text": "直接命中的补充证据",
+        }
+        private_unit_text = "质子泵抑制剂作用机制完整表格检索表示"
+        group = {
+            "retrieval_match": {
+                "search_unit_id": "search-unit-1",
+                "search_text_hash": "sha256:search",
+                "score": 0.9,
+            },
+            "membership_hash": "sha256:membership",
+            "evidence_atoms": atoms,
+            "_internal_rerank_text": private_unit_text,
+        }
+        captured: dict = {}
+
+        def group_rerank(_query, documents, *, top_k, text_key, score_key):
+            captured["documents"] = documents
+            captured["text_key"] = text_key
+            semantic = next(
+                document
+                for document in documents
+                if document[text_key] == private_unit_text
+            )
+            singleton = next(
+                document
+                for document in documents
+                if "直接命中的补充证据" in document[text_key]
+            )
+            return [
+                {**semantic, score_key: 0.95},
+                {**singleton, score_key: 0.8},
+            ][:top_k]
+
+        with patch(
+            "app.services.document_dual_layer_rag_service.search_documents",
+            return_value=_bundle(
+                [*atoms, direct],
+                candidate_groups=(group,),
+            ),
+        ):
+            candidates, meta = retrieve_dual_layer_candidates(
+                object(),
+                query="质子泵抑制剂作用机制",
+                scope={"ordinary_kb_doc_ids": ["doc-1"]},
+                top_k=2,
+                rerank_fn=group_rerank,
+                authorization_context=AUTH,
+            )
+
+        self.assertEqual(captured["text_key"], "_rerank_text")
+        self.assertEqual(
+            [candidate["chunk_id"] for candidate in candidates],
+            ["caption", "row", "footnote", "direct"],
+        )
+        self.assertEqual(
+            len({candidate["retrieval_group_id"] for candidate in candidates[:3]}),
+            1,
+        )
+        self.assertEqual(
+            [candidate["retrieval_group_order"] for candidate in candidates[:3]],
+            [0, 1, 2],
+        )
+        self.assertNotIn(
+            private_unit_text,
+            json.dumps(candidates, ensure_ascii=False),
+        )
+        self.assertTrue(
+            all("search-unit-1" not in candidate["candidate_id"] for candidate in candidates)
+        )
+        self.assertEqual(meta["semantic_group_count"], 1)
+        self.assertEqual(meta["direct_singleton_group_count"], 1)
+        self.assertEqual(meta["group_split_count"], 0)
+
     def test_retrieval_attaches_one_context_only_window_per_parent(self) -> None:
         with patch(
             "app.services.document_dual_layer_rag_service.search_documents",
@@ -597,6 +694,90 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
             meta["structured_attempt_modes"],
             ["remote_fallback", "remote"],
         )
+
+    def test_primary_and_retry_windows_keep_complete_groups(self) -> None:
+        contexts: list[dict] = []
+        grouped = [
+            {
+                "candidate_id": f"group-member-{index}",
+                "evidence_tier": "source_document",
+                "retrieval_group_id": "group-a",
+                "retrieval_group_order": index,
+                "text": f"同组原子 {index}",
+            }
+            for index in range(3)
+        ]
+        singletons = [
+            {
+                "candidate_id": f"singleton-{index}",
+                "evidence_tier": "source_document",
+                "text": f"单例 {index}",
+            }
+            for index in range(8)
+        ]
+
+        def generate(context):
+            contexts.append(context)
+            return (
+                {
+                    "question_targets": ["同组原子"],
+                    "retrieval_focus_terms": [],
+                    "disposition_hint": "none",
+                    "clarifying_question": "",
+                    "resolved_claims": [],
+                    "unresolved_claims": [],
+                },
+                (
+                    {"llm_mode": "remote_fallback", "validation_error": "bad"}
+                    if len(contexts) == 1
+                    else {"llm_mode": "remote"}
+                ),
+            )
+
+        _result, meta = assess_answerability(
+            question="同组原子是什么？",
+            candidates=[*grouped, *singletons],
+            call_fn=generate,
+        )
+
+        self.assertEqual(len(contexts[0]["candidates"]), 10)
+        self.assertEqual(len(contexts[1]["candidates"]), 6)
+        for context in contexts:
+            group_members = [
+                candidate
+                for candidate in context["candidates"]
+                if candidate.get("retrieval_group_id") == "group-a"
+            ]
+            self.assertEqual(
+                [candidate["candidate_id"] for candidate in group_members],
+                ["group-member-0", "group-member-1", "group-member-2"],
+            )
+        self.assertEqual(meta["visible_group_count"], 4)
+        self.assertEqual(meta["group_split_count"], 0)
+
+    def test_complete_group_is_skipped_when_atom_budget_cannot_fit(self) -> None:
+        oversized = [
+            {
+                "candidate_id": f"large-{index}",
+                "retrieval_group_id": "large-group",
+                "retrieval_group_order": index,
+            }
+            for index in range(4)
+        ]
+        singleton = {"candidate_id": "singleton"}
+
+        selected, group_count, skipped = _select_complete_candidate_groups(
+            [*oversized, singleton],
+            group_limit=2,
+            atom_limit=3,
+        )
+
+        self.assertEqual(
+            [candidate["candidate_id"] for candidate in selected],
+            ["singleton"],
+        )
+        self.assertEqual(group_count, 1)
+        self.assertEqual(skipped, 1)
 
     def test_source_only_direct_answer_is_a_normal_answer(self) -> None:
         candidate = {
@@ -974,6 +1155,89 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
         )
         self.assertFalse(retrieval_calls[1]["semantic_enabled"])
         self.assertIsNotNone(retrieval_calls[1]["deadline_monotonic"])
+
+    def test_target_rescue_adds_complete_group_without_splitting(self) -> None:
+        initial = {
+            "candidate_id": "initial",
+            "evidence_tier": "source_document",
+            "text": "相关但不足",
+        }
+        rescue_group = [
+            {
+                "candidate_id": f"rescue-{index}",
+                "evidence_tier": "source_document",
+                "retrieval_group_id": "rescue-group",
+                "retrieval_group_order": index,
+                "text": f"头孢他啶 CRRT 证据 {index}",
+            }
+            for index in range(2)
+        ]
+        retrieval_calls = 0
+        contexts: list[dict] = []
+
+        def retrieve(_conn, **_kwargs):
+            nonlocal retrieval_calls
+            retrieval_calls += 1
+            return (
+                [initial] if retrieval_calls == 1 else rescue_group,
+                {
+                    "retrieval_mode": "lexical_only",
+                    "reranker_applied": False,
+                    "group_split_count": 0,
+                    "skipped_complete_group_count": 0,
+                },
+            )
+
+        def answer(context):
+            contexts.append(context)
+            candidate_ids = {
+                candidate["candidate_id"] for candidate in context["candidates"]
+            }
+            common = {
+                "question_targets": ["头孢他啶"],
+                "retrieval_focus_terms": ["头孢他啶", "CRRT"],
+                "disposition_hint": "none",
+                "clarifying_question": "",
+                "unresolved_claims": [],
+            }
+            if "rescue-0" not in candidate_ids:
+                return ({**common, "resolved_claims": []}, {"llm_mode": "remote"})
+            return (
+                {
+                    **common,
+                    "resolved_claims": [{
+                        "text": "存在 CRRT 证据。",
+                        "target_text": "头孢他啶",
+                        "supports": [{
+                            "candidate_id": "rescue-0",
+                            "exact_quote": "头孢他啶 CRRT 证据 0",
+                            "evidence_subject": "头孢他啶",
+                            "target_relation": "same_target",
+                        }],
+                    }],
+                },
+                {"llm_mode": "remote"},
+            )
+
+        with patch(
+            "app.services.document_dual_layer_rag_service.retrieve_dual_layer_candidates",
+            side_effect=retrieve,
+        ):
+            result = run_dual_layer_rag(
+                object(),
+                question="CRRT 时头孢他啶如何使用？",
+                scope={},
+                answerability_call=answer,
+                authorization_context=AUTH,
+            )
+
+        self.assertEqual(
+            [candidate["candidate_id"] for candidate in contexts[1]["candidates"]],
+            ["initial", "rescue-0", "rescue-1"],
+        )
+        self.assertEqual(result["retrieval_meta"]["target_rescue_added_group_count"], 1)
+        self.assertEqual(result["retrieval_meta"]["target_rescue_added_count"], 2)
+        self.assertEqual(result["retrieval_meta"]["group_split_count"], 0)
 
     def test_full_answerability_window_skips_target_rescue(self) -> None:
         candidates = [
