@@ -21,7 +21,9 @@ from app.services.knowledge_item_service import (
     score_source_grounding_text,
 )
 from app.services.document_dual_layer_rag_service import (
+    RetrievalProvenanceError,
     keep_retrieval_order,
+    resolve_authoritative_retrieval_provenance,
     run_dual_layer_rag,
 )
 from app.services.document_source_retrieval_service import ensure_document_source_index
@@ -552,6 +554,7 @@ _ROUTING_TRACE_FIELDS = (
     "structural_disposition",
     "structural_reason",
     "target_rescue_attempted",
+    "target_rescue_applied",
     "target_rescue_added_count",
     "target_rescue_skip_reason",
     "visual_attempted",
@@ -607,6 +610,7 @@ def _attach_routing_trace(answer: dict[str, Any], **updates: Any) -> dict[str, A
         "structural_disposition": "not_attempted",
         "structural_reason": None,
         "target_rescue_attempted": False,
+        "target_rescue_applied": False,
         "target_rescue_added_count": 0,
         "target_rescue_skip_reason": None,
         "visual_attempted": False,
@@ -982,6 +986,7 @@ def _v2_projection_failure(
         {
             **result,
             "audit": audit,
+            "answerability": "none",
             "answer_status": "evidence_validation_failed",
             "answer_text": V2_VALIDATION_FAILURE_TEXT,
             "answer_markdown": V2_VALIDATION_FAILURE_TEXT,
@@ -1054,6 +1059,18 @@ def project_v2_document_answer(
     """Project a validated V2 decision onto the document answer view."""
 
     multi_document = len(document_contexts) > 1
+    try:
+        resolve_authoritative_retrieval_provenance(
+            result.get("retrieval_meta")
+            if isinstance(result.get("retrieval_meta"), dict)
+            else None
+        )
+    except RetrievalProvenanceError:
+        return _v2_projection_failure(
+            result,
+            kind="document_retrieval_provenance_invalid",
+            multi_document=multi_document,
+        )
     decision_status = str(result.get("decision_status") or "")
     if decision_status != "ok":
         return _v2_public_answer(
@@ -1293,6 +1310,24 @@ def _format_legacy_dual_layer_answer(
     *,
     selected_document_count: int | None = None,
 ) -> dict[str, Any]:
+    try:
+        resolve_authoritative_retrieval_provenance(
+            result.get("retrieval_meta")
+            if isinstance(result.get("retrieval_meta"), dict)
+            else None
+        )
+    except RetrievalProvenanceError:
+        audit = dict(result.get("audit") or {})
+        audit["validation_status"] = "contract_invalid"
+        audit["validation_error_kind"] = "document_retrieval_provenance_invalid"
+        result = {
+            **result,
+            "audit": audit,
+            "decision_status": "contract_invalid",
+            "answerability": "none",
+            "answer_text": "",
+            "selected_candidates": [],
+        }
     citations: list[dict[str, Any]] = []
     raw_matches: list[dict[str, Any]] = []
     for candidate in result.get("selected_candidates") or []:

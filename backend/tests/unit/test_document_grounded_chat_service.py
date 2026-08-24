@@ -1877,6 +1877,47 @@ def _approved_claim(unit_id: str = "q1") -> dict[str, Any]:
     }
 
 
+def _v2_receipt_chain_meta(*, padding_chars: int = 0) -> dict[str, Any]:
+    initial_receipt = {
+        "contract_version": "document_retrieval_receipt/v1",
+        "authorization_scope_hash": "sha256:scope",
+        "query_hash": "sha256:initial-query",
+        "candidate_ids": ["initial-chunk"],
+        "candidate_scope_hashes": ["sha256:initial-scope"],
+        "receipt_hash": "sha256:initial-receipt",
+    }
+    rescue_receipt = {
+        "contract_version": "document_retrieval_receipt/v1",
+        "authorization_scope_hash": "sha256:scope",
+        "query_hash": "sha256:rescue-query",
+        "candidate_ids": ["chunk-approved"],
+        "candidate_scope_hashes": ["sha256:rescue-scope"],
+        "limitations": ["x" * max(0, int(padding_chars))],
+        "receipt_hash": "sha256:rescue-receipt",
+    }
+    chain = {
+        "mode": "receipt_chain",
+        "authorization_scope_hash": "sha256:scope",
+        "receipts": [
+            {"retrieval_stage": "initial", "receipt": initial_receipt},
+            {"retrieval_stage": "target_rescue", "receipt": rescue_receipt},
+        ],
+        "selected_candidate_coverage": [{
+            "candidate_id": "cand-approved",
+            "retrieval_candidate_id": "chunk-approved",
+            "candidate_scope_hash": "sha256:rescue-scope",
+            "receipt_hash": "sha256:rescue-receipt",
+            "retrieval_stage": "target_rescue",
+        }],
+    }
+    return {
+        "retrieval_receipt": initial_receipt,
+        "retrieval_provenance_mode": "receipt_chain",
+        "retrieval_receipt_role": "initial_stage",
+        "retrieval_receipt_chain": chain,
+    }
+
+
 class DocumentViewV2ProjectionTests(unittest.TestCase):
     """§4.1–4.4: a validated V2 decision becomes a bound, bounded answer view."""
 
@@ -2266,6 +2307,137 @@ class DocumentViewV2ProjectionTests(unittest.TestCase):
         )
         self.assertEqual(bounded["answer_status"], "possible_distillation_gap")
         self.assertEqual(len(bounded["raw_block_matches"]), 12)
+
+    def test_rescue_receipt_chain_is_authoritative_in_v2_public_projection(self) -> None:
+        from app.services.document_dual_layer_rag_service import (
+            resolve_authoritative_retrieval_provenance,
+        )
+
+        result = _v2_result(
+            resolved=[_approved_claim()],
+            candidates=[_approved_candidate(chunk_id="chunk-approved")],
+        )
+        result["retrieval_meta"] = _v2_receipt_chain_meta()
+
+        answer = self._project(result, [APPROVED_CONTEXT])
+
+        self.assertEqual(answer["answerability"], "direct")
+        self.assertEqual(answer["answer_status"], "answered")
+        self.assertEqual(len(answer["knowledge_citations"]), 1)
+        self.assertEqual(
+            answer["retrieval_meta"]["retrieval_provenance_mode"],
+            "receipt_chain",
+        )
+        self.assertEqual(
+            answer["retrieval_meta"]["retrieval_receipt_role"],
+            "initial_stage",
+        )
+        self.assertEqual(
+            resolve_authoritative_retrieval_provenance(answer["retrieval_meta"]),
+            answer["retrieval_meta"]["retrieval_receipt_chain"],
+        )
+        serialized = json.dumps(answer["retrieval_meta"], ensure_ascii=False)
+        self.assertNotIn("原始问题", serialized)
+        self.assertNotIn("api_key", serialized)
+        self.assertNotIn("endpoint", serialized)
+
+    def test_v2_accepts_complete_receipt_chain_at_exact_payload_limit(self) -> None:
+        from app.services.document_grounded_chat_service import (
+            V2_ANSWER_MAX_BYTES,
+            _v2_answer_byte_size,
+        )
+
+        def project(padding_chars: int) -> dict[str, Any]:
+            result = _v2_result(
+                resolved=[_approved_claim()],
+                candidates=[_approved_candidate(chunk_id="chunk-approved")],
+            )
+            result["retrieval_meta"] = _v2_receipt_chain_meta(
+                padding_chars=padding_chars
+            )
+            return self._project(result, [APPROVED_CONTEXT])
+
+        small = project(0)
+        remaining = V2_ANSWER_MAX_BYTES - _v2_answer_byte_size(small)
+        exact = project(remaining)
+
+        self.assertEqual(_v2_answer_byte_size(exact), V2_ANSWER_MAX_BYTES)
+        self.assertEqual(exact["answerability"], "direct")
+        self.assertEqual(exact["answer_status"], "answered")
+        self.assertEqual(len(exact["knowledge_citations"]), 1)
+        self.assertIn("retrieval_receipt_chain", exact["retrieval_meta"])
+
+    def test_v2_fails_closed_when_receipt_chain_exceeds_limit_by_one_byte(self) -> None:
+        from app.services.document_grounded_chat_service import (
+            V2_ANSWER_MAX_BYTES,
+            _v2_answer_byte_size,
+        )
+
+        def project(padding_chars: int) -> dict[str, Any]:
+            result = _v2_result(
+                resolved=[_approved_claim()],
+                candidates=[_approved_candidate(chunk_id="chunk-approved")],
+            )
+            result["retrieval_meta"] = _v2_receipt_chain_meta(
+                padding_chars=padding_chars
+            )
+            return self._project(result, [APPROVED_CONTEXT])
+
+        small = project(0)
+        remaining = V2_ANSWER_MAX_BYTES - _v2_answer_byte_size(small)
+        answer = project(remaining + 1)
+
+        self.assertEqual(answer["answerability"], "none")
+        self.assertEqual(answer["answer_status"], "evidence_validation_failed")
+        self.assertEqual(
+            answer["audit"]["validation_error_kind"],
+            "document_view_payload_too_large",
+        )
+        self.assertEqual(answer["knowledge_citations"], [])
+        self.assertEqual(answer["raw_block_matches"], [])
+        retrieval_meta = answer.get("retrieval_meta")
+        if isinstance(retrieval_meta, dict):
+            self.assertEqual(
+                retrieval_meta.get("retrieval_provenance_mode"),
+                "receipt_chain",
+            )
+            self.assertIn("retrieval_receipt_chain", retrieval_meta)
+
+    def test_v2_chain_mode_without_chain_fails_closed(self) -> None:
+        result = _v2_result(
+            resolved=[_approved_claim()],
+            candidates=[_approved_candidate(chunk_id="chunk-approved")],
+        )
+        result["retrieval_meta"] = _v2_receipt_chain_meta()
+        result["retrieval_meta"].pop("retrieval_receipt_chain")
+
+        answer = self._project(result, [APPROVED_CONTEXT])
+
+        self.assertEqual(answer["answerability"], "none")
+        self.assertEqual(answer["answer_status"], "evidence_validation_failed")
+        self.assertEqual(answer["knowledge_citations"], [])
+        self.assertEqual(
+            answer["audit"]["validation_error_kind"],
+            "document_retrieval_provenance_invalid",
+        )
+
+    def test_v2_chain_mode_with_wrong_initial_receipt_role_fails_closed(self) -> None:
+        result = _v2_result(
+            resolved=[_approved_claim()],
+            candidates=[_approved_candidate(chunk_id="chunk-approved")],
+        )
+        result["retrieval_meta"] = _v2_receipt_chain_meta()
+        result["retrieval_meta"]["retrieval_receipt_role"] = "complete_final"
+
+        answer = self._project(result, [APPROVED_CONTEXT])
+
+        self.assertEqual(answer["answerability"], "none")
+        self.assertEqual(answer["answer_status"], "evidence_validation_failed")
+        self.assertEqual(answer["knowledge_citations"], [])
+        self.assertEqual(
+            answer["audit"]["validation_error_kind"],
+            "document_retrieval_provenance_invalid",
+        )
 
     def test_oversize_projection_fails_closed_without_leaking_candidate_text(self) -> None:
         # Artificial: a real candidate snapshot is bounded far below this.

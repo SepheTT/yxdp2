@@ -7,10 +7,12 @@ from unittest.mock import patch
 
 from app.services.document_dual_layer_rag_service import (
     DocumentRagGenerationError,
+    RetrievalProvenanceError,
     _json_answerability_retry_call,
     _normalize_hit,
     assess_answerability,
     keep_retrieval_order,
+    resolve_authoritative_retrieval_provenance,
     retrieve_dual_layer_candidates,
     run_dual_layer_rag,
 )
@@ -800,6 +802,12 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
         self.assertNotIn("stale", runtime_context)
         self.assertNotIn("related_evidence_context", result)
         self.assertNotIn("winning_candidates", result)
+        self.assertFalse(result["retrieval_meta"]["target_rescue_attempted"])
+        self.assertFalse(result["retrieval_meta"]["target_rescue_applied"])
+        self.assertEqual(
+            result["retrieval_meta"]["target_rescue_skip_reason"],
+            "ineligible_focus_or_retry",
+        )
 
     def test_compound_connector_cannot_be_mislabeled_as_same_target(self) -> None:
         result, _ = assess_answerability(
@@ -1085,6 +1093,7 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
         initial_meta: dict | None = None,
         rescue_meta: dict | None = None,
         rescue_wins: bool = True,
+        related_evidence_context: dict | None = None,
     ) -> dict:
         metas = [
             initial_meta
@@ -1115,6 +1124,7 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
                 scope={},
                 answerability_call=answer,
                 authorization_context=AUTH,
+                related_evidence_context=related_evidence_context,
             )
 
     def test_one_lexical_rescue_appends_without_replacing_initial_candidates(self) -> None:
@@ -1203,7 +1213,19 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
             }],
         )
         self.assertEqual(result["retrieval_meta"]["answerability_call_count"], 2)
+        self.assertTrue(result["retrieval_meta"]["target_rescue_attempted"])
         self.assertTrue(result["retrieval_meta"]["target_rescue_applied"])
+        self.assertEqual(
+            result["retrieval_meta"]["retrieval_provenance_mode"],
+            "receipt_chain",
+        )
+        self.assertEqual(
+            result["retrieval_meta"]["retrieval_receipt_role"],
+            "initial_stage",
+        )
+        self.assertTrue(result["routing_trace"]["target_rescue_attempted"])
+        self.assertTrue(result["routing_trace"]["target_rescue_applied"])
+        self.assertIsNone(result["routing_trace"]["target_rescue_skip_reason"])
         self.assertEqual(
             [item["candidate_id"] for item in answer_contexts[1]["candidates"]],
             ["compound", "single"],
@@ -1237,19 +1259,26 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
             result["retrieval_meta"]["retrieval_receipt"],
             initial_meta["retrieval_receipt"],
         )
+        self.assertFalse(result["retrieval_meta"]["target_rescue_attempted"])
+        self.assertFalse(result["retrieval_meta"]["target_rescue_applied"])
+        self.assertFalse(result["routing_trace"]["target_rescue_attempted"])
+        self.assertFalse(result["routing_trace"]["target_rescue_applied"])
         self.assertNotIn("retrieval_receipt_chain", result["retrieval_meta"])
+        self.assertNotIn("retrieval_provenance_mode", result["retrieval_meta"])
 
     def test_rescue_not_winning_preserves_initial_receipt_exactly(self) -> None:
         initial = _rescue_candidate("initial", "initial-chunk", "药物初始材料。")
         rescued = _rescue_candidate("rescued", "rescue-chunk", "药物补充材料。")
         initial_meta = _retrieval_meta([initial], query="药物剂量如何？")
 
+        runtime_context: dict = {}
         result = self._run_receipt_rescue(
             initial_candidates=[initial],
             rescue_candidates=[rescued],
             rescue_selected=[],
             initial_meta=initial_meta,
             rescue_wins=False,
+            related_evidence_context=runtime_context,
         )
 
         self.assertEqual(result["answerability"], "none")
@@ -1257,6 +1286,21 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
             result["retrieval_meta"]["retrieval_receipt"],
             initial_meta["retrieval_receipt"],
         )
+        self.assertTrue(result["retrieval_meta"]["target_rescue_attempted"])
+        self.assertFalse(result["retrieval_meta"]["target_rescue_applied"])
+        self.assertEqual(
+            result["routing_trace"]["target_rescue_attempted"],
+            result["retrieval_meta"]["target_rescue_attempted"],
+        )
+        self.assertEqual(
+            result["routing_trace"]["target_rescue_applied"],
+            result["retrieval_meta"]["target_rescue_applied"],
+        )
+        self.assertEqual(
+            result["retrieval_meta"]["target_rescue_skip_reason"],
+            "target_rescue_not_better",
+        )
+        self.assertEqual(runtime_context["winning_candidates"], [initial])
         self.assertNotIn("retrieval_receipt_chain", result["retrieval_meta"])
 
     def test_rescue_winner_with_initial_and_rescue_support_has_full_coverage(self) -> None:
@@ -1271,10 +1315,12 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
             "药物在 CRRT 时有明确剂量。",
         )
 
+        runtime_context: dict = {}
         result = self._run_receipt_rescue(
             initial_candidates=[initial],
             rescue_candidates=[rescued],
             rescue_selected=[initial, rescued],
+            related_evidence_context=runtime_context,
         )
 
         self.assertEqual(result["answerability"], "direct")
@@ -1296,6 +1342,22 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
             {entry["retrieval_stage"] for entry in coverage},
             {"initial", "target_rescue"},
         )
+        self.assertEqual(
+            resolve_authoritative_retrieval_provenance(result["retrieval_meta"]),
+            chain,
+        )
+        self.assertTrue(result["retrieval_meta"]["target_rescue_attempted"])
+        self.assertTrue(result["retrieval_meta"]["target_rescue_applied"])
+        self.assertIsNone(result["retrieval_meta"]["target_rescue_skip_reason"])
+        self.assertEqual(
+            result["routing_trace"]["target_rescue_attempted"],
+            result["retrieval_meta"]["target_rescue_attempted"],
+        )
+        self.assertEqual(
+            result["routing_trace"]["target_rescue_applied"],
+            result["retrieval_meta"]["target_rescue_applied"],
+        )
+        self.assertEqual(runtime_context["winning_candidates"], [initial, rescued])
         from app.services.document_grounded_chat_service import (
             _format_dual_layer_answer,
         )
@@ -1325,11 +1387,93 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
 
         self.assertEqual(result["answerability"], "none")
         self.assertEqual(result["selected_candidates"], [])
+        self.assertTrue(result["retrieval_meta"]["target_rescue_attempted"])
+        self.assertFalse(result["retrieval_meta"]["target_rescue_applied"])
+        self.assertEqual(
+            result["routing_trace"]["target_rescue_attempted"],
+            result["retrieval_meta"]["target_rescue_attempted"],
+        )
+        self.assertEqual(
+            result["routing_trace"]["target_rescue_applied"],
+            result["retrieval_meta"]["target_rescue_applied"],
+        )
         self.assertEqual(
             result["retrieval_meta"]["target_rescue_skip_reason"],
             "target_rescue_not_adopted_receipt_unavailable",
         )
         self.assertNotIn("retrieval_receipt_chain", result["retrieval_meta"])
+
+    def test_rescue_exception_is_attempted_but_not_applied(self) -> None:
+        initial = _rescue_candidate("initial", "initial-chunk", "药物初始材料。")
+        initial_meta = _retrieval_meta([initial], query="药物剂量如何？")
+        retrieval_calls = 0
+
+        def retrieve(_conn, **_kwargs):
+            nonlocal retrieval_calls
+            retrieval_calls += 1
+            if retrieval_calls == 1:
+                return [initial], initial_meta
+            raise RuntimeError("bounded rescue failure")
+
+        with patch(
+            "app.services.document_dual_layer_rag_service.retrieve_dual_layer_candidates",
+            side_effect=retrieve,
+        ):
+            result = run_dual_layer_rag(
+                object(),
+                question="药物剂量如何？",
+                scope={},
+                answerability_call=lambda _context: (
+                    _answerability_payload(),
+                    {"llm_mode": "mock"},
+                ),
+                authorization_context=AUTH,
+            )
+
+        self.assertEqual(retrieval_calls, 2)
+        self.assertTrue(result["retrieval_meta"]["target_rescue_attempted"])
+        self.assertFalse(result["retrieval_meta"]["target_rescue_applied"])
+        self.assertEqual(
+            result["retrieval_meta"]["target_rescue_skip_reason"],
+            "RuntimeError",
+        )
+        self.assertEqual(
+            result["routing_trace"]["target_rescue_attempted"],
+            result["retrieval_meta"]["target_rescue_attempted"],
+        )
+        self.assertEqual(
+            result["routing_trace"]["target_rescue_applied"],
+            result["retrieval_meta"]["target_rescue_applied"],
+        )
+
+    def test_authoritative_provenance_resolver_keeps_single_receipt_compatibility(self) -> None:
+        receipt = {"contract_version": "document_retrieval_receipt/v1"}
+        self.assertIs(
+            resolve_authoritative_retrieval_provenance(
+                {"retrieval_receipt": receipt}
+            ),
+            receipt,
+        )
+        self.assertIs(
+            resolve_authoritative_retrieval_provenance(
+                {
+                    "retrieval_provenance_mode": "single_receipt",
+                    "retrieval_receipt": receipt,
+                }
+            ),
+            receipt,
+        )
+        with self.assertRaises(RetrievalProvenanceError):
+            resolve_authoritative_retrieval_provenance(
+                {"retrieval_provenance_mode": "receipt_chain"}
+            )
+        with self.assertRaises(RetrievalProvenanceError):
+            resolve_authoritative_retrieval_provenance(
+                {
+                    "retrieval_receipt": receipt,
+                    "retrieval_receipt_chain": {},
+                }
+            )
 
     def test_rescue_unknown_receipt_candidate_keeps_initial_none_decision(self) -> None:
         initial = _rescue_candidate("initial", "initial-chunk", "药物初始材料。")
@@ -1462,7 +1606,10 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
 
         self.assertEqual(retrieval_calls, 1)
         self.assertEqual(answer_calls, 1)
+        self.assertFalse(result["retrieval_meta"]["target_rescue_attempted"])
         self.assertFalse(result["retrieval_meta"]["target_rescue_applied"])
+        self.assertFalse(result["routing_trace"]["target_rescue_attempted"])
+        self.assertFalse(result["routing_trace"]["target_rescue_applied"])
         self.assertEqual(result["retrieval_meta"]["target_rescue_skip_reason"], "window_full")
         self.assertEqual(result["retrieval_meta"]["retrieved_candidate_count"], 8)
         self.assertEqual(result["retrieval_meta"]["visible_candidate_count"], 8)
