@@ -906,18 +906,45 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
                     "schema_success": True,
                     "host_validation_success": False,
                     "failure_kind": "host_validation",
-                    "call_count": 1,
+                    "call_count": 2,
                     "retry_count": 0,
+                    "attempts": [
+                        {
+                            "stage": "initial",
+                            "attempt_index": 0,
+                            "interface_retry": False,
+                            "status": "success",
+                            "schema_success": True,
+                        },
+                        {
+                            "stage": "target_rescue",
+                            "attempt_index": 0,
+                            "interface_retry": False,
+                            "status": "success",
+                            "schema_success": True,
+                        },
+                    ],
                 }
             )
+            rescue_state = {
+                "target_rescue_attempted": True,
+                "target_rescue_applied": False,
+                "target_rescue_added_count": 1,
+                "target_rescue_skip_reason": (
+                    "target_rescue_host_validation_failed"
+                ),
+            }
             return {
                 "decision_status": "model_error",
                 "answer_status": "generation_error",
                 "answerability": "none",
                 "answer_text": "",
                 "selected_candidates": [],
-                "retrieval_meta": {},
-                "routing_trace": {"support_outcome": "generation_error"},
+                "retrieval_meta": dict(rescue_state),
+                "routing_trace": {
+                    "support_outcome": "generation_error",
+                    **rescue_state,
+                },
             }
 
         with patch(
@@ -948,6 +975,16 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
         self.assertEqual(answer["answer_status"], "generation_error")
         self.assertEqual(answer["answerability"], "none")
         self.assertEqual(answer["knowledge_citations"], [])
+        self.assertEqual(answer["raw_block_matches"], [])
+        self.assertNotIn("related_evidence", answer)
+        runtime_audit = answer["retrieval_meta"]["answerability_runtime"]
+        self.assertEqual(runtime_audit["failure_kind"], "host_validation")
+        self.assertEqual(runtime_audit["call_count"], 2)
+        self.assertEqual(runtime_audit["retry_count"], 0)
+        self.assertEqual(
+            [attempt["stage"] for attempt in runtime_audit["attempts"]],
+            ["initial", "target_rescue"],
+        )
         self.assertNotIn("related_evidence", answer)
         self.assertEqual(
             answer["retrieval_meta"]["answerability_runtime"]["failure_kind"],

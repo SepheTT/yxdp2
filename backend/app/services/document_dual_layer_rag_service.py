@@ -1695,6 +1695,10 @@ def _runtime_failure_result(
     profile_status: str,
     fallback_reason: str | None,
     model_meta: dict[str, Any] | None = None,
+    target_rescue_attempted: bool = False,
+    target_rescue_applied: bool = False,
+    target_rescue_added_count: int = 0,
+    target_rescue_skip_reason: str | None = "upstream_runtime_failure",
 ) -> dict[str, Any]:
     if related_evidence_context is not None:
         related_evidence_context.clear()
@@ -1716,7 +1720,16 @@ def _runtime_failure_result(
         model_meta=answerability_meta,
         pipeline_started=pipeline_started,
     )
-    public_retrieval_meta = _formal_retrieval_meta(retrieval_meta)
+    rescue_state = {
+        "target_rescue_attempted": bool(target_rescue_attempted),
+        "target_rescue_applied": bool(target_rescue_applied),
+        "target_rescue_added_count": int(target_rescue_added_count),
+        "target_rescue_skip_reason": target_rescue_skip_reason,
+    }
+    public_retrieval_meta = {
+        **_formal_retrieval_meta(retrieval_meta),
+        **rescue_state,
+    }
     return {
         "decision_status": decision_status,
         "answer_status": answer_status,
@@ -1740,10 +1753,7 @@ def _runtime_failure_result(
             "visible_candidate_count": 0,
             "support_outcome": "generation_error",
             "support_reason_codes": [failure_kind],
-            "target_rescue_attempted": False,
-            "target_rescue_applied": False,
-            "target_rescue_added_count": 0,
-            "target_rescue_skip_reason": "upstream_runtime_failure",
+            **rescue_state,
         },
     }
 
@@ -1956,6 +1966,21 @@ def run_dual_layer_rag(
                 *candidates[:initial_visible_count],
                 *new_rescue_candidates[:remaining_visible_slots],
             ]
+            rescue_attempt_retrieval_meta = {
+                **retrieval_meta,
+                "initial_candidate_ids": [
+                    str(candidate.get("candidate_id") or "")
+                    for candidate in candidates
+                ],
+                "rescue_candidate_ids": [
+                    str(candidate.get("candidate_id") or "")
+                    for candidate in rescue_candidates
+                ],
+                "rescue_retrieval_mode": rescue_retrieval_meta.get(
+                    "retrieval_mode"
+                ),
+            }
+            retrieval_meta = rescue_attempt_retrieval_meta
             if use_qualified_runtime:
                 rescue_decision, rescue_model_meta = assess_answerability(
                     question=question,
@@ -2014,17 +2039,6 @@ def run_dual_layer_rag(
                     target_rescue_applied = True
             else:
                 rescue_skip_reason = "target_rescue_not_better"
-            retrieval_meta = {
-                **retrieval_meta,
-                "initial_candidate_ids": [
-                    str(candidate.get("candidate_id") or "") for candidate in candidates
-                ],
-                "rescue_candidate_ids": [
-                    str(candidate.get("candidate_id") or "")
-                    for candidate in rescue_candidates
-                ],
-                "rescue_retrieval_mode": rescue_retrieval_meta.get("retrieval_mode"),
-            }
             if runtime_session is not None:
                 model_meta = {
                     **model_meta,
@@ -2050,6 +2064,12 @@ def run_dual_layer_rag(
                     profile_status=profile_status,
                     fallback_reason=fallback_reason,
                     model_meta=exc.telemetry,
+                    target_rescue_attempted=target_rescue_attempted,
+                    target_rescue_applied=target_rescue_applied,
+                    target_rescue_added_count=target_rescue_added_count,
+                    target_rescue_skip_reason=(
+                        "target_rescue_host_validation_failed"
+                    ),
                 )
             rescue_skip_reason = exc.code
         except Exception as exc:  # noqa: BLE001 - rescue is bounded and optional

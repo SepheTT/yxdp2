@@ -1025,7 +1025,7 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
 
         class RuntimeSession:
             def call_snapshot(self, _snapshot, *, stage):
-                self.stage = stage
+                self.stages.append(stage)
                 return (
                     {
                         "question_targets": ["正文"],
@@ -1051,16 +1051,34 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
                     },
                     {
                         "llm_mode": "remote",
-                        "answerability_call_count": 1,
+                        "answerability_call_count": len(self.stages),
                         "structured_retry_count": 0,
+                        "answerability_attempts": self._attempts(),
                     },
                 )
+
+            def __init__(self):
+                self.stages: list[str] = []
+
+            def _attempts(self):
+                return [
+                    {
+                        "stage": stage,
+                        "attempt_index": 0,
+                        "interface_retry": False,
+                        "status": "success",
+                        "failure_kind": None,
+                        "schema_success": True,
+                    }
+                    for stage in self.stages
+                ]
 
             def telemetry(self):
                 return {
                     "llm_mode": "remote",
-                    "answerability_call_count": 1,
+                    "answerability_call_count": len(self.stages),
                     "structured_retry_count": 0,
+                    "answerability_attempts": self._attempts(),
                 }
 
         session = RuntimeSession()
@@ -1092,17 +1110,184 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
             )
 
         self.assertEqual(retrieve.call_count, 1)
-        self.assertEqual(session.stage, "initial")
+        self.assertEqual(session.stages, ["initial"])
         self.assertEqual(result["answer_status"], "generation_error")
         self.assertEqual(result["decision_status"], "model_error")
         self.assertEqual(result["answerability"], "none")
         self.assertEqual(result["selected_candidates"], [])
         self.assertEqual(result["routing_trace"]["support_outcome"], "generation_error")
+        expected_rescue_state = {
+            "target_rescue_attempted": False,
+            "target_rescue_applied": False,
+            "target_rescue_added_count": 0,
+            "target_rescue_skip_reason": "upstream_runtime_failure",
+        }
+        self.assertEqual(
+            {
+                key: result["retrieval_meta"].get(key)
+                for key in expected_rescue_state
+            },
+            expected_rescue_state,
+        )
+        self.assertEqual(
+            {
+                key: result["routing_trace"].get(key)
+                for key in expected_rescue_state
+            },
+            expected_rescue_state,
+        )
         self.assertTrue(related["skip_preview"])
         self.assertEqual(runtime_context["failure_kind"], "host_validation")
         self.assertTrue(runtime_context["schema_success"])
         self.assertFalse(runtime_context["host_validation_success"])
+        self.assertEqual(runtime_context["call_count"], 1)
         self.assertEqual(runtime_context["retry_count"], 0)
+        self.assertEqual(
+            [attempt["stage"] for attempt in runtime_context["attempts"]],
+            ["initial"],
+        )
+
+    def test_target_rescue_host_validation_failure_preserves_attempt_state(self) -> None:
+        initial = _rescue_candidate(
+            "initial",
+            "initial-chunk",
+            "药物相关但剂量不足。",
+        )
+        rescued = _rescue_candidate(
+            "rescued",
+            "rescue-chunk",
+            "药物剂量为每日一次。",
+        )
+        invalid_rescue_payload = _answerability_payload([rescued])
+        invalid_rescue_payload["resolved_claims"][0]["supports"][0][
+            "candidate_id"
+        ] = "unknown"
+        related: dict = {}
+        runtime_context: dict = {}
+
+        class RuntimeSession:
+            def __init__(self):
+                self.stages: list[str] = []
+
+            def _attempts(self):
+                return [
+                    {
+                        "stage": stage,
+                        "attempt_index": 0,
+                        "interface_retry": False,
+                        "status": "success",
+                        "failure_kind": None,
+                        "schema_success": True,
+                    }
+                    for stage in self.stages
+                ]
+
+            def telemetry(self):
+                return {
+                    "llm_mode": "remote",
+                    "answerability_call_count": len(self.stages),
+                    "structured_retry_count": 0,
+                    "answerability_attempts": self._attempts(),
+                }
+
+            def call_snapshot(self, _snapshot, *, stage):
+                self.stages.append(stage)
+                payload = (
+                    _answerability_payload()
+                    if stage == "initial"
+                    else invalid_rescue_payload
+                )
+                return payload, self.telemetry()
+
+        session = RuntimeSession()
+        with patch(
+            "app.services.document_dual_layer_rag_service.get_settings",
+            return_value=SimpleNamespace(
+                document_rag_answerability_runtime_mode="enforce"
+            ),
+        ), patch(
+            "app.services.document_dual_layer_rag_service.resolve_qualified_answerability_profile",
+            return_value=(object(), object()),
+        ), patch(
+            "app.services.document_dual_layer_rag_service.open_answerability_runtime_session",
+            return_value=session,
+        ), patch(
+            "app.services.document_dual_layer_rag_service.retrieve_dual_layer_candidates",
+            side_effect=[
+                (
+                    [initial],
+                    _retrieval_meta([initial], query="药物剂量如何？"),
+                ),
+                (
+                    [rescued],
+                    _retrieval_meta([rescued], query="药物 剂量"),
+                ),
+            ],
+        ) as retrieve:
+            result = run_dual_layer_rag(
+                object(),
+                question="药物剂量如何？",
+                scope={},
+                authorization_context=AUTH,
+                related_evidence_context=related,
+                answerability_runtime_context=runtime_context,
+            )
+
+        self.assertEqual(retrieve.call_count, 2)
+        self.assertEqual(session.stages, ["initial", "target_rescue"])
+        self.assertEqual(result["decision_status"], "model_error")
+        self.assertEqual(result["answer_status"], "generation_error")
+        self.assertEqual(result["answerability"], "none")
+        self.assertEqual(result["answer_text"], "")
+        self.assertEqual(result["selected_candidates"], [])
+        expected_rescue_state = {
+            "target_rescue_attempted": True,
+            "target_rescue_applied": False,
+            "target_rescue_added_count": 1,
+            "target_rescue_skip_reason": "target_rescue_host_validation_failed",
+        }
+        self.assertEqual(
+            {
+                key: result["retrieval_meta"].get(key)
+                for key in expected_rescue_state
+            },
+            expected_rescue_state,
+        )
+        self.assertEqual(
+            {
+                key: result["routing_trace"].get(key)
+                for key in expected_rescue_state
+            },
+            expected_rescue_state,
+        )
+        self.assertEqual(
+            result["retrieval_meta"]["initial_candidate_ids"], ["initial"]
+        )
+        self.assertEqual(
+            result["retrieval_meta"]["rescue_candidate_ids"], ["rescued"]
+        )
+        self.assertEqual(
+            result["retrieval_meta"]["rescue_retrieval_mode"], "lexical_only"
+        )
+        self.assertEqual(
+            result["routing_trace"]["support_outcome"], "generation_error"
+        )
+        self.assertEqual(runtime_context["failure_kind"], "host_validation")
+        self.assertEqual(runtime_context["call_count"], 2)
+        self.assertEqual(runtime_context["retry_count"], 0)
+        self.assertEqual(
+            [attempt["stage"] for attempt in runtime_context["attempts"]],
+            ["initial", "target_rescue"],
+        )
+        self.assertTrue(related["skip_preview"])
+
+        from app.services.document_grounded_chat_service import (
+            _format_dual_layer_answer,
+        )
+
+        public_answer = _format_dual_layer_answer(result)
+        self.assertEqual(public_answer["knowledge_citations"], [])
+        self.assertEqual(public_answer["raw_block_matches"], [])
 
     def test_legacy_host_validation_behavior_remains_base_compatible(self) -> None:
         candidate = {
@@ -1304,6 +1489,7 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
         self.assertNotIn("winning_candidates", result)
         self.assertFalse(result["retrieval_meta"]["target_rescue_attempted"])
         self.assertFalse(result["retrieval_meta"]["target_rescue_applied"])
+        self.assertEqual(result["retrieval_meta"]["target_rescue_added_count"], 0)
         self.assertEqual(
             result["retrieval_meta"]["target_rescue_skip_reason"],
             "ineligible_focus_or_retry",
@@ -1814,6 +2000,7 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
         )
         self.assertTrue(result["retrieval_meta"]["target_rescue_attempted"])
         self.assertFalse(result["retrieval_meta"]["target_rescue_applied"])
+        self.assertEqual(result["retrieval_meta"]["target_rescue_added_count"], 1)
         self.assertEqual(
             result["routing_trace"]["target_rescue_attempted"],
             result["retrieval_meta"]["target_rescue_attempted"],
@@ -1825,6 +2012,14 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
         self.assertEqual(
             result["retrieval_meta"]["target_rescue_skip_reason"],
             "target_rescue_not_better",
+        )
+        self.assertEqual(
+            result["routing_trace"]["target_rescue_added_count"],
+            result["retrieval_meta"]["target_rescue_added_count"],
+        )
+        self.assertEqual(
+            result["routing_trace"]["target_rescue_skip_reason"],
+            result["retrieval_meta"]["target_rescue_skip_reason"],
         )
         self.assertEqual(runtime_context["winning_candidates"], [initial])
         self.assertNotIn("retrieval_receipt_chain", result["retrieval_meta"])
@@ -1877,6 +2072,7 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
         )
         self.assertTrue(result["retrieval_meta"]["target_rescue_attempted"])
         self.assertTrue(result["retrieval_meta"]["target_rescue_applied"])
+        self.assertEqual(result["retrieval_meta"]["target_rescue_added_count"], 1)
         self.assertIsNone(result["retrieval_meta"]["target_rescue_skip_reason"])
         self.assertEqual(
             result["routing_trace"]["target_rescue_attempted"],
@@ -1885,6 +2081,14 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
         self.assertEqual(
             result["routing_trace"]["target_rescue_applied"],
             result["retrieval_meta"]["target_rescue_applied"],
+        )
+        self.assertEqual(
+            result["routing_trace"]["target_rescue_added_count"],
+            result["retrieval_meta"]["target_rescue_added_count"],
+        )
+        self.assertEqual(
+            result["routing_trace"]["target_rescue_skip_reason"],
+            result["retrieval_meta"]["target_rescue_skip_reason"],
         )
         self.assertEqual(runtime_context["winning_candidates"], [initial, rescued])
         from app.services.document_grounded_chat_service import (
@@ -1918,6 +2122,7 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
         self.assertEqual(result["selected_candidates"], [])
         self.assertTrue(result["retrieval_meta"]["target_rescue_attempted"])
         self.assertFalse(result["retrieval_meta"]["target_rescue_applied"])
+        self.assertEqual(result["retrieval_meta"]["target_rescue_added_count"], 1)
         self.assertEqual(
             result["routing_trace"]["target_rescue_attempted"],
             result["retrieval_meta"]["target_rescue_attempted"],
@@ -1929,6 +2134,14 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
         self.assertEqual(
             result["retrieval_meta"]["target_rescue_skip_reason"],
             "target_rescue_not_adopted_receipt_unavailable",
+        )
+        self.assertEqual(
+            result["routing_trace"]["target_rescue_added_count"],
+            result["retrieval_meta"]["target_rescue_added_count"],
+        )
+        self.assertEqual(
+            result["routing_trace"]["target_rescue_skip_reason"],
+            result["retrieval_meta"]["target_rescue_skip_reason"],
         )
         self.assertNotIn("retrieval_receipt_chain", result["retrieval_meta"])
 
