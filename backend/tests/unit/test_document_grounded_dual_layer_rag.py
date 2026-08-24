@@ -637,6 +637,45 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
         self.assertEqual(result["evidence_tier"], "source_document")
         self.assertEqual(result["answer_text"], "办理时限为五个工作日。")
 
+    def test_related_evidence_context_captures_winning_candidates_without_public_leak(self) -> None:
+        candidate = {
+            "candidate_id": "candidate-1",
+            "evidence_tier": "source_document",
+            "text": "检索到的相关正文，但不足以形成答案。",
+        }
+        runtime_context: dict[str, object] = {"stale": True}
+        with patch(
+            "app.services.document_dual_layer_rag_service.retrieve_dual_layer_candidates",
+            return_value=(
+                [candidate],
+                {"retrieval_mode": "lexical_only", "reranker_applied": False},
+            ),
+        ):
+            result = run_dual_layer_rag(
+                object(),
+                question="文档是否回答了这个问题？",
+                scope={},
+                answerability_call=lambda _context: (
+                    {
+                        "question_targets": [],
+                        "retrieval_focus_terms": [],
+                        "disposition_hint": "none",
+                        "clarifying_question": "",
+                        "resolved_claims": [],
+                        "unresolved_claims": [],
+                    },
+                    {"llm_mode": "remote"},
+                ),
+                authorization_context=AUTH,
+                related_evidence_context=runtime_context,
+            )
+
+        self.assertEqual(runtime_context["winning_candidates"], [candidate])
+        self.assertEqual(runtime_context["resolved_claim_count"], 0)
+        self.assertNotIn("stale", runtime_context)
+        self.assertNotIn("related_evidence_context", result)
+        self.assertNotIn("winning_candidates", result)
+
     def test_compound_connector_cannot_be_mislabeled_as_same_target(self) -> None:
         result, _ = assess_answerability(
             question="头孢他啶如何给药？",

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import json
 import inspect
 import hashlib
@@ -12,6 +13,9 @@ from unittest.mock import patch
 from pydantic import ValidationError
 
 from app.services.document_grounded_chat_service import (
+    V2_ANSWER_MAX_BYTES,
+    _attach_related_evidence_preview_to_public_answer,
+    _v2_answer_byte_size,
     build_document_grounded_answer,
     build_document_model_general_answer,
     build_multi_document_grounded_answer,
@@ -33,6 +37,43 @@ from app.api.v1 import document_distillation as document_distillation_api
 
 _TEST_ACTOR_USER_ID = "user-1"
 _TEST_SESSION_ID = "session-1"
+
+
+def _preview_test_settings(enabled: bool) -> SimpleNamespace:
+    return SimpleNamespace(
+        document_rag_related_evidence_preview_enabled=enabled,
+        document_rag_related_evidence_preview_max_items=3,
+        document_rag_related_evidence_preview_max_chars=600,
+    )
+
+
+def _preview_test_candidate() -> dict[str, object]:
+    exact_scope = {
+        "doc_id": "doc-preview",
+        "active_parse_run_id": "parse-preview",
+        "active_projection_id": "projection-preview",
+        "retrieval_tier": "canonical",
+    }
+    return {
+        "candidate_id": "candidate-preview",
+        "evidence_tier": "source_document",
+        "retrieval_tier": "canonical",
+        "doc_id": "doc-preview",
+        "doc_title": "测试文档",
+        "file_id": "file-preview",
+        "page_no": 7,
+        "projection_id": "projection-preview",
+        "source_type": "paragraph",
+        "paragraph_id": "paragraph-7",
+        "text": "检索到了相关正文，但尚不足以形成可验证答案。",
+        "exact_evidence_scope": exact_scope,
+        "source_identity": {
+            "doc_id": "doc-preview",
+            "file_id": "file-preview",
+            "page_no": 7,
+            "exact_evidence_scope": exact_scope,
+        },
+    }
 
 
 def _trusted_chat_conn():
@@ -485,6 +526,290 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
         self.assertIs(answer["absence_proven"], False)
         self.assertEqual(answer["answer_interpretation"], "selected_evidence_only")
         self.assertIn("不代表文档一定没有", answer["answer_markdown"])
+
+    def test_enabled_preview_is_attached_only_after_final_prose_route(self) -> None:
+        candidate = _preview_test_candidate()
+
+        def run_rag(_conn, **kwargs):
+            kwargs["related_evidence_context"].update({
+                "winning_candidates": [candidate],
+                "resolved_claim_count": 0,
+            })
+            return _v2_result(answerability="none")
+
+        with patch(
+            "app.services.document_grounded_chat_service.get_settings",
+            return_value=_preview_test_settings(True),
+        ), patch(
+            "app.services.document_grounded_chat_service.run_dual_layer_rag",
+            side_effect=run_rag,
+        ), patch(
+            "app.services.document_grounded_chat_service.resolve_structural_question",
+            return_value=None,
+        ), patch(
+            "app.services.document_grounded_chat_service.resolve_visual_page_question",
+            return_value=None,
+        ), patch(
+            "app.services.document_grounded_chat_service._attach_related_evidence_preview_to_public_answer",
+            wraps=_attach_related_evidence_preview_to_public_answer,
+        ) as overlay:
+            answer = build_document_grounded_answer(
+                _trusted_chat_conn(),
+                {"collection_id": "c1"},
+                "普通正文问题",
+                self.run_dir,
+                actor_user_id=_TEST_ACTOR_USER_ID,
+                session_id=_TEST_SESSION_ID,
+            )
+
+        self.assertEqual(answer["routing_trace"]["final_route"], "prose_rag")
+        formal_answer = overlay.call_args.args[0]
+        self.assertEqual(formal_answer["contract_version"], "default_agent_kb_decision_v2")
+        self.assertEqual(formal_answer["routing_trace"]["final_route"], "prose_rag")
+        self.assertNotIn("candidate_records", formal_answer)
+        self.assertNotIn("related_evidence", formal_answer)
+        self.assertEqual(answer["related_evidence"]["status"], "available")
+        self.assertEqual(
+            answer["related_evidence"]["items"][0]["candidate_id"],
+            "candidate-preview",
+        )
+        self.assertLessEqual(_v2_answer_byte_size(answer), V2_ANSWER_MAX_BYTES)
+
+    def test_single_document_v2_toggle_isolation_with_available_preview(self) -> None:
+        candidate = _preview_test_candidate()
+
+        def execute(enabled: bool) -> dict[str, object]:
+            def run_rag(_conn, **kwargs):
+                runtime_context = kwargs.get("related_evidence_context")
+                if runtime_context is not None:
+                    runtime_context.update({
+                        "winning_candidates": [candidate],
+                        "resolved_claim_count": 0,
+                    })
+                elif enabled:
+                    self.fail("enabled Preview must receive its runtime context")
+                return _v2_result(answerability="none")
+
+            with patch(
+                "app.services.document_grounded_chat_service.get_settings",
+                return_value=_preview_test_settings(enabled),
+            ), patch(
+                "app.services.document_grounded_chat_service.run_dual_layer_rag",
+                side_effect=run_rag,
+            ), patch(
+                "app.services.document_grounded_chat_service.resolve_structural_question",
+                return_value=None,
+            ), patch(
+                "app.services.document_grounded_chat_service.resolve_visual_page_question",
+                return_value=None,
+            ):
+                return build_document_grounded_answer(
+                    _trusted_chat_conn(),
+                    {"collection_id": "c1"},
+                    "普通正文问题",
+                    self.run_dir,
+                    actor_user_id=_TEST_ACTOR_USER_ID,
+                    session_id=_TEST_SESSION_ID,
+                )
+
+        disabled = execute(False)
+        enabled = execute(True)
+        self.assertEqual(enabled["related_evidence"]["status"], "available")
+        self.assertLessEqual(_v2_answer_byte_size(enabled), V2_ANSWER_MAX_BYTES)
+
+        stripped = copy.deepcopy(enabled)
+        stripped.pop("related_evidence")
+        stripped["retrieval_meta"].pop("related_evidence_preview")  # type: ignore[index]
+        canonical = lambda value: json.dumps(
+            value,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        self.assertEqual(canonical(stripped), canonical(disabled))
+
+    def test_single_document_v2_toggle_isolation_near_payload_limit(self) -> None:
+        candidate = _preview_test_candidate()
+
+        def execute(*, enabled: bool, padding: int) -> dict[str, object]:
+            rag_result = _v2_result(answerability="none")
+            rag_result["retrieval_meta"]["padding"] = "x" * padding
+
+            def run_rag(_conn, **kwargs):
+                runtime_context = kwargs.get("related_evidence_context")
+                if runtime_context is not None:
+                    runtime_context.update({
+                        "winning_candidates": [candidate],
+                        "resolved_claim_count": 0,
+                    })
+                elif enabled:
+                    self.fail("enabled Preview must receive its runtime context")
+                return copy.deepcopy(rag_result)
+
+            with patch(
+                "app.services.document_grounded_chat_service.get_settings",
+                return_value=_preview_test_settings(enabled),
+            ), patch(
+                "app.services.document_grounded_chat_service.run_dual_layer_rag",
+                side_effect=run_rag,
+            ), patch(
+                "app.services.document_grounded_chat_service.resolve_structural_question",
+                return_value=None,
+            ), patch(
+                "app.services.document_grounded_chat_service.resolve_visual_page_question",
+                return_value=None,
+            ):
+                return build_document_grounded_answer(
+                    _trusted_chat_conn(),
+                    {"collection_id": "c1"},
+                    "普通正文问题",
+                    self.run_dir,
+                    actor_user_id=_TEST_ACTOR_USER_ID,
+                    session_id=_TEST_SESSION_ID,
+                )
+
+        small_disabled = execute(enabled=False, padding=0)
+        remaining = V2_ANSWER_MAX_BYTES - _v2_answer_byte_size(small_disabled)
+        self.assertGreater(remaining, 1)
+        padding = remaining - 1
+
+        disabled = execute(enabled=False, padding=padding)
+        enabled = execute(enabled=True, padding=padding)
+
+        self.assertEqual(_v2_answer_byte_size(disabled), V2_ANSWER_MAX_BYTES - 1)
+        self.assertEqual(enabled, disabled)
+        self.assertEqual(enabled["answer_status"], "not_found_in_document")
+        self.assertEqual(enabled["answerability"], "none")
+        self.assertEqual(enabled["answer_text"], "")
+        self.assertNotIn("document_view_payload_too_large", repr(enabled))
+        self.assertNotIn("related_evidence", enabled)
+        self.assertNotIn(
+            "related_evidence_preview",
+            enabled.get("retrieval_meta") or {},
+        )
+
+    def test_multi_document_v2_preview_overflow_preserves_formal_answer(self) -> None:
+        candidate = _preview_test_candidate()
+        context = {
+            "context_type": "distilled_document_set_qa",
+            "documents": [
+                {
+                    "document_id": "doc-a",
+                    "source_document_id": "doc-a",
+                    "parse_run_id": "parse-a",
+                },
+                {
+                    "document_id": "doc-b",
+                    "source_document_id": "doc-b",
+                    "parse_run_id": "parse-b",
+                },
+            ],
+        }
+
+        def execute(*, enabled: bool, padding: int) -> dict[str, object]:
+            rag_result = _v2_result(answerability="none")
+            rag_result["retrieval_meta"]["padding"] = "x" * padding
+
+            def run_rag(_conn, **kwargs):
+                runtime_context = kwargs.get("related_evidence_context")
+                if runtime_context is not None:
+                    runtime_context.update({
+                        "winning_candidates": [candidate],
+                        "resolved_claim_count": 0,
+                    })
+                elif enabled:
+                    self.fail("enabled Preview must receive its runtime context")
+                return copy.deepcopy(rag_result)
+
+            with patch(
+                "app.services.document_grounded_chat_service.get_settings",
+                return_value=_preview_test_settings(enabled),
+            ), patch(
+                "app.services.document_grounded_chat_service.run_dual_layer_rag",
+                side_effect=run_rag,
+            ):
+                return build_multi_document_grounded_answer(
+                    _trusted_chat_conn(),
+                    context,
+                    "跨文档普通正文问题",
+                    actor_user_id=_TEST_ACTOR_USER_ID,
+                    session_id=_TEST_SESSION_ID,
+                )
+
+        small_disabled = execute(enabled=False, padding=0)
+        remaining = V2_ANSWER_MAX_BYTES - _v2_answer_byte_size(small_disabled)
+        self.assertGreater(remaining, 1)
+        padding = remaining - 1
+
+        disabled = execute(enabled=False, padding=padding)
+        enabled = execute(enabled=True, padding=padding)
+
+        self.assertEqual(_v2_answer_byte_size(disabled), V2_ANSWER_MAX_BYTES - 1)
+        self.assertEqual(enabled, disabled)
+        self.assertEqual(enabled["answer_status"], "not_found_in_selected_documents")
+        self.assertNotIn("related_evidence", enabled)
+        self.assertNotIn(
+            "related_evidence_preview",
+            enabled.get("retrieval_meta") or {},
+        )
+
+    def test_visual_fallback_never_inherits_prose_preview(self) -> None:
+        settings = SimpleNamespace(
+            document_rag_related_evidence_preview_enabled=True,
+            document_rag_related_evidence_preview_max_items=3,
+            document_rag_related_evidence_preview_max_chars=600,
+        )
+
+        def run_rag(_conn, **kwargs):
+            kwargs["related_evidence_context"].update({
+                "winning_candidates": [{"candidate_id": "must-not-leak"}],
+                "resolved_claim_count": 0,
+            })
+            return {
+                "answer_status": "not_found_in_document",
+                "answerability": "none",
+                "answer_text": "",
+                "evidence_tier": "none",
+                "selected_candidates": [],
+                "retrieval_mode": "lexical_only",
+                "reranker_applied": False,
+            }
+
+        visual_answer = {
+            "answer_status": "answered",
+            "answerability": "direct",
+            "answer_text": "由原始页面视觉路径回答。",
+            "knowledge_citations": [],
+            "raw_block_matches": [],
+        }
+        with patch(
+            "app.services.document_grounded_chat_service.get_settings",
+            return_value=settings,
+        ), patch(
+            "app.services.document_grounded_chat_service.is_flow_visual_question",
+            return_value=False,
+        ), patch(
+            "app.services.document_grounded_chat_service.resolve_structural_question",
+            return_value=None,
+        ), patch(
+            "app.services.document_grounded_chat_service.run_dual_layer_rag",
+            side_effect=run_rag,
+        ), patch(
+            "app.services.document_grounded_chat_service.resolve_visual_page_question",
+            return_value=visual_answer,
+        ):
+            answer = build_document_grounded_answer(
+                _trusted_chat_conn(),
+                {"collection_id": "c1"},
+                "普通问题",
+                self.run_dir,
+                actor_user_id=_TEST_ACTOR_USER_ID,
+                session_id=_TEST_SESSION_ID,
+            )
+
+        self.assertEqual(answer["routing_trace"]["final_route"], "flow_visual")
+        self.assertNotIn("related_evidence", answer)
+        self.assertNotIn("must-not-leak", repr(answer))
 
     def test_contract_invalid_is_not_rendered_as_document_not_found(self) -> None:
         with patch(

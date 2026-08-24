@@ -25,6 +25,7 @@ import {
   type DocumentSourceDetail,
   type DocumentSourceRef,
 } from "@/lib/document-grounded-chat";
+import { buildDocumentWorkbenchBackTarget } from "@/lib/document-distillation-workbench";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -380,6 +381,23 @@ export function DocumentGroundedAnswerCard({
   const approved = !modern && answer.answer_status === "covered_by_approved_knowledge";
   const multiApproved = answer.answer_status === "covered_by_approved_multi_document_knowledge";
   const gap = !modern && answer.answer_status === "possible_distillation_gap";
+  const hasFormalAnswerContent = (
+    answer.answerability === "direct"
+    || answer.answerability === "partial"
+    || [
+      "answered",
+      "partial",
+      "covered_by_approved_knowledge",
+      "covered_by_approved_multi_document_knowledge",
+      "possible_distillation_gap",
+    ].includes(answer.answer_status)
+    || Boolean(answer.answer_text?.trim())
+  );
+  const showRelatedEvidence = (
+    answer.related_evidence?.status === "available"
+    && answer.related_evidence.items.length > 0
+    && !hasFormalAnswerContent
+  );
   const heading = groundedFacts
     ? "结构化事实抽取"
     : modelGeneral
@@ -462,6 +480,49 @@ export function DocumentGroundedAnswerCard({
               未检索到足够依据。这不代表文档一定没有相关内容。
             </p>
           )}
+          {showRelatedEvidence ? (
+            <section
+              className="mt-4 border border-border bg-surface-subtle px-4 py-3"
+              data-testid="related-evidence-preview"
+            >
+              <h3 className="text-sm font-semibold text-foreground">
+                相关原文（尚未形成可验证答案）
+              </h3>
+              <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                以下内容是检索到的原文片段，不代表完整医学结论，请结合原文上下文核对。
+              </p>
+              <div className="mt-3 space-y-3">
+                {answer.related_evidence?.items.map((item) => {
+                  const fileId = String(item.source_identity.file_id || "").trim();
+                  const libraryTarget = fileId
+                    ? buildDocumentWorkbenchBackTarget({ entry: "library", libraryFileId: fileId })
+                    : null;
+                  return (
+                    <article key={item.candidate_id} className="border-l-2 border-border pl-3">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                        <span className="font-medium text-foreground">{item.doc_title || "未命名文档"}</span>
+                        <span>{item.page_no == null || item.page_no === "" ? "页码待核" : `第 ${item.page_no} 页`}</span>
+                        {item.excerpt_truncated ? (
+                          <span className="rounded-full border border-border bg-card px-1.5 py-0.5">节选</span>
+                        ) : null}
+                        {libraryTarget ? (
+                          <Link
+                            className="font-medium text-primary hover:underline"
+                            href={libraryTarget}
+                          >
+                            查看文档
+                          </Link>
+                        ) : null}
+                      </div>
+                      <blockquote className="mt-2 whitespace-pre-wrap text-[13px] leading-6 text-foreground">
+                        “{item.exact_excerpt}”
+                      </blockquote>
+                    </article>
+                  );
+                })}
+              </div>
+            </section>
+          ) : null}
           {answer.answer_status === "partial" && answer.missing_information ? (
             <p className="mt-2 text-sm leading-6 text-muted-foreground">尚不能确定：{answer.missing_information}</p>
           ) : null}
