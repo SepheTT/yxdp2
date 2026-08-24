@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import json
 import unittest
 from unittest.mock import patch
 
@@ -19,6 +21,129 @@ from app.services.document_retrieval_gateway import (
 
 
 AUTH = AuthorizationContext(kind="user_chat", actor_user_id="user-1")
+
+
+def _receipt_hash(payload: dict) -> str:
+    encoded = json.dumps(
+        payload,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return "sha256:" + hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+def _exact_scope(name: str) -> dict:
+    return {
+        "doc_id": "doc-1",
+        "active_parse_run_id": "parse-1",
+        "active_projection_id": "projection-1",
+        "retrieval_tier": f"canonical:{name}",
+    }
+
+
+def _receipt(
+    candidates: list[dict],
+    *,
+    query: str,
+    authorization_scope_hash: str = "sha256:test",
+    candidate_ids: list[str] | None = None,
+) -> dict:
+    raw_ids = (
+        list(candidate_ids)
+        if candidate_ids is not None
+        else [str(candidate.get("chunk_id") or "") for candidate in candidates]
+    )
+    scope_by_chunk_id = {
+        str(candidate.get("chunk_id") or ""): candidate.get("exact_evidence_scope")
+        for candidate in candidates
+    }
+    payload = {
+        "contract_version": "document_retrieval_receipt/v1",
+        "authorization_scope_hash": authorization_scope_hash,
+        "query_hash": _receipt_hash(query),
+        "candidate_ids": raw_ids,
+        "candidate_scope_hashes": [
+            _receipt_hash(scope_by_chunk_id.get(candidate_id) or _exact_scope(candidate_id))
+            for candidate_id in raw_ids
+        ],
+        "complete": False,
+    }
+    return {**payload, "receipt_hash": _receipt_hash(payload)}
+
+
+def _retrieval_meta(
+    candidates: list[dict],
+    *,
+    query: str,
+    authorization_scope_hash: str = "sha256:test",
+    candidate_ids: list[str] | None = None,
+) -> dict:
+    return {
+        "retrieval_mode": "lexical_only",
+        "reranker_applied": False,
+        "authorization_scope_hash": authorization_scope_hash,
+        "retrieval_receipt": _receipt(
+            candidates,
+            query=query,
+            authorization_scope_hash=authorization_scope_hash,
+            candidate_ids=candidate_ids,
+        ),
+    }
+
+
+def _rescue_candidate(
+    candidate_id: str,
+    chunk_id: str,
+    text: str,
+    *,
+    scope: dict | None = None,
+) -> dict:
+    return {
+        "candidate_id": candidate_id,
+        "chunk_id": chunk_id,
+        "exact_evidence_scope": dict(scope or _exact_scope(chunk_id)),
+        "evidence_tier": "source_document",
+        "text": text,
+        "run_id": "parse-1",
+        "file_id": "file-1",
+        "page_no": 1,
+        "paragraph_id": f"block:{chunk_id}:window:0",
+    }
+
+
+def _answerability_payload(
+    selected_candidates: list[dict] | None = None,
+    *,
+    focus_terms: list[str] | None = None,
+) -> dict:
+    selected = list(selected_candidates or [])
+    return {
+        "question_targets": ["药物"],
+        "retrieval_focus_terms": list(
+            ["药物", "剂量"] if focus_terms is None else focus_terms
+        ),
+        "disposition_hint": "none",
+        "clarifying_question": "",
+        "resolved_claims": (
+            [{
+                "text": "药物有可核对的剂量依据。",
+                "target_text": "药物",
+                "supports": [
+                    {
+                        "candidate_id": candidate["candidate_id"],
+                        "exact_quote": candidate["text"],
+                        "evidence_subject": "药物",
+                        "target_relation": "same_target",
+                    }
+                    for candidate in selected
+                ],
+            }]
+            if selected
+            else []
+        ),
+        "unresolved_claims": [],
+    }
 
 
 def _bundle(
@@ -951,16 +1076,73 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
                 )
                 self.assertEqual(result["answerability"], "none")
 
+    def _run_receipt_rescue(
+        self,
+        *,
+        initial_candidates: list[dict],
+        rescue_candidates: list[dict],
+        rescue_selected: list[dict],
+        initial_meta: dict | None = None,
+        rescue_meta: dict | None = None,
+        rescue_wins: bool = True,
+    ) -> dict:
+        metas = [
+            initial_meta
+            or _retrieval_meta(initial_candidates, query="药物剂量如何？"),
+            rescue_meta
+            or _retrieval_meta(rescue_candidates, query="药物 剂量"),
+        ]
+        retrieval_results = [initial_candidates, rescue_candidates]
+        answer_payloads = [
+            _answerability_payload(),
+            _answerability_payload(rescue_selected if rescue_wins else []),
+        ]
+
+        def retrieve(_conn, **_kwargs):
+            index = 2 - len(retrieval_results)
+            return retrieval_results.pop(0), metas[index]
+
+        def answer(_context):
+            return answer_payloads.pop(0), {"llm_mode": "mock"}
+
+        with patch(
+            "app.services.document_dual_layer_rag_service.retrieve_dual_layer_candidates",
+            side_effect=retrieve,
+        ):
+            return run_dual_layer_rag(
+                object(),
+                question="药物剂量如何？",
+                scope={},
+                answerability_call=answer,
+                authorization_context=AUTH,
+            )
+
     def test_one_lexical_rescue_appends_without_replacing_initial_candidates(self) -> None:
-        initial = {"candidate_id": "compound", "evidence_tier": "source_document", "text": "头孢他啶-阿维巴坦剂量。"}
-        rescued = {"candidate_id": "single", "evidence_tier": "source_document", "text": "头孢他啶在 CRRT 时推荐 2 g。"}
+        initial = _rescue_candidate(
+            "compound",
+            "initial-chunk",
+            "头孢他啶-阿维巴坦剂量。",
+        )
+        rescued = _rescue_candidate(
+            "single",
+            "rescue-chunk",
+            "头孢他啶在 CRRT 时推荐 2 g。",
+        )
         retrieval_calls: list[dict] = []
 
         def retrieve(_conn, **kwargs):
             retrieval_calls.append(kwargs)
+            current = [initial] if len(retrieval_calls) == 1 else [rescued]
             return (
-                ([initial] if len(retrieval_calls) == 1 else [rescued]),
-                {"retrieval_mode": "lexical_only", "reranker_applied": False},
+                current,
+                _retrieval_meta(
+                    current,
+                    query=(
+                        "CRRT 时头孢他啶剂量？"
+                        if len(retrieval_calls) == 1
+                        else "头孢他啶 CRRT 剂量"
+                    ),
+                ),
             )
 
         answer_contexts: list[dict] = []
@@ -1005,6 +1187,21 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
 
         self.assertEqual(result["answer_status"], "answered")
         self.assertEqual(result["selected_candidates"][0]["candidate_id"], "single")
+        chain = result["retrieval_meta"]["retrieval_receipt_chain"]
+        self.assertEqual(
+            chain["selected_candidate_coverage"],
+            [{
+                "candidate_id": "single",
+                "retrieval_candidate_id": "rescue-chunk",
+                "candidate_scope_hash": _receipt_hash(
+                    rescued["exact_evidence_scope"]
+                ),
+                "receipt_hash": _retrieval_meta(
+                    [rescued], query="头孢他啶 CRRT 剂量"
+                )["retrieval_receipt"]["receipt_hash"],
+                "retrieval_stage": "target_rescue",
+            }],
+        )
         self.assertEqual(result["retrieval_meta"]["answerability_call_count"], 2)
         self.assertTrue(result["retrieval_meta"]["target_rescue_applied"])
         self.assertEqual(
@@ -1013,6 +1210,214 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
         )
         self.assertFalse(retrieval_calls[1]["semantic_enabled"])
         self.assertIsNotNone(retrieval_calls[1]["deadline_monotonic"])
+
+    def test_no_rescue_preserves_initial_receipt_exactly(self) -> None:
+        initial = _rescue_candidate(
+            "initial",
+            "initial-chunk",
+            "药物初始依据。",
+        )
+        initial_meta = _retrieval_meta([initial], query="药物剂量如何？")
+        with patch(
+            "app.services.document_dual_layer_rag_service.retrieve_dual_layer_candidates",
+            return_value=([initial], initial_meta),
+        ):
+            result = run_dual_layer_rag(
+                object(),
+                question="药物剂量如何？",
+                scope={},
+                answerability_call=lambda _context: (
+                    _answerability_payload([initial], focus_terms=[]),
+                    {"llm_mode": "mock"},
+                ),
+                authorization_context=AUTH,
+            )
+
+        self.assertEqual(
+            result["retrieval_meta"]["retrieval_receipt"],
+            initial_meta["retrieval_receipt"],
+        )
+        self.assertNotIn("retrieval_receipt_chain", result["retrieval_meta"])
+
+    def test_rescue_not_winning_preserves_initial_receipt_exactly(self) -> None:
+        initial = _rescue_candidate("initial", "initial-chunk", "药物初始材料。")
+        rescued = _rescue_candidate("rescued", "rescue-chunk", "药物补充材料。")
+        initial_meta = _retrieval_meta([initial], query="药物剂量如何？")
+
+        result = self._run_receipt_rescue(
+            initial_candidates=[initial],
+            rescue_candidates=[rescued],
+            rescue_selected=[],
+            initial_meta=initial_meta,
+            rescue_wins=False,
+        )
+
+        self.assertEqual(result["answerability"], "none")
+        self.assertEqual(
+            result["retrieval_meta"]["retrieval_receipt"],
+            initial_meta["retrieval_receipt"],
+        )
+        self.assertNotIn("retrieval_receipt_chain", result["retrieval_meta"])
+
+    def test_rescue_winner_with_initial_and_rescue_support_has_full_coverage(self) -> None:
+        initial = _rescue_candidate(
+            "initial",
+            "initial-chunk",
+            "药物需依据肾功能调整剂量。",
+        )
+        rescued = _rescue_candidate(
+            "rescued",
+            "rescue-chunk",
+            "药物在 CRRT 时有明确剂量。",
+        )
+
+        result = self._run_receipt_rescue(
+            initial_candidates=[initial],
+            rescue_candidates=[rescued],
+            rescue_selected=[initial, rescued],
+        )
+
+        self.assertEqual(result["answerability"], "direct")
+        self.assertEqual(
+            [item["candidate_id"] for item in result["selected_candidates"]],
+            ["initial", "rescued"],
+        )
+        chain = result["retrieval_meta"]["retrieval_receipt_chain"]
+        self.assertEqual(
+            [entry["retrieval_stage"] for entry in chain["receipts"]],
+            ["initial", "target_rescue"],
+        )
+        coverage = chain["selected_candidate_coverage"]
+        self.assertEqual(
+            {entry["candidate_id"] for entry in coverage},
+            {"initial", "rescued"},
+        )
+        self.assertEqual(
+            {entry["retrieval_stage"] for entry in coverage},
+            {"initial", "target_rescue"},
+        )
+        from app.services.document_grounded_chat_service import (
+            _format_dual_layer_answer,
+        )
+
+        public_answer = _format_dual_layer_answer(result)
+        self.assertEqual(public_answer["answer_text"], result["answer_text"])
+        self.assertEqual(len(public_answer["raw_block_matches"]), 2)
+        self.assertEqual(
+            public_answer["retrieval_meta"]["retrieval_receipt_chain"],
+            chain,
+        )
+
+    def test_rescue_scope_mismatch_keeps_initial_none_decision(self) -> None:
+        initial = _rescue_candidate("initial", "initial-chunk", "药物初始材料。")
+        rescued = _rescue_candidate("rescued", "rescue-chunk", "药物有明确剂量。")
+
+        result = self._run_receipt_rescue(
+            initial_candidates=[initial],
+            rescue_candidates=[rescued],
+            rescue_selected=[rescued],
+            rescue_meta=_retrieval_meta(
+                [rescued],
+                query="药物 剂量",
+                authorization_scope_hash="sha256:other-scope",
+            ),
+        )
+
+        self.assertEqual(result["answerability"], "none")
+        self.assertEqual(result["selected_candidates"], [])
+        self.assertEqual(
+            result["retrieval_meta"]["target_rescue_skip_reason"],
+            "target_rescue_not_adopted_receipt_unavailable",
+        )
+        self.assertNotIn("retrieval_receipt_chain", result["retrieval_meta"])
+
+    def test_rescue_unknown_receipt_candidate_keeps_initial_none_decision(self) -> None:
+        initial = _rescue_candidate("initial", "initial-chunk", "药物初始材料。")
+        rescued = _rescue_candidate("rescued", "rescue-chunk", "药物有明确剂量。")
+
+        result = self._run_receipt_rescue(
+            initial_candidates=[initial],
+            rescue_candidates=[rescued],
+            rescue_selected=[rescued],
+            rescue_meta=_retrieval_meta(
+                [rescued],
+                query="药物 剂量",
+                candidate_ids=["unknown-chunk"],
+            ),
+        )
+
+        self.assertEqual(result["answerability"], "none")
+        self.assertEqual(result["answer_text"], "")
+        self.assertEqual(
+            result["retrieval_meta"]["target_rescue_skip_reason"],
+            "target_rescue_not_adopted_receipt_unavailable",
+        )
+
+    def test_conflicting_duplicate_receipt_candidate_identity_fails_closed(self) -> None:
+        initial = _rescue_candidate(
+            "initial",
+            "shared-chunk",
+            "药物初始材料。",
+            scope=_exact_scope("initial-scope"),
+        )
+        rescued = _rescue_candidate(
+            "rescued",
+            "shared-chunk",
+            "药物有明确剂量。",
+            scope=_exact_scope("rescue-scope"),
+        )
+
+        result = self._run_receipt_rescue(
+            initial_candidates=[initial],
+            rescue_candidates=[rescued],
+            rescue_selected=[rescued],
+        )
+
+        self.assertEqual(result["answerability"], "none")
+        self.assertEqual(
+            result["retrieval_meta"]["target_rescue_skip_reason"],
+            "target_rescue_not_adopted_receipt_unavailable",
+        )
+        self.assertNotIn("retrieval_receipt_chain", result["retrieval_meta"])
+
+    def test_tampered_rescue_receipt_hash_fails_closed(self) -> None:
+        initial = _rescue_candidate("initial", "initial-chunk", "药物初始材料。")
+        rescued = _rescue_candidate("rescued", "rescue-chunk", "药物有明确剂量。")
+        rescue_meta = _retrieval_meta([rescued], query="药物 剂量")
+        rescue_meta["retrieval_receipt"]["receipt_hash"] = "sha256:tampered"
+
+        result = self._run_receipt_rescue(
+            initial_candidates=[initial],
+            rescue_candidates=[rescued],
+            rescue_selected=[rescued],
+            rescue_meta=rescue_meta,
+        )
+
+        self.assertEqual(result["answerability"], "none")
+        self.assertEqual(
+            result["retrieval_meta"]["target_rescue_skip_reason"],
+            "target_rescue_not_adopted_receipt_unavailable",
+        )
+
+    def test_rescue_receipt_for_different_query_fails_closed(self) -> None:
+        initial = _rescue_candidate("initial", "initial-chunk", "药物初始材料。")
+        rescued = _rescue_candidate("rescued", "rescue-chunk", "药物有明确剂量。")
+
+        result = self._run_receipt_rescue(
+            initial_candidates=[initial],
+            rescue_candidates=[rescued],
+            rescue_selected=[rescued],
+            rescue_meta=_retrieval_meta(
+                [rescued],
+                query="另一条并未执行的检索",
+            ),
+        )
+
+        self.assertEqual(result["answerability"], "none")
+        self.assertEqual(
+            result["retrieval_meta"]["target_rescue_skip_reason"],
+            "target_rescue_not_adopted_receipt_unavailable",
+        )
 
     def test_full_answerability_window_skips_target_rescue(self) -> None:
         candidates = [

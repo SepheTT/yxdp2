@@ -19,6 +19,7 @@ from app.retrieval.query_priority_terms import prioritize_candidates
 from app.services.document_distillation_skill_projection_service import projection_asset_id
 from app.services.document_retrieval_gateway import (
     AuthorizationContext,
+    RETRIEVAL_RECEIPT_VERSION,
     RequestedScope,
     RetrievedContextBundle,
     search as search_documents,
@@ -137,6 +138,170 @@ def _candidate_id(prefix: str, value: Any) -> str:
     )
     digest = hashlib.sha256(f"{prefix}:{identity}".encode("utf-8")).hexdigest()[:32]
     return f"rag_{prefix}_{digest}"
+
+
+def _stable_payload_hash(payload: Any) -> str:
+    encoded = json.dumps(
+        payload,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return "sha256:" + hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+def _validated_receipt_candidate_index(
+    retrieval_meta: dict[str, Any],
+    *,
+    stage: str,
+    expected_query: str,
+) -> tuple[dict[str, dict[str, str]], dict[str, Any]] | None:
+    """Validate one real gateway receipt without changing its v1 contract."""
+
+    receipt = retrieval_meta.get("retrieval_receipt")
+    if not isinstance(receipt, dict):
+        return None
+    if str(receipt.get("contract_version") or "") != RETRIEVAL_RECEIPT_VERSION:
+        return None
+    receipt_scope_hash = str(receipt.get("authorization_scope_hash") or "").strip()
+    meta_scope_hash = str(retrieval_meta.get("authorization_scope_hash") or "").strip()
+    query_hash = str(receipt.get("query_hash") or "").strip()
+    receipt_hash = str(receipt.get("receipt_hash") or "").strip()
+    if (
+        not receipt_scope_hash
+        or not meta_scope_hash
+        or receipt_scope_hash != meta_scope_hash
+        or query_hash != _stable_payload_hash(expected_query)
+        or not receipt_hash
+    ):
+        return None
+    receipt_payload = {
+        key: value for key, value in receipt.items() if key != "receipt_hash"
+    }
+    if _stable_payload_hash(receipt_payload) != receipt_hash:
+        return None
+    candidate_ids = receipt.get("candidate_ids")
+    candidate_scope_hashes = receipt.get("candidate_scope_hashes")
+    if not isinstance(candidate_ids, list) or not isinstance(candidate_scope_hashes, list):
+        return None
+    if len(candidate_ids) != len(candidate_scope_hashes):
+        return None
+    index: dict[str, dict[str, str]] = {}
+    for candidate_id, candidate_scope_hash in zip(
+        candidate_ids,
+        candidate_scope_hashes,
+    ):
+        retrieval_candidate_id = str(candidate_id or "").strip()
+        scope_hash = str(candidate_scope_hash or "").strip()
+        if not retrieval_candidate_id or not scope_hash:
+            return None
+        existing = index.get(retrieval_candidate_id)
+        if existing is not None and existing["candidate_scope_hash"] != scope_hash:
+            return None
+        index.setdefault(
+            retrieval_candidate_id,
+            {
+                "retrieval_stage": stage,
+                "receipt_hash": receipt_hash,
+                "candidate_scope_hash": scope_hash,
+            },
+        )
+    return index, dict(receipt)
+
+
+def _build_target_rescue_receipt_chain(
+    *,
+    initial_retrieval_meta: dict[str, Any],
+    rescue_retrieval_meta: dict[str, Any],
+    selected_candidate_ids: list[str],
+    combined_candidates: list[dict[str, Any]],
+    initial_query: str,
+    rescue_query: str,
+) -> dict[str, Any] | None:
+    """Bind every selected model candidate to an unchanged real receipt."""
+
+    initial_validated = _validated_receipt_candidate_index(
+        initial_retrieval_meta,
+        stage="initial",
+        expected_query=initial_query,
+    )
+    rescue_validated = _validated_receipt_candidate_index(
+        rescue_retrieval_meta,
+        stage="target_rescue",
+        expected_query=rescue_query,
+    )
+    if initial_validated is None or rescue_validated is None:
+        return None
+    initial_index, initial_receipt = initial_validated
+    rescue_index, rescue_receipt = rescue_validated
+    initial_scope_hash = str(initial_receipt.get("authorization_scope_hash") or "")
+    rescue_scope_hash = str(rescue_receipt.get("authorization_scope_hash") or "")
+    if initial_scope_hash != rescue_scope_hash:
+        return None
+
+    receipt_index = dict(initial_index)
+    for retrieval_candidate_id, rescue_identity in rescue_index.items():
+        existing = receipt_index.get(retrieval_candidate_id)
+        if (
+            existing is not None
+            and existing["candidate_scope_hash"]
+            != rescue_identity["candidate_scope_hash"]
+        ):
+            return None
+        receipt_index.setdefault(retrieval_candidate_id, rescue_identity)
+
+    candidates_by_id: dict[str, dict[str, Any]] = {}
+    for candidate in combined_candidates:
+        candidate_id = str(candidate.get("candidate_id") or "").strip()
+        if not candidate_id:
+            continue
+        existing = candidates_by_id.get(candidate_id)
+        if existing is not None and existing != candidate:
+            return None
+        candidates_by_id[candidate_id] = candidate
+
+    coverage: list[dict[str, str]] = []
+    seen_selected: set[str] = set()
+    for selected_candidate_id in selected_candidate_ids:
+        candidate_id = str(selected_candidate_id or "").strip()
+        if not candidate_id or candidate_id in seen_selected:
+            return None
+        seen_selected.add(candidate_id)
+        candidate = candidates_by_id.get(candidate_id)
+        if candidate is None:
+            return None
+        retrieval_candidate_id = str(candidate.get("chunk_id") or "").strip()
+        exact_evidence_scope = candidate.get("exact_evidence_scope")
+        if not retrieval_candidate_id or not isinstance(exact_evidence_scope, dict):
+            return None
+        receipt_identity = receipt_index.get(retrieval_candidate_id)
+        candidate_scope_hash = _stable_payload_hash(exact_evidence_scope)
+        if (
+            receipt_identity is None
+            or receipt_identity["candidate_scope_hash"] != candidate_scope_hash
+        ):
+            return None
+        coverage.append(
+            {
+                "candidate_id": candidate_id,
+                "retrieval_candidate_id": retrieval_candidate_id,
+                "candidate_scope_hash": candidate_scope_hash,
+                "receipt_hash": receipt_identity["receipt_hash"],
+                "retrieval_stage": receipt_identity["retrieval_stage"],
+            }
+        )
+
+    if len(coverage) != len(selected_candidate_ids):
+        return None
+    return {
+        "mode": "receipt_chain",
+        "authorization_scope_hash": initial_scope_hash,
+        "receipts": [
+            {"retrieval_stage": "initial", "receipt": initial_receipt},
+            {"retrieval_stage": "target_rescue", "receipt": rescue_receipt},
+        ],
+        "selected_candidate_coverage": coverage,
+    }
 
 
 def _normalize_hit(hit: dict[str, Any], *, tier: EvidenceTier) -> dict[str, Any]:
@@ -1120,9 +1285,28 @@ def run_dual_layer_rag(
                 ),
             )
             if rescue_score > initial_score:
-                decision = rescue_decision
-                winning_candidates = combined_candidates
-                winning_model_meta = rescue_model_meta
+                receipt_chain = _build_target_rescue_receipt_chain(
+                    initial_retrieval_meta=retrieval_meta,
+                    rescue_retrieval_meta=rescue_retrieval_meta,
+                    selected_candidate_ids=list(
+                        rescue_decision.get("selected_candidate_ids") or []
+                    ),
+                    combined_candidates=combined_candidates,
+                    initial_query=initial_query,
+                    rescue_query=rescue_query,
+                )
+                if receipt_chain is None:
+                    rescue_skip_reason = (
+                        "target_rescue_not_adopted_receipt_unavailable"
+                    )
+                else:
+                    decision = rescue_decision
+                    winning_candidates = combined_candidates
+                    winning_model_meta = rescue_model_meta
+                    winning_retrieval_meta = {
+                        **retrieval_meta,
+                        "retrieval_receipt_chain": receipt_chain,
+                    }
             retrieval_meta = {
                 **retrieval_meta,
                 "initial_candidate_ids": [
