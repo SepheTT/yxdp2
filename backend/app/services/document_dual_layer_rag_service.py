@@ -10,13 +10,22 @@ from typing import Any, Callable, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.core.config import get_settings
 from app.core.database import fetch_all
 from app.core.forbidden_models import ForbiddenModelError
 from app.llm.client import get_llm_client
+from app.llm.embedding import embed_texts_with_diagnostics
 from app.llm.model_router import resolve_task_model
 from app.retrieval.reranker import get_reranker_status, is_reranker_ready_in_process, rerank
 from app.retrieval.query_priority_terms import prioritize_candidates
 from app.services.document_distillation_skill_projection_service import projection_asset_id
+from app.services.document_rag_answerability_runtime import (
+    AnswerabilityRuntimeSession,
+    DocumentRagAnswerabilityUnavailable,
+    build_answerability_snapshot,
+    open_answerability_runtime_session,
+    resolve_qualified_answerability_profile,
+)
 from app.services.document_retrieval_gateway import (
     AuthorizationContext,
     RETRIEVAL_RECEIPT_VERSION,
@@ -791,10 +800,33 @@ def retrieve_dual_layer_candidates(
     query_embedding_status: str | None = None,
     query_embedding_trace: dict[str, Any] | None = None,
     semantic_enabled: bool = True,
+    prepare_query_embedding: bool = False,
     require_preloaded_reranker: bool = False,
     candidate_pool_limit: int = SOURCE_CANDIDATE_POOL_LIMIT,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     retrieval_started = time.monotonic()
+    embedding_elapsed_ms = 0.0
+    if prepare_query_embedding and query_embedding_status is None:
+        embedding_started = time.monotonic()
+        vectors, query_embedding_status, diagnostic = embed_texts_with_diagnostics(
+            [str(query or "")],
+            timeout=3.0,
+        )
+        embedding_elapsed_ms = round(
+            (time.monotonic() - embedding_started) * 1000,
+            1,
+        )
+        query_embedding_trace = {
+            "status": query_embedding_status,
+            "failure_kind": diagnostic.get("failure_kind"),
+            "http_status": diagnostic.get("http_status"),
+            "elapsed_ms": embedding_elapsed_ms,
+        }
+        if query_embedding_status == "remote_ok" and vectors and vectors[0]:
+            query_vector = vectors[0]
+        else:
+            query_vector = None
+            semantic_enabled = False
     ordinary_ids = list(scope.get("ordinary_kb_doc_ids") or [])
     distilled_ids = list(scope.get("distilled_kb_doc_ids") or [])
     source_run_ids = list(scope.get("document_source_run_ids") or [])
@@ -942,7 +974,7 @@ def retrieve_dual_layer_candidates(
     if reranker_skipped_reason in {"not_ready", "deadline_exhausted"}:
         limitations.append(f"reranker_{reranker_skipped_reason}_degraded")
     postprocess_elapsed_ms = round((time.monotonic() - postprocess_started) * 1000, 1)
-    return reranked, {
+    retrieval_meta = {
         "retrieval_mode": retrieval_mode,
         "retrieval_status": retrieval_status,
         "deadline_exceeded": bool(retrieval_receipt.get("deadline_exceeded")),
@@ -996,13 +1028,18 @@ def retrieve_dual_layer_candidates(
             "document_source": len(source_hits),
         },
     }
+    if prepare_query_embedding:
+        retrieval_meta["embedding_elapsed_ms"] = embedding_elapsed_ms
+    return reranked, retrieval_meta
 
 
-def _call_answerability_model(
+def _call_legacy_answerability_model(
     context: dict[str, Any],
     *,
     response_json_schema: dict[str, Any] | None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The unchanged mainline Answerability transport used by legacy mode."""
+
     return get_llm_client().call_structured(
         task_name=ANSWERABILITY_TASK,
         context=context,
@@ -1013,15 +1050,19 @@ def _call_answerability_model(
     )
 
 
-def _default_answerability_call(context: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
-    return _call_answerability_model(
+def _default_legacy_answerability_call(
+    context: dict[str, Any],
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    return _call_legacy_answerability_model(
         context,
         response_json_schema=DocumentRagAnswerabilityResult.model_json_schema(),
     )
 
 
-def _json_answerability_retry_call(context: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
-    return _call_answerability_model(context, response_json_schema=None)
+def _json_legacy_answerability_retry_call(
+    context: dict[str, Any],
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    return _call_legacy_answerability_model(context, response_json_schema=None)
 
 
 def keep_retrieval_order(
@@ -1269,14 +1310,21 @@ def _validate_answerability_result(
     }
 
 
-def assess_answerability(
+def _assess_answerability_legacy(
     *,
     question: str,
     candidates: list[dict[str, Any]],
-    call_fn: Callable[[dict[str, Any]], tuple[dict[str, Any], dict[str, Any]]] = _default_answerability_call,
-    retry_call_fn: Callable[[dict[str, Any]], tuple[dict[str, Any], dict[str, Any]]] | None = None,
+    call_fn: Callable[
+        [dict[str, Any]], tuple[dict[str, Any], dict[str, Any]]
+    ] = _default_legacy_answerability_call,
+    retry_call_fn: Callable[
+        [dict[str, Any]], tuple[dict[str, Any], dict[str, Any]]
+    ]
+    | None = None,
     allow_retry: bool = True,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Preserve the base mainline Answerability behavior byte-for-byte."""
+
     if not candidates:
         return {
             "answerability": "none",
@@ -1288,7 +1336,11 @@ def assess_answerability(
             "retrieval_focus_terms": [],
             "resolved_claims": [],
             "unresolved_claims": [],
-            "object_relation_counts": {"same_target": 0, "related_other": 0, "uncertain": 0},
+            "object_relation_counts": {
+                "same_target": 0,
+                "related_other": 0,
+                "uncertain": 0,
+            },
             "support_rejection_codes": ["model_returned_no_support"],
         }, {
             "llm_mode": "not_called",
@@ -1322,7 +1374,9 @@ def assess_answerability(
                     {
                         "parent_context": {
                             **dict(candidate["parent_context"]),
-                            "text": str(candidate["parent_context"].get("text") or "")[:text_limit],
+                            "text": str(
+                                candidate["parent_context"].get("text") or ""
+                            )[:text_limit],
                         }
                     }
                     if isinstance(candidate.get("parent_context"), dict)
@@ -1338,10 +1392,14 @@ def assess_answerability(
                 "question": str(question or "").strip(),
                 "candidates": bounded,
             }
-            active_call_fn = call_fn if attempt_index == 0 else (retry_call_fn or call_fn)
+            active_call_fn = (
+                call_fn if attempt_index == 0 else (retry_call_fn or call_fn)
+            )
             raw, current_meta = active_call_fn(call_context)
-            current_result = DocumentRagAnswerabilityResult.model_validate(raw).model_dump()
-        except Exception as exc:  # noqa: BLE001 - one bounded retry is intentional
+            current_result = DocumentRagAnswerabilityResult.model_validate(
+                raw
+            ).model_dump()
+        except Exception as exc:  # noqa: BLE001 - compatibility behavior
             last_error = exc
             attempt_modes.append("exception")
             if attempt_index + 1 < len(attempts):
@@ -1366,7 +1424,9 @@ def assess_answerability(
             "document_answer_generation_failed"
         )
     if result is None:
-        raise DocumentRagGenerationError("document_answer_generation_failed") from last_error
+        raise DocumentRagGenerationError(
+            "document_answer_generation_failed"
+        ) from last_error
 
     visible_candidates = [
         candidate
@@ -1380,6 +1440,324 @@ def assess_answerability(
     ), meta
 
 
+def assess_answerability(
+    *,
+    question: str,
+    candidates: list[dict[str, Any]],
+    call_fn: Callable[[dict[str, Any]], tuple[dict[str, Any], dict[str, Any]]] | None = None,
+    runtime_session: AnswerabilityRuntimeSession | None = None,
+    runtime_stage: str = "initial",
+    enforce_host_validation: bool | None = None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    if not candidates:
+        return {
+            "answerability": "none",
+            "answer_text": "",
+            "selected_candidate_ids": [],
+            "missing_information": "本轮候选未覆盖该问题",
+            "clarifying_question": "",
+            "question_targets": [],
+            "retrieval_focus_terms": [],
+            "resolved_claims": [],
+            "unresolved_claims": [],
+            "object_relation_counts": {"same_target": 0, "related_other": 0, "uncertain": 0},
+            "support_rejection_codes": ["model_returned_no_support"],
+        }, {
+            "llm_mode": "not_called",
+            "answerability_call_count": 0,
+            "structured_retry_count": 0,
+            "visible_candidate_count": 0,
+        }
+    snapshot, bounded = build_answerability_model_snapshot(
+        question=question,
+        candidates=candidates,
+    )
+    try:
+        if runtime_session is not None:
+            raw, meta = runtime_session.call_snapshot(snapshot, stage=runtime_stage)
+        elif call_fn is not None:
+            raw, meta = call_fn(dict(snapshot["context"]))
+        else:
+            session = open_answerability_runtime_session(
+                output_model=DocumentRagAnswerabilityResult,
+            )
+            raw, meta = session.call_snapshot(snapshot, stage=runtime_stage)
+        result = DocumentRagAnswerabilityResult.model_validate(raw).model_dump()
+    except DocumentRagAnswerabilityUnavailable:
+        raise
+    except Exception as exc:  # noqa: BLE001 - injected callers still fail as generation errors
+        raise DocumentRagGenerationError("document_answer_generation_failed") from exc
+    current_mode = str(meta.get("llm_mode") or "")
+    if current_mode not in {"remote", "mock"} or meta.get("validation_error"):
+        raise DocumentRagGenerationError("document_answer_generation_failed")
+
+    validated = _validate_answerability_result(
+        result,
+        question=str(question or "").strip(),
+        visible_candidates=candidates[:ANSWERABILITY_PRIMARY_CANDIDATE_LIMIT],
+    )
+    rejection_codes = list(validated.get("support_rejection_codes") or [])
+    host_validation_failures = [
+        code for code in rejection_codes if code != "model_returned_no_support"
+    ]
+    validated_meta = {
+        **meta,
+        "structured_retry_count": int(meta.get("structured_retry_count") or 0),
+        "answerability_call_count": int(meta.get("answerability_call_count") or 1),
+        "visible_candidate_count": len(bounded),
+        "model_visible_candidate_snapshot_hash": snapshot["candidate_snapshot_hash"],
+        "model_visible_snapshot_hash": snapshot["model_visible_snapshot_hash"],
+        "schema_success": True,
+        "host_validation_success": not host_validation_failures,
+        "host_validation_rejection_codes": host_validation_failures,
+    }
+    fail_closed_on_host_validation = (
+        runtime_session is not None
+        if enforce_host_validation is None
+        else bool(enforce_host_validation)
+    )
+    if fail_closed_on_host_validation and host_validation_failures:
+        raise DocumentRagAnswerabilityUnavailable(
+            "answerability_host_validation_failed",
+            telemetry={
+                **validated_meta,
+                "failure_kind": "host_validation",
+            },
+        )
+    return validated, validated_meta
+
+
+def build_answerability_model_snapshot(
+    *,
+    question: str,
+    candidates: list[dict[str, Any]],
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    bounded = [
+        {
+            "candidate_id": candidate["candidate_id"],
+            "evidence_tier": candidate["evidence_tier"],
+            "doc_title": candidate.get("doc_title"),
+            "page_no": candidate.get("page_no"),
+            "source_type": candidate.get("source_type"),
+            "section_path": list(candidate.get("section_path") or []),
+            "text": str(candidate.get("text") or "")[:ANSWERABILITY_PRIMARY_TEXT_LIMIT],
+            **(
+                {
+                    "parent_context": {
+                        **dict(candidate["parent_context"]),
+                        "text": str(candidate["parent_context"].get("text") or "")[
+                            :ANSWERABILITY_PRIMARY_TEXT_LIMIT
+                        ],
+                    }
+                }
+                if isinstance(candidate.get("parent_context"), dict)
+                else {}
+            ),
+        }
+        for candidate in candidates[:ANSWERABILITY_PRIMARY_CANDIDATE_LIMIT]
+    ]
+    snapshot = build_answerability_snapshot(
+        question=str(question or "").strip(),
+        candidates=bounded,
+    )
+    return snapshot, bounded
+
+
+_PHASE1_RETRIEVAL_META_FIELDS = frozenset(
+    {
+        "answerability_runtime_mode",
+        "answerability_profile_status",
+        "answerability_fallback_reason",
+        "schema_success",
+        "host_validation_success",
+        "host_validation_rejection_codes",
+        "answerability_transport",
+        "answerability_profile_version",
+        "model_visible_candidate_snapshot_hash",
+        "model_visible_snapshot_hash",
+        "embedding_elapsed_ms",
+        "retrieval_elapsed_ms",
+        "answerability_elapsed_ms",
+        "answerability_retry_elapsed_ms",
+        "total_pipeline_elapsed_ms",
+        "answerability_failure_kind",
+        "answerability_attempts",
+        "answerability_requested_model",
+    }
+)
+
+
+def _formal_retrieval_meta(value: dict[str, Any]) -> dict[str, Any]:
+    """Keep Phase 1 diagnostics outside the formal RAG answer contract."""
+
+    return {
+        key: item
+        for key, item in value.items()
+        if key not in _PHASE1_RETRIEVAL_META_FIELDS
+    }
+
+
+def _safe_answerability_attempts(value: Any) -> list[dict[str, Any]]:
+    allowed = {
+        "stage",
+        "attempt_index",
+        "interface_retry",
+        "status",
+        "failure_kind",
+        "schema_success",
+        "timeout_seconds",
+        "elapsed_ms",
+        "http_status",
+        "finish_reason",
+        "prompt_tokens",
+        "completion_tokens",
+        "actual_model",
+        "response_content_state",
+        "retry_suppressed_reason",
+    }
+    return [
+        {key: item.get(key) for key in allowed if key in item}
+        for item in value or []
+        if isinstance(item, dict)
+    ]
+
+
+def _set_answerability_runtime_context(
+    context: dict[str, Any] | None,
+    *,
+    mode: str,
+    profile_status: str,
+    fallback_reason: str | None,
+    retrieval_meta: dict[str, Any] | None,
+    model_meta: dict[str, Any] | None,
+    winning_model_meta: dict[str, Any] | None = None,
+    pipeline_started: float,
+) -> None:
+    """Publish only bounded, non-content diagnostics to a private overlay context."""
+
+    if context is None:
+        return
+    context.clear()
+    if mode == "legacy":
+        context["mode"] = "legacy"
+        return
+    aggregate = dict(model_meta or {})
+    winning = dict(winning_model_meta or aggregate)
+    retrieval = dict(retrieval_meta or {})
+    values = {
+        "mode": mode,
+        "profile_status": profile_status,
+        "fallback_reason": fallback_reason,
+        "transport": winning.get("answerability_transport"),
+        "profile_version": winning.get("answerability_profile_version"),
+        "schema_success": winning.get("schema_success"),
+        "host_validation_success": winning.get("host_validation_success"),
+        "host_validation_rejection_codes": list(
+            winning.get("host_validation_rejection_codes") or []
+        )[:8],
+        "failure_kind": aggregate.get("failure_kind"),
+        "call_count": int(aggregate.get("answerability_call_count") or 0),
+        "retry_count": int(aggregate.get("structured_retry_count") or 0),
+        "elapsed_ms": float(aggregate.get("answerability_elapsed_ms") or 0),
+        "retry_elapsed_ms": float(
+            aggregate.get("answerability_retry_elapsed_ms") or 0
+        ),
+        "embedding_elapsed_ms": float(retrieval.get("embedding_elapsed_ms") or 0),
+        "retrieval_elapsed_ms": float(
+            retrieval.get("total_retrieval_elapsed_ms") or 0
+        ),
+        "total_pipeline_elapsed_ms": round(
+            (time.monotonic() - pipeline_started) * 1000,
+            1,
+        ),
+        "snapshot_hash": winning.get("model_visible_snapshot_hash"),
+        "candidate_snapshot_hash": winning.get(
+            "model_visible_candidate_snapshot_hash"
+        ),
+        "requested_model": aggregate.get("requested_model"),
+        "attempts": _safe_answerability_attempts(
+            aggregate.get("answerability_attempts")
+        ),
+    }
+    context.update(values)
+
+
+def _runtime_failure_result(
+    *,
+    answer_status: str,
+    decision_status: str,
+    failure_kind: str,
+    retrieval_meta: dict[str, Any],
+    pipeline_started: float,
+    related_evidence_context: dict[str, Any] | None,
+    answerability_runtime_context: dict[str, Any] | None,
+    runtime_mode: str,
+    profile_status: str,
+    fallback_reason: str | None,
+    model_meta: dict[str, Any] | None = None,
+    target_rescue_attempted: bool = False,
+    target_rescue_applied: bool = False,
+    target_rescue_added_count: int = 0,
+    target_rescue_skip_reason: str | None = "upstream_runtime_failure",
+) -> dict[str, Any]:
+    if related_evidence_context is not None:
+        related_evidence_context.clear()
+        related_evidence_context.update(
+            {
+                "winning_candidates": [],
+                "resolved_claim_count": 0,
+                "skip_preview": True,
+            }
+        )
+    answerability_meta = dict(model_meta or {})
+    answerability_meta["failure_kind"] = failure_kind
+    _set_answerability_runtime_context(
+        answerability_runtime_context,
+        mode=runtime_mode,
+        profile_status=profile_status,
+        fallback_reason=fallback_reason,
+        retrieval_meta=retrieval_meta,
+        model_meta=answerability_meta,
+        pipeline_started=pipeline_started,
+    )
+    rescue_state = {
+        "target_rescue_attempted": bool(target_rescue_attempted),
+        "target_rescue_applied": bool(target_rescue_applied),
+        "target_rescue_added_count": int(target_rescue_added_count),
+        "target_rescue_skip_reason": target_rescue_skip_reason,
+    }
+    public_retrieval_meta = {
+        **_formal_retrieval_meta(retrieval_meta),
+        **rescue_state,
+    }
+    return {
+        "decision_status": decision_status,
+        "answer_status": answer_status,
+        "answerability": "none",
+        "answer_text": "",
+        "clarifying_question": "",
+        "missing_information": "",
+        "evidence_tier": "none",
+        "selected_candidates": [],
+        "resolved_claims": [],
+        "unresolved_claims": [],
+        "retrieval_mode": retrieval_meta.get("retrieval_mode", "lexical_only"),
+        "reranker_applied": bool(retrieval_meta.get("reranker_applied")),
+        "retrieval_meta": public_retrieval_meta,
+        "answerability_model_mode": answerability_meta.get("llm_mode"),
+        "routing_trace": {
+            "retrieved_candidate_count": int(
+                (retrieval_meta.get("candidate_counts") or {}).get("ordinary_source")
+                or 0
+            ),
+            "visible_candidate_count": 0,
+            "support_outcome": "generation_error",
+            "support_reason_codes": [failure_kind],
+            **rescue_state,
+        },
+    }
+
+
 def run_dual_layer_rag(
     conn: Any,
     *,
@@ -1389,11 +1767,64 @@ def run_dual_layer_rag(
     collection_id: str = "",
     top_k: int = 12,
     rerank_fn: Callable[..., list[dict[str, Any]]] = rerank,
-    answerability_call: Callable[[dict[str, Any]], tuple[dict[str, Any], dict[str, Any]]] = _default_answerability_call,
+    answerability_call: Callable[[dict[str, Any]], tuple[dict[str, Any], dict[str, Any]]] | None = None,
+    answerability_runtime_session: AnswerabilityRuntimeSession | None = None,
     authorization_context: AuthorizationContext | None = None,
     related_evidence_context: dict[str, Any] | None = None,
+    answerability_runtime_context: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    pipeline_started = time.monotonic()
     initial_query = str(retrieval_query or question)
+    runtime_mode = str(
+        getattr(
+            get_settings(),
+            "document_rag_answerability_runtime_mode",
+            "legacy",
+        )
+        or "legacy"
+    )
+    runtime_session = answerability_runtime_session
+    qualified_resolved: Any | None = None
+    qualified_profile: Any | None = None
+    use_qualified_runtime = False
+    profile_status = "not_required"
+    fallback_reason: str | None = None
+    if runtime_mode != "legacy":
+        if runtime_session is not None:
+            use_qualified_runtime = True
+            profile_status = "qualified"
+        else:
+            try:
+                qualified_resolved, qualified_profile = (
+                    resolve_qualified_answerability_profile(conn)
+                )
+                use_qualified_runtime = True
+                profile_status = "qualified"
+            except ForbiddenModelError:
+                raise
+            except Exception:  # noqa: BLE001 - rollout mode owns safe fallback
+                profile_status = "unavailable"
+                fallback_reason = "qualified_profile_unavailable"
+                if runtime_mode == "enforce":
+                    return _runtime_failure_result(
+                        answer_status="generation_error",
+                        decision_status="model_error",
+                        failure_kind="model_route",
+                        retrieval_meta={
+                            "retrieval_mode": "lexical_only",
+                            "candidate_counts": {},
+                        },
+                        pipeline_started=pipeline_started,
+                        related_evidence_context=related_evidence_context,
+                        answerability_runtime_context=answerability_runtime_context,
+                        runtime_mode=runtime_mode,
+                        profile_status=profile_status,
+                        fallback_reason=fallback_reason,
+                        model_meta={"failure_kind": "model_route"},
+                    )
+    elif runtime_mode == "legacy":
+        fallback_reason = "runtime_mode_legacy"
+
     candidates, retrieval_meta = retrieve_dual_layer_candidates(
         conn,
         query=initial_query,
@@ -1402,17 +1833,88 @@ def run_dual_layer_rag(
         top_k=top_k,
         rerank_fn=rerank_fn,
         authorization_context=authorization_context,
+        prepare_query_embedding=use_qualified_runtime,
     )
-    decision, model_meta = assess_answerability(
-        question=question,
-        candidates=candidates,
-        call_fn=answerability_call,
-        retry_call_fn=(
-            _json_answerability_retry_call
-            if answerability_call is _default_answerability_call
-            else answerability_call
-        ),
-    )
+    embedding_status = str(retrieval_meta.get("query_embedding_status") or "")
+    if (
+        use_qualified_runtime
+        and not candidates
+        and embedding_status in {"timeout", "error", "placeholder"}
+    ):
+        return _runtime_failure_result(
+            answer_status="retrieval_error",
+            decision_status="retrieval_error",
+            failure_kind=f"embedding_{embedding_status}",
+            retrieval_meta=retrieval_meta,
+            pipeline_started=pipeline_started,
+            related_evidence_context=related_evidence_context,
+            answerability_runtime_context=answerability_runtime_context,
+            runtime_mode=runtime_mode,
+            profile_status=profile_status,
+            fallback_reason=fallback_reason,
+        )
+    if (
+        use_qualified_runtime
+        and answerability_call is None
+        and candidates
+        and runtime_session is None
+    ):
+        try:
+            runtime_session = open_answerability_runtime_session(
+                output_model=DocumentRagAnswerabilityResult,
+                profile_override=qualified_profile,
+                resolved_override=qualified_resolved,
+            )
+        except DocumentRagAnswerabilityUnavailable as exc:
+            return _runtime_failure_result(
+                answer_status="generation_error",
+                decision_status="model_error",
+                failure_kind=exc.telemetry.get("failure_kind") or "model_route",
+                retrieval_meta=retrieval_meta,
+                pipeline_started=pipeline_started,
+                related_evidence_context=related_evidence_context,
+                answerability_runtime_context=answerability_runtime_context,
+                runtime_mode=runtime_mode,
+                profile_status=profile_status,
+                fallback_reason=fallback_reason,
+                model_meta=exc.telemetry,
+            )
+    try:
+        if use_qualified_runtime:
+            decision, model_meta = assess_answerability(
+                question=question,
+                candidates=candidates,
+                call_fn=answerability_call,
+                runtime_session=runtime_session,
+                runtime_stage="initial",
+                enforce_host_validation=True,
+            )
+        else:
+            legacy_call = answerability_call or _default_legacy_answerability_call
+            decision, model_meta = _assess_answerability_legacy(
+                question=question,
+                candidates=candidates,
+                call_fn=legacy_call,
+                retry_call_fn=(
+                    _json_legacy_answerability_retry_call
+                    if answerability_call is None
+                    else legacy_call
+                ),
+            )
+    except DocumentRagAnswerabilityUnavailable as exc:
+        return _runtime_failure_result(
+            answer_status="generation_error",
+            decision_status="model_error",
+            failure_kind=exc.telemetry.get("failure_kind") or "model_runtime",
+            retrieval_meta=retrieval_meta,
+            pipeline_started=pipeline_started,
+            related_evidence_context=related_evidence_context,
+            answerability_runtime_context=answerability_runtime_context,
+            runtime_mode=runtime_mode,
+            profile_status=profile_status,
+            fallback_reason=fallback_reason,
+            model_meta=exc.telemetry,
+        )
     winning_candidates = candidates
     winning_retrieval_meta = retrieval_meta
     winning_model_meta = model_meta
@@ -1464,13 +1966,39 @@ def run_dual_layer_rag(
                 *candidates[:initial_visible_count],
                 *new_rescue_candidates[:remaining_visible_slots],
             ]
-            rescue_decision, rescue_model_meta = assess_answerability(
-                question=question,
-                candidates=combined_candidates,
-                call_fn=answerability_call,
-                retry_call_fn=None,
-                allow_retry=False,
-            )
+            rescue_attempt_retrieval_meta = {
+                **retrieval_meta,
+                "initial_candidate_ids": [
+                    str(candidate.get("candidate_id") or "")
+                    for candidate in candidates
+                ],
+                "rescue_candidate_ids": [
+                    str(candidate.get("candidate_id") or "")
+                    for candidate in rescue_candidates
+                ],
+                "rescue_retrieval_mode": rescue_retrieval_meta.get(
+                    "retrieval_mode"
+                ),
+            }
+            retrieval_meta = rescue_attempt_retrieval_meta
+            if use_qualified_runtime:
+                rescue_decision, rescue_model_meta = assess_answerability(
+                    question=question,
+                    candidates=combined_candidates,
+                    call_fn=answerability_call,
+                    runtime_session=runtime_session,
+                    runtime_stage="target_rescue",
+                    enforce_host_validation=True,
+                )
+            else:
+                rescue_decision, rescue_model_meta = _assess_answerability_legacy(
+                    question=question,
+                    candidates=combined_candidates,
+                    call_fn=answerability_call
+                    or _default_legacy_answerability_call,
+                    retry_call_fn=None,
+                    allow_retry=False,
+                )
             initial_score = (
                 len(decision.get("resolved_claims") or []),
                 {"direct": 2, "partial": 1, "none": 0}.get(
@@ -1511,26 +2039,49 @@ def run_dual_layer_rag(
                     target_rescue_applied = True
             else:
                 rescue_skip_reason = "target_rescue_not_better"
-            retrieval_meta = {
-                **retrieval_meta,
-                "initial_candidate_ids": [
-                    str(candidate.get("candidate_id") or "") for candidate in candidates
-                ],
-                "rescue_candidate_ids": [
-                    str(candidate.get("candidate_id") or "")
-                    for candidate in rescue_candidates
-                ],
-                "rescue_retrieval_mode": rescue_retrieval_meta.get("retrieval_mode"),
-            }
-            model_meta["answerability_call_count"] = int(
-                model_meta.get("answerability_call_count") or 0
-            ) + int(rescue_model_meta.get("answerability_call_count") or 0)
+            if runtime_session is not None:
+                model_meta = {
+                    **model_meta,
+                    **runtime_session.telemetry(),
+                }
+            else:
+                model_meta["answerability_call_count"] = int(
+                    model_meta.get("answerability_call_count") or 0
+                ) + int(rescue_model_meta.get("answerability_call_count") or 0)
         except ForbiddenModelError:
             raise
+        except DocumentRagAnswerabilityUnavailable as exc:
+            if exc.telemetry.get("failure_kind") == "host_validation":
+                return _runtime_failure_result(
+                    answer_status="generation_error",
+                    decision_status="model_error",
+                    failure_kind="host_validation",
+                    retrieval_meta=retrieval_meta,
+                    pipeline_started=pipeline_started,
+                    related_evidence_context=related_evidence_context,
+                    answerability_runtime_context=answerability_runtime_context,
+                    runtime_mode=runtime_mode,
+                    profile_status=profile_status,
+                    fallback_reason=fallback_reason,
+                    model_meta=exc.telemetry,
+                    target_rescue_attempted=target_rescue_attempted,
+                    target_rescue_applied=target_rescue_applied,
+                    target_rescue_added_count=target_rescue_added_count,
+                    target_rescue_skip_reason=(
+                        "target_rescue_host_validation_failed"
+                    ),
+                )
+            rescue_skip_reason = exc.code
         except Exception as exc:  # noqa: BLE001 - rescue is bounded and optional
             rescue_skip_reason = type(exc).__name__
     elif decision.get("answerability") == "none":
         rescue_skip_reason = "ineligible_focus_or_retry"
+
+    if runtime_session is not None:
+        model_meta = {
+            **model_meta,
+            **runtime_session.telemetry(),
+        }
 
     by_id = {
         candidate["candidate_id"]: candidate for candidate in winning_candidates
@@ -1563,6 +2114,21 @@ def run_dual_layer_rag(
                 "resolved_claim_count": len(decision.get("resolved_claims") or []),
             }
         )
+    _set_answerability_runtime_context(
+        answerability_runtime_context,
+        mode=runtime_mode,
+        profile_status=profile_status,
+        fallback_reason=fallback_reason,
+        retrieval_meta=winning_retrieval_meta,
+        model_meta=model_meta,
+        winning_model_meta=winning_model_meta,
+        pipeline_started=pipeline_started,
+    )
+    formal_winning_retrieval_meta = (
+        dict(winning_retrieval_meta)
+        if runtime_mode == "legacy"
+        else _formal_retrieval_meta(winning_retrieval_meta)
+    )
     return {
         "answer_status": answer_status,
         "answerability": answerability,
@@ -1574,7 +2140,7 @@ def run_dual_layer_rag(
         "retrieval_mode": winning_retrieval_meta.get("retrieval_mode", "lexical_only"),
         "reranker_applied": bool(winning_retrieval_meta.get("reranker_applied")),
         "retrieval_meta": {
-            **winning_retrieval_meta,
+            **formal_winning_retrieval_meta,
             **{
                 key: value
                 for key, value in retrieval_meta.items()

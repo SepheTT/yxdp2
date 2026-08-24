@@ -128,6 +128,7 @@ class Settings:
     document_rag_related_evidence_preview_enabled: bool
     document_rag_related_evidence_preview_max_items: int
     document_rag_related_evidence_preview_max_chars: int
+    document_rag_answerability_runtime_mode: str
     reranker_enabled: bool
     reranker_model_name: str
     reranker_use_fp16: bool
@@ -357,6 +358,11 @@ _VALID_CHART_QC_CATALOG_SHADOW_EVAL = {"off", "shadow_run"}
 _VALID_CHART_QC_COMPILER = {"legacy", "new_shadow", "new_primary"}
 _VALID_CHART_QC_READ_SOURCE = {"hybrid_w1", "qc_tables"}
 _VALID_MODEL_REGISTRY_ENABLED = {"false", "shadow", "true"}
+_VALID_DOCUMENT_RAG_ANSWERABILITY_RUNTIME_MODES = {
+    "legacy",
+    "qualified_fallback",
+    "enforce",
+}
 _VALID_RUNTIME_POLICY_ENFORCEMENT = {"off", "shadow", "enforce"}
 _VALID_PDF_PARSE_ENGINE_DEFAULTS = {"fast", "vlm_ocr", "force_vlm_ocr"}
 _VALID_NON_PDF_PARSER_BACKENDS = {"legacy", "anydoc"}
@@ -642,6 +648,11 @@ def _get_settings_cached() -> Settings:
         document_rag_related_evidence_preview_max_chars=max(
             1,
             int(os.getenv("DOCUMENT_RAG_RELATED_EVIDENCE_PREVIEW_MAX_CHARS", "600")),
+        ),
+        document_rag_answerability_runtime_mode=_validated_enum_env(
+            "DOCUMENT_RAG_ANSWERABILITY_RUNTIME_MODE",
+            "legacy",
+            _VALID_DOCUMENT_RAG_ANSWERABILITY_RUNTIME_MODES,
         ),
         reranker_enabled=os.getenv("RERANKER_ENABLED", "true").lower() in {"1", "true", "yes", "on"},
         reranker_model_name=os.getenv("RERANKER_MODEL_NAME", "BAAI/bge-reranker-v2-m3").strip(),

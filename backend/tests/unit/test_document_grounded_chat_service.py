@@ -14,7 +14,9 @@ from pydantic import ValidationError
 
 from app.services.document_grounded_chat_service import (
     V2_ANSWER_MAX_BYTES,
+    _attach_answerability_runtime_telemetry_to_public_answer,
     _attach_related_evidence_preview_to_public_answer,
+    _format_dual_layer_answer,
     _v2_answer_byte_size,
     build_document_grounded_answer,
     build_document_model_general_answer,
@@ -117,6 +119,22 @@ def _no_canonical_conn():
 
 
 class DocumentGroundedChatServiceTests(unittest.TestCase):
+    def test_generation_error_is_rendered_as_model_unavailable_not_document_miss(self) -> None:
+        result = _format_dual_layer_answer(
+            {
+                "decision_status": "model_error",
+                "answer_status": "generation_error",
+                "answerability": "none",
+                "answer_text": "",
+                "selected_candidates": [],
+                "retrieval_meta": {},
+            }
+        )
+
+        self.assertEqual(result["answer_status"], "generation_error")
+        self.assertIn("模型当前不可用", result["answer_markdown"])
+        self.assertIn("不代表文档没有", result["answer_markdown"])
+
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.direct_access_patcher = patch(
@@ -686,6 +704,291 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
         self.assertNotIn(
             "related_evidence_preview",
             enabled.get("retrieval_meta") or {},
+        )
+
+    def test_answerability_runtime_legacy_overlay_is_byte_identical(self) -> None:
+        formal = _format_dual_layer_answer(
+            _v2_result(
+                resolved=[_approved_claim()],
+                candidates=[_approved_candidate()],
+            ),
+            document_contexts=[APPROVED_CONTEXT],
+        )
+        before = json.dumps(
+            formal,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+
+        result = _attach_answerability_runtime_telemetry_to_public_answer(
+            formal,
+            runtime_context={"mode": "legacy", "profile_status": "not_required"},
+        )
+
+        after = json.dumps(
+            result,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        self.assertIs(result, formal)
+        self.assertEqual(after, before)
+        self.assertNotIn("answerability_runtime", result["retrieval_meta"])
+
+    def test_answerability_runtime_overlay_is_nested_and_non_semantic(self) -> None:
+        formal = _format_dual_layer_answer(
+            _v2_result(
+                resolved=[_approved_claim()],
+                candidates=[_approved_candidate()],
+            ),
+            document_contexts=[APPROVED_CONTEXT],
+        )
+        formal_copy = copy.deepcopy(formal)
+
+        result = _attach_answerability_runtime_telemetry_to_public_answer(
+            formal,
+            runtime_context={
+                "mode": "enforce",
+                "profile_status": "qualified",
+                "schema_success": True,
+                "host_validation_success": True,
+                "internal": {"must_not_leak": "secret"},
+            },
+        )
+
+        self.assertIsNot(result, formal)
+        self.assertEqual(formal, formal_copy)
+        self.assertEqual(
+            result["retrieval_meta"]["answerability_runtime"]["mode"],
+            "enforce",
+        )
+        self.assertNotIn(
+            "internal",
+            result["retrieval_meta"]["answerability_runtime"],
+        )
+        for field in (
+            "answerability",
+            "answer_status",
+            "answer_text",
+            "knowledge_citations",
+            "raw_block_matches",
+        ):
+            self.assertEqual(result[field], formal[field])
+
+    def test_answerability_runtime_overlay_accepts_exact_limit_and_drops_plus_one(self) -> None:
+        runtime_context = {
+            "mode": "enforce",
+            "profile_status": "qualified",
+            "schema_success": True,
+            "host_validation_success": True,
+        }
+        base = _format_dual_layer_answer(
+            _v2_result(
+                resolved=[_approved_claim()],
+                candidates=[_approved_candidate()],
+            ),
+            document_contexts=[APPROVED_CONTEXT],
+        )
+        base = copy.deepcopy(base)
+        base["retrieval_meta"]["padding"] = ""
+        small = _attach_answerability_runtime_telemetry_to_public_answer(
+            base,
+            runtime_context=runtime_context,
+        )
+        remaining = V2_ANSWER_MAX_BYTES - _v2_answer_byte_size(small)
+        self.assertGreater(remaining, 1)
+
+        exact_formal = copy.deepcopy(base)
+        exact_formal["retrieval_meta"]["padding"] = "x" * remaining
+        exact = _attach_answerability_runtime_telemetry_to_public_answer(
+            exact_formal,
+            runtime_context=runtime_context,
+        )
+        self.assertEqual(_v2_answer_byte_size(exact), V2_ANSWER_MAX_BYTES)
+        self.assertIn("answerability_runtime", exact["retrieval_meta"])
+
+        overflow_formal = copy.deepcopy(exact_formal)
+        overflow_formal["retrieval_meta"]["padding"] += "x"
+        overflow = _attach_answerability_runtime_telemetry_to_public_answer(
+            overflow_formal,
+            runtime_context=runtime_context,
+        )
+        self.assertIs(overflow, overflow_formal)
+        self.assertNotIn("answerability_runtime", overflow["retrieval_meta"])
+        self.assertEqual(overflow["answerability"], "direct")
+        self.assertEqual(overflow["answer_status"], "answered")
+        self.assertEqual(len(overflow["knowledge_citations"]), 1)
+
+    def test_full_path_legacy_limit_is_preserved_and_fallback_overlay_is_discardable(self) -> None:
+        def execute(mode: str, padding: int) -> tuple[dict, dict]:
+            result = _v2_result(
+                resolved=[_approved_claim()],
+                candidates=[_approved_candidate()],
+            )
+            result["retrieval_meta"]["padding"] = "x" * padding
+
+            def run_rag(_conn, **kwargs):
+                kwargs["answerability_runtime_context"].update(
+                    {
+                        "mode": mode,
+                        "profile_status": (
+                            "not_required" if mode == "legacy" else "unavailable"
+                        ),
+                        "fallback_reason": (
+                            None
+                            if mode == "legacy"
+                            else "qualified_profile_unavailable"
+                        ),
+                    }
+                )
+                return copy.deepcopy(result)
+
+            with patch(
+                "app.services.document_grounded_chat_service.get_settings",
+                return_value=_preview_test_settings(False),
+            ), patch(
+                "app.services.document_grounded_chat_service.run_dual_layer_rag",
+                side_effect=run_rag,
+            ), patch(
+                "app.services.document_grounded_chat_service.resolve_structural_question",
+                return_value=None,
+            ), patch(
+                "app.services.document_grounded_chat_service.resolve_visual_page_question",
+                return_value=None,
+            ), patch(
+                "app.services.document_grounded_chat_service._attach_answerability_runtime_telemetry_to_public_answer",
+                wraps=_attach_answerability_runtime_telemetry_to_public_answer,
+            ) as overlay:
+                answer = build_document_grounded_answer(
+                    _trusted_chat_conn(),
+                    APPROVED_CONTEXT,
+                    "伏立康唑是否为首选药物？",
+                    self.run_dir,
+                    actor_user_id=_TEST_ACTOR_USER_ID,
+                    session_id=_TEST_SESSION_ID,
+                )
+            return answer, overlay.call_args.args[0]
+
+        small, _ = execute("legacy", 0)
+        remaining = V2_ANSWER_MAX_BYTES - _v2_answer_byte_size(small)
+        self.assertGreater(remaining, 1)
+
+        legacy, formal_legacy = execute("legacy", remaining)
+        self.assertIs(legacy, formal_legacy)
+        self.assertEqual(_v2_answer_byte_size(legacy), V2_ANSWER_MAX_BYTES)
+        self.assertEqual(legacy["answerability"], "direct")
+        self.assertEqual(legacy["answer_status"], "answered")
+        self.assertEqual(len(legacy["knowledge_citations"]), 1)
+        self.assertNotIn("answerability_runtime", legacy["retrieval_meta"])
+        self.assertNotIn("document_view_payload_too_large", repr(legacy))
+
+        fallback, formal_fallback = execute("qualified_fallback", remaining)
+        self.assertIs(fallback, formal_fallback)
+        self.assertEqual(fallback, legacy)
+        self.assertEqual(fallback["answerability"], "direct")
+        self.assertEqual(len(fallback["knowledge_citations"]), 1)
+        self.assertNotIn("answerability_runtime", fallback["retrieval_meta"])
+
+    def test_host_validation_generation_error_never_builds_related_preview(self) -> None:
+        def run_rag(_conn, **kwargs):
+            kwargs["related_evidence_context"].update(
+                {
+                    "winning_candidates": [],
+                    "resolved_claim_count": 0,
+                    "skip_preview": True,
+                }
+            )
+            kwargs["answerability_runtime_context"].update(
+                {
+                    "mode": "enforce",
+                    "profile_status": "qualified",
+                    "schema_success": True,
+                    "host_validation_success": False,
+                    "failure_kind": "host_validation",
+                    "call_count": 2,
+                    "retry_count": 0,
+                    "attempts": [
+                        {
+                            "stage": "initial",
+                            "attempt_index": 0,
+                            "interface_retry": False,
+                            "status": "success",
+                            "schema_success": True,
+                        },
+                        {
+                            "stage": "target_rescue",
+                            "attempt_index": 0,
+                            "interface_retry": False,
+                            "status": "success",
+                            "schema_success": True,
+                        },
+                    ],
+                }
+            )
+            rescue_state = {
+                "target_rescue_attempted": True,
+                "target_rescue_applied": False,
+                "target_rescue_added_count": 1,
+                "target_rescue_skip_reason": (
+                    "target_rescue_host_validation_failed"
+                ),
+            }
+            return {
+                "decision_status": "model_error",
+                "answer_status": "generation_error",
+                "answerability": "none",
+                "answer_text": "",
+                "selected_candidates": [],
+                "retrieval_meta": dict(rescue_state),
+                "routing_trace": {
+                    "support_outcome": "generation_error",
+                    **rescue_state,
+                },
+            }
+
+        with patch(
+            "app.services.document_grounded_chat_service.get_settings",
+            return_value=_preview_test_settings(True),
+        ), patch(
+            "app.services.document_grounded_chat_service.run_dual_layer_rag",
+            side_effect=run_rag,
+        ), patch(
+            "app.services.document_grounded_chat_service.resolve_structural_question",
+            return_value=None,
+        ), patch(
+            "app.services.document_grounded_chat_service.resolve_visual_page_question",
+            return_value=None,
+        ), patch(
+            "app.services.document_grounded_chat_service.build_related_evidence_preview",
+        ) as build_preview:
+            answer = build_document_grounded_answer(
+                _trusted_chat_conn(),
+                {"collection_id": "c1"},
+                "普通正文问题",
+                self.run_dir,
+                actor_user_id=_TEST_ACTOR_USER_ID,
+                session_id=_TEST_SESSION_ID,
+            )
+
+        build_preview.assert_not_called()
+        self.assertEqual(answer["answer_status"], "generation_error")
+        self.assertEqual(answer["answerability"], "none")
+        self.assertEqual(answer["knowledge_citations"], [])
+        self.assertEqual(answer["raw_block_matches"], [])
+        self.assertNotIn("related_evidence", answer)
+        runtime_audit = answer["retrieval_meta"]["answerability_runtime"]
+        self.assertEqual(runtime_audit["failure_kind"], "host_validation")
+        self.assertEqual(runtime_audit["call_count"], 2)
+        self.assertEqual(runtime_audit["retry_count"], 0)
+        self.assertEqual(
+            [attempt["stage"] for attempt in runtime_audit["attempts"]],
+            ["initial", "target_rescue"],
+        )
+        self.assertNotIn("related_evidence", answer)
+        self.assertEqual(
+            answer["retrieval_meta"]["answerability_runtime"]["failure_kind"],
+            "host_validation",
         )
 
     def test_multi_document_v2_preview_overflow_preserves_formal_answer(self) -> None:

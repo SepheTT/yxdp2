@@ -12,7 +12,7 @@ if str(_BACKEND_DIR) not in sys.path:
 
 
 class TestLlmModelSwitchSettings(unittest.TestCase):
-    def test_document_answer_task_uses_reliable_chat_model(self):
+    def test_document_answer_legacy_rail_keeps_mainline_model_default(self):
         from app.llm.client import _task_max_tokens
         from app.llm.model_router import default_task_model_map
 
@@ -566,7 +566,7 @@ class TestLlmModelSwitchSettings(unittest.TestCase):
             "task_name": service.DOCUMENT_RAG_ANSWER_TASK,
             "capability": "chat",
             "model_id": "model-qwen",
-            "model_name": service.DOCUMENT_RAG_ANSWER_MODEL,
+            "model_name": "operator-selected-answerability-model",
             "capabilities": ["chat"],
             "model_status": "enabled",
             "provider_status": "enabled",
@@ -587,6 +587,124 @@ class TestLlmModelSwitchSettings(unittest.TestCase):
 
         self.assertFalse(result["changed"])
         fetch_targets.assert_not_called()
+        upsert.assert_not_called()
+        execute.assert_not_called()
+
+    def test_missing_document_answer_route_bootstraps_only_fixed_legacy_model(self):
+        from app.services import llm_registry_service as service
+
+        fixed = {
+            "model_id": "model-fixed",
+            "model_name": service.DOCUMENT_RAG_ANSWER_MODEL,
+            "capabilities": ["chat"],
+        }
+        with patch.object(service, "fetch_one", return_value=None), patch.object(
+            service,
+            "fetch_all",
+            return_value=[fixed],
+        ) as fetch_targets, patch.object(service, "execute"), patch.object(
+            service,
+            "upsert_task_route",
+            return_value={
+                "task_name": service.DOCUMENT_RAG_ANSWER_TASK,
+                "global_config_version": 40,
+            },
+        ) as upsert:
+            result = service.ensure_document_rag_answer_task_route(object())
+
+        query, params = fetch_targets.call_args.args[1:]
+        self.assertIn("m.model_name = %s", query)
+        self.assertNotIn("m.is_default_chat = true", query)
+        self.assertEqual(params, (service.DOCUMENT_RAG_ANSWER_MODEL,))
+        self.assertEqual(result["model_id"], "model-fixed")
+        self.assertEqual(result["model_name"], service.DOCUMENT_RAG_ANSWER_MODEL)
+        self.assertEqual(upsert.call_args.kwargs["model_id"], "model-fixed")
+
+    def test_missing_document_answer_route_ignores_different_default_chat(self):
+        from app.services import llm_registry_service as service
+
+        def exact_fixed_query(_conn, query, params):
+            self.assertIn("m.model_name = %s", query)
+            self.assertEqual(params, (service.DOCUMENT_RAG_ANSWER_MODEL,))
+            return [
+                {
+                    "model_id": "model-fixed-nondefault",
+                    "model_name": service.DOCUMENT_RAG_ANSWER_MODEL,
+                    "capabilities": ["chat"],
+                }
+            ]
+
+        with patch.object(service, "fetch_one", return_value=None), patch.object(
+            service,
+            "fetch_all",
+            side_effect=exact_fixed_query,
+        ), patch.object(service, "execute"), patch.object(
+            service,
+            "upsert_task_route",
+            return_value={
+                "task_name": service.DOCUMENT_RAG_ANSWER_TASK,
+                "global_config_version": 41,
+            },
+        ) as upsert:
+            result = service.ensure_document_rag_answer_task_route(object())
+
+        self.assertEqual(result["model_id"], "model-fixed-nondefault")
+        self.assertEqual(upsert.call_args.kwargs["model_id"], "model-fixed-nondefault")
+
+    def test_missing_document_answer_route_does_not_fall_back_to_default_chat(self):
+        from app.services import llm_registry_service as service
+
+        with patch.object(service, "fetch_one", return_value=None), patch.object(
+            service,
+            "fetch_all",
+            return_value=[],
+        ), patch.object(service, "execute") as execute, patch.object(
+            service,
+            "upsert_task_route",
+        ) as upsert, patch.object(
+            service,
+            "get_config_version",
+            return_value=42,
+        ):
+            result = service.ensure_document_rag_answer_task_route(object())
+
+        self.assertIsNone(result["model_id"])
+        self.assertIsNone(result["model_name"])
+        self.assertFalse(result["changed"])
+        upsert.assert_not_called()
+        execute.assert_not_called()
+
+    def test_missing_document_answer_route_rejects_conflicting_fixed_models(self):
+        from app.services import llm_registry_service as service
+
+        rows = [
+            {
+                "model_id": "model-fixed-a",
+                "model_name": service.DOCUMENT_RAG_ANSWER_MODEL,
+                "capabilities": ["chat"],
+            },
+            {
+                "model_id": "model-fixed-b",
+                "model_name": service.DOCUMENT_RAG_ANSWER_MODEL,
+                "capabilities": ["chat"],
+            },
+        ]
+        with patch.object(service, "fetch_one", return_value=None), patch.object(
+            service,
+            "fetch_all",
+            return_value=rows,
+        ), patch.object(service, "execute") as execute, patch.object(
+            service,
+            "upsert_task_route",
+        ) as upsert, patch.object(
+            service,
+            "get_config_version",
+            return_value=43,
+        ):
+            result = service.ensure_document_rag_answer_task_route(object())
+
+        self.assertIsNone(result["model_id"])
+        self.assertFalse(result["changed"])
         upsert.assert_not_called()
         execute.assert_not_called()
 

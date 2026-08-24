@@ -1000,6 +1000,75 @@ class TestRegistryRuntimeAuditGuard(unittest.TestCase):
             "chat_template_kwargs",
         )
 
+    def test_caller_owned_request_options_are_not_overwritten_by_model_logic(self):
+        from app.core.config import get_settings
+        from app.llm.registry_runtime import ChatCompletionTarget, post_chat_completion_to_target
+
+        captured_payloads: list[dict] = []
+        captured_audits: list[dict] = []
+
+        class FakeResponse:
+            status_code = 200
+
+            def raise_for_status(self):
+                return None
+
+            def json(self):
+                return {"choices": [{"message": {"content": "ok"}}], "usage": {}}
+
+        class FakeClient:
+            def __init__(self, *args, **kwargs):
+                return None
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                return False
+
+            def post(self, *args, **kwargs):
+                captured_payloads.append(kwargs["json"])
+                return FakeResponse()
+
+        target = ChatCompletionTarget(
+            settings=get_settings(),
+            task_name="document_rag_answerability",
+            source_context={"source_kind": "unknown", "source_id": "snapshot-hash"},
+            model_name="Qwen3.6-27B",
+            api_base="https://example.test/v1",
+            api_key="sk-test",
+            registry_mode="false",
+            qwen36_thinking_mode="enabled",
+            qwen36_thinking_source="system_settings",
+            resolved=None,
+        )
+
+        with patch(
+            "app.llm.registry_runtime.httpx.Client", return_value=FakeClient()
+        ), patch(
+            "app.llm.registry_runtime.record_chat_completion_attempt",
+            side_effect=lambda *args, **kwargs: captured_audits.append(kwargs),
+        ):
+            post_chat_completion_to_target(
+                target,
+                messages=[{"role": "user", "content": "hello"}],
+                max_tokens=8,
+                extra_payload={
+                    "enable_thinking": False,
+                    "chat_template_kwargs": {"enable_thinking": False},
+                },
+                apply_request_options=False,
+            )
+
+        self.assertFalse(captured_payloads[0]["enable_thinking"])
+        self.assertFalse(
+            captured_payloads[0]["chat_template_kwargs"]["enable_thinking"]
+        )
+        self.assertEqual(
+            captured_audits[0]["generation_params"]["request_options_owner"],
+            "caller",
+        )
+
     def test_llm_5xx_and_audit_write_failed_preserves_original_error(self):
         from app.core.config import get_settings
         from app.llm.registry_runtime import ChatCompletionTarget, post_chat_completion_to_target
