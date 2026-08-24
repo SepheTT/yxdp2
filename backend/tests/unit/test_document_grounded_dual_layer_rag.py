@@ -1,14 +1,19 @@
 from __future__ import annotations
 
+import copy
+import hashlib
+import json
 import unittest
 from unittest.mock import patch
 
 from app.services.document_dual_layer_rag_service import (
     DocumentRagGenerationError,
+    RetrievalProvenanceError,
     _json_answerability_retry_call,
     _normalize_hit,
     assess_answerability,
     keep_retrieval_order,
+    resolve_authoritative_retrieval_provenance,
     retrieve_dual_layer_candidates,
     run_dual_layer_rag,
 )
@@ -19,6 +24,129 @@ from app.services.document_retrieval_gateway import (
 
 
 AUTH = AuthorizationContext(kind="user_chat", actor_user_id="user-1")
+
+
+def _receipt_hash(payload: dict) -> str:
+    encoded = json.dumps(
+        payload,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return "sha256:" + hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+def _exact_scope(name: str) -> dict:
+    return {
+        "doc_id": "doc-1",
+        "active_parse_run_id": "parse-1",
+        "active_projection_id": "projection-1",
+        "retrieval_tier": f"canonical:{name}",
+    }
+
+
+def _receipt(
+    candidates: list[dict],
+    *,
+    query: str,
+    authorization_scope_hash: str = "sha256:test",
+    candidate_ids: list[str] | None = None,
+) -> dict:
+    raw_ids = (
+        list(candidate_ids)
+        if candidate_ids is not None
+        else [str(candidate.get("chunk_id") or "") for candidate in candidates]
+    )
+    scope_by_chunk_id = {
+        str(candidate.get("chunk_id") or ""): candidate.get("exact_evidence_scope")
+        for candidate in candidates
+    }
+    payload = {
+        "contract_version": "document_retrieval_receipt/v1",
+        "authorization_scope_hash": authorization_scope_hash,
+        "query_hash": _receipt_hash(query),
+        "candidate_ids": raw_ids,
+        "candidate_scope_hashes": [
+            _receipt_hash(scope_by_chunk_id.get(candidate_id) or _exact_scope(candidate_id))
+            for candidate_id in raw_ids
+        ],
+        "complete": False,
+    }
+    return {**payload, "receipt_hash": _receipt_hash(payload)}
+
+
+def _retrieval_meta(
+    candidates: list[dict],
+    *,
+    query: str,
+    authorization_scope_hash: str = "sha256:test",
+    candidate_ids: list[str] | None = None,
+) -> dict:
+    return {
+        "retrieval_mode": "lexical_only",
+        "reranker_applied": False,
+        "authorization_scope_hash": authorization_scope_hash,
+        "retrieval_receipt": _receipt(
+            candidates,
+            query=query,
+            authorization_scope_hash=authorization_scope_hash,
+            candidate_ids=candidate_ids,
+        ),
+    }
+
+
+def _rescue_candidate(
+    candidate_id: str,
+    chunk_id: str,
+    text: str,
+    *,
+    scope: dict | None = None,
+) -> dict:
+    return {
+        "candidate_id": candidate_id,
+        "chunk_id": chunk_id,
+        "exact_evidence_scope": dict(scope or _exact_scope(chunk_id)),
+        "evidence_tier": "source_document",
+        "text": text,
+        "run_id": "parse-1",
+        "file_id": "file-1",
+        "page_no": 1,
+        "paragraph_id": f"block:{chunk_id}:window:0",
+    }
+
+
+def _answerability_payload(
+    selected_candidates: list[dict] | None = None,
+    *,
+    focus_terms: list[str] | None = None,
+) -> dict:
+    selected = list(selected_candidates or [])
+    return {
+        "question_targets": ["药物"],
+        "retrieval_focus_terms": list(
+            ["药物", "剂量"] if focus_terms is None else focus_terms
+        ),
+        "disposition_hint": "none",
+        "clarifying_question": "",
+        "resolved_claims": (
+            [{
+                "text": "药物有可核对的剂量依据。",
+                "target_text": "药物",
+                "supports": [
+                    {
+                        "candidate_id": candidate["candidate_id"],
+                        "exact_quote": candidate["text"],
+                        "evidence_subject": "药物",
+                        "target_relation": "same_target",
+                    }
+                    for candidate in selected
+                ],
+            }]
+            if selected
+            else []
+        ),
+        "unresolved_claims": [],
+    }
 
 
 def _bundle(
@@ -675,6 +803,12 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
         self.assertNotIn("stale", runtime_context)
         self.assertNotIn("related_evidence_context", result)
         self.assertNotIn("winning_candidates", result)
+        self.assertFalse(result["retrieval_meta"]["target_rescue_attempted"])
+        self.assertFalse(result["retrieval_meta"]["target_rescue_applied"])
+        self.assertEqual(
+            result["retrieval_meta"]["target_rescue_skip_reason"],
+            "ineligible_focus_or_retry",
+        )
 
     def test_compound_connector_cannot_be_mislabeled_as_same_target(self) -> None:
         result, _ = assess_answerability(
@@ -951,16 +1085,101 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
                 )
                 self.assertEqual(result["answerability"], "none")
 
+    def _run_receipt_rescue(
+        self,
+        *,
+        initial_candidates: list[dict],
+        rescue_candidates: list[dict],
+        rescue_selected: list[dict],
+        initial_meta: dict | None = None,
+        rescue_meta: dict | None = None,
+        rescue_wins: bool = True,
+        related_evidence_context: dict | None = None,
+    ) -> dict:
+        metas = [
+            initial_meta
+            or _retrieval_meta(initial_candidates, query="药物剂量如何？"),
+            rescue_meta
+            or _retrieval_meta(rescue_candidates, query="药物 剂量"),
+        ]
+        retrieval_results = [initial_candidates, rescue_candidates]
+        answer_payloads = [
+            _answerability_payload(),
+            _answerability_payload(rescue_selected if rescue_wins else []),
+        ]
+
+        def retrieve(_conn, **_kwargs):
+            index = 2 - len(retrieval_results)
+            return retrieval_results.pop(0), metas[index]
+
+        def answer(_context):
+            return answer_payloads.pop(0), {"llm_mode": "mock"}
+
+        with patch(
+            "app.services.document_dual_layer_rag_service.retrieve_dual_layer_candidates",
+            side_effect=retrieve,
+        ):
+            return run_dual_layer_rag(
+                object(),
+                question="药物剂量如何？",
+                scope={},
+                answerability_call=answer,
+                authorization_context=AUTH,
+                related_evidence_context=related_evidence_context,
+            )
+
+    def _valid_receipt_chain_result(
+        self,
+        *,
+        mixed_support: bool = False,
+    ) -> tuple[dict, dict, dict]:
+        initial = _rescue_candidate(
+            "initial",
+            "initial-chunk",
+            "药物初始材料。",
+        )
+        rescued = _rescue_candidate(
+            "rescued",
+            "rescue-chunk",
+            "药物有明确剂量。",
+        )
+        selected = [initial, rescued] if mixed_support else [rescued]
+        return (
+            self._run_receipt_rescue(
+                initial_candidates=[initial],
+                rescue_candidates=[rescued],
+                rescue_selected=selected,
+            ),
+            initial,
+            rescued,
+        )
+
     def test_one_lexical_rescue_appends_without_replacing_initial_candidates(self) -> None:
-        initial = {"candidate_id": "compound", "evidence_tier": "source_document", "text": "头孢他啶-阿维巴坦剂量。"}
-        rescued = {"candidate_id": "single", "evidence_tier": "source_document", "text": "头孢他啶在 CRRT 时推荐 2 g。"}
+        initial = _rescue_candidate(
+            "compound",
+            "initial-chunk",
+            "头孢他啶-阿维巴坦剂量。",
+        )
+        rescued = _rescue_candidate(
+            "single",
+            "rescue-chunk",
+            "头孢他啶在 CRRT 时推荐 2 g。",
+        )
         retrieval_calls: list[dict] = []
 
         def retrieve(_conn, **kwargs):
             retrieval_calls.append(kwargs)
+            current = [initial] if len(retrieval_calls) == 1 else [rescued]
             return (
-                ([initial] if len(retrieval_calls) == 1 else [rescued]),
-                {"retrieval_mode": "lexical_only", "reranker_applied": False},
+                current,
+                _retrieval_meta(
+                    current,
+                    query=(
+                        "CRRT 时头孢他啶剂量？"
+                        if len(retrieval_calls) == 1
+                        else "头孢他啶 CRRT 剂量"
+                    ),
+                ),
             )
 
         answer_contexts: list[dict] = []
@@ -1005,14 +1224,604 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
 
         self.assertEqual(result["answer_status"], "answered")
         self.assertEqual(result["selected_candidates"][0]["candidate_id"], "single")
+        chain = result["retrieval_meta"]["retrieval_receipt_chain"]
+        self.assertEqual(
+            chain["selected_candidate_coverage"],
+            [{
+                "candidate_id": "single",
+                "retrieval_candidate_id": "rescue-chunk",
+                "candidate_scope_hash": _receipt_hash(
+                    rescued["exact_evidence_scope"]
+                ),
+                "receipt_hash": _retrieval_meta(
+                    [rescued], query="头孢他啶 CRRT 剂量"
+                )["retrieval_receipt"]["receipt_hash"],
+                "retrieval_stage": "target_rescue",
+            }],
+        )
         self.assertEqual(result["retrieval_meta"]["answerability_call_count"], 2)
+        self.assertTrue(result["retrieval_meta"]["target_rescue_attempted"])
         self.assertTrue(result["retrieval_meta"]["target_rescue_applied"])
+        self.assertEqual(
+            result["retrieval_meta"]["retrieval_provenance_mode"],
+            "receipt_chain",
+        )
+        self.assertEqual(
+            result["retrieval_meta"]["retrieval_receipt_role"],
+            "initial_stage",
+        )
+        self.assertTrue(result["routing_trace"]["target_rescue_attempted"])
+        self.assertTrue(result["routing_trace"]["target_rescue_applied"])
+        self.assertIsNone(result["routing_trace"]["target_rescue_skip_reason"])
         self.assertEqual(
             [item["candidate_id"] for item in answer_contexts[1]["candidates"]],
             ["compound", "single"],
         )
         self.assertFalse(retrieval_calls[1]["semantic_enabled"])
         self.assertIsNotNone(retrieval_calls[1]["deadline_monotonic"])
+
+    def test_no_rescue_preserves_initial_receipt_exactly(self) -> None:
+        initial = _rescue_candidate(
+            "initial",
+            "initial-chunk",
+            "药物初始依据。",
+        )
+        initial_meta = _retrieval_meta([initial], query="药物剂量如何？")
+        with patch(
+            "app.services.document_dual_layer_rag_service.retrieve_dual_layer_candidates",
+            return_value=([initial], initial_meta),
+        ):
+            result = run_dual_layer_rag(
+                object(),
+                question="药物剂量如何？",
+                scope={},
+                answerability_call=lambda _context: (
+                    _answerability_payload([initial], focus_terms=[]),
+                    {"llm_mode": "mock"},
+                ),
+                authorization_context=AUTH,
+            )
+
+        self.assertEqual(
+            result["retrieval_meta"]["retrieval_receipt"],
+            initial_meta["retrieval_receipt"],
+        )
+        self.assertFalse(result["retrieval_meta"]["target_rescue_attempted"])
+        self.assertFalse(result["retrieval_meta"]["target_rescue_applied"])
+        self.assertFalse(result["routing_trace"]["target_rescue_attempted"])
+        self.assertFalse(result["routing_trace"]["target_rescue_applied"])
+        self.assertNotIn("retrieval_receipt_chain", result["retrieval_meta"])
+        self.assertNotIn("retrieval_provenance_mode", result["retrieval_meta"])
+
+    def test_rescue_not_winning_preserves_initial_receipt_exactly(self) -> None:
+        initial = _rescue_candidate("initial", "initial-chunk", "药物初始材料。")
+        rescued = _rescue_candidate("rescued", "rescue-chunk", "药物补充材料。")
+        initial_meta = _retrieval_meta([initial], query="药物剂量如何？")
+
+        runtime_context: dict = {}
+        result = self._run_receipt_rescue(
+            initial_candidates=[initial],
+            rescue_candidates=[rescued],
+            rescue_selected=[],
+            initial_meta=initial_meta,
+            rescue_wins=False,
+            related_evidence_context=runtime_context,
+        )
+
+        self.assertEqual(result["answerability"], "none")
+        self.assertEqual(
+            result["retrieval_meta"]["retrieval_receipt"],
+            initial_meta["retrieval_receipt"],
+        )
+        self.assertTrue(result["retrieval_meta"]["target_rescue_attempted"])
+        self.assertFalse(result["retrieval_meta"]["target_rescue_applied"])
+        self.assertEqual(
+            result["routing_trace"]["target_rescue_attempted"],
+            result["retrieval_meta"]["target_rescue_attempted"],
+        )
+        self.assertEqual(
+            result["routing_trace"]["target_rescue_applied"],
+            result["retrieval_meta"]["target_rescue_applied"],
+        )
+        self.assertEqual(
+            result["retrieval_meta"]["target_rescue_skip_reason"],
+            "target_rescue_not_better",
+        )
+        self.assertEqual(runtime_context["winning_candidates"], [initial])
+        self.assertNotIn("retrieval_receipt_chain", result["retrieval_meta"])
+
+    def test_rescue_winner_with_initial_and_rescue_support_has_full_coverage(self) -> None:
+        initial = _rescue_candidate(
+            "initial",
+            "initial-chunk",
+            "药物需依据肾功能调整剂量。",
+        )
+        rescued = _rescue_candidate(
+            "rescued",
+            "rescue-chunk",
+            "药物在 CRRT 时有明确剂量。",
+        )
+
+        runtime_context: dict = {}
+        result = self._run_receipt_rescue(
+            initial_candidates=[initial],
+            rescue_candidates=[rescued],
+            rescue_selected=[initial, rescued],
+            related_evidence_context=runtime_context,
+        )
+
+        self.assertEqual(result["answerability"], "direct")
+        self.assertEqual(
+            [item["candidate_id"] for item in result["selected_candidates"]],
+            ["initial", "rescued"],
+        )
+        chain = result["retrieval_meta"]["retrieval_receipt_chain"]
+        self.assertEqual(
+            [entry["retrieval_stage"] for entry in chain["receipts"]],
+            ["initial", "target_rescue"],
+        )
+        coverage = chain["selected_candidate_coverage"]
+        self.assertEqual(
+            {entry["candidate_id"] for entry in coverage},
+            {"initial", "rescued"},
+        )
+        self.assertEqual(
+            {entry["retrieval_stage"] for entry in coverage},
+            {"initial", "target_rescue"},
+        )
+        self.assertEqual(
+            resolve_authoritative_retrieval_provenance(
+                result["retrieval_meta"],
+                selected_candidates=result["selected_candidates"],
+            ),
+            chain,
+        )
+        self.assertTrue(result["retrieval_meta"]["target_rescue_attempted"])
+        self.assertTrue(result["retrieval_meta"]["target_rescue_applied"])
+        self.assertIsNone(result["retrieval_meta"]["target_rescue_skip_reason"])
+        self.assertEqual(
+            result["routing_trace"]["target_rescue_attempted"],
+            result["retrieval_meta"]["target_rescue_attempted"],
+        )
+        self.assertEqual(
+            result["routing_trace"]["target_rescue_applied"],
+            result["retrieval_meta"]["target_rescue_applied"],
+        )
+        self.assertEqual(runtime_context["winning_candidates"], [initial, rescued])
+        from app.services.document_grounded_chat_service import (
+            _format_dual_layer_answer,
+        )
+
+        public_answer = _format_dual_layer_answer(result)
+        self.assertEqual(public_answer["answer_text"], result["answer_text"])
+        self.assertEqual(len(public_answer["raw_block_matches"]), 2)
+        self.assertEqual(
+            public_answer["retrieval_meta"]["retrieval_receipt_chain"],
+            chain,
+        )
+
+    def test_rescue_scope_mismatch_keeps_initial_none_decision(self) -> None:
+        initial = _rescue_candidate("initial", "initial-chunk", "药物初始材料。")
+        rescued = _rescue_candidate("rescued", "rescue-chunk", "药物有明确剂量。")
+
+        result = self._run_receipt_rescue(
+            initial_candidates=[initial],
+            rescue_candidates=[rescued],
+            rescue_selected=[rescued],
+            rescue_meta=_retrieval_meta(
+                [rescued],
+                query="药物 剂量",
+                authorization_scope_hash="sha256:other-scope",
+            ),
+        )
+
+        self.assertEqual(result["answerability"], "none")
+        self.assertEqual(result["selected_candidates"], [])
+        self.assertTrue(result["retrieval_meta"]["target_rescue_attempted"])
+        self.assertFalse(result["retrieval_meta"]["target_rescue_applied"])
+        self.assertEqual(
+            result["routing_trace"]["target_rescue_attempted"],
+            result["retrieval_meta"]["target_rescue_attempted"],
+        )
+        self.assertEqual(
+            result["routing_trace"]["target_rescue_applied"],
+            result["retrieval_meta"]["target_rescue_applied"],
+        )
+        self.assertEqual(
+            result["retrieval_meta"]["target_rescue_skip_reason"],
+            "target_rescue_not_adopted_receipt_unavailable",
+        )
+        self.assertNotIn("retrieval_receipt_chain", result["retrieval_meta"])
+
+    def test_rescue_exception_is_attempted_but_not_applied(self) -> None:
+        initial = _rescue_candidate("initial", "initial-chunk", "药物初始材料。")
+        initial_meta = _retrieval_meta([initial], query="药物剂量如何？")
+        retrieval_calls = 0
+
+        def retrieve(_conn, **_kwargs):
+            nonlocal retrieval_calls
+            retrieval_calls += 1
+            if retrieval_calls == 1:
+                return [initial], initial_meta
+            raise RuntimeError("bounded rescue failure")
+
+        with patch(
+            "app.services.document_dual_layer_rag_service.retrieve_dual_layer_candidates",
+            side_effect=retrieve,
+        ):
+            result = run_dual_layer_rag(
+                object(),
+                question="药物剂量如何？",
+                scope={},
+                answerability_call=lambda _context: (
+                    _answerability_payload(),
+                    {"llm_mode": "mock"},
+                ),
+                authorization_context=AUTH,
+            )
+
+        self.assertEqual(retrieval_calls, 2)
+        self.assertTrue(result["retrieval_meta"]["target_rescue_attempted"])
+        self.assertFalse(result["retrieval_meta"]["target_rescue_applied"])
+        self.assertEqual(
+            result["retrieval_meta"]["target_rescue_skip_reason"],
+            "RuntimeError",
+        )
+        self.assertEqual(
+            result["routing_trace"]["target_rescue_attempted"],
+            result["retrieval_meta"]["target_rescue_attempted"],
+        )
+        self.assertEqual(
+            result["routing_trace"]["target_rescue_applied"],
+            result["retrieval_meta"]["target_rescue_applied"],
+        )
+
+    def test_authoritative_provenance_resolver_keeps_single_receipt_compatibility(self) -> None:
+        receipt = {"contract_version": "document_retrieval_receipt/v1"}
+        self.assertIs(
+            resolve_authoritative_retrieval_provenance(
+                {"retrieval_receipt": receipt}
+            ),
+            receipt,
+        )
+        self.assertIs(
+            resolve_authoritative_retrieval_provenance(
+                {
+                    "retrieval_provenance_mode": "single_receipt",
+                    "retrieval_receipt": receipt,
+                }
+            ),
+            receipt,
+        )
+        with self.assertRaises(RetrievalProvenanceError):
+            resolve_authoritative_retrieval_provenance(
+                {"retrieval_provenance_mode": "receipt_chain"}
+            )
+        with self.assertRaises(RetrievalProvenanceError):
+            resolve_authoritative_retrieval_provenance(
+                {
+                    "retrieval_receipt": receipt,
+                    "retrieval_receipt_chain": {},
+                }
+            )
+
+    def test_authoritative_resolver_accepts_exact_selected_candidate_coverage(self) -> None:
+        result, _initial, _rescued = self._valid_receipt_chain_result(
+            mixed_support=True
+        )
+
+        self.assertIs(
+            resolve_authoritative_retrieval_provenance(
+                result["retrieval_meta"],
+                selected_candidates=result["selected_candidates"],
+            ),
+            result["retrieval_meta"]["retrieval_receipt_chain"],
+        )
+
+    def test_authoritative_resolver_rejects_missing_or_nonexact_coverage(self) -> None:
+        result, initial, rescued = self._valid_receipt_chain_result()
+        valid_meta = result["retrieval_meta"]
+        selected = result["selected_candidates"]
+        valid_entry = valid_meta["retrieval_receipt_chain"][
+            "selected_candidate_coverage"
+        ][0]
+        initial_receipt = valid_meta["retrieval_receipt"]
+
+        invalid_metas: dict[str, dict] = {}
+
+        empty_coverage = copy.deepcopy(valid_meta)
+        empty_coverage["retrieval_receipt_chain"]["selected_candidate_coverage"] = []
+        invalid_metas["empty_coverage"] = empty_coverage
+
+        nonexistent_candidate = copy.deepcopy(valid_meta)
+        nonexistent_candidate["retrieval_receipt_chain"][
+            "selected_candidate_coverage"
+        ][0]["candidate_id"] = "not-selected"
+        invalid_metas["nonexistent_candidate"] = nonexistent_candidate
+
+        duplicate_candidate = copy.deepcopy(valid_meta)
+        duplicate_candidate["retrieval_receipt_chain"][
+            "selected_candidate_coverage"
+        ].append(copy.deepcopy(valid_entry))
+        invalid_metas["duplicate_candidate_id"] = duplicate_candidate
+
+        wrong_retrieval_candidate = copy.deepcopy(valid_meta)
+        wrong_retrieval_candidate["retrieval_receipt_chain"][
+            "selected_candidate_coverage"
+        ][0]["retrieval_candidate_id"] = "unknown-chunk"
+        invalid_metas["wrong_retrieval_candidate_id"] = wrong_retrieval_candidate
+
+        wrong_stage = copy.deepcopy(valid_meta)
+        wrong_stage["retrieval_receipt_chain"]["selected_candidate_coverage"][0][
+            "retrieval_stage"
+        ] = "unknown"
+        invalid_metas["wrong_stage"] = wrong_stage
+
+        wrong_receipt_hash = copy.deepcopy(valid_meta)
+        wrong_receipt_hash["retrieval_receipt_chain"][
+            "selected_candidate_coverage"
+        ][0]["receipt_hash"] = "sha256:wrong"
+        invalid_metas["wrong_receipt_hash"] = wrong_receipt_hash
+
+        wrong_scope_hash = copy.deepcopy(valid_meta)
+        wrong_scope_hash["retrieval_receipt_chain"][
+            "selected_candidate_coverage"
+        ][0]["candidate_scope_hash"] = "sha256:wrong"
+        invalid_metas["wrong_scope_hash"] = wrong_scope_hash
+
+        missing_field = copy.deepcopy(valid_meta)
+        missing_field["retrieval_receipt_chain"]["selected_candidate_coverage"][
+            0
+        ].pop("receipt_hash")
+        invalid_metas["missing_coverage_field"] = missing_field
+
+        extra_coverage = copy.deepcopy(valid_meta)
+        extra_coverage["retrieval_receipt_chain"][
+            "selected_candidate_coverage"
+        ].append({
+            "candidate_id": "unused-initial",
+            "retrieval_candidate_id": initial["chunk_id"],
+            "candidate_scope_hash": _receipt_hash(initial["exact_evidence_scope"]),
+            "receipt_hash": initial_receipt["receipt_hash"],
+            "retrieval_stage": "initial",
+        })
+        invalid_metas["extra_unselected_candidate"] = extra_coverage
+
+        for name, retrieval_meta in invalid_metas.items():
+            with self.subTest(case=name):
+                with self.assertRaises(RetrievalProvenanceError):
+                    resolve_authoritative_retrieval_provenance(
+                        retrieval_meta,
+                        selected_candidates=selected,
+                    )
+
+        with self.subTest(case="selected_candidates_not_provided"):
+            with self.assertRaisesRegex(
+                RetrievalProvenanceError,
+                "retrieval_provenance_selected_candidates_missing",
+            ):
+                resolve_authoritative_retrieval_provenance(valid_meta)
+        with self.subTest(case="selected_candidates_empty"):
+            with self.assertRaisesRegex(
+                RetrievalProvenanceError,
+                "retrieval_provenance_selected_candidates_missing",
+            ):
+                resolve_authoritative_retrieval_provenance(
+                    valid_meta,
+                    selected_candidates=[],
+                )
+        with self.subTest(case="selected_candidate_missing_chunk_id"):
+            invalid_selected = [copy.deepcopy(rescued)]
+            invalid_selected[0].pop("chunk_id")
+            with self.assertRaises(RetrievalProvenanceError):
+                resolve_authoritative_retrieval_provenance(
+                    valid_meta,
+                    selected_candidates=invalid_selected,
+                )
+        with self.subTest(case="selected_candidate_missing_exact_scope"):
+            invalid_selected = [copy.deepcopy(rescued)]
+            invalid_selected[0].pop("exact_evidence_scope")
+            with self.assertRaises(RetrievalProvenanceError):
+                resolve_authoritative_retrieval_provenance(
+                    valid_meta,
+                    selected_candidates=invalid_selected,
+                )
+        with self.subTest(case="duplicate_selected_candidate_id"):
+            with self.assertRaises(RetrievalProvenanceError):
+                resolve_authoritative_retrieval_provenance(
+                    valid_meta,
+                    selected_candidates=[rescued, copy.deepcopy(rescued)],
+                )
+        with self.subTest(case="conflicting_selected_candidate_identity"):
+            conflicting = copy.deepcopy(rescued)
+            conflicting["chunk_id"] = "different-chunk"
+            with self.assertRaises(RetrievalProvenanceError):
+                resolve_authoritative_retrieval_provenance(
+                    valid_meta,
+                    selected_candidates=[rescued, conflicting],
+                )
+
+    def test_authoritative_resolver_rejects_missing_final_candidate_coverage(self) -> None:
+        result, _initial, _rescued = self._valid_receipt_chain_result(
+            mixed_support=True
+        )
+        retrieval_meta = copy.deepcopy(result["retrieval_meta"])
+        retrieval_meta["retrieval_receipt_chain"][
+            "selected_candidate_coverage"
+        ].pop()
+
+        with self.assertRaises(RetrievalProvenanceError):
+            resolve_authoritative_retrieval_provenance(
+                retrieval_meta,
+                selected_candidates=result["selected_candidates"],
+            )
+
+    def test_authoritative_resolver_revalidates_receipt_identity(self) -> None:
+        result, initial, _rescued = self._valid_receipt_chain_result()
+        selected = result["selected_candidates"]
+        valid_meta = result["retrieval_meta"]
+
+        candidate_count_mismatch = copy.deepcopy(valid_meta)
+        rescue_receipt = candidate_count_mismatch["retrieval_receipt_chain"][
+            "receipts"
+        ][1]["receipt"]
+        rescue_receipt["candidate_scope_hashes"] = []
+        rescue_payload = {
+            key: value for key, value in rescue_receipt.items() if key != "receipt_hash"
+        }
+        rescue_receipt["receipt_hash"] = _receipt_hash(rescue_payload)
+
+        within_stage_scope_conflict = copy.deepcopy(valid_meta)
+        rescue_receipt = within_stage_scope_conflict["retrieval_receipt_chain"][
+            "receipts"
+        ][1]["receipt"]
+        rescue_receipt["candidate_ids"] = ["rescue-chunk", "rescue-chunk"]
+        rescue_receipt["candidate_scope_hashes"] = [
+            _receipt_hash(_exact_scope("rescue-chunk")),
+            "sha256:conflicting-scope",
+        ]
+        rescue_payload = {
+            key: value for key, value in rescue_receipt.items() if key != "receipt_hash"
+        }
+        rescue_receipt["receipt_hash"] = _receipt_hash(rescue_payload)
+
+        cross_stage_scope_conflict = copy.deepcopy(valid_meta)
+        rescue_receipt = cross_stage_scope_conflict["retrieval_receipt_chain"][
+            "receipts"
+        ][1]["receipt"]
+        rescue_receipt["candidate_ids"] = [initial["chunk_id"]]
+        rescue_payload = {
+            key: value for key, value in rescue_receipt.items() if key != "receipt_hash"
+        }
+        rescue_receipt["receipt_hash"] = _receipt_hash(rescue_payload)
+
+        wrong_contract = copy.deepcopy(valid_meta)
+        rescue_receipt = wrong_contract["retrieval_receipt_chain"]["receipts"][1][
+            "receipt"
+        ]
+        rescue_receipt["contract_version"] = "document_retrieval_receipt/v0"
+        rescue_payload = {
+            key: value for key, value in rescue_receipt.items() if key != "receipt_hash"
+        }
+        rescue_receipt["receipt_hash"] = _receipt_hash(rescue_payload)
+
+        tampered_hash = copy.deepcopy(valid_meta)
+        tampered_hash["retrieval_receipt_chain"]["receipts"][1]["receipt"][
+            "receipt_hash"
+        ] = "sha256:tampered"
+
+        unknown_stage = copy.deepcopy(valid_meta)
+        unknown_stage["retrieval_receipt_chain"]["receipts"].append(
+            copy.deepcopy(
+                unknown_stage["retrieval_receipt_chain"]["receipts"][1]
+            )
+        )
+        unknown_stage["retrieval_receipt_chain"]["receipts"][2][
+            "retrieval_stage"
+        ] = "third_stage"
+
+        for name, retrieval_meta in {
+            "candidate_scope_count_mismatch": candidate_count_mismatch,
+            "within_stage_scope_conflict": within_stage_scope_conflict,
+            "cross_stage_scope_conflict": cross_stage_scope_conflict,
+            "wrong_contract": wrong_contract,
+            "tampered_receipt_hash": tampered_hash,
+            "unknown_third_stage": unknown_stage,
+        }.items():
+            with self.subTest(case=name):
+                with self.assertRaises(RetrievalProvenanceError):
+                    resolve_authoritative_retrieval_provenance(
+                        retrieval_meta,
+                        selected_candidates=selected,
+                    )
+
+    def test_rescue_unknown_receipt_candidate_keeps_initial_none_decision(self) -> None:
+        initial = _rescue_candidate("initial", "initial-chunk", "药物初始材料。")
+        rescued = _rescue_candidate("rescued", "rescue-chunk", "药物有明确剂量。")
+
+        result = self._run_receipt_rescue(
+            initial_candidates=[initial],
+            rescue_candidates=[rescued],
+            rescue_selected=[rescued],
+            rescue_meta=_retrieval_meta(
+                [rescued],
+                query="药物 剂量",
+                candidate_ids=["unknown-chunk"],
+            ),
+        )
+
+        self.assertEqual(result["answerability"], "none")
+        self.assertEqual(result["answer_text"], "")
+        self.assertEqual(
+            result["retrieval_meta"]["target_rescue_skip_reason"],
+            "target_rescue_not_adopted_receipt_unavailable",
+        )
+
+    def test_conflicting_duplicate_receipt_candidate_identity_fails_closed(self) -> None:
+        initial = _rescue_candidate(
+            "initial",
+            "shared-chunk",
+            "药物初始材料。",
+            scope=_exact_scope("initial-scope"),
+        )
+        rescued = _rescue_candidate(
+            "rescued",
+            "shared-chunk",
+            "药物有明确剂量。",
+            scope=_exact_scope("rescue-scope"),
+        )
+
+        result = self._run_receipt_rescue(
+            initial_candidates=[initial],
+            rescue_candidates=[rescued],
+            rescue_selected=[rescued],
+        )
+
+        self.assertEqual(result["answerability"], "none")
+        self.assertEqual(
+            result["retrieval_meta"]["target_rescue_skip_reason"],
+            "target_rescue_not_adopted_receipt_unavailable",
+        )
+        self.assertNotIn("retrieval_receipt_chain", result["retrieval_meta"])
+
+    def test_tampered_rescue_receipt_hash_fails_closed(self) -> None:
+        initial = _rescue_candidate("initial", "initial-chunk", "药物初始材料。")
+        rescued = _rescue_candidate("rescued", "rescue-chunk", "药物有明确剂量。")
+        rescue_meta = _retrieval_meta([rescued], query="药物 剂量")
+        rescue_meta["retrieval_receipt"]["receipt_hash"] = "sha256:tampered"
+
+        result = self._run_receipt_rescue(
+            initial_candidates=[initial],
+            rescue_candidates=[rescued],
+            rescue_selected=[rescued],
+            rescue_meta=rescue_meta,
+        )
+
+        self.assertEqual(result["answerability"], "none")
+        self.assertEqual(
+            result["retrieval_meta"]["target_rescue_skip_reason"],
+            "target_rescue_not_adopted_receipt_unavailable",
+        )
+
+    def test_rescue_receipt_for_different_query_fails_closed(self) -> None:
+        initial = _rescue_candidate("initial", "initial-chunk", "药物初始材料。")
+        rescued = _rescue_candidate("rescued", "rescue-chunk", "药物有明确剂量。")
+
+        result = self._run_receipt_rescue(
+            initial_candidates=[initial],
+            rescue_candidates=[rescued],
+            rescue_selected=[rescued],
+            rescue_meta=_retrieval_meta(
+                [rescued],
+                query="另一条并未执行的检索",
+            ),
+        )
+
+        self.assertEqual(result["answerability"], "none")
+        self.assertEqual(
+            result["retrieval_meta"]["target_rescue_skip_reason"],
+            "target_rescue_not_adopted_receipt_unavailable",
+        )
 
     def test_full_answerability_window_skips_target_rescue(self) -> None:
         candidates = [
@@ -1057,7 +1866,10 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
 
         self.assertEqual(retrieval_calls, 1)
         self.assertEqual(answer_calls, 1)
+        self.assertFalse(result["retrieval_meta"]["target_rescue_attempted"])
         self.assertFalse(result["retrieval_meta"]["target_rescue_applied"])
+        self.assertFalse(result["routing_trace"]["target_rescue_attempted"])
+        self.assertFalse(result["routing_trace"]["target_rescue_applied"])
         self.assertEqual(result["retrieval_meta"]["target_rescue_skip_reason"], "window_full")
         self.assertEqual(result["retrieval_meta"]["retrieved_candidate_count"], 8)
         self.assertEqual(result["retrieval_meta"]["visible_candidate_count"], 8)

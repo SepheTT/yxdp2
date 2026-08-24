@@ -19,6 +19,7 @@ from app.retrieval.query_priority_terms import prioritize_candidates
 from app.services.document_distillation_skill_projection_service import projection_asset_id
 from app.services.document_retrieval_gateway import (
     AuthorizationContext,
+    RETRIEVAL_RECEIPT_VERSION,
     RequestedScope,
     RetrievedContextBundle,
     search as search_documents,
@@ -100,6 +101,204 @@ class DocumentRagGenerationError(RuntimeError):
     """The answer model failed; this is not evidence that the document missed."""
 
 
+class RetrievalProvenanceError(RuntimeError):
+    """Final Document RAG provenance is missing or self-contradictory."""
+
+
+def resolve_authoritative_retrieval_provenance(
+    retrieval_meta: dict[str, Any] | None,
+    *,
+    selected_candidates: list[dict[str, Any]] | None = None,
+) -> dict[str, Any] | None:
+    """Return the one authoritative provenance object for a final RAG answer.
+
+    A missing mode preserves the historical single-receipt interpretation.  An
+    explicit chain mode is fail-closed: callers must never silently fall back to
+    the initial receipt when the chain that covers final selected evidence is
+    missing or contradictory.
+    """
+
+    if not isinstance(retrieval_meta, dict):
+        return None
+    mode = str(retrieval_meta.get("retrieval_provenance_mode") or "").strip()
+    if mode in {"", "single_receipt"}:
+        if (
+            "retrieval_receipt_chain" in retrieval_meta
+            or "retrieval_receipt_role" in retrieval_meta
+        ):
+            raise RetrievalProvenanceError("single_retrieval_provenance_conflict")
+        receipt = retrieval_meta.get("retrieval_receipt")
+        if isinstance(receipt, dict):
+            return receipt
+        if mode == "single_receipt":
+            raise RetrievalProvenanceError("single_retrieval_receipt_missing")
+        return None
+    if mode != "receipt_chain":
+        raise RetrievalProvenanceError("retrieval_provenance_mode_unknown")
+    if selected_candidates is None or selected_candidates == []:
+        raise RetrievalProvenanceError(
+            "retrieval_provenance_selected_candidates_missing"
+        )
+    if not isinstance(selected_candidates, list):
+        raise RetrievalProvenanceError("retrieval_provenance_coverage_invalid")
+    if str(retrieval_meta.get("retrieval_receipt_role") or "") != "initial_stage":
+        raise RetrievalProvenanceError("retrieval_receipt_role_invalid")
+
+    initial_receipt = retrieval_meta.get("retrieval_receipt")
+    chain = retrieval_meta.get("retrieval_receipt_chain")
+    if not isinstance(initial_receipt, dict) or not isinstance(chain, dict):
+        raise RetrievalProvenanceError("retrieval_receipt_chain_missing")
+    if str(chain.get("mode") or "") != "receipt_chain":
+        raise RetrievalProvenanceError("retrieval_receipt_chain_mode_invalid")
+    coverage = chain.get("selected_candidate_coverage")
+    receipts = chain.get("receipts")
+    if not isinstance(coverage, list) or not isinstance(receipts, list):
+        raise RetrievalProvenanceError("retrieval_receipt_chain_shape_invalid")
+    if not coverage:
+        raise RetrievalProvenanceError("retrieval_provenance_coverage_invalid")
+
+    receipts_by_stage: dict[str, dict[str, Any]] = {}
+    for entry in receipts:
+        if not isinstance(entry, dict) or not isinstance(entry.get("receipt"), dict):
+            raise RetrievalProvenanceError("retrieval_receipt_chain_entry_invalid")
+        stage = str(entry.get("retrieval_stage") or "").strip()
+        if not stage or stage in receipts_by_stage:
+            raise RetrievalProvenanceError("retrieval_receipt_chain_stage_invalid")
+        receipts_by_stage[stage] = entry["receipt"]
+    if set(receipts_by_stage) != {"initial", "target_rescue"}:
+        raise RetrievalProvenanceError("retrieval_receipt_chain_stage_missing")
+    if receipts_by_stage["initial"] != initial_receipt:
+        raise RetrievalProvenanceError("initial_retrieval_receipt_conflict")
+    chain_scope_hash = str(chain.get("authorization_scope_hash") or "").strip()
+    if not chain_scope_hash:
+        raise RetrievalProvenanceError("retrieval_receipt_chain_scope_missing")
+    receipt_indexes: dict[str, dict[str, str]] = {}
+    receipt_hashes: dict[str, str] = {}
+    combined_receipt_scopes: dict[str, str] = {}
+    for stage, receipt in receipts_by_stage.items():
+        if (
+            str(receipt.get("authorization_scope_hash") or "").strip()
+            != chain_scope_hash
+        ):
+            raise RetrievalProvenanceError("retrieval_receipt_chain_scope_conflict")
+        if str(receipt.get("contract_version") or "") != RETRIEVAL_RECEIPT_VERSION:
+            raise RetrievalProvenanceError("retrieval_provenance_coverage_invalid")
+        receipt_hash = str(receipt.get("receipt_hash") or "").strip()
+        receipt_payload = {
+            key: value for key, value in receipt.items() if key != "receipt_hash"
+        }
+        if not receipt_hash or _stable_payload_hash(receipt_payload) != receipt_hash:
+            raise RetrievalProvenanceError("retrieval_provenance_coverage_invalid")
+        candidate_ids = receipt.get("candidate_ids")
+        candidate_scope_hashes = receipt.get("candidate_scope_hashes")
+        if (
+            not isinstance(candidate_ids, list)
+            or not isinstance(candidate_scope_hashes, list)
+            or len(candidate_ids) != len(candidate_scope_hashes)
+        ):
+            raise RetrievalProvenanceError("retrieval_provenance_coverage_invalid")
+        stage_index: dict[str, str] = {}
+        for raw_candidate_id, raw_scope_hash in zip(
+            candidate_ids,
+            candidate_scope_hashes,
+        ):
+            retrieval_candidate_id = str(raw_candidate_id or "").strip()
+            candidate_scope_hash = str(raw_scope_hash or "").strip()
+            if not retrieval_candidate_id or not candidate_scope_hash:
+                raise RetrievalProvenanceError(
+                    "retrieval_provenance_coverage_invalid"
+                )
+            existing_stage_scope = stage_index.get(retrieval_candidate_id)
+            if (
+                existing_stage_scope is not None
+                and existing_stage_scope != candidate_scope_hash
+            ):
+                raise RetrievalProvenanceError(
+                    "retrieval_provenance_coverage_invalid"
+                )
+            existing_chain_scope = combined_receipt_scopes.get(
+                retrieval_candidate_id
+            )
+            if (
+                existing_chain_scope is not None
+                and existing_chain_scope != candidate_scope_hash
+            ):
+                raise RetrievalProvenanceError(
+                    "retrieval_provenance_coverage_invalid"
+                )
+            stage_index.setdefault(retrieval_candidate_id, candidate_scope_hash)
+            combined_receipt_scopes.setdefault(
+                retrieval_candidate_id,
+                candidate_scope_hash,
+            )
+        receipt_indexes[stage] = stage_index
+        receipt_hashes[stage] = receipt_hash
+
+    expected_candidates: dict[str, dict[str, str]] = {}
+    for candidate in selected_candidates:
+        if not isinstance(candidate, dict):
+            raise RetrievalProvenanceError("retrieval_provenance_coverage_invalid")
+        candidate_id = str(candidate.get("candidate_id") or "").strip()
+        retrieval_candidate_id = str(candidate.get("chunk_id") or "").strip()
+        exact_evidence_scope = candidate.get("exact_evidence_scope")
+        if (
+            not candidate_id
+            or candidate_id in expected_candidates
+            or not retrieval_candidate_id
+            or not isinstance(exact_evidence_scope, dict)
+            or not exact_evidence_scope
+        ):
+            raise RetrievalProvenanceError("retrieval_provenance_coverage_invalid")
+        expected_candidates[candidate_id] = {
+            "retrieval_candidate_id": retrieval_candidate_id,
+            "candidate_scope_hash": _stable_payload_hash(exact_evidence_scope),
+        }
+
+    coverage_by_candidate_id: dict[str, dict[str, str]] = {}
+    required_coverage_fields = (
+        "candidate_id",
+        "retrieval_candidate_id",
+        "candidate_scope_hash",
+        "receipt_hash",
+        "retrieval_stage",
+    )
+    for entry in coverage:
+        if not isinstance(entry, dict):
+            raise RetrievalProvenanceError("retrieval_provenance_coverage_invalid")
+        normalized = {
+            field: str(entry.get(field) or "").strip()
+            for field in required_coverage_fields
+        }
+        if not all(normalized.values()):
+            raise RetrievalProvenanceError("retrieval_provenance_coverage_invalid")
+        candidate_id = normalized["candidate_id"]
+        stage = normalized["retrieval_stage"]
+        retrieval_candidate_id = normalized["retrieval_candidate_id"]
+        candidate_scope_hash = normalized["candidate_scope_hash"]
+        if candidate_id in coverage_by_candidate_id:
+            raise RetrievalProvenanceError("retrieval_provenance_coverage_invalid")
+        if stage not in {"initial", "target_rescue"}:
+            raise RetrievalProvenanceError("retrieval_provenance_coverage_invalid")
+        if normalized["receipt_hash"] != receipt_hashes[stage]:
+            raise RetrievalProvenanceError("retrieval_provenance_coverage_invalid")
+        if receipt_indexes[stage].get(retrieval_candidate_id) != candidate_scope_hash:
+            raise RetrievalProvenanceError("retrieval_provenance_coverage_invalid")
+        coverage_by_candidate_id[candidate_id] = normalized
+
+    if set(coverage_by_candidate_id) != set(expected_candidates):
+        raise RetrievalProvenanceError("retrieval_provenance_coverage_invalid")
+    for candidate_id, expected in expected_candidates.items():
+        covered = coverage_by_candidate_id[candidate_id]
+        if (
+            covered["retrieval_candidate_id"]
+            != expected["retrieval_candidate_id"]
+            or covered["candidate_scope_hash"]
+            != expected["candidate_scope_hash"]
+        ):
+            raise RetrievalProvenanceError("retrieval_provenance_coverage_invalid")
+    return chain
+
+
 def _normalized_section_path(value: Any) -> list[str]:
     parsed = value
     if isinstance(parsed, str):
@@ -137,6 +336,170 @@ def _candidate_id(prefix: str, value: Any) -> str:
     )
     digest = hashlib.sha256(f"{prefix}:{identity}".encode("utf-8")).hexdigest()[:32]
     return f"rag_{prefix}_{digest}"
+
+
+def _stable_payload_hash(payload: Any) -> str:
+    encoded = json.dumps(
+        payload,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return "sha256:" + hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+def _validated_receipt_candidate_index(
+    retrieval_meta: dict[str, Any],
+    *,
+    stage: str,
+    expected_query: str,
+) -> tuple[dict[str, dict[str, str]], dict[str, Any]] | None:
+    """Validate one real gateway receipt without changing its v1 contract."""
+
+    receipt = retrieval_meta.get("retrieval_receipt")
+    if not isinstance(receipt, dict):
+        return None
+    if str(receipt.get("contract_version") or "") != RETRIEVAL_RECEIPT_VERSION:
+        return None
+    receipt_scope_hash = str(receipt.get("authorization_scope_hash") or "").strip()
+    meta_scope_hash = str(retrieval_meta.get("authorization_scope_hash") or "").strip()
+    query_hash = str(receipt.get("query_hash") or "").strip()
+    receipt_hash = str(receipt.get("receipt_hash") or "").strip()
+    if (
+        not receipt_scope_hash
+        or not meta_scope_hash
+        or receipt_scope_hash != meta_scope_hash
+        or query_hash != _stable_payload_hash(expected_query)
+        or not receipt_hash
+    ):
+        return None
+    receipt_payload = {
+        key: value for key, value in receipt.items() if key != "receipt_hash"
+    }
+    if _stable_payload_hash(receipt_payload) != receipt_hash:
+        return None
+    candidate_ids = receipt.get("candidate_ids")
+    candidate_scope_hashes = receipt.get("candidate_scope_hashes")
+    if not isinstance(candidate_ids, list) or not isinstance(candidate_scope_hashes, list):
+        return None
+    if len(candidate_ids) != len(candidate_scope_hashes):
+        return None
+    index: dict[str, dict[str, str]] = {}
+    for candidate_id, candidate_scope_hash in zip(
+        candidate_ids,
+        candidate_scope_hashes,
+    ):
+        retrieval_candidate_id = str(candidate_id or "").strip()
+        scope_hash = str(candidate_scope_hash or "").strip()
+        if not retrieval_candidate_id or not scope_hash:
+            return None
+        existing = index.get(retrieval_candidate_id)
+        if existing is not None and existing["candidate_scope_hash"] != scope_hash:
+            return None
+        index.setdefault(
+            retrieval_candidate_id,
+            {
+                "retrieval_stage": stage,
+                "receipt_hash": receipt_hash,
+                "candidate_scope_hash": scope_hash,
+            },
+        )
+    return index, dict(receipt)
+
+
+def _build_target_rescue_receipt_chain(
+    *,
+    initial_retrieval_meta: dict[str, Any],
+    rescue_retrieval_meta: dict[str, Any],
+    selected_candidate_ids: list[str],
+    combined_candidates: list[dict[str, Any]],
+    initial_query: str,
+    rescue_query: str,
+) -> dict[str, Any] | None:
+    """Bind every selected model candidate to an unchanged real receipt."""
+
+    initial_validated = _validated_receipt_candidate_index(
+        initial_retrieval_meta,
+        stage="initial",
+        expected_query=initial_query,
+    )
+    rescue_validated = _validated_receipt_candidate_index(
+        rescue_retrieval_meta,
+        stage="target_rescue",
+        expected_query=rescue_query,
+    )
+    if initial_validated is None or rescue_validated is None:
+        return None
+    initial_index, initial_receipt = initial_validated
+    rescue_index, rescue_receipt = rescue_validated
+    initial_scope_hash = str(initial_receipt.get("authorization_scope_hash") or "")
+    rescue_scope_hash = str(rescue_receipt.get("authorization_scope_hash") or "")
+    if initial_scope_hash != rescue_scope_hash:
+        return None
+
+    receipt_index = dict(initial_index)
+    for retrieval_candidate_id, rescue_identity in rescue_index.items():
+        existing = receipt_index.get(retrieval_candidate_id)
+        if (
+            existing is not None
+            and existing["candidate_scope_hash"]
+            != rescue_identity["candidate_scope_hash"]
+        ):
+            return None
+        receipt_index.setdefault(retrieval_candidate_id, rescue_identity)
+
+    candidates_by_id: dict[str, dict[str, Any]] = {}
+    for candidate in combined_candidates:
+        candidate_id = str(candidate.get("candidate_id") or "").strip()
+        if not candidate_id:
+            continue
+        existing = candidates_by_id.get(candidate_id)
+        if existing is not None and existing != candidate:
+            return None
+        candidates_by_id[candidate_id] = candidate
+
+    coverage: list[dict[str, str]] = []
+    seen_selected: set[str] = set()
+    for selected_candidate_id in selected_candidate_ids:
+        candidate_id = str(selected_candidate_id or "").strip()
+        if not candidate_id or candidate_id in seen_selected:
+            return None
+        seen_selected.add(candidate_id)
+        candidate = candidates_by_id.get(candidate_id)
+        if candidate is None:
+            return None
+        retrieval_candidate_id = str(candidate.get("chunk_id") or "").strip()
+        exact_evidence_scope = candidate.get("exact_evidence_scope")
+        if not retrieval_candidate_id or not isinstance(exact_evidence_scope, dict):
+            return None
+        receipt_identity = receipt_index.get(retrieval_candidate_id)
+        candidate_scope_hash = _stable_payload_hash(exact_evidence_scope)
+        if (
+            receipt_identity is None
+            or receipt_identity["candidate_scope_hash"] != candidate_scope_hash
+        ):
+            return None
+        coverage.append(
+            {
+                "candidate_id": candidate_id,
+                "retrieval_candidate_id": retrieval_candidate_id,
+                "candidate_scope_hash": candidate_scope_hash,
+                "receipt_hash": receipt_identity["receipt_hash"],
+                "retrieval_stage": receipt_identity["retrieval_stage"],
+            }
+        )
+
+    if len(coverage) != len(selected_candidate_ids):
+        return None
+    return {
+        "mode": "receipt_chain",
+        "authorization_scope_hash": initial_scope_hash,
+        "receipts": [
+            {"retrieval_stage": "initial", "receipt": initial_receipt},
+            {"retrieval_stage": "target_rescue", "receipt": rescue_receipt},
+        ],
+        "selected_candidate_coverage": coverage,
+    }
 
 
 def _normalize_hit(hit: dict[str, Any], *, tier: EvidenceTier) -> dict[str, Any]:
@@ -1053,6 +1416,7 @@ def run_dual_layer_rag(
     winning_candidates = candidates
     winning_retrieval_meta = retrieval_meta
     winning_model_meta = model_meta
+    target_rescue_attempted = False
     target_rescue_applied = False
     target_rescue_added_count = 0
     rescue_skip_reason = ""
@@ -1071,6 +1435,7 @@ def run_dual_layer_rag(
     if rescue_eligible and initial_visible_count >= ANSWERABILITY_PRIMARY_CANDIDATE_LIMIT:
         rescue_skip_reason = "window_full"
     elif rescue_eligible:
+        target_rescue_attempted = True
         try:
             rescue_candidates, rescue_retrieval_meta = retrieve_dual_layer_candidates(
                 conn,
@@ -1106,7 +1471,6 @@ def run_dual_layer_rag(
                 retry_call_fn=None,
                 allow_retry=False,
             )
-            target_rescue_applied = True
             initial_score = (
                 len(decision.get("resolved_claims") or []),
                 {"direct": 2, "partial": 1, "none": 0}.get(
@@ -1120,9 +1484,33 @@ def run_dual_layer_rag(
                 ),
             )
             if rescue_score > initial_score:
-                decision = rescue_decision
-                winning_candidates = combined_candidates
-                winning_model_meta = rescue_model_meta
+                receipt_chain = _build_target_rescue_receipt_chain(
+                    initial_retrieval_meta=retrieval_meta,
+                    rescue_retrieval_meta=rescue_retrieval_meta,
+                    selected_candidate_ids=list(
+                        rescue_decision.get("selected_candidate_ids") or []
+                    ),
+                    combined_candidates=combined_candidates,
+                    initial_query=initial_query,
+                    rescue_query=rescue_query,
+                )
+                if receipt_chain is None:
+                    rescue_skip_reason = (
+                        "target_rescue_not_adopted_receipt_unavailable"
+                    )
+                else:
+                    decision = rescue_decision
+                    winning_candidates = combined_candidates
+                    winning_model_meta = rescue_model_meta
+                    winning_retrieval_meta = {
+                        **retrieval_meta,
+                        "retrieval_provenance_mode": "receipt_chain",
+                        "retrieval_receipt_role": "initial_stage",
+                        "retrieval_receipt_chain": receipt_chain,
+                    }
+                    target_rescue_applied = True
+            else:
+                rescue_skip_reason = "target_rescue_not_better"
             retrieval_meta = {
                 **retrieval_meta,
                 "initial_candidate_ids": [
@@ -1192,6 +1580,7 @@ def run_dual_layer_rag(
                 for key, value in retrieval_meta.items()
                 if key in {"initial_candidate_ids", "rescue_candidate_ids"}
             },
+            "target_rescue_attempted": target_rescue_attempted,
             "target_rescue_applied": target_rescue_applied,
             "target_rescue_added_count": target_rescue_added_count,
             "target_rescue_skip_reason": rescue_skip_reason or None,
@@ -1222,7 +1611,8 @@ def run_dual_layer_rag(
             "support_reason_codes": list(
                 decision.get("support_rejection_codes") or []
             )[:8],
-            "target_rescue_attempted": target_rescue_applied,
+            "target_rescue_attempted": target_rescue_attempted,
+            "target_rescue_applied": target_rescue_applied,
             "target_rescue_added_count": target_rescue_added_count,
             "target_rescue_skip_reason": rescue_skip_reason or None,
         },
