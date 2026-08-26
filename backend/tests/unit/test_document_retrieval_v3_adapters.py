@@ -143,6 +143,37 @@ class DocumentRetrievalV3AdapterTests(unittest.TestCase):
         self.assertIn("projection_write_token = %s", superseded_conn.cursor_value.sql)
         self.assertIn("projection_id = %s", superseded_conn.cursor_value.sql)
 
+    def test_pg_scope_inventory_is_exact_and_grouped_without_evidence_text(self):
+        rows = [
+            {
+                "doc_id": "doc-1",
+                "retrieval_tier": "canonical",
+                "lifecycle_status": "active",
+                "is_searchable": True,
+                "row_count": 3,
+            }
+        ]
+        conn = _Connection(rows)
+        with (
+            patch.object(pg_fts, "pg_available", return_value=True),
+            patch.object(pg_fts, "ensure_pg_schema", return_value=True),
+        ):
+            result = pg_fts.summarize_retrieval_chunk_scope_by_run(
+                "run-1",
+                projection_id="projection-1",
+                projection_write_token="write-1",
+                source_scope="kb",
+                conn=conn,
+            )
+
+        self.assertEqual(result, rows)
+        self.assertIn("GROUP BY doc_id, retrieval_tier", conn.cursor_value.sql)
+        self.assertNotIn("chunk_text", conn.cursor_value.sql)
+        self.assertEqual(
+            conn.cursor_value.params,
+            ("run-1", "kb", "projection-1", "write-1"),
+        )
+
     def test_qdrant_search_filters_exact_projection_and_preserves_child_identity(self):
         settings = SimpleNamespace(
             vector_backend="qdrant",

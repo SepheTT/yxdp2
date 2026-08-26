@@ -114,6 +114,34 @@ def _identity_row(chunk: dict, *, local: bool = False, source_ref=None) -> dict:
     }
 
 
+def _active_pg_scope(
+    canonical_count: int,
+    *,
+    doc_id: str = "doc-1",
+    legacy_extension_count: int = 0,
+) -> list[dict]:
+    rows = [
+        {
+            "doc_id": doc_id,
+            "retrieval_tier": "canonical",
+            "lifecycle_status": "active",
+            "is_searchable": True,
+            "row_count": canonical_count,
+        }
+    ]
+    if legacy_extension_count:
+        rows.append(
+            {
+                "doc_id": doc_id,
+                "retrieval_tier": "semantic_search_unit",
+                "lifecycle_status": "active",
+                "is_searchable": True,
+                "row_count": legacy_extension_count,
+            }
+        )
+    return rows
+
+
 class CanonicalV3StagingTests(unittest.TestCase):
     def test_chained_structure_repair_keeps_the_root_parse_fact_identity(self):
         root_identity = "sha256:root-parse-fact"
@@ -621,6 +649,9 @@ class CanonicalV3ActivationTests(unittest.TestCase):
             "_verify_three_way_v3",
             return_value={"projection_id": "drp-1", "chunk_count": expected_count},
         ), patch(
+            "app.retrieval.pg_fts.summarize_retrieval_chunk_scope_by_run",
+            return_value=_active_pg_scope(3),
+        ), patch(
             "app.retrieval.pg_fts.set_retrieval_chunks_searchable_by_run",
             side_effect=[3, expected_count],
         ) as transition, patch(
@@ -717,6 +748,9 @@ class CanonicalV3ActivationTests(unittest.TestCase):
             "_verify_three_way_v3",
             return_value={"projection_id": "drp-1", "chunk_count": expected_count},
         ), patch(
+            "app.retrieval.pg_fts.summarize_retrieval_chunk_scope_by_run",
+            return_value=_active_pg_scope(3),
+        ), patch(
             "app.retrieval.pg_fts.set_retrieval_chunks_searchable_by_run",
             return_value=2,
         ) as transition:
@@ -767,6 +801,9 @@ class CanonicalV3ActivationTests(unittest.TestCase):
 
         conn = MagicMock()
         with patch.object(canonical, "fetch_one", side_effect=fetch), patch(
+            "app.retrieval.pg_fts.summarize_retrieval_chunk_scope_by_run",
+            return_value=_active_pg_scope(3),
+        ), patch(
             "app.retrieval.pg_fts.set_retrieval_chunks_searchable_by_run",
             return_value=3,
         ):
@@ -780,6 +817,116 @@ class CanonicalV3ActivationTests(unittest.TestCase):
 
         self.assertEqual(caught.exception.code, "projection_scope_mismatch")
         conn.commit.assert_not_called()
+
+    def test_old_projection_legacy_extension_rows_are_safely_superseded(self):
+        old = {
+            "projection_id": "drp-old",
+            "source_document_id": "doc-1",
+            "parse_run_id": "prun-old",
+            "write_token": "pwt-old",
+            "chunk_count": 3,
+            "status": "active",
+        }
+
+        def fetch(_conn, sql, _params=()):
+            flat = " ".join(sql.split())
+            if flat.startswith("SELECT projection_id, source_document_id"):
+                return old
+            if flat.startswith("UPDATE document_retrieval_projections") and "RETURNING" in flat:
+                return {
+                    "projection_id": "drp-old",
+                    "parse_run_id": "prun-old",
+                    "write_token": "pwt-old",
+                    "status": "superseded",
+                }
+            return None
+
+        with patch.object(canonical, "fetch_one", side_effect=fetch), patch(
+            "app.retrieval.pg_fts.summarize_retrieval_chunk_scope_by_run",
+            return_value=_active_pg_scope(3, legacy_extension_count=2),
+        ) as inventory, patch(
+            "app.retrieval.pg_fts.set_retrieval_chunks_searchable_by_run",
+            return_value=5,
+        ) as transition:
+            updated = canonical._supersede_active_projection(
+                MagicMock(),
+                doc_id="doc-1",
+                parse_run_id="prun-old",
+                projection_id="drp-old",
+            )
+
+        self.assertEqual(updated, 5)
+        inventory.assert_called_once_with(
+            "prun-old",
+            projection_id="drp-old",
+            projection_write_token="pwt-old",
+            source_scope="kb",
+            conn=unittest.mock.ANY,
+        )
+        self.assertEqual(transition.call_args.kwargs["lifecycle_status"], "superseded")
+
+    def test_old_projection_unknown_extension_tier_fails_before_transition(self):
+        old = {
+            "projection_id": "drp-old",
+            "source_document_id": "doc-1",
+            "parse_run_id": "prun-old",
+            "write_token": "pwt-old",
+            "chunk_count": 3,
+            "status": "active",
+        }
+        invalid_scope = _active_pg_scope(3)
+        invalid_scope.append(
+            {
+                "doc_id": "doc-1",
+                "retrieval_tier": "unknown_extension",
+                "lifecycle_status": "active",
+                "is_searchable": True,
+                "row_count": 2,
+            }
+        )
+        with patch.object(canonical, "fetch_one", return_value=old), patch(
+            "app.retrieval.pg_fts.summarize_retrieval_chunk_scope_by_run",
+            return_value=invalid_scope,
+        ), patch(
+            "app.retrieval.pg_fts.set_retrieval_chunks_searchable_by_run"
+        ) as transition:
+            with self.assertRaises(canonical.CanonicalIngestError) as caught:
+                canonical._supersede_active_projection(
+                    MagicMock(),
+                    doc_id="doc-1",
+                    parse_run_id="prun-old",
+                    projection_id="drp-old",
+                )
+
+        self.assertEqual(caught.exception.code, "projection_scope_mismatch")
+        transition.assert_not_called()
+
+    def test_old_projection_canonical_inventory_mismatch_fails_before_transition(self):
+        old = {
+            "projection_id": "drp-old",
+            "source_document_id": "doc-1",
+            "parse_run_id": "prun-old",
+            "write_token": "pwt-old",
+            "chunk_count": 3,
+            "status": "active",
+        }
+        with patch.object(canonical, "fetch_one", return_value=old), patch(
+            "app.retrieval.pg_fts.summarize_retrieval_chunk_scope_by_run",
+            return_value=_active_pg_scope(2, legacy_extension_count=2),
+        ), patch(
+            "app.retrieval.pg_fts.set_retrieval_chunks_searchable_by_run"
+        ) as transition:
+            with self.assertRaises(canonical.CanonicalIngestError) as caught:
+                canonical._supersede_active_projection(
+                    MagicMock(),
+                    doc_id="doc-1",
+                    parse_run_id="prun-old",
+                    projection_id="drp-old",
+                )
+
+        self.assertEqual(caught.exception.code, "projection_scope_mismatch")
+        self.assertIn("active_projection_canonical_rows:2/3", caught.exception.detail)
+        transition.assert_not_called()
 
     def test_pair_rollback_supersedes_current_pg_before_reactivating_target(self):
         projection = _projection()
@@ -841,6 +988,9 @@ class CanonicalV3ActivationTests(unittest.TestCase):
             canonical,
             "_verify_three_way_v3",
             return_value={"projection_id": "drp-1", "chunk_count": expected_count},
+        ), patch(
+            "app.retrieval.pg_fts.summarize_retrieval_chunk_scope_by_run",
+            return_value=_active_pg_scope(4),
         ), patch(
             "app.retrieval.pg_fts.set_retrieval_chunks_searchable_by_run",
             side_effect=[4, expected_count],
