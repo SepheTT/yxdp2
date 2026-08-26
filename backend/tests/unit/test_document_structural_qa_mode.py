@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import copy
-import hashlib
+import json
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -9,9 +9,17 @@ from unittest.mock import patch
 from app.services.document_grounded_chat_service import (
     V2_ANSWER_MAX_BYTES,
     _attach_structural_shadow_audit,
-    _structural_disposition,
+    _validate_structural_answer_for_admission,
     _v2_answer_byte_size,
     build_document_grounded_answer,
+    build_multi_document_grounded_answer,
+)
+from app.services.document_structure_contract import CELL_SOURCE_VALUE, TABLE_MATRIX_SAFE
+from app.services.document_structural_qa_adapter import (
+    _flow_root_source,
+    _flow_source,
+    _receipt_record,
+    _table_source,
 )
 from app.services.document_structural_receipt_service import (
     issue_structural_lookup_receipt,
@@ -27,56 +35,102 @@ from backend.tests.unit.test_document_grounded_chat_service import (
 )
 
 
-def _scope() -> dict[str, str]:
-    return {
-        "source_document_id": "doc-1",
-        "parse_run_id": "parse-1",
-        "document_ir_hash": "sha256:ir",
-        "structure_annotation_id": "annotation-1",
-        "annotation_hash": "sha256:annotation",
-        "projection_id": "projection-1",
-    }
-
-
-def _record(
-    unit_id: str,
-    evidence: str,
+def _scope(
     *,
-    unit_kind: str,
-    binding: dict[str, str],
-) -> dict[str, object]:
-    evidence_hash = "sha256:" + hashlib.sha256(evidence.encode("utf-8")).hexdigest()
+    doc_id: str = "doc-1",
+    parse_run_id: str = "parse-1",
+    suffix: str = "1",
+) -> dict[str, str]:
     return {
-        **_scope(),
-        "unit_id": unit_id,
-        "source_key": unit_id,
-        "unit_kind": unit_kind,
-        "evidence_text": evidence,
-        "quote_text": evidence,
-        "matched_excerpt": evidence,
-        "evidence_text_hash": evidence_hash,
-        "raw_text_hash": evidence_hash,
-        "structural_binding": binding,
+        "source_document_id": doc_id,
+        "parse_run_id": parse_run_id,
+        "document_ir_hash": f"sha256:ir-{suffix}",
+        "structure_annotation_id": f"annotation-{suffix}",
+        "annotation_hash": f"sha256:annotation-{suffix}",
+        "projection_id": f"projection-{suffix}",
     }
 
 
-def _table_lookup(row: str, column: str, *, unit_id: str = "table-unit") -> dict[str, object]:
-    evidence = f"表题：测试表\n行：{row}\n列：{column}\n单元格：值"
-    record = _record(
-        unit_id,
-        evidence,
-        unit_kind="table_slot",
-        binding={
-            "source_kind": "table",
-            "caption": "测试表",
-            "row_label": row,
-            "column_label": column,
-        },
+def _active(ir: dict[str, object], scope: dict[str, str] | None = None) -> dict[str, object]:
+    return {
+        "document_ir": ir,
+        "structure_annotation": {},
+        "retrieval_projection": {"chunks": []},
+        "exact_document_scope": dict(scope or _scope()),
+    }
+
+
+def _table_artifact(
+    rows: list[str],
+    column: str,
+    *,
+    doc_id: str = "doc-1",
+    parse_run_id: str = "parse-1",
+    suffix: str = "1",
+) -> tuple[dict[str, object], dict[str, object]]:
+    slots: list[dict[str, object]] = [
+        {"slot_id": "axis", "origin_cell_id": "axis", "row_index": 1, "column_index": 1, "slot_kind": "origin", "cell_value_state": CELL_SOURCE_VALUE, "text": "对象"},
+        {"slot_id": "column", "origin_cell_id": "column", "row_index": 1, "column_index": 2, "slot_kind": "origin", "cell_value_state": CELL_SOURCE_VALUE, "text": column},
+    ]
+    for index, row in enumerate(rows, start=2):
+        slots.extend([
+            {"slot_id": f"row-{index}", "origin_cell_id": f"row-{index}", "row_index": index, "column_index": 1, "slot_kind": "origin", "cell_value_state": CELL_SOURCE_VALUE, "text": row},
+            {"slot_id": f"value-{index}", "origin_cell_id": f"value-{index}", "row_index": index, "column_index": 2, "slot_kind": "origin", "cell_value_state": CELL_SOURCE_VALUE, "text": "值" if len(rows) == 1 else "有"},
+        ])
+    table = {
+        "table_id": f"table-{suffix}",
+        "matrix_status": TABLE_MATRIX_SAFE,
+        "slot_map_hash": "sha256:slot-map",
+        "header_rows_json": [1],
+        "caption": ["测试表"],
+        "footnote": [],
+        "page_no": 1,
+        "slot_map": slots,
+    }
+    ir = {
+        "source_id": doc_id,
+        "parse_run_id": parse_run_id,
+        "ir_hash": f"sha256:ir-{suffix}",
+        "tables": [table],
+        "figures": [],
+        "figure_nodes": [],
+        "figure_edges": [],
+    }
+    return ir, table
+
+
+def _table_lookup(
+    row: str,
+    column: str,
+    *,
+    unit_id: str = "table-unit",
+    doc_id: str = "doc-1",
+    parse_run_id: str = "parse-1",
+    suffix: str = "1",
+) -> dict[str, object]:
+    del unit_id
+    scope = _scope(doc_id=doc_id, parse_run_id=parse_run_id, suffix=suffix)
+    ir, table = _table_artifact(
+        [row],
+        column,
+        doc_id=doc_id,
+        parse_run_id=parse_run_id,
+        suffix=suffix,
     )
+    source = _table_source(
+        ir=ir,
+        table=table,
+        row_label=row,
+        column_label=column,
+        slot=table["slot_map"][3],
+        claim_kind="table_value",
+    )
+    record = _receipt_record(source, scope)
+    unit_id = str(record["unit_id"])
     receipt = issue_structural_lookup_receipt(
         kind="table",
-        exact_document_scope=_scope(),
-        anchor_identity={"table_ids": ["table-1"], "figure_ids": []},
+        exact_document_scope=scope,
+        anchor_identity={"table_ids": [f"table-{suffix}"], "figure_ids": []},
         predicate={"operation": "exact_structural_lookup"},
         returned_unit_ids=[unit_id],
         unit_hashes={unit_id: str(record["evidence_text_hash"])},
@@ -92,24 +146,24 @@ def _table_lookup(row: str, column: str, *, unit_id: str = "table-unit") -> dict
         "raw_block_matches": [record],
         "structural_result": result,
         "structural_receipt": receipt,
+        "_test_active": _active(ir, scope),
     }
 
 
 def _table_exhaustive() -> dict[str, object]:
-    records = [
-        _record(
-            f"table-row-{index}",
-            f"表题：测试表\n行：项目{index}\n列：状态列\n单元格：有",
-            unit_kind="table_slot",
-            binding={
-                "source_kind": "table",
-                "caption": "测试表",
-                "row_label": f"项目{index}",
-                "column_label": "状态列",
-            },
+    rows = [f"项目{index}" for index in (1, 2, 3)]
+    ir, table = _table_artifact(rows, "状态列")
+    records = []
+    for index, row in enumerate(rows, start=2):
+        source = _table_source(
+            ir=ir,
+            table=table,
+            row_label=row,
+            column_label="状态列",
+            slot=table["slot_map"][2 + (index - 2) * 2 + 1],
+            claim_kind="table_comparison",
         )
-        for index in (1, 2, 3)
-    ]
+        records.append(_receipt_record(source, _scope()))
     ids = [str(item["unit_id"]) for item in records]
     receipt = issue_structural_receipt(
         kind="table",
@@ -132,28 +186,34 @@ def _table_exhaustive() -> dict[str, object]:
         "raw_block_matches": records,
         "structural_result": result,
         "structural_receipt": receipt,
+        "_test_active": _active(ir),
     }
 
 
 def _flow_root() -> dict[str, object]:
-    record = _record(
-        "flow-root",
-        "流程图起始步骤：步骤甲",
-        unit_kind="figure_root",
-        binding={
-            "source_kind": "flow",
-            "figure_caption": "测试流程",
-            "root_node": "步骤甲",
-            "edge_relation": "flow_root",
-        },
-    )
+    figure = {"figure_id": "figure-1", "graph_hash": "sha256:graph", "caption": ["测试流程"], "page_no": 1}
+    root = {"figure_id": "figure-1", "node_id": "root", "text": "步骤甲"}
+    target = {"figure_id": "figure-1", "node_id": "next", "text": "步骤乙"}
+    edge = {"figure_id": "figure-1", "edge_id": "edge-1", "from_node_id": "root", "to_node_id": "next", "condition_label": ""}
+    ir = {
+        "source_id": "doc-1",
+        "parse_run_id": "parse-1",
+        "ir_hash": "sha256:ir-1",
+        "tables": [],
+        "figures": [figure],
+        "figure_nodes": [root, target],
+        "figure_edges": [edge],
+    }
+    source = _flow_root_source(ir=ir, figure=figure, root=root)
+    record = _receipt_record(source, _scope())
+    unit_id = str(record["unit_id"])
     receipt = issue_structural_lookup_receipt(
         kind="flow",
         exact_document_scope=_scope(),
         anchor_identity={"table_ids": [], "figure_ids": ["figure-1"]},
         predicate={"operation": "exact_structural_lookup"},
-        returned_unit_ids=["flow-root"],
-        unit_hashes={"flow-root": str(record["evidence_text_hash"])},
+        returned_unit_ids=[unit_id],
+        unit_hashes={unit_id: str(record["evidence_text_hash"])},
     )
     result = structural_result(receipt=receipt, records=[record])
     return {
@@ -166,6 +226,53 @@ def _flow_root() -> dict[str, object]:
         "raw_block_matches": [record],
         "structural_result": result,
         "structural_receipt": receipt,
+        "_test_active": _active(ir),
+    }
+
+
+def _flow_edge() -> dict[str, object]:
+    figure = {"figure_id": "figure-1", "graph_hash": "sha256:graph", "caption": ["测试流程"], "page_no": 1}
+    root = {"figure_id": "figure-1", "node_id": "root", "text": "步骤甲"}
+    target = {"figure_id": "figure-1", "node_id": "next", "text": "步骤乙"}
+    edge = {"figure_id": "figure-1", "edge_id": "edge-1", "from_node_id": "root", "to_node_id": "next", "condition_label": "满足条件"}
+    ir = {
+        "source_id": "doc-1",
+        "parse_run_id": "parse-1",
+        "ir_hash": "sha256:ir-1",
+        "tables": [],
+        "figures": [figure],
+        "figure_nodes": [root, target],
+        "figure_edges": [edge],
+    }
+    source = _flow_source(
+        ir=ir,
+        figure=figure,
+        edge=edge,
+        nodes={"root": root, "next": target},
+    )
+    record = _receipt_record(source, _scope())
+    unit_id = str(record["unit_id"])
+    receipt = issue_structural_receipt(
+        kind="flow",
+        exact_document_scope=_scope(),
+        anchor_identity={"table_ids": [], "figure_ids": ["figure-1"]},
+        predicate={"operation": "accepted_graph_outgoing_edges"},
+        expected_unit_ids=[unit_id],
+        returned_unit_ids=[unit_id],
+        unit_hashes={unit_id: str(record["evidence_text_hash"])},
+    )
+    result = structural_result(receipt=receipt, records=[record])
+    return {
+        "contract_version": "document_structure_answer/v1",
+        "answer_status": "answered",
+        "answerability": "direct",
+        "answer_text": "步骤甲的下一步是步骤乙。",
+        "answer_markdown": "步骤甲的下一步是步骤乙。",
+        "retrieval_path": "flow_deterministic_adapter",
+        "raw_block_matches": [record],
+        "structural_result": result,
+        "structural_receipt": receipt,
+        "_test_active": _active(ir),
     }
 
 
@@ -194,6 +301,26 @@ def _settings(*, preview: bool = False) -> SimpleNamespace:
 
 
 class StructuralQaModeTests(unittest.TestCase):
+    def _admit(self, question: str, proposed: dict[str, object]) -> dict[str, object]:
+        runtime_proposed = copy.deepcopy(proposed)
+        active = runtime_proposed.pop("_test_active", None)
+        with patch(
+            "app.services.document_structural_qa_adapter._load_active_structural_artifacts",
+            return_value=(active, None),
+        ), patch(
+            "app.services.document_structural_qa_adapter._latest_graph_reviews",
+            return_value={"figure-1": {"decision": "accepted", "graph_hash": "sha256:graph"}},
+        ), patch(
+            "app.services.document_structural_qa_adapter._graph_matches_accepted_review",
+            return_value=True,
+        ):
+            return _validate_structural_answer_for_admission(
+                _trusted_chat_conn(),
+                question=question,
+                answer=runtime_proposed,
+                document_contexts=[{"source_document_id": "doc-1", "parse_run_id": "parse-1"}],
+            )
+
     def _build(
         self,
         *,
@@ -204,6 +331,8 @@ class StructuralQaModeTests(unittest.TestCase):
         rag_side_effect: object | None = None,
         preview: bool = False,
     ) -> tuple[dict[str, object], object]:
+        runtime_proposed = copy.deepcopy(proposed)
+        active = runtime_proposed.pop("_test_active", None)
         with patch(
             "app.services.document_grounded_chat_service._require_direct_document_access"
         ), patch(
@@ -217,10 +346,19 @@ class StructuralQaModeTests(unittest.TestCase):
             return_value=False,
         ), patch(
             "app.services.document_grounded_chat_service.resolve_structural_question",
-            return_value=proposed,
+            return_value=runtime_proposed,
         ) as resolver, patch(
             "app.services.document_grounded_chat_service.resolve_visual_page_question",
             return_value=None,
+        ), patch(
+            "app.services.document_structural_qa_adapter._load_active_structural_artifacts",
+            return_value=(active, None),
+        ), patch(
+            "app.services.document_structural_qa_adapter._latest_graph_reviews",
+            return_value={"figure-1": {"decision": "accepted", "graph_hash": "sha256:graph"}},
+        ), patch(
+            "app.services.document_structural_qa_adapter._graph_matches_accepted_review",
+            return_value=True,
         ), patch(
             "app.services.document_grounded_chat_service.run_dual_layer_rag",
             return_value=None if rag_side_effect is not None else (rag_result or _prose_none()),
@@ -234,6 +372,71 @@ class StructuralQaModeTests(unittest.TestCase):
                 session_id=_TEST_SESSION_ID,
             )
         return answer, resolver
+
+    def _build_multi(
+        self,
+        *,
+        mode: str,
+        question: str,
+        proposals: dict[str, dict[str, object] | None],
+        rag_result: dict[str, object] | None = None,
+    ) -> tuple[dict[str, object], object, object]:
+        runtime_proposals: dict[str, dict[str, object] | None] = {}
+        active_by_doc: dict[str, dict[str, object]] = {}
+        for doc_id, proposed in proposals.items():
+            if proposed is None:
+                runtime_proposals[doc_id] = None
+                continue
+            runtime = copy.deepcopy(proposed)
+            active = runtime.pop("_test_active", None)
+            runtime_proposals[doc_id] = runtime
+            if active is not None:
+                active_by_doc[doc_id] = active
+
+        documents = [
+            {
+                "source_document_id": doc_id,
+                "parse_run_id": f"parse-{index}",
+                "document_title": f"文档{index}",
+            }
+            for index, doc_id in enumerate(proposals, start=1)
+        ]
+
+        def resolve(_conn: object, document: dict[str, object], _question: str) -> dict[str, object] | None:
+            return runtime_proposals[str(document.get("source_document_id") or "")]
+
+        def active(_conn: object, document: dict[str, object]) -> tuple[dict[str, object] | None, None]:
+            return active_by_doc.get(str(document.get("source_document_id") or "")), None
+
+        with patch(
+            "app.services.document_grounded_chat_service._require_direct_document_access"
+        ), patch(
+            "app.services.document_grounded_chat_service._structural_qa_mode",
+            return_value=mode,
+        ), patch(
+            "app.services.document_grounded_chat_service.get_settings",
+            return_value=_settings(),
+        ), patch(
+            "app.services.document_grounded_chat_service.resolve_structural_question",
+            side_effect=resolve,
+        ) as resolver, patch(
+            "app.services.document_structural_qa_adapter._load_active_structural_artifacts",
+            side_effect=active,
+        ), patch(
+            "app.services.document_structural_qa_adapter._latest_graph_reviews",
+            return_value={},
+        ), patch(
+            "app.services.document_grounded_chat_service.run_dual_layer_rag",
+            return_value=rag_result or _prose_none(),
+        ) as rag:
+            answer = build_multi_document_grounded_answer(
+                _trusted_chat_conn(),
+                {"context_type": "distilled_document_set_qa", "documents": documents},
+                question,
+                actor_user_id=_TEST_ACTOR_USER_ID,
+                session_id=_TEST_SESSION_ID,
+            )
+        return answer, resolver, rag
 
     def test_off_never_calls_resolver_and_records_disabled_trace(self) -> None:
         answer, resolver = self._build(
@@ -289,23 +492,35 @@ class StructuralQaModeTests(unittest.TestCase):
             with self.subTest(question=question):
                 self.assertEqual(
                     ("terminal", "explicit_table_scalar_receipt_bound"),
-                    _structural_disposition(question, _table_lookup(row, column)),
+                    (
+                        self._admit(question, _table_lookup(row, column))["disposition"],
+                        self._admit(question, _table_lookup(row, column))["reason"],
+                    ),
                 )
 
     def test_explicit_table_exhaustive_requires_closed_predicate_scope(self) -> None:
         answer = _table_exhaustive()
         self.assertEqual(
             ("terminal", "explicit_table_exhaustive_receipt_bound"),
-            _structural_disposition("请列出表格中状态列的所有项目。", answer),
+            (
+                self._admit("请列出表格中状态列的所有项目。", answer)["disposition"],
+                self._admit("请列出表格中状态列的所有项目。", answer)["reason"],
+            ),
         )
         broken = copy.deepcopy(answer)
         broken["structural_receipt"]["complete"] = False
-        self.assertEqual("rejected", _structural_disposition("请列出表格中状态列的所有项目。", broken)[0])
+        self.assertEqual(
+            "rejected",
+            self._admit("请列出表格中状态列的所有项目。", broken)["disposition"],
+        )
 
     def test_explicit_flow_root_remains_terminal_in_active(self) -> None:
         self.assertEqual(
             ("terminal", "explicit_flow_root_receipt_bound"),
-            _structural_disposition("这张流程图的第一步是什么？", _flow_root()),
+            (
+                self._admit("这张流程图的第一步是什么？", _flow_root())["disposition"],
+                self._admit("这张流程图的第一步是什么？", _flow_root())["reason"],
+            ),
         )
 
     def test_unreviewed_structural_limitation_never_becomes_direct(self) -> None:
@@ -325,15 +540,105 @@ class StructuralQaModeTests(unittest.TestCase):
         self.assertNotEqual("direct", answer["answerability"])
         self.assertEqual([], answer.get("raw_block_matches"))
 
+    def test_missing_returned_record_is_rejected_by_validator_and_active_route(self) -> None:
+        proposed = _table_exhaustive()
+        proposed["structural_result"]["records"] = proposed["structural_result"]["records"][:2]
+        admission = self._admit("请列出表格中状态列的所有项目。", proposed)
+        self.assertEqual("rejected", admission["status"])
+        self.assertEqual("structural_result_record_coverage_mismatch", admission["reason"])
+        answer, _ = self._build(
+            mode="active",
+            question="请列出表格中状态列的所有项目。",
+            proposed=proposed,
+        )
+        self.assertNotEqual("direct", answer["answerability"])
+        self.assertEqual([], answer.get("raw_block_matches"))
+
+    def test_tampered_table_and_flow_bindings_fail_closed(self) -> None:
+        table = _table_lookup("真实对象", "真实维度")
+        table["structural_result"]["records"][0]["structural_binding"]["row_label"] = "声明对象"
+        table_admission = self._admit("请读取表格中声明对象行的真实维度列单元格。", table)
+        self.assertEqual("rejected", table_admission["status"])
+        self.assertEqual("structural_binding_replay_mismatch", table_admission["reason"])
+        table_answer, _ = self._build(
+            mode="active",
+            question="请读取表格中声明对象行的真实维度列单元格。",
+            proposed=table,
+        )
+        self.assertNotEqual("direct", table_answer["answerability"])
+        self.assertEqual([], table_answer.get("raw_block_matches"))
+
+        missing_hash = _table_lookup("真实对象", "真实维度")
+        missing_hash["structural_result"]["records"][0].pop("structural_binding_hash")
+        self.assertEqual(
+            "structural_binding_replay_mismatch",
+            self._admit("请读取表格中真实对象行的真实维度列单元格。", missing_hash)["reason"],
+        )
+
+        wrong_hash = _table_lookup("真实对象", "真实维度")
+        wrong_hash["structural_result"]["records"][0]["structural_binding_hash"] = "sha256:tampered"
+        self.assertEqual(
+            "structural_binding_replay_mismatch",
+            self._admit("请读取表格中真实对象行的真实维度列单元格。", wrong_hash)["reason"],
+        )
+
+        flow = _flow_root()
+        flow["structural_result"]["records"][0]["structural_binding"]["root_node_id"] = "next"
+        flow_admission = self._admit("这张流程图的第一步是什么？", flow)
+        self.assertEqual("rejected", flow_admission["status"])
+        self.assertEqual("structural_binding_replay_mismatch", flow_admission["reason"])
+
+        flow_edge = _flow_edge()
+        flow_edge["structural_result"]["records"][0]["structural_binding"]["edge_id"] = "edge-other"
+        edge_admission = self._admit("流程图中步骤甲的下一步是什么？", flow_edge)
+        self.assertEqual("rejected", edge_admission["status"])
+        self.assertEqual("structural_binding_replay_mismatch", edge_admission["reason"])
+
+    def test_receipt_duplicate_unknown_and_scope_drift_fail_closed(self) -> None:
+        baseline = _table_exhaustive()
+        other = _table_lookup("其他对象", "其他维度")
+        receipt_drift = copy.deepcopy(baseline)
+        receipt_drift["structural_result"]["receipt"] = other["structural_receipt"]
+        self.assertEqual(
+            "structural_result_receipt_mismatch",
+            self._admit("请列出表格中状态列的所有项目。", receipt_drift)["reason"],
+        )
+
+        duplicate = copy.deepcopy(baseline)
+        duplicate["structural_result"]["records"].append(
+            copy.deepcopy(duplicate["structural_result"]["records"][0])
+        )
+        self.assertEqual(
+            "structural_result_invalid",
+            self._admit("请列出表格中状态列的所有项目。", duplicate)["reason"],
+        )
+
+        unknown = copy.deepcopy(baseline)
+        extra = copy.deepcopy(unknown["structural_result"]["records"][0])
+        extra["unit_id"] = "unknown-unit"
+        extra["source_key"] = "unknown-unit"
+        unknown["structural_result"]["records"].append(extra)
+        self.assertEqual(
+            "structural_result_invalid",
+            self._admit("请列出表格中状态列的所有项目。", unknown)["reason"],
+        )
+
+        scope_drift = copy.deepcopy(baseline)
+        scope_drift["structural_result"]["records"][0]["projection_id"] = "projection-other"
+        self.assertEqual(
+            "structural_result_invalid",
+            self._admit("请列出表格中状态列的所有项目。", scope_drift)["reason"],
+        )
+
     def test_shadow_audit_is_dropped_whole_at_payload_boundary(self) -> None:
         base = {"answerability": "none", "padding": ""}
         fixed = _v2_answer_byte_size(base)
-        base["padding"] = "x" * (V2_ANSWER_MAX_BYTES - 1 - fixed)
-        while _v2_answer_byte_size(base) < V2_ANSWER_MAX_BYTES - 1:
+        base["padding"] = "x" * (V2_ANSWER_MAX_BYTES - fixed)
+        while _v2_answer_byte_size(base) < V2_ANSWER_MAX_BYTES:
             base["padding"] += "x"
-        while _v2_answer_byte_size(base) > V2_ANSWER_MAX_BYTES - 1:
+        while _v2_answer_byte_size(base) > V2_ANSWER_MAX_BYTES:
             base["padding"] = base["padding"][:-1]
-        self.assertEqual(V2_ANSWER_MAX_BYTES - 1, _v2_answer_byte_size(base))
+        self.assertEqual(V2_ANSWER_MAX_BYTES, _v2_answer_byte_size(base))
         result = _attach_structural_shadow_audit(
             base,
             proposed=_table_lookup("对象甲", "维度乙"),
@@ -342,6 +647,27 @@ class StructuralQaModeTests(unittest.TestCase):
         )
         self.assertIs(result, base)
         self.assertNotIn("structural_shadow_audit", result)
+
+    def test_single_shadow_is_semantically_identical_to_off(self) -> None:
+        proposed = _table_lookup("对象甲", "维度乙")
+        off, _ = self._build(
+            mode="off",
+            question="请读取表格中对象甲行的维度乙列单元格。",
+            proposed=proposed,
+        )
+        shadow, _ = self._build(
+            mode="shadow",
+            question="请读取表格中对象甲行的维度乙列单元格。",
+            proposed=proposed,
+        )
+        shadow.pop("structural_shadow_audit", None)
+        for item in (off, shadow):
+            item["routing_trace"]["structural_disposition"] = "normalized"
+            item["routing_trace"]["structural_reason"] = "normalized"
+        self.assertEqual(
+            json.dumps(off, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
+            json.dumps(shadow, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
+        )
 
     def test_shadow_does_not_change_related_preview(self) -> None:
         def run_rag(_conn: object, **kwargs: object) -> dict[str, object]:
@@ -365,6 +691,144 @@ class StructuralQaModeTests(unittest.TestCase):
         self.assertGreater(len(shadow.get("related_evidence") or []), 0)
         self.assertNotIn("table-unit", repr(shadow.get("related_evidence") or []))
         self.assertIn("structural_shadow_audit", shadow)
+
+    def test_multi_off_skips_all_resolvers_and_records_disabled_trace(self) -> None:
+        answer, resolver, rag = self._build_multi(
+            mode="off",
+            question="请读取表格中对象甲行的维度乙列单元格。",
+            proposals={
+                "doc-1": _table_lookup("对象甲", "维度乙"),
+                "doc-2": _table_lookup("对象甲", "维度乙", doc_id="doc-2", parse_run_id="parse-2", suffix="2"),
+            },
+        )
+        resolver.assert_not_called()
+        rag.assert_called_once()
+        self.assertEqual("none", answer["answerability"])
+        self.assertEqual("disabled", answer["routing_trace"]["structural_disposition"])
+        self.assertEqual("structural_qa_disabled", answer["routing_trace"]["structural_reason"])
+        self.assertNotIn("structural_shadow_audit", answer)
+
+    def test_multi_shadow_is_semantically_identical_and_audit_has_no_text(self) -> None:
+        proposals = {
+            "doc-1": _table_lookup("对象甲", "维度乙"),
+            "doc-2": None,
+        }
+        off, _, _ = self._build_multi(
+            mode="off",
+            question="请读取表格中对象甲行的维度乙列单元格。",
+            proposals=proposals,
+        )
+        shadow, resolver, rag = self._build_multi(
+            mode="shadow",
+            question="请读取表格中对象甲行的维度乙列单元格。",
+            proposals=proposals,
+        )
+        self.assertEqual(2, resolver.call_count)
+        rag.assert_called_once()
+        audit = shadow["structural_shadow_audit"]
+        self.assertEqual(2, audit["attempted_document_count"])
+        self.assertNotIn("对象甲", repr(audit))
+        self.assertNotIn("维度乙", repr(audit))
+        self.assertNotIn("单元格", repr(audit))
+        off_compare = copy.deepcopy(off)
+        shadow_compare = copy.deepcopy(shadow)
+        shadow_compare.pop("structural_shadow_audit", None)
+        for item in (off_compare, shadow_compare):
+            item["routing_trace"]["structural_disposition"] = "normalized"
+            item["routing_trace"]["structural_reason"] = "normalized"
+        self.assertEqual(off_compare, shadow_compare)
+
+    def test_multi_shadow_invalid_proposal_has_no_validated_source_hashes(self) -> None:
+        tampered = _table_lookup("对象甲", "维度乙")
+        tampered["structural_result"]["records"][0]["structural_binding"]["row_label"] = "伪造对象"
+        shadow, _, rag = self._build_multi(
+            mode="shadow",
+            question="请读取表格中伪造对象行的维度乙列单元格。",
+            proposals={"doc-1": tampered},
+        )
+        rag.assert_called_once()
+        entry = shadow["structural_shadow_audit"]["documents"][0]
+        self.assertEqual("invalid", entry["validation_status"])
+        self.assertEqual([], entry["source_identity_hashes"])
+        self.assertEqual("structural_binding_replay_mismatch", entry["reason"])
+
+    def test_multi_active_unique_winner_uses_one_replayed_owner(self) -> None:
+        answer, resolver, rag = self._build_multi(
+            mode="active",
+            question="请读取表格中对象甲行的维度乙列单元格。",
+            proposals={"doc-1": _table_lookup("对象甲", "维度乙"), "doc-2": None},
+        )
+        self.assertEqual(2, resolver.call_count)
+        rag.assert_not_called()
+        self.assertEqual("direct", answer["answerability"])
+        self.assertEqual("structural", answer["routing_trace"]["final_route"])
+        owners = {str(item.get("source_document_id") or "") for item in answer["raw_block_matches"]}
+        self.assertEqual({"doc-1"}, owners)
+        self.assertNotIn("'structural_binding':", repr(answer))
+        self.assertIn("structural_binding_hash", repr(answer))
+
+    def test_multi_active_two_winners_and_owner_mismatch_fall_through_prose(self) -> None:
+        two_winners, resolver, rag = self._build_multi(
+            mode="active",
+            question="请读取表格中对象甲行的维度乙列单元格。",
+            proposals={
+                "doc-1": _table_lookup("对象甲", "维度乙"),
+                "doc-2": _table_lookup("对象甲", "维度乙", doc_id="doc-2", parse_run_id="parse-2", suffix="2"),
+            },
+        )
+        self.assertEqual(2, resolver.call_count)
+        rag.assert_called_once()
+        self.assertEqual("none", two_winners["answerability"])
+        self.assertEqual("multi_document_structural_ambiguous", two_winners["routing_trace"]["structural_reason"])
+
+        limitation = {
+            "contract_version": "document_structure_answer/v1",
+            "answer_status": "needs_clarification",
+            "answerability": "needs_clarification",
+            "retrieval_path": "table_structural_fail_closed",
+            "raw_block_matches": [],
+        }
+        merge_unsupported, _, merge_rag = self._build_multi(
+            mode="active",
+            question="请读取表格中对象甲行的维度乙列单元格。",
+            proposals={"doc-1": _table_lookup("对象甲", "维度乙"), "doc-2": limitation},
+        )
+        merge_rag.assert_called_once()
+        self.assertEqual("multi_document_structural_merge_unsupported", merge_unsupported["routing_trace"]["structural_reason"])
+
+        wrong_owner = _table_lookup("对象甲", "维度乙")
+        mismatch, _, mismatch_rag = self._build_multi(
+            mode="active",
+            question="请读取表格中对象甲行的维度乙列单元格。",
+            proposals={"doc-2": wrong_owner},
+        )
+        mismatch_rag.assert_called_once()
+        self.assertEqual("none", mismatch["answerability"])
+        self.assertEqual("structural_source_replay_failed", mismatch["routing_trace"]["structural_reason"])
+
+    def test_multi_shadow_audit_drops_whole_at_exact_payload_boundary(self) -> None:
+        base = {"contract_version": "default_agent_kb_decision_v2", "answerability": "none", "padding": ""}
+        while _v2_answer_byte_size(base) < V2_ANSWER_MAX_BYTES:
+            base["padding"] += "x"
+        while _v2_answer_byte_size(base) > V2_ANSWER_MAX_BYTES:
+            base["padding"] = base["padding"][:-1]
+        self.assertEqual(V2_ANSWER_MAX_BYTES, _v2_answer_byte_size(base))
+        from app.services.document_grounded_chat_service import _attach_multi_structural_shadow_audit
+        result = _attach_multi_structural_shadow_audit(
+            base,
+            entries=[{
+                "document_identity_hash": "sha256:test",
+                "attempted": True,
+                "validation_status": "valid",
+                "proposed_answerability": "direct",
+                "retrieval_path": "table_deterministic_adapter",
+                "disposition": "terminal",
+                "reason": "explicit_table_scalar_receipt_bound",
+                "source_identity_hashes": ["sha256:source"],
+            }],
+        )
+        self.assertIs(result, base)
+        self.assertNotIn("structural_shadow_audit", result)
 
 
 if __name__ == "__main__":

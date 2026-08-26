@@ -36,7 +36,7 @@ from app.services.document_structural_qa_adapter import (
 )
 from app.services.document_structural_receipt_service import (
     StructuralReceiptError,
-    validate_structural_receipt,
+    validate_structural_result,
 )
 from app.services.document_visual_qa_service import (
     VISUAL_PAGE_QA_CONTRACT,
@@ -511,6 +511,8 @@ def search_run_structural_blocks(run_dir: Path, query: str, *, limit: int = 5) -
 V2_CONTRACT_VERSION = "default_agent_kb_decision_v2"
 V2_ANSWER_MAX_BYTES = 128 * 1024
 ROUTING_TRACE_MAX_BYTES = 4 * 1024
+STRUCTURAL_SHADOW_AUDIT_MAX_BYTES = 16 * 1024
+MULTI_STRUCTURAL_SHADOW_MAX_DOCUMENTS = 16
 V2_PUBLIC_ANSWER_FIELDS = (
     "contract_version",
     "decision_status",
@@ -583,11 +585,11 @@ _ROUTING_TRACE_FIELDS = (
 )
 
 
-def _structural_disposition(
+def _structural_predicate_disposition(
     question: str,
     answer: dict[str, Any],
 ) -> tuple[str, str]:
-    """Admit only an explicit, receipt-backed, predicate-bound structural answer."""
+    """Apply predicate/cardinality checks to an already replayed answer."""
 
     if str(answer.get("answerability") or "") != "direct":
         return "terminal", "structural_non_direct"
@@ -608,50 +610,13 @@ def _structural_disposition(
     receipt = answer.get("structural_receipt")
     if not isinstance(receipt, dict):
         return "rejected", "structural_receipt_missing"
-    try:
-        validate_structural_receipt(receipt)
-    except (StructuralReceiptError, TypeError, ValueError):
-        return "rejected", "structural_receipt_invalid"
     if str(receipt.get("traversal_kind") or "") != actual_kind:
         return "rejected", "structural_receipt_kind_mismatch"
 
-    scope = receipt.get("exact_document_scope")
-    required_scope = {
-        "source_document_id",
-        "parse_run_id",
-        "document_ir_hash",
-        "structure_annotation_id",
-        "annotation_hash",
-        "projection_id",
-    }
-    if not isinstance(scope, dict) or any(not str(scope.get(key) or "") for key in required_scope):
-        return "rejected", "structural_lifecycle_scope_incomplete"
-
     result = answer.get("structural_result")
-    records = [
-        item
-        for item in (result.get("records") if isinstance(result, dict) else []) or []
-        if isinstance(item, dict)
-    ]
+    records = list(result.get("records") or []) if isinstance(result, dict) else []
     if not records:
         return "rejected", "structural_result_records_missing"
-    unit_hashes = dict(receipt.get("unit_hashes") or {})
-    allowed_unit_ids = {
-        str(value)
-        for key in ("returned_unit_ids", "empty_observed_unit_ids")
-        for value in receipt.get(key) or []
-        if str(value or "")
-    }
-    for record in records:
-        unit_id = str(record.get("unit_id") or record.get("source_key") or "")
-        if (
-            not unit_id
-            or unit_id not in allowed_unit_ids
-            or str(unit_hashes.get(unit_id) or "")
-            != str(record.get("evidence_text_hash") or record.get("raw_text_hash") or "")
-            or any(str(record.get(key) or "") != str(scope.get(key) or "") for key in required_scope)
-        ):
-            return "rejected", "structural_result_receipt_mismatch"
 
     anchors = dict(receipt.get("anchor_identity") or {})
     table_ids = list(dict.fromkeys(str(value) for value in anchors.get("table_ids") or [] if str(value or "")))
@@ -735,6 +700,90 @@ def _structural_disposition(
     return "terminal", "explicit_flow_exhaustive_receipt_bound"
 
 
+def _structural_validation_reason(exc: Exception) -> str:
+    code = str(exc)
+    if code == "structural_result_receipt_mismatch":
+        return code
+    if code == "structural_result_record_coverage_mismatch":
+        return code
+    if code == "structural_binding_replay_mismatch":
+        return code
+    if code in {"structural_binding_hash_missing", "structural_binding_hash_mismatch"}:
+        return "structural_binding_replay_mismatch"
+    if code.startswith("structural_result_"):
+        return "structural_result_invalid"
+    return "structural_source_replay_failed"
+
+
+def _validate_structural_answer_for_admission(
+    conn: Any,
+    *,
+    question: str,
+    answer: dict[str, Any] | None,
+    document_contexts: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Validate, replay and predicate-check one structural proposal."""
+
+    if not isinstance(answer, dict):
+        return {
+            "status": "not_found",
+            "validation_status": "not_found",
+            "disposition": "not_found",
+            "reason": "no_structural_answer",
+            "answer": None,
+        }
+    if str(answer.get("answerability") or "") != "direct":
+        return {
+            "status": "non_direct",
+            "validation_status": "not_found",
+            "disposition": "non_direct",
+            "reason": "structural_non_direct",
+            "answer": None,
+        }
+    receipt = answer.get("structural_receipt")
+    result = answer.get("structural_result")
+    try:
+        if not isinstance(receipt, dict) or not isinstance(result, dict):
+            raise StructuralReceiptError("structural_result_receipt_mismatch")
+        validate_structural_result(result, expected_receipt=receipt)
+        canonical_records = [
+            validate_structural_source(
+                conn,
+                source=record,
+                document_contexts=document_contexts,
+                return_canonical_source=True,
+            )
+            for record in result.get("records") or []
+        ]
+    except (StructuralReceiptError, TypeError, ValueError) as exc:
+        reason = _structural_validation_reason(exc)
+        return {
+            "status": "rejected",
+            "validation_status": "invalid",
+            "disposition": "rejected",
+            "reason": reason,
+            "answer": None,
+        }
+
+    canonical_result = dict(result)
+    canonical_result["records"] = canonical_records
+    canonical_answer = dict(answer)
+    canonical_answer["structural_result"] = canonical_result
+    canonical_answer["structural_receipt"] = dict(receipt)
+    canonical_answer["raw_block_matches"] = canonical_records
+    disposition, reason = _structural_predicate_disposition(
+        question,
+        canonical_answer,
+    )
+    return {
+        "status": "admitted_terminal" if disposition == "terminal" else "rejected",
+        "validation_status": "valid",
+        "disposition": disposition,
+        "reason": reason,
+        "answer": canonical_answer,
+    }
+
+
 def _normalize_structural_anchor(value: Any) -> str:
     return _STRUCTURAL_ANCHOR_PUNCT_RE.sub(
         "", unicodedata.normalize("NFKC", str(value or "")).casefold()
@@ -779,6 +828,7 @@ def _structural_source_identity_hashes(answer: dict[str, Any] | None) -> list[st
         "figure_id",
         "edge_id",
         "root_node_id",
+        "structural_binding_hash",
     )
     hashes: list[str] = []
     for record in records:
@@ -796,15 +846,72 @@ def _attach_structural_shadow_audit(
     proposed: dict[str, Any] | None,
     disposition: str,
     reason: str,
+    validation_status: str = "valid",
+    source_identity_hashes: list[str] | None = None,
 ) -> dict[str, Any]:
     audit = {
         "attempted": True,
+        "validation_status": validation_status,
         "proposed_answerability": str((proposed or {}).get("answerability") or "none"),
         "retrieval_path": str((proposed or {}).get("retrieval_path") or ""),
         "disposition": disposition,
         "reason": reason,
-        "source_identity_hashes": _structural_source_identity_hashes(proposed),
+        "source_identity_hashes": (
+            list(source_identity_hashes)
+            if source_identity_hashes is not None
+            else (
+                _structural_source_identity_hashes(proposed)
+                if validation_status == "valid"
+                else []
+            )
+        ),
     }
+    if len(json.dumps(audit, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) > STRUCTURAL_SHADOW_AUDIT_MAX_BYTES:
+        return answer
+    candidate = dict(answer)
+    candidate["structural_shadow_audit"] = audit
+    if _v2_answer_byte_size(candidate) <= V2_ANSWER_MAX_BYTES:
+        return candidate
+    return answer
+
+
+def _structural_document_identity_hash(context: dict[str, Any]) -> str:
+    identity = {
+        "source_document_id": str(context.get("source_document_id") or ""),
+        "parse_run_id": str(context.get("parse_run_id") or ""),
+    }
+    raw = json.dumps(identity, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return "sha256:" + hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _attach_multi_structural_shadow_audit(
+    answer: dict[str, Any],
+    *,
+    entries: list[dict[str, Any]],
+) -> dict[str, Any]:
+    documents = [
+        {
+            "document_identity_hash": str(item.get("document_identity_hash") or "")[:80],
+            "attempted": bool(item.get("attempted")),
+            "validation_status": str(item.get("validation_status") or "not_found")[:64],
+            "proposed_answerability": str(item.get("proposed_answerability") or "none")[:64],
+            "retrieval_path": str(item.get("retrieval_path") or "")[:128],
+            "disposition": str(item.get("disposition") or "not_found")[:64],
+            "reason": str(item.get("reason") or "no_structural_answer")[:128],
+            "source_identity_hashes": [
+                str(value)[:80]
+                for value in list(item.get("source_identity_hashes") or [])[:8]
+            ],
+        }
+        for item in entries[:MULTI_STRUCTURAL_SHADOW_MAX_DOCUMENTS]
+    ]
+    audit = {
+        "mode": "shadow",
+        "attempted_document_count": sum(1 for item in entries if item.get("attempted")),
+        "documents": documents,
+    }
+    if len(json.dumps(audit, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) > STRUCTURAL_SHADOW_AUDIT_MAX_BYTES:
+        return answer
     candidate = dict(answer)
     candidate["structural_shadow_audit"] = audit
     if _v2_answer_byte_size(candidate) <= V2_ANSWER_MAX_BYTES:
@@ -847,6 +954,11 @@ def _attach_routing_trace(answer: dict[str, Any], **updates: Any) -> dict[str, A
         trace["structural_reason"] = None
         trace["visual_reason"] = None
         trace["target_rescue_skip_reason"] = None
+    if str(answer.get("contract_version") or "") == V2_CONTRACT_VERSION:
+        candidate = dict(answer)
+        candidate["routing_trace"] = trace
+        if _v2_answer_byte_size(candidate) > V2_ANSWER_MAX_BYTES:
+            return answer
     answer["routing_trace"] = trace
     return answer
 
@@ -1915,20 +2027,29 @@ def build_document_grounded_answer(
         "structural_qa_disabled" if structural_mode == "off" else "no_structural_answer"
     )
     shadow_disposition = structural_disposition
+    structural_validation_status = "not_found"
+    validated_structural_answer: dict[str, Any] | None = None
     if structural_mode != "off":
         structural_answer = resolve_structural_question(conn, context, question)
         if structural_answer is not None:
             structural_path = str(structural_answer.get("retrieval_path") or "")
             if str(structural_answer.get("answerability") or "") == "direct":
-                proposed_disposition, proposed_reason = _structural_disposition(
-                    question,
-                    structural_answer,
+                admission = _validate_structural_answer_for_admission(
+                    conn,
+                    question=question,
+                    answer=structural_answer,
+                    document_contexts=[context],
                 )
+                proposed_disposition = str(admission["disposition"])
+                proposed_reason = str(admission["reason"])
+                structural_validation_status = str(admission["validation_status"])
+                validated_structural_answer = admission.get("answer")
             else:
                 proposed_disposition, proposed_reason = (
                     "terminal",
                     "structural_non_direct",
                 )
+                structural_validation_status = "not_found"
             if structural_mode == "shadow":
                 shadow_disposition = proposed_disposition
                 structural_disposition = "shadow"
@@ -1936,9 +2057,9 @@ def build_document_grounded_answer(
             elif str(structural_answer.get("answerability") or "") == "direct":
                 structural_disposition = proposed_disposition
                 structural_reason = proposed_reason
-                if structural_disposition == "terminal":
+                if structural_disposition == "terminal" and validated_structural_answer is not None:
                     return _attach_routing_trace(
-                        _strip_structural_binding_metadata(structural_answer),
+                        _strip_structural_binding_metadata(validated_structural_answer),
                         structural_disposition=structural_disposition,
                         structural_reason=structural_reason,
                         visual_attempted=bool(structural_path.startswith("flow_")),
@@ -2077,6 +2198,12 @@ def build_document_grounded_answer(
             proposed=structural_answer,
             disposition=shadow_disposition,
             reason=structural_reason,
+            validation_status=structural_validation_status,
+            source_identity_hashes=(
+                _structural_source_identity_hashes(validated_structural_answer)
+                if structural_validation_status == "valid"
+                else []
+            ),
         )
     return public_answer
 
@@ -2179,6 +2306,108 @@ def build_multi_document_grounded_answer(
     )
     canonical_doc_ids = list(dict.fromkeys([*canonical_doc_ids, *ordinary_doc_ids]))
     ordinary_doc_pairs = list(dict.fromkeys(ordinary_doc_pairs))
+    exact_structural_contexts: list[dict[str, Any]] = []
+    seen_structural_owners: set[tuple[str, str]] = set()
+    for document in documents:
+        if not isinstance(document, dict):
+            continue
+        owner = (
+            str(document.get("source_document_id") or "").strip(),
+            str(document.get("parse_run_id") or "").strip(),
+        )
+        if not all(owner) or owner in seen_structural_owners:
+            continue
+        seen_structural_owners.add(owner)
+        exact_structural_contexts.append(dict(document))
+
+    structural_mode = _structural_qa_mode()
+    structural_entries: list[dict[str, Any]] = []
+    if structural_mode != "off" and exact_structural_contexts:
+        _require_direct_document_access(
+            conn,
+            authorization_context=authorization_context,
+            requested_doc_ids=list(dict.fromkeys([*canonical_doc_ids, *distilled_doc_ids])),
+            requested_source_run_ids=remaining_source_run_ids,
+            pinned_doc_pairs=ordinary_doc_pairs,
+        )
+        for document in exact_structural_contexts:
+            proposed = resolve_structural_question(conn, document, question)
+            admission = _validate_structural_answer_for_admission(
+                conn,
+                question=question,
+                answer=proposed,
+                document_contexts=[document],
+            )
+            validated_answer = admission.get("answer")
+            structural_entries.append(
+                {
+                    "document_identity_hash": _structural_document_identity_hash(document),
+                    "attempted": True,
+                    "validation_status": admission["validation_status"],
+                    "proposed_answerability": str((proposed or {}).get("answerability") or "none"),
+                    "retrieval_path": str((proposed or {}).get("retrieval_path") or ""),
+                    "disposition": admission["disposition"],
+                    "reason": admission["reason"],
+                    "source_identity_hashes": (
+                        _structural_source_identity_hashes(validated_answer)
+                        if admission["validation_status"] == "valid"
+                        else []
+                    ),
+                    "status": admission["status"],
+                    "answer": validated_answer,
+                }
+            )
+
+    structural_disposition = "disabled" if structural_mode == "off" else "not_found"
+    structural_reason = "structural_qa_disabled" if structural_mode == "off" else "no_structural_answer"
+    if structural_mode == "shadow":
+        structural_disposition = "shadow"
+        observed = next(
+            (item for item in structural_entries if item.get("status") != "not_found"),
+            None,
+        )
+        structural_reason = str((observed or {}).get("reason") or "no_structural_answer")
+    elif structural_mode == "active":
+        winners = [
+            item
+            for item in structural_entries
+            if item.get("status") == "admitted_terminal" and isinstance(item.get("answer"), dict)
+        ]
+        relevant_others = [
+            item
+            for item in structural_entries
+            if item not in winners and item.get("status") != "not_found"
+        ]
+        if len(winners) == 1 and not relevant_others:
+            winner = dict(winners[0]["answer"])
+            return _attach_routing_trace(
+                _strip_structural_binding_metadata(winner),
+                structural_disposition="terminal",
+                structural_reason=str(winners[0].get("reason") or "multi_document_unique_structural_owner"),
+                final_route="structural",
+            )
+        if len(winners) > 1:
+            structural_disposition = "rejected"
+            structural_reason = "multi_document_structural_ambiguous"
+        elif winners and relevant_others:
+            structural_disposition = "rejected"
+            structural_reason = "multi_document_structural_merge_unsupported"
+        else:
+            rejected = next(
+                (item for item in structural_entries if item.get("status") == "rejected"),
+                None,
+            )
+            non_direct = next(
+                (item for item in structural_entries if item.get("status") == "non_direct"),
+                None,
+            )
+            if rejected is not None:
+                structural_disposition = "rejected"
+                structural_reason = str(rejected.get("reason") or "structural_result_invalid")
+            elif non_direct is not None:
+                structural_disposition = "candidate_only"
+                structural_reason = "structural_non_direct"
+
     preview_settings = get_settings()
     related_evidence_context: dict[str, Any] | None = (
         {} if preview_settings.document_rag_related_evidence_preview_enabled else None
@@ -2213,15 +2442,27 @@ def build_multi_document_grounded_answer(
             ],
         )
     )
+    public_answer = _attach_routing_trace(
+        public_answer,
+        structural_disposition=structural_disposition,
+        structural_reason=structural_reason,
+        final_route="prose_rag",
+    )
     public_answer = _attach_related_evidence_preview_to_public_answer(
         public_answer,
         final_route="prose_rag",
         runtime_context=related_evidence_context,
     )
-    return _attach_answerability_runtime_telemetry_to_public_answer(
+    public_answer = _attach_answerability_runtime_telemetry_to_public_answer(
         public_answer,
         runtime_context=answerability_runtime_context,
     )
+    if structural_mode == "shadow":
+        public_answer = _attach_multi_structural_shadow_audit(
+            public_answer,
+            entries=structural_entries,
+        )
+    return public_answer
 
 
 def _normalized_source_text(value: Any) -> str:

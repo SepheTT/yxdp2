@@ -1331,6 +1331,15 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
         with patch(
             "app.services.document_grounded_chat_service.resolve_structural_question",
             return_value=structural,
+        ), patch(
+            "app.services.document_grounded_chat_service._validate_structural_answer_for_admission",
+            return_value={
+                "status": "admitted_terminal",
+                "validation_status": "valid",
+                "disposition": "terminal",
+                "reason": "explicit_table_scalar_receipt_bound",
+                "answer": structural,
+            },
         ), patch("app.services.document_grounded_chat_service.run_dual_layer_rag") as rag:
             answer = build_document_grounded_answer(
                 _trusted_chat_conn(),
@@ -1381,6 +1390,15 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
         with patch(
             "app.services.document_grounded_chat_service.resolve_structural_question",
             return_value=structural,
+        ), patch(
+            "app.services.document_grounded_chat_service._validate_structural_answer_for_admission",
+            return_value={
+                "status": "rejected",
+                "validation_status": "valid",
+                "disposition": "rejected",
+                "reason": "implicit_structural_direct_not_terminal",
+                "answer": structural,
+            },
         ), patch(
             "app.services.document_grounded_chat_service.run_dual_layer_rag",
             return_value=rag_result,
@@ -1531,6 +1549,15 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
             "app.services.document_grounded_chat_service.resolve_structural_question",
             return_value=structural,
         ) as structural_call, patch(
+            "app.services.document_grounded_chat_service._validate_structural_answer_for_admission",
+            return_value={
+                "status": "admitted_terminal",
+                "validation_status": "valid",
+                "disposition": "terminal",
+                "reason": "explicit_flow_root_receipt_bound",
+                "answer": structural,
+            },
+        ), patch(
             "app.services.document_grounded_chat_service.run_dual_layer_rag",
         ) as rag:
             answer = build_document_grounded_answer(

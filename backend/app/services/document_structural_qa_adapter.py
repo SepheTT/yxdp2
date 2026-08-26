@@ -137,6 +137,41 @@ def _source_key(payload: dict[str, Any]) -> str:
     return "structure_" + hashlib.sha256(raw.encode("utf-8")).hexdigest()[:32]
 
 
+def _canonical_binding_hash(
+    *,
+    binding: dict[str, Any],
+    source_identity: dict[str, Any],
+) -> str:
+    raw = json.dumps(
+        {
+            "structural_binding": binding,
+            "source_identity": source_identity,
+        },
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return "sha256:" + hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _sealed_structural_identity(
+    *,
+    source_identity: dict[str, Any],
+    structural_binding: dict[str, Any],
+) -> tuple[dict[str, Any], dict[str, Any], str]:
+    canonical_identity = dict(source_identity)
+    canonical_binding = dict(structural_binding)
+    binding_hash = _canonical_binding_hash(
+        binding=canonical_binding,
+        source_identity=canonical_identity,
+    )
+    return (
+        {**canonical_identity, "structural_binding_hash": binding_hash},
+        canonical_binding,
+        binding_hash,
+    )
+
+
 def _mentioned(question: str, value: Any) -> bool:
     needle = _normalize(value)
     return len(needle) >= 2 and needle in question
@@ -876,7 +911,7 @@ def _table_source(
     source_text = f"表题：{caption}\n行：{row_label}\n列：{column_label}\n单元格：{shown_value}"
     if footnote:
         source_text += f"\n表注：{footnote}"
-    identity = {
+    base_identity = {
         "source_document_id": ir.get("source_id"),
         "parse_run_id": ir.get("parse_run_id"),
         "document_ir_hash": ir.get("ir_hash"),
@@ -886,15 +921,21 @@ def _table_source(
         "origin_cell_id": slot.get("origin_cell_id"),
         "slot_map_hash": table.get("slot_map_hash"),
     }
-    return {
-        "source_key": _source_key(identity),
-        **identity,
-        "structural_binding": {
+    identity, structural_binding, binding_hash = _sealed_structural_identity(
+        source_identity=base_identity,
+        structural_binding={
             "source_kind": "table",
-            "caption": caption,
+            "table_id": str(table.get("table_id") or ""),
+            "slot_id": str(slot.get("slot_id") or ""),
             "row_label": row_label,
             "column_label": column_label,
         },
+    )
+    return {
+        "source_key": _source_key(identity),
+        **identity,
+        "structural_binding": structural_binding,
+        "structural_binding_hash": binding_hash,
         "claim_kind": claim_kind,
         "source_bucket": "document_structure",
         "source_role": "table_matrix",
@@ -1166,12 +1207,7 @@ def _flow_source(
     else:
         source_text += " --> "
     source_text += str(target_node.get("text") or target_node.get("node_id"))
-    figure_caption = "；".join(
-        str(value).strip()
-        for value in figure.get("caption") or []
-        if str(value).strip()
-    )
-    identity = {
+    base_identity = {
         "source_document_id": ir.get("source_id"),
         "parse_run_id": ir.get("parse_run_id"),
         "document_ir_hash": ir.get("ir_hash"),
@@ -1182,20 +1218,21 @@ def _flow_source(
         "from_node_id": edge.get("from_node_id"),
         "to_node_id": edge.get("to_node_id"),
     }
+    identity, structural_binding, binding_hash = _sealed_structural_identity(
+        source_identity=base_identity,
+        structural_binding={
+            "source_kind": "flow",
+            "figure_id": str(figure.get("figure_id") or ""),
+            "edge_id": str(edge.get("edge_id") or ""),
+            "from_node_id": str(edge.get("from_node_id") or ""),
+            "to_node_id": str(edge.get("to_node_id") or ""),
+        },
+    )
     return {
         "source_key": _source_key(identity),
         **identity,
-        "structural_binding": {
-            "source_kind": "flow",
-            "figure_caption": figure_caption,
-            "source_node": str(
-                source_node.get("text") or source_node.get("node_id") or ""
-            ),
-            "target_node": str(
-                target_node.get("text") or target_node.get("node_id") or ""
-            ),
-            "edge_relation": condition,
-        },
+        "structural_binding": structural_binding,
+        "structural_binding_hash": binding_hash,
         "claim_kind": "flow_relation",
         "source_bucket": "document_structure",
         "source_role": "flow_graph",
@@ -1217,12 +1254,7 @@ def _flow_root_source(
 ) -> dict[str, Any]:
     root_text = str(root.get("text") or root.get("node_id") or "")
     source_text = f"流程图起始步骤：{root_text}"
-    figure_caption = "；".join(
-        str(value).strip()
-        for value in figure.get("caption") or []
-        if str(value).strip()
-    )
-    identity = {
+    base_identity = {
         "source_document_id": ir.get("source_id"),
         "parse_run_id": ir.get("parse_run_id"),
         "document_ir_hash": ir.get("ir_hash"),
@@ -1231,15 +1263,19 @@ def _flow_root_source(
         "graph_hash": figure.get("graph_hash"),
         "root_node_id": root.get("node_id"),
     }
+    identity, structural_binding, binding_hash = _sealed_structural_identity(
+        source_identity=base_identity,
+        structural_binding={
+            "source_kind": "flow",
+            "figure_id": str(figure.get("figure_id") or ""),
+            "root_node_id": str(root.get("node_id") or ""),
+        },
+    )
     return {
         "source_key": _source_key(identity),
         **identity,
-        "structural_binding": {
-            "source_kind": "flow",
-            "figure_caption": figure_caption,
-            "root_node": root_text,
-            "edge_relation": "flow_root",
-        },
+        "structural_binding": structural_binding,
+        "structural_binding_hash": binding_hash,
         "claim_kind": "flow_root",
         "source_bucket": "document_structure",
         "source_role": "flow_graph",
@@ -1827,31 +1863,51 @@ def validate_structural_source(
     *,
     source: dict[str, Any],
     document_contexts: list[dict[str, Any]],
+    return_canonical_source: bool = False,
 ) -> dict[str, Any]:
     """Reload one structural source from its exact immutable owner."""
-    identity_keys = (
-        "source_document_id",
-        "parse_run_id",
-        "document_ir_hash",
-        "structure_annotation_id",
-        "annotation_hash",
-        "unit_kind",
-        "projection_id",
-        "chunk_id",
-        "evidence_text_hash",
-        "table_id",
-        "slot_id",
-        "origin_cell_id",
-        "slot_map_hash",
-        "figure_id",
-        "graph_hash",
-        "edge_id",
-        "from_node_id",
-        "to_node_id",
-        "root_node_id",
-    )
+    unit_kind = str(source.get("unit_kind") or "")
+    identity_keys_by_kind = {
+        "projection_chunk": (
+            "source_document_id", "parse_run_id", "document_ir_hash",
+            "structure_annotation_id", "annotation_hash", "unit_kind",
+            "projection_id", "chunk_id", "evidence_text_hash",
+        ),
+        "table_slot": (
+            "source_document_id", "parse_run_id", "document_ir_hash", "unit_kind",
+            "table_id", "slot_id", "origin_cell_id", "slot_map_hash",
+            "structural_binding_hash",
+        ),
+        "figure_edge": (
+            "source_document_id", "parse_run_id", "document_ir_hash", "unit_kind",
+            "figure_id", "graph_hash", "edge_id", "from_node_id", "to_node_id",
+            "structural_binding_hash",
+        ),
+        "figure_root": (
+            "source_document_id", "parse_run_id", "document_ir_hash", "unit_kind",
+            "figure_id", "graph_hash", "root_node_id", "structural_binding_hash",
+        ),
+    }
+    identity_keys = identity_keys_by_kind.get(unit_kind, ())
     identity = {key: source.get(key) for key in identity_keys if source.get(key) not in {None, ""}}
+    if unit_kind in {"table_slot", "figure_edge", "figure_root"}:
+        binding = source.get("structural_binding")
+        binding_hash = str(source.get("structural_binding_hash") or "")
+        if not isinstance(binding, dict) or not binding_hash:
+            raise ValueError("structural_binding_hash_missing")
+        source_identity = {
+            key: value
+            for key, value in identity.items()
+            if key != "structural_binding_hash"
+        }
+        if _canonical_binding_hash(
+            binding=dict(binding),
+            source_identity=source_identity,
+        ) != binding_hash:
+            raise ValueError("structural_binding_hash_mismatch")
     if _source_key(identity) != str(source.get("source_key") or ""):
+        if unit_kind in {"table_slot", "figure_edge", "figure_root"}:
+            raise ValueError("structural_binding_replay_mismatch")
         raise ValueError("document_source_identity_mismatch")
     source_document_id = str(source.get("source_document_id") or "")
     parse_run_id = str(source.get("parse_run_id") or "")
@@ -1863,28 +1919,39 @@ def validate_structural_source(
     ]
     if len(owners) != 1:
         raise ValueError("document_source_identity_mismatch")
-    loaded = load_document_ir(conn, parse_run_id)
-    ir = loaded.get("document_ir") or {}
-    if (
-        str(loaded.get("source_document_id") or "") != source_document_id
-        or str(ir.get("ir_hash") or "") != str(source.get("document_ir_hash") or "")
-    ):
-        raise ValueError("document_source_hash_mismatch")
-    source_text = str(source.get("quote_text") or "")
-    if not source_text or _raw_hash(source_text) != str(source.get("raw_text_hash") or ""):
-        raise ValueError("document_source_hash_mismatch")
-    if str(source.get("unit_kind") or "") == "projection_chunk":
+    exact_scope_keys = (
+        "source_document_id",
+        "parse_run_id",
+        "document_ir_hash",
+        "structure_annotation_id",
+        "annotation_hash",
+        "projection_id",
+    )
+    has_exact_scope = all(str(source.get(key) or "") for key in exact_scope_keys)
+    if return_canonical_source and not has_exact_scope:
+        raise ValueError("document_source_identity_mismatch")
+    if has_exact_scope:
         active, active_error = _load_active_structural_artifacts(conn, owners[0])
         if active_error is not None or active is None:
             raise ValueError("document_source_identity_mismatch")
+        ir = active["document_ir"]
         scope = active["exact_document_scope"]
+        if any(str(source.get(key) or "") != str(value or "") for key, value in scope.items()):
+            raise ValueError("document_source_identity_mismatch")
+    else:
+        loaded = load_document_ir(conn, parse_run_id)
+        ir = loaded.get("document_ir") or {}
         if (
-            str(source.get("projection_id") or "") != scope["projection_id"]
-            or str(source.get("document_ir_hash") or "") != scope["document_ir_hash"]
-            or str(source.get("structure_annotation_id") or "")
-            != scope["structure_annotation_id"]
-            or str(source.get("annotation_hash") or "") != scope["annotation_hash"]
+            str(loaded.get("source_document_id") or "") != source_document_id
+            or str(ir.get("ir_hash") or "") != str(source.get("document_ir_hash") or "")
         ):
+            raise ValueError("document_source_hash_mismatch")
+        scope = {}
+    source_text = str(source.get("quote_text") or "")
+    if not source_text or _raw_hash(source_text) != str(source.get("raw_text_hash") or ""):
+        raise ValueError("document_source_hash_mismatch")
+    if unit_kind == "projection_chunk":
+        if not has_exact_scope:
             raise ValueError("document_source_identity_mismatch")
         chunk = next(
             (
@@ -1902,19 +1969,17 @@ def validate_structural_source(
             != str(source.get("evidence_text_hash") or "")
         ):
             raise ValueError("document_source_hash_mismatch")
-        return {
+        reconstructed = {
+            **dict(source),
             "source_key": source.get("source_key"),
-            "source_kind": "document_structure",
-            "trust_label": "已校验结构证据",
-            "source_text": source_text,
-            "complete_block_available": True,
-            "page_no": source.get("page_no"),
-            "locator": source.get("locator"),
-            "source_role": source.get("source_role"),
-            "raw_text_hash": source.get("raw_text_hash"),
-            "matched_excerpt": source.get("matched_excerpt"),
+            "unit_id": source.get("unit_id") or source.get("source_key"),
+            **scope,
+            "evidence_text": source_text,
+            "quote_text": source_text,
+            "matched_excerpt": source_text,
+            "evidence_text_hash": str(chunk.get("evidence_text_hash") or ""),
         }
-    if str(source.get("unit_kind") or "") == "table_slot":
+    elif unit_kind == "table_slot":
         table = next(
             (item for item in ir.get("tables") or [] if str(item.get("table_id") or "") == str(source.get("table_id") or "")),
             None,
@@ -1954,7 +2019,7 @@ def validate_structural_source(
             slot=resolved,
             claim_kind=claim_kind,
         )
-    elif str(source.get("unit_kind") or "") in {"figure_edge", "figure_root"}:
+    elif unit_kind in {"figure_edge", "figure_root"}:
         figure = next(
             (item for item in ir.get("figures") or [] if str(item.get("figure_id") or "") == str(source.get("figure_id") or "")),
             None,
@@ -1985,7 +2050,7 @@ def validate_structural_source(
             for node in figure_nodes
             if str(node.get("node_id") or "")
         }
-        if str(source.get("unit_kind") or "") == "figure_edge":
+        if unit_kind == "figure_edge":
             edge = next(
                 (
                     item for item in figure_edges
@@ -2016,20 +2081,66 @@ def validate_structural_source(
             reconstructed = _flow_root_source(ir=ir, figure=figure, root=root)
     else:
         raise ValueError("document_source_identity_mismatch")
-    for key in ("source_key", "quote_text", "raw_text_hash", "locator", "paragraph_id", "claim_kind"):
+
+    if unit_kind != "projection_chunk":
+        canonical_record = (
+            _receipt_record(reconstructed, scope)
+            if has_exact_scope
+            else reconstructed
+        )
+        incoming_binding = source.get("structural_binding")
+        if (
+            reconstructed.get("structural_binding") != incoming_binding
+            or reconstructed.get("structural_binding_hash")
+            != source.get("structural_binding_hash")
+        ):
+            raise ValueError("structural_binding_replay_mismatch")
+        reconstructed = canonical_record
+    identity_compare_keys = (
+        "source_key",
+        "source_document_id",
+        "parse_run_id",
+        "document_ir_hash",
+        "structure_annotation_id",
+        "annotation_hash",
+        "projection_id",
+        "unit_kind",
+        "table_id",
+        "slot_id",
+        "origin_cell_id",
+        "slot_map_hash",
+        "figure_id",
+        "graph_hash",
+        "edge_id",
+        "from_node_id",
+        "to_node_id",
+        "root_node_id",
+        "structural_binding_hash",
+        "quote_text",
+        "raw_text_hash",
+        "evidence_text_hash",
+        "locator",
+        "paragraph_id",
+        "claim_kind",
+    )
+    for key in identity_compare_keys:
         if reconstructed.get(key) != source.get(key):
+            if key in {"structural_binding_hash"}:
+                raise ValueError("structural_binding_replay_mismatch")
             raise ValueError("document_source_hash_mismatch")
+    if return_canonical_source:
+        return reconstructed
     return {
-        "source_key": source.get("source_key"),
+        "source_key": reconstructed.get("source_key"),
         "source_kind": "document_structure",
         "trust_label": "已校验结构证据",
         "source_text": source_text,
         "complete_block_available": True,
-        "page_no": source.get("page_no"),
-        "locator": source.get("locator"),
-        "source_role": source.get("source_role"),
-        "raw_text_hash": source.get("raw_text_hash"),
-        "matched_excerpt": source.get("matched_excerpt"),
+        "page_no": reconstructed.get("page_no"),
+        "locator": reconstructed.get("locator"),
+        "source_role": reconstructed.get("source_role"),
+        "raw_text_hash": reconstructed.get("raw_text_hash"),
+        "matched_excerpt": reconstructed.get("matched_excerpt"),
     }
 
 

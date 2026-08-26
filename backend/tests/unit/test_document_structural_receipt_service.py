@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import copy
 import unittest
 
 from app.services.document_structural_receipt_service import (
@@ -11,6 +12,7 @@ from app.services.document_structural_receipt_service import (
     replay_structural_receipt,
     structural_result,
     validate_structural_receipt,
+    validate_structural_result,
 )
 
 
@@ -26,6 +28,19 @@ SCOPE = {
 
 def _hash(text: str) -> str:
     return "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _record(unit_id: str, text: str = "原文") -> dict[str, object]:
+    return {
+        **SCOPE,
+        "unit_id": unit_id,
+        "source_key": unit_id,
+        "unit_kind": "projection_chunk",
+        "evidence_text": text,
+        "quote_text": text,
+        "matched_excerpt": text,
+        "evidence_text_hash": _hash(text),
+    }
 
 
 class DocumentStructuralReceiptServiceTests(unittest.TestCase):
@@ -160,9 +175,12 @@ class DocumentStructuralReceiptServiceTests(unittest.TestCase):
             structural_result(
                 receipt=receipt,
                 records=[{
+                    **SCOPE,
                     "unit_id": "c1",
+                    "unit_kind": "projection_chunk",
                     "evidence_text": "原文",
                     "quote_text": "章节上下文\n原文",
+                    "matched_excerpt": "章节上下文\n原文",
                     "search_text": "章节上下文\n原文",
                     "evidence_text_hash": _hash("原文"),
                 }],
@@ -175,16 +193,84 @@ class DocumentStructuralReceiptServiceTests(unittest.TestCase):
             returned_unit_ids=["c1"],
             unit_hashes={"c1": _hash("另一段")},
         )
-        with self.assertRaisesRegex(StructuralReceiptError, "receipt_unit_hash_mismatch"):
+        with self.assertRaisesRegex(StructuralReceiptError, "unit_hash_mismatch"):
             structural_result(
                 receipt=wrong_receipt_hash,
-                records=[{
-                    "unit_id": "c1",
-                    "evidence_text": "原文",
-                    "quote_text": "原文",
-                    "evidence_text_hash": _hash("原文"),
-                }],
+                records=[_record("c1")],
             )
+
+    def test_full_result_validator_binds_contract_receipt_aliases_and_scope(self):
+        receipt = issue_structural_lookup_receipt(
+            kind="section",
+            exact_document_scope=SCOPE,
+            anchor_identity={},
+            returned_unit_ids=["c1"],
+            unit_hashes={"c1": _hash("原文")},
+        )
+        result = structural_result(receipt=receipt, records=[_record("c1")])
+        self.assertEqual(result, validate_structural_result(result, expected_receipt=receipt))
+
+        wrong_contract = {**result, "contract_version": "wrong"}
+        with self.assertRaisesRegex(StructuralReceiptError, "structural_result_contract_mismatch"):
+            validate_structural_result(wrong_contract, expected_receipt=receipt)
+        wrong_alias = {**result, "complete": True}
+        with self.assertRaisesRegex(StructuralReceiptError, "structural_result_alias_mismatch"):
+            validate_structural_result(wrong_alias, expected_receipt=receipt)
+        wrong_scope = copy.deepcopy(result)
+        wrong_scope["records"][0]["projection_id"] = "projection-other"
+        with self.assertRaisesRegex(StructuralReceiptError, "structural_result_scope_mismatch"):
+            validate_structural_result(wrong_scope, expected_receipt=receipt)
+
+        wrong_raw_hash = copy.deepcopy(result)
+        wrong_raw_hash["records"][0]["raw_text_hash"] = _hash("另一段")
+        with self.assertRaisesRegex(StructuralReceiptError, "structural_result_unit_hash_mismatch"):
+            validate_structural_result(wrong_raw_hash, expected_receipt=receipt)
+
+        chunk_only_identity = copy.deepcopy(result)
+        chunk_only_identity["records"][0].pop("unit_id")
+        chunk_only_identity["records"][0].pop("source_key")
+        chunk_only_identity["records"][0]["chunk_id"] = "c1"
+        with self.assertRaisesRegex(StructuralReceiptError, "structural_result_record_identity_invalid"):
+            validate_structural_result(chunk_only_identity, expected_receipt=receipt)
+
+    def test_full_result_validator_rejects_coverage_duplicate_unknown_and_receipt_drift(self):
+        records = [_record(f"c{index}", f"原文{index}") for index in (1, 2, 3)]
+        receipt = issue_structural_receipt(
+            kind="section",
+            exact_document_scope=SCOPE,
+            anchor_identity={"structure_node_id": "section-1"},
+            expected_unit_ids=["c1", "c2", "c3"],
+            returned_unit_ids=["c1", "c2", "c3"],
+            unit_hashes={str(item["unit_id"]): str(item["evidence_text_hash"]) for item in records},
+        )
+        result = structural_result(receipt=receipt, records=records)
+
+        missing = copy.deepcopy(result)
+        missing["records"] = missing["records"][:2]
+        with self.assertRaisesRegex(StructuralReceiptError, "structural_result_record_coverage_mismatch"):
+            validate_structural_result(missing, expected_receipt=receipt)
+        duplicate = copy.deepcopy(result)
+        duplicate["records"].append(copy.deepcopy(duplicate["records"][0]))
+        with self.assertRaisesRegex(StructuralReceiptError, "structural_result_record_identity_invalid"):
+            validate_structural_result(duplicate, expected_receipt=receipt)
+        unknown = copy.deepcopy(result)
+        unknown_record = _record("unknown", "其他")
+        unknown["records"].append(unknown_record)
+        with self.assertRaisesRegex(StructuralReceiptError, "structural_result_record_outside_receipt"):
+            validate_structural_result(unknown, expected_receipt=receipt)
+
+        other_receipt = issue_structural_receipt(
+            kind="section",
+            exact_document_scope=SCOPE,
+            anchor_identity={"structure_node_id": "section-other"},
+            expected_unit_ids=["c1", "c2", "c3"],
+            returned_unit_ids=["c1", "c2", "c3"],
+            unit_hashes={str(item["unit_id"]): str(item["evidence_text_hash"]) for item in records},
+        )
+        drift = copy.deepcopy(result)
+        drift["receipt"] = other_receipt
+        with self.assertRaisesRegex(StructuralReceiptError, "structural_result_receipt_mismatch"):
+            validate_structural_result(drift, expected_receipt=receipt)
 
     def test_multi_document_exhaustive_is_explicitly_unsupported(self):
         result = multi_document_exhaustive_limitation()
