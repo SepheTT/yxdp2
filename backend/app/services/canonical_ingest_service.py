@@ -1344,7 +1344,10 @@ def _supersede_active_projection(
     projection_id: str,
 ) -> int:
     """Retire one exact active projection and its PG rows under the document lock."""
-    from app.retrieval.pg_fts import set_retrieval_chunks_searchable_by_run
+    from app.retrieval.pg_fts import (
+        set_retrieval_chunks_searchable_by_run,
+        summarize_retrieval_chunk_scope_by_run,
+    )
 
     active = fetch_one(
         conn,
@@ -1377,6 +1380,53 @@ def _supersede_active_projection(
             f"active_projection_count:{parse_run_id}/{projection_id}",
         )
 
+    scope_rows = summarize_retrieval_chunk_scope_by_run(
+        parse_run_id,
+        projection_id=projection_id,
+        projection_write_token=write_token,
+        source_scope="kb",
+        conn=conn,
+    )
+    canonical_count = 0
+    scoped_count = 0
+    if not scope_rows:
+        raise CanonicalIngestError(
+            contract.STAGE_ACTIVATED,
+            "projection_scope_mismatch",
+            f"active_projection_pg_scope:{parse_run_id}/{projection_id}",
+        )
+    for row in scope_rows:
+        try:
+            row_count = int(row.get("row_count") or 0)
+        except (TypeError, ValueError) as exc:
+            raise CanonicalIngestError(
+                contract.STAGE_ACTIVATED,
+                "projection_scope_mismatch",
+                f"active_projection_pg_count:{parse_run_id}/{projection_id}",
+            ) from exc
+        tier = str(row.get("retrieval_tier") or "").strip()
+        if (
+            str(row.get("doc_id") or "").strip() != doc_id
+            or str(row.get("lifecycle_status") or "").strip() != "active"
+            or row.get("is_searchable") is not True
+            or row_count <= 0
+            or tier not in {"canonical", "semantic_search_unit"}
+        ):
+            raise CanonicalIngestError(
+                contract.STAGE_ACTIVATED,
+                "projection_scope_mismatch",
+                f"active_projection_pg_scope:{parse_run_id}/{projection_id}",
+            )
+        scoped_count += row_count
+        if tier == "canonical":
+            canonical_count += row_count
+    if canonical_count != expected_count:
+        raise CanonicalIngestError(
+            contract.STAGE_ACTIVATED,
+            "projection_scope_mismatch",
+            f"active_projection_canonical_rows:{canonical_count}/{expected_count}",
+        )
+
     updated = set_retrieval_chunks_searchable_by_run(
         parse_run_id,
         projection_id=projection_id,
@@ -1386,11 +1436,11 @@ def _supersede_active_projection(
         lifecycle_status="superseded",
         conn=conn,
     )
-    if int(updated) != expected_count:
+    if int(updated) != scoped_count:
         raise CanonicalIngestError(
             contract.STAGE_ACTIVATED,
             "projection_scope_mismatch",
-            f"superseded_pg_rows:{updated}/{expected_count}",
+            f"superseded_pg_rows:{updated}/{scoped_count}",
         )
 
     now = utc_now_iso()

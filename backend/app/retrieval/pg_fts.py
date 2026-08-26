@@ -862,6 +862,48 @@ def list_retrieval_chunk_identities_by_run(
         return _run(owned_conn)
 
 
+def summarize_retrieval_chunk_scope_by_run(
+    run_id: str,
+    *,
+    projection_write_token: str,
+    projection_id: str,
+    source_scope: str = "kb",
+    conn: Any | None = None,
+) -> list[dict[str, Any]]:
+    """Inventory one exact fenced projection before a lifecycle transition.
+
+    The grouped shape lets the caller validate document, tier, and lifecycle
+    boundaries without loading evidence text or relying on projection metadata
+    whose ``chunk_count`` may exclude legacy retrieval-only extension rows.
+    """
+    run_key = str(run_id or "").strip()
+    projection_key = str(projection_id or "").strip()
+    token = str(projection_write_token or "").strip()
+    if not run_key or not projection_key or not token:
+        raise ValueError("retrieval_projection_scope_required")
+    if not pg_available() or not ensure_pg_schema(conn):
+        return []
+    table_name = _table_name()
+    sql = (
+        f"SELECT doc_id, retrieval_tier, lifecycle_status, is_searchable, COUNT(*) AS row_count "
+        f"FROM {table_name} "
+        f"WHERE run_id = %s AND source_scope = %s "
+        f"AND projection_id = %s AND projection_write_token = %s "
+        f"GROUP BY doc_id, retrieval_tier, lifecycle_status, is_searchable"
+    )
+    params = (run_key, str(source_scope or "kb"), projection_key, token)
+
+    def _run(cursor_conn: Any) -> list[dict[str, Any]]:
+        with cursor_conn.cursor() as cur:
+            cur.execute(sql, params)
+            return list(cur.fetchall() or [])
+
+    if conn is not None:
+        return _run(conn)
+    with _connect() as owned_conn:
+        return _run(owned_conn)
+
+
 def set_retrieval_chunks_searchable_by_run(
     run_id: str,
     *,
