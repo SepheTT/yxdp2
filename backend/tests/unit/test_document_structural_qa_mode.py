@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import unittest
 from types import SimpleNamespace
@@ -276,6 +277,105 @@ def _flow_edge() -> dict[str, object]:
     }
 
 
+def _flow_chain(
+    edge_ids: list[str],
+    *,
+    operation: str,
+    duplicate_root_text: bool = False,
+) -> dict[str, object]:
+    figure = {
+        "figure_id": "figure-1",
+        "graph_hash": "sha256:graph",
+        "caption": ["测试流程"],
+        "page_no": 1,
+    }
+    nodes = [
+        {"figure_id": "figure-1", "node_id": "root", "text": "步骤甲"},
+        {"figure_id": "figure-1", "node_id": "middle", "text": "步骤乙"},
+        {"figure_id": "figure-1", "node_id": "end", "text": "步骤丙"},
+        {
+            "figure_id": "figure-1",
+            "node_id": "other",
+            "text": "步骤甲" if duplicate_root_text else "步骤丁",
+        },
+    ]
+    edges = [
+        {
+            "figure_id": "figure-1",
+            "edge_id": "edge-1",
+            "from_node_id": "root",
+            "to_node_id": "middle",
+            "condition_label": "",
+        },
+        {
+            "figure_id": "figure-1",
+            "edge_id": "edge-2",
+            "from_node_id": "middle",
+            "to_node_id": "end",
+            "condition_label": "",
+        },
+        {
+            "figure_id": "figure-1",
+            "edge_id": "edge-3",
+            "from_node_id": "other",
+            "to_node_id": "end",
+            "condition_label": "",
+        },
+    ]
+    ir = {
+        "source_id": "doc-1",
+        "parse_run_id": "parse-1",
+        "ir_hash": "sha256:ir-1",
+        "tables": [],
+        "figures": [figure],
+        "figure_nodes": nodes,
+        "figure_edges": edges,
+    }
+    nodes_by_id = {str(node["node_id"]): node for node in nodes}
+    edges_by_id = {str(edge["edge_id"]): edge for edge in edges}
+    records = [
+        _receipt_record(
+            _flow_source(
+                ir=ir,
+                figure=figure,
+                edge=edges_by_id[edge_id],
+                nodes=nodes_by_id,
+            ),
+            _scope(),
+        )
+        for edge_id in edge_ids
+    ]
+    unit_ids = [str(record["unit_id"]) for record in records]
+    receipt = issue_structural_receipt(
+        kind="flow",
+        exact_document_scope=_scope(),
+        anchor_identity={"table_ids": [], "figure_ids": ["figure-1"]},
+        predicate={"operation": operation},
+        expected_unit_ids=unit_ids,
+        returned_unit_ids=unit_ids,
+        unit_hashes={
+            str(record["unit_id"]): str(record["evidence_text_hash"])
+            for record in records
+        },
+        traversal_ledger=[
+            {"unit_id": unit_id, "state": "returned"}
+            for unit_id in unit_ids
+        ],
+    )
+    return {
+        "contract_version": "document_structure_answer/v1",
+        "answer_status": "answered",
+        "answerability": "direct",
+        "answer_text": "已核验流程关系。",
+        "answer_markdown": "已核验流程关系。",
+        "retrieval_path": "flow_deterministic_adapter",
+        "raw_block_matches": records,
+        "structural_result": structural_result(receipt=receipt, records=records),
+        "structural_receipt": receipt,
+        "_test_active": _active(ir),
+    }
+
+
 def _prose_none() -> dict[str, object]:
     return {
         "answer_status": "not_found_in_document",
@@ -380,6 +480,8 @@ class StructuralQaModeTests(unittest.TestCase):
         question: str,
         proposals: dict[str, dict[str, object] | None],
         rag_result: dict[str, object] | None = None,
+        documents: list[object] | None = None,
+        access_side_effect: object | None = None,
     ) -> tuple[dict[str, object], object, object]:
         runtime_proposals: dict[str, dict[str, object] | None] = {}
         active_by_doc: dict[str, dict[str, object]] = {}
@@ -393,7 +495,7 @@ class StructuralQaModeTests(unittest.TestCase):
             if active is not None:
                 active_by_doc[doc_id] = active
 
-        documents = [
+        selected_documents = documents or [
             {
                 "source_document_id": doc_id,
                 "parse_run_id": f"parse-{index}",
@@ -409,8 +511,9 @@ class StructuralQaModeTests(unittest.TestCase):
             return active_by_doc.get(str(document.get("source_document_id") or "")), None
 
         with patch(
-            "app.services.document_grounded_chat_service._require_direct_document_access"
-        ), patch(
+            "app.services.document_grounded_chat_service._require_direct_document_access",
+            side_effect=access_side_effect,
+        ) as access, patch(
             "app.services.document_grounded_chat_service._structural_qa_mode",
             return_value=mode,
         ), patch(
@@ -426,12 +529,21 @@ class StructuralQaModeTests(unittest.TestCase):
             "app.services.document_structural_qa_adapter._latest_graph_reviews",
             return_value={},
         ), patch(
+            "app.services.document_grounded_chat_service.resolve_canonical_source_scope",
+            side_effect=lambda _conn, run_ids: ([], list(run_ids)),
+        ), patch(
             "app.services.document_grounded_chat_service.run_dual_layer_rag",
             return_value=rag_result or _prose_none(),
         ) as rag:
+            self._last_multi_access = access
+            self._last_multi_resolver = resolver
+            self._last_multi_rag = rag
             answer = build_multi_document_grounded_answer(
                 _trusted_chat_conn(),
-                {"context_type": "distilled_document_set_qa", "documents": documents},
+                {
+                    "context_type": "distilled_document_set_qa",
+                    "documents": selected_documents,
+                },
                 question,
                 actor_user_id=_TEST_ACTOR_USER_ID,
                 session_id=_TEST_SESSION_ID,
@@ -523,6 +635,108 @@ class StructuralQaModeTests(unittest.TestCase):
             ),
         )
 
+    def test_flow_outgoing_and_unique_path_bind_exact_question_nodes(self) -> None:
+        outgoing = self._admit(
+            "流程图中步骤甲的下一步是什么？",
+            _flow_chain(
+                ["edge-1"],
+                operation="accepted_graph_outgoing_edges",
+            ),
+        )
+        self.assertEqual("admitted_terminal", outgoing["status"])
+        self.assertEqual(
+            "explicit_flow_exhaustive_receipt_bound",
+            outgoing["reason"],
+        )
+
+        path = self._admit(
+            "流程图中从步骤甲到步骤丙的路径是什么？",
+            _flow_chain(
+                ["edge-1", "edge-2"],
+                operation="accepted_graph_unique_path",
+            ),
+        )
+        self.assertEqual("admitted_terminal", path["status"])
+        self.assertEqual(
+            "explicit_flow_exhaustive_receipt_bound",
+            path["reason"],
+        )
+
+    def test_wrong_but_valid_outgoing_edge_and_ambiguous_anchor_fail_closed(self) -> None:
+        proposed = _flow_chain(
+            ["edge-2"],
+            operation="accepted_graph_outgoing_edges",
+        )
+        wrong_edge = self._admit("流程图中步骤甲的下一步是什么？", proposed)
+        self.assertEqual("rejected", wrong_edge["status"])
+        self.assertEqual("structural_flow_anchor_not_bound", wrong_edge["reason"])
+        public, _ = self._build(
+            mode="active",
+            question="流程图中步骤甲的下一步是什么？",
+            proposed=proposed,
+        )
+        self.assertNotEqual("direct", public["answerability"])
+        self.assertEqual([], public.get("raw_block_matches"))
+        self.assertEqual("prose_rag", public["routing_trace"]["final_route"])
+
+        ambiguous = self._admit(
+            "流程图中步骤甲的下一步是什么？",
+            _flow_chain(
+                ["edge-1"],
+                operation="accepted_graph_outgoing_edges",
+                duplicate_root_text=True,
+            ),
+        )
+        self.assertEqual("rejected", ambiguous["status"])
+        self.assertEqual("structural_flow_anchor_ambiguous", ambiguous["reason"])
+
+    def test_unique_path_order_continuity_and_endpoint_mismatch_fail_closed(self) -> None:
+        cases = [
+            (
+                "reversed",
+                "流程图中从步骤甲到步骤丙的路径是什么？",
+                ["edge-2", "edge-1"],
+                "structural_flow_path_order_mismatch",
+            ),
+            (
+                "disconnected",
+                "流程图中从步骤甲到步骤丙的路径是什么？",
+                ["edge-1", "edge-3"],
+                "structural_flow_path_order_mismatch",
+            ),
+            (
+                "wrong_start",
+                "流程图中从步骤乙到步骤丙的路径是什么？",
+                ["edge-1", "edge-2"],
+                "structural_flow_path_start_mismatch",
+            ),
+            (
+                "wrong_end",
+                "流程图中从步骤甲到步骤乙的路径是什么？",
+                ["edge-1", "edge-2"],
+                "structural_flow_path_end_mismatch",
+            ),
+        ]
+        for name, question, edge_ids, reason in cases:
+            with self.subTest(name=name):
+                admission = self._admit(
+                    question,
+                    _flow_chain(
+                        edge_ids,
+                        operation="accepted_graph_unique_path",
+                    ),
+                )
+                self.assertEqual("rejected", admission["status"])
+                self.assertEqual(reason, admission["reason"])
+
+    def test_flow_root_rejects_conflicting_non_root_question_anchor(self) -> None:
+        admission = self._admit(
+            "流程图中步骤乙的第一步是什么？",
+            _flow_root(),
+        )
+        self.assertEqual("rejected", admission["status"])
+        self.assertEqual("structural_flow_anchor_not_bound", admission["reason"])
+
     def test_unreviewed_structural_limitation_never_becomes_direct(self) -> None:
         proposed = {
             "contract_version": "document_structure_answer/v1",
@@ -593,6 +807,50 @@ class StructuralQaModeTests(unittest.TestCase):
         edge_admission = self._admit("流程图中步骤甲的下一步是什么？", flow_edge)
         self.assertEqual("rejected", edge_admission["status"])
         self.assertEqual("structural_binding_replay_mismatch", edge_admission["reason"])
+
+        wrong_from = _flow_edge()
+        wrong_from["structural_result"]["records"][0]["from_node_id"] = "next"
+        wrong_from_admission = self._admit(
+            "流程图中步骤甲的下一步是什么？",
+            wrong_from,
+        )
+        self.assertEqual("rejected", wrong_from_admission["status"])
+        self.assertEqual(
+            "structural_binding_replay_mismatch",
+            wrong_from_admission["reason"],
+        )
+
+        forged_text = _flow_edge()
+        record = forged_text["structural_result"]["records"][0]
+        forged_quote = "伪造步骤甲 --[满足条件]--> 步骤乙"
+        forged_hash = "sha256:" + hashlib.sha256(
+            forged_quote.encode("utf-8")
+        ).hexdigest()
+        for key in ("evidence_text", "quote_text", "matched_excerpt"):
+            record[key] = forged_quote
+        record["raw_text_hash"] = forged_hash
+        record["evidence_text_hash"] = forged_hash
+        unit_id = str(record["unit_id"])
+        forged_receipt = issue_structural_receipt(
+            kind="flow",
+            exact_document_scope=_scope(),
+            anchor_identity={"table_ids": [], "figure_ids": ["figure-1"]},
+            predicate={"operation": "accepted_graph_outgoing_edges"},
+            expected_unit_ids=[unit_id],
+            returned_unit_ids=[unit_id],
+            unit_hashes={unit_id: forged_hash},
+        )
+        forged_text["structural_receipt"] = forged_receipt
+        forged_text["structural_result"] = structural_result(
+            receipt=forged_receipt,
+            records=[record],
+        )
+        forged_admission = self._admit(
+            "流程图中步骤甲的下一步是什么？",
+            forged_text,
+        )
+        self.assertEqual("rejected", forged_admission["status"])
+        self.assertEqual("structural_source_replay_failed", forged_admission["reason"])
 
     def test_receipt_duplicate_unknown_and_scope_drift_fail_closed(self) -> None:
         baseline = _table_exhaustive()
@@ -752,6 +1010,45 @@ class StructuralQaModeTests(unittest.TestCase):
         self.assertEqual([], entry["source_identity_hashes"])
         self.assertEqual("structural_binding_replay_mismatch", entry["reason"])
 
+    def test_multi_shadow_ledger_covers_every_selected_context_without_text(self) -> None:
+        documents: list[object] = [
+            {"source_document_id": "doc-1", "parse_run_id": "parse-1"},
+            {"source_run_id": "legacy-run-1"},
+            {"kb_doc_id": "distilled-1", "version_id": "version-1"},
+        ]
+        shadow, resolver, rag = self._build_multi(
+            mode="shadow",
+            question="请读取表格中对象甲行的维度乙列单元格。",
+            proposals={"doc-1": _table_lookup("对象甲", "维度乙")},
+            documents=documents,
+        )
+        resolver.assert_called_once()
+        rag.assert_called_once()
+        audit = shadow["structural_shadow_audit"]
+        self.assertEqual(3, audit["selected_document_count"])
+        self.assertEqual(3, audit["ledger_entry_count"])
+        self.assertEqual(1, audit["attempted_document_count"])
+        self.assertEqual(2, audit["not_attempted_document_count"])
+        self.assertEqual(3, len(audit["documents"]))
+        self.assertEqual(
+            ["exact_canonical", "legacy_document_source", "distilled_or_approved"],
+            [item["context_class"] for item in audit["documents"]],
+        )
+        self.assertEqual(
+            ["attempted", "not_attempted", "not_attempted"],
+            [item["attempt_status"] for item in audit["documents"]],
+        )
+        self.assertEqual(
+            "multi_document_structural_coverage_incomplete",
+            shadow["routing_trace"]["structural_reason"],
+        )
+        self.assertNotIn("对象甲", repr(audit))
+        self.assertNotIn("维度乙", repr(audit))
+        access_kwargs = self._last_multi_access.call_args.kwargs
+        self.assertIn("doc-1", access_kwargs["requested_doc_ids"])
+        self.assertIn("distilled-1", access_kwargs["requested_doc_ids"])
+        self.assertEqual(["legacy-run-1"], access_kwargs["requested_source_run_ids"])
+
     def test_multi_active_unique_winner_uses_one_replayed_owner(self) -> None:
         answer, resolver, rag = self._build_multi(
             mode="active",
@@ -766,6 +1063,101 @@ class StructuralQaModeTests(unittest.TestCase):
         self.assertEqual({"doc-1"}, owners)
         self.assertNotIn("'structural_binding':", repr(answer))
         self.assertIn("structural_binding_hash", repr(answer))
+
+    def test_multi_active_mixed_contexts_never_publish_structural_winner(self) -> None:
+        mixed_cases = [
+            (
+                "legacy",
+                {"source_run_id": "legacy-run-1"},
+                "multi_document_structural_coverage_incomplete",
+            ),
+            (
+                "distilled",
+                {"kb_doc_id": "distilled-1", "version_id": "version-1"},
+                "multi_document_structural_coverage_incomplete",
+            ),
+            (
+                "missing_lifecycle",
+                {"source_document_id": "doc-missing-parse"},
+                "multi_document_structural_coverage_incomplete",
+            ),
+        ]
+        for name, mixed_document, expected_reason in mixed_cases:
+            with self.subTest(name=name):
+                answer, resolver, rag = self._build_multi(
+                    mode="active",
+                    question="请读取表格中对象甲行的维度乙列单元格。",
+                    proposals={"doc-1": _table_lookup("对象甲", "维度乙")},
+                    documents=[
+                        {
+                            "source_document_id": "doc-1",
+                            "parse_run_id": "parse-1",
+                        },
+                        mixed_document,
+                    ],
+                )
+                resolver.assert_called_once()
+                rag.assert_called_once()
+                self.assertEqual("none", answer["answerability"])
+                self.assertEqual("prose_rag", answer["routing_trace"]["final_route"])
+                self.assertEqual(
+                    "rejected",
+                    answer["routing_trace"]["structural_disposition"],
+                )
+                self.assertEqual(
+                    expected_reason,
+                    answer["routing_trace"]["structural_reason"],
+                )
+                self.assertEqual([], answer.get("raw_block_matches"))
+
+    def test_multi_duplicate_exact_owner_is_recorded_and_blocks_direct(self) -> None:
+        answer, resolver, rag = self._build_multi(
+            mode="active",
+            question="请读取表格中对象甲行的维度乙列单元格。",
+            proposals={"doc-1": _table_lookup("对象甲", "维度乙")},
+            documents=[
+                {"source_document_id": "doc-1", "parse_run_id": "parse-1"},
+                {"source_document_id": "doc-1", "parse_run_id": "parse-1"},
+            ],
+        )
+        resolver.assert_called_once()
+        rag.assert_called_once()
+        self.assertEqual("none", answer["answerability"])
+        self.assertEqual(
+            "multi_document_structural_duplicate_owner",
+            answer["routing_trace"]["structural_reason"],
+        )
+        self.assertEqual("prose_rag", answer["routing_trace"]["final_route"])
+
+        shadow, _, _ = self._build_multi(
+            mode="shadow",
+            question="请读取表格中对象甲行的维度乙列单元格。",
+            proposals={"doc-1": _table_lookup("对象甲", "维度乙")},
+            documents=[
+                {"source_document_id": "doc-1", "parse_run_id": "parse-1"},
+                {"source_document_id": "doc-1", "parse_run_id": "parse-1"},
+            ],
+        )
+        audit = shadow["structural_shadow_audit"]
+        self.assertEqual(2, audit["ledger_entry_count"])
+        self.assertEqual(1, audit["attempted_document_count"])
+        self.assertEqual(1, audit["not_attempted_document_count"])
+        self.assertEqual("duplicate_exact_owner", audit["documents"][1]["context_class"])
+
+    def test_multi_acl_failure_stops_before_any_structural_resolver(self) -> None:
+        with self.assertRaisesRegex(PermissionError, "selected_acl_denied"):
+            self._build_multi(
+                mode="active",
+                question="请读取表格中对象甲行的维度乙列单元格。",
+                proposals={"doc-1": _table_lookup("对象甲", "维度乙")},
+                documents=[
+                    {"source_document_id": "doc-1", "parse_run_id": "parse-1"},
+                    {"kb_doc_id": "distilled-1", "version_id": "version-1"},
+                ],
+                access_side_effect=PermissionError("selected_acl_denied"),
+            )
+        self._last_multi_resolver.assert_not_called()
+        self._last_multi_rag.assert_not_called()
 
     def test_multi_active_two_winners_and_owner_mismatch_fall_through_prose(self) -> None:
         two_winners, resolver, rag = self._build_multi(
@@ -795,6 +1187,31 @@ class StructuralQaModeTests(unittest.TestCase):
         )
         merge_rag.assert_called_once()
         self.assertEqual("multi_document_structural_merge_unsupported", merge_unsupported["routing_trace"]["structural_reason"])
+
+        rejected = _table_lookup(
+            "对象甲",
+            "维度乙",
+            doc_id="doc-2",
+            parse_run_id="parse-2",
+            suffix="2",
+        )
+        rejected["structural_result"]["records"][0]["structural_binding"][
+            "row_label"
+        ] = "篡改对象"
+        rejected_answer, _, rejected_rag = self._build_multi(
+            mode="active",
+            question="请读取表格中对象甲行的维度乙列单元格。",
+            proposals={
+                "doc-1": _table_lookup("对象甲", "维度乙"),
+                "doc-2": rejected,
+            },
+        )
+        rejected_rag.assert_called_once()
+        self.assertEqual("none", rejected_answer["answerability"])
+        self.assertEqual(
+            "multi_document_structural_merge_unsupported",
+            rejected_answer["routing_trace"]["structural_reason"],
+        )
 
         wrong_owner = _table_lookup("对象甲", "维度乙")
         mismatch, _, mismatch_rag = self._build_multi(
@@ -827,6 +1244,29 @@ class StructuralQaModeTests(unittest.TestCase):
                 "source_identity_hashes": ["sha256:source"],
             }],
         )
+        self.assertIs(result, base)
+        self.assertNotIn("structural_shadow_audit", result)
+
+    def test_multi_shadow_audit_drops_whole_above_document_limit(self) -> None:
+        from app.services.document_grounded_chat_service import (
+            MULTI_STRUCTURAL_SHADOW_MAX_DOCUMENTS,
+            _attach_multi_structural_shadow_audit,
+        )
+
+        base = {"answerability": "none"}
+        entries = [
+            {
+                "selected_index": index,
+                "document_identity_hash": f"sha256:{index}",
+                "context_class": "invalid_or_unsupported_context",
+                "attempted": False,
+                "attempt_status": "not_attempted",
+                "validation_status": "not_attempted",
+                "reason": "structural_context_unsupported",
+            }
+            for index in range(MULTI_STRUCTURAL_SHADOW_MAX_DOCUMENTS + 1)
+        ]
+        result = _attach_multi_structural_shadow_audit(base, entries=entries)
         self.assertIs(result, base)
         self.assertNotIn("structural_shadow_audit", result)
 

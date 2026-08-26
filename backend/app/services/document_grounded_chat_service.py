@@ -30,6 +30,7 @@ from app.services.document_source_retrieval_service import ensure_document_sourc
 from app.services.document_related_evidence_service import build_related_evidence_preview
 from app.services.document_structural_qa_adapter import (
     STRUCTURAL_ANSWER_CONTRACT,
+    _validate_flow_question_anchor,
     fail_closed_if_prose_used_structure,
     resolve_structural_question_v3 as resolve_structural_question,
     validate_structural_source,
@@ -775,6 +776,19 @@ def _validate_structural_answer_for_admission(
         question,
         canonical_answer,
     )
+    if (
+        disposition == "terminal"
+        and str(receipt.get("traversal_kind") or "") == "flow"
+    ):
+        anchor_valid, anchor_reason = _validate_flow_question_anchor(
+            conn,
+            question=question,
+            receipt=receipt,
+            canonical_records=canonical_records,
+            document_contexts=document_contexts,
+        )
+        if not anchor_valid:
+            disposition, reason = "rejected", anchor_reason
     return {
         "status": "admitted_terminal" if disposition == "terminal" else "rejected",
         "validation_status": "valid",
@@ -875,13 +889,108 @@ def _attach_structural_shadow_audit(
     return answer
 
 
-def _structural_document_identity_hash(context: dict[str, Any]) -> str:
+def _structural_document_identity_hash(
+    context: dict[str, Any],
+    *,
+    selected_index: int = 0,
+    context_class: str = "",
+) -> str:
     identity = {
+        "selected_index": int(selected_index),
+        "context_class": str(context_class or ""),
         "source_document_id": str(context.get("source_document_id") or ""),
         "parse_run_id": str(context.get("parse_run_id") or ""),
+        "kb_doc_id": str(context.get("kb_doc_id") or ""),
+        "version_id": str(context.get("version_id") or ""),
+        "source_run_id": str(context.get("source_run_id") or context.get("run_id") or ""),
+        "collection_id": str(context.get("collection_id") or ""),
     }
     raw = json.dumps(identity, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return "sha256:" + hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _multi_structural_context_class(
+    document: Any,
+    *,
+    seen_exact_owners: set[tuple[str, str]],
+) -> str:
+    if not isinstance(document, dict):
+        return "invalid_or_unsupported_context"
+    source_document_id = str(document.get("source_document_id") or "").strip()
+    parse_run_id = str(document.get("parse_run_id") or "").strip()
+    if source_document_id and parse_run_id:
+        owner = (source_document_id, parse_run_id)
+        if owner in seen_exact_owners:
+            return "duplicate_exact_owner"
+        seen_exact_owners.add(owner)
+        return "exact_canonical"
+    if source_document_id or parse_run_id:
+        return "missing_canonical_lifecycle"
+    context_type = str(document.get("context_type") or "")
+    if (
+        str(document.get("kb_doc_id") or "").strip()
+        or str(document.get("version_id") or "").strip()
+        or context_type == "distilled_document_validation"
+    ):
+        return "distilled_or_approved"
+    if (
+        str(document.get("source_run_id") or "").strip()
+        or str(document.get("run_id") or "").strip()
+    ):
+        return "legacy_document_source"
+    return "invalid_or_unsupported_context"
+
+
+def _multi_structural_not_attempted_reason(context_class: str) -> str:
+    return {
+        "distilled_or_approved": "structural_context_distilled_not_attempted",
+        "legacy_document_source": "structural_context_legacy_not_attempted",
+        "missing_canonical_lifecycle": "structural_context_lifecycle_missing",
+        "duplicate_exact_owner": "structural_context_duplicate_owner",
+        "invalid_or_unsupported_context": "structural_context_unsupported",
+    }.get(context_class, "structural_context_unsupported")
+
+
+def _multi_structural_coverage_reason(entries: list[dict[str, Any]]) -> str | None:
+    if any(item.get("context_class") == "duplicate_exact_owner" for item in entries):
+        return "multi_document_structural_duplicate_owner"
+    if any(
+        item.get("context_class") == "invalid_or_unsupported_context"
+        for item in entries
+    ):
+        return "multi_document_structural_context_unsupported"
+    if any(
+        item.get("context_class") != "exact_canonical"
+        or not item.get("attempted")
+        for item in entries
+    ):
+        return "multi_document_structural_coverage_incomplete"
+    return None
+
+
+def _multi_structural_winner_has_exact_owner(entry: dict[str, Any]) -> bool:
+    answer = entry.get("answer")
+    context = entry.get("_document_context")
+    if not isinstance(answer, dict) or not isinstance(context, dict):
+        return False
+    expected_owner = (
+        str(context.get("source_document_id") or ""),
+        str(context.get("parse_run_id") or ""),
+    )
+    records = list(
+        ((answer.get("structural_result") or {}).get("records") or [])
+        if isinstance(answer.get("structural_result"), dict)
+        else []
+    )
+    owners = {
+        (
+            str(record.get("source_document_id") or ""),
+            str(record.get("parse_run_id") or ""),
+        )
+        for record in records
+        if isinstance(record, dict)
+    }
+    return bool(records) and owners == {expected_owner}
 
 
 def _attach_multi_structural_shadow_audit(
@@ -889,10 +998,15 @@ def _attach_multi_structural_shadow_audit(
     *,
     entries: list[dict[str, Any]],
 ) -> dict[str, Any]:
+    if len(entries) > MULTI_STRUCTURAL_SHADOW_MAX_DOCUMENTS:
+        return answer
     documents = [
         {
+            "selected_index": int(item.get("selected_index") or 0),
             "document_identity_hash": str(item.get("document_identity_hash") or "")[:80],
+            "context_class": str(item.get("context_class") or "invalid_or_unsupported_context")[:64],
             "attempted": bool(item.get("attempted")),
+            "attempt_status": str(item.get("attempt_status") or "not_attempted")[:64],
             "validation_status": str(item.get("validation_status") or "not_found")[:64],
             "proposed_answerability": str(item.get("proposed_answerability") or "none")[:64],
             "retrieval_path": str(item.get("retrieval_path") or "")[:128],
@@ -903,11 +1017,16 @@ def _attach_multi_structural_shadow_audit(
                 for value in list(item.get("source_identity_hashes") or [])[:8]
             ],
         }
-        for item in entries[:MULTI_STRUCTURAL_SHADOW_MAX_DOCUMENTS]
+        for item in entries
     ]
     audit = {
         "mode": "shadow",
+        "selected_document_count": len(entries),
+        "ledger_entry_count": len(entries),
         "attempted_document_count": sum(1 for item in entries if item.get("attempted")),
+        "not_attempted_document_count": sum(
+            1 for item in entries if not item.get("attempted")
+        ),
         "documents": documents,
     }
     if len(json.dumps(audit, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) > STRUCTURAL_SHADOW_AUDIT_MAX_BYTES:
@@ -2306,31 +2425,77 @@ def build_multi_document_grounded_answer(
     )
     canonical_doc_ids = list(dict.fromkeys([*canonical_doc_ids, *ordinary_doc_ids]))
     ordinary_doc_pairs = list(dict.fromkeys(ordinary_doc_pairs))
-    exact_structural_contexts: list[dict[str, Any]] = []
     seen_structural_owners: set[tuple[str, str]] = set()
-    for document in documents:
-        if not isinstance(document, dict):
-            continue
-        owner = (
-            str(document.get("source_document_id") or "").strip(),
-            str(document.get("parse_run_id") or "").strip(),
-        )
-        if not all(owner) or owner in seen_structural_owners:
-            continue
-        seen_structural_owners.add(owner)
-        exact_structural_contexts.append(dict(document))
-
     structural_mode = _structural_qa_mode()
+    # Preserve one entry per selected position. Duplicate and non-canonical
+    # contexts are coverage facts, not equivalent to an attempted not-found.
     structural_entries: list[dict[str, Any]] = []
-    if structural_mode != "off" and exact_structural_contexts:
+    for selected_index, selected_document in enumerate(documents):
+        document = dict(selected_document) if isinstance(selected_document, dict) else {}
+        context_class = _multi_structural_context_class(
+            selected_document,
+            seen_exact_owners=seen_structural_owners,
+        )
+        is_exact = context_class == "exact_canonical"
+        structural_entries.append(
+            {
+                "selected_index": selected_index,
+                "document_identity_hash": _structural_document_identity_hash(
+                    document,
+                    selected_index=selected_index,
+                    context_class=context_class,
+                ),
+                "context_class": context_class,
+                "attempted": False,
+                "attempt_status": "pending" if is_exact else "not_attempted",
+                "validation_status": "pending" if is_exact else "not_attempted",
+                "proposed_answerability": "none",
+                "retrieval_path": "",
+                "disposition": "pending" if is_exact else "not_attempted",
+                "reason": (
+                    "structural_context_pending"
+                    if is_exact
+                    else _multi_structural_not_attempted_reason(context_class)
+                ),
+                "source_identity_hashes": [],
+                "status": "pending" if is_exact else "not_attempted",
+                "answer": None,
+                "_document_context": document,
+            }
+        )
+
+    exact_structural_entries = [
+        item
+        for item in structural_entries
+        if item.get("context_class") == "exact_canonical"
+    ]
+    if structural_mode != "off" and exact_structural_entries:
+        # Resolve the full selected ACL before the first structural read. A
+        # mixed context may block structural direct, but it must never be
+        # silently omitted from the authorization boundary.
+        all_selected_doc_ids = list(
+            dict.fromkeys(
+                [
+                    *canonical_doc_ids,
+                    *distilled_doc_ids,
+                    *[
+                        str(document.get("source_document_id") or "").strip()
+                        for document in documents
+                        if isinstance(document, dict)
+                        and str(document.get("source_document_id") or "").strip()
+                    ],
+                ]
+            )
+        )
         _require_direct_document_access(
             conn,
             authorization_context=authorization_context,
-            requested_doc_ids=list(dict.fromkeys([*canonical_doc_ids, *distilled_doc_ids])),
+            requested_doc_ids=all_selected_doc_ids,
             requested_source_run_ids=remaining_source_run_ids,
             pinned_doc_pairs=ordinary_doc_pairs,
         )
-        for document in exact_structural_contexts:
+        for entry in exact_structural_entries:
+            document = dict(entry["_document_context"])
             proposed = resolve_structural_question(conn, document, question)
             admission = _validate_structural_answer_for_admission(
                 conn,
@@ -2339,34 +2504,44 @@ def build_multi_document_grounded_answer(
                 document_contexts=[document],
             )
             validated_answer = admission.get("answer")
-            structural_entries.append(
-                {
-                    "document_identity_hash": _structural_document_identity_hash(document),
-                    "attempted": True,
-                    "validation_status": admission["validation_status"],
-                    "proposed_answerability": str((proposed or {}).get("answerability") or "none"),
-                    "retrieval_path": str((proposed or {}).get("retrieval_path") or ""),
-                    "disposition": admission["disposition"],
-                    "reason": admission["reason"],
-                    "source_identity_hashes": (
-                        _structural_source_identity_hashes(validated_answer)
-                        if admission["validation_status"] == "valid"
-                        else []
-                    ),
-                    "status": admission["status"],
-                    "answer": validated_answer,
-                }
+            entry.update(
+                attempted=True,
+                attempt_status="attempted",
+                validation_status=admission["validation_status"],
+                proposed_answerability=str(
+                    (proposed or {}).get("answerability") or "none"
+                ),
+                retrieval_path=str((proposed or {}).get("retrieval_path") or ""),
+                disposition=admission["disposition"],
+                reason=admission["reason"],
+                source_identity_hashes=(
+                    _structural_source_identity_hashes(validated_answer)
+                    if admission["validation_status"] == "valid"
+                    else []
+                ),
+                status=admission["status"],
+                answer=validated_answer,
             )
 
     structural_disposition = "disabled" if structural_mode == "off" else "not_found"
     structural_reason = "structural_qa_disabled" if structural_mode == "off" else "no_structural_answer"
     if structural_mode == "shadow":
         structural_disposition = "shadow"
-        observed = next(
-            (item for item in structural_entries if item.get("status") != "not_found"),
-            None,
-        )
-        structural_reason = str((observed or {}).get("reason") or "no_structural_answer")
+        coverage_reason = _multi_structural_coverage_reason(structural_entries)
+        if coverage_reason is not None:
+            structural_reason = coverage_reason
+        else:
+            observed = next(
+                (
+                    item
+                    for item in structural_entries
+                    if item.get("status") != "not_found"
+                ),
+                None,
+            )
+            structural_reason = str(
+                (observed or {}).get("reason") or "no_structural_answer"
+            )
     elif structural_mode == "active":
         winners = [
             item
@@ -2378,7 +2553,21 @@ def build_multi_document_grounded_answer(
             for item in structural_entries
             if item not in winners and item.get("status") != "not_found"
         ]
-        if len(winners) == 1 and not relevant_others:
+        coverage_reason = _multi_structural_coverage_reason(structural_entries)
+        if coverage_reason is not None:
+            structural_disposition = "rejected"
+            structural_reason = coverage_reason
+        elif len(winners) > 1:
+            structural_disposition = "rejected"
+            structural_reason = "multi_document_structural_ambiguous"
+        elif winners and relevant_others:
+            structural_disposition = "rejected"
+            structural_reason = "multi_document_structural_merge_unsupported"
+        elif (
+            len(winners) == 1
+            and not relevant_others
+            and _multi_structural_winner_has_exact_owner(winners[0])
+        ):
             winner = dict(winners[0]["answer"])
             return _attach_routing_trace(
                 _strip_structural_binding_metadata(winner),
@@ -2386,10 +2575,7 @@ def build_multi_document_grounded_answer(
                 structural_reason=str(winners[0].get("reason") or "multi_document_unique_structural_owner"),
                 final_route="structural",
             )
-        if len(winners) > 1:
-            structural_disposition = "rejected"
-            structural_reason = "multi_document_structural_ambiguous"
-        elif winners and relevant_others:
+        elif winners:
             structural_disposition = "rejected"
             structural_reason = "multi_document_structural_merge_unsupported"
         else:

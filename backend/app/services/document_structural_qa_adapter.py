@@ -2144,6 +2144,216 @@ def validate_structural_source(
     }
 
 
+def _normalized_flow_question_anchor(value: Any) -> str:
+    return _PUNCT_RE.sub(
+        "",
+        unicodedata.normalize("NFKC", str(value or "")).casefold(),
+    )
+
+
+def _exact_flow_node_mentions(
+    question: str,
+    nodes: list[dict[str, Any]],
+) -> list[tuple[int, str]]:
+    normalized_question = _normalized_flow_question_anchor(question)
+    matches: list[tuple[int, str]] = []
+    for node in nodes:
+        node_id = str(node.get("node_id") or "")
+        node_text = _normalized_flow_question_anchor(node.get("text"))
+        if not node_id or not node_text:
+            continue
+        offset = normalized_question.find(node_text)
+        if offset >= 0:
+            matches.append((offset, node_id))
+    return sorted(matches, key=lambda item: (item[0], item[1]))
+
+
+def _validate_flow_question_anchor(
+    conn: Any,
+    *,
+    question: str,
+    receipt: dict[str, Any],
+    canonical_records: list[dict[str, Any]],
+    document_contexts: list[dict[str, Any]],
+) -> tuple[bool, str]:
+    """Bind a replayed flow result to exact active-IR node mentions."""
+
+    try:
+        scope = canonical_structural_scope(receipt.get("exact_document_scope"))
+    except (StructuralReceiptError, TypeError, ValueError):
+        return False, "structural_source_replay_failed"
+    owners = [
+        context
+        for context in document_contexts
+        if isinstance(context, dict)
+        and str(context.get("source_document_id") or "")
+        == scope["source_document_id"]
+        and str(context.get("parse_run_id") or "") == scope["parse_run_id"]
+    ]
+    if len(owners) != 1:
+        return False, "structural_source_replay_failed"
+    active, active_error = _load_active_structural_artifacts(conn, owners[0])
+    if (
+        active_error is not None
+        or active is None
+        or dict(active.get("exact_document_scope") or {}) != scope
+    ):
+        return False, "structural_source_replay_failed"
+    ir = dict(active.get("document_ir") or {})
+    figure_ids = {
+        str(record.get("figure_id") or "")
+        for record in canonical_records
+        if str(record.get("figure_id") or "")
+    }
+    if len(figure_ids) != 1:
+        return False, "structural_flow_anchor_ambiguous"
+    figure_id = next(iter(figure_ids))
+    figure = next(
+        (
+            item
+            for item in ir.get("figures") or []
+            if isinstance(item, dict)
+            and str(item.get("figure_id") or "") == figure_id
+        ),
+        None,
+    )
+    nodes = [
+        item
+        for item in ir.get("figure_nodes") or []
+        if isinstance(item, dict)
+        and str(item.get("figure_id") or "") == figure_id
+        and str(item.get("node_id") or "")
+    ]
+    edges = [
+        item
+        for item in ir.get("figure_edges") or []
+        if isinstance(item, dict)
+        and str(item.get("figure_id") or "") == figure_id
+    ]
+    if figure is None or not nodes:
+        return False, "structural_source_replay_failed"
+    reviews = _latest_graph_reviews(conn, scope["parse_run_id"], [figure_id])
+    if reviews is None:
+        return False, "structural_source_replay_failed"
+    review = _effective_graph_review(
+        figure,
+        reviews.get(figure_id),
+        current_parse_run_id=scope["parse_run_id"],
+    )
+    if not _graph_matches_accepted_review(figure, nodes, edges, review):
+        return False, "structural_source_replay_failed"
+
+    node_ids = {str(node.get("node_id") or "") for node in nodes}
+    mentions = _exact_flow_node_mentions(question, nodes)
+    mentioned_ids = [node_id for _, node_id in mentions]
+    operation = str((receipt.get("predicate") or {}).get("operation") or "")
+    receipt_mode = str(receipt.get("receipt_mode") or "")
+    if receipt_mode == "lookup":
+        if len(canonical_records) != 1:
+            return False, "structural_flow_anchor_ambiguous"
+        root_node_id = str(canonical_records[0].get("root_node_id") or "")
+        if root_node_id not in node_ids:
+            return False, "structural_flow_anchor_not_bound"
+        if len(mentioned_ids) > 1:
+            return False, "structural_flow_anchor_ambiguous"
+        if mentioned_ids and mentioned_ids[0] != root_node_id:
+            return False, "structural_flow_anchor_not_bound"
+        return True, ""
+
+    if operation == "accepted_graph_outgoing_edges":
+        if any(str(record.get("unit_kind") or "") != "figure_edge" for record in canonical_records):
+            return False, "structural_flow_outgoing_source_mismatch"
+        from_node_ids = {
+            str(record.get("from_node_id") or "")
+            for record in canonical_records
+        }
+        if len(from_node_ids) != 1 or not next(iter(from_node_ids), ""):
+            return False, "structural_flow_outgoing_source_mismatch"
+        from_node_id = next(iter(from_node_ids))
+        returned_edge_ids = [
+            str(record.get("edge_id") or "")
+            for record in canonical_records
+        ]
+        active_outgoing_edge_ids = [
+            str(edge.get("edge_id") or "")
+            for edge in edges
+            if str(edge.get("from_node_id") or "") == from_node_id
+        ]
+        if (
+            not returned_edge_ids
+            or len(set(returned_edge_ids)) != len(returned_edge_ids)
+            or set(returned_edge_ids) != set(active_outgoing_edge_ids)
+        ):
+            return False, "structural_flow_outgoing_source_mismatch"
+        if not mentioned_ids:
+            return False, "structural_flow_anchor_not_bound"
+        if len(mentioned_ids) != 1:
+            return False, "structural_flow_anchor_ambiguous"
+        if mentioned_ids[0] != from_node_id:
+            return False, "structural_flow_anchor_not_bound"
+        return True, ""
+
+    if operation == "accepted_graph_unique_path":
+        record_ids = [
+            str(record.get("unit_id") or record.get("source_key") or "")
+            for record in canonical_records
+        ]
+        returned_ids = [
+            str(value or "")
+            for value in receipt.get("returned_unit_ids") or []
+        ]
+        if record_ids != returned_ids or any(
+            str(record.get("unit_kind") or "") != "figure_edge"
+            for record in canonical_records
+        ):
+            return False, "structural_flow_path_order_mismatch"
+        if not canonical_records:
+            return False, "structural_flow_path_order_mismatch"
+        for current, following in zip(canonical_records, canonical_records[1:]):
+            if str(current.get("to_node_id") or "") != str(
+                following.get("from_node_id") or ""
+            ):
+                return False, "structural_flow_path_order_mismatch"
+        start_node_id = str(canonical_records[0].get("from_node_id") or "")
+        end_node_id = str(canonical_records[-1].get("to_node_id") or "")
+        if start_node_id not in node_ids:
+            return False, "structural_flow_path_start_mismatch"
+        if end_node_id not in node_ids:
+            return False, "structural_flow_path_end_mismatch"
+        if len(mentioned_ids) > 2:
+            return False, "structural_flow_path_anchor_ambiguous"
+        if start_node_id not in mentioned_ids:
+            return False, "structural_flow_path_start_mismatch"
+        if end_node_id not in mentioned_ids:
+            return False, "structural_flow_path_end_mismatch"
+        if len(mentioned_ids) != 2:
+            return False, "structural_flow_path_anchor_ambiguous"
+        if mentioned_ids[0] != start_node_id:
+            return False, "structural_flow_path_start_mismatch"
+        if mentioned_ids[1] != end_node_id:
+            return False, "structural_flow_path_end_mismatch"
+        adjacency: dict[str, list[tuple[str, dict[str, Any]]]] = {}
+        for edge in edges:
+            adjacency.setdefault(
+                str(edge.get("from_node_id") or ""),
+                [],
+            ).append((str(edge.get("to_node_id") or ""), edge))
+        active_paths = _find_paths(adjacency, start_node_id, end_node_id, limit=2)
+        record_edge_ids = [
+            str(record.get("edge_id") or "")
+            for record in canonical_records
+        ]
+        if (
+            len(active_paths) != 1
+            or [str(edge.get("edge_id") or "") for edge in active_paths[0]]
+            != record_edge_ids
+        ):
+            return False, "structural_flow_path_order_mismatch"
+        return True, ""
+
+    return False, "structural_exhaustive_predicate_unsupported"
+
+
 __all__ = [
     "STRUCTURAL_ANSWER_CONTRACT",
     "build_structural_limitation",

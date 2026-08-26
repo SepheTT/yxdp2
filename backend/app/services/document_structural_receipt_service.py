@@ -323,7 +323,17 @@ def structural_result(
     records: list[dict[str, Any]],
     limitation: str | None = None,
 ) -> dict[str, Any]:
-    copied = [dict(item) if isinstance(item, dict) else item for item in records]
+    try:
+        if not isinstance(receipt, dict):
+            raise StructuralReceiptError("structural_result_receipt_mismatch")
+        validate_structural_receipt(receipt)
+    except (StructuralReceiptError, KeyError, TypeError, ValueError) as exc:
+        raise StructuralReceiptError("structural_result_receipt_mismatch") from exc
+    if not isinstance(records, list) or any(
+        not isinstance(record, dict) for record in records
+    ):
+        raise StructuralReceiptError("structural_result_record_identity_invalid")
+    copied = [dict(item) for item in records]
     result = {
         "contract_version": STRUCTURAL_RESULT_VERSION,
         "kind": receipt["traversal_kind"],

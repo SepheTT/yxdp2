@@ -233,6 +233,45 @@ class DocumentStructuralReceiptServiceTests(unittest.TestCase):
         with self.assertRaisesRegex(StructuralReceiptError, "structural_result_record_identity_invalid"):
             validate_structural_result(chunk_only_identity, expected_receipt=receipt)
 
+    def test_structural_result_maps_malformed_receipts_to_stable_error(self):
+        valid = issue_structural_lookup_receipt(
+            kind="section",
+            exact_document_scope=SCOPE,
+            anchor_identity={},
+            returned_unit_ids=["c1"],
+            unit_hashes={"c1": _hash("原文")},
+        )
+        malformed_receipts = [
+            None,
+            {},
+            {key: value for key, value in valid.items() if key != "traversal_kind"},
+            {
+                key: value
+                for key, value in valid.items()
+                if key != "completeness_state"
+            },
+            {**valid, "receipt_hash": "sha256:invalid"},
+            {**valid, "unknown_unit_ids": ["alias-conflict"]},
+        ]
+        for receipt in malformed_receipts:
+            with self.subTest(receipt=receipt):
+                with self.assertRaisesRegex(
+                    StructuralReceiptError,
+                    "^structural_result_receipt_mismatch$",
+                ):
+                    structural_result(receipt=receipt, records=[])  # type: ignore[arg-type]
+
+        with self.assertRaisesRegex(
+            StructuralReceiptError,
+            "^structural_result_record_identity_invalid$",
+        ):
+            structural_result(receipt=valid, records=None)  # type: ignore[arg-type]
+        with self.assertRaisesRegex(
+            StructuralReceiptError,
+            "^structural_result_record_identity_invalid$",
+        ):
+            structural_result(receipt=valid, records=[None])  # type: ignore[list-item]
+
     def test_full_result_validator_rejects_coverage_duplicate_unknown_and_receipt_drift(self):
         records = [_record(f"c{index}", f"原文{index}") for index in (1, 2, 3)]
         receipt = issue_structural_receipt(
