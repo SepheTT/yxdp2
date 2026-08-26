@@ -27,6 +27,11 @@ from app.services.document_grounded_chat_service import (
     search_run_structural_blocks,
 )
 from app.services.document_dual_layer_rag_service import keep_retrieval_order
+from app.services.document_structural_receipt_service import (
+    issue_structural_lookup_receipt,
+    issue_structural_receipt,
+    structural_result,
+)
 from app.skills_runtime.structured_asset_provenance import quote_hash
 from app.services.knowledge_item_service import (
     _source_grounding_score,
@@ -75,6 +80,107 @@ def _preview_test_candidate() -> dict[str, object]:
             "page_no": 7,
             "exact_evidence_scope": exact_scope,
         },
+    }
+
+
+def _structural_scope() -> dict[str, str]:
+    return {
+        "source_document_id": "doc-1",
+        "parse_run_id": "parse-1",
+        "document_ir_hash": "sha256:ir",
+        "structure_annotation_id": "annotation-1",
+        "annotation_hash": "sha256:annotation",
+        "projection_id": "projection-1",
+    }
+
+
+def _structural_record(
+    unit_id: str,
+    evidence: str,
+    *,
+    unit_kind: str,
+    binding: dict[str, str],
+) -> dict[str, object]:
+    evidence_hash = "sha256:" + hashlib.sha256(evidence.encode("utf-8")).hexdigest()
+    return {
+        **_structural_scope(),
+        "unit_id": unit_id,
+        "source_key": unit_id,
+        "unit_kind": unit_kind,
+        "evidence_text": evidence,
+        "quote_text": evidence,
+        "matched_excerpt": evidence,
+        "evidence_text_hash": evidence_hash,
+        "raw_text_hash": evidence_hash,
+        "structural_binding": binding,
+    }
+
+
+def _valid_table_lookup_structural_answer() -> dict[str, object]:
+    record = _structural_record(
+        "table-unit-1",
+        "表题：测试表\n行：对象A\n列：属性B\n单元格：值C",
+        unit_kind="table_slot",
+        binding={
+            "source_kind": "table",
+            "caption": "测试表",
+            "row_label": "对象A",
+            "column_label": "属性B",
+        },
+    )
+    receipt = issue_structural_lookup_receipt(
+        kind="table",
+        exact_document_scope=_structural_scope(),
+        anchor_identity={"table_ids": ["table-1"], "figure_ids": []},
+        predicate={"operation": "exact_structural_lookup"},
+        returned_unit_ids=["table-unit-1"],
+        unit_hashes={"table-unit-1": str(record["evidence_text_hash"])},
+    )
+    result = structural_result(receipt=receipt, records=[record])
+    return {
+        "contract_version": "document_structure_answer/v1",
+        "answer_status": "answered",
+        "answerability": "direct",
+        "answer_text": "对象A × 属性B = 值C。",
+        "answer_markdown": "对象A × 属性B = 值C。",
+        "retrieval_path": "table_deterministic_adapter",
+        "raw_block_matches": [record],
+        "structural_result": result,
+        "structural_receipt": receipt,
+    }
+
+
+def _valid_flow_root_structural_answer() -> dict[str, object]:
+    record = _structural_record(
+        "flow-root-1",
+        "流程图起始步骤：步骤A",
+        unit_kind="figure_root",
+        binding={
+            "source_kind": "flow",
+            "figure_caption": "测试流程",
+            "root_node": "步骤A",
+            "edge_relation": "flow_root",
+        },
+    )
+    receipt = issue_structural_lookup_receipt(
+        kind="flow",
+        exact_document_scope=_structural_scope(),
+        anchor_identity={"table_ids": [], "figure_ids": ["figure-1"]},
+        predicate={"operation": "exact_structural_lookup"},
+        returned_unit_ids=["flow-root-1"],
+        unit_hashes={"flow-root-1": str(record["evidence_text_hash"])},
+    )
+    result = structural_result(receipt=receipt, records=[record])
+    return {
+        "contract_version": "document_structure_answer/v1",
+        "answer_status": "answered",
+        "answerability": "direct",
+        "answer_text": "流程图的起始步骤：步骤A。",
+        "answer_markdown": "流程图的起始步骤：步骤A。",
+        "retrieval_path": "flow_deterministic_adapter",
+        "raw_block_matches": [record],
+        "structural_result": result,
+        "structural_receipt": receipt,
     }
 
 
@@ -137,6 +243,15 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
 
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
+        # This legacy test class predates the production kill switch and
+        # exercises the structural branch explicitly. Mode-default behavior is
+        # covered by the dedicated structural QA mode tests.
+        self.structural_mode_patcher = patch(
+            "app.services.document_grounded_chat_service._structural_qa_mode",
+            return_value="active",
+        )
+        self.structural_mode_patcher.start()
+        self.addCleanup(self.structural_mode_patcher.stop)
         self.direct_access_patcher = patch(
             "app.services.document_grounded_chat_service._require_direct_document_access"
         )
@@ -1211,13 +1326,7 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
         self.assertNotIn("use_v2", rag.call_args.kwargs)
 
     def test_single_document_structural_adapter_short_circuits_prose_rag(self) -> None:
-        structural = {
-            "contract_version": "document_structure_answer/v1",
-            "answer_status": "answered",
-            "answerability": "direct",
-            "answer_text": "逐槽回答",
-            "raw_block_matches": [{"source_key": "structure-1"}],
-        }
+        structural = _valid_table_lookup_structural_answer()
         context = {"source_document_id": "doc-1", "parse_run_id": "parse-1"}
         with patch(
             "app.services.document_grounded_chat_service.resolve_structural_question",
@@ -1226,11 +1335,13 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
             answer = build_document_grounded_answer(
                 _trusted_chat_conn(),
                 context,
-                "表格中该单元格是什么？",
+                "表格中对象A行的属性B列单元格是什么？",
                 actor_user_id=_TEST_ACTOR_USER_ID,
                 session_id=_TEST_SESSION_ID,
             )
-        self.assertIs(structural, answer)
+        self.assertEqual("direct", answer["answerability"])
+        self.assertEqual("terminal", answer["routing_trace"]["structural_disposition"])
+        self.assertNotIn("structural_binding", repr(answer))
         rag.assert_not_called()
 
     def test_implicit_table_slot_does_not_short_circuit_open_enumeration(self) -> None:
@@ -1288,10 +1399,14 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
         visual.assert_not_called()
         self.assertEqual(answer["answerability"], "direct")
         self.assertIn("六类", answer["answer_text"])
-        self.assertEqual(answer["routing_trace"]["structural_disposition"], "candidate_only")
+        self.assertEqual(answer["routing_trace"]["structural_disposition"], "rejected")
+        self.assertEqual(
+            answer["routing_trace"]["structural_reason"],
+            "implicit_structural_direct_not_terminal",
+        )
         self.assertEqual(answer["routing_trace"]["final_route"], "prose_rag")
 
-    def test_implicit_scalar_table_slot_still_short_circuits_prose(self) -> None:
+    def test_implicit_scalar_table_slot_cannot_short_circuit_prose(self) -> None:
         structural = {
             "contract_version": "document_structure_answer/v1",
             "answer_status": "answered",
@@ -1305,7 +1420,18 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
             return_value=structural,
         ), patch(
             "app.services.document_grounded_chat_service.run_dual_layer_rag",
-        ) as rag:
+            return_value={
+                "answer_status": "not_found_in_document",
+                "answerability": "none",
+                "answer_text": "",
+                "selected_candidates": [],
+                "retrieval_mode": "lexical_only",
+                "reranker_applied": False,
+            },
+        ) as rag, patch(
+            "app.services.document_grounded_chat_service.resolve_visual_page_question",
+            return_value=None,
+        ):
             answer = build_document_grounded_answer(
                 _trusted_chat_conn(),
                 {"source_document_id": "doc-1", "parse_run_id": "parse-1"},
@@ -1314,11 +1440,13 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
                 session_id=_TEST_SESSION_ID,
             )
 
-        self.assertIs(answer, structural)
-        rag.assert_not_called()
-        self.assertEqual(answer["routing_trace"]["structural_disposition"], "terminal")
+        rag.assert_called_once()
+        self.assertEqual(answer["answerability"], "none")
+        self.assertEqual(answer["routing_trace"]["structural_disposition"], "rejected")
+        self.assertEqual(answer["routing_trace"]["final_route"], "prose_rag")
+        self.assertEqual(answer.get("raw_block_matches"), [])
 
-    def test_candidate_only_table_becomes_partial_when_prose_support_is_none(self) -> None:
+    def test_rejected_implicit_table_never_becomes_partial_when_prose_is_none(self) -> None:
         structural = {
             "contract_version": "document_structure_answer/v1",
             "answer_status": "answered",
@@ -1348,6 +1476,7 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
             },
         ), patch(
             "app.services.document_grounded_chat_service.resolve_visual_page_question",
+            return_value=None,
         ) as visual:
             answer = build_document_grounded_answer(
                 _trusted_chat_conn(),
@@ -1357,11 +1486,11 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
                 session_id=_TEST_SESSION_ID,
             )
 
-        visual.assert_not_called()
-        self.assertEqual(answer["answerability"], "partial")
-        self.assertEqual(answer["answer_status"], "partial")
-        self.assertIn("仅提供摘要", answer["answer_markdown"])
-        self.assertEqual(answer["routing_trace"]["final_route"], "structural_partial")
+        visual.assert_called_once()
+        self.assertEqual(answer["answerability"], "none")
+        self.assertNotEqual(answer["answer_status"], "partial")
+        self.assertEqual(answer.get("raw_block_matches"), [])
+        self.assertEqual(answer["routing_trace"]["final_route"], "prose_rag")
 
     def test_flow_question_reads_original_page_before_graph_execution(self) -> None:
         visual = {
@@ -1393,13 +1522,7 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
         rag.assert_not_called()
 
     def test_disabled_visual_route_preserves_structural_flow_answer(self) -> None:
-        structural = {
-            "contract_version": "document_structure_answer/v1",
-            "answer_status": "answered",
-            "answerability": "direct",
-            "retrieval_path": "flow_deterministic_adapter",
-            "answer_text": "结构路径回答",
-        }
+        structural = _valid_flow_root_structural_answer()
         context = {"source_document_id": "doc-1", "parse_run_id": "parse-1"}
         with patch(
             "app.services.document_grounded_chat_service.resolve_visual_page_question",
@@ -1418,7 +1541,9 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
                 session_id=_TEST_SESSION_ID,
             )
 
-        self.assertIs(structural, answer)
+        self.assertEqual("direct", answer["answerability"])
+        self.assertEqual("terminal", answer["routing_trace"]["structural_disposition"])
+        self.assertNotIn("structural_binding", repr(answer))
         visual_call.assert_called_once()
         structural_call.assert_called_once()
         rag.assert_not_called()
@@ -1458,7 +1583,7 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
         self.assertEqual("table", visual_call.call_args.kwargs["kind"])
         rag.assert_not_called()
 
-    def test_structurally_detected_flow_without_flow_keywords_uses_original_page(self) -> None:
+    def test_structurally_detected_flow_without_flow_keywords_does_not_trigger_visual(self) -> None:
         structural = {
             "contract_version": "document_structure_answer/v1",
             "answer_status": "needs_clarification",
@@ -1489,8 +1614,8 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
                 actor_user_id=_TEST_ACTOR_USER_ID,
                 session_id=_TEST_SESSION_ID,
             )
-        self.assertIs(visual, answer)
-        self.assertEqual("flow", visual_call.call_args.kwargs["kind"])
+        self.assertEqual("needs_clarification", answer["answerability"])
+        visual_call.assert_not_called()
         rag.assert_not_called()
 
     def test_deterministic_flow_answer_is_rechecked_from_original_page(self) -> None:
@@ -1515,7 +1640,17 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
         ), patch(
             "app.services.document_grounded_chat_service.resolve_visual_page_question",
             return_value=visual,
-        ) as visual_call:
+        ) as visual_call, patch(
+            "app.services.document_grounded_chat_service.run_dual_layer_rag",
+            return_value={
+                "answer_status": "not_found_in_document",
+                "answerability": "none",
+                "answer_text": "",
+                "selected_candidates": [],
+                "retrieval_mode": "lexical_only",
+                "reranker_applied": False,
+            },
+        ):
             answer = build_document_grounded_answer(
                 _trusted_chat_conn(),
                 context,

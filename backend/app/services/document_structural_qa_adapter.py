@@ -889,6 +889,12 @@ def _table_source(
     return {
         "source_key": _source_key(identity),
         **identity,
+        "structural_binding": {
+            "source_kind": "table",
+            "caption": caption,
+            "row_label": row_label,
+            "column_label": column_label,
+        },
         "claim_kind": claim_kind,
         "source_bucket": "document_structure",
         "source_role": "table_matrix",
@@ -1160,6 +1166,11 @@ def _flow_source(
     else:
         source_text += " --> "
     source_text += str(target_node.get("text") or target_node.get("node_id"))
+    figure_caption = "；".join(
+        str(value).strip()
+        for value in figure.get("caption") or []
+        if str(value).strip()
+    )
     identity = {
         "source_document_id": ir.get("source_id"),
         "parse_run_id": ir.get("parse_run_id"),
@@ -1174,6 +1185,17 @@ def _flow_source(
     return {
         "source_key": _source_key(identity),
         **identity,
+        "structural_binding": {
+            "source_kind": "flow",
+            "figure_caption": figure_caption,
+            "source_node": str(
+                source_node.get("text") or source_node.get("node_id") or ""
+            ),
+            "target_node": str(
+                target_node.get("text") or target_node.get("node_id") or ""
+            ),
+            "edge_relation": condition,
+        },
         "claim_kind": "flow_relation",
         "source_bucket": "document_structure",
         "source_role": "flow_graph",
@@ -1195,6 +1217,11 @@ def _flow_root_source(
 ) -> dict[str, Any]:
     root_text = str(root.get("text") or root.get("node_id") or "")
     source_text = f"流程图起始步骤：{root_text}"
+    figure_caption = "；".join(
+        str(value).strip()
+        for value in figure.get("caption") or []
+        if str(value).strip()
+    )
     identity = {
         "source_document_id": ir.get("source_id"),
         "parse_run_id": ir.get("parse_run_id"),
@@ -1207,6 +1234,12 @@ def _flow_root_source(
     return {
         "source_key": _source_key(identity),
         **identity,
+        "structural_binding": {
+            "source_kind": "flow",
+            "figure_caption": figure_caption,
+            "root_node": root_text,
+            "edge_relation": "flow_root",
+        },
         "claim_kind": "flow_root",
         "source_bucket": "document_structure",
         "source_role": "flow_graph",

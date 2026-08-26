@@ -31,8 +31,12 @@ from app.services.document_related_evidence_service import build_related_evidenc
 from app.services.document_structural_qa_adapter import (
     STRUCTURAL_ANSWER_CONTRACT,
     fail_closed_if_prose_used_structure,
-    resolve_structural_question,
+    resolve_structural_question_v3 as resolve_structural_question,
     validate_structural_source,
+)
+from app.services.document_structural_receipt_service import (
+    StructuralReceiptError,
+    validate_structural_receipt,
 )
 from app.services.document_visual_qa_service import (
     VISUAL_PAGE_QA_CONTRACT,
@@ -537,14 +541,29 @@ V2_PUBLIC_ANSWER_FIELDS = (
     "checked_candidate_count",
     "omitted_candidate_count",
     "routing_trace",
+    "structural_shadow_audit",
 )
 V2_VALIDATION_FAILURE_TEXT = (
     "已检索到候选内容，但证据引用校验未通过。本次未生成可引用答案，请重试。"
 )
 
 _OPEN_ENUMERATION_RE = re.compile(r"哪些|有哪些|全部|所有|分别|列出|包括什么")
-_EXPLICIT_STRUCTURE_RE = re.compile(
-    r"表格|表中|表内|第\s*[一二三四五六七八九十0-9]+\s*表|单元格|哪一列|哪一行|行列|流程图|箭头|分支|路径|节点"
+_EXPLICIT_TABLE_STRUCTURE_RE = re.compile(
+    r"表格|表中|表内|第\s*[一二三四五六七八九十0-9-]+\s*表|表\s*\d+|"
+    r"单元格|哪一列|哪一行|行列|\btable\b|\brow\b|\bcolumn\b|\bcell\b",
+    re.IGNORECASE,
+)
+_EXPLICIT_FLOW_STRUCTURE_RE = re.compile(
+    r"流程图|诊疗流程|治疗流程|处理流程|临床路径|箭头|分支|路径|节点|流转|决策框|"
+    r"\bflow(?:chart)?\b|\bpath\b|\bnode\b|\bedge\b",
+    re.IGNORECASE,
+)
+_STRUCTURAL_INTERSECTION_RE = re.compile(r"同时|共同|交集|并且|而且|既.+又|\bAND\b|\bBOTH\b", re.IGNORECASE)
+_FLOW_ROOT_PREDICATE_RE = re.compile(r"第一步|起始(?:步骤|节点)|开始(?:步骤|节点)|从哪里开始")
+_FLOW_NEXT_PREDICATE_RE = re.compile(r"下一步|之后|后续|分支|流向|走向|箭头")
+_FLOW_PATH_PREDICATE_RE = re.compile(r"路径|从.+到")
+_STRUCTURAL_ANCHOR_PUNCT_RE = re.compile(
+    r"[\s，,。．；;：:？?！!、（）()\[\]{}<>《》「」『』\"'“”‘’/\\|*_—-]+"
 )
 _ROUTING_TRACE_FIELDS = (
     "retrieved_candidate_count",
@@ -568,35 +587,229 @@ def _structural_disposition(
     question: str,
     answer: dict[str, Any],
 ) -> tuple[str, str]:
-    """Classify a validated structural answer as terminal or supplementary.
-
-    Only one narrow ambiguity is supplementary: an implicit single table-slot
-    match for an open enumeration. Explicit structure questions, scalar
-    questions, flow answers, and exhaustive structural executions stay terminal.
-    """
+    """Admit only an explicit, receipt-backed, predicate-bound structural answer."""
 
     if str(answer.get("answerability") or "") != "direct":
         return "terminal", "structural_non_direct"
+    question_text = str(question or "")
+    explicit_table = bool(_EXPLICIT_TABLE_STRUCTURE_RE.search(question_text))
+    explicit_flow = bool(_EXPLICIT_FLOW_STRUCTURE_RE.search(question_text))
+    if not explicit_table and not explicit_flow:
+        return "rejected", "implicit_structural_direct_not_terminal"
+    if explicit_table and explicit_flow:
+        return "rejected", "structural_kind_ambiguous"
+
+    expected_kind = "table" if explicit_table else "flow"
     path = str(answer.get("retrieval_path") or "")
-    if not path.startswith("table_"):
-        return "terminal", "non_table_structural_answer"
-    if _EXPLICIT_STRUCTURE_RE.search(str(question or "")):
-        return "terminal", "explicit_structure_request"
-    execution = answer.get("_structural_execution")
-    if isinstance(execution, dict) and str(execution.get("mode") or "") == "exhaustive":
-        return "terminal", "exhaustive_structural_execution"
-    sources = [
+    actual_kind = "table" if path.startswith("table_") else "flow" if path.startswith("flow_") else ""
+    if actual_kind != expected_kind:
+        return "rejected", "structural_kind_source_mismatch"
+
+    receipt = answer.get("structural_receipt")
+    if not isinstance(receipt, dict):
+        return "rejected", "structural_receipt_missing"
+    try:
+        validate_structural_receipt(receipt)
+    except (StructuralReceiptError, TypeError, ValueError):
+        return "rejected", "structural_receipt_invalid"
+    if str(receipt.get("traversal_kind") or "") != actual_kind:
+        return "rejected", "structural_receipt_kind_mismatch"
+
+    scope = receipt.get("exact_document_scope")
+    required_scope = {
+        "source_document_id",
+        "parse_run_id",
+        "document_ir_hash",
+        "structure_annotation_id",
+        "annotation_hash",
+        "projection_id",
+    }
+    if not isinstance(scope, dict) or any(not str(scope.get(key) or "") for key in required_scope):
+        return "rejected", "structural_lifecycle_scope_incomplete"
+
+    result = answer.get("structural_result")
+    records = [
         item
-        for item in answer.get("raw_block_matches") or []
+        for item in (result.get("records") if isinstance(result, dict) else []) or []
         if isinstance(item, dict)
     ]
-    is_single_slot = (
-        len(sources) == 1
-        and str(sources[0].get("unit_kind") or "") == "table_slot"
+    if not records:
+        return "rejected", "structural_result_records_missing"
+    unit_hashes = dict(receipt.get("unit_hashes") or {})
+    allowed_unit_ids = {
+        str(value)
+        for key in ("returned_unit_ids", "empty_observed_unit_ids")
+        for value in receipt.get(key) or []
+        if str(value or "")
+    }
+    for record in records:
+        unit_id = str(record.get("unit_id") or record.get("source_key") or "")
+        if (
+            not unit_id
+            or unit_id not in allowed_unit_ids
+            or str(unit_hashes.get(unit_id) or "")
+            != str(record.get("evidence_text_hash") or record.get("raw_text_hash") or "")
+            or any(str(record.get(key) or "") != str(scope.get(key) or "") for key in required_scope)
+        ):
+            return "rejected", "structural_result_receipt_mismatch"
+
+    anchors = dict(receipt.get("anchor_identity") or {})
+    table_ids = list(dict.fromkeys(str(value) for value in anchors.get("table_ids") or [] if str(value or "")))
+    figure_ids = list(dict.fromkeys(str(value) for value in anchors.get("figure_ids") or [] if str(value or "")))
+    if actual_kind == "table" and (len(table_ids) != 1 or figure_ids):
+        return "rejected", "structural_table_anchor_not_unique"
+    if actual_kind == "flow" and (len(figure_ids) != 1 or table_ids):
+        return "rejected", "structural_flow_anchor_not_unique"
+
+    normalized_question = _normalize_structural_anchor(question_text)
+    receipt_mode = str(receipt.get("receipt_mode") or "")
+    operation = str((receipt.get("predicate") or {}).get("operation") or "")
+    bindings = [
+        dict(record.get("structural_binding") or {})
+        for record in records
+        if isinstance(record.get("structural_binding"), dict)
+    ]
+    if len(bindings) != len(records) or any(str(item.get("source_kind") or "") != actual_kind for item in bindings):
+        return "rejected", "structural_binding_metadata_missing"
+
+    if actual_kind == "table":
+        if any(str(record.get("unit_kind") or "") != "table_slot" for record in records):
+            return "rejected", "structural_source_kind_mismatch"
+        if receipt_mode == "lookup":
+            returned_ids = [str(value) for value in receipt.get("returned_unit_ids") or []]
+            if len(records) != 1 or len(returned_ids) != 1:
+                return "rejected", "structural_scalar_cardinality_mismatch"
+            row_label = _normalize_structural_anchor(bindings[0].get("row_label"))
+            column_label = _normalize_structural_anchor(bindings[0].get("column_label"))
+            if not row_label or row_label not in normalized_question:
+                return "rejected", "structural_object_anchor_not_bound"
+            if not column_label or column_label not in normalized_question:
+                return "rejected", "structural_predicate_not_covered"
+            return "terminal", "explicit_table_scalar_receipt_bound"
+        if receipt_mode != "exhaustive" or not bool(receipt.get("complete")):
+            return "rejected", "structural_exhaustive_scope_not_closed"
+        if any(receipt.get(key) for key in ("unknown_unparsed_unit_ids", "partial_unit_ids", "missing_unit_ids")):
+            return "rejected", "structural_exhaustive_scope_not_closed"
+        if not _OPEN_ENUMERATION_RE.search(question_text):
+            return "rejected", "structural_exhaustive_cardinality_mismatch"
+        columns = list(
+            dict.fromkeys(
+                _normalize_structural_anchor(item.get("column_label"))
+                for item in bindings
+                if _normalize_structural_anchor(item.get("column_label"))
+            )
+        )
+        if operation == "table_column_scan":
+            if len(columns) != 1 or columns[0] not in normalized_question:
+                return "rejected", "structural_exhaustive_predicate_mismatch"
+        elif operation == "table_column_intersection":
+            if (
+                len(columns) < 2
+                or any(column not in normalized_question for column in columns)
+                or not _STRUCTURAL_INTERSECTION_RE.search(question_text)
+            ):
+                return "rejected", "structural_exhaustive_predicate_mismatch"
+        else:
+            return "rejected", "structural_exhaustive_predicate_unsupported"
+        return "terminal", "explicit_table_exhaustive_receipt_bound"
+
+    if any(str(record.get("unit_kind") or "") not in {"figure_edge", "figure_root"} for record in records):
+        return "rejected", "structural_source_kind_mismatch"
+    if receipt_mode == "lookup":
+        if len(records) != 1 or str(records[0].get("unit_kind") or "") != "figure_root":
+            return "rejected", "structural_flow_cardinality_mismatch"
+        if not _FLOW_ROOT_PREDICATE_RE.search(question_text):
+            return "rejected", "structural_predicate_not_covered"
+        return "terminal", "explicit_flow_root_receipt_bound"
+    if receipt_mode != "exhaustive" or not bool(receipt.get("complete")):
+        return "rejected", "structural_exhaustive_scope_not_closed"
+    if any(receipt.get(key) for key in ("unknown_unparsed_unit_ids", "partial_unit_ids", "missing_unit_ids")):
+        return "rejected", "structural_exhaustive_scope_not_closed"
+    flow_predicates = {
+        "accepted_graph_outgoing_edges": _FLOW_NEXT_PREDICATE_RE,
+        "accepted_graph_unique_path": _FLOW_PATH_PREDICATE_RE,
+    }
+    predicate_pattern = flow_predicates.get(operation)
+    if predicate_pattern is None or not predicate_pattern.search(question_text):
+        return "rejected", "structural_exhaustive_predicate_mismatch"
+    return "terminal", "explicit_flow_exhaustive_receipt_bound"
+
+
+def _normalize_structural_anchor(value: Any) -> str:
+    return _STRUCTURAL_ANCHOR_PUNCT_RE.sub(
+        "", unicodedata.normalize("NFKC", str(value or "")).casefold()
     )
-    if is_single_slot and _OPEN_ENUMERATION_RE.search(str(question or "")):
-        return "candidate_only", "implicit_table_slot_open_enumeration"
-    return "terminal", "implicit_scalar_structure_request"
+
+
+def _strip_structural_binding_metadata(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {
+            key: _strip_structural_binding_metadata(item)
+            for key, item in value.items()
+            if key != "structural_binding"
+        }
+    if isinstance(value, list):
+        return [_strip_structural_binding_metadata(item) for item in value]
+    return value
+
+
+def _structural_qa_mode() -> str:
+    mode = str(getattr(get_settings(), "document_rag_structural_qa_mode", "off") or "off").strip().lower()
+    return mode if mode in {"off", "shadow", "active"} else "off"
+
+
+def _structural_source_identity_hashes(answer: dict[str, Any] | None) -> list[str]:
+    if not isinstance(answer, dict):
+        return []
+    result = answer.get("structural_result")
+    records = (
+        result.get("records") if isinstance(result, dict) else answer.get("raw_block_matches")
+    ) or []
+    keys = (
+        "source_document_id",
+        "parse_run_id",
+        "document_ir_hash",
+        "structure_annotation_id",
+        "annotation_hash",
+        "projection_id",
+        "unit_kind",
+        "table_id",
+        "slot_id",
+        "origin_cell_id",
+        "figure_id",
+        "edge_id",
+        "root_node_id",
+    )
+    hashes: list[str] = []
+    for record in records:
+        if not isinstance(record, dict):
+            continue
+        identity = {key: record.get(key) for key in keys if record.get(key) is not None}
+        raw = json.dumps(identity, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        hashes.append("sha256:" + hashlib.sha256(raw.encode("utf-8")).hexdigest())
+    return list(dict.fromkeys(hashes))[:8]
+
+
+def _attach_structural_shadow_audit(
+    answer: dict[str, Any],
+    *,
+    proposed: dict[str, Any] | None,
+    disposition: str,
+    reason: str,
+) -> dict[str, Any]:
+    audit = {
+        "attempted": True,
+        "proposed_answerability": str((proposed or {}).get("answerability") or "none"),
+        "retrieval_path": str((proposed or {}).get("retrieval_path") or ""),
+        "disposition": disposition,
+        "reason": reason,
+        "source_identity_hashes": _structural_source_identity_hashes(proposed),
+    }
+    candidate = dict(answer)
+    candidate["structural_shadow_audit"] = audit
+    if _v2_answer_byte_size(candidate) <= V2_ANSWER_MAX_BYTES:
+        return candidate
+    return answer
 
 
 def _attach_routing_trace(answer: dict[str, Any], **updates: Any) -> dict[str, Any]:
@@ -636,25 +849,6 @@ def _attach_routing_trace(answer: dict[str, Any], **updates: Any) -> dict[str, A
         trace["target_rescue_skip_reason"] = None
     answer["routing_trace"] = trace
     return answer
-
-
-def _structural_partial_answer(
-    structural_answer: dict[str, Any],
-    *,
-    routing_trace: dict[str, Any] | None,
-) -> dict[str, Any]:
-    partial = dict(structural_answer)
-    summary = str(
-        partial.get("answer_markdown") or partial.get("answer_text") or ""
-    ).strip()
-    limitation = "表格仅提供摘要，正文证据绑定未完成，不能视为完整列举。"
-    partial["answerability"] = "partial"
-    partial["answer_status"] = "partial"
-    partial["answer_markdown"] = f"{summary}\n\n{limitation}" if summary else limitation
-    partial["missing_information"] = "正文中的完整列举证据"
-    if isinstance(routing_trace, dict):
-        partial["routing_trace"] = dict(routing_trace)
-    return partial
 
 
 class DocumentViewProjectionError(Exception):
@@ -1714,78 +1908,81 @@ def build_document_grounded_answer(
                 final_route="flow_visual",
             )
 
-    structural_answer = resolve_structural_question(conn, context, question)
-    candidate_only_structural: dict[str, Any] | None = None
-    structural_disposition = "not_found"
-    structural_reason = "no_structural_answer"
-    if structural_answer is not None:
-        structural_path = str(structural_answer.get("retrieval_path") or "")
-        if structural_path.startswith("flow_") and not flow_visual_attempted:
-            visual_answer = resolve_visual_page_question(
-                conn,
-                context,
-                question,
-                kind="flow",
-            )
-            if visual_answer is not None:
-                return _attach_routing_trace(
-                    visual_answer,
-                    structural_disposition="terminal",
-                    structural_reason="flow_structure_located_visual",
-                    visual_attempted=True,
-                    visual_adopted=True,
-                    visual_reason="flow_structure_anchor",
-                    final_route="flow_visual",
-                )
-        if str(structural_answer.get("answerability") or "") == "direct":
-            structural_disposition, structural_reason = _structural_disposition(
-                question,
-                structural_answer,
-            )
-            if structural_disposition == "candidate_only":
-                candidate_only_structural = structural_answer
-            else:
-                return _attach_routing_trace(
+    structural_mode = _structural_qa_mode()
+    structural_answer: dict[str, Any] | None = None
+    structural_disposition = "disabled" if structural_mode == "off" else "not_found"
+    structural_reason = (
+        "structural_qa_disabled" if structural_mode == "off" else "no_structural_answer"
+    )
+    shadow_disposition = structural_disposition
+    if structural_mode != "off":
+        structural_answer = resolve_structural_question(conn, context, question)
+        if structural_answer is not None:
+            structural_path = str(structural_answer.get("retrieval_path") or "")
+            if str(structural_answer.get("answerability") or "") == "direct":
+                proposed_disposition, proposed_reason = _structural_disposition(
+                    question,
                     structural_answer,
-                    structural_disposition=structural_disposition,
-                    structural_reason=structural_reason,
-                    visual_attempted=bool(structural_path.startswith("flow_")),
+                )
+            else:
+                proposed_disposition, proposed_reason = (
+                    "terminal",
+                    "structural_non_direct",
+                )
+            if structural_mode == "shadow":
+                shadow_disposition = proposed_disposition
+                structural_disposition = "shadow"
+                structural_reason = proposed_reason
+            elif str(structural_answer.get("answerability") or "") == "direct":
+                structural_disposition = proposed_disposition
+                structural_reason = proposed_reason
+                if structural_disposition == "terminal":
+                    return _attach_routing_trace(
+                        _strip_structural_binding_metadata(structural_answer),
+                        structural_disposition=structural_disposition,
+                        structural_reason=structural_reason,
+                        visual_attempted=bool(structural_path.startswith("flow_")),
+                        visual_adopted=False,
+                        visual_reason=(
+                            "flow_visual_unavailable"
+                            if structural_path.startswith("flow_")
+                            else None
+                        ),
+                        final_route="structural",
+                    )
+                # A direct proposal that fails the explicit binding guard is
+                # discarded wholesale. It cannot later become a partial answer
+                # or a citation merely because prose also returns no support.
+            else:
+                structural_disposition = proposed_disposition
+                structural_reason = proposed_reason
+                fallback_kind = "table" if structural_path.startswith("table_") else ""
+                if fallback_kind:
+                    visual_answer = resolve_visual_page_question(
+                        conn,
+                        context,
+                        question,
+                        kind=fallback_kind,
+                    )
+                    if visual_answer is not None:
+                        return _attach_routing_trace(
+                            visual_answer,
+                            structural_disposition="terminal",
+                            structural_reason="non_direct_table_structure",
+                            visual_attempted=True,
+                            visual_adopted=True,
+                            visual_reason="validated_table_structure",
+                            final_route="table_visual",
+                        )
+                return _attach_routing_trace(
+                    _strip_structural_binding_metadata(structural_answer),
+                    structural_disposition="terminal",
+                    structural_reason="structural_non_direct",
+                    visual_attempted=bool(fallback_kind),
                     visual_adopted=False,
-                    visual_reason=(
-                        "flow_visual_unavailable"
-                        if structural_path.startswith("flow_")
-                        else None
-                    ),
+                    visual_reason="table_visual_unavailable" if fallback_kind else None,
                     final_route="structural",
                 )
-        if candidate_only_structural is None:
-            fallback_kind = "table" if structural_path.startswith("table_") else ""
-            if fallback_kind:
-                visual_answer = resolve_visual_page_question(
-                    conn,
-                    context,
-                    question,
-                    kind=fallback_kind,
-                )
-                if visual_answer is not None:
-                    return _attach_routing_trace(
-                        visual_answer,
-                        structural_disposition="terminal",
-                        structural_reason="non_direct_table_structure",
-                        visual_attempted=True,
-                        visual_adopted=True,
-                        visual_reason="validated_table_structure",
-                        final_route="table_visual",
-                    )
-            return _attach_routing_trace(
-                structural_answer,
-                structural_disposition="terminal",
-                structural_reason="structural_non_direct",
-                visual_attempted=bool(fallback_kind),
-                visual_adopted=False,
-                visual_reason="table_visual_unavailable" if fallback_kind else None,
-                final_route="structural",
-            )
     scope = {
         "ordinary_kb_doc_ids": canonical_doc_ids,
         "ordinary_kb_doc_pairs": canonical_doc_pairs,
@@ -1831,24 +2028,6 @@ def build_document_grounded_answer(
         not in {"generation_error", "retrieval_error"}
     )
     if rag_answerability == "none" and rag_decision_ok:
-        if candidate_only_structural is not None:
-            partial = _structural_partial_answer(
-                candidate_only_structural,
-                routing_trace=(
-                    result.get("routing_trace")
-                    if isinstance(result.get("routing_trace"), dict)
-                    else None
-                ),
-            )
-            return _attach_routing_trace(
-                partial,
-                structural_disposition=structural_disposition,
-                structural_reason=structural_reason,
-                visual_attempted=False,
-                visual_adopted=False,
-                visual_reason="candidate_only_structure_not_visualized",
-                final_route="structural_partial",
-            )
         require_direct_access()
         visual_answer = resolve_visual_page_question(
             conn,
@@ -1888,10 +2067,18 @@ def build_document_grounded_answer(
         final_route="prose_rag",
         runtime_context=related_evidence_context,
     )
-    return _attach_answerability_runtime_telemetry_to_public_answer(
+    public_answer = _attach_answerability_runtime_telemetry_to_public_answer(
         public_answer,
         runtime_context=answerability_runtime_context,
     )
+    if structural_mode == "shadow":
+        public_answer = _attach_structural_shadow_audit(
+            public_answer,
+            proposed=structural_answer,
+            disposition=shadow_disposition,
+            reason=structural_reason,
+        )
+    return public_answer
 
 
 def build_multi_document_grounded_answer(
