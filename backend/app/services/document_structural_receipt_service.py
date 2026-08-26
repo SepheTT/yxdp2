@@ -443,6 +443,8 @@ def validate_structural_result(
 
 
 def validate_structural_receipt(receipt: dict[str, Any]) -> dict[str, Any]:
+    if not isinstance(receipt, dict):
+        raise StructuralReceiptError("structural_receipt_contract_mismatch")
     if str(receipt.get("contract_version") or "") != STRUCTURAL_RECEIPT_VERSION:
         raise StructuralReceiptError("structural_receipt_contract_mismatch")
     expected_hash = str(receipt.get("receipt_hash") or "")

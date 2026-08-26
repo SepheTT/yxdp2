@@ -10,6 +10,8 @@ from unittest.mock import patch
 from app.services.document_grounded_chat_service import (
     V2_ANSWER_MAX_BYTES,
     _attach_structural_shadow_audit,
+    _project_public_structural_answer,
+    _structural_source_identity_hash,
     _validate_structural_answer_for_admission,
     _v2_answer_byte_size,
     build_document_grounded_answer,
@@ -401,6 +403,135 @@ def _settings(*, preview: bool = False) -> SimpleNamespace:
 
 
 class StructuralQaModeTests(unittest.TestCase):
+    _PUBLIC_STRUCTURAL_TOP_LEVEL = {
+        "contract_version",
+        "answer_status",
+        "answerability",
+        "answer_text",
+        "answer_markdown",
+        "evidence_tier",
+        "clarifying_question",
+        "missing_information",
+        "absence_proven",
+        "answer_interpretation",
+        "limitations",
+        "safe_actions",
+        "retrieval_path",
+        "retrieval_mode",
+        "reranker_applied",
+        "routing_trace",
+        "knowledge_citations",
+        "raw_block_matches",
+    }
+    _FORBIDDEN_PUBLIC_KEYS = {
+        "structural_result",
+        "structural_receipt",
+        "structural_answer",
+        "_structural_execution",
+        "structural_binding",
+        "complete",
+        "records",
+        "receipt",
+        "anchor_identity",
+        "predicate",
+        "traversal_ledger",
+        "unit_hashes",
+        "exact_document_scope",
+        "expected",
+        "returned",
+        "empty_observed",
+        "unknown_unparsed",
+        "partial",
+        "missing",
+        "source_document_id",
+        "parse_run_id",
+        "projection_id",
+        "document_ir_hash",
+        "structure_annotation_id",
+        "annotation_hash",
+        "table_id",
+        "slot_id",
+        "origin_cell_id",
+        "slot_map_hash",
+        "figure_id",
+        "graph_hash",
+        "edge_id",
+        "from_node_id",
+        "to_node_id",
+        "root_node_id",
+        "unit_id",
+        "chunk_id",
+        "evidence_text",
+        "quote_text",
+        "matched_excerpt",
+        "source_text",
+        "raw_text_hash",
+        "evidence_text_hash",
+        "locator",
+        "paragraph_id",
+        "row_label",
+        "column_label",
+        "caption",
+        "condition_label",
+    }
+
+    def _assert_public_structural_answer(
+        self,
+        answer: dict[str, object],
+        *,
+        internal_texts: tuple[str, ...],
+    ) -> None:
+        self.assertEqual("direct", answer["answerability"])
+        self.assertLessEqual(set(answer), self._PUBLIC_STRUCTURAL_TOP_LEVEL)
+
+        def walk(value: object) -> None:
+            if isinstance(value, dict):
+                self.assertFalse(
+                    self._FORBIDDEN_PUBLIC_KEYS.intersection(value),
+                    self._FORBIDDEN_PUBLIC_KEYS.intersection(value),
+                )
+                for nested in value.values():
+                    walk(nested)
+            elif isinstance(value, list):
+                for nested in value:
+                    walk(nested)
+
+        walk(answer)
+        scrubbed = copy.deepcopy(answer)
+        scrubbed.pop("answer_text", None)
+        scrubbed.pop("answer_markdown", None)
+        encoded = json.dumps(
+            scrubbed,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        for text in internal_texts:
+            self.assertNotIn(text, encoded)
+        for source in answer.get("raw_block_matches") or []:
+            self.assertLessEqual(
+                set(source),
+                {
+                    "source_key",
+                    "source_kind",
+                    "trust_label",
+                    "document_id",
+                    "file_id",
+                    "page_no",
+                    "source_identity_hash",
+                    "structural_binding_hash",
+                },
+            )
+            self.assertRegex(str(source["source_key"]), r"^structure_[0-9a-f]{32}$")
+            self.assertRegex(
+                str(source["source_identity_hash"]),
+                r"^sha256:[0-9a-f]{64}$",
+            )
+            self.assertRegex(
+                str(source["structural_binding_hash"]),
+                r"^sha256:[0-9a-f]{64}$",
+            )
+
     def _admit(self, question: str, proposed: dict[str, object]) -> dict[str, object]:
         runtime_proposed = copy.deepcopy(proposed)
         active = runtime_proposed.pop("_test_active", None)
@@ -466,7 +597,12 @@ class StructuralQaModeTests(unittest.TestCase):
         ):
             answer = build_document_grounded_answer(
                 _trusted_chat_conn(),
-                {"source_document_id": "doc-1", "parse_run_id": "parse-1"},
+                {
+                    "source_document_id": "doc-1",
+                    "parse_run_id": "parse-1",
+                    "document_id": "public-doc-1",
+                    "source_file_id": "public-file-1",
+                },
                 question,
                 actor_user_id=_TEST_ACTOR_USER_ID,
                 session_id=_TEST_SESSION_ID,
@@ -499,6 +635,8 @@ class StructuralQaModeTests(unittest.TestCase):
             {
                 "source_document_id": doc_id,
                 "parse_run_id": f"parse-{index}",
+                "document_id": f"public-doc-{index}",
+                "source_file_id": f"public-file-{index}",
                 "document_title": f"文档{index}",
             }
             for index, doc_id in enumerate(proposals, start=1)
@@ -661,6 +799,209 @@ class StructuralQaModeTests(unittest.TestCase):
             "explicit_flow_exhaustive_receipt_bound",
             path["reason"],
         )
+
+    def test_active_table_and_flow_answers_use_safe_public_projection(self) -> None:
+        cases = [
+            (
+                "table_scalar_one",
+                "请读取表格中对象甲行的维度乙列单元格。",
+                _table_lookup("对象甲", "维度乙"),
+                ("测试表", "对象甲", "维度乙", "单元格：值"),
+                1,
+            ),
+            (
+                "table_scalar_two",
+                "表内对象丙行和指标丁列的值是什么？",
+                _table_lookup("对象丙", "指标丁"),
+                ("测试表", "对象丙", "指标丁", "单元格：值"),
+                1,
+            ),
+            (
+                "table_exhaustive",
+                "请列出表格中状态列的所有项目。",
+                _table_exhaustive(),
+                ("测试表", "状态列", "项目1", "项目2", "项目3"),
+                3,
+            ),
+            (
+                "flow_root",
+                "这张流程图的第一步是什么？",
+                _flow_root(),
+                ("测试流程", "步骤甲", "步骤乙"),
+                1,
+            ),
+            (
+                "flow_outgoing",
+                "流程图中步骤甲的下一步是什么？",
+                _flow_chain(
+                    ["edge-1"],
+                    operation="accepted_graph_outgoing_edges",
+                ),
+                ("测试流程", "步骤甲", "步骤乙"),
+                1,
+            ),
+            (
+                "flow_unique_path",
+                "流程图中从步骤甲到步骤丙的路径是什么？",
+                _flow_chain(
+                    ["edge-1", "edge-2"],
+                    operation="accepted_graph_unique_path",
+                ),
+                ("测试流程", "步骤甲", "步骤乙", "步骤丙"),
+                2,
+            ),
+        ]
+        formal_fields = (
+            "answer_status",
+            "answerability",
+            "answer_text",
+            "answer_markdown",
+            "retrieval_path",
+        )
+        for name, question, proposed, internal_texts, expected_sources in cases:
+            with self.subTest(name=name):
+                answer, resolver = self._build(
+                    mode="active",
+                    question=question,
+                    proposed=proposed,
+                )
+                resolver.assert_called_once()
+                for field in formal_fields:
+                    self.assertEqual(proposed.get(field), answer.get(field))
+                self.assertEqual(expected_sources, len(answer["raw_block_matches"]))
+                self.assertEqual([], answer["knowledge_citations"])
+                for source in answer["raw_block_matches"]:
+                    self.assertEqual("public-doc-1", source.get("document_id"))
+                    self.assertEqual("public-file-1", source.get("file_id"))
+                    self.assertEqual(1, source.get("page_no"))
+                self._assert_public_structural_answer(
+                    answer,
+                    internal_texts=internal_texts,
+                )
+
+    def test_public_source_hash_is_stable_distinct_and_canonical(self) -> None:
+        table_admission = self._admit(
+            "请读取表格中对象甲行的维度乙列单元格。",
+            _table_lookup("对象甲", "维度乙"),
+        )
+        root_admission = self._admit(
+            "这张流程图的第一步是什么？",
+            _flow_root(),
+        )
+        edge_admission = self._admit(
+            "流程图中步骤甲的下一步是什么？",
+            _flow_chain(
+                ["edge-1"],
+                operation="accepted_graph_outgoing_edges",
+            ),
+        )
+        validated_answers = [
+            table_admission["answer"],
+            root_admission["answer"],
+            edge_admission["answer"],
+        ]
+        projected_hashes: list[str] = []
+        for validated in validated_answers:
+            self.assertIsInstance(validated, dict)
+            context = {
+                "source_document_id": "doc-1",
+                "parse_run_id": "parse-1",
+                "document_id": "public-doc-1",
+                "source_file_id": "public-file-1",
+            }
+            first = _project_public_structural_answer(
+                validated_answer=validated,
+                document_contexts=[context],
+            )
+            second = _project_public_structural_answer(
+                validated_answer=validated,
+                document_contexts=[context],
+            )
+            self.assertEqual(first["raw_block_matches"], second["raw_block_matches"])
+            source = first["raw_block_matches"][0]
+            record = validated["structural_result"]["records"][0]
+            self.assertEqual(
+                record["structural_binding_hash"],
+                source["structural_binding_hash"],
+            )
+            self.assertEqual(
+                _structural_source_identity_hash(record),
+                source["source_identity_hash"],
+            )
+            projected_hashes.append(str(source["source_identity_hash"]))
+        self.assertEqual(3, len(set(projected_hashes)))
+
+        without_public_owner = _project_public_structural_answer(
+            validated_answer=validated_answers[0],
+            document_contexts=[
+                {
+                    "source_document_id": "doc-1",
+                    "parse_run_id": "parse-1",
+                }
+            ],
+        )["raw_block_matches"][0]
+        self.assertNotIn("document_id", without_public_owner)
+        self.assertNotIn("file_id", without_public_owner)
+
+        canonical_record = copy.deepcopy(
+            validated_answers[0]["structural_result"]["records"][0]
+        )
+        original_hash = _structural_source_identity_hash(canonical_record)
+        canonical_record["slot_id"] = "different-slot"
+        self.assertNotEqual(
+            original_hash,
+            _structural_source_identity_hash(canonical_record),
+        )
+
+    def test_public_projection_drops_server_internals_and_bounds_sources(self) -> None:
+        admission = self._admit(
+            "请读取表格中对象甲行的维度乙列单元格。",
+            _table_lookup("对象甲", "维度乙"),
+        )
+        validated = copy.deepcopy(admission["answer"])
+        context = {
+            "source_document_id": "doc-1",
+            "parse_run_id": "parse-1",
+            "document_id": "public-doc-1",
+            "source_file_id": "public-file-1",
+        }
+        validated["structural_result"]["server_only_padding"] = (
+            "内部结构原文" * 100_000
+        )
+        compact = _project_public_structural_answer(
+            validated_answer=validated,
+            document_contexts=[context],
+        )
+        self.assertNotIn("内部结构原文", json.dumps(compact, ensure_ascii=False))
+        self.assertLess(_v2_answer_byte_size(compact), V2_ANSWER_MAX_BYTES)
+
+        exact_input = copy.deepcopy(admission["answer"])
+        exact_input["answer_text"] = ""
+        small = _project_public_structural_answer(
+            validated_answer=exact_input,
+            document_contexts=[context],
+        )
+        exact_input["answer_text"] = "x" * (
+            V2_ANSWER_MAX_BYTES - _v2_answer_byte_size(small)
+        )
+        exact = _project_public_structural_answer(
+            validated_answer=exact_input,
+            document_contexts=[context],
+        )
+        self.assertEqual(V2_ANSWER_MAX_BYTES, _v2_answer_byte_size(exact))
+        self.assertEqual(1, len(exact["raw_block_matches"]))
+        self.assertEqual("direct", exact["answerability"])
+
+        overflow_input = copy.deepcopy(exact_input)
+        overflow_input["answer_text"] += "x"
+        overflow = _project_public_structural_answer(
+            validated_answer=overflow_input,
+            document_contexts=[context],
+        )
+        self.assertEqual([], overflow["raw_block_matches"])
+        self.assertEqual(overflow_input["answer_text"], overflow["answer_text"])
+        self.assertEqual("direct", overflow["answerability"])
+        self.assertLessEqual(_v2_answer_byte_size(overflow), V2_ANSWER_MAX_BYTES)
 
     def test_wrong_but_valid_outgoing_edge_and_ambiguous_anchor_fail_closed(self) -> None:
         proposed = _flow_chain(
@@ -1059,10 +1400,19 @@ class StructuralQaModeTests(unittest.TestCase):
         rag.assert_not_called()
         self.assertEqual("direct", answer["answerability"])
         self.assertEqual("structural", answer["routing_trace"]["final_route"])
-        owners = {str(item.get("source_document_id") or "") for item in answer["raw_block_matches"]}
-        self.assertEqual({"doc-1"}, owners)
-        self.assertNotIn("'structural_binding':", repr(answer))
-        self.assertIn("structural_binding_hash", repr(answer))
+        self.assertEqual(1, len(answer["raw_block_matches"]))
+        self.assertEqual(
+            "public-doc-1",
+            answer["raw_block_matches"][0]["document_id"],
+        )
+        self.assertEqual(
+            "public-file-1",
+            answer["raw_block_matches"][0]["file_id"],
+        )
+        self._assert_public_structural_answer(
+            answer,
+            internal_texts=("测试表", "对象甲", "维度乙", "单元格：值"),
+        )
 
     def test_multi_active_mixed_contexts_never_publish_structural_winner(self) -> None:
         mixed_cases = [

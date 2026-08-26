@@ -804,16 +804,163 @@ def _normalize_structural_anchor(value: Any) -> str:
     )
 
 
-def _strip_structural_binding_metadata(value: Any) -> Any:
-    if isinstance(value, dict):
-        return {
-            key: _strip_structural_binding_metadata(item)
-            for key, item in value.items()
-            if key != "structural_binding"
+_PUBLIC_STRUCTURAL_ANSWER_FIELDS = (
+    "contract_version",
+    "answer_status",
+    "answerability",
+    "answer_text",
+    "answer_markdown",
+    "evidence_tier",
+    "clarifying_question",
+    "missing_information",
+    "absence_proven",
+    "answer_interpretation",
+    "limitations",
+    "safe_actions",
+    "retrieval_path",
+    "retrieval_mode",
+    "reranker_applied",
+)
+_STRUCTURAL_SOURCE_IDENTITY_FIELDS = (
+    "source_document_id",
+    "parse_run_id",
+    "document_ir_hash",
+    "structure_annotation_id",
+    "annotation_hash",
+    "projection_id",
+    "unit_kind",
+    "chunk_id",
+    "table_id",
+    "slot_id",
+    "origin_cell_id",
+    "slot_map_hash",
+    "figure_id",
+    "graph_hash",
+    "edge_id",
+    "from_node_id",
+    "to_node_id",
+    "root_node_id",
+    "structural_binding_hash",
+)
+
+
+def _structural_source_identity_hash(record: dict[str, Any]) -> str:
+    """Hash one replayed canonical identity without including source text."""
+
+    identity = {
+        key: record.get(key)
+        for key in _STRUCTURAL_SOURCE_IDENTITY_FIELDS
+        if record.get(key) not in {None, ""}
+    }
+    raw = json.dumps(
+        identity,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return "sha256:" + hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _public_structural_owner_identity(
+    record: dict[str, Any],
+    document_contexts: list[dict[str, Any]],
+) -> dict[str, Any]:
+    owners = [
+        context
+        for context in document_contexts
+        if isinstance(context, dict)
+        and str(context.get("source_document_id") or "")
+        == str(record.get("source_document_id") or "")
+        and str(context.get("parse_run_id") or "")
+        == str(record.get("parse_run_id") or "")
+    ]
+    if len(owners) != 1:
+        return {}
+    owner = owners[0]
+    public_identity: dict[str, Any] = {}
+    document_id = str(owner.get("document_id") or "").strip()
+    file_id = str(
+        owner.get("file_id")
+        or owner.get("source_file_id")
+        or owner.get("library_file_id")
+        or ""
+    ).strip()
+    if document_id:
+        public_identity["document_id"] = document_id
+    if file_id:
+        public_identity["file_id"] = file_id
+    return public_identity
+
+
+def _project_public_structural_answer(
+    *,
+    validated_answer: dict[str, Any],
+    document_contexts: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Project an admitted structural answer onto its public allowlist.
+
+    ``validated_answer`` is the server-side object produced only after complete
+    result, receipt, source and binding replay.  Receipt/result internals never
+    cross this boundary.
+    """
+
+    public = {
+        key: validated_answer[key]
+        for key in _PUBLIC_STRUCTURAL_ANSWER_FIELDS
+        if key in validated_answer
+    }
+    result = validated_answer.get("structural_result")
+    canonical_records = (
+        list(result.get("records") or [])
+        if isinstance(result, dict)
+        else []
+    )
+    public_sources: list[dict[str, Any]] = []
+    for record in canonical_records:
+        if not isinstance(record, dict):
+            continue
+        source = {
+            "source_key": str(record.get("source_key") or ""),
+            "source_kind": "document_structure",
+            "trust_label": "已校验结构证据",
+            "page_no": record.get("page_no"),
+            "source_identity_hash": _structural_source_identity_hash(record),
+            "structural_binding_hash": str(
+                record.get("structural_binding_hash") or ""
+            ),
+            **_public_structural_owner_identity(record, document_contexts),
         }
-    if isinstance(value, list):
-        return [_strip_structural_binding_metadata(item) for item in value]
-    return value
+        public_sources.append(
+            {
+                key: value
+                for key, value in source.items()
+                if value not in {None, ""}
+            }
+        )
+    # Structural adapters do not produce knowledge citations. Never copy an
+    # unvalidated nested object merely because its top-level name is public.
+    public["knowledge_citations"] = []
+    public["raw_block_matches"] = public_sources
+    if _v2_answer_byte_size(public) > V2_ANSWER_MAX_BYTES:
+        # A partial exhaustive source list would misstate public coverage.
+        # Drop the safe projection as one unit and preserve the formal answer.
+        public["raw_block_matches"] = []
+    return public
+
+
+def _project_public_structural_non_direct(
+    answer: dict[str, Any],
+) -> dict[str, Any]:
+    """Publish formal limitation fields without trusting structural records."""
+
+    public = {
+        key: answer[key]
+        for key in _PUBLIC_STRUCTURAL_ANSWER_FIELDS
+        if key in answer
+    }
+    public["knowledge_citations"] = []
+    public["raw_block_matches"] = []
+    return public
 
 
 def _structural_qa_mode() -> str:
@@ -2178,7 +2325,10 @@ def build_document_grounded_answer(
                 structural_reason = proposed_reason
                 if structural_disposition == "terminal" and validated_structural_answer is not None:
                     return _attach_routing_trace(
-                        _strip_structural_binding_metadata(validated_structural_answer),
+                        _project_public_structural_answer(
+                            validated_answer=validated_structural_answer,
+                            document_contexts=[context],
+                        ),
                         structural_disposition=structural_disposition,
                         structural_reason=structural_reason,
                         visual_attempted=bool(structural_path.startswith("flow_")),
@@ -2215,7 +2365,7 @@ def build_document_grounded_answer(
                             final_route="table_visual",
                         )
                 return _attach_routing_trace(
-                    _strip_structural_binding_metadata(structural_answer),
+                    _project_public_structural_non_direct(structural_answer),
                     structural_disposition="terminal",
                     structural_reason="structural_non_direct",
                     visual_attempted=bool(fallback_kind),
@@ -2570,7 +2720,14 @@ def build_multi_document_grounded_answer(
         ):
             winner = dict(winners[0]["answer"])
             return _attach_routing_trace(
-                _strip_structural_binding_metadata(winner),
+                _project_public_structural_answer(
+                    validated_answer=winner,
+                    document_contexts=[
+                        document
+                        for document in documents
+                        if isinstance(document, dict)
+                    ],
+                ),
                 structural_disposition="terminal",
                 structural_reason=str(winners[0].get("reason") or "multi_document_unique_structural_owner"),
                 final_route="structural",

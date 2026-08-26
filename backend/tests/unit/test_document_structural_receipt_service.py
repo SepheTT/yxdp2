@@ -243,6 +243,10 @@ class DocumentStructuralReceiptServiceTests(unittest.TestCase):
         )
         malformed_receipts = [
             None,
+            [],
+            "text",
+            1,
+            object(),
             {},
             {key: value for key, value in valid.items() if key != "traversal_kind"},
             {
@@ -271,6 +275,22 @@ class DocumentStructuralReceiptServiceTests(unittest.TestCase):
             "^structural_result_record_identity_invalid$",
         ):
             structural_result(receipt=valid, records=[None])  # type: ignore[list-item]
+
+    def test_receipt_validator_rejects_non_dict_inputs_with_stable_error(self):
+        for receipt in (None, [], "text", 1, object()):
+            with self.subTest(receipt_type=type(receipt).__name__):
+                with self.assertRaisesRegex(
+                    StructuralReceiptError,
+                    "^structural_receipt_contract_mismatch$",
+                ):
+                    validate_structural_receipt(receipt)  # type: ignore[arg-type]
+
+        with self.assertRaises(StructuralReceiptError) as captured:
+            validate_structural_receipt({})
+        self.assertEqual(
+            "structural_receipt_contract_mismatch",
+            str(captured.exception),
+        )
 
     def test_full_result_validator_rejects_coverage_duplicate_unknown_and_receipt_drift(self):
         records = [_record(f"c{index}", f"原文{index}") for index in (1, 2, 3)]
