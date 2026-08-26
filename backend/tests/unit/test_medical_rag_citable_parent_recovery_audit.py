@@ -11,6 +11,9 @@ from scripts.medical_rag_citable_parent_recovery.validator import (
     text_hash,
     validate_recovery_group,
 )
+from scripts.medical_rag_citable_parent_recovery.run_main_owned_rebuild import (
+    _lexical_overlap,
+)
 
 
 class CitableParentRecoveryAuditTests(unittest.TestCase):
@@ -73,6 +76,36 @@ class CitableParentRecoveryAuditTests(unittest.TestCase):
         )
         self.assertFalse(rejected["covered"])
         self.assertTrue(rejected["receipt_extension_required"])
+
+    def test_main_owned_recovery_uses_project_unicode_token_text(self) -> None:
+        matched_count, matched_chars = _lexical_overlap("核心结构", "质子泵的核心结构")
+        self.assertEqual(matched_count, 4)
+        self.assertEqual(matched_chars, 4)
+
+    def test_recovery_rejects_footnote_and_unknown_member_kinds(self) -> None:
+        scope = exact_scope(doc_id="doc", parse_run_id="parse", projection_id="projection")
+        parent = {"semantic_parent_id": "parent", "child_chunk_ids": ["child"]}
+        member = {
+            "chunk_id": "child",
+            "semantic_parent_id": "parent",
+            "child_order_in_parent": 0,
+            "doc_id": "doc",
+            "parse_run_id": "parse",
+            "projection_id": "projection",
+            "retrieval_tier": "canonical",
+            "evidence_text": "evidence",
+            "evidence_text_hash": text_hash("evidence"),
+            "exact_evidence_scope": scope,
+        }
+        for member_kind in ("footnote", "unknown_projection_unit"):
+            with self.subTest(member_kind=member_kind):
+                result = validate_recovery_group(
+                    parent=parent,
+                    members=[{**member, "source_type": member_kind}],
+                    requested_scope=scope,
+                )
+                self.assertFalse(result["authorized"])
+                self.assertIn("member_kind_out_of_scope", result["errors"])
 
 
 if __name__ == "__main__":

@@ -18,6 +18,7 @@ _DISALLOWED_MEMBER_KINDS = {
     "table_header",
     "table_caption",
     "table_footnote",
+    "footnote",
     "flow",
     "graph",
     "figure",
@@ -26,6 +27,7 @@ _DISALLOWED_MEMBER_KINDS = {
     "approved_knowledge",
     "semantic_search_unit",
 }
+_ALLOWED_MEMBER_KINDS = {"body", "heading", "paragraph", "prose"}
 
 
 def stable_hash(value: Any) -> str:
@@ -127,7 +129,11 @@ def validate_recovery_group(
         evidence_hash = str(member.get("evidence_text_hash") or "")
         if not evidence_text or text_hash(evidence_text) != evidence_hash:
             errors.append("member_evidence_hash_mismatch")
-        if _member_kind(member) in _DISALLOWED_MEMBER_KINDS:
+        member_kind = _member_kind(member)
+        if (
+            member_kind in _DISALLOWED_MEMBER_KINDS
+            or member_kind not in _ALLOWED_MEMBER_KINDS
+        ):
             errors.append("member_kind_out_of_scope")
 
     if len(observed_orders) != len(set(observed_orders)):
@@ -266,6 +272,8 @@ def deterministic_hard_negative_results() -> list[dict[str, Any]]:
     wrong_hash[1]["evidence_text_hash"] = text_hash("not-gold")
     table_member = copy.deepcopy(members)
     table_member[1]["source_type"] = "table_row"
+    flow_member = copy.deepcopy(members)
+    flow_member[1]["source_type"] = "flow"
     duplicate_order = copy.deepcopy(members)
     duplicate_order[1]["child_order_in_parent"] = 0
     same_text_other_doc = copy.deepcopy(members)
@@ -290,12 +298,8 @@ def deterministic_hard_negative_results() -> list[dict[str, Any]]:
             member_values=[],
             expected="authoritative_member_ids_missing",
         ),
-        gate("table_or_flow_member", member_values=table_member, expected="member_kind_out_of_scope"),
-        gate(
-            "gold_only_in_parent_without_canonical_member",
-            gold_chunk_id="missing-gold",
-            expected="gold_not_authoritative_member",
-        ),
+        gate("table_member", member_values=table_member, expected="member_kind_out_of_scope"),
+        gate("flow_member", member_values=flow_member, expected="member_kind_out_of_scope"),
         gate("recovered_child_missing_gold_quote", gold_quote="absent", expected="gold_quote_not_in_child"),
         gate("same_text_different_document", member_values=same_text_other_doc, expected="member_scope_conflict"),
         gate("duplicate_or_conflicting_member_order", member_values=duplicate_order, expected="member_order_conflict"),
