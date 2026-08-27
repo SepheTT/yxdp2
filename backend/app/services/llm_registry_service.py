@@ -71,7 +71,7 @@ RUN_CONTEXT_PINNED_SOURCE_KINDS = frozenset({"review_run", "qc_run", "document_d
 REGISTRY_AUDIT_REQUIRED_SOURCE_KINDS = frozenset({"document_distillation", "agent_runtime_run"})
 DOCUMENT_RAG_ANSWER_TASK = "document_rag_answerability"
 RETIRED_DOCUMENT_RAG_V2_TASK = "document_rag_answerability_v2"
-DOCUMENT_RAG_ANSWER_MODEL = "qwen3.6-27b"
+DOCUMENT_RAG_ANSWER_MODEL = "Qwen3.8-27B-FP8"
 DOCUMENT_RAG_ANSWER_ROUTE_DESCRIPTION = "Ordinary document-grounded answer generation"
 DOCUMENT_MODEL_GENERAL_TASK = "document_model_general_answer"
 DOCUMENT_MODEL_GENERAL_MODEL = DOCUMENT_RAG_ANSWER_MODEL
@@ -855,7 +855,7 @@ def _ensure_document_visual_task_route(
 ) -> dict[str, Any]:
     """Bind one exact document-vision task without changing chat routing.
 
-    Qwen3.6-27B is natively multimodal, but legacy registry rows only declared
+    Qwen3.8-27B-FP8 is natively multimodal, but legacy registry rows only declared
     chat/reasoning. This narrowly upgrades that exact model and creates one
     fail-closed vision route.
     """
