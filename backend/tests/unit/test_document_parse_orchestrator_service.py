@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from app.parsing.types import ParseResult
@@ -362,6 +363,383 @@ class DocumentParseOrchestratorServiceTests(unittest.TestCase):
 
         self.assertEqual(parsed.parse_sources, ["mineru_table_first"])
 
+    def test_empty_mineru_table_fails_closed_before_native_text_alignment(self):
+        plan = orchestrator.build_parse_plan(
+            source_path=Path("/tmp/source.pdf"),
+            requested_strategy="mineru_table_first",
+            ocr_transmission_authorized=True,
+        )
+        empty_table = {
+            "item_id": "table-1",
+            "type": "table",
+            "page_idx": 0,
+            "order_index": 1,
+            "content": {"html": "", "text": "", "table_type": "simple_table"},
+        }
+        result = ParseResult(
+            text="国家基本药物目录 2026年版\n4",
+            pages=[
+                {
+                    "page_no": 1,
+                    "text": "国家基本药物目录 2026年版\n4",
+                    "source": "vlm_ocr",
+                }
+            ],
+            total_pages=1,
+            ocr_pages=1,
+            parse_status="success",
+            parse_sources=["force_vlm_ocr"],
+            metadata={
+                "structured_content": {
+                    "schema_version": "mineru_structured_content/v1",
+                    "pages": [
+                        {
+                            "page_idx": 0,
+                            "items": [
+                                empty_table,
+                                {
+                                    "item_id": "header-1",
+                                    "type": "page_header",
+                                    "page_idx": 0,
+                                    "order_index": 2,
+                                    "content": {"text": "国家基本药物目录 2026年版"},
+                                },
+                            ],
+                        }
+                    ],
+                    "tables": [empty_table],
+                }
+            },
+        )
+        with patch.object(orchestrator, "parse_pdf_routed", return_value=result), patch.object(
+            orchestrator, "parse_pdf_fast"
+        ) as native_parse:
+            with self.assertRaises(orchestrator.DocumentParseOrchestratorError) as raised:
+                orchestrator.execute_parse_plan(
+                    source_path=Path("/tmp/source.pdf"),
+                    plan=plan,
+                )
+
+        self.assertEqual(raised.exception.code, "structured_table_matrix_empty")
+        self.assertEqual(
+            raised.exception.detail,
+            {
+                "reason": "structured_table_matrix_empty",
+                "page_numbers": [1],
+                "suspect_item_count": 1,
+                "retry_page_count": 0,
+                "original_call_count": 0,
+                "repair_http_attempt_limit": 0,
+                "rotation_page_count": 0,
+                "rotation_logical_call_count": 0,
+                "rotation_http_attempt_limit": 0,
+            },
+        )
+        native_parse.assert_not_called()
+
+    def test_native_table_candidate_degraded_to_paragraph_fails_closed(self):
+        plan = orchestrator.build_parse_plan(
+            source_path=Path("/tmp/source.pdf"),
+            requested_strategy="mineru_table_first",
+            ocr_transmission_authorized=True,
+        )
+        paragraph = {
+            "item_id": "paragraph-1",
+            "type": "paragraph",
+            "page_idx": 0,
+            "order_index": 1,
+            "content": {"text": "序号 品种名称 剂型"},
+        }
+        result = ParseResult(
+            text="序号 品种名称 剂型",
+            pages=[{"page_no": 1, "text": "序号 品种名称 剂型", "source": "vlm_ocr"}],
+            total_pages=1,
+            ocr_pages=1,
+            parse_status="success",
+            parse_sources=["force_vlm_ocr"],
+            metadata={
+                "structured_content": {
+                    "schema_version": "mineru_structured_content/v1",
+                    "pages": [{"page_idx": 0, "items": [paragraph]}],
+                    "tables": [],
+                }
+            },
+        )
+
+        with patch.object(orchestrator, "parse_pdf_routed", return_value=result), patch.object(
+            orchestrator, "_native_table_candidate_page_numbers", return_value={1}
+        ), patch.object(orchestrator, "parse_pdf_fast") as native_parse:
+            with self.assertRaises(orchestrator.DocumentParseOrchestratorError) as raised:
+                orchestrator.execute_parse_plan(source_path=Path("/tmp/source.pdf"), plan=plan)
+
+        self.assertEqual(raised.exception.code, "structured_table_candidate_missing")
+        self.assertEqual(raised.exception.detail["page_numbers"], [1])
+        self.assertEqual(raised.exception.detail["suspect_item_count"], 1)
+        native_parse.assert_not_called()
+
+    def test_no_table_code_and_numbered_prose_are_not_rejected_as_missing_tables(self):
+        plan = orchestrator.build_parse_plan(
+            source_path=Path("/tmp/source.pdf"),
+            requested_strategy="mineru_table_first",
+            ocr_transmission_authorized=True,
+        )
+        cases = (
+            ("code", "def one(): pass\ndef two(): pass\ndef three(): pass"),
+            ("paragraph", "1 安装依赖\n2 运行服务\n3 检查日志"),
+        )
+        for item_type, text in cases:
+            with self.subTest(item_type=item_type):
+                item = {
+                    "item_id": f"{item_type}-1",
+                    "type": item_type,
+                    "page_idx": 0,
+                    "order_index": 1,
+                    "bbox": [120.0, 180.0, 900.0, 880.0],
+                    "content": {"text": text},
+                }
+                result = ParseResult(
+                    text=text,
+                    pages=[{"page_no": 1, "text": text, "source": "vlm_ocr"}],
+                    total_pages=1,
+                    ocr_pages=1,
+                    parse_status="success",
+                    parse_sources=["force_vlm_ocr"],
+                    metadata={
+                        "structured_content": {
+                            "schema_version": "mineru_structured_content/v1",
+                            "pages": [{"page_idx": 0, "items": [item]}],
+                            "tables": [],
+                            "table_candidate_pages": [],
+                        }
+                    },
+                )
+                native = ParseResult(
+                    text=text,
+                    pages=[{"page_no": 1, "text": text, "source": "pymupdf"}],
+                    total_pages=1,
+                    ocr_pages=0,
+                    parse_status="success",
+                    parse_sources=["pymupdf"],
+                )
+
+                with patch.object(orchestrator, "parse_pdf_routed", return_value=result), patch.object(
+                    orchestrator, "_native_table_candidate_page_numbers", return_value=set()
+                ), patch.object(orchestrator, "parse_pdf_fast", return_value=native):
+                    parsed = orchestrator.execute_parse_plan(
+                        source_path=Path("/tmp/source.pdf"),
+                        plan=plan,
+                    )
+
+                self.assertEqual(parsed.parse_status, "success")
+                self.assertEqual(parsed.parse_sources, ["mineru_table_first"])
+                self.assertEqual(parsed.metadata["table_page_alignment"]["checked_cell_count"], 0)
+
+    def test_page_top_table_content_divergence_fails_closed(self):
+        page_table = {
+            "item_id": "table-1",
+            "type": "table",
+            "page_idx": 0,
+            "content": {"html": "<table><tr><td>第一页内容</td></tr></table>"},
+        }
+        top_level_table = {
+            **page_table,
+            "content": {"html": "<table><tr><td>错误供体内容</td></tr></table>"},
+        }
+
+        with self.assertRaises(orchestrator.DocumentParseOrchestratorError) as raised:
+            orchestrator._validate_mineru_table_page_contract(
+                source_path=Path("/tmp/source.pdf"),
+                structured_content={
+                    "pages": [{"page_idx": 0, "items": [page_table]}],
+                    "tables": [top_level_table],
+                },
+            )
+
+        self.assertEqual(raised.exception.code, "structured_table_content_mismatch")
+        self.assertEqual(raised.exception.detail["page_numbers"], [1])
+        self.assertEqual(raised.exception.detail["suspect_item_count"], 1)
+
+    def test_empty_page_table_item_with_full_top_level_table_fails_closed(self):
+        page_table = {
+            "item_id": "table-1",
+            "type": "table",
+            "page_idx": 0,
+            "content": {"html": "<table></table>"},
+        }
+        top_level_table = {
+            **page_table,
+            "content": {"html": "<table><tr><td>完整内容</td></tr></table>"},
+        }
+
+        with self.assertRaises(orchestrator.DocumentParseOrchestratorError) as raised:
+            orchestrator._validate_mineru_table_page_contract(
+                source_path=Path("/tmp/source.pdf"),
+                structured_content={
+                    "pages": [{"page_idx": 0, "items": [page_table]}],
+                    "tables": [top_level_table],
+                },
+            )
+
+        self.assertEqual(raised.exception.code, "structured_table_matrix_empty")
+        self.assertEqual(raised.exception.detail["page_numbers"], [1])
+        self.assertEqual(raised.exception.detail["suspect_item_count"], 1)
+
+    def test_table_page_alignment_accepts_colon_variants_and_one_character_ocr_drift(self):
+        table = {
+            "item_id": "table-1",
+            "type": "table",
+            "page_idx": 0,
+            "content": {
+                "html": (
+                    "<table><tr><td>片剂：4:1、7:1</td>"
+                    "<td>大黄産虫丸水蜜丸每袋装3克</td></tr></table>"
+                )
+            },
+        }
+        native_text = "片剂：4∶1、7∶1 大黄䗪虫丸水蜜丸每袋装3克"
+        native = ParseResult(
+            text=native_text,
+            pages=[{"page_no": 1, "text": native_text, "source": "pymupdf"}],
+            total_pages=1,
+            ocr_pages=0,
+            parse_status="success",
+            parse_sources=["pymupdf"],
+        )
+
+        with patch.object(orchestrator, "parse_pdf_fast", return_value=native):
+            receipt = orchestrator._validate_mineru_table_page_contract(
+                source_path=Path("/tmp/source.pdf"),
+                structured_content={
+                    "pages": [{"page_idx": 0, "items": [table]}],
+                    "tables": [table],
+                },
+            )
+
+        self.assertEqual(receipt["checked_page_numbers"], [1])
+        self.assertEqual(receipt["checked_cell_count"], 2)
+        self.assertGreaterEqual(receipt["minimum_similarity"], 0.90)
+        self.assertEqual(receipt["threshold"], 0.90)
+
+    def test_declared_table_without_native_comparable_text_fails_closed(self):
+        table = {
+            "item_id": "table-1",
+            "type": "table",
+            "page_idx": 0,
+            "content": {"html": "<table><tr><td>阿莫西林</td></tr></table>"},
+        }
+        native = ParseResult(
+            text="",
+            pages=[{"page_no": 1, "text": "", "source": "pymupdf"}],
+            total_pages=1,
+            ocr_pages=0,
+            parse_status="success",
+            parse_sources=["pymupdf"],
+        )
+
+        with TemporaryDirectory() as temp_dir:
+            source_path = Path(temp_dir) / "source.pdf"
+            source_path.write_bytes(b"source-present")
+            with patch.object(orchestrator, "parse_pdf_fast", return_value=native), patch.object(
+                orchestrator, "_native_table_candidate_page_numbers", return_value={1}
+            ):
+                with self.assertRaises(orchestrator.DocumentParseOrchestratorError) as raised:
+                    orchestrator._validate_mineru_table_page_contract(
+                        source_path=source_path,
+                        structured_content={
+                            "pages": [{"page_idx": 0, "items": [table]}],
+                            "tables": [table],
+                            "table_candidate_pages": [0],
+                        },
+                    )
+
+        self.assertEqual(raised.exception.code, "structured_table_page_alignment_unavailable")
+        self.assertEqual(raised.exception.detail["page_numbers"], [1])
+        self.assertEqual(raised.exception.detail["suspect_item_count"], 1)
+
+    def test_table_alignment_key_restores_proven_mineru_latex_renderings(self):
+        pairs = (
+            (r"$\triangle$", "△"),
+            (r"人干扰素 $\alpha 1b$ 注射液: $10\mu g$", "人干扰素α1b注射液∶10μg"),
+            (r"维生素 $B_{12}$ Vitamin $B_{12}$", "维生素 B12 Vitamin B12"),
+            (r"$FeSO_4 \cdot 7H_2O$", "FeSO4·7H2O"),
+        )
+        for mineru_text, native_text in pairs:
+            with self.subTest(mineru_text=mineru_text):
+                self.assertEqual(
+                    orchestrator._table_alignment_key(mineru_text),
+                    orchestrator._table_alignment_key(native_text),
+                )
+
+        self.assertIn(
+            r"\unknown",
+            orchestrator._table_alignment_key(r"$\unknown{value}$"),
+        )
+        for unknown_prefix in (r"\mug", r"\triangleleft", r"\alphafoo"):
+            with self.subTest(unknown_prefix=unknown_prefix):
+                self.assertIn(
+                    unknown_prefix,
+                    orchestrator._table_alignment_key(unknown_prefix),
+                )
+        self.assertNotEqual(
+            orchestrator._table_alignment_key(r"$10\mug$"),
+            orchestrator._table_alignment_key("10μg"),
+        )
+
+    def test_alignment_failure_receipt_separates_failed_pages_from_retry_pages(self):
+        detail = orchestrator._structured_repair_failure_detail(
+            {
+                "structured_repair_events": [
+                    {
+                        "page_numbers": [6, 7, 8],
+                        "suspect_item_count": 2,
+                        "retry_page_count": 3,
+                        "original_call_count": 1,
+                        "repair_http_attempt_limit": 12,
+                    }
+                ]
+            },
+            reason="structured_table_page_alignment_failed",
+            page_numbers=[8],
+            suspect_item_count=1,
+        )
+
+        self.assertEqual(detail["page_numbers"], [8])
+        self.assertEqual(detail["suspect_item_count"], 1)
+        self.assertEqual(detail["retry_page_count"], 3)
+        self.assertEqual(detail["repair_http_attempt_limit"], 12)
+
+    def test_table_page_alignment_rejects_cross_page_table_content(self):
+        table = {
+            "item_id": "table-1",
+            "type": "table",
+            "page_idx": 0,
+            "content": {
+                "html": "<table><tr><td>阿莫西林克拉维酸钾</td></tr></table>"
+            },
+        }
+        native = ParseResult(
+            text="苯唑西林 注射剂",
+            pages=[{"page_no": 1, "text": "苯唑西林 注射剂", "source": "pymupdf"}],
+            total_pages=1,
+            ocr_pages=0,
+            parse_status="success",
+            parse_sources=["pymupdf"],
+        )
+
+        with patch.object(orchestrator, "parse_pdf_fast", return_value=native):
+            with self.assertRaises(orchestrator.DocumentParseOrchestratorError) as raised:
+                orchestrator._validate_mineru_table_page_contract(
+                    source_path=Path("/tmp/source.pdf"),
+                    structured_content={
+                        "pages": [{"page_idx": 0, "items": [table]}],
+                        "tables": [table],
+                    },
+                )
+
+        self.assertEqual(raised.exception.code, "structured_table_page_alignment_failed")
+        self.assertEqual(raised.exception.detail["page_numbers"], [1])
+        self.assertEqual(raised.exception.detail["suspect_item_count"], 1)
+
     def test_full_page_gate_allows_structured_caption_and_footnote_absent_from_flat_table_text(self):
         plan = orchestrator.build_parse_plan(
             source_path=Path("/tmp/source.pdf"),
@@ -519,11 +897,31 @@ class DocumentParseOrchestratorServiceTests(unittest.TestCase):
         )
 
         with patch.object(orchestrator, "parse_pdf_routed", return_value=result):
-            with self.assertRaisesRegex(
-                orchestrator.DocumentParseOrchestratorError,
-                "mineru_page_coverage_incomplete",
-            ):
+            with self.assertRaises(orchestrator.DocumentParseOrchestratorError) as raised:
                 orchestrator.execute_parse_plan(source_path=Path("/tmp/source.pdf"), plan=plan)
+
+        self.assertEqual(raised.exception.code, "structured_table_identity_mismatch")
+        self.assertEqual(raised.exception.detail["page_numbers"], [1])
+
+    def test_balanced_duplicate_table_identities_fail_closed(self):
+        table = {
+            "item_id": "table-1",
+            "type": "table",
+            "page_idx": 0,
+            "content": {"html": "<table><tr><td>阿莫西林</td></tr></table>"},
+        }
+
+        with self.assertRaises(orchestrator.DocumentParseOrchestratorError) as raised:
+            orchestrator._validate_mineru_table_page_contract(
+                source_path=Path("/tmp/source.pdf"),
+                structured_content={
+                    "pages": [{"page_idx": 0, "items": [table, dict(table)]}],
+                    "tables": [table, dict(table)],
+                },
+            )
+
+        self.assertEqual(raised.exception.code, "structured_table_identity_mismatch")
+        self.assertEqual(raised.exception.detail["suspect_item_count"], 2)
 
     def test_parse_run_id_is_deterministic_per_distillation_run(self):
         manifest = {

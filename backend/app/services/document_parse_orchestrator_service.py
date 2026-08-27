@@ -2,10 +2,15 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
+import re
+from collections import Counter
+from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any
 
 from app.core.database import dumps_json, execute, fetch_all, fetch_one, loads_json, utc_now_iso
+from app.parsing.fast_parser import parse_pdf_fast
 from app.parsing.pdf_router import parse_pdf_routed
 from app.parsing.types import ParseResult
 from app.services import document_mineru_ir_service as mineru_ir
@@ -23,10 +28,356 @@ PARSE_PLAN_SCHEMA_VERSION = "document_parse_plan/v1"
 EXTERNAL_PARSE_STRATEGIES = {"vlm_ocr", "force_vlm_ocr", "mineru_table_first"}
 SUPPORTED_PARSE_STRATEGIES = {"fast", *EXTERNAL_PARSE_STRATEGIES}
 FULL_PAGE_STRUCTURED_STRATEGIES = {"force_vlm_ocr", "mineru_table_first"}
+_TABLE_PAGE_ALIGNMENT_THRESHOLD = 0.90
+_TABLE_PAGE_ALIGNMENT_COLON_TRANSLATION = str.maketrans({"∶": ":", "：": ":", "﹕": ":", "︰": ":"})
+_TABLE_PAGE_ALIGNMENT_LATEX_SYMBOLS = {
+    r"\alpha": "α",
+    r"\mu": "μ",
+    r"\triangle": "△",
+    r"\cdot": "·",
+}
+
+logger = logging.getLogger(__name__)
 
 
 class DocumentParseOrchestratorError(ValueError):
-    pass
+    def __init__(self, code: str, detail: dict[str, Any] | str | None = None):
+        self.code = str(code)
+        self.detail = detail
+        super().__init__(self.code)
+
+
+def _structured_repair_failure_detail(
+    structured_content: dict[str, Any],
+    *,
+    reason: str,
+    page_numbers: list[int] | None = None,
+    suspect_item_count: int = 0,
+) -> dict[str, Any]:
+    events = [
+        event
+        for event in structured_content.get("structured_repair_events") or []
+        if isinstance(event, dict)
+    ]
+    event_pages = {
+        int(page_no) + 1
+        for event in events
+        for page_no in event.get("page_numbers") or []
+        if isinstance(page_no, int) and not isinstance(page_no, bool) and page_no >= 0
+    }
+    requested_page_numbers = sorted(set(page_numbers or []))
+    return {
+        "reason": str(reason),
+        "page_numbers": requested_page_numbers or sorted(event_pages),
+        "suspect_item_count": (
+            int(suspect_item_count)
+            if int(suspect_item_count) > 0
+            else sum(int(event.get("suspect_item_count") or 0) for event in events)
+        ),
+        "retry_page_count": sum(int(event.get("retry_page_count") or 0) for event in events),
+        "original_call_count": sum(int(event.get("original_call_count") or 0) for event in events),
+        "repair_http_attempt_limit": sum(
+            int(event.get("repair_http_attempt_limit") or 0) for event in events
+        ),
+        "rotation_page_count": sum(int(event.get("rotation_page_count") or 0) for event in events),
+        "rotation_logical_call_count": sum(
+            int(event.get("rotation_logical_call_count") or 0) for event in events
+        ),
+        "rotation_http_attempt_limit": sum(
+            int(event.get("rotation_http_attempt_limit") or 0) for event in events
+        ),
+    }
+
+
+def _table_alignment_key(value: Any) -> str:
+    text = str(value or "")
+    for command, symbol in _TABLE_PAGE_ALIGNMENT_LATEX_SYMBOLS.items():
+        text = re.sub(re.escape(command) + r"(?![A-Za-z])", symbol, text)
+    # MinerU uses TeX groups only to represent the rendered symbol stream.  We
+    # flatten simple subscripts/superscripts (B_{12}, FeSO_4, 7H_2O) and math
+    # delimiters, but leave unknown commands intact so the gate still fails
+    # closed rather than erasing unproven parser text.
+    text = re.sub(r"([_^])\{([^{}]+)\}", r"\2", text)
+    text = re.sub(r"([_^])([A-Za-z0-9]+)", r"\2", text)
+    text = text.replace("$", "").replace("{", "").replace("}", "")
+    return mineru_ir.coverage_text_key(text).translate(_TABLE_PAGE_ALIGNMENT_COLON_TRANSLATION)
+
+
+def _table_item_cells(item: dict[str, Any]) -> list[dict[str, Any]]:
+    content = item.get("content") if isinstance(item.get("content"), dict) else {}
+    html = str(content.get("html") or "")
+    markdown = str(content.get("markdown") or content.get("text") or "")
+    return mineru_ir.parse_html_table_cells(html) or mineru_ir.parse_markdown_table_cells(markdown)
+
+
+def _table_item_content_hash(item: dict[str, Any]) -> str:
+    content = item.get("content") if isinstance(item.get("content"), dict) else {}
+    return canonical_hash(content)
+
+
+def _native_table_candidate_page_numbers(source_path: Path) -> set[int]:
+    """Return native vector-table evidence without inferring table semantics."""
+    if not source_path.is_file():
+        return set()
+    try:
+        import fitz
+    except ImportError:
+        return set()
+    candidates: set[int] = set()
+    try:
+        with fitz.open(str(source_path)) as document:
+            for page_idx, page in enumerate(document):
+                finder = getattr(page, "find_tables", None)
+                try:
+                    if callable(finder) and list(finder().tables):
+                        candidates.add(page_idx + 1)
+                except Exception:
+                    logger.warning(
+                        "document native table candidate probe failed for %s page %d",
+                        source_path.name,
+                        page_idx + 1,
+                        exc_info=True,
+                    )
+    except Exception:
+        logger.warning(
+            "document native table candidate probe could not open %s",
+            source_path.name,
+            exc_info=True,
+        )
+    return candidates
+
+
+def _partial_window_similarity(cell_key: str, page_key: str) -> float:
+    if not cell_key or not page_key:
+        return 0.0
+    if cell_key in page_key:
+        return 1.0
+    if len(cell_key) >= len(page_key):
+        return SequenceMatcher(None, cell_key, page_key, autojunk=False).ratio()
+    window_length = len(cell_key)
+    return max(
+        SequenceMatcher(
+            None,
+            cell_key,
+            page_key[start : start + window_length],
+            autojunk=False,
+        ).ratio()
+        for start in range(0, len(page_key) - window_length + 1)
+    )
+
+
+def _validate_mineru_table_page_contract(
+    *,
+    source_path: Path,
+    structured_content: dict[str, Any],
+) -> dict[str, Any]:
+    page_table_identities: list[tuple[int, str]] = []
+    top_level_table_identities: list[tuple[int, str]] = []
+    page_table_items: dict[tuple[int, str], dict[str, Any]] = {}
+    top_level_table_items: dict[tuple[int, str], dict[str, Any]] = {}
+    invalid_item_count = 0
+    for page in structured_content.get("pages") or []:
+        if not isinstance(page, dict):
+            invalid_item_count += 1
+            continue
+        page_idx = page.get("page_idx")
+        if isinstance(page_idx, bool) or not isinstance(page_idx, int) or page_idx < 0:
+            invalid_item_count += 1
+            continue
+        for item in page.get("items") or []:
+            if not isinstance(item, dict) or str(item.get("type") or "").strip().lower() != "table":
+                continue
+            item_page_idx = item.get("page_idx")
+            item_id = str(item.get("item_id") or "")
+            if (
+                isinstance(item_page_idx, bool)
+                or not isinstance(item_page_idx, int)
+                or item_page_idx != page_idx
+                or not item_id
+            ):
+                invalid_item_count += 1
+                continue
+            identity = (page_idx, item_id)
+            page_table_identities.append(identity)
+            page_table_items.setdefault(identity, item)
+
+    for table in structured_content.get("tables") or []:
+        if not isinstance(table, dict):
+            invalid_item_count += 1
+            continue
+        page_idx = table.get("page_idx")
+        item_id = str(table.get("item_id") or "")
+        if isinstance(page_idx, bool) or not isinstance(page_idx, int) or page_idx < 0 or not item_id:
+            invalid_item_count += 1
+            continue
+        identity = (page_idx, item_id)
+        top_level_table_identities.append(identity)
+        top_level_table_items.setdefault(identity, table)
+
+    parity_delta = Counter(page_table_identities) - Counter(top_level_table_identities)
+    parity_delta.update(Counter(top_level_table_identities) - Counter(page_table_identities))
+    duplicate_identity_count = sum(
+        count - 1
+        for count in (
+            *Counter(page_table_identities).values(),
+            *Counter(top_level_table_identities).values(),
+        )
+        if count > 1
+    )
+    if invalid_item_count or parity_delta or duplicate_identity_count:
+        pages = sorted({page_idx + 1 for page_idx, _item_id in parity_delta})
+        raise DocumentParseOrchestratorError(
+            "structured_table_identity_mismatch",
+            _structured_repair_failure_detail(
+                structured_content,
+                reason="structured_table_identity_mismatch",
+                page_numbers=pages,
+                suspect_item_count=(
+                    invalid_item_count
+                    + sum(parity_delta.values())
+                    + duplicate_identity_count
+                ),
+            ),
+        )
+
+    parsed_tables: list[tuple[dict[str, Any], list[dict[str, Any]]]] = []
+    empty_table_identities: set[tuple[int, str]] = set()
+    mismatched_table_identities: set[tuple[int, str]] = set()
+    for identity in set(page_table_identities) & set(top_level_table_identities):
+        page_item = page_table_items[identity]
+        top_level_item = top_level_table_items[identity]
+        page_cells = _table_item_cells(page_item)
+        top_level_cells = _table_item_cells(top_level_item)
+        if not page_cells or not top_level_cells:
+            empty_table_identities.add(identity)
+            continue
+        if _table_item_content_hash(page_item) != _table_item_content_hash(top_level_item):
+            mismatched_table_identities.add(identity)
+            continue
+        parsed_tables.append((top_level_item, top_level_cells))
+    if empty_table_identities:
+        empty_page_numbers = sorted({page_idx + 1 for page_idx, _ in empty_table_identities})
+        raise DocumentParseOrchestratorError(
+            "structured_table_matrix_empty",
+            _structured_repair_failure_detail(
+                structured_content,
+                reason="structured_table_matrix_empty",
+                page_numbers=empty_page_numbers,
+                suspect_item_count=len(empty_table_identities),
+            ),
+        )
+    if mismatched_table_identities:
+        mismatched_page_numbers = sorted(
+            {page_idx + 1 for page_idx, _ in mismatched_table_identities}
+        )
+        raise DocumentParseOrchestratorError(
+            "structured_table_content_mismatch",
+            _structured_repair_failure_detail(
+                structured_content,
+                reason="structured_table_content_mismatch",
+                page_numbers=mismatched_page_numbers,
+                suspect_item_count=len(mismatched_table_identities),
+            ),
+        )
+
+    candidate_page_numbers = _native_table_candidate_page_numbers(source_path)
+    for raw_page_idx in structured_content.get("table_candidate_pages") or []:
+        if isinstance(raw_page_idx, bool) or not isinstance(raw_page_idx, int) or raw_page_idx < 0:
+            invalid_item_count += 1
+            continue
+        candidate_page_numbers.add(raw_page_idx + 1)
+    if invalid_item_count:
+        raise DocumentParseOrchestratorError(
+            "structured_table_identity_mismatch",
+            _structured_repair_failure_detail(
+                structured_content,
+                reason="structured_table_identity_mismatch",
+                suspect_item_count=invalid_item_count,
+            ),
+        )
+    declared_table_page_numbers = {
+        page_idx + 1 for page_idx, _ in set(page_table_identities) | set(top_level_table_identities)
+    }
+    missing_candidate_page_numbers = candidate_page_numbers - declared_table_page_numbers
+    if missing_candidate_page_numbers:
+        raise DocumentParseOrchestratorError(
+            "structured_table_candidate_missing",
+            _structured_repair_failure_detail(
+                structured_content,
+                reason="structured_table_candidate_missing",
+                page_numbers=sorted(missing_candidate_page_numbers),
+                suspect_item_count=len(missing_candidate_page_numbers),
+            ),
+        )
+
+    native = parse_pdf_fast(source_path)
+    native_by_page = {
+        int(page.get("page_no") or 0): _table_alignment_key(page.get("text") or "")
+        for page in native.pages
+        if int(page.get("page_no") or 0) > 0 and _table_alignment_key(page.get("text") or "")
+    } if native.parse_status == "success" else {}
+    required_alignment_pages = candidate_page_numbers | declared_table_page_numbers
+    unavailable_alignment_pages = required_alignment_pages - set(native_by_page)
+    if source_path.is_file() and unavailable_alignment_pages:
+        raise DocumentParseOrchestratorError(
+            "structured_table_page_alignment_unavailable",
+            _structured_repair_failure_detail(
+                structured_content,
+                reason="structured_table_page_alignment_unavailable",
+                page_numbers=sorted(unavailable_alignment_pages),
+                suspect_item_count=len(unavailable_alignment_pages),
+            ),
+        )
+    checked_cells = 0
+    checked_pages: set[int] = set()
+    minimum_similarity = 1.0
+    failed_pages: set[int] = set()
+    failed_cells = 0
+    for table, cells in parsed_tables:
+        page_no = int(table.get("page_idx") or 0) + 1
+        native_page_key = native_by_page.get(page_no)
+        if not native_page_key:
+            continue
+        eligible_cells = [
+            _table_alignment_key(cell.get("text") or "")
+            for cell in cells
+            if len(_table_alignment_key(cell.get("text") or "")) >= 2
+        ]
+        if not eligible_cells:
+            failed_pages.add(page_no)
+            continue
+        checked_pages.add(page_no)
+        for cell_key in eligible_cells:
+            similarity = _partial_window_similarity(cell_key, native_page_key)
+            checked_cells += 1
+            minimum_similarity = min(minimum_similarity, similarity)
+            if similarity < _TABLE_PAGE_ALIGNMENT_THRESHOLD:
+                failed_cells += 1
+                failed_pages.add(page_no)
+    if failed_pages:
+        logger.warning(
+            "document table page alignment failed for %s: pages=%s failed_cells=%d",
+            source_path.name,
+            sorted(failed_pages),
+            failed_cells,
+        )
+        raise DocumentParseOrchestratorError(
+            "structured_table_page_alignment_failed",
+            _structured_repair_failure_detail(
+                structured_content,
+                reason="structured_table_page_alignment_failed",
+                page_numbers=sorted(failed_pages),
+                suspect_item_count=failed_cells,
+            ),
+        )
+    return {
+        "contract_version": "table_page_alignment/v1",
+        "checked_page_numbers": sorted(checked_pages),
+        "checked_cell_count": checked_cells,
+        "minimum_similarity": minimum_similarity if checked_cells else None,
+        "threshold": _TABLE_PAGE_ALIGNMENT_THRESHOLD,
+        "candidate_page_numbers": sorted(candidate_page_numbers),
+    }
 
 
 def _validate_coverage_ledger(ledger: dict[str, Any]) -> str:
@@ -138,7 +489,18 @@ def execute_parse_plan(
         ):
             raise DocumentParseOrchestratorError(missing_payload_error)
         if structured_content.get("pagination_trusted") is False:
-            raise DocumentParseOrchestratorError("structured_pagination_untrusted")
+            raise DocumentParseOrchestratorError(
+                "structured_pagination_untrusted",
+                _structured_repair_failure_detail(
+                    structured_content,
+                    reason="structured_pagination_untrusted",
+                ),
+            )
+        if strategy == "mineru_table_first":
+            metadata["table_page_alignment"] = _validate_mineru_table_page_contract(
+                source_path=source_path,
+                structured_content=structured_content,
+            )
         structured_page_index_list = [
             int(page["page_idx"])
             for page in structured_content["pages"]
@@ -187,9 +549,8 @@ def execute_parse_plan(
             for table in structured_content["tables"]
             if isinstance(table, dict) and isinstance(table.get("page_idx"), int)
         }
-        structured_table_items_backed = all(
-            bool(item_id) and (page_idx, item_id) in top_level_table_ids
-            for page_idx, item_id in page_table_ids
+        structured_table_items_backed = page_table_ids == top_level_table_ids and all(
+            bool(item_id) for _page_idx, item_id in page_table_ids | top_level_table_ids
         )
         structured_coverage_by_page = mineru_ir.structured_text_coverage_by_page(structured_content)
         structured_content_page_indexes = set(structured_coverage_by_page)

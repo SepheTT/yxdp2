@@ -28,7 +28,7 @@ SOURCE_FRAGMENT_SALVAGE_MIN_KEY_LENGTH = 32
 SOURCE_FRAGMENT_SALVAGE_MIN_COVERAGE = 0.2
 _HEADER_TYPES = {"header", "page_header"}
 _FOOTER_TYPES = {"footer", "page_footer", "page_number"}
-SUSPECTED_TABLE_DETECTOR_VERSION = "suspected_table/v1"
+SUSPECTED_TABLE_DETECTOR_VERSION = "suspected_table/v2"
 
 
 def _stable_id(prefix: str, payload: Any, *, length: int = 24) -> str:
@@ -1690,9 +1690,39 @@ def detect_suspected_table_candidates(
             )
             if numbered_lines >= 3:
                 reason_codes.append("repeated_numbered_rows")
+            tabular_column_counts = [
+                len([value for value in line.split("\t")])
+                for line in nonempty_lines
+                if "\t" in line
+            ]
+            stable_tabular_delimiter = (
+                len(tabular_column_counts) >= 2
+                and min(tabular_column_counts) >= 2
+                and len(set(tabular_column_counts)) == 1
+            )
+            markdown_rows = [
+                [value.strip() for value in line.strip().strip("|").split("|")]
+                for line in nonempty_lines
+                if line.count("|") >= 2
+            ]
+
+            def markdown_separator(row: list[str]) -> bool:
+                return bool(row) and all(
+                    len(value.replace(" ", "").strip(":")) >= 3
+                    and set(value.replace(" ", "").strip(":")) == {"-"}
+                    for value in row
+                )
+
+            stable_markdown_table = any(markdown_separator(row) for row in markdown_rows) and any(
+                not markdown_separator(row) and len(row) >= 2 for row in markdown_rows
+            )
+            if stable_tabular_delimiter or stable_markdown_table:
+                reason_codes.append("stable_tabular_delimiter")
             if any(str(block.get("source_boundary_status") or "") == "unresolved" for block in derived_blocks):
                 reason_codes.append("source_boundary_unresolved")
 
+            if "stable_tabular_delimiter" not in reason_codes:
+                continue
             shape_reasons = {
                 "wide_region",
                 "multiline_region",

@@ -15,7 +15,9 @@ import logging
 import os
 import tempfile
 import time
+from collections import Counter
 from dataclasses import dataclass
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 
@@ -35,12 +37,203 @@ _TRACE_CONTEXT_SENSITIVE_KEY_PARTS = ("token", "key", "password", "secret")
 _FORCE_OCR_MAX_TOLERATED_FAILED_PAGES = 1
 _API_RETRY_STATUS_CODES = {429, 502, 503, 504}
 _API_RETRY_DELAYS_SECONDS = (2.0, 6.0, 12.0)
+_LAYOUT_HTTP_ATTEMPT_LIMIT = 1 + len(_API_RETRY_DELAYS_SECONDS)
+_STRUCTURED_REPAIR_CONTRACT = "single_page_table_repair/v1"
 
 
 @dataclass
 class _OcrBatchOutput:
     texts: list[str]
     structured_content: dict[str, Any] | None = None
+
+
+class _TableCellProbe(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.cell_count = 0
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag.lower() in {"td", "th"}:
+            self.cell_count += 1
+
+
+def _table_item_has_cells(item: dict[str, Any]) -> bool:
+    content = item.get("content") if isinstance(item.get("content"), dict) else {}
+    html = str(content.get("html") or "")
+    if html:
+        parser = _TableCellProbe()
+        try:
+            parser.feed(html)
+            parser.close()
+        except (TypeError, ValueError):
+            return False
+        if parser.cell_count > 0:
+            return True
+    markdown = str(content.get("markdown") or content.get("text") or "")
+    rows = [
+        [part.strip() for part in line.strip().strip("|").split("|")]
+        for line in markdown.splitlines()
+        if line.strip().count("|") >= 2
+    ]
+
+    def is_separator(row: list[str]) -> bool:
+        return bool(row) and all(
+            len(value.replace(" ", "").strip(":")) >= 3
+            and set(value.replace(" ", "").strip(":")) == {"-"}
+            for value in row
+        )
+
+    return any(is_separator(row) for row in rows) and any(
+        not is_separator(row) and len(row) >= 2 for row in rows
+    )
+
+
+def _table_item_content_signature(item: dict[str, Any]) -> str:
+    content = item.get("content") if isinstance(item.get("content"), dict) else {}
+    return json.dumps(content, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def _structured_degraded_table_candidate_pages(
+    structured_content: dict[str, Any],
+) -> set[int]:
+    """Return non-table items that retain table-exclusive provider evidence."""
+    candidates: set[int] = set()
+    for page in structured_content.get("pages") or []:
+        if not isinstance(page, dict):
+            continue
+        page_idx = page.get("page_idx")
+        if isinstance(page_idx, bool) or not isinstance(page_idx, int) or page_idx < 0:
+            continue
+        for item in page.get("items") or []:
+            if not isinstance(item, dict):
+                continue
+            item_type = str(item.get("type") or "").strip().lower()
+            if item_type == "table":
+                continue
+            content = item.get("content") if isinstance(item.get("content"), dict) else {}
+            if _table_item_has_cells(item) or str(content.get("table_type") or "").strip():
+                candidates.add(page_idx)
+    return candidates
+
+
+def _native_table_candidate_local_pages(doc: Any, page_indices: list[int]) -> set[int]:
+    """Map PyMuPDF native table evidence into one provider call's local pages."""
+    candidates: set[int] = set()
+    for local_page_idx, source_page_idx in enumerate(page_indices):
+        try:
+            page = doc[source_page_idx]
+            finder = getattr(page, "find_tables", None)
+            if callable(finder) and list(finder().tables):
+                candidates.add(local_page_idx)
+        except Exception:
+            logger.warning(
+                "vlm_ocr_parser: native table candidate probe failed for source page %d",
+                source_page_idx + 1,
+                exc_info=True,
+            )
+    return candidates
+
+
+def _structured_table_contract(structured_content: dict[str, Any] | None) -> dict[str, Any]:
+    if not isinstance(structured_content, dict):
+        return {
+            "valid": False,
+            "suspect_item_count": 1,
+            "table_pages": [],
+            "page_table_ids": set(),
+            "top_level_table_ids": set(),
+        }
+    page_table_identity_list: list[tuple[int, str]] = []
+    top_level_table_identity_list: list[tuple[int, str]] = []
+    page_table_items: dict[tuple[int, str], dict[str, Any]] = {}
+    top_level_table_items: dict[tuple[int, str], dict[str, Any]] = {}
+    invalid_items = 0
+    for page in structured_content.get("pages") or []:
+        if not isinstance(page, dict):
+            invalid_items += 1
+            continue
+        page_idx = page.get("page_idx")
+        if isinstance(page_idx, bool) or not isinstance(page_idx, int) or page_idx < 0:
+            invalid_items += 1
+            continue
+        for item in page.get("items") or []:
+            if not isinstance(item, dict) or str(item.get("type") or "").strip().lower() != "table":
+                continue
+            item_page_idx = item.get("page_idx")
+            item_id = str(item.get("item_id") or "")
+            if (
+                isinstance(item_page_idx, bool)
+                or not isinstance(item_page_idx, int)
+                or item_page_idx != page_idx
+                or not item_id
+            ):
+                invalid_items += 1
+                continue
+            identity = (page_idx, item_id)
+            page_table_identity_list.append(identity)
+            page_table_items.setdefault(identity, item)
+
+    for table in structured_content.get("tables") or []:
+        if not isinstance(table, dict):
+            invalid_items += 1
+            continue
+        page_idx = table.get("page_idx")
+        item_id = str(table.get("item_id") or "")
+        if isinstance(page_idx, bool) or not isinstance(page_idx, int) or page_idx < 0 or not item_id:
+            invalid_items += 1
+            continue
+        identity = (page_idx, item_id)
+        top_level_table_identity_list.append(identity)
+        top_level_table_items.setdefault(identity, table)
+
+    page_table_ids = set(page_table_identity_list)
+    top_level_table_ids = set(top_level_table_identity_list)
+    parity_delta = page_table_ids.symmetric_difference(top_level_table_ids)
+    duplicate_identity_count = sum(
+        count - 1
+        for count in (
+            *Counter(page_table_identity_list).values(),
+            *Counter(top_level_table_identity_list).values(),
+        )
+        if count > 1
+    )
+    matrix_invalid_count = 0
+    content_mismatch_count = 0
+    for identity in page_table_ids & top_level_table_ids:
+        page_item = page_table_items[identity]
+        top_level_item = top_level_table_items[identity]
+        if not _table_item_has_cells(page_item) or not _table_item_has_cells(top_level_item):
+            matrix_invalid_count += 1
+        elif _table_item_content_signature(page_item) != _table_item_content_signature(top_level_item):
+            content_mismatch_count += 1
+
+    raw_candidate_pages = structured_content.get("table_candidate_pages") or []
+    candidate_pages = _structured_degraded_table_candidate_pages(structured_content)
+    for raw_page_idx in raw_candidate_pages:
+        if isinstance(raw_page_idx, bool) or not isinstance(raw_page_idx, int) or raw_page_idx < 0:
+            invalid_items += 1
+            continue
+        candidate_pages.add(raw_page_idx)
+    declared_table_pages = {page_idx for page_idx, _item_id in page_table_ids | top_level_table_ids}
+    missing_candidate_pages = candidate_pages - declared_table_pages
+    suspect_item_count = (
+        invalid_items
+        + matrix_invalid_count
+        + content_mismatch_count
+        + len(parity_delta)
+        + duplicate_identity_count
+        + len(missing_candidate_pages)
+    )
+    table_pages = sorted(declared_table_pages | candidate_pages)
+    return {
+        "valid": suspect_item_count == 0,
+        "suspect_item_count": suspect_item_count,
+        "table_pages": table_pages,
+        "page_table_ids": page_table_ids,
+        "top_level_table_ids": top_level_table_ids,
+        "content_mismatch_count": content_mismatch_count,
+        "missing_candidate_pages": sorted(missing_candidate_pages),
+    }
 
 
 def _positive_int_env(name: str, default: int) -> int:
@@ -327,12 +520,288 @@ def _split_batches(ocr_pages: list[tuple[int, int]]) -> list[list[int]]:
     return batches
 
 
+def _structured_repair_event(
+    *,
+    page_numbers: list[int],
+    suspect_item_count: int,
+    success: bool,
+    reason: str,
+) -> dict[str, Any]:
+    retry_page_count = len(page_numbers)
+    return {
+        "contract_version": _STRUCTURED_REPAIR_CONTRACT,
+        "reason": reason,
+        "page_numbers": list(page_numbers),
+        "suspect_item_count": int(suspect_item_count),
+        "retry_page_count": retry_page_count,
+        "original_call_count": 1,
+        "repair_http_attempt_limit": retry_page_count * _LAYOUT_HTTP_ATTEMPT_LIMIT,
+        "rotation_page_count": 0,
+        "rotation_logical_call_count": 0,
+        "rotation_http_attempt_limit": 0,
+        "success": bool(success),
+    }
+
+
+def _mark_structured_repair_failed(
+    structured_content: dict[str, Any],
+    *,
+    page_numbers: list[int],
+    suspect_item_count: int,
+    reason: str = "single_page_table_repair_failed",
+) -> dict[str, Any]:
+    failed = dict(structured_content)
+    reasons = {
+        str(value)
+        for value in (
+            failed.get("fallback_reasons")
+            if isinstance(failed.get("fallback_reasons"), list)
+            else [failed.get("fallback_reason")]
+        )
+        if value
+    }
+    reasons.add(reason)
+    failed["pagination_trusted"] = False
+    failed["fallback_reasons"] = sorted(reasons)
+    events = [
+        dict(event)
+        for event in failed.get("structured_repair_events") or []
+        if isinstance(event, dict)
+    ]
+    events.append(
+        _structured_repair_event(
+            page_numbers=page_numbers,
+            suspect_item_count=suspect_item_count,
+            success=False,
+            reason=reason,
+        )
+    )
+    failed["structured_repair_events"] = events
+    return failed
+
+
+def _rewrite_single_page_structured_content(
+    structured_content: dict[str, Any],
+    *,
+    target_local_page_idx: int,
+) -> tuple[dict[str, Any], list[dict[str, Any]]] | None:
+    contract = _structured_table_contract(structured_content)
+    pages = [page for page in structured_content.get("pages") or [] if isinstance(page, dict)]
+    if (
+        not contract["valid"]
+        or contract["table_pages"] != [0]
+        or len(pages) != 1
+        or int(pages[0].get("page_idx") or 0) != 0
+    ):
+        return None
+
+    page = dict(pages[0])
+    rewritten_items: list[dict[str, Any]] = []
+    identity_map: dict[str, str] = {}
+    for item in page.get("items") or []:
+        if not isinstance(item, dict):
+            return None
+        original_item_id = str(item.get("item_id") or "")
+        if not original_item_id or original_item_id in identity_map:
+            return None
+        rewritten_item_id = f"single-page:{target_local_page_idx}:{original_item_id}"
+        identity_map[original_item_id] = rewritten_item_id
+        rewritten_items.append(
+            {
+                **item,
+                "item_id": rewritten_item_id,
+                "page_idx": target_local_page_idx,
+                "page_idx_source": "single_page_table_repair",
+            }
+        )
+    page["page_idx"] = target_local_page_idx
+    page["page_idx_source"] = "single_page_table_repair"
+    page["items"] = sorted(
+        rewritten_items,
+        key=lambda item: (int(item.get("order_index") or 0), str(item.get("item_id") or "")),
+    )
+
+    rewritten_tables: list[dict[str, Any]] = []
+    for table in structured_content.get("tables") or []:
+        if not isinstance(table, dict):
+            return None
+        original_item_id = str(table.get("item_id") or "")
+        rewritten_item_id = identity_map.get(original_item_id)
+        if not rewritten_item_id:
+            return None
+        rewritten_tables.append(
+            {
+                **table,
+                "item_id": rewritten_item_id,
+                "page_idx": target_local_page_idx,
+                "page_idx_source": "single_page_table_repair",
+            }
+        )
+    return page, sorted(
+        rewritten_tables,
+        key=lambda table: (int(table.get("order_index") or 0), str(table.get("item_id") or "")),
+    )
+
+
+def _replace_structured_repair_group(
+    structured_content: dict[str, Any],
+    *,
+    texts: list[str],
+    replacements: dict[int, tuple[str, dict[str, Any], list[dict[str, Any]]]],
+    suspect_item_count: int,
+) -> _OcrBatchOutput:
+    repaired_pages = sorted(replacements)
+    page_by_index = {
+        int(page["page_idx"]): dict(page)
+        for page in structured_content.get("pages") or []
+        if isinstance(page, dict)
+        and isinstance(page.get("page_idx"), int)
+        and not isinstance(page.get("page_idx"), bool)
+    }
+    retained_tables = [
+        dict(table)
+        for table in structured_content.get("tables") or []
+        if isinstance(table, dict) and int(table.get("page_idx") or 0) not in replacements
+    ]
+    repaired_texts = list(texts)
+    replacement_tables: list[dict[str, Any]] = []
+    for page_idx in repaired_pages:
+        replacement_text, page, tables = replacements[page_idx]
+        while len(repaired_texts) <= page_idx:
+            repaired_texts.append("")
+        repaired_texts[page_idx] = replacement_text
+        page_by_index[page_idx] = page
+        replacement_tables.extend(tables)
+
+    repaired = dict(structured_content)
+    repaired["pages"] = [page_by_index[index] for index in sorted(page_by_index)]
+    repaired["tables"] = sorted(
+        [*retained_tables, *replacement_tables],
+        key=lambda table: (
+            int(table.get("page_idx") or 0),
+            int(table.get("order_index") or 0),
+            str(table.get("item_id") or ""),
+        ),
+    )
+    repaired["table_count"] = len(repaired["tables"])
+    events = [
+        dict(event)
+        for event in repaired.get("structured_repair_events") or []
+        if isinstance(event, dict)
+    ]
+    events.append(
+        _structured_repair_event(
+            page_numbers=repaired_pages,
+            suspect_item_count=suspect_item_count,
+            success=True,
+            reason="empty_table_item_or_parity_mismatch",
+        )
+    )
+    repaired["structured_repair_events"] = events
+    return _OcrBatchOutput(texts=repaired_texts, structured_content=repaired)
+
+
+def _repair_provider_structured_output(
+    *,
+    doc: Any,
+    page_indices: list[int],
+    original_path: Path,
+    texts: list[str],
+    structured_content: dict[str, Any],
+    trace_context: dict | None,
+) -> _OcrBatchOutput:
+    candidate_pages = sorted(
+        _structured_degraded_table_candidate_pages(structured_content)
+        | _native_table_candidate_local_pages(doc, page_indices)
+    )
+    annotated_structured_content = {
+        **structured_content,
+        "table_candidate_pages": candidate_pages,
+    }
+    contract = _structured_table_contract(annotated_structured_content)
+    if contract["valid"]:
+        return _OcrBatchOutput(texts=texts, structured_content=annotated_structured_content)
+    repair_pages = list(contract["table_pages"])
+    if not repair_pages or len(repair_pages) > len(page_indices):
+        return _OcrBatchOutput(
+            texts=texts,
+            structured_content=_mark_structured_repair_failed(
+                annotated_structured_content,
+                page_numbers=repair_pages,
+                suspect_item_count=int(contract["suspect_item_count"]),
+            ),
+        )
+
+    replacements: dict[int, tuple[str, dict[str, Any], list[dict[str, Any]]]] = {}
+    for local_page_idx in repair_pages:
+        if not 0 <= local_page_idx < len(page_indices):
+            return _OcrBatchOutput(
+                texts=texts,
+                structured_content=_mark_structured_repair_failed(
+                    annotated_structured_content,
+                    page_numbers=repair_pages,
+                    suspect_item_count=int(contract["suspect_item_count"]),
+                ),
+            )
+        single = _ocr_batch(
+            doc,
+            [page_indices[local_page_idx]],
+            original_path,
+            trace_context=trace_context,
+            allow_structured_repair=False,
+        )
+        single_structured = single.structured_content
+        rewritten = (
+            _rewrite_single_page_structured_content(
+                single_structured,
+                target_local_page_idx=local_page_idx,
+            )
+            if isinstance(single_structured, dict)
+            else None
+        )
+        single_text = str(single.texts[0] if single.texts else "")
+        if rewritten is None or not single_text.strip():
+            return _OcrBatchOutput(
+                texts=texts,
+                structured_content=_mark_structured_repair_failed(
+                    annotated_structured_content,
+                    page_numbers=repair_pages,
+                    suspect_item_count=int(contract["suspect_item_count"]),
+                ),
+            )
+        replacements[local_page_idx] = (single_text, rewritten[0], rewritten[1])
+
+    repaired = _replace_structured_repair_group(
+        annotated_structured_content,
+        texts=texts,
+        replacements=replacements,
+        suspect_item_count=int(contract["suspect_item_count"]),
+    )
+    if not _structured_table_contract(repaired.structured_content)["valid"]:
+        return _OcrBatchOutput(
+            texts=texts,
+            structured_content=_mark_structured_repair_failed(
+                annotated_structured_content,
+                page_numbers=repair_pages,
+                suspect_item_count=int(contract["suspect_item_count"]),
+            ),
+        )
+    logger.info(
+        "vlm_ocr_parser: repaired structured table pages for %s: provider_pages=%d retry_pages=%d",
+        original_path.name,
+        len(page_indices),
+        len(repair_pages),
+    )
+    return repaired
+
+
 def _ocr_batch(
     doc,
     page_indices: list[int],
     original_path: Path,
     *,
     trace_context: dict | None = None,
+    allow_structured_repair: bool = True,
 ) -> _OcrBatchOutput:
     import fitz
 
@@ -363,12 +832,14 @@ def _ocr_batch(
                 page_indices[:midpoint],
                 original_path,
                 trace_context=trace_context,
+                allow_structured_repair=allow_structured_repair,
             )
             second = _ocr_batch(
                 doc,
                 page_indices[midpoint:],
                 original_path,
                 trace_context=trace_context,
+                allow_structured_repair=allow_structured_repair,
             )
             return _OcrBatchOutput(
                 texts=[*first.texts, *second.texts],
@@ -404,6 +875,15 @@ def _ocr_batch(
             sum(len(text) for text in texts),
         )
         structured = (result.metadata or {}).get("structured_content") if result.metadata else None
+        if isinstance(structured, dict) and allow_structured_repair:
+            return _repair_provider_structured_output(
+                doc=doc,
+                page_indices=page_indices,
+                original_path=original_path,
+                texts=texts,
+                structured_content=structured,
+                trace_context=trace_context,
+            )
         return _OcrBatchOutput(texts=texts, structured_content=structured if isinstance(structured, dict) else None)
     finally:
         try:
@@ -440,6 +920,31 @@ def _remap_structured_content(
         pages.append(updated_page)
     tables = [remap(table) for table in structured_content.get("tables") or [] if isinstance(table, dict)]
     remapped = {"pages": pages, "tables": tables}
+    candidate_pages: list[int] = []
+    for raw_page in structured_content.get("table_candidate_pages") or []:
+        if isinstance(raw_page, bool) or not isinstance(raw_page, int):
+            raise ValueError("structured_table_candidate_page_idx_invalid")
+        if not 0 <= raw_page < len(page_indices):
+            raise ValueError("structured_table_candidate_page_idx_out_of_range")
+        candidate_pages.append(int(page_indices[raw_page]))
+    if candidate_pages:
+        remapped["table_candidate_pages"] = sorted(set(candidate_pages))
+    repair_events: list[dict[str, Any]] = []
+    for event in structured_content.get("structured_repair_events") or []:
+        if not isinstance(event, dict):
+            continue
+        updated_event = dict(event)
+        remapped_pages: list[int] = []
+        for raw_page in event.get("page_numbers") or []:
+            if isinstance(raw_page, bool) or not isinstance(raw_page, int):
+                raise ValueError("structured_repair_page_idx_invalid")
+            if not 0 <= raw_page < len(page_indices):
+                raise ValueError("structured_repair_page_idx_out_of_range")
+            remapped_pages.append(int(page_indices[raw_page]))
+        updated_event["page_numbers"] = remapped_pages
+        repair_events.append(updated_event)
+    if repair_events:
+        remapped["structured_repair_events"] = repair_events
     for key in (
         "pagination_mode",
         "pagination_modes",
@@ -486,6 +991,24 @@ def _merged_structured_quality(payloads: list[dict[str, Any]]) -> dict[str, Any]
         quality["pagination_modes"] = modes
     if reasons:
         quality["fallback_reasons"] = reasons
+    repair_events = [
+        dict(event)
+        for payload in payloads
+        for event in payload.get("structured_repair_events") or []
+        if isinstance(event, dict)
+    ]
+    if repair_events:
+        quality["structured_repair_events"] = repair_events
+    candidate_pages = sorted(
+        {
+            int(page_idx)
+            for payload in payloads
+            for page_idx in payload.get("table_candidate_pages") or []
+            if isinstance(page_idx, int) and not isinstance(page_idx, bool) and page_idx >= 0
+        }
+    )
+    if candidate_pages:
+        quality["table_candidate_pages"] = candidate_pages
     return quality
 
 

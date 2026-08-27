@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import json
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from app.services import canonical_ingest_service as canonical
 from app.services import document_ingest_contract as contract
+from app.services import document_parse_orchestrator_service as orchestrator
 from app.services.document_distillation_scope import canonical_hash, sha256_uri
 from app.services.document_retrieval_projection_service import (
     build_document_retrieval_projection_v3,
@@ -143,6 +146,104 @@ def _active_pg_scope(
 
 
 class CanonicalV3StagingTests(unittest.TestCase):
+    def test_parse_source_preserves_structured_failure_code_and_receipt(self):
+        detail = {
+            "reason": "structured_table_matrix_empty",
+            "page_numbers": [8],
+            "suspect_item_count": 2,
+        }
+        with patch.object(orchestrator, "build_parse_plan", return_value={"effective_strategy": "mineru_table_first"}), patch.object(
+            orchestrator,
+            "execute_parse_plan",
+            side_effect=orchestrator.DocumentParseOrchestratorError(
+                "structured_table_matrix_empty",
+                detail,
+            ),
+        ):
+            with self.assertRaises(canonical.CanonicalIngestError) as raised:
+                canonical._parse_source(
+                    Path("/tmp/source.pdf"),
+                    effective_strategy="mineru_table_first",
+                    authorized=True,
+                    trace={"run_id": "run-1"},
+                )
+
+        self.assertEqual(raised.exception.stage, contract.STAGE_PARSER_COMPLETED)
+        self.assertEqual(raised.exception.code, "structured_table_matrix_empty")
+        self.assertEqual(json.loads(raised.exception.detail), detail)
+
+    def test_parser_contract_v12_invalidates_v11_parse_fact_identity(self):
+        inputs = {
+            "source_file_sha256": "sha256:file",
+            "effective_parse_strategy": "mineru_table_first",
+            "parse_policy_snapshot": {"external_transmission_authorized": True},
+        }
+
+        current_identity = contract.parse_fact_identity_hash(**inputs)
+        legacy_identity = contract.parse_fact_identity_hash(
+            **inputs,
+            parser_contract_version="kb_parser/v11",
+        )
+
+        self.assertEqual(contract.PARSER_CONTRACT_VERSION, "kb_parser/v12")
+        self.assertNotEqual(current_identity, legacy_identity)
+
+    def test_ensure_does_not_reuse_v11_parse_fact_after_contract_bump(self):
+        policy_snapshot = {"external_transmission_authorized": True}
+        identity_inputs = {
+            "source_file_sha256": "sha256:file",
+            "effective_parse_strategy": "mineru_table_first",
+            "parse_policy_snapshot": policy_snapshot,
+        }
+        current_identity = contract.parse_fact_identity_hash(**identity_inputs)
+        legacy_identity = contract.parse_fact_identity_hash(
+            **identity_inputs,
+            parser_contract_version="kb_parser/v11",
+        )
+        conn = MagicMock()
+
+        with patch.object(canonical, "fetch_one", return_value=None) as fetch, patch.object(
+            canonical, "execute"
+        ), patch.object(
+            canonical.contract, "new_parse_run_id", return_value="prun-v12"
+        ), patch.object(
+            canonical.requests, "record_incremental_request_identity"
+        ), patch.object(
+            canonical, "_parse_source", side_effect=RuntimeError("v12_parse_started")
+        ) as parse_source:
+            with self.assertRaisesRegex(RuntimeError, "v12_parse_started"):
+                canonical._resolve_parse_run(
+                    conn,
+                    claimed={"request_id": "request-ensure", "created_by": "admin-1"},
+                    document={
+                        "doc_id": "doc-1",
+                        "active_parse_run_id": "prun-v11",
+                        "source_file_id": "file-1",
+                        "file_sha256": "sha256:file",
+                        "owner_user_id": "admin-1",
+                    },
+                    operation=contract.OPERATION_ENSURE,
+                    identity_hash=contract.parse_input_identity_hash(**identity_inputs),
+                    parse_fact_identity_hash=current_identity,
+                    resolved_policy={
+                        "snapshot": policy_snapshot,
+                        "effective_strategy": "mineru_table_first",
+                    },
+                    source_path=Path("/tmp/source.pdf"),
+                    owner_token="owner-1",
+                    lease_epoch=1,
+                    write_token="pwt-v12",
+                    heartbeat=MagicMock(),
+                )
+
+        self.assertNotEqual(current_identity, legacy_identity)
+        self.assertEqual(fetch.call_count, 2)
+        ensure_selector = fetch.call_args_list[1]
+        self.assertIn("parse_fact_identity_hash = %s", ensure_selector.args[1])
+        self.assertEqual(ensure_selector.args[2], ("doc-1", current_identity))
+        self.assertNotIn(legacy_identity, ensure_selector.args[2])
+        parse_source.assert_called_once()
+
     def test_chained_structure_repair_keeps_the_root_parse_fact_identity(self):
         root_identity = "sha256:root-parse-fact"
         first_repair_identity = "sha256:first-repair"

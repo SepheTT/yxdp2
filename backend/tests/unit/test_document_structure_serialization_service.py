@@ -49,6 +49,30 @@ class DocumentStructureSerializationTests(unittest.TestCase):
                 ],
             )
 
+    def test_table_html_preserves_explicit_empty_review_state(self) -> None:
+        self.assertEqual(
+            render_table_html(
+                {
+                    "table_id": "t1",
+                    "row_count": 0,
+                    "column_count": 0,
+                    "structure_status": "needs_human_review",
+                },
+                [],
+            ),
+            '<table data-structure-status="needs_human_review"></table>',
+        )
+        with self.assertRaisesRegex(ValueError, "table_html_dimensions_invalid"):
+            render_table_html(
+                {
+                    "table_id": "t1",
+                    "row_count": 0,
+                    "column_count": 0,
+                    "structure_status": "structured",
+                },
+                [],
+            )
+
     def test_mermaid_and_natural_language_share_the_same_edges(self) -> None:
         figure = {"figure_id": "f1"}
         nodes = [

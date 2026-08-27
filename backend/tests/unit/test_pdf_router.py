@@ -904,6 +904,407 @@ class TestSelectiveVlmOcrParser(unittest.TestCase):
         self.assertEqual(result.pages[0]["text"], "OCR 正文")
         self.assertFalse((result.metadata or {}).get("structured_content"))
 
+    def test_structured_table_contract_detects_empty_item_on_mixed_page(self):
+        from app.parsing.vlm_ocr_parser import _structured_table_contract
+
+        full = {
+            "item_id": "full",
+            "type": "table",
+            "page_idx": 0,
+            "content": {"html": "<table><tr><td>阿莫西林</td></tr></table>"},
+        }
+        empty = {
+            "item_id": "empty",
+            "type": "table",
+            "page_idx": 0,
+            "content": {"html": "<table></table>"},
+        }
+        contract = _structured_table_contract(
+            {
+                "pages": [{"page_idx": 0, "items": [full, empty]}],
+                "tables": [full, empty],
+            }
+        )
+
+        self.assertFalse(contract["valid"])
+        self.assertEqual(contract["suspect_item_count"], 1)
+        self.assertEqual(contract["table_pages"], [0])
+
+    def test_structured_table_contract_rejects_balanced_duplicate_identities(self):
+        from app.parsing.vlm_ocr_parser import _structured_table_contract
+
+        table = {
+            "item_id": "duplicate",
+            "type": "table",
+            "page_idx": 0,
+            "content": {"html": "<table><tr><td>阿莫西林</td></tr></table>"},
+        }
+        contract = _structured_table_contract(
+            {
+                "pages": [{"page_idx": 0, "items": [table, dict(table)]}],
+                "tables": [table, dict(table)],
+            }
+        )
+
+        self.assertFalse(contract["valid"])
+        self.assertEqual(contract["suspect_item_count"], 2)
+
+    def test_structured_table_contract_rejects_page_top_content_divergence(self):
+        from app.parsing.vlm_ocr_parser import _structured_table_contract
+
+        page_table = {
+            "item_id": "table-1",
+            "type": "table",
+            "page_idx": 0,
+            "content": {"html": "<table><tr><td>第一页内容</td></tr></table>"},
+        }
+        top_level_table = {
+            **page_table,
+            "content": {"html": "<table><tr><td>错误供体内容</td></tr></table>"},
+        }
+
+        contract = _structured_table_contract(
+            {
+                "pages": [{"page_idx": 0, "items": [page_table]}],
+                "tables": [top_level_table],
+            }
+        )
+
+        self.assertFalse(contract["valid"])
+        self.assertEqual(contract["content_mismatch_count"], 1)
+        self.assertEqual(contract["suspect_item_count"], 1)
+
+    def test_structured_table_contract_rejects_empty_page_item_with_full_top_level_table(self):
+        from app.parsing.vlm_ocr_parser import _structured_table_contract
+
+        page_table = {
+            "item_id": "table-1",
+            "type": "table",
+            "page_idx": 0,
+            "content": {"html": "<table></table>"},
+        }
+        top_level_table = {
+            **page_table,
+            "content": {"html": "<table><tr><td>完整内容</td></tr></table>"},
+        }
+
+        contract = _structured_table_contract(
+            {
+                "pages": [{"page_idx": 0, "items": [page_table]}],
+                "tables": [top_level_table],
+            }
+        )
+
+        self.assertFalse(contract["valid"])
+        self.assertEqual(contract["suspect_item_count"], 1)
+
+    def test_structured_table_contract_does_not_infer_table_from_code_or_numbered_prose(self):
+        from app.parsing.vlm_ocr_parser import _structured_table_contract
+
+        items = [
+            {
+                "item_id": "paragraph-1",
+                "type": "paragraph",
+                "page_idx": 0,
+                "bbox": [120.0, 180.0, 900.0, 880.0],
+                "content": {"text": "1 安装依赖\n2 运行服务\n3 检查日志"},
+            },
+            {
+                "item_id": "code-1",
+                "type": "code",
+                "page_idx": 0,
+                "bbox": [120.0, 180.0, 900.0, 880.0],
+                "content": {"text": "def one(): pass\ndef two(): pass\ndef three(): pass"},
+            },
+            {
+                "item_id": "code-2",
+                "type": "code",
+                "page_idx": 0,
+                "content": {"text": "mask = READ | WRITE | EXEC"},
+            },
+        ]
+
+        for item in items:
+            with self.subTest(item_type=item["type"]):
+                contract = _structured_table_contract(
+                    {
+                        "pages": [{"page_idx": 0, "items": [item]}],
+                        "tables": [],
+                    }
+                )
+
+                self.assertTrue(contract["valid"])
+                self.assertEqual(contract["missing_candidate_pages"], [])
+                self.assertEqual(contract["table_pages"], [])
+
+    def test_structured_table_contract_requires_standard_markdown_table_syntax(self):
+        from app.parsing.vlm_ocr_parser import _structured_table_contract
+
+        item = {
+            "item_id": "paragraph-1",
+            "type": "paragraph",
+            "page_idx": 0,
+            "content": {
+                "markdown": "| 名称 | 剂型 |\n| --- | --- |\n| 青霉素 | 注射剂 |"
+            },
+        }
+
+        contract = _structured_table_contract(
+            {
+                "pages": [{"page_idx": 0, "items": [item]}],
+                "tables": [],
+            }
+        )
+
+        self.assertFalse(contract["valid"])
+        self.assertEqual(contract["missing_candidate_pages"], [0])
+
+    def test_structured_table_repair_does_not_retry_unmarked_no_table_content(self):
+        from app.parsing.vlm_ocr_parser import _repair_provider_structured_output
+
+        code = {
+            "item_id": "code-1",
+            "type": "code",
+            "page_idx": 0,
+            "bbox": [120.0, 180.0, 900.0, 880.0],
+            "content": {"text": "def one(): pass\ndef two(): pass\ndef three(): pass"},
+        }
+        original = {
+            "pages": [{"page_idx": 0, "items": [code]}],
+            "tables": [],
+        }
+
+        with patch(
+            "app.parsing.vlm_ocr_parser._native_table_candidate_local_pages",
+            return_value=set(),
+        ), patch("app.parsing.vlm_ocr_parser._ocr_batch") as retry:
+            output = _repair_provider_structured_output(
+                doc=MagicMock(),
+                page_indices=[5],
+                original_path=Path("/tmp/source.pdf"),
+                texts=[code["content"]["text"]],
+                structured_content=original,
+                trace_context=None,
+            )
+
+        retry.assert_not_called()
+        self.assertEqual(output.structured_content["table_candidate_pages"], [])
+        self.assertNotIn("pagination_trusted", output.structured_content)
+
+    def test_structured_table_repair_recovers_native_candidate_degraded_to_paragraph(self):
+        from app.parsing.vlm_ocr_parser import _OcrBatchOutput, _repair_provider_structured_output
+
+        paragraph = {
+            "item_id": "paragraph-1",
+            "type": "paragraph",
+            "page_idx": 0,
+            "content": {"text": "序号 品种名称 剂型"},
+        }
+        repaired_table = {
+            "item_id": "mineru_p1_i1",
+            "type": "table",
+            "page_idx": 0,
+            "content": {"html": "<table><tr><td>青霉素</td></tr></table>"},
+        }
+        single_page = _OcrBatchOutput(
+            texts=["青霉素"],
+            structured_content={
+                "pages": [{"page_idx": 0, "items": [repaired_table]}],
+                "tables": [repaired_table],
+            },
+        )
+
+        with patch(
+            "app.parsing.vlm_ocr_parser._native_table_candidate_local_pages",
+            return_value={0},
+        ), patch(
+            "app.parsing.vlm_ocr_parser._ocr_batch",
+            return_value=single_page,
+        ) as retry:
+            repaired = _repair_provider_structured_output(
+                doc=MagicMock(),
+                page_indices=[5],
+                original_path=Path("/tmp/source.pdf"),
+                texts=["序号 品种名称 剂型"],
+                structured_content={
+                    "pages": [{"page_idx": 0, "items": [paragraph]}],
+                    "tables": [],
+                },
+                trace_context=None,
+            )
+
+        self.assertEqual(repaired.structured_content["table_candidate_pages"], [0])
+        self.assertEqual(len(repaired.structured_content["tables"]), 1)
+        self.assertTrue(repaired.structured_content["structured_repair_events"][0]["success"])
+        retry.assert_called_once()
+        self.assertFalse(retry.call_args.kwargs["allow_structured_repair"])
+
+    def test_structured_table_repair_replaces_all_declared_table_pages_atomically(self):
+        from app.parsing.vlm_ocr_parser import (
+            _OcrBatchOutput,
+            _repair_provider_structured_output,
+            _structured_table_contract,
+        )
+
+        original_full = {
+            "item_id": "table-0",
+            "type": "table",
+            "page_idx": 0,
+            "order_index": 1,
+            "content": {"html": "<table><tr><td>旧第一页</td></tr></table>"},
+        }
+        original_empty = {
+            "item_id": "table-1",
+            "type": "table",
+            "page_idx": 1,
+            "order_index": 1,
+            "content": {"html": "<table></table>"},
+        }
+        original = {
+            "schema_version": "mineru_structured_content/v1",
+            "pages": [
+                {"page_idx": 0, "items": [original_full]},
+                {"page_idx": 1, "items": [original_empty]},
+            ],
+            "tables": [original_full, original_empty],
+        }
+
+        def single_page_output(text: str) -> _OcrBatchOutput:
+            table = {
+                "item_id": "mineru_p1_i1",
+                "type": "table",
+                "page_idx": 0,
+                "order_index": 1,
+                "content": {"html": f"<table><tr><td>{text}</td></tr></table>"},
+            }
+            return _OcrBatchOutput(
+                texts=[text],
+                structured_content={
+                    "schema_version": "mineru_structured_content/v1",
+                    "pages": [{"page_idx": 0, "items": [table]}],
+                    "tables": [table],
+                },
+            )
+
+        with patch(
+            "app.parsing.vlm_ocr_parser._ocr_batch",
+            side_effect=[single_page_output("新第一页"), single_page_output("新第二页")],
+        ) as retry:
+            repaired = _repair_provider_structured_output(
+                doc=MagicMock(),
+                page_indices=[5, 6],
+                original_path=Path("/tmp/source.pdf"),
+                texts=["旧第一页", "旧第二页"],
+                structured_content=original,
+                trace_context={"run_id": "run-1"},
+            )
+
+        self.assertEqual(repaired.texts, ["新第一页", "新第二页"])
+        self.assertTrue(_structured_table_contract(repaired.structured_content)["valid"])
+        self.assertEqual(
+            [table["item_id"] for table in repaired.structured_content["tables"]],
+            ["single-page:0:mineru_p1_i1", "single-page:1:mineru_p1_i1"],
+        )
+        event = repaired.structured_content["structured_repair_events"][0]
+        self.assertEqual(event["page_numbers"], [0, 1])
+        self.assertEqual(event["retry_page_count"], 2)
+        self.assertEqual(event["repair_http_attempt_limit"], 8)
+        self.assertTrue(event["success"])
+        self.assertEqual(retry.call_count, 2)
+        self.assertTrue(all(call.kwargs["allow_structured_repair"] is False for call in retry.call_args_list))
+
+    def test_structured_table_repair_discards_partial_results_when_one_retry_fails(self):
+        from app.parsing.vlm_ocr_parser import _OcrBatchOutput, _repair_provider_structured_output
+
+        tables = [
+            {
+                "item_id": f"table-{page_idx}",
+                "type": "table",
+                "page_idx": page_idx,
+                "order_index": 1,
+                "content": {
+                    "html": (
+                        "<table><tr><td>旧内容</td></tr></table>"
+                        if page_idx == 0
+                        else "<table></table>"
+                    )
+                },
+            }
+            for page_idx in range(2)
+        ]
+        original = {
+            "schema_version": "mineru_structured_content/v1",
+            "pages": [
+                {"page_idx": page_idx, "items": [tables[page_idx]]}
+                for page_idx in range(2)
+            ],
+            "tables": tables,
+        }
+        successful_table = {
+            "item_id": "retry-table",
+            "type": "table",
+            "page_idx": 0,
+            "content": {"html": "<table><tr><td>新内容</td></tr></table>"},
+        }
+        successful = _OcrBatchOutput(
+            texts=["新内容"],
+            structured_content={
+                "pages": [{"page_idx": 0, "items": [successful_table]}],
+                "tables": [successful_table],
+            },
+        )
+        failed_table = {
+            "item_id": "retry-table",
+            "type": "table",
+            "page_idx": 0,
+            "content": {"html": "<table></table>"},
+        }
+        failed = _OcrBatchOutput(
+            texts=[""],
+            structured_content={
+                "pages": [{"page_idx": 0, "items": [failed_table]}],
+                "tables": [failed_table],
+            },
+        )
+
+        with patch("app.parsing.vlm_ocr_parser._ocr_batch", side_effect=[successful, failed]):
+            repaired = _repair_provider_structured_output(
+                doc=MagicMock(),
+                page_indices=[5, 6],
+                original_path=Path("/tmp/source.pdf"),
+                texts=["旧第一页", "旧第二页"],
+                structured_content=original,
+                trace_context=None,
+            )
+
+        self.assertEqual(repaired.texts, ["旧第一页", "旧第二页"])
+        self.assertEqual(repaired.structured_content["tables"], tables)
+        self.assertFalse(repaired.structured_content["pagination_trusted"])
+        event = repaired.structured_content["structured_repair_events"][0]
+        self.assertFalse(event["success"])
+        self.assertEqual(event["page_numbers"], [0, 1])
+
+    def test_structured_repair_events_remap_with_batch_page_indexes(self):
+        from app.parsing.vlm_ocr_parser import _remap_structured_content
+
+        remapped = _remap_structured_content(
+            {
+                "pages": [
+                    {"page_idx": 0, "items": []},
+                    {"page_idx": 1, "items": []},
+                ],
+                "tables": [],
+                "table_candidate_pages": [0, 1],
+                "structured_repair_events": [
+                    {"page_numbers": [0, 1], "retry_page_count": 2, "success": True}
+                ],
+            },
+            [7, 9],
+        )
+
+        self.assertEqual(remapped["structured_repair_events"][0]["page_numbers"], [7, 9])
+        self.assertEqual(remapped["table_candidate_pages"], [7, 9])
+
     def test_recursive_structured_merge_uses_physical_page_count_for_sparse_second_half(self):
         from app.parsing.vlm_ocr_parser import _merge_batch_structured_content
 
@@ -916,6 +1317,7 @@ class TestSelectiveVlmOcrParser(unittest.TestCase):
             "schema_version": "mineru_structured_content/v1",
             "pages": [{"page_idx": 1, "items": []}],
             "tables": [],
+            "table_candidate_pages": [1],
         }
 
         merged = _merge_batch_structured_content(
@@ -926,6 +1328,7 @@ class TestSelectiveVlmOcrParser(unittest.TestCase):
         )
 
         self.assertEqual([page["page_idx"] for page in merged["pages"]], [0, 2])
+        self.assertEqual(merged["table_candidate_pages"], [2])
 
     def test_recursive_structured_merge_preserves_plural_pagination_modes(self):
         from app.parsing.vlm_ocr_parser import _merge_batch_structured_content

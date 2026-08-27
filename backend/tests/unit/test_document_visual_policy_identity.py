@@ -117,7 +117,7 @@ class DocumentVisualPolicyIdentityTests(unittest.TestCase):
     def test_benchmark_receipt_must_reproduce_from_the_configured_report(self):
         evidence = {
             "schema_version": "document_visual_candidate_benchmark/v1",
-            "detector_version": "suspected_table/v1",
+            "detector_version": "suspected_table/v2",
             "minimum_negative_regions": 50,
             "negative_regions": [{"source_item_id": f"item-{index}"} for index in range(50)],
             "negative_type_counts": {"paragraph": 50},

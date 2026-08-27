@@ -230,6 +230,40 @@ class DocumentStructureRepairServiceTests(unittest.TestCase):
 
         self.assertEqual(selected, {"mineru_p4_i22"})
 
+    def test_detector_does_not_infer_tables_from_code_or_numbered_prose_shape(self) -> None:
+        cases = (
+            ("code", "def one(): pass\ndef two(): pass\ndef three(): pass"),
+            ("code", "mask = READ | WRITE | EXEC"),
+            ("paragraph", "1 Install dependencies\n2 Run service\n3 Check logs"),
+            ("paragraph", "1 安装依赖\n2 运行服务\n3 检查日志"),
+        )
+        for item_type, text in cases:
+            with self.subTest(item_type=item_type, text=text):
+                document_ir, raw, _candidate = _base_ir()
+                raw_item = raw["pages"][0]["items"][0]
+                raw_item["type"] = item_type
+                raw_item["content"] = {"text": text}
+                block = document_ir["blocks"][0]
+                block["block_kind"] = item_type
+                block["text"] = text
+
+                self.assertEqual(
+                    [],
+                    mineru_ir.detect_suspected_table_candidates(
+                        document_ir=document_ir,
+                        structured_content=raw,
+                        raw_artifact_hash="sha256:raw",
+                    ),
+                )
+                self.assertEqual(
+                    set(),
+                    mineru_ir.strict_table_candidate_source_item_ids(
+                        document_ir=document_ir,
+                        structured_content=raw,
+                        raw_artifact_hash="sha256:raw",
+                    ),
+                )
+
     def test_source_receipts_keep_success_shape_and_report_failure_location(self) -> None:
         import fitz
 

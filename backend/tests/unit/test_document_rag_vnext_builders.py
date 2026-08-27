@@ -850,6 +850,84 @@ class DocumentStructureAnnotationBuilderTests(unittest.TestCase):
 
 
 class DocumentProjectionV3BuilderTests(unittest.TestCase):
+    def test_untrusted_four_and_five_column_table_rows_remain_page_local_and_searchable(self):
+        ir = _document_ir()
+        tables = []
+        rows = []
+        cells = []
+        for table_id, page_no, values in (
+            ("t4", 8, ["7", "抗微生物药", "阿莫西林克拉维酸钾", "片剂：4∶1、7∶1"]),
+            ("t5", 76, ["1", "清热剂", "牛黄解毒丸", "每丸重3克", "口服"]),
+        ):
+            cell_ids = []
+            for column_index, value in enumerate(values, start=1):
+                cell_id = f"{table_id}-c{column_index}"
+                cell_ids.append(cell_id)
+                cells.append(
+                    {
+                        "cell_id": cell_id,
+                        "table_id": table_id,
+                        "row_index": 1,
+                        "column_index": column_index,
+                        "text": value,
+                        "header_path_json": [],
+                    }
+                )
+            tables.append(
+                {
+                    "table_id": table_id,
+                    "page_no": page_no,
+                    "page_numbers": [page_no],
+                    "page_order_index": 1,
+                    "caption": [],
+                    "footnote": [],
+                    "row_count": 1,
+                    "column_count": len(values),
+                    "structure_status": "needs_human_review",
+                    "matrix_status": "untrusted",
+                    "bbox": [0, 0, 10, 10],
+                }
+            )
+            rows.append(
+                {
+                    "row_id": f"{table_id}-r1",
+                    "table_id": table_id,
+                    "row_index": 1,
+                    "page_no": page_no,
+                    "page_order_index": 1,
+                    "cell_ids": cell_ids,
+                }
+            )
+        ir.update({"tables": tables, "table_rows": rows, "table_cells": cells})
+        ir["ir_hash"] = canonical_hash(ir)
+
+        annotation = _annotation(ir)
+        projection = _projection(ir, annotation)
+        row_chunks = [
+            chunk for chunk in projection["chunks"] if chunk["chunk_kind"] == "table_row"
+        ]
+
+        self.assertEqual(
+            {chunk["source_ref"]["table_id"] for chunk in row_chunks},
+            {"t4", "t5"},
+        )
+        self.assertEqual(
+            {chunk["source_ref"]["page_no"] for chunk in row_chunks},
+            {8, 76},
+        )
+        self.assertTrue(any("阿莫西林克拉维酸钾" in chunk["evidence_text"] for chunk in row_chunks))
+        self.assertTrue(any("牛黄解毒丸" in chunk["evidence_text"] for chunk in row_chunks))
+        self.assertTrue(
+            all("表格结构状态：needs_human_review" in chunk["search_text"] for chunk in row_chunks)
+        )
+        self.assertEqual(
+            len({chunk["chunk_id"] for chunk in projection["chunks"]}),
+            len(projection["chunks"]),
+        )
+        self.assertFalse(
+            any(item.get("unit_kind") == "table" for item in projection["excluded_units"])
+        )
+
     def test_accepted_figure_edges_embed_natural_language_and_replay_exact_evidence(self):
         ir = _document_ir()
         figure = {
