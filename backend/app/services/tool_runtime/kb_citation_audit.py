@@ -16,7 +16,10 @@ CHAT_VISIBLE_CITATION_REMOVED_WARNING = "chat_visible_citation_removed"
 _CITATION_CONTEXT_RE = re.compile(r"(依据|参考|来源|根据|出自)\s*[:：]?")
 _CITATION_RE = re.compile(r"《([^》]{1,80})》(?:\s*第\s*(\d+)\s*页)?")
 _WHITESPACE_RE = re.compile(r"[\s\u3000]+")
-_LEADING_BRACKET_RE = re.compile(r"^(?:【[^】]{1,40}】|\[[^\]]{1,40}\])\s*")
+_SAFE_RELEASE_PREFIX_RE = re.compile(
+    r"^(?:【|\[)\s*\d{4}年(?:\d{1,2}月)?(?:\d{1,2}日)?\s*"
+    r"(?:发布|修订|更新|版)\s*(?:】|\])\s*"
+)
 _DOCUMENT_EXTENSION_RE = re.compile(r"\.(?:pdf|md|docx?|txt)$", re.IGNORECASE)
 
 
@@ -147,6 +150,9 @@ def project_audited_kb_citations(
     if not record_kb_search_accesses(registry, audit_events):
         return None
 
+    returned = _returned_sources(
+        [event for event in (audit_events or []) if isinstance(event, dict)]
+    )
     accepted: list[SourceReceipt] = []
     accepted_refs: set[str] = set()
     rejected: list[dict[str, Any]] = []
@@ -154,7 +160,15 @@ def project_audited_kb_citations(
     for item in outcome.verified:
         title = _normalize_title(item.get("doc_title"))
         page_no = _normalize_page_no(item.get("page_no"))
-        receipt, reason = registry.find_by_document_name(title, page_no)
+        authoritative_title = _authoritative_returned_title(
+            title,
+            page_no,
+            returned,
+        )
+        receipt, reason = registry.find_by_document_name(
+            authoritative_title or title,
+            page_no,
+        )
         if receipt is None:
             rejected.append({"document_name": title, "page_no": page_no, "reason": reason})
             continue
@@ -174,6 +188,43 @@ def project_audited_kb_citations(
         knowledge_grounding=project_knowledge_grounding(registry, validation),
         trace=trace,
     )
+
+
+def _authoritative_returned_title(
+    cited_title: str,
+    page_no: int | None,
+    returned: list[dict[str, Any]],
+) -> str | None:
+    """Map an already-verified visible alias back to one served title.
+
+    The audit deliberately accepts harmless Unicode, extension and release-prefix
+    variants only when they identify one authoritative returned title.  Receipt
+    projection must use that title instead of the normalized model spelling;
+    otherwise NFKC-normalized parentheses or an omitted ``.pdf`` pass the audit
+    but incorrectly project ``not_used``.
+    """
+
+    exact = [
+        item
+        for item in returned
+        if item.get("doc_title_norm") == cited_title
+        and (page_no is None or item.get("page_no") == page_no)
+    ]
+    exact_titles = {str(item.get("doc_title") or "") for item in exact}
+    if len(exact_titles) == 1:
+        return next(iter(exact_titles))
+
+    canonical = _canonical_title(cited_title)
+    if not canonical:
+        return None
+    candidates = [
+        item
+        for item in returned
+        if item.get("canonical_title") == canonical
+        and (page_no is None or item.get("page_no") == page_no)
+    ]
+    titles = {str(item.get("doc_title") or "") for item in candidates}
+    return next(iter(titles)) if len(titles) == 1 else None
 
 
 @dataclass(frozen=True)
@@ -271,7 +322,7 @@ def _normalize_title(value: Any) -> str:
 
 def _canonical_title(value: Any) -> str:
     title = _normalize_title(value).rsplit("/", 1)[-1]
-    title = _LEADING_BRACKET_RE.sub("", title)
+    title = _SAFE_RELEASE_PREFIX_RE.sub("", title)
     title = _DOCUMENT_EXTENSION_RE.sub("", title)
     return _normalize_title(title)
 
@@ -320,7 +371,8 @@ def _returned_sources(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
         for result in results:
             if not isinstance(result, dict):
                 continue
-            title = _normalize_title(result.get("doc_title"))
+            authoritative_title = str(result.get("doc_title") or "").strip()
+            title = _normalize_title(authoritative_title)
             page_no = _normalize_page_no(result.get("page_no"))
             key = (title, page_no)
             if not title or key in seen:
@@ -328,7 +380,7 @@ def _returned_sources(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
             seen.add(key)
             returned.append(
                 {
-                    "doc_title": title,
+                    "doc_title": authoritative_title,
                     "doc_title_norm": title,
                     "canonical_title": _canonical_title(title),
                     "page_no": page_no,

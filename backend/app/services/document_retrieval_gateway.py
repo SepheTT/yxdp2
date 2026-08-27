@@ -108,6 +108,15 @@ _NUMERIC_RANGE_RE = re.compile(
     r"(?:~|～|至|[-–—])\s*"
     r"(?P<upper_op>[<≤]?)\s*(?P<upper>\d+(?:\.\d+)?)"
 )
+_NUMERIC_UNIT_FACET_RE = re.compile(
+    r"^(?P<value>\d+(?:\.\d+)?)\s*(?P<unit>mg\s*/\s*kg|kg|公斤|千克|mg|g|ml|毫升|岁|月龄|个月|天|日|周|次)$",
+    re.IGNORECASE,
+)
+_RANGE_UNIT_RE = re.compile(
+    r"^\s*(?P<unit>mg\s*/\s*kg|kg|公斤|千克|mg|g|ml|毫升|岁|月龄|个月|天|日|周|次)"
+    r"(?![a-z0-9.])",
+    re.IGNORECASE,
+)
 
 
 class DocumentRetrievalGatewayError(ValueError):
@@ -1849,13 +1858,24 @@ def _candidate_query_signal(
     core_text = re.split(r"表注\s*[:：]", raw_text, maxsplit=1)[0]
     text = unicodedata.normalize("NFKC", core_text).casefold()
 
-    def matches(facet: str) -> bool:
-        if not facet.isdigit():
-            return facet in text
-        if re.search(rf"(?<![\d.]){re.escape(facet)}(?![\d.])", text):
-            return True
-        value = float(facet)
+    def normalize_unit(value: str) -> str:
+        unit = value.casefold()
+        return {
+            "公斤": "kg",
+            "千克": "kg",
+            "毫升": "ml",
+            "月龄": "个月",
+        }.get(unit, unit)
+
+    def range_contains(value: float, *, required_unit: str | None = None) -> bool:
         for match in _NUMERIC_RANGE_RE.finditer(text):
+            if required_unit is not None:
+                unit_match = _RANGE_UNIT_RE.match(text[match.end() :])
+                if (
+                    unit_match is None
+                    or normalize_unit(unit_match.group("unit")) != required_unit
+                ):
+                    continue
             lower = float(match.group("lower"))
             upper = float(match.group("upper"))
             lower_ok = value > lower if match.group("lower_op") == ">" else value >= lower
@@ -1863,6 +1883,40 @@ def _candidate_query_signal(
             if lower_ok and upper_ok:
                 return True
         return False
+
+    def numeric_unit_occurs(value: str, unit: str) -> bool:
+        canonical_unit = normalize_unit(unit)
+        aliases = {
+            "kg": ("kg", "公斤", "千克"),
+            "ml": ("ml", "毫升"),
+            "个月": ("月龄", "个月"),
+        }.get(canonical_unit, (canonical_unit,))
+        unit_pattern = "|".join(re.escape(alias) for alias in aliases)
+        return bool(
+            re.search(
+                rf"(?<![\d.]){re.escape(value)}\s*(?:{unit_pattern})(?![a-z0-9.])",
+                text,
+                re.IGNORECASE,
+            )
+        )
+
+    def matches(facet: str) -> bool:
+        numeric_unit = _NUMERIC_UNIT_FACET_RE.fullmatch(facet)
+        if numeric_unit is not None:
+            if numeric_unit_occurs(
+                numeric_unit.group("value"),
+                numeric_unit.group("unit"),
+            ):
+                return True
+            return range_contains(
+                float(numeric_unit.group("value")),
+                required_unit=normalize_unit(numeric_unit.group("unit")),
+            )
+        if not facet.isdigit():
+            return facet in text
+        if re.search(rf"(?<![\d.]){re.escape(facet)}(?![\d.])", text):
+            return True
+        return range_contains(float(facet))
 
     matched = [
         (index, len(facet))

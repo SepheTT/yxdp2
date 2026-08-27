@@ -991,6 +991,95 @@ class GatewayScopeTests(unittest.TestCase):
             gateway._candidate_query_signal(facets, footnote_noise),
         )
 
+        compact_facets = tuple(
+            select_lexical_query_facets("奥司他韦 18kg 儿童 治疗剂量")
+        )
+        self.assertIn("18kg", compact_facets)
+        self.assertGreater(
+            gateway._candidate_query_signal(compact_facets, target),
+            gateway._candidate_query_signal(
+                compact_facets,
+                {
+                    "evidence_text": (
+                        "表格行：年龄: <=15 kg；治疗 > 剂量: 30 mg/次；"
+                        "药物 > 名称: 奥司他韦"
+                    )
+                },
+            ),
+        )
+        compact_only = ("18kg",)
+        for range_text in (
+            "儿童体重 >15~23 kg儿童",
+            "儿童体重 >15~23 公斤儿童",
+        ):
+            self.assertGreater(
+                gateway._candidate_query_signal(
+                    compact_only,
+                    {"evidence_text": range_text},
+                ),
+                (0, 0, 0),
+            )
+        self.assertGreater(
+            gateway._candidate_query_signal(
+                compact_only,
+                {"evidence_text": "儿童体重 18 公斤"},
+            ),
+            (0, 0, 0),
+        )
+        self.assertEqual(
+            gateway._candidate_query_signal(
+                compact_only,
+                {"evidence_text": "成人体重 118kg"},
+            ),
+            (0, 0, 0),
+        )
+        self.assertEqual(
+            gateway._candidate_query_signal(
+                compact_only,
+                {"evidence_text": "按 18 mg/kg 给药"},
+            ),
+            (0, 0, 0),
+        )
+        self.assertEqual(
+            gateway._candidate_query_signal(
+                compact_only,
+                {"evidence_text": "18个月儿童"},
+            ),
+            (0, 0, 0),
+        )
+        self.assertEqual(
+            gateway._candidate_query_signal(
+                compact_only,
+                {"evidence_text": "单次剂量 18mg"},
+            ),
+            (0, 0, 0),
+        )
+        correct = {
+            "doc_id": "doc-flu",
+            "child_id": "correct-range",
+            "evidence_text": "儿童 奥司他韦 >15~23 kg儿童",
+            "retrieval_score": 0.1,
+        }
+        for child_id, evidence_text in (
+            ("wrong-mgkg", "儿童 奥司他韦 18 mg/kg"),
+            ("wrong-boundary", "儿童 奥司他韦 118kg"),
+            ("wrong-months", "儿童 奥司他韦 18个月"),
+        ):
+            selected = gateway._select_validated_candidates(
+                "奥司他韦 18 kg 儿童",
+                [
+                    {
+                        "doc_id": "doc-flu",
+                        "child_id": child_id,
+                        "evidence_text": evidence_text,
+                        "retrieval_score": 0.99,
+                    },
+                    correct,
+                ],
+                1,
+            )
+            self.assertEqual(selected[0]["child_id"], "correct-range")
+
     @patch(
         "app.services.document_retrieval_gateway.resolve_document_version_scope"
     )

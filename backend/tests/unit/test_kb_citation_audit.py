@@ -117,6 +117,15 @@ class TestKbCitationAudit(unittest.TestCase):
         self.assertEqual(outcome.warnings, [])
         self.assertTrue(outcome.trace_step["ok"])
 
+    def test_semantic_bracket_prefix_cannot_be_omitted(self) -> None:
+        outcome = audit_kb_citations(
+            "依据：《用药指南》第 3 页",
+            [_success(("【儿童版】用药指南.pdf", 3))],
+        )
+
+        self.assertIn(KB_CITATION_UNVERIFIED_WARNING, outcome.warnings)
+        self.assertFalse(outcome.trace_step["ok"])
+
     def test_ambiguous_canonical_title_is_not_accepted(self) -> None:
         outcome = audit_kb_citations(
             "依据：《同名共识》",

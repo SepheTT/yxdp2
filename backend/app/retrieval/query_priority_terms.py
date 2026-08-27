@@ -148,6 +148,12 @@ _HARD_CONSTRAINT_RE = re.compile(
     r"(?:mg\s*/\s*kg|mg|kg|公斤|千克|g|ml|毫升|岁|月龄|个月|月|天|日|周|次|年|版本|版)",
     re.IGNORECASE,
 )
+_BOUND_NUMERIC_UNIT_RE = re.compile(
+    r"(?<![\d.])(?P<value>\d+(?:\.\d+)?)\s*"
+    r"(?P<unit>mg\s*/\s*kg|kg|公斤|千克|mg|g|ml|毫升|岁|月龄|个月|天|日|周|次)"
+    r"(?![a-z0-9.])",
+    re.IGNORECASE,
+)
 
 
 def _constraint_key(value: str) -> str:
@@ -185,11 +191,19 @@ def augment_query_with_source_constraints(query: str, source_message: Any) -> Qu
             break
 
     normalized_base = _clean_term(base)
-    appended_intents = [
-        term
-        for term in QUERY_INTENT_TERMS
-        if term in source and term not in normalized_base
-    ][:_MAX_PRIORITY_TERMS]
+    # Preserve the full answer contract, not only the older dosage-intent
+    # vocabulary.  A model rewrite such as "...联用 CYP2C19 推荐" otherwise
+    # drops user-authored dimensions like "证据不确定性" and "最终建议" before
+    # retrieval, even though the original message is still authoritative.
+    appended_intents: list[str] = []
+    for term in _QUERY_DIMENSION_TERMS:
+        if term not in source or term in normalized_base:
+            continue
+        if any(term in broader for broader in appended_intents):
+            continue
+        appended_intents.append(term)
+        if len(appended_intents) >= _MAX_PRIORITY_TERMS:
+            break
     additions = [*appended_constraints, *appended_intents]
     effective = " ".join(part for part in (base, *additions) if part).strip()
     return QueryConstraintAugmentation(
@@ -341,6 +355,15 @@ def select_lexical_anchor_facets(
     normalized_query = unicodedata.normalize("NFKC", str(query or "")).casefold()
     analyzed = [term for term in analyze_search_text(query).split() if term]
     output = select_lexical_entity_facets(normalized_query, limit=maximum)
+    bound_numeric_units = [
+        _constraint_key(match.group(0))
+        for match in _BOUND_NUMERIC_UNIT_RE.finditer(normalized_query)
+    ]
+    bound_atoms = {
+        atom
+        for facet in bound_numeric_units
+        for atom in re.findall(r"\d+(?:\.\d+)?|mg|kg|ml|g|公斤|千克|毫升|岁|月龄|个月|天|日|周|次", facet)
+    }
 
     def append(values: Iterable[str]) -> None:
         for raw in values:
@@ -353,6 +376,11 @@ def select_lexical_anchor_facets(
 
     if len(output) >= maximum:
         return output
+    for facet in bound_numeric_units:
+        if facet and facet not in output:
+            output.append(facet)
+            if len(output) >= maximum:
+                return output
     append(
         term
         for term in analyzed
@@ -360,6 +388,7 @@ def select_lexical_anchor_facets(
             any(char.isdigit() for char in term)
             or (len(term) >= 2 and term in _QUERY_UNIT_TERMS)
         )
+        and term not in bound_atoms
     )
     return output[:maximum]
 

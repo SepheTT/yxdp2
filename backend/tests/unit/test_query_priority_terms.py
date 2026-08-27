@@ -69,9 +69,9 @@ class QueryPriorityTermsTests(TestCase):
             "18 kg儿童使用奥司他韦时，请说明单次治疗剂量和规格"
         )
 
-        for facet in ("奥司他韦", "18", "kg"):
+        for facet in ("奥司他韦", "18kg"):
             self.assertIn(facet, facets)
-        for facet in ("次", "儿童", "治疗", "剂量", "规格"):
+        for facet in ("18", "kg", "次", "儿童", "治疗", "剂量", "规格"):
             self.assertNotIn(facet, facets)
 
         entity_facets = select_lexical_entity_facets(
@@ -130,6 +130,20 @@ class QueryPriorityTermsTests(TestCase):
         self.assertIn("疗程", result.effective_query)
         self.assertGreaterEqual(result.appended_constraint_count, 1)
 
+    def test_augments_user_answer_dimensions_dropped_by_model_rewrite(self) -> None:
+        result = augment_query_with_source_constraints(
+            "奥美拉唑 艾司奥美拉唑 氯吡格雷 CYP2C19 推荐",
+            (
+                "奥美拉唑或艾司奥美拉唑与氯吡格雷联用是否必须换成其他 PPI？"
+                "请同时说明作用机制、证据不确定性和共识最终建议。"
+            ),
+        )
+
+        self.assertIn("作用机制", result.effective_query)
+        self.assertIn("证据不确定性", result.effective_query)
+        self.assertIn("最终建议", result.effective_query)
+        self.assertGreaterEqual(result.appended_intent_count, 3)
+
     def test_recognizes_equivalent_units_and_preserves_ranges_dates_and_versions(self) -> None:
         equivalent = augment_query_with_source_constraints(
             "儿童 15kg 治疗",
@@ -145,6 +159,20 @@ class QueryPriorityTermsTests(TestCase):
             self.assertIn(literal, bounded.effective_query)
         self.assertIn("预防", bounded.effective_query)
         self.assertIn("疗程", bounded.effective_query)
+
+    def test_anchor_facets_bind_spaced_numeric_units(self) -> None:
+        self.assertEqual(
+            select_lexical_anchor_facets("奥司他韦 18 kg 儿童"),
+            ["奥司他韦", "18kg"],
+        )
+        self.assertEqual(
+            select_lexical_anchor_facets("剂量 18 mg/kg"),
+            ["18mg/kg"],
+        )
+        self.assertEqual(
+            select_lexical_anchor_facets("18个月儿童"),
+            ["18个月"],
+        )
 
     def test_missing_source_does_not_invent_constraints(self) -> None:
         result = augment_query_with_source_constraints("奥司他韦 剂量", None)
