@@ -33,9 +33,14 @@ SEARCH_SKILL_KB_SCHEMA: dict[str, Any] = {
 }
 
 _MAX_SEARCHES_PER_RUN = 3
+_DEFAULT_AGENT_PROVIDER_RECALL_BUDGET = 90
 _DEFAULT_AGENT_CANDIDATE_POOL_LIMIT = 18
+_DEFAULT_AGENT_RERANK_LIMIT = 10
+_DEFAULT_AGENT_MODEL_VISIBLE_EVIDENCE = 5
 _MAX_MODEL_VISIBLE_EVIDENCE = 12
 _MAX_MODEL_VISIBLE_PARENT_CONTEXT_CHARS = 800
+
+
 def redact_search_skill_kb_trace_payload(payload: dict[str, Any]) -> dict[str, Any]:
     redacted = dict(payload or {})
     results = redacted.get("results")
@@ -466,10 +471,7 @@ def build_search_skill_kb_payload_executor(
                     conn,
                     query=query,
                     scope=dual_layer_scope,
-                    top_k=min(
-                        max(8, top_k * 2),
-                        _DEFAULT_AGENT_CANDIDATE_POOL_LIMIT,
-                    ),
+                    top_k=_DEFAULT_AGENT_RERANK_LIMIT,
                     authorization_context=authorization_context,
                     deadline_monotonic=retrieval_deadline,
                     query_vector=query_embedding.vector,
@@ -477,9 +479,22 @@ def build_search_skill_kb_payload_executor(
                     query_embedding_trace=query_embedding.trace,
                     semantic_enabled=query_embedding.vector is not None,
                     require_preloaded_reranker=True,
+                    provider_recall_budget=_DEFAULT_AGENT_PROVIDER_RECALL_BUDGET,
                     candidate_pool_limit=_DEFAULT_AGENT_CANDIDATE_POOL_LIMIT,
                 )
-                returned_candidates = returned_candidates[: min(top_k, _MAX_MODEL_VISIBLE_EVIDENCE)]
+                model_visible_limit = min(
+                    top_k,
+                    _DEFAULT_AGENT_MODEL_VISIBLE_EVIDENCE,
+                )
+                returned_candidates = returned_candidates[:model_visible_limit]
+                retrieval_meta = {
+                    **dict(retrieval_meta),
+                    "provider_recall_budget": _DEFAULT_AGENT_PROVIDER_RECALL_BUDGET,
+                    "candidate_budget": _DEFAULT_AGENT_CANDIDATE_POOL_LIMIT,
+                    "reranker_limit": _DEFAULT_AGENT_RERANK_LIMIT,
+                    "model_visible_limit": model_visible_limit,
+                    "model_visible_count": len(returned_candidates),
+                }
                 retrieval_status = str(
                     retrieval_meta.get("retrieval_status") or "complete"
                 )

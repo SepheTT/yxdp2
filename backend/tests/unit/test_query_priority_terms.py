@@ -9,10 +9,115 @@ from app.retrieval.query_priority_terms import (
     dosage_evidence_sufficient,
     prioritize_candidates,
     query_priority_profile,
+    select_lexical_anchor_facets,
+    select_lexical_dimension_facets,
+    select_lexical_entity_facets,
+    select_lexical_query_facets,
+    select_lexical_query_terms,
 )
+from app.services.document_ingest_contract import analyze_search_text
 
 
 class QueryPriorityTermsTests(TestCase):
+    def test_query_facets_preserve_frozen_entities_and_answer_dimensions(self) -> None:
+        cases = {
+            "根据知识库，可疑咽喉反流性疾病患者的 RSI 和 RFS 初步诊断阈值分别是多少？": (
+                "rsi", "rfs", "初步", "诊断", "阈值",
+            ),
+            "《国家基本药物目录（2026年版）》中，奥司他韦收录了哪些剂型和规格？": (
+                "2026", "奥司他韦", "剂型", "规格",
+            ),
+            "奥美拉唑或艾司奥美拉唑与氯吡格雷联用是否必须换成其他 PPI？请同时说明作用机制、证据不确定性和共识最终建议。": (
+                "ppi", "奥美拉唑", "艾司奥美拉唑", "氯吡格雷", "作用", "机制", "证据", "不确", "建议",
+            ),
+            "PPI表格批量筛查时，哪些药物与PPI同用需要进入相互作用维度复核？还需要检查哪些事实完整性和特殊人群字段？": (
+                "ppi", "相互", "作用", "事实", "完整", "特殊", "人群",
+            ),
+        }
+
+        for query, required in cases.items():
+            with self.subTest(query=query):
+                facets = select_lexical_query_facets(query)
+                self.assertEqual(facets, select_lexical_query_facets(query))
+                self.assertLessEqual(len(facets), 16)
+                for facet in required:
+                    self.assertIn(facet, facets)
+
+        self.assertNotIn(
+            "clopidogrel",
+            select_lexical_query_facets("氯吡格雷与 PPI 联用建议"),
+        )
+        catalog_facets = select_lexical_query_facets(
+            "《国家基本药物目录（2026年版）》中，奥司他韦有哪些剂型和规格？"
+        )
+        self.assertLess(
+            catalog_facets.index("奥司他韦"),
+            catalog_facets.index("2026"),
+        )
+
+    def test_dimension_facets_are_compact_non_overlapping_query_literals(self) -> None:
+        facets = select_lexical_dimension_facets(
+            "请说明初步诊断阈值、证据不确定性、最终建议、事实完整性和特殊人群。"
+        )
+
+        for facet in ("初步", "诊断", "阈值", "证据", "不确", "定性", "最终", "建议", "事实", "完整", "特殊", "人群"):
+            self.assertIn(facet, facets)
+        self.assertNotIn("步诊", facets)
+
+    def test_anchor_facets_exclude_generic_answer_dimensions(self) -> None:
+        facets = select_lexical_anchor_facets(
+            "18 kg儿童使用奥司他韦时，请说明单次治疗剂量和规格"
+        )
+
+        for facet in ("奥司他韦", "18", "kg"):
+            self.assertIn(facet, facets)
+        for facet in ("次", "儿童", "治疗", "剂量", "规格"):
+            self.assertNotIn(facet, facets)
+
+        entity_facets = select_lexical_entity_facets(
+            "18 kg儿童使用奥司他韦和 PPI"
+        )
+        self.assertEqual(entity_facets, ["奥司他韦", "ppi"])
+
+    def test_query_selection_preserves_late_frozen_constraints_within_24_terms(self) -> None:
+        cases = {
+            "根据知识库，可疑咽喉反流性疾病患者的 RSI 和 RFS 初步诊断阈值分别是多少？请引用文档和页码。": (
+                "rsi", "rfs", "阈值",
+            ),
+            "《国家基本药物目录（2026年版）》中，奥司他韦收录了哪些剂型和规格？": (
+                "2026", "奥司", "司他", "他韦", "剂型", "规格",
+            ),
+            "奥美拉唑或艾司奥美拉唑与氯吡格雷联用是否必须换成其他 PPI？请同时说明作用机制、证据不确定性和共识最终建议。": (
+                "ppi", "氯吡", "吡格", "格雷", "作用", "机制", "证据", "不确", "建议",
+            ),
+            "PPI表格批量筛查时，哪些药物与PPI同用需要进入相互作用维度复核？还需要检查哪些事实完整性和特殊人群字段？": (
+                "ppi", "相互", "作用", "事实", "完整", "特殊", "人群",
+            ),
+            "请结合《儿童流感诊疗及预防指南》和《国家基本药物目录（2026年版）》回答：18 kg儿童的奥司他韦治疗剂量是多少，目录中是否存在可直接匹配该单次剂量的规格？分别引用两个来源。": (
+                "2026", "18", "kg", "奥司", "司他", "他韦", "治疗", "单次", "剂量", "规格",
+            ),
+        }
+
+        for query, required in cases.items():
+            with self.subTest(query=query):
+                selected = select_lexical_query_terms(query, limit=24)
+                self.assertLessEqual(len(selected), 24)
+                self.assertEqual(selected, select_lexical_query_terms(query, limit=24))
+                self.assertTrue(set(selected).issubset(analyze_search_text(query).split()))
+                for term in required:
+                    self.assertIn(term, selected)
+
+    def test_query_selection_is_deduplicated_and_punctuation_safe(self) -> None:
+        selected = select_lexical_query_terms(
+            "PPI PPI RSI RFS eGFR 2026版，规格、规格",
+            limit=24,
+        )
+
+        self.assertEqual(len(selected), len(set(selected)))
+        for term in ("ppi", "rsi", "rfs", "egfr", "2026", "规格"):
+            self.assertIn(term, selected)
+        self.assertEqual(select_lexical_query_terms("，。？！", limit=24), [])
+
     def test_augments_missing_numeric_boundary_and_parallel_intents(self) -> None:
         result = augment_query_with_source_constraints(
             "奥司他韦 儿童 流感 剂量",

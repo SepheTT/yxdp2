@@ -1,0 +1,225 @@
+{
+  "manifest_version": "default_agent_kb_recall_baseline/v1",
+  "captured_at": "2026-08-28",
+  "code_baseline": {
+    "ref": "origin/main",
+    "commit": "3e7fd40e84b2306c34f698fc2dfc7c405d395389",
+    "retrieval_contract": "document_retrieval_gateway/v3",
+    "receipt_contract": "document_retrieval_receipt/v1"
+  },
+  "source_session": {
+    "session_id": "f3689f50-ca17-4045-aa91-b147d2a79db2",
+    "user_turn_count": 16,
+    "independent_test_question_count": 15,
+    "excluded_followup": "我已经上传了国家基本药物目录（2026年版），在知识库中",
+    "exclusion_reason": "This is a clarification, not an independent retrieval question."
+  },
+  "query_comparison": {
+    "normalization": "Strip leading and trailing whitespace exactly as the runtime tool executor does; preserve all internal characters and whitespace.",
+    "database_raw_text_note": "One source-session question has a trailing newline; its normalized manifest query intentionally omits only that trailing whitespace."
+  },
+  "resolved_scope": {
+    "actor_user_id": "0e4039da-86f6-4705-8017-c33d7a84a8d7",
+    "actor_role": "admin",
+    "actor_is_admin": true,
+    "mode": "all_readable_formal_kb",
+    "doc_count": 8,
+    "ordinary_doc_count": 8,
+    "distilled_doc_count": 0,
+    "source_run_count": 0,
+    "authorization_scope_hash": "sha256:00b75604d860200e6aaf6d1b15c76f18f474dcd0d69880c95a7247ec7417b330",
+    "documents": [
+      {
+        "doc_id": "d308042b-b0b6-4489-a514-9ede39ad02a5",
+        "doc_title": "质子泵抑制剂优化应用专家共识.pdf",
+        "retrieval_tier": "canonical",
+        "active_parse_run_id": "prun_100eb0a2b057cdf46617326bb0d8f61d",
+        "active_projection_id": "drp_1e4813103a9bb21948bfd5fe082b3e4b"
+      },
+      {
+        "doc_id": "seed-case-platform-reference-kb",
+        "doc_title": "Case 平台样板参考依据",
+        "retrieval_tier": "seed",
+        "lifecycle_identity": "case-platform-reference/schema-v1",
+        "lifecycle_hash": "sha256:d013392fc696b6c83679cf6956da5ff6a39f7a918c3be3d62a14ac005d7c3422"
+      },
+      {
+        "doc_id": "seed-ppi-prescription-review-reference-kb",
+        "doc_title": "PPI 表格批量规则筛查参考依据",
+        "retrieval_tier": "seed",
+        "lifecycle_identity": "ppi-prescription-review-reference/schema-v1",
+        "lifecycle_hash": "sha256:99f5c7f8414d0ad31c5913f8cfc58c014ff128b5c46c42d754d3645df6939a6e"
+      },
+      {
+        "doc_id": "3cb12236-3f1a-4ebe-9ff2-9e9882042574",
+        "doc_title": "儿童流感诊疗及预防指南(1).pdf",
+        "retrieval_tier": "canonical",
+        "active_parse_run_id": "prun_58276a38c5262a7f956440c4ef9a91de",
+        "active_projection_id": "drp_6da0948f421baaf5475a39fbd0b879f2"
+      },
+      {
+        "doc_id": "e2efcb1c-d68f-41fd-b023-6877b6a78c67",
+        "doc_title": "咽喉反流性疾病诊断与治疗专家共识.pdf",
+        "retrieval_tier": "canonical",
+        "active_parse_run_id": "prun_2f4749ee233820e64280a52d212929a8",
+        "active_projection_id": "drp_4391c7eed8591b8af783cf3631b8c874"
+      },
+      {
+        "doc_id": "7140029a-c72c-43f3-b9cc-4964e4a62899",
+        "doc_title": "国家基本药物目录（2026年版） - 副本_加水印.pdf",
+        "retrieval_tier": "canonical",
+        "active_parse_run_id": "prun_ad2a6d376300b7a2d02d5fa0fa53c134",
+        "active_projection_id": "drp_d6fc38953c26f9bc09b7cf2603679f10"
+      },
+      {
+        "doc_id": "15bd0462-f2a9-4680-b202-0f9a90a2aa4e",
+        "doc_title": "质子泵抑制剂审方规则专家共识.pdf",
+        "retrieval_tier": "canonical",
+        "active_parse_run_id": "prun_d5e305c703173ba33435b9a852a4c1ce",
+        "active_projection_id": "drp_1fcc144944baf78e265cc2a873e80cb0"
+      },
+      {
+        "doc_id": "018cdf15-14ad-4bc8-b9bc-d9e28d59b44a",
+        "doc_title": "质子泵抑制剂审方规则专家共识.pdf",
+        "retrieval_tier": "canonical",
+        "active_parse_run_id": "prun_57362d63893ae0b9373d44f0fcaaff5c",
+        "active_projection_id": "drp_a746099b2bc7de85cc7cf76ccf0ea33e"
+      }
+    ]
+  },
+  "capture_limitations": [
+    "The isolated current-main replay received embedding_status=placeholder, so each receipt was degraded rather than complete.",
+    "The failure under test occurs before reranking: every frozen target is absent from the validated 18-candidate Gateway receipt.",
+    "Release acceptance must repeat the same cases through the running Default Agent with a preloaded reranker and a non-placeholder query embedding."
+  ],
+  "target_evidence": {
+    "rsi_rfs_threshold": [
+      {
+        "doc_id": "e2efcb1c-d68f-41fd-b023-6877b6a78c67",
+        "doc_title": "咽喉反流性疾病诊断与治疗专家共识.pdf",
+        "parse_run_id": "prun_2f4749ee233820e64280a52d212929a8",
+        "projection_id": "drp_4391c7eed8591b8af783cf3631b8c874",
+        "chunk_id": "kbc_8528dc6a7b78bc27ef712170fb72692561c51b32",
+        "page_no": 6,
+        "evidence_text_hash": "sha256:abb01643c04474eac7d60ad49cd92b5b8ebca6fa8254c8f268cb85e2439e769d",
+        "required_literals": ["RSI>13", "RFS>7"]
+      }
+    ],
+    "oseltamivir_catalog": [
+      {
+        "doc_id": "7140029a-c72c-43f3-b9cc-4964e4a62899",
+        "doc_title": "国家基本药物目录（2026年版） - 副本_加水印.pdf",
+        "parse_run_id": "prun_ad2a6d376300b7a2d02d5fa0fa53c134",
+        "projection_id": "drp_d6fc38953c26f9bc09b7cf2603679f10",
+        "chunk_id": "kbc_62f0ac58c55bfc293faf117a2a984b1e489770a9",
+        "page_no": 14,
+        "table_id": "dtable_05d9dbed3314032b8d791b7b",
+        "evidence_text_hash": "sha256:6c6b6d656ffe1646d62fb76d827f38fea4df50b17b50bf6565efa4d7c830a212",
+        "required_literals": ["奥司他韦", "胶囊", "颗粒剂", "干混悬剂", "0.36g"]
+      }
+    ],
+    "ppi_clopidogrel_final_recommendation": [
+      {
+        "doc_id": "d308042b-b0b6-4489-a514-9ede39ad02a5",
+        "parse_run_id": "prun_100eb0a2b057cdf46617326bb0d8f61d",
+        "projection_id": "drp_1e4813103a9bb21948bfd5fe082b3e4b",
+        "chunk_id": "kbc_cedca8713f5c186cf5e992106a9361b5fa208b79",
+        "page_no": 11,
+        "evidence_text_hash": "sha256:6c580002ac655ccac0b301076816cbf3ca2976010deab2df4dd33082b414f1d2"
+      }
+    ],
+    "ppi_batch_seed": [
+      {
+        "doc_id": "seed-ppi-prescription-review-reference-kb",
+        "doc_title": "PPI 表格批量规则筛查参考依据",
+        "retrieval_tier": "seed",
+        "lifecycle_identity": "ppi-prescription-review-reference/schema-v1",
+        "lifecycle_hash": "sha256:99f5c7f8414d0ad31c5913f8cfc58c014ff128b5c46c42d754d3645df6939a6e",
+        "chunk_id": "seed-ppi-prescription-review-reference-kb::chunk-1",
+        "page_no": 1,
+        "evidence_text_hash": "sha256:99f5c7f8414d0ad31c5913f8cfc58c014ff128b5c46c42d754d3645df6939a6e"
+      }
+    ],
+    "child_oseltamivir_18kg": [
+      {
+        "doc_id": "3cb12236-3f1a-4ebe-9ff2-9e9882042574",
+        "doc_title": "儿童流感诊疗及预防指南(1).pdf",
+        "parse_run_id": "prun_58276a38c5262a7f956440c4ef9a91de",
+        "projection_id": "drp_6da0948f421baaf5475a39fbd0b879f2",
+        "chunk_id": "kbc_6c4bd9729b6494a562fb1a7f544ba1d1ad72be26",
+        "page_no": 8,
+        "table_id": "dtable_9ba66284ec44dc7f83f220b7",
+        "evidence_text_hash": "sha256:5dbdfe7072ecea418c6e67107cb73b0b7f922c798db0d2be37f867e135032054",
+        "required_literals": [">15~23 kg", "45 mg/次", "2次/d", "5d", "1次/d", "7d", "表注"]
+      }
+    ]
+  },
+  "ineligible_out_of_scope_evidence": [
+    {
+      "reason": "Same-title duplicate is not in this actor's frozen eight-document resolved scope and must never be selected.",
+      "doc_id": "ad574aa8-9726-4d85-b73a-3a9d1630a447",
+      "parse_run_id": "prun_0e7aa913b5d5c7f45c3ce9955fc8ed27",
+      "projection_id": "drp_b8348ee5207a8e701eede4541b08f903",
+      "chunk_id": "kbc_6255f97badbb958d0836a6cd2e94ba621f543d67",
+      "evidence_text_hash": "sha256:6c580002ac655ccac0b301076816cbf3ca2976010deab2df4dd33082b414f1d2",
+      "acceptance_policy": "must_not_appear"
+    }
+  ],
+  "frozen_failure_cases": [
+    {
+      "id": "rsi",
+      "query": "根据知识库，可疑咽喉反流性疾病患者的 RSI 和 RFS 初步诊断阈值分别是多少？请引用文档和页码。",
+      "target_chunk_ids": ["kbc_8528dc6a7b78bc27ef712170fb72692561c51b32"],
+      "baseline_target_present_in_gateway_18": false,
+      "candidate_ids": ["kbc_b7fc0844ef48f7fb72b97cf785f5014160f5548d", "kbc_33034e9a026b02a4f5672a96fa6c4003b2d63d49", "kbc_d3279c56a41b6e0e64bf1107cd0039a7fcb781ed", "kbc_6848af7ee0c277c27e5203b645c215d327255516", "kbc_864ce9207b711ca3c765e1cb23f1ca509fcbee9c", "kbc_02593d1d4e9d2785a488f801b7f66e60ad4df901", "kbc_0873f351cf94c6091bbbda18f3f437e7b118d7d4", "kbc_fd56affb750a56d0ada8359de591c41fc2f8a3c0", "kbc_c71a252dbd853c3eac42aaae6c1af83ffe8a00a1", "kbc_6152fb451bcbe479e0295aca2a5ae2ea35aaf807", "kbc_99cddc0687a6ee975775ac28db5c05b2bca91bf0", "kbc_0e93dccff5f3ac0e6191a66577b3e506c737a6bb", "kbc_9aecf34e4b7f59a662daa8b4aa8f89e8941ead28", "kbc_c41e8a5ad921e6ca0fe3220ccbccee63e9d506f5", "kbc_0aa095c0c7316646db7e03b575ea869c2acf09d2", "kbc_0a00df367a4ab358588ebb209a6a8c8ee579b2f0", "kbc_25e6981695841a9043eb7dde49614b1cd6094743", "kbc_8575d8127ecd389a1603474b64c93762593a6512"]
+    },
+    {
+      "id": "catalog",
+      "query": "《国家基本药物目录（2026年版）》中，奥司他韦收录了哪些剂型和规格？",
+      "target_chunk_ids": ["kbc_62f0ac58c55bfc293faf117a2a984b1e489770a9"],
+      "baseline_target_present_in_gateway_18": false,
+      "candidate_ids": ["kbc_0a40da6c72d31e6edeb836040b1325c03a06e018", "kbc_90db0a385c0c14cf3d6e16304dc5c6f17c42325f", "kbc_9b6149598adc8808af1336dcc73e8e441901a670", "kbc_a01cac65f84aaa756a68e4043f3c7b54d8d2d070", "kbc_b0992fee87c5ce77256abd842884e4dd1315b901", "kbc_c562c0ffb6e8168ff518d867d69e5f19bb94a2a6", "kbc_e7272bbc6568d7b6921177f85ed87f76e9d684f0", "kbc_ef8c717d0589bb6b6c0e2b4366ced953abb7c046", "kbc_6c4bd9729b6494a562fb1a7f544ba1d1ad72be26", "kbc_7e3a73091925f8c7ed98892084f03484a9bed601", "kbc_a106aa33a6ec2f41ee97e5b2456314569bbfb71d", "kbc_7cdc96d233459dbdc5263d5bbe239c79e8c32216", "kbc_517815f05e4768fb1afda6b92b04b4d65b5b2af8", "kbc_3a4153c639ccfeabb23794b6eabd210cc59d3220", "kbc_50ae541f4153b0b467937984039d1970b8a47566", "kbc_058a7938383c5d2e6ac1fc496d9a97c8e731d3b0", "kbc_3455d1bda58fde314161efa57ff203b9f0b1e14f", "kbc_5252fbaedfb96f5dfa000c3ae1ae711b250b2b1f"]
+    },
+    {
+      "id": "clopidogrel",
+      "query": "奥美拉唑或艾司奥美拉唑与氯吡格雷联用是否必须换成其他 PPI？请同时说明作用机制、证据不确定性和共识最终建议。",
+      "target_chunk_ids": ["kbc_cedca8713f5c186cf5e992106a9361b5fa208b79"],
+      "must_not_appear_chunk_ids": ["kbc_6255f97badbb958d0836a6cd2e94ba621f543d67"],
+      "baseline_target_present_in_gateway_18": false,
+      "candidate_ids": ["kbc_92a7fdad0ac14fa48ac360fa253c9b2572abce1a", "kbc_74b68a8c42d22727759975b61a4ca774033ec041", "kbc_4451160a50a5d25a180a4ab093e0cdf1e61acabf", "kbc_4267e8238f6fe4b451a662b4a03aac9367d6b90c", "kbc_8faf970aa25a521cb2f355ba6a04699ec4a623df", "kbc_2c7023c7dcfd137f38af788fdbb2ae5cc906edd3", "kbc_a01165f39a85c347cd7d21ceb8f1119166d67bb1", "kbc_6fb4ed055f26c9e920ce5aa3e7df1254f3c346c5", "kbc_86064c4579f2ad5cc4c5848d7a9fa7c750dd47a9", "kbc_817c560d368e0fee486af4ec1609ecd71298536e", "kbc_4046bb09c9689d0fade701fd32c550c32768bc82", "kbc_251bb989bfd490a7b85786a559012715541753a9", "kbc_5872e84928d6fa1ce30bc4c714728350e1efe42c", "kbc_703d2f4c990dce5a8dc0cf64cce664aa0d848b42", "kbc_8584ab00b0667704b03a542ad45349750ea0b29e", "kbc_fbb3c150ad4092e913575759894ddb06fe93311c", "kbc_656b0ab0e83385f9da4d0ce74879b15335972685", "kbc_043babbdfbc8fc179ce80927b0ca22ea7ce52f32"]
+    },
+    {
+      "id": "ppi_batch",
+      "query": "PPI表格批量筛查时，哪些药物与PPI同用需要进入相互作用维度复核？还需要检查哪些事实完整性和特殊人群字段？",
+      "target_chunk_ids": ["seed-ppi-prescription-review-reference-kb::chunk-1"],
+      "baseline_target_present_in_gateway_18": false,
+      "candidate_ids": ["kbc_5c9fcaab8ae9038dcd3072a6f7094134968e344f", "kbc_92a7fdad0ac14fa48ac360fa253c9b2572abce1a", "kbc_74b68a8c42d22727759975b61a4ca774033ec041", "kbc_f365c51ef64058f2cadedf5c5999027cb7afe84b", "kbc_d31bfc6b92636d05809a0d00cfe6cc15b2717710", "kbc_4451160a50a5d25a180a4ab093e0cdf1e61acabf", "kbc_4267e8238f6fe4b451a662b4a03aac9367d6b90c", "kbc_76a286e728311c21052dbee95130aaa6cede7611", "kbc_bc965966d458b168fa860b450c6f4c5a1e9825f4", "kbc_b75a99f15a7012fe487db999b8683eb8b1ba3b3c", "kbc_2ec2a8181cc336fedd693495bb69667be9b1910d", "kbc_0d007b92cbfee5784d8ca77b6a74281240bec795", "kbc_fbb3c150ad4092e913575759894ddb06fe93311c", "kbc_656b0ab0e83385f9da4d0ce74879b15335972685", "kbc_51984591321d64e9ff29e404aa3ecf8ed6db56f8", "kbc_8869efd6cc06b6f16a557c0646bbf59e7f6685cc", "kbc_043babbdfbc8fc179ce80927b0ca22ea7ce52f32", "kbc_32d22950b66d279e010d806d43c8413017c9b55a"]
+    },
+    {
+      "id": "cross_doc",
+      "query": "请结合《儿童流感诊疗及预防指南》和《国家基本药物目录（2026年版）》回答：18 kg儿童的奥司他韦治疗剂量是多少，目录中是否存在可直接匹配该单次剂量的规格？分别引用两个来源。",
+      "target_chunk_ids": ["kbc_6c4bd9729b6494a562fb1a7f544ba1d1ad72be26", "kbc_62f0ac58c55bfc293faf117a2a984b1e489770a9"],
+      "baseline_target_present_in_gateway_18": false,
+      "baseline_present_target_chunk_ids": ["kbc_6c4bd9729b6494a562fb1a7f544ba1d1ad72be26"],
+      "baseline_missing_target_chunk_ids": ["kbc_62f0ac58c55bfc293faf117a2a984b1e489770a9"],
+      "candidate_ids": ["kbc_517815f05e4768fb1afda6b92b04b4d65b5b2af8", "kbc_a01cac65f84aaa756a68e4043f3c7b54d8d2d070", "kbc_058a7938383c5d2e6ac1fc496d9a97c8e731d3b0", "kbc_082548d5089750c2c8dbc201002948a62537659a", "kbc_23045165c88682d3cf704b6b7a08b5e5e4a70c29", "kbc_5252fbaedfb96f5dfa000c3ae1ae711b250b2b1f", "kbc_5901483d79e934f72033f4820409dbd073b5dc7a", "kbc_6c4bd9729b6494a562fb1a7f544ba1d1ad72be26", "kbc_7e3a73091925f8c7ed98892084f03484a9bed601", "kbc_90db0a385c0c14cf3d6e16304dc5c6f17c42325f", "kbc_9b6149598adc8808af1336dcc73e8e441901a670", "kbc_e7272bbc6568d7b6921177f85ed87f76e9d684f0", "kbc_e6ac940fd461ba199c6022475eb8a937c5e9cc4d", "kbc_50ae541f4153b0b467937984039d1970b8a47566", "kbc_3a4153c639ccfeabb23794b6eabd210cc59d3220", "kbc_d3d095eabd28c94794612caccb6f052a18a0f6e2", "kbc_bc576f89885abd48f2c0cd1de1f51443256e402e", "kbc_9391ff9eb2c087b4d8a2f5ae5d0aa8c12a2cd770"]
+    }
+  ],
+  "regression_questions": [
+    "奥美拉唑的适应症",
+    "高血压的用药注意事项",
+    "根据知识库，可疑咽喉反流性疾病患者的 RSI 和 RFS 初步诊断阈值分别是多少？请引用文档和页码。",
+    "24小时 MII-pH 监测为什么被称为咽喉反流诊断的“金标准”？它能提供哪些信息？",
+    "确诊 LPRD 后，PPI 的推荐频次、餐前服用时间和疗程分别是什么？症状消失后如何停药？",
+    "LPRD 患者没有反酸和烧心，能否排除咽喉反流？LPRD 和 GERD 是什么关系？",
+    "胃溃疡和十二指肠溃疡使用常规剂量 PPI 时，推荐疗程分别是多少？",
+    "应激性溃疡高危患者在什么条件下可以从静脉 PPI 改为口服或逐渐停药？",
+    "奥美拉唑或艾司奥美拉唑与氯吡格雷联用是否必须换成其他 PPI？请同时说明作用机制、证据不确定性和共识最终建议。",
+    "儿童流感的高危人群包括哪些？请去重后分类回答并引用页码。",
+    "一名18 kg儿童患流感，奥司他韦治疗和预防的单次剂量、每日次数与疗程分别是什么？只依据知识库回答。",
+    "《国家基本药物目录（2026年版）》中，奥司他韦收录了哪些剂型和规格？",
+    "请结合《儿童流感诊疗及预防指南》和《国家基本药物目录（2026年版）》回答：18 kg儿童的奥司他韦治疗剂量是多少，目录中是否存在可直接匹配该单次剂量的规格？分别引用两个来源。",
+    "肾功能不全儿童应如何按照 eGFR 分层调整奥司他韦剂量？只能使用当前知识库证据，不足时必须明确说明。",
+    "PPI表格批量筛查时，哪些药物与PPI同用需要进入相互作用维度复核？还需要检查哪些事实完整性和特殊人群字段？"
+  ]
+}

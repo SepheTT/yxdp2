@@ -232,11 +232,64 @@ class TestPgFtsRequireSearchable(unittest.TestCase):
         self.assertIn("WHEN strong_title_match AND title_fallback_rank <= 2 THEN 1.0", executed_sql)
         self.assertIn("WHEN title_matches AND title_fallback_rank <= 2 THEN 0.02", executed_sql)
         self.assertNotIn("CASE WHEN lower(doc_title) LIKE ANY(%s) THEN 1.0", executed_sql)
+        self.assertIn("OR lower(chunk_text) LIKE ANY(%s)", executed_sql)
+        self.assertIn("OR lower(search_text) LIKE ANY(%s)", executed_sql)
         self.assertIn("Case 平台样板参考依据中列出了哪三类任务？".lower(), executed_params)
         title_patterns = next(
             item for item in executed_params if isinstance(item, list) and "%平台%" in item
         )
         self.assertIn("%样板%", title_patterns)
+
+    @patch("app.retrieval.pg_fts.ensure_pg_schema", return_value=True)
+    @patch("app.retrieval.pg_fts.pg_available", return_value=True)
+    @patch("app.retrieval.pg_fts._connect")
+    def test_default_agent_facet_ranking_is_opt_in_and_uses_named_scope_doc_ids(
+        self, mock_connect, _mock_avail, _mock_schema
+    ):
+        from app.retrieval.pg_fts import search_retrieval_chunks_fts
+
+        mock_cursor = MagicMock()
+        mock_cursor.fetchall.return_value = []
+        mock_conn = MagicMock()
+        mock_conn.__enter__ = lambda s: s
+        mock_conn.__exit__ = MagicMock(return_value=False)
+        mock_conn.cursor.return_value.__enter__ = lambda s: mock_cursor
+        mock_conn.cursor.return_value.__exit__ = MagicMock(return_value=False)
+        mock_connect.return_value = mock_conn
+
+        search_retrieval_chunks_fts(
+            "氯吡格雷与 PPI 联用的最终建议",
+            source_scope="kb",
+            doc_ids=["doc-1", "doc-2"],
+            query_facet_ranking=True,
+            query_facet_doc_ids=["doc-1"],
+        )
+
+        executed_sql, executed_params = mock_cursor.execute.call_args[0]
+        self.assertIn("facet_match_count", executed_sql)
+        self.assertIn("facet_match_weight", executed_sql)
+        self.assertIn("WITH ORDINALITY", executed_sql)
+        self.assertIn("GREATEST(17 - query_facet.priority, 1)", executed_sql)
+        self.assertIn("LEAST(facet_match_weight, 96) * 0.005", executed_sql)
+        self.assertIn("WHEN entity_match_count > 0 THEN 1.0", executed_sql)
+        self.assertIn("WHEN anchor_match_count > 0 THEN 1.0", executed_sql)
+        self.assertIn("LEAST(dimension_match_count, 8) * 0.2", executed_sql)
+        self.assertIn("anchor_match_count", executed_sql)
+        self.assertIn("entity_match_count", executed_sql)
+        self.assertIn("dimension_match_count", executed_sql)
+        self.assertIn(
+            "ORDER BY (entity_match_count > 0) DESC, "
+            "(anchor_match_count > 0) DESC, dimension_match_count DESC",
+            executed_sql,
+        )
+        self.assertIn("doc_id = ANY", executed_sql)
+        facet_patterns = next(
+            item
+            for item in executed_params
+            if isinstance(item, list) and "%氯吡格雷%" in item
+        )
+        self.assertIn("%ppi%", facet_patterns)
+        self.assertIn(["doc-1"], executed_params)
 
 
 # ─── 4. Qdrant doc_id query-time filter ────────────────────────────
@@ -766,6 +819,57 @@ class TestPgQdrantStackPassthrough(unittest.TestCase):
 
         self.assertTrue(mock_fts.call_args.kwargs.get("require_searchable", False))
         self.assertTrue(mock_semantic.call_args.kwargs.get("require_searchable", False))
+
+    @patch("app.retrieval.pg_qdrant_stack.search_semantic_remote", return_value=[])
+    @patch("app.retrieval.pg_qdrant_stack.search_retrieval_chunks_fts")
+    def test_deferred_selection_returns_existing_90_pool_without_widening_readers(
+        self,
+        mock_fts,
+        _mock_semantic,
+    ):
+        from app.retrieval.pg_qdrant_stack import search_kb_hybrid
+
+        mock_fts.side_effect = lambda *_args, **kwargs: [
+            {
+                "chunk_id": f"chunk-{index:03d}",
+                "doc_id": "doc-1",
+                "text": f"evidence {index}",
+                "_lexical_score": 1.0 - (index / 1000),
+            }
+            for index in range(kwargs["limit"])
+        ]
+        postprocess = lambda _query, items, top_k: items[:top_k]
+
+        default_hits = search_kb_hybrid(
+            query="test",
+            doc_ids=["doc-1"],
+            top_k=18,
+            candidate_postprocessor=postprocess,
+            semantic_enabled=False,
+        )
+        deferred_hits = search_kb_hybrid(
+            query="test",
+            doc_ids=["doc-1"],
+            top_k=18,
+            candidate_postprocessor=postprocess,
+            defer_candidate_selection=True,
+            query_facet_ranking=True,
+            query_facet_doc_ids=["doc-1"],
+            semantic_enabled=False,
+        )
+
+        self.assertEqual(len(default_hits), 18)
+        self.assertEqual(len(deferred_hits), 90)
+        self.assertEqual(
+            [call.kwargs["limit"] for call in mock_fts.call_args_list],
+            [90, 90],
+        )
+        self.assertFalse(mock_fts.call_args_list[0].kwargs["query_facet_ranking"])
+        self.assertTrue(mock_fts.call_args_list[1].kwargs["query_facet_ranking"])
+        self.assertEqual(
+            mock_fts.call_args_list[1].kwargs["query_facet_doc_ids"],
+            ["doc-1"],
+        )
 
     @patch("app.retrieval.pg_qdrant_stack.search_semantic_remote", return_value=[])
     @patch("app.retrieval.pg_qdrant_stack.search_retrieval_chunks_fts", return_value=[])

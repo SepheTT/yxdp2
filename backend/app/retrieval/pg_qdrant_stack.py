@@ -148,6 +148,8 @@ def _grouped_lexical_candidates(
     scope: Any,
     candidate_limit: int,
     require_searchable: bool,
+    query_facet_ranking: bool,
+    query_facet_doc_ids: list[str],
     conn: Any | None,
     deadline_monotonic: float | None,
 ) -> list[dict[str, Any]]:
@@ -165,6 +167,8 @@ def _grouped_lexical_candidates(
                 doc_projection_triples=batch,
                 limit=candidate_limit,
                 require_searchable=require_searchable,
+                query_facet_ranking=query_facet_ranking,
+                query_facet_doc_ids=query_facet_doc_ids,
                 conn=conn,
                 deadline_monotonic=deadline_monotonic,
             )
@@ -177,6 +181,8 @@ def _grouped_lexical_candidates(
                 lifecycle_scopes=batch,
                 limit=candidate_limit,
                 require_searchable=require_searchable,
+                query_facet_ranking=query_facet_ranking,
+                query_facet_doc_ids=query_facet_doc_ids,
                 conn=conn,
                 deadline_monotonic=deadline_monotonic,
             )
@@ -194,6 +200,8 @@ def _grouped_lexical_candidates(
                 doc_run_pairs=batch,
                 limit=candidate_limit,
                 require_searchable=require_searchable,
+                query_facet_ranking=query_facet_ranking,
+                query_facet_doc_ids=query_facet_doc_ids,
                 conn=conn,
                 deadline_monotonic=deadline_monotonic,
             )
@@ -206,6 +214,8 @@ def _grouped_lexical_candidates(
                 legacy_doc_ids=list(scope.legacy_doc_ids),
                 limit=candidate_limit,
                 require_searchable=require_searchable,
+                query_facet_ranking=query_facet_ranking,
+                query_facet_doc_ids=query_facet_doc_ids,
                 conn=conn,
                 deadline_monotonic=deadline_monotonic,
             )
@@ -442,6 +452,10 @@ def search_kb_hybrid(
         Callable[[str, list[dict[str, Any]], int], list[dict[str, Any]]] | None
     ) = None,
     candidate_pool_multiplier: int = 5,
+    defer_candidate_selection: bool = False,
+    deferred_candidate_limit: int | None = None,
+    query_facet_ranking: bool = False,
+    query_facet_doc_ids: list[str] | None = None,
     query_vector: list[float] | None = None,
     query_vector_is_authoritative: bool = False,
     query_embedding_status: str | None = None,
@@ -507,6 +521,11 @@ def search_kb_hybrid(
         max(top_k * max(1, int(candidate_pool_multiplier)), 40),
         360,
     )
+    if defer_candidate_selection and deferred_candidate_limit is not None:
+        candidate_limit = min(
+            candidate_limit,
+            max(top_k, int(deferred_candidate_limit)),
+        )
     distilled_doc_ids: list[str] = []
     ordinary_doc_ids = clean_doc_ids
     version_by_doc: dict[str, dict[str, Any]] = {}
@@ -596,6 +615,8 @@ def search_kb_hybrid(
             scope=lexical_scope,
             candidate_limit=candidate_limit,
             require_searchable=require_searchable,
+            query_facet_ranking=bool(query_facet_ranking),
+            query_facet_doc_ids=list(query_facet_doc_ids or []),
             conn=conn,
             deadline_monotonic=deadline_monotonic,
         )
@@ -662,9 +683,13 @@ def search_kb_hybrid(
     ranked = _merge_hybrid_hits(
         lexical,
         semantic,
-        top_k=candidate_limit if candidate_postprocessor is not None else top_k,
+        top_k=(
+            candidate_limit
+            if candidate_postprocessor is not None or defer_candidate_selection
+            else top_k
+        ),
     )
-    if candidate_postprocessor is not None:
+    if candidate_postprocessor is not None and not defer_candidate_selection:
         ranked = candidate_postprocessor(query, ranked, top_k)
     if distilled_doc_ids:
         distilled_set = set(distilled_doc_ids)

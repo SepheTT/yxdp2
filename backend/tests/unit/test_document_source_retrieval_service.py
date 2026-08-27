@@ -334,7 +334,7 @@ class DocumentSourceRetrievalServiceTests(unittest.TestCase):
         ensure.assert_not_called()
         connect.assert_not_called()
 
-    def test_like_expansion_is_limited_to_document_source_scope(self) -> None:
+    def test_like_expansion_keeps_existing_kb_and_document_source_scopes(self) -> None:
         from app.retrieval import pg_fts
 
         captured_sql = []
@@ -377,7 +377,7 @@ class DocumentSourceRetrievalServiceTests(unittest.TestCase):
             )
 
         self.assertEqual(len(captured_sql), 3)
-        self.assertNotIn("lower(chunk_text) LIKE ANY(%s)", captured_sql[0])
+        self.assertIn("lower(chunk_text) LIKE ANY(%s)", captured_sql[0])
         self.assertNotIn("lower(chunk_text) LIKE ANY(%s)", captured_sql[1])
         self.assertIn("lower(chunk_text) LIKE ANY(%s)", captured_sql[2])
 

@@ -150,6 +150,8 @@ class TestSearchSkillKbToolBuilder(unittest.TestCase):
         self.assertEqual(second["error_code"], "search_limit_reached")
         retrieve.assert_called_once()
         self.assertEqual(retrieve.call_args.kwargs["query"], "办理时限是多久？")
+        self.assertEqual(retrieve.call_args.kwargs["provider_recall_budget"], 90)
+        self.assertEqual(retrieve.call_args.kwargs["top_k"], 10)
         self.assertEqual(retrieve.call_args.kwargs["candidate_pool_limit"], 18)
         self.assertLessEqual(retrieve.call_args.kwargs["deadline_monotonic"], before + 8.01)
         self.assertEqual(retrieve.call_args.kwargs["query_embedding_status"], "budget_exhausted")
@@ -192,9 +194,99 @@ class TestSearchSkillKbToolBuilder(unittest.TestCase):
         self.assertIn("治疗", effective_query)
         self.assertIn("预防", effective_query)
         self.assertIn("疗程", effective_query)
-        self.assertEqual(retrieve.call_args.kwargs["top_k"], 18)
+        self.assertEqual(retrieve.call_args.kwargs["top_k"], 10)
         self.assertEqual(retrieve.call_args.kwargs["candidate_pool_limit"], 18)
         self.assertTrue(result["query_fidelity"]["augmented"])
+
+    def test_default_agent_freezes_90_18_10_5_and_mints_only_visible_hits(self):
+        from app.services.tool_runtime.evidence_tokens import EvidenceTokenLedger
+        from app.services.tool_runtime.search_skill_kb_tool import (
+            build_search_skill_kb_runtime_tool,
+        )
+
+        candidates = [
+            {
+                "candidate_id": f"candidate-{index}",
+                "chunk_id": f"chunk-{index}",
+                "doc_id": f"doc-{index}",
+                "doc_title": f"指南 {index}",
+                "page_no": index,
+                "text": f"证据 {index}",
+                "evidence_tier": "source_document",
+                "retrieval_scores": {"reranker": 1.0 - index / 100},
+                "exact_evidence_scope": {
+                    "doc_id": f"doc-{index}",
+                    "retrieval_tier": "canonical",
+                    "active_parse_run_id": f"run-{index}",
+                    "active_projection_id": f"projection-{index}",
+                },
+            }
+            for index in range(10)
+        ]
+        minted: list[str] = []
+
+        def minter(hit):
+            minted.append(hit["chunk_id"])
+            return f"source:{hit['chunk_id']}"
+
+        with patch(
+            "app.services.document_dual_layer_rag_service.retrieve_dual_layer_candidates",
+            return_value=(
+                candidates,
+                {
+                    "retrieval_status": "complete",
+                    "retrieval_mode": "hybrid",
+                    "reranker_applied": True,
+                    "gateway_candidate_count": 18,
+                    "reranker_input_count": 18,
+                    "reranker_output_count": 10,
+                },
+            ),
+        ) as retrieve, patch(
+            "app.services.default_agent_query_embedding_service.embed_default_agent_query",
+            return_value=SimpleNamespace(
+                vector=[0.1],
+                status="remote_ok",
+                trace={"status": "remote_ok", "attempt_count": 1},
+            ),
+        ), patch(
+            "app.core.config.get_settings",
+            return_value=SimpleNamespace(default_agent_kb_retrieval_deadline_seconds=3.5),
+        ):
+            builder = build_search_skill_kb_runtime_tool(
+                object(),
+                skill_id="platform-default-agent-chat",
+                user_id="user-1",
+                is_admin=False,
+                kb_scope=None,
+                bound_doc_ids=["doc-1"],
+                linearrag_trace=[],
+                dual_layer_scope={"ordinary_kb_doc_ids": ["doc-1"]},
+                receipt_minter=minter,
+            )
+            dispatch_ctx = SimpleNamespace(
+                kb_search_audit=[],
+                evidence_ledger=EvidenceTokenLedger(run_id="run-1"),
+            )
+            result = builder.build_executor(
+                _run_context(default_agent_kb_search_ordinal=1),
+                dispatch_ctx,
+            )({"query": "问题"}).payload
+
+        self.assertEqual(retrieve.call_args.kwargs["provider_recall_budget"], 90)
+        self.assertEqual(retrieve.call_args.kwargs["candidate_pool_limit"], 18)
+        self.assertEqual(retrieve.call_args.kwargs["top_k"], 10)
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["total"], 5)
+        self.assertEqual(minted, [f"chunk-{index}" for index in range(5)])
+        self.assertEqual(len(dispatch_ctx.evidence_ledger), 5)
+        for index, item in enumerate(result["results"]):
+            token = dispatch_ctx.evidence_ledger.resolve(item["evidence_token_id"])
+            self.assertEqual(token.source_chunk_id, f"chunk-{index}")
+            self.assertEqual(token.source_ref, f"source:chunk-{index}")
+        self.assertEqual(result["retrieval_meta"]["gateway_candidate_count"], 18)
+        self.assertEqual(result["retrieval_meta"]["reranker_output_count"], 10)
+        self.assertEqual(result["retrieval_meta"]["model_visible_count"], 5)
 
     def test_default_agent_timeout_is_error_not_empty_success(self):
         from app.services.tool_runtime.search_skill_kb_tool import (

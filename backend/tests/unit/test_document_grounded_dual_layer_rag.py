@@ -7,6 +7,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from app.retrieval.query_priority_terms import prioritize_candidates
 from app.services.document_dual_layer_rag_service import (
     DocumentRagGenerationError,
     RetrievalProvenanceError,
@@ -20,6 +21,7 @@ from app.services.document_dual_layer_rag_service import (
 from app.services.document_retrieval_gateway import (
     AuthorizationContext,
     RetrievedContextBundle,
+    rank_validated_candidates,
 )
 from app.services.document_rag_answerability_runtime import (
     DocumentRagAnswerabilityUnavailable,
@@ -180,6 +182,257 @@ def _stable_rerank(_query, documents, *, top_k, text_key, score_key):
 
 
 class DocumentGroundedDualLayerRagTests(unittest.TestCase):
+    def test_default_agent_candidate_pool_reranks_18_to_10(self) -> None:
+        gateway_candidates = [
+            {
+                "chunk_id": f"chunk-{index:02d}",
+                "doc_id": "doc-1",
+                "doc_title": "指南",
+                "retrieval_tier": "canonical",
+                "text": f"证据 {index}",
+                "retrieval_score": 1.0 - index / 100,
+            }
+            for index in range(18)
+        ]
+
+        with patch(
+            "app.services.document_dual_layer_rag_service.search_documents",
+            return_value=_bundle(gateway_candidates),
+        ):
+            candidates, meta = retrieve_dual_layer_candidates(
+                object(),
+                query="问题",
+                scope={"ordinary_kb_doc_ids": ["doc-1"]},
+                top_k=10,
+                rerank_fn=_stable_rerank,
+                authorization_context=AUTH,
+                provider_recall_budget=90,
+                candidate_pool_limit=18,
+            )
+
+        self.assertEqual(len(candidates), 10)
+        self.assertEqual(meta["gateway_candidate_count"], 18)
+        self.assertEqual(meta["reranker_input_count"], 18)
+        self.assertEqual(meta["reranker_output_count"], 10)
+
+    def test_expanded_recall_selector_is_opt_in_for_default_agent_only(self) -> None:
+        gateway_candidates = [
+            {
+                "chunk_id": f"chunk-{index}",
+                "doc_id": "doc-1",
+                "doc_title": "指南",
+                "retrieval_tier": "canonical",
+                "text": f"药物证据 {index}",
+                "retrieval_score": 1.0 - index / 100,
+            }
+            for index in range(12)
+        ]
+
+        with (
+            patch(
+                "app.services.document_dual_layer_rag_service.search_documents",
+                return_value=_bundle(gateway_candidates),
+            ),
+            patch(
+                "app.services.document_dual_layer_rag_service.prioritize_candidates",
+                wraps=prioritize_candidates,
+            ) as legacy_selector,
+            patch(
+                "app.services.document_dual_layer_rag_service.rank_validated_candidates",
+                wraps=rank_validated_candidates,
+            ) as expanded_selector,
+        ):
+            retrieve_dual_layer_candidates(
+                object(),
+                query="药物问题",
+                scope={"ordinary_kb_doc_ids": ["doc-1"]},
+                top_k=5,
+                rerank_fn=_stable_rerank,
+                authorization_context=AUTH,
+            )
+
+        legacy_selector.assert_called_once()
+        expanded_selector.assert_not_called()
+
+        with (
+            patch(
+                "app.services.document_dual_layer_rag_service.search_documents",
+                return_value=_bundle(gateway_candidates),
+            ),
+            patch(
+                "app.services.document_dual_layer_rag_service.prioritize_candidates",
+                wraps=prioritize_candidates,
+            ) as legacy_selector,
+            patch(
+                "app.services.document_dual_layer_rag_service.rank_validated_candidates",
+                wraps=rank_validated_candidates,
+            ) as expanded_selector,
+        ):
+            retrieve_dual_layer_candidates(
+                object(),
+                query="药物问题",
+                scope={"ordinary_kb_doc_ids": ["doc-1"]},
+                top_k=5,
+                rerank_fn=_stable_rerank,
+                authorization_context=AUTH,
+                provider_recall_budget=90,
+            )
+
+        legacy_selector.assert_not_called()
+        expanded_selector.assert_called_once()
+
+    def test_post_rerank_selection_keeps_named_sources_and_answer_dimension_in_first_five(self) -> None:
+        gateway_candidates = [
+            {
+                "chunk_id": "guide-dose",
+                "doc_id": "guide",
+                "doc_title": "儿童流感诊疗及预防指南(1).pdf",
+                "retrieval_tier": "canonical",
+                "text": "18 kg儿童奥司他韦治疗剂量为45 mg/次。",
+                "retrieval_score": 0.9,
+            },
+            *[
+                {
+                    "chunk_id": f"guide-noise-{index}",
+                    "doc_id": "guide",
+                    "doc_title": "儿童流感诊疗及预防指南(1).pdf",
+                    "retrieval_tier": "canonical",
+                    "text": "奥司他韦儿童治疗与预防资料。",
+                    "retrieval_score": 0.89 - index / 100,
+                }
+                for index in range(5)
+            ],
+            {
+                "chunk_id": "catalog-spec",
+                "doc_id": "catalog",
+                "doc_title": "国家基本药物目录（2026年版） - 副本_加水印.pdf",
+                "retrieval_tier": "canonical",
+                "text": "奥司他韦胶囊规格包括45 mg。",
+                "retrieval_score": 0.4,
+            },
+            {
+                "chunk_id": "final-recommendation",
+                "doc_id": "consensus",
+                "doc_title": "质子泵抑制剂优化应用专家共识.pdf",
+                "retrieval_tier": "canonical",
+                "text": "基于循证证据给出最终建议。",
+                "retrieval_score": 0.3,
+            },
+            *[
+                {
+                    "chunk_id": f"other-{index}",
+                    "doc_id": "other",
+                    "doc_title": "其他资料.pdf",
+                    "retrieval_tier": "canonical",
+                    "text": "其他儿童治疗资料。",
+                    "retrieval_score": 0.2 - index / 100,
+                }
+                for index in range(10)
+            ],
+        ]
+
+        def scored_rerank(_query, documents, *, top_k, text_key, score_key):
+            selected = documents[:7] + [documents[7]] + documents[8:10]
+            return [
+                {**item, score_key: 1.0 - index / 100}
+                for index, item in enumerate(selected[:top_k])
+            ]
+
+        with patch(
+            "app.services.document_dual_layer_rag_service.search_documents",
+            return_value=_bundle(gateway_candidates),
+        ):
+            named, _ = retrieve_dual_layer_candidates(
+                object(),
+                query=(
+                    "请结合《儿童流感诊疗及预防指南》和"
+                    "《国家基本药物目录（2026年版）》回答18 kg儿童的"
+                    "奥司他韦治疗剂量和目录规格"
+                ),
+                scope={"ordinary_kb_doc_ids": ["guide", "catalog"]},
+                top_k=10,
+                rerank_fn=scored_rerank,
+                authorization_context=AUTH,
+                provider_recall_budget=90,
+                candidate_pool_limit=18,
+            )
+
+        self.assertIn("guide-dose", [item["chunk_id"] for item in named[:5]])
+        self.assertIn("catalog-spec", [item["chunk_id"] for item in named[:5]])
+
+        with patch(
+            "app.services.document_dual_layer_rag_service.search_documents",
+            return_value=_bundle(gateway_candidates[7:] + gateway_candidates[:7]),
+        ):
+            dimensioned, _ = retrieve_dual_layer_candidates(
+                object(),
+                query="请说明作用机制、证据不确定性和最终建议",
+                scope={"ordinary_kb_doc_ids": ["consensus"]},
+                top_k=10,
+                rerank_fn=scored_rerank,
+                authorization_context=AUTH,
+                provider_recall_budget=90,
+                candidate_pool_limit=18,
+            )
+
+        self.assertIn(
+            "final-recommendation",
+            [item["chunk_id"] for item in dimensioned[:5]],
+        )
+
+    def test_expanded_postselection_never_reintroduces_reranker_rejections(self) -> None:
+        gateway_candidates = [
+            {
+                "chunk_id": f"accepted-{index}",
+                "doc_id": "accepted-doc",
+                "doc_title": "已接受来源.pdf",
+                "retrieval_tier": "canonical",
+                "text": f"已接受证据 {index}",
+                "retrieval_score": 1.0 - index / 100,
+            }
+            for index in range(10)
+        ]
+        gateway_candidates.append(
+            {
+                "chunk_id": "rejected-named-source",
+                "doc_id": "rejected-doc",
+                "doc_title": "点名来源.pdf",
+                "retrieval_tier": "canonical",
+                "text": "点名来源中的最终建议。",
+                "retrieval_score": 0.01,
+            }
+        )
+
+        def rejecting_reranker(_query, documents, *, top_k, text_key, score_key):
+            return [
+                {**item, score_key: 0.9 - index / 100}
+                for index, item in enumerate(documents[:2])
+            ]
+
+        with patch(
+            "app.services.document_dual_layer_rag_service.search_documents",
+            return_value=_bundle(gateway_candidates),
+        ):
+            candidates, meta = retrieve_dual_layer_candidates(
+                object(),
+                query="请依据《点名来源》给出最终建议",
+                scope={"ordinary_kb_doc_ids": ["accepted-doc", "rejected-doc"]},
+                top_k=10,
+                rerank_fn=rejecting_reranker,
+                authorization_context=AUTH,
+                provider_recall_budget=90,
+                candidate_pool_limit=18,
+            )
+
+        self.assertEqual(
+            [item["chunk_id"] for item in candidates],
+            ["accepted-0", "accepted-1"],
+        )
+        self.assertTrue(all("_rerank_score" in item for item in candidates))
+        self.assertEqual(meta["reranker_input_count"], 11)
+        self.assertEqual(meta["reranker_output_count"], 2)
+        self.assertEqual(meta["selected_candidate_count"], 2)
+
     def test_interactive_request_skips_cold_reranker_and_marks_degraded(self) -> None:
         with (
             patch(
@@ -214,6 +467,54 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
         self.assertFalse(meta["reranker_loaded_before"])
         self.assertFalse(meta["reranker_applied"])
         lazy_loader.assert_not_called()
+
+    def test_degraded_retrieval_preserves_gateway_reserved_first_ten(self) -> None:
+        target = {
+            "chunk_id": "final-recommendation",
+            "doc_id": "doc-1",
+            "retrieval_tier": "canonical",
+            "text": "氯吡格雷与PPI联用的循证最终建议。",
+            "retrieval_score": 0.01,
+        }
+        noise = [
+            {
+                "chunk_id": f"dense-noise-{index}",
+                "doc_id": "doc-1",
+                "retrieval_tier": "canonical",
+                "text": "奥美拉唑、艾司奥美拉唑、氯吡格雷与PPI的作用机制。",
+                "retrieval_score": 1.0 - index / 100,
+            }
+            for index in range(17)
+        ]
+        bundle = _bundle([target, *noise])
+        bundle.receipt["retrieval_status"] = "degraded"
+
+        with patch(
+            "app.services.document_dual_layer_rag_service.search_documents",
+            return_value=bundle,
+        ):
+            candidates, meta = retrieve_dual_layer_candidates(
+                object(),
+                query=(
+                    "奥美拉唑或艾司奥美拉唑与氯吡格雷联用PPI的"
+                    "作用机制、证据不确定性和最终建议"
+                ),
+                scope={"ordinary_kb_doc_ids": ["doc-1"]},
+                top_k=10,
+                authorization_context=AUTH,
+                provider_recall_budget=90,
+                candidate_pool_limit=18,
+            )
+
+        self.assertEqual(candidates[0]["chunk_id"], "final-recommendation")
+        self.assertEqual(
+            [item["chunk_id"] for item in candidates],
+            ["final-recommendation", *[f"dense-noise-{i}" for i in range(9)]],
+        )
+        self.assertEqual(meta["reranker_skipped_reason"], "retrieval_degraded")
+        self.assertEqual(meta["reranker_input_count"], 0)
+        self.assertEqual(meta["reranker_output_count"], 0)
+        self.assertEqual(meta["selected_candidate_count"], 10)
 
     def test_keep_retrieval_order_skips_cross_encoder_scoring(self) -> None:
         documents = [
@@ -276,6 +577,7 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
             query,
             authorization_context,
             requested_scope,
+            provider_recall_budget,
             candidate_budget,
             context_token_budget,
             deadline_monotonic,
@@ -288,6 +590,7 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
                 "query": query,
                 "authorization_context": authorization_context,
                 "requested_scope": requested_scope,
+                "provider_recall_budget": provider_recall_budget,
                 "candidate_budget": candidate_budget,
                 "context_token_budget": context_token_budget,
                 "deadline_monotonic": deadline_monotonic,
@@ -307,17 +610,23 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
                 query="首轮",
                 scope={"ordinary_kb_doc_ids": ["doc-1"]},
                 authorization_context=AUTH,
+                provider_recall_budget=90,
+                candidate_pool_limit=18,
             )
             retrieve_dual_layer_candidates(
                 object(),
                 query="救援",
                 scope={"ordinary_kb_doc_ids": ["doc-1"]},
                 authorization_context=AUTH,
+                provider_recall_budget=90,
+                candidate_pool_limit=18,
                 deadline_monotonic=123.0,
                 semantic_enabled=False,
             )
 
         self.assertIsNone(calls[0]["deadline_monotonic"])
+        self.assertEqual(calls[0]["provider_recall_budget"], 90)
+        self.assertEqual(calls[0]["candidate_budget"], 18)
         self.assertTrue(calls[0]["semantic_enabled"])
         self.assertEqual(calls[1]["deadline_monotonic"], 123.0)
         self.assertFalse(calls[1]["semantic_enabled"])

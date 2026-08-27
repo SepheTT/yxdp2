@@ -31,6 +31,7 @@ from app.services.document_retrieval_gateway import (
     RETRIEVAL_RECEIPT_VERSION,
     RequestedScope,
     RetrievedContextBundle,
+    rank_validated_candidates,
     search as search_documents,
 )
 from app.services.knowledge_item_service import (
@@ -738,6 +739,7 @@ def _gateway_kb_candidates(
     query: str,
     scope: dict[str, Any],
     authorization_context: AuthorizationContext | None,
+    provider_recall_budget: int | None,
     candidate_budget: int,
     context_token_budget: int = 3200,
     deadline_monotonic: float | None = None,
@@ -775,6 +777,7 @@ def _gateway_kb_candidates(
             requested_doc_ids=tuple(doc_ids),
             document_source_run_ids=tuple(source_run_ids),
         ),
+        provider_recall_budget=provider_recall_budget,
         candidate_budget=candidate_budget,
         context_token_budget=context_token_budget,
         deadline_monotonic=deadline_monotonic,
@@ -802,6 +805,7 @@ def retrieve_dual_layer_candidates(
     semantic_enabled: bool = True,
     prepare_query_embedding: bool = False,
     require_preloaded_reranker: bool = False,
+    provider_recall_budget: int | None = None,
     candidate_pool_limit: int = SOURCE_CANDIDATE_POOL_LIMIT,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     retrieval_started = time.monotonic()
@@ -838,6 +842,7 @@ def retrieve_dual_layer_candidates(
         query=query,
         scope=scope,
         authorization_context=authorization_context,
+        provider_recall_budget=provider_recall_budget,
         candidate_budget=max(top_k, int(candidate_pool_limit)),
         deadline_monotonic=deadline_monotonic,
         query_vector=query_vector,
@@ -890,6 +895,7 @@ def retrieve_dual_layer_candidates(
         }
         for candidate in candidates
     ]
+    gateway_candidate_count = len(rerank_candidates)
     reranker_status = get_reranker_status(load_model=False) if rerank_fn is rerank else {}
     reranker_loaded_before = (
         is_reranker_ready_in_process() if rerank_fn is rerank else None
@@ -909,7 +915,7 @@ def retrieve_dual_layer_candidates(
         reranker_skipped_reason = "deadline_exhausted"
         retrieval_status = "degraded"
     reranker_started = time.monotonic()
-    reranked = (
+    raw_reranked = (
         rerank_candidates[: max(1, int(top_k))]
         if reranker_skipped_reason is not None
         else rerank_fn(
@@ -920,24 +926,45 @@ def retrieve_dual_layer_candidates(
             score_key="_rerank_score",
         )
     )
+    reranker_input_count = (
+        len(rerank_candidates) if reranker_skipped_reason is None else 0
+    )
+    reranker_output_count = (
+        len(raw_reranked) if reranker_skipped_reason is None else 0
+    )
     reranker_elapsed_ms = round((time.monotonic() - reranker_started) * 1000, 1)
     postprocess_started = time.monotonic()
-    combined_for_priority: list[dict[str, Any]] = []
-    seen_priority_ids: set[str] = set()
-    for candidate in [*reranked, *rerank_candidates]:
-        identity = str(candidate.get("candidate_id") or candidate.get("chunk_id") or "")
-        if identity and identity in seen_priority_ids:
-            continue
-        if identity:
-            seen_priority_ids.add(identity)
-        combined_for_priority.append(candidate)
-    reranked = prioritize_candidates(
-        query,
-        combined_for_priority,
-        max(1, int(top_k)),
-        score_keys=("_rerank_score", "retrieval_score"),
-        prefer_score_key="_rerank_score",
-    )
+    reranked = list(raw_reranked)
+    if reranker_skipped_reason is None and provider_recall_budget is not None:
+        # The expanded-recall reserve may reorder the reranker's accepted set,
+        # but it must never reintroduce one of the eight rejected candidates.
+        reranked = rank_validated_candidates(
+            query,
+            raw_reranked,
+            max(1, int(top_k)),
+        )
+    elif provider_recall_budget is None:
+        combined_for_priority: list[dict[str, Any]] = []
+        seen_priority_ids: set[str] = set()
+        for candidate in [*raw_reranked, *rerank_candidates]:
+            identity = str(
+                candidate.get("candidate_id") or candidate.get("chunk_id") or ""
+            )
+            if identity and identity in seen_priority_ids:
+                continue
+            if identity:
+                seen_priority_ids.add(identity)
+            combined_for_priority.append(candidate)
+        # Keep the established document-grounded path byte-for-byte in ranking
+        # semantics.  The validated reserve selector belongs only to the
+        # Default Agent's explicit expanded-recall pipeline.
+        reranked = prioritize_candidates(
+            query,
+            combined_for_priority,
+            max(1, int(top_k)),
+            score_keys=("_rerank_score", "retrieval_score"),
+            prefer_score_key="_rerank_score",
+        )
     for candidate in reranked:
         candidate.pop("_rerank_text", None)
     reranker_applied = reranker_skipped_reason is None and any(
@@ -994,6 +1021,10 @@ def retrieve_dual_layer_candidates(
             else "none"
         ),
         "reranker_scored_count": reranker_scored_count,
+        "gateway_candidate_count": gateway_candidate_count,
+        "reranker_input_count": reranker_input_count,
+        "reranker_output_count": reranker_output_count,
+        "selected_candidate_count": len(reranked),
         "source_embedding_status": source_meta.get("embedding_status"),
         "query_embedding_status": query_embedding_status,
         "query_embedding_trace": dict(query_embedding_trace or {}),

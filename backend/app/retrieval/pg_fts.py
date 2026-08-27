@@ -19,6 +19,13 @@ from app.services.document_ingest_contract import (
     LEXICAL_ANALYZER_VERSION,
     analyze_search_text,
 )
+from app.retrieval.query_priority_terms import (
+    select_lexical_anchor_facets,
+    select_lexical_dimension_facets,
+    select_lexical_entity_facets,
+    select_lexical_query_facets,
+    select_lexical_query_terms,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -173,8 +180,12 @@ def _tokenize_query(query: str) -> list[str]:
     return lexical_terms(query, limit=24)
 
 
-def _build_tsquery(query: str) -> str:
-    terms = _tokenize_query(query)
+def _build_tsquery(query: str, *, prioritize: bool = False) -> str:
+    terms = (
+        select_lexical_query_terms(query, limit=24)
+        if prioritize
+        else _tokenize_query(query)
+    )
     if not terms:
         return ""
     escaped = [re.sub(r"[^a-z0-9\u4e00-\u9fff]+", "", term) for term in terms]
@@ -357,6 +368,8 @@ def search_retrieval_chunks_fts(
     legacy_doc_ids: Optional[list[str]] = None,
     limit: int = 40,
     require_searchable: bool = False,
+    query_facet_ranking: bool = False,
+    query_facet_doc_ids: Optional[list[str]] = None,
     conn: Any | None = None,
     deadline_monotonic: float | None = None,
 ) -> list[dict[str, Any]]:
@@ -389,17 +402,48 @@ def search_retrieval_chunks_fts(
     if conn is None and not ensure_pg_schema():
         return []
 
-    tsquery = _build_tsquery(query)
+    tsquery = _build_tsquery(query, prioritize=query_facet_ranking)
     lowered = " ".join(str(query or "").split()).lower()
     like_query = f"%{lowered}%" if lowered else "%"
     like_patterns = (
         [
             f"%{term}%"
-            for term in _tokenize_query(query)
+            for term in (
+                select_lexical_query_terms(query, limit=24)
+                if query_facet_ranking
+                else _tokenize_query(query)
+            )
             if len(term) >= 2
         ][:24]
         if source_scope in {"document_source", "kb"}
         else []
+    )
+    facet_patterns = [
+        f"%{facet}%"
+        for facet in select_lexical_query_facets(query)
+        if facet
+    ] if query_facet_ranking else []
+    anchor_patterns = [
+        f"%{facet}%"
+        for facet in select_lexical_anchor_facets(query)
+        if facet
+    ] if query_facet_ranking else []
+    entity_patterns = [
+        f"%{facet}%"
+        for facet in select_lexical_entity_facets(query)
+        if facet
+    ] if query_facet_ranking else []
+    dimension_patterns = [
+        f"%{facet}%"
+        for facet in select_lexical_dimension_facets(query)
+        if facet
+    ] if query_facet_ranking else []
+    facet_doc_ids = list(
+        dict.fromkeys(
+            str(item or "").strip()
+            for item in (query_facet_doc_ids or [])
+            if str(item or "").strip()
+        )
     )
 
     where_clauses = ["source_scope = %s"]
@@ -521,6 +565,81 @@ def search_retrieval_chunks_fts(
     table_name = _table_name()
     if tsquery:
         if like_patterns:
+            # Preserve the existing KB/document-source substring fallback for
+            # ordinary callers.  Facet ranking is an opt-in scoring layer; it
+            # must not remove a reader path when the flag is false.
+            content_like_enabled = source_scope in {"document_source", "kb"}
+            content_score_sql = (
+                """GREATEST(
+                ts_rank_cd(chunk_tsv, to_tsquery('simple', %s), 32),
+                CASE WHEN lower(chunk_text) LIKE ANY(%s) THEN 0.08 ELSE 0.0 END,
+                CASE WHEN lower(search_text) LIKE ANY(%s) THEN 0.08 ELSE 0.0 END
+              )"""
+                if content_like_enabled
+                else "ts_rank_cd(chunk_tsv, to_tsquery('simple', %s), 32)"
+            )
+            content_match_sql = (
+                """
+                OR lower(chunk_text) LIKE ANY(%s)
+                OR lower(search_text) LIKE ANY(%s)"""
+                if content_like_enabled
+                else ""
+            )
+            facet_select_sql = (
+                """,
+              (SELECT COUNT(*)
+                 FROM unnest(%s::text[]) AS query_facet(pattern)
+                WHERE lower(COALESCE(search_text, evidence_text, chunk_text, ''))
+                      LIKE query_facet.pattern) AS facet_match_count,
+              (SELECT COALESCE(
+                          SUM(
+                              char_length(trim(both '%%' FROM query_facet.pattern))
+                              * GREATEST(17 - query_facet.priority, 1)
+                          ),
+                          0
+                      )
+                 FROM unnest(%s::text[]) WITH ORDINALITY
+                      AS query_facet(pattern, priority)
+                WHERE lower(COALESCE(search_text, evidence_text, chunk_text, ''))
+                      LIKE query_facet.pattern) AS facet_match_weight,
+              (SELECT COUNT(*)
+                 FROM unnest(%s::text[]) AS query_entity(pattern)
+                WHERE lower(COALESCE(search_text, evidence_text, chunk_text, ''))
+                      LIKE query_entity.pattern) AS entity_match_count,
+              (SELECT COUNT(*)
+                 FROM unnest(%s::text[]) AS query_anchor(pattern)
+                WHERE lower(COALESCE(search_text, evidence_text, chunk_text, ''))
+                      LIKE query_anchor.pattern) AS anchor_match_count,
+              (SELECT COUNT(*)
+                 FROM unnest(%s::text[]) AS query_dimension(pattern)
+                WHERE lower(COALESCE(search_text, evidence_text, chunk_text, ''))
+                      LIKE query_dimension.pattern) AS dimension_match_count,
+              doc_id = ANY(%s) AS scoped_named_title_match"""
+                if query_facet_ranking
+                else ""
+            )
+            facet_rank_sql = (
+                "(entity_match_count > 0) DESC, (anchor_match_count > 0) DESC, "
+                "dimension_match_count DESC, "
+                "anchor_match_count DESC, facet_match_weight DESC, "
+                "facet_match_count DESC,"
+                if query_facet_ranking
+                else ""
+            )
+            facet_bonus_sql = (
+                """
+                + CASE WHEN entity_match_count > 0 THEN 1.0 ELSE 0.0 END
+                + CASE WHEN anchor_match_count > 0 THEN 1.0 ELSE 0.0 END
+                + LEAST(dimension_match_count, 8) * 0.2
+                + LEAST(facet_match_weight, 96) * 0.005"""
+                if query_facet_ranking
+                else ""
+            )
+            strong_title_sql = (
+                "(strong_title_match OR scoped_named_title_match)"
+                if query_facet_ranking
+                else "strong_title_match"
+            )
             sql = f"""
             WITH scored AS (
             SELECT
@@ -530,11 +649,7 @@ def search_retrieval_chunks_fts(
               structure_annotation_id, source_unit_id, semantic_parent_id, child_order_in_parent,
               window_index, window_count, section_path_json, structure_source_kind,
               source_ref_json, retrieval_tier, lifecycle_identity, lifecycle_hash, updated_at,
-              GREATEST(
-                ts_rank_cd(chunk_tsv, to_tsquery('simple', %s), 32),
-                CASE WHEN lower(chunk_text) LIKE ANY(%s) THEN 0.08 ELSE 0.0 END,
-                CASE WHEN lower(search_text) LIKE ANY(%s) THEN 0.08 ELSE 0.0 END
-              ) AS content_score,
+              {content_score_sql} AS content_score,
               lower(doc_title) LIKE ANY(%s) AS title_matches,
               length(
                 regexp_replace(lower(COALESCE(doc_title, '')), '[.](pdf|docx?|md|txt)$', '', 'i')
@@ -543,19 +658,19 @@ def search_retrieval_chunks_fts(
                 regexp_replace(lower(COALESCE(doc_title, '')), '[.](pdf|docx?|md|txt)$', '', 'i')
                 IN %s
               ) > 0 AS strong_title_match
+              {facet_select_sql}
             FROM {table_name}
             WHERE ({where_sql})
               AND (
                 chunk_tsv @@ to_tsquery('simple', %s)
-                OR lower(chunk_text) LIKE ANY(%s)
-                OR lower(search_text) LIKE ANY(%s)
+                {content_match_sql}
                 OR lower(doc_title) LIKE ANY(%s)
               )
             ), ranked AS (
               SELECT scored.*,
                      ROW_NUMBER() OVER (
                        PARTITION BY doc_id
-                       ORDER BY content_score DESC, updated_at DESC, chunk_id ASC
+                       ORDER BY {facet_rank_sql} content_score DESC, updated_at DESC, chunk_id ASC
                      ) AS title_fallback_rank
               FROM scored
             )
@@ -566,9 +681,9 @@ def search_retrieval_chunks_fts(
               structure_annotation_id, source_unit_id, semantic_parent_id, child_order_in_parent,
               window_index, window_count, section_path_json, structure_source_kind,
               source_ref_json, retrieval_tier, lifecycle_identity, lifecycle_hash, updated_at,
-              content_score
+              content_score{facet_bonus_sql}
                 + CASE
-                    WHEN strong_title_match AND title_fallback_rank <= 2 THEN 1.0
+                    WHEN {strong_title_sql} AND title_fallback_rank <= 2 THEN 1.0
                     WHEN title_matches AND title_fallback_rank <= 2 THEN 0.02
                     ELSE 0.0
                   END AS lexical_score
@@ -580,14 +695,32 @@ def search_retrieval_chunks_fts(
             """
             params_with_query = [
                 tsquery,
-                like_patterns,
-                like_patterns,
+                *(
+                    [like_patterns, like_patterns]
+                    if content_like_enabled
+                    else []
+                ),
                 like_patterns,
                 lowered,
+                *(
+                    [
+                        facet_patterns,
+                        facet_patterns,
+                        entity_patterns,
+                        anchor_patterns,
+                        dimension_patterns,
+                        facet_doc_ids,
+                    ]
+                    if query_facet_ranking
+                    else []
+                ),
                 *params,
                 tsquery,
-                like_patterns,
-                like_patterns,
+                *(
+                    [like_patterns, like_patterns]
+                    if content_like_enabled
+                    else []
+                ),
                 like_patterns,
                 int(limit),
             ]

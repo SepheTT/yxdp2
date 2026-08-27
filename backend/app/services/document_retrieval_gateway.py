@@ -14,6 +14,7 @@ import json
 import math
 import re
 import time
+import unicodedata
 from typing import Any, Iterator, Literal
 
 import psycopg
@@ -36,7 +37,12 @@ from app.services.library_access_service import (
 from app.services.document_ingest_contract import unicode_tokenizer_v1
 from app.services.document_ir_repository_service import DocumentIrRepositoryError, load_document_ir_view
 from app.services.document_structure_contract import graph_qa_eligible
-from app.retrieval.query_priority_terms import prioritize_candidates
+from app.retrieval.query_priority_terms import (
+    prioritize_candidates,
+    select_lexical_dimension_facets,
+    select_lexical_entity_facets,
+    select_lexical_query_facets,
+)
 
 
 RETRIEVAL_CONTRACT_VERSION = "document_retrieval_gateway/v3"
@@ -44,6 +50,7 @@ RETRIEVAL_RECEIPT_VERSION = "document_retrieval_receipt/v1"
 UNSUPPORTED_SEARCH_UNIT_TIER = "semantic_search_unit"
 UNSUPPORTED_SEARCH_UNIT_LIMITATION = "unsupported_semantic_search_unit_ignored"
 MAX_CANDIDATE_BUDGET = 36
+MAX_PROVIDER_RECALL_BUDGET = 90
 MAX_CONTEXT_TOKEN_BUDGET = 3200
 DEFAULT_RETRIEVAL_DEADLINE_SECONDS = 3.5
 MAX_RETRIEVAL_DEADLINE_SECONDS = 8.0
@@ -88,6 +95,18 @@ _CLAUSE_PREFIX_PATTERN = re.compile(
 _CLAUSE_LEADING_DEEP_PATTERN = re.compile(
     r"^\s*(\d+(?:\.\d+){2,})\s*(?=[\u3400-\u9fff])",
     re.IGNORECASE,
+)
+_TITLE_EXTENSION_RE = re.compile(r"\.(?:pdf|docx?|md|txt)$", re.IGNORECASE)
+_TITLE_COPY_SUFFIX_RE = re.compile(
+    r"(?:[\s_\-‐‑‒–—―]*)?(?:副本|加水印|copy)$",
+    re.IGNORECASE,
+)
+_TITLE_NUMBER_SUFFIX_RE = re.compile(r"(?:[\s_\-‐‑‒–—―]*)?\(\d+\)$")
+_TITLE_SEPARATOR_RE = re.compile(r"[\s_\-‐‑‒–—―]+")
+_NUMERIC_RANGE_RE = re.compile(
+    r"(?P<lower_op>[>≥]?)\s*(?P<lower>\d+(?:\.\d+)?)\s*"
+    r"(?:~|～|至|[-–—])\s*"
+    r"(?P<upper_op>[<≤]?)\s*(?P<upper>\d+(?:\.\d+)?)"
 )
 
 
@@ -1725,6 +1744,8 @@ def _degraded_deadline_bundle(
     effective_deadline: float,
     stage: str,
     provider_meta: dict[str, Any],
+    provider_recall_budget: int,
+    provider_candidate_count: int,
     candidate_budget: int,
     context_token_budget: int,
     explicit_clause_references: tuple[str, ...],
@@ -1737,6 +1758,8 @@ def _degraded_deadline_bundle(
     trace = {
         "retrieval_contract_version": RETRIEVAL_CONTRACT_VERSION,
         "authorization_scope_hash": scope.authorization_scope_hash,
+        "provider_recall_budget": provider_recall_budget,
+        "provider_candidate_count": provider_candidate_count,
         "candidate_budget": candidate_budget,
         "context_token_budget": context_token_budget,
         "candidate_count": len(candidates),
@@ -1774,11 +1797,279 @@ def _degraded_deadline_bundle(
     )
 
 
-def _rank_validated_candidates(
+def _candidate_score_order(candidate: dict[str, Any]) -> tuple[int, float, str]:
+    reranker_scored = "_rerank_score" in candidate
+    raw_score = (
+        candidate.get("_rerank_score")
+        if reranker_scored
+        else candidate.get("retrieval_score")
+    )
+    return (
+        0 if reranker_scored else 1,
+        -float(raw_score or 0.0),
+        str(candidate.get("child_id") or candidate.get("chunk_id") or ""),
+    )
+
+
+def _normalize_source_title(value: Any) -> str:
+    normalized = unicodedata.normalize("NFKC", str(value or "")).casefold().strip()
+    normalized = normalized.strip("《》<>\"'“”‘’")
+    while normalized:
+        previous = normalized
+        normalized = _TITLE_EXTENSION_RE.sub("", normalized).strip()
+        normalized = _TITLE_NUMBER_SUFFIX_RE.sub("", normalized).strip()
+        normalized = _TITLE_COPY_SUFFIX_RE.sub("", normalized).strip()
+        normalized = normalized.rstrip(" _-‐‑‒–—―")
+        if normalized == previous:
+            break
+    return _TITLE_SEPARATOR_RE.sub("", normalized)
+
+
+def _named_source_doc_ids(
+    query: str,
+    scope: ResolvedRetrievalScope,
+) -> list[str]:
+    normalized_query = _normalize_source_title(query)
+    return [
+        doc_id
+        for doc_id in scope.doc_ids
+        if (
+            len(_normalize_source_title(scope.authoritative_doc_title(doc_id))) >= 4
+            and _normalize_source_title(scope.authoritative_doc_title(doc_id))
+            in normalized_query
+        )
+    ]
+
+
+def _candidate_query_signal(
+    query_facets: tuple[str, ...],
+    candidate: dict[str, Any],
+) -> tuple[int, int, int]:
+    raw_text = str(candidate.get("evidence_text") or candidate.get("text") or "")
+    core_text = re.split(r"表注\s*[:：]", raw_text, maxsplit=1)[0]
+    text = unicodedata.normalize("NFKC", core_text).casefold()
+
+    def matches(facet: str) -> bool:
+        if not facet.isdigit():
+            return facet in text
+        if re.search(rf"(?<![\d.]){re.escape(facet)}(?![\d.])", text):
+            return True
+        value = float(facet)
+        for match in _NUMERIC_RANGE_RE.finditer(text):
+            lower = float(match.group("lower"))
+            upper = float(match.group("upper"))
+            lower_ok = value > lower if match.group("lower_op") == ">" else value >= lower
+            upper_ok = value < upper if match.group("upper_op") == "<" else value <= upper
+            if lower_ok and upper_ok:
+                return True
+        return False
+
+    matched = [
+        (index, len(facet))
+        for index, facet in enumerate(query_facets, start=1)
+        if facet and matches(facet)
+    ]
+    return (
+        sum(length * max(17 - index, 1) for index, length in matched),
+        sum(length for _index, length in matched),
+        len(matched),
+    )
+
+
+def _structural_group_identity(candidate: dict[str, Any]) -> tuple[str, ...] | None:
+    structural_ref = candidate.get("structural_ref")
+    if not isinstance(structural_ref, dict) or not structural_ref:
+        return None
+    unit_kind = str(structural_ref.get("unit_kind") or "").strip()
+    structure_id = str(
+        structural_ref.get("table_id") or structural_ref.get("figure_id") or ""
+    ).strip()
+    if not unit_kind or not structure_id:
+        return None
+    return (str(candidate.get("doc_id") or ""), unit_kind, structure_id)
+
+
+def _select_validated_candidates(
     query: str,
     candidates: list[dict[str, Any]],
     limit: int,
 ) -> list[dict[str, Any]]:
+    """Converge only validated direct evidence to the v3 receipt budget."""
+
+    maximum = max(0, int(limit))
+    if maximum <= 0:
+        return []
+    ordered = sorted(
+        candidates,
+        key=lambda item: (
+            0 if item.get("exact_clause_anchor") else 1,
+            *_candidate_score_order(item),
+        ),
+    )
+    anchors = [item for item in ordered if item.get("exact_clause_anchor")]
+    regular = [item for item in ordered if not item.get("exact_clause_anchor")]
+    query_facets = tuple(select_lexical_query_facets(query))
+    dimension_facets = tuple(select_lexical_dimension_facets(query))
+    entity_facets = tuple(select_lexical_entity_facets(query))
+    selected: list[dict[str, Any]] = []
+    selected_ids: set[str] = set()
+
+    def add(candidate: dict[str, Any]) -> None:
+        child_id = str(candidate.get("child_id") or candidate.get("chunk_id") or "")
+        if not child_id or child_id in selected_ids or len(selected) >= maximum:
+            return
+        selected_ids.add(child_id)
+        selected.append(candidate)
+
+    for candidate in anchors:
+        add(candidate)
+
+    normalized_query = _normalize_source_title(query)
+    named_groups: dict[str, list[dict[str, Any]]] = {}
+    for candidate in regular:
+        normalized_title = _normalize_source_title(candidate.get("doc_title"))
+        if (
+            len(normalized_title) >= 4
+            and normalized_title in normalized_query
+        ):
+            named_groups.setdefault(normalized_title, []).append(candidate)
+
+    named_reserves: list[dict[str, Any]] = []
+    for normalized_title, grouped in named_groups.items():
+        best_by_doc: dict[str, dict[str, Any]] = {}
+        for candidate in grouped:
+            doc_id = str(candidate.get("doc_id") or "")
+            current = best_by_doc.get(doc_id)
+            if current is None or (
+                tuple(-value for value in _candidate_query_signal(entity_facets, candidate)),
+                tuple(-value for value in _candidate_query_signal(query_facets, candidate)),
+                *_candidate_score_order(candidate),
+            ) < (
+                tuple(-value for value in _candidate_query_signal(entity_facets, current)),
+                tuple(-value for value in _candidate_query_signal(query_facets, current)),
+                *_candidate_score_order(current),
+            ):
+                best_by_doc[doc_id] = candidate
+        named_reserves.append(
+            min(
+                best_by_doc.values(),
+                key=lambda item: (
+                    *_candidate_score_order(item),
+                    str(item.get("doc_id") or ""),
+                    str(item.get("child_id") or ""),
+                    normalized_title,
+                ),
+            )
+        )
+    for candidate in sorted(named_reserves, key=_candidate_score_order):
+        add(candidate)
+
+    for dimension in dimension_facets:
+        matching = [
+            candidate
+            for candidate in regular
+            if _candidate_query_signal((dimension,), candidate)[0] > 0
+        ]
+        if not matching:
+            continue
+        add(
+            min(
+                matching,
+                key=lambda item: (
+                    *(
+                        -value
+                        for value in _candidate_query_signal(
+                            dimension_facets,
+                            item,
+                        )
+                    ),
+                    *(-value for value in _candidate_query_signal(query_facets, item)),
+                    *_candidate_score_order(item),
+                ),
+            )
+        )
+
+    structural_by_group: dict[tuple[str, ...], dict[str, Any]] = {}
+    for candidate in regular:
+        identity = _structural_group_identity(candidate)
+        signal = _candidate_query_signal(query_facets, candidate)
+        if identity is None or signal[0] <= 0:
+            continue
+        current = structural_by_group.get(identity)
+        if current is None or (
+            tuple(-value for value in signal),
+            *_candidate_score_order(candidate),
+        ) < (
+            tuple(-value for value in _candidate_query_signal(query_facets, current)),
+            *_candidate_score_order(current),
+        ):
+            structural_by_group[identity] = candidate
+    structural_reserves = sorted(
+        structural_by_group.values(),
+        key=lambda item: (
+            *(-value for value in _candidate_query_signal(query_facets, item)),
+            *_candidate_score_order(item),
+        ),
+    )
+    for candidate in structural_reserves:
+        add(candidate)
+
+    represented_docs = {
+        str(candidate.get("doc_id") or "") for candidate in selected
+    }
+    diversity_by_doc: dict[str, dict[str, Any]] = {}
+    for candidate in regular:
+        doc_id = str(candidate.get("doc_id") or "")
+        signal = _candidate_query_signal(query_facets, candidate)
+        if not doc_id or doc_id in represented_docs or signal[0] <= 0:
+            continue
+        current = diversity_by_doc.get(doc_id)
+        if current is None or (
+            *(-value for value in signal),
+            *_candidate_score_order(candidate),
+        ) < (
+            *(-value for value in _candidate_query_signal(query_facets, current)),
+            *_candidate_score_order(current),
+        ):
+            diversity_by_doc[doc_id] = candidate
+    diversity_reserves = sorted(
+        diversity_by_doc.values(),
+        key=lambda item: (
+            *(-value for value in _candidate_query_signal(query_facets, item)),
+            *_candidate_score_order(item),
+            str(item.get("doc_id") or ""),
+        ),
+    )
+    for candidate in diversity_reserves:
+        add(candidate)
+
+    for candidate in regular:
+        add(candidate)
+    return selected
+
+
+def rank_validated_candidates(
+    query: str,
+    candidates: list[dict[str, Any]],
+    limit: int,
+) -> list[dict[str, Any]]:
+    return _select_validated_candidates(query, candidates, limit)
+
+
+# Backward-compatible private alias for the existing Gateway call sites and
+# focused unit tests.  The public name is also reused after cross-encoder
+# scoring, where every input has already passed this Gateway's exact-scope
+# validation.
+_rank_validated_candidates = rank_validated_candidates
+
+
+def _baseline_rank_validated_candidates(
+    query: str,
+    candidates: list[dict[str, Any]],
+    limit: int,
+) -> list[dict[str, Any]]:
+    """Preserve the v3 Gateway membership/order contract for ordinary callers."""
+
     ordered = sorted(
         candidates,
         key=lambda item: (
@@ -1801,6 +2092,35 @@ def _rank_validated_candidates(
     ][: int(limit)]
 
 
+def _rank_gateway_candidates(
+    query: str,
+    candidates: list[dict[str, Any]],
+    limit: int,
+    *,
+    expanded_recall: bool,
+) -> list[dict[str, Any]]:
+    if expanded_recall:
+        return rank_validated_candidates(query, candidates, limit)
+    return _baseline_rank_validated_candidates(query, candidates, limit)
+
+
+def _bound_provider_candidates(
+    hits: list[dict[str, Any]],
+    source_hits: list[dict[str, Any]],
+    *,
+    provider_limit: int,
+    candidate_limit: int,
+    expanded_recall: bool,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Bound the opt-in combined provider pool without changing legacy calls."""
+
+    if not expanded_recall:
+        return hits[:provider_limit], source_hits
+    bounded_source = source_hits[: min(candidate_limit, provider_limit)]
+    kb_slots = max(0, provider_limit - len(bounded_source))
+    return hits[:kb_slots], bounded_source
+
+
 def search(
     conn: Any,
     *,
@@ -1808,6 +2128,7 @@ def search(
     authorization_context: AuthorizationContext,
     requested_scope: RequestedScope,
     intent: str = "semantic",
+    provider_recall_budget: int | None = None,
     candidate_budget: int = 36,
     context_token_budget: int = 3200,
     deadline_monotonic: float | None = None,
@@ -1857,6 +2178,14 @@ def search(
         return _empty_bundle(scope=scope, limitation="no_readable_scope", started=started)
 
     candidate_limit = max(1, min(int(candidate_budget), MAX_CANDIDATE_BUDGET))
+    provider_limit = candidate_limit
+    if provider_recall_budget is not None:
+        provider_limit = max(
+            candidate_limit,
+            min(int(provider_recall_budget), MAX_PROVIDER_RECALL_BUDGET),
+        )
+    defer_provider_selection = provider_limit > candidate_limit
+    named_source_doc_ids = _named_source_doc_ids(query, scope)
     context_budget = max(
         0,
         min(int(context_token_budget), MAX_CONTEXT_TOKEN_BUDGET),
@@ -1872,6 +2201,7 @@ def search(
     clause_anchor_hits: list[dict[str, Any]] = []
     clause_references: tuple[str, ...] = ()
     provider_meta: dict[str, Any] = {"provider": "none"}
+    provider_candidate_count = 0
     ignored_unsupported_search_unit_count = 0
 
     try:
@@ -1951,6 +2281,10 @@ def search(
                                 conn=guarded_conn,
                                 deadline_monotonic=effective_deadline,
                                 candidate_postprocessor=prioritize_candidates,
+                                defer_candidate_selection=defer_provider_selection,
+                                deferred_candidate_limit=provider_limit,
+                                query_facet_ranking=defer_provider_selection,
+                                query_facet_doc_ids=named_source_doc_ids,
                                 **hybrid_embedding_kwargs,
                             )
                         )
@@ -1978,6 +2312,10 @@ def search(
                         conn=guarded_conn,
                         deadline_monotonic=effective_deadline,
                         candidate_postprocessor=prioritize_candidates,
+                        defer_candidate_selection=defer_provider_selection,
+                        deferred_candidate_limit=provider_limit,
+                        query_facet_ranking=defer_provider_selection,
+                        query_facet_doc_ids=named_source_doc_ids,
                         **hybrid_embedding_kwargs,
                     )
                     provider_meta = {"provider": "hybrid"}
@@ -2005,6 +2343,14 @@ def search(
                 if query_embedding_trace:
                     provider_meta["query_embedding"] = dict(query_embedding_trace)
     except _RetrievalDeadlineExceeded as exc:
+        hits, source_hits = _bound_provider_candidates(
+            hits,
+            source_hits,
+            provider_limit=provider_limit,
+            candidate_limit=candidate_limit,
+            expanded_recall=defer_provider_selection,
+        )
+        provider_candidate_count = len(hits) + len(source_hits)
         hits, ignored_unsupported_search_unit_count = (
             _partition_unsupported_search_unit_hits(hits)
         )
@@ -2013,7 +2359,12 @@ def search(
                 *_validated_candidates([*clause_anchor_hits, *hits], scope),
                 *_validated_document_source_candidates(source_hits, scope),
             ]
-            candidates = _rank_validated_candidates(query, candidates, candidate_limit)
+            candidates = _rank_gateway_candidates(
+                query,
+                candidates,
+                candidate_limit,
+                expanded_recall=defer_provider_selection,
+            )
             _drop_unhydrated_structural_candidates(candidates)
             if candidates:
                 return _degraded_deadline_bundle(
@@ -2023,6 +2374,8 @@ def search(
                     effective_deadline=effective_deadline,
                     stage=exc.stage,
                     provider_meta=provider_meta,
+                    provider_recall_budget=provider_limit,
+                    provider_candidate_count=provider_candidate_count,
                     candidate_budget=candidate_limit,
                     context_token_budget=context_budget,
                     explicit_clause_references=clause_references,
@@ -2041,6 +2394,14 @@ def search(
             ),
         )
 
+    hits, source_hits = _bound_provider_candidates(
+        hits,
+        source_hits,
+        provider_limit=provider_limit,
+        candidate_limit=candidate_limit,
+        expanded_recall=defer_provider_selection,
+    )
+    provider_candidate_count = len(hits) + len(source_hits)
     hits, ignored_unsupported_search_unit_count = (
         _partition_unsupported_search_unit_hits(hits)
     )
@@ -2050,7 +2411,12 @@ def search(
         *_validated_candidates([*clause_anchor_hits, *hits], scope),
         *_validated_document_source_candidates(source_hits, scope),
     ]
-    candidates = _rank_validated_candidates(query, candidates, candidate_limit)
+    candidates = _rank_gateway_candidates(
+        query,
+        candidates,
+        candidate_limit,
+        expanded_recall=defer_provider_selection,
+    )
     try:
         with deadline_budget.in_stage("structure_hydration"):
             _hydrate_structural_refs(guarded_conn, candidates)
@@ -2076,6 +2442,8 @@ def search(
                 effective_deadline=effective_deadline,
                 stage=exc.stage,
                 provider_meta=provider_meta,
+                provider_recall_budget=provider_limit,
+                provider_candidate_count=provider_candidate_count,
                 candidate_budget=candidate_limit,
                 context_token_budget=context_budget,
                 explicit_clause_references=clause_references,
@@ -2123,6 +2491,8 @@ def search(
         "retrieval_contract_version": RETRIEVAL_CONTRACT_VERSION,
         "authorization_scope_hash": scope.authorization_scope_hash,
         "intent": normalized_intent,
+        "provider_recall_budget": provider_limit,
+        "provider_candidate_count": provider_candidate_count,
         "candidate_budget": candidate_limit,
         "context_token_budget": context_budget,
         "candidate_count": len(candidates),
