@@ -447,6 +447,45 @@ def validate_structural_receipt(receipt: dict[str, Any]) -> dict[str, Any]:
         raise StructuralReceiptError("structural_receipt_contract_mismatch")
     if str(receipt.get("contract_version") or "") != STRUCTURAL_RECEIPT_VERSION:
         raise StructuralReceiptError("structural_receipt_contract_mismatch")
+    dict_fields = (
+        "exact_document_scope",
+        "anchor_identity",
+        "predicate",
+        "unit_hashes",
+    )
+    list_fields = (
+        "expected_unit_ids",
+        "returned_unit_ids",
+        "empty_observed_unit_ids",
+        "unknown_unparsed_unit_ids",
+        "unknown_unit_ids",
+        "partial_unit_ids",
+        "missing_unit_ids",
+        "expected",
+        "returned",
+        "empty_observed",
+        "unknown_unparsed",
+        "partial",
+        "missing",
+        "traversal_ledger",
+    )
+    for field_name in dict_fields:
+        if not isinstance(receipt.get(field_name), dict):
+            raise StructuralReceiptError(
+                f"structural_receipt_field_type_invalid:{field_name}"
+            )
+    for field_name in list_fields:
+        if not isinstance(receipt.get(field_name), list):
+            raise StructuralReceiptError(
+                f"structural_receipt_field_type_invalid:{field_name}"
+            )
+    if any(
+        not isinstance(item, dict)
+        for item in receipt["traversal_ledger"]
+    ):
+        raise StructuralReceiptError(
+            "structural_receipt_field_type_invalid:traversal_ledger"
+        )
     expected_hash = str(receipt.get("receipt_hash") or "")
     payload = {key: value for key, value in receipt.items() if key != "receipt_hash"}
     if not expected_hash or expected_hash != _canonical_hash(payload):

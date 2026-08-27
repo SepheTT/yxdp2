@@ -963,6 +963,51 @@ def _project_public_structural_non_direct(
     return public
 
 
+def _structural_public_payload_too_large() -> dict[str, Any]:
+    message = "结构化答案超过公共响应大小限制，无法安全发布。"
+    return {
+        "contract_version": "document_structure_answer/v1",
+        "answer_status": "structural_public_payload_too_large",
+        "answerability": "none",
+        "answer_text": message,
+        "answer_markdown": message,
+        "evidence_tier": "none",
+        "clarifying_question": "",
+        "missing_information": "structural_public_payload_too_large",
+        "absence_proven": False,
+        "answer_interpretation": "structural_public_payload_rejected",
+        "limitations": ["structural_public_payload_too_large"],
+        "safe_actions": ["narrow_question"],
+        "knowledge_citations": [],
+        "raw_block_matches": [],
+    }
+
+
+def _finalize_public_structural_answer(
+    answer: dict[str, Any],
+    *,
+    routing_updates: dict[str, Any],
+) -> dict[str, Any]:
+    """Attach the final trace, then enforce the structural public byte bound."""
+
+    finalized = _attach_routing_trace(dict(answer), **routing_updates)
+    if _v2_answer_byte_size(finalized) <= V2_ANSWER_MAX_BYTES:
+        return finalized
+
+    without_sources = dict(finalized)
+    without_sources["raw_block_matches"] = []
+    without_sources["knowledge_citations"] = []
+    if _v2_answer_byte_size(without_sources) <= V2_ANSWER_MAX_BYTES:
+        return without_sources
+
+    without_trace = dict(without_sources)
+    without_trace.pop("routing_trace", None)
+    if _v2_answer_byte_size(without_trace) <= V2_ANSWER_MAX_BYTES:
+        return without_trace
+
+    return _structural_public_payload_too_large()
+
+
 def _structural_qa_mode() -> str:
     mode = str(getattr(get_settings(), "document_rag_structural_qa_mode", "off") or "off").strip().lower()
     return mode if mode in {"off", "shadow", "active"} else "off"
@@ -2324,21 +2369,25 @@ def build_document_grounded_answer(
                 structural_disposition = proposed_disposition
                 structural_reason = proposed_reason
                 if structural_disposition == "terminal" and validated_structural_answer is not None:
-                    return _attach_routing_trace(
+                    return _finalize_public_structural_answer(
                         _project_public_structural_answer(
                             validated_answer=validated_structural_answer,
                             document_contexts=[context],
                         ),
-                        structural_disposition=structural_disposition,
-                        structural_reason=structural_reason,
-                        visual_attempted=bool(structural_path.startswith("flow_")),
-                        visual_adopted=False,
-                        visual_reason=(
-                            "flow_visual_unavailable"
-                            if structural_path.startswith("flow_")
-                            else None
-                        ),
-                        final_route="structural",
+                        routing_updates={
+                            "structural_disposition": structural_disposition,
+                            "structural_reason": structural_reason,
+                            "visual_attempted": bool(
+                                structural_path.startswith("flow_")
+                            ),
+                            "visual_adopted": False,
+                            "visual_reason": (
+                                "flow_visual_unavailable"
+                                if structural_path.startswith("flow_")
+                                else None
+                            ),
+                            "final_route": "structural",
+                        },
                     )
                 # A direct proposal that fails the explicit binding guard is
                 # discarded wholesale. It cannot later become a partial answer
@@ -2719,7 +2768,7 @@ def build_multi_document_grounded_answer(
             and _multi_structural_winner_has_exact_owner(winners[0])
         ):
             winner = dict(winners[0]["answer"])
-            return _attach_routing_trace(
+            return _finalize_public_structural_answer(
                 _project_public_structural_answer(
                     validated_answer=winner,
                     document_contexts=[
@@ -2728,9 +2777,14 @@ def build_multi_document_grounded_answer(
                         if isinstance(document, dict)
                     ],
                 ),
-                structural_disposition="terminal",
-                structural_reason=str(winners[0].get("reason") or "multi_document_unique_structural_owner"),
-                final_route="structural",
+                routing_updates={
+                    "structural_disposition": "terminal",
+                    "structural_reason": str(
+                        winners[0].get("reason")
+                        or "multi_document_unique_structural_owner"
+                    ),
+                    "final_route": "structural",
+                },
             )
         elif winners:
             structural_disposition = "rejected"

@@ -10,6 +10,7 @@ from unittest.mock import patch
 from app.services.document_grounded_chat_service import (
     V2_ANSWER_MAX_BYTES,
     _attach_structural_shadow_audit,
+    _finalize_public_structural_answer,
     _project_public_structural_answer,
     _structural_source_identity_hash,
     _validate_structural_answer_for_admission,
@@ -1002,6 +1003,199 @@ class StructuralQaModeTests(unittest.TestCase):
         self.assertEqual(overflow_input["answer_text"], overflow["answer_text"])
         self.assertEqual("direct", overflow["answerability"])
         self.assertLessEqual(_v2_answer_byte_size(overflow), V2_ANSWER_MAX_BYTES)
+
+    def test_single_active_finalizer_enforces_trace_inclusive_boundary(self) -> None:
+        question = "请读取表格中对象甲行的维度乙列单元格。"
+        public_context = {
+            "source_document_id": "doc-1",
+            "parse_run_id": "parse-1",
+            "document_id": "public-doc-1",
+            "source_file_id": "public-file-1",
+        }
+
+        pre_trace_exact = _table_lookup("对象甲", "维度乙")
+        pre_trace_exact["answer_text"] = ""
+        admission = self._admit(question, pre_trace_exact)
+        validated = copy.deepcopy(admission["answer"])
+        projected = _project_public_structural_answer(
+            validated_answer=validated,
+            document_contexts=[public_context],
+        )
+        padding = V2_ANSWER_MAX_BYTES - _v2_answer_byte_size(projected)
+        self.assertGreater(padding, 0)
+        pre_trace_exact["answer_text"] = "x" * padding
+        admission = self._admit(question, pre_trace_exact)
+        projected = _project_public_structural_answer(
+            validated_answer=admission["answer"],
+            document_contexts=[public_context],
+        )
+        self.assertEqual(V2_ANSWER_MAX_BYTES, _v2_answer_byte_size(projected))
+
+        bounded, _ = self._build(
+            mode="active",
+            question=question,
+            proposed=pre_trace_exact,
+        )
+        self.assertLessEqual(_v2_answer_byte_size(bounded), V2_ANSWER_MAX_BYTES)
+        self.assertEqual("direct", bounded["answerability"])
+        self.assertEqual("answered", bounded["answer_status"])
+        self.assertEqual(pre_trace_exact["answer_text"], bounded["answer_text"])
+        self.assertEqual([], bounded["raw_block_matches"])
+        self.assertEqual([], bounded["knowledge_citations"])
+        self.assertNotEqual("evidence_validation_failed", bounded["answer_status"])
+
+        final_exact = _table_lookup("对象甲", "维度乙")
+        final_exact["answer_text"] = ""
+        baseline, _ = self._build(
+            mode="active",
+            question=question,
+            proposed=final_exact,
+        )
+        final_exact["answer_text"] = "x" * (
+            V2_ANSWER_MAX_BYTES - _v2_answer_byte_size(baseline)
+        )
+        exact, _ = self._build(
+            mode="active",
+            question=question,
+            proposed=final_exact,
+        )
+        self.assertEqual(V2_ANSWER_MAX_BYTES, _v2_answer_byte_size(exact))
+        self.assertEqual(1, len(exact["raw_block_matches"]))
+        self.assertIn("routing_trace", exact)
+
+        source_overflow = copy.deepcopy(final_exact)
+        source_overflow["answer_text"] += "x"
+        source_dropped, _ = self._build(
+            mode="active",
+            question=question,
+            proposed=source_overflow,
+        )
+        self.assertLessEqual(
+            _v2_answer_byte_size(source_dropped),
+            V2_ANSWER_MAX_BYTES,
+        )
+        self.assertEqual(source_overflow["answer_text"], source_dropped["answer_text"])
+        self.assertEqual([], source_dropped["raw_block_matches"])
+        self.assertEqual([], source_dropped["knowledge_citations"])
+        self.assertIn("routing_trace", source_dropped)
+        self.assertEqual("direct", source_dropped["answerability"])
+        self.assertEqual("answered", source_dropped["answer_status"])
+
+    def test_structural_finalizer_drops_trace_then_fails_closed_for_body_overflow(self) -> None:
+        admission = self._admit(
+            "请读取表格中对象甲行的维度乙列单元格。",
+            _table_lookup("对象甲", "维度乙"),
+        )
+        projected = _project_public_structural_answer(
+            validated_answer=admission["answer"],
+            document_contexts=[
+                {
+                    "source_document_id": "doc-1",
+                    "parse_run_id": "parse-1",
+                    "document_id": "public-doc-1",
+                    "source_file_id": "public-file-1",
+                }
+            ],
+        )
+        original_text = projected["answer_text"]
+        trace_dropped = _finalize_public_structural_answer(
+            projected,
+            routing_updates={"final_route": "x" * V2_ANSWER_MAX_BYTES},
+        )
+        self.assertEqual(original_text, trace_dropped["answer_text"])
+        self.assertEqual("direct", trace_dropped["answerability"])
+        self.assertEqual("answered", trace_dropped["answer_status"])
+        self.assertEqual([], trace_dropped["raw_block_matches"])
+        self.assertEqual([], trace_dropped["knowledge_citations"])
+        self.assertNotIn("routing_trace", trace_dropped)
+        self.assertLessEqual(
+            _v2_answer_byte_size(trace_dropped),
+            V2_ANSWER_MAX_BYTES,
+        )
+
+        oversized_body = copy.deepcopy(projected)
+        oversized_body["answer_text"] = "x" * (V2_ANSWER_MAX_BYTES + 1)
+        rejected = _finalize_public_structural_answer(
+            oversized_body,
+            routing_updates={"final_route": "structural"},
+        )
+        self.assertEqual(
+            "structural_public_payload_too_large",
+            rejected["answer_status"],
+        )
+        self.assertEqual("none", rejected["answerability"])
+        self.assertEqual([], rejected["raw_block_matches"])
+        self.assertNotIn("routing_trace", rejected)
+        self.assertLessEqual(_v2_answer_byte_size(rejected), V2_ANSWER_MAX_BYTES)
+
+    def test_multi_active_finalizer_enforces_trace_inclusive_boundary(self) -> None:
+        question = "请读取表格中对象甲行的维度乙列单元格。"
+        public_context = {
+            "source_document_id": "doc-1",
+            "parse_run_id": "parse-1",
+            "document_id": "public-doc-1",
+            "source_file_id": "public-file-1",
+        }
+        pre_trace_exact = _table_lookup("对象甲", "维度乙")
+        pre_trace_exact["answer_text"] = ""
+        admission = self._admit(question, pre_trace_exact)
+        projected = _project_public_structural_answer(
+            validated_answer=admission["answer"],
+            document_contexts=[public_context],
+        )
+        pre_trace_exact["answer_text"] = "x" * (
+            V2_ANSWER_MAX_BYTES - _v2_answer_byte_size(projected)
+        )
+        bounded, resolver, rag = self._build_multi(
+            mode="active",
+            question=question,
+            proposals={"doc-1": pre_trace_exact, "doc-2": None},
+        )
+        self.assertEqual(2, resolver.call_count)
+        rag.assert_not_called()
+        self.assertLessEqual(_v2_answer_byte_size(bounded), V2_ANSWER_MAX_BYTES)
+        self.assertEqual("direct", bounded["answerability"])
+        self.assertEqual("answered", bounded["answer_status"])
+        self.assertEqual(pre_trace_exact["answer_text"], bounded["answer_text"])
+        self.assertEqual([], bounded["raw_block_matches"])
+        self.assertEqual([], bounded["knowledge_citations"])
+
+        final_exact = _table_lookup("对象甲", "维度乙")
+        final_exact["answer_text"] = ""
+        baseline, _, _ = self._build_multi(
+            mode="active",
+            question=question,
+            proposals={"doc-1": final_exact, "doc-2": None},
+        )
+        final_exact["answer_text"] = "x" * (
+            V2_ANSWER_MAX_BYTES - _v2_answer_byte_size(baseline)
+        )
+        exact, _, _ = self._build_multi(
+            mode="active",
+            question=question,
+            proposals={"doc-1": final_exact, "doc-2": None},
+        )
+        self.assertEqual(V2_ANSWER_MAX_BYTES, _v2_answer_byte_size(exact))
+        self.assertEqual(1, len(exact["raw_block_matches"]))
+        self.assertIn("routing_trace", exact)
+
+        source_overflow = copy.deepcopy(final_exact)
+        source_overflow["answer_text"] += "x"
+        source_dropped, _, _ = self._build_multi(
+            mode="active",
+            question=question,
+            proposals={"doc-1": source_overflow, "doc-2": None},
+        )
+        self.assertLessEqual(
+            _v2_answer_byte_size(source_dropped),
+            V2_ANSWER_MAX_BYTES,
+        )
+        self.assertEqual(source_overflow["answer_text"], source_dropped["answer_text"])
+        self.assertEqual([], source_dropped["raw_block_matches"])
+        self.assertEqual([], source_dropped["knowledge_citations"])
+        self.assertIn("routing_trace", source_dropped)
+        self.assertEqual("direct", source_dropped["answerability"])
+        self.assertEqual("answered", source_dropped["answer_status"])
 
     def test_wrong_but_valid_outgoing_edge_and_ambiguous_anchor_fail_closed(self) -> None:
         proposed = _flow_chain(

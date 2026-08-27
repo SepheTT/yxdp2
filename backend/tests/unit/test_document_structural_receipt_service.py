@@ -6,6 +6,7 @@ import unittest
 
 from app.services.document_structural_receipt_service import (
     StructuralReceiptError,
+    _canonical_hash,
     issue_structural_lookup_receipt,
     issue_structural_receipt,
     multi_document_exhaustive_limitation,
@@ -13,6 +14,10 @@ from app.services.document_structural_receipt_service import (
     structural_result,
     validate_structural_receipt,
     validate_structural_result,
+)
+from app.services.document_structural_qa_guard import (
+    StructuralAnswerGuardError,
+    assert_structural_completeness_language,
 )
 
 
@@ -41,6 +46,13 @@ def _record(unit_id: str, text: str = "原文") -> dict[str, object]:
         "matched_excerpt": text,
         "evidence_text_hash": _hash(text),
     }
+
+
+def _rehash_receipt(receipt: dict[str, object]) -> dict[str, object]:
+    receipt["receipt_hash"] = _canonical_hash(
+        {key: value for key, value in receipt.items() if key != "receipt_hash"}
+    )
+    return receipt
 
 
 class DocumentStructuralReceiptServiceTests(unittest.TestCase):
@@ -291,6 +303,77 @@ class DocumentStructuralReceiptServiceTests(unittest.TestCase):
             "structural_receipt_contract_mismatch",
             str(captured.exception),
         )
+
+    def test_receipt_validator_rejects_invalid_nested_field_types(self):
+        valid = issue_structural_lookup_receipt(
+            kind="section",
+            exact_document_scope=SCOPE,
+            anchor_identity={},
+            returned_unit_ids=[],
+            unit_hashes={},
+        )
+        malformed = (
+            ("anchor_identity", 1),
+            ("predicate", []),
+            ("unit_hashes", "x"),
+            ("traversal_ledger", {}),
+            ("traversal_ledger", [1]),
+            ("returned_unit_ids", {}),
+            ("exact_document_scope", []),
+            ("unknown_unit_ids", {}),
+        )
+        for field_name, invalid_value in malformed:
+            with self.subTest(field_name=field_name, invalid_value=invalid_value):
+                receipt = copy.deepcopy(valid)
+                receipt[field_name] = invalid_value
+                _rehash_receipt(receipt)
+                with self.assertRaisesRegex(
+                    StructuralReceiptError,
+                    f"^structural_receipt_field_type_invalid:{field_name}$",
+                ):
+                    validate_structural_receipt(receipt)
+                with self.assertRaisesRegex(
+                    StructuralReceiptError,
+                    "^structural_result_receipt_mismatch$",
+                ):
+                    structural_result(receipt=receipt, records=[])
+
+    def test_completeness_guard_maps_invalid_receipt_field_types(self):
+        valid = issue_structural_lookup_receipt(
+            kind="section",
+            exact_document_scope=SCOPE,
+            anchor_identity={},
+            returned_unit_ids=[],
+            unit_hashes={},
+        )
+        malformed = (
+            ("anchor_identity", 1),
+            ("predicate", []),
+            ("unit_hashes", "x"),
+            ("traversal_ledger", {}),
+            ("traversal_ledger", [1]),
+            ("returned_unit_ids", {}),
+            ("exact_document_scope", []),
+            ("unknown_unit_ids", {}),
+        )
+        for field_name, invalid_value in malformed:
+            with self.subTest(field_name=field_name, invalid_value=invalid_value):
+                receipt = copy.deepcopy(valid)
+                receipt[field_name] = invalid_value
+                _rehash_receipt(receipt)
+                result = {
+                    "contract_version": "document_structural_result/v1",
+                    "complete": True,
+                    "receipt": receipt,
+                }
+                with self.assertRaisesRegex(
+                    StructuralAnswerGuardError,
+                    "^structural_completeness_receipt_invalid$",
+                ):
+                    assert_structural_completeness_language(
+                        "全部结果如下",
+                        result,
+                    )
 
     def test_full_result_validator_rejects_coverage_duplicate_unknown_and_receipt_drift(self):
         records = [_record(f"c{index}", f"原文{index}") for index in (1, 2, 3)]
