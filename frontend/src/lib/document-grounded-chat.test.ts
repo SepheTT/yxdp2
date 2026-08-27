@@ -68,6 +68,18 @@ test("contract validation failure is never copied as document not found", () => 
   assert.equal(text.includes("未检索到足够依据"), false);
 });
 
+test("evidence review copies a review instruction instead of a conclusion", () => {
+  const text = documentAnswerCopyText({
+    answer_status: "evidence_review_required",
+    answerability: "none",
+    answer_text: "",
+    knowledge_citations: [],
+    raw_block_matches: [],
+  });
+  assert.ok(text.includes("相关文献原文"));
+  assert.ok(text.includes("核对相关节选"));
+});
+
 test("source-only document sessions keep the document answer rendering path", () => {
   assert.equal(documentInteractionModeForContextType("document_source_qa"), "single_document_source");
   assert.equal(documentInteractionModeForContextType("distilled_document_validation"), "single_document_validation");
@@ -114,6 +126,7 @@ test("every modern V2 status survives the persisted-message type guard", () => {
     "needs_clarification",
     "evidence_conflict",
     "possible_distillation_gap",
+    "evidence_review_required",
     "not_found_in_document",
     "not_found_in_selected_documents",
     "evidence_validation_failed",

@@ -178,6 +178,17 @@ class DocumentRelatedEvidenceServiceTests(unittest.TestCase):
         self.assertNotIn("storage_path", serialized)
         self.assertNotIn("internal-provider", serialized)
         self.assertNotIn("must-not-leak", serialized)
+
+    def test_evidence_review_status_reuses_same_preview_contract(self) -> None:
+        preview, audit = _build(
+            [_candidate()],
+            answer_status="evidence_review_required",
+        )
+
+        self.assertEqual(preview["status"], "available")
+        self.assertEqual(audit["status"], "available")
+        self.assertEqual(len(preview["items"]), 1)
+        serialized = repr(preview)
         self.assertNotIn("父上下文", serialized)
 
     def test_nested_values_cannot_escape_through_whitelisted_scalar_fields(self) -> None:
@@ -233,6 +244,7 @@ class DocumentRelatedEvidenceServiceTests(unittest.TestCase):
                 "graph",
                 "flowchart",
                 "visual",
+                "semantic_search_unit",
             )
         ]
         candidates.extend([

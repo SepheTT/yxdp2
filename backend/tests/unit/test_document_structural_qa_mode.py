@@ -395,11 +395,16 @@ def _prose_none() -> dict[str, object]:
     }
 
 
-def _settings(*, preview: bool = False) -> SimpleNamespace:
+def _settings(
+    *,
+    preview: bool = False,
+    prose_response_mode: str = "legacy",
+) -> SimpleNamespace:
     return SimpleNamespace(
         document_rag_related_evidence_preview_enabled=preview,
         document_rag_related_evidence_preview_max_items=3,
         document_rag_related_evidence_preview_max_chars=600,
+        document_rag_prose_response_mode=prose_response_mode,
     )
 
 
@@ -562,6 +567,7 @@ class StructuralQaModeTests(unittest.TestCase):
         rag_result: dict[str, object] | None = None,
         rag_side_effect: object | None = None,
         preview: bool = False,
+        prose_response_mode: str = "legacy",
     ) -> tuple[dict[str, object], object]:
         runtime_proposed = copy.deepcopy(proposed)
         active = runtime_proposed.pop("_test_active", None)
@@ -572,7 +578,10 @@ class StructuralQaModeTests(unittest.TestCase):
             return_value=mode,
         ), patch(
             "app.services.document_grounded_chat_service.get_settings",
-            return_value=_settings(preview=preview),
+            return_value=_settings(
+                preview=preview,
+                prose_response_mode=prose_response_mode,
+            ),
         ), patch(
             "app.services.document_grounded_chat_service.is_flow_visual_question",
             return_value=False,
@@ -734,6 +743,39 @@ class StructuralQaModeTests(unittest.TestCase):
         self.assertEqual([], answer.get("raw_block_matches"))
         self.assertNotIn("table-unit", repr(answer))
 
+    def test_active_d2_stays_non_direct_in_evidence_only_mode(self) -> None:
+        evidence_result = {
+            **_prose_none(),
+            "decision_status": "ok",
+            "answer_status": "evidence_review_required",
+            "answer_interpretation": "related_evidence_only",
+            "limitations": [
+                "generative_answer_disabled",
+                "evidence_requires_user_review",
+            ],
+            "safe_actions": ["review_related_evidence"],
+            "routing_trace": {
+                "prose_response_mode": "evidence_only",
+                "answerability_model_attempted": False,
+                "answerability_call_count": 0,
+                "structured_retry_count": 0,
+            },
+        }
+        answer, resolver = self._build(
+            mode="active",
+            question="儿童出现发热后应该使用哪种抗流感病毒药物和剂量？",
+            proposed=_table_lookup("发热", "流感"),
+            rag_result=evidence_result,
+            prose_response_mode="evidence_only",
+        )
+
+        resolver.assert_called_once()
+        self.assertEqual(answer["answer_status"], "evidence_review_required")
+        self.assertEqual(answer["answerability"], "none")
+        self.assertEqual(answer["knowledge_citations"], [])
+        self.assertEqual(answer["raw_block_matches"], [])
+        self.assertNotIn("table-unit", repr(answer))
+
     def test_two_explicit_table_scalars_remain_terminal_in_active(self) -> None:
         cases = [
             ("请读取表格中对象甲行的维度乙列单元格。", "对象甲", "维度乙"),
@@ -748,6 +790,24 @@ class StructuralQaModeTests(unittest.TestCase):
                         self._admit(question, _table_lookup(row, column))["reason"],
                     ),
                 )
+
+    def test_active_structural_direct_precedes_evidence_only_prose_mode(self) -> None:
+        proposed = _table_lookup("对象甲", "维度乙")
+        answer, resolver = self._build(
+            mode="active",
+            question="请读取表格中对象甲行的维度乙列单元格。",
+            proposed=proposed,
+            prose_response_mode="evidence_only",
+            rag_side_effect=AssertionError(
+                "active structural direct must not enter prose retrieval"
+            ),
+        )
+
+        resolver.assert_called_once()
+        self.assertEqual(answer["answer_status"], proposed["answer_status"])
+        self.assertEqual(answer["answerability"], "direct")
+        self.assertEqual(answer["answer_text"], proposed["answer_text"])
+        self.assertNotEqual(answer["answer_status"], "evidence_review_required")
 
     def test_explicit_table_exhaustive_requires_closed_predicate_scope(self) -> None:
         answer = _table_exhaustive()

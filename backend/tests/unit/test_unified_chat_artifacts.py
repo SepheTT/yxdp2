@@ -327,6 +327,7 @@ class TestCoreToUiMessagesInjection(unittest.TestCase):
             "needs_clarification",
             "evidence_conflict",
             "possible_distillation_gap",
+            "evidence_review_required",
             "not_found_in_document",
             "not_found_in_selected_documents",
             "evidence_validation_failed",
