@@ -584,6 +584,19 @@ _ROUTING_TRACE_FIELDS = (
     "visual_reason",
     "final_route",
 )
+_EVIDENCE_REVIEW_ROUTING_TRACE_FIELDS = (
+    "prose_response_mode",
+    "answerability_model_attempted",
+    "answerability_call_count",
+    "structured_retry_count",
+    "preview_status",
+    "retrieval_elapsed_ms",
+    "total_elapsed_ms",
+)
+EVIDENCE_REVIEW_MESSAGE = (
+    "已检索到与问题相关的文献内容，但当前未生成结论性回答。"
+    "请结合原文核对，或进一步缩小问题范围。"
+)
 
 
 def _structural_predicate_disposition(
@@ -1260,6 +1273,24 @@ def _attach_routing_trace(answer: dict[str, Any], **updates: Any) -> dict[str, A
         dict.fromkeys(str(value) for value in reasons or [] if str(value or ""))
     )[:8]
     trace = {key: defaults[key] for key in _ROUTING_TRACE_FIELDS}
+    evidence_values: dict[str, Any] = {}
+    if isinstance(existing, dict):
+        evidence_values.update(
+            {
+                key: existing[key]
+                for key in _EVIDENCE_REVIEW_ROUTING_TRACE_FIELDS
+                if key in existing
+            }
+        )
+    evidence_values.update(
+        {
+            key: value
+            for key, value in updates.items()
+            if key in _EVIDENCE_REVIEW_ROUTING_TRACE_FIELDS
+        }
+    )
+    if evidence_values.get("prose_response_mode") == "evidence_only":
+        trace.update(evidence_values)
     if len(json.dumps(trace, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) > ROUTING_TRACE_MAX_BYTES:
         trace["support_reason_codes"] = ["routing_trace_truncated"]
         trace["structural_reason"] = None
@@ -1958,6 +1989,126 @@ def _attach_related_evidence_preview_to_public_answer(
     return tentative_answer
 
 
+def _project_evidence_review_preview(answer: dict[str, Any]) -> dict[str, Any]:
+    """Keep validated Preview text while removing lifecycle-only identities."""
+
+    related = answer.get("related_evidence")
+    if not isinstance(related, dict):
+        return answer
+    items: list[dict[str, Any]] = []
+    for raw_item in related.get("items") or []:
+        if not isinstance(raw_item, dict):
+            continue
+        raw_identity = (
+            raw_item.get("source_identity")
+            if isinstance(raw_item.get("source_identity"), dict)
+            else {}
+        )
+        source_identity = {
+            key: raw_identity.get(key)
+            for key in ("doc_id", "file_id", "page_no")
+            if raw_identity.get(key) not in (None, "")
+        }
+        item = {
+            "candidate_id": raw_item.get("candidate_id"),
+            "exact_excerpt": raw_item.get("exact_excerpt"),
+            "excerpt_truncated": bool(raw_item.get("excerpt_truncated")),
+            "doc_id": raw_item.get("doc_id"),
+            "doc_title": raw_item.get("doc_title"),
+            "page_no": raw_item.get("page_no"),
+            "source_type": "prose",
+            "source_identity": source_identity,
+            "evidence_text_hash": raw_item.get("evidence_text_hash"),
+        }
+        items.append(item)
+    projected = dict(answer)
+    projected["related_evidence"] = {
+        "status": related.get("status") if items else "none",
+        "message": EVIDENCE_REVIEW_MESSAGE,
+        "items": items,
+    }
+    return projected
+
+
+def _drop_related_evidence_overlay(answer: dict[str, Any]) -> dict[str, Any]:
+    without_preview = dict(answer)
+    without_preview.pop("related_evidence", None)
+    retrieval_meta = (
+        dict(without_preview.get("retrieval_meta") or {})
+        if isinstance(without_preview.get("retrieval_meta"), dict)
+        else None
+    )
+    if retrieval_meta is not None:
+        retrieval_meta.pop("related_evidence_preview", None)
+        without_preview["retrieval_meta"] = retrieval_meta
+    return without_preview
+
+
+def _finalize_evidence_review_answer(
+    answer: dict[str, Any],
+    *,
+    routing_updates: dict[str, Any],
+) -> dict[str, Any]:
+    """Attach the final evidence-review trace and enforce the 128 KiB bound."""
+
+    projected = _project_evidence_review_preview(dict(answer))
+    preview = projected.get("related_evidence")
+    preview_status = (
+        str(preview.get("status") or "none")
+        if isinstance(preview, dict)
+        else "none"
+    )
+    finalized = _attach_routing_trace(
+        projected,
+        **routing_updates,
+        prose_response_mode="evidence_only",
+        answerability_model_attempted=False,
+        answerability_call_count=0,
+        structured_retry_count=0,
+        preview_status=preview_status,
+    )
+    if _v2_answer_byte_size(finalized) <= V2_ANSWER_MAX_BYTES:
+        return finalized
+
+    without_trace = dict(finalized)
+    without_trace.pop("routing_trace", None)
+    if _v2_answer_byte_size(without_trace) <= V2_ANSWER_MAX_BYTES:
+        return without_trace
+
+    without_preview = _drop_related_evidence_overlay(without_trace)
+    if _v2_answer_byte_size(without_preview) <= V2_ANSWER_MAX_BYTES:
+        return without_preview
+
+    # The formal evidence-review state is intentionally tiny. If an upstream
+    # diagnostic overlay is unexpectedly unbounded, publish the same state
+    # without optional retrieval diagnostics rather than changing its meaning.
+    minimal = {
+        key: without_preview[key]
+        for key in (
+            "contract_version",
+            "decision_status",
+            "answer_status",
+            "answerability",
+            "answer_text",
+            "answer_markdown",
+            "answer_origin",
+            "evidence_tier",
+            "clarifying_question",
+            "missing_information",
+            "absence_proven",
+            "answer_interpretation",
+            "limitations",
+            "safe_actions",
+            "retrieval_mode",
+            "reranker_applied",
+        )
+        if key in without_preview
+    }
+    minimal["knowledge_citations"] = []
+    minimal["raw_block_matches"] = []
+    return minimal
+
+
 def _attach_answerability_runtime_telemetry_to_public_answer(
     answer: dict[str, Any],
     *,
@@ -2083,6 +2234,9 @@ def _format_legacy_dual_layer_answer(
     clarification = str(result.get("clarifying_question") or "").strip()
     missing = str(result.get("missing_information") or "").strip()
     decision_status = str(result.get("decision_status") or "").strip()
+    requested_answer_status = str(
+        result.get("answer_status") or "not_found_in_document"
+    )
     evidence_validation_failed = decision_status in {
         "schema_invalid",
         "model_error",
@@ -2090,7 +2244,13 @@ def _format_legacy_dual_layer_answer(
         "contract_invalid",
     }
     multi_document = selected_document_count is not None
-    if decision_status == "model_error":
+    evidence_review_required = bool(
+        requested_answer_status == "evidence_review_required"
+        and not evidence_validation_failed
+    )
+    if evidence_review_required:
+        answer_markdown = ""
+    elif decision_status == "model_error":
         answer_markdown = (
             "文档回答模型当前不可用，系统未能判断检索候选是否足以回答问题。"
             "这不代表文档没有相关依据，请稍后重试。"
@@ -2116,7 +2276,7 @@ def _format_legacy_dual_layer_answer(
     else:
         target = "当前所选文档" if multi_document else "当前文档"
         answer_markdown = f"{target}未检索到足够依据。这不代表文档一定没有相关内容；可以换一种问法，或明确具体药物和人群。"
-    answer_status = str(result.get("answer_status") or "not_found_in_document")
+    answer_status = requested_answer_status
     if decision_status == "model_error":
         answer_status = "generation_error"
     elif decision_status == "retrieval_error":
@@ -2132,9 +2292,25 @@ def _format_legacy_dual_layer_answer(
         "knowledge_citations": citations,
         "raw_block_matches": raw_matches,
         "absence_proven": False,
-        "answer_interpretation": "selected_evidence_only",
-        "limitations": ["document_scope_only"],
-        "safe_actions": ["clarify_question", "report_possible_omission"],
+        "answer_interpretation": (
+            "related_evidence_only"
+            if evidence_review_required
+            else "selected_evidence_only"
+        ),
+        "limitations": (
+            ["generative_answer_disabled", "evidence_requires_user_review"]
+            if evidence_review_required
+            else ["document_scope_only"]
+        ),
+        "safe_actions": (
+            [
+                "review_related_evidence",
+                "open_source_document",
+                "refine_question",
+            ]
+            if evidence_review_required
+            else ["clarify_question", "report_possible_omission"]
+        ),
     }
 
 
@@ -2466,7 +2642,10 @@ def build_document_grounded_answer(
         else str(result.get("answer_status") or "")
         not in {"generation_error", "retrieval_error"}
     )
-    if rag_answerability == "none" and rag_decision_ok:
+    evidence_review_required = (
+        str(result.get("answer_status") or "") == "evidence_review_required"
+    )
+    if rag_answerability == "none" and rag_decision_ok and not evidence_review_required:
         require_direct_access()
         visual_answer = resolve_visual_page_question(
             conn,
@@ -2488,6 +2667,45 @@ def build_document_grounded_answer(
     formatted = fail_closed_if_prose_used_structure(
         _format_dual_layer_answer(result, document_contexts=[context])
     )
+    if evidence_review_required:
+        public_answer = _attach_related_evidence_preview_to_public_answer(
+            formatted,
+            final_route="prose_rag",
+            runtime_context=related_evidence_context,
+        )
+        if structural_mode == "shadow":
+            public_answer = _attach_structural_shadow_audit(
+                public_answer,
+                proposed=structural_answer,
+                disposition=shadow_disposition,
+                reason=structural_reason,
+                validation_status=structural_validation_status,
+                source_identity_hashes=(
+                    _structural_source_identity_hashes(validated_structural_answer)
+                    if structural_validation_status == "valid"
+                    else []
+                ),
+            )
+        result_trace = (
+            result.get("routing_trace")
+            if isinstance(result.get("routing_trace"), dict)
+            else {}
+        )
+        return _finalize_evidence_review_answer(
+            public_answer,
+            routing_updates={
+                "structural_disposition": structural_disposition,
+                "structural_reason": structural_reason,
+                "visual_attempted": False,
+                "visual_adopted": False,
+                "visual_reason": None,
+                "final_route": "prose_rag",
+                "retrieval_elapsed_ms": result_trace.get(
+                    "retrieval_elapsed_ms", 0
+                ),
+                "total_elapsed_ms": result_trace.get("total_elapsed_ms", 0),
+            },
+        )
     public_answer = _attach_routing_trace(
         formatted,
         structural_disposition=structural_disposition,
@@ -2839,6 +3057,37 @@ def build_multi_document_grounded_answer(
             ],
         )
     )
+    evidence_review_required = (
+        str(result.get("answer_status") or "") == "evidence_review_required"
+    )
+    if evidence_review_required:
+        public_answer = _attach_related_evidence_preview_to_public_answer(
+            public_answer,
+            final_route="prose_rag",
+            runtime_context=related_evidence_context,
+        )
+        if structural_mode == "shadow":
+            public_answer = _attach_multi_structural_shadow_audit(
+                public_answer,
+                entries=structural_entries,
+            )
+        result_trace = (
+            result.get("routing_trace")
+            if isinstance(result.get("routing_trace"), dict)
+            else {}
+        )
+        return _finalize_evidence_review_answer(
+            public_answer,
+            routing_updates={
+                "structural_disposition": structural_disposition,
+                "structural_reason": structural_reason,
+                "final_route": "prose_rag",
+                "retrieval_elapsed_ms": result_trace.get(
+                    "retrieval_elapsed_ms", 0
+                ),
+                "total_elapsed_ms": result_trace.get("total_elapsed_ms", 0),
+            },
+        )
     public_answer = _attach_routing_trace(
         public_answer,
         structural_disposition=structural_disposition,
