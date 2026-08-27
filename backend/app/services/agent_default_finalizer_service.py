@@ -24,6 +24,12 @@ from app.services.knowledge_source_projection_service import HostReceiptRegistry
 from app.services.tool_runtime.kb_citation_audit import audit_kb_citations, project_audited_kb_citations
 
 
+KB_CITATION_PROJECTION_UNRESOLVED_NOTICE = (
+    "⚠️ 本轮检索结果无法将部分可见引用唯一绑定到实际返回的证据，"
+    "系统未将其认定为已用来源；以下内容需人工核实。"
+)
+
+
 class AgentAssistantFinalizationError(ValueError):
     def __init__(self, code: str, *, status_code: int = 422) -> None:
         super().__init__(code)
@@ -188,6 +194,27 @@ def _host_registry(rows: list[dict[str, Any]], run_id: str) -> tuple[HostReceipt
             if isinstance(event, dict):
                 events.append(dict(event))
     return registry, events
+
+
+def _warn_unresolved_kb_citation_projection(
+    text: str,
+    grounding: Any,
+) -> str:
+    """Expose fail-closed receipt ambiguity instead of silently showing a citation.
+
+    Visible title/page audit and receipt adoption are separate gates. A citation
+    may name a title/page returned this run yet still map to multiple durable
+    documents. The host must not pick one, but the user must also not see that
+    citation as if it had become adopted evidence.
+    """
+
+    trace = getattr(grounding, "trace", None)
+    rejected = trace.get("rejected_citations") if isinstance(trace, dict) else None
+    if not isinstance(rejected, list) or not rejected:
+        return text
+    if KB_CITATION_PROJECTION_UNRESOLVED_NOTICE in text:
+        return text
+    return f"{KB_CITATION_PROJECTION_UNRESOLVED_NOTICE}\n\n{text.lstrip()}"
 
 
 def _collect_token_ids(value: Any) -> set[str]:
@@ -399,6 +426,10 @@ def finalize_default_agent_assistant(
         grounding = project_audited_kb_citations(audit, registry, kb_events)
         if grounding is not None:
             artifact_projection["knowledge_grounding"] = grounding.knowledge_grounding
+            final_text = _warn_unresolved_kb_citation_projection(
+                final_text,
+                grounding,
+            )
         finalization_kind = "generic_citation_audit"
     row = fetch_one(
         conn,

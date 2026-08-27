@@ -14,7 +14,10 @@ from psycopg.rows import dict_row
 
 from app.services.agent_capability_grant_service import issue_grant
 from app.services.agent_completion_service import AgentCompletionError, verify_completion
-from app.services.agent_default_finalizer_service import finalize_default_agent_assistant
+from app.services.agent_default_finalizer_service import (
+    KB_CITATION_PROJECTION_UNRESOLVED_NOTICE,
+    finalize_default_agent_assistant,
+)
 from app.services.agent_default_finalizer_service import AgentAssistantFinalizationError
 from app.services.agent_default_tool_executor_service import (
     _kb_search_invocation_ordinal,
@@ -54,6 +57,12 @@ from app.services.agent_runtime_chat_adapter import (
 )
 from app.services.agent_runtime_chat_activity_service import project_pi_chat_activity
 from app.services.agent_runtime_node_client import AgentRuntimeNodeError
+from app.services.knowledge_source_projection_service import (
+    RUNTIME_OWNER_TOOL_RUNTIME,
+    SCOPE_SYSTEM_KB,
+    USAGE_CITATION,
+    HostReceiptRegistry,
+)
 
 
 PG_DSN = os.getenv("PG_DSN", "postgresql://postgres:postgres@127.0.0.1:5432/pharmacy_review")
@@ -914,6 +923,85 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
         )
         self.assertEqual(replay["completion_receipt_id"], receipt["completion_receipt_id"])
         self.assertTrue(replay["qualified"])
+
+    def test_generic_finalizer_warns_when_visible_citation_has_ambiguous_receipts(self) -> None:
+        self._start_host()
+        self._insert_model_audit()
+        registry = HostReceiptRegistry(
+            request_id="ambiguous-fixture",
+            scope=SCOPE_SYSTEM_KB,
+            run_id="runtime-run-1",
+        )
+        receipts = []
+        for ordinal in (1, 2):
+            receipts.append(
+                registry.mint(
+                    document_id=f"doc-{ordinal}",
+                    document_name="同名共识.pdf",
+                    usage=USAGE_CITATION,
+                    runtime_owner=RUNTIME_OWNER_TOOL_RUNTIME,
+                    chunk_id=f"chunk-{ordinal}",
+                    page_no=9,
+                    exact_evidence_scope={
+                        "retrieval_tier": "canonical",
+                        "doc_id": f"doc-{ordinal}",
+                        "active_parse_run_id": f"parse-{ordinal}",
+                        "active_projection_id": f"projection-{ordinal}",
+                    },
+                    origin_run_id="runtime-run-1",
+                ).to_public()
+            )
+        self._insert_tool_receipt(
+            invocation_id="00000000-0000-0000-0000-000000000102",
+            receipt_id="ambiguous-tool-receipt",
+            tool_name="search_skill_kb",
+            result={
+                "_host_finalizer": {
+                    "source_receipts": receipts,
+                    "kb_search_audit": [
+                        {
+                            "status": "success",
+                            "results": [
+                                {"doc_title": "同名共识.pdf", "page_no": 9},
+                                {"doc_title": "同名共识.pdf", "page_no": 9},
+                            ],
+                        }
+                    ],
+                }
+            },
+        )
+        candidate = "结论来自本轮检索。依据：《同名共识.pdf》第 9 页。"
+        request = {
+            "schema_version": "agent-runtime.v1",
+            "request_id": "finalize-ambiguous",
+            "request_hash": "",
+            "attempt_id": "attempt-1",
+            "candidate_text": candidate,
+            "candidate_text_hash": hashlib.sha256(candidate.encode("utf-8")).hexdigest(),
+            "tool_receipt_refs": ["ambiguous-tool-receipt"],
+            "model_receipt_refs": ["audit-1"],
+        }
+        request["request_hash"] = canonical_domain_hash(
+            "assistant_finalization_request_hash",
+            request,
+        )
+
+        finalization = finalize_default_agent_assistant(
+            self.conn,
+            run_id="runtime-run-1",
+            body=request,
+            now=self.now,
+            allow_default_agent=True,
+        )
+
+        self.assertIn(
+            KB_CITATION_PROJECTION_UNRESOLVED_NOTICE,
+            finalization["final_text"],
+        )
+        self.assertEqual(
+            finalization["artifact_projection_json"]["knowledge_grounding"],
+            {"status": "not_used", "scope": "system_kb", "sources": []},
+        )
 
     def test_default_completion_rejects_a_length_truncated_committed_message(self) -> None:
         self._start_host()
