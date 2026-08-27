@@ -9,12 +9,36 @@ from typing import Any, Iterable
 
 import jieba
 
+from app.services.document_ingest_contract import analyze_search_text
+
 
 _RESOURCES_PKG = "app.retrieval.linearrag.resources"
 _MAX_PRIORITY_TERMS = 16
 _MAX_TERM_CHARS = 64
 _MAX_CANDIDATE_SCAN_CHARS = 2_000
 _MAX_MATCHED_DRUG_GROUPS = 8
+
+_QUERY_UNIT_TERMS = frozenset({
+    "kg",
+    "mg",
+    "g",
+    "ml",
+    "l",
+    "mcg",
+    "ug",
+    "μg",
+    "岁",
+    "月龄",
+    "个月",
+    "天",
+    "日",
+    "周",
+    "次",
+    "年版",
+    "版本",
+})
+_ASCII_QUERY_TERM_RE = re.compile(r"[a-z][a-z0-9]*", re.IGNORECASE)
+_CJK_QUERY_TERM_RE = re.compile(r"^[\u3400-\u9fff]+$")
 
 _DOSAGE_FORM_SUFFIXES = tuple(
     sorted(
@@ -67,6 +91,31 @@ QUERY_INTENT_TERMS = (
     "疗程",
     "次数",
     "年龄",
+)
+
+_QUERY_DIMENSION_TERMS = tuple(
+    sorted(
+        {
+            *QUERY_INTENT_TERMS,
+            "初步诊断阈值",
+            "诊断阈值",
+            "阈值",
+            "剂型",
+            "规格",
+            "作用机制",
+            "证据不确定性",
+            "不确定性",
+            "最终建议",
+            "共识建议",
+            "相互作用",
+            "事实完整性",
+            "特殊人群",
+            "每日次数",
+            "页码",
+            "来源",
+        },
+        key=lambda value: (-len(value), value),
+    )
 )
 
 DOSAGE_INTENT_RE = re.compile(
@@ -202,6 +251,276 @@ def _drug_query_index() -> tuple[tuple[str, tuple[str, ...]], ...]:
         (term, tuple(sorted(values, key=lambda item: (-len(item), item))))
         for term, values in sorted(expansions.items(), key=lambda item: (-len(item[0]), item[0]))
     )
+
+
+def _literal_query_drug_terms(normalized_query: str) -> list[str]:
+    """Return recognized drug surfaces that are literally present in the query."""
+
+    matches = {
+        term
+        for term, _expansions in _drug_query_index()
+        if term and term in normalized_query
+    }
+    return sorted(
+        matches,
+        key=lambda term: (normalized_query.find(term), -len(term), term),
+    )[:_MAX_MATCHED_DRUG_GROUPS]
+
+
+def _index_terms_for_literals(values: Iterable[str]) -> list[str]:
+    """Project literal priority spans onto terms emitted by the frozen analyzer."""
+
+    output: list[str] = []
+    for value in values:
+        output.extend(
+            term
+            for term in analyze_search_text(value).split()
+            if _ASCII_QUERY_TERM_RE.fullmatch(term)
+            or (len(term) == 2 and _CJK_QUERY_TERM_RE.fullmatch(term))
+        )
+    return output
+
+
+def _non_overlapping_cjk_facets(value: str) -> list[str]:
+    normalized = unicodedata.normalize("NFKC", str(value or "")).casefold()
+    if len(normalized) <= 2 or not _CJK_QUERY_TERM_RE.fullmatch(normalized):
+        return [normalized] if normalized else []
+    facets = [normalized[index : index + 2] for index in range(0, len(normalized) - 1, 2)]
+    if len(normalized) % 2:
+        facets.append(normalized[-2:])
+    return list(dict.fromkeys(facets))
+
+
+def select_lexical_entity_facets(
+    query: str,
+    *,
+    limit: int = 16,
+) -> list[str]:
+    """Return literal drug and non-unit abbreviation query entities."""
+
+    maximum = max(0, int(limit))
+    if maximum <= 0:
+        return []
+    normalized_query = unicodedata.normalize("NFKC", str(query or "")).casefold()
+    analyzed = [term for term in analyze_search_text(query).split() if term]
+    output: list[str] = []
+
+    def append(values: Iterable[str]) -> None:
+        for raw in values:
+            value = unicodedata.normalize("NFKC", str(raw or "")).casefold().strip()
+            if not value or value in output or value not in normalized_query:
+                continue
+            output.append(value)
+            if len(output) >= maximum:
+                return
+
+    append(_literal_query_drug_terms(normalized_query))
+    append(
+        term
+        for term in analyzed
+        if (
+            len(term) >= 2
+            and _ASCII_QUERY_TERM_RE.fullmatch(term)
+            and term not in _QUERY_UNIT_TERMS
+            and not any(char.isdigit() for char in term)
+        )
+    )
+    return output[:maximum]
+
+
+def select_lexical_anchor_facets(
+    query: str,
+    *,
+    limit: int = 16,
+) -> list[str]:
+    """Return literal entity, abbreviation, and numeric/unit query anchors."""
+
+    maximum = max(0, int(limit))
+    if maximum <= 0:
+        return []
+    normalized_query = unicodedata.normalize("NFKC", str(query or "")).casefold()
+    analyzed = [term for term in analyze_search_text(query).split() if term]
+    output = select_lexical_entity_facets(normalized_query, limit=maximum)
+
+    def append(values: Iterable[str]) -> None:
+        for raw in values:
+            value = unicodedata.normalize("NFKC", str(raw or "")).casefold().strip()
+            if not value or value in output or value not in normalized_query:
+                continue
+            output.append(value)
+            if len(output) >= maximum:
+                return
+
+    if len(output) >= maximum:
+        return output
+    append(
+        term
+        for term in analyzed
+        if (
+            any(char.isdigit() for char in term)
+            or (len(term) >= 2 and term in _QUERY_UNIT_TERMS)
+        )
+    )
+    return output[:maximum]
+
+
+def select_lexical_dimension_facets(
+    query: str,
+    *,
+    limit: int = 16,
+) -> list[str]:
+    """Return compact literal answer-dimension facets from the user query."""
+
+    maximum = max(0, int(limit))
+    if maximum <= 0:
+        return []
+    normalized_query = unicodedata.normalize("NFKC", str(query or "")).casefold()
+    matched_dimensions: list[str] = []
+    for dimension in _QUERY_DIMENSION_TERMS:
+        if dimension not in normalized_query:
+            continue
+        if any(dimension in broader for broader in matched_dimensions):
+            continue
+        matched_dimensions.append(dimension)
+
+    output: list[str] = []
+    for dimension in matched_dimensions:
+        for facet in _non_overlapping_cjk_facets(dimension):
+            if facet in output:
+                continue
+            output.append(facet)
+            if len(output) >= maximum:
+                return output
+    return output
+
+
+def select_lexical_query_facets(
+    query: str,
+    *,
+    limit: int = 16,
+) -> list[str]:
+    """Select literal high-value facets for one bounded lexical ranking pass.
+
+    Facets are scoring hints only. They are copied from the query, never alias-
+    expanded, and do not alter scope or evidence identity.
+    """
+
+    maximum = max(0, int(limit))
+    if maximum <= 0:
+        return []
+    normalized_query = unicodedata.normalize("NFKC", str(query or "")).casefold()
+    output = select_lexical_anchor_facets(normalized_query, limit=maximum)
+
+    def append(values: Iterable[str]) -> None:
+        for raw in values:
+            value = unicodedata.normalize("NFKC", str(raw or "")).casefold().strip()
+            if not value or value in output or value not in normalized_query:
+                continue
+            output.append(value)
+            if len(output) >= maximum:
+                return
+
+    append(select_lexical_dimension_facets(normalized_query, limit=maximum))
+    return output[:maximum]
+
+
+def _evenly_sample(values: list[str], limit: int) -> list[str]:
+    if limit <= 0 or not values:
+        return []
+    if len(values) <= limit:
+        return list(values)
+    if limit == 1:
+        return [values[len(values) // 2]]
+    indices = [
+        round(index * (len(values) - 1) / (limit - 1))
+        for index in range(limit)
+    ]
+    return [values[index] for index in dict.fromkeys(indices)]
+
+
+def select_lexical_query_terms(query: str, *, limit: int = 24) -> list[str]:
+    """Select bounded query terms without changing the v1 index analyzer.
+
+    Hard literals and user-authored dimensions are retained before the bounded
+    CJK fallback. Drug names are included only when the exact recognized surface
+    occurs in the query; aliases and new entities are never inferred here.
+    """
+
+    maximum = max(0, int(limit))
+    if maximum <= 0:
+        return []
+    normalized_query = unicodedata.normalize("NFKC", str(query or "")).casefold()
+    analyzed = [term for term in analyze_search_text(query).split() if term]
+    if not analyzed:
+        return []
+
+    output: list[str] = []
+    seen: set[str] = set()
+
+    def append(values: Iterable[str]) -> None:
+        for raw in values:
+            value = unicodedata.normalize("NFKC", str(raw or "")).casefold().strip()
+            if not value or value in seen:
+                continue
+            seen.add(value)
+            output.append(value)
+            if len(output) >= maximum:
+                return
+
+    numeric_and_units = [
+        term
+        for term in analyzed
+        if any(char.isdigit() for char in term) or term in _QUERY_UNIT_TERMS
+    ]
+    append(numeric_and_units)
+    if len(output) >= maximum:
+        return output
+
+    abbreviations = [
+        term
+        for term in analyzed
+        if len(term) >= 2 and _ASCII_QUERY_TERM_RE.fullmatch(term)
+    ]
+    append(abbreviations)
+    if len(output) >= maximum:
+        return output
+
+    append(
+        _index_terms_for_literals(_literal_query_drug_terms(normalized_query))
+    )
+    if len(output) >= maximum:
+        return output
+
+    append(
+        _index_terms_for_literals(
+            term
+            for term in _QUERY_DIMENSION_TERMS
+            if term in normalized_query
+        )
+    )
+    if len(output) >= maximum:
+        return output
+
+    bigrams = list(
+        dict.fromkeys(
+            term
+            for term in analyzed
+            if len(term) == 2 and _CJK_QUERY_TERM_RE.fullmatch(term)
+        )
+    )
+    append(_evenly_sample(bigrams, maximum - len(output)))
+    if len(output) >= maximum:
+        return output
+
+    unigrams = list(
+        dict.fromkeys(
+            term
+            for term in analyzed
+            if len(term) == 1 and _CJK_QUERY_TERM_RE.fullmatch(term)
+        )
+    )
+    append(_evenly_sample(unigrams, maximum - len(output)))
+    return output
 
 
 def query_priority_profile(query: str) -> QueryPriorityProfile:
@@ -342,4 +661,9 @@ __all__ = [
     "dosage_evidence_sufficient",
     "prioritize_candidates",
     "query_priority_profile",
+    "select_lexical_anchor_facets",
+    "select_lexical_dimension_facets",
+    "select_lexical_entity_facets",
+    "select_lexical_query_facets",
+    "select_lexical_query_terms",
 ]

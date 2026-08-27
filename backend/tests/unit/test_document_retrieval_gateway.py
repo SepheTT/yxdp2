@@ -682,6 +682,457 @@ class GatewayScopeTests(unittest.TestCase):
         self.assertEqual(candidates[0]["retrieval_tier"], "seed")
         self.assertEqual(candidates[0]["evidence_text"], "种子证据")
 
+    def test_named_source_reserve_uses_authoritative_normalized_titles_without_merging_docs(
+        self,
+    ) -> None:
+        from app.services import document_retrieval_gateway as gateway
+
+        candidates = [
+            {
+                "child_id": "guide-row",
+                "chunk_id": "guide-row",
+                "doc_id": "guide-doc",
+                "doc_title": "儿童流感诊疗及预防指南（1）.pdf",
+                "evidence_text": "18 kg 儿童奥司他韦治疗剂量",
+                "retrieval_score": 0.1,
+            },
+            {
+                "child_id": "catalog-a",
+                "chunk_id": "catalog-a",
+                "doc_id": "catalog-a-doc",
+                "doc_title": "国家基本药物目录（2026年版） - 副本_加水印.pdf",
+                "evidence_text": "奥司他韦规格",
+                "retrieval_score": 0.8,
+            },
+            {
+                "child_id": "catalog-b",
+                "chunk_id": "catalog-b",
+                "doc_id": "catalog-b-doc",
+                "doc_title": "国家基本药物目录（2026年版） copy.pdf",
+                "evidence_text": "奥司他韦规格",
+                "retrieval_score": 0.8,
+            },
+        ]
+
+        selected = gateway._select_validated_candidates(
+            "请结合《儿童流感诊疗及预防指南》和《国家基本药物目录（2026年版）》回答",
+            candidates,
+            2,
+        )
+
+        self.assertEqual(
+            [candidate["child_id"] for candidate in selected],
+            ["catalog-a", "guide-row"],
+        )
+        self.assertEqual(
+            {candidate["doc_id"] for candidate in selected},
+            {"catalog-a-doc", "guide-doc"},
+        )
+
+    def test_complete_structural_child_is_reserved_without_sibling_expansion(self) -> None:
+        from app.services import document_retrieval_gateway as gateway
+
+        structural_ref = {
+            "unit_kind": "table_row",
+            "table_id": "dose-table",
+            "row_id": "weight-15-23",
+            "cell_ids": ["weight", "treatment", "prevention", "note"],
+            "page_no": 8,
+        }
+        target = {
+            "child_id": "dose-row",
+            "chunk_id": "dose-row",
+            "doc_id": "guide-doc",
+            "doc_title": "儿童流感诊疗及预防指南.pdf",
+            "evidence_text": (
+                "奥司他韦 >15~23 kg：治疗 45 mg/次，2次/d，5d；"
+                "预防 45 mg/次，1次/d，7d；表注。"
+            ),
+            "retrieval_score": 0.01,
+            "structural_ref": structural_ref,
+        }
+        noise = [
+            {
+                "child_id": f"noise-{index:02d}",
+                "chunk_id": f"noise-{index:02d}",
+                "doc_id": "guide-doc",
+                "doc_title": "儿童流感诊疗及预防指南.pdf",
+                "evidence_text": "儿童流感一般说明",
+                "retrieval_score": 1.0 - (index / 100),
+            }
+            for index in range(20)
+        ]
+
+        selected = gateway._select_validated_candidates(
+            "一名18 kg儿童患流感，奥司他韦治疗和预防剂量分别是什么？",
+            [*noise, target],
+            18,
+        )
+
+        selected_target = next(item for item in selected if item["child_id"] == "dose-row")
+        self.assertEqual(selected_target["structural_ref"], structural_ref)
+        self.assertEqual(len(selected), 18)
+
+    def test_facet_and_named_reserves_lift_realistic_low_score_targets_into_first_five(self) -> None:
+        from app.services import document_retrieval_gateway as gateway
+
+        cases = [
+            (
+                "根据知识库，可疑咽喉反流性疾病患者的 RSI 和 RFS 初步诊断阈值分别是多少？",
+                [
+                    {
+                        "child_id": "rsi-target",
+                        "chunk_id": "rsi-target",
+                        "doc_id": "lprd-doc",
+                        "doc_title": "咽喉反流性疾病诊断与治疗专家共识.pdf",
+                        "evidence_text": "RSI>13 和 RFS>7 可初步诊断 LPRD。",
+                        "retrieval_score": 0.01,
+                    }
+                ],
+                {"rsi-target"},
+            ),
+            (
+                "奥美拉唑或艾司奥美拉唑与氯吡格雷联用是否必须换成其他 PPI？请同时说明作用机制、证据不确定性和共识最终建议。",
+                [
+                    {
+                        "child_id": "clopidogrel-target",
+                        "chunk_id": "clopidogrel-target",
+                        "doc_id": "ppi-doc",
+                        "doc_title": "质子泵抑制剂优化应用专家共识.pdf",
+                        "evidence_text": "基于循证证据，PPIs与氯吡格雷合用无临床意义的相互作用，不推荐特殊选择某种PPI。",
+                        "retrieval_score": 0.01,
+                    }
+                ],
+                {"clopidogrel-target"},
+            ),
+            (
+                "PPI表格批量筛查时，哪些药物与PPI同用需要进入相互作用维度复核？还需要检查哪些事实完整性和特殊人群字段？",
+                [
+                    {
+                        "child_id": "ppi-seed-target",
+                        "chunk_id": "ppi-seed-target",
+                        "doc_id": "ppi-seed",
+                        "doc_title": "PPI 表格批量规则筛查参考依据",
+                        "evidence_text": "PPI同用进入相互作用复核；检查事实完整性和特殊人群字段。",
+                        "retrieval_score": 0.001,
+                    }
+                ],
+                {"ppi-seed-target"},
+            ),
+            (
+                "请结合《儿童流感诊疗及预防指南》和《国家基本药物目录（2026年版）》回答：18 kg儿童的奥司他韦治疗剂量是多少，目录中是否存在可直接匹配该单次剂量的规格？",
+                [
+                    {
+                        "child_id": "dose-target",
+                        "chunk_id": "dose-target",
+                        "doc_id": "flu-doc",
+                        "doc_title": "儿童流感诊疗及预防指南(1).pdf",
+                        "evidence_text": "18 kg儿童奥司他韦治疗剂量45 mg/次。",
+                        "retrieval_score": 0.01,
+                    },
+                    {
+                        "child_id": "catalog-target",
+                        "chunk_id": "catalog-target",
+                        "doc_id": "catalog-doc",
+                        "doc_title": "国家基本药物目录（2026年版） - 副本_加水印.pdf",
+                        "evidence_text": "奥司他韦胶囊、颗粒剂、干混悬剂0.36g。",
+                        "retrieval_score": 0.001,
+                    },
+                ],
+                {"dose-target", "catalog-target"},
+            ),
+        ]
+
+        for query, targets, expected in cases:
+            noise = [
+                {
+                    "child_id": f"noise-{index:02d}",
+                    "chunk_id": f"noise-{index:02d}",
+                    "doc_id": f"noise-doc-{index % 4}",
+                    "doc_title": f"普通指南 {index % 4}",
+                    "evidence_text": "一般背景、机制和常规治疗说明。",
+                    "retrieval_score": 1.0 - index / 100,
+                }
+                for index in range(30)
+            ]
+            with self.subTest(query=query):
+                selected = gateway._select_validated_candidates(
+                    query,
+                    [*noise, *targets],
+                    18,
+                )
+                first_five = {
+                    item["child_id"] for item in selected[:5]
+                }
+                self.assertTrue(expected.issubset(first_five))
+
+    def test_named_source_reserve_prefers_long_entity_over_generic_dimensions(
+        self,
+    ) -> None:
+        from app.services import document_retrieval_gateway as gateway
+
+        query = "《国家基本药物目录（2026年版）》中，奥司他韦有哪些剂型和规格？"
+        title = "国家基本药物目录（2026年版） - 副本_加水印.pdf"
+        generic_rows = [
+            {
+                "child_id": f"catalog-header-{index}",
+                "chunk_id": f"catalog-header-{index}",
+                "doc_id": "catalog-doc",
+                "doc_title": title,
+                "evidence_text": "表格行：品种名称；剂型；规格",
+                "retrieval_score": 0.99 - index / 100,
+            }
+            for index in range(10)
+        ]
+        version_page = {
+            "child_id": "catalog-version-page",
+            "chunk_id": "catalog-version-page",
+            "doc_id": "catalog-doc",
+            "doc_title": title,
+            "evidence_text": "国家基本药物目录2026年版",
+            "retrieval_score": 1.0,
+        }
+        target = {
+            "child_id": "catalog-target",
+            "chunk_id": "catalog-target",
+            "doc_id": "catalog-doc",
+            "doc_title": title,
+            "evidence_text": "表格行：44；奥司他韦；胶囊、颗粒剂、干混悬剂",
+            "retrieval_score": 0.001,
+        }
+
+        selected = gateway._select_validated_candidates(
+            query,
+            [version_page, *generic_rows, target],
+            10,
+        )
+
+        self.assertEqual(selected[0]["child_id"], "catalog-target")
+        self.assertIn(
+            "catalog-target",
+            [item["child_id"] for item in selected[:5]],
+        )
+
+    def test_dimension_reserve_prefers_answer_coverage_over_anchor_density(
+        self,
+    ) -> None:
+        from app.services import document_retrieval_gateway as gateway
+
+        query = (
+            "奥美拉唑或艾司奥美拉唑与氯吡格雷联用是否必须换成其他 PPI？"
+            "请同时说明作用机制、证据不确定性和共识最终建议。"
+        )
+        competitors = [
+            {
+                "child_id": f"dense-anchor-{index}",
+                "chunk_id": f"dense-anchor-{index}",
+                "doc_id": "ppi-doc",
+                "doc_title": "普通材料.pdf",
+                "evidence_text": (
+                    "奥美拉唑、艾司奥美拉唑、氯吡格雷、PPI；" + dimension
+                ),
+                "retrieval_score": 0.99 - index / 100,
+            }
+            for index, dimension in enumerate(
+                ("证据", "不确定性", "作用", "机制", "最终", "建议")
+            )
+        ]
+        target = {
+            "child_id": "final-recommendation",
+            "chunk_id": "final-recommendation",
+            "doc_id": "ppi-doc",
+            "doc_title": "普通材料.pdf",
+            "evidence_text": "循证证据显示氯吡格雷与PPI无临床意义的相互作用，不推荐特殊选择。",
+            "retrieval_score": 0.001,
+        }
+
+        selected = gateway._select_validated_candidates(
+            query,
+            [*competitors, target],
+            7,
+        )
+
+        self.assertIn(
+            "final-recommendation",
+            [item["child_id"] for item in selected[:5]],
+        )
+
+    def test_candidate_signal_uses_numeric_ranges_and_excludes_table_notes(
+        self,
+    ) -> None:
+        from app.retrieval.query_priority_terms import select_lexical_query_facets
+        from app.services import document_retrieval_gateway as gateway
+
+        query = "18 kg儿童的奥司他韦治疗剂量是多少？"
+        facets = tuple(select_lexical_query_facets(query))
+        target = {
+            "evidence_text": (
+                "表格行：年龄: >15~23 kg；治疗 > 剂量: 45 mg/次；"
+                "药物 > 名称: 奥司他韦"
+            )
+        }
+        year_noise = {
+            "evidence_text": "根据2018年指南，奥司他韦用于儿童流感治疗。"
+        }
+        footnote_noise = {
+            "evidence_text": (
+                "表格行：年龄: <20 kg；药物 > 名称: 玛巴洛沙韦；治疗剂量40mg。"
+                "表注：不能耐受奥司他韦时需调整剂量。"
+            )
+        }
+
+        target_signal = gateway._candidate_query_signal(facets, target)
+        self.assertGreater(
+            target_signal,
+            gateway._candidate_query_signal(facets, year_noise),
+        )
+        self.assertGreater(
+            target_signal,
+            gateway._candidate_query_signal(facets, footnote_noise),
+        )
+
+    @patch(
+        "app.services.document_retrieval_gateway.resolve_document_version_scope"
+    )
+    @patch(
+        "app.services.document_retrieval_gateway.resolve_readable_doc_ids",
+        return_value=["readable"],
+    )
+    @patch(
+        "app.services.document_retrieval_gateway.fetch_one",
+        return_value={"user_id": "user-1", "role": "member", "is_active": True},
+    )
+    def test_gateway_delays_90_to_18_convergence_until_after_exact_validation(
+        self,
+        _fetch_one: MagicMock,
+        _readable: MagicMock,
+        resolve_version: MagicMock,
+    ) -> None:
+        resolve_version.return_value = self._canonical_version_scope()
+        target = {
+            "chunk_id": "rsi-rfs-target",
+            "doc_id": "readable",
+            "parse_run_id": "parse-1",
+            "projection_id": "projection-1",
+            "retrieval_tier": "canonical",
+            "evidence_text": "RSI>13、RFS>7 是可疑咽喉反流的初步诊断阈值。",
+            "retrieval_score": 0.01,
+        }
+        noise = [
+            {
+                "chunk_id": f"noise-{index:02d}",
+                "doc_id": "readable",
+                "parse_run_id": "parse-1",
+                "projection_id": "projection-1",
+                "retrieval_tier": "canonical",
+                "evidence_text": "咽喉反流性疾病一般背景。",
+                "retrieval_score": 1.0 - (index / 100),
+            }
+            for index in range(30)
+        ]
+        with patch(
+            "app.core.config.get_settings",
+            return_value=SimpleNamespace(feature_linearrag=False),
+        ), patch(
+            "app.retrieval.pg_qdrant_stack.search_kb_hybrid",
+            return_value=[*noise, target],
+        ) as hybrid:
+            bundle = search(
+                object(),
+                query="可疑咽喉反流患者的 RSI 和 RFS 初步诊断阈值是多少？",
+                authorization_context=AuthorizationContext(
+                    kind="user_chat", actor_user_id="user-1"
+                ),
+                requested_scope=RequestedScope(requested_doc_ids=("readable",)),
+                provider_recall_budget=90,
+                candidate_budget=18,
+                context_token_budget=0,
+            )
+
+        self.assertEqual(hybrid.call_args.kwargs["top_k"], 18)
+        self.assertTrue(hybrid.call_args.kwargs["defer_candidate_selection"])
+        self.assertTrue(hybrid.call_args.kwargs["query_facet_ranking"])
+        self.assertEqual(len(bundle.candidates), 18)
+        self.assertIn("rsi-rfs-target", bundle.receipt["candidate_ids"])
+        self.assertEqual(bundle.trace["provider_recall_budget"], 90)
+        self.assertEqual(bundle.trace["provider_candidate_count"], 31)
+        self.assertEqual(bundle.trace["retrieval_contract_version"], "document_retrieval_gateway/v3")
+        self.assertEqual(bundle.receipt["contract_version"], "document_retrieval_receipt/v1")
+
+    def test_expanded_combined_provider_pool_stays_within_ninety(self) -> None:
+        from app.services import document_retrieval_gateway as gateway
+
+        kb_hits = [{"chunk_id": f"kb-{index}"} for index in range(90)]
+        source_hits = [{"chunk_id": f"source-{index}"} for index in range(18)]
+
+        bounded_kb, bounded_source = gateway._bound_provider_candidates(
+            kb_hits,
+            source_hits,
+            provider_limit=90,
+            candidate_limit=18,
+            expanded_recall=True,
+        )
+
+        self.assertEqual(len(bounded_kb), 72)
+        self.assertEqual(len(bounded_source), 18)
+        self.assertEqual(len(bounded_kb) + len(bounded_source), 90)
+
+        legacy_kb, legacy_source = gateway._bound_provider_candidates(
+            kb_hits,
+            source_hits,
+            provider_limit=18,
+            candidate_limit=18,
+            expanded_recall=False,
+        )
+        self.assertEqual(len(legacy_kb), 18)
+        self.assertEqual(len(legacy_source), 18)
+
+    def test_expanded_reserves_do_not_change_ordinary_gateway_ranking(self) -> None:
+        from app.services import document_retrieval_gateway as gateway
+
+        candidates = [
+            {
+                "chunk_id": "high-a",
+                "child_id": "high-a",
+                "doc_id": "doc-a",
+                "evidence_text": "一般高分证据",
+                "retrieval_score": 0.9,
+            },
+            {
+                "chunk_id": "high-b",
+                "child_id": "high-b",
+                "doc_id": "doc-a",
+                "evidence_text": "另一条高分证据",
+                "retrieval_score": 0.8,
+            },
+            {
+                "chunk_id": "low-dimension",
+                "child_id": "low-dimension",
+                "doc_id": "doc-b",
+                "evidence_text": "最终建议",
+                "retrieval_score": 0.1,
+            },
+        ]
+
+        ordinary = gateway._rank_gateway_candidates(
+            "请给出最终建议",
+            candidates,
+            2,
+            expanded_recall=False,
+        )
+        expanded = gateway._rank_gateway_candidates(
+            "请给出最终建议",
+            candidates,
+            2,
+            expanded_recall=True,
+        )
+
+        self.assertEqual([item["chunk_id"] for item in ordinary], ["high-a", "high-b"])
+        self.assertEqual(
+            [item["chunk_id"] for item in expanded],
+            ["low-dimension", "high-a"],
+        )
+
     @patch(
         "app.services.document_retrieval_gateway.resolve_document_version_scope"
     )

@@ -21,9 +21,13 @@ class AgentRuntimeContractInventoryTests(unittest.TestCase):
         prompt = default_agent_system_prompt()
 
         self.assertTrue(prompt.strip())
+        self.assertIn(
+            "does not prove that a readable knowledge-base asset is absent",
+            prompt,
+        )
         self.assertEqual(
             default_agent_system_prompt_sha256(),
-            "fcb017e4f3c1a3ae89ab610adeae663836abb3c7f14a3144e70a5fcfc2b56a75",
+            "e80ed5b666a33815a29bb77c9ac1045efd5c71d59eaedf6eebb922884c569573",
         )
 
     def test_schema_directory_python_and_typescript_inventories_are_exact(self) -> None:
