@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 from app.core.config import (
     _VALID_DOCUMENT_RAG_ANSWERABILITY_RUNTIME_MODES,
+    _VALID_DOCUMENT_RAG_STRUCTURAL_QA_MODES,
     _validated_enum_env,
 )
 
@@ -35,6 +36,47 @@ class DocumentRagAnswerabilityConfigTests(unittest.TestCase):
                     _VALID_DOCUMENT_RAG_ANSWERABILITY_RUNTIME_MODES,
                 ),
                 "legacy",
+            )
+
+    def test_structural_qa_mode_defaults_to_off(self) -> None:
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("DOCUMENT_RAG_STRUCTURAL_QA_MODE", None)
+            self.assertEqual(
+                _validated_enum_env(
+                    "DOCUMENT_RAG_STRUCTURAL_QA_MODE",
+                    "off",
+                    _VALID_DOCUMENT_RAG_STRUCTURAL_QA_MODES,
+                ),
+                "off",
+            )
+
+    def test_structural_qa_mode_accepts_only_three_modes(self) -> None:
+        for mode in ("off", "shadow", "active"):
+            with self.subTest(mode=mode), patch.dict(
+                os.environ,
+                {"DOCUMENT_RAG_STRUCTURAL_QA_MODE": mode},
+            ):
+                self.assertEqual(
+                    _validated_enum_env(
+                        "DOCUMENT_RAG_STRUCTURAL_QA_MODE",
+                        "off",
+                        _VALID_DOCUMENT_RAG_STRUCTURAL_QA_MODES,
+                    ),
+                    mode,
+                )
+
+    def test_structural_qa_mode_fails_closed_to_off_for_unknown_value(self) -> None:
+        with patch.dict(
+            os.environ,
+            {"DOCUMENT_RAG_STRUCTURAL_QA_MODE": "unsafe"},
+        ):
+            self.assertEqual(
+                _validated_enum_env(
+                    "DOCUMENT_RAG_STRUCTURAL_QA_MODE",
+                    "off",
+                    _VALID_DOCUMENT_RAG_STRUCTURAL_QA_MODES,
+                ),
+                "off",
             )
 
 

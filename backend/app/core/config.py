@@ -129,6 +129,7 @@ class Settings:
     document_rag_related_evidence_preview_max_items: int
     document_rag_related_evidence_preview_max_chars: int
     document_rag_answerability_runtime_mode: str
+    document_rag_structural_qa_mode: str
     reranker_enabled: bool
     reranker_model_name: str
     reranker_use_fp16: bool
@@ -363,6 +364,7 @@ _VALID_DOCUMENT_RAG_ANSWERABILITY_RUNTIME_MODES = {
     "qualified_fallback",
     "enforce",
 }
+_VALID_DOCUMENT_RAG_STRUCTURAL_QA_MODES = {"off", "shadow", "active"}
 _VALID_RUNTIME_POLICY_ENFORCEMENT = {"off", "shadow", "enforce"}
 _VALID_PDF_PARSE_ENGINE_DEFAULTS = {"fast", "vlm_ocr", "force_vlm_ocr"}
 _VALID_NON_PDF_PARSER_BACKENDS = {"legacy", "anydoc"}
@@ -653,6 +655,11 @@ def _get_settings_cached() -> Settings:
             "DOCUMENT_RAG_ANSWERABILITY_RUNTIME_MODE",
             "legacy",
             _VALID_DOCUMENT_RAG_ANSWERABILITY_RUNTIME_MODES,
+        ),
+        document_rag_structural_qa_mode=_validated_enum_env(
+            "DOCUMENT_RAG_STRUCTURAL_QA_MODE",
+            "off",
+            _VALID_DOCUMENT_RAG_STRUCTURAL_QA_MODES,
         ),
         reranker_enabled=os.getenv("RERANKER_ENABLED", "true").lower() in {"1", "true", "yes", "on"},
         reranker_model_name=os.getenv("RERANKER_MODEL_NAME", "BAAI/bge-reranker-v2-m3").strip(),

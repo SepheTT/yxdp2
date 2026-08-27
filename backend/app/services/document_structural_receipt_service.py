@@ -27,6 +27,10 @@ def _canonical_hash(payload: Any) -> str:
     return "sha256:" + hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
+def _canonical_json(payload: Any) -> str:
+    return json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
 def _text_hash(value: str) -> str:
     return "sha256:" + hashlib.sha256(value.encode("utf-8")).hexdigest()
 
@@ -282,26 +286,35 @@ def issue_structural_lookup_receipt(
 
 def _record_id(record: dict[str, Any]) -> str:
     return str(
-        record.get("unit_id") or record.get("chunk_id") or record.get("source_key") or ""
+        record.get("unit_id") or record.get("source_key") or ""
     ).strip()
 
 
 def _validate_evidence_record(record: dict[str, Any]) -> None:
     evidence = str(record.get("evidence_text") or "")
-    quote = str(record.get("quote_text") or record.get("matched_excerpt") or "")
+    quote_text = str(record.get("quote_text") or "")
+    matched_excerpt = str(record.get("matched_excerpt") or "")
+    quote = quote_text or matched_excerpt
     search = str(record.get("search_text") or "")
     context = str(record.get("search_context") or record.get("context_text") or "")
     if (search and quote == search and search != evidence) or (
         context and quote == context and context != evidence
     ):
         raise StructuralReceiptError("structural_search_context_used_as_evidence")
-    if not evidence or quote != evidence:
+    if (
+        not evidence
+        or quote_text != evidence
+        or matched_excerpt != evidence
+        or quote != evidence
+    ):
         raise StructuralReceiptError("structural_result_evidence_not_exact")
-    expected_hash = str(
-        record.get("evidence_text_hash") or record.get("raw_text_hash") or ""
+    recomputed_hash = _text_hash(evidence)
+    declared_hashes = (
+        str(record.get("evidence_text_hash") or ""),
+        str(record.get("raw_text_hash") or ""),
     )
-    if expected_hash and expected_hash != _text_hash(evidence):
-        raise StructuralReceiptError("structural_result_evidence_hash_mismatch")
+    if any(value and value != recomputed_hash for value in declared_hashes):
+        raise StructuralReceiptError("structural_result_unit_hash_mismatch")
 
 
 def structural_result(
@@ -310,28 +323,18 @@ def structural_result(
     records: list[dict[str, Any]],
     limitation: str | None = None,
 ) -> dict[str, Any]:
-    validate_structural_receipt(receipt)
-    copied = [dict(item) for item in records]
-    for item in copied:
-        _validate_evidence_record(item)
-    record_ids = _clean_ids(_record_id(item) for item in copied)
-    if len(record_ids) != len(copied):
+    try:
+        if not isinstance(receipt, dict):
+            raise StructuralReceiptError("structural_result_receipt_mismatch")
+        validate_structural_receipt(receipt)
+    except (StructuralReceiptError, KeyError, TypeError, ValueError) as exc:
+        raise StructuralReceiptError("structural_result_receipt_mismatch") from exc
+    if not isinstance(records, list) or any(
+        not isinstance(record, dict) for record in records
+    ):
         raise StructuralReceiptError("structural_result_record_identity_invalid")
-    required = set(_clean_ids(receipt.get("returned_unit_ids")))
-    allowed = required | set(
-        _clean_ids(receipt.get("empty_observed_unit_ids"))
-    )
-    if not required.issubset(set(record_ids)) or not set(record_ids).issubset(allowed):
-        raise StructuralReceiptError("structural_result_record_identity_mismatch")
-    receipt_hashes = dict(receipt.get("unit_hashes") or {})
-    for item in copied:
-        unit_id = _record_id(item)
-        evidence_hash = str(
-            item.get("evidence_text_hash") or item.get("raw_text_hash") or ""
-        )
-        if str(receipt_hashes.get(unit_id) or "") != evidence_hash:
-            raise StructuralReceiptError("structural_result_receipt_unit_hash_mismatch")
-    return {
+    copied = [dict(item) for item in records]
+    result = {
         "contract_version": STRUCTURAL_RESULT_VERSION,
         "kind": receipt["traversal_kind"],
         "status": receipt["completeness_state"],
@@ -340,11 +343,149 @@ def structural_result(
         "limitation": str(limitation or "") or None,
         "receipt": dict(receipt),
     }
+    return validate_structural_result(result, expected_receipt=receipt)
+
+
+def validate_structural_result(
+    result: dict[str, Any],
+    *,
+    expected_receipt: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Validate one complete structural result at its admission boundary."""
+
+    if not isinstance(result, dict) or str(result.get("contract_version") or "") != STRUCTURAL_RESULT_VERSION:
+        raise StructuralReceiptError("structural_result_contract_mismatch")
+    receipt = result.get("receipt")
+    if not isinstance(receipt, dict):
+        raise StructuralReceiptError("structural_result_receipt_mismatch")
+    try:
+        validate_structural_receipt(receipt)
+    except (StructuralReceiptError, TypeError, ValueError) as exc:
+        raise StructuralReceiptError("structural_result_receipt_mismatch") from exc
+    if expected_receipt is not None:
+        if not isinstance(expected_receipt, dict):
+            raise StructuralReceiptError("structural_result_receipt_mismatch")
+        try:
+            validate_structural_receipt(expected_receipt)
+        except (StructuralReceiptError, TypeError, ValueError) as exc:
+            raise StructuralReceiptError("structural_result_receipt_mismatch") from exc
+        if _canonical_json(receipt) != _canonical_json(expected_receipt):
+            raise StructuralReceiptError("structural_result_receipt_mismatch")
+        if str(receipt.get("receipt_hash") or "") != str(expected_receipt.get("receipt_hash") or ""):
+            raise StructuralReceiptError("structural_result_receipt_mismatch")
+
+    if (
+        str(result.get("kind") or "") != str(receipt.get("traversal_kind") or "")
+        or str(result.get("status") or "") != str(receipt.get("completeness_state") or "")
+        or not isinstance(result.get("complete"), bool)
+        or result.get("complete") is not receipt.get("complete")
+    ):
+        raise StructuralReceiptError("structural_result_alias_mismatch")
+
+    records = result.get("records")
+    if not isinstance(records, list):
+        raise StructuralReceiptError("structural_result_record_identity_invalid")
+    record_ids: list[str] = []
+    for record in records:
+        if not isinstance(record, dict):
+            raise StructuralReceiptError("structural_result_record_identity_invalid")
+        unit_id = _record_id(record)
+        if not unit_id or unit_id in record_ids:
+            raise StructuralReceiptError("structural_result_record_identity_invalid")
+        record_ids.append(unit_id)
+
+    returned = set(_clean_ids(receipt.get("returned_unit_ids")))
+    empty_observed = set(_clean_ids(receipt.get("empty_observed_unit_ids")))
+    allowed = returned | empty_observed
+    actual = set(record_ids)
+    if actual - allowed:
+        raise StructuralReceiptError("structural_result_record_outside_receipt")
+    if not returned.issubset(actual):
+        raise StructuralReceiptError("structural_result_record_coverage_mismatch")
+    receipt_mode = str(receipt.get("receipt_mode") or "")
+    result_kind = str(receipt.get("traversal_kind") or "")
+    if receipt_mode == "lookup" and actual != returned:
+        raise StructuralReceiptError("structural_result_record_coverage_mismatch")
+    if receipt_mode == "exhaustive" and result_kind in {"table", "flow"} and actual != allowed:
+        # The deterministic table/flow adapter materializes empty observations;
+        # keep that stronger coverage contract instead of manufacturing records
+        # for section/list projections, whose empty units have no evidence text.
+        raise StructuralReceiptError("structural_result_record_coverage_mismatch")
+
+    scope = dict(receipt.get("exact_document_scope") or {})
+    compatible_unit_kinds = {
+        "section": {"projection_chunk"},
+        "list": {"projection_chunk"},
+        "table": {"table_slot"},
+        "flow": {"figure_edge", "figure_root"},
+    }
+    receipt_hashes = dict(receipt.get("unit_hashes") or {})
+    for record in records:
+        _validate_evidence_record(record)
+        if any(str(record.get(key) or "") != str(value or "") for key, value in scope.items()):
+            raise StructuralReceiptError("structural_result_scope_mismatch")
+        if str(record.get("unit_kind") or "") not in compatible_unit_kinds.get(result_kind, set()):
+            raise StructuralReceiptError("structural_result_record_identity_invalid")
+        evidence = str(record.get("evidence_text") or "")
+        evidence_hash = str(record.get("evidence_text_hash") or record.get("raw_text_hash") or "")
+        unit_id = _record_id(record)
+        if (
+            not evidence_hash
+            or evidence_hash != _text_hash(evidence)
+            or str(receipt_hashes.get(unit_id) or "") != evidence_hash
+        ):
+            raise StructuralReceiptError("structural_result_unit_hash_mismatch")
+
+    limitation = str(result.get("limitation") or "")
+    if limitation and (bool(result.get("complete")) or str(result.get("status") or "") in {"returned", "empty"}):
+        raise StructuralReceiptError("structural_result_alias_mismatch")
+    return result
 
 
 def validate_structural_receipt(receipt: dict[str, Any]) -> dict[str, Any]:
+    if not isinstance(receipt, dict):
+        raise StructuralReceiptError("structural_receipt_contract_mismatch")
     if str(receipt.get("contract_version") or "") != STRUCTURAL_RECEIPT_VERSION:
         raise StructuralReceiptError("structural_receipt_contract_mismatch")
+    dict_fields = (
+        "exact_document_scope",
+        "anchor_identity",
+        "predicate",
+        "unit_hashes",
+    )
+    list_fields = (
+        "expected_unit_ids",
+        "returned_unit_ids",
+        "empty_observed_unit_ids",
+        "unknown_unparsed_unit_ids",
+        "unknown_unit_ids",
+        "partial_unit_ids",
+        "missing_unit_ids",
+        "expected",
+        "returned",
+        "empty_observed",
+        "unknown_unparsed",
+        "partial",
+        "missing",
+        "traversal_ledger",
+    )
+    for field_name in dict_fields:
+        if not isinstance(receipt.get(field_name), dict):
+            raise StructuralReceiptError(
+                f"structural_receipt_field_type_invalid:{field_name}"
+            )
+    for field_name in list_fields:
+        if not isinstance(receipt.get(field_name), list):
+            raise StructuralReceiptError(
+                f"structural_receipt_field_type_invalid:{field_name}"
+            )
+    if any(
+        not isinstance(item, dict)
+        for item in receipt["traversal_ledger"]
+    ):
+        raise StructuralReceiptError(
+            "structural_receipt_field_type_invalid:traversal_ledger"
+        )
     expected_hash = str(receipt.get("receipt_hash") or "")
     payload = {key: value for key, value in receipt.items() if key != "receipt_hash"}
     if not expected_hash or expected_hash != _canonical_hash(payload):
@@ -436,4 +577,5 @@ __all__ = [
     "structural_limitation",
     "structural_result",
     "validate_structural_receipt",
+    "validate_structural_result",
 ]
