@@ -649,6 +649,45 @@ class DocumentDistillationIrServiceTests(unittest.TestCase):
         self.assertEqual([block["page_no"] for block in ir["blocks"]], [1])
         self.assertEqual(ir["blocks"][0]["text"], "妊娠期应个体化选择药物。")
 
+    def test_empty_mineru_table_fails_soft_and_preserves_flat_text(self):
+        table = {
+            "item_id": "empty-table-1",
+            "type": "table",
+            "page_idx": 0,
+            "order_index": 1,
+            "bbox": [1, 20, 100, 80],
+            "content": {"html": "", "table_type": "simple_table"},
+        }
+        structured = {
+            "schema_version": "mineru_structured_content/v1",
+            "pages": [{"page_idx": 0, "items": [table]}],
+            "tables": [table],
+        }
+
+        ir = ir_service.build_document_ir(
+            manifest={**_manifest(), "parse_strategy": "mineru_table_first"},
+            source_packet=_packet(),
+            parsed=_parsed(structured),
+        )
+
+        self.assertEqual(len(ir["tables"]), 1)
+        self.assertEqual(ir["tables"][0]["structure_status"], "needs_human_review")
+        self.assertEqual(ir["tables"][0]["row_count"], 0)
+        self.assertEqual(ir["tables"][0]["column_count"], 0)
+        self.assertEqual(ir["tables"][0]["matrix_status"], "untrusted")
+        self.assertEqual(
+            ir["tables"][0]["structure_html"],
+            '<table data-structure-status="needs_human_review"></table>',
+        )
+        self.assertEqual(ir["blocks"][0]["text"], "妊娠期应个体化选择药物。")
+        self.assertEqual(ir["blocks"][0]["block_kind"], "unmapped_source_text")
+        ledger = coverage_service.build_source_coverage_ledger(ir)
+        self.assertFalse(ledger["coverage_complete"])
+        self.assertEqual(
+            {unit["coverage_status"] for unit in ledger["units"]},
+            {"needs_human_review"},
+        )
+
     def test_selective_table_only_page_preserves_unmapped_prose_for_review(self):
         table = {
             "item_id": "table-1",

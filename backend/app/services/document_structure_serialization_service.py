@@ -11,11 +11,12 @@ def render_table_html(table: dict[str, Any], cells: list[dict[str, Any]]) -> str
     row_count = int(table.get("row_count") or 0)
     column_count = int(table.get("column_count") or 0)
     if row_count < 1 or column_count < 1:
+        structure_status = str(table.get("structure_status") or "")
         if (
             not [cell for cell in cells if str(cell.get("table_id") or "") == table_id]
-            and str(table.get("structure_status") or "") == "placeholder"
+            and structure_status in {"placeholder", "needs_human_review"}
         ):
-            return '<table data-structure-status="placeholder"></table>'
+            return f'<table data-structure-status="{structure_status}"></table>'
         raise ValueError("table_html_dimensions_invalid")
     origins = [cell for cell in cells if str(cell.get("table_id") or "") == table_id]
     by_row: dict[int, list[dict[str, Any]]] = {}

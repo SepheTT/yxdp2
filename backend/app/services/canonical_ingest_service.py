@@ -164,7 +164,14 @@ def _parse_source(path: Path, *, effective_strategy: str, authorized: bool, trac
         )
         parsed = execute_parse_plan(source_path=path, plan=plan, trace_context=trace)
     except DocumentParseOrchestratorError as exc:
-        raise CanonicalIngestError(contract.STAGE_PARSER_COMPLETED, str(exc), str(exc)) from exc
+        detail = exc.detail
+        if isinstance(detail, dict):
+            detail = json.dumps(detail, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        raise CanonicalIngestError(
+            contract.STAGE_PARSER_COMPLETED,
+            str(getattr(exc, "code", str(exc))),
+            str(detail if detail is not None else str(exc)),
+        ) from exc
     return parsed, plan
 
 
