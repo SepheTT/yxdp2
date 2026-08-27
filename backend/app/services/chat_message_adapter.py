@@ -68,6 +68,7 @@ def _document_answer_from_artifact(value: Any) -> Optional[dict[str, Any]]:
         "covered_by_approved_knowledge",
         "covered_by_approved_multi_document_knowledge",
         "possible_distillation_gap",
+        "evidence_review_required",
         "evidence_validation_failed",
         "not_found_in_document",
         "not_found_in_selected_documents",

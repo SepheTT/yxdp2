@@ -538,6 +538,93 @@ async function run() {
     assert.equal(link.getAttribute("href")?.startsWith("/library/files/"), false);
   });
 
+  await test("evidence review renders excerpts without presenting an answer or citation", () => {
+    const view = render(
+      <DocumentGroundedAnswerCard
+        sessionId="session-1"
+        envelope={{
+          messageId: "assistant-evidence-review-1",
+          answer: {
+            answer_status: "evidence_review_required",
+            answerability: "none",
+            answer_text: "",
+            answer_markdown: "",
+            evidence_tier: "none",
+            knowledge_citations: [],
+            raw_block_matches: [],
+            related_evidence: {
+              status: "available",
+              message: "相关原文",
+              items: [{
+                candidate_id: "candidate-review-1",
+                exact_excerpt: "这是供用户核对的连续文献原文。",
+                excerpt_truncated: false,
+                doc_id: "doc-review",
+                doc_title: "诊疗共识.pdf",
+                page_no: 6,
+                source_type: "prose",
+                source_identity: {
+                  doc_id: "doc-review",
+                  file_id: "file-review",
+                  page_no: 6,
+                },
+                evidence_text_hash: "sha256:evidence-review",
+              }],
+            },
+          },
+        }}
+      />,
+    );
+
+    assert.ok(view.getByText("相关文献原文"));
+    assert.ok(view.getByText(/当前未生成结论性回答/));
+    assert.ok(view.getByText("相关文献节选"));
+    assert.ok(view.getByText(/不是正式引用，也不代表完整医学结论/));
+    assert.ok(view.getByText("节选"));
+    assert.ok(view.getByText("第 6 页"));
+    assert.ok(view.getByText(/供用户核对的连续文献原文/));
+    assert.equal(view.queryByText("查看依据"), null);
+    assert.equal(view.queryByRole("button", { name: "使用模型通用知识补充" }), null);
+    assert.equal(view.getByRole("link", { name: "查看文档" }).getAttribute("href"), "/library?category=my_files&file_id=file-review");
+  });
+
+  await test("evidence review omits navigation when no public file identity exists", () => {
+    const view = render(
+      <DocumentGroundedAnswerCard
+        sessionId="session-1"
+        envelope={{
+          messageId: "assistant-evidence-review-no-file",
+          answer: {
+            answer_status: "evidence_review_required",
+            answerability: "none",
+            answer_text: "",
+            evidence_tier: "none",
+            knowledge_citations: [],
+            raw_block_matches: [],
+            related_evidence: {
+              status: "available",
+              message: "相关原文",
+              items: [{
+                candidate_id: "candidate-review-no-file",
+                exact_excerpt: "无法导航但仍可安全展示的节选。",
+                excerpt_truncated: false,
+                doc_id: "doc-review-no-file",
+                doc_title: "指南.pdf",
+                page_no: null,
+                source_type: "prose",
+                source_identity: { doc_id: "doc-review-no-file" },
+                evidence_text_hash: null,
+              }],
+            },
+          },
+        }}
+      />,
+    );
+
+    assert.ok(view.getByText("页码待核"));
+    assert.equal(view.queryByRole("link", { name: "查看文档" }), null);
+  });
+
   await test("related evidence document link encodes a special-character file id", () => {
     const view = render(
       <DocumentGroundedAnswerCard
@@ -749,7 +836,36 @@ async function run() {
       );
       assert.equal(view.queryByTestId("related-evidence-preview"), null);
       assert.equal(view.queryByText("不应显示的相关原文"), null);
+      assert.equal(view.queryByText("相关文献原文"), null);
+      assert.equal(view.queryByText(/当前未生成结论性回答/), null);
     }
+  });
+
+  await test("structural direct does not inherit evidence-review presentation", () => {
+    const view = render(
+      <DocumentGroundedAnswerCard
+        sessionId="session-1"
+        envelope={{
+          messageId: "assistant-structural-direct",
+          answer: {
+            answer_status: "answered",
+            answerability: "direct",
+            answer_text: "表格中该单元格的值为 10。",
+            evidence_tier: "source_document",
+            knowledge_citations: [],
+            raw_block_matches: [{
+              source_key: "structural-public-source",
+              page_no: 2,
+              matched_excerpt: "值为 10",
+            }],
+          },
+        }}
+      />,
+    );
+
+    assert.ok(view.getByText("表格中该单元格的值为 10。"));
+    assert.equal(view.queryByText("相关文献原文"), null);
+    assert.equal(view.queryByText("相关文献节选"), null);
   });
 
   await test("partial answer exposes the narrower supplement action once", () => {

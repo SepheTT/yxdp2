@@ -128,6 +128,7 @@ class Settings:
     document_rag_related_evidence_preview_enabled: bool
     document_rag_related_evidence_preview_max_items: int
     document_rag_related_evidence_preview_max_chars: int
+    document_rag_prose_response_mode: str
     document_rag_answerability_runtime_mode: str
     document_rag_structural_qa_mode: str
     reranker_enabled: bool
@@ -364,6 +365,7 @@ _VALID_DOCUMENT_RAG_ANSWERABILITY_RUNTIME_MODES = {
     "qualified_fallback",
     "enforce",
 }
+_VALID_DOCUMENT_RAG_PROSE_RESPONSE_MODES = {"legacy", "evidence_only"}
 _VALID_DOCUMENT_RAG_STRUCTURAL_QA_MODES = {"off", "shadow", "active"}
 _VALID_RUNTIME_POLICY_ENFORCEMENT = {"off", "shadow", "enforce"}
 _VALID_PDF_PARSE_ENGINE_DEFAULTS = {"fast", "vlm_ocr", "force_vlm_ocr"}
@@ -650,6 +652,11 @@ def _get_settings_cached() -> Settings:
         document_rag_related_evidence_preview_max_chars=max(
             1,
             int(os.getenv("DOCUMENT_RAG_RELATED_EVIDENCE_PREVIEW_MAX_CHARS", "600")),
+        ),
+        document_rag_prose_response_mode=_validated_enum_env(
+            "DOCUMENT_RAG_PROSE_RESPONSE_MODE",
+            "legacy",
+            _VALID_DOCUMENT_RAG_PROSE_RESPONSE_MODES,
         ),
         document_rag_answerability_runtime_mode=_validated_enum_env(
             "DOCUMENT_RAG_ANSWERABILITY_RUNTIME_MODE",

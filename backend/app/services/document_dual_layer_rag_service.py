@@ -1775,9 +1775,17 @@ def run_dual_layer_rag(
 ) -> dict[str, Any]:
     pipeline_started = time.monotonic()
     initial_query = str(retrieval_query or question)
+    settings = get_settings()
+    prose_response_mode = str(
+        getattr(settings, "document_rag_prose_response_mode", "legacy")
+        or "legacy"
+    ).strip().lower()
+    if prose_response_mode not in {"legacy", "evidence_only"}:
+        prose_response_mode = "legacy"
+    evidence_only = prose_response_mode == "evidence_only"
     runtime_mode = str(
         getattr(
-            get_settings(),
+            settings,
             "document_rag_answerability_runtime_mode",
             "legacy",
         )
@@ -1789,7 +1797,10 @@ def run_dual_layer_rag(
     use_qualified_runtime = False
     profile_status = "not_required"
     fallback_reason: str | None = None
-    if runtime_mode != "legacy":
+    if evidence_only:
+        profile_status = "not_attempted_evidence_only"
+        fallback_reason = "prose_response_mode_evidence_only"
+    elif runtime_mode != "legacy":
         if runtime_session is not None:
             use_qualified_runtime = True
             profile_status = "qualified"
@@ -1835,6 +1846,96 @@ def run_dual_layer_rag(
         authorization_context=authorization_context,
         prepare_query_embedding=use_qualified_runtime,
     )
+    if evidence_only:
+        if related_evidence_context is not None:
+            related_evidence_context.clear()
+            related_evidence_context.update(
+                {
+                    "winning_candidates": list(candidates),
+                    "resolved_claim_count": 0,
+                }
+            )
+        if answerability_runtime_context is not None:
+            answerability_runtime_context.clear()
+            answerability_runtime_context.update(
+                {
+                    "mode": "evidence_only",
+                    "profile_status": "not_attempted_evidence_only",
+                    "call_count": 0,
+                    "retry_count": 0,
+                }
+            )
+        rescue_state = {
+            "target_rescue_attempted": False,
+            "target_rescue_applied": False,
+            "target_rescue_added_count": 0,
+            "target_rescue_skip_reason": "prose_response_mode_evidence_only",
+        }
+        total_elapsed_ms = round((time.monotonic() - pipeline_started) * 1000, 1)
+        retrieval_elapsed_ms = float(
+            retrieval_meta.get("total_retrieval_elapsed_ms") or 0
+        )
+        missing_information = (
+            "已检索到相关文献原文，但当前模式未生成结论性答案，请核对下方节选。"
+            if candidates
+            else "当前模式未生成结论性答案，且没有可供展示的普通正文节选；"
+            "请调整问题范围后重试。"
+        )
+        return {
+            "decision_status": "ok",
+            "answer_status": "evidence_review_required",
+            "answerability": "none",
+            "answer_text": "",
+            "answer_markdown": "",
+            "clarifying_question": "",
+            "missing_information": missing_information,
+            "evidence_tier": "none",
+            "selected_candidates": [],
+            "resolved_claims": [],
+            "unresolved_claims": [],
+            "retrieval_mode": retrieval_meta.get(
+                "retrieval_mode", "lexical_only"
+            ),
+            "reranker_applied": bool(retrieval_meta.get("reranker_applied")),
+            "retrieval_meta": {
+                **dict(retrieval_meta),
+                **rescue_state,
+                "prose_response_mode": "evidence_only",
+                "retrieved_candidate_count": len(candidates),
+                "visible_candidate_count": 0,
+                "answerability_call_count": 0,
+                "structured_retry_count": 0,
+                "initial_query_hash": hashlib.sha256(
+                    initial_query.encode("utf-8")
+                ).hexdigest(),
+                "rescue_query_hash": None,
+            },
+            "answerability_model_mode": "disabled",
+            "absence_proven": False,
+            "answer_interpretation": "related_evidence_only",
+            "limitations": [
+                "generative_answer_disabled",
+                "evidence_requires_user_review",
+            ],
+            "safe_actions": [
+                "review_related_evidence",
+                "open_source_document",
+                "refine_question",
+            ],
+            "routing_trace": {
+                "retrieved_candidate_count": len(candidates),
+                "visible_candidate_count": 0,
+                "support_outcome": "none",
+                "support_reason_codes": ["generative_answer_disabled"],
+                **rescue_state,
+                "prose_response_mode": "evidence_only",
+                "answerability_model_attempted": False,
+                "answerability_call_count": 0,
+                "structured_retry_count": 0,
+                "retrieval_elapsed_ms": retrieval_elapsed_ms,
+                "total_elapsed_ms": total_elapsed_ms,
+            },
+        }
     embedding_status = str(retrieval_meta.get("query_embedding_status") or "")
     if (
         use_qualified_runtime

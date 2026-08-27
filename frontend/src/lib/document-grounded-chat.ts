@@ -127,11 +127,11 @@ export type DocumentRelatedEvidence = {
     source_type: "prose";
     source_identity: {
       doc_id: string;
-      file_id: string | null;
-      page_no: number | string | null;
-      version_id: string | null;
-      active_parse_run_id: string | null;
-      active_projection_id: string | null;
+      file_id?: string | null;
+      page_no?: number | string | null;
+      version_id?: string | null;
+      active_parse_run_id?: string | null;
+      active_projection_id?: string | null;
     };
     evidence_text_hash: string | null;
   }>;
@@ -146,6 +146,7 @@ export type DocumentGroundedAnswer = {
     | "covered_by_approved_knowledge"
     | "covered_by_approved_multi_document_knowledge"
     | "possible_distillation_gap"
+    | "evidence_review_required"
     | "evidence_validation_failed"
     | "model_general_answer"
     | "not_found_in_document"
@@ -240,6 +241,7 @@ export function isDocumentGroundedAnswer(value: unknown): value is DocumentGroun
     && status !== "evidence_conflict"
     && status !== "covered_by_approved_multi_document_knowledge"
     && status !== "possible_distillation_gap"
+    && status !== "evidence_review_required"
     && status !== "evidence_validation_failed"
     && status !== "model_general_answer"
     && status !== "not_found_in_document"
@@ -311,6 +313,9 @@ export function documentAnswerCopyText(answer: DocumentGroundedAnswer): string {
   }
   if (answer.answer_status === "possible_distillation_gap") {
     return "已审核知识未覆盖该问题，原文中存在可能相关段落，需进一步审核。";
+  }
+  if (answer.answer_status === "evidence_review_required") {
+    return "已检索到相关文献原文，但当前模式未生成结论性回答，请核对相关节选。";
   }
   return "当前版本未检索到足够依据；这不代表文档一定没有相关内容。";
 }

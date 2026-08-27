@@ -28,6 +28,7 @@ _STRUCTURAL_TOKENS = {
 }
 _PREFERRED_BOUNDARIES = ("\n", "。", "；", ".", ";")
 _ALLOWED_EMPTY_ANSWER_STATUSES = {
+    "evidence_review_required",
     "not_found_in_document",
     "not_found_in_selected_documents",
 }

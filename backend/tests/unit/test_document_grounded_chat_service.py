@@ -16,7 +16,9 @@ from app.services.document_grounded_chat_service import (
     V2_ANSWER_MAX_BYTES,
     _attach_answerability_runtime_telemetry_to_public_answer,
     _attach_related_evidence_preview_to_public_answer,
+    _finalize_evidence_review_answer,
     _format_dual_layer_answer,
+    _project_evidence_review_preview,
     _v2_answer_byte_size,
     build_document_grounded_answer,
     build_document_model_general_answer,
@@ -83,6 +85,56 @@ def _preview_test_candidate() -> dict[str, object]:
     }
 
 
+def _evidence_review_result() -> dict[str, object]:
+    return {
+        "decision_status": "ok",
+        "answer_status": "evidence_review_required",
+        "answerability": "none",
+        "answer_text": "",
+        "answer_markdown": "",
+        "clarifying_question": "",
+        "missing_information": "已检索到相关文献原文，但当前模式未生成结论性答案，请核对下方节选。",
+        "evidence_tier": "none",
+        "selected_candidates": [],
+        "resolved_claims": [],
+        "unresolved_claims": [],
+        "retrieval_mode": "lexical_only",
+        "reranker_applied": False,
+        "retrieval_meta": {
+            "prose_response_mode": "evidence_only",
+            "target_rescue_attempted": False,
+            "target_rescue_applied": False,
+            "target_rescue_added_count": 0,
+            "target_rescue_skip_reason": "prose_response_mode_evidence_only",
+            "answerability_call_count": 0,
+            "structured_retry_count": 0,
+        },
+        "answerability_model_mode": "disabled",
+        "absence_proven": False,
+        "answer_interpretation": "related_evidence_only",
+        "limitations": ["generative_answer_disabled", "evidence_requires_user_review"],
+        "safe_actions": [
+            "review_related_evidence",
+            "open_source_document",
+            "refine_question",
+        ],
+        "routing_trace": {
+            "retrieved_candidate_count": 1,
+            "visible_candidate_count": 0,
+            "support_outcome": "none",
+            "support_reason_codes": ["generative_answer_disabled"],
+            "target_rescue_attempted": False,
+            "target_rescue_applied": False,
+            "target_rescue_added_count": 0,
+            "target_rescue_skip_reason": "prose_response_mode_evidence_only",
+            "prose_response_mode": "evidence_only",
+            "answerability_model_attempted": False,
+            "answerability_call_count": 0,
+            "structured_retry_count": 0,
+            "retrieval_elapsed_ms": 4.0,
+            "total_elapsed_ms": 5.0,
+        },
+    }
 def _structural_scope() -> dict[str, str]:
     return {
         "source_document_id": "doc-1",
@@ -708,6 +760,143 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
         )
         self.assertLessEqual(_v2_answer_byte_size(answer), V2_ANSWER_MAX_BYTES)
 
+    def test_single_evidence_review_publishes_preview_without_formal_evidence(self) -> None:
+        candidate = _preview_test_candidate()
+
+        def run_rag(_conn, **kwargs):
+            kwargs["related_evidence_context"].update(
+                {"winning_candidates": [candidate], "resolved_claim_count": 0}
+            )
+            return _evidence_review_result()
+
+        with patch(
+            "app.services.document_grounded_chat_service.get_settings",
+            return_value=_preview_test_settings(True),
+        ), patch(
+            "app.services.document_grounded_chat_service.run_dual_layer_rag",
+            side_effect=run_rag,
+        ), patch(
+            "app.services.document_grounded_chat_service.resolve_authoritative_retrieval_provenance"
+        ), patch(
+            "app.services.document_grounded_chat_service.resolve_structural_question",
+            return_value=None,
+        ), patch(
+            "app.services.document_grounded_chat_service.resolve_visual_page_question",
+            return_value=None,
+        ) as visual:
+            answer = build_document_grounded_answer(
+                _trusted_chat_conn(),
+                {"collection_id": "c1"},
+                "普通正文问题",
+                self.run_dir,
+                actor_user_id=_TEST_ACTOR_USER_ID,
+                session_id=_TEST_SESSION_ID,
+            )
+
+        visual.assert_not_called()
+        self.assertEqual(answer["answer_status"], "evidence_review_required")
+        self.assertEqual(answer["answerability"], "none")
+        self.assertEqual(answer["answer_text"], "")
+        self.assertEqual(answer["answer_markdown"], "")
+        self.assertEqual(answer["knowledge_citations"], [])
+        self.assertEqual(answer["raw_block_matches"], [])
+        self.assertEqual(answer["related_evidence"]["status"], "available")
+        self.assertEqual(len(answer["related_evidence"]["items"]), 1)
+        identity = answer["related_evidence"]["items"][0]["source_identity"]
+        self.assertEqual(set(identity), {"doc_id", "file_id", "page_no"})
+        self.assertNotIn("active_parse_run_id", repr(answer["related_evidence"]))
+        self.assertNotIn("active_projection_id", repr(answer["related_evidence"]))
+        trace = answer["routing_trace"]
+        self.assertEqual(trace["prose_response_mode"], "evidence_only")
+        self.assertFalse(trace["answerability_model_attempted"])
+        self.assertEqual(trace["answerability_call_count"], 0)
+        self.assertEqual(trace["structured_retry_count"], 0)
+        self.assertEqual(trace["preview_status"], "available")
+        self.assertFalse(trace["target_rescue_attempted"])
+        self.assertLessEqual(_v2_answer_byte_size(answer), V2_ANSWER_MAX_BYTES)
+
+    def test_evidence_review_finalizer_drops_trace_then_whole_preview(self) -> None:
+        candidate = _preview_test_candidate()
+        formal = {
+            **_evidence_review_result(),
+            "knowledge_citations": [],
+            "raw_block_matches": [],
+            "related_evidence": {
+                "status": "available",
+                "message": "内部消息",
+                "items": [
+                    {
+                        "candidate_id": candidate["candidate_id"],
+                        "exact_excerpt": candidate["text"],
+                        "excerpt_truncated": False,
+                        "doc_id": candidate["doc_id"],
+                        "doc_title": candidate["doc_title"],
+                        "page_no": candidate["page_no"],
+                        "source_type": "prose",
+                        "source_identity": {
+                            "doc_id": candidate["doc_id"],
+                            "file_id": candidate["file_id"],
+                            "page_no": candidate["page_no"],
+                            "active_parse_run_id": "must-drop",
+                            "active_projection_id": "must-drop",
+                        },
+                        "evidence_text_hash": "sha256:evidence",
+                    }
+                ],
+            },
+        }
+        formal["retrieval_meta"] = {"padding": ""}
+        routing_updates = {
+            "final_route": "prose_rag",
+            "retrieval_elapsed_ms": 4.0,
+            "total_elapsed_ms": 5.0,
+        }
+        baseline = _finalize_evidence_review_answer(
+            copy.deepcopy(formal),
+            routing_updates=routing_updates,
+        )
+        remaining = V2_ANSWER_MAX_BYTES - _v2_answer_byte_size(baseline)
+        self.assertGreater(remaining, 1)
+
+        exact = copy.deepcopy(formal)
+        exact["retrieval_meta"]["padding"] = "x" * remaining
+        exact_result = _finalize_evidence_review_answer(
+            exact,
+            routing_updates=routing_updates,
+        )
+        self.assertEqual(_v2_answer_byte_size(exact_result), V2_ANSWER_MAX_BYTES)
+        self.assertIn("routing_trace", exact_result)
+        self.assertIn("related_evidence", exact_result)
+
+        trace_overflow = copy.deepcopy(formal)
+        trace_overflow["retrieval_meta"]["padding"] = "x" * (remaining + 1)
+        trace_dropped = _finalize_evidence_review_answer(
+            trace_overflow,
+            routing_updates=routing_updates,
+        )
+        self.assertNotIn("routing_trace", trace_dropped)
+        self.assertIn("related_evidence", trace_dropped)
+        self.assertEqual(trace_dropped["answer_status"], "evidence_review_required")
+
+        projected = _project_evidence_review_preview(copy.deepcopy(formal))
+        projected.pop("routing_trace", None)
+        no_trace_size = _v2_answer_byte_size(projected)
+        preview_overflow = copy.deepcopy(formal)
+        preview_overflow["retrieval_meta"]["padding"] = "x" * (
+            V2_ANSWER_MAX_BYTES - no_trace_size + 1
+        )
+        preview_dropped = _finalize_evidence_review_answer(
+            preview_overflow,
+            routing_updates=routing_updates,
+        )
+        self.assertNotIn("routing_trace", preview_dropped)
+        self.assertNotIn("related_evidence", preview_dropped)
+        self.assertEqual(preview_dropped["answer_status"], "evidence_review_required")
+        self.assertEqual(preview_dropped["answer_text"], "")
+        self.assertLessEqual(
+            _v2_answer_byte_size(preview_dropped), V2_ANSWER_MAX_BYTES
+        )
+
     def test_single_document_v2_toggle_isolation_with_available_preview(self) -> None:
         candidate = _preview_test_candidate()
 
@@ -1170,6 +1359,86 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
             "related_evidence_preview",
             enabled.get("retrieval_meta") or {},
         )
+
+    def test_multi_document_evidence_review_keeps_sources_separate(self) -> None:
+        candidates: list[dict[str, object]] = []
+        for suffix, page in (("a", 2), ("b", 4)):
+            candidate = copy.deepcopy(_preview_test_candidate())
+            candidate["candidate_id"] = f"candidate-{suffix}"
+            candidate["doc_id"] = f"doc-{suffix}"
+            candidate["file_id"] = f"file-{suffix}"
+            candidate["page_no"] = page
+            candidate["projection_id"] = f"projection-{suffix}"
+            candidate["doc_title"] = f"文档{suffix.upper()}"
+            candidate["text"] = f"文档{suffix.upper()}中的独立普通正文节选。"
+            scope = {
+                "doc_id": f"doc-{suffix}",
+                "active_parse_run_id": f"parse-{suffix}",
+                "active_projection_id": f"projection-{suffix}",
+                "retrieval_tier": "canonical",
+            }
+            candidate["exact_evidence_scope"] = scope
+            candidate["source_identity"] = {
+                "doc_id": f"doc-{suffix}",
+                "file_id": f"file-{suffix}",
+                "page_no": page,
+                "exact_evidence_scope": scope,
+            }
+            candidates.append(candidate)
+        context = {
+            "context_type": "distilled_document_set_qa",
+            "documents": [
+                {
+                    "document_id": "doc-a",
+                    "source_document_id": "doc-a",
+                    "parse_run_id": "parse-a",
+                },
+                {
+                    "document_id": "doc-b",
+                    "source_document_id": "doc-b",
+                    "parse_run_id": "parse-b",
+                },
+            ],
+        }
+
+        def run_rag(_conn, **kwargs):
+            kwargs["related_evidence_context"].update(
+                {"winning_candidates": candidates, "resolved_claim_count": 0}
+            )
+            result = _evidence_review_result()
+            result["routing_trace"]["retrieved_candidate_count"] = 2
+            return result
+
+        with patch(
+            "app.services.document_grounded_chat_service.get_settings",
+            return_value=_preview_test_settings(True),
+        ), patch(
+            "app.services.document_grounded_chat_service.run_dual_layer_rag",
+            side_effect=run_rag,
+        ), patch(
+            "app.services.document_grounded_chat_service.resolve_authoritative_retrieval_provenance"
+        ):
+            answer = build_multi_document_grounded_answer(
+                _trusted_chat_conn(),
+                context,
+                "跨文档普通正文问题",
+                actor_user_id=_TEST_ACTOR_USER_ID,
+                session_id=_TEST_SESSION_ID,
+            )
+
+        self.assertEqual(answer["answer_status"], "evidence_review_required")
+        self.assertEqual(answer["answer_text"], "")
+        self.assertEqual(answer["knowledge_citations"], [])
+        items = answer["related_evidence"]["items"]
+        self.assertEqual(len(items), 2)
+        self.assertEqual({item["doc_id"] for item in items}, {"doc-a", "doc-b"})
+        self.assertEqual(
+            {item["source_identity"]["file_id"] for item in items},
+            {"file-a", "file-b"},
+        )
+        self.assertEqual(answer["routing_trace"]["preview_status"], "available")
+        self.assertNotIn("active_parse_run_id", repr(items))
+        self.assertNotIn("active_projection_id", repr(items))
 
     def test_visual_fallback_never_inherits_prose_preview(self) -> None:
         settings = SimpleNamespace(

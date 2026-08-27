@@ -369,6 +369,7 @@ export function DocumentGroundedAnswerCard({
     answer.answerability === "partial" || answer.answer_status === "partial"
   ) && Boolean(answer.missing_information);
   const groundedFacts = answer.contract_version === "grounded_fact_set/v1";
+  const evidenceReview = answer.answer_status === "evidence_review_required";
   const failureText = documentAnswerFailureText(answer);
   const evidenceValidationFailed = Boolean(failureText);
   const modern = Boolean(
@@ -402,6 +403,8 @@ export function DocumentGroundedAnswerCard({
     ? "结构化事实抽取"
     : modelGeneral
     ? "模型通用知识补充"
+    : evidenceReview
+    ? "相关文献原文"
     : modern
     ? evidenceValidationFailed
       ? answer.decision_status === "contract_invalid"
@@ -435,6 +438,8 @@ export function DocumentGroundedAnswerCard({
     ? "text-warning-fg"
     : modelGeneral
     ? "text-warning-fg"
+    : evidenceReview
+    ? "text-primary"
     : approved || multiApproved || answer.evidence_tier === "approved_knowledge"
     ? "text-success-fg"
     : gap || answer.evidence_tier === "source_document"
@@ -468,6 +473,10 @@ export function DocumentGroundedAnswerCard({
         <div className="mt-3">
           {failureText ? (
             <p className="text-sm leading-7 text-warning-fg">{failureText}</p>
+          ) : evidenceReview ? (
+            <p className="text-sm leading-7 text-muted-foreground">
+              已检索到与问题相关的文献内容，但当前未生成结论性回答。请结合原文核对，或进一步缩小问题范围。
+            </p>
           ) : answer.answer_text ? (
             <p className="whitespace-pre-wrap text-[15px] leading-7 text-foreground">{answer.answer_text}</p>
           ) : answer.answer_status === "needs_clarification" && answer.clarifying_question ? (
@@ -486,10 +495,12 @@ export function DocumentGroundedAnswerCard({
               data-testid="related-evidence-preview"
             >
               <h3 className="text-sm font-semibold text-foreground">
-                相关原文（尚未形成可验证答案）
+                {evidenceReview ? "相关文献节选" : "相关原文（尚未形成可验证答案）"}
               </h3>
               <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                以下内容是检索到的原文片段，不代表完整医学结论，请结合原文上下文核对。
+                {evidenceReview
+                  ? "以下均为文献原文节选，不是正式引用，也不代表完整医学结论。"
+                  : "以下内容是检索到的原文片段，不代表完整医学结论，请结合原文上下文核对。"}
               </p>
               <div className="mt-3 space-y-3">
                 {answer.related_evidence?.items.map((item) => {
@@ -502,7 +513,7 @@ export function DocumentGroundedAnswerCard({
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
                         <span className="font-medium text-foreground">{item.doc_title || "未命名文档"}</span>
                         <span>{item.page_no == null || item.page_no === "" ? "页码待核" : `第 ${item.page_no} 页`}</span>
-                        {item.excerpt_truncated ? (
+                        {evidenceReview || item.excerpt_truncated ? (
                           <span className="rounded-full border border-border bg-card px-1.5 py-0.5">节选</span>
                         ) : null}
                         {libraryTarget ? (
