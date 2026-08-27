@@ -230,7 +230,10 @@ class DefaultAgentKbReceiptMinterTest(unittest.TestCase):
         self.assertEqual(marker_payload["sources"][0]["source_ref"], source_ref)
 
     def test_unicode_equivalent_visible_title_is_verified(self):
+        registry = _registry()
+        mint = _build_default_agent_kb_receipt_minter(registry)
         hit = _hit(doc_title="质子泵抑制剂临床应用指导原则(2020年版).pdf")
+        self.assertTrue(mint(hit))
         outcome = audit_kb_citations(
             "根据《质子泵抑制剂临床应用指导原则（2020年版）》可知。",
             _audit_events(hit),
@@ -238,6 +241,41 @@ class DefaultAgentKbReceiptMinterTest(unittest.TestCase):
 
         self.assertEqual(outcome.warnings, [])
         self.assertEqual(len(outcome.verified), 1)
+        grounding = project_audited_kb_citations(
+            outcome,
+            registry,
+            _audit_events(hit),
+        )
+        self.assertEqual(grounding.knowledge_grounding["status"], "used")
+        self.assertEqual(
+            grounding.knowledge_grounding["sources"][0]["document_name"],
+            hit["doc_title"],
+        )
+
+    def test_unique_canonical_title_projects_authoritative_served_receipt(self):
+        registry = _registry()
+        mint = _build_default_agent_kb_receipt_minter(registry)
+        hit = _hit(
+            doc_title="【2026年发布】国家基本药物目录（2026年版）.pdf",
+            page_no=14,
+        )
+        self.assertTrue(mint(hit))
+        outcome = audit_kb_citations(
+            "依据：《国家基本药物目录（2026年版）》第 14 页",
+            _audit_events(hit),
+        )
+
+        self.assertEqual(outcome.warnings, [])
+        grounding = project_audited_kb_citations(
+            outcome,
+            registry,
+            _audit_events(hit),
+        )
+        self.assertEqual(grounding.knowledge_grounding["status"], "used")
+        self.assertEqual(
+            grounding.knowledge_grounding["sources"][0]["document_name"],
+            hit["doc_title"],
+        )
 
 
 if __name__ == "__main__":
