@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -20,14 +21,27 @@ from app.services.grounded_extraction.chat_projection import (
     grounded_fact_sets_from_run_result,
     project_grounded_fact_sets_to_chat_answer,
 )
-from app.services.knowledge_source_projection_service import HostReceiptRegistry, SCOPE_SYSTEM_KB
+from app.services.knowledge_source_projection_service import (
+    STATUS_NOT_USED,
+    HostReceiptRegistry,
+    SCOPE_SYSTEM_KB,
+    project_knowledge_grounding,
+)
 from app.services.tool_runtime.kb_citation_audit import audit_kb_citations, project_audited_kb_citations
 
 
-KB_CITATION_PROJECTION_UNRESOLVED_NOTICE = (
-    "⚠️ 本轮检索结果无法将部分可见引用唯一绑定到实际返回的证据，"
-    "系统未将其认定为已用来源；以下内容需人工核实。"
+KB_EVIDENCE_BINDING_FAILED_CODE = "kb_evidence_binding_failed"
+KB_EVIDENCE_BINDING_FAILED_TEXT = (
+    "⚠️ 本轮知识库来源无法唯一绑定，当前不能提供可核验的回答。\n"
+    "请选择具体文档后重新提问，或直接查看相关原文。"
 )
+
+
+@dataclass(frozen=True)
+class _GenericFinalizationResult:
+    final_text: str
+    knowledge_grounding: dict[str, Any] | None
+    error_code: str | None = None
 
 
 class AgentAssistantFinalizationError(ValueError):
@@ -196,25 +210,52 @@ def _host_registry(rows: list[dict[str, Any]], run_id: str) -> tuple[HostReceipt
     return registry, events
 
 
-def _warn_unresolved_kb_citation_projection(
-    text: str,
-    grounding: Any,
-) -> str:
-    """Expose fail-closed receipt ambiguity instead of silently showing a citation.
-
-    Visible title/page audit and receipt adoption are separate gates. A citation
-    may name a title/page returned this run yet still map to multiple durable
-    documents. The host must not pick one, but the user must also not see that
-    citation as if it had become adopted evidence.
-    """
-
+def has_kb_projection_rejection(grounding: Any) -> bool:
+    """Return true only for the host projection's non-empty rejection list."""
     trace = getattr(grounding, "trace", None)
     rejected = trace.get("rejected_citations") if isinstance(trace, dict) else None
-    if not isinstance(rejected, list) or not rejected:
-        return text
-    if KB_CITATION_PROJECTION_UNRESOLVED_NOTICE in text:
-        return text
-    return f"{KB_CITATION_PROJECTION_UNRESOLVED_NOTICE}\n\n{text.lstrip()}"
+    return isinstance(rejected, list) and bool(rejected)
+
+
+def _finalize_generic_candidate(
+    candidate: str,
+    *,
+    registry: HostReceiptRegistry,
+    kb_events: list[dict[str, Any]],
+) -> _GenericFinalizationResult:
+    """Apply existing generic policies, then fail closed on receipt rejection."""
+
+    audit = audit_kb_citations(candidate, kb_events)
+    from app.services.tool_runtime.kb_evidence_policy import (
+        enforce_dosage_evidence_policy,
+    )
+
+    final_text = enforce_dosage_evidence_policy(audit.new_text, kb_events)
+    grounding = project_audited_kb_citations(audit, registry, kb_events)
+    if grounding is None:
+        return _GenericFinalizationResult(final_text=final_text, knowledge_grounding=None)
+    if not has_kb_projection_rejection(grounding):
+        return _GenericFinalizationResult(
+            final_text=final_text,
+            knowledge_grounding=grounding.knowledge_grounding,
+        )
+
+    # Generic prose has no claim-to-source mapping. One rejected receipt makes
+    # every sentence unsafe to retain, including sentences backed by otherwise
+    # accepted receipts. Re-project with zero adoption so no partial source can
+    # appear as used. If the frozen helper cannot produce that exact safe state,
+    # omit the public projection instead of inventing a new shape.
+    public_grounding = project_knowledge_grounding(registry)
+    if (
+        public_grounding.get("status") != STATUS_NOT_USED
+        or public_grounding.get("sources") != []
+    ):
+        public_grounding = None
+    return _GenericFinalizationResult(
+        final_text=KB_EVIDENCE_BINDING_FAILED_TEXT,
+        knowledge_grounding=public_grounding,
+        error_code=KB_EVIDENCE_BINDING_FAILED_CODE,
+    )
 
 
 def _collect_token_ids(value: Any) -> set[str]:
@@ -417,19 +458,14 @@ def finalize_default_agent_assistant(
         candidate = str(body["candidate_text"])
         if not candidate.strip():
             raise AgentAssistantFinalizationError("agent_finalizer_candidate_text_required")
-        audit = audit_kb_citations(candidate, kb_events)
-        from app.services.tool_runtime.kb_evidence_policy import (
-            enforce_dosage_evidence_policy,
+        generic = _finalize_generic_candidate(
+            candidate,
+            registry=registry,
+            kb_events=kb_events,
         )
-
-        final_text = enforce_dosage_evidence_policy(audit.new_text, kb_events)
-        grounding = project_audited_kb_citations(audit, registry, kb_events)
-        if grounding is not None:
-            artifact_projection["knowledge_grounding"] = grounding.knowledge_grounding
-            final_text = _warn_unresolved_kb_citation_projection(
-                final_text,
-                grounding,
-            )
+        final_text = generic.final_text
+        if generic.knowledge_grounding is not None:
+            artifact_projection["knowledge_grounding"] = generic.knowledge_grounding
         finalization_kind = "generic_citation_audit"
     row = fetch_one(
         conn,
