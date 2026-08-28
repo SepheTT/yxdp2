@@ -14,10 +14,7 @@ from psycopg.rows import dict_row
 
 from app.services.agent_capability_grant_service import issue_grant
 from app.services.agent_completion_service import AgentCompletionError, verify_completion
-from app.services.agent_default_finalizer_service import (
-    KB_EVIDENCE_BINDING_FAILED_TEXT,
-    finalize_default_agent_assistant,
-)
+from app.services.agent_default_finalizer_service import finalize_default_agent_assistant
 from app.services.agent_default_finalizer_service import AgentAssistantFinalizationError
 from app.services.agent_default_tool_executor_service import (
     _kb_search_invocation_ordinal,
@@ -58,10 +55,18 @@ from app.services.agent_runtime_chat_adapter import (
 from app.services.agent_runtime_chat_activity_service import project_pi_chat_activity
 from app.services.agent_runtime_node_client import AgentRuntimeNodeError
 from app.services.knowledge_source_projection_service import (
+    LOCATOR_KIND_CHUNK,
     RUNTIME_OWNER_TOOL_RUNTIME,
     SCOPE_SYSTEM_KB,
     USAGE_CITATION,
     HostReceiptRegistry,
+)
+from app.services.tool_runtime.default_agent_kb_v2 import (
+    KB_EMPTY_TEXT,
+    DefaultAgentKbEvidenceContext,
+    DurableKbToken,
+    build_default_agent_kb_no_evidence_terminal,
+    build_default_agent_kb_v2_terminal,
 )
 
 
@@ -248,7 +253,12 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
         activate_session_binding(self.conn, session_id=session["session_id"], owner_id="owner-1", now=self.now)
         self.grant = issue_grant(
             self.conn, subject_user_id="user-1", department_id="department-1",
-            allowed_tools=["search_skill_kb", "run_skill", "execute_command"],
+            allowed_tools=[
+                "search_skill_kb",
+                "finalize_kb_answer_v2",
+                "run_skill",
+                "execute_command",
+            ],
             resource_scope={"resource_kind": "chat_session", "resource_ids": ["chat-1"]},
             max_effect="artifact_write", expires_at=self.now + timedelta(minutes=30), now=self.now,
             derivation_key=self.key,
@@ -287,12 +297,18 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
         with psycopg.connect(PG_DSN, autocommit=True) as conn:
             conn.execute(sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(self.schema)))
 
-    def _start_host(self, *, tool_specs: list[dict] | None = None) -> None:
+    def _start_host(
+        self,
+        *,
+        tool_specs: list[dict] | None = None,
+        current_user_message: str = "hello",
+    ) -> None:
         create_host_run(
             self.conn, runtime_run_id="runtime-run-1", attempt_id="attempt-1",
             capability_state=_capability_state(), orchestration_state=_orchestration_state(),
             runtime_counters=_runtime_counters(), frozen_target={
                 "chat_session_id": "chat-1",
+                "current_user_message": current_user_message,
                 "tool_specs": get_default_agent_tool_specs() if tool_specs is None else tool_specs,
             },
             now=self.now, allow_default_agent=True,
@@ -349,6 +365,141 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
                 json.dumps(result, ensure_ascii=False), json.dumps(evidence_refs or []), self.now,
             ),
         )
+
+    def _insert_claim_bound_kb_v2_fixture(
+        self,
+        *,
+        persist_token: bool = True,
+    ) -> tuple[str, list[str]]:
+        question = "药物甲应如何使用？"
+        quote = "药物甲推荐口服30 mg，每日2次。"
+        search_invocation_id = "018f3d2e-8f00-7abc-8def-0123456789aa"
+        final_invocation_id = "018f3d2e-8f00-7abc-8def-0123456789ab"
+        token_id = "evtk_phase6_terminal"
+        candidate_id = "candidate-phase6"
+        chunk_id = "chunk-phase6"
+        registry = HostReceiptRegistry(
+            request_id="phase6-kb-v2",
+            scope=SCOPE_SYSTEM_KB,
+            run_id="runtime-run-1",
+        )
+        source_receipt = registry.mint(
+            document_id="doc-phase6",
+            document_name="药物甲指南",
+            usage=USAGE_CITATION,
+            runtime_owner=RUNTIME_OWNER_TOOL_RUNTIME,
+            locator_kind=LOCATOR_KIND_CHUNK,
+            chunk_id=chunk_id,
+            page_no=3,
+            excerpt=quote,
+            origin_run_id="runtime-run-1",
+            channel="search_skill_kb",
+        )
+        token_payload = {
+            "token_id": token_id,
+            "tool_name": "search_skill_kb",
+            "query": question,
+            "result_index": 0,
+            "doc_title": "药物甲指南",
+            "page_no": 3,
+            "quote_text": quote,
+            "candidate_id": candidate_id,
+            "ref_id": None,
+            "source_chunk_id": chunk_id,
+            "retrieval_score": 1.0,
+            "source_ref": source_receipt.source_ref,
+        }
+        self._insert_tool_receipt(
+            invocation_id=search_invocation_id,
+            receipt_id="tool-receipt-kb-search",
+            tool_name="search_skill_kb",
+            result={
+                "ok": True,
+                "control": "continue",
+                "total": 1,
+                "results": [{
+                    "candidate_id": candidate_id,
+                    "doc_title": "药物甲指南",
+                    "page_no": 3,
+                    "content": quote,
+                    "source_chunk_id": chunk_id,
+                    "source_ref": source_receipt.source_ref,
+                    "evidence_token_id": token_id,
+                }],
+                "_host_finalizer": {
+                    "source_receipts": [source_receipt.to_public()],
+                    "kb_search_audit": [{
+                        "status": "success",
+                        "results": [{"doc_title": "药物甲指南", "page_no": 3}],
+                    }],
+                },
+            },
+            evidence_refs=[token_id],
+        )
+        if persist_token:
+            self.conn.execute(
+                """INSERT INTO agent_host_evidence_tokens (
+                     token_id,runtime_run_id,source_invocation_id,sequence,canonical_payload_json,
+                     canonical_payload_hash,created_at
+                   ) VALUES (%s,'runtime-run-1',%s,1,%s::jsonb,%s,%s)""",
+                (
+                    token_id,
+                    search_invocation_id,
+                    json.dumps(token_payload, ensure_ascii=False),
+                    canonical_sha256(token_payload),
+                    self.now,
+                ),
+            )
+        durable = DurableKbToken(
+            token_id=token_id,
+            source_invocation_id=search_invocation_id,
+            candidate_id=candidate_id,
+            quote_text=quote,
+            source_chunk_id=chunk_id,
+            source_ref=source_receipt.source_ref,
+            result_index=0,
+            document_id="doc-phase6",
+            page_no=3,
+        )
+        terminal = build_default_agent_kb_v2_terminal(
+            question=question,
+            raw_result={
+                "question_targets": ["药物甲"],
+                "retrieval_focus_terms": [],
+                "disposition_hint": "none",
+                "clarifying_question": "",
+                "resolved_claims": [{
+                    "text": quote,
+                    "question_span": "药物甲应如何使用",
+                    "target_text": "药物甲",
+                    "supports": [{
+                        "candidate_id": candidate_id,
+                        "exact_quote": quote,
+                        "evidence_token_id": token_id,
+                        "evidence_subject": "药物甲",
+                        "target_relation": "same_target",
+                    }],
+                }],
+                "unresolved_claims": [],
+            },
+            context=DefaultAgentKbEvidenceContext(
+                run_id="runtime-run-1",
+                attempt_id="attempt-1",
+                search_invocation_ids=(search_invocation_id,),
+                tokens={token_id: durable},
+                registry=registry,
+            ),
+        )
+        terminal["control"] = "terminate"
+        self._insert_tool_receipt(
+            invocation_id=final_invocation_id,
+            receipt_id="tool-receipt-kb-final",
+            tool_name="finalize_kb_answer_v2",
+            result=terminal,
+            evidence_refs=[token_id],
+            termination_eligible=True,
+        )
+        return terminal["output"], ["tool-receipt-kb-search", "tool-receipt-kb-final"]
 
     def _create_projection_turn(self, client_message_id: str) -> dict:
         turn = accept_turn(
@@ -924,7 +1075,7 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
         self.assertEqual(replay["completion_receipt_id"], receipt["completion_receipt_id"])
         self.assertTrue(replay["qualified"])
 
-    def test_generic_finalizer_persists_ambiguous_projection_fail_closed_idempotently(self) -> None:
+    def test_search_after_generic_finalization_is_rejected_before_pr534_projection(self) -> None:
         self._start_host()
         self._insert_model_audit()
         registry = HostReceiptRegistry(
@@ -990,68 +1141,27 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
             request,
         )
 
-        finalization = finalize_default_agent_assistant(
-            self.conn,
-            run_id="runtime-run-1",
-            body=request,
-            now=self.now,
-            allow_default_agent=True,
-        )
-        replay = finalize_default_agent_assistant(
-            self.conn,
-            run_id="runtime-run-1",
-            body=request,
-            now=self.now,
-            allow_default_agent=True,
-        )
-        self.conn.commit()
-
-        self.assertEqual(finalization["finalization_kind"], "generic_citation_audit")
-        self.assertEqual(finalization["final_text"], KB_EVIDENCE_BINDING_FAILED_TEXT)
-        self.assertEqual(
-            finalization["final_text_hash"],
-            hashlib.sha256(KB_EVIDENCE_BINDING_FAILED_TEXT.encode("utf-8")).hexdigest(),
-        )
-        self.assertEqual(
-            finalization["artifact_projection_json"]["knowledge_grounding"],
-            {"status": "not_used", "scope": "system_kb", "sources": []},
-        )
-        self.assertEqual(replay, finalization)
-        for forbidden in (
-            "成人剂量",
-            "儿童剂量",
-            "20 mg",
-            "每日 2 次",
-            "14 天",
-            "1 mg/kg",
-            "同名共识.pdf",
-            "第 9 页",
+        with self.assertRaisesRegex(
+            AgentAssistantFinalizationError,
+            "agent_finalizer_kb_v2_required",
         ):
-            self.assertNotIn(forbidden, finalization["final_text"])
-
+            finalize_default_agent_assistant(
+                self.conn,
+                run_id="runtime-run-1",
+                body=request,
+                now=self.now,
+                allow_default_agent=True,
+            )
+        self.conn.commit()
         stored = self.conn.execute(
-            """SELECT finalization_kind,final_text,final_text_hash,
-                      artifact_projection_json,evidence_refs,tool_receipt_refs,model_receipt_refs
-                 FROM assistant_finalization_receipts
+            """SELECT count(*) AS count FROM assistant_finalization_receipts
                 WHERE run_id='runtime-run-1' AND attempt_id='attempt-1'"""
         ).fetchone()
-        self.assertEqual(stored["finalization_kind"], "generic_citation_audit")
-        self.assertEqual(stored["final_text"], KB_EVIDENCE_BINDING_FAILED_TEXT)
-        self.assertEqual(stored["final_text_hash"], finalization["final_text_hash"])
-        self.assertEqual(
-            stored["artifact_projection_json"]["knowledge_grounding"],
-            {"status": "not_used", "scope": "system_kb", "sources": []},
-        )
-        self.assertEqual(stored["evidence_refs"], ["evidence-authoritative-1"])
-        self.assertEqual(stored["tool_receipt_refs"], ["ambiguous-tool-receipt"])
-        self.assertEqual(stored["model_receipt_refs"], ["audit-1"])
-        public_payload = json.dumps(
-            stored["artifact_projection_json"], ensure_ascii=False, sort_keys=True,
-        )
-        self.assertNotIn("ambiguous_document_name", public_payload)
-        self.assertNotIn("rejected_citations", public_payload)
-        self.assertNotIn("doc-1", public_payload)
-        self.assertNotIn("doc-2", public_payload)
+        host = self.conn.execute(
+            "SELECT state FROM agent_host_runs WHERE runtime_run_id='runtime-run-1'"
+        ).fetchone()
+        self.assertEqual(stored["count"], 0)
+        self.assertEqual(host["state"], "lifecycle_blocked")
 
     def test_default_completion_rejects_a_length_truncated_committed_message(self) -> None:
         self._start_host()
@@ -1127,76 +1237,48 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
         self.assertEqual(count["count"], 1)
 
     def test_kb_v2_terminal_ignores_model_candidate_and_requires_durable_token(self) -> None:
-        self._start_host()
+        self._start_host(current_user_message="药物甲应如何使用？")
         self._insert_model_audit()
-        invocation_id = "018f3d2e-8f00-7abc-8def-0123456789ad"
-        token_id = "evtk_phase6_terminal"
-        result = {
-            "ok": True, "status": "success", "terminal": True, "control": "terminate",
-            "terminal_reason": "default_agent_kb_v2",
-            "contract_version": "default_agent_kb_decision_v2", "decision_status": "ok",
-            "answerability": "direct", "output": "HOST KB OUTPUT", "error": "",
-            "trace_step": {
-                "step": "default_agent_kb_grounding_v2_finalize",
-                "contract_version": "default_agent_kb_decision_v2", "decision_status": "ok",
-                "answerability": "direct", "evidence_token_id": token_id,
-            },
-        }
-        self._insert_tool_receipt(
-            invocation_id=invocation_id, receipt_id="tool-receipt-kb-v2",
-            tool_name="search_skill_kb", result=result, evidence_refs=[token_id],
-            termination_eligible=True,
-        )
-        token = {"token_id": token_id, "quote_text": "safe fixture"}
-        self.conn.execute(
-            """INSERT INTO agent_host_evidence_tokens (
-                 token_id,runtime_run_id,source_invocation_id,sequence,canonical_payload_json,
-                 canonical_payload_hash,created_at
-               ) VALUES (%s,'runtime-run-1',%s,1,%s::jsonb,%s,%s)""",
-            (token_id, invocation_id, json.dumps(token), canonical_sha256(token), self.now),
-        )
+        expected_output, tool_receipt_refs = self._insert_claim_bound_kb_v2_fixture()
         candidate = "MODEL CANDIDATE MUST NOT WIN"
         request = {
             "schema_version": "agent-runtime.v1", "request_id": "finalize-kb", "request_hash": "",
             "attempt_id": "attempt-1", "candidate_text": candidate,
             "candidate_text_hash": hashlib.sha256(candidate.encode()).hexdigest(),
-            "tool_receipt_refs": ["tool-receipt-kb-v2"], "model_receipt_refs": ["audit-1"],
+            "tool_receipt_refs": tool_receipt_refs, "model_receipt_refs": ["audit-1"],
         }
         request["request_hash"] = canonical_domain_hash("assistant_finalization_request_hash", request)
         receipt = finalize_default_agent_assistant(
             self.conn, run_id="runtime-run-1", body=request, now=self.now, allow_default_agent=True,
         )
+        replay = finalize_default_agent_assistant(
+            self.conn, run_id="runtime-run-1", body=request, now=self.now, allow_default_agent=True,
+        )
         self.assertEqual(receipt["finalization_kind"], "default_agent_kb_v2")
-        self.assertEqual(receipt["final_text"], "HOST KB OUTPUT")
+        self.assertEqual(receipt["final_text"], expected_output)
+        self.assertEqual(receipt["evidence_refs"], ["evtk_phase6_terminal"])
+        self.assertEqual(
+            receipt["artifact_projection_json"]["knowledge_grounding"]["sources"][0]["usage"],
+            "formal_evidence",
+        )
+        self.assertEqual(replay, receipt)
 
     def test_kb_v2_direct_answer_without_durable_token_blocks_finalization(self) -> None:
-        self._start_host()
+        self._start_host(current_user_message="药物甲应如何使用？")
         self._insert_model_audit()
-        invocation_id = "018f3d2e-8f00-7abc-8def-0123456789b1"
-        result = {
-            "ok": True, "status": "success", "terminal": True, "control": "terminate",
-            "terminal_reason": "default_agent_kb_v2",
-            "contract_version": "default_agent_kb_decision_v2", "decision_status": "ok",
-            "answerability": "direct", "output": "unsupported answer", "error": "",
-            "trace_step": {
-                "step": "default_agent_kb_grounding_v2_finalize",
-                "contract_version": "default_agent_kb_decision_v2", "decision_status": "ok",
-                "answerability": "direct",
-            },
-        }
-        self._insert_tool_receipt(
-            invocation_id=invocation_id, receipt_id="tool-receipt-kb-empty",
-            tool_name="search_skill_kb", result=result, termination_eligible=True,
-        )
+        _, tool_receipt_refs = self._insert_claim_bound_kb_v2_fixture(persist_token=False)
         candidate = "MODEL CANDIDATE"
         request = {
             "schema_version": "agent-runtime.v1", "request_id": "finalize-kb-empty", "request_hash": "",
             "attempt_id": "attempt-1", "candidate_text": candidate,
             "candidate_text_hash": hashlib.sha256(candidate.encode()).hexdigest(),
-            "tool_receipt_refs": ["tool-receipt-kb-empty"], "model_receipt_refs": ["audit-1"],
+            "tool_receipt_refs": tool_receipt_refs, "model_receipt_refs": ["audit-1"],
         }
         request["request_hash"] = canonical_domain_hash("assistant_finalization_request_hash", request)
-        with self.assertRaisesRegex(AgentAssistantFinalizationError, "agent_finalizer_kb_v2_evidence_required"):
+        with self.assertRaisesRegex(
+            AgentAssistantFinalizationError,
+            "agent_finalizer_kb_claim_evidence_invalid",
+        ):
             finalize_default_agent_assistant(
                 self.conn, run_id="runtime-run-1", body=request, now=self.now,
                 allow_default_agent=True,
@@ -1206,6 +1288,49 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
             "SELECT state FROM agent_host_runs WHERE runtime_run_id='runtime-run-1'"
         ).fetchone()
         self.assertEqual(host["state"], "lifecycle_blocked")
+
+    def test_kb_v2_empty_search_terminal_finalizes_without_model_candidate(self) -> None:
+        self._start_host(current_user_message="不存在的知识库问题")
+        self._insert_model_audit()
+        terminal = build_default_agent_kb_no_evidence_terminal(outcome="empty")
+        terminal["control"] = "terminate"
+        self._insert_tool_receipt(
+            invocation_id="018f3d2e-8f00-7abc-8def-0123456789ac",
+            receipt_id="tool-receipt-kb-empty",
+            tool_name="search_skill_kb",
+            result=terminal,
+            evidence_refs=[],
+            termination_eligible=True,
+        )
+        candidate = ""
+        request = {
+            "schema_version": "agent-runtime.v1",
+            "request_id": "finalize-kb-empty-search",
+            "request_hash": "",
+            "attempt_id": "attempt-1",
+            "candidate_text": candidate,
+            "candidate_text_hash": hashlib.sha256(candidate.encode()).hexdigest(),
+            "tool_receipt_refs": ["tool-receipt-kb-empty"],
+            "model_receipt_refs": ["audit-1"],
+        }
+        request["request_hash"] = canonical_domain_hash(
+            "assistant_finalization_request_hash",
+            request,
+        )
+        receipt = finalize_default_agent_assistant(
+            self.conn,
+            run_id="runtime-run-1",
+            body=request,
+            now=self.now,
+            allow_default_agent=True,
+        )
+        self.assertEqual(receipt["finalization_kind"], "default_agent_kb_v2")
+        self.assertEqual(receipt["final_text"], KB_EMPTY_TEXT)
+        self.assertEqual(receipt["evidence_refs"], [])
+        self.assertEqual(
+            receipt["artifact_projection_json"]["knowledge_grounding"]["status"],
+            "not_used",
+        )
 
     def test_malformed_run_skill_contract_blocks_finalization(self) -> None:
         self._start_host()
@@ -1574,6 +1699,73 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
             (invocation_id,),
         ).fetchone()
         self.assertEqual(dict(row), {"state": "terminal", "host_state": "active"})
+
+    def test_kb_search_deadline_and_dispatch_error_become_host_v2_terminals(self) -> None:
+        self._start_host()
+
+        def accept(invocation_id: str, deadline_at: datetime) -> None:
+            body = {
+                "schema_version": "agent-runtime.v1",
+                "invocation_id": invocation_id,
+                "run_id": "runtime-run-1",
+                "attempt_id": "attempt-1",
+                "tool_batch_id": f"batch:{invocation_id}",
+                "tool_batch_size": 1,
+                "tool_batch_index": 0,
+                "tool_name": "search_skill_kb",
+                "args": {"query": "safe fixture"},
+                "args_hash": "0" * 64,
+                "grant_id": self.grant["grant_id"],
+                "grant_token": self.grant["grant_token"],
+                "deadline_at": deadline_at.isoformat(timespec="microseconds").replace("+00:00", "Z"),
+                "cancellation_id": f"cancel:{invocation_id}",
+                "replay_policy": "safe",
+            }
+            body["args_hash"] = canonical_domain_hash("tool_args_hash", body)
+            accept_async_tool(
+                self.conn,
+                body=body,
+                grant_token=self.grant["grant_token"],
+                now=self.now,
+                derivation_key=self.key,
+                allow_async=True,
+            )
+            self.conn.commit()
+
+        deadline_id = "018f3d2e-8f00-7abc-8def-0123456789c4"
+        accept(deadline_id, self.now + timedelta(seconds=20))
+        deadline_receipt = execute_agent_runtime_tool_job_sync(
+            deadline_id,
+            worker_id="kb-deadline-worker",
+            now=self.now + timedelta(seconds=21),
+            completion_clock=lambda: self.now + timedelta(seconds=21),
+            dispatcher=lambda _invocation: self.fail("expired KB search must not dispatch"),
+        )
+
+        error_id = "018f3d2e-8f00-7abc-8def-0123456789c5"
+        accept(error_id, self.now + timedelta(seconds=20))
+        error_receipt = execute_agent_runtime_tool_job_sync(
+            error_id,
+            worker_id="kb-dispatch-error-worker",
+            now=self.now + timedelta(seconds=1),
+            completion_clock=lambda: self.now + timedelta(seconds=2),
+            dispatcher=lambda _invocation: (_ for _ in ()).throw(RuntimeError("secret")),
+        )
+
+        for receipt, expected_code in (
+            (deadline_receipt, "agent_tool_deadline_expired"),
+            (error_receipt, "agent_tool_dispatch_error"),
+        ):
+            self.assertEqual(receipt["status"], "succeeded")
+            self.assertTrue(receipt["effect_committed"])
+            self.assertTrue(receipt["termination_eligible"])
+            self.assertEqual(receipt["result"]["control"], "terminate")
+            self.assertEqual(receipt["result"]["terminal_origin"], "host_search_error")
+            self.assertEqual(
+                receipt["result"]["trace_step"]["retrieval_error_code"],
+                expected_code,
+            )
+            self.assertNotIn("secret", json.dumps(receipt, ensure_ascii=False))
 
     def test_safe_read_result_after_deadline_is_discarded_without_host_write(self) -> None:
         self._start_host()

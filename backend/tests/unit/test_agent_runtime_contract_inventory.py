@@ -25,9 +25,10 @@ class AgentRuntimeContractInventoryTests(unittest.TestCase):
             "does not prove that a readable knowledge-base asset is absent",
             prompt,
         )
+        self.assertIn("finalize_kb_answer_v2", prompt)
         self.assertEqual(
             default_agent_system_prompt_sha256(),
-            "e80ed5b666a33815a29bb77c9ac1045efd5c71d59eaedf6eebb922884c569573",
+            "f8de70959c21d7cf5d61122b37dd1c63bcad43929ca90d66e37883dbcf50d705",
         )
 
     def test_schema_directory_python_and_typescript_inventories_are_exact(self) -> None:

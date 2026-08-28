@@ -4728,7 +4728,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
     @patch("app.services.deep_agent_tool_runtime_service.build_search_skill_kb_runtime_tool")
     @patch("app.services.general_task_service._call_llm_with_tools")
     @patch("app.services.deep_agent_tool_runtime_service.get_settings")
-    def test_default_agent_kb_citation_audit_preserves_verified_citation(
+    def test_default_agent_kb_search_then_free_text_fails_closed_before_generic_audit(
         self,
         mock_settings,
         mock_call_llm,
@@ -4786,12 +4786,18 @@ class TestToolRuntimeRunner(unittest.TestCase):
                 host_conn=_NoCancelHostConn(),
             )
 
-        self.assertEqual(result["output"], "结论。\n依据：《PPI指南》第 3 页")
-        self.assertNotIn("tool_runtime_kb_citation_unverified", result["warnings"])
+        from app.services.deep_agent_tool_runtime_service import (
+            DEFAULT_AGENT_KB_V2_REQUIRED_ERROR,
+            DEFAULT_AGENT_KB_V2_REQUIRED_OUTPUT,
+        )
+
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(result["output"], DEFAULT_AGENT_KB_V2_REQUIRED_OUTPUT)
+        self.assertEqual(result["error"], DEFAULT_AGENT_KB_V2_REQUIRED_ERROR)
+        self.assertIn(DEFAULT_AGENT_KB_V2_REQUIRED_ERROR, result["warnings"])
+        self.assertNotIn("依据：《PPI指南》", result["output"])
         audit_steps = [step for step in result["trace"]["steps"] if step.get("step") == "kb_citation_audit"]
-        self.assertEqual(len(audit_steps), 1)
-        self.assertTrue(audit_steps[0]["ok"])
-        self.assertEqual(audit_steps[0]["verified"], [{"doc_title": "PPI指南", "page_no": 3}])
+        self.assertEqual(audit_steps, [])
 
     @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
     @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
@@ -4799,7 +4805,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
     @patch("app.services.deep_agent_tool_runtime_service.build_search_skill_kb_runtime_tool")
     @patch("app.services.general_task_service._call_llm_with_tools")
     @patch("app.services.deep_agent_tool_runtime_service.get_settings")
-    def test_default_agent_kb_citation_audit_strips_unverified_citation(
+    def test_default_agent_kb_route_guard_never_retains_unverified_free_text(
         self,
         mock_settings,
         mock_call_llm,
@@ -4810,9 +4816,9 @@ class TestToolRuntimeRunner(unittest.TestCase):
     ):
         from app.services.default_agent_constants import DEFAULT_AGENT_RUNTIME_ADAPTER, DEFAULT_AGENT_SKILL_ID
         from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
-        from app.services.tool_runtime.kb_citation_audit import (
-            KB_CITATION_UNVERIFIED_NOTICE,
-            KB_CITATION_UNVERIFIED_WARNING,
+        from app.services.deep_agent_tool_runtime_service import (
+            DEFAULT_AGENT_KB_V2_REQUIRED_ERROR,
+            DEFAULT_AGENT_KB_V2_REQUIRED_OUTPUT,
         )
         from app.services.tool_runtime.run_tool_context import RunToolContext
 
@@ -4861,13 +4867,12 @@ class TestToolRuntimeRunner(unittest.TestCase):
                 host_conn=_NoCancelHostConn(),
             )
 
-        self.assertIn(KB_CITATION_UNVERIFIED_NOTICE, result["output"])
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(result["error"], DEFAULT_AGENT_KB_V2_REQUIRED_ERROR)
+        self.assertEqual(result["output"], DEFAULT_AGENT_KB_V2_REQUIRED_OUTPUT)
         self.assertNotIn("不存在指南", result["output"])
-        self.assertIn(KB_CITATION_UNVERIFIED_WARNING, result["warnings"])
         audit_steps = [step for step in result["trace"]["steps"] if step.get("step") == "kb_citation_audit"]
-        self.assertEqual(len(audit_steps), 1)
-        self.assertFalse(audit_steps[0]["ok"])
-        self.assertEqual(audit_steps[0]["stripped"], [{"doc_title": "不存在指南", "page_no": 9}])
+        self.assertEqual(audit_steps, [])
 
     @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
     @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
@@ -4875,7 +4880,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
     @patch("app.services.deep_agent_tool_runtime_service.build_search_skill_kb_runtime_tool")
     @patch("app.services.general_task_service._call_llm_with_tools")
     @patch("app.services.deep_agent_tool_runtime_service.get_settings")
-    def test_default_agent_kb_citation_audit_allows_retrieval_error_banner(
+    def test_default_agent_kb_search_error_uses_host_v2_terminal_without_second_model_round(
         self,
         mock_settings,
         mock_call_llm,
@@ -4886,7 +4891,10 @@ class TestToolRuntimeRunner(unittest.TestCase):
     ):
         from app.services.default_agent_constants import DEFAULT_AGENT_RUNTIME_ADAPTER, DEFAULT_AGENT_SKILL_ID
         from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
-        from app.services.tool_runtime.kb_citation_audit import KB_CITATION_UNVERIFIED_WARNING
+        from app.services.tool_runtime.default_agent_kb_v2 import (
+            KB_RETRIEVAL_FAILURE_TEXT,
+            build_default_agent_kb_no_evidence_terminal,
+        )
         from app.services.tool_runtime.run_tool_context import RunToolContext
 
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -4902,18 +4910,18 @@ class TestToolRuntimeRunner(unittest.TestCase):
             )
             mock_stage_input.return_value = input_dir
             mock_create_session.side_effect = AssertionError("sandbox should not start for search_skill_kb")
+            host_terminal = build_default_agent_kb_no_evidence_terminal(
+                outcome="error",
+                error_code="retrieval_error",
+            )
             mock_build_kb_tool.return_value = _search_kb_builder_with_audit(
                 {"query": "PPI", "status": "error", "error": "search_error"},
-                {"ok": False, "error": "检索失败: boom"},
+                host_terminal,
             )
-            final_text = "⚠️ 知识库检索失败，以下内容基于模型自身知识，请人工核实后使用。\n\n可先人工核验。"
-            mock_call_llm.side_effect = [
-                {
-                    "content": "",
-                    "tool_calls": [_tool_call("search_skill_kb", {"query": "PPI"}, call_id="call-search-kb")],
-                },
-                {"content": final_text, "tool_calls": []},
-            ]
+            mock_call_llm.return_value = {
+                "content": "",
+                "tool_calls": [_tool_call("search_skill_kb", {"query": "PPI"}, call_id="call-search-kb")],
+            }
 
             result = run_tool_runtime_agent(
                 run_id="run-default-agent-kb-citation-error",
@@ -4931,12 +4939,17 @@ class TestToolRuntimeRunner(unittest.TestCase):
                 host_conn=_NoCancelHostConn(),
             )
 
-        self.assertEqual(result["output"], final_text)
-        self.assertNotIn(KB_CITATION_UNVERIFIED_WARNING, result["warnings"])
+        self.assertEqual(result["status"], "success")
+        self.assertEqual(result["output"], KB_RETRIEVAL_FAILURE_TEXT)
+        self.assertEqual(mock_call_llm.call_count, 1)
         audit_steps = [step for step in result["trace"]["steps"] if step.get("step") == "kb_citation_audit"]
-        self.assertEqual(len(audit_steps), 1)
-        self.assertEqual(audit_steps[0]["error_count"], 1)
-        self.assertEqual(audit_steps[0]["stripped"], [])
+        self.assertEqual(audit_steps, [])
+        v2_steps = [
+            step
+            for step in result["trace"]["steps"]
+            if step.get("step") == "default_agent_kb_grounding_v2_finalize"
+        ]
+        self.assertEqual(len(v2_steps), 1)
 
     @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
     @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
@@ -4944,7 +4957,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
     @patch("app.services.deep_agent_tool_runtime_service.build_search_skill_kb_runtime_tool")
     @patch("app.services.general_task_service._call_llm_with_tools")
     @patch("app.services.deep_agent_tool_runtime_service.get_settings")
-    def test_default_agent_timeout_blocks_model_authored_dosage(
+    def test_default_agent_timeout_uses_host_v2_failure_and_blocks_model_dosage(
         self,
         mock_settings,
         mock_call_llm,
@@ -4958,8 +4971,9 @@ class TestToolRuntimeRunner(unittest.TestCase):
             DEFAULT_AGENT_SKILL_ID,
         )
         from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
-        from app.services.tool_runtime.kb_evidence_policy import (
-            DOSAGE_RETRIEVAL_FAILED_TEXT,
+        from app.services.tool_runtime.default_agent_kb_v2 import (
+            KB_RETRIEVAL_FAILURE_TEXT,
+            build_default_agent_kb_no_evidence_terminal,
         )
         from app.services.tool_runtime.run_tool_context import RunToolContext
 
@@ -4978,6 +4992,10 @@ class TestToolRuntimeRunner(unittest.TestCase):
             mock_create_session.side_effect = AssertionError(
                 "sandbox should not start for search_skill_kb"
             )
+            host_terminal = build_default_agent_kb_no_evidence_terminal(
+                outcome="error",
+                error_code="retrieval_deadline_exceeded",
+            )
             mock_build_kb_tool.return_value = _search_kb_builder_with_audit(
                 {
                     "query": "玛巴洛沙韦 儿童 用法用量",
@@ -4986,26 +5004,18 @@ class TestToolRuntimeRunner(unittest.TestCase):
                     "error": "search_error",
                     "error_code": "retrieval_deadline_exceeded",
                 },
-                {
-                    "ok": False,
-                    "error": "知识库检索超时，请稍后重新提问。",
-                    "error_code": "retrieval_deadline_exceeded",
-                    "retrieval_status": "failed",
-                },
+                host_terminal,
             )
-            mock_call_llm.side_effect = [
-                {
-                    "content": "",
-                    "tool_calls": [
-                        _tool_call(
-                            "search_skill_kb",
-                            {"query": "玛巴洛沙韦 儿童 用法用量"},
-                            call_id="call-search-kb-dose",
-                        )
-                    ],
-                },
-                {"content": "建议一次口服60 mg。", "tool_calls": []},
-            ]
+            mock_call_llm.return_value = {
+                "content": "",
+                "tool_calls": [
+                    _tool_call(
+                        "search_skill_kb",
+                        {"query": "玛巴洛沙韦 儿童 用法用量"},
+                        call_id="call-search-kb-dose",
+                    )
+                ],
+            }
 
             result = run_tool_runtime_agent(
                 run_id="run-default-agent-kb-dose-timeout",
@@ -5025,8 +5035,9 @@ class TestToolRuntimeRunner(unittest.TestCase):
                 host_conn=_NoCancelHostConn(),
             )
 
-        self.assertEqual(result["output"], DOSAGE_RETRIEVAL_FAILED_TEXT)
+        self.assertEqual(result["output"], KB_RETRIEVAL_FAILURE_TEXT)
         self.assertNotIn("60 mg", result["output"])
+        self.assertEqual(mock_call_llm.call_count, 1)
 
     @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
     @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
