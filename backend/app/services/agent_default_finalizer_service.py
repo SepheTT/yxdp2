@@ -23,9 +23,18 @@ from app.services.grounded_extraction.chat_projection import (
 )
 from app.services.knowledge_source_projection_service import (
     STATUS_NOT_USED,
+    USAGE_FORMAL_EVIDENCE,
     HostReceiptRegistry,
     SCOPE_SYSTEM_KB,
     project_knowledge_grounding,
+    project_receipt_refs_with_usage,
+)
+from app.services.tool_runtime.default_agent_kb_v2 import (
+    DEFAULT_AGENT_KB_V2_FINALIZE_TOOL_NAME,
+    FINALIZER_INVALID_CODE,
+    DefaultAgentKbV2ContractError,
+    load_default_agent_kb_evidence_context,
+    revalidate_default_agent_kb_v2_terminal,
 )
 from app.services.tool_runtime.kb_citation_audit import audit_kb_citations, project_audited_kb_citations
 
@@ -404,6 +413,11 @@ def finalize_default_agent_assistant(
         row for row in rows
         if str((row.get("result_json") or {}).get("terminal_reason") or "") == "default_agent_kb_v2"
     ]
+    kb_search_rows = [row for row in rows if str(row.get("tool_name") or "") == "search_skill_kb"]
+    if kb_search_rows and not kb_terminal:
+        _fatal(conn, run_id, "agent_finalizer_kb_v2_required", now)
+    if kb_terminal and not kb_search_rows:
+        _fatal(conn, run_id, "agent_finalizer_kb_v2_search_required", now)
     if len(kb_terminal) > 1:
         _fatal(conn, run_id, "agent_finalizer_kb_v2_not_unique", now)
     try:
@@ -417,7 +431,22 @@ def finalize_default_agent_assistant(
     evidence_refs = sorted({str(ref) for row in rows for ref in row.get("evidence_refs") or []})
     if kb_terminal:
         terminal = kb_terminal[0]
+        if str(terminal.get("tool_name") or "") not in {
+            "search_skill_kb",
+            DEFAULT_AGENT_KB_V2_FINALIZE_TOOL_NAME,
+        }:
+            _fatal(conn, run_id, "agent_finalizer_kb_v2_terminal_tool_invalid", now)
         result = dict(terminal.get("result_json") or {})
+        terminal_origin = str(result.get("terminal_origin") or "")
+        expected_terminal_tool = (
+            DEFAULT_AGENT_KB_V2_FINALIZE_TOOL_NAME
+            if terminal_origin == "runtime_model_claims"
+            else "search_skill_kb"
+            if terminal_origin in {"host_search_empty", "host_search_error"}
+            else ""
+        )
+        if str(terminal.get("tool_name") or "") != expected_terminal_tool:
+            _fatal(conn, run_id, "agent_finalizer_kb_v2_terminal_origin_invalid", now)
         trace_step = result.get("trace_step")
         if (
             result.get("contract_version") != "default_agent_kb_decision_v2"
@@ -438,22 +467,51 @@ def finalize_default_agent_assistant(
         projected = project_default_agent_kb_v2_terminal(result)
         if projected is None or str(projected.get("status") or "") != "success":
             _fatal(conn, run_id, "agent_finalizer_kb_v2_contract_invalid", now)
-        token_ids = _collect_token_ids(result)
-        durable_tokens = fetch_all(
-            conn,
-            """SELECT token_id FROM agent_host_evidence_tokens
-                WHERE runtime_run_id=%s AND source_invocation_id=%s""",
-            (run_id, terminal["invocation_id"]),
-        )
+        frozen = host.get("frozen_target_json")
+        frozen = frozen if isinstance(frozen, dict) else {}
+        try:
+            evidence_context = load_default_agent_kb_evidence_context(
+                conn,
+                run_id=run_id,
+                attempt_id=str(body["attempt_id"]),
+            )
+            revalidated = revalidate_default_agent_kb_v2_terminal(
+                question=str(frozen.get("current_user_message") or ""),
+                payload=result,
+                context=evidence_context,
+            )
+        except (DefaultAgentKbV2ContractError, TypeError, ValueError):
+            _fatal(conn, run_id, FINALIZER_INVALID_CODE, now)
+        token_ids = {
+            str(item)
+            for item in revalidated.get("evidence_refs") or []
+            if str(item)
+        }
         answerability = str(result.get("answerability") or (trace_step or {}).get("answerability") or "")
         if answerability in {"direct", "partial", "conflict"} and not token_ids:
             _fatal(conn, run_id, "agent_finalizer_kb_v2_evidence_required", now)
-        if token_ids != {str(row["token_id"]) for row in durable_tokens} or not token_ids.issubset(
-            {str(item) for item in terminal.get("evidence_refs") or []}
+        if (
+            token_ids != _collect_token_ids(revalidated)
+            or token_ids != {str(item) for item in terminal.get("evidence_refs") or []}
+            or not token_ids.issubset(evidence_context.model_visible_token_ids)
         ):
             _fatal(conn, run_id, "agent_finalizer_kb_v2_evidence_invalid", now)
+        source_refs = [
+            evidence_context.tokens[token_id].source_ref
+            for token_id in sorted(token_ids)
+            if evidence_context.tokens[token_id].source_ref
+        ]
+        grounding = project_receipt_refs_with_usage(
+            evidence_context.registry,
+            source_refs,
+            usage=USAGE_FORMAL_EVIDENCE,
+        )
+        if token_ids and len(grounding.get("sources") or []) != len(set(source_refs)):
+            _fatal(conn, run_id, "agent_finalizer_kb_v2_source_projection_invalid", now)
+        artifact_projection["knowledge_grounding"] = grounding
+        evidence_refs = sorted(token_ids)
         finalization_kind = "default_agent_kb_v2"
-        final_text = str(projected["output"])
+        final_text = str(revalidated["output"])
     else:
         candidate = str(body["candidate_text"])
         if not candidate.strip():

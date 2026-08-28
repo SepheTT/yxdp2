@@ -167,6 +167,26 @@ def _host_network_tool_allowed(
     return bool(getattr(dispatch_ctx, "network_tools_enabled", False))
 
 
+def _default_agent_kb_v2_finalize_allowed(
+    spec: ToolSpec,
+    *,
+    run_ctx: RunToolContext,
+    dispatch_ctx: SandboxDispatchContext,
+) -> bool:
+    version_meta = dispatch_ctx.version_meta if isinstance(dispatch_ctx.version_meta, dict) else {}
+    return bool(
+        spec.name == "finalize_kb_answer_v2"
+        and spec.realm is Realm.HOST_DB
+        and spec.access == "read"
+        and spec.side_effect is False
+        and spec.mints_evidence is False
+        and str(version_meta.get("skill_id") or "").strip() == DEFAULT_AGENT_SKILL_ID
+        and str(version_meta.get("runtime_adapter") or "").strip() == DEFAULT_AGENT_RUNTIME_ADAPTER
+        and str(run_ctx.user_id or "").strip()
+        and dispatch_ctx.host_conn is not None
+    )
+
+
 def _host_external_operation_tool_allowed(
     spec: ToolSpec,
     *,
@@ -320,6 +340,12 @@ def build_runtime_tool_set(
         if spec.realm is Realm.SANDBOX:
             pass
         elif spec.realm is Realm.HOST_DB and spec.access == "read" and spec.name == "search_skill_kb":
+            pass
+        elif _default_agent_kb_v2_finalize_allowed(
+            spec,
+            run_ctx=run_ctx,
+            dispatch_ctx=dispatch_ctx,
+        ):
             pass
         elif spec.realm is Realm.HOST_CONTEXT and spec.access == "read" and spec.name == "read_case_context":
             pass

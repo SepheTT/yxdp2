@@ -88,6 +88,43 @@ class TestToolRegistry(unittest.TestCase):
         self.assertEqual(rts.schemas[0]["function"]["name"], "search_skill_kb")
         self.assertEqual(rts.dispatch("search_skill_kb", {"query": "ppi"}).payload["ok"], True)
 
+    def test_kb_v2_finalize_is_allowed_only_on_default_agent_substrate(self):
+        from app.services.default_agent_constants import (
+            DEFAULT_AGENT_RUNTIME_ADAPTER,
+            DEFAULT_AGENT_SKILL_ID,
+        )
+
+        spec = ToolSpec(
+            name="finalize_kb_answer_v2",
+            realm=Realm.HOST_DB,
+            access="read",
+            side_effect=False,
+            mints_evidence=False,
+            required_context=("user_id",),
+        )
+        context = _dispatch_ctx()
+        context.host_conn = object()
+        context.version_meta = {
+            "skill_id": DEFAULT_AGENT_SKILL_ID,
+            "runtime_adapter": DEFAULT_AGENT_RUNTIME_ADAPTER,
+        }
+        tool_set = build_runtime_tool_set(
+            [spec],
+            {spec.name: _builder(spec.name)},
+            run_ctx=_run_ctx(),
+            dispatch_ctx=context,
+        )
+        self.assertIn(spec.name, tool_set.executors)
+
+        context.version_meta = {"skill_id": "normal-skill"}
+        with self.assertRaisesRegex(ValueError, "realm/access not allowed"):
+            build_runtime_tool_set(
+                [spec],
+                {spec.name: _builder(spec.name)},
+                run_ctx=_run_ctx(),
+                dispatch_ctx=context,
+            )
+
     def test_other_host_db_and_host_process_are_rejected(self):
         cases = [
             ToolSpec("query_data_table", Realm.HOST_DB, "read", False, False),

@@ -28,6 +28,9 @@ from app.services.agent_default_policy import (
     validate_synthetic_default_agent_version_metadata,
 )
 from app.services.tool_runtime.evidence_tokens import EvidenceTokenLedger
+from app.services.tool_runtime.default_agent_kb_v2 import (
+    build_default_agent_kb_no_evidence_terminal,
+)
 from app.services.tool_runtime.run_tool_context import RunToolContext
 from app.services.tool_runtime.sandbox_dispatch_context import SandboxDispatchContext
 
@@ -37,6 +40,23 @@ class AgentDefaultToolExecutionError(ValueError):
         super().__init__(code)
         self.code = code
         self.status_code = status_code
+
+
+def _persisted_kb_model_visible_token_ids(row: dict[str, Any]) -> list[str]:
+    with get_conn() as conn:
+        values = fetch_all(
+            conn,
+            """SELECT token.token_id
+                 FROM agent_host_evidence_tokens token
+                 JOIN domain_tool_invocations invocation
+                   ON invocation.invocation_id=token.source_invocation_id
+                WHERE token.runtime_run_id=%s AND invocation.attempt_id=%s
+                  AND invocation.tool_name='search_skill_kb'
+                ORDER BY token.sequence,token.token_id""",
+            (row["run_id"], row["attempt_id"]),
+        )
+        conn.rollback()
+    return [str(item["token_id"]) for item in values]
 
 
 def _utc(value: datetime | None = None) -> datetime:
@@ -348,6 +368,7 @@ def _dispatch(invocation: dict[str, Any]) -> tuple[dict[str, Any], SandboxDispat
             audit_source_context={
                 "_source": "pi_default_agent_v1",
                 "parent_agent_invocation_id": str(invocation["invocation_id"]),
+                "attempt_id": str(invocation.get("attempt_id") or ""),
                 "chat_session_id": str(invocation["resource_id"]),
                 "current_user_message": str(frozen.get("current_user_message") or ""),
                 "runtime_file_ids": list(frozen.get("runtime_file_ids") or []),
@@ -462,14 +483,32 @@ def execute_agent_runtime_tool_job_sync(
     dispatch_started_at = _utc(now)
     dispatched = _utc(claimed["deadline_at"]) > dispatch_started_at
     if not dispatched:
-        payload, dispatch_ctx = ({"ok": False, "error": "agent_tool_deadline_expired"}, None)
+        payload = (
+            build_default_agent_kb_no_evidence_terminal(
+                outcome="error",
+                error_code="agent_tool_deadline_expired",
+                model_visible_token_ids=_persisted_kb_model_visible_token_ids(claimed),
+            )
+            if str(claimed.get("tool_name") or "") == "search_skill_kb"
+            else {"ok": False, "error": "agent_tool_deadline_expired"}
+        )
+        dispatch_ctx = None
         dispatch_raised = False
     else:
         try:
             payload, dispatch_ctx = (dispatcher or _dispatch)(claimed)
             dispatch_raised = False
         except Exception as exc:  # noqa: BLE001
-            payload, dispatch_ctx = ({"ok": False, "error": type(exc).__name__}, None)
+            payload = (
+                build_default_agent_kb_no_evidence_terminal(
+                    outcome="error",
+                    error_code="agent_tool_dispatch_error",
+                    model_visible_token_ids=_persisted_kb_model_visible_token_ids(claimed),
+                )
+                if str(claimed.get("tool_name") or "") == "search_skill_kb"
+                else {"ok": False, "error": type(exc).__name__}
+            )
+            dispatch_ctx = None
             dispatch_raised = True
     normalized_result = _normalize_result(str(claimed["tool_name"]), payload)
     failed_statuses = {"error", "failed", "blocked", "cancelled"}

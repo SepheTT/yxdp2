@@ -6,6 +6,9 @@ from typing import Any, Callable
 from app.core.database import fetch_all
 from app.retrieval.query_priority_terms import augment_query_with_source_constraints
 from app.services.tool_runtime.evidence_tokens import EvidenceTokenLedger
+from app.services.tool_runtime.default_agent_kb_v2 import (
+    build_default_agent_kb_no_evidence_terminal,
+)
 from app.services.tool_runtime.registry import ToolBuilder, ToolDispatchResult
 
 
@@ -206,6 +209,18 @@ def build_search_skill_kb_runtime_tool(
                 "search_limit_reached": True,
             }
             _record_kb_search_audit(args, payload, dispatch_ctx)
+            if dual_layer_scope is not None:
+                ledger = getattr(dispatch_ctx, "evidence_ledger", None)
+                visible_token_ids = (
+                    [item["token_id"] for _, item in ledger.canonical_items()]
+                    if isinstance(ledger, EvidenceTokenLedger)
+                    else []
+                )
+                return ToolDispatchResult(build_default_agent_kb_no_evidence_terminal(
+                    outcome="error",
+                    error_code="search_limit_reached",
+                    model_visible_token_ids=visible_token_ids,
+                ))
             return ToolDispatchResult(payload)
         search_count += 1
         execution_args = dict(args)
@@ -238,14 +253,44 @@ def build_search_skill_kb_runtime_tool(
             }
         _record_kb_search_audit(effective_args, payload, dispatch_ctx)
         if "error" in payload:
+            if dual_layer_scope is not None:
+                ledger = getattr(dispatch_ctx, "evidence_ledger", None)
+                visible_token_ids = (
+                    [item["token_id"] for _, item in ledger.canonical_items()]
+                    if isinstance(ledger, EvidenceTokenLedger)
+                    else []
+                )
+                return ToolDispatchResult(build_default_agent_kb_no_evidence_terminal(
+                    outcome="error",
+                    error_code=str(payload.get("error_code") or "search_error"),
+                    model_visible_token_ids=visible_token_ids,
+                ))
             return ToolDispatchResult({"ok": False, **payload})
         ledger = getattr(dispatch_ctx, "evidence_ledger", None)
         results = payload.get("results")
+        if dual_layer_scope is not None and isinstance(results, list) and not results:
+            visible_token_ids = (
+                [item["token_id"] for _, item in ledger.canonical_items()]
+                if isinstance(ledger, EvidenceTokenLedger)
+                else []
+            )
+            return ToolDispatchResult(build_default_agent_kb_no_evidence_terminal(
+                outcome="empty",
+                model_visible_token_ids=visible_token_ids,
+            ))
         if isinstance(ledger, EvidenceTokenLedger) and isinstance(results, list):
             query = str(execution_args.get("query", "")).strip()
             for idx, result in enumerate(results):
                 if not isinstance(result, dict):
                     continue
+                if dual_layer_scope is not None:
+                    result["candidate_id"] = str(
+                        result.get("candidate_id")
+                        or result.get("source_chunk_id")
+                        or result.get("ref_id")
+                        or result.get("source_ref")
+                        or ""
+                    ).strip()
                 token = ledger.mint_search_result(
                     tool_name="search_skill_kb",
                     query=query,

@@ -16,6 +16,9 @@ from app.services.tool_runtime.network_tools import build_network_tool_catalog
 from app.services.tool_runtime.orchestration_tools import build_orchestration_tool_catalog
 from app.services.tool_runtime.rich_artifact_tools import build_rich_artifact_tool_catalog
 from app.services.tool_runtime.search_skill_kb_tool import SEARCH_SKILL_KB_SCHEMA
+from app.services.tool_runtime.default_agent_kb_v2 import (
+    DEFAULT_AGENT_KB_V2_FINALIZE_SCHEMA,
+)
 from app.services.tool_runtime.task_tools import build_task_tool_catalog
 
 
@@ -38,7 +41,10 @@ def _catalog_schemas(*, include_web_search: bool) -> list[dict[str, Any]]:
         build_orchestration_tool_catalog(),
         build_network_tool_catalog(web_search_enabled=include_web_search),
     ]
-    schemas: list[dict[str, Any]] = [SEARCH_SKILL_KB_SCHEMA]
+    schemas: list[dict[str, Any]] = [
+        SEARCH_SKILL_KB_SCHEMA,
+        DEFAULT_AGENT_KB_V2_FINALIZE_SCHEMA,
+    ]
     for catalog in catalogs:
         schemas.extend(builder.schema for builder in catalog.values())
     return schemas

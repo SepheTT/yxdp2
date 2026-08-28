@@ -76,6 +76,9 @@ class TestDefaultAgentKbScopeWiring(unittest.TestCase):
         self.assertIn("使用用户原问题检索一次", prompt)
         self.assertIn("医疗和非医疗文档一视同仁", prompt)
         self.assertIn("不要调用 list_skills", prompt)
+        self.assertIn("只调用 finalize_kb_answer_v2", prompt)
+        self.assertIn("不得使用模型知识继续回答", prompt)
+        self.assertNotIn("综合片段自然回答", prompt)
 
     def test_default_agent_resolves_scope_and_passes_bound_doc_ids(self):
         from app.services.deep_agent_tool_runtime_service import _build_tool_runtime_tool_set
@@ -97,6 +100,10 @@ class TestDefaultAgentKbScopeWiring(unittest.TestCase):
             tool_set = _build_tool_runtime_tool_set(run_ctx=_run_ctx(), dispatch_ctx=ctx)
 
         self.assertIn("search_skill_kb", tool_set.executors)
+        self.assertIn("finalize_kb_answer_v2", tool_set.executors)
+        from app.services.tool_runtime.evidence_tokens import EvidenceTokenLedger
+
+        self.assertIsInstance(ctx.evidence_ledger, EvidenceTokenLedger)
         mock_resolve.assert_called_once()
         # runtime_file_ids intentionally NOT forwarded (inherited files must not narrow)
         self.assertIsNone(mock_resolve.call_args.kwargs["runtime_file_ids"])

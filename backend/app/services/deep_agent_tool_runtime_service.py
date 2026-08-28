@@ -62,6 +62,10 @@ from app.services.tool_runtime.evidence_contract import (
     validate_result_json_evidence_contract_content,
 )
 from app.services.tool_runtime.evidence_tokens import EvidenceTokenLedger
+from app.services.tool_runtime.default_agent_kb_v2 import (
+    DEFAULT_AGENT_KB_V2_FINALIZE_TOOL_NAME,
+    build_default_agent_kb_v2_finalize_tool,
+)
 from app.services.tool_runtime.case_context_tool import (
     READ_CASE_CONTEXT_TOOL_NAME,
     build_read_case_context_runtime_tool,
@@ -168,6 +172,10 @@ CAPABILITY_DISCOVERY_REFINABLE_CODES = frozenset(
     }
 )
 CAPABILITY_DISCOVERY_REFINEMENT_EVENT = "capability_discovery_refinement"
+DEFAULT_AGENT_KB_V2_REQUIRED_ERROR = "default_agent_kb_v2_required"
+DEFAULT_AGENT_KB_V2_REQUIRED_OUTPUT = (
+    "本轮知识库回答未完成逐主张证据终态，系统未展示模型生成的结论。"
+)
 # Terminal orchestration results are host facts, not model prose. These codes
 # are the only terminal failures whose short display/error fields may be used
 # for the parent error projection; unknown terminal payloads still fail closed
@@ -1794,9 +1802,9 @@ def _build_default_agent_document_rag_prompt(
         "- search_skill_kb 返回当前可读正式文档中的原始候选片段，不替你生成答案。\n"
         "- 对可能由组织文档回答的事实或知识问题，使用用户原问题检索一次；医疗和非医疗文档一视同仁。\n"
         "- 询问某份文档写了什么属于只读知识问答，即使文档内容中出现任务、能力、报告、审查等词，也不要调用 list_skills。\n"
-        "- 有相关片段时，综合片段自然回答，不要逐段粘贴，也不要因为单条片段不完整就声称未找到。\n"
-        "- 只引用工具本轮真实返回的标题和页码；可以归纳和解释，但不要补充与片段冲突的事实。\n"
-        "- 没有相关片段时可以用模型知识继续回答，但必须先说明：⚠️ 本回答未引用知识库资料，请结合实际情况核实。\n"
+        "- 有相关片段时，不要输出自由文本答案；下一轮只调用 finalize_kb_answer_v2，逐条提交片段直接支持的最小主张、逐字 exact_quote 和同一结果的 evidence_token_id。\n"
+        "- 不得跨主张借用 token、跨 quote 拼接数值或操作，也不得计算、换算或补充片段未直接陈述的事实。来源标题和页码由 Host 从 sealed receipt 投影，不要写书名 citation。\n"
+        "- 没有相关片段或检索失败时，接受 Host 生成的 v2 none/failure 终态；不得使用模型知识继续回答。\n"
     )
 
 
@@ -2323,6 +2331,21 @@ def _build_tool_runtime_tool_set(
         catalog.update(build_rich_artifact_tool_catalog())
         specs.extend(build_rich_document_draft_tool_specs())
         catalog.update(build_rich_document_draft_tool_catalog())
+        if dispatch_ctx.host_conn is None:
+            raise DeepAgentError("default agent KB v2 finalizer requires host_conn")
+        specs.append(
+            ToolSpec(
+                name=DEFAULT_AGENT_KB_V2_FINALIZE_TOOL_NAME,
+                realm=Realm.HOST_DB,
+                access="read",
+                side_effect=False,
+                mints_evidence=False,
+                required_context=("user_id",),
+            )
+        )
+        catalog[DEFAULT_AGENT_KB_V2_FINALIZE_TOOL_NAME] = (
+            build_default_agent_kb_v2_finalize_tool(dispatch_ctx.host_conn)
+        )
     host_tools = load_tool_runtime_tools(dispatch_ctx.version_meta.get("tool_runtime_tools_json"))
     enabled_tools = set((host_tools or {}).get("enabled_tools") or [])
     if "search_skill_kb" in enabled_tools:
@@ -2409,8 +2432,12 @@ def _build_tool_runtime_tool_set(
             else:
                 dispatch_ctx.warnings.append("tool_runtime_search_skill_kb_no_readable_docs")
         else:
-            evidence_tokens_enabled = bool(
-                getattr(get_settings(), "tool_runtime_evidence_tokens_enabled", False)
+            # Default Agent KB v2 is fail-closed on durable claim-owned tokens,
+            # so its ledger is contractual rather than feature-flagged.  Keep
+            # the existing flag semantics for every non-Default-Agent runtime.
+            evidence_tokens_enabled = (
+                _is_default_agent_chat_substrate(dispatch_ctx.version_meta)
+                or bool(getattr(get_settings(), "tool_runtime_evidence_tokens_enabled", False))
             )
             if evidence_tokens_enabled and dispatch_ctx.evidence_ledger is None:
                 dispatch_ctx.evidence_ledger = EvidenceTokenLedger(run_id=run_ctx.run_id)
@@ -4702,7 +4729,13 @@ def run_tool_runtime_agent(
 
                     function = tool_call.get("function", {})
                     tool_name = function.get("name", "")
-                    if _is_default_agent_chat_substrate(version_meta) and tool_name != "search_skill_kb":
+                    if (
+                        _is_default_agent_chat_substrate(version_meta)
+                        and tool_name not in {
+                            "search_skill_kb",
+                            DEFAULT_AGENT_KB_V2_FINALIZE_TOOL_NAME,
+                        }
+                    ):
                         setattr(dispatch_ctx, "default_agent_non_kb_tool_called", True)
                     budget_class = runtime_tool_set.budget_class(tool_name).value
                     if budget_shadow_enabled:
@@ -4919,6 +4952,18 @@ def run_tool_runtime_agent(
                             unavailable_output="未能完成能力发现，请换一种说法再试。",
                         )
                         break
+                if _is_default_agent_chat_substrate(version_meta):
+                    kb_v2_projection = _project_default_agent_kb_v2_terminal(
+                        terminal_result_payload
+                    )
+                    if kb_v2_projection is not None:
+                        terminal_status = str(kb_v2_projection["status"])
+                        terminal_error = str(kb_v2_projection["error"])
+                        output_text = str(kb_v2_projection["output"])
+                        trace_steps.append(dict(kb_v2_projection["trace_step"]))
+                        if terminal_status != "success":
+                            warnings.append("default_agent_kb_v2_terminal_failed")
+                        break
                 if blocked_after_bootstrap:
                     expected_output = str(strategy.get("expected_output_path") or "/output/result.html")
                     messages.append(
@@ -5015,7 +5060,37 @@ def run_tool_runtime_agent(
                     partial_trace=_build_partial_trace(trace_steps, dispatch_ctx),
                 )
 
-            if _is_default_agent_chat_substrate(version_meta):
+            if (
+                _is_default_agent_chat_substrate(version_meta)
+                and dispatch_ctx.kb_search_audit
+            ):
+                # Calling search_skill_kb is the sole authority for entering the
+                # KB-v2 finalization lane. A valid host terminal is projected
+                # directly; if the model returned prose instead, fail closed
+                # before the legacy generic citation audit can inspect or retain
+                # any model-authored answer text.
+                kb_v2_projection = _project_default_agent_kb_v2_terminal(
+                    terminal_result_payload
+                )
+                if kb_v2_projection is None:
+                    terminal_status = "failed"
+                    terminal_error = DEFAULT_AGENT_KB_V2_REQUIRED_ERROR
+                    output_text = DEFAULT_AGENT_KB_V2_REQUIRED_OUTPUT
+                    warnings.append(DEFAULT_AGENT_KB_V2_REQUIRED_ERROR)
+                    trace_steps.append(
+                        {
+                            "step": "default_agent_kb_v2_route_guard",
+                            "status": "failed",
+                            "error_code": DEFAULT_AGENT_KB_V2_REQUIRED_ERROR,
+                            "search_invocation_count": len(dispatch_ctx.kb_search_audit),
+                            "timestamp": utc_now_iso(),
+                        }
+                    )
+                else:
+                    terminal_status = str(kb_v2_projection["status"])
+                    terminal_error = str(kb_v2_projection["error"])
+                    output_text = str(kb_v2_projection["output"])
+            elif _is_default_agent_chat_substrate(version_meta):
                 registry = dispatch_ctx.knowledge_receipt_registry
                 marker_grounding = None
                 marker_trace = None
