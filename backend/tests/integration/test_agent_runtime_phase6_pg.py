@@ -15,7 +15,7 @@ from psycopg.rows import dict_row
 from app.services.agent_capability_grant_service import issue_grant
 from app.services.agent_completion_service import AgentCompletionError, verify_completion
 from app.services.agent_default_finalizer_service import (
-    KB_CITATION_PROJECTION_UNRESOLVED_NOTICE,
+    KB_EVIDENCE_BINDING_FAILED_TEXT,
     finalize_default_agent_assistant,
 )
 from app.services.agent_default_finalizer_service import AgentAssistantFinalizationError
@@ -924,7 +924,7 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
         self.assertEqual(replay["completion_receipt_id"], receipt["completion_receipt_id"])
         self.assertTrue(replay["qualified"])
 
-    def test_generic_finalizer_warns_when_visible_citation_has_ambiguous_receipts(self) -> None:
+    def test_generic_finalizer_persists_ambiguous_projection_fail_closed_idempotently(self) -> None:
         self._start_host()
         self._insert_model_audit()
         registry = HostReceiptRegistry(
@@ -969,8 +969,12 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
                     ],
                 }
             },
+            evidence_refs=["evidence-authoritative-1"],
         )
-        candidate = "结论来自本轮检索。依据：《同名共识.pdf》第 9 页。"
+        candidate = (
+            "成人剂量每次 20 mg，每日 2 次，疗程 14 天；"
+            "儿童剂量 1 mg/kg。依据：《同名共识.pdf》第 9 页。"
+        )
         request = {
             "schema_version": "agent-runtime.v1",
             "request_id": "finalize-ambiguous",
@@ -993,15 +997,61 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
             now=self.now,
             allow_default_agent=True,
         )
+        replay = finalize_default_agent_assistant(
+            self.conn,
+            run_id="runtime-run-1",
+            body=request,
+            now=self.now,
+            allow_default_agent=True,
+        )
+        self.conn.commit()
 
-        self.assertIn(
-            KB_CITATION_PROJECTION_UNRESOLVED_NOTICE,
-            finalization["final_text"],
+        self.assertEqual(finalization["finalization_kind"], "generic_citation_audit")
+        self.assertEqual(finalization["final_text"], KB_EVIDENCE_BINDING_FAILED_TEXT)
+        self.assertEqual(
+            finalization["final_text_hash"],
+            hashlib.sha256(KB_EVIDENCE_BINDING_FAILED_TEXT.encode("utf-8")).hexdigest(),
         )
         self.assertEqual(
             finalization["artifact_projection_json"]["knowledge_grounding"],
             {"status": "not_used", "scope": "system_kb", "sources": []},
         )
+        self.assertEqual(replay, finalization)
+        for forbidden in (
+            "成人剂量",
+            "儿童剂量",
+            "20 mg",
+            "每日 2 次",
+            "14 天",
+            "1 mg/kg",
+            "同名共识.pdf",
+            "第 9 页",
+        ):
+            self.assertNotIn(forbidden, finalization["final_text"])
+
+        stored = self.conn.execute(
+            """SELECT finalization_kind,final_text,final_text_hash,
+                      artifact_projection_json,evidence_refs,tool_receipt_refs,model_receipt_refs
+                 FROM assistant_finalization_receipts
+                WHERE run_id='runtime-run-1' AND attempt_id='attempt-1'"""
+        ).fetchone()
+        self.assertEqual(stored["finalization_kind"], "generic_citation_audit")
+        self.assertEqual(stored["final_text"], KB_EVIDENCE_BINDING_FAILED_TEXT)
+        self.assertEqual(stored["final_text_hash"], finalization["final_text_hash"])
+        self.assertEqual(
+            stored["artifact_projection_json"]["knowledge_grounding"],
+            {"status": "not_used", "scope": "system_kb", "sources": []},
+        )
+        self.assertEqual(stored["evidence_refs"], ["evidence-authoritative-1"])
+        self.assertEqual(stored["tool_receipt_refs"], ["ambiguous-tool-receipt"])
+        self.assertEqual(stored["model_receipt_refs"], ["audit-1"])
+        public_payload = json.dumps(
+            stored["artifact_projection_json"], ensure_ascii=False, sort_keys=True,
+        )
+        self.assertNotIn("ambiguous_document_name", public_payload)
+        self.assertNotIn("rejected_citations", public_payload)
+        self.assertNotIn("doc-1", public_payload)
+        self.assertNotIn("doc-2", public_payload)
 
     def test_default_completion_rejects_a_length_truncated_committed_message(self) -> None:
         self._start_host()
