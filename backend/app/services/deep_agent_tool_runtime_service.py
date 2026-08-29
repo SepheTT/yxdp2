@@ -2331,21 +2331,6 @@ def _build_tool_runtime_tool_set(
         catalog.update(build_rich_artifact_tool_catalog())
         specs.extend(build_rich_document_draft_tool_specs())
         catalog.update(build_rich_document_draft_tool_catalog())
-        if dispatch_ctx.host_conn is None:
-            raise DeepAgentError("default agent KB v2 finalizer requires host_conn")
-        specs.append(
-            ToolSpec(
-                name=DEFAULT_AGENT_KB_V2_FINALIZE_TOOL_NAME,
-                realm=Realm.HOST_DB,
-                access="read",
-                side_effect=False,
-                mints_evidence=False,
-                required_context=("user_id",),
-            )
-        )
-        catalog[DEFAULT_AGENT_KB_V2_FINALIZE_TOOL_NAME] = (
-            build_default_agent_kb_v2_finalize_tool(dispatch_ctx.host_conn)
-        )
     host_tools = load_tool_runtime_tools(dispatch_ctx.version_meta.get("tool_runtime_tools_json"))
     enabled_tools = set((host_tools or {}).get("enabled_tools") or [])
     if "search_skill_kb" in enabled_tools:
@@ -2452,6 +2437,20 @@ def _build_tool_runtime_tool_set(
                 )
             )
             catalog["search_skill_kb"] = builder
+            if _is_default_agent_chat_substrate(dispatch_ctx.version_meta):
+                specs.append(
+                    ToolSpec(
+                        name=DEFAULT_AGENT_KB_V2_FINALIZE_TOOL_NAME,
+                        realm=Realm.HOST_DB,
+                        access="read",
+                        side_effect=False,
+                        mints_evidence=False,
+                        required_context=("user_id",),
+                    )
+                )
+                catalog[DEFAULT_AGENT_KB_V2_FINALIZE_TOOL_NAME] = (
+                    build_default_agent_kb_v2_finalize_tool(dispatch_ctx.host_conn)
+                )
     if READ_CASE_CONTEXT_TOOL_NAME in enabled_tools:
         case_context_enabled = bool(
             getattr(get_settings(), "tool_runtime_case_context_enabled", False)

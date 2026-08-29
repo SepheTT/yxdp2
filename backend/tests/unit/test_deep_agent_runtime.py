@@ -4637,7 +4637,9 @@ class TestToolRuntimeRunner(unittest.TestCase):
         messages = mock_call_llm.call_args.args[0]
         self.assertIn("当前会话未接入知识库", messages[0]["content"])
         self.assertIn("tool_runtime_search_skill_kb_no_readable_docs", result["warnings"])
-        self.assertNotIn("search_skill_kb", [schema["function"]["name"] for schema in mock_call_llm.call_args.args[1]])
+        tool_names = [schema["function"]["name"] for schema in mock_call_llm.call_args.args[1]]
+        self.assertNotIn("search_skill_kb", tool_names)
+        self.assertNotIn("finalize_kb_answer_v2", tool_names)
 
     def test_default_agent_prompt_distinguishes_unmapped_document_context(self):
         from app.services.default_agent_constants import DEFAULT_AGENT_RUNTIME_ADAPTER, DEFAULT_AGENT_SKILL_ID
@@ -4720,7 +4722,9 @@ class TestToolRuntimeRunner(unittest.TestCase):
         messages = mock_call_llm.call_args.args[0]
         self.assertNotIn("当前会话未接入药学知识库", messages[0]["content"])
         self.assertNotIn("tool_runtime_search_skill_kb_no_readable_docs", result["warnings"])
-        self.assertIn("search_skill_kb", [schema["function"]["name"] for schema in mock_call_llm.call_args.args[1]])
+        tool_names = [schema["function"]["name"] for schema in mock_call_llm.call_args.args[1]]
+        self.assertIn("search_skill_kb", tool_names)
+        self.assertIn("finalize_kb_answer_v2", tool_names)
 
     @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
     @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
