@@ -6,6 +6,8 @@ import json
 import os
 import unittest
 import uuid
+from types import SimpleNamespace
+from unittest.mock import patch
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import psycopg
@@ -18,6 +20,7 @@ from app.services.agent_default_finalizer_service import (
     KB_EVIDENCE_BINDING_FAILED_TEXT,
     finalize_default_agent_assistant,
 )
+from app.services.tool_runtime.kb_high_risk_filter import AI_INFERENCE_NOTICE
 from app.services.agent_default_finalizer_service import AgentAssistantFinalizationError
 from app.services.agent_default_tool_executor_service import (
     _kb_search_invocation_ordinal,
@@ -287,12 +290,18 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
         with psycopg.connect(PG_DSN, autocommit=True) as conn:
             conn.execute(sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(self.schema)))
 
-    def _start_host(self, *, tool_specs: list[dict] | None = None) -> None:
+    def _start_host(
+        self,
+        *,
+        tool_specs: list[dict] | None = None,
+        current_user_message: str = "",
+    ) -> None:
         create_host_run(
             self.conn, runtime_run_id="runtime-run-1", attempt_id="attempt-1",
             capability_state=_capability_state(), orchestration_state=_orchestration_state(),
             runtime_counters=_runtime_counters(), frozen_target={
                 "chat_session_id": "chat-1",
+                "current_user_message": current_user_message,
                 "tool_specs": get_default_agent_tool_specs() if tool_specs is None else tool_specs,
             },
             now=self.now, allow_default_agent=True,
@@ -1052,6 +1061,106 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
         self.assertNotIn("rejected_citations", public_payload)
         self.assertNotIn("doc-1", public_payload)
         self.assertNotIn("doc-2", public_payload)
+
+    def test_balanced_filter_persists_exact_text_hash_and_remains_idempotent(self) -> None:
+        self._start_host(current_user_message="请解释机制，60 mg能否配制？")
+        self._insert_model_audit()
+        registry = HostReceiptRegistry(
+            request_id="balanced-fixture",
+            scope=SCOPE_SYSTEM_KB,
+            run_id="runtime-run-1",
+        )
+        receipt = registry.mint(
+            document_id="balanced-doc",
+            document_name="唯一指南.pdf",
+            usage=USAGE_CITATION,
+            runtime_owner=RUNTIME_OWNER_TOOL_RUNTIME,
+            chunk_id="balanced-chunk",
+            page_no=3,
+            excerpt="目录明确列有30 mg规格。",
+            exact_evidence_scope={
+                "retrieval_tier": "canonical",
+                "doc_id": "balanced-doc",
+                "active_parse_run_id": "balanced-parse",
+                "active_projection_id": "balanced-projection",
+            },
+            origin_run_id="runtime-run-1",
+        ).to_public()
+        self._insert_tool_receipt(
+            invocation_id="00000000-0000-0000-0000-000000000103",
+            receipt_id="balanced-tool-receipt",
+            tool_name="search_skill_kb",
+            result={
+                "_host_finalizer": {
+                    "source_receipts": [receipt],
+                    "kb_search_audit": [
+                        {
+                            "status": "success",
+                            "results": [{"doc_title": "唯一指南.pdf", "page_no": 3}],
+                        }
+                    ],
+                }
+            },
+            evidence_refs=["balanced-evidence-ref"],
+        )
+        candidate = (
+            "该机制与受体抑制有关。\n\n"
+            "因此可以按体积量取。\n\n"
+            "依据：《唯一指南.pdf》第 3 页。"
+        )
+        request = {
+            "schema_version": "agent-runtime.v1",
+            "request_id": "finalize-balanced",
+            "request_hash": "",
+            "attempt_id": "attempt-1",
+            "candidate_text": candidate,
+            "candidate_text_hash": hashlib.sha256(candidate.encode("utf-8")).hexdigest(),
+            "tool_receipt_refs": ["balanced-tool-receipt"],
+            "model_receipt_refs": ["audit-1"],
+        }
+        request["request_hash"] = canonical_domain_hash(
+            "assistant_finalization_request_hash", request,
+        )
+
+        with patch(
+            "app.core.config.get_settings",
+            return_value=SimpleNamespace(default_agent_kb_high_risk_filter_mode="balanced"),
+        ):
+            finalization = finalize_default_agent_assistant(
+                self.conn,
+                run_id="runtime-run-1",
+                body=request,
+                now=self.now,
+                allow_default_agent=True,
+            )
+            replay = finalize_default_agent_assistant(
+                self.conn,
+                run_id="runtime-run-1",
+                body=request,
+                now=self.now,
+                allow_default_agent=True,
+            )
+        self.conn.commit()
+
+        self.assertEqual(replay, finalization)
+        self.assertIn("受体抑制", finalization["final_text"])
+        self.assertNotIn("按体积量取", finalization["final_text"])
+        self.assertTrue(finalization["final_text"].endswith(AI_INFERENCE_NOTICE))
+        self.assertEqual(
+            finalization["final_text_hash"],
+            hashlib.sha256(finalization["final_text"].encode("utf-8")).hexdigest(),
+        )
+        stored = self.conn.execute(
+            """SELECT final_text,final_text_hash,artifact_projection_json
+                 FROM assistant_finalization_receipts
+                WHERE run_id='runtime-run-1' AND attempt_id='attempt-1'"""
+        ).fetchone()
+        self.assertEqual(stored["final_text"], finalization["final_text"])
+        self.assertEqual(stored["final_text_hash"], finalization["final_text_hash"])
+        public_payload = json.dumps(stored["artifact_projection_json"], ensure_ascii=False)
+        self.assertNotIn("text_sha256", public_payload)
+        self.assertNotIn("unsupported_high_risk_atom", public_payload)
+        self.assertNotIn("block_index", public_payload)
 
     def test_default_completion_rejects_a_length_truncated_committed_message(self) -> None:
         self._start_host()

@@ -20,6 +20,7 @@ from app.services.tool_runtime.kb_citation_audit import (
     audit_kb_citations,
     project_audited_kb_citations,
 )
+from app.services.tool_runtime.kb_high_risk_filter import AI_INFERENCE_NOTICE
 
 
 def _registry() -> HostReceiptRegistry:
@@ -38,6 +39,7 @@ def _mint(
     document_name: str,
     page_no: int,
     evidence_text_hash: str,
+    excerpt: str | None = None,
 ) -> None:
     registry.mint(
         document_id=document_id,
@@ -53,6 +55,7 @@ def _mint(
             "active_projection_id": f"projection-{document_id}",
         },
         evidence_text_hash=evidence_text_hash,
+        excerpt=excerpt,
         origin_run_id="phase1-run",
     )
 
@@ -73,7 +76,7 @@ def _citation(document_name: str, page_no: int) -> str:
     return f"依据：《{document_name}》第 {page_no} 页。"
 
 
-def _ambiguous_result(candidate: str):
+def _ambiguous_result(candidate: str, *, high_risk_filter_mode: str = "off"):
     registry = _registry()
     for ordinal, digest in ((1, "a" * 64), (2, "b" * 64)):
         _mint(
@@ -87,6 +90,7 @@ def _ambiguous_result(candidate: str):
         candidate,
         registry=registry,
         kb_events=_events(("同名共识.pdf", 9), ("同名共识.pdf", 9)),
+        high_risk_filter_mode=high_risk_filter_mode,
     )
 
 
@@ -149,6 +153,73 @@ class AgentDefaultFinalizerPhase1Tests(unittest.TestCase):
             result.knowledge_grounding["sources"][0]["document_id"],
             "unique-1",
         )
+
+    def test_balanced_filter_runs_only_after_authoritative_projection_succeeds(self) -> None:
+        registry = _registry()
+        _mint(
+            registry,
+            document_id="balanced-1",
+            document_name="唯一指南.pdf",
+            page_no=3,
+            evidence_text_hash="a" * 64,
+            excerpt="目录列有30 mg规格。",
+        )
+        candidate = (
+            "这是普通机制解释。\n\n"
+            "可以使用30 mg×2。\n\n"
+            f"{_citation('唯一指南.pdf', 3)}"
+        )
+
+        result = _finalize_generic_candidate(
+            candidate,
+            registry=registry,
+            kb_events=_events(("唯一指南.pdf", 3)),
+            high_risk_filter_mode="balanced",
+        )
+
+        self.assertIsNone(result.error_code)
+        self.assertIn("这是普通机制解释", result.final_text)
+        self.assertNotIn("30 mg×2", result.final_text)
+        self.assertTrue(result.final_text.endswith(AI_INFERENCE_NOTICE))
+        self.assertEqual(result.knowledge_grounding["status"], "used")
+
+    def test_pr534_rejection_bypasses_balanced_filter_and_hides_original_content(self) -> None:
+        candidate = "秘密医疗正文：可以使用30 mg×2。" + _citation("同名共识.pdf", 9)
+        result = _ambiguous_result(candidate, high_risk_filter_mode="balanced")
+
+        self.assert_failed_closed(result, "秘密医疗正文", "30 mg×2", AI_INFERENCE_NOTICE)
+
+    def test_balanced_mode_replaces_legacy_whole_answer_dosage_fallback_with_block_filter(self) -> None:
+        registry = _registry()
+        _mint(
+            registry,
+            document_id="balanced-dose",
+            document_name="唯一指南.pdf",
+            page_no=3,
+            evidence_text_hash="a" * 64,
+            excerpt="这是机制原文。",
+        )
+        events = [
+            {
+                "query": "剂量",
+                "status": "success",
+                "retrieval_status": "complete",
+                "dosage_evidence_sufficient": False,
+                "results": [{"doc_title": "唯一指南.pdf", "page_no": 3}],
+            }
+        ]
+        candidate = "保留机制解释。\n\n建议30 mg。\n\n" + _citation("唯一指南.pdf", 3)
+
+        result = _finalize_generic_candidate(
+            candidate,
+            registry=registry,
+            kb_events=events,
+            high_risk_filter_mode="balanced",
+        )
+
+        self.assertIn("保留机制解释", result.final_text)
+        self.assertNotIn("30 mg", result.final_text)
+        self.assertNotIn("知识库中未找到可核验的具体用药剂量", result.final_text)
 
     def test_B_F_G_ambiguous_receipts_fail_closed_without_sha_collapsing(self) -> None:
         for label, hashes in (
