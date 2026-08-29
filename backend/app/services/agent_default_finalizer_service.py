@@ -28,6 +28,11 @@ from app.services.knowledge_source_projection_service import (
     project_knowledge_grounding,
 )
 from app.services.tool_runtime.kb_citation_audit import audit_kb_citations, project_audited_kb_citations
+from app.services.tool_runtime.kb_high_risk_filter import (
+    FILTER_MODE_BALANCED,
+    accepted_source_excerpts,
+    filter_kb_high_risk_blocks,
+)
 
 
 KB_EVIDENCE_BINDING_FAILED_CODE = "kb_evidence_binding_failed"
@@ -222,6 +227,8 @@ def _finalize_generic_candidate(
     *,
     registry: HostReceiptRegistry,
     kb_events: list[dict[str, Any]],
+    user_question: str = "",
+    high_risk_filter_mode: str = "off",
 ) -> _GenericFinalizationResult:
     """Apply existing generic policies, then fail closed on receipt rejection."""
 
@@ -230,14 +237,26 @@ def _finalize_generic_candidate(
         enforce_dosage_evidence_policy,
     )
 
-    final_text = enforce_dosage_evidence_policy(audit.new_text, kb_events)
     grounding = project_audited_kb_citations(audit, registry, kb_events)
     if grounding is None:
-        return _GenericFinalizationResult(final_text=final_text, knowledge_grounding=None)
+        return _GenericFinalizationResult(
+            final_text=enforce_dosage_evidence_policy(audit.new_text, kb_events),
+            knowledge_grounding=None,
+        )
     if not has_kb_projection_rejection(grounding):
+        knowledge_grounding = grounding.knowledge_grounding
+        if high_risk_filter_mode == FILTER_MODE_BALANCED:
+            filtered = filter_kb_high_risk_blocks(
+                audit.new_text,
+                user_question=user_question,
+                accepted_excerpts=accepted_source_excerpts(knowledge_grounding),
+            )
+            final_text = filtered.text
+        else:
+            final_text = enforce_dosage_evidence_policy(audit.new_text, kb_events)
         return _GenericFinalizationResult(
             final_text=final_text,
-            knowledge_grounding=grounding.knowledge_grounding,
+            knowledge_grounding=knowledge_grounding,
         )
 
     # Generic prose has no claim-to-source mapping. One rejected receipt makes
@@ -458,10 +477,18 @@ def finalize_default_agent_assistant(
         candidate = str(body["candidate_text"])
         if not candidate.strip():
             raise AgentAssistantFinalizationError("agent_finalizer_candidate_text_required")
+        frozen_target = host.get("frozen_target_json")
+        if not isinstance(frozen_target, dict):
+            frozen_target = {}
+        from app.core.config import get_settings
+
+        settings = get_settings()
         generic = _finalize_generic_candidate(
             candidate,
             registry=registry,
             kb_events=kb_events,
+            user_question=str(frozen_target.get("current_user_message") or ""),
+            high_risk_filter_mode=settings.default_agent_kb_high_risk_filter_mode,
         )
         final_text = generic.final_text
         if generic.knowledge_grounding is not None:

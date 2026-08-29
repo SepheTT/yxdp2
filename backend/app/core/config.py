@@ -32,6 +32,20 @@ def _parse_csv_env(name: str) -> tuple[str, ...]:
     return tuple(part.strip() for part in raw.split(",") if part.strip())
 
 
+def resolve_default_agent_kb_high_risk_filter_mode(raw: str | None, *, app_env: str) -> str:
+    mode = str(raw or "").strip().lower()
+    if mode not in {"off", "balanced"}:
+        return "off"
+    if mode == "balanced" and app_env not in {"development", "test", "local"}:
+        logger.warning(
+            "DEFAULT_AGENT_KB_HIGH_RISK_FILTER_MODE=balanced is restricted to "
+            "development/test/local; falling back to off for APP_ENV=%s",
+            app_env,
+        )
+        return "off"
+    return mode
+
+
 def _bounded_float_env(name: str, default: float, *, minimum: float) -> float:
     raw = os.getenv(name)
     if raw is None or not raw.strip():
@@ -71,6 +85,7 @@ def _parse_json_mapping_env(raw: str | None, *, field_name: str) -> dict[str, st
 @dataclass(frozen=True)
 class Settings:
     app_name: str
+    app_env: str
     api_prefix: str
     repo_root: Path
     storage_root: Path
@@ -105,6 +120,7 @@ class Settings:
     llm_retry_backoff_seconds: float
     llm_enable_thinking: bool
     llm_reasoning_split: bool
+    default_agent_kb_high_risk_filter_mode: str
     settings_encryption_key_present: bool
     model_registry_enabled: str
     retrieval_stack: str
@@ -530,12 +546,17 @@ def _get_settings_cached() -> Settings:
     _load_env_file(repo_root / ".env")
     _load_env_file(repo_root / "backend" / ".env")
 
+    app_env = (os.getenv("APP_ENV", "").strip().lower() or "unspecified")
     llm_enabled = os.getenv("LLM_ENABLED", "true").lower() in {"1", "true", "yes", "on"}
     llm_mock_mode = os.getenv("LLM_MOCK_MODE", "false").lower() in {"1", "true", "yes", "on"}
     llm_api_base = os.getenv("LLM_API_BASE") or os.getenv("OPENAI_BASE_URL") or "https://aiapi.chocwell.com/v1"
     llm_api_key = os.getenv("LLM_API_KEY") or os.getenv("OPENAI_API_KEY") or ""
     llm_enable_thinking = os.getenv("LLM_ENABLE_THINKING", "false").lower() in {"1", "true", "yes", "on"}
     llm_reasoning_split = os.getenv("LLM_REASONING_SPLIT", "true").lower() in {"1", "true", "yes", "on"}
+    default_agent_kb_high_risk_filter_mode = resolve_default_agent_kb_high_risk_filter_mode(
+        os.getenv("DEFAULT_AGENT_KB_HIGH_RISK_FILTER_MODE", "off"),
+        app_env=app_env,
+    )
     retrieval_stack = os.getenv("RETRIEVAL_STACK", "pg_qdrant").strip().lower() or "pg_qdrant"
     if retrieval_stack not in {"pg_qdrant"}:
         retrieval_stack = "pg_qdrant"
@@ -572,6 +593,7 @@ def _get_settings_cached() -> Settings:
 
     s = Settings(
         app_name="MedAI OS",
+        app_env=app_env,
         api_prefix="/api/v1",
         repo_root=repo_root,
         storage_root=storage_root,
@@ -609,6 +631,7 @@ def _get_settings_cached() -> Settings:
         llm_retry_backoff_seconds=float(os.getenv("LLM_RETRY_BACKOFF_SECONDS", "1.2")),
         llm_enable_thinking=llm_enable_thinking,
         llm_reasoning_split=llm_reasoning_split,
+        default_agent_kb_high_risk_filter_mode=default_agent_kb_high_risk_filter_mode,
         settings_encryption_key_present=bool(os.getenv("SETTINGS_ENCRYPTION_KEY", "").strip()),
         model_registry_enabled=_validated_enum_env(
             "MODEL_REGISTRY_ENABLED",
