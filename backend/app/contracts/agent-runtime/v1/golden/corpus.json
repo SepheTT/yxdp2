@@ -140,6 +140,41 @@
       }
     },
     {
+      "name": "tool_accepted_entry_valid",
+      "schema": "tool-accepted-entry.schema.json",
+      "valid": true,
+      "instance": {
+        "schema_version": "agent-runtime.v1",
+        "custom_type": "yxdp.tool-accepted.v1",
+        "run_id": "run-default-agent",
+        "attempt_id": "attempt-default-agent",
+        "invocation_id": "018f3d2e-8f00-7abc-8def-0123456789ab",
+        "tool_name": "default_agent_kb_v2_finalize",
+        "args_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "status_url": "/internal/agent-runtime/v1/tool-invocations/018f3d2e-8f00-7abc-8def-0123456789ab",
+        "poll_after_ms": 500,
+        "deadline_at": "2026-08-16T01:32:03.123456Z"
+      }
+    },
+    {
+      "name": "tool_accepted_entry_rejects_unknown_metadata",
+      "schema": "tool-accepted-entry.schema.json",
+      "valid": false,
+      "instance": {
+        "schema_version": "agent-runtime.v1",
+        "custom_type": "yxdp.tool-accepted.v1",
+        "run_id": "run-default-agent",
+        "attempt_id": "attempt-default-agent",
+        "invocation_id": "018f3d2e-8f00-7abc-8def-0123456789ab",
+        "tool_name": "default_agent_kb_v2_finalize",
+        "args_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "status_url": "/internal/agent-runtime/v1/tool-invocations/018f3d2e-8f00-7abc-8def-0123456789ab",
+        "poll_after_ms": 500,
+        "deadline_at": "2026-08-16T01:32:03.123456Z",
+        "metadata": {"source": "model"}
+      }
+    },
+    {
       "name": "tool_invocation_status_suspended_valid",
       "schema": "tool-invocation-status.schema.json",
       "valid": true,

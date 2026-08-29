@@ -4,6 +4,93 @@ import { canonicalDomainHash, canonicalSha256, readRuntimeConstants, validateCon
 const RUN_BINDING_HOOK_ID = "yxdp.run-binding.v1";
 const RUN_BINDING_CUSTOM_TYPE = "yxdp.run-binding.v1";
 const RUN_TERMINAL_CUSTOM_TYPE = "yxdp.run-terminal.v1";
+const TOOL_ACCEPTANCE_CUSTOM_TYPE = "yxdp.tool-accepted.v1";
+function isValidIsoMicrosecondsUtc(value) {
+    if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{6}Z$/.test(value)) {
+        return false;
+    }
+    const timestamp = Date.parse(value);
+    return Number.isFinite(timestamp) && new Date(timestamp).toISOString() === `${value.slice(0, 23)}Z`;
+}
+/** @internal */
+export async function resolveTerminalToolInvocationIdentity(session, options) {
+    const invalid = () => {
+        throw new Error("agent_terminal_tool_invocation_identity_invalid");
+    };
+    if (options.lastResult.operationId !== options.prepared.operation_id ||
+        options.lastResult.leafId !== options.leafId)
+        invalid();
+    const entry = await session.getEntry(options.leafId);
+    if (entry?.type === "message") {
+        if (entry.message.role !== "toolResult")
+            return invalid();
+        const details = entry.message.details;
+        if (details !== undefined && (typeof details !== "object" || details === null || Array.isArray(details))) {
+            return invalid();
+        }
+        if (details !== undefined && "invocation_id" in details) {
+            if (typeof details.invocation_id !== "string" ||
+                details.invocation_id.length === 0 ||
+                details.invocation_id !== options.leafId)
+                return invalid();
+        }
+        return { invocationId: options.leafId, source: "tool_result" };
+    }
+    if (entry?.type !== "custom" || entry.customType !== TOOL_ACCEPTANCE_CUSTOM_TYPE)
+        return invalid();
+    if (typeof entry.data !== "object" || entry.data === null || Array.isArray(entry.data))
+        return invalid();
+    const validation = validateContract("tool-accepted-entry.schema.json", entry.data);
+    if (!validation.valid)
+        invalid();
+    const data = entry.data;
+    const invocationId = data.invocation_id;
+    const toolName = data.tool_name;
+    const argsHash = data.args_hash;
+    const statusUrl = data.status_url;
+    const deadlineAt = data.deadline_at;
+    if (data.run_id !== options.prepared.run_id ||
+        data.attempt_id !== options.prepared.attempt_id ||
+        typeof invocationId !== "string" || invocationId.length === 0 ||
+        typeof toolName !== "string" || toolName.length === 0 ||
+        typeof argsHash !== "string" || !/^[0-9a-f]{64}$/.test(argsHash) ||
+        statusUrl !== `/internal/agent-runtime/v1/tool-invocations/${invocationId}` ||
+        typeof deadlineAt !== "string" || !isValidIsoMicrosecondsUtc(deadlineAt))
+        return invalid();
+    return { invocationId, source: "tool_acceptance", toolName, argsHash };
+}
+/** @internal */
+export async function validateReconciledTerminalToolReceiptIdentity(session, prepared, identity, receipt) {
+    const register = await session.getRegister("fact.custom", `${TOOL_RECEIPT_FACT_PREFIX}${identity.invocationId}`);
+    const fact = register?.value;
+    if (receipt.invocation_id !== identity.invocationId ||
+        typeof fact !== "object" || fact === null || Array.isArray(fact) ||
+        fact.run_id !== prepared.run_id ||
+        fact.attempt_id !== prepared.attempt_id ||
+        fact.invocation_id !== identity.invocationId ||
+        fact.tool_receipt_ref !== receipt.receipt_id ||
+        fact.tool_name !== receipt.tool_name ||
+        fact.args_hash !== receipt.args_hash ||
+        fact.status !== receipt.status ||
+        fact.effect_committed !== receipt.effect_committed ||
+        fact.termination_eligible !== receipt.termination_eligible) {
+        throw new Error("agent_terminal_tool_receipt_identity_invalid");
+    }
+    if (identity.source === "tool_acceptance" &&
+        (receipt.tool_name !== identity.toolName || receipt.args_hash !== identity.argsHash)) {
+        throw new Error("agent_terminal_tool_receipt_identity_invalid");
+    }
+}
+/** @internal */
+export function validateHostTerminalToolReceipt(receipt) {
+    const control = receipt.result.control;
+    if (receipt.status !== "succeeded" ||
+        !receipt.effect_committed ||
+        !receipt.termination_eligible ||
+        (control !== "terminate" && control !== "request_user_selection")) {
+        throw new Error("agent_finalizer_terminal_tool_receipt_invalid");
+    }
+}
 function safeDriveFailure(error) {
     const errors = [];
     let candidate = error;
@@ -591,31 +678,54 @@ export class Phase2ManualDriveAdapter {
                 message: String(last.error.message).slice(0, 2_048),
             };
         }
-        let terminalInvocationId;
+        let terminalIdentity;
         if ((last.outcome === "aborted" ||
-            (last.outcome === "completed" && last.runCompletion === "terminated_tools")) &&
-            typeof last.leafId === "string") {
-            const terminalLeaf = await this.session.getEntry(last.leafId);
-            const isToolResult = terminalLeaf?.type === "message" && terminalLeaf.message.role === "toolResult";
-            if (!isToolResult && last.outcome === "completed") {
-                throw new Error("agent_terminal_tool_invocation_identity_invalid");
-            }
-            if (terminalLeaf?.type === "message" && terminalLeaf.message.role === "toolResult") {
-                const details = terminalLeaf.message.details;
-                if (typeof details === "object" && details !== null && !Array.isArray(details) &&
-                    "invocation_id" in details && details.invocation_id !== last.leafId) {
+            (last.outcome === "completed" && last.runCompletion === "terminated_tools"))) {
+            if (typeof last.leafId !== "string") {
+                if (last.outcome === "aborted") {
+                    terminalIdentity = undefined;
+                }
+                else {
                     throw new Error("agent_terminal_tool_invocation_identity_invalid");
                 }
-                terminalInvocationId = last.leafId;
+            }
+            else if (last.outcome === "completed") {
+                terminalIdentity = await resolveTerminalToolInvocationIdentity(this.session, {
+                    leafId: last.leafId,
+                    prepared,
+                    lastResult: last,
+                });
+            }
+            else {
+                const terminalLeaf = await this.session.getEntry(last.leafId);
+                const canResolveAbortedIdentity = (terminalLeaf?.type === "message" && terminalLeaf.message.role === "toolResult") ||
+                    (terminalLeaf?.type === "custom" && terminalLeaf.customType === TOOL_ACCEPTANCE_CUSTOM_TYPE);
+                if (canResolveAbortedIdentity) {
+                    terminalIdentity = await resolveTerminalToolInvocationIdentity(this.session, {
+                        leafId: last.leafId,
+                        prepared,
+                        lastResult: last,
+                    });
+                }
             }
         }
-        const settlement = terminalInvocationId !== undefined && this.receiptReconciler !== undefined
-            ? await this.receiptReconciler(terminalInvocationId, {
+        const settlement = terminalIdentity !== undefined && this.receiptReconciler !== undefined
+            ? await this.receiptReconciler(terminalIdentity.invocationId, {
                 run_id: prepared.run_id,
                 attempt_id: prepared.attempt_id,
             })
             : undefined;
         const toolReceipt = settlement?.toolReceipt;
+        if (terminalIdentity !== undefined && toolReceipt !== undefined) {
+            await validateReconciledTerminalToolReceiptIdentity(this.session, prepared, terminalIdentity, toolReceipt);
+        }
+        if (last.outcome === "completed" && last.runCompletion === "terminated_tools") {
+            if (terminalIdentity === undefined || toolReceipt === undefined) {
+                throw new Error("agent_terminal_tool_invocation_identity_invalid");
+            }
+            if (this.hostFinalizer !== undefined)
+                validateHostTerminalToolReceipt(toolReceipt);
+        }
         let completionReceipt = settlement?.completionReceipt;
         let finalAssistantEntryId = last.finalAssistantEntryId;
         let hostFinalization;
@@ -623,15 +733,18 @@ export class Phase2ManualDriveAdapter {
             const identity = { run_id: prepared.run_id, attempt_id: prepared.attempt_id };
             hostFinalization = await this.hostFinalizer.persistedFinalization(identity);
             if (last.runCompletion === "terminated_tools") {
-                if (toolReceipt === undefined || toolReceipt.status !== "succeeded" || !toolReceipt.effect_committed) {
+                if (toolReceipt === undefined)
                     throw new Error("agent_finalizer_terminal_tool_receipt_invalid");
-                }
                 if (hostFinalization === undefined) {
                     const terminalReason = String(toolReceipt.result.terminal_reason ?? "");
                     const candidate = terminalReason === "default_agent_kb_v2"
                         ? ""
                         : String(toolReceipt.result.output ?? "").trim();
                     hostFinalization = await this.hostFinalizer.finalizeAssistant(identity, candidate);
+                }
+                if (hostFinalization.finalization_kind === "default_agent_kb_v2" &&
+                    toolReceipt.result.terminal_reason !== "default_agent_kb_v2") {
+                    throw new Error("agent_finalizer_terminal_reason_invalid");
                 }
                 finalAssistantEntryId = await this.ensureHostFinalAssistant(hostFinalization);
                 laneLastResult.finalAssistantEntryId = finalAssistantEntryId;

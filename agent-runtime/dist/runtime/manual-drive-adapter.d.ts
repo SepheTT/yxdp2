@@ -1,6 +1,29 @@
-import { type AgentHarnessTool, type AgentMessage, type DriveResult, type Session } from "@earendil-works/pi-agent-core";
+import { type AgentHarnessTool, type AgentMessage, type DriveResult, type LaneLastResult, type Session } from "@earendil-works/pi-agent-core";
 import type { Api, Model, Models } from "@earendil-works/pi-ai";
-import { type AssistantFinalizationReceiptV1, type CompletionReceiptV1, type ToolSettlement } from "../providers/yxdp-python-tool-gateway.js";
+import { type AssistantFinalizationReceiptV1, type CompletionReceiptV1, type ToolSettlement, type ToolReceiptV1 } from "../providers/yxdp-python-tool-gateway.js";
+/** @internal */
+export type TerminalToolInvocationIdentity = {
+    invocationId: string;
+    source: "tool_result";
+} | {
+    invocationId: string;
+    source: "tool_acceptance";
+    toolName: string;
+    argsHash: string;
+};
+type TerminalLaneLastResult = Extract<LaneLastResult, {
+    kind: "run";
+}>;
+/** @internal */
+export declare function resolveTerminalToolInvocationIdentity(session: Session, options: {
+    leafId: string;
+    prepared: Phase2PreparedRun;
+    lastResult: TerminalLaneLastResult;
+}): Promise<TerminalToolInvocationIdentity>;
+/** @internal */
+export declare function validateReconciledTerminalToolReceiptIdentity(session: Session, prepared: Phase2PreparedRun, identity: TerminalToolInvocationIdentity, receipt: ToolReceiptV1): Promise<void>;
+/** @internal */
+export declare function validateHostTerminalToolReceipt(receipt: ToolReceiptV1): void;
 export interface Phase2RunPrepareBody {
     run_id: string;
     session_id: string;
@@ -109,3 +132,4 @@ export declare class Phase2ManualDriveAdapter<TContext extends object | undefine
     private waitForAction;
     private actionOperationId;
 }
+export {};

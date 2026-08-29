@@ -729,7 +729,7 @@ export class YxdpPythonToolGateway {
     toolName: string,
     identity: { run_id: string; attempt_id: string },
   ): Promise<void> {
-    if (!acceptance.status_url.startsWith("/internal/agent-runtime/v1/tool-invocations/")) {
+    if (acceptance.status_url !== `/internal/agent-runtime/v1/tool-invocations/${acceptance.invocation_id}`) {
       throw new Error("agent_tool_acceptance_url_invalid");
     }
     const key = `${TOOL_ACCEPTANCE_FACT_PREFIX}${acceptance.invocation_id}`;
@@ -741,9 +741,12 @@ export class YxdpPythonToolGateway {
       deadline_at: acceptance.deadline_at,
     };
     if (current === undefined) {
-      await this.options.session.appendCustomEntry("yxdp.tool-accepted.v1", {
+      const entry = {
         schema_version: "agent-runtime.v1", custom_type: "yxdp.tool-accepted.v1", ...fact,
-      });
+      };
+      const validation = validateContract("tool-accepted-entry.schema.json", entry);
+      if (!validation.valid) throw new Error(`agent_tool_accepted_entry_invalid:${validation.errors.join("|")}`);
+      await this.options.session.appendCustomEntry("yxdp.tool-accepted.v1", entry);
     }
     await this.options.session.setCustomFact(key, fact);
   }
@@ -854,6 +857,8 @@ export class YxdpPythonToolGateway {
       attempt_id: identity.attempt_id,
       invocation_id: receipt.invocation_id,
       tool_receipt_ref: receipt.receipt_id,
+      tool_name: receipt.tool_name,
+      args_hash: receipt.args_hash,
       status: receipt.status,
       effect_committed: receipt.effect_committed,
       termination_eligible: receipt.termination_eligible,

@@ -28,6 +28,7 @@ SCHEMA_FILES = (
     "completion-request.schema.json",
     "completion-receipt.schema.json",
     "tool-acceptance.schema.json",
+    "tool-accepted-entry.schema.json",
     "tool-invocation-status.schema.json",
     "host-directive.schema.json",
     "assistant-finalization-request.schema.json",
