@@ -23,13 +23,16 @@ from app.services.grounded_extraction.chat_projection import (
 )
 from app.services.knowledge_source_projection_service import (
     STATUS_NOT_USED,
+    STATUS_USED,
     HostReceiptRegistry,
     SCOPE_SYSTEM_KB,
     project_knowledge_grounding,
 )
 from app.services.tool_runtime.kb_citation_audit import audit_kb_citations, project_audited_kb_citations
 from app.services.tool_runtime.kb_high_risk_filter import (
+    AI_INFERENCE_NOTICE,
     FILTER_MODE_BALANCED,
+    KB_UNVERIFIED_FALLBACK_NOTICE,
     accepted_source_excerpts,
     filter_kb_high_risk_blocks,
 )
@@ -227,6 +230,7 @@ def _finalize_generic_candidate(
     *,
     registry: HostReceiptRegistry,
     kb_events: list[dict[str, Any]],
+    kb_search_attempted: bool = False,
     user_question: str = "",
     high_risk_filter_mode: str = "off",
 ) -> _GenericFinalizationResult:
@@ -238,42 +242,54 @@ def _finalize_generic_candidate(
     )
 
     grounding = project_audited_kb_citations(audit, registry, kb_events)
-    if grounding is None:
+    if grounding is not None and has_kb_projection_rejection(grounding):
+        # Generic prose has no claim-to-source mapping. One rejected receipt makes
+        # every sentence unsafe to retain, including sentences backed by otherwise
+        # accepted receipts. Re-project with zero adoption so no partial source can
+        # appear as used. If the frozen helper cannot produce that exact safe state,
+        # omit the public projection instead of inventing a new shape.
+        public_grounding = project_knowledge_grounding(registry)
+        if (
+            public_grounding.get("status") != STATUS_NOT_USED
+            or public_grounding.get("sources") != []
+        ):
+            public_grounding = None
         return _GenericFinalizationResult(
-            final_text=enforce_dosage_evidence_policy(audit.new_text, kb_events),
-            knowledge_grounding=None,
+            final_text=KB_EVIDENCE_BINDING_FAILED_TEXT,
+            knowledge_grounding=public_grounding,
+            error_code=KB_EVIDENCE_BINDING_FAILED_CODE,
         )
-    if not has_kb_projection_rejection(grounding):
-        knowledge_grounding = grounding.knowledge_grounding
-        if high_risk_filter_mode == FILTER_MODE_BALANCED:
-            filtered = filter_kb_high_risk_blocks(
-                audit.new_text,
-                user_question=user_question,
-                accepted_excerpts=accepted_source_excerpts(knowledge_grounding),
-            )
-            final_text = filtered.text
-        else:
-            final_text = enforce_dosage_evidence_policy(audit.new_text, kb_events)
+
+    knowledge_grounding = (
+        grounding.knowledge_grounding
+        if grounding is not None and isinstance(grounding.knowledge_grounding, dict)
+        else None
+    )
+    if high_risk_filter_mode == FILTER_MODE_BALANCED and kb_search_attempted:
+        accepted_excerpts = (
+            accepted_source_excerpts(knowledge_grounding)
+            if knowledge_grounding is not None
+            and knowledge_grounding.get("status") == STATUS_USED
+            else ()
+        )
+        filtered = filter_kb_high_risk_blocks(
+            audit.new_text,
+            user_question=user_question,
+            accepted_excerpts=accepted_excerpts,
+            inference_notice=(
+                AI_INFERENCE_NOTICE
+                if accepted_excerpts
+                else KB_UNVERIFIED_FALLBACK_NOTICE
+            ),
+        )
         return _GenericFinalizationResult(
-            final_text=final_text,
+            final_text=filtered.text,
             knowledge_grounding=knowledge_grounding,
         )
 
-    # Generic prose has no claim-to-source mapping. One rejected receipt makes
-    # every sentence unsafe to retain, including sentences backed by otherwise
-    # accepted receipts. Re-project with zero adoption so no partial source can
-    # appear as used. If the frozen helper cannot produce that exact safe state,
-    # omit the public projection instead of inventing a new shape.
-    public_grounding = project_knowledge_grounding(registry)
-    if (
-        public_grounding.get("status") != STATUS_NOT_USED
-        or public_grounding.get("sources") != []
-    ):
-        public_grounding = None
     return _GenericFinalizationResult(
-        final_text=KB_EVIDENCE_BINDING_FAILED_TEXT,
-        knowledge_grounding=public_grounding,
-        error_code=KB_EVIDENCE_BINDING_FAILED_CODE,
+        final_text=enforce_dosage_evidence_policy(audit.new_text, kb_events),
+        knowledge_grounding=knowledge_grounding,
     )
 
 
@@ -419,6 +435,10 @@ def finalize_default_agent_assistant(
         registry, kb_events = _host_registry(rows, run_id)
     except (TypeError, ValueError):
         _fatal(conn, run_id, "agent_finalizer_source_receipt_invalid", now)
+    kb_search_attempted = any(
+        str(row.get("tool_name") or "") == "search_skill_kb"
+        for row in rows
+    )
     kb_terminal = [
         row for row in rows
         if str((row.get("result_json") or {}).get("terminal_reason") or "") == "default_agent_kb_v2"
@@ -487,6 +507,7 @@ def finalize_default_agent_assistant(
             candidate,
             registry=registry,
             kb_events=kb_events,
+            kb_search_attempted=kb_search_attempted,
             user_question=str(frozen_target.get("current_user_message") or ""),
             high_risk_filter_mode=settings.default_agent_kb_high_risk_filter_mode,
         )

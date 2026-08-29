@@ -20,7 +20,10 @@ from app.services.tool_runtime.kb_citation_audit import (
     audit_kb_citations,
     project_audited_kb_citations,
 )
-from app.services.tool_runtime.kb_high_risk_filter import AI_INFERENCE_NOTICE
+from app.services.tool_runtime.kb_high_risk_filter import (
+    AI_INFERENCE_NOTICE,
+    KB_UNVERIFIED_FALLBACK_NOTICE,
+)
 
 
 def _registry() -> HostReceiptRegistry:
@@ -174,6 +177,7 @@ class AgentDefaultFinalizerPhase1Tests(unittest.TestCase):
             candidate,
             registry=registry,
             kb_events=_events(("唯一指南.pdf", 3)),
+            kb_search_attempted=True,
             high_risk_filter_mode="balanced",
         )
 
@@ -214,6 +218,7 @@ class AgentDefaultFinalizerPhase1Tests(unittest.TestCase):
             candidate,
             registry=registry,
             kb_events=events,
+            kb_search_attempted=True,
             high_risk_filter_mode="balanced",
         )
 
@@ -462,6 +467,78 @@ class AgentDefaultFinalizerPhase1Tests(unittest.TestCase):
         self.assertIsNone(result.error_code)
         self.assertEqual(result.final_text, candidate)
         self.assertIsNone(result.knowledge_grounding)
+
+    def test_non_kb_balanced_grounding_none_is_byte_for_byte_unchanged(self) -> None:
+        candidate = "完全未访问知识库的普通回答。"
+        result = _finalize_generic_candidate(
+            candidate,
+            registry=_registry(),
+            kb_events=[],
+            kb_search_attempted=False,
+            high_risk_filter_mode="balanced",
+        )
+
+        self.assertEqual(result.final_text, candidate)
+        self.assertIsNone(result.knowledge_grounding)
+        self.assertNotIn(KB_UNVERIFIED_FALLBACK_NOTICE, result.final_text)
+
+    def test_kb_attempted_grounding_none_filters_high_risk_and_keeps_explanation(self) -> None:
+        candidate = (
+            "治疗无效时应重新评估诊断。\n\n"
+            "建议双倍剂量。\n\n"
+            "量表评分＞13时提示异常。"
+        )
+        result = _finalize_generic_candidate(
+            candidate,
+            registry=_registry(),
+            kb_events=[],
+            kb_search_attempted=True,
+            high_risk_filter_mode="balanced",
+        )
+
+        self.assertIsNone(result.error_code)
+        self.assertIsNone(result.knowledge_grounding)
+        self.assertIn("重新评估诊断", result.final_text)
+        self.assertNotIn("双倍剂量", result.final_text)
+        self.assertNotIn("＞13", result.final_text)
+        self.assertTrue(result.final_text.endswith(KB_UNVERIFIED_FALLBACK_NOTICE))
+        self.assertNotEqual(result.final_text, KB_EVIDENCE_BINDING_FAILED_TEXT)
+
+    def test_kb_attempted_empty_error_and_not_used_all_use_unverified_filter(self) -> None:
+        for status in ("empty", "error", "success"):
+            with self.subTest(status=status):
+                result = _finalize_generic_candidate(
+                    "普通说明。\n\n建议每日2次。",
+                    registry=_registry(),
+                    kb_events=[{"status": status, "results": []}],
+                    kb_search_attempted=True,
+                    high_risk_filter_mode="balanced",
+                )
+                self.assertIn("普通说明", result.final_text)
+                self.assertNotIn("每日2次", result.final_text)
+                self.assertTrue(result.final_text.endswith(KB_UNVERIFIED_FALLBACK_NOTICE))
+                self.assertIsNotNone(result.knowledge_grounding)
+
+    def test_used_projection_without_excerpt_uses_unverified_filter(self) -> None:
+        registry = _registry()
+        _mint(
+            registry,
+            document_id="no-excerpt",
+            document_name="来源.pdf",
+            page_no=1,
+            evidence_text_hash="a" * 64,
+        )
+        result = _finalize_generic_candidate(
+            "普通说明。\n\n建议每日2次。\n\n" + _citation("来源.pdf", 1),
+            registry=registry,
+            kb_events=_events(("来源.pdf", 1)),
+            kb_search_attempted=True,
+            high_risk_filter_mode="balanced",
+        )
+
+        self.assertEqual(result.knowledge_grounding["status"], "used")
+        self.assertNotIn("每日2次", result.final_text)
+        self.assertTrue(result.final_text.endswith(KB_UNVERIFIED_FALLBACK_NOTICE))
 
 
 if __name__ == "__main__":

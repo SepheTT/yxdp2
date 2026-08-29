@@ -20,7 +20,10 @@ from app.services.agent_default_finalizer_service import (
     KB_EVIDENCE_BINDING_FAILED_TEXT,
     finalize_default_agent_assistant,
 )
-from app.services.tool_runtime.kb_high_risk_filter import AI_INFERENCE_NOTICE
+from app.services.tool_runtime.kb_high_risk_filter import (
+    AI_INFERENCE_NOTICE,
+    KB_UNVERIFIED_FALLBACK_NOTICE,
+)
 from app.services.agent_default_finalizer_service import AgentAssistantFinalizationError
 from app.services.agent_default_tool_executor_service import (
     _kb_search_invocation_ordinal,
@@ -1161,6 +1164,77 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
         self.assertNotIn("text_sha256", public_payload)
         self.assertNotIn("unsupported_high_risk_atom", public_payload)
         self.assertNotIn("block_index", public_payload)
+
+    def test_balanced_filter_uses_authoritative_attempt_when_host_grounding_is_missing(self) -> None:
+        self._start_host(current_user_message="治疗8～12周后仍无缓解，下一步如何处理？")
+        self._insert_model_audit()
+        self._insert_tool_receipt(
+            invocation_id="00000000-0000-0000-0000-000000000104",
+            receipt_id="failed-search-tool-receipt",
+            tool_name="search_skill_kb",
+            result={"ok": False, "error": "AgentDefaultToolExecutionError", "control": "continue"},
+        )
+        self.conn.execute(
+            """UPDATE domain_tool_receipts
+                  SET status='failed',effect_committed=FALSE,error_code='AgentDefaultToolExecutionError'
+                WHERE receipt_id='failed-search-tool-receipt'"""
+        )
+        candidate = (
+            "治疗无效时应重新评估诊断。\n\n"
+            "建议双倍剂量。\n\n"
+            "量表评分＞13时提示异常。"
+        )
+        request = {
+            "schema_version": "agent-runtime.v1",
+            "request_id": "finalize-missing-grounding",
+            "request_hash": "",
+            "attempt_id": "attempt-1",
+            "candidate_text": candidate,
+            "candidate_text_hash": hashlib.sha256(candidate.encode("utf-8")).hexdigest(),
+            "tool_receipt_refs": ["failed-search-tool-receipt"],
+            "model_receipt_refs": ["audit-1"],
+        }
+        request["request_hash"] = canonical_domain_hash(
+            "assistant_finalization_request_hash", request,
+        )
+
+        with patch(
+            "app.core.config.get_settings",
+            return_value=SimpleNamespace(default_agent_kb_high_risk_filter_mode="balanced"),
+        ):
+            finalization = finalize_default_agent_assistant(
+                self.conn,
+                run_id="runtime-run-1",
+                body=request,
+                now=self.now,
+                allow_default_agent=True,
+            )
+            replay = finalize_default_agent_assistant(
+                self.conn,
+                run_id="runtime-run-1",
+                body=request,
+                now=self.now,
+                allow_default_agent=True,
+            )
+        self.conn.commit()
+
+        self.assertEqual(replay, finalization)
+        self.assertIn("重新评估诊断", finalization["final_text"])
+        self.assertNotIn("双倍剂量", finalization["final_text"])
+        self.assertNotIn("＞13", finalization["final_text"])
+        self.assertTrue(finalization["final_text"].endswith(KB_UNVERIFIED_FALLBACK_NOTICE))
+        self.assertNotIn("knowledge_grounding", finalization["artifact_projection_json"])
+        stored = self.conn.execute(
+            """SELECT final_text,final_text_hash,artifact_projection_json
+                 FROM assistant_finalization_receipts
+                WHERE run_id='runtime-run-1' AND attempt_id='attempt-1'"""
+        ).fetchone()
+        self.assertEqual(stored["final_text"], finalization["final_text"])
+        self.assertEqual(
+            stored["final_text_hash"],
+            hashlib.sha256(finalization["final_text"].encode("utf-8")).hexdigest(),
+        )
+        self.assertNotIn("knowledge_grounding", stored["artifact_projection_json"])
 
     def test_default_completion_rejects_a_length_truncated_committed_message(self) -> None:
         self._start_host()

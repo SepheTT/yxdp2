@@ -29,6 +29,10 @@ AI_INFERENCE_NOTICE = (
     "该回答由AI根据本轮知识库结果生成。对象关系、缩写、指代和解释性结论可能由模型推断，"
     "请结合引用原文核对。"
 )
+KB_UNVERIFIED_FALLBACK_NOTICE = (
+    "本轮知识库检索未形成可核验来源。以下仅保留不含新增具体剂量、频次、疗程、剂型或配制操作的"
+    "一般性AI说明，请勿据此进行用药或临床决策。"
+)
 
 
 @dataclass(frozen=True)
@@ -134,6 +138,22 @@ _ATOM_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         ),
     ),
     (
+        "dose_escalation",
+        re.compile(
+            r"(?:(?:双|两|[2-9])\s*倍|加倍|倍增)(?:的)?(?:剂量|用量)|"
+            r"(?:剂量|用量)(?:加倍|倍增)",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "administration_time_interval",
+        re.compile(
+            rf"(?:早餐|早饭|午餐|午饭|晚餐|晚饭|睡前|晨起|空腹|餐前|餐后)"
+            rf"(?:前|后)?\s*{_RANGE}\s*(?:分钟|min|小时|h)",
+            re.IGNORECASE,
+        ),
+    ),
+    (
         "administration_time",
         re.compile(
             r"(?:早餐|早饭|午餐|午饭|晚餐|晚饭|睡前|晨起|空腹|餐前|餐后)"
@@ -168,7 +188,7 @@ _ATOM_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "numeric_threshold",
         re.compile(
-            rf"(?:至少|不超过|不低于|高于|低于|大于|小于|不少于|不多于|≥|≤|>|<)\s*"
+            rf"(?:至少|不超过|不低于|高于|低于|大于|小于|不少于|不多于|≥|≤|>|<|＞|＜|≧|≦)\s*"
             rf"{_NUMBER}\s*(?:%|％|{_DOSE_UNIT})?|{_NUMBER}\s*(?:%|％)",
             re.IGNORECASE,
         ),
@@ -182,7 +202,12 @@ _CITATION_ONLY = re.compile(
     r"(?:\s*第?\s*\d+\s*页)?[。.!！]?\s*$",
     re.IGNORECASE,
 )
-_TRAILING_NOTICES = (AI_INFERENCE_NOTICE, PARTIAL_FILTER_NOTICE, ALL_FILTERED_NOTICE)
+_TRAILING_NOTICES = (
+    AI_INFERENCE_NOTICE,
+    KB_UNVERIFIED_FALLBACK_NOTICE,
+    PARTIAL_FILTER_NOTICE,
+    ALL_FILTERED_NOTICE,
+)
 
 
 def _normalized(value: str) -> str:
@@ -292,11 +317,12 @@ def filter_kb_high_risk_blocks(
     *,
     user_question: str,
     accepted_excerpts: Iterable[str],
+    inference_notice: str = AI_INFERENCE_NOTICE,
 ) -> HighRiskFilterResult:
     """Return balanced text plus a private deterministic decision ledger."""
 
     raw_text = str(text or "")
-    if raw_text.rstrip().endswith(AI_INFERENCE_NOTICE):
+    if raw_text.rstrip().endswith(inference_notice):
         return HighRiskFilterResult(
             text=raw_text.rstrip(),
             ledger=(),
@@ -364,7 +390,7 @@ def filter_kb_high_risk_blocks(
         final_text = "\n\n".join(part for part in (final_text, PARTIAL_FILTER_NOTICE) if part)
     else:
         final_text = original.rstrip()
-    final_text = "\n\n".join(part for part in (final_text, AI_INFERENCE_NOTICE) if part)
+    final_text = "\n\n".join(part for part in (final_text, inference_notice) if part)
 
     return HighRiskFilterResult(
         text=final_text,

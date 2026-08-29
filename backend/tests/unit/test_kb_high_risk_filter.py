@@ -6,6 +6,7 @@ from app.core.config import resolve_default_agent_kb_high_risk_filter_mode
 from app.services.tool_runtime.kb_high_risk_filter import (
     AI_INFERENCE_NOTICE,
     ALL_FILTERED_NOTICE,
+    KB_UNVERIFIED_FALLBACK_NOTICE,
     PARTIAL_FILTER_NOTICE,
     accepted_source_excerpts,
     filter_kb_high_risk_blocks,
@@ -37,11 +38,19 @@ class HighRiskFilterModeTests(unittest.TestCase):
 
 
 class MinimalBalancedHighRiskFilterTests(unittest.TestCase):
-    def apply(self, answer: str, *, question: str = "", excerpts=()):
+    def apply(
+        self,
+        answer: str,
+        *,
+        question: str = "",
+        excerpts=(),
+        inference_notice: str = AI_INFERENCE_NOTICE,
+    ):
         return filter_kb_high_risk_blocks(
             answer,
             user_question=question,
             accepted_excerpts=excerpts,
+            inference_notice=inference_notice,
         )
 
     def assert_kept(self, answer: str, *, question: str = "", excerpts=()) -> None:
@@ -87,7 +96,23 @@ class MinimalBalancedHighRiskFilterTests(unittest.TestCase):
         )
 
     def test_unserved_numeric_threshold_forms_are_removed(self) -> None:
-        for answer in ("至少50%。", "不超过30 mg。", "大于10%。", "小于5%。"):
+        for answer in (
+            "至少50%。",
+            "不超过30 mg。",
+            "大于10%。",
+            "小于5%。",
+            "评分＞13。",
+            "指标＜7。",
+        ):
+            with self.subTest(answer=answer):
+                self.assert_removed(answer)
+
+    def test_unserved_dose_escalation_and_administration_interval_are_removed(self) -> None:
+        for answer in (
+            "可改为双倍剂量。",
+            "建议将用量加倍。",
+            "建议餐前30～60分钟服用。",
+        ):
             with self.subTest(answer=answer):
                 self.assert_removed(answer)
 
@@ -179,6 +204,38 @@ class MinimalBalancedHighRiskFilterTests(unittest.TestCase):
         first = self.apply("普通解释。\n\n建议30 mg。")
         second = self.apply(first.text)
         self.assertEqual(second.text, first.text)
+
+    def test_unverified_notice_is_selected_and_idempotent(self) -> None:
+        first = self.apply(
+            "普通解释。\n\n建议每日2次。",
+            inference_notice=KB_UNVERIFIED_FALLBACK_NOTICE,
+        )
+        second = self.apply(
+            first.text,
+            inference_notice=KB_UNVERIFIED_FALLBACK_NOTICE,
+        )
+        self.assertEqual(second.text, first.text)
+        self.assertTrue(first.text.endswith(KB_UNVERIFIED_FALLBACK_NOTICE))
+        self.assertNotIn(AI_INFERENCE_NOTICE, first.text)
+
+    def test_q3_mechanical_equivalent_removes_all_unsupported_atoms(self) -> None:
+        answer = (
+            "治疗无效时应重新评估诊断并排查其他原因。\n\n"
+            "可考虑双倍剂量。\n\n"
+            "建议每日2次，餐前30～60分钟使用。\n\n"
+            "量表评分＞13时提示异常。\n\n"
+            "另一评分＞7时也可判断异常。"
+        )
+        result = self.apply(
+            answer,
+            question="某治疗8～12周后仍无缓解，下一步如何处理？",
+            inference_notice=KB_UNVERIFIED_FALLBACK_NOTICE,
+        )
+        self.assertIn("重新评估诊断", result.text)
+        for forbidden in ("双倍剂量", "每日2次", "餐前30～60分钟", "＞13", "＞7"):
+            self.assertNotIn(forbidden, result.text)
+        self.assertEqual(result.removed_blocks, 4)
+        self.assertTrue(result.text.endswith(KB_UNVERIFIED_FALLBACK_NOTICE))
 
     def test_128_kib_input_is_processed_deterministically(self) -> None:
         answer = ("普通机制说明。\n" * 8192)[: 128 * 1024]
