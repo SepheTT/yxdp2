@@ -125,24 +125,35 @@ test("default-agent requests carry the synthetic model output budget", async () 
 test("default-agent mode off preserves the legacy serialized context byte-for-byte", async () => {
   const defaultAgentModelId = "default_agent_turn_v1";
   let capturedContext: unknown;
+  const telemetry: DeepAgentContextBudgetEvent[] = [];
   const gateway = createYxdpPythonGateway({
     baseUrl: "http://127.0.0.1:8000",
     serviceToken,
     modelId: defaultAgentModelId,
     authorization: () => authorization,
     contextBudget: { mode: "off", historyTurns: 4, historyChars: 12_000 },
-    contextBudgetTelemetry: () => undefined,
+    contextBudgetTelemetry: (event) => telemetry.push(event),
     fetch: async (_input, init) => {
       const request = JSON.parse(String(init?.body)) as Record<string, unknown>;
       capturedContext = request.context;
       const logicalCallId = String(request.logical_call_id);
       return streamResponse([{
         schema_version: "agent-runtime.v1",
-        event: "model.terminal",
+        event: "model.deferred",
         logical_call_id: logicalCallId,
-        stop_reason: "stop",
-        error_code: null,
-        receipt: receipt(logicalCallId, defaultAgentModelId),
+        handle: {
+          kind: "authoring_route_rebind",
+          handle_id: "off-mode-deferred",
+          run_id: authorization.runId,
+          route_change_descriptor: {
+            provider_id: "provider-qualified",
+            model_name: "qualified-model",
+            api_base_fingerprint: "b".repeat(64),
+            qualification_status: "qualified",
+            qualification_checked_at: "2026-08-15T01:02:03.004000Z",
+            expected_new_route_fingerprint: "c".repeat(64),
+          },
+        },
       }]);
     },
   });
@@ -168,7 +179,7 @@ test("default-agent mode off preserves the legacy serialized context byte-for-by
     ],
     tools: [{ name: "search_skill_kb", description: "exact-tool", parameters: { type: "object" } }],
   };
-  await gateway.models.completeSimple(gateway.model, context);
+  const deferred = await gateway.models.completeSimple(gateway.model, context);
   assert.deepEqual(capturedContext, {
     systemPrompt: "exact-system",
     messages: [
@@ -182,6 +193,12 @@ test("default-agent mode off preserves the legacy serialized context byte-for-by
     ],
     tools: [{ name: "search_skill_kb", description: "exact-tool", parameters: { type: "object" } }],
   });
+  assert.equal(deferred.stopReason, "deferred");
+  assert.deepEqual(Object.keys((deferred.deferred?.data ?? {}) as object).sort(), [
+    "request",
+    "routeChangeDescriptor",
+  ]);
+  assert.equal(telemetry.length, 0);
 });
 
 test("bounded projection is applied only to default-agent requests and emits content-free telemetry", async () => {
@@ -306,15 +323,19 @@ test("bounded default-agent requests fail closed instead of clipping an oversize
 });
 
 test("deferred handle remains stable until one fetch and cancel use the same request identity", async () => {
+  const defaultAgentModelId = "default_agent_turn_v1";
   let mode: "deferred" | "ready" = "deferred";
   let handleId = "";
   let fetchCount = 0;
   let cancelCount = 0;
+  const telemetry: DeepAgentContextBudgetEvent[] = [];
   const gateway = createYxdpPythonGateway({
     baseUrl: "http://127.0.0.1:8000",
     serviceToken,
-    modelId,
+    modelId: defaultAgentModelId,
     authorization: () => authorization,
+    contextBudget: { mode: "bounded", historyTurns: 4, historyChars: 12_000 },
+    contextBudgetTelemetry: (event) => telemetry.push(event),
     fetch: async (input, init) => {
       const url = String(input);
       const request = JSON.parse(String(init?.body)) as Record<string, unknown>;
@@ -351,13 +372,20 @@ test("deferred handle remains stable until one fetch and cancel use the same req
         logical_call_id: logicalCallId,
         stop_reason: "stop",
         error_code: null,
-        receipt: receipt(logicalCallId),
+        receipt: receipt(logicalCallId, defaultAgentModelId),
       }]);
     },
   });
   const deferred = await gateway.models.completeSimple(gateway.model, requestContext());
   assert.equal(deferred.stopReason, "deferred");
   assert.equal(deferred.deferred?.id, handleId);
+  assert.deepEqual(Object.keys((deferred.deferred?.data ?? {}) as object).sort(), [
+    "request",
+    "routeChangeDescriptor",
+  ]);
+  assert.equal(telemetry.length, 1);
+  assert.equal(telemetry[0]?.provider_input_tokens, null);
+  assert.deepEqual(telemetry[0]?.retained_original_turn_ordinals, []);
   if (deferred.deferred === undefined) throw new Error("expected deferred handle");
   mode = "ready";
   const ready = await gateway.models.fetchDeferred(
@@ -366,6 +394,7 @@ test("deferred handle remains stable until one fetch and cancel use the same req
   );
   assert.equal(ready.responseId, "audit-gateway-test");
   assert.equal(fetchCount, 1);
+  assert.equal(telemetry.length, 1);
   await gateway.models.cancelDeferred(gateway.model as Model<string>, deferred.deferred);
   assert.equal(cancelCount, 1);
 });

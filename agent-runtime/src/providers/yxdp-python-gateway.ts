@@ -80,7 +80,6 @@ interface ModelGatewayRequest {
 interface DeferredData {
   request: ModelGatewayRequest;
   routeChangeDescriptor: JsonValue;
-  contextBudgetTelemetry?: DeepAgentContextProjectionTelemetry;
 }
 
 interface BuiltRequest {
@@ -203,12 +202,8 @@ function buildRequest(
   ) {
     throw new Error("agent_runtime_synthetic_model_identity_mismatch");
   }
-  const projection = expectedModelId === "default_agent_turn_v1"
-    ? projectDefaultAgentModelContext(context, contextBudget ?? {
-        mode: "off",
-        historyTurns: 4,
-        historyChars: 12_000,
-      })
+  const projection = expectedModelId === "default_agent_turn_v1" && contextBudget?.mode === "bounded"
+    ? projectDefaultAgentModelContext(context, contextBudget)
     : undefined;
   const request: ModelGatewayRequest = {
     schema_version: "agent-runtime.v1",
@@ -249,10 +244,6 @@ function parseDeferredData(handle: DeferredHandle): DeferredData {
   return {
     request: request as unknown as ModelGatewayRequest,
     routeChangeDescriptor: data.routeChangeDescriptor ?? null,
-    ...(typeof data.contextBudgetTelemetry === "object" && data.contextBudgetTelemetry !== null &&
-      !Array.isArray(data.contextBudgetTelemetry)
-      ? { contextBudgetTelemetry: data.contextBudgetTelemetry as unknown as DeepAgentContextProjectionTelemetry }
-      : {}),
   };
 }
 
@@ -414,9 +405,9 @@ function consumeGatewayStream(
               data: cloneJson({
                 request,
                 routeChangeDescriptor: source.route_change_descriptor,
-                ...(contextBudgetTelemetry === undefined ? {} : { contextBudgetTelemetry }),
               }),
             };
+            emitContextBudgetTelemetry(options, request, contextBudgetTelemetry);
             const message: AssistantMessage = { ...partial, stopReason: "deferred", deferred, timestamp: Date.now() };
             stream.push({ type: "done", reason: "deferred", message });
             return;
@@ -573,13 +564,11 @@ export function createYxdpPythonGateway(options: GatewayProviderOptions): {
           request,
           fetchOptions?.signal,
           options,
-          data.contextBudgetTelemetry,
         ))
         .then(async (source) => {
           for await (const event of source) pending.push(event);
         })
         .catch((error: unknown) => {
-          emitContextBudgetTelemetry(options, request, data.contextBudgetTelemetry);
           const message = responseError(initialMessage(requestModel), "error", error instanceof Error ? error.message : String(error));
           pending.push({ type: "error", reason: "error", error: message });
         });

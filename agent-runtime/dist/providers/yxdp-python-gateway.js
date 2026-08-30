@@ -99,12 +99,8 @@ function buildRequest(model, context, options, authorization, expectedModelId, c
         model.api !== YXDP_GATEWAY_API) {
         throw new Error("agent_runtime_synthetic_model_identity_mismatch");
     }
-    const projection = expectedModelId === "default_agent_turn_v1"
-        ? projectDefaultAgentModelContext(context, contextBudget ?? {
-            mode: "off",
-            historyTurns: 4,
-            historyChars: 12_000,
-        })
+    const projection = expectedModelId === "default_agent_turn_v1" && contextBudget?.mode === "bounded"
+        ? projectDefaultAgentModelContext(context, contextBudget)
         : undefined;
     const request = {
         schema_version: "agent-runtime.v1",
@@ -142,10 +138,6 @@ function parseDeferredData(handle) {
     return {
         request: request,
         routeChangeDescriptor: data.routeChangeDescriptor ?? null,
-        ...(typeof data.contextBudgetTelemetry === "object" && data.contextBudgetTelemetry !== null &&
-            !Array.isArray(data.contextBudgetTelemetry)
-            ? { contextBudgetTelemetry: data.contextBudgetTelemetry }
-            : {}),
     };
 }
 function emitContextBudgetTelemetry(options, request, telemetry, usage) {
@@ -306,9 +298,9 @@ function consumeGatewayStream(model, response, request, signal, options, context
                             data: cloneJson({
                                 request,
                                 routeChangeDescriptor: source.route_change_descriptor,
-                                ...(contextBudgetTelemetry === undefined ? {} : { contextBudgetTelemetry }),
                             }),
                         };
+                        emitContextBudgetTelemetry(options, request, contextBudgetTelemetry);
                         const message = { ...partial, stopReason: "deferred", deferred, timestamp: Date.now() };
                         stream.push({ type: "done", reason: "deferred", message });
                         return;
@@ -437,13 +429,12 @@ export function createYxdpPythonGateway(options) {
                 throw new Error(`agent_runtime_deferred_request_invalid:${validation.errors.join("|")}`);
             const pending = createAssistantMessageEventStream();
             void post(options, `/internal/agent-runtime/v1/model/deferred/${encodeURIComponent(handle.id)}/fetch`, request, fetchOptions?.signal)
-                .then((response) => consumeGatewayStream(requestModel, response, request, fetchOptions?.signal, options, data.contextBudgetTelemetry))
+                .then((response) => consumeGatewayStream(requestModel, response, request, fetchOptions?.signal, options))
                 .then(async (source) => {
                 for await (const event of source)
                     pending.push(event);
             })
                 .catch((error) => {
-                emitContextBudgetTelemetry(options, request, data.contextBudgetTelemetry);
                 const message = responseError(initialMessage(requestModel), "error", error instanceof Error ? error.message : String(error));
                 pending.push({ type: "error", reason: "error", error: message });
             });
