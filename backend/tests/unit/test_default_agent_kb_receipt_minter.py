@@ -69,6 +69,24 @@ def _answer(page_no: int | None = 3) -> str:
 
 
 class DefaultAgentKbReceiptMinterTest(unittest.TestCase):
+    def test_served_excerpt_overrides_raw_text_without_changing_evidence_hash(self):
+        registry = _registry()
+        mint = _build_default_agent_kb_receipt_minter(registry)
+        source_ref = mint(_hit(
+            text="raw canonical chunk text",
+            _served_excerpt="model visible served excerpt",
+            evidence_text_hash="f" * 64,
+        ))
+
+        receipt = registry.get(source_ref)
+        self.assertEqual(receipt.excerpt, "model visible served excerpt")
+        self.assertEqual(receipt.evidence_text_hash, "f" * 64)
+
+    def test_missing_served_excerpt_preserves_legacy_default_agent_minter(self):
+        registry = _registry()
+        source_ref = _build_default_agent_kb_receipt_minter(registry)(_hit(text="legacy raw"))
+        self.assertEqual(registry.get(source_ref).excerpt, "legacy raw")
+
     def test_gateway_candidate_promotes_canonical_doc_and_uses_exact_scope_only(self):
         registry = _registry()
         mint = _build_default_agent_kb_receipt_minter(registry)

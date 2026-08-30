@@ -39,6 +39,13 @@ _DEFAULT_AGENT_RERANK_LIMIT = 10
 _DEFAULT_AGENT_MODEL_VISIBLE_EVIDENCE = 5
 _MAX_MODEL_VISIBLE_EVIDENCE = 12
 _MAX_MODEL_VISIBLE_PARENT_CONTEXT_CHARS = 800
+_DEFAULT_AGENT_SERVED_CONTENT_CHARS = 600
+
+
+def _default_agent_served_content(value: Any) -> str:
+    """Freeze the exact KB excerpt shared by the model and Host receipt."""
+
+    return " ".join(str(value or "").split())[:_DEFAULT_AGENT_SERVED_CONTENT_CHARS]
 
 
 def redact_search_skill_kb_trace_payload(payload: dict[str, Any]) -> dict[str, Any]:
@@ -517,6 +524,15 @@ def build_search_skill_kb_payload_executor(
                         "limitations": limitations,
                         "retrieval_meta": retrieval_meta,
                     }
+                served_candidates = [
+                    {
+                        **candidate,
+                        "_served_excerpt": _default_agent_served_content(
+                            candidate.get("text")
+                        ),
+                    }
+                    for candidate in returned_candidates
+                ]
                 results = [
                     {
                         "evidence_tier": candidate.get("evidence_tier"),
@@ -526,7 +542,7 @@ def build_search_skill_kb_payload_executor(
                         ),
                         "doc_title": candidate.get("doc_title", ""),
                         "page_no": candidate.get("page_no"),
-                        "content": str(candidate.get("text") or "")[:800],
+                        "content": str(candidate["_served_excerpt"]),
                         "score": round(float(
                             (candidate.get("retrieval_scores") or {}).get("reranker")
                             or (candidate.get("retrieval_scores") or {}).get("lexical")
@@ -554,10 +570,10 @@ def build_search_skill_kb_payload_executor(
                         ),
                         "retrieval_scores": candidate.get("retrieval_scores") or {},
                     }
-                    for candidate in returned_candidates
+                    for candidate in served_candidates
                 ]
                 if receipt_minter is not None:
-                    _attach_source_receipts(receipt_minter, returned_candidates, results)
+                    _attach_source_receipts(receipt_minter, served_candidates, results)
                 return {
                     "results": results,
                     "total": len(results),

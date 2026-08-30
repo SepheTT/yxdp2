@@ -2221,7 +2221,11 @@ def _build_default_agent_kb_receipt_minter(
                 exact_evidence_scope=(
                     exact_evidence_scope if has_exact_evidence_scope else None
                 ),
-                excerpt=hit.get("text") or hit.get("chunk_text"),
+                excerpt=(
+                    hit.get("_served_excerpt")
+                    if "_served_excerpt" in hit
+                    else hit.get("text") or hit.get("chunk_text")
+                ),
                 evidence_text_hash=(
                     hit.get("evidence_text_hash")
                     or (hit.get("source_identity") or {}).get("evidence_text_hash")

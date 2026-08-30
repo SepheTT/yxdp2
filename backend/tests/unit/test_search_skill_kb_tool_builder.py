@@ -288,6 +288,55 @@ class TestSearchSkillKbToolBuilder(unittest.TestCase):
         self.assertEqual(result["retrieval_meta"]["reranker_output_count"], 10)
         self.assertEqual(result["retrieval_meta"]["model_visible_count"], 5)
 
+    def test_default_agent_uses_one_normalized_600_char_served_preimage(self):
+        from app.services.tool_runtime.search_skill_kb_tool import (
+            _default_agent_served_content,
+            build_search_skill_kb_runtime_tool,
+        )
+
+        self.assertEqual(len(_default_agent_served_content("x" * 599)), 599)
+        self.assertEqual(len(_default_agent_served_content("x" * 600)), 600)
+        self.assertEqual(len(_default_agent_served_content("x" * 601)), 600)
+        raw = "  alpha\n\tbeta  " + "x" * 700 + "Z"
+        captured = []
+
+        with patch(
+            "app.services.document_dual_layer_rag_service.retrieve_dual_layer_candidates",
+            return_value=([{
+                "chunk_id": "chunk-1", "doc_id": "doc-1", "doc_title": "指南",
+                "page_no": 1, "text": raw, "evidence_tier": "source_document",
+                "retrieval_scores": {"reranker": 1.0},
+                "exact_evidence_scope": {
+                    "doc_id": "doc-1", "retrieval_tier": "canonical",
+                    "active_parse_run_id": "parse-1",
+                    "active_projection_id": "projection-1",
+                },
+            }], {"retrieval_status": "complete", "retrieval_mode": "hybrid"}),
+        ), patch(
+            "app.services.default_agent_query_embedding_service.embed_default_agent_query",
+            return_value=SimpleNamespace(vector=[0.1], status="remote_ok", trace={}),
+        ), patch(
+            "app.core.config.get_settings",
+            return_value=SimpleNamespace(default_agent_kb_retrieval_deadline_seconds=3.5),
+        ):
+            builder = build_search_skill_kb_runtime_tool(
+                object(), skill_id="platform-default-agent-chat", user_id="user-1",
+                is_admin=False, kb_scope=None, bound_doc_ids=["doc-1"],
+                linearrag_trace=[], dual_layer_scope={"ordinary_kb_doc_ids": ["doc-1"]},
+                receipt_minter=lambda hit: captured.append(dict(hit)) or "src1-preimage",
+            )
+            result = builder.build_executor(
+                _run_context(default_agent_kb_search_ordinal=1),
+                SimpleNamespace(kb_search_audit=[]),
+            )({"query": "问题"}).payload
+
+        served = _default_agent_served_content(raw)
+        self.assertEqual(result["results"][0]["content"], served)
+        self.assertEqual(captured[0]["_served_excerpt"], served)
+        self.assertEqual(len(served), 600)
+        self.assertNotIn("_served_excerpt", result["results"][0])
+        self.assertNotIn("Z", served)
+
     def test_default_agent_timeout_is_error_not_empty_success(self):
         from app.services.tool_runtime.search_skill_kb_tool import (
             build_search_skill_kb_runtime_tool,
