@@ -15,6 +15,7 @@ import {
 } from "./capabilitySelection";
 import {
   documentAnswerModeForCurrentRequest,
+  fastAnswerRecentContext,
   requestedSkillIdForCurrentRequest,
 } from "./ChatView";
 import type { RunProgressState } from "@/lib/run-progress";
@@ -129,6 +130,23 @@ async function flushPromises() {
 }
 
 async function main() {
+  const recent = fastAnswerRecentContext([
+    { id: "u0", role: "user", content: "older" },
+    { id: "a0", role: "assistant", content: "older answer", parts: [{ type: "tool-invocation", toolInvocation: { result: "PRIVATE_TOOL_RESULT" } }] },
+    { id: "u1", role: "user", content: "question one" },
+    { id: "a1", role: "assistant", content: "answer one" },
+    { id: "u2", role: "user", content: "question two" },
+    { id: "a2", role: "assistant", content: "answer two" },
+    { id: "current", role: "user", content: "current full question" },
+  ] as any, "current");
+  assert.deepEqual(recent, [
+    { role: "user", content: "question one" },
+    { role: "assistant", content: "answer one" },
+    { role: "user", content: "question two" },
+    { role: "assistant", content: "answer two" },
+  ]);
+  assert.equal(JSON.stringify(recent).includes("PRIVATE_TOOL_RESULT"), false);
+
   assert.equal(
     requestedSkillIdForCurrentRequest({ requested_skill_id: " skill-exact " }),
     "skill-exact",

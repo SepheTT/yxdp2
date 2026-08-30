@@ -12,7 +12,7 @@ import {
 
 type CitationBinding = { number: number; source: KnowledgeGroundingSource };
 
-const CITATION_RE = /依据\s*[:：]?\s*《([^》]{1,80})》(?:\s*第\s*(\d+)\s*页)?/g;
+const CITATION_RE = /依据\s*[:：]?\s*《([^》]{1,80})》(?:\s*第\s*(\d+)\s*页)?|\[(\d{1,2})\]/g;
 
 function normalizedTitle(value: string): string {
   return value.normalize("NFKC").replace(/\s+/g, " ").trim();
@@ -43,16 +43,21 @@ function remarkGroundedCitations(
         let cursor = 0;
         for (const match of value.matchAll(CITATION_RE)) {
           const index = match.index ?? 0;
+          const directNumber = match[3] ? Number(match[3]) : null;
           const title = normalizedTitle(match[1] || "");
           const page = match[2] ? Number(match[2]) : null;
-          const matches = sources.filter((source) => (
-            normalizedTitle(source.document_name) === title
-            && (page === null || source.page_no === page)
-          ));
+          const matches = directNumber === null
+            ? sources.filter((source) => (
+                normalizedTitle(source.document_name) === title
+                && (page === null || source.page_no === page)
+              ))
+            : sources[directNumber - 1]
+              ? [sources[directNumber - 1]]
+              : [];
           if (matches.length !== 1) continue;
           if (index > cursor) children.push({ type: "text", value: value.slice(cursor, index) });
           const source = matches[0];
-          const number = numberByDocument.get(source.document_id)!;
+          const number = directNumber ?? numberByDocument.get(source.document_id)!;
           const token = `pi-citation-${number}-${bindings.size}`;
           bindings.set(token, { number, source });
           children.push({
