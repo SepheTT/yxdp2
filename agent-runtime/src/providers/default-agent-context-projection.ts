@@ -114,6 +114,7 @@ function historicalTurns(
 function splitRetainedMetadata(systemPrompt: string | undefined): {
   systemPrompt: string | undefined;
   ordinals?: number[];
+  earlierTurnsOmitted?: boolean;
 } {
   if (systemPrompt === undefined) return { systemPrompt };
   const marker = `\n\n${RETAINED_METADATA_START}\n`;
@@ -135,8 +136,13 @@ function splitRetainedMetadata(systemPrompt: string | undefined): {
   ) {
     throw new Error("deep_agent_context_metadata_invalid");
   }
+  const omittedLine = "Earlier completed turns are not included.";
+  const completeLine = "No earlier completed turns are omitted.";
+  const hasOmittedLine = metadata.includes(`\n${omittedLine}\n`);
+  const hasCompleteLine = metadata.includes(`\n${completeLine}\n`);
+  if (hasOmittedLine === hasCompleteLine) throw new Error("deep_agent_context_metadata_invalid");
   const base = markerIndex >= 0 ? systemPrompt.slice(0, markerIndex) : undefined;
-  return { systemPrompt: base, ordinals };
+  return { systemPrompt: base, ordinals, earlierTurnsOmitted: hasOmittedLine };
 }
 
 function ordinalList(ordinals: readonly number[]): string {
@@ -256,7 +262,7 @@ export function projectDefaultAgentModelContext(
   const projectedSystemPrompt = withRetainedMetadata(
     parsedMetadata.systemPrompt,
     retainedOrdinals,
-    historicalTurnCount > retainedNewestFirst.length,
+    parsedMetadata.earlierTurnsOmitted === true || historicalTurnCount > retainedNewestFirst.length,
   );
   return {
     context: {

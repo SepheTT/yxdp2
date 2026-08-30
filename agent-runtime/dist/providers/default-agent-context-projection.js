@@ -84,8 +84,14 @@ function splitRetainedMetadata(systemPrompt) {
         ordinals.some((value, index) => index > 0 && value <= ordinals[index - 1])) {
         throw new Error("deep_agent_context_metadata_invalid");
     }
+    const omittedLine = "Earlier completed turns are not included.";
+    const completeLine = "No earlier completed turns are omitted.";
+    const hasOmittedLine = metadata.includes(`\n${omittedLine}\n`);
+    const hasCompleteLine = metadata.includes(`\n${completeLine}\n`);
+    if (hasOmittedLine === hasCompleteLine)
+        throw new Error("deep_agent_context_metadata_invalid");
     const base = markerIndex >= 0 ? systemPrompt.slice(0, markerIndex) : undefined;
-    return { systemPrompt: base, ordinals };
+    return { systemPrompt: base, ordinals, earlierTurnsOmitted: hasOmittedLine };
 }
 function ordinalList(ordinals) {
     if (ordinals.length === 1)
@@ -191,7 +197,7 @@ export function projectDefaultAgentModelContext(context, options) {
     const projectedMessages = [...retainedHistory, ...currentMessages];
     const dropped = droppedContentCounts(historicalMessages);
     const historicalTurnCount = historicalMessages.filter((message) => message.role === "user").length;
-    const projectedSystemPrompt = withRetainedMetadata(parsedMetadata.systemPrompt, retainedOrdinals, historicalTurnCount > retainedNewestFirst.length);
+    const projectedSystemPrompt = withRetainedMetadata(parsedMetadata.systemPrompt, retainedOrdinals, parsedMetadata.earlierTurnsOmitted === true || historicalTurnCount > retainedNewestFirst.length);
     return {
         context: {
             ...(projectedSystemPrompt === undefined ? {} : { systemPrompt: projectedSystemPrompt }),

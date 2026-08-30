@@ -125,6 +125,7 @@ test("bounded projection preserves original global turn identity across rolling 
         assert.doesNotMatch(result.context.systemPrompt ?? "", /(?:local|window) turn [0-9]/i);
         assert.deepEqual(result.context.messages.slice(0, -1).filter((message) => message.role === "user")
             .map((message) => typeof message.content === "string" ? message.content : ""), testCase.expected.map((ordinal) => `历史问题${ordinal}`));
+        assert.deepEqual(projectDefaultAgentModelContext(result.context, bounded).context, result.context);
     }
 });
 test("history character cap keeps newer whole Unicode turns and never truncates a turn", () => {

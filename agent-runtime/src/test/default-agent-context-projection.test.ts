@@ -162,6 +162,7 @@ test("bounded projection preserves original global turn identity across rolling 
         .map((message) => typeof message.content === "string" ? message.content : ""),
       testCase.expected.map((ordinal) => `历史问题${ordinal}`),
     );
+    assert.deepEqual(projectDefaultAgentModelContext(result.context, bounded).context, result.context);
   }
 });
 
