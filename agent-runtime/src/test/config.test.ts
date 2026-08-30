@@ -58,6 +58,39 @@ test("runtime is disabled and loopback-only by default", () => {
   const config = loadRuntimeConfig({});
   assert.equal(config.enabled, false);
   assert.equal(config.host, "127.0.0.1");
+  assert.equal(config.deepAgentContextBudgetMode, "off");
+  assert.equal(config.deepAgentContextHistoryTurns, 4);
+  assert.equal(config.deepAgentContextHistoryChars, 12_000);
+});
+
+test("deep-agent context budget configuration is strict and bounded", () => {
+  const bounded = loadRuntimeConfig({
+    DEEP_AGENT_CONTEXT_BUDGET_MODE: "bounded",
+    DEEP_AGENT_CONTEXT_HISTORY_TURNS: "8",
+    DEEP_AGENT_CONTEXT_HISTORY_CHARS: "32000",
+  });
+  assert.equal(bounded.deepAgentContextBudgetMode, "bounded");
+  assert.equal(bounded.deepAgentContextHistoryTurns, 8);
+  assert.equal(bounded.deepAgentContextHistoryChars, 32_000);
+  assert.equal(loadRuntimeConfig({ DEEP_AGENT_CONTEXT_BUDGET_MODE: "" }).deepAgentContextBudgetMode, "off");
+  for (const mode of ["ON", "true", "invalid"]) {
+    assert.throws(
+      () => loadRuntimeConfig({ DEEP_AGENT_CONTEXT_BUDGET_MODE: mode }),
+      /deep_agent_context_budget_mode_invalid/,
+    );
+  }
+  for (const turns of ["0", "9", "1.5", "not-a-number"]) {
+    assert.throws(
+      () => loadRuntimeConfig({ DEEP_AGENT_CONTEXT_HISTORY_TURNS: turns }),
+      /config_integer_invalid:DEEP_AGENT_CONTEXT_HISTORY_TURNS/,
+    );
+  }
+  for (const chars of ["1999", "32001", "2000.5", "not-a-number"]) {
+    assert.throws(
+      () => loadRuntimeConfig({ DEEP_AGENT_CONTEXT_HISTORY_CHARS: chars }),
+      /config_integer_invalid:DEEP_AGENT_CONTEXT_HISTORY_CHARS/,
+    );
+  }
 });
 
 test("enabled runtime requires a strong internal service token", () => {

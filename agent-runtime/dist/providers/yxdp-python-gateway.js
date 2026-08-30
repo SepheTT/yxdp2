@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { createAssistantMessageEventStream, createModels, createProvider, } from "@earendil-works/pi-ai";
 import { validateContract } from "../contracts.js";
+import { projectDefaultAgentModelContext, } from "./default-agent-context-projection.js";
 export const YXDP_GATEWAY_API = "yxdp-python-gateway-v1";
 export const YXDP_GATEWAY_PROVIDER = "yxdp-python-gateway";
 function emptyUsage() {
@@ -92,12 +93,19 @@ function gatewayOptions(options, defaultMaxTokens) {
             : {}),
     });
 }
-function buildRequest(model, context, options, authorization, expectedModelId, logicalCallId = randomUUID()) {
+function buildRequest(model, context, options, authorization, expectedModelId, contextBudget, logicalCallId = randomUUID()) {
     if (model.provider !== YXDP_GATEWAY_PROVIDER ||
         model.id !== expectedModelId ||
         model.api !== YXDP_GATEWAY_API) {
         throw new Error("agent_runtime_synthetic_model_identity_mismatch");
     }
+    const projection = expectedModelId === "default_agent_turn_v1"
+        ? projectDefaultAgentModelContext(context, contextBudget ?? {
+            mode: "off",
+            historyTurns: 4,
+            historyChars: 12_000,
+        })
+        : undefined;
     const request = {
         schema_version: "agent-runtime.v1",
         logical_call_id: logicalCallId,
@@ -110,14 +118,17 @@ function buildRequest(model, context, options, authorization, expectedModelId, l
             id: expectedModelId,
             api: YXDP_GATEWAY_API,
         },
-        context: gatewayContext(context),
+        context: gatewayContext(projection?.context ?? context),
         options: gatewayOptions(options, expectedModelId === "default_agent_turn_v1" ? model.maxTokens : undefined),
         grant_id: authorization.grantId,
     };
     const validation = validateContract("model-gateway-request.schema.json", request);
     if (!validation.valid)
         throw new Error(`agent_runtime_model_request_invalid:${validation.errors.join("|")}`);
-    return request;
+    return {
+        request,
+        ...(projection === undefined ? {} : { contextBudgetTelemetry: projection.telemetry }),
+    };
 }
 function parseDeferredData(handle) {
     const data = handle.data;
@@ -131,7 +142,40 @@ function parseDeferredData(handle) {
     return {
         request: request,
         routeChangeDescriptor: data.routeChangeDescriptor ?? null,
+        ...(typeof data.contextBudgetTelemetry === "object" && data.contextBudgetTelemetry !== null &&
+            !Array.isArray(data.contextBudgetTelemetry)
+            ? { contextBudgetTelemetry: data.contextBudgetTelemetry }
+            : {}),
     };
+}
+function emitContextBudgetTelemetry(options, request, telemetry, usage) {
+    if (telemetry === undefined)
+        return;
+    const event = {
+        event: "deep_agent_context_budget",
+        ...telemetry,
+        run_id: request.run_id,
+        attempt_id: request.attempt_id,
+        logical_call_id: request.logical_call_id,
+        provider_input_tokens: usage?.input ?? null,
+        provider_output_tokens: usage?.output ?? null,
+    };
+    if (options.contextBudgetTelemetry !== undefined) {
+        try {
+            options.contextBudgetTelemetry(event);
+        }
+        catch {
+            // Telemetry must never alter the model protocol or completion outcome.
+        }
+    }
+    else {
+        try {
+            console.info(JSON.stringify(event));
+        }
+        catch {
+            // Structured logging is best-effort and content-free.
+        }
+    }
 }
 function usageFromReceipt(receipt) {
     const raw = receipt.usage;
@@ -153,7 +197,7 @@ function usageFromReceipt(receipt) {
 function responseError(message, reason, errorMessage) {
     return { ...message, stopReason: reason, errorMessage, timestamp: Date.now() };
 }
-function consumeGatewayStream(model, response, request, signal) {
+function consumeGatewayStream(model, response, request, signal, options, contextBudgetTelemetry) {
     const stream = createAssistantMessageEventStream();
     const partial = initialMessage(model);
     stream.push({ type: "start", partial: { ...partial } });
@@ -259,7 +303,11 @@ function consumeGatewayStream(model, response, request, signal) {
                             modelId: request.task_name,
                             api: YXDP_GATEWAY_API,
                             id: source.handle_id,
-                            data: cloneJson({ request, routeChangeDescriptor: source.route_change_descriptor }),
+                            data: cloneJson({
+                                request,
+                                routeChangeDescriptor: source.route_change_descriptor,
+                                ...(contextBudgetTelemetry === undefined ? {} : { contextBudgetTelemetry }),
+                            }),
                         };
                         const message = { ...partial, stopReason: "deferred", deferred, timestamp: Date.now() };
                         stream.push({ type: "done", reason: "deferred", message });
@@ -292,6 +340,7 @@ function consumeGatewayStream(model, response, request, signal) {
                             ...(typeof event.error_code === "string" ? { errorMessage: event.error_code } : {}),
                             timestamp: Date.now(),
                         };
+                        emitContextBudgetTelemetry(options, request, contextBudgetTelemetry, message.usage);
                         if (stopReason === "error" || stopReason === "aborted") {
                             stream.push({ type: "error", reason: stopReason, error: message });
                         }
@@ -308,6 +357,7 @@ function consumeGatewayStream(model, response, request, signal) {
             throw new Error("agent_runtime_gateway_terminal_missing");
         }
         catch (error) {
+            emitContextBudgetTelemetry(options, request, contextBudgetTelemetry);
             const aborted = signal?.aborted === true || (error instanceof DOMException && error.name === "AbortError");
             const message = responseError(partial, aborted ? "aborted" : "error", error instanceof Error ? error.message : String(error));
             stream.push({ type: "error", reason: aborted ? "aborted" : "error", error: message });
@@ -352,15 +402,17 @@ export function createYxdpPythonGateway(options) {
     const streams = {
         stream(requestModel, context, streamOptions) {
             const authorization = requireAuthorization(options);
-            const request = buildRequest(requestModel, context, streamOptions, authorization, options.modelId);
+            const built = buildRequest(requestModel, context, streamOptions, authorization, options.modelId, options.contextBudget);
+            const request = built.request;
             const pending = createAssistantMessageEventStream();
             void post(options, "/internal/agent-runtime/v1/model/stream", request, streamOptions?.signal)
-                .then((response) => consumeGatewayStream(requestModel, response, request, streamOptions?.signal))
+                .then((response) => consumeGatewayStream(requestModel, response, request, streamOptions?.signal, options, built.contextBudgetTelemetry))
                 .then(async (source) => {
                 for await (const event of source)
                     pending.push(event);
             })
                 .catch((error) => {
+                emitContextBudgetTelemetry(options, request, built.contextBudgetTelemetry);
                 const message = responseError(initialMessage(requestModel), "error", error instanceof Error ? error.message : String(error));
                 pending.push({ type: "error", reason: "error", error: message });
             });
@@ -385,12 +437,13 @@ export function createYxdpPythonGateway(options) {
                 throw new Error(`agent_runtime_deferred_request_invalid:${validation.errors.join("|")}`);
             const pending = createAssistantMessageEventStream();
             void post(options, `/internal/agent-runtime/v1/model/deferred/${encodeURIComponent(handle.id)}/fetch`, request, fetchOptions?.signal)
-                .then((response) => consumeGatewayStream(requestModel, response, request, fetchOptions?.signal))
+                .then((response) => consumeGatewayStream(requestModel, response, request, fetchOptions?.signal, options, data.contextBudgetTelemetry))
                 .then(async (source) => {
                 for await (const event of source)
                     pending.push(event);
             })
                 .catch((error) => {
+                emitContextBudgetTelemetry(options, request, data.contextBudgetTelemetry);
                 const message = responseError(initialMessage(requestModel), "error", error instanceof Error ? error.message : String(error));
                 pending.push({ type: "error", reason: "error", error: message });
             });

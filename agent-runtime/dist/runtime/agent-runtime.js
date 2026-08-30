@@ -473,6 +473,11 @@ export class AgentRuntimeService {
             serviceToken: this.config.pythonServiceToken ?? "",
             modelId: policy.syntheticModelId,
             authorization: () => authorization.current,
+            contextBudget: {
+                mode: this.config.deepAgentContextBudgetMode ?? "off",
+                historyTurns: this.config.deepAgentContextHistoryTurns ?? 4,
+                historyChars: this.config.deepAgentContextHistoryChars ?? 12_000,
+            },
         });
         const executionProfile = resolvedProfile === "default_agent_v1"
             ? await this.resolveExecutionProfile(sessionId, "materialize_or_run")

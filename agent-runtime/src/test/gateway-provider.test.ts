@@ -8,6 +8,7 @@ import {
   YXDP_GATEWAY_API,
   YXDP_GATEWAY_PROVIDER,
   type GatewayAuthorization,
+  type DeepAgentContextBudgetEvent,
 } from "../providers/yxdp-python-gateway.js";
 
 const modelId = "general_capability_authoring_v1";
@@ -119,6 +120,189 @@ test("default-agent requests carry the synthetic model output budget", async () 
   });
   await gateway.models.completeSimple(gateway.model, requestContext());
   assert.deepEqual(capturedBody?.options, { maxTokens: 16_384 });
+});
+
+test("default-agent mode off preserves the legacy serialized context byte-for-byte", async () => {
+  const defaultAgentModelId = "default_agent_turn_v1";
+  let capturedContext: unknown;
+  const gateway = createYxdpPythonGateway({
+    baseUrl: "http://127.0.0.1:8000",
+    serviceToken,
+    modelId: defaultAgentModelId,
+    authorization: () => authorization,
+    contextBudget: { mode: "off", historyTurns: 4, historyChars: 12_000 },
+    contextBudgetTelemetry: () => undefined,
+    fetch: async (_input, init) => {
+      const request = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      capturedContext = request.context;
+      const logicalCallId = String(request.logical_call_id);
+      return streamResponse([{
+        schema_version: "agent-runtime.v1",
+        event: "model.terminal",
+        logical_call_id: logicalCallId,
+        stop_reason: "stop",
+        error_code: null,
+        receipt: receipt(logicalCallId, defaultAgentModelId),
+      }]);
+    },
+  });
+  const context = {
+    systemPrompt: "exact-system",
+    messages: [
+      { role: "user" as const, content: "old-user", timestamp: 1 },
+      {
+        role: "assistant" as const,
+        content: [
+          { type: "thinking" as const, thinking: "old-thinking" },
+          { type: "toolCall" as const, id: "old-call", name: "search_skill_kb", arguments: { q: "exact" } },
+        ],
+        api: YXDP_GATEWAY_API,
+        provider: YXDP_GATEWAY_PROVIDER,
+        model: defaultAgentModelId,
+        usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+        stopReason: "toolUse" as const,
+        timestamp: 2,
+      },
+      { role: "toolResult" as const, toolCallId: "old-call", toolName: "search_skill_kb", content: [{ type: "text" as const, text: "exact-result" }], isError: true, timestamp: 3 },
+      { role: "user" as const, content: [{ type: "text" as const, text: "current-user" }], timestamp: 4 },
+    ],
+    tools: [{ name: "search_skill_kb", description: "exact-tool", parameters: { type: "object" } }],
+  };
+  await gateway.models.completeSimple(gateway.model, context);
+  assert.deepEqual(capturedContext, {
+    systemPrompt: "exact-system",
+    messages: [
+      { role: "user", content: "old-user", timestamp: 1 },
+      { role: "assistant", content: [
+        { type: "thinking", thinking: "old-thinking" },
+        { type: "toolCall", id: "old-call", name: "search_skill_kb", arguments: { q: "exact" } },
+      ], timestamp: 2 },
+      { role: "toolResult", toolCallId: "old-call", toolName: "search_skill_kb", content: [{ type: "text", text: "exact-result" }], isError: true, timestamp: 3 },
+      { role: "user", content: [{ type: "text", text: "current-user" }], timestamp: 4 },
+    ],
+    tools: [{ name: "search_skill_kb", description: "exact-tool", parameters: { type: "object" } }],
+  });
+});
+
+test("bounded projection is applied only to default-agent requests and emits content-free telemetry", async () => {
+  const defaultAgentModelId = "default_agent_turn_v1";
+  let capturedBody: Record<string, unknown> | undefined;
+  const telemetry: DeepAgentContextBudgetEvent[] = [];
+  const gateway = createYxdpPythonGateway({
+    baseUrl: "http://127.0.0.1:8000",
+    serviceToken,
+    modelId: defaultAgentModelId,
+    authorization: () => authorization,
+    contextBudget: { mode: "bounded", historyTurns: 1, historyChars: 12_000 },
+    contextBudgetTelemetry: (event) => telemetry.push(event),
+    fetch: async (_input, init) => {
+      capturedBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      const logicalCallId = String(capturedBody.logical_call_id);
+      return streamResponse([{
+        schema_version: "agent-runtime.v1",
+        event: "model.terminal",
+        logical_call_id: logicalCallId,
+        stop_reason: "stop",
+        error_code: null,
+        receipt: receipt(logicalCallId, defaultAgentModelId),
+      }]);
+    },
+  });
+  const context = {
+    messages: [
+      { role: "user" as const, content: "old-user-secret", timestamp: 1 },
+      {
+        role: "assistant" as const,
+        content: [
+          { type: "thinking" as const, thinking: "old-thinking-secret" },
+          { type: "toolCall" as const, id: "old-call", name: "search_skill_kb", arguments: { secret: "old" } },
+        ],
+        api: YXDP_GATEWAY_API,
+        provider: YXDP_GATEWAY_PROVIDER,
+        model: defaultAgentModelId,
+        usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+        stopReason: "toolUse" as const,
+        timestamp: 2,
+      },
+      { role: "toolResult" as const, toolCallId: "old-call", toolName: "search_skill_kb", content: [{ type: "text" as const, text: "old-result-secret" }], isError: false, timestamp: 3 },
+      {
+        role: "assistant" as const,
+        content: [{ type: "text" as const, text: "old-final" }],
+        api: YXDP_GATEWAY_API,
+        provider: YXDP_GATEWAY_PROVIDER,
+        model: defaultAgentModelId,
+        usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+        stopReason: "stop" as const,
+        timestamp: 4,
+      },
+      { role: "user" as const, content: "current-user-exact", timestamp: 5 },
+    ],
+  };
+  await gateway.models.completeSimple(gateway.model, context);
+  const serialized = JSON.stringify(capturedBody);
+  assert.equal(serialized.includes("old-result-secret"), false);
+  assert.equal(serialized.includes("old-thinking-secret"), false);
+  assert.equal(serialized.includes("old-final"), true);
+  assert.equal(serialized.includes("current-user-exact"), true);
+  assert.equal(telemetry.length, 1);
+  assert.equal(telemetry[0]?.run_id, authorization.runId);
+  assert.equal(telemetry[0]?.attempt_id, authorization.attemptId);
+  assert.equal(telemetry[0]?.provider_input_tokens, 11);
+  assert.equal(telemetry[0]?.provider_output_tokens, 4);
+  assert.equal(JSON.stringify(telemetry).includes("secret"), false);
+});
+
+test("bounded configuration does not project non-default synthetic tasks", async () => {
+  let capturedContext: unknown;
+  const gateway = createYxdpPythonGateway({
+    baseUrl: "http://127.0.0.1:8000",
+    serviceToken,
+    modelId,
+    authorization: () => authorization,
+    contextBudget: { mode: "bounded", historyTurns: 1, historyChars: 2_000 },
+    fetch: async (_input, init) => {
+      const request = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      capturedContext = request.context;
+      const logicalCallId = String(request.logical_call_id);
+      return streamResponse([{
+        schema_version: "agent-runtime.v1",
+        event: "model.terminal",
+        logical_call_id: logicalCallId,
+        stop_reason: "stop",
+        error_code: null,
+        receipt: receipt(logicalCallId),
+      }]);
+    },
+  });
+  const context = {
+    messages: [
+      { role: "user" as const, content: "historical", timestamp: 1 },
+      { role: "user" as const, content: "current", timestamp: 2 },
+    ],
+  };
+  await gateway.models.completeSimple(gateway.model, context);
+  assert.deepEqual(capturedContext, context);
+});
+
+test("bounded default-agent requests fail closed instead of clipping an oversized current turn", async () => {
+  let fetchCount = 0;
+  const gateway = createYxdpPythonGateway({
+    baseUrl: "http://127.0.0.1:8000",
+    serviceToken,
+    modelId: "default_agent_turn_v1",
+    authorization: () => authorization,
+    contextBudget: { mode: "bounded", historyTurns: 4, historyChars: 12_000 },
+    fetch: async () => {
+      fetchCount += 1;
+      return new Response(null, { status: 500 });
+    },
+  });
+  const result = await gateway.models.completeSimple(gateway.model, {
+    messages: [{ role: "user", content: "x".repeat(262_145), timestamp: 1 }],
+  });
+  assert.equal(result.stopReason, "error");
+  assert.match(result.errorMessage ?? "", /agent_runtime_model_request_invalid/);
+  assert.equal(fetchCount, 0);
 });
 
 test("deferred handle remains stable until one fetch and cancel use the same request identity", async () => {

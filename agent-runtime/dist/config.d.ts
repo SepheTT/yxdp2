@@ -13,6 +13,9 @@ export interface RuntimeConfig {
     leaseTtlMs: number;
     leaseHeartbeatMs: number;
     testOnlyEffectProbeEnabled: boolean;
+    deepAgentContextBudgetMode?: "off" | "bounded";
+    deepAgentContextHistoryTurns?: number;
+    deepAgentContextHistoryChars?: number;
 }
 export interface RuntimeConfigIo {
     lstat: (path: string) => Stats;

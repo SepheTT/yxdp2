@@ -22,6 +22,9 @@ const allowedEnvironmentKeys = new Set([
   "AGENT_RUNTIME_LEASE_TTL_MS",
   "AGENT_RUNTIME_LEASE_HEARTBEAT_MS",
   "AGENT_RUNTIME_TEST_ONLY_EFFECT_PROBE_ENABLED",
+  "DEEP_AGENT_CONTEXT_BUDGET_MODE",
+  "DEEP_AGENT_CONTEXT_HISTORY_TURNS",
+  "DEEP_AGENT_CONTEXT_HISTORY_CHARS",
   "HOSTNAME",
   "NODE_VERSION",
   "YARN_VERSION",
@@ -41,6 +44,9 @@ export interface RuntimeConfig {
   leaseTtlMs: number;
   leaseHeartbeatMs: number;
   testOnlyEffectProbeEnabled: boolean;
+  deepAgentContextBudgetMode?: "off" | "bounded";
+  deepAgentContextHistoryTurns?: number;
+  deepAgentContextHistoryChars?: number;
 }
 
 export interface RuntimeConfigIo {
@@ -94,6 +100,20 @@ function readBoolean(name: string, raw: string | undefined, defaultValue: boolea
     return false;
   }
   throw new Error(`agent_runtime_config_boolean_invalid:${name}`);
+}
+
+function readBoundedInteger(
+  name: string,
+  raw: string | undefined,
+  defaultValue: number,
+  minimum: number,
+  maximum: number,
+): number {
+  const value = Number(raw === undefined || raw === "" ? defaultValue : raw);
+  if (!Number.isSafeInteger(value) || value < minimum || value > maximum) {
+    throw new Error(`agent_runtime_config_integer_invalid:${name}`);
+  }
+  return value;
 }
 
 export function assertForbiddenRuntimeConfiguration(environment: NodeJS.ProcessEnv): void {
@@ -177,6 +197,27 @@ export function loadRuntimeConfig(
   if (testOnlyEffectProbeEnabled && environment.NODE_ENV !== "test") {
     throw new Error("agent_runtime_test_only_effect_probe_forbidden");
   }
+  const rawDeepAgentContextBudgetMode = environment.DEEP_AGENT_CONTEXT_BUDGET_MODE;
+  const deepAgentContextBudgetMode = rawDeepAgentContextBudgetMode === undefined || rawDeepAgentContextBudgetMode === ""
+    ? "off"
+    : rawDeepAgentContextBudgetMode;
+  if (deepAgentContextBudgetMode !== "off" && deepAgentContextBudgetMode !== "bounded") {
+    throw new Error("agent_runtime_deep_agent_context_budget_mode_invalid");
+  }
+  const deepAgentContextHistoryTurns = readBoundedInteger(
+    "DEEP_AGENT_CONTEXT_HISTORY_TURNS",
+    environment.DEEP_AGENT_CONTEXT_HISTORY_TURNS,
+    4,
+    1,
+    8,
+  );
+  const deepAgentContextHistoryChars = readBoundedInteger(
+    "DEEP_AGENT_CONTEXT_HISTORY_CHARS",
+    environment.DEEP_AGENT_CONTEXT_HISTORY_CHARS,
+    12_000,
+    2_000,
+    32_000,
+  );
   return {
     enabled,
     host,
@@ -191,5 +232,8 @@ export function loadRuntimeConfig(
     leaseTtlMs,
     leaseHeartbeatMs,
     testOnlyEffectProbeEnabled,
+    deepAgentContextBudgetMode,
+    deepAgentContextHistoryTurns,
+    deepAgentContextHistoryChars,
   };
 }
