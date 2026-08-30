@@ -17,6 +17,7 @@ export interface DeepAgentContextProjectionTelemetry {
     dropped_tool_result_count: number;
     dropped_thinking_count: number;
     current_turn_message_count: number;
+    retained_original_turn_ordinals: number[];
     projection_elapsed_ms: number;
 }
 export interface DeepAgentContextProjection {

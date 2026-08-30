@@ -112,7 +112,9 @@ test("bounded mode retains four complete historical turns and the byte-exact cur
   const result = projectDefaultAgentModelContext(context, bounded);
   assert.deepEqual(context, before);
   assert.deepEqual(result.context.messages.slice(-current.length), current);
-  assert.equal(result.context.systemPrompt, context.systemPrompt);
+  assert.match(result.context.systemPrompt ?? "", /^system\n\n\[Retained conversation metadata\]/);
+  assert.match(result.context.systemPrompt ?? "", /original conversation turns 2, 3, 4, and 5/);
+  assert.match(result.context.systemPrompt ?? "", /Earlier completed turns are not included\./);
   assert.equal(result.context.tools, context.tools);
   assert.deepEqual(
     result.context.messages.slice(0, -current.length).map((message) => message.role),
@@ -127,6 +129,40 @@ test("bounded mode retains four complete historical turns and the byte-exact cur
   assert.equal(result.telemetry.dropped_tool_result_count, 5);
   assert.equal(result.telemetry.dropped_thinking_count, 10);
   assert.equal(result.telemetry.current_turn_message_count, current.length);
+  assert.deepEqual(result.telemetry.retained_original_turn_ordinals, [2, 3, 4, 5]);
+});
+
+test("bounded projection preserves original global turn identity across rolling windows", () => {
+  const allTurns = Array.from({ length: 11 }, (_, index) => completedTurn(index + 1)).flat();
+  const cases = [
+    { currentTurn: 7, expected: [3, 4, 5, 6] },
+    { currentTurn: 11, expected: [7, 8, 9, 10] },
+    { currentTurn: 12, expected: [8, 9, 10, 11] },
+  ];
+  for (const testCase of cases) {
+    const historical = allTurns.slice(0, (testCase.currentTurn - 1) * 4);
+    const context: Context = {
+      systemPrompt: "system",
+      messages: [...historical, user(`当前问题${testCase.currentTurn}`, 10_000 + testCase.currentTurn)],
+    };
+    const result = projectDefaultAgentModelContext(context, bounded);
+    assert.deepEqual(result.telemetry.retained_original_turn_ordinals, testCase.expected);
+    assert.match(
+      result.context.systemPrompt ?? "",
+      new RegExp(`original conversation turns ${testCase.expected.slice(0, -1).join(", ")}, and ${testCase.expected.at(-1)}`),
+    );
+    assert.match(result.context.systemPrompt ?? "", /Earlier completed turns are not included\./);
+    assert.match(
+      result.context.systemPrompt ?? "",
+      /If the user refers to an omitted turn, reply exactly: "该部分历史未包含在当前上下文中，请重述相关内容。"/,
+    );
+    assert.doesNotMatch(result.context.systemPrompt ?? "", /(?:local|window) turn [0-9]/i);
+    assert.deepEqual(
+      result.context.messages.slice(0, -1).filter((message) => message.role === "user")
+        .map((message) => typeof message.content === "string" ? message.content : ""),
+      testCase.expected.map((ordinal) => `历史问题${ordinal}`),
+    );
+  }
 });
 
 test("history character cap keeps newer whole Unicode turns and never truncates a turn", () => {
@@ -179,6 +215,40 @@ test("projection is idempotent and preserves an oversized current turn without c
   const last = once.messages.at(-1);
   assert.equal(last?.role, "user");
   assert.equal(last?.role === "user" ? last.content : "", longCurrent);
+});
+
+test("bounded projection omits metadata when there is no completed history and rejects corrupt retained metadata", () => {
+  const noHistory: Context = { systemPrompt: "system", messages: [user("current", 1)] };
+  const projected = projectDefaultAgentModelContext(noHistory, bounded);
+  assert.equal(projected.context.systemPrompt, "system");
+  assert.deepEqual(projected.telemetry.retained_original_turn_ordinals, []);
+
+  const sparse: Context = {
+    systemPrompt: [
+      "system",
+      "",
+      "[Retained conversation metadata]",
+      "The retained completed turns below correspond to original conversation turns 1 and 3, in chronological order.",
+      "Earlier completed turns are not included.",
+      "If the user refers to an omitted turn, reply exactly: \"该部分历史未包含在当前上下文中，请重述相关内容。\" Do not infer omitted content.",
+      "Do not renumber retained turns from 1 or describe them using local or window turn numbers.",
+      "[End retained conversation metadata]",
+    ].join("\n"),
+    messages: [...completedTurn(1), ...completedTurn(3), user("current", 40)],
+  };
+  assert.deepEqual(
+    projectDefaultAgentModelContext(sparse, bounded).telemetry.retained_original_turn_ordinals,
+    [1, 3],
+  );
+
+  const corrupt: Context = {
+    systemPrompt: "system\n\n[Retained conversation metadata]\ncorrupt\n[End retained conversation metadata]",
+    messages: [...completedTurn(1), user("current", 20)],
+  };
+  assert.throws(
+    () => projectDefaultAgentModelContext(corrupt, bounded),
+    /deep_agent_context_metadata_invalid/,
+  );
 });
 
 test("bounded projection fails closed when no current user boundary exists", () => {
