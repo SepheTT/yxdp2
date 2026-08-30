@@ -81,6 +81,21 @@ async function main() {
   assert.equal(cited.container.textContent?.includes("document-secret-a"), false);
   cleanup();
 
+  selected = "";
+  const shortCitations = render(
+    <GroundedCitationMarkdown
+      content={"第一项 [1]，第二项 [2]，不存在的编号保持普通文本 [9]。"}
+      grounding={grounding}
+      onSelectSource={(sourceRef) => { selected = sourceRef; }}
+    />,
+  );
+  const shortButtons = shortCitations.getAllByTestId("pi-inline-citation");
+  assert.equal(shortButtons.length, 2, "only host-projected short ids become interactive");
+  fireEvent.click(shortButtons[1]);
+  assert.equal(selected, "source-secret-b");
+  assert.ok(shortCitations.container.textContent?.includes("[9]"));
+  cleanup();
+
   const activity = {
     contract_version: "pi_chat_activity/v1" as const,
     snapshot_seq: 4,

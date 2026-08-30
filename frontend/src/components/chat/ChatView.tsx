@@ -34,6 +34,7 @@ import {
   shouldIgnoreCapabilitySelectionStop,
 } from "@/components/chat/capabilitySelection";
 import { AssistantTurnCard } from "@/components/chat/AssistantTurnCard";
+import { GroundedCitationMarkdown } from "@/components/chat/GroundedCitationMarkdown";
 import { PiChatExecutionRail } from "@/components/chat/PiChatExecutionRail";
 import { MessageBlockRenderer } from "@/components/chat/MessageBlockRenderer";
 import { RunProgressList } from "@/components/chat/RunProgress";
@@ -263,6 +264,71 @@ export function documentAnswerModeForCurrentRequest(requestBody: unknown): "mode
     : null;
 }
 
+export type KbAnswerMode = "fast_answer" | "deep_agent" | "evidence_first";
+
+export function isKbFastAnswerEnabled(
+  raw = process.env.NEXT_PUBLIC_KB_FAST_ANSWER_ENABLED,
+): boolean {
+  return raw?.trim().toLowerCase() === "true";
+}
+
+export function initialKbAnswerMode(fastEnabled: boolean): KbAnswerMode {
+  return fastEnabled ? "fast_answer" : "deep_agent";
+}
+
+export function kbAnswerModeUsesDirectEndpoint(
+  mode: KbAnswerMode,
+  fastEnabled: boolean,
+): boolean {
+  return mode === "evidence_first" || (mode === "fast_answer" && fastEnabled);
+}
+
+export function kbAnswerModeOptions(
+  fastEnabled: boolean,
+): ReadonlyArray<readonly [KbAnswerMode, string]> {
+  return fastEnabled
+    ? [
+      ["fast_answer", "快速问答"],
+      ["deep_agent", "深度 Agent"],
+      ["evidence_first", "只看原文"],
+    ]
+    : [
+      ["deep_agent", "深度 Agent"],
+      ["evidence_first", "只看原文"],
+    ];
+}
+
+export function fastAnswerRecentContext(
+  messages: Message[],
+  currentUserMessageId?: string,
+): Array<{ role: "user" | "assistant"; content: string }> {
+  const selected: Array<{ role: "user" | "assistant"; content: string }> = [];
+  const counts = { user: 0, assistant: 0 };
+  for (const message of [...messages].reverse()) {
+    if (
+      message.id === currentUserMessageId
+      || (message.role !== "user" && message.role !== "assistant")
+    ) continue;
+    const role = message.role;
+    if (counts[role] >= 2) continue;
+    const content = String(message.content || "").trim();
+    if (!content) continue;
+    counts[role] += 1;
+    selected.push({
+      role,
+      content: content.slice(0, role === "assistant" ? 1000 : 800),
+    });
+  }
+  selected.reverse();
+  let remaining = 4000;
+  return selected.flatMap((item) => {
+    if (remaining <= 0) return [];
+    const content = item.content.slice(0, remaining);
+    remaining -= content.length;
+    return content ? [{ ...item, content }] : [];
+  });
+}
+
 export interface ChatViewHandle {
   openArtifact: (data: import("@/components/chat/ArtifactPanel").ArtifactPanelData) => void;
   closeArtifact: () => void;
@@ -321,10 +387,14 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
 }, ref) {
   const router = useRouter();
   const documentMode = documentInteractionMode !== "none";
+  const kbFastAnswerEnabled = isKbFastAnswerEnabled();
   const scrollRef = useRef<HTMLDivElement>(null);
   const shouldFollowScrollRef = useRef(true);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [streamError, setStreamError] = useState<string | null>(null);
+  const [kbAnswerMode, setKbAnswerMode] = useState<KbAnswerMode>(
+    initialKbAnswerMode(kbFastAnswerEnabled),
+  );
   const [liveDocumentAnswers, setLiveDocumentAnswers] = useState<Record<string, DocumentAnswerEnvelope>>({});
   // Live KB sources, keyed by the client-side assistant message id and holding
   // the backend row id that owns each payload. The ref mirrors the state so the
@@ -506,7 +576,13 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
     stop,
     error,
   } = useChat({
-    api: `${CHAT_API_BASE}/chat/sessions/${sessionId}/messages`,
+    api: `${CHAT_API_BASE}/chat/sessions/${sessionId}/${
+      !documentMode
+      && kbAnswerModeUsesDirectEndpoint(kbAnswerMode, kbFastAnswerEnabled)
+      && !initialSubmission
+        ? "fast-answer"
+        : "messages"
+    }`,
     headers: userHeaders(),
     initialMessages: initialMessages as unknown as Message[],
     experimental_prepareRequestBody: ({ messages: msgs, requestBody }) => {
@@ -515,6 +591,22 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
         return pendingFirstTurnRequestBody(pendingFirstTurn);
       }
       const lastMsg = [...msgs].reverse().find((message) => message.role === "user");
+      if (
+        !documentMode
+        && kbAnswerModeUsesDirectEndpoint(kbAnswerMode, kbFastAnswerEnabled)
+      ) {
+        return {
+          question: lastMsg?.content ?? "",
+          client_message_id: lastMsg?.id,
+          session_id: sessionId,
+          selected_document_ids: referencedFiles
+            .map((file) => file.doc_id)
+            .filter((value): value is string => Boolean(value)),
+          selected_collection_ids: [],
+          recent_context: fastAnswerRecentContext(msgs, lastMsg?.id),
+          answer_mode: kbAnswerMode,
+        };
+      }
       const body: Record<string, unknown> = {
         content: lastMsg?.content ?? "",
         client_message_id: lastMsg?.id,
@@ -1013,6 +1105,22 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
         e.preventDefault();
         return;
       }
+      if (
+        kbAnswerMode !== "deep_agent"
+        && attachedFiles.length > 0
+      ) {
+        e.preventDefault();
+        toast.error("快速问答只检索资料库文档；请先移除临时附件，或切换到深度 Agent");
+        return;
+      }
+      if (
+        kbAnswerMode !== "deep_agent"
+        && referencedFiles.some((file) => !file.doc_id || !file.is_searchable)
+      ) {
+        e.preventDefault();
+        toast.error("快速问答只能使用已完成索引的资料库文档，请移除不可检索文件");
+        return;
+      }
       setStreamError(null);
       userStoppedRef.current = false;
       primaryArtifactAutoOpenBlockedRef.current = false;
@@ -1043,6 +1151,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
       hasParsingFiles,
       hasUploadingFiles,
       input,
+      kbAnswerMode,
       referencedFiles,
       selectCapability,
       submitBlockedReason,
@@ -1170,6 +1279,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
         seen.add(file.file_id);
         next.push({
           file_id: file.file_id,
+          doc_id: file.doc_id,
           original_name: file.original_name,
           is_searchable: file.is_searchable,
           visibility_scope: file.visibility_scope,
@@ -1315,6 +1425,32 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
                 ) : null}
               </div>
             </div>
+            {!documentMode && session.runtime_kind === "pi_v1" ? (
+              <div
+                className="mx-auto mt-2 flex max-w-3xl flex-wrap items-center gap-1.5"
+                data-testid="kb-answer-mode-selector"
+                data-fast-answer-enabled={kbFastAnswerEnabled ? "true" : "false"}
+              >
+                {kbAnswerModeOptions(kbFastAnswerEnabled).map(([value, label]) => (
+                  <Button
+                    key={value}
+                    type="button"
+                    size="sm"
+                    variant={kbAnswerMode === value ? "secondary" : "ghost"}
+                    className="h-7 rounded-full px-3 text-xs"
+                    disabled={status === "submitted" || status === "streaming"}
+                    onClick={() => setKbAnswerMode(value)}
+                  >
+                    {label}
+                  </Button>
+                ))}
+                {kbFastAnswerEnabled && kbAnswerMode === "fast_answer" ? (
+                  <Badge variant="outline" className="ml-1 text-[10px]">
+                    EXPERIMENTAL · NOT PRODUCTION QUALIFIED
+                  </Badge>
+                ) : null}
+              </div>
+            ) : null}
           </div>
           <div ref={scrollRef} onScroll={handleMessageScroll} className="flex-1 overflow-auto px-4 py-6 md:px-6">
             <div className={cn(
@@ -1989,6 +2125,22 @@ export const MessageBubble = React.memo(function MessageBubble({
   ) : null;
 
   const renderedMessageBlocks = (() => {
+    if (
+      !turnCardNode
+      && !isUser
+      && !isPiDefaultAgentTurn
+      && knowledgeGrounding?.status === "used"
+      && knowledgeGrounding.sources.length > 0
+    ) {
+      return [
+        <GroundedCitationMarkdown
+          key={`${message.id}:grounded-markdown`}
+          content={message.content}
+          grounding={knowledgeGrounding}
+          onSelectSource={setPreviewKnowledgeSourceRef}
+        />,
+      ];
+    }
     if (!turnCardNode) return messageBlocks.map(renderBlockNode);
     const nodes: React.ReactNode[] = [];
     let insertedTurnCard = false;
@@ -2141,7 +2293,7 @@ export const MessageBubble = React.memo(function MessageBubble({
         </div>
       </div>
 
-      {isPiDefaultAgentTurn ? (
+      {!isUser && knowledgeSourceOwner ? (
         <KnowledgeSourcePreviewDialog
           open={Boolean(previewKnowledgeSourceRef)}
           onOpenChange={(open) => { if (!open) setPreviewKnowledgeSourceRef(null); }}

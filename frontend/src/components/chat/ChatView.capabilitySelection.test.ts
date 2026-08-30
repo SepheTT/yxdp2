@@ -14,7 +14,12 @@ import {
   shouldIgnoreCapabilitySelectionStop,
 } from "./capabilitySelection";
 import {
+  initialKbAnswerMode,
+  isKbFastAnswerEnabled,
+  kbAnswerModeOptions,
+  kbAnswerModeUsesDirectEndpoint,
   documentAnswerModeForCurrentRequest,
+  fastAnswerRecentContext,
   requestedSkillIdForCurrentRequest,
 } from "./ChatView";
 import type { RunProgressState } from "@/lib/run-progress";
@@ -129,6 +134,43 @@ async function flushPromises() {
 }
 
 async function main() {
+  assert.equal(isKbFastAnswerEnabled(undefined), false);
+  assert.equal(isKbFastAnswerEnabled("false"), false);
+  assert.equal(isKbFastAnswerEnabled("yes"), false);
+  assert.equal(isKbFastAnswerEnabled(" TRUE "), true);
+  assert.equal(initialKbAnswerMode(false), "deep_agent");
+  assert.equal(initialKbAnswerMode(true), "fast_answer");
+  assert.deepEqual(kbAnswerModeOptions(false), [
+    ["deep_agent", "深度 Agent"],
+    ["evidence_first", "只看原文"],
+  ]);
+  assert.deepEqual(kbAnswerModeOptions(true), [
+    ["fast_answer", "快速问答"],
+    ["deep_agent", "深度 Agent"],
+    ["evidence_first", "只看原文"],
+  ]);
+  assert.equal(kbAnswerModeUsesDirectEndpoint("fast_answer", false), false);
+  assert.equal(kbAnswerModeUsesDirectEndpoint("fast_answer", true), true);
+  assert.equal(kbAnswerModeUsesDirectEndpoint("evidence_first", false), true);
+  assert.equal(kbAnswerModeUsesDirectEndpoint("deep_agent", true), false);
+
+  const recent = fastAnswerRecentContext([
+    { id: "u0", role: "user", content: "older" },
+    { id: "a0", role: "assistant", content: "older answer", parts: [{ type: "tool-invocation", toolInvocation: { result: "PRIVATE_TOOL_RESULT" } }] },
+    { id: "u1", role: "user", content: "question one" },
+    { id: "a1", role: "assistant", content: "answer one" },
+    { id: "u2", role: "user", content: "question two" },
+    { id: "a2", role: "assistant", content: "answer two" },
+    { id: "current", role: "user", content: "current full question" },
+  ] as any, "current");
+  assert.deepEqual(recent, [
+    { role: "user", content: "question one" },
+    { role: "assistant", content: "answer one" },
+    { role: "user", content: "question two" },
+    { role: "assistant", content: "answer two" },
+  ]);
+  assert.equal(JSON.stringify(recent).includes("PRIVATE_TOOL_RESULT"), false);
+
   assert.equal(
     requestedSkillIdForCurrentRequest({ requested_skill_id: " skill-exact " }),
     "skill-exact",

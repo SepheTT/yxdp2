@@ -8,7 +8,11 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from app.core.config import _bounded_float_env
+from app.core.config import (
+    _bounded_float_env,
+    _parse_strict_bool_env,
+    _validated_enum_env,
+)
 
 
 class DefaultAgentRetrievalConfigTests(unittest.TestCase):
@@ -37,6 +41,53 @@ class DefaultAgentRetrievalConfigTests(unittest.TestCase):
                 ),
                 0.1,
             )
+
+    def test_fast_answer_rerank_mode_is_bounded_to_three_values(self) -> None:
+        for value in ("off", "on", "auto"):
+            with self.subTest(value=value), patch.dict(
+                os.environ,
+                {"TEST_KB_FAST_RERANK_MODE": value},
+            ):
+                self.assertEqual(
+                    _validated_enum_env(
+                        "TEST_KB_FAST_RERANK_MODE",
+                        "auto",
+                        {"off", "on", "auto"},
+                    ),
+                    value,
+                )
+        with patch.dict(os.environ, {"TEST_KB_FAST_RERANK_MODE": "complex"}):
+            self.assertEqual(
+                _validated_enum_env(
+                    "TEST_KB_FAST_RERANK_MODE",
+                    "auto",
+                    {"off", "on", "auto"},
+                ),
+                "auto",
+            )
+
+    def test_fast_answer_feature_flag_is_strict_and_defaults_off(self) -> None:
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertFalse(_parse_strict_bool_env("KB_FAST_ANSWER_ENABLED"))
+        for raw, expected in (("true", True), (" TRUE ", True), ("false", False)):
+            with self.subTest(raw=raw), patch.dict(
+                os.environ,
+                {"KB_FAST_ANSWER_ENABLED": raw},
+            ):
+                self.assertIs(
+                    _parse_strict_bool_env("KB_FAST_ANSWER_ENABLED"),
+                    expected,
+                )
+        for invalid in ("1", "yes", "on", "invalid"):
+            with self.subTest(invalid=invalid), patch.dict(
+                os.environ,
+                {"KB_FAST_ANSWER_ENABLED": invalid},
+            ):
+                with self.assertRaisesRegex(
+                    ValueError,
+                    "KB_FAST_ANSWER_ENABLED must be 'true' or 'false'",
+                ):
+                    _parse_strict_bool_env("KB_FAST_ANSWER_ENABLED")
 
 
 if __name__ == "__main__":

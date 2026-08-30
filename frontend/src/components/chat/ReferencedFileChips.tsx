@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 
 export type ReferencedFile = {
   file_id: string;
+  doc_id?: string | null;
   original_name: string;
   is_searchable: boolean;
   visibility_scope: string;

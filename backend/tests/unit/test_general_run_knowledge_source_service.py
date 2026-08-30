@@ -302,6 +302,8 @@ class GeneralRunKnowledgeSourceResolverTest(unittest.TestCase):
         resolved = self._resolve()
 
         self.assertEqual(resolved.file_path, self.file_path)
+        self.assertEqual(resolved.file_id, _FILE_ID)
+        self.assertEqual(resolved.file_sha256, _SHA)
         meta = resolved.to_meta()
         self.assertEqual(
             meta,

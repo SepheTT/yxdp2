@@ -100,6 +100,10 @@ class ResolvedKnowledgeSource:
     etag: str
     content_length: int
     file_path: Path
+    # Host-internal backing identity for callers that must compare exact files.
+    # These fields deliberately remain outside ``to_meta()``.
+    file_id: str | None = None
+    file_sha256: str | None = None
 
     def to_meta(self) -> dict[str, Any]:
         """The exact public metadata shape. Seven keys, no path, no locator."""
@@ -153,7 +157,7 @@ def resolve_general_run_knowledge_source(
             # not learn whether the origin run exists.
             raise ValueError(ERR_SOURCE_ACCESS_DENIED) from None
 
-    return _resolve_live_document(
+    return resolve_live_knowledge_source_pointer(
         conn, source=source, source_ref=clean_ref, user_id=user_id, is_admin=is_admin
     )
 
@@ -194,12 +198,12 @@ def resolve_chat_message_knowledge_source(
         source_ref=clean_ref,
     )
     _require_receipt_seal(source)
-    return _resolve_live_document(
+    return resolve_live_knowledge_source_pointer(
         conn, source=source, source_ref=clean_ref, user_id=user_id, is_admin=bool(is_admin)
     )
 
 
-def _resolve_live_document(
+def resolve_live_knowledge_source_pointer(
     conn,
     *,
     source: dict[str, Any],
@@ -207,9 +211,13 @@ def _resolve_live_document(
     user_id: str,
     is_admin: bool,
 ) -> ResolvedKnowledgeSource:
-    """The pointer→bytes half shared by every runtime: current ACL, live locator,
-    live backing file. A verified *pointer* is the only input; who was allowed to
-    hold that pointer is decided before this is called."""
+    """Resolve one host-owned source pointer against current ACL and live state.
+
+    Callers must supply a pointer produced by a trusted host retrieval or a
+    separately verified persisted receipt. The helper never treats the pointer
+    as authorization: it rechecks current document ACL, exact locator/lifecycle,
+    evidence hash, active backing file, and local file availability.
+    """
     document_id = str(source.get("document_id") or "").strip()
     if not document_id:
         raise ValueError(ERR_SOURCE_NOT_FOUND)
@@ -256,6 +264,8 @@ def _resolve_live_document(
         etag=_etag(file_row, source_ref=source_ref, content_length=content_length),
         content_length=content_length,
         file_path=file_path,
+        file_id=str(file_row.get("file_id") or "").strip() or None,
+        file_sha256=str(file_row.get("file_sha256") or "").strip() or None,
     )
 
 
