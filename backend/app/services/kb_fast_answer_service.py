@@ -2,14 +2,14 @@
 
 This module is deliberately independent from Default Agent and Agent Runtime.
 It owns only a small chat orchestration: resolve ACL-bound retrieval scope, serve
-at most eight host-owned excerpts, stream one model answer, validate short
+at most eight host-owned excerpts, buffer one model answer, validate short
 citations, and persist the resulting source receipts plus stage telemetry.
 """
 from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass
-import hashlib
+from datetime import datetime, timezone
 import json
 from pathlib import Path
 import re
@@ -37,6 +37,7 @@ from app.services.document_retrieval_gateway import (
     RetrievedContextBundle,
     search as search_documents,
 )
+from app.services.general_run_knowledge_source_service import _resolve_live_document
 from app.services.knowledge_source_projection_service import (
     ACCESS_STATUS_EMPTY,
     ACCESS_STATUS_ERROR,
@@ -59,14 +60,14 @@ MAX_QUESTION_BYTES = 128 * 1024
 MAX_RECENT_CONTEXT_CHARS = 4000
 MAX_CANDIDATES = 8
 RETRIEVAL_CANDIDATE_BUDGET = 18
-MODEL_EXCERPT_CHARS = 1000
+SERVED_EXCERPT_CHARS = 600
 FAST_ANSWER_EMPTY_TEXT = (
     "本轮在当前可访问范围内没有检索到可核验原文。"
     "你可以调整问题或打开 Evidence Preview 查看当前资料。"
 )
-FAST_ANSWER_AMBIGUOUS_TEXT = (
-    "本轮检索命中了同名但身份不同的文档，系统已停止自动选源。"
-    "请明确选择文档后再提问，或打开 Evidence Preview 查看原文。"
+FAST_ANSWER_CONFLICT_TEXT = (
+    "本轮回答实际引用了同名、同页但内容不同的来源，系统未替你选择其中之一。"
+    "请明确选择文档，或对照以下原文节选后再提问："
 )
 FAST_ANSWER_MODEL_ERROR_PREFIX = (
     "模型回答生成失败，以下改为展示本轮检索到的可核验原文节选："
@@ -85,6 +86,18 @@ class FastAnswerCandidate:
     citation_id: int
     candidate: dict[str, Any]
     source_ref: str
+    served_excerpt: str = ""
+    file_id: str | None = None
+    file_sha256: str | None = None
+    collapsed_aliases: tuple[dict[str, Any], ...] = ()
+
+
+@dataclass(frozen=True)
+class CandidateSourceEligibility:
+    navigable: bool
+    file_id: str | None = None
+    file_sha256: str | None = None
+    reason: str | None = None
 
 
 @dataclass
@@ -96,7 +109,8 @@ class PreparedFastAnswer:
     candidates: list[FastAnswerCandidate]
     retrieval_bundle: RetrievedContextBundle
     telemetry: dict[str, Any]
-    ambiguous_source_names: list[str]
+    conflict_groups: list[dict[str, Any]]
+    revalidate_sources_before_release: bool
 
 
 def _prompt_text() -> str:
@@ -167,6 +181,22 @@ def _candidate_text(candidate: dict[str, Any]) -> str:
     return str(candidate.get("evidence_text") or candidate.get("text") or "").strip()
 
 
+def _served_excerpt(candidate: dict[str, Any]) -> str:
+    """Return the one public/model excerpt; never manufacture evidence identity."""
+    return " ".join(_candidate_text(candidate).split())[:SERVED_EXCERPT_CHARS]
+
+
+def _candidate_evidence_hash(candidate: dict[str, Any]) -> str | None:
+    source_identity = candidate.get("source_identity")
+    value = (
+        source_identity.get("evidence_text_hash")
+        if isinstance(source_identity, dict)
+        else None
+    ) or candidate.get("evidence_text_hash")
+    clean = str(value or "").strip()
+    return clean or None
+
+
 def _candidate_page(candidate: dict[str, Any]) -> int | None:
     value = candidate.get("page_no")
     if value is None and isinstance(candidate.get("source_identity"), dict):
@@ -182,18 +212,169 @@ def _normalized_title(value: Any) -> str:
     return " ".join(unicodedata.normalize("NFKC", str(value or "")).split()).casefold()
 
 
-def _ambiguous_source_names(candidates: Iterable[dict[str, Any]]) -> list[str]:
-    identities: dict[str, set[str]] = {}
-    display: dict[str, str] = {}
-    for candidate in candidates:
-        title = str(candidate.get("doc_title") or "").strip()
-        doc_id = _candidate_document_id(candidate)
-        key = _normalized_title(title)
-        if not key or not doc_id:
+def _scope_value(scope: Any, name: str) -> Any:
+    if isinstance(scope, dict):
+        return scope.get(name)
+    return getattr(scope, name, None)
+
+
+def _candidate_source_payload(candidate: dict[str, Any]) -> dict[str, Any]:
+    scope = candidate.get("exact_evidence_scope")
+    tier = str(
+        _scope_value(scope, "retrieval_tier")
+        or candidate.get("retrieval_tier")
+        or ""
+    ).strip()
+    return {
+        "document_id": _candidate_document_id(candidate),
+        "locator_kind": LOCATOR_KIND_CHUNK,
+        "chunk_id": str(candidate.get("chunk_id") or candidate.get("child_id") or "").strip(),
+        "page_no": _candidate_page(candidate),
+        "parse_run_id": _scope_value(scope, "active_parse_run_id"),
+        "projection_id": _scope_value(scope, "active_projection_id"),
+        "retrieval_tier": tier,
+        "lifecycle_identity": _scope_value(scope, "lifecycle_identity"),
+        "lifecycle_hash": _scope_value(scope, "lifecycle_hash"),
+        "evidence_text_hash": _candidate_evidence_hash(candidate),
+    }
+
+
+def _preflight_candidate_source(
+    conn: Any,
+    candidate: dict[str, Any],
+    *,
+    actor_user_id: str,
+    actor_is_admin: bool,
+) -> CandidateSourceEligibility:
+    """Prove the exact candidate can be opened before it is shown to a model."""
+    source = _candidate_source_payload(candidate)
+    try:
+        resolved = _resolve_live_document(
+            conn,
+            source=source,
+            source_ref="kb-fast-preflight",
+            user_id=actor_user_id,
+            is_admin=actor_is_admin,
+        )
+        row = fetch_one(
+            conn,
+            """SELECT d.source_file_id AS file_id, f.file_sha256
+                 FROM kb_documents d
+                 JOIN files f ON f.file_id = d.source_file_id
+                WHERE d.doc_id = %s AND f.lifecycle_status = 'active'""",
+            (source["document_id"],),
+        )
+        if not row or resolved.document_id != source["document_id"]:
+            return CandidateSourceEligibility(False, reason="source_file_identity_missing")
+        return CandidateSourceEligibility(
+            True,
+            file_id=str(row.get("file_id") or "").strip() or None,
+            file_sha256=str(row.get("file_sha256") or "").strip() or None,
+        )
+    except ValueError as exc:
+        return CandidateSourceEligibility(False, reason=str(exc) or "source_unavailable")
+    except Exception as exc:
+        return CandidateSourceEligibility(
+            False,
+            reason=f"source_preflight_{type(exc).__name__}",
+        )
+
+
+def _revalidate_candidate_sources(
+    candidates: Iterable[FastAnswerCandidate],
+    *,
+    actor_user_id: str,
+    actor_is_admin: bool,
+) -> tuple[bool, dict[str, int]]:
+    reasons: Counter[str] = Counter()
+    with get_conn() as conn:
+        for item in candidates:
+            result = _preflight_candidate_source(
+                conn,
+                item.candidate,
+                actor_user_id=actor_user_id,
+                actor_is_admin=actor_is_admin,
+            )
+            if not result.navigable:
+                reasons[result.reason or "source_unavailable"] += 1
+    return not reasons, dict(sorted(reasons.items()))
+
+
+def _candidate_alias(candidate: dict[str, Any], eligibility: CandidateSourceEligibility) -> dict[str, Any]:
+    return {
+        "document_id": _candidate_document_id(candidate),
+        "file_id": eligibility.file_id,
+        "file_sha256": eligibility.file_sha256,
+        "page_no": _candidate_page(candidate),
+        "chunk_id": str(candidate.get("chunk_id") or candidate.get("child_id") or ""),
+        "evidence_text_hash": _candidate_evidence_hash(candidate),
+    }
+
+
+def _duplicate_keys(
+    candidate: dict[str, Any], eligibility: CandidateSourceEligibility
+) -> tuple[tuple[Any, ...], ...]:
+    document_id = _candidate_document_id(candidate)
+    chunk_id = str(candidate.get("chunk_id") or candidate.get("child_id") or "").strip()
+    page_no = _candidate_page(candidate)
+    evidence_hash = _candidate_evidence_hash(candidate)
+    scope = candidate.get("exact_evidence_scope")
+    keys: list[tuple[Any, ...]] = []
+    if document_id and chunk_id:
+        keys.append(("document_chunk", document_id, chunk_id))
+    if scope is not None and chunk_id:
+        scope_payload = dict(scope) if isinstance(scope, dict) else vars(scope)
+        keys.append(
+            (
+                "canonical_evidence_identity",
+                json.dumps(scope_payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
+                chunk_id,
+                evidence_hash,
+            )
+        )
+    if eligibility.file_sha256 and page_no is not None and evidence_hash:
+        keys.append(
+            ("file_page_evidence", eligibility.file_sha256, page_no, evidence_hash)
+        )
+    return tuple(keys)
+
+
+def _has_content_conflict(left: FastAnswerCandidate, right: FastAnswerCandidate) -> bool:
+    left_hash = _candidate_evidence_hash(left.candidate)
+    right_hash = _candidate_evidence_hash(right.candidate)
+    if left_hash and right_hash:
+        return left_hash != right_hash
+    return " ".join(left.served_excerpt.split()) != " ".join(right.served_excerpt.split())
+
+
+def _conflict_groups(candidates: Iterable[FastAnswerCandidate]) -> list[dict[str, Any]]:
+    by_title_page: dict[tuple[str, int], list[FastAnswerCandidate]] = {}
+    for item in candidates:
+        title = _normalized_title(item.candidate.get("doc_title"))
+        page = _candidate_page(item.candidate)
+        if title and page is not None:
+            by_title_page.setdefault((title, page), []).append(item)
+    groups: list[dict[str, Any]] = []
+    for (title, page), items in by_title_page.items():
+        document_ids = {_candidate_document_id(item.candidate) for item in items}
+        if len(document_ids) < 2:
             continue
-        identities.setdefault(key, set()).add(doc_id)
-        display.setdefault(key, title)
-    return sorted(display[key] for key, doc_ids in identities.items() if len(doc_ids) > 1)
+        if not any(
+            _candidate_document_id(left.candidate) != _candidate_document_id(right.candidate)
+            and _has_content_conflict(left, right)
+            for index, left in enumerate(items)
+            for right in items[index + 1 :]
+        ):
+            continue
+        groups.append(
+            {
+                "normalized_title": title,
+                "page_no": page,
+                "citation_ids": [item.citation_id for item in items],
+                "document_ids": sorted(document_ids),
+            }
+        )
+    return groups
 
 
 def _rerank_candidates(
@@ -204,12 +385,14 @@ def _rerank_candidates(
     accessible_document_count: int,
     rerank_fn: Callable[..., list[dict[str, Any]]],
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    should_apply = mode == "on" or (mode == "auto" and accessible_document_count > 20)
+    # Phase 1.1 replay selected reranking for the default path. ``auto`` remains
+    # accepted for compatibility, but no longer uses document count as a proxy
+    # for evidence quality.
+    should_apply = mode in {"on", "auto"}
     if not should_apply:
-        reason = "explicit_off" if mode == "off" else "small_accessible_library"
-        return candidates[:MAX_CANDIDATES], {
+        return candidates[:RETRIEVAL_CANDIDATE_BUDGET], {
             "reranker_applied": False,
-            "reranker_skipped_reason": reason,
+            "reranker_skipped_reason": "explicit_off",
             "reranker_elapsed_ms": 0.0,
         }
     prepared = [
@@ -230,13 +413,13 @@ def _rerank_candidates(
     ranked = rerank_fn(
         query,
         prepared,
-        top_k=MAX_CANDIDATES,
+        top_k=min(RETRIEVAL_CANDIDATE_BUDGET, len(prepared)),
         text_key="_kb_fast_rerank_text",
         score_key="_rerank_score",
     )
     elapsed = round((time.monotonic() - started) * 1000, 1)
     result = []
-    for candidate in ranked[:MAX_CANDIDATES]:
+    for candidate in ranked[:RETRIEVAL_CANDIDATE_BUDGET]:
         clean = dict(candidate)
         clean.pop("_kb_fast_rerank_text", None)
         result.append(clean)
@@ -257,9 +440,11 @@ def prepare_fast_answer(
     selected_collection_ids: Iterable[Any],
     session_id: str,
     actor_user_id: str,
+    actor_is_admin: bool = False,
     rerank_mode: str | None = None,
     search_fn: Callable[..., RetrievedContextBundle] = search_documents,
     rerank_fn: Callable[..., list[dict[str, Any]]] = rerank,
+    source_preflight_fn: Callable[..., CandidateSourceEligibility] = _preflight_candidate_source,
 ) -> PreparedFastAnswer:
     question, normalized_context = validate_fast_answer_input(question, recent_context)
     run_id = str(uuid.uuid4())
@@ -292,7 +477,7 @@ def prepare_fast_answer(
     mode = str(rerank_mode or get_settings().kb_fast_rerank_mode).strip().lower()
     if mode not in {"off", "on", "auto"}:
         mode = "auto"
-    selected, rerank_meta = _rerank_candidates(
+    ranked, rerank_meta = _rerank_candidates(
         effective_query,
         raw_candidates,
         mode=mode,
@@ -304,7 +489,7 @@ def prepare_fast_answer(
         scope=SCOPE_SYSTEM_KB,
         run_id=run_id,
     )
-    if selected:
+    if ranked:
         registry.record_access(channel="kb_fast_answer", status=ACCESS_STATUS_SUCCESS)
     else:
         retrieval_status = str(bundle.receipt.get("retrieval_status") or "")
@@ -313,35 +498,86 @@ def prepare_fast_answer(
             status=(ACCESS_STATUS_ERROR if retrieval_status == "failed" else ACCESS_STATUS_EMPTY),
             detail=retrieval_status,
         )
-    candidates: list[FastAnswerCandidate] = []
-    for index, candidate in enumerate(selected, start=1):
+    eligible_rows: list[dict[str, Any]] = []
+    duplicate_key_owner: dict[tuple[Any, ...], int] = {}
+    non_navigable_reasons: Counter[str] = Counter()
+    duplicate_aliases: list[dict[str, Any]] = []
+    for candidate in ranked:
         document_id = _candidate_document_id(candidate)
         chunk_id = str(candidate.get("chunk_id") or candidate.get("child_id") or "")
-        excerpt = _candidate_text(candidate)
+        excerpt = _served_excerpt(candidate)
         title = str(candidate.get("doc_title") or "").strip()
         if not document_id or not chunk_id or not excerpt or not title:
+            non_navigable_reasons["candidate_identity_incomplete"] += 1
             continue
-        source_identity = candidate.get("source_identity")
-        evidence_hash = (
-            str(source_identity.get("evidence_text_hash") or "")
-            if isinstance(source_identity, dict)
-            else ""
-        ) or "sha256:" + hashlib.sha256(excerpt.encode("utf-8")).hexdigest()
+        eligibility = source_preflight_fn(
+            conn,
+            candidate,
+            actor_user_id=str(actor_user_id),
+            actor_is_admin=bool(actor_is_admin),
+        )
+        if not eligibility.navigable:
+            non_navigable_reasons[eligibility.reason or "source_unavailable"] += 1
+            continue
+        keys = _duplicate_keys(candidate, eligibility)
+        existing_indexes = {
+            duplicate_key_owner[key] for key in keys if key in duplicate_key_owner
+        }
+        if existing_indexes:
+            owner_index = min(existing_indexes)
+            alias = _candidate_alias(candidate, eligibility)
+            eligible_rows[owner_index]["collapsed_aliases"].append(alias)
+            duplicate_aliases.append(
+                {
+                    "adopted_rank": owner_index + 1,
+                    "collapsed": alias,
+                }
+            )
+            continue
+        if len(eligible_rows) >= MAX_CANDIDATES:
+            break
+        row = {
+            "candidate": candidate,
+            "eligibility": eligibility,
+            "served_excerpt": excerpt,
+            "collapsed_aliases": [],
+        }
+        owner_index = len(eligible_rows)
+        eligible_rows.append(row)
+        for key in keys:
+            duplicate_key_owner[key] = owner_index
+
+    candidates: list[FastAnswerCandidate] = []
+    for index, row in enumerate(eligible_rows, start=1):
+        candidate = row["candidate"]
+        eligibility = row["eligibility"]
+        excerpt = row["served_excerpt"]
         receipt = registry.mint(
-            document_id=document_id,
-            document_name=title,
+            document_id=_candidate_document_id(candidate),
+            document_name=str(candidate.get("doc_title") or "").strip(),
             usage=USAGE_CITATION,
             runtime_owner=RUNTIME_OWNER_CHAT,
             locator_kind=LOCATOR_KIND_CHUNK,
-            chunk_id=chunk_id,
+            chunk_id=str(candidate.get("chunk_id") or candidate.get("child_id") or ""),
             page_no=_candidate_page(candidate),
             exact_evidence_scope=candidate.get("exact_evidence_scope"),
             excerpt=excerpt,
-            evidence_text_hash=evidence_hash,
+            evidence_text_hash=_candidate_evidence_hash(candidate),
             origin_run_id=run_id,
             channel="kb_fast_answer",
         )
-        candidates.append(FastAnswerCandidate(index, candidate, receipt.source_ref))
+        candidates.append(
+            FastAnswerCandidate(
+                index,
+                candidate,
+                receipt.source_ref,
+                served_excerpt=excerpt,
+                file_id=eligibility.file_id,
+                file_sha256=eligibility.file_sha256,
+                collapsed_aliases=tuple(row["collapsed_aliases"]),
+            )
+        )
+    conflict_groups = _conflict_groups(candidates)
     provider = bundle.trace.get("provider") if isinstance(bundle.trace.get("provider"), dict) else {}
     query_embedding = provider.get("query_embedding") if isinstance(provider.get("query_embedding"), dict) else {}
     source_distribution = Counter(
@@ -366,7 +602,13 @@ def prepare_fast_answer(
         "rerank_mode": mode,
         "accessible_active_document_count": accessible_document_count,
         "retrieval_count": len(raw_candidates),
+        "preflight_candidate_count": len(ranked),
         "candidate_count": len(candidates),
+        "non_navigable_candidate_count": sum(non_navigable_reasons.values()),
+        "non_navigable_reasons": dict(sorted(non_navigable_reasons.items())),
+        "collapsed_duplicate_count": len(duplicate_aliases),
+        "collapsed_duplicate_aliases": duplicate_aliases,
+        "real_conflict_group_count": len(conflict_groups),
         "source_count": 0,
         "candidate_source_distribution": dict(sorted(source_distribution.items())),
         "retrieval_status": bundle.receipt.get("retrieval_status"),
@@ -379,6 +621,11 @@ def prepare_fast_answer(
         "finalization_elapsed_ms": None,
         "total_latency_ms": None,
         "rejected_citation_ids": [],
+        "buffered_generation": True,
+        "model_completed_at": None,
+        "public_first_token_at": None,
+        "validation_elapsed_ms": 0.0,
+        "source_revalidation_reasons": {},
     }
     return PreparedFastAnswer(
         run_id=run_id,
@@ -388,8 +635,9 @@ def prepare_fast_answer(
         candidates=candidates,
         retrieval_bundle=bundle,
         telemetry=telemetry,
-        ambiguous_source_names=_ambiguous_source_names(
-            item.candidate for item in candidates
+        conflict_groups=conflict_groups,
+        revalidate_sources_before_release=(
+            source_preflight_fn is _preflight_candidate_source
         ),
     )
 
@@ -400,9 +648,9 @@ def build_fast_answer_messages(prepared: PreparedFastAnswer) -> list[dict[str, s
         candidate = item.candidate
         page = _candidate_page(candidate)
         locator = f"第{page}页" if page else "页码未知"
-        excerpt = _candidate_text(candidate)[:MODEL_EXCERPT_CHARS]
         catalog.append(
-            f"[{item.citation_id}] 文档：{candidate.get('doc_title')}；{locator}\n原文：{excerpt}"
+            f"[{item.citation_id}] 文档：{candidate.get('doc_title')}；{locator}\n"
+            f"原文：{item.served_excerpt}"
         )
     recent = "\n".join(
         f"{'用户问题' if item['role'] == 'user' else '助手回答摘要'}：{item['content']}"
@@ -420,7 +668,7 @@ def build_fast_answer_messages(prepared: PreparedFastAnswer) -> list[dict[str, s
 
 
 class CitationStreamNormalizer:
-    """Incrementally reject unknown [n] markers and canonicalize source order."""
+    """Validate a buffered answer and canonicalize adopted source order."""
 
     def __init__(self, candidates: Iterable[FastAnswerCandidate]) -> None:
         self._candidate_by_id = {item.citation_id: item for item in candidates}
@@ -469,18 +717,53 @@ class CitationStreamNormalizer:
         return "".join(output)
 
 
-def _evidence_first_text(prepared: PreparedFastAnswer, *, model_failed: bool) -> tuple[str, tuple[FastAnswerCandidate, ...]]:
-    prefix = FAST_ANSWER_MODEL_ERROR_PREFIX if model_failed else FAST_ANSWER_EVIDENCE_PREFIX
+def _evidence_first_text(
+    prepared: PreparedFastAnswer,
+    *,
+    model_failed: bool,
+    candidates: Iterable[FastAnswerCandidate] | None = None,
+    prefix: str | None = None,
+) -> tuple[str, tuple[FastAnswerCandidate, ...]]:
+    prefix = prefix or (
+        FAST_ANSWER_MODEL_ERROR_PREFIX if model_failed else FAST_ANSWER_EVIDENCE_PREFIX
+    )
     lines = [prefix]
     adopted: list[FastAnswerCandidate] = []
-    for display_id, item in enumerate(prepared.candidates, start=1):
+    for display_id, item in enumerate(candidates or prepared.candidates, start=1):
         candidate = item.candidate
         page = _candidate_page(candidate)
         locator = f"，第{page}页" if page else ""
-        excerpt = _candidate_text(candidate)[:MODEL_EXCERPT_CHARS]
-        lines.append(f"\n- [{display_id}] 《{candidate.get('doc_title')}》{locator}：{excerpt}")
+        lines.append(
+            f"\n- [{display_id}] 《{candidate.get('doc_title')}》{locator}："
+            f"{item.served_excerpt}"
+        )
         adopted.append(item)
     return "".join(lines), tuple(adopted)
+
+
+def _adopted_conflict_candidates(
+    prepared: PreparedFastAnswer,
+    adopted: Iterable[FastAnswerCandidate],
+) -> tuple[FastAnswerCandidate, ...]:
+    adopted_ids = {item.citation_id for item in adopted}
+    by_id = {item.citation_id: item for item in prepared.candidates}
+    for group in prepared.conflict_groups:
+        citation_ids = {
+            int(value) for value in group.get("citation_ids") or ()
+        }
+        if adopted_ids.intersection(citation_ids):
+            return tuple(
+                by_id[citation_id]
+                for citation_id in sorted(citation_ids)
+                if citation_id in by_id
+            )
+    return ()
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="microseconds").replace(
+        "+00:00", "Z"
+    )
 
 
 def _grounding_for_candidates(
@@ -586,6 +869,7 @@ async def stream_fast_answer(
     selected_document_ids: Iterable[Any],
     selected_collection_ids: Iterable[Any],
     actor_user_id: str,
+    actor_is_admin: bool = False,
     answer_mode: str,
     model_name: str | None,
 ) -> AsyncGenerator[str, None]:
@@ -600,6 +884,7 @@ async def stream_fast_answer(
                 selected_collection_ids=selected_collection_ids,
                 session_id=session_id,
                 actor_user_id=actor_user_id,
+                actor_is_admin=actor_is_admin,
             )
     except Exception as exc:
         # Request validation belongs to the endpoint; retrieval failures are a
@@ -643,8 +928,19 @@ async def stream_fast_answer(
                 "output_tokens": None,
                 "time_to_first_token_ms": 0.0,
                 "rejected_citation_ids": [],
+                "non_navigable_candidate_count": 0,
+                "non_navigable_reasons": {},
+                "collapsed_duplicate_count": 0,
+                "collapsed_duplicate_aliases": [],
+                "real_conflict_group_count": 0,
+                "buffered_generation": True,
+                "model_completed_at": None,
+                "public_first_token_at": None,
+                "validation_elapsed_ms": 0.0,
+                "source_revalidation_reasons": {},
             },
-            ambiguous_source_names=[],
+            conflict_groups=[],
+            revalidate_sources_before_release=False,
         )
 
     status = "succeeded"
@@ -652,27 +948,27 @@ async def stream_fast_answer(
     adopted: tuple[FastAnswerCandidate, ...] = ()
     deterministic = False
     model_used_name: str | None = None
-    first_token_at: float | None = None
+    model_first_token_at: float | None = None
     generation_started: float | None = None
+    model_completed_monotonic: float | None = None
+    release_validation_started: float | None = None
     terminal_usage: dict[str, Any] = {}
 
-    if prepared.ambiguous_source_names:
-        status = "source_ambiguous"
-        final_text = FAST_ANSWER_AMBIGUOUS_TEXT
-        yield format_text_delta(final_text)
-    elif not prepared.candidates:
+    if not prepared.candidates:
         status = (
             "retrieval_error"
             if prepared.retrieval_bundle.receipt.get("retrieval_status") == "failed"
-            else "retrieval_empty"
+            else (
+                "source_unavailable"
+                if prepared.telemetry.get("non_navigable_candidate_count")
+                else "retrieval_empty"
+            )
         )
         final_text = FAST_ANSWER_EMPTY_TEXT
-        yield format_text_delta(final_text)
     elif answer_mode == "evidence_first":
         status = "evidence_first"
         deterministic = True
         final_text, adopted = _evidence_first_text(prepared, model_failed=False)
-        yield format_text_delta(final_text)
     else:
         messages = build_fast_answer_messages(prepared)
         prepared.telemetry["context_chars"] = sum(
@@ -680,7 +976,8 @@ async def stream_fast_answer(
         )
         prepared.telemetry["model_invocation_count"] = 1
         generation_started = time.monotonic()
-        normalizer = CitationStreamNormalizer(prepared.candidates)
+        raw_model_text = ""
+        model_failed = False
         try:
             target = resolve_chat_completion_target(
                 task_name="kb_fast_answer",
@@ -703,41 +1000,77 @@ async def stream_fast_answer(
                 emit_terminal_receipt=True,
             ):
                 if event.type == "text":
-                    safe = normalizer.feed(str(event.data or ""))
-                    if safe:
-                        if first_token_at is None:
-                            first_token_at = time.monotonic()
-                        final_text += safe
-                        yield format_text_delta(safe)
+                    value = str(event.data or "")
+                    if value:
+                        if model_first_token_at is None:
+                            model_first_token_at = time.monotonic()
+                        raw_model_text += value
                 elif event.type == "terminal_receipt":
                     receipt = dict(event.data or {})
                     terminal_usage = dict(receipt.get("usage") or {})
                     model_failed = receipt.get("stop_reason") == "error"
-            tail = normalizer.feed("", final=True)
-            if tail:
-                final_text += tail
-                yield format_text_delta(tail)
-            adopted = normalizer.accepted
+            model_completed_monotonic = time.monotonic()
+            prepared.telemetry["model_completed_at"] = _utc_now()
+            release_validation_started = time.monotonic()
+            normalizer = CitationStreamNormalizer(prepared.candidates)
+            normalized_text = normalizer.feed(raw_model_text, final=True)
             prepared.telemetry["rejected_citation_ids"] = list(normalizer.rejected_ids)
-            if model_failed or not final_text.strip():
+            adopted = normalizer.accepted
+            if model_failed or not normalized_text.strip():
                 status = "model_error_evidence_first"
                 deterministic = True
-                fallback, adopted = _evidence_first_text(prepared, model_failed=True)
-                separator = "\n\n" if final_text.strip() else ""
-                final_text += separator + fallback
-                yield format_text_delta(separator + fallback)
+                final_text, adopted = _evidence_first_text(prepared, model_failed=True)
+            elif normalizer.rejected_ids:
+                status = "citation_invalid_evidence_first"
+                deterministic = True
+                final_text, adopted = _evidence_first_text(prepared, model_failed=False)
+            elif not adopted:
+                status = "citation_missing_evidence_first"
+                deterministic = True
+                final_text, adopted = _evidence_first_text(prepared, model_failed=False)
+            else:
+                conflict_candidates = _adopted_conflict_candidates(prepared, adopted)
+                if conflict_candidates:
+                    status = "source_conflict"
+                    deterministic = True
+                    final_text, adopted = _evidence_first_text(
+                        prepared,
+                        model_failed=False,
+                        candidates=conflict_candidates,
+                        prefix=FAST_ANSWER_CONFLICT_TEXT,
+                    )
+                else:
+                    final_text = normalized_text
         except Exception:
+            model_completed_monotonic = time.monotonic()
+            prepared.telemetry["model_completed_at"] = _utc_now()
             status = "model_error_evidence_first"
             deterministic = True
-            fallback, adopted = _evidence_first_text(prepared, model_failed=True)
-            separator = "\n\n" if final_text.strip() else ""
-            final_text += separator + fallback
-            yield format_text_delta(separator + fallback)
+            final_text, adopted = _evidence_first_text(prepared, model_failed=True)
+
+    if adopted and prepared.revalidate_sources_before_release:
+        sources_current, source_revalidation_reasons = _revalidate_candidate_sources(
+            adopted,
+            actor_user_id=actor_user_id,
+            actor_is_admin=actor_is_admin,
+        )
+        prepared.telemetry["source_revalidation_reasons"] = (
+            source_revalidation_reasons
+        )
+        if not sources_current:
+            status = "source_unavailable"
+            deterministic = False
+            final_text = FAST_ANSWER_EMPTY_TEXT
+            adopted = ()
+    if release_validation_started is not None:
+        prepared.telemetry["validation_elapsed_ms"] = round(
+            (time.monotonic() - release_validation_started) * 1000,
+            1,
+        )
 
     if not final_text.strip():
         final_text = FAST_ANSWER_EMPTY_TEXT
         status = "empty_guard"
-        yield format_text_delta(final_text)
 
     finalization_started = time.monotonic()
     grounding = _grounding_for_candidates(
@@ -750,19 +1083,27 @@ async def stream_fast_answer(
     prepared.telemetry["output_tokens"] = terminal_usage.get("completion_tokens")
     completed_at = time.monotonic()
     prepared.telemetry["model_queue_elapsed_ms"] = (
-        round((first_token_at - generation_started) * 1000, 1)
-        if generation_started is not None and first_token_at is not None
+        round((model_first_token_at - generation_started) * 1000, 1)
+        if generation_started is not None and model_first_token_at is not None
         else 0.0
     )
     prepared.telemetry["model_generation_elapsed_ms"] = (
-        round((completed_at - (first_token_at or generation_started)) * 1000, 1)
+        round(
+            (
+                (model_completed_monotonic or completed_at)
+                - (model_first_token_at or generation_started)
+            )
+            * 1000,
+            1,
+        )
         if generation_started is not None
         else 0.0
     )
-    prepared.telemetry["time_to_first_token_ms"] = (
-        round((first_token_at - total_started) * 1000, 1)
-        if first_token_at is not None
-        else 0.0
+    public_first_token_monotonic = time.monotonic()
+    prepared.telemetry["public_first_token_at"] = _utc_now()
+    prepared.telemetry["time_to_first_token_ms"] = round(
+        (public_first_token_monotonic - total_started) * 1000,
+        1,
     )
     prepared.telemetry["total_latency_ms"] = round(
         (completed_at - total_started) * 1000,
@@ -772,6 +1113,7 @@ async def stream_fast_answer(
         (time.monotonic() - finalization_started) * 1000,
         1,
     )
+    yield format_text_delta(final_text)
     assistant = _persisted_fast_answer(
         prepared=prepared,
         source_user_message_id=source_user_message_id,

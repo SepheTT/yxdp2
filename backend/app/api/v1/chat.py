@@ -2939,6 +2939,7 @@ async def api_fast_answer(
             selected_document_ids=req.selected_document_ids,
             selected_collection_ids=req.selected_collection_ids,
             actor_user_id=current_user.user_id,
+            actor_is_admin=current_user.role == "admin",
             answer_mode=req.answer_mode,
             model_name=str(session.get("model_name") or "") or None,
         ),

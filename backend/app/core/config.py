@@ -644,7 +644,7 @@ def _get_settings_cached() -> Settings:
         ),
         kb_fast_rerank_mode=_validated_enum_env(
             "KB_FAST_RERANK_MODE",
-            "auto",
+            "on",
             frozenset({"off", "on", "auto"}),
         ),
         document_rag_related_evidence_preview_enabled=_parse_bool_env(

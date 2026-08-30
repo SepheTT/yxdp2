@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sys
+import json
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -10,10 +11,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from app.services.document_retrieval_gateway import RetrievedContextBundle
 from app.services.kb_fast_answer_service import (
+    CandidateSourceEligibility,
     CitationStreamNormalizer,
     FastAnswerCandidate,
     FastAnswerError,
     MAX_QUESTION_BYTES,
+    SERVED_EXCERPT_CHARS,
+    _candidate_source_payload,
+    _preflight_candidate_source,
     build_fast_answer_messages,
     normalize_recent_context,
     prepare_fast_answer,
@@ -26,22 +31,30 @@ def _candidate(
     index: int = 1,
     doc_id: str = "doc-1",
     title: str = "指南.pdf",
+    page_no: int | None = None,
+    chunk_id: str | None = None,
+    text: str | None = None,
+    evidence_hash: str | None = None,
+    file_sha256: str | None = None,
 ) -> dict:
-    text = f"可核验原文 {index}"
+    text = text or f"可核验原文 {index}"
+    page_no = index if page_no is None else page_no
+    chunk_id = chunk_id or f"chunk-{index}"
+    evidence_hash = evidence_hash or f"sha256:{index:064x}"
     return {
         "doc_id": doc_id,
         "doc_title": title,
-        "chunk_id": f"chunk-{index}",
-        "child_id": f"chunk-{index}",
+        "chunk_id": chunk_id,
+        "child_id": chunk_id,
         "text": text,
         "evidence_text": text,
-        "page_no": index,
+        "page_no": page_no,
         "retrieval_tier": "canonical",
         "retrieval_score": 1.0 / index,
         "source_identity": {
             "doc_id": doc_id,
-            "page_no": index,
-            "evidence_text_hash": f"sha256:{index:064x}",
+            "page_no": page_no,
+            "evidence_text_hash": evidence_hash,
         },
         "exact_evidence_scope": {
             "retrieval_tier": "canonical",
@@ -49,7 +62,16 @@ def _candidate(
             "active_parse_run_id": f"parse-{doc_id}",
             "active_projection_id": f"projection-{doc_id}",
         },
+        "_test_file_sha256": file_sha256 or f"file-{doc_id}",
     }
+
+
+def _navigable_preflight(_conn, candidate, **_kwargs) -> CandidateSourceEligibility:
+    return CandidateSourceEligibility(
+        True,
+        file_id=f"file-id-{candidate['doc_id']}",
+        file_sha256=candidate.get("_test_file_sha256"),
+    )
 
 
 def _bundle(candidates: list[dict], *, accessible_count: int = 1) -> RetrievedContextBundle:
@@ -138,6 +160,7 @@ class FastAnswerRetrievalTests(unittest.TestCase):
             actor_user_id="user-1",
             rerank_mode=mode,
             search_fn=search_fn,
+            source_preflight_fn=_navigable_preflight,
             **kwargs,
         )
         return prepared, calls
@@ -153,7 +176,7 @@ class FastAnswerRetrievalTests(unittest.TestCase):
         self.assertEqual(prepared.telemetry["model_invocation_count"], 0)
         self.assertEqual(prepared.telemetry["agent_runtime_invocation_count"], 0)
 
-    def test_auto_skips_small_library_and_runs_for_large_library(self) -> None:
+    def test_auto_runs_for_small_and_large_library(self) -> None:
         called = []
 
         def rerank_fn(_query, values, **_kwargs):
@@ -161,11 +184,10 @@ class FastAnswerRetrievalTests(unittest.TestCase):
             return [{**value, "_rerank_score": 0.9} for value in values]
 
         small, _ = self._prepare(mode="auto", accessible_count=20, rerank_fn=rerank_fn)
-        self.assertEqual(called, [])
-        self.assertFalse(small.telemetry["reranker_applied"])
-        self.assertEqual(small.telemetry["reranker_skipped_reason"], "small_accessible_library")
-        large, _ = self._prepare(mode="auto", accessible_count=21, rerank_fn=rerank_fn)
         self.assertEqual(called, [1])
+        self.assertTrue(small.telemetry["reranker_applied"])
+        large, _ = self._prepare(mode="auto", accessible_count=21, rerank_fn=rerank_fn)
+        self.assertEqual(called, [1, 1])
         self.assertTrue(large.telemetry["reranker_applied"])
 
     def test_explicit_on_and_off_are_stable(self) -> None:
@@ -193,7 +215,7 @@ class FastAnswerRetrievalTests(unittest.TestCase):
         self.assertNotIn("source_ref", rendered)
         self.assertNotIn("Tool Result", rendered)
 
-    def test_same_title_different_documents_is_fail_closed(self) -> None:
+    def test_same_title_different_page_is_not_a_conflict(self) -> None:
         prepared, _ = self._prepare(
             mode="off",
             accessible_count=2,
@@ -202,7 +224,200 @@ class FastAnswerRetrievalTests(unittest.TestCase):
                 _candidate(index=2, doc_id="doc-b", title="同名指南.pdf"),
             ],
         )
-        self.assertEqual(prepared.ambiguous_source_names, ["同名指南.pdf"])
+        self.assertEqual(prepared.conflict_groups, [])
+
+    def test_exact_file_duplicate_is_collapsed_and_backfilled(self) -> None:
+        duplicate_hash = "sha256:" + "a" * 64
+        prepared, _ = self._prepare(
+            mode="off",
+            accessible_count=3,
+            candidates=[
+                _candidate(
+                    index=1,
+                    doc_id="doc-a",
+                    title="同名指南.pdf",
+                    page_no=3,
+                    evidence_hash=duplicate_hash,
+                    file_sha256="same-file",
+                ),
+                _candidate(
+                    index=2,
+                    doc_id="doc-b",
+                    title="同名指南.pdf",
+                    page_no=3,
+                    evidence_hash=duplicate_hash,
+                    file_sha256="same-file",
+                ),
+                _candidate(index=3, doc_id="doc-c", title="补位指南.pdf"),
+            ],
+        )
+        self.assertEqual(len(prepared.candidates), 2)
+        self.assertEqual(prepared.telemetry["collapsed_duplicate_count"], 1)
+        self.assertEqual(len(prepared.candidates[0].collapsed_aliases), 1)
+        self.assertEqual(prepared.conflict_groups, [])
+
+    def test_phase1_17_case_duplicate_fixture_no_longer_forms_conflicts(self) -> None:
+        for index in range(1, 18):
+            evidence_hash = "sha256:" + f"{index:064x}"
+            file_sha = f"phase1-file-{index}"
+            prepared, _ = self._prepare(
+                mode="off",
+                accessible_count=2,
+                candidates=[
+                    _candidate(
+                        index=1,
+                        doc_id=f"phase1-{index}-a",
+                        title=f"phase1-title-{index}.pdf",
+                        page_no=index,
+                        evidence_hash=evidence_hash,
+                        file_sha256=file_sha,
+                    ),
+                    _candidate(
+                        index=2,
+                        doc_id=f"phase1-{index}-b",
+                        title=f"phase1-title-{index}.pdf",
+                        page_no=index,
+                        evidence_hash=evidence_hash,
+                        file_sha256=file_sha,
+                    ),
+                ],
+            )
+            self.assertEqual(len(prepared.candidates), 1)
+            self.assertEqual(prepared.telemetry["collapsed_duplicate_count"], 1)
+            self.assertEqual(prepared.conflict_groups, [])
+
+    def test_same_title_same_page_different_evidence_is_real_conflict(self) -> None:
+        prepared, _ = self._prepare(
+            mode="off",
+            accessible_count=2,
+            candidates=[
+                _candidate(index=1, doc_id="doc-a", title="同名指南.pdf", page_no=2),
+                _candidate(index=2, doc_id="doc-b", title="同名指南.pdf", page_no=2),
+            ],
+        )
+        self.assertEqual(len(prepared.conflict_groups), 1)
+        self.assertEqual(prepared.conflict_groups[0]["citation_ids"], [1, 2])
+
+    def test_non_navigable_candidates_are_removed_before_prompt(self) -> None:
+        calls = []
+
+        def preflight(_conn, candidate, **_kwargs):
+            calls.append(candidate["doc_id"])
+            if candidate["doc_id"] == "doc-a":
+                return CandidateSourceEligibility(False, reason="stale_projection")
+            return _navigable_preflight(_conn, candidate)
+
+        prepared = prepare_fast_answer(
+            object(),
+            question="问题",
+            recent_context=[],
+            selected_document_ids=[],
+            selected_collection_ids=[],
+            session_id="session-1",
+            actor_user_id="user-1",
+            rerank_mode="off",
+            search_fn=lambda _conn, **_kwargs: _bundle([
+                _candidate(index=1, doc_id="doc-a"),
+                _candidate(index=2, doc_id="doc-b"),
+            ]),
+            source_preflight_fn=preflight,
+        )
+        self.assertEqual(calls, ["doc-a", "doc-b"])
+        self.assertEqual([item.candidate["doc_id"] for item in prepared.candidates], ["doc-b"])
+        self.assertEqual(prepared.telemetry["non_navigable_candidate_count"], 1)
+        self.assertEqual(prepared.telemetry["non_navigable_reasons"], {"stale_projection": 1})
+
+    def test_served_excerpt_is_one_normalized_600_character_value(self) -> None:
+        for size in (599, 600, 601):
+            candidate = _candidate(text=" 文本  " + "甲" * size)
+            prepared, _ = self._prepare(
+                mode="off",
+                accessible_count=1,
+                candidates=[candidate],
+            )
+            item = prepared.candidates[0]
+            receipt = prepared.registry.get(item.source_ref)
+            prompt = build_fast_answer_messages(prepared)[1]["content"]
+            self.assertLessEqual(len(item.served_excerpt), SERVED_EXCERPT_CHARS)
+            self.assertEqual(receipt.excerpt, item.served_excerpt)
+            self.assertIn(item.served_excerpt, prompt)
+            self.assertEqual(
+                receipt.evidence_text_hash,
+                candidate["source_identity"]["evidence_text_hash"],
+            )
+
+    def test_missing_evidence_hash_is_not_fabricated(self) -> None:
+        candidate = _candidate()
+        candidate["source_identity"].pop("evidence_text_hash")
+        prepared, _ = self._prepare(
+            mode="off",
+            accessible_count=1,
+            candidates=[candidate],
+        )
+        receipt = prepared.registry.get(prepared.candidates[0].source_ref)
+        self.assertIsNone(receipt.evidence_text_hash)
+
+
+class FastAnswerSourcePreflightTests(unittest.TestCase):
+    def test_canonical_source_preflight_uses_exact_lifecycle_and_hash(self) -> None:
+        from app.services import kb_fast_answer_service as service
+
+        candidate = _candidate()
+        captured = {}
+
+        def resolve(_conn, **kwargs):
+            captured.update(kwargs)
+            return SimpleNamespace(document_id="doc-1")
+
+        with patch.object(service, "_resolve_live_document", side_effect=resolve), \
+             patch.object(service, "fetch_one", return_value={
+                 "file_id": "file-1",
+                 "file_sha256": "f" * 64,
+             }):
+            result = _preflight_candidate_source(
+                object(),
+                candidate,
+                actor_user_id="user-1",
+                actor_is_admin=False,
+            )
+
+        self.assertTrue(result.navigable)
+        source = captured["source"]
+        self.assertEqual(source["parse_run_id"], "parse-doc-1")
+        self.assertEqual(source["projection_id"], "projection-doc-1")
+        self.assertEqual(source["evidence_text_hash"], candidate["source_identity"]["evidence_text_hash"])
+        self.assertEqual(captured["user_id"], "user-1")
+        self.assertFalse(captured["is_admin"])
+
+    def test_lifecycle_sources_keep_approved_and_seed_identity(self) -> None:
+        for tier in ("approved_derived", "seed"):
+            candidate = _candidate()
+            candidate["retrieval_tier"] = tier
+            candidate["exact_evidence_scope"] = {
+                "retrieval_tier": tier,
+                "doc_id": "doc-1",
+                "lifecycle_identity": f"{tier}-identity",
+                "lifecycle_hash": f"sha256:{tier}",
+            }
+            source = _candidate_source_payload(candidate)
+            self.assertIsNone(source["parse_run_id"])
+            self.assertIsNone(source["projection_id"])
+            self.assertEqual(source["lifecycle_identity"], f"{tier}-identity")
+            self.assertEqual(source["lifecycle_hash"], f"sha256:{tier}")
+
+    def test_stale_or_wrong_hash_source_is_not_model_eligible(self) -> None:
+        from app.services import kb_fast_answer_service as service
+
+        for error in ("KNOWLEDGE_SOURCE_UNAVAILABLE", "wrong_evidence_hash"):
+            with patch.object(service, "_resolve_live_document", side_effect=ValueError(error)):
+                result = _preflight_candidate_source(
+                    object(),
+                    _candidate(),
+                    actor_user_id="user-1",
+                    actor_is_admin=False,
+                )
+            self.assertFalse(result.navigable)
+            self.assertEqual(result.reason, error)
 
 
 class FastAnswerStreamingTests(unittest.IsolatedAsyncioTestCase):
@@ -218,9 +433,10 @@ class FastAnswerStreamingTests(unittest.IsolatedAsyncioTestCase):
             actor_user_id="user-1",
             rerank_mode="off",
             search_fn=lambda _conn, **_kwargs: _bundle(selected),
+            source_preflight_fn=_navigable_preflight,
         )
 
-    async def test_success_uses_one_model_and_projects_only_valid_short_ids(self) -> None:
+    async def test_unknown_citation_rejects_the_entire_model_body(self) -> None:
         from app.llm.chat_stream import StreamEvent
         from app.services import kb_fast_answer_service as service
 
@@ -260,14 +476,141 @@ class FastAnswerStreamingTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(resolve.call_count, 1)
         self.assertEqual(stream.call_count, 1)
         self.assertIn('"finishReason": "stop"', output)
-        self.assertEqual(persisted["final_text"], "回答 [1]，伪造 。")
+        self.assertEqual(persisted["status"], "citation_invalid_evidence_first")
+        self.assertNotIn("回答", persisted["final_text"])
+        self.assertNotIn("伪造", persisted["final_text"])
         self.assertNotIn("[9]", persisted["final_text"])
+        self.assertNotIn(json.dumps("伪造", ensure_ascii=True)[1:-1], output)
         self.assertEqual(persisted["grounding"]["status"], "used")
         self.assertEqual(len(persisted["grounding"]["sources"]), 1)
         self.assertEqual(prepared.telemetry["model_invocation_count"], 1)
         self.assertEqual(prepared.telemetry["agent_runtime_invocation_count"], 0)
         self.assertEqual(prepared.telemetry["input_tokens"], 100)
         self.assertEqual(prepared.telemetry["output_tokens"], 20)
+        self.assertTrue(prepared.telemetry["buffered_generation"])
+        self.assertIsNotNone(prepared.telemetry["model_completed_at"])
+        self.assertIsNotNone(prepared.telemetry["public_first_token_at"])
+
+    async def test_valid_citation_is_released_after_buffered_generation(self) -> None:
+        from app.llm.chat_stream import StreamEvent
+        from app.services import kb_fast_answer_service as service
+
+        prepared = self._prepared()
+        persisted = {}
+        completed = False
+
+        async def model_stream(*_args, **_kwargs):
+            nonlocal completed
+            yield StreamEvent("text", "合法回答 [1]。")
+            completed = True
+            yield StreamEvent("terminal_receipt", {"stop_reason": "stop", "usage": {}})
+
+        def persist(**kwargs):
+            self.assertTrue(completed)
+            persisted.update(kwargs)
+            return {"message_id": "assistant-1"}
+
+        with patch.object(service, "prepare_fast_answer", return_value=prepared), \
+             patch.object(service, "resolve_chat_completion_target", return_value=SimpleNamespace(model_name="safe-model")), \
+             patch.object(service, "stream_chat_completion_to_target", side_effect=model_stream), \
+             patch.object(service, "_persisted_fast_answer", side_effect=persist):
+            output = "".join([
+                chunk async for chunk in service.stream_fast_answer(
+                    session_id="session-1",
+                    source_user_message_id="user-message-1",
+                    question="问题",
+                    recent_context=[],
+                    selected_document_ids=[],
+                    selected_collection_ids=[],
+                    actor_user_id="user-1",
+                    answer_mode="fast_answer",
+                    model_name=None,
+                )
+            ])
+
+        self.assertEqual(persisted["status"], "succeeded")
+        self.assertEqual(persisted["final_text"], "合法回答 [1]。")
+        self.assertIn('0:"', output)
+
+    async def test_factual_answer_without_citation_is_not_released(self) -> None:
+        from app.llm.chat_stream import StreamEvent
+        from app.services import kb_fast_answer_service as service
+
+        prepared = self._prepared()
+        persisted = {}
+
+        async def model_stream(*_args, **_kwargs):
+            yield StreamEvent("text", "没有引用的事实回答。")
+            yield StreamEvent("terminal_receipt", {"stop_reason": "stop", "usage": {}})
+
+        def persist(**kwargs):
+            persisted.update(kwargs)
+            return {"message_id": "assistant-1"}
+
+        with patch.object(service, "prepare_fast_answer", return_value=prepared), \
+             patch.object(service, "resolve_chat_completion_target", return_value=SimpleNamespace(model_name="safe-model")), \
+             patch.object(service, "stream_chat_completion_to_target", side_effect=model_stream), \
+             patch.object(service, "_persisted_fast_answer", side_effect=persist):
+            output = "".join([
+                chunk async for chunk in service.stream_fast_answer(
+                    session_id="session-1",
+                    source_user_message_id="user-message-1",
+                    question="问题",
+                    recent_context=[],
+                    selected_document_ids=[],
+                    selected_collection_ids=[],
+                    actor_user_id="user-1",
+                    answer_mode="fast_answer",
+                    model_name=None,
+                )
+            ])
+
+        self.assertEqual(persisted["status"], "citation_missing_evidence_first")
+        self.assertNotIn("没有引用的事实回答", persisted["final_text"])
+        self.assertNotIn(
+            json.dumps("没有引用的事实回答", ensure_ascii=True)[1:-1],
+            output,
+        )
+
+    async def test_source_that_becomes_stale_during_generation_is_not_released(self) -> None:
+        from app.llm.chat_stream import StreamEvent
+        from app.services import kb_fast_answer_service as service
+
+        prepared = self._prepared()
+        prepared.revalidate_sources_before_release = True
+        persisted = {}
+
+        async def model_stream(*_args, **_kwargs):
+            yield StreamEvent("text", "模型事实 [1]。")
+            yield StreamEvent("terminal_receipt", {"stop_reason": "stop", "usage": {}})
+
+        def persist(**kwargs):
+            persisted.update(kwargs)
+            return {"message_id": "assistant-1"}
+
+        with patch.object(service, "prepare_fast_answer", return_value=prepared), \
+             patch.object(service, "resolve_chat_completion_target", return_value=SimpleNamespace(model_name="safe-model")), \
+             patch.object(service, "stream_chat_completion_to_target", side_effect=model_stream), \
+             patch.object(service, "_revalidate_candidate_sources", return_value=(False, {"stale_projection": 1})), \
+             patch.object(service, "_persisted_fast_answer", side_effect=persist):
+            output = "".join([
+                chunk async for chunk in service.stream_fast_answer(
+                    session_id="session-1",
+                    source_user_message_id="user-message-1",
+                    question="问题",
+                    recent_context=[],
+                    selected_document_ids=[],
+                    selected_collection_ids=[],
+                    actor_user_id="user-1",
+                    answer_mode="fast_answer",
+                    model_name=None,
+                )
+            ])
+
+        self.assertEqual(persisted["status"], "source_unavailable")
+        self.assertEqual(persisted["final_text"], service.FAST_ANSWER_EMPTY_TEXT)
+        self.assertEqual(persisted["grounding"]["status"], "not_used")
+        self.assertNotIn(json.dumps("模型事实", ensure_ascii=True)[1:-1], output)
 
     async def test_evidence_first_and_empty_paths_do_not_call_model(self) -> None:
         from app.services import kb_fast_answer_service as service
@@ -344,44 +687,60 @@ class FastAnswerStreamingTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(prepared.telemetry["agent_runtime_invocation_count"], 0)
         self.assertIn('"finishReason": "stop"', output)
 
-    async def test_same_title_conflict_fails_closed_before_model_call(self) -> None:
+    async def test_real_conflict_fails_closed_only_when_adopted(self) -> None:
+        from app.llm.chat_stream import StreamEvent
         from app.services import kb_fast_answer_service as service
 
         prepared = self._prepared([
-            _candidate(index=1, doc_id="doc-a", title="同名指南.pdf"),
-            _candidate(index=2, doc_id="doc-b", title="同名指南.pdf"),
+            _candidate(index=1, doc_id="doc-a", title="同名指南.pdf", page_no=2),
+            _candidate(index=2, doc_id="doc-b", title="同名指南.pdf", page_no=2),
+            _candidate(index=3, doc_id="doc-c", title="其他指南.pdf", page_no=3),
         ])
-        persisted = {}
+        self.assertEqual(len(prepared.conflict_groups), 1)
 
-        def persist(**kwargs):
-            persisted.update(kwargs)
-            return {"message_id": "assistant-1"}
+        async def run(answer: str):
+            persisted = {}
 
-        with patch.object(service, "prepare_fast_answer", return_value=prepared), \
-             patch.object(service, "resolve_chat_completion_target") as resolve, \
-             patch.object(service, "stream_chat_completion_to_target") as stream, \
-             patch.object(service, "_persisted_fast_answer", side_effect=persist):
-            output = "".join([
-                chunk async for chunk in service.stream_fast_answer(
-                    session_id="session-1",
-                    source_user_message_id="user-message-1",
-                    question="问题",
-                    recent_context=[],
-                    selected_document_ids=[],
-                    selected_collection_ids=[],
-                    actor_user_id="user-1",
-                    answer_mode="fast_answer",
-                    model_name=None,
-                )
-            ])
+            async def model_stream(*_args, **_kwargs):
+                yield StreamEvent("text", answer)
+                yield StreamEvent("terminal_receipt", {"stop_reason": "stop", "usage": {}})
 
-        resolve.assert_not_called()
-        stream.assert_not_called()
-        self.assertEqual(persisted["status"], "source_ambiguous")
-        self.assertEqual(persisted["grounding"]["status"], "not_used")
-        self.assertIn("停止自动选源", persisted["final_text"])
-        self.assertNotIn("同名指南.pdf", persisted["final_text"])
-        self.assertIn('"finishReason": "stop"', output)
+            def persist(**kwargs):
+                persisted.update(kwargs)
+                return {"message_id": "assistant-1"}
+
+            with patch.object(service, "prepare_fast_answer", return_value=prepared), \
+                 patch.object(service, "resolve_chat_completion_target", return_value=SimpleNamespace(model_name="safe-model")) as resolve, \
+                 patch.object(service, "stream_chat_completion_to_target", side_effect=model_stream), \
+                 patch.object(service, "_persisted_fast_answer", side_effect=persist):
+                output = "".join([
+                    chunk async for chunk in service.stream_fast_answer(
+                        session_id="session-1",
+                        source_user_message_id="user-message-1",
+                        question="问题",
+                        recent_context=[],
+                        selected_document_ids=[],
+                        selected_collection_ids=[],
+                        actor_user_id="user-1",
+                        answer_mode="fast_answer",
+                        model_name=None,
+                    )
+                ])
+            resolve.assert_called_once()
+            return persisted, output
+
+        conflict, conflict_output = await run("模型选择了第一份 [1]。")
+        self.assertEqual(conflict["status"], "source_conflict")
+        self.assertNotIn("模型选择了第一份", conflict["final_text"])
+        self.assertIn("内容不同", conflict["final_text"])
+        self.assertEqual(len(conflict["grounding"]["sources"]), 2)
+        self.assertNotIn("模型选择了第一份", conflict_output)
+
+        safe, safe_output = await run("只采用无关的第三份 [3]。")
+        self.assertEqual(safe["status"], "succeeded")
+        self.assertEqual(safe["final_text"], "只采用无关的第三份 [1]。")
+        self.assertEqual(len(safe["grounding"]["sources"]), 1)
+        self.assertIn('0:"', safe_output)
 
 
 class FastAnswerApiIsolationTests(unittest.IsolatedAsyncioTestCase):
@@ -447,6 +806,7 @@ class FastAnswerApiIsolationTests(unittest.IsolatedAsyncioTestCase):
             {"role": "assistant", "content": "上一答摘要"},
         ])
         self.assertEqual(captured["answer_mode"], "fast_answer")
+        self.assertFalse(captured["actor_is_admin"])
 
 
 if __name__ == "__main__":

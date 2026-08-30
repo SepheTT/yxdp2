@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from app.core.config import get_settings
 from app.services.document_retrieval_gateway import RetrievedContextBundle
 from app.services.kb_fast_answer_service import (
+    CandidateSourceEligibility,
     _grounding_for_candidates,
     _persisted_fast_answer,
     find_persisted_fast_answer,
@@ -137,6 +138,11 @@ class FastAnswerPersistencePgTests(unittest.TestCase):
             actor_user_id="user-1",
             rerank_mode="off",
             search_fn=lambda _conn, **_kwargs: bundle,
+            source_preflight_fn=lambda _conn, _candidate, **_kwargs: CandidateSourceEligibility(
+                True,
+                file_id="file-1",
+                file_sha256="a" * 64,
+            ),
         )
         prepared.telemetry.update({"total_latency_ms": 12.5, "output_tokens": 8})
         grounding = _grounding_for_candidates(
