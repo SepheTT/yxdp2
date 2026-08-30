@@ -228,6 +228,50 @@ def _publish_document_distillation_producer_identity() -> None:
         logger.warning("document distillation identity receipt not written: %s", exc)
 
 
+async def _warm_kb_fast_answer_reranker() -> None:
+    """Load and score-probe the Fast Path reranker before serving chat traffic."""
+    if (
+        not settings.feature_chat
+        or not settings.reranker_enabled
+        or settings.kb_fast_rerank_mode not in {"on", "auto"}
+    ):
+        app.state.kb_fast_reranker_readiness = {"skipped": True}
+        return
+    started = asyncio.get_running_loop().time()
+    try:
+        from app.retrieval.reranker import assert_reranker_ready
+
+        status = await asyncio.wait_for(
+            asyncio.to_thread(assert_reranker_ready, load_model=True),
+            timeout=90.0,
+        )
+        app.state.kb_fast_reranker_readiness = {
+            "skipped": False,
+            "loaded": bool(status.get("loaded")),
+            "scoring_ready": bool(status.get("scoring_ready")),
+            "elapsed_ms": round(
+                (asyncio.get_running_loop().time() - started) * 1000,
+                1,
+            ),
+        }
+        logger.info(
+            "kb-fast reranker readiness: %s",
+            app.state.kb_fast_reranker_readiness,
+        )
+    except Exception as exc:  # reranker already has fail-safe score passthrough
+        app.state.kb_fast_reranker_readiness = {
+            "skipped": False,
+            "loaded": False,
+            "scoring_ready": False,
+            "elapsed_ms": round(
+                (asyncio.get_running_loop().time() - started) * 1000,
+                1,
+            ),
+            "error": type(exc).__name__,
+        }
+        logger.exception("kb-fast reranker warmup failed; requests will degrade safely")
+
+
 @app.on_event("startup")
 async def startup() -> None:
     _publish_document_distillation_producer_identity()
@@ -366,6 +410,7 @@ async def startup() -> None:
             logger.warning("nsjail not available, deep_agent will use Docker fallback")
         else:
             logger.info("Sandbox backend: nsjail (effective)")
+    await _warm_kb_fast_answer_reranker()
     await _start_mcp_lifespan_if_needed()
     threading.Thread(target=_sync_kb_background, daemon=True).start()
     if settings.agent_runtime_enabled:

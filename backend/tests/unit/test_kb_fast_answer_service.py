@@ -204,6 +204,49 @@ class FastAnswerRetrievalTests(unittest.TestCase):
         self.assertEqual(called, [True])
         self.assertTrue(on.telemetry["reranker_applied"])
 
+    def test_exact_dedupe_and_served_excerpt_precede_reranker(self) -> None:
+        captured = {}
+
+        def rerank_fn(_query, values, **kwargs):
+            captured["count"] = len(values)
+            captured["texts"] = [value[kwargs["text_key"]] for value in values]
+            return [{**value, "_rerank_score": 1.0} for value in values]
+
+        evidence_hash = "sha256:" + "a" * 64
+        prepared, _ = self._prepare(
+            mode="on",
+            accessible_count=3,
+            rerank_fn=rerank_fn,
+            candidates=[
+                _candidate(
+                    index=1,
+                    doc_id="doc-a",
+                    page_no=3,
+                    text="甲" * 900,
+                    evidence_hash=evidence_hash,
+                    file_sha256="same-file",
+                ),
+                _candidate(
+                    index=2,
+                    doc_id="doc-b",
+                    page_no=3,
+                    text="甲" * 900,
+                    evidence_hash=evidence_hash,
+                    file_sha256="same-file",
+                ),
+                _candidate(index=3, doc_id="doc-c", text="乙" * 700),
+            ],
+        )
+
+        self.assertEqual(captured["count"], 2)
+        self.assertTrue(
+            all(len(text.split("\n", 1)[-1]) <= 600 for text in captured["texts"])
+        )
+        self.assertEqual(prepared.telemetry["reranker_input_candidate_count"], 2)
+        self.assertTrue(prepared.telemetry["source_eligibility_before_reranker"])
+        self.assertTrue(prepared.telemetry["duplicate_collapse_before_reranker"])
+        self.assertEqual(prepared.telemetry["collapsed_duplicate_count"], 1)
+
     def test_model_prompt_has_short_ids_but_no_internal_identity_or_tool_history(self) -> None:
         prepared, _ = self._prepare(mode="off", accessible_count=1)
         messages = build_fast_answer_messages(prepared)
@@ -367,13 +410,17 @@ class FastAnswerSourcePreflightTests(unittest.TestCase):
 
         def resolve(_conn, **kwargs):
             captured.update(kwargs)
-            return SimpleNamespace(document_id="doc-1")
+            return SimpleNamespace(
+                document_id="doc-1",
+                file_id="file-1",
+                file_sha256="f" * 64,
+            )
 
-        with patch.object(service, "_resolve_live_document", side_effect=resolve), \
-             patch.object(service, "fetch_one", return_value={
-                 "file_id": "file-1",
-                 "file_sha256": "f" * 64,
-             }):
+        with patch.object(
+            service,
+            "resolve_live_knowledge_source_pointer",
+            side_effect=resolve,
+        ):
             result = _preflight_candidate_source(
                 object(),
                 candidate,
@@ -409,7 +456,11 @@ class FastAnswerSourcePreflightTests(unittest.TestCase):
         from app.services import kb_fast_answer_service as service
 
         for error in ("KNOWLEDGE_SOURCE_UNAVAILABLE", "wrong_evidence_hash"):
-            with patch.object(service, "_resolve_live_document", side_effect=ValueError(error)):
+            with patch.object(
+                service,
+                "resolve_live_knowledge_source_pointer",
+                side_effect=ValueError(error),
+            ):
                 result = _preflight_candidate_source(
                     object(),
                     _candidate(),

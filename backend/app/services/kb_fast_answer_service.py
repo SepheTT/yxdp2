@@ -37,7 +37,9 @@ from app.services.document_retrieval_gateway import (
     RetrievedContextBundle,
     search as search_documents,
 )
-from app.services.general_run_knowledge_source_service import _resolve_live_document
+from app.services.general_run_knowledge_source_service import (
+    resolve_live_knowledge_source_pointer,
+)
 from app.services.knowledge_source_projection_service import (
     ACCESS_STATUS_EMPTY,
     ACCESS_STATUS_ERROR,
@@ -249,27 +251,19 @@ def _preflight_candidate_source(
     """Prove the exact candidate can be opened before it is shown to a model."""
     source = _candidate_source_payload(candidate)
     try:
-        resolved = _resolve_live_document(
+        resolved = resolve_live_knowledge_source_pointer(
             conn,
             source=source,
             source_ref="kb-fast-preflight",
             user_id=actor_user_id,
             is_admin=actor_is_admin,
         )
-        row = fetch_one(
-            conn,
-            """SELECT d.source_file_id AS file_id, f.file_sha256
-                 FROM kb_documents d
-                 JOIN files f ON f.file_id = d.source_file_id
-                WHERE d.doc_id = %s AND f.lifecycle_status = 'active'""",
-            (source["document_id"],),
-        )
-        if not row or resolved.document_id != source["document_id"]:
+        if resolved.document_id != source["document_id"]:
             return CandidateSourceEligibility(False, reason="source_file_identity_missing")
         return CandidateSourceEligibility(
             True,
-            file_id=str(row.get("file_id") or "").strip() or None,
-            file_sha256=str(row.get("file_sha256") or "").strip() or None,
+            file_id=resolved.file_id,
+            file_sha256=resolved.file_sha256,
         )
     except ValueError as exc:
         return CandidateSourceEligibility(False, reason=str(exc) or "source_unavailable")
@@ -402,7 +396,7 @@ def _rerank_candidates(
                 value
                 for value in (
                     str(candidate.get("doc_title") or "").strip(),
-                    _candidate_text(candidate),
+                    _served_excerpt(candidate),
                 )
                 if value
             ),
@@ -477,32 +471,14 @@ def prepare_fast_answer(
     mode = str(rerank_mode or get_settings().kb_fast_rerank_mode).strip().lower()
     if mode not in {"off", "on", "auto"}:
         mode = "auto"
-    ranked, rerank_meta = _rerank_candidates(
-        effective_query,
-        raw_candidates,
-        mode=mode,
-        accessible_document_count=accessible_document_count,
-        rerank_fn=rerank_fn,
-    )
-    registry = HostReceiptRegistry(
-        request_id=f"kb-fast:{session_id}",
-        scope=SCOPE_SYSTEM_KB,
-        run_id=run_id,
-    )
-    if ranked:
-        registry.record_access(channel="kb_fast_answer", status=ACCESS_STATUS_SUCCESS)
-    else:
-        retrieval_status = str(bundle.receipt.get("retrieval_status") or "")
-        registry.record_access(
-            channel="kb_fast_answer",
-            status=(ACCESS_STATUS_ERROR if retrieval_status == "failed" else ACCESS_STATUS_EMPTY),
-            detail=retrieval_status,
-        )
+    # Eligibility and exact dedupe precede the expensive cross-encoder. This
+    # keeps source safety intact: only candidates that can be opened now are
+    # scored, and only mechanically identical evidence is folded into its
+    # earliest retrieval owner. The reranker still orders every remaining item.
     eligible_rows: list[dict[str, Any]] = []
     duplicate_key_owner: dict[tuple[Any, ...], int] = {}
     non_navigable_reasons: Counter[str] = Counter()
-    duplicate_aliases: list[dict[str, Any]] = []
-    for candidate in ranked:
+    for candidate in raw_candidates:
         document_id = _candidate_document_id(candidate)
         chunk_id = str(candidate.get("chunk_id") or candidate.get("child_id") or "")
         excerpt = _served_excerpt(candidate)
@@ -527,15 +503,7 @@ def prepare_fast_answer(
             owner_index = min(existing_indexes)
             alias = _candidate_alias(candidate, eligibility)
             eligible_rows[owner_index]["collapsed_aliases"].append(alias)
-            duplicate_aliases.append(
-                {
-                    "adopted_rank": owner_index + 1,
-                    "collapsed": alias,
-                }
-            )
             continue
-        if len(eligible_rows) >= MAX_CANDIDATES:
-            break
         row = {
             "candidate": candidate,
             "eligibility": eligibility,
@@ -546,6 +514,58 @@ def prepare_fast_answer(
         eligible_rows.append(row)
         for key in keys:
             duplicate_key_owner[key] = owner_index
+
+    row_by_candidate_identity = {
+        (
+            _candidate_document_id(row["candidate"]),
+            str(row["candidate"].get("chunk_id") or row["candidate"].get("child_id") or ""),
+            _candidate_page(row["candidate"]),
+            _candidate_evidence_hash(row["candidate"]),
+        ): row
+        for row in eligible_rows
+    }
+    ranked, rerank_meta = _rerank_candidates(
+        effective_query,
+        [row["candidate"] for row in eligible_rows],
+        mode=mode,
+        accessible_document_count=accessible_document_count,
+        rerank_fn=rerank_fn,
+    )
+    ranked_rows = [
+        row_by_candidate_identity[
+            (
+                _candidate_document_id(candidate),
+                str(candidate.get("chunk_id") or candidate.get("child_id") or ""),
+                _candidate_page(candidate),
+                _candidate_evidence_hash(candidate),
+            )
+        ]
+        for candidate in ranked
+    ]
+    duplicate_aliases = [
+        {
+            "adopted_rank": rank if rank <= MAX_CANDIDATES else None,
+            "collapsed": alias,
+        }
+        for rank, row in enumerate(ranked_rows, start=1)
+        for alias in row["collapsed_aliases"]
+    ]
+    eligible_rows = ranked_rows[:MAX_CANDIDATES]
+
+    registry = HostReceiptRegistry(
+        request_id=f"kb-fast:{session_id}",
+        scope=SCOPE_SYSTEM_KB,
+        run_id=run_id,
+    )
+    if ranked:
+        registry.record_access(channel="kb_fast_answer", status=ACCESS_STATUS_SUCCESS)
+    else:
+        retrieval_status = str(bundle.receipt.get("retrieval_status") or "")
+        registry.record_access(
+            channel="kb_fast_answer",
+            status=(ACCESS_STATUS_ERROR if retrieval_status == "failed" else ACCESS_STATUS_EMPTY),
+            detail=retrieval_status,
+        )
 
     candidates: list[FastAnswerCandidate] = []
     for index, row in enumerate(eligible_rows, start=1):
@@ -602,7 +622,23 @@ def prepare_fast_answer(
         "rerank_mode": mode,
         "accessible_active_document_count": accessible_document_count,
         "retrieval_count": len(raw_candidates),
-        "preflight_candidate_count": len(ranked),
+        "preflight_candidate_count": len(raw_candidates),
+        "source_eligibility_before_reranker": True,
+        "duplicate_collapse_before_reranker": True,
+        "reranker_input_candidate_count": len(ranked_rows),
+        "reranker_input_text_chars": [
+            len(
+                "\n".join(
+                    value
+                    for value in (
+                        str(row["candidate"].get("doc_title") or "").strip(),
+                        row["served_excerpt"],
+                    )
+                    if value
+                )
+            )
+            for row in ranked_rows
+        ],
         "candidate_count": len(candidates),
         "non_navigable_candidate_count": sum(non_navigable_reasons.values()),
         "non_navigable_reasons": dict(sorted(non_navigable_reasons.items())),
