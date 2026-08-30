@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 import hashlib
 import json
+import logging
 import uuid
 from typing import Any
 
@@ -22,12 +23,21 @@ from app.services.grounded_extraction.chat_projection import (
     project_grounded_fact_sets_to_chat_answer,
 )
 from app.services.knowledge_source_projection_service import (
+    CitationValidation,
     STATUS_NOT_USED,
     HostReceiptRegistry,
     SCOPE_SYSTEM_KB,
     project_knowledge_grounding,
 )
 from app.services.tool_runtime.kb_citation_audit import audit_kb_citations, project_audited_kb_citations
+from app.services.tool_runtime.kb_source_bound_answer import (
+    SOURCE_BOUND_NO_VERIFIABLE_SOURCE_TEXT,
+    SourceBoundCatalogEntry,
+    finalize_source_bound_answer,
+)
+
+
+logger = logging.getLogger(__name__)
 
 
 KB_EVIDENCE_BINDING_FAILED_CODE = "kb_evidence_binding_failed"
@@ -42,6 +52,22 @@ class _GenericFinalizationResult:
     final_text: str
     knowledge_grounding: dict[str, Any] | None
     error_code: str | None = None
+    trace: dict[str, Any] | None = None
+
+
+@dataclass(frozen=True)
+class _SourceBoundSearchAggregation:
+    registry: HostReceiptRegistry
+    catalog: tuple[SourceBoundCatalogEntry, ...]
+    valid_success_count: int
+    valid_empty_count: int
+    failed_count: int
+
+    @property
+    def partial_retrieval(self) -> bool:
+        return self.valid_success_count > 0 and (
+            self.valid_empty_count > 0 or self.failed_count > 0
+        )
 
 
 class AgentAssistantFinalizationError(ValueError):
@@ -208,6 +234,195 @@ def _host_registry(rows: list[dict[str, Any]], run_id: str) -> tuple[HostReceipt
             if isinstance(event, dict):
                 events.append(dict(event))
     return registry, events
+
+
+def _source_bound_searches(
+    rows: list[dict[str, Any]], run_id: str,
+) -> _SourceBoundSearchAggregation:
+    """Classify and aggregate every authoritative ``search_skill_kb`` receipt.
+
+    Each invocation is restored in isolation first. A malformed invocation is a
+    failed search, not a reason to discard valid sources from a different search;
+    its refs are still absent from the valid catalog, so adopting one fails closed.
+    """
+
+    registry = HostReceiptRegistry(
+        request_id=f"source-bound-finalizer:{run_id}",
+        scope=SCOPE_SYSTEM_KB,
+        run_id=run_id,
+    )
+    catalog: list[SourceBoundCatalogEntry] = []
+    valid_success_count = 0
+    valid_empty_count = 0
+    failed_count = 0
+    rank = 0
+
+    for row in rows:
+        if str(row.get("tool_name") or "") != "search_skill_kb":
+            continue
+        result = row.get("result_json")
+        if not isinstance(result, dict) or str(row.get("status") or "") != "succeeded":
+            failed_count += 1
+            registry.record_access(channel="search_skill_kb", status="error")
+            continue
+        private = result.get("_host_finalizer")
+        visible = result.get("results")
+        if (
+            result.get("ok") is not True
+            or not isinstance(private, dict)
+            or private.get("knowledge_scope") != SCOPE_SYSTEM_KB
+            or not isinstance(private.get("kb_search_audit"), list)
+            or not isinstance(private.get("source_receipts"), list)
+            or not isinstance(visible, list)
+            or len(private["kb_search_audit"]) != 1
+            or not isinstance(private["kb_search_audit"][0], dict)
+        ):
+            failed_count += 1
+            registry.record_access(channel="search_skill_kb", status="error")
+            continue
+
+        event_status = str(private["kb_search_audit"][0].get("status") or "")
+        public_receipts = private["source_receipts"]
+        if event_status == "empty" and not visible and not public_receipts:
+            valid_empty_count += 1
+            registry.record_access(channel="search_skill_kb", status="empty")
+            continue
+        if event_status != "success" or not visible:
+            failed_count += 1
+            registry.record_access(channel="search_skill_kb", status="error")
+            continue
+
+        isolated = HostReceiptRegistry(
+            request_id=f"source-bound-invocation:{row.get('invocation_id')}",
+            scope=SCOPE_SYSTEM_KB,
+            run_id=run_id,
+        )
+        try:
+            for payload in public_receipts:
+                if not isinstance(payload, dict):
+                    raise ValueError("source_receipt_invalid")
+                restored = isolated.restore_public(payload)
+                if restored.origin_run_id != run_id:
+                    raise ValueError("source_receipt_origin_run_invalid")
+
+            visible_refs: list[tuple[str, str]] = []
+            for item in visible:
+                if not isinstance(item, dict):
+                    raise ValueError("model_visible_result_invalid")
+                source_ref = str(item.get("source_ref") or "").strip()
+                if not source_ref:
+                    continue
+                receipt = isolated.get(source_ref)
+                content = item.get("content")
+                if (
+                    receipt is None
+                    or not isinstance(content, str)
+                    or receipt.excerpt != content
+                    or len(content) > 600
+                ):
+                    raise ValueError("model_visible_receipt_invalid")
+                visible_refs.append((source_ref, content))
+            if not visible_refs:
+                raise ValueError("model_visible_source_ref_required")
+            if {
+                str(payload.get("source_ref") or "")
+                for payload in public_receipts
+                if isinstance(payload, dict)
+            } != {source_ref for source_ref, _content in visible_refs}:
+                raise ValueError("model_visible_receipt_set_mismatch")
+
+            for payload in public_receipts:
+                registry.restore_public(payload)
+            for source_ref, _content in visible_refs:
+                receipt = registry.get(source_ref)
+                if receipt is None:
+                    raise ValueError("aggregate_source_receipt_missing")
+                catalog.append(
+                    SourceBoundCatalogEntry(
+                        source_ref=source_ref,
+                        receipt=receipt,
+                        rank=rank,
+                    )
+                )
+                rank += 1
+        except (TypeError, ValueError):
+            failed_count += 1
+            registry.record_access(channel="search_skill_kb", status="error")
+            continue
+        valid_success_count += 1
+        registry.record_access(channel="search_skill_kb", status="success")
+
+    return _SourceBoundSearchAggregation(
+        registry=registry,
+        catalog=tuple(catalog),
+        valid_success_count=valid_success_count,
+        valid_empty_count=valid_empty_count,
+        failed_count=failed_count,
+    )
+
+
+def _current_user_question(conn, run_id: str) -> str:
+    row = fetch_one(
+        conn,
+        """SELECT message.content
+             FROM chat_agent_turns turn
+             JOIN chat_messages message ON message.message_id=turn.user_message_id
+            WHERE turn.runtime_run_id=%s""",
+        (run_id,),
+    )
+    return str((row or {}).get("content") or "")
+
+
+def _not_used_grounding(registry: HostReceiptRegistry) -> dict[str, Any]:
+    return {"status": STATUS_NOT_USED, "scope": registry.scope, "sources": []}
+
+
+def _finalize_source_bound_candidate(
+    candidate: str,
+    *,
+    aggregation: _SourceBoundSearchAggregation,
+    user_question: str,
+) -> _GenericFinalizationResult:
+    trace: dict[str, Any] = {
+        "valid_success_count": aggregation.valid_success_count,
+        "valid_empty_count": aggregation.valid_empty_count,
+        "failed_count": aggregation.failed_count,
+        "partial_retrieval": aggregation.partial_retrieval,
+    }
+    if aggregation.valid_success_count == 0:
+        return _GenericFinalizationResult(
+            final_text=SOURCE_BOUND_NO_VERIFIABLE_SOURCE_TEXT,
+            knowledge_grounding=project_knowledge_grounding(aggregation.registry),
+            trace=trace,
+        )
+
+    finalized = finalize_source_bound_answer(
+        candidate,
+        catalog=aggregation.catalog,
+        user_question=user_question,
+    )
+    trace.update({
+        "exact_text_source_rebound_count": finalized.exact_text_source_rebound_count,
+        "removed_reasons": list(finalized.removed_reasons),
+        "format_invalid": finalized.format_invalid,
+        "error_reason": finalized.error_reason,
+    })
+    if finalized.error_reason is not None:
+        return _GenericFinalizationResult(
+            final_text=KB_EVIDENCE_BINDING_FAILED_TEXT,
+            knowledge_grounding=_not_used_grounding(aggregation.registry),
+            error_code=KB_EVIDENCE_BINDING_FAILED_CODE,
+            trace=trace,
+        )
+    validation = CitationValidation(accepted=finalized.adopted_receipts)
+    return _GenericFinalizationResult(
+        final_text=finalized.final_text,
+        knowledge_grounding=project_knowledge_grounding(
+            aggregation.registry,
+            validation,
+        ),
+        trace=trace,
+    )
 
 
 def has_kb_projection_rejection(grounding: Any) -> bool:
@@ -396,10 +611,6 @@ def finalize_default_agent_assistant(
     authoritative_model_refs, models_healthy = _model_refs(conn, run_id)
     if list(body["model_receipt_refs"]) != authoritative_model_refs or not authoritative_model_refs or not models_healthy:
         _fatal(conn, run_id, "agent_finalizer_model_receipt_set_invalid", now)
-    try:
-        registry, kb_events = _host_registry(rows, run_id)
-    except (TypeError, ValueError):
-        _fatal(conn, run_id, "agent_finalizer_source_receipt_invalid", now)
     kb_terminal = [
         row for row in rows
         if str((row.get("result_json") or {}).get("terminal_reason") or "") == "default_agent_kb_v2"
@@ -416,6 +627,12 @@ def finalize_default_agent_assistant(
         _fatal(conn, run_id, "agent_finalizer_grounded_facts_contract_invalid", now)
     evidence_refs = sorted({str(ref) for row in rows for ref in row.get("evidence_refs") or []})
     if kb_terminal:
+        # Preserve the existing v2 receipt-validation behavior. Source-bound
+        # practical finalization is a generic-answer path only.
+        try:
+            _host_registry(rows, run_id)
+        except (TypeError, ValueError):
+            _fatal(conn, run_id, "agent_finalizer_source_receipt_invalid", now)
         terminal = kb_terminal[0]
         result = dict(terminal.get("result_json") or {})
         trace_step = result.get("trace_step")
@@ -456,17 +673,41 @@ def finalize_default_agent_assistant(
         final_text = str(projected["output"])
     else:
         candidate = str(body["candidate_text"])
-        if not candidate.strip():
-            raise AgentAssistantFinalizationError("agent_finalizer_candidate_text_required")
-        generic = _finalize_generic_candidate(
-            candidate,
-            registry=registry,
-            kb_events=kb_events,
+        kb_search_attempted = any(
+            str(row.get("tool_name") or "") == "search_skill_kb" for row in rows
         )
+        if kb_search_attempted:
+            aggregation = _source_bound_searches(rows, run_id)
+            generic = _finalize_source_bound_candidate(
+                candidate,
+                aggregation=aggregation,
+                user_question=_current_user_question(conn, run_id),
+            )
+            logger.info(
+                "source_bound_practical_finalization",
+                extra={
+                    "runtime_run_id": run_id,
+                    "source_bound_trace": generic.trace,
+                },
+            )
+        else:
+            if not candidate.strip():
+                raise AgentAssistantFinalizationError("agent_finalizer_candidate_text_required")
+            try:
+                registry, kb_events = _host_registry(rows, run_id)
+            except (TypeError, ValueError):
+                _fatal(conn, run_id, "agent_finalizer_source_receipt_invalid", now)
+            generic = _finalize_generic_candidate(
+                candidate,
+                registry=registry,
+                kb_events=kb_events,
+            )
         final_text = generic.final_text
         if generic.knowledge_grounding is not None:
             artifact_projection["knowledge_grounding"] = generic.knowledge_grounding
         finalization_kind = "generic_citation_audit"
+    if not final_text or len(final_text.encode("utf-8")) > 128 * 1024:
+        _fatal(conn, run_id, "agent_finalizer_final_text_invalid", now)
     row = fetch_one(
         conn,
         """INSERT INTO assistant_finalization_receipts (

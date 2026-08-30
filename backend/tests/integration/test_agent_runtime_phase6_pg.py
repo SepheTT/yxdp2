@@ -933,9 +933,9 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
             run_id="runtime-run-1",
         )
         receipts = []
+        source_refs = []
         for ordinal in (1, 2):
-            receipts.append(
-                registry.mint(
+            minted = registry.mint(
                     document_id=f"doc-{ordinal}",
                     document_name="同名共识.pdf",
                     usage=USAGE_CITATION,
@@ -948,15 +948,26 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
                         "active_parse_run_id": f"parse-{ordinal}",
                         "active_projection_id": f"projection-{ordinal}",
                     },
+                    excerpt=f"同名文档 {ordinal} 的逐字原文。",
                     origin_run_id="runtime-run-1",
-                ).to_public()
-            )
+                )
+            source_refs.append(minted.source_ref)
+            receipts.append(minted.to_public())
         self._insert_tool_receipt(
             invocation_id="00000000-0000-0000-0000-000000000102",
             receipt_id="ambiguous-tool-receipt",
             tool_name="search_skill_kb",
             result={
+                "ok": True,
+                "results": [
+                    {
+                        "content": f"同名文档 {ordinal} 的逐字原文。",
+                        "source_ref": source_refs[ordinal - 1],
+                    }
+                    for ordinal in (1, 2)
+                ],
                 "_host_finalizer": {
+                    "knowledge_scope": SCOPE_SYSTEM_KB,
                     "source_receipts": receipts,
                     "kb_search_audit": [
                         {
@@ -972,8 +983,8 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
             evidence_refs=["evidence-authoritative-1"],
         )
         candidate = (
-            "成人剂量每次 20 mg，每日 2 次，疗程 14 天；"
-            "儿童剂量 1 mg/kg。依据：《同名共识.pdf》第 9 页。"
+            "【原文】\n同名文档 1 的逐字原文。\n"
+            f"[[source:{source_refs[0]}]]"
         )
         request = {
             "schema_version": "agent-runtime.v1",
@@ -1018,14 +1029,9 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
         )
         self.assertEqual(replay, finalization)
         for forbidden in (
-            "成人剂量",
-            "儿童剂量",
-            "20 mg",
-            "每日 2 次",
-            "14 天",
-            "1 mg/kg",
+            "同名文档 1 的逐字原文",
             "同名共识.pdf",
-            "第 9 页",
+            "[[source:",
         ):
             self.assertNotIn(forbidden, finalization["final_text"])
 
@@ -1052,6 +1058,157 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
         self.assertNotIn("rejected_citations", public_payload)
         self.assertNotIn("doc-1", public_payload)
         self.assertNotIn("doc-2", public_payload)
+
+    def test_source_bound_finalizer_rebinds_exact_quote_filters_summary_and_completes(self) -> None:
+        self._start_host()
+        self._insert_model_audit()
+        registry = HostReceiptRegistry(
+            request_id="source-bound-fixture",
+            scope=SCOPE_SYSTEM_KB,
+            run_id="runtime-run-1",
+            registry_token="sourcebound",
+        )
+        wrong = registry.mint(
+            document_id="doc-wrong", document_name="其他指南.pdf",
+            usage=USAGE_CITATION, runtime_owner=RUNTIME_OWNER_TOOL_RUNTIME,
+            chunk_id="chunk-wrong", page_no=1,
+            exact_evidence_scope={
+                "retrieval_tier": "canonical", "doc_id": "doc-wrong",
+                "active_parse_run_id": "parse-wrong",
+                "active_projection_id": "projection-wrong",
+            },
+            excerpt="其他模型可见内容。", evidence_text_hash="a" * 64,
+            origin_run_id="runtime-run-1",
+        )
+        right = registry.mint(
+            document_id="doc-right", document_name="正确指南.pdf",
+            usage=USAGE_CITATION, runtime_owner=RUNTIME_OWNER_TOOL_RUNTIME,
+            chunk_id="chunk-right", page_no=2,
+            exact_evidence_scope={
+                "retrieval_tier": "canonical", "doc_id": "doc-right",
+                "active_parse_run_id": "parse-right",
+                "active_projection_id": "projection-right",
+            },
+            excerpt="前文。唯一逐字原文。后文。", evidence_text_hash="b" * 64,
+            origin_run_id="runtime-run-1",
+        )
+        self._insert_tool_receipt(
+            invocation_id="00000000-0000-0000-0000-000000000103",
+            receipt_id="source-bound-tool-receipt",
+            tool_name="search_skill_kb",
+            result={
+                "ok": True,
+                "results": [
+                    {"content": wrong.excerpt, "source_ref": wrong.source_ref},
+                    {"content": right.excerpt, "source_ref": right.source_ref},
+                ],
+                "_host_finalizer": {
+                    "knowledge_scope": SCOPE_SYSTEM_KB,
+                    "source_receipts": [wrong.to_public(), right.to_public()],
+                    "kb_search_audit": [{
+                        "status": "success",
+                        "results": [
+                            {"doc_title": wrong.document_name, "page_no": wrong.page_no},
+                            {"doc_title": right.document_name, "page_no": right.page_no},
+                        ],
+                    }],
+                },
+            },
+            evidence_refs=["evidence-source-bound"],
+        )
+        candidate = "\n\n".join((
+            "【原文】\n唯一逐字原文。\n" f"[[source:{wrong.source_ref}]]",
+            "【AI归纳】\n这是普通机制说明。\n" f"[[source:{right.source_ref}]]",
+            "【AI归纳】\n45 mg与15 mg可组合出60 mg。\n" f"[[source:{wrong.source_ref}]]",
+        ))
+        request = {
+            "schema_version": "agent-runtime.v1",
+            "request_id": "finalize-source-bound",
+            "request_hash": "",
+            "attempt_id": "attempt-1",
+            "candidate_text": candidate,
+            "candidate_text_hash": hashlib.sha256(candidate.encode("utf-8")).hexdigest(),
+            "tool_receipt_refs": ["source-bound-tool-receipt"],
+            "model_receipt_refs": ["audit-1"],
+        }
+        request["request_hash"] = canonical_domain_hash(
+            "assistant_finalization_request_hash", request,
+        )
+
+        finalization = finalize_default_agent_assistant(
+            self.conn, run_id="runtime-run-1", body=request, now=self.now,
+            allow_default_agent=True,
+        )
+        replay = finalize_default_agent_assistant(
+            self.conn, run_id="runtime-run-1", body=request, now=self.now,
+            allow_default_agent=True,
+        )
+        self.assertEqual(replay, finalization)
+        self.assertIn("唯一逐字原文。", finalization["final_text"])
+        self.assertIn("这是普通机制说明。", finalization["final_text"])
+        self.assertNotIn("45 mg", finalization["final_text"])
+        self.assertNotIn("[[source:", finalization["final_text"])
+        self.assertNotIn("【原文】", finalization["final_text"])
+        grounding = finalization["artifact_projection_json"]["knowledge_grounding"]
+        self.assertEqual(grounding["status"], "used")
+        self.assertEqual([source["document_id"] for source in grounding["sources"]], ["doc-right"])
+
+        message = {
+            "role": "assistant",
+            "content": [{"type": "text", "text": finalization["final_text"]}],
+            "api": "yxdp-python-gateway", "provider": "yxdp-python",
+            "model": "default_agent_turn_v1",
+            "usage": {
+                "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0,
+                "totalTokens": 0,
+                "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0},
+            },
+            "stopReason": "stop", "timestamp": 1,
+        }
+        self.conn.execute(
+            sql.SQL(
+                "INSERT INTO {}.agent_entries (session_id,id,entry_type,payload) "
+                "VALUES (%s,%s,'message',%s::jsonb)"
+            ).format(sql.Identifier(self.schema)),
+            (
+                "runtime-session-1", "entry-source-bound",
+                json.dumps({"message": message}, ensure_ascii=False),
+            ),
+        )
+        completion = {
+            "schema_version": "agent-runtime.v1",
+            "verification_id": "verify-source-bound",
+            "request_hash": "",
+            "run_id": "runtime-run-1",
+            "completion_kind": "default_agent_turn_v1",
+            "tool_receipt_refs": ["source-bound-tool-receipt"],
+            "model_receipt_refs": ["audit-1"],
+            "business_refs": [
+                f"assistant_finalization:{finalization['receipt_id']}",
+                "entry:entry-source-bound",
+            ],
+        }
+        completion["request_hash"] = canonical_domain_hash(
+            "completion_request_hash", completion,
+        )
+        completion_receipt = verify_completion(
+            self.conn, body=completion, now=self.now, allow_default_agent=True,
+        )
+        self.assertTrue(completion_receipt["qualified"])
+        stored = self.conn.execute(
+            "SELECT * FROM assistant_finalization_receipts "
+            "WHERE run_id='runtime-run-1' AND attempt_id='attempt-1'"
+        ).fetchone()
+        self.assertEqual(stored["final_text"], finalization["final_text"])
+        self.assertEqual(stored["final_text_hash"], finalization["final_text_hash"])
+        for surface in (
+            finalization,
+            stored,
+            message,
+            completion_receipt,
+            finalization["artifact_projection_json"],
+        ):
+            self.assertNotIn("[[source:", json.dumps(surface, ensure_ascii=False, default=str))
 
     def test_default_completion_rejects_a_length_truncated_committed_message(self) -> None:
         self._start_host()
