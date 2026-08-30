@@ -742,6 +742,45 @@ class TestChatServiceUnit(unittest.TestCase):
         result = create_session(conn, user_id="user1")
         self.assertEqual(result["title"], "新对话")
 
+    def test_local_fast_title_is_deterministic_and_bounded(self):
+        from app.services.chat_service import derive_local_chat_title
+
+        self.assertEqual(
+            derive_local_chat_title("\n  质子泵   抑制剂怎么使用？  \n"),
+            "质子泵 抑制剂怎么使用",
+        )
+        self.assertEqual(derive_local_chat_title("！？  \n..."), "新对话")
+        self.assertEqual(
+            derive_local_chat_title("abcdefghijklmnopqrstuvwxyz"),
+            "abcdefghijklmnopqrst",
+        )
+        self.assertEqual(len(derive_local_chat_title("测" * 21)), 20)
+
+    def test_local_fast_title_update_is_atomic_and_best_effort(self):
+        from app.services.chat_service import update_fast_chat_title_if_default
+
+        mock_conn = MagicMock()
+        mock_conn.__enter__ = MagicMock(return_value=mock_conn)
+        mock_conn.__exit__ = MagicMock(return_value=False)
+        with patch(
+            "app.services.chat_service.get_conn",
+            return_value=mock_conn,
+        ), patch("app.services.chat_service.execute") as execute:
+            update_fast_chat_title_if_default("session-1", "  新问题？ ")
+
+        sql = execute.call_args.args[1]
+        self.assertIn("message_count <= 1", sql)
+        self.assertIn("BTRIM(title) IN ('', '新对话')", sql)
+        self.assertEqual(execute.call_args.args[2][0], "新问题")
+        self.assertEqual(execute.call_args.args[2][2], "session-1")
+        mock_conn.commit.assert_called_once()
+
+        with patch(
+            "app.services.chat_service.get_conn",
+            side_effect=RuntimeError("title write failed"),
+        ):
+            update_fast_chat_title_if_default("session-1", "不会影响回答")
+
     def test_auto_title_recovers_from_reasoning_budget_exhaustion(self):
         from app.services.chat_service import auto_generate_title
 

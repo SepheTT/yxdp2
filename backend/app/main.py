@@ -232,6 +232,7 @@ async def _warm_kb_fast_answer_reranker() -> None:
     """Load and score-probe the Fast Path reranker before serving chat traffic."""
     if (
         not settings.feature_chat
+        or not settings.kb_fast_answer_enabled
         or not settings.reranker_enabled
         or settings.kb_fast_rerank_mode not in {"on", "auto"}
     ):

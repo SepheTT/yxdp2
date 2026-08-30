@@ -27,6 +27,19 @@ def _parse_bool_env(name: str, default: bool = False) -> bool:
     return default if parsed is None else parsed
 
 
+def _parse_strict_bool_env(name: str, default: bool = False) -> bool:
+    """Parse an opt-in boolean without silently enabling an invalid value."""
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    value = raw.strip().lower()
+    if value == "true":
+        return True
+    if value == "false":
+        return False
+    raise ValueError(f"{name} must be 'true' or 'false'")
+
+
 def _parse_csv_env(name: str) -> tuple[str, ...]:
     raw = os.getenv(name, "") or ""
     return tuple(part.strip() for part in raw.split(",") if part.strip())
@@ -125,6 +138,7 @@ class Settings:
     embedding_timeout_seconds: int
     default_agent_kb_query_embedding_timeout_seconds: float
     default_agent_kb_retrieval_deadline_seconds: float
+    kb_fast_answer_enabled: bool
     kb_fast_rerank_mode: str
     document_rag_related_evidence_preview_enabled: bool
     document_rag_related_evidence_preview_max_items: int
@@ -641,6 +655,10 @@ def _get_settings_cached() -> Settings:
             "DEFAULT_AGENT_KB_RETRIEVAL_DEADLINE_SECONDS",
             8.0,
             minimum=0.1,
+        ),
+        kb_fast_answer_enabled=_parse_strict_bool_env(
+            "KB_FAST_ANSWER_ENABLED",
+            False,
         ),
         kb_fast_rerank_mode=_validated_enum_env(
             "KB_FAST_RERANK_MODE",

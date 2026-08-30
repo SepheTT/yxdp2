@@ -266,6 +266,38 @@ export function documentAnswerModeForCurrentRequest(requestBody: unknown): "mode
 
 export type KbAnswerMode = "fast_answer" | "deep_agent" | "evidence_first";
 
+export function isKbFastAnswerEnabled(
+  raw = process.env.NEXT_PUBLIC_KB_FAST_ANSWER_ENABLED,
+): boolean {
+  return raw?.trim().toLowerCase() === "true";
+}
+
+export function initialKbAnswerMode(fastEnabled: boolean): KbAnswerMode {
+  return fastEnabled ? "fast_answer" : "deep_agent";
+}
+
+export function kbAnswerModeUsesDirectEndpoint(
+  mode: KbAnswerMode,
+  fastEnabled: boolean,
+): boolean {
+  return mode === "evidence_first" || (mode === "fast_answer" && fastEnabled);
+}
+
+export function kbAnswerModeOptions(
+  fastEnabled: boolean,
+): ReadonlyArray<readonly [KbAnswerMode, string]> {
+  return fastEnabled
+    ? [
+      ["fast_answer", "快速问答"],
+      ["deep_agent", "深度 Agent"],
+      ["evidence_first", "只看原文"],
+    ]
+    : [
+      ["deep_agent", "深度 Agent"],
+      ["evidence_first", "只看原文"],
+    ];
+}
+
 export function fastAnswerRecentContext(
   messages: Message[],
   currentUserMessageId?: string,
@@ -355,11 +387,14 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
 }, ref) {
   const router = useRouter();
   const documentMode = documentInteractionMode !== "none";
+  const kbFastAnswerEnabled = isKbFastAnswerEnabled();
   const scrollRef = useRef<HTMLDivElement>(null);
   const shouldFollowScrollRef = useRef(true);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [streamError, setStreamError] = useState<string | null>(null);
-  const [kbAnswerMode, setKbAnswerMode] = useState<KbAnswerMode>("fast_answer");
+  const [kbAnswerMode, setKbAnswerMode] = useState<KbAnswerMode>(
+    initialKbAnswerMode(kbFastAnswerEnabled),
+  );
   const [liveDocumentAnswers, setLiveDocumentAnswers] = useState<Record<string, DocumentAnswerEnvelope>>({});
   // Live KB sources, keyed by the client-side assistant message id and holding
   // the backend row id that owns each payload. The ref mirrors the state so the
@@ -542,7 +577,9 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
     error,
   } = useChat({
     api: `${CHAT_API_BASE}/chat/sessions/${sessionId}/${
-      !documentMode && kbAnswerMode !== "deep_agent" && !initialSubmission
+      !documentMode
+      && kbAnswerModeUsesDirectEndpoint(kbAnswerMode, kbFastAnswerEnabled)
+      && !initialSubmission
         ? "fast-answer"
         : "messages"
     }`,
@@ -554,7 +591,10 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
         return pendingFirstTurnRequestBody(pendingFirstTurn);
       }
       const lastMsg = [...msgs].reverse().find((message) => message.role === "user");
-      if (!documentMode && kbAnswerMode !== "deep_agent") {
+      if (
+        !documentMode
+        && kbAnswerModeUsesDirectEndpoint(kbAnswerMode, kbFastAnswerEnabled)
+      ) {
         return {
           question: lastMsg?.content ?? "",
           client_message_id: lastMsg?.id,
@@ -1389,12 +1429,9 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
               <div
                 className="mx-auto mt-2 flex max-w-3xl flex-wrap items-center gap-1.5"
                 data-testid="kb-answer-mode-selector"
+                data-fast-answer-enabled={kbFastAnswerEnabled ? "true" : "false"}
               >
-                {([
-                  ["fast_answer", "快速问答"],
-                  ["deep_agent", "深度 Agent"],
-                  ["evidence_first", "只看原文"],
-                ] as const).map(([value, label]) => (
+                {kbAnswerModeOptions(kbFastAnswerEnabled).map(([value, label]) => (
                   <Button
                     key={value}
                     type="button"
@@ -1407,7 +1444,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
                     {label}
                   </Button>
                 ))}
-                {kbAnswerMode === "fast_answer" ? (
+                {kbFastAnswerEnabled && kbAnswerMode === "fast_answer" ? (
                   <Badge variant="outline" className="ml-1 text-[10px]">
                     EXPERIMENTAL · NOT PRODUCTION QUALIFIED
                   </Badge>

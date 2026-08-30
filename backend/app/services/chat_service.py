@@ -14,6 +14,44 @@ _VISIBLE_SESSION_TYPE_FILTER = (
     "OR cs.session_type IN ('chat', 'scheduled_notify', 'pinned_skill'))"
 )
 
+_LOCAL_CHAT_TITLE_EDGE_PUNCTUATION = (
+    " \t\r\n.,!?;:，。！？；：、…—-_~～·`'\"“”‘’"
+    "（）()[]【】{}《》<>「」『』"
+)
+
+
+def derive_local_chat_title(question: Any) -> str:
+    """Derive a bounded deterministic title without any model or logging."""
+    normalized = " ".join(str(question or "").split())
+    normalized = normalized.strip(_LOCAL_CHAT_TITLE_EDGE_PUNCTUATION)
+    return normalized[:20] or "新对话"
+
+
+def update_fast_chat_title_if_default(session_id: str, question: str) -> None:
+    """Best-effort atomic local title update for the first Fast turn."""
+    try:
+        title = derive_local_chat_title(question)
+        with get_conn() as conn:
+            execute(
+                conn,
+                """
+                UPDATE chat_sessions
+                   SET title = %s, updated_at = %s
+                 WHERE session_id = %s
+                   AND message_count <= 1
+                   AND (title IS NULL OR BTRIM(title) IN ('', '新对话'))
+                """,
+                (title, utc_now_iso(), session_id),
+            )
+            conn.commit()
+        logger.info("Updated local Fast title for session %s", session_id)
+    except Exception:
+        logger.debug(
+            "Failed to update local Fast title for session %s",
+            session_id,
+            exc_info=True,
+        )
+
 
 def _default_skill_status_sql(session_alias: str = "cs") -> str:
     """Shared CASE expression for default_skill_status.

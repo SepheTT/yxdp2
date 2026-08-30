@@ -795,6 +795,31 @@ class FastAnswerStreamingTests(unittest.IsolatedAsyncioTestCase):
 
 
 class FastAnswerApiIsolationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_disabled_fast_answer_rejects_before_session_or_runtime_work(self) -> None:
+        from app.api.v1.chat import api_fast_answer
+        from app.schemas.auth import CurrentUser
+        from app.schemas.chat import FastAnswerRequest
+        from fastapi import HTTPException
+
+        request = FastAnswerRequest(question="问题", session_id="session-1")
+        with patch(
+            "app.api.v1.chat.get_settings",
+            return_value=SimpleNamespace(kb_fast_answer_enabled=False),
+        ), patch("app.api.v1.chat.get_conn") as get_conn, patch(
+            "app.services.kb_fast_answer_service.stream_fast_answer",
+        ) as stream:
+            with self.assertRaises(HTTPException) as raised:
+                await api_fast_answer(
+                    "session-1",
+                    request,
+                    CurrentUser("user-1", "member", "User", "debug"),
+                )
+
+        self.assertEqual(raised.exception.status_code, 404)
+        self.assertEqual(raised.exception.detail, "kb_fast_answer_disabled")
+        get_conn.assert_not_called()
+        stream.assert_not_called()
+
     async def test_endpoint_dispatches_direct_stream_without_default_agent_runtime(self) -> None:
         from app.api.v1.chat import api_fast_answer
         from app.schemas.auth import CurrentUser
@@ -834,7 +859,10 @@ class FastAnswerApiIsolationTests(unittest.IsolatedAsyncioTestCase):
             "model_name": "safe-model",
         }
 
-        with patch("app.api.v1.chat.get_conn", get_conn), \
+        with patch(
+            "app.api.v1.chat.get_settings",
+            return_value=SimpleNamespace(kb_fast_answer_enabled=True),
+        ), patch("app.api.v1.chat.get_conn", get_conn), \
              patch("app.api.v1.chat._require_session_owner", return_value=session), \
              patch("app.api.v1.chat.append_message", return_value={"message_id": "user-message-1"}) as append, \
              patch.object(service, "stream_fast_answer", side_effect=direct_stream) as stream, \
@@ -858,6 +886,174 @@ class FastAnswerApiIsolationTests(unittest.IsolatedAsyncioTestCase):
         ])
         self.assertEqual(captured["answer_mode"], "fast_answer")
         self.assertFalse(captured["actor_is_admin"])
+
+    async def test_disabled_fast_feature_keeps_evidence_first_available(self) -> None:
+        from app.api.v1.chat import api_fast_answer
+        from app.schemas.auth import CurrentUser
+        from app.schemas.chat import FastAnswerRequest
+        from app.services import kb_fast_answer_service as service
+
+        conn = MagicMock()
+        get_conn = MagicMock()
+        get_conn.return_value.__enter__ = MagicMock(return_value=conn)
+        get_conn.return_value.__exit__ = MagicMock(return_value=False)
+        captured = {}
+
+        async def direct_stream(**kwargs):
+            captured.update(kwargs)
+            yield '0:"evidence"\n'
+
+        session = {
+            "session_id": "session-1",
+            "title": "新对话",
+            "runtime_kind": "pi_v1",
+            "runtime_lifecycle_state": "open",
+            "session_type": None,
+            "status": "active",
+            "message_count": 2,
+            "model_name": "safe-model",
+        }
+        with patch(
+            "app.api.v1.chat.get_settings",
+            return_value=SimpleNamespace(kb_fast_answer_enabled=False),
+        ), patch("app.api.v1.chat.get_conn", get_conn), patch(
+            "app.api.v1.chat._require_session_owner",
+            return_value=session,
+        ), patch(
+            "app.api.v1.chat.append_message",
+            return_value={"message_id": "user-message-1"},
+        ), patch.object(
+            service,
+            "stream_fast_answer",
+            side_effect=direct_stream,
+        ):
+            response = await api_fast_answer(
+                "session-1",
+                FastAnswerRequest(
+                    question="原文",
+                    session_id="session-1",
+                    answer_mode="evidence_first",
+                ),
+                CurrentUser("user-1", "member", "User", "debug"),
+            )
+            body = "".join([chunk async for chunk in response.body_iterator])
+
+        self.assertIn("evidence", body)
+        self.assertEqual(captured["answer_mode"], "evidence_first")
+
+    async def test_first_fast_turn_schedules_local_title_without_llm_title(self) -> None:
+        from app.api.v1.chat import api_fast_answer
+        from app.schemas.auth import CurrentUser
+        from app.schemas.chat import FastAnswerRequest
+        from app.services import chat_service, kb_fast_answer_service as service
+
+        conn = MagicMock()
+        get_conn = MagicMock()
+        get_conn.return_value.__enter__ = MagicMock(return_value=conn)
+        get_conn.return_value.__exit__ = MagicMock(return_value=False)
+        executor = MagicMock()
+
+        async def direct_stream(**_kwargs):
+            yield '0:"direct"\n'
+            yield 'd:{"finishReason":"stop"}\n'
+
+        request = FastAnswerRequest(question="  首个问题？ ", session_id="session-1")
+        session = {
+            "session_id": "session-1",
+            "title": "新对话",
+            "runtime_kind": "pi_v1",
+            "runtime_lifecycle_state": "open",
+            "session_type": None,
+            "status": "active",
+            "message_count": 0,
+            "model_name": "safe-model",
+        }
+
+        with patch(
+            "app.api.v1.chat.get_settings",
+            return_value=SimpleNamespace(kb_fast_answer_enabled=True),
+        ), patch("app.api.v1.chat.get_conn", get_conn), patch(
+            "app.api.v1.chat._require_session_owner",
+            return_value=session,
+        ), patch(
+            "app.api.v1.chat.append_message",
+            return_value={"message_id": "user-message-1"},
+        ), patch.object(
+            service,
+            "stream_fast_answer",
+            side_effect=direct_stream,
+        ), patch(
+            "app.api.v1.chat.asyncio.get_running_loop",
+            return_value=SimpleNamespace(run_in_executor=executor),
+        ), patch(
+            "app.services.chat_service.auto_generate_title",
+        ) as auto_title:
+            response = await api_fast_answer(
+                "session-1",
+                request,
+                CurrentUser("user-1", "member", "User", "debug"),
+            )
+            body = "".join([chunk async for chunk in response.body_iterator])
+
+        self.assertIn("direct", body)
+        executor.assert_called_once_with(
+            None,
+            chat_service.update_fast_chat_title_if_default,
+            "session-1",
+            "首个问题？",
+        )
+        auto_title.assert_not_called()
+
+    async def test_explicit_fast_session_title_is_not_overwritten(self) -> None:
+        from app.api.v1.chat import api_fast_answer
+        from app.schemas.auth import CurrentUser
+        from app.schemas.chat import FastAnswerRequest
+        from app.services import kb_fast_answer_service as service
+
+        conn = MagicMock()
+        get_conn = MagicMock()
+        get_conn.return_value.__enter__ = MagicMock(return_value=conn)
+        get_conn.return_value.__exit__ = MagicMock(return_value=False)
+        executor = MagicMock()
+
+        async def direct_stream(**_kwargs):
+            yield '0:"direct"\n'
+
+        session = {
+            "session_id": "session-1",
+            "title": "用户指定标题",
+            "runtime_kind": "pi_v1",
+            "runtime_lifecycle_state": "open",
+            "session_type": None,
+            "status": "active",
+            "message_count": 0,
+            "model_name": "safe-model",
+        }
+        with patch(
+            "app.api.v1.chat.get_settings",
+            return_value=SimpleNamespace(kb_fast_answer_enabled=True),
+        ), patch("app.api.v1.chat.get_conn", get_conn), patch(
+            "app.api.v1.chat._require_session_owner",
+            return_value=session,
+        ), patch(
+            "app.api.v1.chat.append_message",
+            return_value={"message_id": "user-message-1"},
+        ), patch.object(
+            service,
+            "stream_fast_answer",
+            side_effect=direct_stream,
+        ), patch(
+            "app.api.v1.chat.asyncio.get_running_loop",
+            return_value=SimpleNamespace(run_in_executor=executor),
+        ):
+            response = await api_fast_answer(
+                "session-1",
+                FastAnswerRequest(question="问题", session_id="session-1"),
+                CurrentUser("user-1", "member", "User", "debug"),
+            )
+            _ = "".join([chunk async for chunk in response.body_iterator])
+
+        executor.assert_not_called()
 
 
 if __name__ == "__main__":

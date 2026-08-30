@@ -14,6 +14,10 @@ import {
   shouldIgnoreCapabilitySelectionStop,
 } from "./capabilitySelection";
 import {
+  initialKbAnswerMode,
+  isKbFastAnswerEnabled,
+  kbAnswerModeOptions,
+  kbAnswerModeUsesDirectEndpoint,
   documentAnswerModeForCurrentRequest,
   fastAnswerRecentContext,
   requestedSkillIdForCurrentRequest,
@@ -130,6 +134,26 @@ async function flushPromises() {
 }
 
 async function main() {
+  assert.equal(isKbFastAnswerEnabled(undefined), false);
+  assert.equal(isKbFastAnswerEnabled("false"), false);
+  assert.equal(isKbFastAnswerEnabled("yes"), false);
+  assert.equal(isKbFastAnswerEnabled(" TRUE "), true);
+  assert.equal(initialKbAnswerMode(false), "deep_agent");
+  assert.equal(initialKbAnswerMode(true), "fast_answer");
+  assert.deepEqual(kbAnswerModeOptions(false), [
+    ["deep_agent", "深度 Agent"],
+    ["evidence_first", "只看原文"],
+  ]);
+  assert.deepEqual(kbAnswerModeOptions(true), [
+    ["fast_answer", "快速问答"],
+    ["deep_agent", "深度 Agent"],
+    ["evidence_first", "只看原文"],
+  ]);
+  assert.equal(kbAnswerModeUsesDirectEndpoint("fast_answer", false), false);
+  assert.equal(kbAnswerModeUsesDirectEndpoint("fast_answer", true), true);
+  assert.equal(kbAnswerModeUsesDirectEndpoint("evidence_first", false), true);
+  assert.equal(kbAnswerModeUsesDirectEndpoint("deep_agent", true), false);
+
   const recent = fastAnswerRecentContext([
     { id: "u0", role: "user", content: "older" },
     { id: "a0", role: "assistant", content: "older answer", parts: [{ type: "tool-invocation", toolInvocation: { result: "PRIVATE_TOOL_RESULT" } }] },

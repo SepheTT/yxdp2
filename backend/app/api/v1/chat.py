@@ -2875,6 +2875,9 @@ async def api_fast_answer(
     Answer cannot silently enter Default Agent, and a failure here never falls
     through to that controller.
     """
+    if req.answer_mode == "fast_answer" and not get_settings().kb_fast_answer_enabled:
+        raise HTTPException(status_code=404, detail="kb_fast_answer_disabled")
+
     from app.services.kb_fast_answer_service import (
         FastAnswerError,
         find_persisted_fast_answer,
@@ -2921,12 +2924,16 @@ async def api_fast_answer(
         if session.get("status") != "active":
             update_session(conn, session_id, status="active")
 
-    if session.get("message_count", 0) == 0:
-        from app.services.chat_service import auto_generate_title
+    if (
+        req.answer_mode == "fast_answer"
+        and session.get("message_count", 0) == 0
+        and str(session.get("title") or "").strip() in {"", "新对话"}
+    ):
+        from app.services.chat_service import update_fast_chat_title_if_default
 
         asyncio.get_running_loop().run_in_executor(
             None,
-            auto_generate_title,
+            update_fast_chat_title_if_default,
             session_id,
             question,
         )

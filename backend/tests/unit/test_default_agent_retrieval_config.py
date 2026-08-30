@@ -8,7 +8,11 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from app.core.config import _bounded_float_env, _validated_enum_env
+from app.core.config import (
+    _bounded_float_env,
+    _parse_strict_bool_env,
+    _validated_enum_env,
+)
 
 
 class DefaultAgentRetrievalConfigTests(unittest.TestCase):
@@ -61,6 +65,29 @@ class DefaultAgentRetrievalConfigTests(unittest.TestCase):
                 ),
                 "auto",
             )
+
+    def test_fast_answer_feature_flag_is_strict_and_defaults_off(self) -> None:
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertFalse(_parse_strict_bool_env("KB_FAST_ANSWER_ENABLED"))
+        for raw, expected in (("true", True), (" TRUE ", True), ("false", False)):
+            with self.subTest(raw=raw), patch.dict(
+                os.environ,
+                {"KB_FAST_ANSWER_ENABLED": raw},
+            ):
+                self.assertIs(
+                    _parse_strict_bool_env("KB_FAST_ANSWER_ENABLED"),
+                    expected,
+                )
+        for invalid in ("1", "yes", "on", "invalid"):
+            with self.subTest(invalid=invalid), patch.dict(
+                os.environ,
+                {"KB_FAST_ANSWER_ENABLED": invalid},
+            ):
+                with self.assertRaisesRegex(
+                    ValueError,
+                    "KB_FAST_ANSWER_ENABLED must be 'true' or 'false'",
+                ):
+                    _parse_strict_bool_env("KB_FAST_ANSWER_ENABLED")
 
 
 if __name__ == "__main__":
