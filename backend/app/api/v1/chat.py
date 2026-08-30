@@ -65,6 +65,7 @@ from app.schemas.chat import (
     ChatSessionResponse,
     CreateSessionRequest,
     DocumentFeedbackStateRequest,
+    FastAnswerRequest,
     ResolvePinnedSessionRequest,
     SendMessageRequest,
     UpdateDefaultSkillRequest,
@@ -2860,6 +2861,89 @@ def _validate_document_answer_mode(ingress_owner: str, mode: str) -> None:
             status_code=422,
             detail="document_model_general_requires_document_session",
         )
+
+
+@router.post("/sessions/{session_id}/fast-answer")
+async def api_fast_answer(
+    session_id: str,
+    req: FastAnswerRequest,
+    current_user: CurrentUser = Depends(get_current_user),
+):
+    """Run the explicit one-retrieval, one-model KB path.
+
+    The endpoint is intentionally separate from ``/messages``: selecting Fast
+    Answer cannot silently enter Default Agent, and a failure here never falls
+    through to that controller.
+    """
+    from app.services.kb_fast_answer_service import (
+        FastAnswerError,
+        find_persisted_fast_answer,
+        replay_fast_answer,
+        stream_fast_answer,
+        validate_fast_answer_input,
+    )
+
+    if req.session_id != session_id:
+        raise HTTPException(status_code=409, detail="kb_fast_session_identity_mismatch")
+    try:
+        question, recent_context = validate_fast_answer_input(
+            req.question,
+            req.recent_context,
+        )
+    except FastAnswerError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    with get_conn() as conn:
+        session = _require_session_owner(conn, session_id, current_user.user_id)
+        if _classify_chat_message_ingress(session) != "pi_ordinary":
+            raise HTTPException(status_code=409, detail="kb_fast_answer_requires_ordinary_chat")
+        try:
+            user_message = append_message(
+                conn,
+                session_id,
+                "user",
+                question,
+                client_message_id=req.client_message_id,
+            )
+        except ValueError as exc:
+            if str(exc) == "client_message_id_conflict":
+                raise HTTPException(status_code=409, detail=str(exc)) from exc
+            raise
+        if user_message.get("_deduplicated"):
+            replay = find_persisted_fast_answer(
+                conn,
+                session_id=session_id,
+                source_user_message_id=str(user_message.get("message_id") or ""),
+            )
+            if replay is None:
+                raise HTTPException(status_code=409, detail="kb_fast_answer_in_progress")
+            return StreamingResponse(replay_fast_answer(replay), headers=data_stream_headers())
+        if session.get("status") != "active":
+            update_session(conn, session_id, status="active")
+
+    if session.get("message_count", 0) == 0:
+        from app.services.chat_service import auto_generate_title
+
+        asyncio.get_running_loop().run_in_executor(
+            None,
+            auto_generate_title,
+            session_id,
+            question,
+        )
+    return StreamingResponse(
+        stream_fast_answer(
+            session_id=session_id,
+            source_user_message_id=str(user_message.get("message_id") or ""),
+            question=question,
+            recent_context=recent_context,
+            selected_document_ids=req.selected_document_ids,
+            selected_collection_ids=req.selected_collection_ids,
+            actor_user_id=current_user.user_id,
+            answer_mode=req.answer_mode,
+            model_name=str(session.get("model_name") or "") or None,
+        ),
+        headers=data_stream_headers(),
+    )
 
 
 @router.post("/sessions/{session_id}/messages")

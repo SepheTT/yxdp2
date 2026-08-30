@@ -49,6 +49,35 @@ class SendMessageRequest(BaseModel):
     pinned_inputs: Optional[Dict[str, str]] = None
 
 
+class FastAnswerRecentContextItem(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    role: Literal["user", "assistant"]
+    content: str = Field(..., min_length=1, max_length=4000)
+
+
+class FastAnswerRequest(BaseModel):
+    """Small, explicit request contract for direct KB answering.
+
+    It intentionally has no Agent messages, tool results, receipts, or model
+    planning fields. The path session id is authoritative; ``session_id`` must
+    repeat it exactly so accidental cross-session submissions fail closed.
+    """
+
+    model_config = {"extra": "forbid"}
+
+    question: str = Field(..., min_length=1, max_length=131072)
+    selected_document_ids: List[str] = Field(default_factory=list, max_length=100)
+    selected_collection_ids: List[str] = Field(default_factory=list, max_length=100)
+    session_id: str = Field(..., min_length=1, max_length=120)
+    recent_context: List[FastAnswerRecentContextItem] = Field(
+        default_factory=list,
+        max_length=4,
+    )
+    answer_mode: Literal["fast_answer", "evidence_first"] = "fast_answer"
+    client_message_id: Optional[str] = Field(None, max_length=200)
+
+
 class DocumentFeedbackStateRequest(BaseModel):
     reaction: Literal["up", "down", "none"]
     case_type: Optional[

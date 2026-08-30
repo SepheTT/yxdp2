@@ -125,6 +125,7 @@ class Settings:
     embedding_timeout_seconds: int
     default_agent_kb_query_embedding_timeout_seconds: float
     default_agent_kb_retrieval_deadline_seconds: float
+    kb_fast_rerank_mode: str
     document_rag_related_evidence_preview_enabled: bool
     document_rag_related_evidence_preview_max_items: int
     document_rag_related_evidence_preview_max_chars: int
@@ -640,6 +641,11 @@ def _get_settings_cached() -> Settings:
             "DEFAULT_AGENT_KB_RETRIEVAL_DEADLINE_SECONDS",
             8.0,
             minimum=0.1,
+        ),
+        kb_fast_rerank_mode=_validated_enum_env(
+            "KB_FAST_RERANK_MODE",
+            "auto",
+            frozenset({"off", "on", "auto"}),
         ),
         document_rag_related_evidence_preview_enabled=_parse_bool_env(
             "DOCUMENT_RAG_RELATED_EVIDENCE_PREVIEW_ENABLED",

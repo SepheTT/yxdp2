@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from app.core.config import _bounded_float_env
+from app.core.config import _bounded_float_env, _validated_enum_env
 
 
 class DefaultAgentRetrievalConfigTests(unittest.TestCase):
@@ -36,6 +36,30 @@ class DefaultAgentRetrievalConfigTests(unittest.TestCase):
                     minimum=0.1,
                 ),
                 0.1,
+            )
+
+    def test_fast_answer_rerank_mode_is_bounded_to_three_values(self) -> None:
+        for value in ("off", "on", "auto"):
+            with self.subTest(value=value), patch.dict(
+                os.environ,
+                {"TEST_KB_FAST_RERANK_MODE": value},
+            ):
+                self.assertEqual(
+                    _validated_enum_env(
+                        "TEST_KB_FAST_RERANK_MODE",
+                        "auto",
+                        {"off", "on", "auto"},
+                    ),
+                    value,
+                )
+        with patch.dict(os.environ, {"TEST_KB_FAST_RERANK_MODE": "complex"}):
+            self.assertEqual(
+                _validated_enum_env(
+                    "TEST_KB_FAST_RERANK_MODE",
+                    "auto",
+                    {"off", "on", "auto"},
+                ),
+                "auto",
             )
 
 
