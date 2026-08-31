@@ -1116,6 +1116,60 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
         self.assertNotIn("历史医学结论", finalization["final_text"])
         self.assertNotIn("旧轮指南", finalization["final_text"])
 
+    def test_empty_search_receipt_cannot_release_stale_citation_body(self) -> None:
+        self._start_host()
+        self._insert_model_audit()
+        self._insert_tool_receipt(
+            invocation_id="00000000-0000-0000-0000-000000000105",
+            receipt_id="empty-search-tool-receipt",
+            tool_name="search_skill_kb",
+            result={
+                "ok": True,
+                "results": [],
+                "_host_finalizer": {
+                    "source_receipts": [],
+                    "kb_search_audit": [
+                        {"status": "empty", "results": []}
+                    ],
+                },
+            },
+        )
+        candidate = "历史医学结论仍然存在。\n依据：《旧轮指南.pdf》第 8 页。"
+        request = {
+            "schema_version": "agent-runtime.v1",
+            "request_id": "finalize-empty-search",
+            "request_hash": "",
+            "attempt_id": "attempt-1",
+            "candidate_text": candidate,
+            "candidate_text_hash": hashlib.sha256(candidate.encode("utf-8")).hexdigest(),
+            "tool_receipt_refs": ["empty-search-tool-receipt"],
+            "model_receipt_refs": ["audit-1"],
+        }
+        request["request_hash"] = canonical_domain_hash(
+            "assistant_finalization_request_hash", request,
+        )
+
+        finalization = finalize_default_agent_assistant(
+            self.conn,
+            run_id="runtime-run-1",
+            body=request,
+            now=self.now,
+            allow_default_agent=True,
+        )
+
+        self.assertEqual(finalization["final_text"], KB_CURRENT_RUN_EVIDENCE_REQUIRED_TEXT)
+        self.assertEqual(
+            finalization["artifact_projection_json"]["kb_finalization"]["failure_code"],
+            KB_CURRENT_RUN_EVIDENCE_REQUIRED_CODE,
+        )
+        self.assertIn(
+            finalization["artifact_projection_json"].get("knowledge_grounding"),
+            (None, {"status": "not_used", "scope": "system_kb", "sources": []}),
+        )
+        self.assertNotIn("历史医学结论", finalization["final_text"])
+        self.assertNotIn("旧轮指南", finalization["final_text"])
+        self.assertNotIn("依据：", finalization["final_text"])
+
     def test_successful_search_requires_and_accepts_restorable_current_run_source(self) -> None:
         self._start_host()
         self._insert_model_audit()
