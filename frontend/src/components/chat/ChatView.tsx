@@ -275,6 +275,13 @@ export function kbFastBetaSourceEntryMode(): KbAnswerMode {
   return "evidence_first";
 }
 
+export function showKbSourceEntryBesideMode(
+  fastEnabled: boolean,
+  mode: KbAnswerMode,
+): boolean {
+  return !fastEnabled || mode !== "fast_answer";
+}
+
 export function isKbFastAnswerEnabled(
   raw = process.env.NEXT_PUBLIC_KB_FAST_ANSWER_ENABLED,
 ): boolean {
@@ -1498,6 +1505,18 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
                       </DropdownMenuItem>
                     </DropdownMenuContent>
                   </DropdownMenu>
+                ) : null}
+                {showKbSourceEntryBesideMode(kbFastAnswerEnabled, kbAnswerMode) ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={kbAnswerMode === "evidence_first" ? "secondary" : "link"}
+                    className="h-7 rounded-full px-3 text-xs"
+                    disabled={status === "submitted" || status === "streaming"}
+                    onClick={() => setKbAnswerMode(kbFastBetaSourceEntryMode())}
+                  >
+                    {KB_FAST_BETA_SOURCE_ENTRY_LABEL}
+                  </Button>
                 ) : null}
                 {kbFastAnswerEnabled && kbAnswerMode === "fast_answer" ? (
                   <>

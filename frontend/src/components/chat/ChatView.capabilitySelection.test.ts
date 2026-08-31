@@ -22,6 +22,7 @@ import {
   kbAnswerModeOptions,
   kbAnswerModeUsesDirectEndpoint,
   latestKbAnswerProgress,
+  showKbSourceEntryBesideMode,
   documentAnswerModeForCurrentRequest,
   fastAnswerRecentContext,
   requestedSkillIdForCurrentRequest,
@@ -161,6 +162,10 @@ async function main() {
   assert.equal(kbAnswerModeUsesDirectEndpoint("fast_answer", true), true);
   assert.equal(kbAnswerModeUsesDirectEndpoint("evidence_first", false), true);
   assert.equal(kbAnswerModeUsesDirectEndpoint("deep_agent", true), false);
+  assert.equal(showKbSourceEntryBesideMode(false, "deep_agent"), true);
+  assert.equal(showKbSourceEntryBesideMode(true, "deep_agent"), true);
+  assert.equal(showKbSourceEntryBesideMode(true, "evidence_first"), true);
+  assert.equal(showKbSourceEntryBesideMode(true, "fast_answer"), false);
   assert.deepEqual(latestKbAnswerProgress([
     [{ type: "kb_answer_progress", stage: "retrieving", message: "正在检索并核验资料" }],
     [{ type: "kb_answer_progress", stage: "validating", message: "正在核验引用和来源" }],
