@@ -2320,6 +2320,12 @@ def search(
                             conn=guarded_conn,
                             resolved_scope=scope.document_version_scope,
                             deadline_monotonic=effective_deadline,
+                            prioritize_query_terms=bool(
+                                prioritize_query_terms
+                                or defer_provider_selection
+                            ),
+                            query_facet_ranking=defer_provider_selection,
+                            query_facet_doc_ids=named_source_doc_ids,
                         )
                         if bool(linearrag_meta.get("deadline_exceeded")):
                             provider_meta = {"provider": "linearrag", **linearrag_meta}

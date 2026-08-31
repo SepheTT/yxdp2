@@ -871,6 +871,9 @@ def search_kb_linearrag_with_meta(
     conn: Any = None,
     resolved_scope: Any = None,
     deadline_monotonic: float | None = None,
+    prioritize_query_terms: bool = False,
+    query_facet_ranking: bool = False,
+    query_facet_doc_ids: list[str] | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """LinearRAG KB retrieval with metadata.
 
@@ -904,6 +907,9 @@ def search_kb_linearrag_with_meta(
                 conn=owned,
                 resolved_scope=resolved_scope,
                 deadline_monotonic=deadline_monotonic,
+                prioritize_query_terms=prioritize_query_terms,
+                query_facet_ranking=query_facet_ranking,
+                query_facet_doc_ids=query_facet_doc_ids,
             )
 
     from app.retrieval.linearrag.entity_activation import activate_entities
@@ -962,6 +968,9 @@ def search_kb_linearrag_with_meta(
                 conn=conn,
                 deadline_monotonic=deadline_monotonic,
                 semantic_enabled=semantic_enabled,
+                prioritize_query_terms=prioritize_query_terms,
+                query_facet_ranking=query_facet_ranking,
+                query_facet_doc_ids=query_facet_doc_ids,
             )
         if exact_pairs:
             return search_kb_hybrid(
@@ -972,6 +981,9 @@ def search_kb_linearrag_with_meta(
                 conn=conn,
                 deadline_monotonic=deadline_monotonic,
                 semantic_enabled=semantic_enabled,
+                prioritize_query_terms=prioritize_query_terms,
+                query_facet_ranking=query_facet_ranking,
+                query_facet_doc_ids=query_facet_doc_ids,
             )
         # Legacy direct callers remain compatible. v3 gateway scopes never use
         # this branch because projection-less/null-run evidence fails closed.
@@ -982,6 +994,9 @@ def search_kb_linearrag_with_meta(
             conn=conn,
             deadline_monotonic=deadline_monotonic,
             semantic_enabled=semantic_enabled,
+            prioritize_query_terms=prioritize_query_terms,
+            query_facet_ranking=query_facet_ranking,
+            query_facet_doc_ids=query_facet_doc_ids,
         )
 
     # Always establish a cheap, scope-pinned lexical safety net before graph
