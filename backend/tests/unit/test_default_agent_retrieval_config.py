@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from app.core.config import (
     _bounded_float_env,
     _parse_strict_bool_env,
+    _strict_bounded_int_env,
     _validated_enum_env,
 )
 
@@ -88,6 +89,44 @@ class DefaultAgentRetrievalConfigTests(unittest.TestCase):
                     "KB_FAST_ANSWER_ENABLED must be 'true' or 'false'",
                 ):
                     _parse_strict_bool_env("KB_FAST_ANSWER_ENABLED")
+
+    def test_fast_answer_max_output_tokens_is_strictly_bounded(self) -> None:
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(
+                _strict_bounded_int_env(
+                    "KB_FAST_MAX_OUTPUT_TOKENS",
+                    2048,
+                    minimum=512,
+                    maximum=4096,
+                ),
+                2048,
+            )
+        for value in (512, 4096):
+            with self.subTest(value=value), patch.dict(
+                os.environ,
+                {"KB_FAST_MAX_OUTPUT_TOKENS": str(value)},
+            ):
+                self.assertEqual(
+                    _strict_bounded_int_env(
+                        "KB_FAST_MAX_OUTPUT_TOKENS",
+                        2048,
+                        minimum=512,
+                        maximum=4096,
+                    ),
+                    value,
+                )
+        for invalid in ("511", "4097", "invalid", "1.5"):
+            with self.subTest(invalid=invalid), patch.dict(
+                os.environ,
+                {"KB_FAST_MAX_OUTPUT_TOKENS": invalid},
+            ):
+                with self.assertRaisesRegex(ValueError, "between 512 and 4096"):
+                    _strict_bounded_int_env(
+                        "KB_FAST_MAX_OUTPUT_TOKENS",
+                        2048,
+                        minimum=512,
+                        maximum=4096,
+                    )
 
 
 if __name__ == "__main__":

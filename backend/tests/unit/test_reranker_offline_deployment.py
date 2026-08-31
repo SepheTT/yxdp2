@@ -305,6 +305,24 @@ class RerankerStatusTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "prepare_for_model"):
                 self._mod.assert_reranker_ready(load_model=True)
 
+    def test_fast_answer_warmup_uses_one_realistic_eighteen_pair_batch(self) -> None:
+        class FakeReranker:
+            def compute_score(self, pairs, *, normalize):
+                self.pairs = pairs
+                self.normalize = normalize
+                return [0.5] * len(pairs)
+
+        fake = FakeReranker()
+        with patch("app.retrieval.reranker._get_reranker", return_value=fake):
+            result = self._mod.warm_fast_answer_reranker_batch()
+
+        self.assertEqual(result["batch_probe_pair_count"], 18)
+        self.assertEqual(len(fake.pairs), 18)
+        self.assertTrue(fake.normalize)
+        lengths = [len(pair[1]) for pair in fake.pairs]
+        self.assertGreater(max(lengths), 500)
+        self.assertLess(min(lengths), 100)
+
 
 if __name__ == "__main__":
     unittest.main()

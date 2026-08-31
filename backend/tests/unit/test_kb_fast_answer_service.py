@@ -534,13 +534,14 @@ class FastAnswerStreamingTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(resolve.call_count, 1)
         self.assertEqual(stream.call_count, 1)
         self.assertIn('"finishReason": "stop"', output)
-        self.assertEqual(persisted["status"], "citation_invalid_evidence_first")
-        self.assertNotIn("回答", persisted["final_text"])
+        self.assertEqual(persisted["status"], "citation_invalid")
         self.assertNotIn("伪造", persisted["final_text"])
         self.assertNotIn("[9]", persisted["final_text"])
         self.assertNotIn(json.dumps("伪造", ensure_ascii=True)[1:-1], output)
-        self.assertEqual(persisted["grounding"]["status"], "used")
-        self.assertEqual(len(persisted["grounding"]["sources"]), 1)
+        self.assertEqual(persisted["grounding"]["status"], "not_used")
+        self.assertEqual(persisted["grounding"]["sources"], [])
+        self.assertEqual(persisted["fallback_reason"], "citation_invalid")
+        self.assertNotIn("可核验原文 1", persisted["final_text"])
         self.assertEqual(prepared.telemetry["model_invocation_count"], 1)
         self.assertEqual(prepared.telemetry["agent_runtime_invocation_count"], 0)
         self.assertEqual(prepared.telemetry["input_tokens"], 100)
@@ -623,7 +624,7 @@ class FastAnswerStreamingTests(unittest.IsolatedAsyncioTestCase):
                 )
             ])
 
-        self.assertEqual(persisted["status"], "citation_missing_evidence_first")
+        self.assertEqual(persisted["status"], "citation_missing")
         self.assertNotIn("没有引用的事实回答", persisted["final_text"])
         self.assertNotIn(
             json.dumps("没有引用的事实回答", ensure_ascii=True)[1:-1],
@@ -704,7 +705,7 @@ class FastAnswerStreamingTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(persisted["status"], expected_status)
             self.assertIn('"finishReason": "stop"', output)
 
-    async def test_model_error_falls_back_to_evidence_first_without_agent_retry(self) -> None:
+    async def test_model_error_returns_short_safe_fallback_without_agent_retry(self) -> None:
         from app.services import kb_fast_answer_service as service
 
         prepared = self._prepared()
@@ -738,12 +739,100 @@ class FastAnswerStreamingTests(unittest.IsolatedAsyncioTestCase):
 
         resolve.assert_called_once()
         stream.assert_called_once()
-        self.assertEqual(persisted["status"], "model_error_evidence_first")
-        self.assertIn("可核验原文节选", persisted["final_text"])
-        self.assertEqual(persisted["grounding"]["status"], "used")
+        self.assertEqual(persisted["status"], "model_error")
+        self.assertEqual(persisted["final_text"], service.FAST_ANSWER_SAFE_FALLBACK_TEXT)
+        self.assertNotIn("可核验原文 1", persisted["final_text"])
+        self.assertEqual(persisted["grounding"]["status"], "not_used")
+        self.assertEqual(persisted["grounding"]["sources"], [])
+        self.assertEqual(persisted["fallback_reason"], "model_error")
         self.assertEqual(prepared.telemetry["model_invocation_count"], 1)
         self.assertEqual(prepared.telemetry["agent_runtime_invocation_count"], 0)
         self.assertIn('"finishReason": "stop"', output)
+
+    async def test_terminal_states_are_atomic_and_progress_is_transient(self) -> None:
+        from app.llm.chat_stream import StreamEvent
+        from app.services import kb_fast_answer_service as service
+
+        cases = (
+            ("length", "截断回答 [1]。", {"completion_tokens": 2048}, "generation_incomplete"),
+            ("error", "局部回答 [1]。", {"completion_tokens": 20}, "model_error"),
+            ("stop", "", {"completion_tokens": 20}, "model_visible_output_empty"),
+        )
+        for stop_reason, body, usage, expected in cases:
+            with self.subTest(stop_reason=stop_reason, expected=expected):
+                prepared = self._prepared()
+                persisted = {}
+
+                async def model_stream(*_args, **_kwargs):
+                    if body:
+                        yield StreamEvent("text", body)
+                    yield StreamEvent(
+                        "terminal_receipt",
+                        {
+                            "stop_reason": stop_reason,
+                            "error_code": "provider_error" if stop_reason == "error" else None,
+                            "usage": usage,
+                        },
+                    )
+
+                def persist(**kwargs):
+                    persisted.update(kwargs)
+                    return {"message_id": "assistant-1"}
+
+                settings = SimpleNamespace(
+                    kb_fast_max_output_tokens=2048,
+                    llm_enable_thinking=False,
+                )
+                target = SimpleNamespace(
+                    model_name="deepseek-v4-flash",
+                    settings=settings,
+                )
+                with patch.object(service, "prepare_fast_answer", return_value=prepared), \
+                     patch.object(service, "resolve_chat_completion_target", return_value=target), \
+                     patch.object(service, "stream_chat_completion_to_target", side_effect=model_stream) as stream, \
+                     patch.object(service, "get_settings", return_value=settings), \
+                     patch.object(service, "_persisted_fast_answer", side_effect=persist):
+                    output = "".join([
+                        chunk async for chunk in service.stream_fast_answer(
+                            session_id="session-1",
+                            source_user_message_id="user-message-1",
+                            question="问题",
+                            recent_context=[],
+                            selected_document_ids=[],
+                            selected_collection_ids=[],
+                            actor_user_id="user-1",
+                            answer_mode="fast_answer",
+                            model_name=None,
+                        )
+                    ])
+
+                self.assertEqual(stream.call_args.kwargs["max_tokens"], 2048)
+                self.assertEqual(persisted["status"], expected)
+                self.assertEqual(persisted["fallback_reason"], expected)
+                self.assertEqual(persisted["final_text"], service.FAST_ANSWER_SAFE_FALLBACK_TEXT)
+                self.assertEqual(persisted["grounding"]["status"], "not_used")
+                self.assertEqual(persisted["grounding"]["sources"], [])
+                if body:
+                    self.assertNotIn(body, persisted["final_text"])
+                self.assertLess(output.index('"stage": "retrieving"'), output.index('"stage": "generating"'))
+                self.assertLess(output.index('"stage": "generating"'), output.index('"stage": "validating"'))
+                self.assertLess(output.index('"stage": "validating"'), output.index('"stage": "fallback"'))
+                self.assertNotIn("kb_answer_progress", str(persisted.get("prepared", {}).telemetry if isinstance(persisted.get("prepared"), dict) else persisted["prepared"].telemetry))
+                self.assertEqual(prepared.telemetry["model_stop_reason"], stop_reason)
+                self.assertEqual(prepared.telemetry["provider_completion_tokens"], usage["completion_tokens"])
+                self.assertEqual(
+                    prepared.telemetry["model_output_truncated"],
+                    stop_reason == "length",
+                )
+                self.assertEqual(
+                    prepared.telemetry["model_output_empty"],
+                    not body,
+                )
+                self.assertEqual(
+                    prepared.telemetry["effective_thinking_mode"],
+                    "provider_default",
+                )
+                self.assertFalse(prepared.telemetry["thinking_transport_injected"])
 
     async def test_real_conflict_fails_closed_only_when_adopted(self) -> None:
         from app.llm.chat_stream import StreamEvent
