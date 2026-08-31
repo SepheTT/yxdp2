@@ -14,8 +14,11 @@ import {
   shouldIgnoreCapabilitySelectionStop,
 } from "./capabilitySelection";
 import {
+  KB_FAST_BETA_SCOPE_NOTICE,
+  KB_FAST_BETA_SOURCE_ENTRY_LABEL,
   initialKbAnswerMode,
   isKbFastAnswerEnabled,
+  kbFastBetaSourceEntryMode,
   kbAnswerModeOptions,
   kbAnswerModeUsesDirectEndpoint,
   documentAnswerModeForCurrentRequest,
@@ -145,10 +148,17 @@ async function main() {
     ["evidence_first", "只看原文"],
   ]);
   assert.deepEqual(kbAnswerModeOptions(true), [
-    ["fast_answer", "快速问答"],
+    ["fast_answer", "快速问答 Beta"],
     ["deep_agent", "深度 Agent"],
     ["evidence_first", "只看原文"],
   ]);
+  assert.equal(
+    KB_FAST_BETA_SCOPE_NOTICE,
+    "适合正文类知识查询；复杂表格、完整目录、孤立脚注和多阶段研究可能只能提供部分结果。",
+  );
+  assert.equal(KB_FAST_BETA_SOURCE_ENTRY_LABEL, "查看相关原文");
+  assert.equal(kbFastBetaSourceEntryMode(), "evidence_first");
+  assert.equal(kbAnswerModeUsesDirectEndpoint(kbFastBetaSourceEntryMode(), true), true);
   assert.equal(kbAnswerModeUsesDirectEndpoint("fast_answer", false), false);
   assert.equal(kbAnswerModeUsesDirectEndpoint("fast_answer", true), true);
   assert.equal(kbAnswerModeUsesDirectEndpoint("evidence_first", false), true);

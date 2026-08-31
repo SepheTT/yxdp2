@@ -266,6 +266,15 @@ export function documentAnswerModeForCurrentRequest(requestBody: unknown): "mode
 
 export type KbAnswerMode = "fast_answer" | "deep_agent" | "evidence_first";
 
+export const KB_FAST_BETA_SCOPE_NOTICE =
+  "适合正文类知识查询；复杂表格、完整目录、孤立脚注和多阶段研究可能只能提供部分结果。";
+
+export const KB_FAST_BETA_SOURCE_ENTRY_LABEL = "查看相关原文";
+
+export function kbFastBetaSourceEntryMode(): KbAnswerMode {
+  return "evidence_first";
+}
+
 export function isKbFastAnswerEnabled(
   raw = process.env.NEXT_PUBLIC_KB_FAST_ANSWER_ENABLED,
 ): boolean {
@@ -288,7 +297,7 @@ export function kbAnswerModeOptions(
 ): ReadonlyArray<readonly [KbAnswerMode, string]> {
   return fastEnabled
     ? [
-      ["fast_answer", "快速问答"],
+      ["fast_answer", "快速问答 Beta"],
       ["deep_agent", "深度 Agent"],
       ["evidence_first", "只看原文"],
     ]
@@ -1445,9 +1454,27 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
                   </Button>
                 ))}
                 {kbFastAnswerEnabled && kbAnswerMode === "fast_answer" ? (
-                  <Badge variant="outline" className="ml-1 text-[10px]">
-                    EXPERIMENTAL · NOT PRODUCTION QUALIFIED
-                  </Badge>
+                  <>
+                    <Badge variant="outline" className="ml-1 text-[10px]">
+                      EXPERIMENTAL · NOT PRODUCTION QUALIFIED
+                    </Badge>
+                    <div
+                      className="flex basis-full flex-wrap items-center gap-x-2 gap-y-1 text-xs leading-5 text-muted-foreground"
+                      data-testid="kb-fast-beta-scope"
+                    >
+                      <span>{KB_FAST_BETA_SCOPE_NOTICE}</span>
+                      <Button
+                        type="button"
+                        variant="link"
+                        size="sm"
+                        className="h-auto p-0 text-xs"
+                        disabled={status === "submitted" || status === "streaming"}
+                        onClick={() => setKbAnswerMode(kbFastBetaSourceEntryMode())}
+                      >
+                        {KB_FAST_BETA_SOURCE_ENTRY_LABEL}
+                      </Button>
+                    </div>
+                  </>
                 ) : null}
               </div>
             ) : null}
