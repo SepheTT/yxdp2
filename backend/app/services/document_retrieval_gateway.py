@@ -2190,6 +2190,7 @@ def search(
     query_embedding_status: str | None = None,
     query_embedding_trace: dict[str, Any] | None = None,
     semantic_enabled: bool = True,
+    prioritize_query_terms: bool = False,
 ) -> RetrievedContextBundle:
     """Retrieve evidence children and optional parent context under one scope."""
     started = time.monotonic()
@@ -2337,6 +2338,10 @@ def search(
                                 candidate_postprocessor=prioritize_candidates,
                                 defer_candidate_selection=defer_provider_selection,
                                 deferred_candidate_limit=provider_limit,
+                                prioritize_query_terms=bool(
+                                    prioritize_query_terms
+                                    or defer_provider_selection
+                                ),
                                 query_facet_ranking=defer_provider_selection,
                                 query_facet_doc_ids=named_source_doc_ids,
                                 **hybrid_embedding_kwargs,
@@ -2368,6 +2373,10 @@ def search(
                         candidate_postprocessor=prioritize_candidates,
                         defer_candidate_selection=defer_provider_selection,
                         deferred_candidate_limit=provider_limit,
+                        prioritize_query_terms=bool(
+                            prioritize_query_terms
+                            or defer_provider_selection
+                        ),
                         query_facet_ranking=defer_provider_selection,
                         query_facet_doc_ids=named_source_doc_ids,
                         **hybrid_embedding_kwargs,

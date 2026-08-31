@@ -1141,12 +1141,56 @@ class GatewayScopeTests(unittest.TestCase):
         self.assertEqual(hybrid.call_args.kwargs["top_k"], 18)
         self.assertTrue(hybrid.call_args.kwargs["defer_candidate_selection"])
         self.assertTrue(hybrid.call_args.kwargs["query_facet_ranking"])
+        self.assertTrue(hybrid.call_args.kwargs["prioritize_query_terms"])
         self.assertEqual(len(bundle.candidates), 18)
         self.assertIn("rsi-rfs-target", bundle.receipt["candidate_ids"])
         self.assertEqual(bundle.trace["provider_recall_budget"], 90)
         self.assertEqual(bundle.trace["provider_candidate_count"], 31)
         self.assertEqual(bundle.trace["retrieval_contract_version"], "document_retrieval_gateway/v3")
         self.assertEqual(bundle.receipt["contract_version"], "document_retrieval_receipt/v1")
+
+    @patch(
+        "app.services.document_retrieval_gateway.resolve_document_version_scope"
+    )
+    @patch(
+        "app.services.document_retrieval_gateway.resolve_readable_doc_ids",
+        return_value=["readable"],
+    )
+    @patch(
+        "app.services.document_retrieval_gateway.fetch_one",
+        return_value={"user_id": "user-1", "role": "member", "is_active": True},
+    )
+    def test_term_priority_is_opt_in_without_expanding_provider_budget(
+        self,
+        _fetch_one: MagicMock,
+        _readable: MagicMock,
+        resolve_version: MagicMock,
+    ) -> None:
+        resolve_version.return_value = self._canonical_version_scope()
+        with patch(
+            "app.core.config.get_settings",
+            return_value=SimpleNamespace(feature_linearrag=False),
+        ), patch(
+            "app.retrieval.pg_qdrant_stack.search_kb_hybrid",
+            return_value=[],
+        ) as hybrid:
+            bundle = search(
+                object(),
+                query="很长的问题末尾包含规格",
+                authorization_context=AuthorizationContext(
+                    kind="user_chat", actor_user_id="user-1"
+                ),
+                requested_scope=RequestedScope(requested_doc_ids=("readable",)),
+                candidate_budget=18,
+                context_token_budget=0,
+                prioritize_query_terms=True,
+            )
+
+        self.assertEqual(hybrid.call_args.kwargs["top_k"], 18)
+        self.assertTrue(hybrid.call_args.kwargs["prioritize_query_terms"])
+        self.assertFalse(hybrid.call_args.kwargs["query_facet_ranking"])
+        self.assertFalse(hybrid.call_args.kwargs["defer_candidate_selection"])
+        self.assertEqual(bundle.trace["provider_recall_budget"], 18)
 
     def test_expanded_combined_provider_pool_stays_within_ninety(self) -> None:
         from app.services import document_retrieval_gateway as gateway

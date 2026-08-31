@@ -15,6 +15,7 @@ from app.retrieval.query_priority_terms import (
     select_lexical_query_facets,
     select_lexical_query_terms,
 )
+from app.retrieval.pg_fts import lexical_terms
 from app.services.document_ingest_contract import analyze_search_text
 
 
@@ -106,6 +107,21 @@ class QueryPriorityTermsTests(TestCase):
                 self.assertTrue(set(selected).issubset(analyze_search_text(query).split()))
                 for term in required:
                     self.assertIn(term, selected)
+
+    def test_prioritized_budget_recovers_tail_literals_without_expanding_24(self) -> None:
+        query = (
+            "请根据当前可访问知识库逐项核对背景说明、适用范围、一般原则、"
+            "相关定义、常见情况和补充说明，并最终回答未标注具体规格时的规格处理。"
+        )
+
+        baseline = lexical_terms(query, limit=24)
+        prioritized = select_lexical_query_terms(query, limit=24)
+
+        self.assertEqual(len(baseline), 24)
+        self.assertEqual(len(prioritized), 24)
+        self.assertNotIn("规格", baseline)
+        self.assertIn("规格", prioritized)
+        self.assertEqual(prioritized, select_lexical_query_terms(query, limit=24))
 
     def test_query_selection_is_deduplicated_and_punctuation_safe(self) -> None:
         selected = select_lexical_query_terms(

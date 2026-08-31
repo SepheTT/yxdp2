@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timezone
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -28,9 +29,16 @@ from app.llm.data_stream_format import (
     format_text_delta,
 )
 from app.llm.registry_runtime import resolve_chat_completion_target
-from app.retrieval.query_priority_terms import augment_query_with_source_constraints
+from app.retrieval.query_priority_terms import (
+    augment_query_with_source_constraints,
+    select_lexical_anchor_facets,
+    select_lexical_dimension_facets,
+    select_lexical_entity_facets,
+    select_lexical_query_terms,
+)
 from app.retrieval.reranker import rerank
 from app.services.chat_service import append_message
+from app.services.document_ingest_contract import analyze_search_text
 from app.services.document_retrieval_gateway import (
     AuthorizationContext,
     RequestedScope,
@@ -445,6 +453,15 @@ def prepare_fast_answer(
     query_started = time.monotonic()
     fidelity = augment_query_with_source_constraints(question, question)
     effective_query = fidelity.effective_query
+    analyzed_terms = list(
+        dict.fromkeys(
+            term for term in analyze_search_text(effective_query).split() if term
+        )
+    )
+    selected_terms = select_lexical_query_terms(effective_query, limit=24)
+    anchor_facets = select_lexical_anchor_facets(effective_query)
+    entity_facets = select_lexical_entity_facets(effective_query)
+    dimension_facets = select_lexical_dimension_facets(effective_query)
     query_elapsed = round((time.monotonic() - query_started) * 1000, 1)
     selected_docs = _clean_id_list(selected_document_ids)
     selected_collections = _clean_id_list(selected_collection_ids)
@@ -464,6 +481,7 @@ def prepare_fast_answer(
         ),
         candidate_budget=RETRIEVAL_CANDIDATE_BUDGET,
         context_token_budget=0,
+        prioritize_query_terms=True,
     )
     retrieval_elapsed = round((time.monotonic() - retrieval_started) * 1000, 1)
     raw_candidates = list(bundle.candidates)
@@ -622,6 +640,16 @@ def prepare_fast_answer(
         "rerank_mode": mode,
         "accessible_active_document_count": accessible_document_count,
         "retrieval_count": len(raw_candidates),
+        "lexical_term_mode": "prioritized",
+        "analyzed_term_count": len(analyzed_terms),
+        "selected_term_count": len(selected_terms),
+        "selected_anchor_count": len(anchor_facets),
+        "selected_entity_count": len(entity_facets),
+        "selected_dimension_count": len(dimension_facets),
+        "dropped_term_count": max(0, len(analyzed_terms) - len(selected_terms)),
+        "priority_terms_hash": hashlib.sha256(
+            "\0".join(selected_terms).encode("utf-8")
+        ).hexdigest(),
         "preflight_candidate_count": len(raw_candidates),
         "source_eligibility_before_reranker": True,
         "duplicate_collapse_before_reranker": True,

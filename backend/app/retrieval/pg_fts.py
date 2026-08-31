@@ -368,6 +368,7 @@ def search_retrieval_chunks_fts(
     legacy_doc_ids: Optional[list[str]] = None,
     limit: int = 40,
     require_searchable: bool = False,
+    prioritize_query_terms: bool = False,
     query_facet_ranking: bool = False,
     query_facet_doc_ids: Optional[list[str]] = None,
     conn: Any | None = None,
@@ -402,7 +403,10 @@ def search_retrieval_chunks_fts(
     if conn is None and not ensure_pg_schema():
         return []
 
-    tsquery = _build_tsquery(query, prioritize=query_facet_ranking)
+    # Query-term budgeting and facet-based candidate scoring are separate
+    # policies.  Fast Answer opts into the existing literal-priority selector
+    # without enabling any facet bonus or changing the SQL ordering contract.
+    tsquery = _build_tsquery(query, prioritize=prioritize_query_terms)
     lowered = " ".join(str(query or "").split()).lower()
     like_query = f"%{lowered}%" if lowered else "%"
     like_patterns = (
