@@ -15,6 +15,8 @@ from psycopg.rows import dict_row
 from app.services.agent_capability_grant_service import issue_grant
 from app.services.agent_completion_service import AgentCompletionError, verify_completion
 from app.services.agent_default_finalizer_service import (
+    KB_CURRENT_RUN_EVIDENCE_REQUIRED_CODE,
+    KB_CURRENT_RUN_EVIDENCE_REQUIRED_TEXT,
     KB_EVIDENCE_BINDING_FAILED_TEXT,
     finalize_default_agent_assistant,
 )
@@ -884,8 +886,11 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
             allow_default_agent=True,
         )
         self.assertEqual(finalization["finalization_kind"], "generic_citation_audit")
-        self.assertNotIn("伪造.pdf", finalization["final_text"])
-        self.assertIn("未核验出处", finalization["final_text"])
+        self.assertEqual(finalization["final_text"], KB_CURRENT_RUN_EVIDENCE_REQUIRED_TEXT)
+        self.assertEqual(
+            finalization["artifact_projection_json"]["kb_finalization"]["failure_code"],
+            KB_CURRENT_RUN_EVIDENCE_REQUIRED_CODE,
+        )
         message = {
             "role": "assistant", "content": [{"type": "text", "text": finalization["final_text"]}],
             "api": "yxdp-python-gateway", "provider": "yxdp-python", "model": "default_agent_turn_v1",

@@ -4,6 +4,8 @@ from types import SimpleNamespace
 import unittest
 
 from app.services.agent_default_finalizer_service import (
+    KB_CURRENT_RUN_EVIDENCE_REQUIRED_CODE,
+    KB_CURRENT_RUN_EVIDENCE_REQUIRED_TEXT,
     KB_EVIDENCE_BINDING_FAILED_CODE,
     KB_EVIDENCE_BINDING_FAILED_TEXT,
     _finalize_generic_candidate,
@@ -391,6 +393,38 @@ class AgentDefaultFinalizerPhase1Tests(unittest.TestCase):
         self.assertIsNone(result.error_code)
         self.assertEqual(result.final_text, candidate)
         self.assertIsNone(result.knowledge_grounding)
+
+    def test_stale_citation_without_current_run_kb_access_is_atomically_replaced(self) -> None:
+        candidate = (
+            "历史医学结论仍然存在。"
+            f"{_citation('旧轮指南.pdf', 8)}"
+        )
+        result = _finalize_generic_candidate(
+            candidate,
+            registry=_registry(),
+            kb_events=[],
+            current_run_kb_access=False,
+        )
+
+        self.assertEqual(result.error_code, KB_CURRENT_RUN_EVIDENCE_REQUIRED_CODE)
+        self.assertEqual(result.final_text, KB_CURRENT_RUN_EVIDENCE_REQUIRED_TEXT)
+        self.assertIsNone(result.knowledge_grounding)
+        self.assertNotIn("历史医学结论", result.final_text)
+        self.assertNotIn("旧轮指南", result.final_text)
+
+    def test_current_run_kb_access_preserves_existing_audit_behavior(self) -> None:
+        candidate = f"保留正文。{_citation('未返回标题.pdf', 7)}"
+        existing_audit_text = audit_kb_citations(candidate, []).new_text
+        result = _finalize_generic_candidate(
+            candidate,
+            registry=_registry(),
+            kb_events=[],
+            current_run_kb_access=True,
+        )
+
+        self.assertIsNone(result.error_code)
+        self.assertEqual(result.final_text, existing_audit_text)
+        self.assertIn(KB_CITATION_UNVERIFIED_NOTICE, result.final_text)
 
 
 if __name__ == "__main__":

@@ -27,13 +27,22 @@ from app.services.knowledge_source_projection_service import (
     SCOPE_SYSTEM_KB,
     project_knowledge_grounding,
 )
-from app.services.tool_runtime.kb_citation_audit import audit_kb_citations, project_audited_kb_citations
+from app.services.tool_runtime.kb_citation_audit import (
+    KB_CITATION_UNVERIFIED_WARNING,
+    audit_kb_citations,
+    project_audited_kb_citations,
+)
 
 
 KB_EVIDENCE_BINDING_FAILED_CODE = "kb_evidence_binding_failed"
 KB_EVIDENCE_BINDING_FAILED_TEXT = (
     "⚠️ 本轮知识库来源无法唯一绑定，当前不能提供可核验的回答。\n"
     "请选择具体文档后重新提问，或直接查看相关原文。"
+)
+KB_CURRENT_RUN_EVIDENCE_REQUIRED_CODE = "kb_current_run_evidence_required"
+KB_CURRENT_RUN_EVIDENCE_REQUIRED_TEXT = (
+    "本轮未形成可核验的知识库证据，系统未发布基于历史内容生成的医学结论。"
+    "请重新检索或查看原文。"
 )
 
 
@@ -222,6 +231,7 @@ def _finalize_generic_candidate(
     *,
     registry: HostReceiptRegistry,
     kb_events: list[dict[str, Any]],
+    current_run_kb_access: bool | None = None,
 ) -> _GenericFinalizationResult:
     """Apply existing generic policies, then fail closed on receipt rejection."""
 
@@ -233,6 +243,25 @@ def _finalize_generic_candidate(
     final_text = enforce_dosage_evidence_policy(audit.new_text, kb_events)
     grounding = project_audited_kb_citations(audit, registry, kb_events)
     if grounding is None:
+        has_current_access = (
+            bool(kb_events)
+            if current_run_kb_access is None
+            else bool(current_run_kb_access)
+        )
+        stripped_unverified_citation = (
+            KB_CITATION_UNVERIFIED_WARNING in audit.warnings
+            or bool(
+                (audit.trace_step or {}).get("stripped")
+                if isinstance(audit.trace_step, dict)
+                else False
+            )
+        )
+        if not has_current_access and stripped_unverified_citation:
+            return _GenericFinalizationResult(
+                final_text=KB_CURRENT_RUN_EVIDENCE_REQUIRED_TEXT,
+                knowledge_grounding=None,
+                error_code=KB_CURRENT_RUN_EVIDENCE_REQUIRED_CODE,
+            )
         return _GenericFinalizationResult(final_text=final_text, knowledge_grounding=None)
     if not has_kb_projection_rejection(grounding):
         return _GenericFinalizationResult(
@@ -462,10 +491,18 @@ def finalize_default_agent_assistant(
             candidate,
             registry=registry,
             kb_events=kb_events,
+            current_run_kb_access=any(
+                str(row.get("tool_name") or "") == "search_skill_kb"
+                for row in rows
+            ),
         )
         final_text = generic.final_text
         if generic.knowledge_grounding is not None:
             artifact_projection["knowledge_grounding"] = generic.knowledge_grounding
+        if generic.error_code is not None:
+            artifact_projection["kb_finalization"] = {
+                "failure_code": generic.error_code,
+            }
         finalization_kind = "generic_citation_audit"
     row = fetch_one(
         conn,
