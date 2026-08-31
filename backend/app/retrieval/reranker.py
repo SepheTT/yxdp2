@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 import math
+import time
 from importlib import util as importlib_util
 from pathlib import Path
 from typing import Any
@@ -25,6 +26,10 @@ _reranker = None
 _reranker_load_failed = False
 _reranker_last_error = ""
 _reranker_scoring_ready = False
+_FAST_WARMUP_TEXT_LENGTHS = (
+    231, 306, 360, 392, 367, 543, 341, 250, 358,
+    392, 129, 280, 208, 265, 167, 396, 69, 204,
+)
 
 
 def _assert_scoring_compatible(reranker: Any) -> float:
@@ -146,6 +151,32 @@ def assert_reranker_ready(*, load_model: bool = True) -> dict[str, Any]:
             status["last_error"] = f"{type(exc).__name__}: {exc}"
             raise RuntimeError(status["last_error"]) from exc
     return status
+
+
+def warm_fast_answer_reranker_batch() -> dict[str, Any]:
+    """Exercise one realistic, user-data-free Fast Answer scoring batch."""
+    reranker = _get_reranker()
+    if reranker is None:
+        raise RuntimeError(_reranker_last_error or "BGE reranker failed to load")
+    query = "知识库问题中的事实、条件、阈值和注意事项是什么？"
+    seed = "这是用于启动预热的无用户数据知识库候选文本。"
+    pairs = [
+        [query, (seed * 80)[:length]]
+        for length in _FAST_WARMUP_TEXT_LENGTHS
+    ]
+    started = time.monotonic()
+    raw = reranker.compute_score(pairs, normalize=True)
+    elapsed_ms = round((time.monotonic() - started) * 1000, 1)
+    if hasattr(raw, "tolist"):
+        raw = raw.tolist()
+    if not isinstance(raw, (list, tuple)) or len(raw) != len(pairs):
+        raise RuntimeError("reranker batch warmup returned an invalid score count")
+    if any(not math.isfinite(float(score)) for score in raw):
+        raise RuntimeError("reranker batch warmup returned a non-finite score")
+    return {
+        "batch_probe_pair_count": len(pairs),
+        "batch_probe_elapsed_ms": elapsed_ms,
+    }
 
 
 def is_reranker_ready_in_process() -> bool:

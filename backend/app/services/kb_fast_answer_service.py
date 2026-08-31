@@ -29,6 +29,7 @@ from app.llm.data_stream_format import (
     format_text_delta,
 )
 from app.llm.registry_runtime import resolve_chat_completion_target
+from app.llm.request_options import is_qwen36_model, normalize_qwen36_thinking_mode
 from app.retrieval.query_priority_terms import (
     augment_query_with_source_constraints,
     select_lexical_anchor_facets,
@@ -79,10 +80,17 @@ FAST_ANSWER_CONFLICT_TEXT = (
     "本轮回答实际引用了同名、同页但内容不同的来源，系统未替你选择其中之一。"
     "请明确选择文档，或对照以下原文节选后再提问："
 )
-FAST_ANSWER_MODEL_ERROR_PREFIX = (
-    "模型回答生成失败，以下改为展示本轮检索到的可核验原文节选："
-)
 FAST_ANSWER_EVIDENCE_PREFIX = "以下为本轮检索到的可核验原文节选："
+FAST_ANSWER_SAFE_FALLBACK_TEXT = (
+    "本轮已检索到相关资料，但回答生成或引用核验未完成。\n"
+    "系统没有发布不完整答案。请重试，或点击“查看相关原文”核对资料。"
+)
+FAST_ANSWER_PROGRESS = {
+    "retrieving": "正在检索并核验资料",
+    "generating": "正在生成回答",
+    "validating": "正在核验引用和来源",
+    "fallback": "回答未通过生成或引用核验",
+}
 
 _CITATION_RE = re.compile(r"\[(\d{1,3})\]")
 
@@ -784,13 +792,10 @@ class CitationStreamNormalizer:
 def _evidence_first_text(
     prepared: PreparedFastAnswer,
     *,
-    model_failed: bool,
     candidates: Iterable[FastAnswerCandidate] | None = None,
     prefix: str | None = None,
 ) -> tuple[str, tuple[FastAnswerCandidate, ...]]:
-    prefix = prefix or (
-        FAST_ANSWER_MODEL_ERROR_PREFIX if model_failed else FAST_ANSWER_EVIDENCE_PREFIX
-    )
+    prefix = prefix or FAST_ANSWER_EVIDENCE_PREFIX
     lines = [prefix]
     adopted: list[FastAnswerCandidate] = []
     for display_id, item in enumerate(candidates or prepared.candidates, start=1):
@@ -830,6 +835,46 @@ def _utc_now() -> str:
     )
 
 
+def _progress_part(stage: str) -> str:
+    return format_data_part([
+        {
+            "type": "kb_answer_progress",
+            "stage": stage,
+            "message": FAST_ANSWER_PROGRESS[stage],
+        }
+    ])
+
+
+def _thinking_telemetry(target: Any) -> dict[str, Any]:
+    """Describe only thinking behavior that the outbound transport can prove."""
+    model_name = str(getattr(target, "model_name", "") or "")
+    if is_qwen36_model(model_name):
+        mode = normalize_qwen36_thinking_mode(
+            getattr(target, "qwen36_thinking_mode", None)
+        )
+        injected = mode in {"enabled", "disabled"}
+        return {
+            "effective_thinking_mode": mode,
+            "effective_thinking_source": str(
+                getattr(target, "qwen36_thinking_source", "")
+                or "provider_default"
+            ),
+            "thinking_transport_injected": injected,
+        }
+    settings = getattr(target, "settings", None)
+    if bool(getattr(settings, "llm_enable_thinking", False)):
+        return {
+            "effective_thinking_mode": "enabled",
+            "effective_thinking_source": "legacy_global_request_option",
+            "thinking_transport_injected": True,
+        }
+    return {
+        "effective_thinking_mode": "provider_default",
+        "effective_thinking_source": "no_verified_model_transport",
+        "thinking_transport_injected": False,
+    }
+
+
 def _grounding_for_candidates(
     prepared: PreparedFastAnswer,
     adopted: Iterable[FastAnswerCandidate],
@@ -864,6 +909,7 @@ def _persisted_fast_answer(
     final_text: str,
     grounding: dict[str, Any],
     model_name: str | None,
+    fallback_reason: str | None = None,
 ) -> dict[str, Any]:
     artifact = {
         "knowledge_grounding": grounding,
@@ -873,6 +919,7 @@ def _persisted_fast_answer(
             "source_user_message_id": source_user_message_id,
             "answer_mode": answer_mode,
             "status": status,
+            "fallback_reason": fallback_reason,
             "telemetry": prepared.telemetry,
             "retrieval_receipt": prepared.retrieval_bundle.receipt,
         },
@@ -938,6 +985,8 @@ async def stream_fast_answer(
     model_name: str | None,
 ) -> AsyncGenerator[str, None]:
     total_started = time.monotonic()
+    first_progress_elapsed_ms = round((time.monotonic() - total_started) * 1000, 1)
+    yield _progress_part("retrieving")
     try:
         with get_conn() as conn:
             prepared = prepare_fast_answer(
@@ -1017,6 +1066,12 @@ async def stream_fast_answer(
     model_completed_monotonic: float | None = None
     release_validation_started: float | None = None
     terminal_usage: dict[str, Any] = {}
+    fallback_reason: str | None = None
+    terminal_stop_reason: str | None = None
+    terminal_error_code: str | None = None
+    raw_model_text = ""
+    normalized_text = ""
+    prepared.telemetry["first_progress_elapsed_ms"] = first_progress_elapsed_ms
 
     if not prepared.candidates:
         status = (
@@ -1032,15 +1087,15 @@ async def stream_fast_answer(
     elif answer_mode == "evidence_first":
         status = "evidence_first"
         deterministic = True
-        final_text, adopted = _evidence_first_text(prepared, model_failed=False)
+        final_text, adopted = _evidence_first_text(prepared)
     else:
+        yield _progress_part("generating")
         messages = build_fast_answer_messages(prepared)
         prepared.telemetry["context_chars"] = sum(
             len(message["content"]) for message in messages
         )
         prepared.telemetry["model_invocation_count"] = 1
         generation_started = time.monotonic()
-        raw_model_text = ""
         model_failed = False
         try:
             target = resolve_chat_completion_target(
@@ -1053,12 +1108,16 @@ async def stream_fast_answer(
                 },
             )
             model_used_name = target.model_name
+            prepared.telemetry.update(_thinking_telemetry(target))
+            prepared.telemetry["max_output_tokens"] = (
+                get_settings().kb_fast_max_output_tokens
+            )
             model_failed = False
             async for event in stream_chat_completion_to_target(
                 target,
                 messages=messages,
                 temperature=0.1,
-                max_tokens=1400,
+                max_tokens=prepared.telemetry["max_output_tokens"],
                 tools=None,
                 logical_call_id=f"kb-fast-{prepared.run_id}",
                 emit_terminal_receipt=True,
@@ -1072,26 +1131,42 @@ async def stream_fast_answer(
                 elif event.type == "terminal_receipt":
                     receipt = dict(event.data or {})
                     terminal_usage = dict(receipt.get("usage") or {})
-                    model_failed = receipt.get("stop_reason") == "error"
+                    terminal_stop_reason = str(receipt.get("stop_reason") or "") or None
+                    terminal_error_code = str(receipt.get("error_code") or "") or None
+                    model_failed = terminal_stop_reason == "error"
             model_completed_monotonic = time.monotonic()
             prepared.telemetry["model_completed_at"] = _utc_now()
+            yield _progress_part("validating")
             release_validation_started = time.monotonic()
             normalizer = CitationStreamNormalizer(prepared.candidates)
             normalized_text = normalizer.feed(raw_model_text, final=True)
             prepared.telemetry["rejected_citation_ids"] = list(normalizer.rejected_ids)
             adopted = normalizer.accepted
-            if model_failed or not normalized_text.strip():
-                status = "model_error_evidence_first"
-                deterministic = True
-                final_text, adopted = _evidence_first_text(prepared, model_failed=True)
+            if model_failed:
+                status = "model_error"
+                fallback_reason = "model_error"
+                final_text = FAST_ANSWER_SAFE_FALLBACK_TEXT
+                adopted = ()
+            elif terminal_stop_reason == "length":
+                status = "generation_incomplete"
+                fallback_reason = "generation_incomplete"
+                final_text = FAST_ANSWER_SAFE_FALLBACK_TEXT
+                adopted = ()
+            elif not raw_model_text.strip() or not normalized_text.strip():
+                status = "model_visible_output_empty"
+                fallback_reason = "model_visible_output_empty"
+                final_text = FAST_ANSWER_SAFE_FALLBACK_TEXT
+                adopted = ()
             elif normalizer.rejected_ids:
-                status = "citation_invalid_evidence_first"
-                deterministic = True
-                final_text, adopted = _evidence_first_text(prepared, model_failed=False)
+                status = "citation_invalid"
+                fallback_reason = "citation_invalid"
+                final_text = FAST_ANSWER_SAFE_FALLBACK_TEXT
+                adopted = ()
             elif not adopted:
-                status = "citation_missing_evidence_first"
-                deterministic = True
-                final_text, adopted = _evidence_first_text(prepared, model_failed=False)
+                status = "citation_missing"
+                fallback_reason = "citation_missing"
+                final_text = FAST_ANSWER_SAFE_FALLBACK_TEXT
+                adopted = ()
             else:
                 conflict_candidates = _adopted_conflict_candidates(prepared, adopted)
                 if conflict_candidates:
@@ -1099,18 +1174,23 @@ async def stream_fast_answer(
                     deterministic = True
                     final_text, adopted = _evidence_first_text(
                         prepared,
-                        model_failed=False,
                         candidates=conflict_candidates,
                         prefix=FAST_ANSWER_CONFLICT_TEXT,
                     )
                 else:
                     final_text = normalized_text
-        except Exception:
+        except Exception as exc:
             model_completed_monotonic = time.monotonic()
             prepared.telemetry["model_completed_at"] = _utc_now()
-            status = "model_error_evidence_first"
-            deterministic = True
-            final_text, adopted = _evidence_first_text(prepared, model_failed=True)
+            terminal_stop_reason = terminal_stop_reason or "error"
+            terminal_error_code = terminal_error_code or type(exc).__name__
+            status = "model_error"
+            fallback_reason = "model_error"
+            final_text = FAST_ANSWER_SAFE_FALLBACK_TEXT
+            adopted = ()
+
+    if fallback_reason is not None:
+        yield _progress_part("fallback")
 
     if adopted and prepared.revalidate_sources_before_release:
         sources_current, source_revalidation_reasons = _revalidate_candidate_sources(
@@ -1145,6 +1225,21 @@ async def stream_fast_answer(
     prepared.telemetry["source_count"] = len(grounding.get("sources") or [])
     prepared.telemetry["input_tokens"] = terminal_usage.get("prompt_tokens")
     prepared.telemetry["output_tokens"] = terminal_usage.get("completion_tokens")
+    prepared.telemetry["model_stop_reason"] = terminal_stop_reason
+    prepared.telemetry["model_error_code"] = terminal_error_code
+    prepared.telemetry["provider_prompt_tokens"] = terminal_usage.get("prompt_tokens")
+    prepared.telemetry["provider_completion_tokens"] = terminal_usage.get("completion_tokens")
+    prepared.telemetry["visible_output_chars"] = len(raw_model_text) if generation_started is not None else 0
+    prepared.telemetry["normalized_output_chars"] = (
+        len(normalized_text) if generation_started is not None else 0
+    )
+    prepared.telemetry["model_output_truncated"] = terminal_stop_reason == "length"
+    prepared.telemetry["model_output_empty"] = (
+        generation_started is not None and not raw_model_text.strip()
+    )
+    prepared.telemetry.setdefault("effective_thinking_mode", None)
+    prepared.telemetry.setdefault("effective_thinking_source", None)
+    prepared.telemetry.setdefault("thinking_transport_injected", False)
     completed_at = time.monotonic()
     prepared.telemetry["model_queue_elapsed_ms"] = (
         round((model_first_token_at - generation_started) * 1000, 1)
@@ -1186,6 +1281,7 @@ async def stream_fast_answer(
         final_text=final_text,
         grounding=grounding,
         model_name=model_used_name,
+        fallback_reason=fallback_reason,
     )
     yield format_knowledge_grounding(
         message_id=str(assistant["message_id"]),

@@ -60,6 +60,30 @@ def _bounded_float_env(name: str, default: float, *, minimum: float) -> float:
     return max(float(minimum), value)
 
 
+def _strict_bounded_int_env(
+    name: str,
+    default: int,
+    *,
+    minimum: int,
+    maximum: int,
+) -> int:
+    """Parse a bounded integer and reject invalid explicit configuration."""
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return int(default)
+    try:
+        value = int(raw.strip())
+    except (TypeError, ValueError) as exc:
+        raise ValueError(
+            f"{name} must be an integer between {minimum} and {maximum}"
+        ) from exc
+    if value < minimum or value > maximum:
+        raise ValueError(
+            f"{name} must be an integer between {minimum} and {maximum}"
+        )
+    return value
+
+
 def _parse_json_mapping_env(raw: str | None, *, field_name: str) -> dict[str, str]:
     value = str(raw or "").strip()
     if not value:
@@ -140,6 +164,7 @@ class Settings:
     default_agent_kb_retrieval_deadline_seconds: float
     kb_fast_answer_enabled: bool
     kb_fast_rerank_mode: str
+    kb_fast_max_output_tokens: int
     document_rag_related_evidence_preview_enabled: bool
     document_rag_related_evidence_preview_max_items: int
     document_rag_related_evidence_preview_max_chars: int
@@ -664,6 +689,12 @@ def _get_settings_cached() -> Settings:
             "KB_FAST_RERANK_MODE",
             "on",
             frozenset({"off", "on", "auto"}),
+        ),
+        kb_fast_max_output_tokens=_strict_bounded_int_env(
+            "KB_FAST_MAX_OUTPUT_TOKENS",
+            2048,
+            minimum=512,
+            maximum=4096,
         ),
         document_rag_related_evidence_preview_enabled=_parse_bool_env(
             "DOCUMENT_RAG_RELATED_EVIDENCE_PREVIEW_ENABLED",

@@ -240,16 +240,26 @@ async def _warm_kb_fast_answer_reranker() -> None:
         return
     started = asyncio.get_running_loop().time()
     try:
-        from app.retrieval.reranker import assert_reranker_ready
+        from app.retrieval.reranker import (
+            assert_reranker_ready,
+            warm_fast_answer_reranker_batch,
+        )
+
+        def load_and_warm() -> dict:
+            status = assert_reranker_ready(load_model=True)
+            status.update(warm_fast_answer_reranker_batch())
+            return status
 
         status = await asyncio.wait_for(
-            asyncio.to_thread(assert_reranker_ready, load_model=True),
+            asyncio.to_thread(load_and_warm),
             timeout=90.0,
         )
         app.state.kb_fast_reranker_readiness = {
             "skipped": False,
             "loaded": bool(status.get("loaded")),
             "scoring_ready": bool(status.get("scoring_ready")),
+            "batch_probe_pair_count": int(status.get("batch_probe_pair_count") or 0),
+            "batch_probe_elapsed_ms": float(status.get("batch_probe_elapsed_ms") or 0),
             "elapsed_ms": round(
                 (asyncio.get_running_loop().time() - started) * 1000,
                 1,
