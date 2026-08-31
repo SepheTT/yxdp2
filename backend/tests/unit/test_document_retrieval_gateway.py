@@ -1141,12 +1141,99 @@ class GatewayScopeTests(unittest.TestCase):
         self.assertEqual(hybrid.call_args.kwargs["top_k"], 18)
         self.assertTrue(hybrid.call_args.kwargs["defer_candidate_selection"])
         self.assertTrue(hybrid.call_args.kwargs["query_facet_ranking"])
+        self.assertTrue(hybrid.call_args.kwargs["prioritize_query_terms"])
         self.assertEqual(len(bundle.candidates), 18)
         self.assertIn("rsi-rfs-target", bundle.receipt["candidate_ids"])
         self.assertEqual(bundle.trace["provider_recall_budget"], 90)
         self.assertEqual(bundle.trace["provider_candidate_count"], 31)
         self.assertEqual(bundle.trace["retrieval_contract_version"], "document_retrieval_gateway/v3")
         self.assertEqual(bundle.receipt["contract_version"], "document_retrieval_receipt/v1")
+
+    @patch(
+        "app.services.document_retrieval_gateway.resolve_document_version_scope"
+    )
+    @patch(
+        "app.services.document_retrieval_gateway.resolve_readable_doc_ids",
+        return_value=["readable"],
+    )
+    @patch(
+        "app.services.document_retrieval_gateway.fetch_one",
+        return_value={"user_id": "user-1", "role": "member", "is_active": True},
+    )
+    def test_term_priority_is_opt_in_without_expanding_provider_budget(
+        self,
+        _fetch_one: MagicMock,
+        _readable: MagicMock,
+        resolve_version: MagicMock,
+    ) -> None:
+        resolve_version.return_value = self._canonical_version_scope()
+        with patch(
+            "app.core.config.get_settings",
+            return_value=SimpleNamespace(feature_linearrag=False),
+        ), patch(
+            "app.retrieval.pg_qdrant_stack.search_kb_hybrid",
+            return_value=[],
+        ) as hybrid:
+            bundle = search(
+                object(),
+                query="很长的问题末尾包含规格",
+                authorization_context=AuthorizationContext(
+                    kind="user_chat", actor_user_id="user-1"
+                ),
+                requested_scope=RequestedScope(requested_doc_ids=("readable",)),
+                candidate_budget=18,
+                context_token_budget=0,
+                prioritize_query_terms=True,
+            )
+
+        self.assertEqual(hybrid.call_args.kwargs["top_k"], 18)
+        self.assertTrue(hybrid.call_args.kwargs["prioritize_query_terms"])
+        self.assertFalse(hybrid.call_args.kwargs["query_facet_ranking"])
+        self.assertFalse(hybrid.call_args.kwargs["defer_candidate_selection"])
+        self.assertEqual(bundle.trace["provider_recall_budget"], 18)
+
+    @patch(
+        "app.services.document_retrieval_gateway.resolve_document_version_scope"
+    )
+    @patch(
+        "app.services.document_retrieval_gateway.resolve_readable_doc_ids",
+        return_value=["readable"],
+    )
+    @patch(
+        "app.services.document_retrieval_gateway.fetch_one",
+        return_value={"user_id": "user-1", "role": "member", "is_active": True},
+    )
+    def test_term_priority_reaches_linearrag_provider_without_enabling_facets(
+        self,
+        _fetch_one: MagicMock,
+        _readable: MagicMock,
+        resolve_version: MagicMock,
+    ) -> None:
+        resolve_version.return_value = self._canonical_version_scope()
+        with patch(
+            "app.core.config.get_settings",
+            return_value=SimpleNamespace(feature_linearrag=True),
+        ), patch(
+            "app.retrieval.pg_qdrant_stack.search_kb_linearrag_with_meta",
+            return_value=([], {"fallback_reason": "router_rejected"}),
+        ) as linearrag:
+            bundle = search(
+                object(),
+                query="很长的问题末尾包含规格",
+                authorization_context=AuthorizationContext(
+                    kind="user_chat", actor_user_id="user-1"
+                ),
+                requested_scope=RequestedScope(requested_doc_ids=("readable",)),
+                candidate_budget=18,
+                context_token_budget=0,
+                prioritize_query_terms=True,
+            )
+
+        self.assertTrue(linearrag.call_args.kwargs["prioritize_query_terms"])
+        self.assertFalse(linearrag.call_args.kwargs["query_facet_ranking"])
+        self.assertEqual(linearrag.call_args.kwargs["query_facet_doc_ids"], [])
+        self.assertEqual(linearrag.call_args.kwargs["top_k"], 18)
+        self.assertEqual(bundle.trace["provider_recall_budget"], 18)
 
     def test_expanded_combined_provider_pool_stays_within_ninety(self) -> None:
         from app.services import document_retrieval_gateway as gateway
@@ -3237,6 +3324,45 @@ class LinearRagProjectionTests(unittest.TestCase):
         self.assertTrue(meta["deadline_exceeded"])
         self.assertEqual(meta["retrieval_mode"], "lexical_only")
         self.assertFalse(hybrid.call_args_list[0].kwargs["semantic_enabled"])
+
+    @patch(
+        "app.retrieval.linearrag.query_router.should_use_linearrag",
+        return_value=SimpleNamespace(use_linearrag=True, reason="test"),
+    )
+    @patch(
+        "app.retrieval.linearrag.entity_activation.activate_entities",
+        return_value=({}, None),
+    )
+    @patch("app.retrieval.pg_qdrant_stack.search_kb_hybrid", return_value=[])
+    def test_linearrag_hybrid_fallback_preserves_term_priority_flags(
+        self,
+        hybrid: MagicMock,
+        _activate: MagicMock,
+        _router: MagicMock,
+    ) -> None:
+        from app.retrieval.pg_qdrant_stack import search_kb_linearrag_with_meta
+
+        scope = DocumentVersionScope(
+            canonical_pairs=(("doc-1", "parse-1"),),
+            canonical_scopes=(
+                CanonicalDocumentScope("doc-1", "parse-1", "projection-1"),
+            ),
+        )
+        search_kb_linearrag_with_meta(
+            query="规格",
+            doc_ids=["doc-1"],
+            conn=object(),
+            resolved_scope=scope,
+            prioritize_query_terms=True,
+            query_facet_ranking=False,
+            query_facet_doc_ids=[],
+        )
+
+        self.assertGreaterEqual(hybrid.call_count, 2)
+        for call in hybrid.call_args_list:
+            self.assertTrue(call.kwargs["prioritize_query_terms"])
+            self.assertFalse(call.kwargs["query_facet_ranking"])
+            self.assertEqual(call.kwargs["query_facet_doc_ids"], [])
 
     @patch("app.retrieval.linearrag.trigraph_builder.fetch_all", return_value=[])
     @patch("app.retrieval.linearrag.trigraph_builder.execute")

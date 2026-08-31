@@ -148,6 +148,7 @@ def _grouped_lexical_candidates(
     scope: Any,
     candidate_limit: int,
     require_searchable: bool,
+    prioritize_query_terms: bool,
     query_facet_ranking: bool,
     query_facet_doc_ids: list[str],
     conn: Any | None,
@@ -167,6 +168,7 @@ def _grouped_lexical_candidates(
                 doc_projection_triples=batch,
                 limit=candidate_limit,
                 require_searchable=require_searchable,
+                prioritize_query_terms=prioritize_query_terms,
                 query_facet_ranking=query_facet_ranking,
                 query_facet_doc_ids=query_facet_doc_ids,
                 conn=conn,
@@ -181,6 +183,7 @@ def _grouped_lexical_candidates(
                 lifecycle_scopes=batch,
                 limit=candidate_limit,
                 require_searchable=require_searchable,
+                prioritize_query_terms=prioritize_query_terms,
                 query_facet_ranking=query_facet_ranking,
                 query_facet_doc_ids=query_facet_doc_ids,
                 conn=conn,
@@ -200,6 +203,7 @@ def _grouped_lexical_candidates(
                 doc_run_pairs=batch,
                 limit=candidate_limit,
                 require_searchable=require_searchable,
+                prioritize_query_terms=prioritize_query_terms,
                 query_facet_ranking=query_facet_ranking,
                 query_facet_doc_ids=query_facet_doc_ids,
                 conn=conn,
@@ -214,6 +218,7 @@ def _grouped_lexical_candidates(
                 legacy_doc_ids=list(scope.legacy_doc_ids),
                 limit=candidate_limit,
                 require_searchable=require_searchable,
+                prioritize_query_terms=prioritize_query_terms,
                 query_facet_ranking=query_facet_ranking,
                 query_facet_doc_ids=query_facet_doc_ids,
                 conn=conn,
@@ -454,6 +459,7 @@ def search_kb_hybrid(
     candidate_pool_multiplier: int = 5,
     defer_candidate_selection: bool = False,
     deferred_candidate_limit: int | None = None,
+    prioritize_query_terms: bool = False,
     query_facet_ranking: bool = False,
     query_facet_doc_ids: list[str] | None = None,
     query_vector: list[float] | None = None,
@@ -615,6 +621,7 @@ def search_kb_hybrid(
             scope=lexical_scope,
             candidate_limit=candidate_limit,
             require_searchable=require_searchable,
+            prioritize_query_terms=bool(prioritize_query_terms),
             query_facet_ranking=bool(query_facet_ranking),
             query_facet_doc_ids=list(query_facet_doc_ids or []),
             conn=conn,
@@ -864,6 +871,9 @@ def search_kb_linearrag_with_meta(
     conn: Any = None,
     resolved_scope: Any = None,
     deadline_monotonic: float | None = None,
+    prioritize_query_terms: bool = False,
+    query_facet_ranking: bool = False,
+    query_facet_doc_ids: list[str] | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """LinearRAG KB retrieval with metadata.
 
@@ -897,6 +907,9 @@ def search_kb_linearrag_with_meta(
                 conn=owned,
                 resolved_scope=resolved_scope,
                 deadline_monotonic=deadline_monotonic,
+                prioritize_query_terms=prioritize_query_terms,
+                query_facet_ranking=query_facet_ranking,
+                query_facet_doc_ids=query_facet_doc_ids,
             )
 
     from app.retrieval.linearrag.entity_activation import activate_entities
@@ -955,6 +968,9 @@ def search_kb_linearrag_with_meta(
                 conn=conn,
                 deadline_monotonic=deadline_monotonic,
                 semantic_enabled=semantic_enabled,
+                prioritize_query_terms=prioritize_query_terms,
+                query_facet_ranking=query_facet_ranking,
+                query_facet_doc_ids=query_facet_doc_ids,
             )
         if exact_pairs:
             return search_kb_hybrid(
@@ -965,6 +981,9 @@ def search_kb_linearrag_with_meta(
                 conn=conn,
                 deadline_monotonic=deadline_monotonic,
                 semantic_enabled=semantic_enabled,
+                prioritize_query_terms=prioritize_query_terms,
+                query_facet_ranking=query_facet_ranking,
+                query_facet_doc_ids=query_facet_doc_ids,
             )
         # Legacy direct callers remain compatible. v3 gateway scopes never use
         # this branch because projection-less/null-run evidence fails closed.
@@ -975,6 +994,9 @@ def search_kb_linearrag_with_meta(
             conn=conn,
             deadline_monotonic=deadline_monotonic,
             semantic_enabled=semantic_enabled,
+            prioritize_query_terms=prioritize_query_terms,
+            query_facet_ranking=query_facet_ranking,
+            query_facet_doc_ids=query_facet_doc_ids,
         )
 
     # Always establish a cheap, scope-pinned lexical safety net before graph

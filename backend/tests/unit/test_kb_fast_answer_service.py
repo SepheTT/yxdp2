@@ -175,6 +175,13 @@ class FastAnswerRetrievalTests(unittest.TestCase):
         self.assertEqual(prepared.telemetry["retrieval_invocation_count"], 1)
         self.assertEqual(prepared.telemetry["model_invocation_count"], 0)
         self.assertEqual(prepared.telemetry["agent_runtime_invocation_count"], 0)
+        self.assertTrue(calls[0]["prioritize_query_terms"])
+        self.assertEqual(calls[0]["candidate_budget"], 18)
+        self.assertEqual(prepared.telemetry["lexical_term_mode"], "prioritized")
+        self.assertLessEqual(prepared.telemetry["selected_term_count"], 24)
+        self.assertEqual(len(prepared.telemetry["priority_terms_hash"]), 64)
+        self.assertNotIn("question", prepared.telemetry)
+        self.assertNotIn("lexical_terms", prepared.telemetry)
 
     def test_auto_runs_for_small_and_large_library(self) -> None:
         called = []

@@ -291,6 +291,39 @@ class TestPgFtsRequireSearchable(unittest.TestCase):
         self.assertIn("%ppi%", facet_patterns)
         self.assertIn(["doc-1"], executed_params)
 
+    @patch("app.retrieval.pg_fts._build_tsquery", return_value="规格:*")
+    @patch("app.retrieval.pg_fts.ensure_pg_schema", return_value=True)
+    @patch("app.retrieval.pg_fts.pg_available", return_value=True)
+    @patch("app.retrieval.pg_fts._connect")
+    def test_term_priority_is_independent_from_facet_ranking(
+        self, mock_connect, _mock_avail, _mock_schema, mock_build
+    ):
+        from app.retrieval.pg_fts import search_retrieval_chunks_fts
+
+        mock_cursor = MagicMock()
+        mock_cursor.fetchall.return_value = []
+        mock_conn = MagicMock()
+        mock_conn.__enter__ = lambda value: value
+        mock_conn.__exit__ = MagicMock(return_value=False)
+        mock_conn.cursor.return_value.__enter__ = lambda value: mock_cursor
+        mock_conn.cursor.return_value.__exit__ = MagicMock(return_value=False)
+        mock_connect.return_value = mock_conn
+
+        search_retrieval_chunks_fts(
+            "很长的问题末尾包含规格",
+            source_scope="kb",
+            doc_ids=["doc-1"],
+            prioritize_query_terms=True,
+            query_facet_ranking=False,
+        )
+
+        mock_build.assert_called_once_with(
+            "很长的问题末尾包含规格", prioritize=True
+        )
+        executed_sql = mock_cursor.execute.call_args[0][0]
+        self.assertNotIn("facet_match_count", executed_sql)
+        self.assertNotIn("dimension_match_count", executed_sql)
+
 
 # ─── 4. Qdrant doc_id query-time filter ────────────────────────────
 
@@ -866,10 +899,34 @@ class TestPgQdrantStackPassthrough(unittest.TestCase):
         )
         self.assertFalse(mock_fts.call_args_list[0].kwargs["query_facet_ranking"])
         self.assertTrue(mock_fts.call_args_list[1].kwargs["query_facet_ranking"])
+        self.assertFalse(
+            mock_fts.call_args_list[0].kwargs["prioritize_query_terms"]
+        )
+        self.assertFalse(
+            mock_fts.call_args_list[1].kwargs["prioritize_query_terms"]
+        )
         self.assertEqual(
             mock_fts.call_args_list[1].kwargs["query_facet_doc_ids"],
             ["doc-1"],
         )
+
+    @patch("app.retrieval.pg_qdrant_stack.search_semantic_remote", return_value=[])
+    @patch("app.retrieval.pg_qdrant_stack.search_retrieval_chunks_fts", return_value=[])
+    def test_low_level_term_priority_does_not_enable_facets(
+        self, mock_fts, _mock_semantic
+    ):
+        from app.retrieval.pg_qdrant_stack import search_kb_hybrid
+
+        search_kb_hybrid(
+            query="规格",
+            doc_ids=["doc-1"],
+            prioritize_query_terms=True,
+            query_facet_ranking=False,
+            semantic_enabled=False,
+        )
+
+        self.assertTrue(mock_fts.call_args.kwargs["prioritize_query_terms"])
+        self.assertFalse(mock_fts.call_args.kwargs["query_facet_ranking"])
 
     @patch("app.retrieval.pg_qdrant_stack.search_semantic_remote", return_value=[])
     @patch("app.retrieval.pg_qdrant_stack.search_retrieval_chunks_fts", return_value=[])
