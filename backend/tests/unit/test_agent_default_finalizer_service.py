@@ -9,6 +9,7 @@ from app.services.agent_default_finalizer_service import (
     KB_EVIDENCE_BINDING_FAILED_CODE,
     KB_EVIDENCE_BINDING_FAILED_TEXT,
     _finalize_generic_candidate,
+    _has_current_run_usable_kb_evidence,
     has_kb_projection_rejection,
 )
 from app.services.knowledge_source_projection_service import (
@@ -75,6 +76,65 @@ def _citation(document_name: str, page_no: int) -> str:
     return f"依据：《{document_name}》第 {page_no} 页。"
 
 
+def _current_evidence_row(
+    *,
+    receipt_status: str = "succeeded",
+    job_state: str = "terminal",
+    audit_status: str = "success",
+    audit_results: list[dict] | None = None,
+    include_host_finalizer: bool = True,
+    include_source_receipt: bool = True,
+    source_origin_run_id: str = "phase1-run",
+    run_id: str = "phase1-run",
+    attempt_id: str = "phase1-attempt",
+) -> dict:
+    registry = _registry()
+    source_receipts = []
+    if include_source_receipt:
+        source_receipts.append(
+            registry.mint(
+                document_id="current-doc",
+                document_name="当前轮指南.pdf",
+                usage=USAGE_CITATION,
+                runtime_owner=RUNTIME_OWNER_TOOL_RUNTIME,
+                chunk_id="current-chunk",
+                page_no=6,
+                exact_evidence_scope={
+                    "retrieval_tier": "canonical",
+                    "doc_id": "current-doc",
+                    "active_parse_run_id": "current-parse",
+                    "active_projection_id": "current-projection",
+                },
+                evidence_text_hash="c" * 64,
+                origin_run_id=source_origin_run_id,
+            ).to_public()
+        )
+    private = {
+        "kb_search_audit": [
+            {
+                "status": audit_status,
+                "results": (
+                    [{"doc_title": "当前轮指南.pdf", "page_no": 6}]
+                    if audit_results is None
+                    else audit_results
+                ),
+            }
+        ],
+        "source_receipts": source_receipts,
+    }
+    return {
+        "invocation_id": "00000000-0000-0000-0000-000000000120",
+        "run_id": run_id,
+        "attempt_id": attempt_id,
+        "tool_name": "search_skill_kb",
+        "receipt_id": "receipt-current-search",
+        "job_state": job_state,
+        "status": receipt_status,
+        "effect_committed": receipt_status == "succeeded",
+        "result_json": {"_host_finalizer": private} if include_host_finalizer else {},
+    }
+
+
 def _ambiguous_result(candidate: str):
     registry = _registry()
     for ordinal, digest in ((1, "a" * 64), (2, "b" * 64)):
@@ -126,6 +186,42 @@ class AgentDefaultFinalizerPhase1Tests(unittest.TestCase):
         for grounding, expected in cases:
             with self.subTest(grounding=grounding):
                 self.assertIs(has_kb_projection_rejection(grounding), expected)
+
+    def test_current_run_evidence_requires_complete_authoritative_chain(self) -> None:
+        valid = _current_evidence_row()
+        self.assertTrue(
+            _has_current_run_usable_kb_evidence(
+                [valid], run_id="phase1-run", attempt_id="phase1-attempt",
+            )
+        )
+
+        invalid_cases = {
+            "no_search": [],
+            "failed_receipt": [_current_evidence_row(receipt_status="failed")],
+            "non_terminal_job": [_current_evidence_row(job_state="running")],
+            "audit_error": [_current_evidence_row(audit_status="error")],
+            "audit_timeout": [_current_evidence_row(audit_status="error")],
+            "audit_empty": [_current_evidence_row(audit_status="empty", audit_results=[])],
+            "host_finalizer_missing": [_current_evidence_row(include_host_finalizer=False)],
+            "source_receipts_empty": [_current_evidence_row(include_source_receipt=False)],
+            "old_run_source_receipt": [
+                _current_evidence_row(source_origin_run_id="phase1-old-run")
+            ],
+            "wrong_run_row": [_current_evidence_row(run_id="phase1-old-run")],
+            "wrong_attempt_row": [_current_evidence_row(attempt_id="phase1-old-attempt")],
+            "result_not_model_visible": [
+                _current_evidence_row(
+                    audit_results=[{"doc_title": "其他指南.pdf", "page_no": 6}],
+                )
+            ],
+        }
+        for label, rows in invalid_cases.items():
+            with self.subTest(label=label):
+                self.assertFalse(
+                    _has_current_run_usable_kb_evidence(
+                        rows, run_id="phase1-run", attempt_id="phase1-attempt",
+                    )
+                )
 
     def test_A_unique_receipt_preserves_answer_and_used_source(self) -> None:
         registry = _registry()
@@ -403,7 +499,7 @@ class AgentDefaultFinalizerPhase1Tests(unittest.TestCase):
             candidate,
             registry=_registry(),
             kb_events=[],
-            current_run_kb_access=False,
+            current_run_kb_evidence_available=False,
         )
 
         self.assertEqual(result.error_code, KB_CURRENT_RUN_EVIDENCE_REQUIRED_CODE)
@@ -419,12 +515,63 @@ class AgentDefaultFinalizerPhase1Tests(unittest.TestCase):
             candidate,
             registry=_registry(),
             kb_events=[],
-            current_run_kb_access=True,
+            current_run_kb_evidence_available=True,
         )
 
         self.assertIsNone(result.error_code)
         self.assertEqual(result.final_text, existing_audit_text)
         self.assertIn(KB_CITATION_UNVERIFIED_NOTICE, result.final_text)
+
+    def test_failed_or_empty_search_cannot_release_stale_citation_body(self) -> None:
+        candidate = (
+            "历史医学结论仍然存在。\n"
+            f"{_citation('旧轮指南.pdf', 8)}"
+        )
+        for status in ("error", "empty"):
+            with self.subTest(status=status):
+                result = _finalize_generic_candidate(
+                    candidate,
+                    registry=_registry(),
+                    kb_events=[{"status": status, "results": []}],
+                    current_run_kb_evidence_available=False,
+                )
+                self.assertEqual(result.error_code, KB_CURRENT_RUN_EVIDENCE_REQUIRED_CODE)
+                self.assertEqual(result.final_text, KB_CURRENT_RUN_EVIDENCE_REQUIRED_TEXT)
+                self.assertIsNone(result.knowledge_grounding)
+                self.assertNotIn("历史医学结论", result.final_text)
+
+    def test_old_run_receipt_cannot_be_adopted_as_current_evidence(self) -> None:
+        registry = _registry()
+        registry.mint(
+            document_id="old-doc",
+            document_name="旧轮指南.pdf",
+            usage=USAGE_CITATION,
+            runtime_owner=RUNTIME_OWNER_TOOL_RUNTIME,
+            chunk_id="old-chunk",
+            page_no=8,
+            exact_evidence_scope={
+                "retrieval_tier": "canonical",
+                "doc_id": "old-doc",
+                "active_parse_run_id": "old-parse",
+                "active_projection_id": "old-projection",
+            },
+            evidence_text_hash="d" * 64,
+            origin_run_id="phase1-old-run",
+        )
+        candidate = (
+            "历史医学结论仍然存在。\n"
+            f"{_citation('旧轮指南.pdf', 8)}"
+        )
+        result = _finalize_generic_candidate(
+            candidate,
+            registry=registry,
+            kb_events=_events(("旧轮指南.pdf", 8)),
+            current_run_kb_evidence_available=False,
+        )
+
+        self.assertEqual(result.error_code, KB_CURRENT_RUN_EVIDENCE_REQUIRED_CODE)
+        self.assertEqual(result.final_text, KB_CURRENT_RUN_EVIDENCE_REQUIRED_TEXT)
+        self.assertIsNone(result.knowledge_grounding)
 
 
 if __name__ == "__main__":

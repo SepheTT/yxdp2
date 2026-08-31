@@ -106,7 +106,8 @@ def _fatal(conn, run_id: str, code: str, now: datetime | None) -> None:
 def _tool_rows(conn, run_id: str, attempt_id: str) -> list[dict[str, Any]]:
     return fetch_all(
         conn,
-        """SELECT invocation.invocation_id,invocation.tool_name,invocation.args_hash,
+        """SELECT invocation.invocation_id,invocation.run_id,invocation.attempt_id,
+                  invocation.tool_name,invocation.args_hash,
                   invocation.created_at AS invocation_created_at,job.state AS job_state,
                   receipt.receipt_id,receipt.status,receipt.effect_committed,
                   receipt.termination_eligible,
@@ -219,6 +220,89 @@ def _host_registry(rows: list[dict[str, Any]], run_id: str) -> tuple[HostReceipt
     return registry, events
 
 
+def _has_current_run_usable_kb_evidence(
+    rows: list[dict[str, Any]],
+    *,
+    run_id: str,
+    attempt_id: str,
+) -> bool:
+    """Prove that this attempt served at least one restorable KB source.
+
+    An invocation row alone is not evidence.  The proof stays row-local so a
+    failed search cannot borrow audit data or a source receipt from another tool
+    invocation (or another run) in the aggregate finalizer registry.
+    """
+
+    for row in rows:
+        if (
+            str(row.get("run_id") or "") != run_id
+            or str(row.get("attempt_id") or "") != attempt_id
+            or not str(row.get("invocation_id") or "")
+            or str(row.get("tool_name") or "") != "search_skill_kb"
+            or not str(row.get("receipt_id") or "")
+            or str(row.get("job_state") or "") != "terminal"
+            or str(row.get("status") or "") != "succeeded"
+            or not bool(row.get("effect_committed"))
+        ):
+            continue
+
+        result = row.get("result_json")
+        if not isinstance(result, dict):
+            continue
+        private = result.get("_host_finalizer")
+        if not isinstance(private, dict):
+            continue
+        events = private.get("kb_search_audit")
+        receipt_payloads = private.get("source_receipts")
+        if not isinstance(events, list) or not isinstance(receipt_payloads, list):
+            continue
+
+        visible_sources: set[tuple[str, int | None]] = set()
+        audit_valid = bool(events)
+        for event in events:
+            if not isinstance(event, dict) or event.get("status") != "success":
+                audit_valid = False
+                break
+            results = event.get("results")
+            if not isinstance(results, list) or not results:
+                audit_valid = False
+                break
+            for item in results:
+                if not isinstance(item, dict):
+                    continue
+                title = str(item.get("doc_title") or "").strip()
+                if not title:
+                    continue
+                page_no = item.get("page_no")
+                try:
+                    normalized_page = None if page_no is None else int(page_no)
+                except (TypeError, ValueError):
+                    continue
+                visible_sources.add((title, normalized_page))
+        if not audit_valid or not visible_sources or not receipt_payloads:
+            continue
+
+        row_registry = HostReceiptRegistry(
+            request_id=f"finalizer-evidence:{row['invocation_id']}",
+            scope=SCOPE_SYSTEM_KB,
+            run_id=run_id,
+        )
+        try:
+            for payload in receipt_payloads:
+                if not isinstance(payload, dict):
+                    raise ValueError("source_receipt_not_object")
+                row_registry.restore_public(payload)
+        except (TypeError, ValueError):
+            continue
+        if any(
+            receipt.origin_run_id == run_id
+            and (receipt.document_name.strip(), receipt.page_no) in visible_sources
+            for receipt in row_registry.receipts
+        ):
+            return True
+    return False
+
+
 def has_kb_projection_rejection(grounding: Any) -> bool:
     """Return true only for the host projection's non-empty rejection list."""
     trace = getattr(grounding, "trace", None)
@@ -231,7 +315,7 @@ def _finalize_generic_candidate(
     *,
     registry: HostReceiptRegistry,
     kb_events: list[dict[str, Any]],
-    current_run_kb_access: bool | None = None,
+    current_run_kb_evidence_available: bool | None = None,
 ) -> _GenericFinalizationResult:
     """Apply existing generic policies, then fail closed on receipt rejection."""
 
@@ -242,19 +326,34 @@ def _finalize_generic_candidate(
 
     final_text = enforce_dosage_evidence_policy(audit.new_text, kb_events)
     grounding = project_audited_kb_citations(audit, registry, kb_events)
+    stripped_unverified_citation = (
+        KB_CITATION_UNVERIFIED_WARNING in audit.warnings
+        or bool(
+            (audit.trace_step or {}).get("stripped")
+            if isinstance(audit.trace_step, dict)
+            else False
+        )
+    )
+    cited_kb_source = bool(
+        (audit.trace_step or {}).get("cited")
+        if isinstance(audit.trace_step, dict)
+        else False
+    )
+    if (
+        current_run_kb_evidence_available is not None
+        and not bool(current_run_kb_evidence_available)
+        and (stripped_unverified_citation or cited_kb_source)
+    ):
+        return _GenericFinalizationResult(
+            final_text=KB_CURRENT_RUN_EVIDENCE_REQUIRED_TEXT,
+            knowledge_grounding=None,
+            error_code=KB_CURRENT_RUN_EVIDENCE_REQUIRED_CODE,
+        )
     if grounding is None:
         has_current_access = (
             bool(kb_events)
-            if current_run_kb_access is None
-            else bool(current_run_kb_access)
-        )
-        stripped_unverified_citation = (
-            KB_CITATION_UNVERIFIED_WARNING in audit.warnings
-            or bool(
-                (audit.trace_step or {}).get("stripped")
-                if isinstance(audit.trace_step, dict)
-                else False
-            )
+            if current_run_kb_evidence_available is None
+            else bool(current_run_kb_evidence_available)
         )
         if not has_current_access and stripped_unverified_citation:
             return _GenericFinalizationResult(
@@ -491,9 +590,10 @@ def finalize_default_agent_assistant(
             candidate,
             registry=registry,
             kb_events=kb_events,
-            current_run_kb_access=any(
-                str(row.get("tool_name") or "") == "search_skill_kb"
-                for row in rows
+            current_run_kb_evidence_available=_has_current_run_usable_kb_evidence(
+                rows,
+                run_id=run_id,
+                attempt_id=str(body["attempt_id"]),
             ),
         )
         final_text = generic.final_text

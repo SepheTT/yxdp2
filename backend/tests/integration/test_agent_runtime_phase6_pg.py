@@ -325,6 +325,8 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
         result: dict,
         evidence_refs: list[str] | None = None,
         termination_eligible: bool = False,
+        receipt_status: str = "succeeded",
+        job_state: str = "terminal",
     ) -> None:
         self.conn.execute(
             """INSERT INTO domain_tool_invocations (
@@ -338,16 +340,22 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
         )
         self.conn.execute(
             """INSERT INTO domain_tool_jobs (invocation_id,state,updated_at,terminal_at)
-               VALUES (%s,'terminal',%s,%s)""",
-            (invocation_id, self.now, self.now),
+               VALUES (%s,%s,%s,%s)""",
+            (
+                invocation_id,
+                job_state,
+                self.now,
+                self.now if job_state == "terminal" else None,
+            ),
         )
         self.conn.execute(
             """INSERT INTO domain_tool_receipts (
                  receipt_id,invocation_id,tool_name,args_hash,status,replay_policy,effect_committed,
                  termination_eligible,result_json,business_refs,evidence_refs,artifact_refs,created_at
-               ) VALUES (%s,%s,%s,%s,'succeeded','never',TRUE,%s,%s::jsonb,'[]'::jsonb,%s::jsonb,'[]'::jsonb,%s)""",
+               ) VALUES (%s,%s,%s,%s,%s,'never',%s,%s,%s::jsonb,'[]'::jsonb,%s::jsonb,'[]'::jsonb,%s)""",
             (
-                receipt_id, invocation_id, tool_name, canonical_sha256({}), termination_eligible,
+                receipt_id, invocation_id, tool_name, canonical_sha256({}), receipt_status,
+                receipt_status == "succeeded", termination_eligible,
                 json.dumps(result, ensure_ascii=False), json.dumps(evidence_refs or []), self.now,
             ),
         )
@@ -1057,6 +1065,126 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
         self.assertNotIn("rejected_citations", public_payload)
         self.assertNotIn("doc-1", public_payload)
         self.assertNotIn("doc-2", public_payload)
+
+    def test_failed_search_receipt_cannot_release_stale_citation_body(self) -> None:
+        self._start_host()
+        self._insert_model_audit()
+        self._insert_tool_receipt(
+            invocation_id="00000000-0000-0000-0000-000000000103",
+            receipt_id="failed-search-tool-receipt",
+            tool_name="search_skill_kb",
+            receipt_status="failed",
+            result={
+                "ok": False,
+                "error": "retrieval_deadline_exceeded",
+                "_host_finalizer": {
+                    "source_receipts": [],
+                    "kb_search_audit": [
+                        {"status": "error", "error": "search_error"}
+                    ],
+                },
+            },
+        )
+        candidate = "历史医学结论仍然存在。\n依据：《旧轮指南.pdf》第 8 页。"
+        request = {
+            "schema_version": "agent-runtime.v1",
+            "request_id": "finalize-failed-search",
+            "request_hash": "",
+            "attempt_id": "attempt-1",
+            "candidate_text": candidate,
+            "candidate_text_hash": hashlib.sha256(candidate.encode("utf-8")).hexdigest(),
+            "tool_receipt_refs": ["failed-search-tool-receipt"],
+            "model_receipt_refs": ["audit-1"],
+        }
+        request["request_hash"] = canonical_domain_hash(
+            "assistant_finalization_request_hash", request,
+        )
+
+        finalization = finalize_default_agent_assistant(
+            self.conn,
+            run_id="runtime-run-1",
+            body=request,
+            now=self.now,
+            allow_default_agent=True,
+        )
+
+        self.assertEqual(finalization["final_text"], KB_CURRENT_RUN_EVIDENCE_REQUIRED_TEXT)
+        self.assertEqual(
+            finalization["artifact_projection_json"]["kb_finalization"]["failure_code"],
+            KB_CURRENT_RUN_EVIDENCE_REQUIRED_CODE,
+        )
+        self.assertNotIn("历史医学结论", finalization["final_text"])
+        self.assertNotIn("旧轮指南", finalization["final_text"])
+
+    def test_successful_search_requires_and_accepts_restorable_current_run_source(self) -> None:
+        self._start_host()
+        self._insert_model_audit()
+        registry = HostReceiptRegistry(
+            request_id="current-evidence-fixture",
+            scope=SCOPE_SYSTEM_KB,
+            run_id="runtime-run-1",
+        )
+        receipt = registry.mint(
+            document_id="current-doc",
+            document_name="当前轮指南.pdf",
+            usage=USAGE_CITATION,
+            runtime_owner=RUNTIME_OWNER_TOOL_RUNTIME,
+            chunk_id="current-chunk",
+            page_no=6,
+            exact_evidence_scope={
+                "retrieval_tier": "canonical",
+                "doc_id": "current-doc",
+                "active_parse_run_id": "current-parse",
+                "active_projection_id": "current-projection",
+            },
+            evidence_text_hash="c" * 64,
+            origin_run_id="runtime-run-1",
+        ).to_public()
+        self._insert_tool_receipt(
+            invocation_id="00000000-0000-0000-0000-000000000104",
+            receipt_id="successful-search-tool-receipt",
+            tool_name="search_skill_kb",
+            result={
+                "_host_finalizer": {
+                    "source_receipts": [receipt],
+                    "kb_search_audit": [
+                        {
+                            "status": "success",
+                            "results": [
+                                {"doc_title": "当前轮指南.pdf", "page_no": 6}
+                            ],
+                        }
+                    ],
+                }
+            },
+        )
+        candidate = "当前轮可核验结论。\n依据：《当前轮指南.pdf》第 6 页。"
+        request = {
+            "schema_version": "agent-runtime.v1",
+            "request_id": "finalize-current-evidence",
+            "request_hash": "",
+            "attempt_id": "attempt-1",
+            "candidate_text": candidate,
+            "candidate_text_hash": hashlib.sha256(candidate.encode("utf-8")).hexdigest(),
+            "tool_receipt_refs": ["successful-search-tool-receipt"],
+            "model_receipt_refs": ["audit-1"],
+        }
+        request["request_hash"] = canonical_domain_hash(
+            "assistant_finalization_request_hash", request,
+        )
+
+        finalization = finalize_default_agent_assistant(
+            self.conn,
+            run_id="runtime-run-1",
+            body=request,
+            now=self.now,
+            allow_default_agent=True,
+        )
+
+        self.assertEqual(finalization["final_text"], candidate)
+        grounding = finalization["artifact_projection_json"]["knowledge_grounding"]
+        self.assertEqual(grounding["status"], "used")
+        self.assertEqual(grounding["sources"][0]["origin_run_id"], "runtime-run-1")
 
     def test_default_completion_rejects_a_length_truncated_committed_message(self) -> None:
         self._start_host()
