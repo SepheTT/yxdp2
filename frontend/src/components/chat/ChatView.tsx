@@ -297,14 +297,33 @@ export function kbAnswerModeOptions(
 ): ReadonlyArray<readonly [KbAnswerMode, string]> {
   return fastEnabled
     ? [
-      ["fast_answer", "快速问答 Beta"],
-      ["deep_agent", "深度 Agent"],
-      ["evidence_first", "只看原文"],
+      ["fast_answer", "知识库问答 Beta"],
     ]
     : [
       ["deep_agent", "深度 Agent"],
-      ["evidence_first", "只看原文"],
     ];
+}
+
+export type KbAnswerProgress = {
+  stage: "retrieving" | "generating" | "validating" | "fallback";
+  message: string;
+};
+
+export function latestKbAnswerProgress(data: unknown): KbAnswerProgress | null {
+  if (!Array.isArray(data)) return null;
+  const parts = data.flatMap((item) => Array.isArray(item) ? item : [item]);
+  for (let index = parts.length - 1; index >= 0; index -= 1) {
+    const part = parts[index];
+    if (!part || typeof part !== "object") continue;
+    const value = part as Record<string, unknown>;
+    if (value.type !== "kb_answer_progress") continue;
+    const stage = String(value.stage || "") as KbAnswerProgress["stage"];
+    const message = String(value.message || "").trim();
+    if (["retrieving", "generating", "validating", "fallback"].includes(stage) && message) {
+      return { stage, message };
+    }
+  }
+  return null;
 }
 
 export function fastAnswerRecentContext(
@@ -404,6 +423,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
   const [kbAnswerMode, setKbAnswerMode] = useState<KbAnswerMode>(
     initialKbAnswerMode(kbFastAnswerEnabled),
   );
+  const [kbFastProgress, setKbAnswerProgress] = useState<KbAnswerProgress | null>(null);
   const [liveDocumentAnswers, setLiveDocumentAnswers] = useState<Record<string, DocumentAnswerEnvelope>>({});
   // Live KB sources, keyed by the client-side assistant message id and holding
   // the backend row id that owns each payload. The ref mirrors the state so the
@@ -792,6 +812,8 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
   // Check data parts for error and run-progress events from backend.
   useEffect(() => {
     if (!data || data.length === 0) return;
+    const latestFastProgress = latestKbAnswerProgress(data);
+    if (latestFastProgress) setKbAnswerProgress(latestFastProgress);
     const parts = (data as unknown[]).flatMap((item) => Array.isArray(item) ? item : [item]);
     let nextLivePreviewState = liveArtifactPreviewsRef.current;
     let livePreviewStateChanged = false;
@@ -837,6 +859,10 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
       setLiveArtifactPreviews(nextLivePreviewState);
     }
   }, [data]);
+
+  useEffect(() => {
+    if (status === "ready" || status === "error") setKbAnswerProgress(null);
+  }, [status]);
 
   useEffect(() => {
     if (!documentMode || !data || data.length === 0 || messages[messages.length - 1]?.role !== "assistant") return;
@@ -1453,6 +1479,26 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
                     {label}
                   </Button>
                 ))}
+                {kbFastAnswerEnabled ? (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={kbAnswerMode === "deep_agent" ? "secondary" : "ghost"}
+                        className="h-7 rounded-full px-3 text-xs"
+                        disabled={status === "submitted" || status === "streaming"}
+                      >
+                        高级模式／实验能力
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="start">
+                      <DropdownMenuItem onSelect={() => setKbAnswerMode("deep_agent")}>
+                        深度 Agent
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                ) : null}
                 {kbFastAnswerEnabled && kbAnswerMode === "fast_answer" ? (
                   <>
                     <Badge variant="outline" className="ml-1 text-[10px]">
@@ -1475,6 +1521,14 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
                       </Button>
                     </div>
                   </>
+                ) : null}
+                {kbFastAnswerEnabled && kbAnswerMode === "deep_agent" ? (
+                  <p
+                    className="basis-full text-xs leading-5 text-muted-foreground"
+                    data-testid="kb-deep-agent-warning"
+                  >
+                    深度 Agent可能进行更广泛的推理和工具调用。医学结论仍需核对本轮来源。
+                  </p>
                 ) : null}
               </div>
             ) : null}
@@ -1593,6 +1647,16 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
                 )}
                 runProgressByToolCall={runProgressByToolCall}
               />
+              {kbFastProgress && (status === "submitted" || status === "streaming") ? (
+                <div
+                  className="mt-3 flex items-center gap-2 text-sm text-muted-foreground"
+                  data-testid="kb-answer-progress"
+                  data-stage={kbFastProgress.stage}
+                >
+                  <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                  <span>{kbFastProgress.message}</span>
+                </div>
+              ) : null}
 
               {(streamError || error) && (
                 <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-md border border-danger-border bg-danger-bg px-4 py-3 text-sm text-danger-fg">
