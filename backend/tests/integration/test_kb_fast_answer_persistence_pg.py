@@ -164,6 +164,8 @@ class FastAnswerPersistencePgTests(unittest.TestCase):
                 final_text="回答 [1]",
                 grounding=grounding,
                 model_name="safe-model",
+                selected_document_ids=[" doc-1 ", "doc-1"],
+                selected_collection_ids=["folder-1"],
             )
 
         row = self.conn.execute(
@@ -174,6 +176,13 @@ class FastAnswerPersistencePgTests(unittest.TestCase):
         self.assertEqual(row["token_count"], 8)
         artifact = json.loads(row["artifact_json"])
         self.assertEqual(artifact["kb_fast_answer"]["run_id"], prepared.run_id)
+        self.assertEqual(
+            artifact["kb_fast_answer"]["request_scope"],
+            {
+                "selected_document_ids": ["doc-1"],
+                "selected_collection_ids": ["folder-1"],
+            },
+        )
         self.assertEqual(artifact["kb_fast_answer"]["telemetry"]["retrieval_invocation_count"], 1)
         self.assertEqual(artifact["kb_fast_answer"]["telemetry"]["agent_runtime_invocation_count"], 0)
         self.assertEqual(artifact["knowledge_grounding"]["status"], "used")

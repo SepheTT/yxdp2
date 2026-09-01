@@ -19,10 +19,8 @@ import {
   initialKbAnswerMode,
   isKbFastAnswerEnabled,
   kbFastBetaSourceEntryMode,
-  kbAnswerModeOptions,
   kbAnswerModeUsesDirectEndpoint,
   latestKbAnswerProgress,
-  showKbSourceEntryBesideMode,
   documentAnswerModeForCurrentRequest,
   fastAnswerRecentContext,
   requestedSkillIdForCurrentRequest,
@@ -145,12 +143,6 @@ async function main() {
   assert.equal(isKbFastAnswerEnabled(" TRUE "), true);
   assert.equal(initialKbAnswerMode(false), "deep_agent");
   assert.equal(initialKbAnswerMode(true), "fast_answer");
-  assert.deepEqual(kbAnswerModeOptions(false), [
-    ["deep_agent", "深度 Agent"],
-  ]);
-  assert.deepEqual(kbAnswerModeOptions(true), [
-    ["fast_answer", "知识库问答 Beta"],
-  ]);
   assert.equal(
     KB_FAST_BETA_SCOPE_NOTICE,
     "适合正文类知识查询；复杂表格、完整目录、孤立脚注和多阶段研究可能只能提供部分结果。",
@@ -162,10 +154,6 @@ async function main() {
   assert.equal(kbAnswerModeUsesDirectEndpoint("fast_answer", true), true);
   assert.equal(kbAnswerModeUsesDirectEndpoint("evidence_first", false), true);
   assert.equal(kbAnswerModeUsesDirectEndpoint("deep_agent", true), false);
-  assert.equal(showKbSourceEntryBesideMode(false, "deep_agent"), true);
-  assert.equal(showKbSourceEntryBesideMode(true, "deep_agent"), true);
-  assert.equal(showKbSourceEntryBesideMode(true, "evidence_first"), true);
-  assert.equal(showKbSourceEntryBesideMode(true, "fast_answer"), false);
   assert.deepEqual(latestKbAnswerProgress([
     [{ type: "kb_answer_progress", stage: "retrieving", message: "正在检索并核验资料" }],
     [{ type: "kb_answer_progress", stage: "validating", message: "正在核验引用和来源" }],

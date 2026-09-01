@@ -6,15 +6,24 @@ import {
   completeAcceptedFirstTurn,
   deriveFirstTurnTitle,
   isAcceptedFirstTurnResponse,
+  newTaskFirstTurnAnswerMode,
   parsePendingFirstTurn,
+  PENDING_FIRST_TURN_CONTRACT_VERSION,
+  pendingFastAnswerRequestBody,
   pendingFirstTurnRequestBody,
   pendingFirstTurnStorageKey,
   persistFirstTurnAndNavigate,
   readPendingFirstTurn,
   removePendingFirstTurn,
+  resolvePendingFirstTurnTransport,
+  stableUniqueScopeIds,
   writePendingFirstTurn,
   type PendingFirstTurn,
 } from "./first-turn";
+
+const DOC_A = "d308042b-b0b6-4489-a514-9ede39ad02a5";
+const DOC_B = "1f91d15d-9419-42cc-840c-e66d67207401";
+const COLLECTION_A = "4d268cd8-9c86-4212-90c5-d5907c7c8101";
 
 const pending: PendingFirstTurn = {
   submissionId: "submission-1",
@@ -44,6 +53,172 @@ removePendingFirstTurn(storage, "session-1");
 assert.equal(values.has(pendingFirstTurnStorageKey("session-1")), false);
 assert.equal(parsePendingFirstTurn("{invalid"), null);
 assert.equal(parsePendingFirstTurn(JSON.stringify({ submissionId: "x" })), null);
+const deepPending: PendingFirstTurn = {
+  submissionId: "deep-submission-1",
+  content: "原问题",
+  answerMode: "deep_agent",
+  files: [],
+  referencedFiles: [{ fileId: "file-1", displayName: "指南.pdf", documentId: "doc-1" }],
+};
+assert.deepEqual(parsePendingFirstTurn(JSON.stringify(deepPending)), deepPending);
+assert.deepEqual(
+  parsePendingFirstTurn(JSON.stringify({ ...deepPending, answerMode: "fast_answer" })),
+  { ...deepPending, answerMode: "fast_answer" },
+);
+assert.deepEqual(pendingFirstTurnRequestBody(deepPending), {
+  content: "原问题",
+  client_message_id: "deep-submission-1",
+  referenced_file_ids: ["file-1"],
+});
+assert.equal(JSON.stringify(pendingFirstTurnRequestBody(deepPending)).includes("receipt"), false);
+assert.equal(JSON.stringify(pendingFirstTurnRequestBody(deepPending)).includes("grounding"), false);
+assert.equal(JSON.stringify(pendingFirstTurnRequestBody(deepPending)).includes("citation"), false);
+
+const fastPending: PendingFirstTurn = {
+  contractVersion: PENDING_FIRST_TURN_CONTRACT_VERSION,
+  submissionId: "first-fast",
+  content: "消化性溃疡的推荐疗程通常是多少？",
+  answerMode: "fast_answer",
+  selectedDocumentIds: [DOC_A, DOC_A, DOC_B],
+  selectedCollectionIds: [],
+  files: [],
+  referencedFiles: [
+    { fileId: "file-a", displayName: "指南A.pdf", documentId: DOC_A },
+    { fileId: "file-b", displayName: "指南B.pdf", documentId: DOC_B },
+  ],
+};
+const dedupedDocuments = stableUniqueScopeIds(fastPending.selectedDocumentIds!);
+assert.deepEqual(dedupedDocuments, [DOC_A, DOC_B]);
+assert.deepEqual(stableUniqueScopeIds(["", ` ${DOC_A} `, DOC_A]), [DOC_A]);
+assert.equal(
+  stableUniqueScopeIds(Array.from({ length: 105 }, (_, index) => `doc-${index}`)).length,
+  100,
+);
+const fastPlan = resolvePendingFirstTurnTransport({
+  pending: { ...fastPending, selectedDocumentIds: dedupedDocuments },
+  sessionId: "session-fast",
+  fastEnabled: true,
+  documentInteractionMode: "none",
+  selectedDocumentIds: dedupedDocuments,
+  selectedCollectionIds: [],
+});
+assert.equal(fastPlan.transport, "fast_answer");
+assert.equal(fastPlan.endpointSuffix, "fast-answer");
+assert.deepEqual(fastPlan.requestBody, {
+  question: "消化性溃疡的推荐疗程通常是多少？",
+  client_message_id: "first-fast",
+  session_id: "session-fast",
+  selected_document_ids: [DOC_A, DOC_B],
+  selected_collection_ids: [],
+  recent_context: [],
+  answer_mode: "fast_answer",
+});
+assert.equal("content" in fastPlan.requestBody, false);
+assert.equal("referenced_file_ids" in fastPlan.requestBody, false);
+
+const evidencePlan = resolvePendingFirstTurnTransport({
+  pending: {
+    ...fastPending,
+    answerMode: "evidence_first",
+    selectedDocumentIds: [DOC_A],
+    referencedFiles: [{ fileId: "file-a", displayName: "指南A.pdf", documentId: DOC_A }],
+  },
+  sessionId: "session-evidence",
+  fastEnabled: true,
+  documentInteractionMode: "none",
+  selectedDocumentIds: [DOC_A],
+  selectedCollectionIds: [],
+});
+assert.equal(evidencePlan.endpointSuffix, "fast-answer");
+assert.equal(evidencePlan.requestBody.answer_mode, "evidence_first");
+assert.equal(newTaskFirstTurnAnswerMode({ question: "普通问题", fastEnabled: true }), "fast_answer");
+assert.equal(
+  newTaskFirstTurnAnswerMode({ question: "不要总结，只给出相关原文和出处", fastEnabled: true }),
+  "evidence_first",
+);
+assert.equal(newTaskFirstTurnAnswerMode({ question: "普通问题", fastEnabled: false }), "deep_agent");
+assert.equal(
+  newTaskFirstTurnAnswerMode({ question: "普通问题", fastEnabled: true, requestedSkillId: "skill-1" }),
+  "deep_agent",
+);
+
+function messagesPlan(overrides: Partial<PendingFirstTurn>, fastEnabled = true) {
+  const candidate: PendingFirstTurn = {
+    ...fastPending,
+    selectedDocumentIds: [DOC_A],
+    referencedFiles: [{ fileId: "file-a", displayName: "指南A.pdf", documentId: DOC_A }],
+    ...overrides,
+  };
+  return resolvePendingFirstTurnTransport({
+    pending: candidate,
+    sessionId: "session-messages",
+    fastEnabled,
+    documentInteractionMode: "none",
+    selectedDocumentIds: candidate.selectedDocumentIds ?? [],
+    selectedCollectionIds: candidate.selectedCollectionIds ?? [],
+  });
+}
+
+for (const plan of [
+  messagesPlan({ answerMode: "deep_agent" }),
+  messagesPlan({ requestedSkillId: "skill-1" }),
+  messagesPlan({ requestedSkillId: "skill-1", requestedSkillVersionId: "version-1" }),
+  messagesPlan({ requestedSkillVersionId: "orphan-version" }),
+  messagesPlan({ files: [{ fileId: "upload-1", displayName: "上传.pdf" }] }),
+  messagesPlan({ referencedFiles: [{ fileId: "file-a", displayName: "指南A.pdf" }] }),
+  messagesPlan({}, false),
+  messagesPlan({ contractVersion: undefined }),
+  messagesPlan({ selectedDocumentIds: undefined }),
+  messagesPlan({ selectedDocumentIds: ["file-a"] }),
+]) {
+  assert.equal(plan.transport, "messages");
+  assert.equal(plan.endpointSuffix, "messages");
+  assert.equal("content" in plan.requestBody, true);
+  assert.equal("question" in plan.requestBody, false);
+}
+
+const documentModePlan = resolvePendingFirstTurnTransport({
+  pending: fastPending,
+  sessionId: "session-document-mode",
+  fastEnabled: true,
+  documentInteractionMode: "multi_document_qa",
+  selectedDocumentIds: fastPending.selectedDocumentIds!,
+  selectedCollectionIds: [],
+});
+assert.equal(documentModePlan.transport, "messages");
+
+const wholeKbPlan = resolvePendingFirstTurnTransport({
+  pending: {
+    ...fastPending,
+    selectedDocumentIds: [],
+    selectedCollectionIds: [],
+    referencedFiles: [],
+  },
+  sessionId: "session-whole-kb",
+  fastEnabled: true,
+  documentInteractionMode: "none",
+  selectedDocumentIds: [],
+  selectedCollectionIds: [],
+});
+assert.equal(wholeKbPlan.transport, "fast_answer");
+assert.deepEqual(wholeKbPlan.requestBody.selected_document_ids, []);
+
+assert.deepEqual(pendingFastAnswerRequestBody({
+  pending: fastPending,
+  sessionId: "session-fast",
+  answerMode: "fast_answer",
+  selectedDocumentIds: [DOC_A, DOC_B],
+  selectedCollectionIds: [COLLECTION_A],
+}), {
+  question: fastPending.content,
+  client_message_id: fastPending.submissionId,
+  session_id: "session-fast",
+  selected_document_ids: [DOC_A, DOC_B],
+  selected_collection_ids: [COLLECTION_A],
+  recent_context: [],
+  answer_mode: "fast_answer",
+});
+assert.deepEqual(parsePendingFirstTurn(JSON.stringify(fastPending)), fastPending);
 
 assert.deepEqual(pendingFirstTurnRequestBody(pending), {
   content: "请分析附件",
@@ -78,6 +253,30 @@ assert.equal(
   null,
 );
 assert.equal(invalidationCount, 1);
+
+writePendingFirstTurn(storage, "retry-session", deepPending);
+assert.equal(
+  completeAcceptedFirstTurn({ ok: false }, deepPending, () => {
+    removePendingFirstTurn(storage, "retry-session");
+  }),
+  deepPending,
+);
+assert.deepEqual(
+  readPendingFirstTurn(storage, "retry-session"),
+  deepPending,
+  "a failed first send must remain recoverable with the same client_message_id after refresh",
+);
+assert.equal(
+  completeAcceptedFirstTurn({ ok: true }, deepPending, () => {
+    removePendingFirstTurn(storage, "retry-session");
+  }),
+  null,
+);
+assert.equal(
+  readPendingFirstTurn(storage, "retry-session"),
+  null,
+  "an accepted handoff must not replay after refresh",
+);
 
 function session(id: string): ChatSession {
   return {

@@ -18,6 +18,7 @@ from app.services.kb_fast_answer_service import (
     MAX_QUESTION_BYTES,
     SERVED_EXCERPT_CHARS,
     _candidate_source_payload,
+    _clean_id_list,
     _preflight_candidate_source,
     build_fast_answer_messages,
     normalize_recent_context,
@@ -88,6 +89,14 @@ def _bundle(candidates: list[dict], *, accessible_count: int = 1) -> RetrievedCo
 
 
 class FastAnswerInputTests(unittest.TestCase):
+    def test_scope_ids_are_string_only_stable_unique_and_bounded(self) -> None:
+        values = [" doc-1 ", "doc-1", "", None, 7]
+        values.extend(f"doc-{index}" for index in range(2, 105))
+        cleaned = _clean_id_list(values)
+        self.assertEqual(cleaned[0], "doc-1")
+        self.assertEqual(len(cleaned), 100)
+        self.assertNotIn("7", cleaned)
+
     def test_recent_context_allows_only_two_per_role_and_4000_chars(self) -> None:
         values = [
             {"role": "user", "content": "u1"},
@@ -493,6 +502,40 @@ class FastAnswerStreamingTests(unittest.IsolatedAsyncioTestCase):
             search_fn=lambda _conn, **_kwargs: _bundle(selected),
             source_preflight_fn=_navigable_preflight,
         )
+
+    async def test_every_terminal_path_persists_the_cleaned_request_scope(self) -> None:
+        from app.services import kb_fast_answer_service as service
+
+        prepared = self._prepared([])
+        persisted = {}
+
+        def persist(**kwargs):
+            persisted.update(kwargs)
+            return {"message_id": "assistant-1"}
+
+        with patch.object(service, "prepare_fast_answer", return_value=prepared) as prepare, \
+             patch.object(service, "_persisted_fast_answer", side_effect=persist):
+            output = "".join([
+                chunk async for chunk in service.stream_fast_answer(
+                    session_id="session-1",
+                    source_user_message_id="user-message-1",
+                    question="问题",
+                    recent_context=[],
+                    selected_document_ids=[" doc-a ", "doc-a", "", 9],
+                    selected_collection_ids=[" folder-a ", "folder-a"],
+                    actor_user_id="user-1",
+                    answer_mode="fast_answer",
+                    model_name=None,
+                )
+            ])
+
+        self.assertEqual(prepare.call_args.kwargs["selected_document_ids"], ("doc-a",))
+        self.assertEqual(prepare.call_args.kwargs["selected_collection_ids"], ("folder-a",))
+        self.assertEqual(persisted["selected_document_ids"], ("doc-a",))
+        self.assertEqual(persisted["selected_collection_ids"], ("folder-a",))
+        self.assertEqual(persisted["status"], "retrieval_empty")
+        self.assertIn('"selected_document_ids": ["doc-a"]', output)
+        self.assertIn('"selected_collection_ids": ["folder-a"]', output)
 
     async def test_unknown_citation_rejects_the_entire_model_body(self) -> None:
         from app.llm.chat_stream import StreamEvent

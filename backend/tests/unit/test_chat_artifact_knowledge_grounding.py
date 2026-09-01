@@ -57,6 +57,24 @@ def _artifact_json(**extra):
     return json.dumps(payload, ensure_ascii=False)
 
 
+def _fast_answer_artifact(**overrides):
+    answer = {
+        "schema_version": "kb_fast_answer_run/v1",
+        "run_id": "fast-run-1",
+        "source_user_message_id": "user-message-1",
+        "answer_mode": "fast_answer",
+        "status": "succeeded",
+        "request_scope": {
+            "selected_document_ids": ["doc-a", "doc-b"],
+            "selected_collection_ids": ["collection-a"],
+        },
+        "telemetry": {"model_invocation_count": 1},
+        "retrieval_receipt": {"retrieval_status": "complete"},
+    }
+    answer.update(overrides)
+    return json.dumps({"kb_fast_answer": answer}, ensure_ascii=False)
+
+
 def _typed_grounding(tier: str):
     registry = HostReceiptRegistry(request_id=f"typed-{tier}", scope="system_kb")
     if tier == "canonical":
@@ -347,6 +365,56 @@ class TestAdapterKnowledgeGrounding(unittest.TestCase):
         (msg,) = core_to_ui_messages([row], artifacts_enabled=True)
         self.assertNotIn("hasArtifact", msg)
         self.assertEqual(msg["content"], "答案")
+
+    def test_projects_only_safe_fast_answer_route_and_status(self):
+        row = self._row(artifact_json=_fast_answer_artifact(status="source_conflict"))
+        (msg,) = core_to_ui_messages([row], artifacts_enabled=True)
+        self.assertEqual(
+            msg["kbFastAnswer"],
+            {
+                "status": "source_conflict",
+                "answerMode": "fast_answer",
+                "selectedDocumentIds": ["doc-a", "doc-b"],
+                "selectedCollectionIds": ["collection-a"],
+            },
+        )
+        projected = json.dumps(msg["kbFastAnswer"], ensure_ascii=False)
+        self.assertNotIn("telemetry", projected)
+        self.assertNotIn("retrieval_receipt", projected)
+        self.assertNotIn("run_id", projected)
+
+    def test_fast_answer_scope_is_empty_for_legacy_or_malformed_artifacts(self):
+        malformed_scopes = [
+            None,
+            "not-an-object",
+            {"selected_document_ids": ["doc-a"], "selected_collection_ids": "bad"},
+            {"selected_document_ids": ["doc-a", "doc-a"], "selected_collection_ids": []},
+            {"selected_document_ids": [7], "selected_collection_ids": []},
+            {
+                "selected_document_ids": [f"doc-{index}" for index in range(101)],
+                "selected_collection_ids": [],
+            },
+        ]
+        for request_scope in malformed_scopes:
+            with self.subTest(request_scope=request_scope):
+                row = self._row(
+                    artifact_json=_fast_answer_artifact(request_scope=request_scope)
+                )
+                (msg,) = core_to_ui_messages([row], artifacts_enabled=True)
+                self.assertEqual(msg["kbFastAnswer"]["selectedDocumentIds"], [])
+                self.assertEqual(msg["kbFastAnswer"]["selectedCollectionIds"], [])
+
+    def test_drops_invalid_fast_answer_projection_and_user_metadata(self):
+        invalid_rows = [
+            self._row(artifact_json=_fast_answer_artifact(schema_version="unknown")),
+            self._row(artifact_json=_fast_answer_artifact(status="unknown")),
+            self._row(artifact_json=_fast_answer_artifact(run_id="")),
+            self._row(role="user", artifact_json=_fast_answer_artifact()),
+        ]
+        for row in invalid_rows:
+            with self.subTest(row=row):
+                (msg,) = core_to_ui_messages([row])
+                self.assertNotIn("kbFastAnswer", msg)
 
     def test_real_artifact_plus_grounding_keeps_has_artifact(self):
         row = self._row(
