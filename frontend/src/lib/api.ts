@@ -7943,6 +7943,13 @@ export type ApiChatMessage = {
    * one instead, and its absence disables opening rather than guessing a row.
    */
   knowledgeGroundingMessageId?: string;
+  /** Safe persisted Fast Answer route/status projection; no receipts or evidence payloads. */
+  kbFastAnswer?: {
+    status: string;
+    answerMode: "fast_answer" | "evidence_first";
+    selectedDocumentIds: string[];
+    selectedCollectionIds: string[];
+  };
   artifact_metas?: ArtifactMeta[];
   parts: Array<
     | { type: "text"; text: string }

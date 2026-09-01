@@ -79,6 +79,84 @@ def _document_answer_from_artifact(value: Any) -> Optional[dict[str, Any]]:
     return attach_document_answer_source_keys(answer)
 
 
+_KB_FAST_ANSWER_STATUSES = {
+    "succeeded",
+    "retrieval_empty",
+    "retrieval_error",
+    "source_unavailable",
+    "evidence_insufficient",
+    "generation_incomplete",
+    "model_visible_output_empty",
+    "empty_guard",
+    "model_error",
+    "citation_invalid",
+    "citation_missing",
+    "source_conflict",
+    "evidence_first",
+}
+
+
+def _project_fast_request_scope(answer: dict[str, Any]) -> tuple[list[str], list[str]]:
+    scope = answer.get("request_scope")
+    if scope is None:
+        return [], []
+    if not isinstance(scope, dict):
+        return [], []
+
+    projected: list[list[str]] = []
+    for field in ("selected_document_ids", "selected_collection_ids"):
+        values = scope.get(field)
+        if not isinstance(values, list) or len(values) > 100:
+            return [], []
+        cleaned: list[str] = []
+        seen: set[str] = set()
+        for value in values:
+            if not isinstance(value, str):
+                return [], []
+            normalized = value.strip()
+            if not normalized or normalized in seen:
+                return [], []
+            seen.add(normalized)
+            cleaned.append(normalized)
+        projected.append(cleaned)
+    return projected[0], projected[1]
+
+
+def _kb_fast_answer_from_artifact(value: Any) -> Optional[dict[str, Any]]:
+    """Project only the persisted Fast route, status, and frozen request scope."""
+
+    if not value:
+        return None
+    try:
+        payload = json.loads(value) if isinstance(value, str) else value
+    except (json.JSONDecodeError, TypeError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    answer = payload.get("kb_fast_answer")
+    if not isinstance(answer, dict):
+        return None
+    status = answer.get("status")
+    answer_mode = answer.get("answer_mode")
+    if (
+        answer.get("schema_version") != "kb_fast_answer_run/v1"
+        or status not in _KB_FAST_ANSWER_STATUSES
+        or answer_mode not in {"fast_answer", "evidence_first"}
+        or not isinstance(answer.get("run_id"), str)
+        or not answer.get("run_id")
+        or not isinstance(answer.get("source_user_message_id"), str)
+        or not answer.get("source_user_message_id")
+    ):
+        return None
+    selected_document_ids, selected_collection_ids = _project_fast_request_scope(answer)
+    return {
+        "status": status,
+        "answerMode": answer_mode,
+        "selectedDocumentIds": selected_document_ids,
+        "selectedCollectionIds": selected_collection_ids,
+    }
+
+
 def _merge_artifact_metas(
     ui_msg: dict[str, Any], new_metas: list[dict[str, Any]]
 ) -> None:
@@ -170,6 +248,11 @@ def core_to_ui_messages(
       message id may name a different row (or a generated uuid) — this field is
       the only id that still addresses the persisted owner. Not rendered; set
       exactly when a grounding payload is selected, first row wins.
+
+    Fast Answer status:
+    - A validated `kb_fast_answer_run/v1` persisted artifact contributes only its
+      answer mode, terminal status, and frozen request scope. Receipts,
+      telemetry, source identities, and prior answer material remain server-side.
     """
     lookup = artifact_lookup or {}
     by_msg: dict[str, list[dict[str, Any]]] = lookup.get("by_msg") or {}
@@ -279,6 +362,7 @@ def core_to_ui_messages(
         content = row.get("content", "")
         artifact_raw = row.get("artifact_json")
         document_answer = _document_answer_from_artifact(artifact_raw) if role == "assistant" else None
+        kb_fast_answer = _kb_fast_answer_from_artifact(artifact_raw) if role == "assistant" else None
         knowledge_grounding = None
         if role == "assistant" and artifact_raw:
             from app.services.chat_artifact_service import extract_knowledge_grounding
@@ -322,6 +406,8 @@ def core_to_ui_messages(
                 # The merge target's id belongs to an earlier row; the grounding
                 # is owned by this one.
                 ui_messages[-1]["knowledgeGroundingMessageId"] = row_msg_id
+            if kb_fast_answer is not None and not ui_messages[-1].get("kbFastAnswer"):
+                ui_messages[-1]["kbFastAnswer"] = kb_fast_answer
         else:
             msg: dict[str, Any] = {
                 "id": row_msg_id or str(uuid.uuid4()),
@@ -339,6 +425,8 @@ def core_to_ui_messages(
                 # msg['id'] falls back to a generated uuid when the row has no
                 # message_id — that names no row, so carry the row's own id.
                 msg["knowledgeGroundingMessageId"] = row_msg_id
+            if kb_fast_answer is not None:
+                msg["kbFastAnswer"] = kb_fast_answer
             if document_answer is not None:
                 msg["documentGroundedAnswer"] = document_answer
                 if row_msg_id in feedback_by_msg:
