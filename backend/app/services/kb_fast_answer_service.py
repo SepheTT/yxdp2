@@ -142,13 +142,19 @@ def _prompt_text() -> str:
 
 
 def _clean_id_list(values: Iterable[Any]) -> tuple[str, ...]:
-    return tuple(
-        dict.fromkeys(
-            str(value or "").strip()
-            for value in values or ()
-            if str(value or "").strip()
-        )
-    )
+    cleaned: list[str] = []
+    seen: set[str] = set()
+    for value in values or ():
+        if not isinstance(value, str):
+            continue
+        normalized = value.strip()
+        if not normalized or normalized in seen:
+            continue
+        seen.add(normalized)
+        cleaned.append(normalized)
+        if len(cleaned) == 100:
+            break
+    return tuple(cleaned)
 
 
 def normalize_recent_context(raw: Iterable[Any]) -> list[dict[str, str]]:
@@ -909,8 +915,14 @@ def _persisted_fast_answer(
     final_text: str,
     grounding: dict[str, Any],
     model_name: str | None,
+    selected_document_ids: Iterable[Any],
+    selected_collection_ids: Iterable[Any],
     fallback_reason: str | None = None,
 ) -> dict[str, Any]:
+    request_scope = {
+        "selected_document_ids": list(_clean_id_list(selected_document_ids)),
+        "selected_collection_ids": list(_clean_id_list(selected_collection_ids)),
+    }
     artifact = {
         "knowledge_grounding": grounding,
         "kb_fast_answer": {
@@ -919,6 +931,7 @@ def _persisted_fast_answer(
             "source_user_message_id": source_user_message_id,
             "answer_mode": answer_mode,
             "status": status,
+            "request_scope": request_scope,
             "fallback_reason": fallback_reason,
             "telemetry": prepared.telemetry,
             "retrieval_receipt": prepared.retrieval_bundle.receipt,
@@ -985,6 +998,8 @@ async def stream_fast_answer(
     model_name: str | None,
 ) -> AsyncGenerator[str, None]:
     total_started = time.monotonic()
+    selected_docs = _clean_id_list(selected_document_ids)
+    selected_collections = _clean_id_list(selected_collection_ids)
     first_progress_elapsed_ms = round((time.monotonic() - total_started) * 1000, 1)
     yield _progress_part("retrieving")
     try:
@@ -993,8 +1008,8 @@ async def stream_fast_answer(
                 conn,
                 question=question,
                 recent_context=recent_context,
-                selected_document_ids=selected_document_ids,
-                selected_collection_ids=selected_collection_ids,
+                selected_document_ids=selected_docs,
+                selected_collection_ids=selected_collections,
                 session_id=session_id,
                 actor_user_id=actor_user_id,
                 actor_is_admin=actor_is_admin,
@@ -1281,6 +1296,8 @@ async def stream_fast_answer(
         final_text=final_text,
         grounding=grounding,
         model_name=model_used_name,
+        selected_document_ids=selected_docs,
+        selected_collection_ids=selected_collections,
         fallback_reason=fallback_reason,
     )
     yield format_knowledge_grounding(
@@ -1291,8 +1308,10 @@ async def stream_fast_answer(
         [{
             "type": "kb_fast_answer",
             "message_id": str(assistant["message_id"]),
-            "run_id": prepared.run_id,
             "status": status,
+            "answer_mode": answer_mode,
+            "selected_document_ids": list(selected_docs),
+            "selected_collection_ids": list(selected_collections),
         }]
     )
     yield format_finish(finish_reason="stop")
