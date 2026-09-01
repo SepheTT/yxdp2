@@ -18,6 +18,10 @@ import { ChatInputArea, type AttachedFile } from "@/components/chat/ChatInputAre
 import { ReferencedFilePicker } from "@/components/chat/ReferencedFilePicker";
 import type { ReferencedFile } from "@/components/chat/ReferencedFileChips";
 import {
+  evaluateFastReferencedFileEligibility,
+  fastReferencedFileBlockingMessage,
+} from "@/components/chat/kb-answer-routing";
+import {
   beginFirstTurnHandoff,
   deriveFirstTurnTitle,
   newTaskFirstTurnAnswerMode,
@@ -126,7 +130,6 @@ export function NewTaskComposer() {
     && !runtimeUnavailable
     && !hasUploadingFiles
     && !hasParsingFiles
-    && !hasMissingReference
     && Boolean(input.trim() || readyFiles.length > 0 || referencedFiles.length > 0);
 
   useEffect(() => {
@@ -184,20 +187,36 @@ export function NewTaskComposer() {
     event?.preventDefault();
     if (!canSubmit || submissionLockRef.current || handoffRef.current) return;
 
-    const selectedDocumentIds = stableUniqueScopeIds(
-      referencedFiles
-        .map((file) => file.doc_id || "")
-        .filter(Boolean),
+    const answerMode = newTaskFirstTurnAnswerMode({
+      question: input,
+      fastEnabled: process.env.NEXT_PUBLIC_KB_FAST_ANSWER_ENABLED?.trim().toLowerCase() === "true",
+      requestedSkillId,
+    });
+    const fastEligibility = evaluateFastReferencedFileEligibility(
+      referencedFiles.map((file) => ({
+        fileId: file.file_id,
+        documentId: file.doc_id,
+        displayName: file.original_name,
+        isSearchable: file.is_searchable,
+        storageStatus: file.storage_status,
+      })),
     );
+    if (hasMissingReference || (answerMode !== "deep_agent" && !fastEligibility.eligible)) {
+      const message = fastReferencedFileBlockingMessage(fastEligibility);
+      toast.error(message || "所选资料当前不可用，请移除或重新上传。");
+      return;
+    }
+
+    const selectedDocumentIds = answerMode === "deep_agent"
+      ? stableUniqueScopeIds(
+        referencedFiles.map((file) => file.doc_id || "").filter(Boolean),
+      )
+      : fastEligibility.selectedDocumentIds;
     const pending: PendingFirstTurn = {
       contractVersion: PENDING_FIRST_TURN_CONTRACT_VERSION,
       submissionId: newSubmissionId(),
       content: input,
-      answerMode: newTaskFirstTurnAnswerMode({
-        question: input,
-        fastEnabled: process.env.NEXT_PUBLIC_KB_FAST_ANSWER_ENABLED?.trim().toLowerCase() === "true",
-        requestedSkillId,
-      }),
+      answerMode,
       selectedDocumentIds,
       selectedCollectionIds: [],
       requestedSkillId,
@@ -242,6 +261,7 @@ export function NewTaskComposer() {
   }, [
     canSubmit,
     enterCreatedTask,
+    hasMissingReference,
     input,
     readyFiles,
     referencedFiles,

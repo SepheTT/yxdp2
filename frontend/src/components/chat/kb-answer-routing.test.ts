@@ -2,6 +2,10 @@ import { strict as assert } from "node:assert";
 
 import {
   answerModeForQuestion,
+  DEEP_HANDOFF_MAX_DOCUMENTS,
+  evaluateDeepHandoffScope,
+  evaluateFastReferencedFileEligibility,
+  fastReferencedFileBlockingMessage,
   isExplicitEvidenceOnlyQuestion,
   kbAnswerActionsForStatus,
   kbFastAnswerFromDataPart,
@@ -9,6 +13,7 @@ import {
   latestKbFastAnswerScope,
   normalizeKbFastAnswerStatus,
   questionForAssistantAtIndex,
+  requestScopeForFastAnswer,
   shouldRecommendDeepAnalysis,
 } from "./kb-answer-routing";
 
@@ -165,5 +170,133 @@ assert.deepEqual(latestKbFastAnswerScope([{ role: "assistant", content: "legacy"
   selectedDocumentIds: [],
   selectedCollectionIds: [],
 });
+
+assert.equal(DEEP_HANDOFF_MAX_DOCUMENTS, 5);
+for (const count of [0, 1, 5]) {
+  const selectedDocumentIds = Array.from({ length: count }, (_, index) => `doc-${index + 1}`);
+  assert.deepEqual(evaluateDeepHandoffScope({
+    selectedDocumentIds,
+    selectedCollectionIds: [],
+  }), {
+    eligible: true,
+    requiresSelection: false,
+    unavailableIds: [],
+    selectedDocumentIds,
+    overLimitCount: 0,
+    collectionScopeUnsupported: false,
+  });
+}
+const sixDocumentIds = Array.from({ length: 6 }, (_, index) => `doc-${index + 1}`);
+assert.deepEqual(evaluateDeepHandoffScope({
+  selectedDocumentIds: sixDocumentIds,
+  selectedCollectionIds: [],
+}), {
+  eligible: false,
+  requiresSelection: true,
+  unavailableIds: [],
+  selectedDocumentIds: sixDocumentIds,
+  overLimitCount: 1,
+  collectionScopeUnsupported: false,
+}, "a six-document Deep scope must remain intact and require explicit user selection");
+assert.deepEqual(evaluateDeepHandoffScope({
+  selectedDocumentIds: ["doc-a", "doc-b"],
+  selectedCollectionIds: [],
+}, ["doc-a"]), {
+  eligible: false,
+  requiresSelection: true,
+  unavailableIds: ["doc-b"],
+  selectedDocumentIds: ["doc-a", "doc-b"],
+  overLimitCount: 0,
+  collectionScopeUnsupported: false,
+});
+assert.equal(evaluateDeepHandoffScope({
+  selectedDocumentIds: [],
+  selectedCollectionIds: ["collection-a"],
+}).collectionScopeUnsupported, true);
+
+assert.deepEqual(evaluateFastReferencedFileEligibility([]), {
+  eligible: true,
+  blockingReasons: [],
+  selectedDocumentIds: [],
+});
+assert.deepEqual(evaluateFastReferencedFileEligibility([
+  {
+    fileId: "file-a",
+    documentId: "doc-a",
+    displayName: "已索引资料.pdf",
+    isSearchable: true,
+    storageStatus: "available",
+  },
+  {
+    fileId: "file-b",
+    documentId: "doc-a",
+    displayName: "同文档别名.pdf",
+    isSearchable: true,
+    storageStatus: "available",
+  },
+]), {
+  eligible: true,
+  blockingReasons: [],
+  selectedDocumentIds: ["doc-a"],
+});
+const blockedFastScope = evaluateFastReferencedFileEligibility([
+  {
+    fileId: "opaque-file-id-missing",
+    documentId: "doc-missing",
+    displayName: "本地原件缺失.pdf",
+    isSearchable: true,
+    storageStatus: "missing",
+  },
+  {
+    fileId: "opaque-file-id-no-document",
+    displayName: "尚未入库.pdf",
+    isSearchable: false,
+    storageStatus: "available",
+  },
+  {
+    fileId: "opaque-file-id-unindexed",
+    documentId: "doc-unindexed",
+    displayName: "等待索引.pdf",
+    isSearchable: false,
+    storageStatus: "available",
+  },
+  {
+    fileId: "opaque-file-id-fourth",
+    documentId: "doc-fourth",
+    displayName: "第四份.pdf",
+    isSearchable: false,
+    storageStatus: "available",
+  },
+]);
+assert.equal(blockedFastScope.eligible, false);
+assert.deepEqual(blockedFastScope.selectedDocumentIds, []);
+assert.deepEqual(blockedFastScope.blockingReasons.map((reason) => reason.code), [
+  "storage_missing",
+  "document_identity_missing",
+  "not_searchable",
+  "not_searchable",
+]);
+const blockingMessage = fastReferencedFileBlockingMessage(blockedFastScope) || "";
+assert.match(blockingMessage, /共有4份资料/);
+assert.match(blockingMessage, /本地原件缺失\.pdf/);
+assert.match(blockingMessage, /尚未入库\.pdf/);
+assert.match(blockingMessage, /等待索引\.pdf/);
+assert.doesNotMatch(blockingMessage, /第四份\.pdf/);
+assert.doesNotMatch(blockingMessage, /opaque-file-id/);
+
+const persistedAnswer = {
+  status: "source_conflict" as const,
+  rawStatus: "source_conflict",
+  answerMode: "fast_answer" as const,
+  selectedDocumentIds: ["doc-old-a", "doc-old-b"],
+  selectedCollectionIds: ["collection-old"],
+};
+const restoredScope = requestScopeForFastAnswer(persistedAnswer);
+assert.deepEqual(restoredScope, {
+  selectedDocumentIds: ["doc-old-a", "doc-old-b"],
+  selectedCollectionIds: ["collection-old"],
+});
+restoredScope.selectedDocumentIds.push("doc-current");
+assert.deepEqual(persistedAnswer.selectedDocumentIds, ["doc-old-a", "doc-old-b"]);
 
 console.log("kb-answer-routing tests passed");

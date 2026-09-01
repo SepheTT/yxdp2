@@ -187,36 +187,50 @@ import {
 } from "@/lib/knowledge-grounding";
 import {
   answerModeForQuestion,
+  DEEP_HANDOFF_MAX_DOCUMENTS,
+  evaluateDeepHandoffScope,
+  evaluateFastReferencedFileEligibility,
+  fastReferencedFileBlockingMessage,
   kbAnswerActionsForStatus,
   kbFastAnswerFromDataPart,
   kbFastAnswerFromMessage,
   latestKbFastAnswerScope,
   questionForAssistantAtIndex,
+  requestScopeForFastAnswer,
   shouldRecommendDeepAnalysis,
   type BoundKbFastAnswer,
   type KbAnswerAction,
   type KbAnswerMode,
   type KbFastAnswerMeta,
+  type KbRequestScope,
 } from "@/components/chat/kb-answer-routing";
 
 export type { KbAnswerMode } from "@/components/chat/kb-answer-routing";
-
-type KbRequestScope = {
-  selectedDocumentIds: string[];
-  selectedCollectionIds: string[];
-};
 
 type PendingDeepAnalysis = KbRequestScope & {
   question: string;
 };
 
-async function resolveDeepScopeReferences(
-  selectedDocumentIds: readonly string[],
-): Promise<ReferencedFile[]> {
-  const orderedIds = stableUniqueScopeIds([...selectedDocumentIds]);
-  if (orderedIds.length === 0) return [];
+type ResolvedDocumentScope = {
+  files: LibraryFile[];
+  unavailableIds: string[];
+};
 
-  const byDocumentId = new Map<string, ReferencedFile>();
+type PendingScopeSelection = {
+  kind: "deep_analysis" | "source_conflict";
+  question: string;
+  originalScope: KbRequestScope;
+  initialFiles: LibraryFile[];
+  unavailableIds: string[];
+};
+
+async function resolveDocumentScopeFiles(
+  selectedDocumentIds: readonly string[],
+): Promise<ResolvedDocumentScope> {
+  const orderedIds = stableUniqueScopeIds([...selectedDocumentIds]);
+  if (orderedIds.length === 0) return { files: [], unavailableIds: [] };
+
+  const byDocumentId = new Map<string, LibraryFile>();
   for (const category of [undefined, "system_knowledge_base"] as const) {
     if (byDocumentId.size === orderedIds.length) break;
     let page = 1;
@@ -229,15 +243,13 @@ async function resolveDeepScopeReferences(
       });
       for (const file of result.items) {
         const documentId = String(file.doc_id || "").trim();
-        if (orderedIds.includes(documentId) && !byDocumentId.has(documentId)) {
-          byDocumentId.set(documentId, {
-            file_id: file.file_id,
-            doc_id: file.doc_id,
-            original_name: file.original_name,
-            is_searchable: file.is_searchable,
-            visibility_scope: file.visibility_scope,
-            storage_status: file.storage_status,
-          });
+        if (
+          orderedIds.includes(documentId)
+          && file.is_searchable
+          && file.storage_status !== "missing"
+          && !byDocumentId.has(documentId)
+        ) {
+          byDocumentId.set(documentId, file);
         }
       }
       pageCount = Math.max(1, Math.ceil(result.total / Math.max(1, result.page_size)));
@@ -245,11 +257,13 @@ async function resolveDeepScopeReferences(
     } while (page <= pageCount && byDocumentId.size < orderedIds.length);
   }
 
-  const resolved = orderedIds.map((documentId) => byDocumentId.get(documentId));
-  if (resolved.some((file) => !file)) {
-    throw new Error("deep_analysis_document_scope_unavailable");
-  }
-  return resolved as ReferencedFile[];
+  return {
+    files: orderedIds.flatMap((documentId) => {
+      const file = byDocumentId.get(documentId);
+      return file ? [file] : [];
+    }),
+    unavailableIds: orderedIds.filter((documentId) => !byDocumentId.has(documentId)),
+  };
 }
 
 function normalizeMessageCreatedAt(value: unknown): Date | null {
@@ -513,6 +527,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
   const [liveKbFastAnswers, setLiveKbFastAnswers] = useState<Record<string, BoundKbFastAnswer>>({});
   const boundKbFastAnswerIdsRef = useRef<Set<string>>(new Set());
   const [pendingDeepAnalysis, setPendingDeepAnalysis] = useState<PendingDeepAnalysis | null>(null);
+  const [pendingScopeSelection, setPendingScopeSelection] = useState<PendingScopeSelection | null>(null);
   const [deepAnalysisLaunching, setDeepAnalysisLaunching] = useState(false);
   const deepAnalysisPreparationRef = useRef(false);
   const deepAnalysisSubmissionLockRef = useRef<SubmissionLock>({ current: false });
@@ -1307,12 +1322,22 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
         toast.error("知识库问答只检索资料库文档；请先移除临时附件，或使用深入分析");
         return;
       }
-      if (
-        kbAnswerMode !== "deep_agent"
-        && referencedFiles.some((file) => !file.doc_id || !file.is_searchable)
-      ) {
+      const requestAnswerMode = answerModeForQuestion(kbAnswerMode, input);
+      const fastEligibility = evaluateFastReferencedFileEligibility(
+        referencedFiles.map((file) => ({
+          fileId: file.file_id,
+          documentId: file.doc_id,
+          displayName: file.original_name,
+          isSearchable: file.is_searchable,
+          storageStatus: file.storage_status,
+        })),
+      );
+      if (requestAnswerMode !== "deep_agent" && !fastEligibility.eligible) {
         e.preventDefault();
-        toast.error("快速问答只能使用已完成索引的资料库文档，请移除不可检索文件");
+        toast.error(
+          fastReferencedFileBlockingMessage(fastEligibility)
+          || "所选资料当前不可用于知识库问答。",
+        );
         return;
       }
       setStreamError(null);
@@ -1494,6 +1519,58 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
     });
   }, []);
 
+  const handleBoundScopeSelection = useCallback((files: LibraryFile[]) => {
+    const selection = pendingScopeSelection;
+    if (!selection) return;
+    const selectedDocumentIds = stableUniqueScopeIds(
+      files.flatMap((file) => {
+        const documentId = String(file.doc_id || "").trim();
+        return documentId ? [documentId] : [];
+      }),
+    );
+    const evaluation = evaluateDeepHandoffScope({
+      selectedDocumentIds,
+      selectedCollectionIds: [],
+    });
+    const maxDocuments = selection.kind === "deep_analysis"
+      ? DEEP_HANDOFF_MAX_DOCUMENTS
+      : 1;
+    if (
+      selectedDocumentIds.length === 0
+      || selectedDocumentIds.length > maxDocuments
+      || !evaluation.eligible
+    ) {
+      toast.error(`请选择1至${maxDocuments}份当前可检索的文档。`);
+      return;
+    }
+
+    const nextScope = { selectedDocumentIds, selectedCollectionIds: [] };
+    setActiveKbScope(nextScope);
+    setReferencedFiles(files.map((file) => ({
+      file_id: file.file_id,
+      doc_id: file.doc_id,
+      original_name: file.original_name,
+      is_searchable: file.is_searchable,
+      visibility_scope: file.visibility_scope,
+      storage_status: file.storage_status,
+    })));
+    setRefPickerOpen(false);
+    setPendingScopeSelection(null);
+
+    if (selection.kind === "deep_analysis") {
+      deepAnalysisSubmissionLockRef.current.current = false;
+      deepAnalysisHandoffRef.current = null;
+      setPendingDeepAnalysis({
+        question: selection.question,
+        ...nextScope,
+      });
+      return;
+    }
+
+    setKbAnswerMode("fast_answer");
+    toast.info("已恢复该回答的范围并选择具体文档；请确认问题后主动发送。");
+  }, [pendingScopeSelection]);
+
   const handleRemoveReference = useCallback((fileId: string) => {
     const removedDocumentId = String(
       referencedFiles.find((file) => file.file_id === fileId)?.doc_id || "",
@@ -1602,6 +1679,43 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
     });
   }, [append, kbAnswerMode, queuedFastRegeneration, status]);
 
+  const openBoundScopeSelection = useCallback(async (
+    kind: PendingScopeSelection["kind"],
+    question: string,
+    answerScope: KbRequestScope,
+  ) => {
+    const cleanScope = {
+      selectedDocumentIds: stableUniqueScopeIds(answerScope.selectedDocumentIds),
+      selectedCollectionIds: stableUniqueScopeIds(answerScope.selectedCollectionIds),
+    };
+    if (kind === "deep_analysis" && cleanScope.selectedCollectionIds.length > 0) {
+      toast.error("当前版本暂不支持将集合范围交接给深入分析，未启动全库分析。");
+      return;
+    }
+    const resolved = await resolveDocumentScopeFiles(cleanScope.selectedDocumentIds);
+    const availableDocumentIds = resolved.files.flatMap((file) => {
+      const documentId = String(file.doc_id || "").trim();
+      return documentId ? [documentId] : [];
+    });
+    const evaluation = evaluateDeepHandoffScope(cleanScope, availableDocumentIds);
+    if (kind === "deep_analysis" && evaluation.overLimitCount > 0) {
+      toast.error(
+        `深入分析当前最多使用${DEEP_HANDOFF_MAX_DOCUMENTS}份文档。本问题的知识库范围包含${evaluation.selectedDocumentIds.length}份文档，请先选择最多${DEEP_HANDOFF_MAX_DOCUMENTS}份。`,
+      );
+    }
+    if (evaluation.unavailableIds.length > 0) {
+      toast.error("部分原始文档当前不可用，请重新选择分析范围。");
+    }
+    setPendingScopeSelection({
+      kind,
+      question,
+      originalScope: cleanScope,
+      initialFiles: resolved.files,
+      unavailableIds: evaluation.unavailableIds,
+    });
+    setRefPickerOpen(true);
+  }, []);
+
   const handleKbAnswerAction = useCallback((
     action: KbAnswerAction,
     question: string,
@@ -1609,10 +1723,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
   ) => {
     const cleanQuestion = question.trim();
     if (!cleanQuestion) return;
-    const answerScope = {
-      selectedDocumentIds: [...answer.selectedDocumentIds],
-      selectedCollectionIds: [...answer.selectedCollectionIds],
-    };
+    const answerScope = requestScopeForFastAnswer(answer);
     const restoreAnswerScope = () => {
       const selected = new Set(answerScope.selectedDocumentIds);
       setActiveKbScope(answerScope);
@@ -1623,6 +1734,32 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
     if (action === "deep_analysis") {
       deepAnalysisSubmissionLockRef.current.current = false;
       deepAnalysisHandoffRef.current = null;
+      const evaluation = evaluateDeepHandoffScope(answerScope);
+      if (evaluation.collectionScopeUnsupported) {
+        toast.error("当前版本暂不支持将集合范围交接给深入分析，未启动全库分析。");
+        return;
+      }
+      if (evaluation.requiresSelection) {
+        void openBoundScopeSelection("deep_analysis", cleanQuestion, answerScope);
+        return;
+      }
+      if (answerScope.selectedDocumentIds.length > 0) {
+        void resolveDocumentScopeFiles(answerScope.selectedDocumentIds).then((resolved) => {
+          const resolvedDocumentIds = resolved.files.flatMap((file) => {
+            const documentId = String(file.doc_id || "").trim();
+            return documentId ? [documentId] : [];
+          });
+          const resolvedEvaluation = evaluateDeepHandoffScope(answerScope, resolvedDocumentIds);
+          if (!resolvedEvaluation.eligible) {
+            void openBoundScopeSelection("deep_analysis", cleanQuestion, answerScope);
+            return;
+          }
+          setPendingDeepAnalysis({ question: cleanQuestion, ...answerScope });
+        }).catch(() => {
+          toast.error("部分原始文档当前不可用，请重新选择分析范围。");
+        });
+        return;
+      }
       setPendingDeepAnalysis({ question: cleanQuestion, ...answerScope });
       return;
     }
@@ -1646,9 +1783,10 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
       toast.info("请缩小到一个明确事实或一个文档范围后再发送。");
       return;
     }
-    setRefPickerOpen(true);
+    restoreAnswerScope();
+    void openBoundScopeSelection("source_conflict", cleanQuestion, answerScope);
     toast.info("请选择一份具体文档后重新提问。");
-  }, [setInput]);
+  }, [openBoundScopeSelection, setInput]);
 
   const confirmDeepAnalysis = useCallback(async () => {
     const question = pendingDeepAnalysis?.question.trim();
@@ -1670,12 +1808,32 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
       const selectedCollectionIds = stableUniqueScopeIds(
         pendingDeepAnalysis?.selectedCollectionIds ?? [],
       );
-      if (selectedCollectionIds.length > 0) {
+      const initialEvaluation = evaluateDeepHandoffScope({
+        selectedDocumentIds,
+        selectedCollectionIds,
+      });
+      if (initialEvaluation.collectionScopeUnsupported) {
         throw new Error("deep_analysis_collection_scope_unsupported");
       }
-      const scopedReferences = existingHandoff
-        ? []
-        : await resolveDeepScopeReferences(selectedDocumentIds);
+      if (initialEvaluation.requiresSelection) {
+        throw new Error("deep_analysis_scope_selection_required");
+      }
+      const resolvedScope = existingHandoff
+        ? { files: [], unavailableIds: [] }
+        : await resolveDocumentScopeFiles(selectedDocumentIds);
+      if (!existingHandoff) {
+        const availableDocumentIds = resolvedScope.files.flatMap((file) => {
+          const documentId = String(file.doc_id || "").trim();
+          return documentId ? [documentId] : [];
+        });
+        const resolvedEvaluation = evaluateDeepHandoffScope(
+          { selectedDocumentIds, selectedCollectionIds },
+          availableDocumentIds,
+        );
+        if (!resolvedEvaluation.eligible) {
+          throw new Error("deep_analysis_document_scope_unavailable");
+        }
+      }
       const pending: PendingFirstTurn = existingHandoff?.pending ?? {
         contractVersion: PENDING_FIRST_TURN_CONTRACT_VERSION,
         submissionId: nextChatMessageId(),
@@ -1684,7 +1842,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
         selectedDocumentIds,
         selectedCollectionIds,
         files: [],
-        referencedFiles: scopedReferences.map((file) => ({
+        referencedFiles: resolvedScope.files.map((file) => ({
           fileId: file.file_id,
           displayName: file.original_name,
           ...(file.doc_id ? { documentId: file.doc_id } : {}),
@@ -1710,9 +1868,11 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
     } catch (error) {
       const code = error instanceof Error ? error.message : "";
       if (code === "deep_analysis_document_scope_unavailable") {
-        toast.error("原回答限定的文档当前不可访问，未启动深入分析。");
+        toast.error("部分原始文档当前不可用，请重新选择分析范围。");
       } else if (code === "deep_analysis_collection_scope_unsupported") {
         toast.error("当前版本暂不支持将集合范围交接给深入分析，未启动全库分析。");
+      } else if (code === "deep_analysis_scope_selection_required") {
+        toast.error(`深入分析当前最多使用${DEEP_HANDOFF_MAX_DOCUMENTS}份文档，请先重新选择分析范围。`);
       } else {
         toast.error(chatRuntimeErrorMessage(error, "无法创建深入分析会话"));
       }
@@ -2181,9 +2341,43 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
       {/* Referenced file picker */}
       <ReferencedFilePicker
         open={refPickerOpen}
-        onClose={() => setRefPickerOpen(false)}
-        onConfirm={handleAddReferences}
-        alreadyReferencedIds={referencedFileIds}
+        onClose={() => {
+          setRefPickerOpen(false);
+          setPendingScopeSelection(null);
+        }}
+        onConfirm={pendingScopeSelection ? handleBoundScopeSelection : handleAddReferences}
+        alreadyReferencedIds={pendingScopeSelection ? new Set<string>() : referencedFileIds}
+        initialSelectedFiles={pendingScopeSelection?.initialFiles}
+        selectableFileIds={
+          pendingScopeSelection
+          && pendingScopeSelection.originalScope.selectedDocumentIds.length > 0
+          && pendingScopeSelection.unavailableIds.length === 0
+            ? new Set(pendingScopeSelection.initialFiles.map((file) => file.file_id))
+            : undefined
+        }
+        maxSelected={
+          pendingScopeSelection?.kind === "deep_analysis"
+            ? DEEP_HANDOFF_MAX_DOCUMENTS
+            : pendingScopeSelection?.kind === "source_conflict"
+              ? 1
+              : undefined
+        }
+        selectionNotice={
+          pendingScopeSelection?.kind === "deep_analysis"
+            ? `深入分析当前最多使用${DEEP_HANDOFF_MAX_DOCUMENTS}份文档，请主动确认最终范围。`
+            : pendingScopeSelection?.kind === "source_conflict"
+              ? "已恢复点击回答的原始范围，请选择1份具体文档；系统不会自动重新发送。"
+              : undefined
+        }
+        unavailableSelectionCount={pendingScopeSelection?.unavailableIds.length ?? 0}
+        requireSearchableDocument={Boolean(pendingScopeSelection)}
+        title={pendingScopeSelection ? "选择知识库范围" : undefined}
+        description={
+          pendingScopeSelection
+            ? "选择只会更新当前输入区范围；确认前不会创建 Deep 会话或发送问题。"
+            : undefined
+        }
+        confirmLabel={pendingScopeSelection ? "确认范围" : undefined}
       />
     </TooltipProvider>
   );

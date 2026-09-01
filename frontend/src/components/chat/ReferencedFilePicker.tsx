@@ -21,9 +21,19 @@ type ReferencedFilePickerProps = {
   onClose: () => void;
   onConfirm: (files: LibraryFile[]) => void;
   alreadyReferencedIds: Set<string>;
+  initialSelectedFiles?: LibraryFile[];
+  selectableFileIds?: Set<string>;
+  maxSelected?: number;
+  selectionNotice?: string;
+  unavailableSelectionCount?: number;
+  requireSearchableDocument?: boolean;
+  title?: string;
+  description?: string;
+  confirmLabel?: string;
 };
 
 const PAGE_SIZE = 24;
+const EMPTY_INITIAL_SELECTED_FILES: LibraryFile[] = [];
 type PickerCategory = "all" | Extract<LibraryFileCategory, "my_files" | "system_knowledge_base">;
 
 export function ReferencedFilePicker({
@@ -31,6 +41,15 @@ export function ReferencedFilePicker({
   onClose,
   onConfirm,
   alreadyReferencedIds,
+  initialSelectedFiles = EMPTY_INITIAL_SELECTED_FILES,
+  selectableFileIds,
+  maxSelected,
+  selectionNotice,
+  unavailableSelectionCount = 0,
+  requireSearchableDocument = false,
+  title = "引用资料",
+  description = "当前弹窗会直接读取资料库文件。你可以按目录浏览、搜索并一次勾选多个文件后统一引用。",
+  confirmLabel = "确认引用",
 }: ReferencedFilePickerProps) {
   const [selectedFiles, setSelectedFiles] = useState<Map<string, LibraryFile>>(new Map());
   const [scope, setScope] = useState<string | null>(null);
@@ -51,14 +70,14 @@ export function ReferencedFilePicker({
 
   useEffect(() => {
     if (!open) return;
-    setSelectedFiles(new Map());
+    setSelectedFiles(new Map(initialSelectedFiles.map((file) => [file.file_id, file])));
     setCategory("all");
     setScope(null);
     setFolderId(null);
     setSearchText("");
     setSearchInput("");
     setPage(1);
-  }, [open]);
+  }, [initialSelectedFiles, open]);
 
   useEffect(() => {
     if (!open) return;
@@ -155,14 +174,17 @@ export function ReferencedFilePicker({
 
   function handleToggleFile(file: LibraryFile) {
     if (alreadyReferencedIds.has(file.file_id)) return;
+    if (selectableFileIds && !selectableFileIds.has(file.file_id)) return;
     // Block selecting files whose local original has already been flagged
     // missing — the chat runtime will hard-fail on send anyway.
     if (file.storage_status === "missing") return;
+    if (requireSearchableDocument && (!file.doc_id || !file.is_searchable)) return;
     setSelectedFiles((prev) => {
       const next = new Map(prev);
       if (next.has(file.file_id)) {
         next.delete(file.file_id);
       } else {
+        if (maxSelected !== undefined && next.size >= maxSelected) return prev;
         next.set(file.file_id, file);
       }
       return next;
@@ -247,10 +269,20 @@ export function ReferencedFilePicker({
         <DialogHeader className="shrink-0 border-b border-border px-5 py-4 pr-14 text-left sm:pr-16">
           <div className="flex items-start justify-between gap-4 pr-2">
             <div className="min-w-0">
-              <DialogTitle>引用资料</DialogTitle>
+              <DialogTitle>{title}</DialogTitle>
               <DialogDescription className="mt-1">
-                当前弹窗会直接读取资料库文件。你可以按目录浏览、搜索并一次勾选多个文件后统一引用。
+                {description}
               </DialogDescription>
+              {selectionNotice ? (
+                <p className="mt-2 text-xs leading-5 text-warning-fg" data-testid="kb-scope-selection-notice">
+                  {selectionNotice}
+                </p>
+              ) : null}
+              {unavailableSelectionCount > 0 ? (
+                <p className="mt-1 text-xs leading-5 text-destructive" data-testid="kb-scope-unavailable-notice">
+                  原范围中有{unavailableSelectionCount}份文档当前不可用，未确认新范围前不会发送请求。
+                </p>
+              ) : null}
             </div>
             <Badge variant="outline" className="shrink-0 text-xs">
               已选 {selectedFiles.size}
@@ -357,7 +389,22 @@ export function ReferencedFilePicker({
                     const isSelected = selectedFiles.has(file.file_id);
                     const isAlreadyReferenced = alreadyReferencedIds.has(file.file_id);
                     const isMissing = file.storage_status === "missing";
-                    const disabled = isAlreadyReferenced || isMissing;
+                    const outsideAllowedScope = Boolean(
+                      selectableFileIds && !selectableFileIds.has(file.file_id),
+                    );
+                    const selectionAtLimit = Boolean(
+                      maxSelected !== undefined
+                      && selectedFiles.size >= maxSelected
+                      && !isSelected,
+                    );
+                    const missingSearchIdentity = Boolean(
+                      requireSearchableDocument && (!file.doc_id || !file.is_searchable),
+                    );
+                    const disabled = isAlreadyReferenced
+                      || isMissing
+                      || outsideAllowedScope
+                      || selectionAtLimit
+                      || missingSearchIdentity;
 
                     return (
                       <button
@@ -448,7 +495,13 @@ export function ReferencedFilePicker({
           <div className="min-w-0 flex-1">
             <div className="text-xs text-muted-foreground">
               已选择 {selectedFiles.size} 个文件
+              {maxSelected !== undefined ? `（最多${maxSelected}个）` : ""}
             </div>
+            {maxSelected !== undefined && selectedFiles.size > maxSelected ? (
+              <div className="mt-1 text-xs text-destructive" data-testid="kb-scope-over-limit">
+                请再移除{selectedFiles.size - maxSelected}份文档后确认。
+              </div>
+            ) : null}
             <div className="mt-1 flex flex-wrap gap-1.5">
               {selectedValues.length > 0 ? (
                 selectedValues.map((file) => (
@@ -472,8 +525,14 @@ export function ReferencedFilePicker({
           <Button variant="outline" onClick={onClose}>
             取消
           </Button>
-          <Button disabled={selectedFiles.size === 0} onClick={handleConfirm}>
-            确认引用
+          <Button
+            disabled={
+              selectedFiles.size === 0
+              || (maxSelected !== undefined && selectedFiles.size > maxSelected)
+            }
+            onClick={handleConfirm}
+          >
+            {confirmLabel}
           </Button>
         </div>
       </DialogContent>
