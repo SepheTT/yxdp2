@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime, timedelta, timezone
+import inspect
 import json
 import unittest
 from unittest.mock import ANY, MagicMock, patch
@@ -451,6 +453,83 @@ class AgentRuntimePhase6ChatAdapterTests(unittest.TestCase):
         self.assertEqual(projected[2]["detail"], "tool_failed")
         self.assertNotIn("secret", repr(projected))
 
+    def test_initial_message_timestamp_normalization_is_utc_millisecond_stable(self) -> None:
+        from app.services.agent_runtime_chat_adapter import _utc_epoch_milliseconds
+
+        values = (
+            datetime(1970, 1, 1, 0, 0, 1, 234999, tzinfo=timezone.utc),
+            datetime(1970, 1, 1, 8, 0, 1, 234999, tzinfo=timezone(timedelta(hours=8))),
+            datetime(1970, 1, 1, 0, 0, 1, 234999),
+            "1970-01-01T00:00:01.234999+00:00",
+            "1970-01-01T00:00:01.234999Z",
+            "1970-01-01T08:00:01.234999+08:00",
+        )
+        self.assertEqual({_utc_epoch_milliseconds(value) for value in values}, {1234})
+
+    def test_initial_message_timestamp_fails_closed_when_persisted_values_are_invalid(self) -> None:
+        from app.services.agent_runtime_chat_adapter import (
+            AgentChatAdapterError,
+            _initial_message_timestamp_ms,
+            _utc_epoch_milliseconds,
+        )
+
+        for value in (None, "", "not-a-timestamp", 123, object()):
+            with self.subTest(value=repr(value)), self.assertRaisesRegex(
+                AgentChatAdapterError,
+                "agent_chat_initial_message_timestamp_unavailable",
+            ):
+                _utc_epoch_milliseconds(value)
+        with self.assertRaisesRegex(
+            AgentChatAdapterError,
+            "agent_chat_initial_message_timestamp_unavailable",
+        ):
+            _initial_message_timestamp_ms(
+                turn={"created_at": "also-invalid"},
+                user={"created_at": "invalid"},
+                context={},
+            )
+
+    def test_initial_message_timestamp_prefers_frozen_context_and_supports_legacy_turns(self) -> None:
+        from app.services.agent_runtime_chat_adapter import (
+            AgentChatAdapterError,
+            _initial_message_timestamp_ms,
+        )
+
+        self.assertEqual(
+            _initial_message_timestamp_ms(
+                turn={"created_at": "1970-01-01T00:00:09Z"},
+                user={"created_at": "1970-01-01T00:00:08Z"},
+                context={"initial_message_timestamp_ms": 7000},
+            ),
+            7000,
+        )
+        self.assertEqual(
+            _initial_message_timestamp_ms(
+                turn={"created_at": "invalid"},
+                user={"created_at": "1970-01-01T00:00:08.765432Z"},
+                context={},
+            ),
+            8765,
+        )
+        self.assertEqual(
+            _initial_message_timestamp_ms(
+                turn={"created_at": "1970-01-01T00:00:09.999999Z"},
+                user={"created_at": "invalid"},
+                context={},
+            ),
+            9999,
+        )
+        for frozen in (True, -1, 1.5, "1000"):
+            with self.subTest(frozen=frozen), self.assertRaisesRegex(
+                AgentChatAdapterError,
+                "agent_chat_initial_message_timestamp_unavailable",
+            ):
+                _initial_message_timestamp_ms(
+                    turn={"created_at": "1970-01-01T00:00:09Z"},
+                    user={"created_at": "1970-01-01T00:00:08Z"},
+                    context={"initial_message_timestamp_ms": frozen},
+                )
+
     def test_dispatch_freezes_model_route_before_starting_node_run(self) -> None:
         from app.services.agent_runtime_chat_adapter import dispatch_turn
 
@@ -462,7 +541,10 @@ class AgentRuntimePhase6ChatAdapterTests(unittest.TestCase):
             "user_message_id": "message-1",
             "chat_session_id": "chat-1",
             "client_message_id": "client-1",
-            "dispatch_context_json": {"runtime_run_id": "runtime-run-1"},
+            "dispatch_context_json": {
+                "runtime_run_id": "runtime-run-1",
+                "initial_message_timestamp_ms": 1788220800123,
+            },
         }
         updated = {**turn, "runtime_run_id": "runtime-run-1", "state": "running"}
         order = MagicMock()
@@ -471,7 +553,11 @@ class AgentRuntimePhase6ChatAdapterTests(unittest.TestCase):
             return_value=context,
         ), patch(
             "app.services.agent_runtime_chat_adapter.fetch_one",
-            side_effect=[turn, {"content": "read only", "created_at": "now"}, updated],
+            side_effect=[
+                turn,
+                {"content": "read only", "created_at": "2026-09-01T00:00:00.123456Z"},
+                updated,
+            ],
         ), patch(
             "app.services.agent_runtime_chat_adapter.ensure_route_binding",
             return_value=({"route_binding_id": "route-1"}, object()),
@@ -497,6 +583,9 @@ class AgentRuntimePhase6ChatAdapterTests(unittest.TestCase):
             ["freeze_route", "start_node"],
         )
         freeze_route.assert_called_once_with(conn, session_id="runtime-session-1")
+        prepare_body = start_node.call_args.kwargs["body"]
+        self.assertEqual(prepare_body["initial_messages"][0]["timestamp"], 1788220800123)
+        self.assertNotIn("time.time", inspect.getsource(dispatch_turn))
 
     def test_specialized_retry_reuses_message_and_conflict_is_409(self) -> None:
         from app.api.v1.chat import _accept_specialized_user_message
