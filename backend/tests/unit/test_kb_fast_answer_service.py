@@ -77,15 +77,34 @@ def _navigable_preflight(_conn, candidate, **_kwargs) -> CandidateSourceEligibil
     )
 
 
-def _bundle(candidates: list[dict], *, accessible_count: int = 1) -> RetrievedContextBundle:
+def _bundle(
+    candidates: list[dict],
+    *,
+    accessible_count: int = 1,
+    scope_revision: str = "v1",
+    retrieval_status: str = "complete",
+) -> RetrievedContextBundle:
+    doc_ids = tuple(f"doc-{index}" for index in range(accessible_count))
     return RetrievedContextBundle(
         candidates=tuple(candidates),
         parent_contexts=(),
         resolved_scope=SimpleNamespace(
-            doc_ids=tuple(f"doc-{index}" for index in range(accessible_count))
+            doc_ids=doc_ids,
+            canonical_scopes=(),
+            approved_derived_scopes=(),
+            seed_scopes=(),
+            denied_requested_ids=(),
+            authorization_kind="user_chat",
+            document_version_scope=SimpleNamespace(
+                canonical_triples=tuple(
+                    (doc_id, f"parse-{doc_id}", f"projection-{doc_id}-{scope_revision}")
+                    for doc_id in doc_ids
+                ),
+                lifecycle_scopes=(),
+            ),
         ),
         trace={"provider": {"provider": "hybrid"}},
-        receipt={"retrieval_status": "complete", "candidate_ids": [item["chunk_id"] for item in candidates]},
+        receipt={"retrieval_status": retrieval_status, "candidate_ids": [item["chunk_id"] for item in candidates]},
         limitations=(),
     )
 
@@ -216,7 +235,7 @@ class FastAnswerReplayFingerprintTests(unittest.TestCase):
         self.assertNotIn("source_ref", serialized)
         self.assertNotIn(first.run_id, serialized)
 
-    def test_every_release_identity_boundary_changes_the_fingerprint(self) -> None:
+    def test_every_request_identity_boundary_changes_the_fingerprint(self) -> None:
         baseline = self._prepared()
         baseline_hash, _ = self._fingerprint(baseline)
         variants = []
@@ -229,17 +248,21 @@ class FastAnswerReplayFingerprintTests(unittest.TestCase):
         changed_context.recent_context = [{"role": "user", "content": "另一问"}]
         variants.append(self._fingerprint(changed_context)[0])
 
-        changed_evidence = self._prepared()
-        original = changed_evidence.candidates[0]
-        changed_evidence.candidates[0] = FastAnswerCandidate(
-            citation_id=original.citation_id,
-            candidate=_candidate(evidence_hash="sha256:" + "b" * 64),
-            source_ref=original.source_ref,
-            served_excerpt=original.served_excerpt,
-            file_id=original.file_id,
-            file_sha256=original.file_sha256,
+        changed_lifecycle = prepare_fast_answer(
+            object(),
+            question=baseline.question,
+            recent_context=baseline.recent_context,
+            selected_document_ids=["doc-1"],
+            selected_collection_ids=[],
+            session_id="session-1",
+            actor_user_id="user-1",
+            rerank_mode="off",
+            search_fn=lambda _conn, **_kwargs: _bundle(
+                [_candidate()], scope_revision="v2"
+            ),
+            source_preflight_fn=_navigable_preflight,
         )
-        variants.append(self._fingerprint(changed_evidence)[0])
+        variants.append(self._fingerprint(changed_lifecycle)[0])
 
         variants.append(self._fingerprint(baseline, actor_user_id="user-2")[0])
         variants.append(
@@ -254,7 +277,7 @@ class FastAnswerReplayFingerprintTests(unittest.TestCase):
         variants.append(self._fingerprint(baseline, max_tokens=2048)[0])
         self.assertTrue(all(item != baseline_hash for item in variants))
 
-    def test_candidate_order_and_prompt_hash_are_bound(self) -> None:
+    def test_candidate_variance_is_not_in_request_key_but_prompt_and_model_are(self) -> None:
         from app.services import kb_fast_answer_service as service
 
         first = prepare_fast_answer(
@@ -280,7 +303,31 @@ class FastAnswerReplayFingerprintTests(unittest.TestCase):
             reversed_prepared,
             selected_document_ids=[],
         )
-        self.assertNotEqual(first_hash, second_hash)
+        self.assertEqual(first_hash, second_hash)
+        changed_non_adopted = self._prepared()
+        changed_non_adopted.question = first.question
+        changed_non_adopted.recent_context = []
+        changed_non_adopted.candidates = [
+            first.candidates[0],
+            FastAnswerCandidate(
+                citation_id=2,
+                candidate=_candidate(index=3, doc_id="doc-3"),
+                source_ref="src-new",
+                served_excerpt="新增的非采用证据",
+                file_id="file-id-doc-3",
+                file_sha256="file-doc-3",
+            ),
+        ]
+        third_hash, third_material = self._fingerprint(
+            changed_non_adopted,
+            selected_document_ids=[],
+        )
+        self.assertEqual(first_hash, third_hash)
+        self.assertNotIn("ordered_stable_evidence", material)
+        self.assertNotIn("ordered_stable_evidence", third_material)
+        self.assertIn("resolved_scope_lifecycle_fingerprint", material)
+        self.assertIn("retrieval_contract_version", material)
+        self.assertIn("retrieval_policy_version", material)
         self.assertEqual(material["prompt_hash"], __import__("hashlib").sha256(
             Path(__file__).resolve().parents[2].joinpath(
                 "app/llm/prompts/tasks/kb_fast_answer.md"
@@ -1091,7 +1138,14 @@ class FastAnswerStreamingTests(unittest.IsolatedAsyncioTestCase):
 
 
 class FastAnswerReleaseReplayTests(unittest.IsolatedAsyncioTestCase):
-    def _prepared(self, *, session_id: str):
+    def _prepared(
+        self,
+        *,
+        session_id: str,
+        candidates: list[dict] | None = None,
+        retrieval_status: str = "complete",
+    ):
+        selected_candidates = candidates if candidates is not None else [_candidate()]
         prepared = prepare_fast_answer(
             object(),
             question="胃溃疡和十二指肠溃疡使用常规剂量PPI时，推荐疗程分别是多少？",
@@ -1101,7 +1155,10 @@ class FastAnswerReleaseReplayTests(unittest.IsolatedAsyncioTestCase):
             session_id=session_id,
             actor_user_id="user-1",
             rerank_mode="off",
-            search_fn=lambda _conn, **_kwargs: _bundle([_candidate()]),
+            search_fn=lambda _conn, **_kwargs: _bundle(
+                selected_candidates,
+                retrieval_status=retrieval_status,
+            ),
             source_preflight_fn=_navigable_preflight,
         )
         prepared.revalidate_sources_before_release = True
@@ -1217,6 +1274,7 @@ class FastAnswerReleaseReplayTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("source_ref", cached_json)
         self.assertNotIn("grounding", cached_json)
         self.assertNotIn("message_id", cached_json)
+        self.assertNotIn("rank", cached_json)
 
         hit = await self._run(
             session_id="hit",
@@ -1226,6 +1284,10 @@ class FastAnswerReleaseReplayTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(hit.store_calls, 0)
         self.assertEqual(hit.revalidate_calls, 1)
         self.assertTrue(hit.prepared.telemetry["cache_hit"])
+        self.assertTrue(hit.prepared.telemetry["replay_lookup_attempted"])
+        self.assertTrue(hit.prepared.telemetry["replay_eligible"])
+        self.assertTrue(hit.prepared.telemetry["replay_cache_hit"])
+        self.assertIsNone(hit.prepared.telemetry["replay_ineligible_reason"])
         self.assertEqual(hit.prepared.telemetry["model_invocation_count"], 0)
         self.assertEqual(hit.persisted["status"], "succeeded")
         self.assertEqual(hit.persisted["final_text"], cold.persisted["final_text"])
@@ -1240,6 +1302,152 @@ class FastAnswerReleaseReplayTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotEqual(
             hit.persisted["grounding"]["sources"][0]["source_ref"],
             cold.persisted["grounding"]["sources"][0]["source_ref"],
+        )
+
+    async def test_non_adopted_candidate_order_variance_still_hits(self) -> None:
+        first = _candidate(index=1, chunk_id="adopted")
+        second = _candidate(index=2, doc_id="doc-2", chunk_id="unused-2")
+        third = _candidate(index=3, doc_id="doc-3", chunk_id="unused-3")
+        cold = await self._run(
+            session_id="order-cold",
+            load_result=(None, "miss"),
+            prepared=self._prepared(
+                session_id="order-cold",
+                candidates=[first, second, third],
+            ),
+            model_text="采用第一条 [1]。",
+        )
+        varied = self._prepared(
+            session_id="order-varied",
+            candidates=[first, third, second],
+        )
+        hit = await self._run(
+            session_id="order-varied",
+            load_result=(cold.stored["value"], "loaded"),
+            prepared=varied,
+        )
+        self.assertEqual(hit.model_calls, 0)
+        self.assertTrue(hit.prepared.telemetry["replay_eligible"])
+        self.assertTrue(hit.prepared.telemetry["replay_cache_hit"])
+        self.assertEqual(hit.persisted["final_text"], "采用第一条 [1]。")
+        self.assertEqual(
+            hit.persisted["grounding"]["sources"][0]["chunk_id"],
+            "adopted",
+        )
+
+    async def test_adopted_rank_variance_hits_and_remaps_current_source(self) -> None:
+        first = _candidate(index=1, chunk_id="unused")
+        adopted = _candidate(index=2, doc_id="doc-2", chunk_id="adopted")
+        cold = await self._run(
+            session_id="rank-cold",
+            load_result=(None, "miss"),
+            prepared=self._prepared(
+                session_id="rank-cold",
+                candidates=[first, adopted],
+            ),
+            model_text="采用第二条 [2]。",
+        )
+        varied = self._prepared(
+            session_id="rank-varied",
+            candidates=[adopted, first],
+        )
+        hit = await self._run(
+            session_id="rank-varied",
+            load_result=(cold.stored["value"], "loaded"),
+            prepared=varied,
+        )
+        self.assertEqual(hit.model_calls, 0)
+        self.assertEqual(hit.persisted["final_text"], "采用第二条 [1]。")
+        self.assertEqual(
+            hit.persisted["grounding"]["sources"][0]["chunk_id"],
+            "adopted",
+        )
+        self.assertEqual(
+            hit.persisted["grounding"]["sources"][0]["source_ref"],
+            varied.candidates[0].source_ref,
+        )
+
+    async def test_missing_adopted_evidence_is_true_miss_and_calls_model(self) -> None:
+        first = _candidate(index=1, chunk_id="unused")
+        adopted = _candidate(index=2, doc_id="doc-2", chunk_id="adopted")
+        cold = await self._run(
+            session_id="missing-cold",
+            load_result=(None, "miss"),
+            prepared=self._prepared(
+                session_id="missing-cold",
+                candidates=[first, adopted],
+            ),
+            model_text="采用第二条 [2]。",
+        )
+        current = self._prepared(
+            session_id="missing-current",
+            candidates=[first, _candidate(index=3, doc_id="doc-3")],
+        )
+        miss = await self._run(
+            session_id="missing-current",
+            load_result=(cold.stored["value"], "loaded"),
+            prepared=current,
+            model_text="当前证据 [1]。",
+        )
+        self.assertEqual(miss.model_calls, 1)
+        self.assertEqual(miss.delete_calls, 1)
+        self.assertFalse(miss.prepared.telemetry["replay_eligible"])
+        self.assertFalse(miss.prepared.telemetry["replay_cache_hit"])
+        self.assertEqual(
+            miss.prepared.telemetry["replay_ineligible_reason"],
+            "adopted_evidence_not_current",
+        )
+
+    async def test_adopted_evidence_hash_change_is_true_miss(self) -> None:
+        adopted = _candidate(index=1, chunk_id="adopted")
+        cold = await self._run(
+            session_id="hash-cold",
+            load_result=(None, "miss"),
+            prepared=self._prepared(
+                session_id="hash-cold",
+                candidates=[adopted],
+            ),
+        )
+        changed = _candidate(
+            index=1,
+            chunk_id="adopted",
+            evidence_hash="sha256:" + "f" * 64,
+        )
+        current = self._prepared(
+            session_id="hash-current",
+            candidates=[changed],
+        )
+        miss = await self._run(
+            session_id="hash-current",
+            load_result=(cold.stored["value"], "loaded"),
+            prepared=current,
+        )
+        self.assertEqual(miss.model_calls, 1)
+        self.assertFalse(miss.prepared.telemetry["replay_eligible"])
+        self.assertEqual(
+            miss.prepared.telemetry["replay_ineligible_reason"],
+            "adopted_evidence_not_current",
+        )
+
+    async def test_retrieval_error_is_not_replay_eligible_or_model_backed(self) -> None:
+        failed = await self._run(
+            session_id="retrieval-error",
+            load_result=(None, "should-not-load"),
+            prepared=self._prepared(
+                session_id="retrieval-error",
+                candidates=[],
+                retrieval_status="failed",
+            ),
+        )
+        self.assertEqual(failed.load_calls, 0)
+        self.assertEqual(failed.model_calls, 0)
+        self.assertEqual(failed.persisted["status"], "retrieval_error")
+        self.assertFalse(failed.prepared.telemetry["replay_lookup_attempted"])
+        self.assertFalse(failed.prepared.telemetry["replay_eligible"])
+        self.assertTrue(failed.prepared.telemetry["retrieval_error_before_replay"])
+        self.assertEqual(
+            failed.prepared.telemetry["replay_ineligible_reason"],
+            "retrieval_error_before_replay",
         )
 
     async def test_invalid_cached_citation_is_deleted_then_current_model_runs(self) -> None:

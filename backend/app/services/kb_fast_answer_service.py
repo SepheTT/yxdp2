@@ -44,6 +44,7 @@ from app.services.chat_service import append_message
 from app.services.document_ingest_contract import analyze_search_text
 from app.services.document_retrieval_gateway import (
     AuthorizationContext,
+    RETRIEVAL_CONTRACT_VERSION,
     RequestedScope,
     RetrievedContextBundle,
     search as search_documents,
@@ -69,9 +70,10 @@ FAST_ANSWER_CONTRACT_VERSION = "kb_fast_answer/v1"
 FAST_ANSWER_RUN_VERSION = "kb_fast_answer_run/v1"
 FAST_ANSWER_CITATION_POLICY_VERSION = "kb_fast_citation_release/v1"
 FAST_ANSWER_RELEASE_POLICY_VERSION = "kb_fast_release_policy/v1"
-RELEASE_REPLAY_CACHE_KEY_VERSION = "kb_fast_release_replay_key/v1"
-RELEASE_REPLAY_CACHE_VALUE_VERSION = "kb_fast_release_replay_value/v1"
+RELEASE_REPLAY_CACHE_KEY_VERSION = "kb_fast_release_replay_key/v2"
+RELEASE_REPLAY_CACHE_VALUE_VERSION = "kb_fast_release_replay_value/v2"
 RELEASE_REPLAY_CACHE_PREFIX = "yxdp2:kb-fast:release-replay:v1:"
+FAST_ANSWER_RETRIEVAL_POLICY_VERSION = "kb_fast_retrieval_policy/v1"
 FAST_ANSWER_TEMPERATURE = 0.1
 FAST_ANSWER_TOP_P: None = None
 FAST_ANSWER_SEED: None = None
@@ -120,7 +122,6 @@ _CACHE_VALUE_KEYS = frozenset(
 )
 _CACHE_STABLE_IDENTITY_KEYS = frozenset(
     {
-        "rank",
         "document_id",
         "parse_run_id",
         "projection_id",
@@ -306,13 +307,21 @@ def _scope_cache_values(scope: Any, name: str) -> list[dict[str, Any]]:
             result.append(dict(vars(value)))
         else:
             result.append({"value": str(value)})
-    return result
+    return sorted(
+        result,
+        key=lambda item: json.dumps(
+            item,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+            default=str,
+        ),
+    )
 
 
 def _stable_evidence_identity(item: FastAnswerCandidate) -> dict[str, Any]:
     source = _candidate_source_payload(item.candidate)
     return {
-        "rank": int(item.citation_id),
         "document_id": source.get("document_id"),
         "parse_run_id": source.get("parse_run_id"),
         "projection_id": source.get("projection_id"),
@@ -351,10 +360,7 @@ def _cache_utc_datetime(value: Any) -> datetime | None:
 def _validated_cached_stable_identity(value: Any) -> dict[str, Any] | None:
     if not isinstance(value, Mapping) or frozenset(value) != _CACHE_STABLE_IDENTITY_KEYS:
         return None
-    rank = value.get("rank")
     page_no = value.get("page_no")
-    if not isinstance(rank, int) or isinstance(rank, bool) or not 1 <= rank <= 8:
-        return None
     if page_no is not None and (
         not isinstance(page_no, int) or isinstance(page_no, bool) or page_no <= 0
     ):
@@ -370,7 +376,6 @@ def _validated_cached_stable_identity(value: Any) -> dict[str, Any] | None:
     ):
         return None
     for optional in _CACHE_STABLE_IDENTITY_KEYS - {
-        "rank",
         "document_id",
         "chunk_id",
         "page_no",
@@ -561,6 +566,34 @@ def _permission_scope_hash(
     )
 
 
+def _resolved_scope_lifecycle_fingerprint(
+    prepared: PreparedFastAnswer,
+) -> str:
+    resolved = prepared.retrieval_bundle.resolved_scope
+    if resolved is None:
+        raise FastAnswerError("kb_fast_replay_scope_lifecycle_unavailable")
+    try:
+        version_scope = resolved.document_version_scope
+    except Exception as exc:
+        raise FastAnswerError(
+            "kb_fast_replay_scope_lifecycle_unavailable"
+        ) from exc
+    canonical_triples = sorted(
+        tuple(str(part or "").strip() for part in value)
+        for value in (version_scope.canonical_triples or ())
+    )
+    lifecycle_scopes = sorted(
+        tuple(str(part or "").strip() for part in value)
+        for value in (version_scope.lifecycle_scopes or ())
+    )
+    return _canonical_hash(
+        {
+            "canonical_triples": canonical_triples,
+            "lifecycle_scopes": lifecycle_scopes,
+        }
+    )
+
+
 def _fast_model_config_material(target: Any, *, model_config_version: str, max_tokens: int) -> dict[str, Any]:
     resolved = getattr(target, "resolved", None)
     api_base_fingerprint = str(
@@ -617,11 +650,13 @@ def build_release_replay_fingerprint(
         ),
         "selected_document_ids": sorted(_clean_id_list(selected_document_ids)),
         "selected_collection_ids": sorted(_clean_id_list(selected_collection_ids)),
-        "ordered_stable_evidence": [
-            _stable_evidence_identity(item) for item in prepared.candidates
-        ],
+        "resolved_scope_lifecycle_fingerprint": (
+            _resolved_scope_lifecycle_fingerprint(prepared)
+        ),
         "prompt_hash": _text_hash(_prompt_text()),
         "fast_model_config_fingerprint": _canonical_hash(model_material),
+        "retrieval_contract_version": RETRIEVAL_CONTRACT_VERSION,
+        "retrieval_policy_version": FAST_ANSWER_RETRIEVAL_POLICY_VERSION,
         "citation_policy_version": FAST_ANSWER_CITATION_POLICY_VERSION,
         "release_policy_version": FAST_ANSWER_RELEASE_POLICY_VERSION,
     }
@@ -1609,6 +1644,11 @@ async def stream_fast_answer(
             "replay_validation_status": "not_checked",
             "cache_store_status": "not_eligible",
             "cache_bypassed": bool(bypass_validated_replay),
+            "replay_lookup_attempted": False,
+            "replay_eligible": False,
+            "replay_ineligible_reason": "not_evaluated",
+            "replay_cache_hit": False,
+            "retrieval_error_before_replay": False,
             "fast_model_config_fingerprint": None,
             "model_config_drift": False,
             "model_config_drift_status": "not_checked",
@@ -1621,17 +1661,27 @@ async def stream_fast_answer(
     )
 
     if not prepared.candidates:
+        retrieval_failed = (
+            prepared.retrieval_bundle.receipt.get("retrieval_status") == "failed"
+        )
         status = (
             "retrieval_error"
-            if prepared.retrieval_bundle.receipt.get("retrieval_status") == "failed"
+            if retrieval_failed
             else (
                 "source_unavailable"
                 if prepared.telemetry.get("non_navigable_candidate_count")
                 else "retrieval_empty"
             )
         )
+        prepared.telemetry["retrieval_error_before_replay"] = retrieval_failed
+        prepared.telemetry["replay_ineligible_reason"] = (
+            "retrieval_error_before_replay"
+            if retrieval_failed
+            else "retrieval_empty_before_replay"
+        )
         final_text = FAST_ANSWER_EMPTY_TEXT
     elif answer_mode == "evidence_first":
+        prepared.telemetry["replay_ineligible_reason"] = "evidence_first"
         status = "evidence_first"
         deterministic = True
         final_text, adopted = _evidence_first_text(prepared)
@@ -1681,12 +1731,19 @@ async def stream_fast_answer(
                 if bypass_validated_replay:
                     prepared.telemetry["cache_lookup_status"] = "bypassed"
                     prepared.telemetry["replay_validation_status"] = "bypassed"
+                    prepared.telemetry["replay_ineligible_reason"] = "bypassed"
                 else:
+                    prepared.telemetry["replay_lookup_attempted"] = True
                     loaded_value, load_status = await load_release_validated_answer(
                         cache_fingerprint
                     )
                     prepared.telemetry["cache_lookup_status"] = load_status
                     prepared.telemetry["replay_validation_status"] = load_status
+                    prepared.telemetry["replay_ineligible_reason"] = {
+                        "miss": "cache_entry_absent",
+                        "unavailable": "redis_unavailable",
+                        "invalid_deleted": "cache_entry_invalid",
+                    }.get(load_status, load_status)
                     if loaded_value is not None:
                         cached_text, cached_adopted, replay_status = (
                             _validate_cached_replay(
@@ -1718,13 +1775,20 @@ async def stream_fast_answer(
                                 cache_replay_accepted = True
                                 cache_source_revalidated = True
                                 prepared.telemetry["cache_hit"] = True
+                                prepared.telemetry["replay_cache_hit"] = True
+                                prepared.telemetry["replay_eligible"] = True
+                                prepared.telemetry["replay_ineligible_reason"] = None
                                 prepared.telemetry["replay_validation_status"] = "passed"
                             else:
                                 prepared.telemetry["replay_validation_status"] = (
                                     "source_revalidation_failed"
                                 )
+                                prepared.telemetry["replay_ineligible_reason"] = (
+                                    "source_revalidation_failed"
+                                )
                                 await delete_release_validated_answer(cache_fingerprint)
                         else:
+                            prepared.telemetry["replay_ineligible_reason"] = replay_status
                             await delete_release_validated_answer(cache_fingerprint)
             elif replay_cache_enabled and (
                 getattr(target, "resolved", None) is None
@@ -1736,13 +1800,20 @@ async def stream_fast_answer(
                 prepared.telemetry["replay_validation_status"] = (
                     "model_identity_unresolved"
                 )
+                prepared.telemetry["replay_ineligible_reason"] = (
+                    "model_identity_unresolved"
+                )
             elif replay_cache_enabled:
                 prepared.telemetry["cache_lookup_status"] = (
+                    "source_revalidation_unavailable"
+                )
+                prepared.telemetry["replay_ineligible_reason"] = (
                     "source_revalidation_unavailable"
                 )
             else:
                 prepared.telemetry["cache_lookup_status"] = "disabled"
                 prepared.telemetry["replay_validation_status"] = "disabled"
+                prepared.telemetry["replay_ineligible_reason"] = "cache_disabled"
 
             if cache_replay_accepted:
                 yield _progress_part("validating")
