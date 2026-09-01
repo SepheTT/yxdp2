@@ -8,8 +8,8 @@ citations, and persist the resulting source receipts plus stage telemetry.
 from __future__ import annotations
 
 from collections import Counter
-from dataclasses import dataclass
-from datetime import datetime, timezone
+from dataclasses import dataclass, replace
+from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 from pathlib import Path
@@ -17,7 +17,9 @@ import re
 import time
 import unicodedata
 import uuid
-from typing import Any, AsyncGenerator, Callable, Iterable
+from typing import Any, AsyncGenerator, Callable, Iterable, Mapping
+
+import redis.asyncio as redis_async
 
 from app.core.config import get_settings
 from app.core.database import fetch_one, get_conn
@@ -63,10 +65,17 @@ from app.services.knowledge_source_projection_service import (
     project_knowledge_grounding,
     project_receipt_refs_with_usage,
 )
-
-
 FAST_ANSWER_CONTRACT_VERSION = "kb_fast_answer/v1"
 FAST_ANSWER_RUN_VERSION = "kb_fast_answer_run/v1"
+FAST_ANSWER_CITATION_POLICY_VERSION = "kb_fast_citation_release/v1"
+FAST_ANSWER_RELEASE_POLICY_VERSION = "kb_fast_release_policy/v1"
+RELEASE_REPLAY_CACHE_KEY_VERSION = "kb_fast_release_replay_key/v1"
+RELEASE_REPLAY_CACHE_VALUE_VERSION = "kb_fast_release_replay_value/v1"
+RELEASE_REPLAY_CACHE_PREFIX = "yxdp2:kb-fast:release-replay:v1:"
+FAST_ANSWER_TEMPERATURE = 0.1
+FAST_ANSWER_TOP_P: None = None
+FAST_ANSWER_SEED: None = None
+FAST_ANSWER_THINKING_PROFILE = "provider_default_thinking_observed"
 MAX_QUESTION_BYTES = 128 * 1024
 MAX_RECENT_CONTEXT_CHARS = 4000
 MAX_CANDIDATES = 8
@@ -93,6 +102,39 @@ FAST_ANSWER_PROGRESS = {
 }
 
 _CITATION_RE = re.compile(r"\[(\d{1,3})\]")
+_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+_CACHE_VALUE_KEYS = frozenset(
+    {
+        "schema_version",
+        "fingerprint",
+        "final_text",
+        "final_text_hash",
+        "adopted_evidence",
+        "prompt_hash",
+        "fast_model_config_fingerprint",
+        "citation_policy_version",
+        "release_policy_version",
+        "created_at",
+        "expires_at",
+    }
+)
+_CACHE_STABLE_IDENTITY_KEYS = frozenset(
+    {
+        "rank",
+        "document_id",
+        "parse_run_id",
+        "projection_id",
+        "chunk_id",
+        "page_no",
+        "evidence_text_hash",
+        "served_excerpt_hash",
+        "locator_kind",
+        "retrieval_tier",
+        "lifecycle_identity",
+        "lifecycle_hash",
+        "file_sha256",
+    }
+)
 
 
 class FastAnswerError(ValueError):
@@ -230,6 +272,360 @@ def _candidate_page(candidate: dict[str, Any]) -> int | None:
     except (TypeError, ValueError):
         return None
     return page if page > 0 else None
+
+
+def _canonical_hash(value: Any) -> str:
+    return hashlib.sha256(
+        json.dumps(
+            value,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+            default=str,
+        ).encode("utf-8")
+    ).hexdigest()
+
+
+def _text_hash(value: str) -> str:
+    return hashlib.sha256(str(value).encode("utf-8")).hexdigest()
+
+
+def _normalized_replay_question(value: Any) -> str:
+    # Deliberately no Unicode rewriting: the release contract permits only
+    # trimming and whitespace collapse.
+    return " ".join(str(value or "").strip().split())
+
+
+def _scope_cache_values(scope: Any, name: str) -> list[dict[str, Any]]:
+    values = getattr(scope, name, ()) if scope is not None else ()
+    result: list[dict[str, Any]] = []
+    for value in values or ():
+        if isinstance(value, dict):
+            result.append(dict(value))
+        elif hasattr(value, "__dict__"):
+            result.append(dict(vars(value)))
+        else:
+            result.append({"value": str(value)})
+    return result
+
+
+def _stable_evidence_identity(item: FastAnswerCandidate) -> dict[str, Any]:
+    source = _candidate_source_payload(item.candidate)
+    return {
+        "rank": int(item.citation_id),
+        "document_id": source.get("document_id"),
+        "parse_run_id": source.get("parse_run_id"),
+        "projection_id": source.get("projection_id"),
+        "chunk_id": source.get("chunk_id"),
+        "page_no": source.get("page_no"),
+        "evidence_text_hash": source.get("evidence_text_hash"),
+        "served_excerpt_hash": _text_hash(item.served_excerpt),
+        "locator_kind": source.get("locator_kind"),
+        "retrieval_tier": source.get("retrieval_tier"),
+        "lifecycle_identity": source.get("lifecycle_identity"),
+        "lifecycle_hash": source.get("lifecycle_hash"),
+        "file_sha256": item.file_sha256,
+    }
+
+
+def _release_replay_redis_key(fingerprint: str) -> str:
+    value = str(fingerprint or "").strip().lower()
+    if not _SHA256_RE.fullmatch(value):
+        raise ValueError("kb_fast_release_replay_fingerprint_invalid")
+    return RELEASE_REPLAY_CACHE_PREFIX + value
+
+
+def _cache_utc_datetime(value: Any) -> datetime | None:
+    text = str(value or "").strip()
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return None
+    return parsed.astimezone(timezone.utc)
+
+
+def _validated_cached_stable_identity(value: Any) -> dict[str, Any] | None:
+    if not isinstance(value, Mapping) or frozenset(value) != _CACHE_STABLE_IDENTITY_KEYS:
+        return None
+    rank = value.get("rank")
+    page_no = value.get("page_no")
+    if not isinstance(rank, int) or isinstance(rank, bool) or not 1 <= rank <= 8:
+        return None
+    if page_no is not None and (
+        not isinstance(page_no, int) or isinstance(page_no, bool) or page_no <= 0
+    ):
+        return None
+    result = dict(value)
+    for required in ("document_id", "chunk_id"):
+        item = result.get(required)
+        if not isinstance(item, str) or not item.strip() or len(item) > 500:
+            return None
+        result[required] = item.strip()
+    if not isinstance(result.get("served_excerpt_hash"), str) or not _SHA256_RE.fullmatch(
+        str(result.get("served_excerpt_hash"))
+    ):
+        return None
+    for optional in _CACHE_STABLE_IDENTITY_KEYS - {
+        "rank",
+        "document_id",
+        "chunk_id",
+        "page_no",
+        "served_excerpt_hash",
+    }:
+        item = result.get(optional)
+        if item is not None and (
+            not isinstance(item, str) or not item.strip() or len(item) > 500
+        ):
+            return None
+        if isinstance(item, str):
+            result[optional] = item.strip()
+    return result
+
+
+def _validated_release_replay_value(
+    value: Any,
+    *,
+    expected_fingerprint: str,
+) -> dict[str, Any] | None:
+    if not isinstance(value, Mapping) or frozenset(value) != _CACHE_VALUE_KEYS:
+        return None
+    fingerprint = str(value.get("fingerprint") or "").strip().lower()
+    final_text = value.get("final_text")
+    if (
+        value.get("schema_version") != RELEASE_REPLAY_CACHE_VALUE_VERSION
+        or fingerprint != str(expected_fingerprint).strip().lower()
+        or not _SHA256_RE.fullmatch(fingerprint)
+        or not isinstance(final_text, str)
+        or not final_text.strip()
+        or len(final_text) > 32_768
+        or not _SHA256_RE.fullmatch(str(value.get("final_text_hash") or ""))
+        or _text_hash(final_text) != value.get("final_text_hash")
+    ):
+        return None
+    for name in ("prompt_hash", "fast_model_config_fingerprint"):
+        if not _SHA256_RE.fullmatch(str(value.get(name) or "")):
+            return None
+    if value.get("citation_policy_version") != FAST_ANSWER_CITATION_POLICY_VERSION:
+        return None
+    if value.get("release_policy_version") != FAST_ANSWER_RELEASE_POLICY_VERSION:
+        return None
+    created_at = _cache_utc_datetime(value.get("created_at"))
+    expires_at = _cache_utc_datetime(value.get("expires_at"))
+    if (
+        created_at is None
+        or expires_at is None
+        or expires_at <= created_at
+        or expires_at <= datetime.now(timezone.utc)
+    ):
+        return None
+    adopted = value.get("adopted_evidence")
+    if not isinstance(adopted, list) or not 1 <= len(adopted) <= 8:
+        return None
+    validated_adopted: list[dict[str, Any]] = []
+    for display_id, item in enumerate(adopted, start=1):
+        if (
+            not isinstance(item, Mapping)
+            or frozenset(item) != {"display_citation_id", "stable_identity"}
+            or item.get("display_citation_id") != display_id
+        ):
+            return None
+        identity = _validated_cached_stable_identity(item.get("stable_identity"))
+        if identity is None:
+            return None
+        validated_adopted.append(
+            {"display_citation_id": display_id, "stable_identity": identity}
+        )
+    result = dict(value)
+    result["adopted_evidence"] = validated_adopted
+    return result
+
+
+def _release_replay_redis_client():
+    return redis_async.Redis.from_url(
+        get_settings().redis_url,
+        decode_responses=True,
+        socket_connect_timeout=1.0,
+        socket_timeout=1.0,
+    )
+
+
+async def delete_release_validated_answer(fingerprint: str) -> bool:
+    client = None
+    try:
+        client = _release_replay_redis_client()
+        await client.delete(_release_replay_redis_key(fingerprint))
+        return True
+    except Exception:
+        return False
+    finally:
+        if client is not None:
+            try:
+                await client.aclose()
+            except Exception:
+                pass
+
+
+async def load_release_validated_answer(
+    fingerprint: str,
+) -> tuple[dict[str, Any] | None, str]:
+    client = None
+    try:
+        client = _release_replay_redis_client()
+        key = _release_replay_redis_key(fingerprint)
+        raw = await client.get(key)
+        if raw is None:
+            return None, "miss"
+        try:
+            decoded = json.loads(raw)
+        except (TypeError, ValueError):
+            await client.delete(key)
+            return None, "invalid_deleted"
+        payload = _validated_release_replay_value(
+            decoded,
+            expected_fingerprint=fingerprint,
+        )
+        if payload is None:
+            await client.delete(key)
+            return None, "invalid_deleted"
+        return payload, "loaded"
+    except Exception:
+        return None, "unavailable"
+    finally:
+        if client is not None:
+            try:
+                await client.aclose()
+            except Exception:
+                pass
+
+
+async def store_release_validated_answer(
+    fingerprint: str,
+    value: Mapping[str, Any],
+) -> bool:
+    payload = _validated_release_replay_value(
+        value,
+        expected_fingerprint=fingerprint,
+    )
+    if payload is None:
+        raise ValueError("kb_fast_release_replay_cache_value_invalid")
+    client = None
+    try:
+        client = _release_replay_redis_client()
+        await client.set(
+            _release_replay_redis_key(fingerprint),
+            json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
+            ex=int(get_settings().kb_fast_validated_replay_cache_ttl_seconds),
+        )
+        return True
+    except Exception:
+        return False
+    finally:
+        if client is not None:
+            try:
+                await client.aclose()
+            except Exception:
+                pass
+
+
+def _permission_scope_hash(
+    prepared: PreparedFastAnswer,
+    *,
+    actor_user_id: str,
+    actor_is_admin: bool,
+) -> str:
+    resolved = prepared.retrieval_bundle.resolved_scope
+    # The gateway authorization hash includes session_id. Replay must remain
+    # bound to the same actor and exact ACL-resolved scope while allowing a new
+    # independent Chat to reuse the already validated answer.
+    return _canonical_hash(
+        {
+            "actor_user_id": str(actor_user_id),
+            "actor_is_admin": bool(actor_is_admin),
+            "authorization_kind": str(
+                getattr(resolved, "authorization_kind", "") or "user_chat"
+            ),
+            "canonical_scopes": _scope_cache_values(resolved, "canonical_scopes"),
+            "approved_derived_scopes": _scope_cache_values(
+                resolved, "approved_derived_scopes"
+            ),
+            "seed_scopes": _scope_cache_values(resolved, "seed_scopes"),
+            "denied_requested_ids": sorted(
+                str(value)
+                for value in getattr(resolved, "denied_requested_ids", ()) or ()
+            ),
+        }
+    )
+
+
+def _fast_model_config_material(target: Any, *, model_config_version: str, max_tokens: int) -> dict[str, Any]:
+    resolved = getattr(target, "resolved", None)
+    api_base_fingerprint = str(
+        getattr(resolved, "api_base_fingerprint", "") or ""
+    ) or _text_hash(str(getattr(target, "api_base", "") or "").strip().rstrip("/"))
+    return {
+        "provider_id": str(getattr(resolved, "provider_id", "") or "legacy"),
+        "actual_model_name": str(getattr(target, "model_name", "") or ""),
+        "api_base_fingerprint": api_base_fingerprint,
+        "registry_config_version": int(getattr(resolved, "config_version", 0) or 0),
+        "model_config_version": str(model_config_version or "").strip(),
+        "temperature": FAST_ANSWER_TEMPERATURE,
+        "top_p": FAST_ANSWER_TOP_P,
+        "seed": FAST_ANSWER_SEED,
+        "max_tokens": int(max_tokens),
+        "tools_state": "none",
+        "thinking_mode": FAST_ANSWER_THINKING_PROFILE,
+    }
+
+
+def build_release_replay_fingerprint(
+    prepared: PreparedFastAnswer,
+    target: Any,
+    *,
+    actor_user_id: str,
+    actor_is_admin: bool,
+    selected_document_ids: Iterable[Any],
+    selected_collection_ids: Iterable[Any],
+    model_config_version: str,
+    max_tokens: int,
+) -> tuple[str, dict[str, Any]]:
+    model_material = _fast_model_config_material(
+        target,
+        model_config_version=model_config_version,
+        max_tokens=max_tokens,
+    )
+    normalized_context = [
+        {
+            "role": str(item.get("role") or ""),
+            "content": _normalized_replay_question(item.get("content")),
+        }
+        for item in prepared.recent_context
+    ]
+    material = {
+        "cache_contract_version": RELEASE_REPLAY_CACHE_KEY_VERSION,
+        "normalized_question_hash": _text_hash(
+            _normalized_replay_question(prepared.question)
+        ),
+        "recent_context_hash": _canonical_hash(normalized_context),
+        "permission_scope_hash": _permission_scope_hash(
+            prepared,
+            actor_user_id=actor_user_id,
+            actor_is_admin=actor_is_admin,
+        ),
+        "selected_document_ids": sorted(_clean_id_list(selected_document_ids)),
+        "selected_collection_ids": sorted(_clean_id_list(selected_collection_ids)),
+        "ordered_stable_evidence": [
+            _stable_evidence_identity(item) for item in prepared.candidates
+        ],
+        "prompt_hash": _text_hash(_prompt_text()),
+        "fast_model_config_fingerprint": _canonical_hash(model_material),
+        "citation_policy_version": FAST_ANSWER_CITATION_POLICY_VERSION,
+        "release_policy_version": FAST_ANSWER_RELEASE_POLICY_VERSION,
+    }
+    return _canonical_hash(material), material
 
 
 def _normalized_title(value: Any) -> str:
@@ -795,6 +1191,107 @@ class CitationStreamNormalizer:
         return "".join(output)
 
 
+def _validate_cached_replay(
+    prepared: PreparedFastAnswer,
+    payload: dict[str, Any],
+    *,
+    prompt_hash: str,
+    model_config_fingerprint: str,
+) -> tuple[str | None, tuple[FastAnswerCandidate, ...], str]:
+    if payload.get("prompt_hash") != prompt_hash:
+        return None, (), "prompt_fingerprint_mismatch"
+    if payload.get("fast_model_config_fingerprint") != model_config_fingerprint:
+        return None, (), "model_fingerprint_mismatch"
+    if payload.get("citation_policy_version") != FAST_ANSWER_CITATION_POLICY_VERSION:
+        return None, (), "citation_policy_mismatch"
+    if payload.get("release_policy_version") != FAST_ANSWER_RELEASE_POLICY_VERSION:
+        return None, (), "release_policy_mismatch"
+
+    by_identity: dict[str, FastAnswerCandidate] = {}
+    duplicate_identities: set[str] = set()
+    for item in prepared.candidates:
+        identity_hash = _canonical_hash(_stable_evidence_identity(item))
+        if identity_hash in by_identity:
+            duplicate_identities.add(identity_hash)
+        by_identity[identity_hash] = item
+    if duplicate_identities:
+        return None, (), "current_evidence_identity_ambiguous"
+
+    replay_candidates: list[FastAnswerCandidate] = []
+    current_by_display_id: dict[int, FastAnswerCandidate] = {}
+    for adopted in payload.get("adopted_evidence") or ():
+        display_id = int(adopted.get("display_citation_id") or 0)
+        stable_identity = adopted.get("stable_identity")
+        current = by_identity.get(_canonical_hash(stable_identity))
+        if current is None:
+            return None, (), "adopted_evidence_not_current"
+        replay_candidates.append(replace(current, citation_id=display_id))
+        current_by_display_id[display_id] = current
+
+    final_text = str(payload.get("final_text") or "")
+    if _text_hash(final_text) != payload.get("final_text_hash"):
+        return None, (), "final_text_hash_mismatch"
+    normalizer = CitationStreamNormalizer(replay_candidates)
+    normalized_text = normalizer.feed(final_text, final=True)
+    if not normalized_text.strip():
+        return None, (), "visible_output_empty"
+    if normalizer.rejected_ids:
+        return None, (), "citation_invalid"
+    if normalized_text != final_text:
+        return None, (), "citation_normalization_changed"
+    if not normalizer.accepted:
+        return None, (), "citation_missing"
+    adopted_current = tuple(
+        current_by_display_id[item.citation_id] for item in normalizer.accepted
+    )
+    if _adopted_conflict_candidates(prepared, adopted_current):
+        return None, (), "source_conflict"
+    return final_text, adopted_current, "passed"
+
+
+def _model_audit_drift(
+    audit_call_id: str | None,
+    *,
+    target: Any,
+) -> tuple[bool, str]:
+    """Reject caching only when the persisted outbound audit proves drift."""
+    audit_id = str(audit_call_id or "").strip()
+    if not audit_id:
+        return False, "audit_identity_unavailable"
+    try:
+        with get_conn() as conn:
+            row = fetch_one(
+                conn,
+                """
+                SELECT provider_id, model_name, api_base_fingerprint
+                  FROM llm_call_audit
+                 WHERE audit_call_id=%s
+                """,
+                (audit_id,),
+            )
+    except Exception:
+        return False, "audit_identity_unavailable"
+    if not row:
+        return False, "audit_identity_unavailable"
+    expected = _fast_model_config_material(
+        target,
+        model_config_version="audit-only",
+        max_tokens=1,
+    )
+    mismatches = [
+        name
+        for name, expected_name in (
+            ("provider_id", "provider_id"),
+            ("model_name", "actual_model_name"),
+            ("api_base_fingerprint", "api_base_fingerprint"),
+        )
+        if str(row.get(name) or "") != str(expected.get(expected_name) or "")
+    ]
+    if mismatches:
+        return True, "audit_mismatch:" + ",".join(mismatches)
+    return False, "matched"
+
+
 def _evidence_first_text(
     prepared: PreparedFastAnswer,
     *,
@@ -996,7 +1493,16 @@ async def stream_fast_answer(
     actor_is_admin: bool = False,
     answer_mode: str,
     model_name: str | None,
+    bypass_validated_replay: bool = False,
 ) -> AsyncGenerator[str, None]:
+    runtime_settings = get_settings()
+    max_output_tokens = int(runtime_settings.kb_fast_max_output_tokens)
+    replay_cache_enabled = bool(
+        getattr(runtime_settings, "kb_fast_validated_replay_cache_enabled", False)
+    )
+    model_config_version = str(
+        getattr(runtime_settings, "kb_fast_model_config_version", "") or ""
+    ).strip()
     total_started = time.monotonic()
     selected_docs = _clean_id_list(selected_document_ids)
     selected_collections = _clean_id_list(selected_collection_ids)
@@ -1086,7 +1592,33 @@ async def stream_fast_answer(
     terminal_error_code: str | None = None
     raw_model_text = ""
     normalized_text = ""
+    cache_fingerprint: str | None = None
+    cache_material: dict[str, Any] | None = None
+    cache_replay_accepted = False
+    cache_store_eligible = False
+    cache_source_revalidated = False
+    target: Any | None = None
+    audit_call_id: str | None = None
     prepared.telemetry["first_progress_elapsed_ms"] = first_progress_elapsed_ms
+    prepared.telemetry.update(
+        {
+            "cache_hit": False,
+            "cache_lookup_status": "not_checked",
+            "cache_key_version": RELEASE_REPLAY_CACHE_KEY_VERSION,
+            "cache_fingerprint": None,
+            "replay_validation_status": "not_checked",
+            "cache_store_status": "not_eligible",
+            "cache_bypassed": bool(bypass_validated_replay),
+            "fast_model_config_fingerprint": None,
+            "model_config_drift": False,
+            "model_config_drift_status": "not_checked",
+            "max_output_tokens": max_output_tokens,
+            "temperature": FAST_ANSWER_TEMPERATURE,
+            "top_p": FAST_ANSWER_TOP_P,
+            "seed": FAST_ANSWER_SEED,
+            "thinking_profile": FAST_ANSWER_THINKING_PROFILE,
+        }
+    )
 
     if not prepared.candidates:
         status = (
@@ -1104,14 +1636,10 @@ async def stream_fast_answer(
         deterministic = True
         final_text, adopted = _evidence_first_text(prepared)
     else:
-        yield _progress_part("generating")
         messages = build_fast_answer_messages(prepared)
         prepared.telemetry["context_chars"] = sum(
             len(message["content"]) for message in messages
         )
-        prepared.telemetry["model_invocation_count"] = 1
-        generation_started = time.monotonic()
-        model_failed = False
         try:
             target = resolve_chat_completion_target(
                 task_name="kb_fast_answer",
@@ -1124,76 +1652,188 @@ async def stream_fast_answer(
             )
             model_used_name = target.model_name
             prepared.telemetry.update(_thinking_telemetry(target))
-            prepared.telemetry["max_output_tokens"] = (
-                get_settings().kb_fast_max_output_tokens
-            )
-            model_failed = False
-            async for event in stream_chat_completion_to_target(
+            model_material = _fast_model_config_material(
                 target,
-                messages=messages,
-                temperature=0.1,
-                max_tokens=prepared.telemetry["max_output_tokens"],
-                tools=None,
-                logical_call_id=f"kb-fast-{prepared.run_id}",
-                emit_terminal_receipt=True,
+                model_config_version=model_config_version,
+                max_tokens=max_output_tokens,
+            )
+            model_config_fingerprint = _canonical_hash(model_material)
+            prepared.telemetry["fast_model_config_fingerprint"] = (
+                model_config_fingerprint
+            )
+            if (
+                replay_cache_enabled
+                and prepared.revalidate_sources_before_release
+                and getattr(target, "resolved", None) is not None
+                and str(getattr(target, "registry_mode", "")) == "true"
             ):
-                if event.type == "text":
-                    value = str(event.data or "")
-                    if value:
-                        if model_first_token_at is None:
-                            model_first_token_at = time.monotonic()
-                        raw_model_text += value
-                elif event.type == "terminal_receipt":
-                    receipt = dict(event.data or {})
-                    terminal_usage = dict(receipt.get("usage") or {})
-                    terminal_stop_reason = str(receipt.get("stop_reason") or "") or None
-                    terminal_error_code = str(receipt.get("error_code") or "") or None
-                    model_failed = terminal_stop_reason == "error"
-            model_completed_monotonic = time.monotonic()
-            prepared.telemetry["model_completed_at"] = _utc_now()
-            yield _progress_part("validating")
-            release_validation_started = time.monotonic()
-            normalizer = CitationStreamNormalizer(prepared.candidates)
-            normalized_text = normalizer.feed(raw_model_text, final=True)
-            prepared.telemetry["rejected_citation_ids"] = list(normalizer.rejected_ids)
-            adopted = normalizer.accepted
-            if model_failed:
-                status = "model_error"
-                fallback_reason = "model_error"
-                final_text = FAST_ANSWER_SAFE_FALLBACK_TEXT
-                adopted = ()
-            elif terminal_stop_reason == "length":
-                status = "generation_incomplete"
-                fallback_reason = "generation_incomplete"
-                final_text = FAST_ANSWER_SAFE_FALLBACK_TEXT
-                adopted = ()
-            elif not raw_model_text.strip() or not normalized_text.strip():
-                status = "model_visible_output_empty"
-                fallback_reason = "model_visible_output_empty"
-                final_text = FAST_ANSWER_SAFE_FALLBACK_TEXT
-                adopted = ()
-            elif normalizer.rejected_ids:
-                status = "citation_invalid"
-                fallback_reason = "citation_invalid"
-                final_text = FAST_ANSWER_SAFE_FALLBACK_TEXT
-                adopted = ()
-            elif not adopted:
-                status = "citation_missing"
-                fallback_reason = "citation_missing"
-                final_text = FAST_ANSWER_SAFE_FALLBACK_TEXT
-                adopted = ()
-            else:
-                conflict_candidates = _adopted_conflict_candidates(prepared, adopted)
-                if conflict_candidates:
-                    status = "source_conflict"
-                    deterministic = True
-                    final_text, adopted = _evidence_first_text(
-                        prepared,
-                        candidates=conflict_candidates,
-                        prefix=FAST_ANSWER_CONFLICT_TEXT,
-                    )
+                cache_fingerprint, cache_material = build_release_replay_fingerprint(
+                    prepared,
+                    target,
+                    actor_user_id=actor_user_id,
+                    actor_is_admin=actor_is_admin,
+                    selected_document_ids=selected_docs,
+                    selected_collection_ids=selected_collections,
+                    model_config_version=model_config_version,
+                    max_tokens=max_output_tokens,
+                )
+                prepared.telemetry["cache_fingerprint"] = cache_fingerprint
+                if bypass_validated_replay:
+                    prepared.telemetry["cache_lookup_status"] = "bypassed"
+                    prepared.telemetry["replay_validation_status"] = "bypassed"
                 else:
-                    final_text = normalized_text
+                    loaded_value, load_status = await load_release_validated_answer(
+                        cache_fingerprint
+                    )
+                    prepared.telemetry["cache_lookup_status"] = load_status
+                    prepared.telemetry["replay_validation_status"] = load_status
+                    if loaded_value is not None:
+                        cached_text, cached_adopted, replay_status = (
+                            _validate_cached_replay(
+                                prepared,
+                                loaded_value,
+                                prompt_hash=str(cache_material["prompt_hash"]),
+                                model_config_fingerprint=str(
+                                    cache_material["fast_model_config_fingerprint"]
+                                ),
+                            )
+                        )
+                        prepared.telemetry["replay_validation_status"] = replay_status
+                        if cached_text is not None and cached_adopted:
+                            sources_current, revalidation_reasons = (
+                                _revalidate_candidate_sources(
+                                    cached_adopted,
+                                    actor_user_id=actor_user_id,
+                                    actor_is_admin=actor_is_admin,
+                                )
+                            )
+                            prepared.telemetry["source_revalidation_reasons"] = (
+                                revalidation_reasons
+                            )
+                            if sources_current:
+                                final_text = cached_text
+                                normalized_text = cached_text
+                                adopted = cached_adopted
+                                terminal_stop_reason = "stop"
+                                cache_replay_accepted = True
+                                cache_source_revalidated = True
+                                prepared.telemetry["cache_hit"] = True
+                                prepared.telemetry["replay_validation_status"] = "passed"
+                            else:
+                                prepared.telemetry["replay_validation_status"] = (
+                                    "source_revalidation_failed"
+                                )
+                                await delete_release_validated_answer(cache_fingerprint)
+                        else:
+                            await delete_release_validated_answer(cache_fingerprint)
+            elif replay_cache_enabled and (
+                getattr(target, "resolved", None) is None
+                or str(getattr(target, "registry_mode", "")) != "true"
+            ):
+                prepared.telemetry["cache_lookup_status"] = (
+                    "model_identity_unresolved"
+                )
+                prepared.telemetry["replay_validation_status"] = (
+                    "model_identity_unresolved"
+                )
+            elif replay_cache_enabled:
+                prepared.telemetry["cache_lookup_status"] = (
+                    "source_revalidation_unavailable"
+                )
+            else:
+                prepared.telemetry["cache_lookup_status"] = "disabled"
+                prepared.telemetry["replay_validation_status"] = "disabled"
+
+            if cache_replay_accepted:
+                yield _progress_part("validating")
+                release_validation_started = time.monotonic()
+            else:
+                yield _progress_part("generating")
+                prepared.telemetry["model_invocation_count"] = 1
+                generation_started = time.monotonic()
+                model_failed = False
+                async for event in stream_chat_completion_to_target(
+                    target,
+                    messages=messages,
+                    temperature=FAST_ANSWER_TEMPERATURE,
+                    max_tokens=max_output_tokens,
+                    tools=None,
+                    logical_call_id=f"kb-fast-{prepared.run_id}",
+                    emit_terminal_receipt=True,
+                ):
+                    if event.type == "text":
+                        value = str(event.data or "")
+                        if value:
+                            if model_first_token_at is None:
+                                model_first_token_at = time.monotonic()
+                            raw_model_text += value
+                    elif event.type == "terminal_receipt":
+                        receipt = dict(event.data or {})
+                        terminal_usage = dict(receipt.get("usage") or {})
+                        terminal_stop_reason = (
+                            str(receipt.get("stop_reason") or "") or None
+                        )
+                        terminal_error_code = (
+                            str(receipt.get("error_code") or "") or None
+                        )
+                        audit_call_id = str(receipt.get("audit_call_id") or "") or None
+                        model_failed = terminal_stop_reason == "error"
+                model_completed_monotonic = time.monotonic()
+                prepared.telemetry["model_completed_at"] = _utc_now()
+                drift, drift_status = _model_audit_drift(
+                    audit_call_id,
+                    target=target,
+                )
+                prepared.telemetry["model_config_drift"] = drift
+                prepared.telemetry["model_config_drift_status"] = drift_status
+                yield _progress_part("validating")
+                release_validation_started = time.monotonic()
+                normalizer = CitationStreamNormalizer(prepared.candidates)
+                normalized_text = normalizer.feed(raw_model_text, final=True)
+                prepared.telemetry["rejected_citation_ids"] = list(
+                    normalizer.rejected_ids
+                )
+                adopted = normalizer.accepted
+                if model_failed:
+                    status = "model_error"
+                    fallback_reason = "model_error"
+                    final_text = FAST_ANSWER_SAFE_FALLBACK_TEXT
+                    adopted = ()
+                elif terminal_stop_reason == "length":
+                    status = "generation_incomplete"
+                    fallback_reason = "generation_incomplete"
+                    final_text = FAST_ANSWER_SAFE_FALLBACK_TEXT
+                    adopted = ()
+                elif not raw_model_text.strip() or not normalized_text.strip():
+                    status = "model_visible_output_empty"
+                    fallback_reason = "model_visible_output_empty"
+                    final_text = FAST_ANSWER_SAFE_FALLBACK_TEXT
+                    adopted = ()
+                elif normalizer.rejected_ids:
+                    status = "citation_invalid"
+                    fallback_reason = "citation_invalid"
+                    final_text = FAST_ANSWER_SAFE_FALLBACK_TEXT
+                    adopted = ()
+                elif not adopted:
+                    status = "citation_missing"
+                    fallback_reason = "citation_missing"
+                    final_text = FAST_ANSWER_SAFE_FALLBACK_TEXT
+                    adopted = ()
+                else:
+                    conflict_candidates = _adopted_conflict_candidates(
+                        prepared, adopted
+                    )
+                    if conflict_candidates:
+                        status = "source_conflict"
+                        deterministic = True
+                        final_text, adopted = _evidence_first_text(
+                            prepared,
+                            candidates=conflict_candidates,
+                            prefix=FAST_ANSWER_CONFLICT_TEXT,
+                        )
+                    else:
+                        final_text = normalized_text
+                        cache_store_eligible = True
         except Exception as exc:
             model_completed_monotonic = time.monotonic()
             prepared.telemetry["model_completed_at"] = _utc_now()
@@ -1207,7 +1847,11 @@ async def stream_fast_answer(
     if fallback_reason is not None:
         yield _progress_part("fallback")
 
-    if adopted and prepared.revalidate_sources_before_release:
+    if (
+        adopted
+        and prepared.revalidate_sources_before_release
+        and not cache_source_revalidated
+    ):
         sources_current, source_revalidation_reasons = _revalidate_candidate_sources(
             adopted,
             actor_user_id=actor_user_id,
@@ -1221,10 +1865,71 @@ async def stream_fast_answer(
             deterministic = False
             final_text = FAST_ANSWER_EMPTY_TEXT
             adopted = ()
+        else:
+            cache_source_revalidated = True
     if release_validation_started is not None:
         prepared.telemetry["validation_elapsed_ms"] = round(
             (time.monotonic() - release_validation_started) * 1000,
             1,
+        )
+
+    if (
+        cache_store_eligible
+        and cache_fingerprint
+        and cache_material is not None
+        and target is not None
+        and status == "succeeded"
+        and terminal_stop_reason == "stop"
+        and final_text.strip()
+        and adopted
+        and not prepared.telemetry.get("rejected_citation_ids")
+        and not _adopted_conflict_candidates(prepared, adopted)
+        and cache_source_revalidated
+        and not prepared.telemetry.get("model_config_drift")
+        and fallback_reason is None
+    ):
+        created_at = datetime.now(timezone.utc)
+        expires_at = created_at + timedelta(
+            seconds=int(
+                getattr(
+                    runtime_settings,
+                    "kb_fast_validated_replay_cache_ttl_seconds",
+                    86400,
+                )
+            )
+        )
+        cache_value = {
+            "schema_version": RELEASE_REPLAY_CACHE_VALUE_VERSION,
+            "fingerprint": cache_fingerprint,
+            "final_text": final_text,
+            "final_text_hash": _text_hash(final_text),
+            "adopted_evidence": [
+                {
+                    "display_citation_id": display_id,
+                    "stable_identity": _stable_evidence_identity(item),
+                }
+                for display_id, item in enumerate(adopted, start=1)
+            ],
+            "prompt_hash": str(cache_material["prompt_hash"]),
+            "fast_model_config_fingerprint": str(
+                cache_material["fast_model_config_fingerprint"]
+            ),
+            "citation_policy_version": FAST_ANSWER_CITATION_POLICY_VERSION,
+            "release_policy_version": FAST_ANSWER_RELEASE_POLICY_VERSION,
+            "created_at": created_at.isoformat(timespec="microseconds").replace(
+                "+00:00", "Z"
+            ),
+            "expires_at": expires_at.isoformat(timespec="microseconds").replace(
+                "+00:00", "Z"
+            ),
+        }
+        prepared.telemetry["cache_store_status"] = (
+            "stored"
+            if await store_release_validated_answer(
+                cache_fingerprint,
+                cache_value,
+            )
+            else "unavailable"
         )
 
     if not final_text.strip():

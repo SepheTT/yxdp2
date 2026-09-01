@@ -2949,6 +2949,7 @@ async def api_fast_answer(
             actor_is_admin=current_user.role == "admin",
             answer_mode=req.answer_mode,
             model_name=str(session.get("model_name") or "") or None,
+            bypass_validated_replay=req.bypass_validated_replay,
         ),
         headers=data_stream_headers(),
     )

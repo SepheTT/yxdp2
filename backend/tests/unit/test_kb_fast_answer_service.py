@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import asyncio
 import sys
 import json
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
@@ -20,6 +21,7 @@ from app.services.kb_fast_answer_service import (
     _candidate_source_payload,
     _clean_id_list,
     _preflight_candidate_source,
+    build_release_replay_fingerprint,
     build_fast_answer_messages,
     normalize_recent_context,
     prepare_fast_answer,
@@ -146,6 +148,161 @@ class CitationNormalizerTests(unittest.TestCase):
         ])
         self.assertEqual(normalizer.feed("事实 ["), "事实 ")
         self.assertEqual(normalizer.feed("1]"), "[1]")
+
+
+class FastAnswerReplayFingerprintTests(unittest.TestCase):
+    def _prepared(self, *, session_id: str = "session-1"):
+        return prepare_fast_answer(
+            object(),
+            question="  胃溃疡   疗程？ ",
+            recent_context=[{"role": "user", "content": " 上一问  "}],
+            selected_document_ids=["doc-1"],
+            selected_collection_ids=[],
+            session_id=session_id,
+            actor_user_id="user-1",
+            rerank_mode="off",
+            search_fn=lambda _conn, **_kwargs: _bundle([_candidate()]),
+            source_preflight_fn=_navigable_preflight,
+        )
+
+    @staticmethod
+    def _target(*, model_name: str = "deepseek-v4-flash"):
+        return SimpleNamespace(
+            model_name=model_name,
+            api_base="https://provider.example/v1",
+            resolved=SimpleNamespace(
+                provider_id="provider-1",
+                api_base_fingerprint="a" * 64,
+                config_version=7,
+            ),
+        )
+
+    def _fingerprint(self, prepared, **overrides):
+        kwargs = {
+            "actor_user_id": "user-1",
+            "actor_is_admin": False,
+            "selected_document_ids": ["doc-1"],
+            "selected_collection_ids": [],
+            "model_config_version": "deepseek-v4-flash-thinking-v1",
+            "max_tokens": 4096,
+        }
+        kwargs.update(overrides)
+        return build_release_replay_fingerprint(
+            prepared,
+            self._target(),
+            **kwargs,
+        )
+
+    def test_run_scoped_source_ref_does_not_enter_stable_fingerprint(self) -> None:
+        first = self._prepared(session_id="session-a")
+        second = self._prepared(session_id="session-b")
+        second.candidates = [
+            FastAnswerCandidate(
+                citation_id=item.citation_id,
+                candidate=item.candidate,
+                source_ref="src1-another-current-run-token",
+                served_excerpt=item.served_excerpt,
+                file_id=item.file_id,
+                file_sha256=item.file_sha256,
+                collapsed_aliases=item.collapsed_aliases,
+            )
+            for item in second.candidates
+        ]
+        first_hash, first_material = self._fingerprint(first)
+        second_hash, second_material = self._fingerprint(second)
+        self.assertEqual(first_hash, second_hash)
+        self.assertEqual(first_material, second_material)
+        serialized = json.dumps(first_material, ensure_ascii=False)
+        self.assertNotIn("source_ref", serialized)
+        self.assertNotIn(first.run_id, serialized)
+
+    def test_every_release_identity_boundary_changes_the_fingerprint(self) -> None:
+        baseline = self._prepared()
+        baseline_hash, _ = self._fingerprint(baseline)
+        variants = []
+
+        changed_question = self._prepared()
+        changed_question.question = "十二指肠溃疡疗程？"
+        variants.append(self._fingerprint(changed_question)[0])
+
+        changed_context = self._prepared()
+        changed_context.recent_context = [{"role": "user", "content": "另一问"}]
+        variants.append(self._fingerprint(changed_context)[0])
+
+        changed_evidence = self._prepared()
+        original = changed_evidence.candidates[0]
+        changed_evidence.candidates[0] = FastAnswerCandidate(
+            citation_id=original.citation_id,
+            candidate=_candidate(evidence_hash="sha256:" + "b" * 64),
+            source_ref=original.source_ref,
+            served_excerpt=original.served_excerpt,
+            file_id=original.file_id,
+            file_sha256=original.file_sha256,
+        )
+        variants.append(self._fingerprint(changed_evidence)[0])
+
+        variants.append(self._fingerprint(baseline, actor_user_id="user-2")[0])
+        variants.append(
+            self._fingerprint(baseline, selected_document_ids=["doc-2"])[0]
+        )
+        variants.append(
+            self._fingerprint(
+                baseline,
+                model_config_version="deepseek-v4-flash-thinking-v2",
+            )[0]
+        )
+        variants.append(self._fingerprint(baseline, max_tokens=2048)[0])
+        self.assertTrue(all(item != baseline_hash for item in variants))
+
+    def test_candidate_order_and_prompt_hash_are_bound(self) -> None:
+        from app.services import kb_fast_answer_service as service
+
+        first = prepare_fast_answer(
+            object(),
+            question="问题",
+            recent_context=[],
+            selected_document_ids=[],
+            selected_collection_ids=[],
+            session_id="session-1",
+            actor_user_id="user-1",
+            rerank_mode="off",
+            search_fn=lambda _conn, **_kwargs: _bundle(
+                [_candidate(index=1), _candidate(index=2, doc_id="doc-2")]
+            ),
+            source_preflight_fn=_navigable_preflight,
+        )
+        first_hash, material = self._fingerprint(first, selected_document_ids=[])
+        reversed_prepared = self._prepared()
+        reversed_prepared.question = first.question
+        reversed_prepared.recent_context = []
+        reversed_prepared.candidates = list(reversed(first.candidates))
+        second_hash, _ = self._fingerprint(
+            reversed_prepared,
+            selected_document_ids=[],
+        )
+        self.assertNotEqual(first_hash, second_hash)
+        self.assertEqual(material["prompt_hash"], __import__("hashlib").sha256(
+            Path(__file__).resolve().parents[2].joinpath(
+                "app/llm/prompts/tasks/kb_fast_answer.md"
+            ).read_text(encoding="utf-8").strip().encode("utf-8")
+        ).hexdigest())
+        with patch.object(service, "_prompt_text", return_value="changed prompt"):
+            changed_prompt_hash, _ = self._fingerprint(
+                first,
+                selected_document_ids=[],
+            )
+        self.assertNotEqual(first_hash, changed_prompt_hash)
+        changed_model_hash, _ = build_release_replay_fingerprint(
+            first,
+            self._target(model_name="another-model"),
+            actor_user_id="user-1",
+            actor_is_admin=False,
+            selected_document_ids=[],
+            selected_collection_ids=[],
+            model_config_version="deepseek-v4-flash-thinking-v1",
+            max_tokens=4096,
+        )
+        self.assertNotEqual(first_hash, changed_model_hash)
 
 
 class FastAnswerRetrievalTests(unittest.TestCase):
@@ -933,6 +1090,317 @@ class FastAnswerStreamingTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('0:"', safe_output)
 
 
+class FastAnswerReleaseReplayTests(unittest.IsolatedAsyncioTestCase):
+    def _prepared(self, *, session_id: str):
+        prepared = prepare_fast_answer(
+            object(),
+            question="胃溃疡和十二指肠溃疡使用常规剂量PPI时，推荐疗程分别是多少？",
+            recent_context=[],
+            selected_document_ids=[],
+            selected_collection_ids=[],
+            session_id=session_id,
+            actor_user_id="user-1",
+            rerank_mode="off",
+            search_fn=lambda _conn, **_kwargs: _bundle([_candidate()]),
+            source_preflight_fn=_navigable_preflight,
+        )
+        prepared.revalidate_sources_before_release = True
+        return prepared
+
+    @staticmethod
+    def _settings():
+        return SimpleNamespace(
+            kb_fast_max_output_tokens=4096,
+            kb_fast_validated_replay_cache_enabled=True,
+            kb_fast_validated_replay_cache_ttl_seconds=86400,
+            kb_fast_model_config_version="deepseek-v4-flash-thinking-v1",
+            llm_enable_thinking=False,
+        )
+
+    @classmethod
+    def _target(cls):
+        return SimpleNamespace(
+            model_name="deepseek-v4-flash",
+            api_base="https://provider.example/v1",
+            registry_mode="true",
+            settings=cls._settings(),
+            resolved=SimpleNamespace(
+                provider_id="provider-1",
+                api_base_fingerprint="a" * 64,
+                config_version=7,
+            ),
+        )
+
+    async def _run(
+        self,
+        *,
+        session_id: str,
+        load_result,
+        model_text: str = "胃溃疡4周，十二指肠溃疡2周 [1]。",
+        stop_reason: str = "stop",
+        bypass: bool = False,
+        prepared=None,
+        revalidate_result=(True, {}),
+        audit_drift=(False, "matched"),
+    ):
+        from app.llm.chat_stream import StreamEvent
+        from app.services import kb_fast_answer_service as service
+
+        prepared = prepared or self._prepared(session_id=session_id)
+        persisted = {}
+        stored = {}
+
+        async def model_stream(*_args, **_kwargs):
+            if model_text:
+                yield StreamEvent("text", model_text)
+            yield StreamEvent(
+                "terminal_receipt",
+                {
+                    "audit_call_id": "audit-1",
+                    "stop_reason": stop_reason,
+                    "usage": {"prompt_tokens": 100, "completion_tokens": 20},
+                },
+            )
+
+        async def store(fingerprint, value):
+            stored["fingerprint"] = fingerprint
+            stored["value"] = value
+            return True
+
+        def persist(**kwargs):
+            persisted.update(kwargs)
+            return {"message_id": f"assistant-{session_id}"}
+
+        with patch.object(service, "prepare_fast_answer", return_value=prepared), \
+             patch.object(service, "resolve_chat_completion_target", return_value=self._target()), \
+             patch.object(service, "stream_chat_completion_to_target", side_effect=model_stream) as model, \
+             patch.object(service, "load_release_validated_answer", AsyncMock(return_value=load_result)) as load, \
+             patch.object(service, "store_release_validated_answer", side_effect=store) as cache_store, \
+             patch.object(service, "delete_release_validated_answer", AsyncMock(return_value=True)) as delete, \
+             patch.object(service, "_revalidate_candidate_sources", side_effect=revalidate_result if isinstance(revalidate_result, list) else None, return_value=revalidate_result if not isinstance(revalidate_result, list) else None) as revalidate, \
+             patch.object(service, "_model_audit_drift", return_value=audit_drift), \
+             patch.object(service, "get_settings", return_value=self._settings()), \
+             patch.object(service, "_persisted_fast_answer", side_effect=persist):
+            output = "".join([
+                chunk async for chunk in service.stream_fast_answer(
+                    session_id=session_id,
+                    source_user_message_id=f"user-{session_id}",
+                    question=prepared.question,
+                    recent_context=[],
+                    selected_document_ids=[],
+                    selected_collection_ids=[],
+                    actor_user_id="user-1",
+                    answer_mode="fast_answer",
+                    model_name=None,
+                    bypass_validated_replay=bypass,
+                )
+            ])
+        return SimpleNamespace(
+            prepared=prepared,
+            persisted=persisted,
+            stored=stored,
+            output=output,
+            model_calls=model.call_count,
+            load_calls=load.call_count,
+            store_calls=cache_store.call_count,
+            delete_calls=delete.call_count,
+            revalidate_calls=revalidate.call_count,
+        )
+
+    async def test_cold_success_then_new_chat_hit_uses_current_sources_and_no_model(self) -> None:
+        cold = await self._run(session_id="cold", load_result=(None, "miss"))
+        self.assertEqual(cold.model_calls, 1)
+        self.assertEqual(cold.persisted["status"], "succeeded")
+        self.assertEqual(cold.store_calls, 1)
+        cached_json = json.dumps(cold.stored["value"], ensure_ascii=False)
+        self.assertNotIn(cold.prepared.run_id, cached_json)
+        self.assertNotIn("source_ref", cached_json)
+        self.assertNotIn("grounding", cached_json)
+        self.assertNotIn("message_id", cached_json)
+
+        hit = await self._run(
+            session_id="hit",
+            load_result=(cold.stored["value"], "loaded"),
+        )
+        self.assertEqual(hit.model_calls, 0)
+        self.assertEqual(hit.store_calls, 0)
+        self.assertEqual(hit.revalidate_calls, 1)
+        self.assertTrue(hit.prepared.telemetry["cache_hit"])
+        self.assertEqual(hit.prepared.telemetry["model_invocation_count"], 0)
+        self.assertEqual(hit.persisted["status"], "succeeded")
+        self.assertEqual(hit.persisted["final_text"], cold.persisted["final_text"])
+        self.assertNotEqual(
+            hit.prepared.candidates[0].source_ref,
+            cold.prepared.candidates[0].source_ref,
+        )
+        self.assertEqual(
+            hit.persisted["grounding"]["sources"][0]["source_ref"],
+            hit.prepared.candidates[0].source_ref,
+        )
+        self.assertNotEqual(
+            hit.persisted["grounding"]["sources"][0]["source_ref"],
+            cold.persisted["grounding"]["sources"][0]["source_ref"],
+        )
+
+    async def test_invalid_cached_citation_is_deleted_then_current_model_runs(self) -> None:
+        cold = await self._run(session_id="cold-invalid", load_result=(None, "miss"))
+        invalid = dict(cold.stored["value"])
+        invalid["final_text"] = "失效正文 [9]。"
+        invalid["final_text_hash"] = __import__("hashlib").sha256(
+            invalid["final_text"].encode("utf-8")
+        ).hexdigest()
+        recovered = await self._run(
+            session_id="recovered",
+            load_result=(invalid, "loaded"),
+        )
+        self.assertEqual(recovered.delete_calls, 1)
+        self.assertEqual(recovered.model_calls, 1)
+        self.assertEqual(recovered.persisted["status"], "succeeded")
+        self.assertNotIn("失效正文", recovered.output)
+
+    async def test_redis_unavailable_is_a_normal_cache_miss(self) -> None:
+        from app.services import kb_fast_answer_service as service
+
+        with patch.object(
+            service,
+            "_release_replay_redis_client",
+            side_effect=OSError("redis unavailable"),
+        ):
+            self.assertEqual(
+                await service.load_release_validated_answer("a" * 64),
+                (None, "unavailable"),
+            )
+        result = await self._run(
+            session_id="redis-down",
+            load_result=(None, "unavailable"),
+        )
+        self.assertEqual(result.model_calls, 1)
+        self.assertEqual(result.persisted["status"], "succeeded")
+        self.assertEqual(result.prepared.telemetry["cache_lookup_status"], "unavailable")
+
+    async def test_bypass_failure_preserves_existing_successful_entry(self) -> None:
+        result = await self._run(
+            session_id="bypass",
+            load_result=(None, "should-not-load"),
+            stop_reason="length",
+            bypass=True,
+        )
+        self.assertEqual(result.load_calls, 0)
+        self.assertEqual(result.model_calls, 1)
+        self.assertEqual(result.store_calls, 0)
+        self.assertEqual(result.delete_calls, 0)
+        self.assertEqual(result.persisted["status"], "generation_incomplete")
+
+    async def test_bypass_success_replaces_the_same_fingerprint(self) -> None:
+        result = await self._run(
+            session_id="bypass-success",
+            load_result=(None, "should-not-load"),
+            bypass=True,
+        )
+        self.assertEqual(result.load_calls, 0)
+        self.assertEqual(result.model_calls, 1)
+        self.assertEqual(result.store_calls, 1)
+        self.assertEqual(
+            result.stored["fingerprint"],
+            result.prepared.telemetry["cache_fingerprint"],
+        )
+
+    async def test_cached_source_revalidation_failure_deletes_and_calls_model(self) -> None:
+        cold = await self._run(session_id="source-cold", load_result=(None, "miss"))
+        recovered = await self._run(
+            session_id="source-recovered",
+            load_result=(cold.stored["value"], "loaded"),
+            revalidate_result=[
+                (False, {"source_stale": 1}),
+                (True, {}),
+            ],
+        )
+        self.assertEqual(recovered.delete_calls, 1)
+        self.assertEqual(recovered.model_calls, 1)
+        self.assertEqual(recovered.revalidate_calls, 2)
+        self.assertEqual(recovered.persisted["status"], "succeeded")
+
+    async def test_explicit_model_audit_drift_answers_but_does_not_cache(self) -> None:
+        result = await self._run(
+            session_id="drift",
+            load_result=(None, "miss"),
+            audit_drift=(True, "audit_mismatch:model_name"),
+        )
+        self.assertEqual(result.persisted["status"], "succeeded")
+        self.assertTrue(result.prepared.telemetry["model_config_drift"])
+        self.assertEqual(result.store_calls, 0)
+
+    async def test_non_release_results_never_enter_cache(self) -> None:
+        for stop_reason, text, expected in (
+            ("length", "截断 [1]。", "generation_incomplete"),
+            ("error", "错误 [1]。", "model_error"),
+            ("stop", "没有引用。", "citation_missing"),
+            ("stop", "未知 [9]。", "citation_invalid"),
+        ):
+            with self.subTest(expected=expected):
+                result = await self._run(
+                    session_id=f"failure-{expected}",
+                    load_result=(None, "miss"),
+                    model_text=text,
+                    stop_reason=stop_reason,
+                )
+                self.assertEqual(result.persisted["status"], expected)
+                self.assertEqual(result.store_calls, 0)
+
+        conflict_prepared = prepare_fast_answer(
+            object(),
+            question="冲突问题",
+            recent_context=[],
+            selected_document_ids=[],
+            selected_collection_ids=[],
+            session_id="conflict",
+            actor_user_id="user-1",
+            rerank_mode="off",
+            search_fn=lambda _conn, **_kwargs: _bundle(
+                [
+                    _candidate(index=1, doc_id="doc-a", title="同名.pdf", page_no=2),
+                    _candidate(index=2, doc_id="doc-b", title="同名.pdf", page_no=2),
+                ]
+            ),
+            source_preflight_fn=_navigable_preflight,
+        )
+        conflict_prepared.revalidate_sources_before_release = True
+        conflict = await self._run(
+            session_id="conflict",
+            load_result=(None, "miss"),
+            model_text="采用第一份 [1]。",
+            prepared=conflict_prepared,
+        )
+        self.assertEqual(conflict.persisted["status"], "source_conflict")
+        self.assertEqual(conflict.store_calls, 0)
+
+    async def test_concurrent_cache_sets_publish_only_complete_json_values(self) -> None:
+        from app.services import kb_fast_answer_service as service
+
+        cold = await self._run(session_id="concurrent", load_result=(None, "miss"))
+        client = SimpleNamespace(
+            set=AsyncMock(return_value=True),
+            aclose=AsyncMock(return_value=None),
+        )
+        with patch.object(service, "_release_replay_redis_client", return_value=client), \
+             patch.object(service, "get_settings", return_value=self._settings()):
+            results = await asyncio.gather(
+                service.store_release_validated_answer(
+                    cold.stored["fingerprint"], cold.stored["value"]
+                ),
+                service.store_release_validated_answer(
+                    cold.stored["fingerprint"], cold.stored["value"]
+                ),
+            )
+        self.assertEqual(results, [True, True])
+        self.assertEqual(client.set.call_count, 2)
+        for call in client.set.call_args_list:
+            payload = json.loads(call.args[1])
+            self.assertEqual(payload["schema_version"], service.RELEASE_REPLAY_CACHE_VALUE_VERSION)
+            self.assertEqual(payload["final_text"], cold.persisted["final_text"])
+            self.assertTrue(payload["adopted_evidence"])
+
+
 class FastAnswerApiIsolationTests(unittest.IsolatedAsyncioTestCase):
     async def test_disabled_fast_answer_rejects_before_session_or_runtime_work(self) -> None:
         from app.api.v1.chat import api_fast_answer
@@ -987,6 +1455,7 @@ class FastAnswerApiIsolationTests(unittest.IsolatedAsyncioTestCase):
             ],
             answer_mode="fast_answer",
             client_message_id="client-1",
+            bypass_validated_replay=True,
         )
         session = {
             "session_id": "session-1",
@@ -1024,6 +1493,7 @@ class FastAnswerApiIsolationTests(unittest.IsolatedAsyncioTestCase):
             {"role": "assistant", "content": "上一答摘要"},
         ])
         self.assertEqual(captured["answer_mode"], "fast_answer")
+        self.assertTrue(captured["bypass_validated_replay"])
         self.assertFalse(captured["actor_is_admin"])
 
     async def test_disabled_fast_feature_keeps_evidence_first_available(self) -> None:

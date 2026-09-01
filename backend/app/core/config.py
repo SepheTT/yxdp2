@@ -165,6 +165,9 @@ class Settings:
     kb_fast_answer_enabled: bool
     kb_fast_rerank_mode: str
     kb_fast_max_output_tokens: int
+    kb_fast_validated_replay_cache_enabled: bool
+    kb_fast_validated_replay_cache_ttl_seconds: int
+    kb_fast_model_config_version: str
     document_rag_related_evidence_preview_enabled: bool
     document_rag_related_evidence_preview_max_items: int
     document_rag_related_evidence_preview_max_chars: int
@@ -696,6 +699,20 @@ def _get_settings_cached() -> Settings:
             minimum=512,
             maximum=4096,
         ),
+        kb_fast_validated_replay_cache_enabled=_parse_strict_bool_env(
+            "KB_FAST_VALIDATED_REPLAY_CACHE_ENABLED",
+            False,
+        ),
+        kb_fast_validated_replay_cache_ttl_seconds=_strict_bounded_int_env(
+            "KB_FAST_VALIDATED_REPLAY_CACHE_TTL_SECONDS",
+            86400,
+            minimum=60,
+            maximum=604800,
+        ),
+        kb_fast_model_config_version=os.getenv(
+            "KB_FAST_MODEL_CONFIG_VERSION",
+            "",
+        ).strip(),
         document_rag_related_evidence_preview_enabled=_parse_bool_env(
             "DOCUMENT_RAG_RELATED_EVIDENCE_PREVIEW_ENABLED",
             False,
@@ -1027,6 +1044,7 @@ def _get_settings_cached() -> Settings:
     _validate_linearrag_general(s)
     _validate_forbidden_models(s)
     _validate_document_distillation_runtime_id(s)
+    _validate_kb_fast_release_replay(s)
 
     return s
 
@@ -1048,6 +1066,17 @@ def reset_runtime_caches() -> None:
 
 
 get_settings.cache_clear = reset_runtime_caches  # type: ignore[assignment]
+
+
+def _validate_kb_fast_release_replay(s: "Settings") -> None:
+    if (
+        s.kb_fast_validated_replay_cache_enabled
+        and not s.kb_fast_model_config_version
+    ):
+        raise RuntimeError(
+            "KB_FAST_MODEL_CONFIG_VERSION is required when "
+            "KB_FAST_VALIDATED_REPLAY_CACHE_ENABLED=true"
+        )
 
 
 def _validate_document_distillation_runtime_id(s: "Settings") -> None:

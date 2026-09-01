@@ -76,6 +76,7 @@ class FastAnswerRequest(BaseModel):
     )
     answer_mode: Literal["fast_answer", "evidence_first"] = "fast_answer"
     client_message_id: Optional[str] = Field(None, max_length=200)
+    bypass_validated_replay: bool = False
 
 
 class DocumentFeedbackStateRequest(BaseModel):
