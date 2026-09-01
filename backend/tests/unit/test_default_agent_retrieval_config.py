@@ -12,6 +12,7 @@ from app.core.config import (
     _bounded_float_env,
     _parse_strict_bool_env,
     _strict_bounded_int_env,
+    _validate_kb_fast_release_replay,
     _validated_enum_env,
 )
 
@@ -127,6 +128,36 @@ class DefaultAgentRetrievalConfigTests(unittest.TestCase):
                         minimum=512,
                         maximum=4096,
                     )
+
+    def test_release_replay_is_default_off_and_requires_explicit_model_version(self) -> None:
+        from types import SimpleNamespace
+
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertFalse(
+                _parse_strict_bool_env(
+                    "KB_FAST_VALIDATED_REPLAY_CACHE_ENABLED",
+                    False,
+                )
+            )
+        _validate_kb_fast_release_replay(
+            SimpleNamespace(
+                kb_fast_validated_replay_cache_enabled=False,
+                kb_fast_model_config_version="",
+            )
+        )
+        with self.assertRaisesRegex(RuntimeError, "KB_FAST_MODEL_CONFIG_VERSION"):
+            _validate_kb_fast_release_replay(
+                SimpleNamespace(
+                    kb_fast_validated_replay_cache_enabled=True,
+                    kb_fast_model_config_version="",
+                )
+            )
+        _validate_kb_fast_release_replay(
+            SimpleNamespace(
+                kb_fast_validated_replay_cache_enabled=True,
+                kb_fast_model_config_version="deepseek-v4-flash-thinking-v1",
+            )
+        )
 
 
 if __name__ == "__main__":
