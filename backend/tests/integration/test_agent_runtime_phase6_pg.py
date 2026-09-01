@@ -1,11 +1,15 @@
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import os
+from threading import Event, Lock, Thread, current_thread
+from types import SimpleNamespace
 import unittest
 import uuid
+from unittest.mock import patch
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import psycopg
@@ -41,10 +45,12 @@ from app.services.agent_runtime_phase6_host_service import (
     start_host_round,
 )
 from app.services.agent_session_binding_service import (
+    AgentBindingError,
     activate_run_binding,
     activate_session_binding,
     create_run_binding,
     create_session_binding,
+    provision_run,
 )
 from app.services.agent_session_lifecycle_service import (
     create_bulk_delete_request,
@@ -55,7 +61,9 @@ from app.services.agent_session_lifecycle_service import (
 from app.services.agent_runtime_chat_adapter import (
     AgentChatAdapterError,
     accept_turn,
+    dispatch_turn,
     project_terminal_turn,
+    reconcile_session,
 )
 from app.services.agent_runtime_chat_activity_service import project_pi_chat_activity
 from app.services.agent_runtime_node_client import AgentRuntimeNodeError
@@ -202,6 +210,50 @@ class _ProjectionNode:
         }
 
 
+class _DispatchNode:
+    def __init__(self) -> None:
+        self.lock = Lock()
+        self.lookups: dict[str, dict] = {}
+        self.prepare_calls: dict[str, int] = {}
+        self.start_calls: dict[str, int] = {}
+
+    def prepare_run(self, *, session_id: str, body: dict, grant_expires_at: str) -> dict:
+        del grant_expires_at
+        run_id = str(body["run_id"])
+        with self.lock:
+            self.prepare_calls[run_id] = self.prepare_calls.get(run_id, 0) + 1
+            lookup = {
+                "run_id": run_id,
+                "session_id": session_id,
+                "prepare_request_id": body["prepare_request_id"],
+                "prepare_request_hash": canonical_domain_hash("prepare_request_hash", body),
+                "initial_grant_id": body["initial_grant_id"],
+                "operation_id": f"operation-{run_id}",
+                "attempt_id": f"attempt-{run_id}",
+                "engine_state": "prepared",
+            }
+            self.lookups[run_id] = lookup
+            return dict(lookup)
+
+    def lookup_run(self, run_id: str) -> dict:
+        with self.lock:
+            lookup = self.lookups.get(run_id)
+            if lookup is None:
+                raise AgentRuntimeNodeError(
+                    "agent_runtime_node_not_found",
+                    status_code=404,
+                    reachable=True,
+                )
+            started = self.start_calls.get(run_id, 0) > 0
+            return {**lookup, "engine_state": "running" if started else "prepared"}
+
+    def start_run(self, **kwargs) -> dict:
+        run_id = str(kwargs["run_id"])
+        with self.lock:
+            self.start_calls[run_id] = self.start_calls.get(run_id, 0) + 1
+        return {"run_id": run_id, "engine_state": "running"}
+
+
 @unittest.skipUnless(_available(), "PostgreSQL is required")
 class AgentRuntimePhase6PostgresTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -274,6 +326,9 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
             owner_id="run-owner", now=self.now,
         )
         self.conn.commit()
+
+    def _get_conn(self):
+        return psycopg.connect(_schema_dsn(self.schema), row_factory=dict_row)
 
     def tearDown(self) -> None:
         self.conn.close()
@@ -677,6 +732,336 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
         ).fetchone()
         self.assertEqual(int(counts["users"]), 1)
         self.assertEqual(int(counts["parents"]), 1)
+
+    def test_accept_turn_freezes_prepare_timestamp_from_persisted_user_message(self) -> None:
+        from app.services.agent_runtime_chat_adapter import _utc_epoch_milliseconds
+
+        turn = accept_turn(
+            self.conn,
+            chat_session_id="chat-1",
+            runtime_session_id="runtime-session-1",
+            client_message_id="timestamp-client",
+            content="freeze the persisted timestamp",
+            dispatch_context={"caller_role": "member"},
+            request_identity={},
+        )
+        user = self.conn.execute(
+            "SELECT created_at FROM chat_messages WHERE message_id=%s",
+            (turn["user_message_id"],),
+        ).fetchone()
+        persisted = self.conn.execute(
+            "SELECT dispatch_context_json FROM chat_agent_turns WHERE turn_id=%s",
+            (turn["turn_id"],),
+        ).fetchone()
+        self.assertEqual(
+            int(persisted["dispatch_context_json"]["initial_message_timestamp_ms"]),
+            _utc_epoch_milliseconds(user["created_at"]),
+        )
+
+    def test_dispatch_and_reconciliation_join_same_prepare_for_twenty_races(self) -> None:
+        node = _DispatchNode()
+        settings = SimpleNamespace(
+            agent_runtime_provisioning_timeout_ms=5_000,
+            agent_runtime_start_timeout_ms=5_000,
+            agent_runtime_grant_derivation_key=self.key,
+        )
+        real_provision = provision_run
+        gates: dict[str, dict] = {}
+        captured: dict[str, list[dict]] = {}
+        capture_lock = Lock()
+
+        def provision_with_barrier(**kwargs):
+            request_id = str(kwargs["body"]["prepare_request_id"])
+            with capture_lock:
+                captured.setdefault(request_id, []).append(json.loads(json.dumps(kwargs["body"])))
+            gate = gates[request_id]
+            if current_thread().name == gate["dispatch_thread"]:
+                gate["entered"].set()
+                if not gate["release"].wait(timeout=10):
+                    raise RuntimeError("dispatch_barrier_timeout")
+            return real_provision(**kwargs)
+
+        with patch(
+            "app.services.agent_runtime_chat_adapter.get_conn", self._get_conn,
+        ), patch(
+            "app.services.agent_runtime_chat_adapter.ensure_route_binding",
+            return_value=({"route_binding_id": "route-race"}, object()),
+        ), patch(
+            "app.services.agent_runtime_chat_adapter.get_default_agent_tool_specs",
+            return_value=[{"name": "search_skill_kb", "max_effect": "read"}],
+        ), patch(
+            "app.services.agent_runtime_chat_adapter.provision_run",
+            side_effect=provision_with_barrier,
+        ), patch(
+            "app.services.agent_session_binding_service.get_conn", self._get_conn,
+        ), patch(
+            "app.services.agent_session_binding_service.get_settings", return_value=settings,
+        ), patch(
+            "app.services.agent_prepare_envelope_service.get_settings", return_value=settings,
+        ), patch(
+            "app.services.agent_capability_grant_service.get_settings", return_value=settings,
+        ):
+            for index in range(20):
+                client_id = f"stress-client-{index}"
+                turn = accept_turn(
+                    self.conn,
+                    chat_session_id="chat-1",
+                    runtime_session_id="runtime-session-1",
+                    client_message_id=client_id,
+                    content=f"deterministic stress turn {index}",
+                    dispatch_context={"caller_role": "member", "round": index},
+                    request_identity={},
+                )
+                self.conn.commit()
+                request_id = f"chat-turn:chat-1:{client_id}"
+                entered = Event()
+                release = Event()
+                dispatch_errors: list[str] = []
+                dispatch_results: list[dict] = []
+                dispatch_thread_name = f"dispatch-A-{index}"
+                gates[request_id] = {
+                    "entered": entered,
+                    "release": release,
+                    "dispatch_thread": dispatch_thread_name,
+                }
+
+                def background_dispatch() -> None:
+                    try:
+                        dispatch_results.append(dispatch_turn(turn_id=turn["turn_id"], node=node))
+                    except Exception as exc:  # pragma: no cover - asserted below
+                        dispatch_errors.append(str(exc))
+
+                background = Thread(target=background_dispatch, name=dispatch_thread_name)
+                background.start()
+                self.assertTrue(entered.wait(timeout=10), f"round {index} did not reach the barrier")
+                with self._get_conn() as conn:
+                    paused = conn.execute(
+                        "SELECT state,runtime_run_id FROM chat_agent_turns WHERE turn_id=%s",
+                        (turn["turn_id"],),
+                    ).fetchone()
+                self.assertEqual(paused["state"], "provisioning")
+                self.assertIsNone(paused["runtime_run_id"])
+
+                reconcile_count = 2 + index % 4
+                with ThreadPoolExecutor(max_workers=reconcile_count) as executor:
+                    reconciled = list(executor.map(
+                        lambda _value: reconcile_session(chat_session_id="chat-1", node=node),
+                        range(reconcile_count),
+                    ))
+                release.set()
+                background.join(timeout=10)
+                self.assertFalse(background.is_alive())
+                self.assertEqual(dispatch_errors, [])
+                self.assertTrue(dispatch_results)
+                self.assertTrue(all(int(item["failed"]) == 0 for item in reconciled))
+
+                bodies = captured[request_id]
+                self.assertGreaterEqual(len(bodies), 2)
+                self.assertEqual(
+                    len({json.dumps(body, sort_keys=True, separators=(",", ":")) for body in bodies}),
+                    1,
+                )
+                runtime_run_id = str(turn["runtime_run_id_planned"])
+                with self._get_conn() as conn:
+                    binding_count = conn.execute(
+                        "SELECT count(*) AS count FROM agent_run_bindings WHERE request_id=%s",
+                        (request_id,),
+                    ).fetchone()["count"]
+                    grant_count = conn.execute(
+                        """SELECT count(*) AS count FROM capability_grants grant_row
+                             JOIN agent_run_bindings binding ON binding.initial_grant_id=grant_row.grant_id
+                            WHERE binding.request_id=%s""",
+                        (request_id,),
+                    ).fetchone()["count"]
+                    final_turn = conn.execute(
+                        "SELECT state,runtime_run_id,error_code FROM chat_agent_turns WHERE turn_id=%s",
+                        (turn["turn_id"],),
+                    ).fetchone()
+                    terminal_projection_count = conn.execute(
+                        "SELECT count(*) AS count FROM chat_messages WHERE runtime_ref_id=%s",
+                        (f"run:{runtime_run_id}:terminal",),
+                    ).fetchone()["count"]
+                self.assertEqual(int(binding_count), 1)
+                self.assertEqual(int(grant_count), 1)
+                self.assertEqual(node.prepare_calls.get(runtime_run_id), 1)
+                self.assertEqual(node.start_calls.get(runtime_run_id), 1)
+                self.assertEqual(final_turn["runtime_run_id"], runtime_run_id)
+                self.assertNotEqual(final_turn["state"], "projection_failed")
+                self.assertIsNone(final_turn["error_code"])
+                self.assertLessEqual(int(terminal_projection_count), 1)
+                self.conn.execute(
+                    "UPDATE chat_agent_turns SET state='terminal',terminal_at=%s WHERE turn_id=%s",
+                    (self.now + timedelta(seconds=index), turn["turn_id"]),
+                )
+                self.conn.commit()
+
+    def test_reconcile_recovers_existing_prepare_before_turn_identity_writeback(self) -> None:
+        from app.services.agent_runtime_chat_adapter import _initial_message_timestamp_ms
+
+        node = _DispatchNode()
+        settings = SimpleNamespace(
+            agent_runtime_provisioning_timeout_ms=5_000,
+            agent_runtime_start_timeout_ms=5_000,
+            agent_runtime_grant_derivation_key=self.key,
+        )
+        turn = accept_turn(
+            self.conn,
+            chat_session_id="chat-1",
+            runtime_session_id="runtime-session-1",
+            client_message_id="crash-recovery-client",
+            content="recover the existing prepare",
+            dispatch_context={"caller_role": "member"},
+            request_identity={},
+        )
+        self.conn.commit()
+        user = self.conn.execute(
+            "SELECT content,created_at FROM chat_messages WHERE message_id=%s",
+            (turn["user_message_id"],),
+        ).fetchone()
+        context = dict(turn["dispatch_context_json"])
+        body = {
+            "run_id": str(turn["runtime_run_id_planned"]),
+            "session_id": "runtime-session-1",
+            "initial_messages": [{
+                "role": "user",
+                "content": user["content"],
+                "timestamp": _initial_message_timestamp_ms(turn=turn, user=user, context=context),
+            }],
+            "prepare_request_id": "chat-turn:chat-1:crash-recovery-client",
+        }
+        with patch(
+            "app.services.agent_runtime_chat_adapter.get_conn", self._get_conn,
+        ), patch(
+            "app.services.agent_runtime_chat_adapter.ensure_route_binding",
+            return_value=({"route_binding_id": "route-recovery"}, object()),
+        ), patch(
+            "app.services.agent_runtime_chat_adapter.get_default_agent_tool_specs",
+            return_value=[{"name": "search_skill_kb", "max_effect": "read"}],
+        ), patch(
+            "app.services.agent_session_binding_service.get_conn", self._get_conn,
+        ), patch(
+            "app.services.agent_session_binding_service.get_settings", return_value=settings,
+        ), patch(
+            "app.services.agent_prepare_envelope_service.get_settings", return_value=settings,
+        ), patch(
+            "app.services.agent_capability_grant_service.get_settings", return_value=settings,
+        ):
+            provision_run(
+                body=body,
+                allowed_tools=["search_skill_kb"],
+                max_effect="read",
+                grant_expires_at=self.now + timedelta(minutes=5),
+                node=node,
+                now=self.now,
+            )
+            still_unbound = self.conn.execute(
+                "SELECT runtime_run_id FROM chat_agent_turns WHERE turn_id=%s",
+                (turn["turn_id"],),
+            ).fetchone()
+            self.assertIsNone(still_unbound["runtime_run_id"])
+            reconciled = reconcile_session(chat_session_id="chat-1", node=node)
+
+        self.assertEqual(reconciled["failed"], 0)
+        recovered = self.conn.execute(
+            "SELECT state,runtime_run_id,error_code FROM chat_agent_turns WHERE turn_id=%s",
+            (turn["turn_id"],),
+        ).fetchone()
+        self.assertEqual(recovered["runtime_run_id"], turn["runtime_run_id_planned"])
+        self.assertEqual(recovered["state"], "running")
+        self.assertIsNone(recovered["error_code"])
+        self.assertEqual(node.prepare_calls.get(str(turn["runtime_run_id_planned"])), 1)
+        self.assertEqual(node.start_calls.get(str(turn["runtime_run_id_planned"])), 1)
+        counts = self.conn.execute(
+            """SELECT
+                 (SELECT count(*) FROM agent_run_bindings WHERE request_id=%s) AS runs,
+                 (SELECT count(*) FROM capability_grants grant_row JOIN agent_run_bindings binding
+                    ON binding.initial_grant_id=grant_row.grant_id WHERE binding.request_id=%s) AS grants""",
+            (body["prepare_request_id"], body["prepare_request_id"]),
+        ).fetchone()
+        self.assertEqual(counts, {"runs": 1, "grants": 1})
+
+    def test_true_prepare_identity_conflicts_remain_rejected(self) -> None:
+        grant = issue_grant(
+            self.conn,
+            subject_user_id="user-1",
+            department_id="department-1",
+            allowed_tools=["search_skill_kb"],
+            resource_scope={"resource_kind": "chat_session", "resource_ids": ["chat-1"]},
+            max_effect="read",
+            expires_at=self.now + timedelta(minutes=10),
+            now=self.now,
+            derivation_key=self.key,
+        )
+        second_grant = issue_grant(
+            self.conn,
+            subject_user_id="user-1",
+            department_id="department-1",
+            allowed_tools=["search_skill_kb"],
+            resource_scope={"resource_kind": "chat_session", "resource_ids": ["chat-1"]},
+            max_effect="read",
+            expires_at=self.now + timedelta(minutes=10),
+            now=self.now,
+            derivation_key=self.key,
+        )
+        second_session = create_session_binding(
+            self.conn,
+            request_id="session-request-conflict",
+            session_id="runtime-session-conflict",
+            subject_user_id="user-1",
+            department_id="department-1",
+            resource_kind="chat_session",
+            resource_id="chat-conflict",
+            runtime_profile="default_agent_v1",
+            owner_id="owner-conflict",
+            lease_expires_at=self.now + timedelta(seconds=30),
+            allow_default_agent=True,
+        )
+        activate_session_binding(
+            self.conn,
+            session_id=second_session["session_id"],
+            owner_id="owner-conflict",
+            now=self.now,
+        )
+        base = {
+            "run_id": "run-true-conflict",
+            "session_id": "runtime-session-1",
+            "initial_messages": [{"role": "user", "content": "original", "timestamp": 1000}],
+            "initial_grant_id": grant["grant_id"],
+            "prepare_request_id": "prepare-true-conflict",
+        }
+        created = create_run_binding(
+            self.conn,
+            body=base,
+            initial_grant_id=grant["grant_id"],
+            owner_id="owner-true-conflict",
+            lease_expires_at=self.now + timedelta(seconds=30),
+        )
+        self.assertEqual(created["prepare_request_hash"], canonical_domain_hash("prepare_request_hash", base))
+        variants = (
+            ({**base, "initial_messages": [{"role": "user", "content": "changed", "timestamp": 1000}]}, grant["grant_id"]),
+            ({**base, "initial_messages": [{"role": "user", "content": "original", "timestamp": 1001}]}, grant["grant_id"]),
+            ({**base, "run_id": "run-other"}, grant["grant_id"]),
+            ({**base, "session_id": "runtime-session-conflict"}, grant["grant_id"]),
+            ({**base, "initial_grant_id": second_grant["grant_id"]}, second_grant["grant_id"]),
+        )
+        for body, grant_id in variants:
+            with self.subTest(body=body), self.assertRaisesRegex(
+                AgentBindingError,
+                "agent_run_binding_conflict",
+            ):
+                create_run_binding(
+                    self.conn,
+                    body=body,
+                    initial_grant_id=grant_id,
+                    owner_id="owner-conflicting-replay",
+                    lease_expires_at=self.now + timedelta(seconds=30),
+                )
+        self.assertEqual(
+            self.conn.execute(
+                "SELECT count(*) AS count FROM agent_run_bindings WHERE request_id='prepare-true-conflict'"
+            ).fetchone()["count"],
+            1,
+        )
 
     def test_default_host_snapshot_is_database_independent_and_preserves_structured_target(self) -> None:
         from app.services.agent_default_policy import (

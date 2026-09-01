@@ -11,7 +11,6 @@ import hashlib
 import json
 import logging
 import re
-import time
 import uuid
 from typing import Any
 
@@ -31,6 +30,7 @@ from app.services.default_agent_model_governance import (
 logger = logging.getLogger(__name__)
 
 PI_DEFAULT_AGENT_TERMINAL_CONTRACT = "pi_default_agent_terminal/v1"
+DEFAULT_AGENT_CHAT_PREPARE_BODY_CONTRACT = "default_agent_chat_prepare_body/v1"
 
 
 class AgentChatAdapterError(ValueError):
@@ -58,6 +58,83 @@ def _turn_request_hash(content: str, request_identity: dict[str, Any] | None) ->
         "content": content,
         "request_identity": dict(request_identity or {}),
     })
+
+
+def _utc_epoch_milliseconds(value: Any) -> int:
+    parsed: datetime
+    if isinstance(value, datetime):
+        parsed = value
+    elif isinstance(value, str):
+        candidate = value.strip()
+        if not candidate:
+            raise AgentChatAdapterError("agent_chat_initial_message_timestamp_unavailable")
+        if candidate.endswith(("Z", "z")):
+            candidate = f"{candidate[:-1]}+00:00"
+        try:
+            parsed = datetime.fromisoformat(candidate)
+        except ValueError as exc:
+            raise AgentChatAdapterError(
+                "agent_chat_initial_message_timestamp_unavailable"
+            ) from exc
+    else:
+        raise AgentChatAdapterError("agent_chat_initial_message_timestamp_unavailable")
+
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    else:
+        parsed = parsed.astimezone(timezone.utc)
+    epoch_delta = parsed - datetime(1970, 1, 1, tzinfo=timezone.utc)
+    return (
+        epoch_delta.days * 86_400_000
+        + epoch_delta.seconds * 1_000
+        + epoch_delta.microseconds // 1_000
+    )
+
+
+def _initial_message_timestamp_ms(
+    *,
+    turn: dict[str, Any],
+    user: dict[str, Any],
+    context: dict[str, Any],
+) -> int:
+    frozen = context.get("initial_message_timestamp_ms")
+    if frozen is not None:
+        if isinstance(frozen, bool) or not isinstance(frozen, int) or frozen < 0:
+            raise AgentChatAdapterError("agent_chat_initial_message_timestamp_unavailable")
+        return frozen
+    for persisted in (user.get("created_at"), turn.get("created_at")):
+        try:
+            return _utc_epoch_milliseconds(persisted)
+        except AgentChatAdapterError:
+            continue
+    raise AgentChatAdapterError("agent_chat_initial_message_timestamp_unavailable")
+
+
+def _default_agent_chat_prepare_body(
+    *,
+    turn: dict[str, Any],
+    user: dict[str, Any],
+    context: dict[str, Any],
+) -> dict[str, Any]:
+    """Build ``default_agent_chat_prepare_body/v1`` from persisted turn facts."""
+
+    runtime_run_id = str(context.get("runtime_run_id") or "")
+    if not runtime_run_id:
+        raise AgentChatAdapterError("agent_chat_runtime_run_id_missing")
+    return {
+        "run_id": runtime_run_id,
+        "session_id": str(turn["runtime_session_id"]),
+        "initial_messages": [{
+            "role": "user",
+            "content": str(user.get("content") or ""),
+            "timestamp": _initial_message_timestamp_ms(
+                turn=turn,
+                user=user,
+                context=context,
+            ),
+        }],
+        "prepare_request_id": f"chat-turn:{turn['chat_session_id']}:{turn['client_message_id']}",
+    }
 
 
 def replay_accepted_turn(
@@ -326,6 +403,7 @@ def accept_turn(
         runtime_session_id=runtime_session_id,
         **meta,
     )
+    context["initial_message_timestamp_ms"] = _utc_epoch_milliseconds(user.get("created_at"))
     turn_id = "chat_turn_" + hashlib.sha256(run_seed.encode("utf-8")).hexdigest()[:48]
     row = fetch_one(
         conn,
@@ -404,14 +482,8 @@ def dispatch_turn(*, turn_id: str, node: AgentRuntimeNodeClient) -> dict[str, An
     specs = get_default_agent_tool_specs()
     effects = [str(item.get("max_effect") or "read") for item in specs]
     max_effect = max(effects, key=lambda item: _EFFECT_RANK.get(item, -1))
-    timestamp = int(time.time() * 1000)
     result = provision_run(
-        body={
-            "run_id": runtime_run_id,
-            "session_id": str(turn["runtime_session_id"]),
-            "initial_messages": [{"role": "user", "content": str(user.get("content") or ""), "timestamp": timestamp}],
-            "prepare_request_id": f"chat-turn:{turn['chat_session_id']}:{turn['client_message_id']}",
-        },
+        body=_default_agent_chat_prepare_body(turn=turn, user=user, context=context),
         allowed_tools=[str(item["name"]) for item in specs],
         max_effect=max_effect,
         grant_expires_at=_utc() + timedelta(hours=2),
