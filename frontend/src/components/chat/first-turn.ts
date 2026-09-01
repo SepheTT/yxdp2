@@ -1,13 +1,25 @@
+import { answerModeForQuestion, type KbAnswerMode } from "@/components/chat/kb-answer-routing";
 import type { ChatSession, SendChatMessageBody } from "@/lib/api";
+import type { DocumentInteractionMode } from "@/lib/document-grounded-chat";
+
+export const PENDING_FIRST_TURN_CONTRACT_VERSION = 2 as const;
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export type PendingFirstTurnFile = {
   fileId: string;
   displayName: string;
+  documentId?: string;
 };
 
 export type PendingFirstTurn = {
+  contractVersion?: typeof PENDING_FIRST_TURN_CONTRACT_VERSION;
   submissionId: string;
   content: string;
+  /** Frozen route intent. It is required by contract v2; legacy payloads omit it. */
+  answerMode?: KbAnswerMode;
+  selectedDocumentIds?: string[];
+  selectedCollectionIds?: string[];
   requestedSkillId?: string;
   /** Exact published version handed over by 「在对话中使用」. */
   requestedSkillVersionId?: string;
@@ -24,6 +36,30 @@ export type SubmissionLock = {
   current: boolean;
 };
 
+export type PendingFastAnswerRequestBody = {
+  question: string;
+  client_message_id: string;
+  session_id: string;
+  selected_document_ids: string[];
+  selected_collection_ids: string[];
+  recent_context: [];
+  answer_mode: "fast_answer" | "evidence_first";
+};
+
+export type PendingFirstTurnTransportPlan =
+  | {
+    transport: "fast_answer";
+    answerMode: "fast_answer" | "evidence_first";
+    endpointSuffix: "fast-answer";
+    requestBody: PendingFastAnswerRequestBody;
+  }
+  | {
+    transport: "messages";
+    answerMode: KbAnswerMode;
+    endpointSuffix: "messages";
+    requestBody: SendChatMessageBody;
+  };
+
 const FIRST_TURN_STORAGE_PREFIX = "chat:first-turn:";
 
 export function pendingFirstTurnStorageKey(sessionId: string): string {
@@ -35,7 +71,43 @@ function isPendingFile(value: unknown): value is PendingFirstTurnFile {
   const record = value as Record<string, unknown>;
   return typeof record.fileId === "string"
     && record.fileId.trim().length > 0
-    && typeof record.displayName === "string";
+    && typeof record.displayName === "string"
+    && (record.documentId === undefined || typeof record.documentId === "string");
+}
+
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === "string");
+}
+
+function isKbAnswerMode(value: unknown): value is KbAnswerMode {
+  return value === "fast_answer" || value === "evidence_first" || value === "deep_agent";
+}
+
+export function isValidFirstTurnScopeId(value: unknown): value is string {
+  return typeof value === "string" && UUID_PATTERN.test(value.trim());
+}
+
+export function stableUniqueScopeIds(values: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const raw of values) {
+    const value = raw.trim();
+    if (value && !seen.has(value)) {
+      seen.add(value);
+      result.push(value);
+      if (result.length === 100) break;
+    }
+  }
+  return result;
+}
+
+export function newTaskFirstTurnAnswerMode(args: {
+  question: string;
+  fastEnabled: boolean;
+  requestedSkillId?: string;
+}): KbAnswerMode {
+  if (args.requestedSkillId || !args.fastEnabled) return "deep_agent";
+  return answerModeForQuestion("fast_answer", args.question);
 }
 
 export function parsePendingFirstTurn(value: string | null): PendingFirstTurn | null {
@@ -50,6 +122,7 @@ export function parsePendingFirstTurn(value: string | null): PendingFirstTurn | 
       || !parsed.files.every(isPendingFile)
       || !Array.isArray(parsed.referencedFiles)
       || !parsed.referencedFiles.every(isPendingFile)
+      || (parsed.answerMode !== undefined && !isKbAnswerMode(parsed.answerMode))
       || (parsed.requestedSkillId !== undefined && typeof parsed.requestedSkillId !== "string")
       || (parsed.requestedSkillVersionId !== undefined
           && typeof parsed.requestedSkillVersionId !== "string")
@@ -59,15 +132,28 @@ export function parsePendingFirstTurn(value: string | null): PendingFirstTurn | 
     const requestedSkillId = typeof parsed.requestedSkillId === "string"
       ? parsed.requestedSkillId.trim() || undefined
       : undefined;
-    // A version pin without the Skill it belongs to is meaningless, and would
-    // otherwise be sent against whatever capability the turn picks.
-    const requestedSkillVersionId = requestedSkillId && typeof parsed.requestedSkillVersionId === "string"
+    // Preserve an orphan version pin so transport eligibility fails closed.
+    // The messages body still emits a version only together with its Skill.
+    const requestedSkillVersionId = typeof parsed.requestedSkillVersionId === "string"
       ? parsed.requestedSkillVersionId.trim() || undefined
       : undefined;
+    const contractVersion = parsed.contractVersion === PENDING_FIRST_TURN_CONTRACT_VERSION
+      ? PENDING_FIRST_TURN_CONTRACT_VERSION
+      : undefined;
+    const selectedDocumentIds = isStringArray(parsed.selectedDocumentIds)
+      ? parsed.selectedDocumentIds
+      : undefined;
+    const selectedCollectionIds = isStringArray(parsed.selectedCollectionIds)
+      ? parsed.selectedCollectionIds
+      : undefined;
     return {
+      ...(contractVersion ? { contractVersion } : {}),
       submissionId: parsed.submissionId,
       content: parsed.content,
-      requestedSkillId,
+      ...(isKbAnswerMode(parsed.answerMode) ? { answerMode: parsed.answerMode } : {}),
+      ...(selectedDocumentIds ? { selectedDocumentIds } : {}),
+      ...(selectedCollectionIds ? { selectedCollectionIds } : {}),
+      ...(requestedSkillId ? { requestedSkillId } : {}),
       ...(requestedSkillVersionId ? { requestedSkillVersionId } : {}),
       files: parsed.files,
       referencedFiles: parsed.referencedFiles,
@@ -139,6 +225,93 @@ export function pendingFirstTurnRequestBody(pending: PendingFirstTurn): SendChat
     body.requested_skill_version_id = pending.requestedSkillVersionId;
   }
   return body;
+}
+
+export function pendingFastAnswerRequestBody(args: {
+  pending: PendingFirstTurn;
+  sessionId: string;
+  answerMode: "fast_answer" | "evidence_first";
+  selectedDocumentIds: string[];
+  selectedCollectionIds: string[];
+}): PendingFastAnswerRequestBody {
+  return {
+    question: args.pending.content,
+    client_message_id: args.pending.submissionId,
+    session_id: args.sessionId,
+    selected_document_ids: args.selectedDocumentIds,
+    selected_collection_ids: args.selectedCollectionIds,
+    recent_context: [],
+    answer_mode: args.answerMode,
+  };
+}
+
+export function resolvePendingFirstTurnTransport(args: {
+  pending: PendingFirstTurn;
+  sessionId: string;
+  fastEnabled: boolean;
+  documentInteractionMode: DocumentInteractionMode;
+  selectedDocumentIds: readonly string[];
+  selectedCollectionIds: readonly string[];
+}): PendingFirstTurnTransportPlan {
+  const fallbackMode = isKbAnswerMode(args.pending.answerMode)
+    ? args.pending.answerMode
+    : "deep_agent";
+  const messages = (): PendingFirstTurnTransportPlan => ({
+    transport: "messages",
+    answerMode: fallbackMode,
+    endpointSuffix: "messages",
+    requestBody: pendingFirstTurnRequestBody(args.pending),
+  });
+
+  if (
+    args.pending.contractVersion !== PENDING_FIRST_TURN_CONTRACT_VERSION
+    || !isKbAnswerMode(args.pending.answerMode)
+    || !Array.isArray(args.pending.selectedDocumentIds)
+    || !Array.isArray(args.pending.selectedCollectionIds)
+    || !args.fastEnabled
+    || args.documentInteractionMode !== "none"
+    || args.pending.answerMode === "deep_agent"
+    || Boolean(args.pending.requestedSkillId)
+    || Boolean(args.pending.requestedSkillVersionId)
+  ) {
+    return messages();
+  }
+
+  const allScopeIds = [...args.selectedDocumentIds, ...args.selectedCollectionIds];
+  if (!allScopeIds.every(isValidFirstTurnScopeId)) return messages();
+  const selectedDocumentIds = stableUniqueScopeIds(args.selectedDocumentIds);
+  const selectedCollectionIds = stableUniqueScopeIds(args.selectedCollectionIds);
+  const pendingDocumentIds = stableUniqueScopeIds(args.pending.selectedDocumentIds);
+  const pendingCollectionIds = stableUniqueScopeIds(args.pending.selectedCollectionIds);
+  if (
+    JSON.stringify(selectedDocumentIds) !== JSON.stringify(pendingDocumentIds)
+    || JSON.stringify(selectedCollectionIds) !== JSON.stringify(pendingCollectionIds)
+  ) {
+    return messages();
+  }
+
+  const scopedDocumentIds = new Set(selectedDocumentIds);
+  const referencedFilesAreResolved = args.pending.referencedFiles.every((file) => (
+    isValidFirstTurnScopeId(file.documentId) && scopedDocumentIds.has(file.documentId.trim())
+  ));
+  const uploadedFilesAreResolved = args.pending.files.every((file) => (
+    isValidFirstTurnScopeId(file.documentId) && scopedDocumentIds.has(file.documentId.trim())
+  ));
+  if (!referencedFilesAreResolved || !uploadedFilesAreResolved) return messages();
+
+  const answerMode = args.pending.answerMode;
+  return {
+    transport: "fast_answer",
+    answerMode,
+    endpointSuffix: "fast-answer",
+    requestBody: pendingFastAnswerRequestBody({
+      pending: args.pending,
+      sessionId: args.sessionId,
+      answerMode,
+      selectedDocumentIds,
+      selectedCollectionIds,
+    }),
+  };
 }
 
 export function deriveFirstTurnTitle(

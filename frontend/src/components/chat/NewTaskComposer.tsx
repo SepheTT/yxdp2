@@ -20,6 +20,9 @@ import type { ReferencedFile } from "@/components/chat/ReferencedFileChips";
 import {
   beginFirstTurnHandoff,
   deriveFirstTurnTitle,
+  newTaskFirstTurnAnswerMode,
+  PENDING_FIRST_TURN_CONTRACT_VERSION,
+  stableUniqueScopeIds,
   writePendingFirstTurn,
   type FirstTurnHandoff,
   type PendingFirstTurn,
@@ -181,9 +184,22 @@ export function NewTaskComposer() {
     event?.preventDefault();
     if (!canSubmit || submissionLockRef.current || handoffRef.current) return;
 
+    const selectedDocumentIds = stableUniqueScopeIds(
+      referencedFiles
+        .map((file) => file.doc_id || "")
+        .filter(Boolean),
+    );
     const pending: PendingFirstTurn = {
+      contractVersion: PENDING_FIRST_TURN_CONTRACT_VERSION,
       submissionId: newSubmissionId(),
       content: input,
+      answerMode: newTaskFirstTurnAnswerMode({
+        question: input,
+        fastEnabled: process.env.NEXT_PUBLIC_KB_FAST_ANSWER_ENABLED?.trim().toLowerCase() === "true",
+        requestedSkillId,
+      }),
+      selectedDocumentIds,
+      selectedCollectionIds: [],
       requestedSkillId,
       requestedSkillVersionId,
       files: readyFiles.map((file) => ({
@@ -193,6 +209,7 @@ export function NewTaskComposer() {
       referencedFiles: referencedFiles.map((file) => ({
         fileId: file.file_id,
         displayName: file.original_name,
+        ...(file.doc_id ? { documentId: file.doc_id } : {}),
       })),
     };
     const title = deriveFirstTurnTitle(
@@ -282,6 +299,7 @@ export function NewTaskComposer() {
         ...current,
         ...files.filter((file) => !seen.has(file.file_id)).map((file) => ({
           file_id: file.file_id,
+          doc_id: file.doc_id,
           original_name: file.original_name,
           is_searchable: file.is_searchable,
           visibility_scope: file.visibility_scope,

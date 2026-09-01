@@ -240,6 +240,7 @@ export default function ChatSessionPage() {
             initialDraft={initialDraft}
             documentFeedbackHrefBase={documentInteractionMode === "single_document_validation" && user?.role === "admin" && documentContext?.document_id ? `/document-distillation/documents/${encodeURIComponent(String(documentContext.document_id))}?tab=feedback&case=` : undefined}
             initialSubmission={initialMessages.length === 0 ? initialSubmission : null}
+            onInitialSubmissionAccepted={() => setInitialSubmission(null)}
           />
         </div>
       </div>

@@ -5,15 +5,19 @@ import { useRouter } from "next/navigation";
 import { useChat, type Message } from "@ai-sdk/react";
 import {
   Bot,
+  Brain,
   Check,
   Copy,
   FileText,
+  FileSearch,
   FolderOpen,
   FolderPlus,
   Loader2,
   MessageSquare,
   MoreHorizontal,
   PanelRightOpen,
+  RotateCcw,
+  SlidersHorizontal,
   UserRound,
 } from "lucide-react";
 import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
@@ -44,7 +48,12 @@ import { Button } from "@/components/ui/button";
 import type { AttachedFile } from "@/components/chat/ChatInputArea";
 import { ReferencedFilePicker } from "@/components/chat/ReferencedFilePicker";
 import type { ReferencedFile } from "@/components/chat/ReferencedFileChips";
-import { downloadChatArtifact, userHeaders } from "@/lib/api";
+import {
+  createChatSession,
+  downloadChatArtifact,
+  listLibraryFilesForChat,
+  userHeaders,
+} from "@/lib/api";
 import type { LibraryFile } from "@/lib/api";
 import { toast } from "sonner";
 import { SessionFilesPanel } from "@/components/chat/SessionFilesPanel";
@@ -53,6 +62,16 @@ import {
   Dialog,
   DialogContent,
 } from "@/components/ui/dialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import {
   getChatSession,
   toInitialMessages,
@@ -137,10 +156,16 @@ import { isSafeToCompactDefaultAgentActivity } from "@/lib/default-agent-activit
 import { useAuth } from "@/lib/auth-context";
 import { useSavedArtifacts } from "@/components/chat/useSavedArtifacts";
 import {
+  beginFirstTurnHandoff,
   completeAcceptedFirstTurn,
-  pendingFirstTurnRequestBody,
+  PENDING_FIRST_TURN_CONTRACT_VERSION,
+  persistFirstTurnAndNavigate,
   removePendingFirstTurn,
+  resolvePendingFirstTurnTransport,
+  stableUniqueScopeIds,
+  type FirstTurnHandoff,
   type PendingFirstTurn,
+  type SubmissionLock,
 } from "@/components/chat/first-turn";
 import { dispatchChatSessionListInvalidated } from "@/components/chat/chat-session-events";
 import { DocumentGroundedAnswerCard } from "@/components/chat/DocumentGroundedAnswer";
@@ -160,6 +185,72 @@ import {
   type BoundKnowledgeGrounding,
   type KnowledgeGrounding,
 } from "@/lib/knowledge-grounding";
+import {
+  answerModeForQuestion,
+  kbAnswerActionsForStatus,
+  kbFastAnswerFromDataPart,
+  kbFastAnswerFromMessage,
+  latestKbFastAnswerScope,
+  questionForAssistantAtIndex,
+  shouldRecommendDeepAnalysis,
+  type BoundKbFastAnswer,
+  type KbAnswerAction,
+  type KbAnswerMode,
+  type KbFastAnswerMeta,
+} from "@/components/chat/kb-answer-routing";
+
+export type { KbAnswerMode } from "@/components/chat/kb-answer-routing";
+
+type KbRequestScope = {
+  selectedDocumentIds: string[];
+  selectedCollectionIds: string[];
+};
+
+type PendingDeepAnalysis = KbRequestScope & {
+  question: string;
+};
+
+async function resolveDeepScopeReferences(
+  selectedDocumentIds: readonly string[],
+): Promise<ReferencedFile[]> {
+  const orderedIds = stableUniqueScopeIds([...selectedDocumentIds]);
+  if (orderedIds.length === 0) return [];
+
+  const byDocumentId = new Map<string, ReferencedFile>();
+  for (const category of [undefined, "system_knowledge_base"] as const) {
+    if (byDocumentId.size === orderedIds.length) break;
+    let page = 1;
+    let pageCount = 1;
+    do {
+      const result = await listLibraryFilesForChat({
+        ...(category ? { category } : {}),
+        page,
+        page_size: 100,
+      });
+      for (const file of result.items) {
+        const documentId = String(file.doc_id || "").trim();
+        if (orderedIds.includes(documentId) && !byDocumentId.has(documentId)) {
+          byDocumentId.set(documentId, {
+            file_id: file.file_id,
+            doc_id: file.doc_id,
+            original_name: file.original_name,
+            is_searchable: file.is_searchable,
+            visibility_scope: file.visibility_scope,
+            storage_status: file.storage_status,
+          });
+        }
+      }
+      pageCount = Math.max(1, Math.ceil(result.total / Math.max(1, result.page_size)));
+      page += 1;
+    } while (page <= pageCount && byDocumentId.size < orderedIds.length);
+  }
+
+  const resolved = orderedIds.map((documentId) => byDocumentId.get(documentId));
+  if (resolved.some((file) => !file)) {
+    throw new Error("deep_analysis_document_scope_unavailable");
+  }
+  return resolved as ReferencedFile[];
+}
 
 function normalizeMessageCreatedAt(value: unknown): Date | null {
   if (value instanceof Date && !Number.isNaN(value.getTime())) return value;
@@ -242,6 +333,13 @@ function nextBatchId() {
   return `batch-${++_batchCounter}-${Date.now()}`;
 }
 
+function nextChatMessageId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `message-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
 const CHAT_AUTO_SCROLL_BOTTOM_THRESHOLD_PX = 96;
 
 function isNearScrollBottom(el: HTMLDivElement, slack = CHAT_AUTO_SCROLL_BOTTOM_THRESHOLD_PX): boolean {
@@ -264,8 +362,6 @@ export function documentAnswerModeForCurrentRequest(requestBody: unknown): "mode
     : null;
 }
 
-export type KbAnswerMode = "fast_answer" | "deep_agent" | "evidence_first";
-
 export const KB_FAST_BETA_SCOPE_NOTICE =
   "适合正文类知识查询；复杂表格、完整目录、孤立脚注和多阶段研究可能只能提供部分结果。";
 
@@ -273,13 +369,6 @@ export const KB_FAST_BETA_SOURCE_ENTRY_LABEL = "查看相关原文";
 
 export function kbFastBetaSourceEntryMode(): KbAnswerMode {
   return "evidence_first";
-}
-
-export function showKbSourceEntryBesideMode(
-  fastEnabled: boolean,
-  mode: KbAnswerMode,
-): boolean {
-  return !fastEnabled || mode !== "fast_answer";
 }
 
 export function isKbFastAnswerEnabled(
@@ -297,18 +386,6 @@ export function kbAnswerModeUsesDirectEndpoint(
   fastEnabled: boolean,
 ): boolean {
   return mode === "evidence_first" || (mode === "fast_answer" && fastEnabled);
-}
-
-export function kbAnswerModeOptions(
-  fastEnabled: boolean,
-): ReadonlyArray<readonly [KbAnswerMode, string]> {
-  return fastEnabled
-    ? [
-      ["fast_answer", "知识库问答 Beta"],
-    ]
-    : [
-      ["deep_agent", "深度 Agent"],
-    ];
 }
 
 export type KbAnswerProgress = {
@@ -395,6 +472,7 @@ interface ChatViewProps {
   initialDraft?: string;
   documentFeedbackHrefBase?: string;
   initialSubmission?: PendingFirstTurn | null;
+  onInitialSubmissionAccepted?: () => void;
 }
 
 export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatView({
@@ -419,6 +497,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
   initialDraft,
   documentFeedbackHrefBase,
   initialSubmission = null,
+  onInitialSubmissionAccepted,
 }, ref) {
   const router = useRouter();
   const documentMode = documentInteractionMode !== "none";
@@ -428,9 +507,20 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [streamError, setStreamError] = useState<string | null>(null);
   const [kbAnswerMode, setKbAnswerMode] = useState<KbAnswerMode>(
-    initialKbAnswerMode(kbFastAnswerEnabled),
+    initialSubmission?.answerMode ?? initialKbAnswerMode(kbFastAnswerEnabled),
   );
   const [kbFastProgress, setKbAnswerProgress] = useState<KbAnswerProgress | null>(null);
+  const [liveKbFastAnswers, setLiveKbFastAnswers] = useState<Record<string, BoundKbFastAnswer>>({});
+  const boundKbFastAnswerIdsRef = useRef<Set<string>>(new Set());
+  const [pendingDeepAnalysis, setPendingDeepAnalysis] = useState<PendingDeepAnalysis | null>(null);
+  const [deepAnalysisLaunching, setDeepAnalysisLaunching] = useState(false);
+  const deepAnalysisPreparationRef = useRef(false);
+  const deepAnalysisSubmissionLockRef = useRef<SubmissionLock>({ current: false });
+  const deepAnalysisHandoffRef = useRef<FirstTurnHandoff | null>(null);
+  const [queuedFastRegeneration, setQueuedFastRegeneration] = useState<string | null>(null);
+  const [pendingInitialSubmission, setPendingInitialSubmission] = useState<PendingFirstTurn | null>(
+    initialSubmission,
+  );
   const [liveDocumentAnswers, setLiveDocumentAnswers] = useState<Record<string, DocumentAnswerEnvelope>>({});
   // Live KB sources, keyed by the client-side assistant message id and holding
   // the backend row id that owns each payload. The ref mirrors the state so the
@@ -441,8 +531,25 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
   const liveKnowledgeGroundingRef = useRef<Record<string, BoundKnowledgeGrounding>>({});
   const boundKnowledgeGroundingIdsRef = useRef<Set<string>>(new Set());
   const [attachedFiles, setAttachedFiles] = useState<AttachedFile[]>([]);
+  const [activeKbScope, setActiveKbScope] = useState<KbRequestScope>(() => (
+    initialSubmission
+      ? {
+        selectedDocumentIds: stableUniqueScopeIds(initialSubmission.selectedDocumentIds ?? []),
+        selectedCollectionIds: stableUniqueScopeIds(initialSubmission.selectedCollectionIds ?? []),
+      }
+      : latestKbFastAnswerScope(initialMessages)
+  ));
   // Referenced library files — persist across messages until user removes them
-  const [referencedFiles, setReferencedFiles] = useState<ReferencedFile[]>([]);
+  const [referencedFiles, setReferencedFiles] = useState<ReferencedFile[]>(() => (
+    initialSubmission?.referencedFiles.map((file) => ({
+      file_id: file.fileId,
+      doc_id: file.documentId,
+      original_name: file.displayName,
+      is_searchable: true,
+      visibility_scope: "current_user",
+      storage_status: "available",
+    })) ?? []
+  ));
   const [refPickerOpen, setRefPickerOpen] = useState(false);
   const { artifactData, isLargeScreen, isOpen: artifactOpen, openArtifact: _rawOpenArtifact, closeArtifact } = useArtifactPanel();
   const [filesPanelOpen, _setFilesPanelOpenRaw] = useState(false);
@@ -598,6 +705,20 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
     [skills],
   );
 
+  const pendingFirstTurnTransport = pendingInitialSubmission
+    ? resolvePendingFirstTurnTransport({
+      pending: pendingInitialSubmission,
+      sessionId,
+      fastEnabled: kbFastAnswerEnabled,
+      documentInteractionMode,
+      selectedDocumentIds: pendingInitialSubmission.selectedDocumentIds ?? [],
+      selectedCollectionIds: pendingInitialSubmission.selectedCollectionIds ?? [],
+    })
+    : null;
+  const requestUsesDirectEndpoint = pendingFirstTurnTransport
+    ? pendingFirstTurnTransport.transport === "fast_answer"
+    : !documentMode && kbAnswerModeUsesDirectEndpoint(kbAnswerMode, kbFastAnswerEnabled);
+
   const {
     messages,
     input,
@@ -612,35 +733,38 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
     stop,
     error,
   } = useChat({
-    api: `${CHAT_API_BASE}/chat/sessions/${sessionId}/${
-      !documentMode
-      && kbAnswerModeUsesDirectEndpoint(kbAnswerMode, kbFastAnswerEnabled)
-      && !initialSubmission
-        ? "fast-answer"
-        : "messages"
-    }`,
+    api: `${CHAT_API_BASE}/chat/sessions/${sessionId}/${requestUsesDirectEndpoint ? "fast-answer" : "messages"}`,
     headers: userHeaders(),
     initialMessages: initialMessages as unknown as Message[],
     experimental_prepareRequestBody: ({ messages: msgs, requestBody }) => {
       const pendingFirstTurn = initialSubmissionRef.current;
       if (pendingFirstTurn && !initialSubmissionAcceptedRef.current) {
-        return pendingFirstTurnRequestBody(pendingFirstTurn);
+        return resolvePendingFirstTurnTransport({
+          pending: pendingFirstTurn,
+          sessionId,
+          fastEnabled: kbFastAnswerEnabled,
+          documentInteractionMode,
+          selectedDocumentIds: pendingFirstTurn.selectedDocumentIds ?? [],
+          selectedCollectionIds: pendingFirstTurn.selectedCollectionIds ?? [],
+        }).requestBody;
       }
       const lastMsg = [...msgs].reverse().find((message) => message.role === "user");
+      const requestAnswerMode = answerModeForQuestion(
+        kbAnswerMode,
+        String(lastMsg?.content || ""),
+      );
       if (
         !documentMode
-        && kbAnswerModeUsesDirectEndpoint(kbAnswerMode, kbFastAnswerEnabled)
+        && kbAnswerModeUsesDirectEndpoint(requestAnswerMode, kbFastAnswerEnabled)
       ) {
         return {
           question: lastMsg?.content ?? "",
           client_message_id: lastMsg?.id,
           session_id: sessionId,
-          selected_document_ids: referencedFiles
-            .map((file) => file.doc_id)
-            .filter((value): value is string => Boolean(value)),
-          selected_collection_ids: [],
+          selected_document_ids: activeKbScope.selectedDocumentIds,
+          selected_collection_ids: activeKbScope.selectedCollectionIds,
           recent_context: fastAnswerRecentContext(msgs, lastMsg?.id),
-          answer_mode: kbAnswerMode,
+          answer_mode: requestAnswerMode,
         };
       }
       const body: Record<string, unknown> = {
@@ -683,13 +807,19 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
       if (options.finishReason === "error") {
         setStreamError("生成回复时出错，请重试");
       }
+      if (kbAnswerMode === "evidence_first") {
+        setKbAnswerMode("fast_answer");
+      }
     },
     onResponse: (response) => {
       initialSubmissionRef.current = completeAcceptedFirstTurn(
         response,
         initialSubmissionRef.current,
         () => {
+          removePendingFirstTurn(window.sessionStorage, sessionId);
           initialSubmissionAcceptedRef.current = true;
+          setPendingInitialSubmission(null);
+          onInitialSubmissionAccepted?.();
           dispatchChatSessionListInvalidated();
         },
       );
@@ -702,13 +832,6 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
   const startInitialSubmission = useCallback(() => {
     const pending = initialSubmissionRef.current;
     if (!pending || initialSubmissionStartedRef.current === pending.submissionId) {
-      return;
-    }
-
-    try {
-      removePendingFirstTurn(window.sessionStorage, sessionId);
-    } catch {
-      setStreamError("无法消费首次任务信息，请重试");
       return;
     }
 
@@ -727,7 +850,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
           : undefined,
       },
     );
-  }, [append, sessionId]);
+  }, [append]);
 
   useEffect(() => {
     startInitialSubmission();
@@ -910,6 +1033,35 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
       liveKnowledgeGroundingRef.current = next.state;
       setLiveKnowledgeGrounding(next.state);
     }
+  }, [data, messages]);
+
+  // The live stream carries only a safe Fast terminal status. Bind it to the
+  // assistant bubble once, using the persisted backend message id as the
+  // consumed identity so a later turn can never inherit an older status part.
+  useEffect(() => {
+    if (!data || data.length === 0) return;
+    const parts = (data as unknown[]).flatMap((item) => (Array.isArray(item) ? item : [item]));
+    const pending = parts
+      .map(kbFastAnswerFromDataPart)
+      .filter((item): item is BoundKbFastAnswer => Boolean(
+        item && !boundKbFastAnswerIdsRef.current.has(item.messageId),
+      ));
+    if (pending.length === 0) return;
+    setLiveKbFastAnswers((previous) => {
+      let next = previous;
+      for (const answer of pending) {
+        const target = [...messages].reverse().find((message) => (
+          message.role === "assistant"
+          && !kbFastAnswerFromMessage(message)
+          && !next[message.id]
+        ));
+        if (!target) continue;
+        if (next === previous) next = { ...previous };
+        next[target.id] = answer;
+        boundKbFastAnswerIdsRef.current.add(answer.messageId);
+      }
+      return next;
+    });
   }, [data, messages]);
 
   const scrollToBottom = useCallback(() => {
@@ -1152,7 +1304,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
         && attachedFiles.length > 0
       ) {
         e.preventDefault();
-        toast.error("快速问答只检索资料库文档；请先移除临时附件，或切换到深度 Agent");
+        toast.error("知识库问答只检索资料库文档；请先移除临时附件，或使用深入分析");
         return;
       }
       if (
@@ -1313,6 +1465,16 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
 
   const handleAddReferences = useCallback((files: LibraryFile[]) => {
     setRefPickerOpen(false);
+    const addedDocumentIds = files
+      .map((file) => String(file.doc_id || "").trim())
+      .filter(Boolean);
+    setActiveKbScope((previous) => ({
+      ...previous,
+      selectedDocumentIds: stableUniqueScopeIds([
+        ...previous.selectedDocumentIds,
+        ...addedDocumentIds,
+      ]),
+    }));
     setReferencedFiles((prev) => {
       const seen = new Set(prev.map((file) => file.file_id));
       const next = [...prev];
@@ -1333,7 +1495,23 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
   }, []);
 
   const handleRemoveReference = useCallback((fileId: string) => {
-    setReferencedFiles((prev) => prev.filter((f) => f.file_id !== fileId));
+    const removedDocumentId = String(
+      referencedFiles.find((file) => file.file_id === fileId)?.doc_id || "",
+    ).trim();
+    setReferencedFiles((prev) => prev.filter((file) => file.file_id !== fileId));
+    if (removedDocumentId) {
+      setActiveKbScope((scope) => ({
+        ...scope,
+        selectedDocumentIds: scope.selectedDocumentIds.filter(
+          (documentId) => documentId !== removedDocumentId,
+        ),
+      }));
+    }
+  }, [referencedFiles]);
+
+  const clearActiveKbScope = useCallback(() => {
+    setActiveKbScope({ selectedDocumentIds: [], selectedCollectionIds: [] });
+    setReferencedFiles([]);
   }, []);
 
   const handleModelChange = useCallback(
@@ -1374,6 +1552,8 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
       autoOpenedLivePreviewIdsRef.current.clear();
       liveArtifactPreviewsRef.current = {};
       setLiveArtifactPreviews({});
+      boundKbFastAnswerIdsRef.current.clear();
+      setLiveKbFastAnswers({});
       closeArtifact();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "清空上下文失败");
@@ -1406,6 +1586,144 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
     }
     void reload();
   }, [reload, startInitialSubmission]);
+
+  useEffect(() => {
+    if (!queuedFastRegeneration || kbAnswerMode !== "fast_answer" || status !== "ready") {
+      return;
+    }
+    const question = queuedFastRegeneration;
+    setQueuedFastRegeneration(null);
+    setStreamError(null);
+    shouldFollowScrollRef.current = true;
+    void append({
+      id: nextChatMessageId(),
+      role: "user",
+      content: question,
+    });
+  }, [append, kbAnswerMode, queuedFastRegeneration, status]);
+
+  const handleKbAnswerAction = useCallback((
+    action: KbAnswerAction,
+    question: string,
+    answer: KbFastAnswerMeta,
+  ) => {
+    const cleanQuestion = question.trim();
+    if (!cleanQuestion) return;
+    const answerScope = {
+      selectedDocumentIds: [...answer.selectedDocumentIds],
+      selectedCollectionIds: [...answer.selectedCollectionIds],
+    };
+    const restoreAnswerScope = () => {
+      const selected = new Set(answerScope.selectedDocumentIds);
+      setActiveKbScope(answerScope);
+      setReferencedFiles((files) => files.filter((file) => (
+        selected.has(String(file.doc_id || "").trim())
+      )));
+    };
+    if (action === "deep_analysis") {
+      deepAnalysisSubmissionLockRef.current.current = false;
+      deepAnalysisHandoffRef.current = null;
+      setPendingDeepAnalysis({ question: cleanQuestion, ...answerScope });
+      return;
+    }
+    if (action === "view_sources") {
+      restoreAnswerScope();
+      setKbAnswerMode("evidence_first");
+      setInput(cleanQuestion);
+      toast.info("已切换为查看相关原文，确认问题后发送即可。");
+      return;
+    }
+    if (action === "regenerate") {
+      restoreAnswerScope();
+      setKbAnswerMode("fast_answer");
+      setQueuedFastRegeneration(cleanQuestion);
+      return;
+    }
+    if (action === "narrow_question") {
+      restoreAnswerScope();
+      setKbAnswerMode("fast_answer");
+      setInput(cleanQuestion);
+      toast.info("请缩小到一个明确事实或一个文档范围后再发送。");
+      return;
+    }
+    setRefPickerOpen(true);
+    toast.info("请选择一份具体文档后重新提问。");
+  }, [setInput]);
+
+  const confirmDeepAnalysis = useCallback(async () => {
+    const question = pendingDeepAnalysis?.question.trim();
+    if (!question) return;
+    if (deepAnalysisPreparationRef.current) return;
+    if (
+      deepAnalysisSubmissionLockRef.current.current
+      && !deepAnalysisHandoffRef.current
+    ) {
+      return;
+    }
+    deepAnalysisPreparationRef.current = true;
+    setDeepAnalysisLaunching(true);
+    try {
+      const existingHandoff = deepAnalysisHandoffRef.current;
+      const selectedDocumentIds = stableUniqueScopeIds(
+        pendingDeepAnalysis?.selectedDocumentIds ?? [],
+      );
+      const selectedCollectionIds = stableUniqueScopeIds(
+        pendingDeepAnalysis?.selectedCollectionIds ?? [],
+      );
+      if (selectedCollectionIds.length > 0) {
+        throw new Error("deep_analysis_collection_scope_unsupported");
+      }
+      const scopedReferences = existingHandoff
+        ? []
+        : await resolveDeepScopeReferences(selectedDocumentIds);
+      const pending: PendingFirstTurn = existingHandoff?.pending ?? {
+        contractVersion: PENDING_FIRST_TURN_CONTRACT_VERSION,
+        submissionId: nextChatMessageId(),
+        content: question,
+        answerMode: "deep_agent",
+        selectedDocumentIds,
+        selectedCollectionIds,
+        files: [],
+        referencedFiles: scopedReferences.map((file) => ({
+          fileId: file.file_id,
+          displayName: file.original_name,
+          ...(file.doc_id ? { documentId: file.doc_id } : {}),
+        })),
+      };
+      const handoff = await beginFirstTurnHandoff({
+        lock: deepAnalysisSubmissionLockRef.current,
+        existingHandoff,
+        pending,
+        title: `深入分析：${question.replace(/\s+/g, " ").slice(0, 24)}`,
+        modelName: currentModel || undefined,
+        createSession: createChatSession,
+      });
+      if (!handoff) return;
+      deepAnalysisHandoffRef.current = handoff;
+      persistFirstTurnAndNavigate({
+        handoff,
+        storage: window.sessionStorage,
+        navigate: (href) => router.push(href),
+      });
+      dispatchChatSessionListInvalidated();
+      setPendingDeepAnalysis(null);
+    } catch (error) {
+      const code = error instanceof Error ? error.message : "";
+      if (code === "deep_analysis_document_scope_unavailable") {
+        toast.error("原回答限定的文档当前不可访问，未启动深入分析。");
+      } else if (code === "deep_analysis_collection_scope_unsupported") {
+        toast.error("当前版本暂不支持将集合范围交接给深入分析，未启动全库分析。");
+      } else {
+        toast.error(chatRuntimeErrorMessage(error, "无法创建深入分析会话"));
+      }
+    } finally {
+      deepAnalysisPreparationRef.current = false;
+      setDeepAnalysisLaunching(false);
+    }
+  }, [currentModel, pendingDeepAnalysis, router]);
+
+  const recommendDeepAnalysis = kbAnswerMode === "fast_answer"
+    && shouldRecommendDeepAnalysis(input);
 
   return (
     <TooltipProvider delayDuration={300}>
@@ -1472,20 +1790,11 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
                 className="mx-auto mt-2 flex max-w-3xl flex-wrap items-center gap-1.5"
                 data-testid="kb-answer-mode-selector"
                 data-fast-answer-enabled={kbFastAnswerEnabled ? "true" : "false"}
+                data-primary-entry-count="1"
               >
-                {kbAnswerModeOptions(kbFastAnswerEnabled).map(([value, label]) => (
-                  <Button
-                    key={value}
-                    type="button"
-                    size="sm"
-                    variant={kbAnswerMode === value ? "secondary" : "ghost"}
-                    className="h-7 rounded-full px-3 text-xs"
-                    disabled={status === "submitted" || status === "streaming"}
-                    onClick={() => setKbAnswerMode(value)}
-                  >
-                    {label}
-                  </Button>
-                ))}
+                <Badge variant="secondary" className="h-7 rounded-full px-3 text-xs font-medium">
+                  知识库问答 Beta
+                </Badge>
                 {kbFastAnswerEnabled ? (
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
@@ -1496,58 +1805,66 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
                         className="h-7 rounded-full px-3 text-xs"
                         disabled={status === "submitted" || status === "streaming"}
                       >
-                        高级模式／实验能力
+                        <SlidersHorizontal className="mr-1.5 size-3.5" aria-hidden="true" />
+                        高级功能
                       </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="start">
                       <DropdownMenuItem onSelect={() => setKbAnswerMode("deep_agent")}>
-                        深度 Agent
+                        <Brain className="mr-2 size-4" aria-hidden="true" />
+                        深入分析
                       </DropdownMenuItem>
                     </DropdownMenuContent>
                   </DropdownMenu>
-                ) : null}
-                {showKbSourceEntryBesideMode(kbFastAnswerEnabled, kbAnswerMode) ? (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={kbAnswerMode === "evidence_first" ? "secondary" : "link"}
-                    className="h-7 rounded-full px-3 text-xs"
-                    disabled={status === "submitted" || status === "streaming"}
-                    onClick={() => setKbAnswerMode(kbFastBetaSourceEntryMode())}
-                  >
-                    {KB_FAST_BETA_SOURCE_ENTRY_LABEL}
-                  </Button>
                 ) : null}
                 {kbFastAnswerEnabled && kbAnswerMode === "fast_answer" ? (
                   <>
                     <Badge variant="outline" className="ml-1 text-[10px]">
                       EXPERIMENTAL · NOT PRODUCTION QUALIFIED
                     </Badge>
+                    {activeKbScope.selectedDocumentIds.length > 0 ? (
+                      <div className="flex items-center gap-1.5" data-testid="kb-active-document-scope">
+                        <Badge variant="outline" className="text-[10px]">
+                          已限定{activeKbScope.selectedDocumentIds.length}份文档
+                        </Badge>
+                        <Button
+                          type="button"
+                          variant="link"
+                          size="sm"
+                          className="h-auto p-0 text-xs"
+                          disabled={status === "submitted" || status === "streaming"}
+                          onClick={clearActiveKbScope}
+                        >
+                          清除范围
+                        </Button>
+                      </div>
+                    ) : null}
                     <div
                       className="flex basis-full flex-wrap items-center gap-x-2 gap-y-1 text-xs leading-5 text-muted-foreground"
                       data-testid="kb-fast-beta-scope"
                     >
                       <span>{KB_FAST_BETA_SCOPE_NOTICE}</span>
-                      <Button
-                        type="button"
-                        variant="link"
-                        size="sm"
-                        className="h-auto p-0 text-xs"
-                        disabled={status === "submitted" || status === "streaming"}
-                        onClick={() => setKbAnswerMode(kbFastBetaSourceEntryMode())}
-                      >
-                        {KB_FAST_BETA_SOURCE_ENTRY_LABEL}
-                      </Button>
                     </div>
                   </>
                 ) : null}
                 {kbFastAnswerEnabled && kbAnswerMode === "deep_agent" ? (
-                  <p
-                    className="basis-full text-xs leading-5 text-muted-foreground"
-                    data-testid="kb-deep-agent-warning"
-                  >
-                    深度 Agent可能进行更广泛的推理和工具调用。医学结论仍需核对本轮来源。
-                  </p>
+                  <div className="flex basis-full flex-wrap items-center gap-2 text-xs leading-5 text-muted-foreground" data-testid="kb-deep-agent-warning">
+                    <span>已选择深入分析；发送后将创建本轮独立分析，不复用旧回答作为证据。</span>
+                    <Button type="button" variant="link" size="sm" className="h-auto p-0 text-xs" onClick={() => setKbAnswerMode("fast_answer")}>返回普通问答</Button>
+                  </div>
+                ) : null}
+                {kbFastAnswerEnabled && kbAnswerMode === "evidence_first" ? (
+                  <div className="flex basis-full flex-wrap items-center gap-2 text-xs leading-5 text-muted-foreground" data-testid="kb-evidence-first-notice">
+                    <span>下一条问题将只返回可核验原文，不生成总结。</span>
+                    <Button type="button" variant="link" size="sm" className="h-auto p-0 text-xs" onClick={() => setKbAnswerMode("fast_answer")}>返回普通问答</Button>
+                  </div>
+                ) : null}
+                {recommendDeepAnalysis ? (
+                  <div className="flex basis-full flex-wrap items-center gap-2 rounded-md border border-faint bg-surface-subtle px-3 py-2 text-xs text-muted-foreground" data-testid="kb-deep-analysis-recommendation">
+                    <span>这个问题包含多文档或分步骤要求，建议使用深入分析。</span>
+                    <Button type="button" variant="link" size="sm" className="h-auto p-0 text-xs" onClick={() => setKbAnswerMode("deep_agent")}>使用深入分析</Button>
+                    <span>不会自动执行</span>
+                  </div>
                 ) : null}
               </div>
             ) : null}
@@ -1610,9 +1927,10 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
                     const knowledgeSourceOwner = boundKnowledgeGrounding
                       ? chatKnowledgeSourceOwner(sessionId, boundKnowledgeGrounding.messageId)
                       : null;
-                    const modelGeneralQuestion = message.role === "assistant"
-                      ? [...messages.slice(0, idx)].reverse().find((item) => item.role === "user")?.content || ""
-                      : "";
+                    const assistantQuestion = questionForAssistantAtIndex(messages, idx);
+                    const kbFastAnswer = kbFastAnswerFromMessage(message)
+                      || liveKbFastAnswers[message.id]
+                      || null;
                     return (
                       <MessageBubble
                         key={message.id}
@@ -1642,10 +1960,14 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
                         sessionId={sessionId}
                         onSelectCapability={selectCapability}
                         capabilitySelectionSubmitting={capabilitySelectionSubmitting}
-                        modelGeneralQuestion={modelGeneralQuestion}
+                        modelGeneralQuestion={assistantQuestion}
                         onRequestModelGeneral={requestModelGeneral}
                         modelGeneralSubmitting={modelGeneralSubmitting || status === "submitted" || status === "streaming"}
                         knowledgeSourceOwner={knowledgeSourceOwner}
+                        kbFastAnswer={kbFastAnswer}
+                        kbFastAnswerQuestion={assistantQuestion}
+                        onKbAnswerAction={handleKbAnswerAction}
+                        kbAnswerActionDisabled={status === "submitted" || status === "streaming" || deepAnalysisLaunching}
                       />
                     );
                   })}
@@ -1824,6 +2146,38 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
         )}
       </div>
 
+      <AlertDialog
+        open={Boolean(pendingDeepAnalysis)}
+        onOpenChange={(open) => {
+          if (!open && !deepAnalysisLaunching) setPendingDeepAnalysis(null);
+        }}
+      >
+        <AlertDialogContent data-testid="kb-deep-analysis-confirmation">
+          <AlertDialogHeader>
+            <AlertDialogTitle>开始深入分析？</AlertDialogTitle>
+            <AlertDialogDescription>
+              将在新的独立会话中复用原问题和当前所选文档范围。深入分析会重新检索知识库，不会把当前快速回答、旧引用或旧 Receipt 当作证据。
+              {pendingDeepAnalysis?.selectedDocumentIds.length
+                ? ` 已限定${pendingDeepAnalysis.selectedDocumentIds.length}份文档。`
+                : " 当前未限定具体文档。"}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deepAnalysisLaunching}>取消</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={deepAnalysisLaunching}
+              onClick={(event) => {
+                event.preventDefault();
+                void confirmDeepAnalysis();
+              }}
+            >
+              {deepAnalysisLaunching ? <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" /> : null}
+              确认并开始
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
       {/* Referenced file picker */}
       <ReferencedFilePicker
         open={refPickerOpen}
@@ -1840,6 +2194,68 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
 type GeneratedFileDownloadEntry = HiddenPinnedRunDownload & {
   cancelled?: boolean;
 };
+
+const KB_ANSWER_ACTION_LABELS: Record<KbAnswerAction, string> = {
+  view_sources: KB_FAST_BETA_SOURCE_ENTRY_LABEL,
+  deep_analysis: "深入分析",
+  narrow_question: "缩小问题范围",
+  regenerate: "重新生成",
+  select_document: "选择具体文档",
+};
+
+function KbFastAnswerActions({
+  status,
+  selectedDocumentCount,
+  disabled,
+  onAction,
+}: {
+  status: KbFastAnswerMeta["status"];
+  selectedDocumentCount: number;
+  disabled: boolean;
+  onAction: (action: KbAnswerAction) => void;
+}) {
+  const actions = kbAnswerActionsForStatus(status);
+  if (actions.length === 0) return null;
+  return (
+    <div
+      className="mt-4 flex flex-wrap gap-2 border-t border-faint pt-3"
+      data-testid="kb-answer-actions"
+      data-fast-status={status}
+    >
+      {selectedDocumentCount > 0 ? (
+        <span className="self-center text-xs text-muted-foreground" data-testid="kb-answer-document-scope">
+          已限定{selectedDocumentCount}份文档
+        </span>
+      ) : null}
+      {actions.map((action) => {
+        const Icon = action === "view_sources"
+          ? FileSearch
+          : action === "deep_analysis"
+            ? Brain
+            : action === "regenerate"
+              ? RotateCcw
+              : action === "select_document"
+                ? FolderPlus
+                : SlidersHorizontal;
+        return (
+          <Button
+            key={action}
+            type="button"
+            size="sm"
+            variant={action === "deep_analysis" ? "secondary" : "outline"}
+            className="h-8 rounded-full px-3 text-xs"
+            disabled={disabled}
+            data-kb-answer-action={action}
+            onClick={() => onAction(action)}
+          >
+            <Icon className="mr-1.5 size-3.5" aria-hidden="true" />
+            {KB_ANSWER_ACTION_LABELS[action]}
+          </Button>
+        );
+      })}
+    </div>
+  );
+}
 
 function GeneratedFileDownloadStrip({ entries }: { entries: GeneratedFileDownloadEntry[] }) {
   if (entries.length === 0) return null;
@@ -2043,6 +2459,10 @@ export const MessageBubble = React.memo(function MessageBubble({
   modelGeneralQuestion = "",
   onRequestModelGeneral,
   modelGeneralSubmitting = false,
+  kbFastAnswer = null,
+  kbFastAnswerQuestion = "",
+  onKbAnswerAction,
+  kbAnswerActionDisabled = false,
 }: {
   message: Message;
   chatStatus?: string;
@@ -2074,6 +2494,14 @@ export const MessageBubble = React.memo(function MessageBubble({
   modelGeneralQuestion?: string;
   onRequestModelGeneral?: (question: string) => void;
   modelGeneralSubmitting?: boolean;
+  kbFastAnswer?: KbFastAnswerMeta | null;
+  kbFastAnswerQuestion?: string;
+  onKbAnswerAction?: (
+    action: KbAnswerAction,
+    question: string,
+    answer: KbFastAnswerMeta,
+  ) => void;
+  kbAnswerActionDisabled?: boolean;
 }) {
   const isUser = message.role === "user";
   const localCreatedAtRef = useRef<Date>(new Date());
@@ -2390,6 +2818,18 @@ export const MessageBubble = React.memo(function MessageBubble({
             {!isUser && !documentAnswerEnvelope && fallbackHiddenPinnedRunDownloads.length > 0 ? (
               <GeneratedFileDownloadStrip entries={fallbackHiddenPinnedRunDownloads} />
             ) : null}
+            {!isUser && kbFastAnswer && kbFastAnswer.answerMode === "fast_answer" ? (
+              <KbFastAnswerActions
+                status={kbFastAnswer.status}
+                selectedDocumentCount={kbFastAnswer.selectedDocumentIds.length}
+                disabled={kbAnswerActionDisabled}
+                onAction={(action) => onKbAnswerAction?.(
+                  action,
+                  kbFastAnswerQuestion,
+                  kbFastAnswer,
+                )}
+              />
+            ) : null}
           </div>
           {isPiDefaultAgentTurn ? (
             <PiChatExecutionRail
@@ -2448,6 +2888,19 @@ export const MessageBubble = React.memo(function MessageBubble({
   if (prev.modelGeneralQuestion !== next.modelGeneralQuestion) return false;
   if (prev.onRequestModelGeneral !== next.onRequestModelGeneral) return false;
   if (prev.modelGeneralSubmitting !== next.modelGeneralSubmitting) return false;
+  if (prev.kbFastAnswer?.status !== next.kbFastAnswer?.status) return false;
+  if (prev.kbFastAnswer?.answerMode !== next.kbFastAnswer?.answerMode) return false;
+  if (
+    prev.kbFastAnswer?.selectedDocumentIds.join("\u0000")
+    !== next.kbFastAnswer?.selectedDocumentIds.join("\u0000")
+  ) return false;
+  if (
+    prev.kbFastAnswer?.selectedCollectionIds.join("\u0000")
+    !== next.kbFastAnswer?.selectedCollectionIds.join("\u0000")
+  ) return false;
+  if (prev.kbFastAnswerQuestion !== next.kbFastAnswerQuestion) return false;
+  if (prev.onKbAnswerAction !== next.onKbAnswerAction) return false;
+  if (prev.kbAnswerActionDisabled !== next.kbAnswerActionDisabled) return false;
   if (prev.documentAnswerEnvelope !== next.documentAnswerEnvelope) return false;
   if (prev.knowledgeGrounding !== next.knowledgeGrounding) return false;
   if (prev.artifactPanelOpen !== next.artifactPanelOpen) return false;
