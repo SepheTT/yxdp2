@@ -11,7 +11,7 @@ logger = logging.getLogger(__name__)
 
 _VISIBLE_SESSION_TYPE_FILTER = (
     "AND (cs.session_type IS NULL "
-    "OR cs.session_type IN ('chat', 'scheduled_notify', 'pinned_skill'))"
+    "OR cs.session_type IN ('chat', 'knowledge_query', 'scheduled_notify', 'pinned_skill'))"
 )
 
 _LOCAL_CHAT_TITLE_EDGE_PUNCTUATION = (
@@ -154,7 +154,10 @@ def create_session(
     default_skill_id: Optional[str] = None,
     document_context: Optional[dict[str, Any]] = None,
     runtime_kind: str = "legacy",
+    session_type: str = "chat",
 ) -> dict[str, Any]:
+    if session_type not in {"chat", "knowledge_query"}:
+        raise ValueError("chat_session_type_invalid")
     session_id = str(uuid.uuid4())
     now = utc_now_iso()
     display_title = title or "新对话"
@@ -164,14 +167,15 @@ def create_session(
         INSERT INTO chat_sessions(
             session_id, title, user_id, model_name, status,
             message_count, default_skill_id, document_context_json,
-            runtime_kind,runtime_lifecycle_state,runtime_assigned_at,created_at, updated_at
+            runtime_kind,runtime_lifecycle_state,runtime_assigned_at,session_type,created_at, updated_at
         )
-        VALUES (%s, %s, %s, %s, 'active', 0, %s, %s, %s, 'open', %s, %s, %s)
+        VALUES (%s, %s, %s, %s, 'active', 0, %s, %s, %s, 'open', %s, %s, %s, %s)
         """,
         (
             session_id, display_title, user_id, model_name, default_skill_id,
             json.dumps(document_context, ensure_ascii=False) if document_context else None,
-            runtime_kind, now if runtime_kind == "pi_v1" else None, now, now,
+            runtime_kind, now if runtime_kind == "pi_v1" else None,
+            session_type, now, now,
         ),
     )
     conn.commit()
@@ -187,6 +191,7 @@ def create_session(
         "default_skill_name": None,
         "default_skill_status": "active" if default_skill_id else None,
         "document_context_json": json.dumps(document_context, ensure_ascii=False) if document_context else None,
+        "session_type": session_type,
         "runtime_kind": runtime_kind,
         "runtime_lifecycle_state": "open",
         "runtime_assigned_at": now if runtime_kind == "pi_v1" else None,

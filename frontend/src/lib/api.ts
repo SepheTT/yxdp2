@@ -7908,7 +7908,7 @@ export type ChatSession = {
   title: string;
   user_id: string;
   model_name?: string | null;
-  session_type?: "chat" | "scheduled_notify" | "pinned_skill";
+  session_type?: "chat" | "knowledge_query" | "scheduled_notify" | "pinned_skill";
   pinned_skill_id?: string | null;
   pinned_inputs_json?: string | null;
   artifactsEnabled?: boolean;
@@ -8028,6 +8028,7 @@ export async function createChatSession(
     title?: string;
     model_name?: string;
     default_skill_id?: string;
+    session_type?: "chat" | "knowledge_query";
   },
   modelName?: string,
 ): Promise<ChatSession> {
@@ -8040,6 +8041,9 @@ export async function createChatSession(
     if (titleOrOpts.model_name !== undefined) body.model_name = titleOrOpts.model_name;
     if (titleOrOpts.default_skill_id !== undefined) {
       body.default_skill_id = titleOrOpts.default_skill_id;
+    }
+    if (titleOrOpts.session_type !== undefined) {
+      body.session_type = titleOrOpts.session_type;
     }
   }
   const resp = await fetch(`${API_BASE}/chat/sessions`, {
@@ -8266,6 +8270,8 @@ const CHAT_RUNTIME_ERROR_MESSAGES: Record<string, string> = {
   legacy_default_agent_removed: "这是本地旧测试会话，现为只读；历史内容仍可查看和管理",
   chat_session_runtime_unsupported: "会话运行状态冲突，已阻止发送",
   notification_session_user_send_forbidden: "定时任务通知会话不接受手动消息",
+  chat_session_fast_answer_not_allowed: "普通 AI 助手会话不能切换为快速查证，请从知识入口新建查证会话",
+  knowledge_query_agent_handoff_required: "快速查证会话不能切换为 AI 助手，请使用“基于这些来源创建任务”",
 };
 
 export function chatRuntimeErrorMessage(error: unknown, fallback = "Agent Runtime 暂不可用"): string {
