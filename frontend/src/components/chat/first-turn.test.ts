@@ -131,10 +131,10 @@ const evidencePlan = resolvePendingFirstTurnTransport({
 });
 assert.equal(evidencePlan.endpointSuffix, "fast-answer");
 assert.equal(evidencePlan.requestBody.answer_mode, "evidence_first");
-assert.equal(newTaskFirstTurnAnswerMode({ question: "普通问题", fastEnabled: true }), "fast_answer");
+assert.equal(newTaskFirstTurnAnswerMode({ question: "普通问题", fastEnabled: true }), "deep_agent");
 assert.equal(
   newTaskFirstTurnAnswerMode({ question: "不要总结，只给出相关原文和出处", fastEnabled: true }),
-  "evidence_first",
+  "deep_agent",
 );
 assert.equal(newTaskFirstTurnAnswerMode({ question: "普通问题", fastEnabled: false }), "deep_agent");
 assert.equal(
@@ -296,7 +296,9 @@ async function main() {
   let resolveCreate: (value: ChatSession) => void = () => {
     throw new Error("create promise was not initialized");
   };
-  const createSession = () => {
+  const createOptions: Array<{ title: string; model_name?: string; session_type: "chat" }> = [];
+  const createSession = (options: { title: string; model_name?: string; session_type: "chat" }) => {
+    createOptions.push(options);
     createCount += 1;
     return new Promise<ChatSession>((resolve) => {
       resolveCreate = resolve;
@@ -325,6 +327,11 @@ async function main() {
   const handoff = await first;
   assert.equal(handoff?.sessionId, "session-created");
   assert.equal(lock.current, true);
+  assert.deepEqual(createOptions, [{
+    title: "请分析附件",
+    model_name: "model-1",
+    session_type: "chat",
+  }]);
 
   const navigations: string[] = [];
   assert.throws(() => persistFirstTurnAndNavigate({

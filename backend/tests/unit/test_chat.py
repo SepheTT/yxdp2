@@ -730,6 +730,7 @@ class TestChatServiceUnit(unittest.TestCase):
         self.assertEqual(result["user_id"], "user1")
         self.assertEqual(result["status"], "active")
         self.assertEqual(result["message_count"], 0)
+        self.assertEqual(result["session_type"], "chat")
         self.assertIn("session_id", result)
         # Verify SQL was executed
         conn.execute.assert_called()
@@ -741,6 +742,12 @@ class TestChatServiceUnit(unittest.TestCase):
         conn = self._make_mock_conn()
         result = create_session(conn, user_id="user1")
         self.assertEqual(result["title"], "新对话")
+
+    def test_create_session_rejects_unknown_execution_owner(self):
+        from app.services.chat_service import create_session
+
+        with self.assertRaisesRegex(ValueError, "chat_session_type_invalid"):
+            create_session(self._make_mock_conn(), session_type="mixed")
 
     def test_local_fast_title_is_deterministic_and_bounded(self):
         from app.services.chat_service import derive_local_chat_title

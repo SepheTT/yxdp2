@@ -55,6 +55,7 @@ class AgentRuntimePhase6ChatAdapterTests(unittest.TestCase):
         self.assertEqual(result, session)
         validate_model.assert_called_once_with(conn, "qualified-model")
         self.assertEqual(create.call_args.kwargs["runtime_kind"], "pi_v1")
+        self.assertEqual(create.call_args.kwargs["session_type"], "chat")
         provision.assert_called_once_with(
             chat_session_id="chat-pi-1",
             subject_user_id="user-1",
@@ -62,6 +63,71 @@ class AgentRuntimePhase6ChatAdapterTests(unittest.TestCase):
             node=node,
         )
         node.close.assert_called_once_with()
+
+    def test_create_knowledge_query_skips_agent_runtime_provisioning(self) -> None:
+        from app.api.v1.chat import api_create_session
+        from app.schemas.auth import CurrentUser
+        from app.schemas.chat import CreateSessionRequest
+
+        conn, context = self._conn_context()
+        session = {
+            "session_id": "knowledge-1",
+            "session_type": "knowledge_query",
+            "runtime_kind": "legacy",
+        }
+        with patch("app.api.v1.chat.get_conn", return_value=context), patch(
+            "app.api.v1.chat.create_session", return_value=session,
+        ) as create, patch(
+            "app.services.agent_runtime_chat_adapter.require_default_agent_runtime_ready",
+        ) as require_runtime, patch(
+            "app.services.agent_runtime_chat_adapter.ensure_runtime_session_binding",
+        ) as provision:
+            result = api_create_session(
+                CreateSessionRequest(title="查证", session_type="knowledge_query"),
+                CurrentUser("user-1", "member", "User", "debug"),
+            )
+
+        self.assertEqual(result, session)
+        create.assert_called_once_with(
+            conn,
+            user_id="user-1",
+            title="查证",
+            runtime_kind="legacy",
+            session_type="knowledge_query",
+        )
+        require_runtime.assert_not_called()
+        provision.assert_not_called()
+
+    def test_create_session_contract_defaults_to_chat_and_rejects_knowledge_agent_options(self) -> None:
+        from app.api.v1.chat import api_create_session
+        from app.schemas.auth import CurrentUser
+        from app.schemas.chat import CreateSessionRequest
+        from pydantic import ValidationError
+
+        self.assertEqual(CreateSessionRequest().session_type, "chat")
+        with self.assertRaises(ValidationError):
+            CreateSessionRequest(session_type="mixed")
+        user = CurrentUser("user-1", "member", "User", "debug")
+        for request, detail in (
+            (
+                CreateSessionRequest(
+                    session_type="knowledge_query",
+                    default_skill_id="skill-1",
+                ),
+                "knowledge_query_default_skill_not_allowed",
+            ),
+            (
+                CreateSessionRequest(
+                    session_type="knowledge_query",
+                    model_name="model-1",
+                ),
+                "knowledge_query_model_selection_not_allowed",
+            ),
+        ):
+            with self.subTest(detail=detail), self.assertRaises(HTTPException) as raised:
+                api_create_session(request, user)
+            self.assertEqual(raised.exception.status_code, 422)
+            self.assertEqual(raised.exception.detail, detail)
 
     def test_create_not_ready_has_zero_session_write(self) -> None:
         from app.api.v1.chat import api_create_session
@@ -221,6 +287,7 @@ class AgentRuntimePhase6ChatAdapterTests(unittest.TestCase):
         from app.schemas.chat import SendMessageRequest
 
         cases = (
+            ({"runtime_kind": "legacy", "session_type": "knowledge_query"}, "knowledge_query_agent_handoff_required"),
             ({"runtime_kind": "legacy", "session_type": "chat"}, "legacy_default_agent_removed"),
             ({"runtime_kind": "legacy", "session_type": "scheduled_notify"}, "notification_session_user_send_forbidden"),
             ({
