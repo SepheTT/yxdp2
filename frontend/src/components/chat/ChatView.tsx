@@ -61,17 +61,9 @@ import { SkillContextBadge } from "@/components/chat/SkillContextBadge";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
+  DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import {
   getChatSession,
   toInitialMessages,
@@ -2471,37 +2463,44 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
         )}
       </div>
 
-      <AlertDialog
+      <Dialog
         open={Boolean(pendingDeepAnalysis)}
         onOpenChange={(open) => {
           if (!open && !deepAnalysisLaunching) setPendingDeepAnalysis(null);
         }}
       >
-        <AlertDialogContent data-testid="kb-deep-analysis-confirmation">
-          <AlertDialogHeader>
-            <AlertDialogTitle>基于这些来源创建任务？</AlertDialogTitle>
-            <AlertDialogDescription>
+        <DialogContent
+          data-testid="kb-deep-analysis-confirmation"
+          showCloseButton={false}
+          aria-describedby={undefined}
+        >
+          <div className="flex flex-col gap-2 text-center sm:text-start">
+            <DialogTitle className="text-lg">基于这些来源创建任务？</DialogTitle>
+            <DialogDescription id="kb-deep-analysis-confirmation-description">
               将在新的 AI 助手会话中复用原问题和当前所选文档范围。AI 助手会重新检索知识库，不会把当前快速回答、旧引用或旧 Receipt 当作证据。
               {pendingDeepAnalysis?.selectedDocumentIds.length
                 ? ` 已限定${pendingDeepAnalysis.selectedDocumentIds.length}份文档。`
                 : " 当前未限定具体文档。"}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={deepAnalysisLaunching}>取消</AlertDialogCancel>
-            <AlertDialogAction
+            </DialogDescription>
+          </div>
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <Button
+              variant="outline"
               disabled={deepAnalysisLaunching}
-              onClick={(event) => {
-                event.preventDefault();
-                void confirmDeepAnalysis();
-              }}
+              onClick={() => setPendingDeepAnalysis(null)}
+            >
+              取消
+            </Button>
+            <Button
+              disabled={deepAnalysisLaunching}
+              onClick={() => void confirmDeepAnalysis()}
             >
               {deepAnalysisLaunching ? <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" /> : null}
               确认并开始
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {/* Referenced file picker */}
       <ReferencedFilePicker
