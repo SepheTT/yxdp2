@@ -161,6 +161,16 @@ async function main() {
   await waitFor(() => assert.deepEqual(calls.model, ["model-fast"]));
   cleanup();
 
+  const knowledge = renderComposer({
+    allowTemporaryAttachments: false,
+    models: [],
+    skills: [],
+  });
+  fireEvent.click(knowledge.getByRole("button", { name: "添加内容" }));
+  assert.equal(knowledge.queryByRole("button", { name: "上传附件" }), null);
+  assert.ok(knowledge.getByRole("button", { name: "引用资料库文件" }));
+  cleanup();
+
   const skillView = renderComposer();
   fireEvent.click(skillView.getByRole("button", { name: "工具" }));
   fireEvent.click(skillView.getByRole("button", { name: /^报告生成/ }));

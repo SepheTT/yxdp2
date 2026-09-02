@@ -1640,6 +1640,43 @@ class FastAnswerReleaseReplayTests(unittest.IsolatedAsyncioTestCase):
 
 
 class FastAnswerApiIsolationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_chat_owned_session_rejects_before_fast_write_or_retrieval(self) -> None:
+        from app.api.v1.chat import api_fast_answer
+        from app.schemas.auth import CurrentUser
+        from app.schemas.chat import FastAnswerRequest
+        from app.services import kb_fast_answer_service as service
+        from fastapi import HTTPException
+
+        conn = MagicMock()
+        get_conn = MagicMock()
+        get_conn.return_value.__enter__ = MagicMock(return_value=conn)
+        get_conn.return_value.__exit__ = MagicMock(return_value=False)
+        with patch(
+            "app.api.v1.chat.get_settings",
+            return_value=SimpleNamespace(kb_fast_answer_enabled=True),
+        ), patch("app.api.v1.chat.get_conn", get_conn), patch(
+            "app.api.v1.chat._require_session_owner",
+            return_value={
+                "session_id": "chat-1",
+                "runtime_kind": "pi_v1",
+                "session_type": "chat",
+            },
+        ), patch("app.api.v1.chat.append_message") as append, patch.object(
+            service,
+            "stream_fast_answer",
+        ) as stream:
+            with self.assertRaises(HTTPException) as raised:
+                await api_fast_answer(
+                    "chat-1",
+                    FastAnswerRequest(question="问题", session_id="chat-1"),
+                    CurrentUser("user-1", "member", "User", "debug"),
+                )
+
+        self.assertEqual(raised.exception.status_code, 409)
+        self.assertEqual(raised.exception.detail, "chat_session_fast_answer_not_allowed")
+        append.assert_not_called()
+        stream.assert_not_called()
+
     async def test_disabled_fast_answer_rejects_before_session_or_runtime_work(self) -> None:
         from app.api.v1.chat import api_fast_answer
         from app.schemas.auth import CurrentUser
@@ -1647,10 +1684,21 @@ class FastAnswerApiIsolationTests(unittest.IsolatedAsyncioTestCase):
         from fastapi import HTTPException
 
         request = FastAnswerRequest(question="问题", session_id="session-1")
+        conn = MagicMock()
+        get_conn = MagicMock()
+        get_conn.return_value.__enter__ = MagicMock(return_value=conn)
+        get_conn.return_value.__exit__ = MagicMock(return_value=False)
         with patch(
             "app.api.v1.chat.get_settings",
             return_value=SimpleNamespace(kb_fast_answer_enabled=False),
-        ), patch("app.api.v1.chat.get_conn") as get_conn, patch(
+        ), patch("app.api.v1.chat.get_conn", get_conn), patch(
+            "app.api.v1.chat._require_session_owner",
+            return_value={
+                "session_id": "session-1",
+                "runtime_kind": "legacy",
+                "session_type": "knowledge_query",
+            },
+        ), patch("app.api.v1.chat.append_message") as append, patch(
             "app.services.kb_fast_answer_service.stream_fast_answer",
         ) as stream:
             with self.assertRaises(HTTPException) as raised:
@@ -1662,7 +1710,8 @@ class FastAnswerApiIsolationTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(raised.exception.status_code, 404)
         self.assertEqual(raised.exception.detail, "kb_fast_answer_disabled")
-        get_conn.assert_not_called()
+        get_conn.assert_called_once()
+        append.assert_not_called()
         stream.assert_not_called()
 
     async def test_endpoint_dispatches_direct_stream_without_default_agent_runtime(self) -> None:
@@ -1697,9 +1746,9 @@ class FastAnswerApiIsolationTests(unittest.IsolatedAsyncioTestCase):
         )
         session = {
             "session_id": "session-1",
-            "runtime_kind": "pi_v1",
+            "runtime_kind": "legacy",
             "runtime_lifecycle_state": "open",
-            "session_type": None,
+            "session_type": "knowledge_query",
             "status": "active",
             "message_count": 2,
             "model_name": "safe-model",

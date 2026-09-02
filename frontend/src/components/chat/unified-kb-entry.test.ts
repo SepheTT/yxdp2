@@ -2,85 +2,101 @@ import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
 
 const chatView = readFileSync(new URL("./ChatView.tsx", import.meta.url), "utf8");
+const inputArea = readFileSync(new URL("./ChatInputArea.tsx", import.meta.url), "utf8");
 const newTask = readFileSync(new URL("./NewTaskComposer.tsx", import.meta.url), "utf8");
+const firstTurn = readFileSync(new URL("./first-turn.ts", import.meta.url), "utf8");
 const sessionPage = readFileSync(
   new URL("../../app/(reviewer)/chat/[sessionId]/page.tsx", import.meta.url),
+  "utf8",
+);
+const libraryPage = readFileSync(
+  new URL("../../app/(admin)/library/page.tsx", import.meta.url),
   "utf8",
 );
 const backendChat = readFileSync(
   new URL("../../../../backend/app/api/v1/chat.py", import.meta.url),
   "utf8",
 );
+const chatSchema = readFileSync(
+  new URL("../../../../backend/app/schemas/chat.py", import.meta.url),
+  "utf8",
+);
 
-assert.match(chatView, /data-primary-entry-count="1"/);
-assert.match(chatView, />\s*知识库问答 Beta\s*</);
+// Ordinary NewTask has one owner: a new chat session and /messages.
+assert.match(firstTurn, /return "deep_agent"/);
+assert.match(firstTurn, /session_type: "chat"/);
+assert.match(newTask, /const answerMode = newTaskFirstTurnAnswerMode/);
+assert.doesNotMatch(newTask, /evaluateFastReferencedFileEligibility/);
+assert.doesNotMatch(newTask, /fastReferencedFileBlockingMessage/);
+assert.match(chatView, /session\.session_type === "chat"[\s\S]*\? "messages"/);
+
+// Knowledge Query is created only from the knowledge area and owns /fast-answer.
+assert.match(libraryPage, /知识库快速查证/);
+assert.match(libraryPage, /session_type: "knowledge_query"/);
+assert.match(libraryPage, /快速查询当前知识库，并显示可核验来源/);
+assert.match(chatView, /session\.session_type === "knowledge_query"[\s\S]*\? "fast_answer"/);
+assert.match(chatView, /知识库快速查证/);
+assert.match(chatView, /只看原文/);
+assert.match(chatView, /下一条问题将只返回可核验原文/);
 assert.doesNotMatch(chatView, />\s*Fast Answer\s*</);
 assert.doesNotMatch(chatView, />\s*Deep Agent\s*</);
 assert.doesNotMatch(chatView, />\s*Evidence-First\s*</);
-assert.match(chatView, /高级功能/);
-assert.match(chatView, /深入分析/);
-assert.match(chatView, /按原文重新查询/);
-assert.match(chatView, /已准备按原文重新查询，确认问题后发送即可/);
-assert.doesNotMatch(chatView, /已切换为查看相关原文/);
-assert.match(chatView, /onFinish:[\s\S]*finishActiveRequest\([^)]*\)/);
-assert.match(chatView, /onError:[\s\S]*finishActiveRequest\("error"\)/);
-const stopHandler = chatView.slice(
-  chatView.indexOf("onStop={async"),
-  chatView.indexOf("status={status}", chatView.indexOf("onStop={async")),
+assert.doesNotMatch(chatView, />\s*高级功能\s*</);
+assert.doesNotMatch(chatView, />\s*深入分析\s*</);
+assert.match(inputArea, /allowTemporaryAttachments/);
+assert.match(
+  chatView,
+  /session\.session_type === "knowledge_query" \|\| session\.session_type == null[\s\S]*\? handleKbAnswerAction[\s\S]*: undefined/,
 );
-assert.match(stopHandler, /activeRequestTransportRef\.current \?\? configuredRequestTransport/);
-assert.match(stopHandler, /executeChatStop\(\{/);
-assert.match(stopHandler, /finishRequest: finishActiveRequest/);
-assert.match(chatView, /data-kb-answer-action=\{action\}/);
-assert.match(chatView, /kbAnswerActionsForStatus\(status\)/);
-assert.match(chatView, /setPendingDeepAnalysis\(\{ question: cleanQuestion, \.\.\.answerScope \}\)/);
-assert.match(chatView, /beginFirstTurnHandoff\(\{/);
-assert.match(chatView, /createSession: createChatSession/);
-assert.match(chatView, /deepAnalysisSubmissionLockRef/);
-assert.match(chatView, /persistFirstTurnAndNavigate\(\{/);
-assert.match(chatView, /answerMode: "deep_agent"/);
-assert.match(chatView, /storage: window\.sessionStorage/);
-assert.match(chatView, /重新检索知识库/);
-assert.match(chatView, /不会把当前快速回答、旧引用或旧 Receipt 当作证据/);
+
+// Server-owned session type is controlled and both wrong transports fail closed.
+assert.match(chatSchema, /session_type: Literal\["chat", "knowledge_query"\] = "chat"/);
+assert.match(backendChat, /chat_session_fast_answer_not_allowed/);
+assert.match(backendChat, /knowledge_query_agent_handoff_required/);
+assert.match(backendChat, /status_code=409/);
+
+// Refresh restores the persisted owner and the URL-selected document scope.
+assert.match(sessionPage, /session\?\.session_type === "knowledge_query"/);
+assert.match(sessionPage, /initialKnowledgeDocumentIds=\{initialKnowledgeDocumentIds\}/);
+assert.match(chatView, /kbFastAnswerFromMessage\(message\) !== null/);
 assert.match(chatView, /latestKbFastAnswerScope\(initialMessages\)/);
 assert.match(chatView, /selected_document_ids: activeKbScope\.selectedDocumentIds/);
 assert.match(chatView, /selected_collection_ids: activeKbScope\.selectedCollectionIds/);
-assert.match(chatView, /resolveDocumentScopeFiles\(selectedDocumentIds\)/);
-assert.match(chatView, /deep_analysis_document_scope_unavailable/);
-assert.match(chatView, /DEEP_HANDOFF_MAX_DOCUMENTS/);
-assert.match(backendChat, /_CHAT_MAX_ATTACHMENTS\s*=\s*5/);
-assert.match(chatView, /evaluateDeepHandoffScope/);
-assert.match(chatView, /handleBoundScopeSelection/);
-assert.match(chatView, /initialSelectedFiles=\{pendingScopeSelection\?\.initialFiles\}/);
-assert.match(chatView, /selection\.kind === "deep_analysis"[\s\S]*DEEP_HANDOFF_MAX_DOCUMENTS/);
-assert.doesNotMatch(chatView, /selectedDocumentIds\.slice\(0,\s*DEEP_HANDOFF_MAX_DOCUMENTS\)/);
+
+// Fast -> Agent is an explicit new-session handoff. Only question and resolved
+// document/collection scope enter the new request; answer/receipt/grounding objects do not.
+assert.match(chatView, /基于这些来源创建任务/);
+assert.match(chatView, /beginFirstTurnHandoff\(\{/);
+assert.match(chatView, /createSession: createChatSession/);
+assert.match(chatView, /answerMode: "deep_agent"/);
+assert.match(chatView, /persistFirstTurnAndNavigate\(\{/);
+assert.match(chatView, /重新检索知识库/);
+assert.match(chatView, /不会把当前快速回答、旧引用或旧 Receipt 当作证据/);
+assert.match(chatView, /selectedCollectionIds\.length/);
+assert.match(firstTurn, /body\.selected_collection_ids = selectedCollectionIds/);
+assert.doesNotMatch(chatView, /deep_analysis_collection_scope_unsupported/);
+const handoffAction = chatView.slice(
+  chatView.indexOf("const handleKbAnswerAction"),
+  chatView.indexOf("const confirmDeepAnalysis"),
+);
+assert.doesNotMatch(handoffAction, /resolvedEvaluation\.eligible/);
+assert.match(handoffAction, /resolvedEvaluation\.requiresSelection/);
+const handoffBody = firstTurn.slice(
+  firstTurn.indexOf("export function pendingFirstTurnRequestBody"),
+  firstTurn.indexOf("export function pendingFastAnswerRequestBody"),
+);
+assert.doesNotMatch(handoffBody, /answer|receipt|grounding|citation|source_ref/i);
+
+// Source conflict still requires an explicit document choice and never starts
+// either owner automatically.
 const conflictBranch = chatView.slice(
   chatView.indexOf("const handleKbAnswerAction"),
-  chatView.indexOf('const confirmDeepAnalysis'),
+  chatView.indexOf("const confirmDeepAnalysis"),
 );
-assert.ok(conflictBranch.indexOf("restoreAnswerScope();") >= 0);
-assert.ok(conflictBranch.indexOf('openBoundScopeSelection("source_conflict"') >= 0);
-assert.ok(
-  conflictBranch.indexOf("restoreAnswerScope();")
-    < conflictBranch.indexOf('openBoundScopeSelection("source_conflict"'),
-  "the clicked answer scope must be restored before opening document selection",
+assert.match(conflictBranch, /openBoundScopeSelection\("source_conflict"/);
+assert.doesNotMatch(
+  conflictBranch.slice(conflictBranch.lastIndexOf("restoreAnswerScope")),
+  /append\(/,
 );
-assert.doesNotMatch(conflictBranch, /append\(|persistFirstTurnAndNavigate\(/);
-assert.match(chatView, /已限定\{activeKbScope\.selectedDocumentIds\.length\}份文档/);
-assert.match(chatView, /resolvePendingFirstTurnTransport\(\{/);
-assert.match(chatView, /setPendingInitialSubmission\(null\)/);
-assert.doesNotMatch(chatView, /kbAnswerModeUsesDirectEndpoint\([^)]*\)\s*&&\s*!initialSubmission/);
-assert.match(newTask, /contractVersion:\s*PENDING_FIRST_TURN_CONTRACT_VERSION/);
-assert.match(newTask, /const answerMode = newTaskFirstTurnAnswerMode/);
-assert.match(newTask, /evaluateFastReferencedFileEligibility/);
-assert.match(newTask, /fastReferencedFileBlockingMessage/);
-assert.match(newTask, /selectedDocumentIds/);
-assert.match(newTask, /selectedCollectionIds:\s*\[\]/);
-assert.match(newTask, /doc_id:\s*file\.doc_id/);
-assert.match(sessionPage, /onInitialSubmissionAccepted=\{\(\) => setInitialSubmission\(null\)\}/);
 
-const eligibilityIndex = newTask.indexOf("evaluateFastReferencedFileEligibility(");
-const firstTurnIndex = newTask.indexOf("beginFirstTurnHandoff(");
-assert.ok(eligibilityIndex >= 0 && firstTurnIndex >= 0 && eligibilityIndex < firstTurnIndex);
-
-console.log("unified KB entry contract tests passed");
+console.log("chat product ownership contract tests passed");

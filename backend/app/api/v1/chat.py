@@ -1055,6 +1055,26 @@ def _validate_default_skill(conn, skill_id: str, user_id: str) -> None:
 
 @router.post("/sessions", response_model=ChatSessionResponse)
 def api_create_session(req: CreateSessionRequest, current_user: CurrentUser = Depends(get_current_user)):
+    if req.session_type == "knowledge_query":
+        if req.default_skill_id:
+            raise HTTPException(
+                status_code=422,
+                detail="knowledge_query_default_skill_not_allowed",
+            )
+        if req.model_name:
+            raise HTTPException(
+                status_code=422,
+                detail="knowledge_query_model_selection_not_allowed",
+            )
+        with get_conn() as conn:
+            return create_session(
+                conn,
+                user_id=current_user.user_id,
+                title=req.title,
+                runtime_kind="legacy",
+                session_type="knowledge_query",
+            )
+
     from app.services.agent_runtime_chat_adapter import (
         AgentChatAdapterError,
         ensure_runtime_session_binding,
@@ -1082,6 +1102,7 @@ def api_create_session(req: CreateSessionRequest, current_user: CurrentUser = De
             model_name=req.model_name,
             default_skill_id=req.default_skill_id,
             runtime_kind=runtime_kind,
+            session_type="chat",
         )
         # Refetch so default_skill_name comes from the JOIN in get_session()
         if req.default_skill_id:
@@ -2875,9 +2896,6 @@ async def api_fast_answer(
     Answer cannot silently enter Default Agent, and a failure here never falls
     through to that controller.
     """
-    if req.answer_mode == "fast_answer" and not get_settings().kb_fast_answer_enabled:
-        raise HTTPException(status_code=404, detail="kb_fast_answer_disabled")
-
     from app.services.kb_fast_answer_service import (
         FastAnswerError,
         find_persisted_fast_answer,
@@ -2898,8 +2916,22 @@ async def api_fast_answer(
 
     with get_conn() as conn:
         session = _require_session_owner(conn, session_id, current_user.user_id)
-        if _classify_chat_message_ingress(session) != "pi_ordinary":
+        session_type = session.get("session_type")
+        if session_type == "chat":
+            raise HTTPException(
+                status_code=409,
+                detail="chat_session_fast_answer_not_allowed",
+            )
+        if session_type == "knowledge_query":
+            pass
+        elif session_type is None and _classify_chat_message_ingress(session) == "pi_ordinary":
+            # Read-only compatibility for pre-contract mixed sessions. New
+            # sessions always persist one explicit owner.
+            pass
+        else:
             raise HTTPException(status_code=409, detail="kb_fast_answer_requires_ordinary_chat")
+        if req.answer_mode == "fast_answer" and not get_settings().kb_fast_answer_enabled:
+            raise HTTPException(status_code=404, detail="kb_fast_answer_disabled")
         try:
             user_message = append_message(
                 conn,
@@ -2980,6 +3012,11 @@ async def api_send_message(
     # pre-cutover history only; they never fall through to another controller.
     with get_conn() as conn:
         session = _require_session_owner(conn, session_id, user_id)
+    if session.get("session_type") == "knowledge_query":
+        raise HTTPException(
+            status_code=409,
+            detail="knowledge_query_agent_handoff_required",
+        )
     ingress_owner = _classify_chat_message_ingress(session)
     _validate_document_answer_mode(ingress_owner, req.document_answer_mode)
     if ingress_owner == "legacy_ordinary":
@@ -3008,6 +3045,7 @@ async def api_send_message(
                 for file_id in (req.referenced_file_ids or [])
                 if file_id not in set(req.file_ids or [])
             ],
+            "selected_collection_ids": list(req.selected_collection_ids),
             "requested_skill_id": str(req.requested_skill_id or "").strip(),
             "requested_skill_version_id": str(
                 req.requested_skill_version_id or ""
@@ -3179,10 +3217,18 @@ async def api_send_message(
                             user_role=_user_role,
                             source="default",
                         )
+                    kb_scope = {
+                        **({"doc_ids": list(referenced_doc_ids)} if referenced_doc_ids else {}),
+                        **(
+                            {"collection_ids": list(req.selected_collection_ids)}
+                            if req.selected_collection_ids
+                            else {}
+                        ),
+                    }
                     dispatch_context = {
                         "caller_role": _user_role,
                         "runtime_file_ids": list(runtime_upload_ids) + list(runtime_ref_ids),
-                        "kb_scope": ({"doc_ids": list(referenced_doc_ids)} if referenced_doc_ids else {}),
+                        "kb_scope": kb_scope,
                         **({"structured_skill_target": structured_target} if structured_target else {}),
                     }
                     turn = accept_turn(

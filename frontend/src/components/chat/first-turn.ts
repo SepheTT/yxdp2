@@ -1,4 +1,4 @@
-import { answerModeForQuestion, type KbAnswerMode } from "@/components/chat/kb-answer-routing";
+import type { KbAnswerMode } from "@/components/chat/kb-answer-routing";
 import type { ChatSession, SendChatMessageBody } from "@/lib/api";
 import type { DocumentInteractionMode } from "@/lib/document-grounded-chat";
 
@@ -106,8 +106,8 @@ export function newTaskFirstTurnAnswerMode(args: {
   fastEnabled: boolean;
   requestedSkillId?: string;
 }): KbAnswerMode {
-  if (args.requestedSkillId || !args.fastEnabled) return "deep_agent";
-  return answerModeForQuestion("fast_answer", args.question);
+  void args;
+  return "deep_agent";
 }
 
 export function parsePendingFirstTurn(value: string | null): PendingFirstTurn | null {
@@ -220,6 +220,10 @@ export function pendingFirstTurnRequestBody(pending: PendingFirstTurn): SendChat
 
   if (fileIds.length > 0) body.file_ids = fileIds;
   if (referencedFileIds.length > 0) body.referenced_file_ids = referencedFileIds;
+  const selectedCollectionIds = stableUniqueScopeIds(pending.selectedCollectionIds ?? []);
+  if (selectedCollectionIds.length > 0) {
+    body.selected_collection_ids = selectedCollectionIds;
+  }
   if (pending.requestedSkillId) body.requested_skill_id = pending.requestedSkillId;
   if (pending.requestedSkillId && pending.requestedSkillVersionId) {
     body.requested_skill_version_id = pending.requestedSkillVersionId;
@@ -330,7 +334,11 @@ export async function beginFirstTurnHandoff(args: {
   pending: PendingFirstTurn;
   title: string;
   modelName?: string;
-  createSession: (options: { title: string; model_name?: string }) => Promise<ChatSession>;
+  createSession: (options: {
+    title: string;
+    model_name?: string;
+    session_type: "chat";
+  }) => Promise<ChatSession>;
 }): Promise<FirstTurnHandoff | null> {
   if (args.lock.current || args.existingHandoff) {
     return args.existingHandoff;
@@ -341,6 +349,7 @@ export async function beginFirstTurnHandoff(args: {
     const session = await args.createSession({
       title: args.title,
       model_name: args.modelName || undefined,
+      session_type: "chat",
     });
     return {
       sessionId: session.session_id,

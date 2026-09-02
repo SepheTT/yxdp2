@@ -26,6 +26,7 @@ class CreateSessionRequest(BaseModel):
     title: str = ""
     model_name: Optional[str] = None
     default_skill_id: Optional[str] = None
+    session_type: Literal["chat", "knowledge_query"] = "chat"
 
 
 class UpdateSessionRequest(BaseModel):
@@ -46,6 +47,7 @@ class SendMessageRequest(BaseModel):
     requested_skill_version_id: Optional[str] = None
     file_ids: Optional[List[str]] = None
     referenced_file_ids: Optional[List[str]] = None
+    selected_collection_ids: List[str] = Field(default_factory=list, max_length=100)
     pinned_inputs: Optional[Dict[str, str]] = None
 
 
@@ -116,6 +118,8 @@ class ChatSessionResponse(BaseModel):
     last_message_at: Optional[str] = None
     created_at: str
     updated_at: str
+    # Response stays open for historical/internal session kinds. New public
+    # sessions are constrained by CreateSessionRequest instead.
     session_type: Optional[str] = None
     pinned_skill_id: Optional[str] = None
     pinned_inputs_json: Optional[str] = None

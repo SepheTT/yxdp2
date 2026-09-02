@@ -103,6 +103,7 @@ jobs:
           "bcrypt>=4.0.0"
           "cryptography>=42.0,<46"
           "PyYAML>=6.0"
+          "jieba>=0.42.1"
       - name: Verify backend capability library and authorization contracts
         run: >-
           PYTHONPATH=backend python -m unittest

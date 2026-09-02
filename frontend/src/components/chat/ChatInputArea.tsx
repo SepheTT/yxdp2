@@ -96,6 +96,7 @@ type ChatInputAreaProps = {
   documentInputPlaceholder?: string;
   allowDocumentPicker?: boolean;
   onOpenDocumentPicker?: () => void;
+  allowTemporaryAttachments?: boolean;
   inputPlaceholder?: string;
   groundedExtractionSkill?: SkillItem | null;
 };
@@ -129,6 +130,7 @@ const ChatInputArea = React.memo(function ChatInputArea({
   documentInputPlaceholder = "询问这份文档中的内容...",
   allowDocumentPicker = false,
   onOpenDocumentPicker,
+  allowTemporaryAttachments = true,
   inputPlaceholder = "输入消息",
   groundedExtractionSkill = null,
 }: ChatInputAreaProps) {
@@ -333,14 +335,16 @@ const ChatInputArea = React.memo(function ChatInputArea({
                     </Button>
                   </PopoverTrigger>
                   <PopoverContent align="start" side="top" className="w-56 p-1.5">
-                    <button
-                      type="button"
-                      className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm hover:bg-surface-subtle"
-                      onClick={openAttachmentPicker}
-                    >
-                      <Paperclip className="size-4 text-muted-foreground" aria-hidden="true" />
-                      上传附件
-                    </button>
+                    {allowTemporaryAttachments ? (
+                      <button
+                        type="button"
+                        className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm hover:bg-surface-subtle"
+                        onClick={openAttachmentPicker}
+                      >
+                        <Paperclip className="size-4 text-muted-foreground" aria-hidden="true" />
+                        上传附件
+                      </button>
+                    ) : null}
                     <button
                       type="button"
                       className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm hover:bg-surface-subtle"
