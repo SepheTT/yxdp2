@@ -2019,7 +2019,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
           { selectedDocumentIds, selectedCollectionIds },
           availableDocumentIds,
         );
-        if (!resolvedEvaluation.eligible) {
+        if (resolvedEvaluation.requiresSelection) {
           throw new Error("deep_analysis_document_scope_unavailable");
         }
       }

@@ -56,6 +56,7 @@ export type DeepHandoffScopeEvaluation = {
   unavailableIds: string[];
   selectedDocumentIds: string[];
   overLimitCount: number;
+  collectionScopeUnsupported: boolean;
 };
 
 export type BoundKbFastAnswer = KbFastAnswerMeta & {
@@ -199,13 +200,15 @@ export function evaluateDeepHandoffScope(
   const available = new Set(stableScopeIds(availableDocumentIds));
   const unavailableIds = selectedDocumentIds.filter((documentId) => !available.has(documentId));
   const overLimitCount = Math.max(0, selectedDocumentIds.length - DEEP_HANDOFF_MAX_DOCUMENTS);
+  const collectionScopeUnsupported = stableScopeIds(scope.selectedCollectionIds).length > 0;
   const requiresSelection = overLimitCount > 0 || unavailableIds.length > 0;
   return {
-    eligible: !requiresSelection,
+    eligible: !requiresSelection && !collectionScopeUnsupported,
     requiresSelection,
     unavailableIds,
     selectedDocumentIds,
     overLimitCount,
+    collectionScopeUnsupported,
   };
 }
 
