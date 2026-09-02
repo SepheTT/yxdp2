@@ -14,12 +14,125 @@ from app.retrieval.query_priority_terms import (
     select_lexical_entity_facets,
     select_lexical_query_facets,
     select_lexical_query_terms,
+    select_lexical_residual_relation_facets,
 )
 from app.retrieval.pg_fts import lexical_terms
 from app.services.document_ingest_contract import analyze_search_text
 
 
 class QueryPriorityTermsTests(TestCase):
+    def test_unknown_relation_facets_are_literal_bounded_and_stable(self) -> None:
+        cases = {
+            "奥美拉唑的适应症": ["适应", "应症"],
+            "奥美拉唑的适应证": ["适应", "应证"],
+            "奥美拉唑用于什么": ["用于"],
+            "奥美拉唑有哪些禁忌": ["禁忌"],
+            "奥美拉唑需要监测什么": ["需要", "要监", "监测"],
+        }
+
+        for query, expected in cases.items():
+            with self.subTest(query=query):
+                facets = select_lexical_residual_relation_facets(query)
+                self.assertEqual(facets, expected)
+                self.assertEqual(
+                    facets,
+                    select_lexical_residual_relation_facets(query),
+                )
+                self.assertLessEqual(len(facets), 8)
+                self.assertNotIn("奥美拉唑", facets)
+
+        self.assertEqual(
+            select_lexical_residual_relation_facets("奥美拉唑 30mg 的疗程"),
+            [],
+        )
+
+    def test_residual_relation_facets_exclude_all_classified_signals(self) -> None:
+        expected = {
+            "PPI疗程": {
+                "entity": ["ppi"],
+                "dimension": ["疗程"],
+                "residual": [],
+            },
+            "PPI相互作用": {
+                "entity": ["ppi"],
+                "dimension": ["相互", "作用"],
+                "residual": [],
+            },
+            "奥美拉唑的适应症": {
+                "entity": ["奥美拉唑"],
+                "dimension": [],
+                "residual": ["适应", "应症"],
+            },
+            "奥美拉唑的规格": {
+                "entity": ["奥美拉唑"],
+                "dimension": ["规格"],
+                "residual": [],
+            },
+        }
+
+        for query, values in expected.items():
+            with self.subTest(query=query):
+                entity = select_lexical_entity_facets(query)
+                anchor = select_lexical_anchor_facets(query)
+                dimension = select_lexical_dimension_facets(query)
+                residual = select_lexical_residual_relation_facets(query)
+                self.assertEqual(entity, values["entity"])
+                self.assertEqual(dimension, values["dimension"])
+                self.assertEqual(residual, values["residual"])
+                self.assertFalse(set(entity) & set(residual))
+                self.assertFalse(set(anchor) & set(residual))
+                self.assertFalse(set(dimension) & set(residual))
+
+        self.assertLessEqual(
+            len(select_lexical_residual_relation_facets("甲乙丙丁戊己庚辛壬癸")),
+            8,
+        )
+
+    def test_longest_drug_span_keeps_shorter_entity_out_of_longer_query(self) -> None:
+        self.assertEqual(
+            select_lexical_entity_facets("艾司奥美拉唑的适应症"),
+            ["艾司奥美拉唑"],
+        )
+        self.assertEqual(
+            select_lexical_entity_facets("奥美拉唑与艾司奥美拉唑的差异"),
+            ["奥美拉唑", "艾司奥美拉唑"],
+        )
+
+    def test_exact_entity_and_relation_rank_before_substring_only(self) -> None:
+        ranked = prioritize_candidates(
+            "奥美拉唑的适应症",
+            [
+                {
+                    "chunk_id": "substring-relation",
+                    "text": "艾司奥美拉唑适应症包括胃食管反流病。",
+                    "retrieval_score": 1.0,
+                },
+                {
+                    "chunk_id": "exact-only",
+                    "text": "奥美拉唑规格为20mg。",
+                    "retrieval_score": 0.9,
+                },
+                {
+                    "chunk_id": "exact-relation",
+                    "text": "奥美拉唑适应症包括胃溃疡。",
+                    "retrieval_score": 0.1,
+                },
+                {
+                    "chunk_id": "score-only",
+                    "text": "适应症背景资料。",
+                    "retrieval_score": 2.0,
+                },
+            ],
+            4,
+        )
+
+        self.assertEqual(
+            [item["chunk_id"] for item in ranked],
+            ["exact-relation", "exact-only", "substring-relation", "score-only"],
+        )
+        self.assertFalse(ranked[2]["_query_entity_match"])
+        self.assertTrue(ranked[2]["_query_entity_substring_match"])
+
     def test_query_facets_preserve_frozen_entities_and_answer_dimensions(self) -> None:
         cases = {
             "根据知识库，可疑咽喉反流性疾病患者的 RSI 和 RFS 初步诊断阈值分别是多少？": (
