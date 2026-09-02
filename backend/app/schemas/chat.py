@@ -47,6 +47,7 @@ class SendMessageRequest(BaseModel):
     requested_skill_version_id: Optional[str] = None
     file_ids: Optional[List[str]] = None
     referenced_file_ids: Optional[List[str]] = None
+    selected_collection_ids: List[str] = Field(default_factory=list, max_length=100)
     pinned_inputs: Optional[Dict[str, str]] = None
 
 

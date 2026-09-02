@@ -220,6 +220,10 @@ export function pendingFirstTurnRequestBody(pending: PendingFirstTurn): SendChat
 
   if (fileIds.length > 0) body.file_ids = fileIds;
   if (referencedFileIds.length > 0) body.referenced_file_ids = referencedFileIds;
+  const selectedCollectionIds = stableUniqueScopeIds(pending.selectedCollectionIds ?? []);
+  if (selectedCollectionIds.length > 0) {
+    body.selected_collection_ids = selectedCollectionIds;
+  }
   if (pending.requestedSkillId) body.requested_skill_id = pending.requestedSkillId;
   if (pending.requestedSkillId && pending.requestedSkillVersionId) {
     body.requested_skill_version_id = pending.requestedSkillVersionId;

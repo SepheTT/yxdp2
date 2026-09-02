@@ -3045,6 +3045,7 @@ async def api_send_message(
                 for file_id in (req.referenced_file_ids or [])
                 if file_id not in set(req.file_ids or [])
             ],
+            "selected_collection_ids": list(req.selected_collection_ids),
             "requested_skill_id": str(req.requested_skill_id or "").strip(),
             "requested_skill_version_id": str(
                 req.requested_skill_version_id or ""
@@ -3216,10 +3217,18 @@ async def api_send_message(
                             user_role=_user_role,
                             source="default",
                         )
+                    kb_scope = {
+                        **({"doc_ids": list(referenced_doc_ids)} if referenced_doc_ids else {}),
+                        **(
+                            {"collection_ids": list(req.selected_collection_ids)}
+                            if req.selected_collection_ids
+                            else {}
+                        ),
+                    }
                     dispatch_context = {
                         "caller_role": _user_role,
                         "runtime_file_ids": list(runtime_upload_ids) + list(runtime_ref_ids),
-                        "kb_scope": ({"doc_ids": list(referenced_doc_ids)} if referenced_doc_ids else {}),
+                        "kb_scope": kb_scope,
                         **({"structured_skill_target": structured_target} if structured_target else {}),
                     }
                     turn = accept_turn(

@@ -183,7 +183,6 @@ for (const count of [0, 1, 5]) {
     unavailableIds: [],
     selectedDocumentIds,
     overLimitCount: 0,
-    collectionScopeUnsupported: false,
   });
 }
 const sixDocumentIds = Array.from({ length: 6 }, (_, index) => `doc-${index + 1}`);
@@ -196,7 +195,6 @@ assert.deepEqual(evaluateDeepHandoffScope({
   unavailableIds: [],
   selectedDocumentIds: sixDocumentIds,
   overLimitCount: 1,
-  collectionScopeUnsupported: false,
 }, "a six-document Deep scope must remain intact and require explicit user selection");
 assert.deepEqual(evaluateDeepHandoffScope({
   selectedDocumentIds: ["doc-a", "doc-b"],
@@ -207,12 +205,17 @@ assert.deepEqual(evaluateDeepHandoffScope({
   unavailableIds: ["doc-b"],
   selectedDocumentIds: ["doc-a", "doc-b"],
   overLimitCount: 0,
-  collectionScopeUnsupported: false,
 });
-assert.equal(evaluateDeepHandoffScope({
+assert.deepEqual(evaluateDeepHandoffScope({
   selectedDocumentIds: [],
   selectedCollectionIds: ["collection-a"],
-}).collectionScopeUnsupported, true);
+}), {
+  eligible: true,
+  requiresSelection: false,
+  unavailableIds: [],
+  selectedDocumentIds: [],
+  overLimitCount: 0,
+}, "a collection-only Fast scope is handed to the new Agent turn unchanged");
 
 assert.deepEqual(evaluateFastReferencedFileEligibility([]), {
   eligible: true,

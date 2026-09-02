@@ -489,6 +489,7 @@ class AgentRuntimePhase6ChatAdapterTests(unittest.TestCase):
                 SendMessageRequest(
                     content="retry",
                     file_ids=["deleted-file"],
+                    selected_collection_ids=["collection-1"],
                     client_message_id="stable-client",
                 ),
                 MagicMock(),
@@ -498,6 +499,10 @@ class AgentRuntimePhase6ChatAdapterTests(unittest.TestCase):
 
         self.assertEqual(chunks, ["d:{}\n"])
         replay_turn.assert_called_once()
+        self.assertEqual(
+            replay_turn.call_args.kwargs["request_identity"]["selected_collection_ids"],
+            ["collection-1"],
+        )
         load.assert_not_called()
         provision.assert_not_called()
 

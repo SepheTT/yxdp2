@@ -1888,10 +1888,6 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
       selectedDocumentIds: stableUniqueScopeIds(answerScope.selectedDocumentIds),
       selectedCollectionIds: stableUniqueScopeIds(answerScope.selectedCollectionIds),
     };
-    if (kind === "deep_analysis" && cleanScope.selectedCollectionIds.length > 0) {
-      toast.error("当前版本暂不支持将集合范围交接给 AI 助手任务，未创建任务。");
-      return;
-    }
     const resolved = await resolveDocumentScopeFiles(cleanScope.selectedDocumentIds);
     const availableDocumentIds = resolved.files.flatMap((file) => {
       const documentId = String(file.doc_id || "").trim();
@@ -1935,10 +1931,6 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
       deepAnalysisSubmissionLockRef.current.current = false;
       deepAnalysisHandoffRef.current = null;
       const evaluation = evaluateDeepHandoffScope(answerScope);
-      if (evaluation.collectionScopeUnsupported) {
-        toast.error("当前版本暂不支持将集合范围交接给 AI 助手任务，未创建任务。");
-        return;
-      }
       if (evaluation.requiresSelection) {
         void openBoundScopeSelection("deep_analysis", cleanQuestion, answerScope);
         return;
@@ -2012,9 +2004,6 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
         selectedDocumentIds,
         selectedCollectionIds,
       });
-      if (initialEvaluation.collectionScopeUnsupported) {
-        throw new Error("deep_analysis_collection_scope_unsupported");
-      }
       if (initialEvaluation.requiresSelection) {
         throw new Error("deep_analysis_scope_selection_required");
       }
@@ -2069,8 +2058,6 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
       const code = error instanceof Error ? error.message : "";
       if (code === "deep_analysis_document_scope_unavailable") {
         toast.error("部分原始文档当前不可用，请重新选择分析范围。");
-      } else if (code === "deep_analysis_collection_scope_unsupported") {
-        toast.error("当前版本暂不支持将集合范围交接给 AI 助手任务，未创建任务。");
       } else if (code === "deep_analysis_scope_selection_required") {
         toast.error(`AI 助手任务当前最多使用${DEEP_HANDOFF_MAX_DOCUMENTS}份文档，请先重新选择范围。`);
       } else {
@@ -2477,10 +2464,11 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
           <div className="flex flex-col gap-2 text-center sm:text-start">
             <DialogTitle className="text-lg">基于这些来源创建任务？</DialogTitle>
             <DialogDescription id="kb-deep-analysis-confirmation-description">
-              将在新的 AI 助手会话中复用原问题和当前所选文档范围。AI 助手会重新检索知识库，不会把当前快速回答、旧引用或旧 Receipt 当作证据。
+              将在新的 AI 助手会话中复用原问题和当前所选文档、集合范围。AI 助手会重新检索知识库，不会把当前快速回答、旧引用或旧 Receipt 当作证据。
               {pendingDeepAnalysis?.selectedDocumentIds.length
-                ? ` 已限定${pendingDeepAnalysis.selectedDocumentIds.length}份文档。`
-                : " 当前未限定具体文档。"}
+                || pendingDeepAnalysis?.selectedCollectionIds.length
+                ? ` 已限定${pendingDeepAnalysis?.selectedDocumentIds.length ?? 0}份文档、${pendingDeepAnalysis?.selectedCollectionIds.length ?? 0}个集合。`
+                : " 当前未限定具体文档或集合。"}
             </DialogDescription>
           </div>
           <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">

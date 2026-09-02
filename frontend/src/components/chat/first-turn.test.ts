@@ -59,6 +59,7 @@ const deepPending: PendingFirstTurn = {
   answerMode: "deep_agent",
   files: [],
   referencedFiles: [{ fileId: "file-1", displayName: "指南.pdf", documentId: "doc-1" }],
+  selectedCollectionIds: [COLLECTION_A, COLLECTION_A],
 };
 assert.deepEqual(parsePendingFirstTurn(JSON.stringify(deepPending)), deepPending);
 assert.deepEqual(
@@ -69,6 +70,7 @@ assert.deepEqual(pendingFirstTurnRequestBody(deepPending), {
   content: "原问题",
   client_message_id: "deep-submission-1",
   referenced_file_ids: ["file-1"],
+  selected_collection_ids: [COLLECTION_A],
 });
 assert.equal(JSON.stringify(pendingFirstTurnRequestBody(deepPending)).includes("receipt"), false);
 assert.equal(JSON.stringify(pendingFirstTurnRequestBody(deepPending)).includes("grounding"), false);

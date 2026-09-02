@@ -64,7 +64,7 @@ assert.match(chatView, /selected_document_ids: activeKbScope\.selectedDocumentId
 assert.match(chatView, /selected_collection_ids: activeKbScope\.selectedCollectionIds/);
 
 // Fast -> Agent is an explicit new-session handoff. Only question and resolved
-// document scope enter the new request; answer/receipt/grounding objects do not.
+// document/collection scope enter the new request; answer/receipt/grounding objects do not.
 assert.match(chatView, /基于这些来源创建任务/);
 assert.match(chatView, /beginFirstTurnHandoff\(\{/);
 assert.match(chatView, /createSession: createChatSession/);
@@ -72,6 +72,9 @@ assert.match(chatView, /answerMode: "deep_agent"/);
 assert.match(chatView, /persistFirstTurnAndNavigate\(\{/);
 assert.match(chatView, /重新检索知识库/);
 assert.match(chatView, /不会把当前快速回答、旧引用或旧 Receipt 当作证据/);
+assert.match(chatView, /selectedCollectionIds\.length/);
+assert.match(firstTurn, /body\.selected_collection_ids = selectedCollectionIds/);
+assert.doesNotMatch(chatView, /deep_analysis_collection_scope_unsupported/);
 const handoffBody = firstTurn.slice(
   firstTurn.indexOf("export function pendingFirstTurnRequestBody"),
   firstTurn.indexOf("export function pendingFastAnswerRequestBody"),

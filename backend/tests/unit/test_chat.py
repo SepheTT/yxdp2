@@ -537,8 +537,9 @@ class TestChatSchemas(unittest.TestCase):
     def test_send_message_request_requires_content(self):
         from app.schemas.chat import SendMessageRequest
 
-        req = SendMessageRequest(content="Hello")
+        req = SendMessageRequest(content="Hello", selected_collection_ids=["collection-1"])
         self.assertEqual(req.content, "Hello")
+        self.assertEqual(req.selected_collection_ids, ["collection-1"])
 
     def test_send_message_request_rejects_empty(self):
         from app.schemas.chat import SendMessageRequest

@@ -7999,6 +7999,7 @@ export type SendChatMessageBody = {
   requested_skill_version_id?: string;
   file_ids?: string[];
   referenced_file_ids?: string[];
+  selected_collection_ids?: string[];
   pinned_inputs?: Record<string, string>;
 };
 
