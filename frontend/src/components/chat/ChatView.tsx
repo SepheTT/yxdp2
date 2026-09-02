@@ -1942,7 +1942,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
             return documentId ? [documentId] : [];
           });
           const resolvedEvaluation = evaluateDeepHandoffScope(answerScope, resolvedDocumentIds);
-          if (!resolvedEvaluation.eligible) {
+          if (resolvedEvaluation.requiresSelection) {
             void openBoundScopeSelection("deep_analysis", cleanQuestion, answerScope);
             return;
           }

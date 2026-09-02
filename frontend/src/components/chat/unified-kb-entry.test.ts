@@ -75,6 +75,12 @@ assert.match(chatView, /不会把当前快速回答、旧引用或旧 Receipt �
 assert.match(chatView, /selectedCollectionIds\.length/);
 assert.match(firstTurn, /body\.selected_collection_ids = selectedCollectionIds/);
 assert.doesNotMatch(chatView, /deep_analysis_collection_scope_unsupported/);
+const handoffAction = chatView.slice(
+  chatView.indexOf("const handleKbAnswerAction"),
+  chatView.indexOf("const confirmDeepAnalysis"),
+);
+assert.doesNotMatch(handoffAction, /resolvedEvaluation\.eligible/);
+assert.match(handoffAction, /resolvedEvaluation\.requiresSelection/);
 const handoffBody = firstTurn.slice(
   firstTurn.indexOf("export function pendingFirstTurnRequestBody"),
   firstTurn.indexOf("export function pendingFastAnswerRequestBody"),
