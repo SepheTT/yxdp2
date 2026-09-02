@@ -178,6 +178,23 @@ async function main() {
   assert.equal(startingDesktop.queryByTestId("pi-activity-action"), null);
   assert.equal(startingDesktop.queryByText("理解问题"), null);
   cleanup();
+
+  const fastPending = render(
+    <PiChatExecutionRail
+      activity={undefined}
+      grounding={null}
+      pendingKind="kb_fast_answer"
+      pendingProgress={{ stage: "retrieving", message: "正在检索并核验资料" }}
+      onSelectRef={() => {}}
+    />,
+  );
+  const fastPendingDesktop = within(fastPending.getByTestId("pi-execution-rail"));
+  assert.ok(fastPendingDesktop.getByText("本次检索"));
+  assert.ok(fastPendingDesktop.getByText("正在检索并核验资料"));
+  assert.equal(fastPendingDesktop.getByTestId("pi-kb-fast-progress").getAttribute("data-stage"), "retrieving");
+  assert.equal(fastPendingDesktop.queryByTestId("pi-activity-action"), null);
+  assert.equal(fastPendingDesktop.queryByText(/个实际动作/), null);
+  cleanup();
 }
 
 main().catch((error) => {

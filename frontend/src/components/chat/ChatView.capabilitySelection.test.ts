@@ -16,14 +16,20 @@ import {
 import {
   KB_FAST_BETA_SCOPE_NOTICE,
   KB_FAST_BETA_SOURCE_ENTRY_LABEL,
+  effectiveChatRequestTransport,
+  executeChatStop,
+  finishChatRequestLifecycle,
   initialKbAnswerMode,
+  isOneShotEvidenceRequest,
   isKbFastAnswerEnabled,
   kbFastBetaSourceEntryMode,
   kbAnswerModeUsesDirectEndpoint,
   latestKbAnswerProgress,
   documentAnswerModeForCurrentRequest,
   fastAnswerRecentContext,
+  freshKbAnswerProgress,
   requestedSkillIdForCurrentRequest,
+  shouldCancelAgentRunForTransport,
 } from "./ChatView";
 import type { RunProgressState } from "@/lib/run-progress";
 
@@ -137,7 +143,10 @@ async function flushPromises() {
 }
 
 async function main() {
-  assert.equal(isKbFastAnswerEnabled(undefined), false);
+  assert.equal(
+    isKbFastAnswerEnabled(),
+    process.env.NEXT_PUBLIC_KB_FAST_ANSWER_ENABLED?.trim().toLowerCase() === "true",
+  );
   assert.equal(isKbFastAnswerEnabled("false"), false);
   assert.equal(isKbFastAnswerEnabled("yes"), false);
   assert.equal(isKbFastAnswerEnabled(" TRUE "), true);
@@ -147,13 +156,98 @@ async function main() {
     KB_FAST_BETA_SCOPE_NOTICE,
     "适合正文类知识查询；复杂表格、完整目录、孤立脚注和多阶段研究可能只能提供部分结果。",
   );
-  assert.equal(KB_FAST_BETA_SOURCE_ENTRY_LABEL, "查看相关原文");
+  assert.equal(KB_FAST_BETA_SOURCE_ENTRY_LABEL, "按原文重新查询");
   assert.equal(kbFastBetaSourceEntryMode(), "evidence_first");
   assert.equal(kbAnswerModeUsesDirectEndpoint(kbFastBetaSourceEntryMode(), true), true);
   assert.equal(kbAnswerModeUsesDirectEndpoint("fast_answer", false), false);
   assert.equal(kbAnswerModeUsesDirectEndpoint("fast_answer", true), true);
   assert.equal(kbAnswerModeUsesDirectEndpoint("evidence_first", false), true);
   assert.equal(kbAnswerModeUsesDirectEndpoint("deep_agent", true), false);
+  assert.equal(effectiveChatRequestTransport("messages", "fast_answer"), "messages");
+  assert.equal(effectiveChatRequestTransport("fast_answer", "messages"), "fast_answer");
+  assert.equal(effectiveChatRequestTransport(null, "fast_answer"), "fast_answer");
+  assert.equal(shouldCancelAgentRunForTransport("messages"), true);
+  assert.equal(shouldCancelAgentRunForTransport("fast_answer"), false);
+  assert.equal(isOneShotEvidenceRequest("fast_answer", "evidence_first"), true);
+  assert.equal(isOneShotEvidenceRequest("fast_answer", "fast_answer"), false);
+  assert.equal(isOneShotEvidenceRequest("messages", "evidence_first"), false);
+
+  for (const terminal of ["success", "error", "stop"] as const) {
+    const evidenceFirstRef = { current: true };
+    const activeTransportRef: { current: "fast_answer" | "messages" | null } = {
+      current: "fast_answer",
+    };
+    let answerMode = "evidence_first";
+    let activeTransport: "fast_answer" | "messages" | null = "fast_answer";
+    let progress: { stage: string; message: string } | null = {
+      stage: "validating",
+      message: "正在核验引用和来源",
+    };
+    finishChatRequestLifecycle({
+      terminal,
+      evidenceFirstRequestActiveRef: evidenceFirstRef,
+      activeRequestTransportRef: activeTransportRef,
+      setActiveRequestTransport: (next) => { activeTransport = next; },
+      setKbAnswerMode: (next) => { answerMode = next; },
+      setKbAnswerProgress: (next) => { progress = next; },
+    });
+    assert.equal(answerMode, "fast_answer", `${terminal} must consume one-shot evidence mode`);
+    assert.equal(evidenceFirstRef.current, false);
+    assert.equal(activeTransportRef.current, null);
+    assert.equal(activeTransport, null);
+    assert.equal(progress, null);
+  }
+
+  const directStopEffects: string[] = [];
+  await executeChatStop({
+    transport: "fast_answer",
+    currentRunId: "unrelated-agent-run",
+    updatePendingCancel: () => { directStopEffects.push("pending-cancel"); },
+    cancelAgentRun: async () => { directStopEffects.push("cancel-agent"); },
+    clearPendingCancelIfMatches: () => { directStopEffects.push("clear-pending"); },
+    stopLocalStream: () => { directStopEffects.push("stop-stream"); },
+    finishRequest: (terminal) => { directStopEffects.push(`finish-${terminal}`); },
+    clearAttachments: () => { directStopEffects.push("clear-attachments"); },
+  });
+  assert.deepEqual(directStopEffects, ["stop-stream", "finish-stop", "clear-attachments"]);
+
+  const frozenMessagesStopEffects: string[] = [];
+  await executeChatStop({
+    transport: effectiveChatRequestTransport("messages", "fast_answer"),
+    currentRunId: "messages-run",
+    updatePendingCancel: (intent) => { frozenMessagesStopEffects.push(`pending-${intent.kind}`); },
+    cancelAgentRun: async (runId) => { frozenMessagesStopEffects.push(`cancel-${runId}`); },
+    clearPendingCancelIfMatches: (runId) => { frozenMessagesStopEffects.push(`clear-${runId}`); },
+    stopLocalStream: () => { frozenMessagesStopEffects.push("stop-stream"); },
+    finishRequest: (terminal) => { frozenMessagesStopEffects.push(`finish-${terminal}`); },
+    clearAttachments: () => { frozenMessagesStopEffects.push("clear-attachments"); },
+  });
+  assert.deepEqual(frozenMessagesStopEffects, [
+    "pending-specific",
+    "cancel-messages-run",
+    "clear-messages-run",
+    "stop-stream",
+    "finish-stop",
+    "clear-attachments",
+  ]);
+
+  const earlyMessagesStopEffects: string[] = [];
+  await executeChatStop({
+    transport: "messages",
+    currentRunId: null,
+    updatePendingCancel: (intent) => { earlyMessagesStopEffects.push(`pending-${intent.kind}`); },
+    cancelAgentRun: async () => { earlyMessagesStopEffects.push("cancel-agent"); },
+    clearPendingCancelIfMatches: () => { earlyMessagesStopEffects.push("clear-pending"); },
+    stopLocalStream: () => { earlyMessagesStopEffects.push("stop-stream"); },
+    finishRequest: (terminal) => { earlyMessagesStopEffects.push(`finish-${terminal}`); },
+    clearAttachments: () => { earlyMessagesStopEffects.push("clear-attachments"); },
+  });
+  assert.deepEqual(earlyMessagesStopEffects, [
+    "pending-any-running",
+    "stop-stream",
+    "finish-stop",
+    "clear-attachments",
+  ]);
   assert.deepEqual(latestKbAnswerProgress([
     [{ type: "kb_answer_progress", stage: "retrieving", message: "正在检索并核验资料" }],
     [{ type: "kb_answer_progress", stage: "validating", message: "正在核验引用和来源" }],
@@ -162,6 +256,19 @@ async function main() {
     message: "正在核验引用和来源",
   });
   assert.equal(latestKbAnswerProgress([{ type: "kb_answer_progress", stage: "unknown", message: "x" }]), null);
+  assert.deepEqual(freshKbAnswerProgress([
+    { type: "kb_answer_progress", stage: "retrieving", message: "旧阶段" },
+    { type: "kb_answer_progress", stage: "generating", message: "新阶段" },
+  ], 1), {
+    cursor: 2,
+    progress: { stage: "generating", message: "新阶段" },
+  });
+  assert.deepEqual(freshKbAnswerProgress([
+    { type: "kb_answer_progress", stage: "retrieving", message: "新请求阶段" },
+  ], 2), {
+    cursor: 1,
+    progress: { stage: "retrieving", message: "新请求阶段" },
+  });
 
   const recent = fastAnswerRecentContext([
     { id: "u0", role: "user", content: "older" },

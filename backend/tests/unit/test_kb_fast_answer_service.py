@@ -988,6 +988,8 @@ class FastAnswerStreamingTests(unittest.IsolatedAsyncioTestCase):
         stream.assert_called_once()
         self.assertEqual(persisted["status"], "model_error")
         self.assertEqual(persisted["final_text"], service.FAST_ANSWER_SAFE_FALLBACK_TEXT)
+        self.assertIn("按原文重新查询", persisted["final_text"])
+        self.assertNotIn("查看相关原文", persisted["final_text"])
         self.assertNotIn("可核验原文 1", persisted["final_text"])
         self.assertEqual(persisted["grounding"]["status"], "not_used")
         self.assertEqual(persisted["grounding"]["sources"], [])

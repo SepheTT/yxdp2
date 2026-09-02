@@ -122,12 +122,17 @@ async function run() {
     } as unknown as Grounding} onOpenSource={() => {}} />);
 
     const detail = openChip(view);
+    assert.match(detail.className, /max-h-\[min\(36rem,var\(--radix-popover-content-available-height\)\)\]/);
+    assert.match(detail.className, /overflow-y-auto/);
+    assert.match(detail.className, /overscroll-contain/);
     assert.match(detail.textContent || "", /抗菌药物临床应用指导原则/);
     assert.match(detail.textContent || "", /第 12 页 · 第 13 页 · 第 14 页/);
     assert.equal(detail.querySelectorAll("blockquote").length, 2);
     assert.match(detail.textContent || "", /摘录一/);
     assert.match(detail.textContent || "", /摘录二/);
     assert.doesNotMatch(detail.textContent || "", /摘录三/);
+    assert.match(detail.querySelector("p")?.className || "", /break-words/);
+    assert.match(detail.querySelector("blockquote")?.className || "", /break-words/);
     assert.equal(view.getByTestId("answer-source-open").textContent, "查看原文");
   });
 
