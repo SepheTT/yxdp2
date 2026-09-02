@@ -19,7 +19,18 @@ assert.doesNotMatch(chatView, />\s*Deep Agent\s*</);
 assert.doesNotMatch(chatView, />\s*Evidence-First\s*</);
 assert.match(chatView, /高级功能/);
 assert.match(chatView, /深入分析/);
-assert.match(chatView, /查看相关原文/);
+assert.match(chatView, /按原文重新查询/);
+assert.match(chatView, /已准备按原文重新查询，确认问题后发送即可/);
+assert.doesNotMatch(chatView, /已切换为查看相关原文/);
+assert.match(chatView, /onFinish:[\s\S]*finishActiveRequest\([^)]*\)/);
+assert.match(chatView, /onError:[\s\S]*finishActiveRequest\("error"\)/);
+const stopHandler = chatView.slice(
+  chatView.indexOf("onStop={async"),
+  chatView.indexOf("status={status}", chatView.indexOf("onStop={async")),
+);
+assert.match(stopHandler, /activeRequestTransportRef\.current \?\? configuredRequestTransport/);
+assert.match(stopHandler, /executeChatStop\(\{/);
+assert.match(stopHandler, /finishRequest: finishActiveRequest/);
 assert.match(chatView, /data-kb-answer-action=\{action\}/);
 assert.match(chatView, /kbAnswerActionsForStatus\(status\)/);
 assert.match(chatView, /setPendingDeepAnalysis\(\{ question: cleanQuestion, \.\.\.answerScope \}\)/);

@@ -94,7 +94,7 @@ FAST_ANSWER_CONFLICT_TEXT = (
 FAST_ANSWER_EVIDENCE_PREFIX = "以下为本轮检索到的可核验原文节选："
 FAST_ANSWER_SAFE_FALLBACK_TEXT = (
     "本轮已检索到相关资料，但回答生成或引用核验未完成。\n"
-    "系统没有发布不完整答案。请重试，或点击“查看相关原文”核对资料。"
+    "系统没有发布不完整答案。请重试，或点击“按原文重新查询”核对资料。"
 )
 FAST_ANSWER_PROGRESS = {
     "retrieving": "正在检索并核验资料",

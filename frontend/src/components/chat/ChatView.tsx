@@ -297,6 +297,8 @@ export function PendingChatTurnStatus({
   lastMessage,
   pendingUserMessage,
   assistantHasDefaultAgentTool = false,
+  requestUsesDirectEndpoint = false,
+  kbFastProgress,
   runProgressByToolCall,
 }: {
   runtimeKind?: string | null;
@@ -304,17 +306,32 @@ export function PendingChatTurnStatus({
   lastMessage?: Pick<Message, "id" | "role"> | null;
   pendingUserMessage?: Pick<Message, "id" | "role"> | null;
   assistantHasDefaultAgentTool?: boolean;
+  requestUsesDirectEndpoint?: boolean;
+  kbFastProgress?: KbAnswerProgress | null;
   runProgressByToolCall: Record<string, RunProgressState>;
 }) {
   if (status !== "submitted" && status !== "streaming") {
     return null;
   }
   if (runtimeKind !== "pi_v1") {
-    if (lastMessage?.role !== "user") return null;
+    const activeUserMessage = lastMessage?.role === "user" ? lastMessage : pendingUserMessage;
+    if (requestUsesDirectEndpoint) {
+      if (!activeUserMessage || activeUserMessage.role !== "user") return null;
+    } else if (lastMessage?.role !== "user") {
+      return null;
+    }
+    const statusMessage = requestUsesDirectEndpoint && kbFastProgress
+      ? kbFastProgress.message
+      : status === "submitted" ? "正在思考..." : "正在生成回复...";
     return (
-      <div className="mt-6 inline-flex items-center gap-2 rounded-sm border border-border bg-surface px-4 py-2 text-sm text-muted-foreground shadow-sm">
+      <div
+        className="mt-6 inline-flex items-center gap-2 rounded-sm border border-border bg-surface px-4 py-2 text-sm text-muted-foreground shadow-sm"
+        data-testid={requestUsesDirectEndpoint ? "kb-answer-progress" : undefined}
+        data-stage={requestUsesDirectEndpoint ? kbFastProgress?.stage : undefined}
+        aria-live="polite"
+      >
         <span className="animate-pulse text-primary">●</span>
-        {status === "submitted" ? "正在思考..." : "正在生成回复..."}
+        {statusMessage}
       </div>
     );
   }
@@ -334,6 +351,8 @@ export function PendingChatTurnStatus({
       <div className="hidden xl:block" aria-hidden="true" />
       <PiChatExecutionRail
         activity={runProgressByToolCall[toolCallId]?.activity}
+        pendingKind={requestUsesDirectEndpoint ? "kb_fast_answer" : undefined}
+        pendingProgress={requestUsesDirectEndpoint ? kbFastProgress : undefined}
         onSelectRef={ignoreKnowledgeSourceSelection}
       />
     </div>
@@ -379,7 +398,93 @@ export function documentAnswerModeForCurrentRequest(requestBody: unknown): "mode
 export const KB_FAST_BETA_SCOPE_NOTICE =
   "适合正文类知识查询；复杂表格、完整目录、孤立脚注和多阶段研究可能只能提供部分结果。";
 
-export const KB_FAST_BETA_SOURCE_ENTRY_LABEL = "查看相关原文";
+export const KB_FAST_BETA_SOURCE_ENTRY_LABEL = "按原文重新查询";
+
+export type ChatRequestTransport = "fast_answer" | "messages";
+
+export function effectiveChatRequestTransport(
+  active: ChatRequestTransport | null,
+  configured: ChatRequestTransport,
+): ChatRequestTransport {
+  return active ?? configured;
+}
+
+export function shouldCancelAgentRunForTransport(transport: ChatRequestTransport): boolean {
+  return transport === "messages";
+}
+
+export function isOneShotEvidenceRequest(
+  transport: ChatRequestTransport,
+  answerMode?: KbAnswerMode | null,
+): boolean {
+  return transport === "fast_answer" && answerMode === "evidence_first";
+}
+
+export type ChatRequestTerminal = "success" | "error" | "stop";
+
+export function finishChatRequestLifecycle({
+  evidenceFirstRequestActiveRef,
+  activeRequestTransportRef,
+  setActiveRequestTransport,
+  setKbAnswerMode,
+  setKbAnswerProgress,
+}: {
+  terminal: ChatRequestTerminal;
+  evidenceFirstRequestActiveRef: { current: boolean };
+  activeRequestTransportRef: { current: ChatRequestTransport | null };
+  setActiveRequestTransport: (transport: ChatRequestTransport | null) => void;
+  setKbAnswerMode: (mode: KbAnswerMode) => void;
+  setKbAnswerProgress: (progress: KbAnswerProgress | null) => void;
+}): void {
+  if (evidenceFirstRequestActiveRef.current) {
+    setKbAnswerMode("fast_answer");
+  }
+  evidenceFirstRequestActiveRef.current = false;
+  activeRequestTransportRef.current = null;
+  setActiveRequestTransport(null);
+  setKbAnswerProgress(null);
+}
+
+type PendingCancelIntent =
+  | { kind: "any-running" }
+  | { kind: "specific"; runId: string };
+
+export async function executeChatStop({
+  transport,
+  currentRunId,
+  updatePendingCancel,
+  cancelAgentRun,
+  clearPendingCancelIfMatches,
+  stopLocalStream,
+  finishRequest,
+  clearAttachments,
+  warn,
+}: {
+  transport: ChatRequestTransport;
+  currentRunId: string | null;
+  updatePendingCancel: (intent: PendingCancelIntent) => void;
+  cancelAgentRun: (runId: string) => Promise<unknown>;
+  clearPendingCancelIfMatches: (runId: string) => void;
+  stopLocalStream: () => void;
+  finishRequest: (terminal: ChatRequestTerminal) => void;
+  clearAttachments: () => void;
+  warn?: (message: string, error: unknown) => void;
+}): Promise<void> {
+  if (shouldCancelAgentRunForTransport(transport) && currentRunId) {
+    updatePendingCancel({ kind: "specific", runId: currentRunId });
+    try {
+      await cancelAgentRun(currentRunId);
+      clearPendingCancelIfMatches(currentRunId);
+    } catch (error) {
+      warn?.("cancelChatRun failed (will retry)", error);
+    }
+  } else if (shouldCancelAgentRunForTransport(transport)) {
+    updatePendingCancel({ kind: "any-running" });
+  }
+  stopLocalStream();
+  finishRequest("stop");
+  clearAttachments();
+}
 
 export function kbFastBetaSourceEntryMode(): KbAnswerMode {
   return "evidence_first";
@@ -422,6 +527,18 @@ export function latestKbAnswerProgress(data: unknown): KbAnswerProgress | null {
     }
   }
   return null;
+}
+
+export function freshKbAnswerProgress(
+  data: unknown,
+  previousCursor: number,
+): { cursor: number; progress: KbAnswerProgress | null } {
+  if (!Array.isArray(data)) return { cursor: 0, progress: null };
+  const cursor = previousCursor > data.length ? 0 : Math.max(0, previousCursor);
+  return {
+    cursor: data.length,
+    progress: latestKbAnswerProgress(data.slice(cursor)),
+  };
 }
 
 export function fastAnswerRecentContext(
@@ -524,6 +641,33 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
     initialSubmission?.answerMode ?? initialKbAnswerMode(kbFastAnswerEnabled),
   );
   const [kbFastProgress, setKbAnswerProgress] = useState<KbAnswerProgress | null>(null);
+  const [activeRequestTransport, setActiveRequestTransport] = useState<ChatRequestTransport | null>(null);
+  const activeRequestTransportRef = useRef<ChatRequestTransport | null>(null);
+  const evidenceFirstRequestActiveRef = useRef(false);
+  const chatDataLengthRef = useRef(0);
+  const kbFastProgressDataCursorRef = useRef(0);
+  const beginActiveRequest = useCallback((
+    transport: ChatRequestTransport,
+    answerMode?: KbAnswerMode | null,
+  ) => {
+    activeRequestTransportRef.current = transport;
+    setActiveRequestTransport(transport);
+    evidenceFirstRequestActiveRef.current = isOneShotEvidenceRequest(transport, answerMode);
+    if (transport === "fast_answer") {
+      kbFastProgressDataCursorRef.current = chatDataLengthRef.current;
+      setKbAnswerProgress(null);
+    }
+  }, []);
+  const finishActiveRequest = useCallback((terminal: ChatRequestTerminal) => {
+    finishChatRequestLifecycle({
+      terminal,
+      evidenceFirstRequestActiveRef,
+      activeRequestTransportRef,
+      setActiveRequestTransport,
+      setKbAnswerMode,
+      setKbAnswerProgress,
+    });
+  }, []);
   const [liveKbFastAnswers, setLiveKbFastAnswers] = useState<Record<string, BoundKbFastAnswer>>({});
   const boundKbFastAnswerIdsRef = useRef<Set<string>>(new Set());
   const [pendingDeepAnalysis, setPendingDeepAnalysis] = useState<PendingDeepAnalysis | null>(null);
@@ -730,9 +874,13 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
       selectedCollectionIds: pendingInitialSubmission.selectedCollectionIds ?? [],
     })
     : null;
-  const requestUsesDirectEndpoint = pendingFirstTurnTransport
-    ? pendingFirstTurnTransport.transport === "fast_answer"
-    : !documentMode && kbAnswerModeUsesDirectEndpoint(kbAnswerMode, kbFastAnswerEnabled);
+  const configuredRequestTransport: ChatRequestTransport = pendingFirstTurnTransport
+    ? pendingFirstTurnTransport.transport
+    : !documentMode && kbAnswerModeUsesDirectEndpoint(kbAnswerMode, kbFastAnswerEnabled)
+      ? "fast_answer"
+      : "messages";
+  const requestTransport = effectiveChatRequestTransport(activeRequestTransport, configuredRequestTransport);
+  const requestUsesDirectEndpoint = requestTransport === "fast_answer";
 
   const {
     messages,
@@ -822,9 +970,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
       if (options.finishReason === "error") {
         setStreamError("生成回复时出错，请重试");
       }
-      if (kbAnswerMode === "evidence_first") {
-        setKbAnswerMode("fast_answer");
-      }
+      finishActiveRequest(options.finishReason === "error" ? "error" : "success");
     },
     onResponse: (response) => {
       initialSubmissionRef.current = completeAcceptedFirstTurn(
@@ -841,8 +987,10 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
     },
     onError: (err) => {
       setStreamError(chatRuntimeErrorMessage(err, "网络错误，请重试"));
+      finishActiveRequest("error");
     },
   });
+  chatDataLengthRef.current = Array.isArray(data) ? data.length : 0;
 
   const startInitialSubmission = useCallback(() => {
     const pending = initialSubmissionRef.current;
@@ -853,6 +1001,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
     initialSubmissionStartedRef.current = pending.submissionId;
     setStreamError(null);
     shouldFollowScrollRef.current = true;
+    beginActiveRequest(configuredRequestTransport, pending.answerMode);
     void append(
       {
         id: pending.submissionId,
@@ -865,7 +1014,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
           : undefined,
       },
     );
-  }, [append]);
+  }, [append, beginActiveRequest, configuredRequestTransport]);
 
   useEffect(() => {
     startInitialSubmission();
@@ -901,13 +1050,16 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
       lock: capabilitySelectionSubmittingRef,
       setSubmitting: setCapabilitySelectionSubmitting,
       clearInput: () => setInput(""),
-      append: (message, options) => append(message, options),
+      append: (message, options) => {
+        beginActiveRequest(configuredRequestTransport, kbAnswerMode);
+        return append(message, options);
+      },
       navigate: (href) => router.push(href),
       onError: () => {
         setStreamError("无法继续所选能力，请重试");
       },
     });
-  }, [append, router, setInput]);
+  }, [append, beginActiveRequest, configuredRequestTransport, kbAnswerMode, router, setInput]);
 
   const requestModelGeneral = useCallback((question: string) => {
     const normalized = question.trim();
@@ -921,6 +1073,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
     const id = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
       ? crypto.randomUUID()
       : `model-general-${Date.now()}`;
+    beginActiveRequest(configuredRequestTransport, kbAnswerMode);
     void append(
       { id, role: "user", content: normalized },
       { body: { document_answer_mode: "model_general" } },
@@ -928,7 +1081,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
       modelGeneralSubmittingRef.current = false;
       setModelGeneralSubmitting(false);
     });
-  }, [append]);
+  }, [append, beginActiveRequest, configuredRequestTransport, kbAnswerMode]);
 
   useEffect(() => {
     liveArtifactPreviewsRef.current = liveArtifactPreviews;
@@ -956,9 +1109,13 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
 
   // Check data parts for error and run-progress events from backend.
   useEffect(() => {
-    if (!data || data.length === 0) return;
-    const latestFastProgress = latestKbAnswerProgress(data);
-    if (latestFastProgress) setKbAnswerProgress(latestFastProgress);
+    if (!data) return;
+    const freshFastProgress = freshKbAnswerProgress(data, kbFastProgressDataCursorRef.current);
+    kbFastProgressDataCursorRef.current = freshFastProgress.cursor;
+    if (activeRequestTransportRef.current === "fast_answer") {
+      if (freshFastProgress.progress) setKbAnswerProgress(freshFastProgress.progress);
+    }
+    if (data.length === 0) return;
     const parts = (data as unknown[]).flatMap((item) => Array.isArray(item) ? item : [item]);
     let nextLivePreviewState = liveArtifactPreviewsRef.current;
     let livePreviewStateChanged = false;
@@ -1357,6 +1514,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
         selectCapability(ordinalCandidate, input);
         return;
       }
+      beginActiveRequest(configuredRequestTransport, requestAnswerMode);
       // allowEmptySubmit: when user attaches files or references but types no text,
       // useChat would silently skip without this option.
       const hasAttachments = attachedFiles.some((f) => f.fileId && !f.error);
@@ -1365,6 +1523,8 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
     },
     [
       attachedFiles,
+      beginActiveRequest,
+      configuredRequestTransport,
       currentSelection,
       handleSubmit,
       hasParsingFiles,
@@ -1654,6 +1814,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
     }
     const pending = initialSubmissionRef.current;
     if (pending && !initialSubmissionAcceptedRef.current) {
+      beginActiveRequest(configuredRequestTransport, pending.answerMode);
       void reload({
         body: pending.requestedSkillId
           ? { requested_skill_id: pending.requestedSkillId }
@@ -1661,8 +1822,9 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
       });
       return;
     }
+    beginActiveRequest(configuredRequestTransport, kbAnswerMode);
     void reload();
-  }, [reload, startInitialSubmission]);
+  }, [beginActiveRequest, configuredRequestTransport, kbAnswerMode, reload, startInitialSubmission]);
 
   useEffect(() => {
     if (!queuedFastRegeneration || kbAnswerMode !== "fast_answer" || status !== "ready") {
@@ -1672,12 +1834,13 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
     setQueuedFastRegeneration(null);
     setStreamError(null);
     shouldFollowScrollRef.current = true;
+    beginActiveRequest(configuredRequestTransport, "fast_answer");
     void append({
       id: nextChatMessageId(),
       role: "user",
       content: question,
     });
-  }, [append, kbAnswerMode, queuedFastRegeneration, status]);
+  }, [append, beginActiveRequest, configuredRequestTransport, kbAnswerMode, queuedFastRegeneration, status]);
 
   const openBoundScopeSelection = useCallback(async (
     kind: PendingScopeSelection["kind"],
@@ -1767,7 +1930,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
       restoreAnswerScope();
       setKbAnswerMode("evidence_first");
       setInput(cleanQuestion);
-      toast.info("已切换为查看相关原文，确认问题后发送即可。");
+      toast.info("已准备按原文重新查询，确认问题后发送即可。");
       return;
     }
     if (action === "regenerate") {
@@ -2108,6 +2271,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
                         artifactPanelState={artifactPanelState}
                         artifactPreviewByToolCallId={msgArtifactPreviews}
                         isStreaming={isStreaming}
+                        suppressStreamingBadge={requestUsesDirectEndpoint}
                         chatArtifactsEnabled={chatArtifactsEnabled}
                         isLatestAssistantMessage={idx === lastAssistantIdx}
                         isInitialHistoryMessage={initialMessageIdsRef.current.has(message.id)}
@@ -2146,18 +2310,10 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
                     && part.toolInvocation?.toolName === "default_agent"
                   )),
                 )}
+                requestUsesDirectEndpoint={requestUsesDirectEndpoint}
+                kbFastProgress={kbFastProgress}
                 runProgressByToolCall={runProgressByToolCall}
               />
-              {kbFastProgress && (status === "submitted" || status === "streaming") ? (
-                <div
-                  className="mt-3 flex items-center gap-2 text-sm text-muted-foreground"
-                  data-testid="kb-answer-progress"
-                  data-stage={kbFastProgress.stage}
-                >
-                  <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                  <span>{kbFastProgress.message}</span>
-                </div>
-              ) : null}
 
               {(streamError || error) && (
                 <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-md border border-danger-border bg-danger-bg px-4 py-3 text-sm text-danger-fg">
@@ -2207,33 +2363,18 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
                   return;
                 }
                 userStoppedRef.current = true;
-                if (currentRunId) {
-                  // Optimistic: claim this specific run as the cancel target
-                  // FIRST, so a 404 here naturally falls through to retry
-                  // (polling will see the same target.runId and try again).
-                  const targetRunId = currentRunId;
-                  updatePendingCancel({ kind: "specific", runId: targetRunId });
-                  try {
-                    await cancelChatRun(targetRunId);
-                    // Only clear if the intent still refers to OUR runId — a
-                    // slow await for a previous Stop must not wipe a fresher
-                    // Stop the user just made on a different run.
-                    clearPendingCancelIfMatches(targetRunId);
-                  } catch (err) {
-                    console.warn("cancelChatRun failed (will retry)", err);
-                    // Leave specific intent — polling/effect retry covers it.
-                  }
-                } else {
-                  // runId not yet known. Mark as any-running; this also flips
-                  // pendingCancelKind state, which keeps shouldPoll true even
-                  // when no run_progress event has arrived yet — otherwise an
-                  // ultra-early Stop would never start polling and the cancel
-                  // would never be retried.
-                  updatePendingCancel({ kind: "any-running" });
-                }
-                stop();
-                // Clear attached files to prevent accidental empty re-submit
-                setAttachedFiles([]);
+                const stoppedTransport = activeRequestTransportRef.current ?? configuredRequestTransport;
+                await executeChatStop({
+                  transport: stoppedTransport,
+                  currentRunId,
+                  updatePendingCancel,
+                  cancelAgentRun: cancelChatRun,
+                  clearPendingCancelIfMatches,
+                  stopLocalStream: stop,
+                  finishRequest: finishActiveRequest,
+                  clearAttachments: () => setAttachedFiles([]),
+                  warn: (message, error) => console.warn(message, error),
+                });
               }}
               status={status}
               models={models}
@@ -2637,6 +2778,7 @@ export const MessageBubble = React.memo(function MessageBubble({
   artifactPanelState,
   artifactPreviewByToolCallId = {},
   isStreaming = false,
+  suppressStreamingBadge = false,
   chatArtifactsEnabled = false,
   isLatestAssistantMessage = false,
   isInitialHistoryMessage = false,
@@ -2672,6 +2814,7 @@ export const MessageBubble = React.memo(function MessageBubble({
   artifactPanelState: ArtifactPanelState;
   artifactPreviewByToolCallId?: Record<string, LiveArtifactPreview>;
   isStreaming?: boolean;
+  suppressStreamingBadge?: boolean;
   chatArtifactsEnabled?: boolean;
   isLatestAssistantMessage?: boolean;
   isInitialHistoryMessage?: boolean;
@@ -2963,7 +3106,7 @@ export const MessageBubble = React.memo(function MessageBubble({
         </Avatar>
 
         <div className={cn("min-w-0", isPiDefaultAgentTurn && "flex-1", isUser ? "items-end text-right" : "items-start text-left")}>
-          {!isUser && isStreaming && !turnCardNode ? (
+          {!isUser && isStreaming && !suppressStreamingBadge && !turnCardNode ? (
             <div className={cn("mb-2 flex items-center gap-2", "justify-start")}>
               <Badge variant="info">生成中</Badge>
             </div>
@@ -3074,6 +3217,7 @@ export const MessageBubble = React.memo(function MessageBubble({
   if (prev.isLatestAssistantMessage !== next.isLatestAssistantMessage) return false;
   if (prev.isInitialHistoryMessage !== next.isInitialHistoryMessage) return false;
   if (prev.isStreaming !== next.isStreaming) return false; // streaming→complete must re-render for artifact parsing
+  if (prev.suppressStreamingBadge !== next.suppressStreamingBadge) return false;
   if (prev.documentMode !== next.documentMode) return false;
   if (prev.documentFeedbackEnabled !== next.documentFeedbackEnabled) return false;
   if (prev.sessionId !== next.sessionId) return false;

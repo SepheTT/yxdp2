@@ -44,7 +44,7 @@ Object.defineProperty(globalThis, "React", { value: React, configurable: true })
 async function main() {
   const { cleanup, fireEvent, render, screen, waitFor } = await import("@testing-library/react");
   const { ChatInputArea } = await import("./ChatInputArea");
-  const { MessageBubble, PendingChatTurnStatus } = await import("./ChatView");
+  const { freshKbAnswerProgress, MessageBubble, PendingChatTurnStatus } = await import("./ChatView");
   const { useChat } = await import("@ai-sdk/react");
   const { deriveMessageBlocks } = await import("../../lib/messageBlocks");
   const { deriveAssistantTurnView } = await import("../../lib/assistantTurnView");
@@ -104,6 +104,35 @@ async function main() {
     pendingPi.container.querySelector('[data-testid="pi-provisional-turn"]')?.getAttribute("data-tool-call-id"),
     "default-agent:client-pending",
   );
+  cleanup();
+
+  const pendingFastAnswer = render(
+    <PendingChatTurnStatus
+      runtimeKind="pi_v1"
+      status="submitted"
+      lastMessage={{ id: "client-fast", role: "user" } as never}
+      requestUsesDirectEndpoint
+      kbFastProgress={null}
+      runProgressByToolCall={{}}
+    />,
+  );
+  assert.equal(pendingFastAnswer.getAllByText("本次检索").length >= 1, true);
+  assert.equal(pendingFastAnswer.container.textContent?.includes("已提交，正在开始"), true);
+  assert.equal(pendingFastAnswer.queryByTestId("pi-kb-fast-progress"), null);
+  pendingFastAnswer.rerender(
+    <PendingChatTurnStatus
+      runtimeKind="pi_v1"
+      status="streaming"
+      lastMessage={{ id: "assistant-fast", role: "assistant" } as never}
+      pendingUserMessage={{ id: "client-fast", role: "user" } as never}
+      requestUsesDirectEndpoint
+      kbFastProgress={{ stage: "validating", message: "正在核验引用和来源" }}
+      runProgressByToolCall={{}}
+    />,
+  );
+  assert.equal(pendingFastAnswer.getAllByText("正在核验引用和来源").length >= 1, true);
+  assert.equal(pendingFastAnswer.getAllByTestId("pi-kb-fast-progress").length >= 1, true);
+  assert.equal(pendingFastAnswer.container.textContent?.includes("生成中"), false);
   cleanup();
 
   const runningActivity = {
@@ -174,6 +203,48 @@ async function main() {
   assert.equal(legacyPending.container.querySelectorAll('[data-testid="pi-execution-rail"]').length, 0);
   cleanup();
 
+  const legacyFast = render(
+    <PendingChatTurnStatus
+      runtimeKind="legacy"
+      status="streaming"
+      lastMessage={{ id: "legacy-fast-shell", role: "assistant" } as never}
+      pendingUserMessage={{ id: "legacy-fast", role: "user" } as never}
+      requestUsesDirectEndpoint
+      kbFastProgress={{ stage: "generating", message: "正在生成回答" }}
+      runProgressByToolCall={{}}
+    />,
+  );
+  assert.equal(legacyFast.getByTestId("kb-answer-progress").textContent?.includes("正在生成回答"), true);
+  assert.equal(legacyFast.container.textContent?.includes("正在生成回复..."), false);
+  cleanup();
+
+  const assistantShell = {
+    id: "assistant-fast-shell",
+    role: "assistant",
+    content: "",
+    parts: [{ type: "text", text: "" }],
+  } as never;
+  const streamingBadge = render(
+    <MessageBubble
+      message={assistantShell}
+      artifactPanelState={{ isOpen: false }}
+      sessionId="fast-stream-session"
+      isStreaming
+    />,
+  );
+  assert.ok(streamingBadge.getByText("生成中"));
+  streamingBadge.rerender(
+    <MessageBubble
+      message={assistantShell}
+      artifactPanelState={{ isOpen: false }}
+      sessionId="fast-stream-session"
+      isStreaming
+      suppressStreamingBadge
+    />,
+  );
+  assert.equal(streamingBadge.queryByText("生成中"), null);
+  cleanup();
+
   const readyPi = render(
     <PendingChatTurnStatus
       runtimeKind="pi_v1"
@@ -183,6 +254,127 @@ async function main() {
     />,
   );
   assert.equal(readyPi.container.innerHTML, "");
+  cleanup();
+
+  const fastStreamControllers: ReadableStreamDefaultController<Uint8Array>[] = [];
+  const encoder = new TextEncoder();
+  function ControlledFastStreamHarness() {
+    const chat = useChat({
+      id: "kb-fast-progress-reducer-contract",
+      api: "/api/v1/chat/test/fast-answer",
+      fetch: async () => new Response(new ReadableStream<Uint8Array>({
+        start(controller) {
+          fastStreamControllers.push(controller);
+        },
+      }), {
+        status: 200,
+        headers: {
+          "content-type": "text/plain; charset=utf-8",
+          "x-vercel-ai-data-stream": "v1",
+        },
+      }),
+    });
+    const lastMessage = chat.messages[chat.messages.length - 1];
+    const pendingUserMessage = [...chat.messages].reverse().find((message) => message.role === "user");
+    const assistant = [...chat.messages].reverse().find((message) => message.role === "assistant");
+    const progressCursorRef = React.useRef(0);
+    const [fastProgress, setFastProgress] = React.useState<ReturnType<typeof freshKbAnswerProgress>["progress"]>(null);
+    React.useEffect(() => {
+      const next = freshKbAnswerProgress(chat.data, progressCursorRef.current);
+      progressCursorRef.current = next.cursor;
+      if (next.progress) setFastProgress(next.progress);
+    }, [chat.data]);
+    const startFastAnswer = () => {
+      progressCursorRef.current = Array.isArray(chat.data) ? chat.data.length : 0;
+      setFastProgress(null);
+      void chat.append({ role: "user", content: "PPI 疗程" });
+    };
+    return (
+      <div data-testid="fast-stream-harness" data-status={chat.status}>
+        <button type="button" onClick={startFastAnswer}>
+          发送快速回答
+        </button>
+        <PendingChatTurnStatus
+          runtimeKind="pi_v1"
+          status={chat.status}
+          lastMessage={lastMessage as never}
+          pendingUserMessage={pendingUserMessage as never}
+          requestUsesDirectEndpoint
+          kbFastProgress={fastProgress}
+          runProgressByToolCall={{}}
+        />
+        {assistant ? (
+          <MessageBubble
+            message={assistant as never}
+            artifactPanelState={{ isOpen: false }}
+            sessionId="kb-fast-progress-session"
+            chatStatus={chat.status}
+            isLatestAssistantMessage
+            isStreaming={chat.status === "streaming"}
+            suppressStreamingBadge
+          />
+        ) : null}
+      </div>
+    );
+  }
+
+  const controlledFast = render(<ControlledFastStreamHarness />);
+  fireEvent.click(screen.getByRole("button", { name: "发送快速回答" }));
+  await waitFor(() => assert.equal(fastStreamControllers.length, 1));
+  assert.equal(controlledFast.getByTestId("fast-stream-harness").getAttribute("data-status"), "submitted");
+  assert.equal(controlledFast.getAllByText("已提交，正在开始").length >= 1, true);
+  assert.equal(controlledFast.queryByText("正在检索并核验资料"), null);
+
+  fastStreamControllers[0].enqueue(encoder.encode(`2:${JSON.stringify([{
+    type: "kb_answer_progress",
+    stage: "retrieving",
+    message: "正在检索并核验资料",
+  }])}\n`));
+  await waitFor(() => assert.equal(controlledFast.getAllByText("正在检索并核验资料").length >= 1, true));
+  assert.equal(controlledFast.getByTestId("fast-stream-harness").getAttribute("data-status"), "streaming");
+
+  fastStreamControllers[0].enqueue(encoder.encode(`2:${JSON.stringify([{
+    type: "kb_answer_progress",
+    stage: "generating",
+    message: "正在生成回答",
+  }])}\n`));
+  fastStreamControllers[0].enqueue(encoder.encode(`0:${JSON.stringify("回答正文 [1]")}\n`));
+  await waitFor(() => assert.ok(controlledFast.getByText(/回答正文/)));
+  assert.equal(controlledFast.queryByText("生成中"), null);
+
+  fastStreamControllers[0].enqueue(encoder.encode(`2:${JSON.stringify([{
+    type: "kb_answer_progress",
+    stage: "validating",
+    message: "正在核验引用和来源",
+  }])}\n`));
+  await waitFor(() => assert.equal(controlledFast.getAllByText("正在核验引用和来源").length >= 1, true));
+  fastStreamControllers[0].enqueue(encoder.encode(`d:${JSON.stringify({
+    finishReason: "stop",
+    usage: { promptTokens: 0, completionTokens: 0 },
+  })}\n`));
+  fastStreamControllers[0].close();
+  await waitFor(() => assert.equal(
+    controlledFast.getByTestId("fast-stream-harness").getAttribute("data-status"),
+    "ready",
+  ));
+  assert.equal(controlledFast.queryByTestId("pi-provisional-turn"), null);
+
+  fireEvent.click(screen.getByRole("button", { name: "发送快速回答" }));
+  await waitFor(() => assert.equal(fastStreamControllers.length, 2));
+  assert.equal(
+    controlledFast.queryByText("正在核验引用和来源"),
+    null,
+    "a second request must not inherit the prior validating stage",
+  );
+  fastStreamControllers[1].enqueue(encoder.encode(`d:${JSON.stringify({
+    finishReason: "stop",
+    usage: { promptTokens: 0, completionTokens: 0 },
+  })}\n`));
+  fastStreamControllers[1].close();
+  await waitFor(() => assert.equal(
+    controlledFast.getByTestId("fast-stream-harness").getAttribute("data-status"),
+    "ready",
+  ));
   cleanup();
 
   const fullMarkdown = [

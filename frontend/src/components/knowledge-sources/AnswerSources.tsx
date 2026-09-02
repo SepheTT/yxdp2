@@ -102,15 +102,19 @@ function SourceChip({
         <FileText className="size-3 shrink-0" aria-hidden="true" />
         <span className="truncate">{group.documentName}</span>
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-80 p-3" data-testid="answer-source-detail">
-        <p className="text-sm font-medium text-foreground">{group.documentName}</p>
+      <PopoverContent
+        align="start"
+        className="max-h-[min(36rem,var(--radix-popover-content-available-height))] w-80 overflow-y-auto overscroll-contain p-3"
+        data-testid="answer-source-detail"
+      >
+        <p className="break-words text-sm font-medium text-foreground">{group.documentName}</p>
         {group.locatorLabel ? (
-          <p className="mt-0.5 text-xs text-muted-foreground">{group.locatorLabel}</p>
+          <p className="mt-0.5 break-words text-xs text-muted-foreground">{group.locatorLabel}</p>
         ) : null}
         {group.excerpts.slice(0, MAX_EXCERPTS).map((excerpt, index) => (
           <blockquote
             key={`${group.key}-excerpt-${index}`}
-            className="mt-2 whitespace-pre-wrap border-l-2 border-border pl-2 text-[13px] leading-6 text-muted-foreground"
+            className="mt-2 whitespace-pre-wrap break-words border-l-2 border-border pl-2 text-[13px] leading-6 text-muted-foreground"
           >
             {excerpt}
           </blockquote>

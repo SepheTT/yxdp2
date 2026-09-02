@@ -21,6 +21,11 @@ import type { KnowledgeGrounding } from "@/lib/knowledge-grounding";
 import type { PiChatActivity, PiChatActivityAction, PiChatActivityStatus } from "@/lib/pi-chat-activity";
 import { cn } from "@/lib/utils";
 
+type PendingExecutionProgress = {
+  stage: string;
+  message: string;
+};
+
 function durationLabel(ms: number | undefined): string {
   if (ms === undefined || !Number.isFinite(ms)) return "";
   if (ms < 1000) return "<1 秒";
@@ -75,12 +80,16 @@ function ExecutionContent({
   selectedRef,
   onSelectRef,
   onOpenOriginal,
+  pendingKind,
+  pendingProgress,
 }: {
   activity?: PiChatActivity;
   grounding?: KnowledgeGrounding | null;
   selectedRef?: string | null;
   onSelectRef: (sourceRef: string) => void;
   onOpenOriginal?: (sourceRef: string) => void;
+  pendingKind?: "kb_fast_answer";
+  pendingProgress?: PendingExecutionProgress | null;
 }) {
   const [adminOpen, setAdminOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
@@ -95,6 +104,7 @@ function ExecutionContent({
       ? Math.max(0, now - Date.parse(activity.started_at))
       : activity.duration_ms;
   }, [activity, now]);
+  const isKbFastPending = !activity && pendingKind === "kb_fast_answer";
 
   return (
     <div className="space-y-4">
@@ -102,10 +112,16 @@ function ExecutionContent({
         <div>
           <div className="flex items-center gap-2">
             <StatusIcon status={activity?.run_status || "running"} />
-            <h2 className="text-sm font-semibold text-foreground">本次执行</h2>
+            <h2 className="text-sm font-semibold text-foreground">
+              {isKbFastPending ? "本次检索" : "本次执行"}
+            </h2>
           </div>
           <p className="mt-1 text-[11px] text-muted-foreground" aria-live="polite">
-            {activity ? statusLabel(activity.run_status) : "已提交，正在开始"}
+            {activity
+              ? statusLabel(activity.run_status)
+              : isKbFastPending && pendingProgress
+                ? pendingProgress.message
+                : "已提交，正在开始"}
             {activity?.summary.tool_calls ? ` · ${activity.summary.tool_calls} 个实际动作` : ""}
           </p>
         </div>
@@ -128,6 +144,15 @@ function ExecutionContent({
             {activity.run_status === "running" ? "正在处理；尚未执行外部工具" : "本轮无需执行外部工具"}
           </div>
         )
+      ) : isKbFastPending && pendingProgress ? (
+        <div
+          className="h-1.5 overflow-hidden rounded-full bg-surface-subtle"
+          data-testid="pi-kb-fast-progress"
+          data-stage={pendingProgress.stage}
+          aria-hidden="true"
+        >
+          <div className="h-full w-full animate-pulse rounded-full bg-primary/30 motion-reduce:animate-none" />
+        </div>
       ) : (
         <div className="space-y-2" data-testid="pi-activity-skeleton" aria-label="执行正在开始">
           <div className="h-2.5 w-3/4 animate-pulse rounded bg-surface-subtle motion-reduce:animate-none" />
@@ -178,11 +203,15 @@ export function PiChatExecutionRail(props: {
   selectedRef?: string | null;
   onSelectRef: (sourceRef: string) => void;
   onOpenOriginal?: (sourceRef: string) => void;
+  pendingKind?: "kb_fast_answer";
+  pendingProgress?: PendingExecutionProgress | null;
 }) {
   const [mobileOpen, setMobileOpen] = useState(true);
   const label = props.activity
     ? `${statusLabel(props.activity.run_status)}${props.activity.summary.tool_calls ? ` · ${props.activity.summary.tool_calls} 个动作` : ""}`
-    : "已提交，正在开始";
+    : props.pendingKind === "kb_fast_answer" && props.pendingProgress
+      ? props.pendingProgress.message
+      : "已提交，正在开始";
   return (
     <>
       <aside className="hidden self-start rounded-2xl border border-faint bg-surface-raised/85 p-4 shadow-sm xl:sticky xl:top-4 xl:block" data-testid="pi-execution-rail">
