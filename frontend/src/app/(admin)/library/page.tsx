@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { FolderKanban, Upload as UploadIcon } from "lucide-react";
+import { FolderKanban, Loader2, Search, Upload as UploadIcon } from "lucide-react";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { Button } from "@/components/ui/button";
@@ -24,6 +24,8 @@ import { LibraryManagementMenu } from "./LibraryManagementMenu";
 import type { LibraryDocumentProjection, LibraryFile, LibraryFileCategory } from "@/lib/api";
 import {
   ApiRequestError,
+  chatRuntimeErrorMessage,
+  createChatSession,
   createLibraryDocumentChatSession,
   getFeatureFlags,
   getLibraryFile,
@@ -113,6 +115,7 @@ export default function LibraryPage() {
   // of the old standalone activity request.
   const [taskActivity, setTaskActivity] = useState<DocumentTargetActivitySummary | null>(null);
   const [openingChat, setOpeningChat] = useState(false);
+  const [openingKnowledgeQuery, setOpeningKnowledgeQuery] = useState(false);
 
   useEffect(() => {
     const params = new URLSearchParams(searchParamString);
@@ -352,6 +355,28 @@ export default function LibraryPage() {
     [router],
   );
 
+  const handleOpenKnowledgeQuery = useCallback(async () => {
+    if (openingKnowledgeQuery) return;
+    setOpeningKnowledgeQuery(true);
+    try {
+      const session = await createChatSession({
+        title: "知识库快速查证",
+        session_type: "knowledge_query",
+      });
+      const selectedDocumentId = selectedFile?.is_searchable
+        ? String(selectedFile.doc_id || "").trim()
+        : "";
+      const query = selectedDocumentId
+        ? `?document_id=${encodeURIComponent(selectedDocumentId)}`
+        : "";
+      router.push(`/chat/${session.session_id}${query}`);
+    } catch (error) {
+      toast.error(chatRuntimeErrorMessage(error, "暂时无法创建知识库快速查证"));
+    } finally {
+      setOpeningKnowledgeQuery(false);
+    }
+  }, [openingKnowledgeQuery, router, selectedFile]);
+
   /**
    * 按目标整理: the same single-document workbench deep link, plus a one-shot
    * `intent=new-target`. The workbench opens its existing TargetedDerivationDialog
@@ -457,6 +482,21 @@ export default function LibraryPage() {
             </Tabs>
           </div>
           <div className="library-topbar-actions">
+            <Button
+              variant="outline"
+              className="h-9 px-4"
+              disabled={openingKnowledgeQuery}
+              onClick={() => void handleOpenKnowledgeQuery()}
+              data-testid="library-knowledge-query-action"
+              title="快速查询当前知识库，并显示可核验来源。"
+            >
+              {openingKnowledgeQuery ? (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <Search className="mr-2 h-4 w-4" aria-hidden="true" />
+              )}
+              知识库快速查证
+            </Button>
             <LibraryManagementMenu
               role={user?.role}
               taskActivity={taskActivity}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import {
   getChatSession,
@@ -25,6 +25,7 @@ import { useAuth } from "@/lib/auth-context";
 import { RunHistoryDrawer } from "@/components/chat/RunHistoryDrawer";
 import { CHAT_SESSION_UPDATED_EVENT } from "@/components/chat/chat-session-events";
 import {
+  isValidFirstTurnScopeId,
   readPendingFirstTurn,
   type PendingFirstTurn,
 } from "@/components/chat/first-turn";
@@ -34,6 +35,7 @@ import { documentInteractionModeForContextType } from "@/lib/document-grounded-c
 export default function ChatSessionPage() {
   const params = useParams();
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { user } = useAuth();
   const sessionId = params.sessionId as string;
   const [loadingSession, setLoadingSession] = useState(true);
@@ -190,7 +192,13 @@ export default function ChatSessionPage() {
     : [];
   const allowDocumentPicker = documentInteractionMode === "none"
     && session?.session_type !== "pinned_skill"
+    && session?.session_type !== "knowledge_query"
     && !session?.pinned_skill_id;
+  const requestedKnowledgeDocumentId = String(searchParams.get("document_id") || "").trim();
+  const initialKnowledgeDocumentIds = session?.session_type === "knowledge_query"
+    && isValidFirstTurnScopeId(requestedKnowledgeDocumentId)
+    ? [requestedKnowledgeDocumentId]
+    : [];
   const residualLegacyOrdinary = session ? isResidualLegacyOrdinarySession(session) : false;
 
   async function createDocumentSet(documentIds: string[]) {
@@ -240,6 +248,7 @@ export default function ChatSessionPage() {
             initialDraft={initialDraft}
             documentFeedbackHrefBase={documentInteractionMode === "single_document_validation" && user?.role === "admin" && documentContext?.document_id ? `/document-distillation/documents/${encodeURIComponent(String(documentContext.document_id))}?tab=feedback&case=` : undefined}
             initialSubmission={initialMessages.length === 0 ? initialSubmission : null}
+            initialKnowledgeDocumentIds={initialKnowledgeDocumentIds}
             onInitialSubmissionAccepted={() => setInitialSubmission(null)}
           />
         </div>
