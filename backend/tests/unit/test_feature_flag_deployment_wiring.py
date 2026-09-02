@@ -31,6 +31,15 @@ SETTINGS_ATTRIBUTES = {
     "FEATURE_GENERAL_WORKFLOW_V2": "feature_general_workflow_v2",
 }
 
+KB_FAST_DEPLOYMENT_DEFAULTS = {
+    "KB_FAST_ANSWER_ENABLED": "false",
+    "KB_FAST_RERANK_MODE": "on",
+    "KB_FAST_MAX_OUTPUT_TOKENS": "2048",
+    "KB_FAST_VALIDATED_REPLAY_CACHE_ENABLED": "false",
+    "KB_FAST_VALIDATED_REPLAY_CACHE_TTL_SECONDS": "86400",
+    "KB_FAST_MODEL_CONFIG_VERSION": "",
+}
+
 
 def _read(path: str) -> str:
     return (REPO_ROOT / path).read_text(encoding="utf-8")
@@ -71,6 +80,15 @@ class FeatureFlagDeploymentWiringTests(unittest.TestCase):
                 with self.subTest(path=path, flag=flag):
                     value = str(default).lower()
                     self.assertRegex(content, rf"(?m)^{re.escape(flag)}={value}(?:\s|$)")
+
+    def test_prod_deployment_forwards_and_documents_kb_fast_settings(self) -> None:
+        compose = _read("docker-compose.prod.yml")
+        template = _read(".env.production.template")
+
+        for name, default in KB_FAST_DEPLOYMENT_DEFAULTS.items():
+            with self.subTest(name=name):
+                self.assertIn(f"  {name}: ${{{name}:-{default}}}", compose)
+                self.assertRegex(template, rf"(?m)^{re.escape(name)}={re.escape(default)}$")
 
 
 if __name__ == "__main__":  # pragma: no cover
