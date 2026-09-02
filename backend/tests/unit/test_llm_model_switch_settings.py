@@ -126,6 +126,8 @@ class TestLlmModelSwitchSettings(unittest.TestCase):
             config.count("proxy_set_header X-Forwarded-Proto $client_request_scheme;"),
             3,
         )
+        api_location = config.split("location /api/ {", 1)[1].split("\n  }", 1)[0]
+        self.assertIn("add_header X-Accel-Buffering no always;", api_location)
         self.assertNotIn("proxy_set_header X-Forwarded-Proto $scheme;", config)
 
     def test_sync_registry_models_adds_deepseek_to_existing_provider(self):
