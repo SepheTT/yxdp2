@@ -17,6 +17,7 @@ _MAX_PRIORITY_TERMS = 16
 _MAX_TERM_CHARS = 64
 _MAX_CANDIDATE_SCAN_CHARS = 2_000
 _MAX_MATCHED_DRUG_GROUPS = 8
+_MAX_RESIDUAL_RELATION_FACETS = 8
 
 _QUERY_UNIT_TERMS = frozenset({
     "kg",
@@ -39,6 +40,7 @@ _QUERY_UNIT_TERMS = frozenset({
 })
 _ASCII_QUERY_TERM_RE = re.compile(r"[a-z][a-z0-9]*", re.IGNORECASE)
 _CJK_QUERY_TERM_RE = re.compile(r"^[\u3400-\u9fff]+$")
+_RESIDUAL_RELATION_BOUNDARY_CHARS = frozenset("的了呢吗嘛啊呀吧请问什么哪些")
 
 _DOSAGE_FORM_SUFFIXES = tuple(
     sorted(
@@ -133,6 +135,8 @@ DOSAGE_SIGNAL_RE = re.compile(
 class QueryPriorityProfile:
     entity_terms: tuple[str, ...]
     intent_terms: tuple[str, ...]
+    exact_entity_terms: tuple[str, ...] = ()
+    entity_blocker_terms: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -267,18 +271,125 @@ def _drug_query_index() -> tuple[tuple[str, tuple[str, ...]], ...]:
     )
 
 
-def _literal_query_drug_terms(normalized_query: str) -> list[str]:
-    """Return recognized drug surfaces that are literally present in the query."""
+def _longest_non_overlapping_drug_spans(
+    normalized_text: str,
+    *,
+    candidate_terms: Iterable[str] | None = None,
+    limit: int | None = None,
+) -> list[tuple[int, int, str]]:
+    """Return leftmost-longest registered drug spans without nested matches."""
 
-    matches = {
+    text = unicodedata.normalize("NFKC", str(normalized_text or "")).casefold()
+    if not text:
+        return []
+    catalog = (
+        tuple(candidate_terms)
+        if candidate_terms is not None
+        else tuple(term for term, _expansions in _drug_query_index())
+    )
+    matches: list[tuple[int, int, str]] = []
+    for raw in catalog:
+        term = _clean_term(raw)
+        if not term:
+            continue
+        start = text.find(term)
+        while start >= 0:
+            matches.append((start, start + len(term), term))
+            start = text.find(term, start + 1)
+    matches.sort(key=lambda item: (item[0], -(item[1] - item[0]), item[2]))
+
+    selected: list[tuple[int, int, str]] = []
+    occupied_until = -1
+    maximum = None if limit is None else max(0, int(limit))
+    for match in matches:
+        if match[0] < occupied_until:
+            continue
+        selected.append(match)
+        occupied_until = match[1]
+        if maximum is not None and len(selected) >= maximum:
+            break
+    return selected
+
+
+def _literal_query_drug_terms(normalized_query: str) -> list[str]:
+    """Return only longest complete drug surfaces literally present in the query."""
+
+    return [
         term
-        for term, _expansions in _drug_query_index()
-        if term and term in normalized_query
-    }
-    return sorted(
-        matches,
-        key=lambda term: (normalized_query.find(term), -len(term), term),
-    )[:_MAX_MATCHED_DRUG_GROUPS]
+        for _start, _end, term in _longest_non_overlapping_drug_spans(
+            normalized_query,
+            limit=_MAX_MATCHED_DRUG_GROUPS,
+        )
+    ]
+
+
+def _mask_spans(value: str, spans: Iterable[tuple[int, int]]) -> str:
+    characters = list(value)
+    for start, end in spans:
+        for index in range(max(0, start), min(len(characters), end)):
+            characters[index] = " "
+    return "".join(characters)
+
+
+def select_lexical_residual_relation_facets(
+    query: str,
+    *,
+    limit: int = _MAX_RESIDUAL_RELATION_FACETS,
+) -> list[str]:
+    """Mechanically retain unknown relation text after frozen query facts.
+
+    These literals are ranking hints only. Registered entity spans, known
+    dimensions, and bound numeric units are removed before the existing search
+    analyzer is applied. No medical relation or synonym is inferred.
+    """
+
+    maximum = min(_MAX_RESIDUAL_RELATION_FACETS, max(0, int(limit)))
+    if maximum <= 0:
+        return []
+    normalized = unicodedata.normalize("NFKC", str(query or "")).casefold()
+    if not normalized:
+        return []
+
+    entity_facets = tuple(select_lexical_entity_facets(normalized))
+    anchor_facets = tuple(select_lexical_anchor_facets(normalized))
+    dimension_facets = tuple(select_lexical_dimension_facets(normalized))
+    classified_facets = tuple(dict.fromkeys(
+        (*entity_facets, *anchor_facets, *dimension_facets)
+    ))
+
+    spans: list[tuple[int, int]] = []
+    for facet in classified_facets:
+        start = normalized.find(facet)
+        while start >= 0:
+            spans.append((start, start + len(facet)))
+            start = normalized.find(facet, start + len(facet))
+    spans.extend(
+        (match.start(), match.end())
+        for match in _BOUND_NUMERIC_UNIT_RE.finditer(normalized)
+    )
+
+    analyzed = analyze_search_text(_mask_spans(normalized, spans)).split()
+    output: list[str] = []
+    for term in analyzed:
+        value = unicodedata.normalize("NFKC", str(term or "")).casefold().strip()
+        if not value or value in classified_facets or value in output:
+            continue
+        if len(value) == 2 and _CJK_QUERY_TERM_RE.fullmatch(value):
+            if any(char in _RESIDUAL_RELATION_BOUNDARY_CHARS for char in value):
+                continue
+        elif (
+            len(value) >= 3
+            and _ASCII_QUERY_TERM_RE.fullmatch(value)
+            and value not in _QUERY_UNIT_TERMS
+            and not any(char.isdigit() for char in value)
+        ):
+            pass
+        else:
+            continue
+        output.append(value)
+        if len(output) >= maximum:
+            break
+    return output
 
 
 def _index_terms_for_literals(values: Iterable[str]) -> list[str]:
@@ -450,6 +561,7 @@ def select_lexical_query_facets(
                 return
 
     append(select_lexical_dimension_facets(normalized_query, limit=maximum))
+    append(select_lexical_residual_relation_facets(normalized_query, limit=maximum))
     return output[:maximum]
 
 
@@ -554,17 +666,9 @@ def select_lexical_query_terms(query: str, *, limit: int = 24) -> list[str]:
 
 def query_priority_profile(query: str) -> QueryPriorityProfile:
     normalized = _clean_term(query)
-    matched_groups: list[tuple[str, ...]] = []
-    occupied_terms: list[str] = []
-    for query_term, expansions in _drug_query_index():
-        if query_term not in normalized:
-            continue
-        if any(query_term in longer for longer in occupied_terms):
-            continue
-        occupied_terms.append(query_term)
-        matched_groups.append(expansions)
-        if len(matched_groups) >= _MAX_MATCHED_DRUG_GROUPS:
-            break
+    index = dict(_drug_query_index())
+    literal_terms = _literal_query_drug_terms(normalized)
+    matched_groups = [index[term] for term in literal_terms if term in index]
 
     entity_terms: list[str] = []
     seen_entities: set[str] = set()
@@ -584,12 +688,31 @@ def query_priority_profile(query: str) -> QueryPriorityProfile:
         for word in jieba.cut(normalized, HMM=False)
         if len(_clean_term(word)) >= 2
     }
-    intent_terms = tuple(
+    intent_terms = tuple(dict.fromkeys([
+        *(
+            term
+            for term in QUERY_INTENT_TERMS
+            if term in normalized or term in segmented
+        ),
+        *select_lexical_residual_relation_facets(normalized),
+    ]))[:_MAX_PRIORITY_TERMS]
+    exact_entity_terms = tuple(dict.fromkeys(
         term
-        for term in QUERY_INTENT_TERMS
-        if term in normalized or term in segmented
-    )[:_MAX_PRIORITY_TERMS]
-    return QueryPriorityProfile(tuple(entity_terms), intent_terms)
+        for group in matched_groups
+        for term in group
+    ))
+    entity_blocker_terms = tuple(
+        term
+        for term, _expansions in _drug_query_index()
+        if term in exact_entity_terms
+        or any(literal and literal in term for literal in literal_terms)
+    )
+    return QueryPriorityProfile(
+        tuple(entity_terms),
+        intent_terms,
+        exact_entity_terms,
+        entity_blocker_terms,
+    )
 
 
 def _candidate_text(candidate: dict[str, Any]) -> str:
@@ -606,7 +729,15 @@ def candidate_priority_metrics(
     candidate: dict[str, Any],
 ) -> tuple[int, int, int]:
     text = _candidate_text(candidate)
-    entity_lengths = [len(term) for term in profile.entity_terms if term and term in text]
+    exact_terms = set(profile.exact_entity_terms or profile.entity_terms)
+    entity_lengths = [
+        len(term)
+        for _start, _end, term in _longest_non_overlapping_drug_spans(
+            text,
+            candidate_terms=profile.entity_blocker_terms or profile.entity_terms,
+        )
+        if term in exact_terms
+    ]
     entity_match = 1 if entity_lengths else 0
     entity_chars = max(entity_lengths, default=0)
     intent_matches = sum(1 for term in profile.intent_terms if term and term in text)
@@ -632,6 +763,19 @@ def prioritize_candidates(
     decorated: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
     for index, item in enumerate(items):
         entity_match, entity_chars, intent_matches = candidate_priority_metrics(profile, item)
+        candidate_text = _candidate_text(item)
+        substring_entity_match = int(
+            any(term and term in candidate_text for term in profile.entity_terms)
+        )
+        priority_tier = (
+            3
+            if entity_match and intent_matches
+            else 2
+            if entity_match
+            else 1
+            if substring_entity_match
+            else 0
+        )
         score = 0.0
         for key in score_keys:
             raw = item.get(key)
@@ -642,14 +786,15 @@ def prioritize_candidates(
                     score = 0.0
                 break
         item["_query_entity_match"] = bool(entity_match)
+        item["_query_entity_substring_match"] = bool(substring_entity_match)
         item["_query_entity_match_chars"] = entity_chars
         item["_query_intent_match_count"] = intent_matches
         decorated.append(
             (
                 (
-                    -entity_match,
+                    -priority_tier,
+                    -intent_matches if entity_match else 0,
                     -entity_chars,
-                    -intent_matches,
                     0 if not prefer_score_key or prefer_score_key in item else 1,
                     -score,
                     index,
@@ -695,4 +840,5 @@ __all__ = [
     "select_lexical_entity_facets",
     "select_lexical_query_facets",
     "select_lexical_query_terms",
+    "select_lexical_residual_relation_facets",
 ]

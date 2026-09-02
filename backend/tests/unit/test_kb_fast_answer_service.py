@@ -328,6 +328,10 @@ class FastAnswerReplayFingerprintTests(unittest.TestCase):
         self.assertIn("resolved_scope_lifecycle_fingerprint", material)
         self.assertIn("retrieval_contract_version", material)
         self.assertIn("retrieval_policy_version", material)
+        self.assertEqual(
+            material["retrieval_policy_version"],
+            "kb_fast_retrieval_policy/v2",
+        )
         self.assertEqual(material["prompt_hash"], __import__("hashlib").sha256(
             Path(__file__).resolve().parents[2].joinpath(
                 "app/llm/prompts/tasks/kb_fast_answer.md"
@@ -395,6 +399,30 @@ class FastAnswerRetrievalTests(unittest.TestCase):
         self.assertEqual(len(prepared.telemetry["priority_terms_hash"]), 64)
         self.assertNotIn("question", prepared.telemetry)
         self.assertNotIn("lexical_terms", prepared.telemetry)
+
+    def test_unknown_relation_telemetry_is_counted_and_hashed_only(self) -> None:
+        def search_fn(_conn, **_kwargs):
+            return _bundle([_candidate()])
+
+        prepared = prepare_fast_answer(
+            object(),
+            question="奥美拉唑的适应症",
+            recent_context=[],
+            selected_document_ids=["doc-1"],
+            selected_collection_ids=[],
+            session_id="session-1",
+            actor_user_id="user-1",
+            rerank_mode="off",
+            search_fn=search_fn,
+            source_preflight_fn=_navigable_preflight,
+        )
+
+        self.assertEqual(
+            prepared.telemetry["selected_residual_relation_count"],
+            2,
+        )
+        self.assertEqual(len(prepared.telemetry["residual_relation_hash"]), 64)
+        self.assertNotIn("适应", repr(prepared.telemetry))
 
     def test_auto_runs_for_small_and_large_library(self) -> None:
         called = []

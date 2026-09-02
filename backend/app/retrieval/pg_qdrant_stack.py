@@ -7,6 +7,7 @@ from typing import Any, Callable, Optional
 from app.core.config import get_settings
 from app.retrieval.deadline import RetrievalDeadlineExceeded
 from app.retrieval.pg_fts import ensure_pg_schema, pg_available, search_retrieval_chunks_fts, upsert_retrieval_chunks
+from app.retrieval.query_priority_terms import prioritize_candidates
 from app.retrieval.vector_qdrant import (
     search_document_source_semantic_remote,
     search_distilled_semantic_remote,
@@ -971,6 +972,9 @@ def search_kb_linearrag_with_meta(
                 prioritize_query_terms=prioritize_query_terms,
                 query_facet_ranking=query_facet_ranking,
                 query_facet_doc_ids=query_facet_doc_ids,
+                candidate_postprocessor=(
+                    prioritize_candidates if prioritize_query_terms else None
+                ),
             )
         if exact_pairs:
             return search_kb_hybrid(
@@ -984,6 +988,9 @@ def search_kb_linearrag_with_meta(
                 prioritize_query_terms=prioritize_query_terms,
                 query_facet_ranking=query_facet_ranking,
                 query_facet_doc_ids=query_facet_doc_ids,
+                candidate_postprocessor=(
+                    prioritize_candidates if prioritize_query_terms else None
+                ),
             )
         # Legacy direct callers remain compatible. v3 gateway scopes never use
         # this branch because projection-less/null-run evidence fails closed.
@@ -997,6 +1004,9 @@ def search_kb_linearrag_with_meta(
             prioritize_query_terms=prioritize_query_terms,
             query_facet_ranking=query_facet_ranking,
             query_facet_doc_ids=query_facet_doc_ids,
+            candidate_postprocessor=(
+                prioritize_candidates if prioritize_query_terms else None
+            ),
         )
 
     # Always establish a cheap, scope-pinned lexical safety net before graph
@@ -1098,7 +1108,18 @@ def search_kb_linearrag_with_meta(
                 merged = _dedupe_merge_graph_hybrid(hits, hybrid_hits, max_total=top_k)
                 return merged, {"fallback_reason": None}
 
-            return hits, {"fallback_reason": None}
+            merged = _dedupe_merge_graph_hybrid(
+                hits,
+                lexical_baseline,
+                max_total=top_k,
+            )
+            return merged, {
+                "fallback_reason": None,
+                "medical_graph_hit_count": len(hits),
+                "lexical_safety_net_count": len(lexical_baseline),
+                "graph_lexical_merged": True,
+                "merged_candidate_count": len(merged),
+            }
 
         except Exception:
             if _deadline_expired():

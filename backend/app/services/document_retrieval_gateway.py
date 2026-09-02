@@ -42,6 +42,7 @@ from app.retrieval.query_priority_terms import (
     select_lexical_dimension_facets,
     select_lexical_entity_facets,
     select_lexical_query_facets,
+    select_lexical_residual_relation_facets,
 )
 
 
@@ -2240,6 +2241,13 @@ def search(
             min(int(provider_recall_budget), MAX_PROVIDER_RECALL_BUDGET),
         )
     defer_provider_selection = provider_limit > candidate_limit
+    residual_relation_facets = tuple(
+        select_lexical_residual_relation_facets(query)
+    )
+    query_facet_ranking = bool(
+        defer_provider_selection
+        or (prioritize_query_terms and residual_relation_facets)
+    )
     named_source_doc_ids = _named_source_doc_ids(query, scope)
     context_budget = max(
         0,
@@ -2324,7 +2332,7 @@ def search(
                                 prioritize_query_terms
                                 or defer_provider_selection
                             ),
-                            query_facet_ranking=defer_provider_selection,
+                            query_facet_ranking=query_facet_ranking,
                             query_facet_doc_ids=named_source_doc_ids,
                         )
                         if bool(linearrag_meta.get("deadline_exceeded")):
@@ -2348,7 +2356,7 @@ def search(
                                     prioritize_query_terms
                                     or defer_provider_selection
                                 ),
-                                query_facet_ranking=defer_provider_selection,
+                                query_facet_ranking=query_facet_ranking,
                                 query_facet_doc_ids=named_source_doc_ids,
                                 **hybrid_embedding_kwargs,
                             )
@@ -2383,7 +2391,7 @@ def search(
                             prioritize_query_terms
                             or defer_provider_selection
                         ),
-                        query_facet_ranking=defer_provider_selection,
+                        query_facet_ranking=query_facet_ranking,
                         query_facet_doc_ids=named_source_doc_ids,
                         **hybrid_embedding_kwargs,
                     )

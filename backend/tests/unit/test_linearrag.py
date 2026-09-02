@@ -240,7 +240,9 @@ class TestFallbackScenarios(unittest.TestCase):
              patch("app.retrieval.linearrag.entity_activation.activate_entities", return_value=({}, None)):
             hits, meta = search_kb_linearrag_with_meta(query=_ROUTER_PASSTHROUGH_QUERY, doc_ids=["d1"])
             self.assertEqual(meta["fallback_reason"], "no_activated_entities")
-            mock_hybrid.assert_called_once()
+            self.assertEqual(mock_hybrid.call_count, 2)
+            self.assertFalse(mock_hybrid.call_args_list[0].kwargs["semantic_enabled"])
+            self.assertTrue(mock_hybrid.call_args_list[1].kwargs["semantic_enabled"])
 
     @patch("app.retrieval.pg_qdrant_stack.search_kb_hybrid", return_value=[{"chunk_id": "fallback"}])
     def test_empty_passages(self, mock_hybrid: MagicMock) -> None:
@@ -251,7 +253,9 @@ class TestFallbackScenarios(unittest.TestCase):
              patch("app.retrieval.linearrag.passage_retrieval.retrieve_passages", return_value=[]):
             hits, meta = search_kb_linearrag_with_meta(query=_ROUTER_PASSTHROUGH_QUERY, doc_ids=["d1"])
             self.assertEqual(meta["fallback_reason"], "empty_passages")
-            mock_hybrid.assert_called_once()
+            self.assertEqual(mock_hybrid.call_count, 2)
+            self.assertFalse(mock_hybrid.call_args_list[0].kwargs["semantic_enabled"])
+            self.assertTrue(mock_hybrid.call_args_list[1].kwargs["semantic_enabled"])
 
     @patch("app.retrieval.pg_qdrant_stack.search_kb_hybrid", return_value=[{"chunk_id": "fallback"}])
     def test_activation_exception(self, mock_hybrid: MagicMock) -> None:
@@ -261,7 +265,9 @@ class TestFallbackScenarios(unittest.TestCase):
              patch("app.retrieval.linearrag.entity_activation.activate_entities", side_effect=RuntimeError("boom")):
             hits, meta = search_kb_linearrag_with_meta(query=_ROUTER_PASSTHROUGH_QUERY, doc_ids=["d1"])
             self.assertEqual(meta["fallback_reason"], "activation_error")
-            mock_hybrid.assert_called_once()
+            self.assertEqual(mock_hybrid.call_count, 2)
+            self.assertFalse(mock_hybrid.call_args_list[0].kwargs["semantic_enabled"])
+            self.assertTrue(mock_hybrid.call_args_list[1].kwargs["semantic_enabled"])
 
 
 def _legacy_scope(doc_ids: list[str]):
@@ -392,6 +398,92 @@ class TestOutputFieldCompatibility(unittest.TestCase):
             self.assertEqual(len(hits), 1)
             for field in self.REQUIRED_FIELDS:
                 self.assertIn(field, hits[0], f"Missing field: {field}")
+
+
+class TestMedicalGraphLexicalSafetyNet(unittest.TestCase):
+    def test_successful_medical_graph_merges_precomputed_lexical_baseline(self) -> None:
+        from app.retrieval.pg_qdrant_stack import search_kb_linearrag_with_meta
+
+        graph_hit = {
+            "chunk_id": "graph-spec",
+            "text": "奥美拉唑规格20mg。",
+            "retrieval_score": 0.9,
+        }
+        lexical_hit = {
+            "chunk_id": "lexical-indication",
+            "text": "奥美拉唑适应症包括胃溃疡。",
+            "retrieval_score": 0.8,
+        }
+        with patch(
+            "app.retrieval.pg_qdrant_stack.search_kb_hybrid",
+            return_value=[lexical_hit],
+        ) as hybrid, patch(
+            "app.retrieval.linearrag.entity_activation.activate_entities",
+            return_value=({"entity-1": 1.0}, None),
+        ), patch(
+            "app.retrieval.linearrag.passage_retrieval.retrieve_passages",
+            return_value=[graph_hit],
+        ), patch(
+            "app.retrieval.pg_qdrant_stack.enrich_kb_search_hits",
+            return_value=[graph_hit],
+        ):
+            hits, meta = search_kb_linearrag_with_meta(
+                query="奥美拉唑的适应症",
+                doc_ids=["d1"],
+                top_k=18,
+                conn=MagicMock(),
+                resolved_scope=_legacy_scope(["d1"]),
+                prioritize_query_terms=True,
+                query_facet_ranking=True,
+            )
+
+        self.assertEqual(
+            {item["chunk_id"] for item in hits},
+            {"graph-spec", "lexical-indication"},
+        )
+        self.assertEqual(hybrid.call_count, 1)
+        self.assertFalse(hybrid.call_args.kwargs["semantic_enabled"])
+        self.assertIsNotNone(hybrid.call_args.kwargs["candidate_postprocessor"])
+        self.assertEqual(meta["medical_graph_hit_count"], 1)
+        self.assertEqual(meta["lexical_safety_net_count"], 1)
+        self.assertTrue(meta["graph_lexical_merged"])
+        self.assertEqual(meta["merged_candidate_count"], 2)
+
+    def test_medical_graph_merge_deduplicates_and_keeps_top_k(self) -> None:
+        from app.retrieval.pg_qdrant_stack import search_kb_linearrag_with_meta
+
+        graph_hits = [
+            {"chunk_id": "shared", "text": "graph", "retrieval_score": 0.9},
+            {"chunk_id": "graph-only", "text": "graph", "retrieval_score": 0.8},
+        ]
+        lexical_hits = [
+            {"chunk_id": "shared", "text": "lexical", "retrieval_score": 0.7},
+            {"chunk_id": "lexical-only", "text": "lexical", "retrieval_score": 0.6},
+        ]
+        with patch(
+            "app.retrieval.pg_qdrant_stack.search_kb_hybrid",
+            return_value=lexical_hits,
+        ), patch(
+            "app.retrieval.linearrag.entity_activation.activate_entities",
+            return_value=({"entity-1": 1.0}, None),
+        ), patch(
+            "app.retrieval.linearrag.passage_retrieval.retrieve_passages",
+            return_value=graph_hits,
+        ), patch(
+            "app.retrieval.pg_qdrant_stack.enrich_kb_search_hits",
+            return_value=graph_hits,
+        ):
+            hits, meta = search_kb_linearrag_with_meta(
+                query="奥美拉唑的适应症",
+                doc_ids=["d1"],
+                top_k=2,
+                conn=MagicMock(),
+                resolved_scope=_legacy_scope(["d1"]),
+            )
+
+        self.assertEqual(len(hits), 2)
+        self.assertEqual(len({item["chunk_id"] for item in hits}), 2)
+        self.assertEqual(meta["merged_candidate_count"], 2)
 
 
 class TestSavepointIsolation(unittest.TestCase):

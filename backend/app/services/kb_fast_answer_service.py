@@ -38,6 +38,7 @@ from app.retrieval.query_priority_terms import (
     select_lexical_dimension_facets,
     select_lexical_entity_facets,
     select_lexical_query_terms,
+    select_lexical_residual_relation_facets,
 )
 from app.retrieval.reranker import rerank
 from app.services.chat_service import append_message
@@ -73,7 +74,7 @@ FAST_ANSWER_RELEASE_POLICY_VERSION = "kb_fast_release_policy/v1"
 RELEASE_REPLAY_CACHE_KEY_VERSION = "kb_fast_release_replay_key/v2"
 RELEASE_REPLAY_CACHE_VALUE_VERSION = "kb_fast_release_replay_value/v2"
 RELEASE_REPLAY_CACHE_PREFIX = "yxdp2:kb-fast:release-replay:v1:"
-FAST_ANSWER_RETRIEVAL_POLICY_VERSION = "kb_fast_retrieval_policy/v1"
+FAST_ANSWER_RETRIEVAL_POLICY_VERSION = "kb_fast_retrieval_policy/v2"
 FAST_ANSWER_TEMPERATURE = 0.1
 FAST_ANSWER_TOP_P: None = None
 FAST_ANSWER_SEED: None = None
@@ -907,6 +908,7 @@ def prepare_fast_answer(
     anchor_facets = select_lexical_anchor_facets(effective_query)
     entity_facets = select_lexical_entity_facets(effective_query)
     dimension_facets = select_lexical_dimension_facets(effective_query)
+    residual_relation_facets = select_lexical_residual_relation_facets(effective_query)
     query_elapsed = round((time.monotonic() - query_started) * 1000, 1)
     selected_docs = _clean_id_list(selected_document_ids)
     selected_collections = _clean_id_list(selected_collection_ids)
@@ -1091,6 +1093,10 @@ def prepare_fast_answer(
         "selected_anchor_count": len(anchor_facets),
         "selected_entity_count": len(entity_facets),
         "selected_dimension_count": len(dimension_facets),
+        "selected_residual_relation_count": len(residual_relation_facets),
+        "residual_relation_hash": hashlib.sha256(
+            "\0".join(residual_relation_facets).encode("utf-8")
+        ).hexdigest(),
         "dropped_term_count": max(0, len(analyzed_terms) - len(selected_terms)),
         "priority_terms_hash": hashlib.sha256(
             "\0".join(selected_terms).encode("utf-8")
@@ -1135,6 +1141,10 @@ def prepare_fast_answer(
         "public_first_token_at": None,
         "validation_elapsed_ms": 0.0,
         "source_revalidation_reasons": {},
+        "medical_graph_hit_count": provider.get("medical_graph_hit_count"),
+        "lexical_safety_net_count": provider.get("lexical_safety_net_count"),
+        "graph_lexical_merged": bool(provider.get("graph_lexical_merged")),
+        "merged_candidate_count": provider.get("merged_candidate_count"),
     }
     return PreparedFastAnswer(
         run_id=run_id,
