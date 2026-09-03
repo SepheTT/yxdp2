@@ -1,0 +1,21 @@
+{
+  "task_name": "DEFAULT_AGENT_EXECUTION_REQUEST_DISCOVERY_BOUNDARY_FIX",
+  "origin_main_sha": "9eca0e0e55bf588983c8da76da171e2dd5dd929d",
+  "branch": "codex/default-agent-execution-request-discovery-boundary-fix-20260903",
+  "starting_head": "9eca0e0e55bf588983c8da76da171e2dd5dd929d",
+  "starting_tree": "a5d6bdfebc4dc5a1472ef35e21918f28a6f1abb7",
+  "prompt_sha_before": "9cdbdc8823c130f7c905380ae488a9257f3bdf46b5c3f45f6892ee47f877399c",
+  "preserved_consultation_bullet": "Capability questions such as \"你能做什么\", \"你还能干啥\", or \"你现在能做 PPT 了吗\" are ordinary answers. Explain that you can assist with the task class and that the actual Capability, Skill, Runtime, execution path, and output format will be checked only when the user makes an execution request; multiple available paths may require the user to choose. Do not call list_skills, create a file or Artifact, or start a Skill or child task merely to answer whether something is possible, and do not present current dynamic availability or a specific output format as already verified or guaranteed.",
+  "planned_prompt_bullets": {
+    "operating_policy": "Capability discovery is a read-only execution-planning step. An explicit request to create, generate, make, produce, build, export, or deliver a concrete artifact is an execution request even when optional task details are missing. When that request already contains a sufficiently focused capability or deliverable term, call list_skills with that focused term before asking for optional task details. Let the selected Capability, dedicated task, or child Skill collect its required inputs; when no focused term is present, ask a clarifying question instead of running ungrounded discovery.",
+    "output_surface_consultation_boundary": "This exception applies only to questions about possibility: an explicit artifact-delivery request is not a capability question, even when optional task details are missing."
+  },
+  "new_boundary": "Explicit deliverable execution intent plus a sufficiently focused capability or deliverable term requires focused list_skills discovery before optional business-detail clarification. An execution request without a focused term may still be clarified first.",
+  "why_pr547_is_unchanged": "The change only determines when the existing read-only discovery step starts. It does not change inline, dedicated, unavailable, mixed selection, exact-version pinning, fresh-task creation, completion contracts, or evidence-transfer behavior.",
+  "why_no_router_or_host_classifier": "The boundary is expressed only as general Prompt semantics. No keyword table, regex, intent classifier, API, Host branch, or Runtime TypeScript behavior is added.",
+  "production_files": [
+    "backend/app/contracts/agent-runtime/v1/default-agent-assets/system-prompt.md",
+    "backend/app/contracts/agent-runtime/v1/runtime-constants.json"
+  ],
+  "production_file_count": 2
+}
