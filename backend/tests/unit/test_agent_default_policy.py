@@ -88,6 +88,40 @@ class AgentDefaultPolicyTests(unittest.TestCase):
             "search_skill_kb",
         }.issubset(names))
 
+    def test_prompt_keeps_pure_capability_consultation_tool_free(self) -> None:
+        from app.services.agent_runtime_contracts import default_agent_system_prompt
+
+        prompt = default_agent_system_prompt()
+        self.assertIn("Capability questions", prompt)
+        self.assertIn("Do not call list_skills", prompt)
+        self.assertIn("merely to answer whether something is possible", prompt)
+        self.assertIn("only to questions about possibility", prompt)
+
+    def test_prompt_discovers_explicit_deliverables_before_optional_details(self) -> None:
+        from app.services.agent_runtime_contracts import default_agent_system_prompt
+
+        prompt = default_agent_system_prompt()
+        self.assertIn("Capability discovery is a read-only execution-planning step", prompt)
+        self.assertIn(
+            "An explicit request to create, generate, make, produce, build, export, or deliver a concrete artifact",
+            prompt,
+        )
+        self.assertIn(
+            "call list_skills with that focused term before asking for optional task details",
+            prompt,
+        )
+        self.assertIn("selected Capability, dedicated task, or child Skill", prompt)
+        self.assertIn("explicit artifact-delivery request is not a capability question", prompt)
+
+    def test_prompt_clarifies_unfocused_requests_without_ungrounded_discovery(self) -> None:
+        from app.services.agent_runtime_contracts import default_agent_system_prompt
+
+        prompt = default_agent_system_prompt()
+        self.assertIn(
+            "when no focused term is present, ask a clarifying question instead of running ungrounded discovery",
+            prompt,
+        )
+
     def test_executor_rejects_frozen_policy_drift_before_dispatch_context(self) -> None:
         from app.services.agent_default_tool_executor_service import (
             AgentDefaultToolExecutionError,
