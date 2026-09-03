@@ -15,6 +15,7 @@ from app.core.database import fetch_all, loads_json
 from app.services.agent_product_profile_service import validate_agent_product_profile
 from app.services.default_agent_substrate_marker import default_agent_substrate_exclusion_sql
 from app.services.default_agent_capability_service import (
+    derive_default_agent_capability_action,
     evaluate_default_agent_auto_select,
     resolve_default_agent_execution_route,
 )
@@ -532,7 +533,7 @@ def list_capability_library(
             and launch_contract.get("mode")
             and output_types
         )
-        projected.append({
+        item = {
             "skill_id": skill_id,
             "ability_kind": ability_kind,
             "presentation": "agent" if is_agent else "skill",
@@ -587,7 +588,9 @@ def list_capability_library(
                 listing.get("display_description"),
                 *(profile.get("use_cases") or []),
             ],
-        })
+        }
+        item["capability_action"] = derive_default_agent_capability_action(item)
+        projected.append(item)
 
     normalized_query = str(query or "").strip()
     normalized_category = str(category or "").strip()

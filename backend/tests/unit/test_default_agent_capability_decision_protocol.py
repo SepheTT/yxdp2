@@ -37,6 +37,8 @@ def _run_ctx(*, files: bool = False, target: dict | None = None) -> RunToolConte
 
 
 def _dispatch_ctx() -> SandboxDispatchContext:
+    host_conn = MagicMock()
+    host_conn.execute.return_value.fetchone.return_value = None
     ctx = SandboxDispatchContext(
         session=None,
         warnings=[],
@@ -47,7 +49,7 @@ def _dispatch_ctx() -> SandboxDispatchContext:
             "skill_id": DEFAULT_AGENT_SKILL_ID,
             "runtime_adapter": DEFAULT_AGENT_RUNTIME_ADAPTER,
         },
-        host_conn=object(),
+        host_conn=host_conn,
     )
     ctx.capability_decision_state.enabled = True
     return ctx
@@ -60,6 +62,17 @@ def _projection(
     route: str = "child_run",
     can_delegate: bool = True,
 ) -> dict:
+    dedicated = route == "entry_shell"
+    action = "dedicated" if dedicated else ("inline" if can_delegate else "unavailable")
+    effective_can_delegate = can_delegate and not dedicated
+    target = (
+        {
+            "kind": "case_workspace",
+            "product_entry": f"/skills/{skill_id}/run?skill_version_id=version-{skill_id}",
+        }
+        if dedicated
+        else ({"kind": "current_task", "transport": "messages"} if can_delegate else None)
+    )
     return {
         "skill_id": skill_id,
         "display": {"name": f"Capability {skill_id}", "description": "safe public description"},
@@ -70,11 +83,11 @@ def _projection(
             "auto_select_reason": None if auto else "not_enabled",
             # Default Agent delegation is gated on the completion contract; a
             # delivered candidate is only a runnable Child when this is true.
-            "can_delegate": can_delegate,
-            "delegate_reason": None if can_delegate else "completion_contract_missing",
+            "can_delegate": effective_can_delegate,
+            "delegate_reason": None if effective_can_delegate else "completion_contract_missing",
         },
         "completion_contract": {
-            "status": "valid_v3" if can_delegate else "missing",
+            "status": "valid_v3" if effective_can_delegate else "missing",
             "kind": "artifact",
             "formats": ["pptx"],
         },
@@ -83,10 +96,20 @@ def _projection(
         "preferred_entry_shell": "chat" if route == "entry_shell" else None,
         "launch_contract": {},
         "output_object_types": ["file"],
+        "capability_action": {
+            "action": action,
+            "reason": None if action != "unavailable" else "completion_contract_missing",
+            "target": target,
+            "launch_summary": "在新的专用任务中继续" if dedicated else (
+                "在当前对话中执行" if can_delegate else None
+            ),
+            "warning": "将打开新的专用任务。" if dedicated else None,
+        },
     }
 
 
-def _snapshot(skill_id: str, *, auto: bool = True) -> dict:
+def _snapshot(skill_id: str, *, auto: bool = True, route: str = "child_run") -> dict:
+    dedicated = route == "entry_shell"
     return {
         "skill_id": skill_id,
         "skill_name": f"Capability {skill_id}",
@@ -94,7 +117,16 @@ def _snapshot(skill_id: str, *, auto: bool = True) -> dict:
         "can_launch": True,
         "can_auto_select": auto,
         "resolved_version_id": f"version-{skill_id}",
-        "execution_route": "child_run",
+        "execution_route": route,
+        "action": "dedicated" if dedicated else "inline",
+        "validated_target": (
+            {
+                "kind": "case_workspace",
+                "product_entry": f"/skills/{skill_id}/run?skill_version_id=version-{skill_id}",
+            }
+            if dedicated
+            else {"kind": "current_task", "transport": "messages"}
+        ),
     }
 
 
@@ -691,7 +723,7 @@ class CapabilityDecisionOrchestrationTests(unittest.TestCase):
         self.assertIn("focused keyword", guard["error"])
 
     @patch("app.services.tool_runtime.orchestration_tools._project_capabilities")
-    def test_entry_shell_target_returns_cta_without_starting_child(self, mock_project) -> None:
+    def test_entry_shell_target_returns_unified_selection_without_starting_child(self, mock_project) -> None:
         mock_project.return_value = {"skill-shell": _projection("skill-shell", auto=False, route="entry_shell")}
         target = {
             "source": "requested",
@@ -704,7 +736,12 @@ class CapabilityDecisionOrchestrationTests(unittest.TestCase):
 
         result = executor({"skill_id": "skill-shell", "input_text": "continue"})
 
-        self.assertEqual(result.payload["code"], "entry_shell_required")
+        self.assertEqual(result.payload["code"], "host_capability_selection_required")
+        self.assertEqual(result.payload["selection"]["candidates"][0]["action"], "dedicated")
+        self.assertEqual(
+            result.payload["selection"]["candidates"][0]["validated_target"]["kind"],
+            "case_workspace",
+        )
         self.assertEqual(ctx.orchestration_state.child_runs_started, 0)
         self.assertTrue(ctx.capability_decision_state.terminal)
 
@@ -1050,7 +1087,7 @@ class CapabilityPreDispatchGateTests(unittest.TestCase):
         self.assertEqual(_project_terminal_child_result(result.payload), {})
 
     @patch("app.services.tool_runtime.orchestration_tools._project_capabilities")
-    def test_single_entry_shell_candidate_returns_entry_shell_without_child(
+    def test_single_entry_shell_candidate_returns_unified_selection_without_child(
         self,
         mock_project,
     ) -> None:
@@ -1058,14 +1095,14 @@ class CapabilityPreDispatchGateTests(unittest.TestCase):
             "skill-shell": _projection("skill-shell", auto=False, route="entry_shell")
         }
         ctx = _dispatch_ctx()
-        _deliver(ctx, [_snapshot("skill-shell", auto=False)])
+        _deliver(ctx, [_snapshot("skill-shell", auto=False, route="entry_shell")])
 
         result = _run_skill(ctx, {"skill_id": "skill-shell", "input_text": "continue"})
 
-        self.assertEqual(result.payload["code"], "entry_shell_required")
-        self.assertEqual(result.payload["entry_shell"]["skill_id"], "skill-shell")
+        self.assertEqual(result.payload["code"], "host_capability_selection_required")
+        self.assertEqual(result.payload["selection"]["candidates"][0]["action"], "dedicated")
         self.assertEqual(ctx.orchestration_state.child_runs_started, 0)
-        self.assertEqual(self._selection_events(ctx), [])
+        self.assertEqual(len(self._selection_events(ctx)), 1)
 
 
 class CapabilityEmptyDiscoveryTests(unittest.TestCase):

@@ -45,6 +45,45 @@ function progress(events: RunProgressEvent[], status?: string): RunProgressState
   };
 }
 
+function rawInlineCandidate(index: number, name = `能力${index}`) {
+  return {
+    skill_id: `skill-${index}`,
+    skill_version_id: `version-${index}`,
+    skill_name: name,
+    action: "inline",
+    validated_target: { kind: "current_task", transport: "messages" },
+    launch_summary: "在当前任务中使用",
+    execution_route: "child_run",
+  };
+}
+
+function rawDedicatedCandidate(index: number, name = `能力${index}`) {
+  return {
+    skill_id: `skill-${index}`,
+    skill_version_id: `version-${index}`,
+    skill_name: name,
+    action: "dedicated",
+    validated_target: {
+      kind: "pinned_skill_chat",
+      fresh_task_endpoint: "/api/v1/chat/pinned-sessions/fresh",
+      product_entry: `/skills/skill-${index}/chat`,
+    },
+    launch_summary: "在新的专用任务中继续",
+    warning: "将创建新的专用任务。",
+    handoff_context: {
+      parent_run_id: "parent-run",
+      parent_session_id: "parent-session",
+      original_request: "执行请求",
+      file_ids: [],
+      referenced_file_ids: [],
+      selected_document_ids: [],
+      selected_collection_ids: [],
+    },
+    execution_route: "child_run",
+    preferred_entry_shell: "chat",
+  };
+}
+
 console.log("agentActivity mapper tests:");
 
 test("simple direct answer stays compact and does not invent tasks", () => {
@@ -254,17 +293,15 @@ test("structured skill selection exposes only sanitized CTA candidates", () => {
         reason: "ambiguous",
         candidates: [
           {
+            ...rawInlineCandidate(1, "能力一"),
             skill_id: "skill-1",
             skill_name: "能力一",
             description: "公开说明",
-            execution_route: "child_run",
             secret: "must-not-project",
           },
           {
-            skill_id: "skill-2",
-            skill_name: "能力二",
+            ...rawDedicatedCandidate(2, "能力二"),
             execution_route: "entry_shell",
-            preferred_entry_shell: "chat",
           },
         ],
       },
@@ -275,15 +312,39 @@ test("structured skill selection exposes only sanitized CTA candidates", () => {
   const expected = [
     {
       skillId: "skill-1",
+      skillVersionId: "version-1",
       name: "能力一",
       description: "公开说明",
+      action: "inline",
+      validatedTarget: { kind: "current_task", transport: "messages" },
+      launchSummary: "在当前任务中使用",
+      warning: undefined,
+      handoffContext: undefined,
       executionRoute: "child_run",
       preferredEntryShell: undefined,
     },
     {
       skillId: "skill-2",
+      skillVersionId: "version-2",
       name: "能力二",
       description: undefined,
+      action: "dedicated",
+      validatedTarget: {
+        kind: "pinned_skill_chat",
+        fresh_task_endpoint: "/api/v1/chat/pinned-sessions/fresh",
+        product_entry: "/skills/skill-2/chat",
+      },
+      launchSummary: "在新的专用任务中继续",
+      warning: "将创建新的专用任务。",
+      handoffContext: {
+        parentRunId: "parent-run",
+        parentSessionId: "parent-session",
+        originalRequest: "执行请求",
+        fileIds: [],
+        referencedFileIds: [],
+        selectedDocumentIds: [],
+        selectedCollectionIds: [],
+      },
       executionRoute: "entry_shell",
       preferredEntryShell: "chat",
     },
@@ -318,8 +379,8 @@ test("selection state wins over a preceding discovery success", () => {
           selection: {
             reason: "ambiguous",
             candidates: [
-              { skill_id: "skill-1", skill_name: "能力一", execution_route: "child_run" },
-              { skill_id: "skill-2", skill_name: "能力二", execution_route: "child_run" },
+              rawInlineCandidate(1, "能力一"),
+              rawDedicatedCandidate(2, "能力二"),
             ],
           },
         },
@@ -372,11 +433,7 @@ test("terminal unavailable capability failure has one honest terminal notice and
 });
 
 test("host recovery selection keeps all delivered CTA candidates without projecting provenance fields", () => {
-  const candidates = Array.from({ length: 6 }, (_, index) => ({
-    skill_id: `skill-${index + 1}`,
-    skill_name: `能力${index + 1}`,
-    execution_route: "child_run",
-  }));
+  const candidates = Array.from({ length: 6 }, (_, index) => rawInlineCandidate(index + 1));
   const view = buildAgentActivityView({
     runId: "run-host-recovery",
     status: "success",
@@ -398,18 +455,17 @@ test("host recovery selection keeps all delivered CTA candidates without project
   assert(view.selection?.candidates.length === 6, "host recovery must not hide the sixth candidate");
   assert(
     view.selection?.candidates.every((candidate) => Object.keys(candidate).every(
-      (key) => ["skillId", "name", "description", "executionRoute", "preferredEntryShell"].includes(key),
+      (key) => [
+        "skillId", "skillVersionId", "name", "description", "action", "validatedTarget",
+        "launchSummary", "warning", "handoffContext", "executionRoute", "preferredEntryShell",
+      ].includes(key),
     )) ?? false,
     "host provenance must stay outside the public candidate projection",
   );
 });
 
 test("host pre-dispatch selection survives the run_skill result event that follows it", () => {
-  const candidates = Array.from({ length: 6 }, (_, index) => ({
-    skill_id: `skill-${index + 1}`,
-    skill_name: `能力${index + 1}`,
-    execution_route: "child_run",
-  }));
+  const candidates = Array.from({ length: 6 }, (_, index) => rawInlineCandidate(index + 1));
   const view = buildAgentActivityView({
     runId: "run-host-pre-dispatch",
     status: "success",
@@ -444,18 +500,17 @@ test("host pre-dispatch selection survives the run_skill result event that follo
   );
   assert(
     view.selection?.candidates.every((candidate) => Object.keys(candidate).every(
-      (key) => ["skillId", "name", "description", "executionRoute", "preferredEntryShell"].includes(key),
+      (key) => [
+        "skillId", "skillVersionId", "name", "description", "action", "validatedTarget",
+        "launchSummary", "warning", "handoffContext", "executionRoute", "preferredEntryShell",
+      ].includes(key),
     )) ?? false,
     "host provenance must stay outside the public candidate projection",
   );
 });
 
 test("host pre-dispatch selection renders the full twenty-candidate ceiling", () => {
-  const candidates = Array.from({ length: 20 }, (_, index) => ({
-    skill_id: `skill-${index + 1}`,
-    skill_name: `能力${index + 1}`,
-    execution_route: "child_run",
-  }));
+  const candidates = Array.from({ length: 20 }, (_, index) => rawInlineCandidate(index + 1));
   const view = buildAgentActivityView({
     runId: "run-host-pre-dispatch-20",
     status: "success",
@@ -491,11 +546,7 @@ test("host pre-dispatch single confirmation CTA is projected", () => {
         model_action: true,
         selection: {
           reason: "confirmation_required",
-          candidates: [{
-            skill_id: "skill-1",
-            skill_name: "能力一",
-            execution_route: "child_run",
-          }],
+          candidates: [rawInlineCandidate(1, "能力一")],
         },
       },
     })],
@@ -514,10 +565,24 @@ test("entry shell terminal projects a direct navigation CTA", () => {
       payload: {
         tool: "run_skill",
         entry_shell: {
+          ...rawDedicatedCandidate(9, "正式工作台"),
           skill_id: "skill-shell",
-          skill_name: "正式工作台",
+          skill_version_id: "version-shell",
           description: "在正式入口继续",
           execution_route: "entry_shell",
+          validated_target: {
+            kind: "case_workspace",
+            product_entry: "/skills/skill-shell/run?skill_version_id=version-shell",
+          },
+          handoff_context: {
+            parent_run_id: "parent-run",
+            parent_session_id: "parent-session",
+            original_request: "执行请求",
+            file_ids: [],
+            referenced_file_ids: [],
+            selected_document_ids: [],
+            selected_collection_ids: [],
+          },
           preferred_entry_shell: "case_workspace",
         },
       },

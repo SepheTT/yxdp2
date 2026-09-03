@@ -32,6 +32,7 @@ import {
 import {
   capabilitySelectionCandidateForOrdinal,
   capabilitySelectionCandidateLabel,
+  createFreshDedicatedSkillTask,
   currentCapabilitySelection,
   dispatchCapabilitySelection,
   guardCapabilitySelectionSubmit,
@@ -157,6 +158,7 @@ import {
   removePendingFirstTurn,
   resolvePendingFirstTurnTransport,
   stableUniqueScopeIds,
+  writePendingFirstTurn,
   type FirstTurnHandoff,
   type PendingFirstTurn,
   type SubmissionLock,
@@ -925,6 +927,18 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
         if (session.session_type === "chat") {
           return pendingFirstTurnRequestBody(pendingFirstTurn);
         }
+        if (session.session_type === "pinned_skill") {
+          const body = pendingFirstTurnRequestBody(pendingFirstTurn);
+          const selectedDocumentIds = stableUniqueScopeIds(
+            pendingFirstTurn.selectedDocumentIds ?? [],
+          );
+          if (selectedDocumentIds.length > 0) {
+            (body as typeof body & { selected_document_ids?: string[] }).selected_document_ids = (
+              selectedDocumentIds
+            );
+          }
+          return body;
+        }
         if (session.session_type === "knowledge_query") {
           const pendingMode = answerModeForQuestion(
             pendingFirstTurn.answerMode === "evidence_first" ? "evidence_first" : "fast_answer",
@@ -1090,6 +1104,11 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
       append: (message, options) => {
         beginActiveRequest(configuredRequestTransport, kbAnswerMode);
         return append(message, options);
+      },
+      confirmDedicated: (message) => window.confirm(message),
+      createDedicatedTask: createFreshDedicatedSkillTask,
+      persistFirstTurn: (createdSessionId, pending) => {
+        writePendingFirstTurn(window.sessionStorage, createdSessionId, pending);
       },
       navigate: (href) => router.push(href),
       onError: () => {
@@ -2755,19 +2774,25 @@ function CapabilitySelectionActions({
         {selection.reason === "ambiguous" ? "请选择最合适的能力" : "请确认是否使用此能力"}
       </div>
       <div className="text-xs text-muted-foreground">点击候选，或回复编号</div>
-      <div className="flex flex-wrap gap-2">
+      <div className="grid gap-2">
         {selection.candidates.map((candidate, index) => (
-          <Button
-            key={candidate.skillId}
-            variant="secondary"
-            size="sm"
-            className="rounded-full text-xs"
-            disabled={chatStatus !== "ready" || submitting || !onSelectCapability}
-            title={candidate.description}
-            onClick={() => onSelectCapability?.(candidate, `使用能力：${candidate.name}`)}
-          >
-            {capabilitySelectionCandidateLabel(candidate, index)}
-          </Button>
+          <div key={`${candidate.skillId}:${candidate.action}`} className="space-y-1">
+            <Button
+              variant="secondary"
+              size="sm"
+              className="h-auto justify-start rounded-lg px-3 py-2 text-left text-xs"
+              disabled={chatStatus !== "ready" || submitting || !onSelectCapability}
+              title={candidate.description}
+              onClick={() => onSelectCapability?.(candidate, `使用能力：${candidate.name}`)}
+            >
+              {capabilitySelectionCandidateLabel(candidate, index)}
+            </Button>
+            {candidate.action === "dedicated" && candidate.warning ? (
+              <div className="pl-2 text-[11px] leading-5 text-muted-foreground">
+                {candidate.warning}
+              </div>
+            ) : null}
+          </div>
         ))}
       </div>
     </div>

@@ -31,8 +31,22 @@ export type AgentActivityDiscovery = {
 
 export type AgentActivitySelectionCandidate = {
   skillId: string;
+  skillVersionId: string;
   name: string;
   description?: string;
+  action: "inline" | "dedicated";
+  validatedTarget: Record<string, unknown>;
+  launchSummary: string;
+  warning?: string;
+  handoffContext?: {
+    parentRunId: string;
+    parentSessionId: string;
+    originalRequest: string;
+    fileIds: string[];
+    referencedFileIds: string[];
+    selectedDocumentIds: string[];
+    selectedCollectionIds: string[];
+  };
   executionRoute: "child_run" | "entry_shell";
   preferredEntryShell?: "chat" | "case_workspace";
 };
@@ -105,6 +119,16 @@ function asRecord(value: unknown): Record<string, unknown> {
 
 function cleanString(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
+}
+
+function cleanStringArray(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const result: string[] = [];
+  for (const item of value) {
+    const clean = cleanString(item);
+    if (clean && !result.includes(clean)) result.push(clean);
+  }
+  return result;
 }
 
 function numberValue(value: unknown): number | undefined {
@@ -283,14 +307,51 @@ function buildSelection(events: RunProgressEvent[]): AgentActivitySelection | un
     const candidates = rawCandidates.slice(0, 20).flatMap((value) => {
       const candidate = asRecord(value);
       const skillId = cleanString(candidate.skill_id);
+      const skillVersionId = cleanString(candidate.skill_version_id);
       const name = userCopy(candidate.skill_name);
       const route = cleanString(candidate.execution_route);
       const shell = cleanString(candidate.preferred_entry_shell);
-      if (!skillId || !name || (route !== "child_run" && route !== "entry_shell")) return [];
+      const action = cleanString(candidate.action);
+      const validatedTarget = asRecord(candidate.validated_target);
+      const launchSummary = userCopy(candidate.launch_summary);
+      if (
+        !skillId
+        || !skillVersionId
+        || !name
+        || (action !== "inline" && action !== "dedicated")
+        || Object.keys(validatedTarget).length === 0
+        || !launchSummary
+        || (route !== "child_run" && route !== "entry_shell")
+      ) return [];
+      const rawHandoff = asRecord(candidate.handoff_context);
+      const parentRunId = cleanString(rawHandoff.parent_run_id);
+      const parentSessionId = cleanString(rawHandoff.parent_session_id);
+      const originalRequest = cleanString(rawHandoff.original_request);
+      const handoffContext = action === "dedicated"
+        && parentRunId
+        && parentSessionId
+        && originalRequest
+        ? {
+            parentRunId,
+            parentSessionId,
+            originalRequest,
+            fileIds: cleanStringArray(rawHandoff.file_ids),
+            referencedFileIds: cleanStringArray(rawHandoff.referenced_file_ids),
+            selectedDocumentIds: cleanStringArray(rawHandoff.selected_document_ids),
+            selectedCollectionIds: cleanStringArray(rawHandoff.selected_collection_ids),
+          }
+        : undefined;
+      if (action === "dedicated" && !handoffContext) return [];
       return [{
         skillId,
+        skillVersionId,
         name,
         description: userCopy(candidate.description) || undefined,
+        action,
+        validatedTarget,
+        launchSummary,
+        warning: userCopy(candidate.warning) || undefined,
+        handoffContext,
         executionRoute: route,
         preferredEntryShell: shell === "chat" || shell === "case_workspace" ? shell : undefined,
       } satisfies AgentActivitySelectionCandidate];

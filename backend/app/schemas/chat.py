@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Dict, List, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -47,6 +47,7 @@ class SendMessageRequest(BaseModel):
     requested_skill_version_id: Optional[str] = None
     file_ids: Optional[List[str]] = None
     referenced_file_ids: Optional[List[str]] = None
+    selected_document_ids: List[str] = Field(default_factory=list, max_length=100)
     selected_collection_ids: List[str] = Field(default_factory=list, max_length=100)
     pinned_inputs: Optional[Dict[str, str]] = None
 
@@ -98,6 +99,25 @@ class DocumentFeedbackStateRequest(BaseModel):
 
 class ResolvePinnedSessionRequest(BaseModel):
     skill_id: str
+
+
+class CreateFreshDedicatedSkillTaskRequest(BaseModel):
+    """Narrow selection handoff; parent result/evidence fields are forbidden."""
+
+    model_config = {"extra": "forbid"}
+
+    skill_id: str = Field(..., min_length=1, max_length=120)
+    skill_version_id: str = Field(..., min_length=1, max_length=120)
+    client_request_id: str = Field(..., min_length=1, max_length=128)
+    original_request: str = Field(..., min_length=1, max_length=131072)
+    file_ids: List[str] = Field(default_factory=list, max_length=100)
+    referenced_file_ids: List[str] = Field(default_factory=list, max_length=100)
+    selected_document_ids: List[str] = Field(default_factory=list, max_length=100)
+    selected_collection_ids: List[str] = Field(default_factory=list, max_length=100)
+    parent_run_id: str = Field(..., min_length=1, max_length=120)
+    parent_session_id: str = Field(..., min_length=1, max_length=120)
+    validated_target: Dict[str, Any]
+    archive_existing_active: bool = False
 
 
 class AIEditRequest(BaseModel):

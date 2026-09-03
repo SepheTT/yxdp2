@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import re
@@ -63,6 +64,7 @@ from app.llm.data_stream_format import (
 from app.schemas.chat import (
     AIEditRequest,
     ChatSessionResponse,
+    CreateFreshDedicatedSkillTaskRequest,
     CreateSessionRequest,
     DocumentFeedbackStateRequest,
     FastAnswerRequest,
@@ -448,6 +450,72 @@ def _build_session_run_progress_by_tool_call(conn, session: dict) -> dict[str, d
             progress_by_tool_call[tool_call_id] = entry
 
     return progress_by_tool_call
+
+
+def _attach_capability_selection_events(conn, progress_by_tool_call: dict[str, dict]) -> None:
+    """Restore one safe selection CTA from the authoritative tool Receipt.
+
+    Pi lifecycle events intentionally omit tool result bodies. The selection is
+    a product action, so the authorized Chat projection restores only its
+    bounded public payload after the run has qualified successfully.
+    """
+
+    for progress in progress_by_tool_call.values():
+        if not isinstance(progress, dict) or progress.get("status") != "success":
+            continue
+        run_id = str(progress.get("runId") or "").strip()
+        if not run_id:
+            continue
+        row = fetch_one(
+            conn,
+            """SELECT receipt.result_json
+                 FROM domain_tool_invocations invocation
+                 JOIN domain_tool_receipts receipt
+                   ON receipt.invocation_id=invocation.invocation_id
+                WHERE invocation.run_id=%s
+                  AND invocation.tool_name='request_skill_selection'
+                  AND receipt.status='succeeded'
+                ORDER BY invocation.created_at DESC,invocation.invocation_id DESC
+                LIMIT 1""",
+            (run_id,),
+        )
+        result = row.get("result_json") if isinstance(row, dict) else None
+        selection = result.get("selection") if isinstance(result, dict) else None
+        if (
+            not isinstance(selection, dict)
+            or str(result.get("code") or "") not in {
+                "skill_selection_required",
+                "host_capability_selection_required",
+            }
+            or not isinstance(selection.get("candidates"), list)
+            or not selection["candidates"]
+        ):
+            continue
+        events = progress.get("events") if isinstance(progress.get("events"), list) else []
+        if any(
+            isinstance(event, dict)
+            and event.get("event_type") == "capability_selection_required"
+            for event in events
+        ):
+            continue
+        seq = max(
+            (int(event.get("seq") or 0) for event in events if isinstance(event, dict)),
+            default=0,
+        ) + 1
+        progress["events"] = [
+            *events,
+            {
+                "seq": seq,
+                "event_type": "capability_selection_required",
+                "status": "done",
+                "label": "请选择能力",
+                "payload": {
+                    "selection": selection,
+                    "display_title": "请选择能力",
+                    "display_summary": str(result.get("display_summary") or "请选择一个能力继续"),
+                },
+            },
+        ]
 
 
 def _recover_pinned_skill_pending_tool_results(conn, session: dict) -> int:
@@ -1494,6 +1562,7 @@ def api_get_session(session_id: str, current_user: CurrentUser = Depends(get_cur
             except Exception:
                 logger.exception("pi chat progress rebuild failed session=%s", session_id)
                 run_progress = {}
+            _attach_capability_selection_events(conn, run_progress)
         else:
             run_progress = _build_session_run_progress_by_tool_call(conn, session)
     session_payload = dict(session)
@@ -1599,6 +1668,392 @@ def api_delete_session(
 
 
 # ─── Pinned skill sessions ──────────────────────────────────────────
+
+_DEDICATED_CLIENT_REQUEST_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
+
+
+def _stable_handoff_ids(values: list[str] | None) -> list[str]:
+    result: list[str] = []
+    for raw in values or []:
+        value = str(raw or "").strip()
+        if value and value not in result:
+            result.append(value)
+    return result
+
+
+def _dedicated_request_hash(req: CreateFreshDedicatedSkillTaskRequest) -> str:
+    payload = req.model_dump(mode="json", exclude={"archive_existing_active"})
+    canonical = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _resolve_fresh_dedicated_action(
+    conn: Any,
+    *,
+    skill_id: str,
+    skill_version_id: str,
+    user_id: str,
+    is_admin: bool,
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    from app.services.default_agent_capability_service import (
+        derive_default_agent_capability_action,
+        resolve_default_agent_execution_route,
+    )
+    from app.services.launch_contract_service import (
+        infer_launch_contract,
+        resolve_version_completion_contract,
+    )
+    from app.services.skill_run_service import resolve_public_run_target
+    from app.services.skill_service import resolve_preferred_entry_shell
+
+    resolved = resolve_public_run_target(
+        conn,
+        skill_id,
+        user_id=user_id,
+        is_admin=is_admin,
+        version_id=skill_version_id,
+    )
+    skill = resolved.get("skill")
+    version = resolved.get("version")
+    if not isinstance(skill, dict):
+        raise HTTPException(404, "dedicated_skill_not_found")
+    if not isinstance(version, dict) or not resolved.get("can_run"):
+        raise HTTPException(409, "dedicated_skill_version_stale")
+    if (
+        str(version.get("skill_version_id") or "") != skill_version_id
+        or not bool(version.get("is_published"))
+    ):
+        raise HTTPException(409, "dedicated_skill_version_stale")
+
+    launch_contract = infer_launch_contract(skill=skill, version=version)
+    preferred_shell = resolve_preferred_entry_shell(
+        skill,
+        version,
+        launch_contract=launch_contract,
+    )
+    route = resolve_default_agent_execution_route(preferred_shell)
+    completion = resolve_version_completion_contract(version, skill=skill)
+    capability = {
+        "skill_id": skill_id,
+        "resolved_version_id": skill_version_id,
+        "execution_route": route,
+        "preferred_entry_shell": preferred_shell,
+        "entry_shell_policy": version.get("entry_shell_policy") or "auto",
+        "launch_contract": launch_contract,
+        "completion_contract": {"status": completion.status},
+        "availability": {
+            "can_launch": True,
+            "can_delegate": route == "child_run" and completion.is_valid_v3,
+        },
+    }
+    action = derive_default_agent_capability_action(capability)
+    if action.get("action") != "dedicated":
+        raise HTTPException(409, "dedicated_action_no_longer_eligible")
+    return skill, version, action
+
+
+def _load_parent_handoff_snapshot(
+    conn: Any,
+    *,
+    parent_run_id: str,
+    parent_session_id: str,
+    user_id: str,
+) -> dict[str, Any]:
+    row = fetch_one(
+        conn,
+        """SELECT host.frozen_target_json,session.resource_id AS chat_session_id,
+                  session.subject_user_id,message.attachment_ids_json,
+                  message.referenced_ids_json
+             FROM agent_host_runs host
+             JOIN agent_run_bindings binding ON binding.run_id=host.runtime_run_id
+             JOIN agent_session_bindings session ON session.session_id=binding.session_id
+             JOIN chat_agent_turns turn
+               ON turn.dispatch_context_json->>'runtime_run_id'=host.runtime_run_id
+             JOIN chat_messages message ON message.message_id=turn.user_message_id
+            WHERE host.runtime_run_id=%s
+            LIMIT 1""",
+        (parent_run_id,),
+    )
+    if (
+        not row
+        or str(row.get("subject_user_id") or "") != user_id
+        or str(row.get("chat_session_id") or "") != parent_session_id
+    ):
+        raise HTTPException(404, "dedicated_parent_task_not_found")
+    frozen = row.get("frozen_target_json")
+    if isinstance(frozen, str):
+        frozen = json.loads(frozen)
+    if not isinstance(frozen, dict):
+        raise HTTPException(409, "dedicated_parent_snapshot_invalid")
+    file_ids = _stable_handoff_ids(_json_id_list(row.get("attachment_ids_json")))
+    referenced_ids = [
+        value
+        for value in _stable_handoff_ids(_json_id_list(row.get("referenced_ids_json")))
+        if value not in set(file_ids)
+    ]
+    accounted = set(file_ids) | set(referenced_ids)
+    file_ids.extend(
+        value
+        for value in _stable_handoff_ids(frozen.get("runtime_file_ids"))
+        if value not in accounted
+    )
+    kb_scope = frozen.get("kb_scope") if isinstance(frozen.get("kb_scope"), dict) else {}
+    return {
+        "original_request": str(frozen.get("current_user_message") or ""),
+        "file_ids": file_ids,
+        "referenced_file_ids": referenced_ids,
+        "selected_document_ids": _stable_handoff_ids(kb_scope.get("doc_ids")),
+        "selected_collection_ids": _stable_handoff_ids(kb_scope.get("collection_ids")),
+    }
+
+
+def _validate_fresh_dedicated_scope(
+    conn: Any,
+    *,
+    req: CreateFreshDedicatedSkillTaskRequest,
+    user_id: str,
+    is_admin: bool,
+) -> list[dict[str, Any]]:
+    from app.services.general_task_service import _resolve_runtime_files
+    from app.services.tool_runtime.search_skill_kb_tool import _resolve_bound_doc_ids
+
+    file_ids = _stable_handoff_ids(req.file_ids)
+    referenced_ids = [
+        value
+        for value in _stable_handoff_ids(req.referenced_file_ids)
+        if value not in set(file_ids)
+    ]
+    try:
+        resolved_files = _resolve_runtime_files(
+            conn,
+            file_ids + referenced_ids,
+            user_id,
+            is_admin=is_admin,
+        )
+    except ValueError as exc:
+        raise HTTPException(409, "dedicated_file_scope_unavailable") from exc
+    for doc_id in _stable_handoff_ids(req.selected_document_ids):
+        allowed = _resolve_bound_doc_ids(
+            conn,
+            skill_id=req.skill_id,
+            user_id=user_id,
+            is_admin=is_admin,
+            kb_scope={"doc_ids": [doc_id], "collection_ids": []},
+        )
+        if doc_id not in allowed:
+            raise HTTPException(409, "dedicated_document_scope_unavailable")
+    for collection_id in _stable_handoff_ids(req.selected_collection_ids):
+        allowed = _resolve_bound_doc_ids(
+            conn,
+            skill_id=req.skill_id,
+            user_id=user_id,
+            is_admin=is_admin,
+            kb_scope={"doc_ids": [], "collection_ids": [collection_id]},
+        )
+        if not allowed:
+            raise HTTPException(409, "dedicated_collection_scope_unavailable")
+    return resolved_files
+
+
+@router.post("/pinned-sessions/fresh")
+def api_create_fresh_dedicated_skill_task(
+    req: CreateFreshDedicatedSkillTaskRequest,
+    current_user: CurrentUser = Depends(get_current_user),
+):
+    """Create or replay one fresh pinned task from a Host selection."""
+
+    if not _DEDICATED_CLIENT_REQUEST_RE.fullmatch(req.client_request_id):
+        raise HTTPException(422, "dedicated_client_request_id_invalid")
+    request_hash = _dedicated_request_hash(req)
+    session_id = str(uuid.uuid5(
+        uuid.NAMESPACE_URL,
+        f"capability-dedicated:{current_user.user_id}:{req.client_request_id}",
+    ))
+    audit_id = "capability-dedicated:" + hashlib.sha256(
+        f"{current_user.user_id}\0{req.client_request_id}".encode("utf-8")
+    ).hexdigest()
+    warnings: list[str] = []
+    replayed = False
+
+    with get_conn() as conn:
+        skill, _version, action = _resolve_fresh_dedicated_action(
+            conn,
+            skill_id=req.skill_id,
+            skill_version_id=req.skill_version_id,
+            user_id=current_user.user_id,
+            is_admin=(current_user.role or "").lower() == "admin",
+        )
+        if action.get("validated_target", action.get("target")) != req.validated_target:
+            raise HTTPException(409, "dedicated_target_stale")
+        if str((action.get("target") or {}).get("kind") or "") != "pinned_skill_chat":
+            raise HTTPException(409, "dedicated_target_not_pinned_chat")
+
+        parent = _load_parent_handoff_snapshot(
+            conn,
+            parent_run_id=req.parent_run_id,
+            parent_session_id=req.parent_session_id,
+            user_id=current_user.user_id,
+        )
+        submitted = {
+            "original_request": req.original_request,
+            "file_ids": _stable_handoff_ids(req.file_ids),
+            "referenced_file_ids": [
+                value
+                for value in _stable_handoff_ids(req.referenced_file_ids)
+                if value not in set(_stable_handoff_ids(req.file_ids))
+            ],
+            "selected_document_ids": _stable_handoff_ids(req.selected_document_ids),
+            "selected_collection_ids": _stable_handoff_ids(req.selected_collection_ids),
+        }
+        if submitted != parent:
+            raise HTTPException(409, "dedicated_parent_handoff_mismatch")
+
+        resolved_files = _validate_fresh_dedicated_scope(
+            conn,
+            req=req,
+            user_id=current_user.user_id,
+            is_admin=(current_user.role or "").lower() == "admin",
+        )
+        # Serialize this actor/idempotency key before observing the audit and
+        # deterministic session rows. The second concurrent click then sees
+        # the first committed pair and replays it instead of racing into a
+        # uniqueness conflict.
+        fetch_one(
+            conn,
+            "SELECT pg_advisory_xact_lock(hashtextextended(%s,0)) AS locked",
+            (audit_id,),
+        )
+        prior_audit = fetch_one(
+            conn,
+            "SELECT params_hash FROM mcp_audit_log WHERE audit_id=%s",
+            (audit_id,),
+        )
+        existing = fetch_one(
+            conn,
+            "SELECT * FROM chat_sessions WHERE session_id=%s FOR UPDATE",
+            (session_id,),
+        )
+        if prior_audit or existing:
+            if (
+                not prior_audit
+                or str(prior_audit.get("params_hash") or "") != request_hash
+                or not existing
+                or str(existing.get("user_id") or "") != current_user.user_id
+                or str(existing.get("pinned_skill_id") or "") != req.skill_id
+            ):
+                raise HTTPException(409, "dedicated_client_request_conflict")
+            replayed = True
+        else:
+            active_rows = fetch_all(
+                conn,
+                """SELECT session_id FROM chat_sessions
+                    WHERE user_id=%s AND pinned_skill_id=%s
+                      AND session_type='pinned_skill' AND status='active'
+                    FOR UPDATE""",
+                (current_user.user_id, req.skill_id),
+            )
+            if active_rows and not req.archive_existing_active:
+                raise HTTPException(409, "dedicated_active_task_archive_confirmation_required")
+            archived_ids = [str(row.get("session_id") or "") for row in active_rows]
+            if archived_ids:
+                execute(
+                    conn,
+                    """UPDATE chat_sessions SET status='archived',updated_at=%s
+                        WHERE session_id=ANY(%s)""",
+                    (utc_now_iso(), archived_ids),
+                )
+                warnings.append("existing_active_task_archived_history_preserved")
+            now = utc_now_iso()
+            execute(
+                conn,
+                """INSERT INTO chat_sessions(
+                       session_id,title,user_id,model_name,status,session_type,
+                       pinned_skill_id,message_count,runtime_kind,
+                       runtime_lifecycle_state,created_at,updated_at
+                   ) VALUES (%s,%s,%s,NULL,'active','pinned_skill',%s,0,
+                             'legacy','open',%s,%s)""",
+                (
+                    session_id,
+                    str(skill.get("skill_name") or "技能对话"),
+                    current_user.user_id,
+                    req.skill_id,
+                    now,
+                    now,
+                ),
+            )
+            execute(
+                conn,
+                """INSERT INTO mcp_audit_log(
+                       audit_id,im_platform,im_user_id,mcp_tool_name,source_skill,
+                       params_hash,result_status,run_id,matched_skill_id,
+                       skill_match_method,duration_ms,created_at
+                   ) VALUES (%s,'web',%s,'create_dedicated_skill_task',%s,%s,
+                             'ok',%s,%s,'capability_action_selection',0,%s)""",
+                (
+                    audit_id,
+                    current_user.user_id,
+                    req.skill_id,
+                    request_hash,
+                    req.parent_run_id,
+                    req.skill_id,
+                    now,
+                ),
+            )
+            conn.commit()
+
+        session = get_session(conn, session_id)
+        if session is None:
+            raise HTTPException(409, "dedicated_session_creation_failed")
+        doc_rows = fetch_all(
+            conn,
+            """SELECT f.file_id,d.doc_id
+                 FROM files f LEFT JOIN kb_documents d ON d.source_file_id=f.file_id
+                WHERE f.file_id=ANY(%s)""",
+            ([str(row.get("file_id") or "") for row in resolved_files],),
+        ) if resolved_files else []
+        doc_by_file = {
+            str(row.get("file_id") or ""): str(row.get("doc_id") or "")
+            for row in doc_rows
+        }
+        file_by_id = {
+            str(row.get("file_id") or ""): row for row in resolved_files
+        }
+
+    def pending_file(file_id: str) -> dict[str, str]:
+        row = file_by_id.get(file_id) or {}
+        item = {
+            "fileId": file_id,
+            "displayName": str(row.get("original_name") or "已交接文件"),
+        }
+        document_id = doc_by_file.get(file_id)
+        if document_id:
+            item["documentId"] = document_id
+        return item
+
+    first_turn_id = f"capability-action:{req.client_request_id}"
+    return {
+        "session": session,
+        "session_id": session_id,
+        "replayed": replayed,
+        "navigation_href": f"/chat/{session_id}",
+        "warnings": warnings,
+        "first_turn": {
+            "contractVersion": 2,
+            "submissionId": first_turn_id,
+            "content": req.original_request,
+            "answerMode": "deep_agent",
+            "selectedDocumentIds": _stable_handoff_ids(req.selected_document_ids),
+            "selectedCollectionIds": _stable_handoff_ids(req.selected_collection_ids),
+            "requestedSkillId": req.skill_id,
+            "requestedSkillVersionId": req.skill_version_id,
+            "files": [pending_file(value) for value in _stable_handoff_ids(req.file_ids)],
+            "referencedFiles": [
+                pending_file(value)
+                for value in _stable_handoff_ids(req.referenced_file_ids)
+                if value not in set(_stable_handoff_ids(req.file_ids))
+            ],
+        },
+    }
 
 @router.post("/pinned-sessions/resolve", response_model=ChatSessionResponse)
 def api_resolve_pinned_session(
@@ -1775,6 +2230,10 @@ async def _handle_pinned_skill_turn(
     is_admin: bool,
     user_role: str | None = None,
     runtime_file_ids: list[str] | None = None,
+    requested_skill_id: str | None = None,
+    requested_skill_version_id: str | None = None,
+    kb_scope: dict[str, list[str]] | None = None,
+    client_message_id: str | None = None,
 ) -> AsyncGenerator[str, None]:
     """Dedicated executor for pinned_skill sessions.
 
@@ -1792,7 +2251,20 @@ async def _handle_pinned_skill_turn(
     from app.services.general_task_service import run_skill_sync
 
     skill_id = session["pinned_skill_id"]
+    requested_id = str(requested_skill_id or "").strip()
+    requested_version_id = str(requested_skill_version_id or "").strip()
+    dedicated_first_turn = str(client_message_id or "").startswith("capability-action:")
+    if requested_id and requested_id != skill_id:
+        yield format_text_delta("⚠️ 所选能力与专用任务不一致，请返回原任务重新选择。")
+        yield format_finish(finish_reason="error")
+        return
+    if dedicated_first_turn and (requested_id != skill_id or not requested_version_id):
+        yield format_text_delta("⚠️ 专用任务的能力版本信息不完整，请返回原任务重新选择。")
+        yield format_finish(finish_reason="error")
+        return
     t0 = _time.time()
+    run_id_override = ""
+    last_progress_seq = 0
 
     def _persist_error_text(message: str) -> None:
         try:
@@ -1804,7 +2276,13 @@ async def _handle_pinned_skill_turn(
     try:
         # 1. Resolve skill target (reuses public run gating)
         with get_conn() as conn:
-            target = resolve_public_run_target(conn, skill_id, user_id=user_id, is_admin=is_admin)
+            target = resolve_public_run_target(
+                conn,
+                skill_id,
+                user_id=user_id,
+                is_admin=is_admin,
+                version_id=requested_version_id or None,
+            )
 
         if target["skill"] is None or not target["can_run"]:
             reason = target.get("block_reason", "unknown")
@@ -1817,6 +2295,58 @@ async def _handle_pinned_skill_turn(
 
         skill = target["skill"]
         version = target["version"]
+        if requested_version_id and (
+            not isinstance(version, dict)
+            or str(version.get("skill_version_id") or "") != requested_version_id
+            or not bool(version.get("is_published"))
+        ):
+            error_text = "⚠️ 所选能力版本已变化，请返回原任务重新选择。"
+            _persist_error_text(error_text)
+            yield format_text_delta(error_text)
+            yield format_finish(finish_reason="error")
+            return
+        if dedicated_first_turn:
+            from app.services.default_agent_capability_service import (
+                derive_default_agent_capability_action,
+                resolve_default_agent_execution_route,
+            )
+            from app.services.launch_contract_service import (
+                infer_launch_contract,
+                resolve_version_completion_contract,
+            )
+            from app.services.skill_service import resolve_preferred_entry_shell
+
+            launch_contract = infer_launch_contract(skill=skill, version=version)
+            preferred_shell = resolve_preferred_entry_shell(
+                skill,
+                version,
+                launch_contract=launch_contract,
+            )
+            route = resolve_default_agent_execution_route(preferred_shell)
+            completion = resolve_version_completion_contract(version, skill=skill)
+            action = derive_default_agent_capability_action({
+                "skill_id": skill_id,
+                "resolved_version_id": requested_version_id,
+                "execution_route": route,
+                "preferred_entry_shell": preferred_shell,
+                "entry_shell_policy": version.get("entry_shell_policy") or "auto",
+                "launch_contract": launch_contract,
+                "completion_contract": {"status": completion.status},
+                "availability": {
+                    "can_launch": True,
+                    "can_delegate": route == "child_run" and completion.is_valid_v3,
+                },
+            })
+            if (
+                action.get("action") != "dedicated"
+                or str((action.get("target") or {}).get("kind") or "")
+                != "pinned_skill_chat"
+            ):
+                error_text = "⚠️ 该能力已不再适合此专用入口，请返回原任务重新选择。"
+                _persist_error_text(error_text)
+                yield format_text_delta(error_text)
+                yield format_finish(finish_reason="error")
+                return
         runtime_mode = (version.get("runtime_mode") or "default") if version else "default"
 
         # 2. Validate pinned_inputs if skill has input_schema
@@ -1921,7 +2451,6 @@ async def _handle_pinned_skill_turn(
         _skill_result_holder: dict = {}
         _skill_error_holder: list = []
         run_id_override = str(uuid.uuid4())
-        last_progress_seq = 0
 
         def _run_skill_in_thread():
             from app.services.general_run_lifecycle_service import run_heartbeat_sync
@@ -1932,7 +2461,29 @@ async def _handle_pinned_skill_turn(
                         "chat_session_id": session_id,
                         "pinned_skill_id": skill_id,
                         "_caller_role": user_role,
+                        "original_user_request": user_message,
                     }
+                    if isinstance(kb_scope, dict):
+                        _opts["kb_scope"] = {
+                            "doc_ids": _stable_handoff_ids(kb_scope.get("doc_ids")),
+                            "collection_ids": _stable_handoff_ids(
+                                kb_scope.get("collection_ids")
+                            ),
+                        }
+                    if dedicated_first_turn:
+                        request_token = str(client_message_id or "").split(":", 1)[-1]
+                        audit_id = "capability-dedicated:" + hashlib.sha256(
+                            f"{user_id}\0{request_token}".encode("utf-8")
+                        ).hexdigest()
+                        lineage = fetch_one(
+                            conn,
+                            "SELECT run_id FROM mcp_audit_log WHERE audit_id=%s",
+                            (audit_id,),
+                        )
+                        if lineage and lineage.get("run_id"):
+                            _opts["parent_agent_run_id"] = str(lineage["run_id"])
+                            _opts["parent_agent_source"] = "default_agent_capability_selection"
+                        _opts["capability_client_request_id"] = request_token
                     if _prev_artifact_dir:
                         _opts["_prev_artifact_dir"] = _prev_artifact_dir
                     _skill_result_holder["result"] = run_skill_sync(
@@ -2091,6 +2642,29 @@ async def _handle_pinned_skill_turn(
             update_session(conn, session_id, status="idle")
     except Exception:
         logger.debug("Failed to set pinned session %s to idle", session_id)
+
+
+async def _replay_accepted_dedicated_first_turn(
+    *,
+    session_id: str,
+    user_seq: int,
+) -> AsyncGenerator[str, None]:
+    """A duplicate first-turn request acknowledges the original without rerun."""
+
+    with get_conn() as conn:
+        row = fetch_one(
+            conn,
+            """SELECT content FROM chat_messages
+                WHERE session_id=%s AND role='assistant' AND message_type='text'
+                  AND seq>%s AND NULLIF(BTRIM(COALESCE(content,'')),'') IS NOT NULL
+                ORDER BY seq DESC LIMIT 1""",
+            (session_id, user_seq),
+        )
+    text = str((row or {}).get("content") or "").strip()
+    if not text:
+        text = "该专用任务已接收请求，正在执行；不会重复启动。"
+    yield format_text_delta(text)
+    yield format_finish(finish_reason="stop")
 
 
 def _freeze_default_agent_target(
@@ -3045,6 +3619,7 @@ async def api_send_message(
                 for file_id in (req.referenced_file_ids or [])
                 if file_id not in set(req.file_ids or [])
             ],
+            "selected_document_ids": list(req.selected_document_ids),
             "selected_collection_ids": list(req.selected_collection_ids),
             "requested_skill_id": str(req.requested_skill_id or "").strip(),
             "requested_skill_version_id": str(
@@ -3217,8 +3792,12 @@ async def api_send_message(
                             user_role=_user_role,
                             source="default",
                         )
+                    selected_doc_ids = list(dict.fromkeys([
+                        *req.selected_document_ids,
+                        *referenced_doc_ids,
+                    ]))
                     kb_scope = {
-                        **({"doc_ids": list(referenced_doc_ids)} if referenced_doc_ids else {}),
+                        **({"doc_ids": selected_doc_ids} if selected_doc_ids else {}),
                         **(
                             {"collection_ids": list(req.selected_collection_ids)}
                             if req.selected_collection_ids
@@ -3295,6 +3874,19 @@ async def api_send_message(
         if session.get("status") != "active":
             update_session(conn, session_id, status="active")
 
+    if (
+        ingress_owner == "pinned"
+        and bool(accepted_user_message.get("_deduplicated"))
+        and str(req.client_message_id or "").startswith("capability-action:")
+    ):
+        return StreamingResponse(
+            _replay_accepted_dedicated_first_turn(
+                session_id=session_id,
+                user_seq=int(accepted_user_message.get("seq") or 0),
+            ),
+            headers=data_stream_headers(),
+        )
+
     if session.get("message_count", 0) == 0 and req.content.strip():
         from app.services.chat_service import auto_generate_title
 
@@ -3335,6 +3927,10 @@ async def api_send_message(
             headers=data_stream_headers(),
         )
     if ingress_owner == "pinned":
+        selected_doc_ids = list(dict.fromkeys([
+            *req.selected_document_ids,
+            *referenced_doc_ids,
+        ]))
         return StreamingResponse(
             _handle_pinned_skill_turn(
                 session_id=session_id,
@@ -3345,6 +3941,13 @@ async def api_send_message(
                 is_admin=(_user_role == "admin"),
                 user_role=_user_role,
                 runtime_file_ids=list(runtime_upload_ids) + list(runtime_ref_ids),
+                requested_skill_id=req.requested_skill_id,
+                requested_skill_version_id=req.requested_skill_version_id,
+                kb_scope={
+                    "doc_ids": selected_doc_ids,
+                    "collection_ids": list(req.selected_collection_ids),
+                },
+                client_message_id=req.client_message_id,
             ),
             headers=data_stream_headers(),
         )

@@ -245,8 +245,24 @@ async function run() {
           reason: "ambiguous",
           seq: 1,
           candidates: [
-            { skillId: "skill-1", name: "能力一", executionRoute: "child_run" },
-            { skillId: "skill-2", name: "能力二", executionRoute: "child_run" },
+            {
+              skillId: "skill-1",
+              skillVersionId: "version-1",
+              name: "能力一",
+              action: "inline",
+              validatedTarget: { kind: "current_task", transport: "messages" },
+              launchSummary: "在当前任务中使用",
+              executionRoute: "child_run",
+            },
+            {
+              skillId: "skill-2",
+              skillVersionId: "version-2",
+              name: "能力二",
+              action: "dedicated",
+              validatedTarget: { kind: "pinned_skill_chat" },
+              launchSummary: "在新的专用任务中继续",
+              executionRoute: "child_run",
+            },
           ],
         }}
         onSelectCapability={() => {}}

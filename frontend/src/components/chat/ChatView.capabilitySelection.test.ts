@@ -7,6 +7,7 @@ import type {
 import {
   capabilitySelectionCandidateForOrdinal,
   capabilitySelectionCandidateLabel,
+  createFreshDedicatedSkillTask,
   currentCapabilitySelection,
   dispatchCapabilitySelection,
   guardCapabilitySelectionSubmit,
@@ -35,20 +36,69 @@ import type { RunProgressState } from "@/lib/run-progress";
 
 const childCandidate: AgentActivitySelectionCandidate = {
   skillId: "skill-child",
+  skillVersionId: "version-skill-child",
   name: "能力一",
   description: "生成可下载结果",
+  action: "inline",
+  validatedTarget: { kind: "current_task", transport: "messages" },
+  launchSummary: "在当前任务中使用",
   executionRoute: "child_run",
 };
 const secondCandidate: AgentActivitySelectionCandidate = {
   skillId: "skill-second",
+  skillVersionId: "version-skill-second",
   name: "能力二",
+  action: "inline",
+  validatedTarget: { kind: "current_task", transport: "messages" },
+  launchSummary: "在当前任务中使用",
   executionRoute: "child_run",
 };
 const entryShellCandidate: AgentActivitySelectionCandidate = {
   skillId: "skill-shell",
+  skillVersionId: "version-skill-shell",
   name: "正式工作台",
+  action: "dedicated",
+  validatedTarget: {
+    kind: "case_workspace",
+    product_entry: "/skills/skill-shell/run?skill_version_id=version-skill-shell",
+  },
+  launchSummary: "在新的专用任务中继续",
+  warning: "将打开新的专用任务。",
+  handoffContext: {
+    parentRunId: "parent-run",
+    parentSessionId: "parent-session",
+    originalRequest: "执行请求",
+    fileIds: [],
+    referencedFileIds: [],
+    selectedDocumentIds: [],
+    selectedCollectionIds: [],
+  },
   executionRoute: "entry_shell",
   preferredEntryShell: "case_workspace",
+};
+const pinnedCandidate: AgentActivitySelectionCandidate = {
+  skillId: "skill-pinned",
+  skillVersionId: "version-skill-pinned",
+  name: "专用演示任务",
+  action: "dedicated",
+  validatedTarget: {
+    kind: "pinned_skill_chat",
+    fresh_task_endpoint: "/api/v1/chat/pinned-sessions/fresh",
+    product_entry: "/skills/skill-pinned/chat",
+  },
+  launchSummary: "在新的专用任务中继续",
+  warning: "将创建新的专用任务；已有活动任务会归档并保留历史。",
+  handoffContext: {
+    parentRunId: "parent-run",
+    parentSessionId: "parent-session",
+    originalRequest: "帮我完成演示文稿",
+    fileIds: ["file-1"],
+    referencedFileIds: ["file-2"],
+    selectedDocumentIds: ["doc-1"],
+    selectedCollectionIds: ["collection-1"],
+  },
+  executionRoute: "child_run",
+  preferredEntryShell: "chat",
 };
 const selection: AgentActivitySelection = {
   reason: "ambiguous",
@@ -59,7 +109,11 @@ const twentyCandidateSelection: AgentActivitySelection = {
   reason: "ambiguous",
   candidates: Array.from({ length: 20 }, (_, index) => ({
     skillId: `skill-${index + 1}`,
+    skillVersionId: `version-skill-${index + 1}`,
     name: `能力${index + 1}`,
+    action: "inline" as const,
+    validatedTarget: { kind: "current_task", transport: "messages" },
+    launchSummary: "在当前任务中使用",
     executionRoute: "child_run" as const,
   })),
   seq: 11,
@@ -83,8 +137,22 @@ function selectionProgress(
           reason: "confirmation_required",
           candidates: [{
             skill_id: candidate.skillId,
+            skill_version_id: candidate.skillVersionId,
             skill_name: candidate.name,
             description: candidate.description,
+            action: candidate.action,
+            validated_target: candidate.validatedTarget,
+            launch_summary: candidate.launchSummary,
+            warning: candidate.warning,
+            handoff_context: candidate.handoffContext ? {
+              parent_run_id: candidate.handoffContext.parentRunId,
+              parent_session_id: candidate.handoffContext.parentSessionId,
+              original_request: candidate.handoffContext.originalRequest,
+              file_ids: candidate.handoffContext.fileIds,
+              referenced_file_ids: candidate.handoffContext.referencedFileIds,
+              selected_document_ids: candidate.handoffContext.selectedDocumentIds,
+              selected_collection_ids: candidate.handoffContext.selectedCollectionIds,
+            } : undefined,
             execution_route: candidate.executionRoute,
             preferred_entry_shell: candidate.preferredEntryShell,
           }],
@@ -111,7 +179,11 @@ function hostPreDispatchProgress(count: number, seq = 1): RunProgressState {
             reason: "ambiguous",
             candidates: Array.from({ length: count }, (_, index) => ({
               skill_id: `skill-${index + 1}`,
+              skill_version_id: `version-skill-${index + 1}`,
               skill_name: `能力${index + 1}`,
+              action: "inline",
+              validated_target: { kind: "current_task", transport: "messages" },
+              launch_summary: "在当前任务中使用",
               execution_route: "child_run",
             })),
           },
@@ -143,6 +215,46 @@ async function flushPromises() {
 }
 
 async function main() {
+  const originalFetch = globalThis.fetch;
+  const directFreshResponse = {
+    session: { session_id: "fresh-session" },
+    session_id: "fresh-session",
+    replayed: false,
+    navigation_href: "/chat/fresh-session",
+    warnings: [],
+    first_turn: {
+      contractVersion: 2,
+      submissionId: "capability-action:request",
+      content: "执行请求",
+      answerMode: "deep_agent",
+      selectedDocumentIds: [],
+      selectedCollectionIds: [],
+      requestedSkillId: "skill-pinned",
+      requestedSkillVersionId: "version-skill-pinned",
+      files: [],
+      referencedFiles: [],
+    },
+  };
+  globalThis.fetch = async () => new Response(JSON.stringify(directFreshResponse), {
+    status: 200,
+    headers: { "Content-Type": "application/json" },
+  });
+  assert.equal((await createFreshDedicatedSkillTask({
+    skill_id: "skill-pinned",
+    skill_version_id: "version-skill-pinned",
+    client_request_id: "capability-parent:skill-pinned",
+    original_request: "执行请求",
+    file_ids: [],
+    referenced_file_ids: [],
+    selected_document_ids: [],
+    selected_collection_ids: [],
+    parent_run_id: "parent",
+    parent_session_id: "parent-session",
+    validated_target: pinnedCandidate.validatedTarget,
+    archive_existing_active: true,
+  })).session_id, "fresh-session", "the API's direct FastAPI response must be accepted");
+  globalThis.fetch = originalFetch;
+
   assert.equal(
     isKbFastAnswerEnabled(),
     process.env.NEXT_PUBLIC_KB_FAST_ANSWER_ENABLED?.trim().toLowerCase() === "true",
@@ -156,7 +268,7 @@ async function main() {
     KB_FAST_BETA_SCOPE_NOTICE,
     "适合正文类知识查询；复杂表格、完整目录、孤立脚注和多阶段研究可能只能提供部分结果。",
   );
-  assert.equal(KB_FAST_BETA_SOURCE_ENTRY_LABEL, "按原文重新查询");
+  assert.equal(KB_FAST_BETA_SOURCE_ENTRY_LABEL, "查看相关原文");
   assert.equal(kbFastBetaSourceEntryMode(), "evidence_first");
   assert.equal(kbAnswerModeUsesDirectEndpoint(kbFastBetaSourceEntryMode(), true), true);
   assert.equal(kbAnswerModeUsesDirectEndpoint("fast_answer", false), false);
@@ -364,7 +476,7 @@ async function main() {
   );
   assert.equal(
     capabilitySelectionCandidateLabel(secondCandidate, 1),
-    "2. 能力二",
+    "2. 能力二 · 在当前任务中使用",
     "candidate labels must preserve payload order",
   );
   assert.equal(
@@ -474,6 +586,9 @@ async function main() {
         hostAppends.push({ options });
         return Promise.resolve();
       },
+      confirmDedicated: () => true,
+      createDedicatedTask: () => Promise.reject(new Error("not used")),
+      persistFirstTurn: () => undefined,
       navigate: () => {
         throw new Error("child selection must not navigate");
       },
@@ -484,7 +599,7 @@ async function main() {
   assert.equal(hostAppends.length, 1, "the host CTA click must produce exactly one request");
   assert.deepEqual(
     hostAppends[0].options,
-    { body: { requested_skill_id: "skill-3" } },
+    { body: { requested_skill_id: "skill-3", requested_skill_version_id: "version-skill-3" } },
     "only the clicked capability may be bound to the follow-up request",
   );
 
@@ -505,10 +620,13 @@ async function main() {
       childInputClears += 1;
       simulatedInput = "";
     },
-    append: (message: { role: "user"; content: string }, options: { body: { requested_skill_id: string } }) => {
+    append: (message: { role: "user"; content: string }, options: { body: { requested_skill_id: string; requested_skill_version_id: string } }) => {
       childAppends.push({ message, options });
       return childRequest;
     },
+    confirmDedicated: () => true,
+    createDedicatedTask: () => Promise.reject(new Error("not used")),
+    persistFirstTurn: () => undefined,
     navigate: (_href: string) => {
       throw new Error("child selection must not navigate");
     },
@@ -527,7 +645,12 @@ async function main() {
   assert.equal(childAppends.length, 1, "a duplicate selection must produce exactly one append");
   assert.deepEqual(childAppends[0], {
     message: { role: "user", content: "第 1 个" },
-    options: { body: { requested_skill_id: "skill-child" } },
+    options: {
+      body: {
+        requested_skill_id: "skill-child",
+        requested_skill_version_id: "version-skill-child",
+      },
+    },
   });
   assert.equal(childInputClears, 1, "the ordinal input should be cleared once");
   assert.equal(childLock.current, true, "the lock must stay held while append is pending");
@@ -617,6 +740,134 @@ async function main() {
   );
   assert.equal(blockedAppendCount, 0);
 
+  const dedicatedLock = { current: false };
+  const dedicatedRequests: unknown[] = [];
+  const persistedTurns: unknown[] = [];
+  const dedicatedNavigations: string[] = [];
+  let resolveDedicated!: (value: any) => void;
+  const delayedDedicated = new Promise<any>((resolve) => {
+    resolveDedicated = resolve;
+  });
+  const dedicatedOptions = {
+    status: "ready",
+    lock: dedicatedLock,
+    setSubmitting: (_value: boolean) => undefined,
+    clearInput: () => undefined,
+    append: () => Promise.reject(new Error("dedicated must not append in the parent")),
+    confirmDedicated: () => true,
+    createDedicatedTask: (request: unknown) => {
+      dedicatedRequests.push(request);
+      return delayedDedicated;
+    },
+    persistFirstTurn: (sessionId: string, pending: unknown) => {
+      persistedTurns.push({ sessionId, pending });
+    },
+    navigate: (href: string) => dedicatedNavigations.push(href),
+  };
+  assert.equal(
+    dispatchCapabilitySelection(pinnedCandidate, "1", dedicatedOptions as any),
+    true,
+    "a confirmed dedicated selection starts one fresh-task request",
+  );
+  assert.equal(
+    dispatchCapabilitySelection(pinnedCandidate, "1", dedicatedOptions as any),
+    false,
+    "a delayed response keeps the synchronous double-click lock",
+  );
+  assert.equal(dedicatedRequests.length, 1);
+  assert.deepEqual(dedicatedRequests[0], {
+    skill_id: "skill-pinned",
+    skill_version_id: "version-skill-pinned",
+    client_request_id: "capability-parent-run:skill-pinned",
+    original_request: "帮我完成演示文稿",
+    file_ids: ["file-1"],
+    referenced_file_ids: ["file-2"],
+    selected_document_ids: ["doc-1"],
+    selected_collection_ids: ["collection-1"],
+    parent_run_id: "parent-run",
+    parent_session_id: "parent-session",
+    validated_target: pinnedCandidate.validatedTarget,
+    archive_existing_active: true,
+  });
+  resolveDedicated({
+    session_id: "new-session",
+    navigation_href: "/chat/new-session",
+    first_turn: {
+      contractVersion: 2,
+      submissionId: "capability-action:request",
+      content: "帮我完成演示文稿",
+      answerMode: "deep_agent",
+      selectedDocumentIds: ["doc-1"],
+      selectedCollectionIds: ["collection-1"],
+      requestedSkillId: "skill-pinned",
+      requestedSkillVersionId: "version-skill-pinned",
+      files: [],
+      referencedFiles: [],
+    },
+  });
+  await delayedDedicated;
+  await flushPromises();
+  assert.equal(persistedTurns.length, 1, "the first turn must be persisted exactly once");
+  assert.deepEqual(dedicatedNavigations, ["/chat/new-session"]);
+  assert.equal(dedicatedLock.current, true, "successful navigation keeps the lock until unmount");
+
+  let declinedCreates = 0;
+  const declinedLock = { current: false };
+  assert.equal(dispatchCapabilitySelection(pinnedCandidate, "1", {
+    ...dedicatedOptions,
+    lock: declinedLock,
+    confirmDedicated: () => false,
+    createDedicatedTask: () => {
+      declinedCreates += 1;
+      return Promise.reject(new Error("must not run"));
+    },
+  } as any), false);
+  assert.equal(declinedCreates, 0, "dedicated must never be created before confirmation");
+  assert.equal(declinedLock.current, false);
+
+  const failedDedicatedLock = { current: false };
+  let dedicatedErrors = 0;
+  assert.equal(dispatchCapabilitySelection(pinnedCandidate, "1", {
+    ...dedicatedOptions,
+    lock: failedDedicatedLock,
+    createDedicatedTask: () => Promise.reject(new Error("409 stale version")),
+    onError: () => { dedicatedErrors += 1; },
+  } as any), true);
+  await flushPromises();
+  assert.equal(dedicatedErrors, 1, "API conflict must surface once");
+  assert.equal(failedDedicatedLock.current, false, "API failure must allow a deliberate retry");
+
+  const navigationFailureLock = { current: false };
+  let navigationFailurePersisted = 0;
+  let navigationFailureErrors = 0;
+  assert.equal(dispatchCapabilitySelection(pinnedCandidate, "1", {
+    ...dedicatedOptions,
+    lock: navigationFailureLock,
+    createDedicatedTask: () => Promise.resolve({
+      session_id: "already-created-session",
+      navigation_href: "/chat/already-created-session",
+      first_turn: {
+        contractVersion: 2,
+        submissionId: "capability-action:request",
+        content: "帮我完成演示文稿",
+        answerMode: "deep_agent",
+        selectedDocumentIds: [],
+        selectedCollectionIds: [],
+        requestedSkillId: "skill-pinned",
+        requestedSkillVersionId: "version-skill-pinned",
+        files: [],
+        referencedFiles: [],
+      },
+    } as any),
+    persistFirstTurn: () => { navigationFailurePersisted += 1; },
+    navigate: () => { throw new Error("navigation failed"); },
+    onError: () => { navigationFailureErrors += 1; },
+  } as any), true);
+  await flushPromises();
+  assert.equal(navigationFailurePersisted, 1, "created first turn survives navigation failure");
+  assert.equal(navigationFailureErrors, 1);
+  assert.equal(navigationFailureLock.current, false, "navigation failure permits idempotent retry");
+
   const shellLock = { current: false };
   const shellNavigations: string[] = [];
   let shellAppendCount = 0;
@@ -629,6 +880,9 @@ async function main() {
       shellAppendCount += 1;
       return Promise.resolve();
     },
+    confirmDedicated: () => true,
+    createDedicatedTask: () => Promise.reject(new Error("not used")),
+    persistFirstTurn: () => undefined,
     navigate: (href: string) => {
       shellNavigations.push(href);
     },
@@ -636,7 +890,9 @@ async function main() {
   assert.equal(dispatchCapabilitySelection(entryShellCandidate, "1", shellOptions), true);
   assert.equal(dispatchCapabilitySelection(entryShellCandidate, "1", shellOptions), false);
   assert.equal(shellAppendCount, 0, "entry shell selection must create zero chat requests");
-  assert.deepEqual(shellNavigations, ["/skills/skill-shell/case"]);
+  assert.deepEqual(shellNavigations, [
+    "/skills/skill-shell/run?skill_version_id=version-skill-shell",
+  ]);
   assert.equal(shellLock.current, true, "navigation keeps the lock until component unmount");
 
   const throwingShellLock = { current: false };

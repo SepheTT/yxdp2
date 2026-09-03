@@ -18,6 +18,7 @@ from app.services.tool_runtime.registry import BudgetClass, Realm, ToolBuilder, 
 LIST_SKILLS_TOOL_NAME = "list_skills"
 RUN_SKILL_TOOL_NAME = "run_skill"
 REQUEST_SKILL_SELECTION_TOOL_NAME = "request_skill_selection"
+CAPABILITY_SELECTION_OUTPUT = "请选择一个能力继续。"
 ORCHESTRATION_TOOL_NAMES = (
     LIST_SKILLS_TOOL_NAME,
     REQUEST_SKILL_SELECTION_TOOL_NAME,
@@ -359,6 +360,12 @@ def _project_capabilities(run_ctx: Any, dispatch_ctx: Any) -> dict[str, dict[str
 def _candidate_from_projection(row: dict[str, Any]) -> dict[str, Any]:
     display = row.get("display") if isinstance(row.get("display"), dict) else {}
     availability = row.get("availability") if isinstance(row.get("availability"), dict) else {}
+    capability_action = (
+        row.get("capability_action")
+        if isinstance(row.get("capability_action"), dict)
+        else {}
+    )
+    action = str(capability_action.get("action") or "unavailable").strip()
     return {
         "skill_id": str(row.get("skill_id") or "").strip(),
         "skill_name": str(display.get("name") or "").strip(),
@@ -369,11 +376,7 @@ def _candidate_from_projection(row: dict[str, Any]) -> dict[str, Any]:
         # Delegation, not launch, is what this tool is deciding. A legacy Skill
         # keeps its manual entry (can_launch) but is not a runnable Child until
         # it declares a host-verified completion contract.
-        "runnable": (
-            bool(availability.get("can_launch"))
-            and bool(availability.get("can_delegate"))
-            and bool(str(row.get("resolved_version_id") or "").strip())
-        ),
+        "runnable": action in {"inline", "dedicated"},
         "can_delegate": bool(availability.get("can_delegate")),
         "delegate_reason": availability.get("delegate_reason"),
         "completion_contract": row.get("completion_contract") or {},
@@ -385,18 +388,88 @@ def _candidate_from_projection(row: dict[str, Any]) -> dict[str, Any]:
         "preferred_entry_shell": row.get("preferred_entry_shell"),
         "launch_contract": row.get("launch_contract") or {},
         "output_object_types": row.get("output_object_types") or [],
+        "action": action,
+        "action_reason": capability_action.get("reason"),
+        "validated_target": capability_action.get("target"),
+        "launch_summary": capability_action.get("launch_summary"),
+        "warning": capability_action.get("warning"),
     }
 
 
-def _selection_candidate(row: dict[str, Any]) -> dict[str, Any]:
-    candidate = _candidate_from_projection(row)
+def _stable_ids(values: Any) -> list[str]:
+    if not isinstance(values, list):
+        return []
+    result: list[str] = []
+    for value in values:
+        clean = str(value or "").strip()
+        if clean and clean not in result:
+            result.append(clean)
+    return result
+
+
+def _selection_handoff_context(run_ctx: Any, dispatch_ctx: Any) -> dict[str, Any]:
+    """Project only request/files/scope lineage needed by a fresh task.
+
+    The message row restores upload/reference origin; no parent answer, tool
+    result, completion output, or evidence payload is selected or returned.
+    """
+
+    audit = run_ctx.audit_source_context if isinstance(run_ctx.audit_source_context, dict) else {}
+    upload_ids: list[str] = []
+    referenced_ids: list[str] = []
+    row = fetch_one(
+        dispatch_ctx.host_conn,
+        """SELECT message.attachment_ids_json,message.referenced_ids_json
+             FROM chat_agent_turns turn
+             JOIN chat_messages message ON message.message_id=turn.user_message_id
+            WHERE turn.dispatch_context_json->>'runtime_run_id'=%s
+              AND turn.chat_session_id=%s
+            LIMIT 1""",
+        (str(run_ctx.run_id or ""), str(audit.get("chat_session_id") or "")),
+    )
+    if row:
+        upload_ids = _stable_ids(loads_json(row.get("attachment_ids_json"), []))
+        referenced_ids = [
+            value
+            for value in _stable_ids(loads_json(row.get("referenced_ids_json"), []))
+            if value not in set(upload_ids)
+        ]
+    runtime_ids = _runtime_file_ids_from_audit_context(run_ctx)
+    accounted = set(upload_ids) | set(referenced_ids)
+    upload_ids.extend(value for value in runtime_ids if value not in accounted)
+    kb_scope = run_ctx.kb_scope if isinstance(run_ctx.kb_scope, dict) else {}
     return {
+        "parent_run_id": str(run_ctx.run_id or ""),
+        "parent_session_id": str(audit.get("chat_session_id") or ""),
+        "original_request": str(audit.get("current_user_message") or ""),
+        "file_ids": upload_ids,
+        "referenced_file_ids": referenced_ids,
+        "selected_document_ids": _stable_ids(kb_scope.get("doc_ids")),
+        "selected_collection_ids": _stable_ids(kb_scope.get("collection_ids")),
+    }
+
+
+def _selection_candidate(
+    row: dict[str, Any],
+    *,
+    handoff_context: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    candidate = _candidate_from_projection(row)
+    selected = {
         "skill_id": candidate["skill_id"],
+        "skill_version_id": candidate["resolved_version_id"],
         "skill_name": candidate["skill_name"],
         "description": candidate["description"],
+        "action": candidate["action"],
+        "validated_target": candidate["validated_target"],
+        "launch_summary": candidate["launch_summary"],
+        "warning": candidate["warning"],
         "execution_route": candidate["execution_route"],
         "preferred_entry_shell": candidate["preferred_entry_shell"],
     }
+    if candidate["action"] == "dedicated" and handoff_context:
+        selected["handoff_context"] = dict(handoff_context)
+    return selected
 
 
 def _candidate_is_actionable(candidate: dict[str, Any]) -> bool:
@@ -407,11 +480,32 @@ def _candidate_is_actionable(candidate: dict[str, Any]) -> bool:
     predicate in one place so listing, counts, and the delivered snapshot agree.
     """
 
-    return bool(
-        candidate.get("can_launch")
-        and candidate.get("can_delegate")
-        and str(candidate.get("resolved_version_id") or "").strip()
-    )
+    if not candidate.get("can_launch"):
+        return False
+    if not str(candidate.get("resolved_version_id") or "").strip():
+        return False
+    target = candidate.get("validated_target")
+    if not isinstance(target, dict):
+        return False
+    action = str(candidate.get("action") or "")
+    if action == "inline":
+        completion = (
+            candidate.get("completion_contract")
+            if isinstance(candidate.get("completion_contract"), dict)
+            else {}
+        )
+        return (
+            bool(candidate.get("can_delegate"))
+            and str(completion.get("status") or "") == "valid_v3"
+            and str(target.get("kind") or "") == "current_task"
+            and str(target.get("transport") or "") == "messages"
+        )
+    if action == "dedicated":
+        return str(target.get("kind") or "") in {
+            "pinned_skill_chat",
+            "case_workspace",
+        }
+    return False
 
 
 def _candidate_unavailable_reason(candidate: dict[str, Any]) -> str:
@@ -421,7 +515,11 @@ def _candidate_unavailable_reason(candidate: dict[str, Any]) -> str:
         return str(candidate.get("availability_reason") or "launch_unavailable")[:80]
     if not str(candidate.get("resolved_version_id") or "").strip():
         return "version_unavailable"
-    return str(candidate.get("delegate_reason") or "delegation_unavailable")[:80]
+    return str(
+        candidate.get("action_reason")
+        or candidate.get("delegate_reason")
+        or "delegation_unavailable"
+    )[:80]
 
 
 def _unavailable_reason_counts(candidates: list[dict[str, Any]]) -> dict[str, int]:
@@ -523,8 +621,9 @@ def revalidate_delivered_candidates(
     delivered candidates that are still runnable at the exact delivered Version,
     in the original delivered order.
 
-    The set ``S`` is: this turn's delivered snapshot ∩ currently ``can_launch``
-    ∩ currently ``can_delegate`` ∩ unchanged ``resolved_version_id``.
+    The set ``S`` is: this turn's delivered snapshot intersected with a current
+    inline/dedicated action, unchanged exact Version, unchanged action and
+    unchanged host-owned target.
 
     This does one projection, revalidates, and preserves order. It never reads
     ``decision_path_committed``, never terminalizes, and never builds a payload;
@@ -541,10 +640,14 @@ def revalidate_delivered_candidates(
         row = current.get(skill_id)
         if not isinstance(row, dict):
             continue
-        availability = row.get("availability") if isinstance(row.get("availability"), dict) else {}
-        if not bool(availability.get("can_launch")) or not bool(availability.get("can_delegate")):
+        candidate = _candidate_from_projection(row)
+        if not _candidate_is_actionable(candidate):
             continue
         if str(row.get("resolved_version_id") or "") != str(delivered.get("resolved_version_id") or ""):
+            continue
+        if str(candidate.get("action") or "") != str(delivered.get("action") or ""):
+            continue
+        if candidate.get("validated_target") != delivered.get("validated_target"):
             continue
         ordered.append(row)
     return current, ordered
@@ -570,14 +673,17 @@ def build_host_recovery_selection(run_ctx: Any, dispatch_ctx: Any) -> dict[str, 
     if not ordered:
         return None
 
+    handoff = _selection_handoff_context(run_ctx, dispatch_ctx)
     candidates = [
-        _selection_candidate(row) for row in ordered[:CAPABILITY_DISCOVERY_MAX_CANDIDATES]
+        _selection_candidate(row, handoff_context=handoff)
+        for row in ordered[:CAPABILITY_DISCOVERY_MAX_CANDIDATES]
     ]
     reason = "ambiguous" if len(candidates) > 1 else "confirmation_required"
     state.terminalize("host_recovery_selection_required")
     return {
         "ok": True,
         "code": "host_capability_selection_required",
+        "output": CAPABILITY_SELECTION_OUTPUT,
         "terminal": True,
         "terminal_reason": "host_recovery_selection_required",
         "decision_source": "host_recovery_after_capability_non_decision",
@@ -592,6 +698,7 @@ def build_host_recovery_selection(run_ctx: Any, dispatch_ctx: Any) -> dict[str, 
 
 
 def _host_pre_dispatch_selection(
+    run_ctx: Any,
     dispatch_ctx: Any,
     ordered_rows: list[dict[str, Any]],
 ) -> ToolDispatchResult:
@@ -602,8 +709,10 @@ def _host_pre_dispatch_selection(
     relying on the run_skill display projection.
     """
 
+    handoff = _selection_handoff_context(run_ctx, dispatch_ctx)
     candidates = [
-        _selection_candidate(row) for row in ordered_rows[:CAPABILITY_DISCOVERY_MAX_CANDIDATES]
+        _selection_candidate(row, handoff_context=handoff)
+        for row in ordered_rows[:CAPABILITY_DISCOVERY_MAX_CANDIDATES]
     ]
     reason = "ambiguous" if len(candidates) > 1 else "confirmation_required"
     selection = {"reason": reason, "candidates": candidates}
@@ -640,6 +749,7 @@ def _host_pre_dispatch_selection(
         {
             "ok": True,
             "code": "host_capability_selection_required",
+            "output": CAPABILITY_SELECTION_OUTPUT,
             "decision_source": HOST_PRE_DISPATCH_DECISION_SOURCE,
             "model_action": True,
             "selection": selection,
@@ -846,6 +956,14 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                     actionable_candidates = [
                         candidate for candidate in all_candidates if _candidate_is_actionable(candidate)
                     ]
+                    inline_candidates = [
+                        candidate for candidate in actionable_candidates
+                        if candidate.get("action") == "inline"
+                    ]
+                    dedicated_candidates = [
+                        candidate for candidate in actionable_candidates
+                        if candidate.get("action") == "dedicated"
+                    ]
                     unavailable_candidates = [
                         candidate for candidate in all_candidates if not _candidate_is_actionable(candidate)
                     ]
@@ -853,6 +971,8 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                     actionable_total = len(actionable_candidates)
                     matched_total = len(all_candidates)
                     unavailable_total = len(unavailable_candidates)
+                    inline_total = len(inline_candidates)
+                    dedicated_total = len(dedicated_candidates)
                     truncated = raw_truncated or actionable_total > len(skills)
                 else:
                     # Preserve the ordinary list_skills catalog semantics for
@@ -861,6 +981,8 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                     actionable_total = raw_total
                     matched_total = raw_total
                     unavailable_total = 0
+                    inline_total = 0
+                    dedicated_total = 0
                     unavailable_candidates = []
                     truncated = raw_truncated
                 payload = {
@@ -873,11 +995,13 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                     "truncated": truncated,
                     "matched_total": matched_total,
                     "unavailable_total": unavailable_total,
+                    "inline_total": inline_total,
+                    "dedicated_total": dedicated_total,
                     "unavailable_reason_counts": _unavailable_reason_counts(unavailable_candidates),
                     "budget": dispatch_ctx.orchestration_state.snapshot(),
                     "display_title": "已列出可用技能",
                     "display_summary": (
-                        f"{len(skills)}/{actionable_total} 个可自动执行能力"
+                        f"{len(skills)}/{actionable_total} 个可用能力"
                         if discovery_enabled
                         else f"{len(skills)}/{actionable_total} 个可见技能"
                     ),
@@ -911,7 +1035,7 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                             "total": len(existing_actionable),
                             "truncated": len(existing_actionable) > len(skills),
                             "display_title": "已找到可用技能",
-                            "display_summary": "已有可自动执行能力，请从已有候选中选择",
+                            "display_summary": "已有可用能力，请从已有候选中选择",
                         })
                     elif truncated:
                         decision_state.record_discovery_failure()
@@ -920,15 +1044,14 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                             "code": "capability_discovery_truncated",
                             "error": "Discovery is incomplete. Retry list_skills once with a narrower keyword.",
                             "display_summary": (
-                                f"结果不完整（{len(skills)}/{actionable_total} 个可自动执行能力，"
+                                f"结果不完整（{len(skills)}/{actionable_total} 个可用能力，"
                                 f"匹配 {matched_total} 个），请缩小关键词"
                             ),
                         })
                     elif unavailable_candidates and not skills and retry_available:
-                        # A matched catalog row is not evidence that the
-                        # Default Agent can safely delegate it. Spend one
-                        # focused retry before terminalizing this request, but
-                        # never deliver the non-actionable rows as a CTA.
+                        # A matched catalog row is not evidence that it has an
+                        # inline or dedicated action. Spend one focused retry
+                        # before terminalizing, without manufacturing a CTA.
                         decision_state.record_unavailable_discovery_failure()
                         payload.update({
                             "ok": False,
@@ -938,7 +1061,7 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                                 "Default Agent. Retry list_skills once with a focused keyword."
                             ),
                             "display_summary": (
-                                f"匹配到 {matched_total} 个相关能力，但当前没有可自动执行版本；请换关键词重试"
+                                f"匹配到 {matched_total} 个相关能力，但当前没有可用动作；请换关键词重试"
                             ),
                         })
                     elif unavailable_candidates and not skills:
@@ -954,7 +1077,7 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                             ),
                             "display_title": "当前不可自动执行",
                             "display_summary": (
-                                "匹配到相关能力，但当前没有可由助手自动执行的版本，请使用对应专用入口"
+                                "匹配到相关能力，但当前没有安全可用的启动方式"
                             ),
                             "terminal": True,
                             "terminal_reason": "capability_execution_unavailable",
@@ -974,7 +1097,7 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                             ),
                             "display_title": "当前不可自动执行",
                             "display_summary": (
-                                "已匹配到相关能力，但当前没有可由助手自动执行的版本，请使用对应专用入口"
+                                "已匹配到相关能力，但当前没有安全可用的启动方式"
                             ),
                             "terminal": True,
                             "terminal_reason": "capability_execution_unavailable",
@@ -1041,11 +1164,15 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                 )
             current, full_candidates = revalidate_delivered_candidates(run_ctx, dispatch_ctx)
             selected = [current.get(skill_id) for skill_id in skill_ids]
+            revalidated_ids = {
+                str(row.get("skill_id") or "") for row in full_candidates
+            }
             if any(
                 not isinstance(row, dict)
                 or not bool((row.get("availability") or {}).get("can_launch"))
                 or str(row.get("resolved_version_id") or "")
                 != str(delivered[skill_ids[index]].get("resolved_version_id") or "")
+                or skill_ids[index] not in revalidated_ids
                 for index, row in enumerate(selected)
             ):
                 return _terminal_result(
@@ -1060,16 +1187,24 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                     reason="skill_selection_invalid",
                 )
             if reason == "confirmation_required" and any(
-                bool((row.get("availability") or {}).get("can_auto_select")) for row in selected
+                _candidate_from_projection(row).get("action") == "inline"
+                and bool((row.get("availability") or {}).get("can_auto_select"))
+                for row in selected
+                if isinstance(row, dict)
             ):
                 return _terminal_result(
                     dispatch_ctx,
                     _error_payload("自动选择已启用的能力不应进入确认分支", code="skill_selection_invalid"),
                     reason="skill_selection_invalid",
                 )
+            handoff = _selection_handoff_context(run_ctx, dispatch_ctx)
             selection = {
                 "reason": reason,
-                "candidates": [_selection_candidate(row) for row in selected if isinstance(row, dict)],
+                "candidates": [
+                    _selection_candidate(row, handoff_context=handoff)
+                    for row in selected
+                    if isinstance(row, dict)
+                ],
             }
             submitted_subset_size = len(selection["candidates"])
             full_candidate_size = len(full_candidates)
@@ -1094,6 +1229,7 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                 {
                     "ok": True,
                     "code": "skill_selection_required",
+                    "output": CAPABILITY_SELECTION_OUTPUT,
                     # Kept ahead of the candidate list so both sizes survive the
                     # bounded trace result preview.
                     "submitted_subset_size": submitted_subset_size,
@@ -1211,13 +1347,17 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                                 reason="skill_candidate_not_delivered",
                             )
                         if len(delivered_runnable) > 1:
-                            return _host_pre_dispatch_selection(dispatch_ctx, delivered_runnable)
+                            return _host_pre_dispatch_selection(
+                                run_ctx, dispatch_ctx, delivered_runnable
+                            )
                         only_candidate = _candidate_from_projection(delivered_runnable[0])
                         if (
-                            only_candidate.get("execution_route") != "entry_shell"
-                            and not only_candidate.get("can_auto_select")
+                            only_candidate.get("action") != "inline"
+                            or not only_candidate.get("can_auto_select")
                         ):
-                            return _host_pre_dispatch_selection(dispatch_ctx, delivered_runnable)
+                            return _host_pre_dispatch_selection(
+                                run_ctx, dispatch_ctx, delivered_runnable
+                            )
 
                     current_projection = current_map.get(skill_id)
                     current_candidate = (
@@ -1229,6 +1369,21 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                         return _terminal_result(
                             dispatch_ctx,
                             _error_payload("能力已不可用，请重新发起请求", code="skill_candidate_stale"),
+                            reason="skill_candidate_stale",
+                        )
+                    if current_candidate.get("action") != "inline":
+                        if current_candidate.get("action") == "dedicated" and isinstance(
+                            current_projection, dict
+                        ):
+                            return _host_pre_dispatch_selection(
+                                run_ctx, dispatch_ctx, [current_projection]
+                            )
+                        return _terminal_result(
+                            dispatch_ctx,
+                            _error_payload(
+                                "能力已没有安全可用的启动方式，请重新发起请求",
+                                code="skill_candidate_stale",
+                            ),
                             reason="skill_candidate_stale",
                         )
                     if not current_candidate.get("can_delegate"):
@@ -1251,19 +1406,6 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                             _error_payload("已指定能力版本发生变化，请重新选择", code="skill_candidate_stale"),
                             reason="skill_candidate_stale",
                         )
-                    if current_candidate.get("execution_route") == "entry_shell":
-                        return _terminal_result(
-                            dispatch_ctx,
-                            {
-                                "ok": True,
-                                "code": "entry_shell_required",
-                                "entry_shell": _selection_candidate(current_projection),
-                                "display_title": "请在能力入口继续",
-                                "display_summary": current_candidate.get("skill_name") or skill_id,
-                            },
-                            reason="entry_shell_required",
-                        )
-
                 resolution = _resolve_skill_by_id_result(
                     dispatch_ctx.host_conn,
                     skill_id=skill_id,
@@ -1391,6 +1533,21 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                     "parent_agent_source": _source_from_audit_context(run_ctx),
                     "child_run_ordinal": ordinal,
                 }
+                audit_context = (
+                    run_ctx.audit_source_context
+                    if isinstance(run_ctx.audit_source_context, dict)
+                    else {}
+                )
+                original_request = str(audit_context.get("current_user_message") or "").strip()
+                if original_request:
+                    options_override["original_user_request"] = original_request
+                if isinstance(run_ctx.kb_scope, dict):
+                    options_override["kb_scope"] = {
+                        "doc_ids": _stable_ids(run_ctx.kb_scope.get("doc_ids")),
+                        "collection_ids": _stable_ids(
+                            run_ctx.kb_scope.get("collection_ids")
+                        ),
+                    }
                 parent_agent_invocation_id = str(
                     (run_ctx.audit_source_context or {}).get("parent_agent_invocation_id") or ""
                 ).strip()

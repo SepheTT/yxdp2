@@ -11,6 +11,7 @@ from app.services.default_agent_constants import (
     DEFAULT_AGENT_RUNTIME_ADAPTER,
     DEFAULT_AGENT_SKILL_ID,
 )
+from app.services.default_agent_capability_service import derive_default_agent_capability_action
 from app.services.tool_runtime.orchestration_tools import build_orchestration_tool_catalog
 from app.services.tool_runtime.registry import (
     Realm,
@@ -104,7 +105,7 @@ def _capability_item(
     completion_status: str = "valid_v3",
 ) -> dict:
     delegatable = can_launch if can_delegate is None else can_delegate
-    return {
+    item = {
         "skill_id": skill_id,
         "display": {
             "name": f"Capability {skill_id}",
@@ -131,6 +132,8 @@ def _capability_item(
         "launch_contract": {},
         "output_object_types": ["text"],
     }
+    item["capability_action"] = derive_default_agent_capability_action(item)
+    return item
 
 
 def _dummy_catalog() -> dict[str, ToolBuilder]:
@@ -308,7 +311,21 @@ class TestToolRuntimeOrchestrationTools(unittest.TestCase):
 
         mock_fetch_one.side_effect = fake_fetch_one
         dispatch_ctx = _dispatch_ctx(host_conn=host_conn)
-        result = self._executor(dispatch_ctx=dispatch_ctx)(
+        result = self._executor(
+            dispatch_ctx=dispatch_ctx,
+            run_ctx=_run_ctx(
+                audit_source_context={
+                    "_source": "default_agent_chat",
+                    "chat_session_id": "sess-safe",
+                    "runtime_file_ids": ["file-safe"],
+                    "current_user_message": "original request",
+                },
+                kb_scope={
+                    "doc_ids": ["doc-safe", "doc-safe"],
+                    "collection_ids": ["collection-safe"],
+                },
+            ),
+        )(
             {
                 "skill_id": "sk-child",
                 "input_text": "do child work",
@@ -326,6 +343,24 @@ class TestToolRuntimeOrchestrationTools(unittest.TestCase):
         self.assertEqual(call_kwargs["runtime_file_ids"], ["file-safe"])
         self.assertEqual(call_kwargs["options_override"]["chat_session_id"], "sess-safe")
         self.assertEqual(call_kwargs["options_override"]["parent_agent_run_id"], "parent-run")
+        self.assertEqual(call_kwargs["options_override"]["original_user_request"], "original request")
+        self.assertEqual(call_kwargs["options_override"]["kb_scope"], {
+            "doc_ids": ["doc-safe"],
+            "collection_ids": ["collection-safe"],
+        })
+        self.assertEqual(
+            set(call_kwargs["options_override"]),
+            {
+                "_source",
+                "_caller_role",
+                "parent_agent_run_id",
+                "parent_agent_source",
+                "child_run_ordinal",
+                "original_user_request",
+                "kb_scope",
+                "chat_session_id",
+            },
+        )
         mock_bridge.assert_called_once()
         self.assertIs(mock_bridge.call_args.args[0], bridge_conn)
         self.assertNotEqual(child_conn, host_conn)
