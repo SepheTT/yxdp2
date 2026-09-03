@@ -65,10 +65,18 @@ class AgentDefaultPolicyTests(unittest.TestCase):
 
     def test_packaged_assets_and_required_tool_families_exist(self) -> None:
         from app.services.agent_default_tool_spec_service import get_default_agent_tool_specs
+        from app.services.agent_runtime_contracts import default_agent_system_prompt
 
         root = default_agent_asset_root()
         self.assertTrue((root / "system-prompt.md").is_file())
         self.assertTrue((root / "scripts" / "spreadsheet_profile.py").is_file())
+        prompt = default_agent_system_prompt()
+        self.assertIn("Capability questions", prompt)
+        self.assertIn("do not present current dynamic availability", prompt)
+        self.assertIn("checked only when the user makes an execution request", prompt)
+        self.assertIn("Do not call list_skills", prompt)
+        self.assertIn("do not present current dynamic availability or a specific output format", prompt)
+        self.assertIn("Before any other side-effecting execution for a non-trivial work request", prompt)
         names = {
             item["name"]
             for item in get_default_agent_tool_specs(include_web_search=False)
