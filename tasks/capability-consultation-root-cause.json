@@ -1,0 +1,63 @@
+{
+  "schema_version": "capability-consultation-root-cause.v1",
+  "collected_at": "2026-09-03T18:24:33+08:00",
+  "read_only_evidence_gate": true,
+  "repository": "SepheTT/yxdp2",
+  "git": {
+    "origin_main_sha": "6eebcb2fbc3ddf96eb3c634c9cde839f21523276",
+    "origin_main_tree": "5181f66e7487aa27eb0c565273127aa6c1ac9aa1",
+    "origin_main_subject": "Merge pull request #547 from SepheTT/codex/default-agent-capability-action-routing-phase2a-20260903",
+    "branch": "codex/default-agent-capability-consultation-boundary-20260903",
+    "head_before_change": "6eebcb2fbc3ddf96eb3c634c9cde839f21523276"
+  },
+  "pr_547": {
+    "state": "MERGED",
+    "merge_commit": "6eebcb2fbc3ddf96eb3c634c9cde839f21523276",
+    "merged_at": "2026-09-03T09:58:40Z",
+    "verified_contracts": [
+      "inline_dedicated_unavailable_projection",
+      "mixed_selection",
+      "exact_resolved_version_id",
+      "fresh_dedicated_pinned_task",
+      "parent_result_and_evidence_fields_rejected"
+    ]
+  },
+  "prompt_before": {
+    "sha256": "e80ed5b666a33815a29bb77c9ac1045efd5c71d59eaedf6eebb922884c569573",
+    "existing_rule": "Capability questions are ordinary answers and must not create a file, Artifact, or rich display merely to answer whether something is possible.",
+    "missing_boundary": "The prompt does not say that dynamic Capability, Skill, Runtime, or exact output-format availability is unverified during pure consultation, and does not prohibit an unconditional availability promise."
+  },
+  "observed_main_run": {
+    "chat_session_id": "1fdfa264-6fe5-4a4b-a0f0-69a8a2b7060e",
+    "run_id": "agent_run_2a35563d024f860c5c0466aa5511b0fa7d097a1a6c4e828a",
+    "question": "你能帮我做 PPT 吗？",
+    "final_answer_excerpt": "拿到这些后，我会先给你一份大纲确认，再生成正式的 PPTX 文件",
+    "list_skills_calls": 0,
+    "all_tool_calls": 0,
+    "child_skill_calls": 0,
+    "finding": "The no-side-effect consultation behavior worked, but the answer converted unverified dynamic availability into a guaranteed PPTX outcome."
+  },
+  "classification": {
+    "code": "B",
+    "label": "consultation_is_distinguished_but_no_availability_guarantee_semantics_are_imprecise",
+    "causal_chain": [
+      "The prompt correctly classifies capability questions as ordinary chat answers.",
+      "The prompt only constrains output surface and side effects for those answers.",
+      "It does not constrain epistemic claims about current dynamic availability.",
+      "The model therefore answered without tools, yet promised a specific PPTX deliverable as if availability had been verified."
+    ]
+  },
+  "authorized_minimal_fix": {
+    "allowed": true,
+    "production_files": [
+      "backend/app/contracts/agent-runtime/v1/default-agent-assets/system-prompt.md",
+      "backend/app/contracts/agent-runtime/v1/runtime-constants.json"
+    ],
+    "semantics": [
+      "keep pure capability consultation as an ordinary answer without discovery",
+      "do not present dynamic capability availability as verified",
+      "defer verification to an actual execution request",
+      "do not weaken existing execution-time capability discovery"
+    ]
+  }
+}
