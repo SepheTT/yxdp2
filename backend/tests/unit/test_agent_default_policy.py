@@ -103,11 +103,11 @@ class AgentDefaultPolicyTests(unittest.TestCase):
         prompt = default_agent_system_prompt()
         self.assertIn("Capability discovery is a read-only execution-planning step", prompt)
         self.assertIn(
-            "An explicit request to create, generate, make, produce, build, export, or deliver a concrete artifact",
+            "An explicit request whose primary intent is to create, generate, make, produce, build, export, transform into, or deliver a concrete artifact",
             prompt,
         )
         self.assertIn(
-            "call list_skills with that focused term before asking for optional task details",
+            "list_skills with that focused term must be the first work-tool action, before optional clarification or any other read/work tools",
             prompt,
         )
         self.assertIn("selected Capability, dedicated task, or child Skill", prompt)
@@ -118,7 +118,7 @@ class AgentDefaultPolicyTests(unittest.TestCase):
 
         prompt = default_agent_system_prompt()
         self.assertIn(
-            "when no focused term is present, ask a clarifying question instead of running ungrounded discovery",
+            "When no focused term is present, ask a clarifying question instead of running ungrounded discovery",
             prompt,
         )
 

@@ -1,0 +1,34 @@
+{
+  "task_name": "DEFAULT_AGENT_EXPLICIT_DELIVERABLE_FIRST_TOOL_FIX",
+  "stage": "0",
+  "main_sha": "43e4637823f1738c74ecfdccfc49b2e0a39923e3",
+  "main_subject": "Merge pull request #549 from SepheTT/codex/default-agent-execution-request-discovery-boundary-fix-20260903",
+  "main_tree": "c363d1e61906f4ee663df143414c5e24201b44d8",
+  "prompt_sha_before": "e5fa137f97abdadb5916b3915be011a074d3dd09b962401467f89e2a9299235b",
+  "branch": "codex/default-agent-explicit-deliverable-first-tool-fix-20260903",
+  "head_before": "43e4637823f1738c74ecfdccfc49b2e0a39923e3",
+  "conflicting_bullets": [
+    "Read-only research, KB/Web lookup, file inspection, comparison, audit, and planning may use their read tools directly.",
+    "Before any other side-effecting execution for a non-trivial work request, call list_skills with a focused semantic keyword derived from the requested deliverable. The execution-planning bullet requires discovery before optional details, but does not explicitly order other read/work tools."
+  ],
+  "new_priority": "For explicit create/transform/deliver primary intent with a focused capability/deliverable term and no structured requested hard binding, list_skills is the first work-tool action. Only run-local task_create/task_update and Host bookkeeping are exempt.",
+  "read_analyze_exception": "Pure inspect/read/analyze/compare/summarize existing-resource requests may use read tools first; pure consultation stays tool-free; unfocused requests may clarify without discovery.",
+  "create_from_existing_file": "Discover the output capability first; the selected Capability owns input inspection and required-input collection.",
+  "why_no_host_change": "One universal priority clause closes the demonstrated ambiguity; the existing Host already refuses protected work before capability resolution. No new intent authority is introduced.",
+  "why_last_prompt_only": "This is the final authorized Prompt priority attempt. An Excel creation failure triggers immediate rollback without another Prompt edit, rerun, parameter change, or tool-description change.",
+  "production_file_count": 2,
+  "production_files": [
+    "backend/app/contracts/agent-runtime/v1/default-agent-assets/system-prompt.md",
+    "backend/app/contracts/agent-runtime/v1/runtime-constants.json"
+  ],
+  "test_evidence_boundary": "Static Prompt contract tests do not establish model behavior. Canary runs are independent new Chats, once each, with no retry.",
+  "canary_order": ["consultation", "PPT_creation", "Excel_creation", "create_from_file_if_safe_fixture", "Excel_analysis_if_safe_fixture", "PDF_summary_if_safe_fixture", "ambiguous"],
+  "rollback_on_excel_failure": true,
+  "fallback_next_task": "HOST_EXPLICIT_DELIVERABLE_DISCOVERY_AUTHORITY_FEASIBILITY",
+  "original_workspace": {
+    "branch": "codex/fix-document-rag-semantic-search-unit-routing-20260824",
+    "head": "baf12b9efdb4f192b438afce5861164de1133b7a",
+    "tree": "37e121adeb608a59f628d355c47778306a7a2362",
+    "nul_status_sha256": "54f80c526f30e0eab574ff391c58d383adcbd3bff0bbe4df06390f3f0f51d829"
+  }
+}
