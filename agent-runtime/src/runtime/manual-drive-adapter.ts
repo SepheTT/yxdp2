@@ -743,7 +743,20 @@ export class Phase2ManualDriveAdapter<TContext extends object | undefined = obje
       ) &&
       typeof last.leafId === "string"
     ) {
-      const terminalLeaf = await this.session.getEntry(last.leafId);
+      let terminalLeafId = last.leafId;
+      let terminalLeaf = await this.session.getEntry(terminalLeafId);
+      // Python tools settle asynchronously. The accepted-effect carrier can be
+      // appended immediately after the tool-result message and therefore own
+      // the lane leaf when a host control ends the run. It is not the terminal
+      // invocation: unwrap exactly that carrier to the receipt-bearing result.
+      if (
+        terminalLeaf?.type === "custom" &&
+        terminalLeaf.customType === "yxdp.tool-accepted.v1" &&
+        typeof terminalLeaf.parentId === "string"
+      ) {
+        terminalLeafId = terminalLeaf.parentId;
+        terminalLeaf = await this.session.getEntry(terminalLeafId);
+      }
       const isToolResult = terminalLeaf?.type === "message" && terminalLeaf.message.role === "toolResult";
       if (!isToolResult && last.outcome === "completed") {
         throw new Error("agent_terminal_tool_invocation_identity_invalid");
@@ -752,11 +765,11 @@ export class Phase2ManualDriveAdapter<TContext extends object | undefined = obje
         const details = terminalLeaf.message.details;
         if (
           typeof details === "object" && details !== null && !Array.isArray(details) &&
-          "invocation_id" in details && details.invocation_id !== last.leafId
+          "invocation_id" in details && details.invocation_id !== terminalLeafId
         ) {
           throw new Error("agent_terminal_tool_invocation_identity_invalid");
         }
-        terminalInvocationId = last.leafId;
+        terminalInvocationId = terminalLeafId;
       }
     }
     const settlement = terminalInvocationId !== undefined && this.receiptReconciler !== undefined
