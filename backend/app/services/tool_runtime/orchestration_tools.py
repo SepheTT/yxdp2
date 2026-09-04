@@ -58,6 +58,11 @@ CAPABILITY_RETRY_NOT_ALLOWED_CODE = "capability_retry_not_allowed_config_failure
 HOST_PRE_DISPATCH_DECISION_SOURCE = "host_pre_dispatch_multiple_candidates"
 HOST_PRE_DISPATCH_SELECTION_TERMINAL_REASON = "host_pre_dispatch_selection_required"
 HOST_PRE_DISPATCH_SELECTION_WARNING = "capability_decision_host_pre_dispatch_selection"
+CAPABILITY_SELECTION_TERMINAL_REASONS = frozenset({
+    "selection_required",
+    "entry_shell_required",
+    HOST_PRE_DISPATCH_SELECTION_TERMINAL_REASON,
+})
 
 COMPLETION_CONTRACT_TERMINAL_REASON = "skill_completion_contract_unavailable"
 _COMPLETION_CONTRACT_REASON_TEXT = {
@@ -66,6 +71,72 @@ _COMPLETION_CONTRACT_REASON_TEXT = {
     "completion_contract_invalid": "完成契约不合法",
     "completion_validator_unavailable": "完成契约声明的校验器没有宿主实现",
 }
+
+
+def is_capability_selection_control(
+    *,
+    tool_name: str,
+    receipt_status: str,
+    effect_committed: bool,
+    termination_eligible: bool,
+    result: dict[str, Any],
+    business_refs: list[Any] | tuple[Any, ...] | None,
+    artifact_refs: list[Any] | tuple[Any, ...] | None,
+    capability_executed: bool,
+    child_run_exists: bool,
+) -> bool:
+    """Recognize a durable, side-effect-free capability selection control.
+
+    A succeeded ``run_skill`` receipt is otherwise an actual child result and
+    must keep passing the strict child-result contract.  This predicate is the
+    sole narrow exception shared by finalization, completion, and Chat
+    hydration; callers remain responsible for proving ``child_run_exists``
+    from the current run and invocation identity.
+    """
+
+    if (
+        receipt_status != "succeeded"
+        or effect_committed is not True
+        or termination_eligible is not False
+        or capability_executed is not False
+        or child_run_exists is not False
+        or business_refs
+        or artifact_refs
+        or result.get("control") != "request_user_selection"
+        or result.get("terminal") is not True
+        or "child_run_id" in result
+    ):
+        return False
+
+    expected = {
+        REQUEST_SKILL_SELECTION_TOOL_NAME: (
+            "skill_selection_required",
+            "selection_required",
+        ),
+        RUN_SKILL_TOOL_NAME: (
+            "host_capability_selection_required",
+            HOST_PRE_DISPATCH_SELECTION_TERMINAL_REASON,
+        ),
+    }.get(tool_name)
+    if expected is None or (
+        str(result.get("code") or ""),
+        str(result.get("terminal_reason") or ""),
+    ) != expected:
+        return False
+
+    selection = result.get("selection")
+    candidates = selection.get("candidates") if isinstance(selection, dict) else None
+    if not isinstance(candidates, list) or not candidates:
+        return False
+    return all(
+        isinstance(candidate, dict)
+        and bool(str(candidate.get("skill_id") or "").strip())
+        and bool(str(candidate.get("skill_version_id") or "").strip())
+        and bool(str(candidate.get("action") or "").strip())
+        and isinstance(candidate.get("validated_target"), dict)
+        and bool(candidate["validated_target"])
+        for candidate in candidates
+    )
 
 
 @dataclass(frozen=True)

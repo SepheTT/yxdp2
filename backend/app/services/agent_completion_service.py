@@ -17,6 +17,7 @@ from app.services.agent_authoring_revision_service import (
 )
 from app.services.agent_runtime_contracts import canonical_domain_hash, validate_contract
 from app.services.agent_tool_gateway_service import EFFECT_PROBE_TOOL
+from app.services.tool_runtime.orchestration_tools import is_capability_selection_control
 
 
 class AgentCompletionError(ValueError):
@@ -272,7 +273,17 @@ def _verify_default_agent_completion(
 
     authoritative_tools = fetch_all(
         conn,
-        """SELECT invocation.invocation_id,job.state AS job_state,receipt.receipt_id
+        """SELECT invocation.invocation_id,invocation.tool_name,
+                  job.state AS job_state,receipt.receipt_id,receipt.status,
+                  receipt.effect_committed,receipt.termination_eligible,
+                  receipt.result_json,receipt.business_refs,receipt.artifact_refs,
+                  EXISTS(
+                    SELECT 1 FROM general_runs child
+                     WHERE COALESCE(child.options_json,'{}')::jsonb
+                               ->> 'parent_agent_run_id'=invocation.run_id
+                       AND COALESCE(child.options_json,'{}')::jsonb
+                               ->> 'parent_agent_invocation_id'=invocation.invocation_id::text
+                  ) AS child_run_exists
              FROM domain_tool_invocations invocation
         LEFT JOIN domain_tool_jobs job ON job.invocation_id=invocation.invocation_id
         LEFT JOIN domain_tool_receipts receipt ON receipt.invocation_id=invocation.invocation_id
@@ -292,6 +303,36 @@ def _verify_default_agent_completion(
         or authoritative_tool_refs != list(body.get("tool_receipt_refs") or [])
     ):
         failures.append("completion_default_authoritative_tool_receipts_mismatch")
+
+    capability_state = (
+        host.get("capability_state_json")
+        if host is not None and isinstance(host.get("capability_state_json"), dict)
+        else {}
+    )
+    selection_controls = [
+        item
+        for item in authoritative_tools
+        if is_capability_selection_control(
+            tool_name=str(item.get("tool_name") or ""),
+            receipt_status=str(item.get("status") or ""),
+            effect_committed=item.get("effect_committed") is True,
+            termination_eligible=item.get("termination_eligible") is True,
+            result=item.get("result_json") if isinstance(item.get("result_json"), dict) else {},
+            business_refs=item.get("business_refs"),
+            artifact_refs=item.get("artifact_refs"),
+            capability_executed=bool(capability_state.get("capability_executed")),
+            child_run_exists=bool(item.get("child_run_exists")),
+        )
+    ]
+    awaiting_capability_selection = (
+        len(selection_controls) == 1
+        and all(
+            not list(item.get("business_refs") or [])
+            and not list(item.get("artifact_refs") or [])
+            and not bool(item.get("child_run_exists"))
+            for item in authoritative_tools
+        )
+    )
 
     business_refs = [str(item) for item in body.get("business_refs") or []]
     finalizer_ref = (
@@ -329,10 +370,15 @@ def _verify_default_agent_completion(
             (host["runtime_session_id"], f"yxdp.tasks/{body['run_id']}"),
         )
         tasks = ((task_state or {}).get("value") or {}).get("tasks") if task_state else []
-        if not isinstance(tasks, list) or any(
+        tasks_open = not isinstance(tasks, list) or any(
             not isinstance(task, dict) or task.get("status") != "completed" for task in tasks
-        ):
+        )
+        if tasks_open and not awaiting_capability_selection:
             failures.append("completion_default_tasks_open")
+        elif tasks_open:
+            validation_refs.append(
+                f"capability_selection:{selection_controls[0]['receipt_id']}"
+            )
 
     qualified = not failures
     row = fetch_one(

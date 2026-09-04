@@ -32,6 +32,7 @@ from app.services.tool_runtime.kb_citation_audit import (
     audit_kb_citations,
     project_audited_kb_citations,
 )
+from app.services.tool_runtime.orchestration_tools import is_capability_selection_control
 
 
 KB_EVIDENCE_BINDING_FAILED_CODE = "kb_evidence_binding_failed"
@@ -401,7 +402,12 @@ def _collect_token_ids(value: Any) -> set[str]:
 
 
 def _artifact_projection(
-    conn, *, rows: list[dict[str, Any]], chat_session_id: str, run_id: str,
+    conn,
+    *,
+    rows: list[dict[str, Any]],
+    chat_session_id: str,
+    run_id: str,
+    capability_executed: bool,
 ) -> dict[str, Any]:
     projection: dict[str, Any] = {}
     metas: list[dict[str, Any]] = []
@@ -433,6 +439,27 @@ def _artifact_projection(
                 "source_type": str(durable.get("source_type") or "ai_generated"),
             })
         if str(row.get("tool_name") or "") != "run_skill" or str(row.get("status") or "") != "succeeded":
+            continue
+        child = fetch_one(
+            conn,
+            """SELECT EXISTS(
+                     SELECT 1 FROM general_runs
+                      WHERE COALESCE(options_json,'{}')::jsonb ->> 'parent_agent_run_id'=%s
+                        AND COALESCE(options_json,'{}')::jsonb ->> 'parent_agent_invocation_id'=%s
+                   ) AS child_exists""",
+            (run_id, str(row["invocation_id"])),
+        )
+        if is_capability_selection_control(
+            tool_name="run_skill",
+            receipt_status=str(row.get("status") or ""),
+            effect_committed=row.get("effect_committed") is True,
+            termination_eligible=row.get("termination_eligible") is True,
+            result=result,
+            business_refs=row.get("business_refs"),
+            artifact_refs=row.get("artifact_refs"),
+            capability_executed=capability_executed,
+            child_run_exists=bool((child or {}).get("child_exists")),
+        ):
             continue
         validate_contract("run-skill-result.schema.json", result)
         facts = result.get("grounded_fact_sets")
@@ -537,6 +564,9 @@ def finalize_default_agent_assistant(
     try:
         artifact_projection = _artifact_projection(
             conn, rows=rows, chat_session_id=str(host["chat_session_id"]), run_id=run_id,
+            capability_executed=bool(
+                (host.get("capability_state_json") or {}).get("capability_executed")
+            ),
         )
     except AgentAssistantFinalizationError as exc:
         _fatal(conn, run_id, exc.code, now)

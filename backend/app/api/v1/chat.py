@@ -103,6 +103,7 @@ from app.services.general_run_lifecycle_service import (
     mark_run_terminal,
     request_cancel_cascade,
 )
+from app.services.tool_runtime.orchestration_tools import is_capability_selection_control
 from app.schemas.auth import CurrentUser
 
 logger = logging.getLogger(__name__)
@@ -466,31 +467,54 @@ def _attach_capability_selection_events(conn, progress_by_tool_call: dict[str, d
         run_id = str(progress.get("runId") or "").strip()
         if not run_id:
             continue
-        row = fetch_one(
+        rows = fetch_all(
             conn,
-            """SELECT receipt.result_json
+            """SELECT invocation.tool_name,receipt.status,receipt.effect_committed,
+                      receipt.termination_eligible,receipt.result_json,
+                      receipt.business_refs,receipt.artifact_refs,
+                      host.capability_state_json,
+                      EXISTS(
+                        SELECT 1 FROM general_runs child
+                         WHERE COALESCE(child.options_json,'{}')::jsonb
+                                   ->> 'parent_agent_run_id'=invocation.run_id
+                           AND COALESCE(child.options_json,'{}')::jsonb
+                                   ->> 'parent_agent_invocation_id'=invocation.invocation_id::text
+                      ) AS child_run_exists
                  FROM domain_tool_invocations invocation
                  JOIN domain_tool_receipts receipt
                    ON receipt.invocation_id=invocation.invocation_id
+                 JOIN agent_host_runs host
+                   ON host.runtime_run_id=invocation.run_id
                 WHERE invocation.run_id=%s
-                  AND invocation.tool_name='request_skill_selection'
+                  AND invocation.tool_name IN ('request_skill_selection','run_skill')
                   AND receipt.status='succeeded'
-                ORDER BY invocation.created_at DESC,invocation.invocation_id DESC
-                LIMIT 1""",
+                ORDER BY invocation.created_at,invocation.invocation_id""",
             (run_id,),
         )
-        result = row.get("result_json") if isinstance(row, dict) else None
-        selection = result.get("selection") if isinstance(result, dict) else None
-        if (
-            not isinstance(selection, dict)
-            or str(result.get("code") or "") not in {
-                "skill_selection_required",
-                "host_capability_selection_required",
-            }
-            or not isinstance(selection.get("candidates"), list)
-            or not selection["candidates"]
-        ):
+        controls = []
+        for row in rows:
+            result = row.get("result_json") if isinstance(row.get("result_json"), dict) else {}
+            capability_state = (
+                row.get("capability_state_json")
+                if isinstance(row.get("capability_state_json"), dict)
+                else {}
+            )
+            if is_capability_selection_control(
+                tool_name=str(row.get("tool_name") or ""),
+                receipt_status=str(row.get("status") or ""),
+                effect_committed=row.get("effect_committed") is True,
+                termination_eligible=row.get("termination_eligible") is True,
+                result=result,
+                business_refs=row.get("business_refs"),
+                artifact_refs=row.get("artifact_refs"),
+                capability_executed=bool(capability_state.get("capability_executed")),
+                child_run_exists=bool(row.get("child_run_exists")),
+            ):
+                controls.append(result)
+        if len(controls) != 1:
             continue
+        result = controls[0]
+        selection = result["selection"]
         events = progress.get("events") if isinstance(progress.get("events"), list) else []
         if any(
             isinstance(event, dict)
@@ -3316,6 +3340,19 @@ async def _handle_pi_default_agent_turn(
                 is_admin=is_admin,
             )
 
+    def load_terminal_selection_events(status: str) -> list[dict[str, Any]]:
+        progress = {
+            tool_call_id: {
+                "runId": run_id,
+                "status": status,
+                "events": [],
+            }
+        }
+        with get_conn() as conn:
+            _attach_capability_selection_events(conn, progress)
+        events = progress[tool_call_id].get("events")
+        return list(events) if isinstance(events, list) else []
+
     async def safe_activity(status: str) -> dict[str, Any] | None:
         try:
             return await asyncio.to_thread(load_activity, status)
@@ -3390,7 +3427,18 @@ async def _handle_pi_default_agent_turn(
                     lookup=lookup,
                     node=node,
                 )
-                terminal_activity = await safe_activity(str(projected.get("status") or "failed"))
+                projected_status = str(projected.get("status") or "failed")
+                selection_events = await asyncio.to_thread(
+                    load_terminal_selection_events,
+                    projected_status,
+                )
+                if selection_events:
+                    yield format_run_progress(
+                        tool_call_id,
+                        run_id,
+                        selection_events,
+                    )
+                terminal_activity = await safe_activity(projected_status)
                 if is_new_activity(terminal_activity):
                     yield format_run_progress(
                         tool_call_id,
