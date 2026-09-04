@@ -28,6 +28,7 @@ from app.services.agent_default_policy import (
     validate_synthetic_default_agent_version_metadata,
 )
 from app.services.tool_runtime.evidence_tokens import EvidenceTokenLedger
+from app.services.tool_runtime.orchestration_tools import CAPABILITY_SELECTION_TERMINAL_REASONS
 from app.services.tool_runtime.run_tool_context import RunToolContext
 from app.services.tool_runtime.sandbox_dispatch_context import SandboxDispatchContext
 
@@ -409,9 +410,11 @@ def _normalize_result(tool_name: str, payload: dict[str, Any]) -> dict[str, Any]
     result = dict(payload)
     terminal_reason = str(result.get("terminal_reason") or "")
     if result.get("terminal") is True:
-        result["control"] = "request_user_selection" if terminal_reason in {
-            "selection_required", "entry_shell_required",
-        } else "terminate"
+        result["control"] = (
+            "request_user_selection"
+            if terminal_reason in CAPABILITY_SELECTION_TERMINAL_REASONS
+            else "terminate"
+        )
     else:
         result["control"] = "continue"
     if tool_name == "run_skill" and str(result.get("status") or "") == "success":
