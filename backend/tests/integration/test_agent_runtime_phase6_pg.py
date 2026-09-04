@@ -40,10 +40,14 @@ from app.services.agent_runtime_async_tool_service import (
 from app.services.agent_runtime_contracts import canonical_domain_hash, canonical_sha256
 from app.services.agent_runtime_phase6_host_service import (
     AgentHostPolicyError,
+    capability_state_from_json,
     create_default_host_run_from_binding,
     create_host_run,
+    orchestration_state_from_json,
+    runtime_counters_from_json,
     start_host_round,
 )
+from app.api.v1.chat import _attach_capability_selection_events
 from app.services.agent_session_binding_service import (
     AgentBindingError,
     activate_run_binding,
@@ -379,6 +383,9 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
         tool_name: str,
         result: dict,
         evidence_refs: list[str] | None = None,
+        business_refs: list[str] | None = None,
+        artifact_refs: list[str] | None = None,
+        effect_committed: bool | None = None,
         termination_eligible: bool = False,
         receipt_status: str = "succeeded",
         job_state: str = "terminal",
@@ -407,11 +414,13 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
             """INSERT INTO domain_tool_receipts (
                  receipt_id,invocation_id,tool_name,args_hash,status,replay_policy,effect_committed,
                  termination_eligible,result_json,business_refs,evidence_refs,artifact_refs,created_at
-               ) VALUES (%s,%s,%s,%s,%s,'never',%s,%s,%s::jsonb,'[]'::jsonb,%s::jsonb,'[]'::jsonb,%s)""",
+               ) VALUES (%s,%s,%s,%s,%s,'never',%s,%s,%s::jsonb,%s::jsonb,%s::jsonb,%s::jsonb,%s)""",
             (
                 receipt_id, invocation_id, tool_name, canonical_sha256({}), receipt_status,
-                receipt_status == "succeeded", termination_eligible,
-                json.dumps(result, ensure_ascii=False), json.dumps(evidence_refs or []), self.now,
+                receipt_status == "succeeded" if effect_committed is None else effect_committed,
+                termination_eligible,
+                json.dumps(result, ensure_ascii=False), json.dumps(business_refs or []),
+                json.dumps(evidence_refs or []), json.dumps(artifact_refs or []), self.now,
             ),
         )
 
@@ -430,6 +439,22 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
             (turn["turn_id"],),
         )
         return turn
+
+    @staticmethod
+    def _selection_candidate(skill_id: str, version_id: str) -> dict:
+        return {
+            "skill_id": skill_id,
+            "skill_version_id": version_id,
+            "skill_name": f"Skill {skill_id}",
+            "action": "dedicated",
+            "validated_target": {
+                "kind": "pinned_skill_chat",
+                "product_entry": f"/skills/{skill_id}/chat",
+                "fresh_task_endpoint": "/api/v1/chat/pinned-sessions/fresh",
+            },
+            "handoff_context": {"parent_run_id": "runtime-run-1"},
+            "warning": "confirmation required",
+        }
 
     def test_pi_chat_activity_uses_exact_production_rows_and_admin_boundary(self) -> None:
         self._start_host()
@@ -518,6 +543,64 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
                 "stopReason": "stop",
             },
         }
+
+    def _verify_with_open_task(
+        self,
+        *,
+        finalization: dict,
+        tool_receipt_refs: list[str],
+        entry_id: str,
+        verification_id: str,
+    ) -> dict:
+        message = {
+            "role": "assistant",
+            "content": [{"type": "text", "text": finalization["final_text"]}],
+            "stopReason": "stop",
+        }
+        self.conn.execute(
+            sql.SQL(
+                "INSERT INTO {}.agent_entries (session_id,id,entry_type,payload) "
+                "VALUES (%s,%s,'message',%s::jsonb)"
+            ).format(sql.Identifier(self.schema)),
+            (
+                "runtime-session-1",
+                entry_id,
+                json.dumps({"message": message}, ensure_ascii=False),
+            ),
+        )
+        self.conn.execute(
+            sql.SQL(
+                "INSERT INTO {}.agent_registers (session_id,namespace,register_key,value) "
+                "VALUES (%s,'fact.custom',%s,%s::jsonb)"
+            ).format(sql.Identifier(self.schema)),
+            (
+                "runtime-session-1",
+                "yxdp.tasks/runtime-run-1",
+                json.dumps({"tasks": [{"id": "choose", "status": "pending"}]}),
+            ),
+        )
+        completion = {
+            "schema_version": "agent-runtime.v1",
+            "verification_id": verification_id,
+            "request_hash": "",
+            "run_id": "runtime-run-1",
+            "completion_kind": "default_agent_turn_v1",
+            "tool_receipt_refs": tool_receipt_refs,
+            "model_receipt_refs": ["audit-1"],
+            "business_refs": [
+                f"assistant_finalization:{finalization['receipt_id']}",
+                f"entry:{entry_id}",
+            ],
+        }
+        completion["request_hash"] = canonical_domain_hash(
+            "completion_request_hash", completion
+        )
+        return verify_completion(
+            self.conn,
+            body=completion,
+            now=self.now + timedelta(seconds=3),
+            allow_default_agent=True,
+        )
 
     def test_terminal_projection_requires_python_qualified_completion_and_is_exact_once(self) -> None:
         turn = self._create_projection_turn("projection-qualified")
@@ -1322,6 +1405,147 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
         self.assertEqual(replay["completion_receipt_id"], receipt["completion_receipt_id"])
         self.assertTrue(replay["qualified"])
 
+    def test_ordinary_answer_cannot_use_selection_open_task_exception(self) -> None:
+        finalization = self._create_generic_finalization()
+        completion = self._verify_with_open_task(
+            finalization=finalization,
+            tool_receipt_refs=[],
+            entry_id="entry-ordinary-open-task",
+            verification_id="verify-ordinary-open-task",
+        )
+        self.assertFalse(completion["qualified"])
+        self.assertIn("completion_default_tasks_open", completion["failure_codes"])
+
+    def test_actual_child_keeps_run_skill_contract_and_open_task_gate(self) -> None:
+        self._start_host()
+        self._insert_model_audit()
+        invocation_id = "018f3d2e-8f00-7abc-8def-0123456789d1"
+        self.conn.execute(
+            """INSERT INTO skills (
+                 skill_id,skill_name,skill_code,skill_category,applicable_review_type,
+                 created_at,updated_at
+               ) VALUES ('skill-child','Child','child','test','general',%s,%s)""",
+            (self.now.isoformat(), self.now.isoformat()),
+        )
+        self.conn.execute(
+            """INSERT INTO general_runs (
+                 run_id,skill_id,user_id,input_text,options_json,status,created_at
+               ) VALUES ('child-run-valid','skill-child','user-1','safe fixture',%s,'success',%s)""",
+            (
+                json.dumps({
+                    "parent_agent_run_id": "runtime-run-1",
+                    "parent_agent_invocation_id": invocation_id,
+                }),
+                self.now.isoformat(),
+            ),
+        )
+        facts: list[dict] = []
+        result = {
+            "ok": True,
+            "status": "success",
+            "control": "continue",
+            "child_run_id": "child-run-valid",
+            "grounded_fact_sets": facts,
+            "grounded_fact_sets_complete": True,
+            "grounded_fact_sets_hash": canonical_sha256(facts),
+        }
+        self._insert_tool_receipt(
+            invocation_id=invocation_id,
+            receipt_id="tool-receipt-child-valid",
+            tool_name="run_skill",
+            result=result,
+            business_refs=["child-run-valid"],
+        )
+        candidate = "child result accepted"
+        request = {
+            "schema_version": "agent-runtime.v1",
+            "request_id": "finalize-child-valid",
+            "request_hash": "",
+            "attempt_id": "attempt-1",
+            "candidate_text": candidate,
+            "candidate_text_hash": hashlib.sha256(candidate.encode("utf-8")).hexdigest(),
+            "tool_receipt_refs": ["tool-receipt-child-valid"],
+            "model_receipt_refs": ["audit-1"],
+        }
+        request["request_hash"] = canonical_domain_hash(
+            "assistant_finalization_request_hash", request
+        )
+        finalization = finalize_default_agent_assistant(
+            self.conn,
+            run_id="runtime-run-1",
+            body=request,
+            now=self.now + timedelta(seconds=2),
+            allow_default_agent=True,
+        )
+        self.assertEqual(finalization["final_text"], candidate)
+        completion = self._verify_with_open_task(
+            finalization=finalization,
+            tool_receipt_refs=["tool-receipt-child-valid"],
+            entry_id="entry-child-open-task",
+            verification_id="verify-child-open-task",
+        )
+        self.assertFalse(completion["qualified"])
+        self.assertIn("completion_default_tasks_open", completion["failure_codes"])
+
+    def test_request_skill_selection_control_qualifies_and_hydrates_from_receipt(self) -> None:
+        self._start_host()
+        self._insert_model_audit()
+        candidates = [
+            self._selection_candidate("skill-a", "version-a"),
+            self._selection_candidate("skill-b", "version-b"),
+        ]
+        result = {
+            "ok": True,
+            "code": "skill_selection_required",
+            "control": "request_user_selection",
+            "terminal": True,
+            "terminal_reason": "selection_required",
+            "selection": {"reason": "ambiguous", "candidates": candidates},
+            "display_summary": "请选择一个能力继续",
+        }
+        self._insert_tool_receipt(
+            invocation_id="018f3d2e-8f00-7abc-8def-0123456789d2",
+            receipt_id="tool-receipt-request-selection",
+            tool_name="request_skill_selection",
+            result=result,
+        )
+        candidate = "请选择一个能力继续。"
+        request = {
+            "schema_version": "agent-runtime.v1",
+            "request_id": "finalize-request-selection",
+            "request_hash": "",
+            "attempt_id": "attempt-1",
+            "candidate_text": candidate,
+            "candidate_text_hash": hashlib.sha256(candidate.encode("utf-8")).hexdigest(),
+            "tool_receipt_refs": ["tool-receipt-request-selection"],
+            "model_receipt_refs": ["audit-1"],
+        }
+        request["request_hash"] = canonical_domain_hash(
+            "assistant_finalization_request_hash", request
+        )
+        finalization = finalize_default_agent_assistant(
+            self.conn,
+            run_id="runtime-run-1",
+            body=request,
+            now=self.now + timedelta(seconds=2),
+            allow_default_agent=True,
+        )
+        completion = self._verify_with_open_task(
+            finalization=finalization,
+            tool_receipt_refs=["tool-receipt-request-selection"],
+            entry_id="entry-request-selection",
+            verification_id="verify-request-selection",
+        )
+        self.assertTrue(completion["qualified"], completion)
+        progress = {
+            "tool-call": {"runId": "runtime-run-1", "status": "success", "events": []}
+        }
+        _attach_capability_selection_events(self.conn, progress)
+        _attach_capability_selection_events(self.conn, progress)
+        events = progress["tool-call"]["events"]
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0]["payload"]["selection"]["candidates"], candidates)
+
     def test_generic_finalizer_persists_ambiguous_projection_fail_closed_idempotently(self) -> None:
         self._start_host()
         self._insert_model_audit()
@@ -2074,6 +2298,301 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
             dispatcher=lambda _invocation: self.fail("durable receipt must prevent redispatch"),
         )
         self.assertEqual(replay, {"invocation_id": invocation_id, "claimed": False})
+
+    def test_run_skill_selection_control_qualifies_with_open_task_and_hydrates_once(self) -> None:
+        self._start_host()
+        self._insert_model_audit()
+        delivered_state = _capability_state()
+        delivered_state.update({
+            "phase": "delivered",
+            "current_round": 1,
+            "delivered_round": 1,
+            "delivered_candidates": {
+                "skill-a": {
+                    "skill_id": "skill-a",
+                    "resolved_version_id": "version-a",
+                    "action": "dedicated",
+                    "validated_target": {"kind": "pinned_skill_chat"},
+                },
+                "skill-b": {
+                    "skill_id": "skill-b",
+                    "resolved_version_id": "version-b",
+                    "action": "dedicated",
+                    "validated_target": {"kind": "pinned_skill_chat"},
+                },
+            },
+        })
+        self.conn.execute(
+            """UPDATE agent_host_runs SET capability_state_json=%s::jsonb,
+                      capability_state_hash=%s,current_round=1
+                 WHERE runtime_run_id='runtime-run-1'""",
+            (json.dumps(delivered_state), canonical_sha256(delivered_state)),
+        )
+        invocation_id = "018f3d2e-8f00-7abc-8def-0123456789d0"
+        body = {
+            "schema_version": "agent-runtime.v1",
+            "invocation_id": invocation_id,
+            "run_id": "runtime-run-1",
+            "attempt_id": "attempt-1",
+            "tool_batch_id": "batch-selection-control",
+            "tool_batch_size": 1,
+            "tool_batch_index": 0,
+            "tool_name": "run_skill",
+            "args": {"skill_id": "skill-a", "input_text": "make a deck"},
+            "args_hash": "0" * 64,
+            "grant_id": self.grant["grant_id"],
+            "grant_token": self.grant["grant_token"],
+            "deadline_at": (self.now + timedelta(minutes=5)).isoformat(
+                timespec="microseconds"
+            ).replace("+00:00", "Z"),
+            "cancellation_id": "cancel-selection-control",
+            "replay_policy": "never",
+        }
+        body["args_hash"] = canonical_domain_hash("tool_args_hash", body)
+        accept_async_tool(
+            self.conn,
+            body=body,
+            grant_token=self.grant["grant_token"],
+            now=self.now,
+            derivation_key=self.key,
+            allow_async=True,
+        )
+        self.conn.commit()
+
+        candidates = [
+            self._selection_candidate("skill-a", "version-a"),
+            self._selection_candidate("skill-b", "version-b"),
+        ]
+
+        def selection_dispatch(invocation: dict) -> tuple[dict, object]:
+            capability = capability_state_from_json(dict(invocation["capability_state_json"]))
+            capability.terminalize("host_pre_dispatch_selection_required")
+            context = SimpleNamespace(
+                capability_decision_state=capability,
+                orchestration_state=orchestration_state_from_json(
+                    dict(invocation["orchestration_state_json"])
+                ),
+                counters=runtime_counters_from_json(dict(invocation["runtime_counters_json"])),
+                evidence_ledger=None,
+                knowledge_receipt_registry=None,
+                kb_search_audit=[],
+            )
+            return {
+                "ok": True,
+                "code": "host_capability_selection_required",
+                "terminal": True,
+                "terminal_reason": "host_pre_dispatch_selection_required",
+                "selection": {"reason": "ambiguous", "candidates": candidates},
+                "display_summary": "请选择一个能力继续",
+            }, context
+
+        receipt = execute_agent_runtime_tool_job_sync(
+            invocation_id,
+            worker_id="selection-control-worker",
+            now=self.now,
+            completion_clock=lambda: self.now + timedelta(seconds=1),
+            dispatcher=selection_dispatch,
+        )
+        self.assertEqual(receipt["status"], "succeeded")
+        self.assertTrue(receipt["effect_committed"])
+        self.assertFalse(receipt["termination_eligible"])
+        self.assertEqual(receipt["result"]["control"], "request_user_selection")
+        self.assertNotIn("child_run_id", receipt["result"])
+        self.assertEqual(receipt["business_refs"], [])
+        self.assertEqual(receipt["artifact_refs"], [])
+
+        candidate_text = "请选择一个能力继续。"
+        finalization_request = {
+            "schema_version": "agent-runtime.v1",
+            "request_id": "finalize-selection-control",
+            "request_hash": "",
+            "attempt_id": "attempt-1",
+            "candidate_text": candidate_text,
+            "candidate_text_hash": hashlib.sha256(candidate_text.encode("utf-8")).hexdigest(),
+            "tool_receipt_refs": [receipt["receipt_id"]],
+            "model_receipt_refs": ["audit-1"],
+        }
+        finalization_request["request_hash"] = canonical_domain_hash(
+            "assistant_finalization_request_hash", finalization_request
+        )
+        finalization = finalize_default_agent_assistant(
+            self.conn,
+            run_id="runtime-run-1",
+            body=finalization_request,
+            now=self.now + timedelta(seconds=2),
+            allow_default_agent=True,
+        )
+        self.assertEqual(finalization["final_text"], candidate_text)
+        self.assertNotIn("artifact_metas", finalization["artifact_projection_json"])
+        self.assertNotIn(
+            "document_grounded_answer", finalization["artifact_projection_json"]
+        )
+        message = {
+            "role": "assistant",
+            "content": [{"type": "text", "text": finalization["final_text"]}],
+            "stopReason": "stop",
+        }
+        self.conn.execute(
+            sql.SQL(
+                "INSERT INTO {}.agent_entries (session_id,id,entry_type,payload) "
+                "VALUES (%s,%s,'message',%s::jsonb)"
+            ).format(sql.Identifier(self.schema)),
+            (
+                "runtime-session-1",
+                "entry-selection-control",
+                json.dumps({"message": message}, ensure_ascii=False),
+            ),
+        )
+        self.conn.execute(
+            sql.SQL(
+                "INSERT INTO {}.agent_registers (session_id,namespace,register_key,value) "
+                "VALUES (%s,'fact.custom',%s,%s::jsonb)"
+            ).format(sql.Identifier(self.schema)),
+            (
+                "runtime-session-1",
+                "yxdp.tasks/runtime-run-1",
+                json.dumps({"tasks": [{"id": "choose", "status": "pending"}]}),
+            ),
+        )
+        completion = {
+            "schema_version": "agent-runtime.v1",
+            "verification_id": "verify-selection-control",
+            "request_hash": "",
+            "run_id": "runtime-run-1",
+            "completion_kind": "default_agent_turn_v1",
+            "tool_receipt_refs": [receipt["receipt_id"]],
+            "model_receipt_refs": ["audit-1"],
+            "business_refs": [
+                f"assistant_finalization:{finalization['receipt_id']}",
+                "entry:entry-selection-control",
+            ],
+        }
+        completion["request_hash"] = canonical_domain_hash(
+            "completion_request_hash", completion
+        )
+        completion_receipt = verify_completion(
+            self.conn,
+            body=completion,
+            now=self.now + timedelta(seconds=3),
+            allow_default_agent=True,
+        )
+        self.assertTrue(completion_receipt["qualified"], completion_receipt)
+        self.assertNotIn("completion_default_tasks_open", completion_receipt["failure_codes"])
+
+        host = self.conn.execute(
+            """SELECT state,capability_state_json,orchestration_state_json
+                 FROM agent_host_runs WHERE runtime_run_id='runtime-run-1'"""
+        ).fetchone()
+        self.assertEqual(host["state"], "terminal")
+        self.assertFalse(host["capability_state_json"]["capability_executed"])
+        self.assertEqual(host["orchestration_state_json"]["child_runs_started"], 1)
+        self.assertEqual(
+            self.conn.execute(
+                """SELECT count(*) AS count FROM general_runs
+                     WHERE COALESCE(options_json,'{}')::jsonb->>'parent_agent_run_id'='runtime-run-1'
+                       AND COALESCE(options_json,'{}')::jsonb->>'parent_agent_invocation_id'=%s""",
+                (invocation_id,),
+            ).fetchone()["count"],
+            0,
+        )
+
+        progress = {
+            "tool-call": {"runId": "runtime-run-1", "status": "success", "events": []}
+        }
+        _attach_capability_selection_events(self.conn, progress)
+        _attach_capability_selection_events(self.conn, progress)
+        events = progress["tool-call"]["events"]
+        self.assertEqual(len(events), 1)
+        self.assertEqual(
+            events[0]["payload"]["selection"]["candidates"],
+            candidates,
+        )
+        self.assertEqual(
+            self.conn.execute(
+                "SELECT count(*) AS count FROM session_artifacts WHERE source_run_id='runtime-run-1'"
+            ).fetchone()["count"],
+            0,
+        )
+        self.assertEqual(
+            self.conn.execute(
+                "SELECT count(*) AS count FROM chat_sessions WHERE session_type='pinned_skill'"
+            ).fetchone()["count"],
+            0,
+        )
+
+        next_turn = accept_turn(
+            self.conn,
+            chat_session_id="chat-1",
+            runtime_session_id="runtime-session-1",
+            client_message_id="selection-next-turn",
+            content="Use Skill skill-a.",
+            dispatch_context={"caller_role": "member", "runtime_file_ids": [], "kb_scope": {}},
+            request_identity={
+                "requested_skill_id": "skill-a",
+                "requested_skill_version_id": "version-a",
+            },
+        )
+        next_run_id = next_turn["runtime_run_id_planned"]
+        self.assertNotEqual(next_run_id, "runtime-run-1")
+        replay = accept_turn(
+            self.conn,
+            chat_session_id="chat-1",
+            runtime_session_id="runtime-session-1",
+            client_message_id="selection-next-turn",
+            content="Use Skill skill-a.",
+            dispatch_context={"caller_role": "member", "runtime_file_ids": [], "kb_scope": {}},
+            request_identity={
+                "requested_skill_id": "skill-a",
+                "requested_skill_version_id": "version-a",
+            },
+        )
+        self.assertTrue(replay["deduplicated"])
+        next_prepare = {
+            "run_id": next_run_id,
+            "session_id": "runtime-session-1",
+            "initial_messages": [{"role": "user", "content": "Use Skill skill-a.", "timestamp": 2}],
+            "initial_grant_id": self.grant["grant_id"],
+            "prepare_request_id": "prepare-selection-next-turn",
+        }
+        next_binding = create_run_binding(
+            self.conn,
+            body=next_prepare,
+            initial_grant_id=self.grant["grant_id"],
+            owner_id="next-run-owner",
+            lease_expires_at=self.now + timedelta(seconds=30),
+        )
+        activate_run_binding(
+            self.conn,
+            binding=next_binding,
+            lookup={
+                "run_id": next_run_id,
+                "session_id": "runtime-session-1",
+                "prepare_request_id": "prepare-selection-next-turn",
+                "prepare_request_hash": next_binding["prepare_request_hash"],
+                "initial_grant_id": self.grant["grant_id"],
+                "operation_id": "operation-selection-next-turn",
+                "attempt_id": "attempt-selection-next-turn",
+            },
+            owner_id="next-run-owner",
+            now=self.now,
+        )
+        create_host_run(
+            self.conn,
+            runtime_run_id=next_run_id,
+            attempt_id="attempt-selection-next-turn",
+            capability_state=_capability_state(),
+            orchestration_state=_orchestration_state(),
+            runtime_counters=_runtime_counters(),
+            frozen_target={"chat_session_id": "chat-1"},
+            now=self.now,
+            allow_default_agent=True,
+        )
+        next_host = self.conn.execute(
+            """SELECT orchestration_state_json FROM agent_host_runs
+                 WHERE runtime_run_id=%s""",
+            (next_run_id,),
+        ).fetchone()
+        self.assertEqual(next_host["orchestration_state_json"]["child_runs_started"], 0)
 
     def test_kb_search_ordinal_survives_tool_rebuild_and_is_attempt_scoped(self) -> None:
         self._start_host()
