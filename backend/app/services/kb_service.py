@@ -1537,14 +1537,20 @@ def list_kb_documents(
 ) -> list[dict]:
     from app.services.visibility_policy import visibility_where
 
-    vis_sql, vis_params = visibility_where(user_id=user_id, role=role)
+    vis_sql, vis_params = visibility_where(user_id=user_id, role=role, table_alias="d")
     kb_scope_sql = (
-        "((kb_tier IN ('system', 'department')) "
-        "OR (kb_tier IS NULL AND visibility_scope IN ('system', 'shared')))"
+        "((d.kb_tier IN ('system', 'department')) "
+        "OR (d.kb_tier IS NULL AND d.visibility_scope IN ('system', 'shared')))"
     )
     docs = fetch_all(
         conn,
-        f"SELECT * FROM kb_documents WHERE ({vis_sql}) AND {kb_scope_sql} ORDER BY created_at DESC",
+        f"""SELECT d.*,arp.status AS active_projection_status,
+                    arp.stats_json AS active_projection_stats_json
+               FROM kb_documents d
+               LEFT JOIN document_retrieval_projections arp
+                 ON arp.projection_id=d.active_retrieval_projection_id
+              WHERE ({vis_sql}) AND {kb_scope_sql}
+              ORDER BY d.created_at DESC""",
         tuple(vis_params),
     )
     bindings = fetch_all(
@@ -1580,6 +1586,15 @@ def list_kb_documents(
         doc["ingest_warning_codes"] = [
             str(code) for code in warnings if str(code or "").strip()
         ] if isinstance(warnings, list) else []
+        from app.services.document_table_page_safety_service import (
+            active_projection_excluded_pages,
+        )
+
+        doc["excluded_page_numbers"] = active_projection_excluded_pages(
+            projection_status=doc.get("active_projection_status"),
+            stats_json=doc.get("active_projection_stats_json"),
+            warning_codes=warnings,
+        )
         latest = str(doc.get("latest_parse_run_id") or "").strip()
         active = str(doc.get("active_parse_run_id") or "").strip()
         doc["has_newer_attempt"] = bool(latest and latest != active)

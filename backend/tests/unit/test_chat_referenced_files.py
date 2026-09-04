@@ -105,6 +105,31 @@ class TestLoadReferencedFileContents(unittest.TestCase):
 
 class TestChatFileReadHelpers(unittest.TestCase):
 
+    @patch("app.api.v1.chat.resolve_file_reference_path")
+    @patch("app.services.document_table_page_safety_service.read_degraded_safe_text")
+    @patch("app.api.v1.chat.get_conn")
+    def test_degraded_canonical_file_uses_safe_text_without_raw_fallback(
+        self, mock_get_conn, mock_safe, mock_resolve
+    ):
+        from app.api.v1.chat import _read_file_content
+
+        mock_get_conn.return_value.__enter__.return_value = MagicMock()
+        mock_safe.return_value = {
+            "state": "degraded",
+            "content": "SAFE_ALPHA\nSAFE_GAMMA",
+            "warnings": [{"code": "table_pages_excluded", "excluded_page_numbers": [2]}],
+        }
+        metadata = {}
+        result = _read_file_content(
+            {"stored_path": "/raw/source.pdf"},
+            file_id="file-1",
+            safety_metadata=metadata,
+        )
+
+        self.assertEqual(result, "SAFE_ALPHA\nSAFE_GAMMA")
+        self.assertEqual(metadata["warnings"][0]["excluded_page_numbers"], [2])
+        mock_resolve.assert_not_called()
+
     @patch("app.services.ingest_service.extract_inline_context", return_value="resolved text")
     @patch("app.api.v1.chat.resolve_file_reference_path")
     def test_read_file_content_uses_resolved_path_for_storage_backed_non_pdf(self, mock_resolve_file_reference_path, mock_extract):

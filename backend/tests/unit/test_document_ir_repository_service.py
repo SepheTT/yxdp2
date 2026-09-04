@@ -14,6 +14,45 @@ if str(_BACKEND_DIR) not in sys.path:
 
 
 class TestDocumentIrRepositoryService(unittest.TestCase):
+    def test_table_page_safety_is_optional_hash_verified_artifact(self) -> None:
+        from app.services.document_ir_repository_service import (
+            TABLE_PAGE_SAFETY_FILE,
+            persist_document_ir,
+            verify_document_ir_artifacts,
+        )
+        from app.services.document_table_page_safety_service import (
+            build_table_page_safety_receipt,
+        )
+
+        receipt = build_table_page_safety_receipt(
+            excluded_page_numbers=[2],
+            checked_page_numbers=[2],
+            checked_cell_count=1,
+            minimum_similarity=0.2,
+            threshold=0.9,
+        )
+        document_ir = {"schema_version": "document_ir/v3", "ir_hash": "base-ir"}
+        with tempfile.TemporaryDirectory() as temp_dir, patch.dict(
+            "os.environ", {"DOCUMENT_IR_STORAGE_ROOT": temp_dir}
+        ):
+            persisted = persist_document_ir(
+                source_document_id="doc-1",
+                parse_run_id="run-1",
+                projection_write_token="token-1",
+                manifest={},
+                source_packet={},
+                document_ir=document_ir,
+                table_page_safety=receipt,
+            )
+            paths = persisted["artifact_paths"]
+            loaded = verify_document_ir_artifacts(paths, expected_document_ir_hash="base-ir")
+
+        self.assertEqual(loaded[TABLE_PAGE_SAFETY_FILE], receipt)
+        self.assertEqual(
+            persisted["manifest"]["table_page_safety_hash"],
+            paths["hashes"][TABLE_PAGE_SAFETY_FILE],
+        )
+
     def test_visual_shadow_is_hash_verified_but_separate_from_document_ir(self) -> None:
         from app.services.document_ir_repository_service import (
             VISUAL_STRUCTURE_SHADOW_FILE,

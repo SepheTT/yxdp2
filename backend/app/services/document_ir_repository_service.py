@@ -33,6 +33,7 @@ STRUCTURE_MAP_FILE = "structure_map.json"
 RAW_OCR_FILE = "raw_ocr_payload.json"
 COVERAGE_LEDGER_FILE = "coverage_ledger.json"
 VISUAL_STRUCTURE_SHADOW_FILE = "visual_structure_shadow.json"
+TABLE_PAGE_SAFETY_FILE = "table_page_safety.json"
 
 MANIFEST_TRACKED_FILES = (
     SOURCE_PACKET_FILE,
@@ -98,6 +99,7 @@ def persist_document_ir(
     raw_ocr_payload: Any | None = None,
     coverage_ledger: dict[str, Any] | None = None,
     visual_structure_shadow: dict[str, Any] | None = None,
+    table_page_safety: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Write one immutable generation and return its artifact path/hash map."""
     target = generation_dir(source_document_id, parse_run_id, projection_write_token)
@@ -128,6 +130,18 @@ def persist_document_ir(
                 visual_structure_shadow,
             )
             hashes[VISUAL_STRUCTURE_SHADOW_FILE] = visual_shadow_hash
+        table_page_safety_hash = ""
+        if table_page_safety is not None:
+            from app.services.document_table_page_safety_service import (
+                validate_table_page_safety_receipt,
+            )
+
+            validate_table_page_safety_receipt(table_page_safety)
+            table_page_safety_hash = _write_json(
+                staging / TABLE_PAGE_SAFETY_FILE,
+                table_page_safety,
+            )
+            hashes[TABLE_PAGE_SAFETY_FILE] = table_page_safety_hash
 
         full_manifest = {
             **manifest,
@@ -141,6 +155,8 @@ def persist_document_ir(
             "coverage_state_hash": coverage_state_hash or None,
             "visual_structure_shadow_hash": visual_shadow_hash or None,
         }
+        if table_page_safety_hash:
+            full_manifest["table_page_safety_hash"] = table_page_safety_hash
         manifest_hash = _write_json(staging / MANIFEST_FILE, full_manifest)
 
         # Promote atomically only after every byte is on disk and hashed.
@@ -171,6 +187,11 @@ def persist_document_ir(
             target / VISUAL_STRUCTURE_SHADOW_FILE
         )
         artifact_paths["hashes"][VISUAL_STRUCTURE_SHADOW_FILE] = visual_shadow_hash
+    if table_page_safety_hash:
+        artifact_paths["files"][TABLE_PAGE_SAFETY_FILE] = str(
+            target / TABLE_PAGE_SAFETY_FILE
+        )
+        artifact_paths["hashes"][TABLE_PAGE_SAFETY_FILE] = table_page_safety_hash
     return {
         "artifact_paths": artifact_paths,
         "manifest": full_manifest,
@@ -178,6 +199,7 @@ def persist_document_ir(
         "raw_artifact_hash": raw_artifact_hash,
         "coverage_state_hash": coverage_state_hash,
         "visual_structure_shadow_hash": visual_shadow_hash,
+        "table_page_safety_hash": table_page_safety_hash,
     }
 
 
@@ -245,6 +267,7 @@ def load_document_ir(conn: Any, parse_run_id: str) -> dict[str, Any]:
         "structure_map": loaded.get(STRUCTURE_MAP_FILE) or {},
         "manifest": _read_json(Path(artifact_paths["generation_dir"]) / MANIFEST_FILE),
         "visual_structure_shadow": loaded.get(VISUAL_STRUCTURE_SHADOW_FILE),
+        "table_page_safety": loaded.get(TABLE_PAGE_SAFETY_FILE),
         "raw_ocr_payload": loaded.get(RAW_OCR_FILE),
         "raw_artifact_hash": str(row.get("raw_artifact_hash") or ""),
         "coverage_ledger": loaded.get(COVERAGE_LEDGER_FILE),

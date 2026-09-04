@@ -29,6 +29,7 @@ from app.services.document_retrieval_projection_service import (
     build_document_retrieval_projection,
     build_document_retrieval_projection_v3,
     new_projection_id,
+    projection_v3_identity_hash,
     retrieval_payload,
     retrieval_payload_v3,
     validate_document_retrieval_projection_v3,
@@ -162,7 +163,12 @@ def _parse_source(path: Path, *, effective_strategy: str, authorized: bool, trac
             requested_strategy=effective_strategy,
             ocr_transmission_authorized=authorized,
         )
-        parsed = execute_parse_plan(source_path=path, plan=plan, trace_context=trace)
+        parsed = execute_parse_plan(
+            source_path=path,
+            plan=plan,
+            trace_context=trace,
+            allow_table_page_degradation=True,
+        )
     except DocumentParseOrchestratorError as exc:
         detail = exc.detail
         if isinstance(detail, dict):
@@ -175,13 +181,16 @@ def _parse_source(path: Path, *, effective_strategy: str, authorized: bool, trac
     return parsed, plan
 
 
-def _document_ir_warning_codes(document_ir: dict[str, Any]) -> list[str]:
+def _document_ir_warning_codes(
+    document_ir: dict[str, Any], *, table_page_safety: dict[str, Any] | None = None
+) -> list[str]:
     """Project source-structure limitations into the ingest status surface."""
-    return (
-        [contract.WARNING_FIGURE_STRUCTURE_UNVERIFIED]
-        if any(isinstance(figure, dict) for figure in document_ir.get("figures") or [])
-        else []
-    )
+    warnings = []
+    if any(isinstance(figure, dict) for figure in document_ir.get("figures") or []):
+        warnings.append(contract.WARNING_FIGURE_STRUCTURE_UNVERIFIED)
+    if table_page_safety is not None:
+        warnings.append(contract.WARNING_TABLE_PAGES_EXCLUDED)
+    return warnings
 
 
 def _build_ir_bundle(
@@ -244,6 +253,9 @@ def _build_ir_bundle(
         "structural_packet": structural_packet,
         "structure_map": structure_map,
         "visual_structure_shadow": visual_structure_shadow,
+        "table_page_safety": (getattr(parsed, "metadata", None) or {}).get(
+            "table_page_safety"
+        ),
     }
 
 
@@ -488,6 +500,7 @@ def _resolve_v3_derived_layers(
     claimed: dict[str, Any],
     document: dict[str, Any],
     document_ir: dict[str, Any],
+    table_page_safety: dict[str, Any] | None,
     parse_run_id: str,
     parse_fact_identity_hash: str,
     operation: str,
@@ -599,12 +612,19 @@ def _resolve_v3_derived_layers(
     conn.commit()
 
     embedding_identity = _embedding_identity_from_settings()
-    projection_identity = contract.retrieval_projection_identity_hash(
+    projection_identity = projection_v3_identity_hash(
         document_ir_hash=ir_hash,
         annotation_hash=str(annotation["annotation_hash"]),
-        embedding_model=embedding_identity["model"],
-        embedding_revision=embedding_identity["revision"],
-        embedding_dimension=embedding_identity["dimension"],
+        chunk_policy={
+            "tokenizer_version": contract.UNICODE_TOKENIZER_VERSION,
+            "child_max_tokens": contract.CHILD_TOKEN_CAP,
+            "token_overlap": contract.OVERSIZED_SENTENCE_OVERLAP_TOKENS,
+            "parent_max_tokens": contract.PARENT_TOKEN_CAP,
+            "sentence_boundary_policy": "unicode_sentence_then_oversized_token_window/v1",
+        },
+        lexical_analyzer_version=contract.LEXICAL_ANALYZER_VERSION,
+        embedding_identity=embedding_identity,
+        table_page_safety_hash=str((table_page_safety or {}).get("receipt_hash") or ""),
     )
     heartbeat.fence(conn)
     requests.record_incremental_request_identity(
@@ -645,6 +665,7 @@ def _resolve_v3_derived_layers(
             folder_id=document.get("folder_id"),
             doc_title=str(document.get("doc_title") or ""),
             doc_version=str(document.get("doc_version") or "uploaded"),
+            table_page_safety=table_page_safety,
         )
         if str(projection.get("projection_identity_hash") or "") != projection_identity:
             raise CanonicalIngestError(
@@ -1359,7 +1380,7 @@ def _supersede_active_projection(
     active = fetch_one(
         conn,
         """SELECT projection_id, source_document_id, parse_run_id, write_token,
-                  chunk_count, status
+                  chunk_count, status, stats_json
              FROM document_retrieval_projections
             WHERE projection_id = %s AND source_document_id = %s AND parse_run_id = %s
             FOR UPDATE""",
@@ -1380,7 +1401,23 @@ def _supersede_active_projection(
             "projection_scope_mismatch",
             f"active_projection_count:{parse_run_id}/{projection_id}",
         ) from exc
-    if expected_count <= 0:
+    zero_count_is_safe = False
+    if expected_count == 0:
+        try:
+            from app.services.document_table_page_safety_service import (
+                validate_table_page_safety_receipt,
+            )
+
+            raw_stats = active.get("stats_json")
+            stats = raw_stats if isinstance(raw_stats, dict) else loads_json(raw_stats, {})
+            receipt = stats.get("table_page_safety") if isinstance(stats, dict) else None
+            validate_table_page_safety_receipt(receipt)
+            zero_count_is_safe = str(stats.get("table_page_safety_hash") or "") == str(
+                receipt.get("receipt_hash") or ""
+            )
+        except (TypeError, ValueError):
+            zero_count_is_safe = False
+    if expected_count < 0 or (expected_count == 0 and not zero_count_is_safe):
         raise CanonicalIngestError(
             contract.STAGE_ACTIVATED,
             "projection_scope_mismatch",
@@ -1396,7 +1433,7 @@ def _supersede_active_projection(
     )
     canonical_count = 0
     scoped_count = 0
-    if not scope_rows:
+    if not scope_rows and expected_count != 0:
         raise CanonicalIngestError(
             contract.STAGE_ACTIVATED,
             "projection_scope_mismatch",
@@ -1743,6 +1780,12 @@ def activate_projection_pair(
         "availability_state": availability,
         "active_parse_run_id": parse_run_id,
         "active_retrieval_projection_id": projection_id,
+        "excluded_page_numbers": list(
+            ((projection.get("stats") or {}).get("table_page_safety") or {}).get(
+                "excluded_page_numbers"
+            )
+            or []
+        ),
         "document_knowledge_reconciliation": reconciliation,
         "verification": verification,
     }
@@ -2340,7 +2383,12 @@ def run_canonical_ingest(conn: Any, *, request_id: str) -> dict[str, Any]:
         )
         stage = contract.STAGE_IR_PERSISTED
         document_ir = bundle["document_ir"]
-        warning_codes.extend(_document_ir_warning_codes(document_ir))
+        warning_codes.extend(
+            _document_ir_warning_codes(
+                document_ir,
+                table_page_safety=bundle.get("table_page_safety"),
+            )
+        )
 
         if str(document_ir.get("schema_version") or "") == "document_ir/v3":
             return _run_v3_projection_flow(
@@ -2348,6 +2396,7 @@ def run_canonical_ingest(conn: Any, *, request_id: str) -> dict[str, Any]:
                 claimed=claimed,
                 document=document,
                 document_ir=document_ir,
+                table_page_safety=bundle.get("table_page_safety"),
                 parse_run_id=parse_run_id,
                 parse_fact_identity_hash=parse_fact_identity_hash,
                 operation=operation,
@@ -2548,6 +2597,7 @@ def run_canonical_ingest(conn: Any, *, request_id: str) -> dict[str, Any]:
             "chunk_count": local_count,
             "verification": verification,
             "availability_state": activation["availability_state"],
+            "excluded_page_numbers": activation["excluded_page_numbers"],
             "document_knowledge_reconciliation": activation[
                 "document_knowledge_reconciliation"
             ],
@@ -2649,6 +2699,7 @@ def _run_v3_projection_flow(
     claimed: dict[str, Any],
     document: dict[str, Any],
     document_ir: dict[str, Any],
+    table_page_safety: dict[str, Any] | None,
     parse_run_id: str,
     parse_fact_identity_hash: str,
     operation: str,
@@ -2670,6 +2721,7 @@ def _run_v3_projection_flow(
             claimed=claimed,
             document=document,
             document_ir=document_ir,
+            table_page_safety=table_page_safety,
             parse_run_id=parse_run_id,
             parse_fact_identity_hash=parse_fact_identity_hash,
             operation=operation,
@@ -2678,7 +2730,12 @@ def _run_v3_projection_flow(
             projection_write_token=request_write_token,
             heartbeat=heartbeat,
         )
-        if not projection.get("chunks"):
+        validate_document_retrieval_projection_v3(
+            projection,
+            document_ir=document_ir,
+            structure_annotation=annotation,
+        )
+        if not projection.get("chunks") and table_page_safety is None:
             raise CanonicalIngestError(
                 contract.STAGE_LOCAL_PROJECTED, contract.FAILURE_EMPTY_PROJECTION, doc_id
             )
@@ -3218,7 +3275,7 @@ def _resolve_parse_run(
             )
         loaded = ir_repo.load_document_ir(conn, target)
         _record_reused_layers(target, loaded["document_ir"])
-        return target, {"document_ir": loaded["document_ir"]}, True, parse_fact_identity_hash
+        return target, loaded, True, parse_fact_identity_hash
 
     if operation == contract.OPERATION_ENSURE:
         # A valid active manual repair is the served parse fact for this base
@@ -3245,7 +3302,7 @@ def _resolve_parse_run(
             )
             return (
                 str(active_repair["parse_run_id"]),
-                {"document_ir": loaded["document_ir"]},
+                loaded,
                 True,
                 str(active_repair.get("parse_fact_identity_hash") or ""),
             )
@@ -3272,7 +3329,7 @@ def _resolve_parse_run(
                 _record_reused_layers(str(existing["parse_run_id"]), loaded["document_ir"])
                 return (
                     str(existing["parse_run_id"]),
-                    {"document_ir": loaded["document_ir"]},
+                    loaded,
                     True,
                     parse_fact_identity_hash,
                 )
@@ -3381,6 +3438,7 @@ def _resolve_parse_run(
         raw_ocr_payload=(getattr(parsed, "metadata", None) or {}).get("structured_content"),
         coverage_ledger=bundle["coverage_ledger"],
         visual_structure_shadow=bundle.get("visual_structure_shadow"),
+        table_page_safety=bundle.get("table_page_safety"),
     )
     from app.services.document_parse_orchestrator_service import persist_document_ir_rows
 

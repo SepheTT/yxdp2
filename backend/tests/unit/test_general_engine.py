@@ -624,6 +624,44 @@ class TestDefaultToolLoop(unittest.TestCase):
         mock_require_local_path.assert_not_called()
         mock_extract.assert_not_called()
 
+    @patch("app.services.general_task_service.require_local_path")
+    @patch("app.services.general_task_service.fetch_one")
+    @patch("app.services.data_table_service.list_skill_data_tables", return_value=[])
+    @patch("app.services.kb_service.list_bound_doc_ids_for_skills", return_value=[])
+    def test_read_uploaded_file_degraded_never_falls_back_to_raw_pdf(
+        self,
+        _mock_bound,
+        _mock_tables,
+        mock_fetch_one,
+        mock_require_local_path,
+    ):
+        from app.services.general_task_service import _build_skill_runtime_tools
+
+        mock_fetch_one.return_value = {"doc_id": "doc-1", "is_searchable": True}
+        with patch(
+            "app.services.document_table_page_safety_service.read_degraded_safe_text",
+            return_value={
+                "state": "degraded",
+                "content": "SAFE_ALPHA",
+                "warnings": [{"code": "table_pages_excluded", "excluded_page_numbers": [2]}],
+            },
+        ):
+            _, executors, _ = _build_skill_runtime_tools(
+                MagicMock(),
+                "skill-1",
+                runtime_files=[{
+                    "file_id": "f1",
+                    "original_name": "case.pdf",
+                    "storage_backend": "local",
+                    "storage_key": "uploads/case.pdf",
+                }],
+            )
+            result = json.loads(executors["read_uploaded_file"]({"file_id": "f1"}))
+
+        self.assertEqual(result["content"], "SAFE_ALPHA")
+        self.assertEqual(result["warnings"][0]["excluded_page_numbers"], [2])
+        mock_require_local_path.assert_not_called()
+
     @patch("app.services.general_task_service.fetch_one")
     @patch("app.services.data_table_service.list_skill_data_tables", return_value=[])
     @patch("app.services.kb_service.list_bound_doc_ids_for_skills", return_value=[])
@@ -1369,6 +1407,41 @@ class TestSubmitFailureReturnsQueued(unittest.TestCase):
 
         # Commits happen for: persisted run row, queued event, failure update
         self.assertEqual(conn.commit.call_count, 3)
+
+
+class TestFileRoleSafety(unittest.TestCase):
+    def test_degraded_sample_uses_safe_projection_and_persists_warning(self):
+        from app.services.general_task_service import _build_file_role_context
+
+        sample = {
+            "binding_role": "sample",
+            "doc_id": "doc-1",
+            "file_id": "file-1",
+            "display_name": "sample.pdf",
+            "storage_backend": "local",
+            "storage_key": "kb/sample.pdf",
+            "folder_id": None,
+        }
+        with patch(
+            "app.services.library_file_service._visibility_where",
+            return_value=("TRUE", []),
+        ), patch(
+            "app.core.database.fetch_all",
+            side_effect=[[sample], []],
+        ), patch(
+            "app.services.document_table_page_safety_service.read_degraded_safe_text",
+            return_value={
+                "state": "degraded",
+                "content": "SAFE_ALPHA",
+                "warnings": [{"code": "table_pages_excluded", "excluded_page_numbers": [2]}],
+            },
+        ), patch("app.services.ingest_service.extract_inline_context") as raw_read:
+            result = _build_file_role_context(MagicMock(), "skill-1")
+
+        self.assertIn("SAFE_ALPHA", result["data"])
+        self.assertEqual(result["warnings"][0]["excluded_page_numbers"], [2])
+        self.assertIn("已按文档安全规则过滤", result["system"])
+        raw_read.assert_not_called()
 
 
 if __name__ == "__main__":

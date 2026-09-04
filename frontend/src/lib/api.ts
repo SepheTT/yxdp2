@@ -2052,6 +2052,7 @@ export type KbDocument = {
   // ready_with_warnings), so the UI reads these instead.
   availability_state?: DocumentAvailabilityState | null;
   ingest_warning_codes?: string[];
+  excluded_page_numbers?: number[];
   active_parse_run_id?: string | null;
   latest_parse_run_id?: string | null;
   document_structure_summary?: {
@@ -8520,6 +8521,7 @@ export type LibraryFile = {
   is_searchable: boolean;
   availability_state?: DocumentAvailabilityState | null;
   ingest_warning_codes?: string[];
+  excluded_page_numbers?: number[];
   active_parse_run_id?: string | null;
   latest_parse_run_id?: string | null;
   document_structure_summary?: {

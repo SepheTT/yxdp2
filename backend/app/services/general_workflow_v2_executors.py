@@ -480,6 +480,18 @@ def _extract_one_document(ctx: ExecutionContext, conn: Any, file_id: str) -> tup
     if doc_id:
         metadata["page_count"] = doc.get("total_pages")
         metadata["parse_status"] = str(doc.get("parse_status") or "unknown")
+    from app.services.document_table_page_safety_service import (
+        read_degraded_safe_text,
+    )
+
+    safe = read_degraded_safe_text(conn, file_id, max_chars=MAX_DOCUMENT_TEXT_CHARS)
+    if safe["state"] in {"degraded", "indeterminate"}:
+        metadata["source_safety_state"] = safe["state"]
+        metadata["warnings"] = safe["warnings"]
+        metadata["excluded_page_numbers"] = safe["excluded_page_numbers"]
+        metadata["parse_status"] = "success" if safe["state"] == "degraded" else "omitted"
+        return str(safe.get("content") or ""), metadata
+    if doc_id:
         from app.services.document_version_scope_service import active_version_predicate
 
         active = active_version_predicate(alias="kc")
@@ -538,6 +550,54 @@ def exec_grounded_structure_extract(
         "guideline": {"recommendation", "condition", "exception"},
         "custom": {"medication", "lab", "diagnosis", "recommendation", "condition", "exception", "custom"},
     }[scope]
+    if not source_units:
+        empty_fact_set = {
+            "schema_version": "grounded_fact_set/v1",
+            "source_scope": {
+                **source_scope,
+                "schema_ref": str(config.get("schema_ref") or ""),
+                "scope": scope,
+            },
+            "extractor": {
+                "engine": "current",
+                "engine_version": "not_invoked",
+                "model_registry_snapshot": {},
+                "prompt_hash": "",
+                "schema_hash": "",
+                "extraction_passes": 0,
+            },
+            "coverage": {
+                "eligible_units": 0,
+                "processed_units": 0,
+                "failed_units": 0,
+                "eligible_chars": 0,
+                "processed_chars": 0,
+                "complete": False,
+            },
+            "facts": [],
+            "unresolved": [{"reason_code": "source_omitted_for_safety"}],
+            "warnings": list(source_scope.get("warnings") or []),
+        }
+        return NodeResult(
+            outputs={
+                "object": RuntimeValue(value=empty_fact_set),
+                "records": RuntimeValue(value=[]),
+                "source_refs": RuntimeValue(value=[]),
+                "coverage": RuntimeValue(value=empty_fact_set["coverage"]),
+                "unresolved": RuntimeValue(value=empty_fact_set["unresolved"]),
+            },
+            trace={
+                "scope": scope,
+                "file_count": 1,
+                "eligible_units": 0,
+                "processed_units": 0,
+                "verified_fact_count": 0,
+                "review_required_count": 0,
+                "source_ref_count": 0,
+                "coverage_complete": False,
+                "warnings": list(source_scope.get("warnings") or []),
+            },
+        )
     try:
         from app.services.grounded_extraction import GroundedExtractionError, extract_grounded_fact_set
 
@@ -651,6 +711,19 @@ def _grounded_source_units_for_file(
     if not file_record:
         raise NodeFailure("workflow_grounded_extraction_invalid", "该文件在本次运行中不可读")
     row = {**row, **dict(file_record)}
+    from app.services.document_table_page_safety_service import (
+        filter_document_ir_for_table_page_safety,
+        resolve_canonical_source_safety,
+    )
+
+    safety = resolve_canonical_source_safety(conn, file_id)
+    if safety["state"] == "indeterminate":
+        return [], {
+            "source_kind": "omitted",
+            "file_id": file_id,
+            "warnings": safety["warnings"],
+            "excluded_page_numbers": [],
+        }
     doc = fetch_one(
         conn,
         """SELECT doc_id, active_parse_run_id
@@ -671,6 +744,24 @@ def _grounded_source_units_for_file(
 
         loaded = load_document_ir(conn, active_run_id)
         document_ir = loaded["document_ir"]
+        if safety["state"] == "degraded":
+            artifact_safety = loaded.get("table_page_safety")
+            if artifact_safety != safety.get("table_page_safety"):
+                return [], {
+                    "source_kind": "omitted",
+                    "file_id": file_id,
+                    "warnings": [
+                        {
+                            "code": "document_source_safety_indeterminate",
+                            "excluded_page_numbers": [],
+                        }
+                    ],
+                    "excluded_page_numbers": [],
+                }
+            document_ir = filter_document_ir_for_table_page_safety(
+                document_ir,
+                artifact_safety,
+            )
         try:
             review_rows = fetch_all(
                 conn,
@@ -730,6 +821,9 @@ def _grounded_source_units_for_file(
             "parse_run_id": active_run_id,
             "document_ir_hash": document_ir.get("ir_hash"),
             "parser_backend": parser_version,
+            "source_safety_state": safety["state"],
+            "warnings": safety["warnings"],
+            "excluded_page_numbers": safety["excluded_page_numbers"],
         }
 
     from app.core.storage import require_local_path

@@ -115,13 +115,19 @@ def _table_item_content_hash(item: dict[str, Any]) -> str:
     return canonical_hash(content)
 
 
-def _native_table_candidate_page_numbers(source_path: Path) -> set[int]:
+def _native_table_candidate_page_numbers(source_path: Path, *, strict: bool = False) -> set[int]:
     """Return native vector-table evidence without inferring table semantics."""
     if not source_path.is_file():
+        if strict:
+            raise DocumentParseOrchestratorError("structured_table_candidate_scan_unavailable")
         return set()
     try:
         import fitz
-    except ImportError:
+    except ImportError as exc:
+        if strict:
+            raise DocumentParseOrchestratorError(
+                "structured_table_candidate_scan_unavailable"
+            ) from exc
         return set()
     candidates: set[int] = set()
     try:
@@ -131,19 +137,29 @@ def _native_table_candidate_page_numbers(source_path: Path) -> set[int]:
                 try:
                     if callable(finder) and list(finder().tables):
                         candidates.add(page_idx + 1)
-                except Exception:
+                except Exception as exc:
                     logger.warning(
                         "document native table candidate probe failed for %s page %d",
                         source_path.name,
                         page_idx + 1,
                         exc_info=True,
                     )
-    except Exception:
+                    if strict:
+                        raise DocumentParseOrchestratorError(
+                            "structured_table_candidate_scan_unavailable"
+                        ) from exc
+    except DocumentParseOrchestratorError:
+        raise
+    except Exception as exc:
         logger.warning(
             "document native table candidate probe could not open %s",
             source_path.name,
             exc_info=True,
         )
+        if strict:
+            raise DocumentParseOrchestratorError(
+                "structured_table_candidate_scan_unavailable"
+            ) from exc
     return candidates
 
 
@@ -170,6 +186,7 @@ def _validate_mineru_table_page_contract(
     *,
     source_path: Path,
     structured_content: dict[str, Any],
+    allow_table_page_degradation: bool = False,
 ) -> dict[str, Any]:
     page_table_identities: list[tuple[int, str]] = []
     top_level_table_identities: list[tuple[int, str]] = []
@@ -280,7 +297,10 @@ def _validate_mineru_table_page_contract(
             ),
         )
 
-    candidate_page_numbers = _native_table_candidate_page_numbers(source_path)
+    candidate_page_numbers = _native_table_candidate_page_numbers(
+        source_path,
+        strict=allow_table_page_degradation,
+    )
     for raw_page_idx in structured_content.get("table_candidate_pages") or []:
         if isinstance(raw_page_idx, bool) or not isinstance(raw_page_idx, int) or raw_page_idx < 0:
             invalid_item_count += 1
@@ -361,6 +381,18 @@ def _validate_mineru_table_page_contract(
             sorted(failed_pages),
             failed_cells,
         )
+        if allow_table_page_degradation:
+            from app.services.document_table_page_safety_service import (
+                build_table_page_safety_receipt,
+            )
+
+            return build_table_page_safety_receipt(
+                excluded_page_numbers=failed_pages,
+                checked_page_numbers=checked_pages,
+                checked_cell_count=checked_cells,
+                minimum_similarity=minimum_similarity if checked_cells else None,
+                threshold=_TABLE_PAGE_ALIGNMENT_THRESHOLD,
+            )
         raise DocumentParseOrchestratorError(
             "structured_table_page_alignment_failed",
             _structured_repair_failure_detail(
@@ -456,6 +488,7 @@ def execute_parse_plan(
     source_path: Path,
     plan: dict[str, Any],
     trace_context: dict[str, Any] | None = None,
+    allow_table_page_degradation: bool = False,
 ) -> ParseResult:
     expected_hash = canonical_hash({key: value for key, value in plan.items() if key != "parse_plan_hash"})
     if plan.get("parse_plan_hash") != expected_hash:
@@ -495,11 +528,6 @@ def execute_parse_plan(
                     structured_content,
                     reason="structured_pagination_untrusted",
                 ),
-            )
-        if strategy == "mineru_table_first":
-            metadata["table_page_alignment"] = _validate_mineru_table_page_contract(
-                source_path=source_path,
-                structured_content=structured_content,
             )
         structured_page_index_list = [
             int(page["page_idx"])
@@ -572,13 +600,22 @@ def execute_parse_plan(
             or structured_page_indexes != expected_page_indexes
             or not structured_items_valid
             or not structured_tables_valid
-            or not structured_table_items_backed
+            or (strategy != "mineru_table_first" and not structured_table_items_backed)
             or len(parsed_page_index_list) != len(set(parsed_page_index_list))
             or set(parsed_page_index_list) != expected_page_indexes
             or not parsed_text_page_indexes.issubset(structured_content_page_indexes)
         ):
             raise DocumentParseOrchestratorError(incomplete_error)
         if strategy == "mineru_table_first":
+            table_receipt = _validate_mineru_table_page_contract(
+                source_path=source_path,
+                structured_content=structured_content,
+                allow_table_page_degradation=allow_table_page_degradation,
+            )
+            if table_receipt.get("contract_version") == "table_page_safety/v1":
+                metadata["table_page_safety"] = table_receipt
+            else:
+                metadata["table_page_alignment"] = table_receipt
             result.parse_sources = ["mineru_table_first"]
     return result
 
