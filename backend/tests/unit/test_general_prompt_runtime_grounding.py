@@ -313,6 +313,34 @@ class ReferenceFileReceiptTests(unittest.TestCase):
         self.assertIsNone(source["page_no"])
         self.assertIsNone(source["excerpt"])
 
+    def test_degraded_reference_returns_safe_text_and_warning_without_raw_read(self):
+        registry = _registry()
+        with patch(
+            "app.services.document_table_page_safety_service.read_degraded_safe_text",
+            return_value={
+                "state": "degraded",
+                "content": "SAFE_ALPHA",
+                "parse_run_id": "prun-safe",
+                "projection_id": "drp-safe",
+                "warnings": [{"code": "table_pages_excluded", "excluded_page_numbers": [2]}],
+            },
+        ), patch(
+            "app.services.ingest_service.extract_inline_context"
+        ) as raw_read:
+            payload = self._build(registry)
+
+        self.assertTrue(payload["ok"])
+        self.assertEqual(payload["content"], "SAFE_ALPHA")
+        self.assertEqual(payload["warnings"][0]["excluded_page_numbers"], [2])
+        receipt = registry.get(payload["source_ref"])
+        self.assertEqual(receipt.parse_run_id, "prun-safe")
+        self.assertEqual(receipt.projection_id, "drp-safe")
+        _, grounding, _ = project_marker_citations(
+            registry, f"依据安全投影。[[source:{payload['source_ref']}]]"
+        )
+        self.assertEqual(grounding["sources"][0]["document_id"], "doc-7")
+        raw_read.assert_not_called()
+
 
 class ExecuteDefaultProjectionTests(unittest.TestCase):
     """The tool loop: marker contract in, cleaned answer + projection out."""
@@ -498,7 +526,7 @@ class TerminalPersistenceTests(unittest.TestCase):
         result.update(overrides)
         return result
 
-    def _sync_updates(self, result, *, cancel_requested=False):
+    def _sync_updates(self, result, *, cancel_requested=False, file_role_context=None):
         from app.services.general_task_service import run_skill_sync
 
         updates: list[tuple[str, tuple]] = []
@@ -516,7 +544,10 @@ class TerminalPersistenceTests(unittest.TestCase):
         with patch(f"{_GTS}._ensure_skill_runs_create_accept"), \
              patch(f"{_GTS}._enrich_version_with_skill_metadata", return_value=self.VERSION), \
              patch(f"{_GTS}._validate_launch_contract_runtime_files"), \
-             patch(f"{_GTS}._build_file_role_context", return_value={"system": "", "data": ""}), \
+             patch(
+                 f"{_GTS}._build_file_role_context",
+                 return_value=file_role_context or {"system": "", "data": ""},
+             ), \
              patch(f"{_GTS}._build_skill_runtime_tools", return_value=([], {}, [])), \
              patch(f"{_GTS}._execute_default", return_value=result), \
              patch(f"{_GTS}.fetch_one", side_effect=_fetch_one), \
@@ -550,6 +581,22 @@ class TerminalPersistenceTests(unittest.TestCase):
         updates, _ = self._sync_updates(self._result())
         self._assert_grounding_persisted(updates, "SET status = 'success'")
 
+    def test_sync_result_surfaces_sample_safety_warning(self):
+        updates, returned = self._sync_updates(
+            self._result(),
+            file_role_context={
+                "system": "样例上下文",
+                "data": "",
+                "warnings": [
+                    {"code": "table_pages_excluded", "excluded_page_numbers": [2]}
+                ],
+            },
+        )
+
+        self.assertIn("table_pages_excluded", returned["warnings"])
+        payload = _unified_trace_of(updates[-1][1])
+        self.assertIn("table_pages_excluded", payload["warnings"])
+
     def test_sync_controlled_failure_persists_grounding(self):
         updates, _ = self._sync_updates(self._result(status="failed", error="runtime failed"))
         self._assert_grounding_persisted(updates, "SET status = 'failed'")
@@ -571,7 +618,18 @@ class TerminalPersistenceTests(unittest.TestCase):
             "user_id": "user-1",
             "caller_is_admin": 0,
             "department_id": None,
-            "file_role_context_snapshot": json.dumps({"system": "", "data": ""}),
+            "file_role_context_snapshot": json.dumps(
+                {
+                    "system": "",
+                    "data": "",
+                    "warnings": [
+                        {
+                            "code": "document_source_safety_indeterminate",
+                            "excluded_page_numbers": [],
+                        }
+                    ],
+                }
+            ),
             "run_purpose": "eval",
             "external_run_id": None,
             "runtime_origin": "internal",
@@ -600,6 +658,7 @@ class TerminalPersistenceTests(unittest.TestCase):
         self.assertEqual(len(terminal), 1)
         payload = _unified_trace_of(terminal[0][1])
         self.assertEqual(payload["knowledge_grounding"], self.GROUNDING)
+        self.assertIn("document_source_safety_indeterminate", payload["warnings"])
 
     def test_successful_run_with_valid_grounding_returns_it_in_result(self):
         updates, returned = self._sync_updates(self._result())

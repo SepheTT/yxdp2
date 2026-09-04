@@ -30,11 +30,13 @@ export const WARNING_LABELS: Record<string, string> = {
   graph_failed: "关系图谱构建失败，已回退为普通检索",
   latest_request_failed: "最新一次处理失败，当前仍使用上一可用版本",
   coverage_degraded: "正文覆盖不完整",
+  table_pages_excluded: "文档已可用，AI将跳过表格校验失败页面；相关回答可能不完整",
 };
 
 export type DocumentIngestLike = {
   availability_state?: DocumentAvailabilityState | string | null;
   ingest_warning_codes?: string[] | null;
+  excluded_page_numbers?: number[] | null;
   index_status?: string | null;
   parse_status?: string | null;
   is_searchable?: boolean | null;
@@ -116,7 +118,16 @@ export function warningCodes(doc: DocumentIngestLike | null | undefined): string
 }
 
 export function warningMessages(doc: DocumentIngestLike | null | undefined): string[] {
-  return warningCodes(doc).map((code) => WARNING_LABELS[code] ?? code);
+  return warningCodes(doc).map((code) => {
+    if (code === "table_pages_excluded") {
+      const pages = Array.isArray(doc?.excluded_page_numbers)
+        ? doc.excluded_page_numbers.filter((page) => Number.isInteger(page) && page > 0)
+        : [];
+      const suffix = pages.length > 0 ? `（已排除第${pages.join("、")}页）` : "";
+      return `${WARNING_LABELS[code]}${suffix}`;
+    }
+    return WARNING_LABELS[code] ?? code;
+  });
 }
 
 /** True when a newer attempt exists that is not the served version. */

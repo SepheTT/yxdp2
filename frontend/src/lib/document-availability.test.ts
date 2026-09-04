@@ -162,6 +162,13 @@ function run() {
   });
   assert.equal(messages.length, 2);
   assert.ok(messages[0].includes("OCR"));
+  assert.deepEqual(
+    warningMessages({
+      ingest_warning_codes: ["table_pages_excluded"],
+      excluded_page_numbers: [2, 5],
+    }),
+    ["文档已可用，AI将跳过表格校验失败页面；相关回答可能不完整（已排除第2、5页）"],
+  );
   // An unmapped code degrades to the code itself rather than disappearing.
   assert.deepEqual(
     warningMessages({ ingest_warning_codes: ["some_future_code"] }),

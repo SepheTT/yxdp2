@@ -13,6 +13,10 @@ from app.services.document_distillation_scope import canonical_hash, sha256_uri
 from app.services.document_retrieval_projection_service import (
     build_document_retrieval_projection_v3,
 )
+from app.services.document_table_page_safety_service import (
+    WARNING_TABLE_PAGES_EXCLUDED,
+    build_table_page_safety_receipt,
+)
 from app.services.document_structure_annotation_service import (
     build_document_structure_annotation,
 )
@@ -98,6 +102,32 @@ def _projection() -> dict:
         parse_run_id="prun-1",
         projection_id="drp-1",
         embedding_identity={"model": "embed", "revision": "rev-1", "dimension": 16},
+    )
+
+
+def _empty_degraded_projection() -> dict:
+    ir = _ir()
+    annotation = build_document_structure_annotation(
+        ir,
+        source_document_id="doc-1",
+        parse_run_id="prun-1",
+        annotation_id="dsa-1",
+    )
+    receipt = build_table_page_safety_receipt(
+        excluded_page_numbers=[1],
+        checked_page_numbers=[1],
+        checked_cell_count=0,
+        minimum_similarity=None,
+        threshold=0.9,
+    )
+    return build_document_retrieval_projection_v3(
+        ir,
+        annotation,
+        source_document_id="doc-1",
+        parse_run_id="prun-1",
+        projection_id="drp-empty",
+        embedding_identity={"model": "embed", "revision": "rev-1", "dimension": 16},
+        table_page_safety=receipt,
     )
 
 
@@ -680,6 +710,120 @@ class CanonicalV3ActivationTests(unittest.TestCase):
         self.assertIn("lifecycle_identity = NULL", document_updates[-1])
         self.assertIn("last_parse_error_text = NULL", document_updates[-1])
         self.assertIn("last_index_error_text = NULL", document_updates[-1])
+
+    def test_empty_degraded_projection_activates_with_warning(self):
+        projection = _empty_degraded_projection()
+        self.assertEqual(projection["chunks"], [])
+        target = {
+            "projection_id": projection["projection_id"],
+            "source_document_id": "doc-1",
+            "parse_run_id": "prun-1",
+            "structure_annotation_id": "dsa-1",
+            "projection_identity_hash": projection["projection_identity_hash"],
+            "projection_hash": projection["projection_hash"],
+            "write_token": "pwt-1",
+            "chunk_count": 0,
+            "parent_count": 0,
+            "status": "verified",
+        }
+
+        def fetch(_conn, sql, _params=()):
+            flat = " ".join(sql.split())
+            if "FROM kb_documents" in flat and "FOR UPDATE" in flat:
+                return {
+                    "doc_id": "doc-1",
+                    "source_file_id": "file-1",
+                    "active_parse_run_id": None,
+                    "active_retrieval_projection_id": None,
+                    "current_ingest_request_id": "req-1",
+                }
+            if "FROM document_retrieval_projections" in flat:
+                return target
+            if "FROM document_structure_annotations" in flat:
+                return {"status": "verified"}
+            if "COUNT(*) AS n FROM kb_chunks" in flat:
+                return {"n": 0}
+            return None
+
+        request_row = {
+            "request_id": "req-1",
+            "operation_kind": contract.OPERATION_ENSURE,
+            "expected_old_active_parse_run_id": None,
+            "expected_old_active_retrieval_projection_id": None,
+        }
+        verification = {"projection_id": projection["projection_id"], "chunk_count": 0}
+        with patch.object(canonical, "fetch_one", side_effect=fetch), patch.object(
+            canonical, "execute"
+        ), patch.object(
+            canonical.requests, "assert_lease", return_value=request_row
+        ), patch.object(
+            canonical.requests,
+            "load_stage_receipts",
+            return_value={contract.STAGE_VERIFIED: {}},
+        ), patch.object(
+            contract, "replay_stage_receipt", return_value={}
+        ), patch.object(
+            canonical, "_verify_three_way_v3", return_value=verification
+        ), patch(
+            "app.retrieval.pg_fts.set_retrieval_chunks_searchable_by_run",
+            return_value=0,
+        ), patch(
+            "app.services.document_distillation_lifecycle_service.reconcile_reuploaded_source_document",
+            return_value={"status": "no_candidate"},
+        ), patch.object(
+            canonical.requests, "record_stage", return_value={}
+        ), patch.object(
+            canonical.requests, "finish_request_fenced"
+        ):
+            result = canonical.activate_projection_pair(
+                MagicMock(),
+                request_id="req-1",
+                lease_owner_token="owner-1",
+                lease_epoch=7,
+                doc_id="doc-1",
+                parse_run_id="prun-1",
+                projection=projection,
+                write_token="pwt-1",
+                warning_codes=[WARNING_TABLE_PAGES_EXCLUDED],
+                graph_status="not_applicable",
+            )
+
+        self.assertEqual(result["active_retrieval_projection_id"], projection["projection_id"])
+        self.assertEqual(result["availability_state"], contract.AVAILABILITY_READY_WITH_WARNINGS)
+        self.assertEqual(result["excluded_page_numbers"], [1])
+
+    def test_empty_degraded_active_projection_can_be_superseded(self):
+        projection = _empty_degraded_projection()
+        active = {
+            "projection_id": projection["projection_id"],
+            "source_document_id": "doc-1",
+            "parse_run_id": "prun-1",
+            "write_token": "pwt-1",
+            "chunk_count": 0,
+            "status": "active",
+            "stats_json": projection["stats"],
+        }
+        retired = {
+            "projection_id": projection["projection_id"],
+            "parse_run_id": "prun-1",
+            "write_token": "pwt-1",
+            "status": "superseded",
+        }
+        with patch.object(
+            canonical, "fetch_one", side_effect=[active, retired]
+        ), patch(
+            "app.retrieval.pg_fts.set_retrieval_chunks_searchable_by_run",
+            return_value=0,
+        ) as transition:
+            updated = canonical._supersede_active_projection(
+                MagicMock(),
+                doc_id="doc-1",
+                parse_run_id="prun-1",
+                projection_id=projection["projection_id"],
+            )
+
+        self.assertEqual(updated, 0)
+        self.assertEqual(transition.call_args.kwargs["lifecycle_status"], "superseded")
 
     def test_pair_activation_supersedes_exact_old_pg_rows_before_target_rows(self):
         projection = _projection()

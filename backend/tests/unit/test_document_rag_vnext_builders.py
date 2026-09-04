@@ -44,6 +44,9 @@ from app.services.document_structure_annotation_service import (
 )
 from app.services.document_structure_contract import validate_figure_graph
 from app.services.document_structure_serialization_service import render_figure_mermaid
+from app.services.document_table_page_safety_service import (
+    build_table_page_safety_receipt,
+)
 
 
 def _block(
@@ -850,6 +853,97 @@ class DocumentStructureAnnotationBuilderTests(unittest.TestCase):
 
 
 class DocumentProjectionV3BuilderTests(unittest.TestCase):
+    def test_degraded_projection_excludes_whole_page_and_table_without_context_leak(self):
+        ir = _document_ir()
+        for cell in ir["table_cells"]:
+            cell["page_no"] = 2
+            cell["text"] = "EXCLUDED_TABLE_BETA"
+        ir["tables"][0]["page_no"] = 2
+        ir["tables"][0]["page_numbers"] = [1, 2]
+        ir["table_rows"][0]["page_no"] = 2
+        excluded_block = next(item for item in ir["blocks"] if item["block_id"] == "b2")
+        excluded_block["page_no"] = 2
+        excluded_block["text"] = "EXCLUDED_TABLE_BETA"
+        excluded_block["text_hash"] = sha256_uri(excluded_block["text"])
+        ir["ir_hash"] = canonical_hash(ir)
+        annotation = _annotation(ir)
+        normal = _projection(ir, annotation)
+        receipt = build_table_page_safety_receipt(
+            excluded_page_numbers=[2],
+            checked_page_numbers=[2],
+            checked_cell_count=2,
+            minimum_similarity=0.1,
+            threshold=0.9,
+        )
+        degraded = build_document_retrieval_projection_v3(
+            ir,
+            annotation,
+            source_document_id="doc-1",
+            parse_run_id="prun-1",
+            projection_id="drp-fixed",
+            embedding_identity={"model": "embed-local", "revision": "sha256:revision", "dimension": 1024},
+            child_max_tokens=24,
+            token_overlap=4,
+            parent_max_tokens=96,
+            table_page_safety=receipt,
+        )
+
+        self.assertNotEqual(normal["projection_identity_hash"], degraded["projection_identity_hash"])
+        self.assertNotEqual(normal["projection_hash"], degraded["projection_hash"])
+        self.assertFalse(any("EXCLUDED_TABLE_BETA" in item["evidence_text"] for item in degraded["chunks"]))
+        self.assertFalse(any((item.get("source_ref") or {}).get("table_id") == "t1" for item in degraded["chunks"]))
+        self.assertTrue(all(not item["search_context"] for item in degraded["chunks"]))
+        self.assertTrue(all(item["semantic_parent_id"] is None for item in degraded["chunks"]))
+        self.assertEqual(degraded["stats"]["table_page_safety"], receipt)
+        validate_document_retrieval_projection_v3(
+            degraded,
+            document_ir=ir,
+            structure_annotation=annotation,
+        )
+
+    def test_degraded_projection_may_be_empty_when_every_authoritative_page_is_excluded(self):
+        ir = _document_ir()
+        excluded_pages = sorted(
+            {
+                int(item["page_no"])
+                for item in [*(ir.get("blocks") or []), *(ir.get("tables") or [])]
+                if isinstance(item, dict) and isinstance(item.get("page_no"), int)
+            }
+        )
+        receipt = build_table_page_safety_receipt(
+            excluded_page_numbers=excluded_pages,
+            checked_page_numbers=excluded_pages,
+            checked_cell_count=0,
+            minimum_similarity=None,
+            threshold=0.9,
+        )
+        annotation = _annotation(ir)
+        projection = build_document_retrieval_projection_v3(
+            ir,
+            annotation,
+            source_document_id="doc-1",
+            parse_run_id="prun-1",
+            projection_id="drp-empty-degraded",
+            embedding_identity={
+                "model": "embed-local",
+                "revision": "sha256:revision",
+                "dimension": 1024,
+            },
+            child_max_tokens=24,
+            token_overlap=4,
+            parent_max_tokens=96,
+            table_page_safety=receipt,
+        )
+
+        self.assertEqual(projection["chunks"], [])
+        self.assertEqual(projection["stats"]["chunk_count"], 0)
+        self.assertEqual(projection["stats"]["table_page_safety"], receipt)
+        validate_document_retrieval_projection_v3(
+            projection,
+            document_ir=ir,
+            structure_annotation=annotation,
+        )
+
     def test_untrusted_four_and_five_column_table_rows_remain_page_local_and_searchable(self):
         ir = _document_ir()
         tables = []

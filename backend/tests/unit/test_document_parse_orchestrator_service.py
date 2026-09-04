@@ -740,6 +740,42 @@ class DocumentParseOrchestratorServiceTests(unittest.TestCase):
         self.assertEqual(raised.exception.detail["page_numbers"], [1])
         self.assertEqual(raised.exception.detail["suspect_item_count"], 1)
 
+    def test_table_page_alignment_can_emit_signed_exclusion_receipt(self):
+        table = {
+            "item_id": "table-1",
+            "type": "table",
+            "page_idx": 0,
+            "content": {"html": "<table><tr><td>EXCLUDED_TABLE_BETA</td></tr></table>"},
+        }
+        native = ParseResult(
+            text="SAFE_ALPHA",
+            pages=[{"page_no": 1, "text": "SAFE_ALPHA", "source": "pymupdf"}],
+            total_pages=1,
+            ocr_pages=0,
+            parse_status="success",
+            parse_sources=["pymupdf"],
+        )
+        with (
+            patch.object(orchestrator, "parse_pdf_fast", return_value=native),
+            patch.object(orchestrator, "_native_table_candidate_page_numbers", return_value={1}),
+        ):
+            receipt = orchestrator._validate_mineru_table_page_contract(
+                source_path=Path("/tmp/source.pdf"),
+                structured_content={
+                    "pages": [{"page_idx": 0, "items": [table]}],
+                    "tables": [table],
+                },
+                allow_table_page_degradation=True,
+            )
+
+        self.assertEqual(receipt["contract_version"], "table_page_safety/v1")
+        self.assertEqual(receipt["excluded_page_numbers"], [1])
+        from app.services.document_table_page_safety_service import (
+            validate_table_page_safety_receipt,
+        )
+
+        validate_table_page_safety_receipt(receipt)
+
     def test_full_page_gate_allows_structured_caption_and_footnote_absent_from_flat_table_text(self):
         plan = orchestrator.build_parse_plan(
             source_path=Path("/tmp/source.pdf"),

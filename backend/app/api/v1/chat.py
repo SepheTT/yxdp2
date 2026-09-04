@@ -851,7 +851,12 @@ def get_chat_file_parse_status(file_id: str, user_id: str = Depends(get_user_id)
         return _get_file_parse_status(conn, file_id)
 
 
-def _read_file_content(file_ref: str | dict, file_id: str | None = None) -> str:
+def _read_file_content(
+    file_ref: str | dict,
+    file_id: str | None = None,
+    *,
+    safety_metadata: dict[str, Any] | None = None,
+) -> str:
     """Read file content as text.
 
     Priority:
@@ -863,11 +868,29 @@ def _read_file_content(file_ref: str | dict, file_id: str | None = None) -> str:
     if file_id:
         try:
             with get_conn() as conn:
+                from app.services.document_table_page_safety_service import (
+                    read_degraded_safe_text,
+                )
+
+                safe = read_degraded_safe_text(conn, file_id)
+                if safe["state"] in {"degraded", "indeterminate"}:
+                    if safety_metadata is not None:
+                        safety_metadata["source_safety_state"] = safe["state"]
+                        safety_metadata["warnings"] = safe["warnings"]
+                    return str(safe.get("content") or "")
                 kb_text = _get_kb_parsed_text(conn, file_id)
                 if kb_text and kb_text.strip():
                     return kb_text
         except Exception:
-            pass
+            if safety_metadata is not None:
+                safety_metadata["source_safety_state"] = "indeterminate"
+                safety_metadata["warnings"] = [
+                    {
+                        "code": "document_source_safety_indeterminate",
+                        "excluded_page_numbers": [],
+                    }
+                ]
+            return ""
 
     try:
         p = resolve_file_reference_path(file_ref)
@@ -1034,12 +1057,40 @@ def _materialize_snapshots(
                 content = "[临时附件快速读取不足，无法用于本轮问答；如需精确解析请上传至资料库]"
                 snapshot_meta["readiness_reason"] = "fast_text_unavailable"
         elif _is_pdf and not row.get("is_searchable"):
-            # PDF not yet ready: don't inject partial inline_context
-            content = "[PDF 正在后台解析中，暂不可用于问答]"
+            # PDF not yet ready: don't inject partial inline_context.  A
+            # canonical row whose active safety state cannot be proven is
+            # omitted with an explicit warning instead of looking like an
+            # ordinary background parse.
+            try:
+                from app.services.document_table_page_safety_service import (
+                    read_degraded_safe_text,
+                )
+
+                with get_conn() as safety_conn:
+                    safe = read_degraded_safe_text(safety_conn, fid)
+            except Exception:
+                safe = {
+                    "state": "indeterminate",
+                    "content": "",
+                    "warnings": [{
+                        "code": "document_source_safety_indeterminate",
+                        "excluded_page_numbers": [],
+                    }],
+                }
+            if safe["state"] in {"degraded", "indeterminate"}:
+                content = str(safe.get("content") or "")
+                snapshot_meta["source_safety_state"] = safe["state"]
+                snapshot_meta["warnings"] = safe["warnings"]
+            else:
+                content = "[PDF 正在后台解析中，暂不可用于问答]"
         elif not row.get("is_searchable") and row.get("inline_context"):
             content = row["inline_context"]
         else:
-            content = _read_file_content(row, file_id=fid)
+            content = _read_file_content(
+                row,
+                file_id=fid,
+                safety_metadata=snapshot_meta,
+            )
         if len(content) > _CHAT_MAX_CHARS_PER_FILE:
             content = content[:_CHAT_MAX_CHARS_PER_FILE] + "\n...[内容已截断]"
         remaining = _CHAT_MAX_ATTACHMENT_CHARS - total_chars

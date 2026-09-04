@@ -11,6 +11,7 @@ from app.services.general_workflow_v2_executors import (
     NodeFailure,
     RuntimeValue,
     ValueResolver,
+    _extract_one_document,
     _grounded_source_units_for_file,
     exec_grounded_structure_extract,
 )
@@ -67,6 +68,56 @@ class WorkflowGroundedStructureExtractTests(unittest.TestCase):
             ),
         )
 
+    def test_document_extract_degraded_returns_safe_text_without_inline_fallback(self) -> None:
+        with patch(
+            "app.services.general_workflow_v2_executors.fetch_one",
+            return_value={"doc_id": "doc-1", "total_pages": 3, "parse_status": "success"},
+        ), patch(
+            "app.services.document_table_page_safety_service.read_degraded_safe_text",
+            return_value={
+                "state": "degraded",
+                "content": "SAFE_ALPHA\nSAFE_GAMMA",
+                "warnings": [{"code": "table_pages_excluded", "excluded_page_numbers": [2]}],
+                "excluded_page_numbers": [2],
+            },
+        ):
+            text, metadata = _extract_one_document(self.ctx, object(), "file-1")
+
+        self.assertEqual(text, "SAFE_ALPHA\nSAFE_GAMMA")
+        self.assertEqual(metadata["excluded_page_numbers"], [2])
+
+    def test_zero_safe_units_skip_extraction_model_and_continue(self) -> None:
+        @contextmanager
+        def conn_factory():
+            yield object()
+
+        self.ctx.conn_factory = conn_factory
+        resolver = ValueResolver({"start": {"file": RuntimeValue(value="file-1")}})
+        node = {
+            "id": "extract",
+            "config": {
+                "file_ref": {"scope": "node", "node_id": "start", "output_key": "file"},
+                "schema_ref": "schema-1",
+                "scope": "medication",
+                "exact_only": True,
+            },
+        }
+        source_scope = {
+            "file_id": "file-1",
+            "warnings": [{"code": "table_pages_excluded", "excluded_page_numbers": [2]}],
+        }
+        with patch(
+            "app.services.general_workflow_v2_executors._grounded_source_units_for_file",
+            return_value=([], source_scope),
+        ), patch(
+            "app.services.grounded_extraction.extract_grounded_fact_set"
+        ) as model_call:
+            result = exec_grounded_structure_extract(self.ctx, node, resolver)
+
+        self.assertEqual(result.outputs["records"].value, [])
+        self.assertFalse(result.outputs["coverage"].value["complete"])
+        model_call.assert_not_called()
+
     def test_active_document_ir_exec_path_persists_runtime_evidence(self) -> None:
         calls = 0
 
@@ -102,6 +153,13 @@ class WorkflowGroundedStructureExtractTests(unittest.TestCase):
         with patch(
             "app.services.general_workflow_v2_executors.fetch_one",
             side_effect=fake_fetch,
+        ), patch(
+            "app.services.document_table_page_safety_service.resolve_canonical_source_safety",
+            return_value={
+                "state": "full",
+                "warnings": [],
+                "excluded_page_numbers": [],
+            },
         ), patch(
             "app.services.document_ir_repository_service.load_document_ir",
             return_value={"document_ir": document_ir},

@@ -852,7 +852,11 @@ def _create_general_task_internal(
         selected_doc_collection_ids=explicit_kb_scope["collection_ids"],
         selected_table_ids=explicit_data_source_scope["table_ids"],
     )
-    file_role_context_snapshot = dumps_json(frc) if (frc.get("system") or frc.get("data")) else None
+    file_role_context_snapshot = (
+        dumps_json(frc)
+        if (frc.get("system") or frc.get("data") or frc.get("warnings"))
+        else None
+    )
 
     if runtime_mode == "deep_agent":
         has_data_tables = bool(fetch_one(
@@ -1282,6 +1286,21 @@ def _contains_required_check_conditions_key(value: Any) -> bool:
     return False
 
 
+def _file_role_safety_warning_codes(context: Any) -> list[str]:
+    if not isinstance(context, dict):
+        return []
+    codes: list[str] = []
+    for warning in context.get("warnings") or []:
+        code = (
+            str(warning.get("code") or "").strip()
+            if isinstance(warning, dict)
+            else str(warning or "").strip()
+        )
+        if code and code not in codes:
+            codes.append(code)
+    return codes
+
+
 def run_skill_sync(
     conn: Any,
     *,
@@ -1425,6 +1444,7 @@ def run_skill_sync(
     )
     file_role_context = frc.get("system", "") if isinstance(frc, dict) else frc
     sample_data_context = frc.get("data", "") if isinstance(frc, dict) else ""
+    sample_safety_warnings = _file_role_safety_warning_codes(frc)
 
     if runtime_mode == "deep_agent":
         has_data_tables = bool(fetch_one(
@@ -1800,6 +1820,7 @@ def run_skill_sync(
         ended_at = utc_now_iso()
 
         warnings = list(result.get("warnings", []) or [])
+        warnings.extend(sample_safety_warnings)
         warnings.extend(runtime_file_warnings)
         workflow_trace_json = None
         if runtime_mode == "workflow":
@@ -3346,6 +3367,37 @@ def _build_skill_runtime_tools(
             }
         )
 
+        def _mint_reference_source_ref(
+            match: dict[str, Any],
+            *,
+            parse_run_id: Any = None,
+            projection_id: Any = None,
+        ) -> str | None:
+            if receipt_registry is None:
+                return None
+            try:
+                receipt = receipt_registry.mint(
+                    document_id=str(match.get("doc_id") or "").strip(),
+                    document_name=str(match.get("original_name") or "").strip(),
+                    usage=USAGE_CITATION,
+                    runtime_owner=receipt_runtime_owner,
+                    locator_kind=LOCATOR_KIND_REFERENCE_FILE,
+                    parse_run_id=(
+                        parse_run_id
+                        if parse_run_id is not None
+                        else match.get("active_parse_run_id")
+                    ),
+                    projection_id=(
+                        projection_id
+                        if projection_id is not None
+                        else match.get("active_retrieval_projection_id")
+                    ),
+                    channel="read_reference_file",
+                )
+            except ValueError:
+                return None
+            return receipt.source_ref
+
         def _exec_read_ref(args: dict, *, _run_id: str | None = None) -> str:
             fid = str(args.get("file_id", "")).strip()
             if not fid:
@@ -3362,6 +3414,35 @@ def _build_skill_runtime_tools(
                     {"error": f"文件不存在或无权访问: {fid}"},
                     ensure_ascii=False,
                 )
+            from app.services.document_table_page_safety_service import (
+                read_degraded_safe_text,
+            )
+
+            safe = read_degraded_safe_text(conn, fid, max_chars=16000)
+            if safe["state"] in {"degraded", "indeterminate"}:
+                content = str(safe.get("content") or "")
+                payload: dict[str, Any] = {
+                    "ok": True,
+                    "file_name": match["original_name"],
+                    "content": content,
+                    "chars": len(content),
+                    "warnings": safe["warnings"],
+                }
+                if receipt_registry is not None:
+                    receipt_registry.record_access(
+                        channel="read_reference_file",
+                        status=ACCESS_STATUS_SUCCESS if content else ACCESS_STATUS_EMPTY,
+                        detail=safe["state"],
+                    )
+                if content and safe["state"] == "degraded":
+                    source_ref = _mint_reference_source_ref(
+                        match,
+                        parse_run_id=safe.get("parse_run_id"),
+                        projection_id=safe.get("projection_id"),
+                    )
+                    if source_ref:
+                        payload["source_ref"] = source_ref
+                return _json.dumps(payload, ensure_ascii=False)
             from app.services.ingest_service import extract_inline_context
 
             stored = require_local_path(match)
@@ -3389,21 +3470,9 @@ def _build_skill_runtime_tools(
                 )
                 # A whole-file read has no stable page or chunk, so the receipt is
                 # a document-level handle: no page_no, no chunk_id, no excerpt.
-                try:
-                    receipt = receipt_registry.mint(
-                        document_id=str(match.get("doc_id") or "").strip(),
-                        document_name=str(match.get("original_name") or "").strip(),
-                        usage=USAGE_CITATION,
-                        runtime_owner=receipt_runtime_owner,
-                        locator_kind=LOCATOR_KIND_REFERENCE_FILE,
-                        parse_run_id=match.get("active_parse_run_id"),
-                        projection_id=match.get("active_retrieval_projection_id"),
-                        channel="read_reference_file",
-                    )
-                except ValueError:
-                    receipt = None
-                if receipt is not None:
-                    payload["source_ref"] = receipt.source_ref
+                source_ref = _mint_reference_source_ref(match)
+                if source_ref:
+                    payload["source_ref"] = source_ref
             return _json.dumps(payload, ensure_ascii=False)
 
         executors["read_reference_file"] = _exec_read_ref
@@ -3553,9 +3622,41 @@ def _build_skill_runtime_tools(
 
             # Try KB parsed chunks first (high quality)
             doc_row = fetch_one(conn,
-                "SELECT doc_id FROM kb_documents WHERE source_file_id = %s AND is_searchable = TRUE",
+                "SELECT doc_id, is_searchable FROM kb_documents WHERE source_file_id = %s",
                 (fid,))
             if doc_row:
+                from app.services.document_table_page_safety_service import (
+                    read_degraded_safe_text,
+                )
+
+                safe = read_degraded_safe_text(conn, fid, max_chars=_CONTENT_LIMIT)
+                if safe["state"] in {"degraded", "indeterminate"}:
+                    return _json.dumps(
+                        {
+                            "ok": True,
+                            "file_id": fid,
+                            "source": "kb_safe_projection" if safe["state"] == "degraded" else "omitted",
+                            "content": str(safe.get("content") or ""),
+                            "warnings": safe["warnings"],
+                        },
+                        ensure_ascii=False,
+                    )
+                if not doc_row.get("is_searchable"):
+                    return _json.dumps(
+                        {
+                            "ok": True,
+                            "file_id": fid,
+                            "source": "omitted",
+                            "content": "",
+                            "warnings": [
+                                {
+                                    "code": "document_source_safety_indeterminate",
+                                    "excluded_page_numbers": [],
+                                }
+                            ],
+                        },
+                        ensure_ascii=False,
+                    )
                 from app.services.document_version_scope_service import active_version_predicate
 
                 # D14: the document's full text is the active parse version's
@@ -4852,6 +4953,7 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
             # Use frozen snapshot (queued at create time); fallback for legacy rows
             file_role_context = ""
             sample_data_context = ""
+            sample_safety_warnings: list[str] = []
             raw_snapshot = (run_row.get("file_role_context_snapshot") or "") if run_row else ""
             if raw_snapshot:
                 try:
@@ -4859,6 +4961,7 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                     if isinstance(parsed, dict):
                         file_role_context = parsed.get("system", "")
                         sample_data_context = parsed.get("data", "")
+                        sample_safety_warnings = _file_role_safety_warning_codes(parsed)
                     else:
                         file_role_context = raw_snapshot  # legacy plain string
                 except (ValueError, TypeError):
@@ -4870,6 +4973,7 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                 )
                 file_role_context = frc.get("system", "") if isinstance(frc, dict) else frc
                 sample_data_context = frc.get("data", "") if isinstance(frc, dict) else ""
+                sample_safety_warnings = _file_role_safety_warning_codes(frc)
             start_ts = time.monotonic()
 
             def _progress_callback(event: dict[str, Any]) -> None:
@@ -5048,6 +5152,7 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
             ended_at = utc_now_iso()
 
             warnings = list(result.get("warnings", []) or [])
+            warnings.extend(sample_safety_warnings)
             warnings.extend(runtime_file_warnings)
             workflow_trace_json = dumps_json(result.get("workflow_trace")) if result.get("workflow_trace") is not None else None
             final_status = _runtime_result_terminal_status(result)
@@ -5403,6 +5508,7 @@ def _build_file_role_context(
         f"""
         SELECT skb.binding_role,
                d.doc_id,
+               f.file_id,
                COALESCE(f.original_name, d.doc_title, d.doc_id) AS display_name,
                f.stored_path,
                f.storage_backend,
@@ -5505,23 +5611,45 @@ def _build_file_role_context(
     # Extract sample content separately — injected into user message (not system)
     # to prevent sample text from being treated as system-level instructions.
     data_parts: list[str] = []
+    sample_warnings: list[dict[str, Any]] = []
     if sample_files:
         from app.services.ingest_service import extract_inline_context
 
         for r in sample_files:
             try:
+                from app.services.document_table_page_safety_service import (
+                    read_degraded_safe_text,
+                )
+
+                safe = read_degraded_safe_text(conn, str(r.get("file_id") or ""), max_chars=4000)
+                if safe["state"] in {"degraded", "indeterminate"}:
+                    sample_warnings.extend(safe["warnings"])
+                    content = str(safe.get("content") or "")
+                    if content:
+                        name = r["display_name"]
+                        data_parts.append(f'<sample_file name="{name}">\n{content}\n</sample_file>')
+                    continue
                 stored = require_local_path(r)
                 content = extract_inline_context(stored, max_chars=4000)
                 if content:
                     name = r["display_name"]
                     data_parts.append(f'<sample_file name="{name}">\n{content}\n</sample_file>')
             except Exception:
-                pass
+                sample_warnings.append(
+                    {
+                        "code": "document_source_safety_indeterminate",
+                        "excluded_page_numbers": [],
+                    }
+                )
+
+    if sample_warnings:
+        system_context += "\n- 注意：部分格式样例已按文档安全规则过滤，相关上下文可能不完整。"
 
     return {
         "system": system_context,
         "data": "\n".join(data_parts),
         "has_visible_samples": bool(sample_files),
+        "warnings": sample_warnings,
     }
 
 

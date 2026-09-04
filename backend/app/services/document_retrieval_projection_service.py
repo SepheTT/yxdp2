@@ -872,13 +872,14 @@ def projection_v3_identity_hash(
     chunk_policy: dict[str, Any],
     lexical_analyzer_version: str,
     embedding_identity: dict[str, Any],
+    table_page_safety_hash: str = "",
 ) -> str:
     if not str(document_ir_hash or "").strip():
         raise ProjectionV3Error("document_ir_hash_required")
     if not str(annotation_hash or "").strip():
         raise ProjectionV3Error("annotation_hash_required")
     embedding = normalize_embedding_identity(embedding_identity)
-    return retrieval_projection_identity_hash(
+    base_identity = retrieval_projection_identity_hash(
         document_ir_hash=str(document_ir_hash),
         annotation_hash=str(annotation_hash),
         embedding_model=embedding["model"],
@@ -891,6 +892,15 @@ def projection_v3_identity_hash(
         token_overlap=int(chunk_policy.get("token_overlap") or 0),
         parent_max_tokens=int(chunk_policy.get("parent_max_tokens") or 0),
         sentence_boundary_policy=str(chunk_policy.get("sentence_boundary_policy") or ""),
+    )
+    if not str(table_page_safety_hash or "").strip():
+        return base_identity
+    return canonical_hash(
+        {
+            "base_projection_identity_hash": base_identity,
+            "table_page_safety_hash": str(table_page_safety_hash),
+            "degradation_mode": "exclude_pages",
+        }
     )
 
 
@@ -926,7 +936,7 @@ def _combine_search_text(context: str, evidence_text: str) -> str:
 
 
 def _projection_v3_hash_payload(projection: dict[str, Any]) -> dict[str, Any]:
-    return {
+    payload = {
         "schema_version": projection.get("schema_version"),
         "projection_id": projection.get("projection_id"),
         "source_document_id": projection.get("source_document_id"),
@@ -963,6 +973,12 @@ def _projection_v3_hash_payload(projection: dict[str, Any]) -> dict[str, Any]:
         "excluded_units": projection.get("excluded_units") or [],
         "unit_coverage": projection.get("unit_coverage") or [],
     }
+    if projection.get("table_page_safety_hash"):
+        payload["table_page_safety_hash"] = projection.get("table_page_safety_hash")
+        payload["table_page_safety"] = (projection.get("stats") or {}).get(
+            "table_page_safety"
+        )
+    return payload
 
 
 def build_document_retrieval_projection_v3(
@@ -982,6 +998,7 @@ def build_document_retrieval_projection_v3(
     child_max_tokens: int = DEFAULT_V3_CHILD_MAX_TOKENS,
     token_overlap: int = DEFAULT_V3_TOKEN_OVERLAP,
     parent_max_tokens: int = DEFAULT_V3_PARENT_MAX_TOKENS,
+    table_page_safety: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build Projection v3 without writing local/PG/Qdrant state."""
     from app.services.document_structure_annotation_service import (
@@ -1013,6 +1030,19 @@ def build_document_retrieval_projection_v3(
     if str(structure_annotation.get("parse_run_id") or "") != run_key:
         raise ProjectionV3Error("annotation_parse_run_scope_mismatch")
 
+    safety_hash = ""
+    if table_page_safety is not None:
+        from app.services.document_table_page_safety_service import (
+            filter_document_ir_for_table_page_safety,
+            validate_table_page_safety_receipt,
+        )
+
+        validate_table_page_safety_receipt(table_page_safety)
+        safety_hash = str(table_page_safety["receipt_hash"])
+        document_ir = filter_document_ir_for_table_page_safety(
+            document_ir,
+            table_page_safety,
+        )
     embedding = normalize_embedding_identity(embedding_identity)
     chunk_policy = {
         "tokenizer_version": DETERMINISTIC_UNICODE_TOKENIZER_VERSION,
@@ -1027,12 +1057,18 @@ def build_document_retrieval_projection_v3(
         chunk_policy=chunk_policy,
         lexical_analyzer_version=LEXICAL_ANALYZER_VERSION,
         embedding_identity=embedding,
+        table_page_safety_hash=safety_hash,
     )
     title = _compact(doc_title) or _compact(document_ir.get("source_title")) or "未命名文档"
     annotations = {
         (str(item.get("unit_kind") or ""), str(item.get("unit_id") or "")): item
         for item in structure_annotation.get("unit_annotations") or []
     }
+    if table_page_safety is not None:
+        # A retained unit remains usable without inherited headings.  Dropping
+        # all annotation context is conservative and prevents an excluded-page
+        # heading from contaminating search text or semantic parents.
+        annotations = {}
     staged: list[dict[str, Any]] = []
     excluded: list[dict[str, Any]] = []
     coverage: dict[tuple[str, str], dict[str, Any]] = {}
@@ -1629,6 +1665,10 @@ def build_document_retrieval_projection_v3(
             "unresolved_chunk_count": sum(1 for chunk in ordered if chunk["resolution_status"] == "unresolved"),
         },
     }
+    if table_page_safety is not None:
+        projection["table_page_safety_hash"] = safety_hash
+        projection["stats"]["table_page_safety"] = table_page_safety
+        projection["stats"]["table_page_safety_hash"] = safety_hash
     projection["projection_hash"] = canonical_hash(_projection_v3_hash_payload(projection))
     return projection
 
@@ -1773,6 +1813,7 @@ def validate_document_retrieval_projection_v3(
         chunk_policy=dict(projection.get("chunk_policy") or {}),
         lexical_analyzer_version=str(projection.get("lexical_analyzer_version") or ""),
         embedding_identity=dict(projection.get("embedding_identity") or {}),
+        table_page_safety_hash=str(projection.get("table_page_safety_hash") or ""),
     )
     if str(projection["projection_identity_hash"]) != expected_identity:
         raise ProjectionV3Error("projection_identity_mismatch")
@@ -1788,6 +1829,49 @@ def validate_document_retrieval_projection_v3(
     if "" in parent_by_id or len(parent_by_id) != len(parents):
         raise ProjectionV3Error("projection_duplicate_parent_ids")
     stats = projection.get("stats") if isinstance(projection.get("stats"), dict) else {}
+    safety_receipt = stats.get("table_page_safety")
+    if safety_receipt is not None or projection.get("table_page_safety_hash"):
+        from app.services.document_table_page_safety_service import (
+            filter_document_ir_for_table_page_safety,
+            validate_table_page_safety_receipt,
+        )
+
+        try:
+            validate_table_page_safety_receipt(safety_receipt)
+        except ValueError as exc:
+            raise ProjectionV3Error(str(exc)) from exc
+        safety_hash = str(safety_receipt.get("receipt_hash") or "")
+        if (
+            str(projection.get("table_page_safety_hash") or "") != safety_hash
+            or str(stats.get("table_page_safety_hash") or "") != safety_hash
+        ):
+            raise ProjectionV3Error("projection_table_page_safety_mismatch")
+        if document_ir is not None:
+            safe_ir = filter_document_ir_for_table_page_safety(document_ir, safety_receipt)
+            safe_block_ids = {
+                str(item.get("block_id") or "") for item in safe_ir.get("blocks") or []
+            }
+            safe_table_ids = {
+                str(item.get("table_id") or "") for item in safe_ir.get("tables") or []
+            }
+            for chunk in projection.get("chunks") or []:
+                ref = chunk.get("source_ref") if isinstance(chunk.get("source_ref"), dict) else {}
+                unit_kind = str(ref.get("unit_kind") or "")
+                if unit_kind == "block":
+                    safe = str(ref.get("block_id") or "") in safe_block_ids
+                elif unit_kind.startswith("table_"):
+                    safe = str(ref.get("table_id") or "") in safe_table_ids
+                else:
+                    safe = False
+                if not safe:
+                    raise ProjectionV3Error("projection_excluded_page_membership")
+                if (
+                    chunk.get("search_context")
+                    or chunk.get("section_path_json")
+                    or chunk.get("semantic_parent_id") is not None
+                    or str(chunk.get("resolution_status") or "") != "unresolved"
+                ):
+                    raise ProjectionV3Error("projection_degraded_context_not_isolated")
     expected_stats = {
         "chunk_count": len(chunks),
         "parent_count": len(parents),

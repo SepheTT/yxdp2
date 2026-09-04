@@ -246,9 +246,13 @@ def list_library_files(
                kd.is_searchable, kd.graph_status,
                kd.availability_state, kd.ingest_warning_codes_json,
                kd.active_parse_run_id, kd.latest_parse_run_id,
+               arp.status AS active_projection_status,
+               arp.stats_json AS active_projection_stats_json,
                kd.graph_domain, kd.graph_domain_stale, kd.graph_entity_count
         FROM files f
         LEFT JOIN kb_documents kd ON kd.source_file_id = f.file_id
+        LEFT JOIN document_retrieval_projections arp
+          ON arp.projection_id = kd.active_retrieval_projection_id
         WHERE {where_sql}
         ORDER BY f.created_at DESC
         LIMIT %s OFFSET %s
@@ -493,6 +497,7 @@ def _serialize_library_file_row(row: dict[str, Any], *, include_probe: bool = Tr
         # existing readiness consumer keeps working (D8).
         "availability_state": row.get("availability_state"),
         "ingest_warning_codes": _warning_codes(row.get("ingest_warning_codes_json")),
+        "excluded_page_numbers": _active_excluded_page_numbers(row),
         "active_parse_run_id": row.get("active_parse_run_id"),
         "latest_parse_run_id": row.get("latest_parse_run_id"),
         # True when a newer attempt exists that has not become the served
@@ -519,6 +524,18 @@ def _warning_codes(raw: Any) -> list[str]:
     if not isinstance(codes, list):
         return []
     return [str(code) for code in codes if str(code or "").strip()]
+
+
+def _active_excluded_page_numbers(row: dict[str, Any]) -> list[int]:
+    from app.services.document_table_page_safety_service import (
+        active_projection_excluded_pages,
+    )
+
+    return active_projection_excluded_pages(
+        projection_status=row.get("active_projection_status"),
+        stats_json=row.get("active_projection_stats_json"),
+        warning_codes=row.get("ingest_warning_codes_json"),
+    )
 
 
 def _score_duplicate_candidate(row: dict[str, Any]) -> tuple:
@@ -757,9 +774,13 @@ def get_file_or_raise(
         f"""SELECT f.*, kd.doc_id, kd.doc_type, kd.parse_status, kd.index_status, kd.parse_strategy,
                    kd.is_searchable, kd.graph_status,
                    kd.availability_state, kd.ingest_warning_codes_json,
-                   kd.active_parse_run_id, kd.latest_parse_run_id
+                   kd.active_parse_run_id, kd.latest_parse_run_id,
+                   arp.status AS active_projection_status,
+                   arp.stats_json AS active_projection_stats_json
             FROM files f
             LEFT JOIN kb_documents kd ON kd.source_file_id = f.file_id
+            LEFT JOIN document_retrieval_projections arp
+              ON arp.projection_id = kd.active_retrieval_projection_id
             WHERE f.file_id = %s
               AND COALESCE(f.source_channel, '') <> 'sentinel'
               AND {vis_sql}""",
