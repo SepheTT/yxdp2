@@ -38,6 +38,28 @@ _STATUS_LABELS: dict[str, str] = {
     "success": "执行完成",
 }
 
+_AGENT_TOOL_CHILD_CANCEL_LOCK_SEED = 73025
+
+
+def lock_agent_tool_child_cancel_binding(conn: Any, invocation_id: str) -> None:
+    """Serialize child reservation with cancellation for one Agent tool.
+
+    ``run_skill_sync`` creates the child ``general_runs`` row on a different
+    connection from the Agent tool job.  Without a shared transaction lock,
+    Stop can mark the tool job just before the child commits while both sides
+    miss the other's row.  Holding this lock until either transaction commits
+    makes one side observe the other's durable state.
+    """
+
+    target = str(invocation_id or "").strip()
+    if not target:
+        return
+    fetch_one(
+        conn,
+        "SELECT pg_advisory_xact_lock(hashtextextended(%s,%s)) AS locked",
+        (f"agent-runtime-v1:tool-child-cancel:{target}", _AGENT_TOOL_CHILD_CANCEL_LOCK_SEED),
+    )
+
 
 def mark_run_terminal(
     run_id: str,

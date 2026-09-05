@@ -357,6 +357,7 @@ class TestToolRuntimeOrchestrationTools(unittest.TestCase):
                 "parent_agent_source",
                 "child_run_ordinal",
                 "original_user_request",
+                "content_work_context",
                 "kb_scope",
                 "chat_session_id",
             },
@@ -375,6 +376,75 @@ class TestToolRuntimeOrchestrationTools(unittest.TestCase):
         snapshot = _child_run_trace_snapshot(result.payload)
         self.assertEqual([a["name"] for a in snapshot["artifacts"]], ["raw.pptx"])
         self.assertNotIn("artifact_metas", snapshot)
+
+    @patch(
+        "app.services.chat_inline_artifact_service.verify_artifact_delivery",
+        return_value={"ok": False, "artifact_metas": []},
+    )
+    @patch(
+        "app.services.chat_inline_artifact_service.bridge_run_artifacts_to_session",
+        return_value=[],
+    )
+    @patch(
+        "app.services.chat_inline_artifact_service.build_skill_tool_result",
+        return_value={
+            "output": "child ok",
+            "artifacts": [{"name": "deck.pptx", "path": "deck.pptx"}],
+        },
+    )
+    @patch(
+        "app.services.general_task_service.run_skill_sync",
+        return_value={
+            "run_id": "child-run",
+            "output": "child ok",
+            "artifacts": [{"name": "deck.pptx", "path": "deck.pptx"}],
+            "warnings": [],
+        },
+    )
+    @patch("app.services.tool_runtime.orchestration_tools.get_conn")
+    @patch("app.services.tool_runtime.orchestration_tools.fetch_one")
+    def test_v3_artifact_child_fails_honestly_when_session_delivery_is_missing(
+        self,
+        mock_fetch_one,
+        mock_get_conn,
+        _mock_run_skill_sync,
+        _mock_build_result,
+        _mock_bridge,
+        mock_verify_delivery,
+    ) -> None:
+        self.mock_runtime_policy.return_value = {
+            "can_run": True,
+            "reason": None,
+            "skill": {"skill_id": "sk-child", "skill_name": "PPT Skill"},
+            "version": {
+                "skill_id": "sk-child",
+                "skill_version_id": "sv-child",
+                "runtime_mode": "default",
+                "launch_contract_json": dict(V3_PPTX_LAUNCH_CONTRACT),
+                "output_object_types_json": ["artifact"],
+            },
+            "version_id": "sv-child",
+        }
+        child_conn = MagicMock(name="child_conn")
+        bridge_conn = MagicMock(name="bridge_conn")
+        mock_get_conn.side_effect = [_ConnCM(child_conn), _ConnCM(bridge_conn)]
+        mock_fetch_one.side_effect = lambda conn, query, _params=None: (
+            {"status": "success"} if "SELECT status, error_text, trace_json" in query else None
+        )
+
+        result = self._executor(dispatch_ctx=_dispatch_ctx(host_conn=object()))(
+            {"skill_id": "sk-child", "input_text": "make the deck"}
+        )
+
+        self.assertFalse(result.payload["ok"])
+        self.assertIn("status", result.payload, result.payload)
+        self.assertEqual(result.payload["status"], "delivery_failed")
+        self.assertEqual(result.payload["child_execution_status"], "success")
+        self.assertEqual(result.payload["code"], "child_artifact_delivery_failed")
+        self.assertTrue(result.payload["delivery_retryable"])
+        self.assertFalse(result.payload["retryable"])
+        self.assertEqual(result.payload["capability_outcome"], "failed")
+        mock_verify_delivery.assert_called_once()
 
     @patch(
         "app.services.chat_inline_artifact_service.bridge_run_artifacts_to_session",
@@ -1297,6 +1367,15 @@ class TestChildRetryFailureClass(unittest.TestCase):
 
 
 class TestToolRuntimeOrchestrationContext(unittest.TestCase):
+    def test_artifact_source_may_defer_id_to_the_unique_host_leaf(self) -> None:
+        from app.services.tool_runtime.orchestration_tools import _selection_content_source
+
+        self.assertEqual(_selection_content_source({"kind": "artifact"}), {"kind": "artifact"})
+        self.assertEqual(
+            _selection_content_source({"kind": "artifact", "artifact_id": "artifact-1"}),
+            {"kind": "artifact", "artifact_id": "artifact-1"},
+        )
+
     def test_audit_source_context_uses_runtime_options_and_resolved_files_only(self) -> None:
         from app.services.general_task_service import _build_tool_runtime_audit_source_context
 

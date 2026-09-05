@@ -11,6 +11,7 @@ Covers:
 from __future__ import annotations
 
 import json
+import hashlib
 import os
 import shutil
 import sys
@@ -58,6 +59,56 @@ V3_TEXT_LAUNCH_CONTRACT = {
     "runner_scope": "general",
     "completion": {"schema_version": "completion_v1", "kind": "text"},
 }
+
+
+def _inline_artifact_capability_projection(
+    skill_id: str,
+    *,
+    name: str,
+    description: str = "Candidate",
+    version_id: str | None = None,
+    can_auto_select: bool = False,
+) -> dict:
+    """Current host projection for a delegatable artifact child."""
+    return {
+        "skill_id": skill_id,
+        "display": {"name": name, "description": description},
+        "availability": {
+            "can_launch": True,
+            "can_delegate": True,
+            "delegate_reason": None,
+            "can_auto_select": can_auto_select,
+            "reason": None,
+            "auto_select_reason": None if can_auto_select else "not_enabled",
+        },
+        "completion_contract": {
+            "status": "valid_v3",
+            "kind": "artifact",
+            "formats": ["pptx"],
+        },
+        "resolved_version_id": version_id or f"version-{skill_id}",
+        "execution_route": "child_run",
+        "preferred_entry_shell": None,
+        "launch_contract": dict(V3_PPTX_LAUNCH_CONTRACT),
+        "output_object_types": ["file"],
+        "capability_action": {
+            "action": "inline",
+            "reason": None,
+            "target": {"kind": "current_task", "transport": "messages"},
+            "launch_summary": "Run in the current task",
+            "warning": None,
+        },
+    }
+
+
+def _inline_ppt_capability_projection() -> dict:
+    return _inline_artifact_capability_projection(
+        "ppt-skill",
+        name="PPT Skill",
+        description="Create PPT",
+        version_id="ppt-version",
+        can_auto_select=True,
+    )
 
 
 def _patch_llm_messages(*, return_value=None, side_effect=None):
@@ -1059,6 +1110,50 @@ class TestStagedDirManagement(unittest.TestCase):
         finally:
             shutil.rmtree(tmpdir)
 
+    def test_required_host_artifact_staging_verifies_hash(self):
+        from app.services.general_agent_runtime_service import stage_input_files
+
+        tmpdir = tempfile.mkdtemp()
+        try:
+            src_file = Path(tmpdir) / "source.pptx"
+            src_file.write_bytes(b"stable-pptx-input")
+            expected = hashlib.sha256(src_file.read_bytes()).hexdigest()
+            host_file = {
+                "artifact_id": "art-1",
+                "stored_path": str(src_file),
+                "original_name": "ignored.pptx",
+                "_staged_name": "source-art-1.pptx",
+                "_required_runtime_input": True,
+                "_expected_sha256": expected,
+            }
+            with patch(f"{_AGENT_SVC}._get_staged_dir", return_value=Path(tmpdir) / "staged"):
+                input_dir = stage_input_files("run-host-artifact", [], runtime_files=[host_file])
+            staged = input_dir / "source-art-1.pptx"
+            self.assertTrue(staged.is_file())
+            self.assertEqual(hashlib.sha256(staged.read_bytes()).hexdigest(), expected)
+        finally:
+            shutil.rmtree(tmpdir)
+
+    def test_required_host_artifact_hash_change_fails_closed(self):
+        from app.services.general_agent_runtime_service import stage_input_files
+
+        tmpdir = tempfile.mkdtemp()
+        try:
+            src_file = Path(tmpdir) / "source.pptx"
+            src_file.write_bytes(b"changed-after-resolution")
+            host_file = {
+                "artifact_id": "art-1",
+                "stored_path": str(src_file),
+                "_staged_name": "source-art-1.pptx",
+                "_required_runtime_input": True,
+                "_expected_sha256": hashlib.sha256(b"old-content").hexdigest(),
+            }
+            with patch(f"{_AGENT_SVC}._get_staged_dir", return_value=Path(tmpdir) / "staged"):
+                with self.assertRaisesRegex(ValueError, "required_runtime_input_hash_mismatch"):
+                    stage_input_files("run-host-artifact-stale", [], runtime_files=[host_file])
+        finally:
+            shutil.rmtree(tmpdir)
+
     def test_stage_input_files_prefers_storage_key_resolution(self):
         """Storage-aware snapshots should stage from resolver output, not stale stored_path."""
         from app.services.general_agent_runtime_service import stage_input_files
@@ -1905,16 +2000,13 @@ class TestToolRuntimeRunner(unittest.TestCase):
         )
         from app.services.tool_runtime.run_tool_context import RunToolContext
 
-        candidate = {
-            "skill_id": "skill-1",
-            "display": {"name": "Capability One", "description": "Create an artifact"},
-            "availability": {"can_launch": True, "can_auto_select": True, "reason": None, "auto_select_reason": None, "can_delegate": True, "delegate_reason": None},
-            "resolved_version_id": "version-1",
-            "execution_route": "child_run",
-            "preferred_entry_shell": None,
-            "launch_contract": {},
-            "output_object_types": ["file"],
-        }
+        candidate = _inline_artifact_capability_projection(
+            "skill-1",
+            name="Capability One",
+            description="Create an artifact",
+            version_id="version-1",
+            can_auto_select=True,
+        )
         mock_library.return_value = {"items": [candidate], "total": 1, "page": 1, "page_size": 20}
         observed_messages: list[list[dict]] = []
 
@@ -2109,23 +2201,11 @@ class TestToolRuntimeRunner(unittest.TestCase):
         focused_ids = [f"skill-{index}" for index in range(1, 7)]
 
         def candidate(skill_id: str) -> dict:
-            return {
-                "skill_id": skill_id,
-                "display": {"name": f"Capability {skill_id}", "description": "Candidate"},
-                "availability": {
-                    "can_launch": True,
-                    "can_delegate": True,
-                    "delegate_reason": None,
-                    "can_auto_select": skill_id == "skill-3",
-                    "reason": None,
-                    "auto_select_reason": None if skill_id == "skill-3" else "not_enabled",
-                },
-                "resolved_version_id": f"version-{skill_id}",
-                "execution_route": "child_run",
-                "preferred_entry_shell": None,
-                "launch_contract": {},
-                "output_object_types": ["file"],
-            }
+            return _inline_artifact_capability_projection(
+                skill_id,
+                name=f"Capability {skill_id}",
+                can_auto_select=skill_id == "skill-3",
+            )
 
         focused_items = [candidate(skill_id) for skill_id in focused_ids]
 
@@ -2424,23 +2504,10 @@ class TestToolRuntimeRunner(unittest.TestCase):
         candidate_ids = [f"ppt-skill-{index}" for index in range(1, 7)]
 
         def candidate(skill_id: str) -> dict:
-            return {
-                "skill_id": skill_id,
-                "display": {"name": f"PPT {skill_id}", "description": "Candidate"},
-                "availability": {
-                    "can_launch": True,
-                    "can_delegate": True,
-                    "delegate_reason": None,
-                    "can_auto_select": False,
-                    "reason": None,
-                    "auto_select_reason": "not_enabled",
-                },
-                "resolved_version_id": f"version-{skill_id}",
-                "execution_route": "child_run",
-                "preferred_entry_shell": None,
-                "launch_contract": {},
-                "output_object_types": ["file"],
-            }
+            return _inline_artifact_capability_projection(
+                skill_id,
+                name=f"PPT {skill_id}",
+            )
 
         items = [candidate(skill_id) for skill_id in candidate_ids]
         mock_library.return_value = {
@@ -2604,23 +2671,12 @@ class TestToolRuntimeRunner(unittest.TestCase):
         )
         from app.services.tool_runtime.run_tool_context import RunToolContext
 
-        candidate = {
-            "skill_id": "skill-1",
-            "display": {"name": "Capability One", "description": "Create an artifact"},
-            "availability": {
-                "can_launch": True,
-                "can_delegate": True,
-                "delegate_reason": None,
-                "can_auto_select": False,
-                "reason": None,
-                "auto_select_reason": "not_enabled",
-            },
-            "resolved_version_id": "version-1",
-            "execution_route": "child_run",
-            "preferred_entry_shell": None,
-            "launch_contract": {},
-            "output_object_types": ["file"],
-        }
+        candidate = _inline_artifact_capability_projection(
+            "skill-1",
+            name="Capability One",
+            description="Create an artifact",
+            version_id="version-1",
+        )
         mock_library.return_value = {"items": [candidate], "total": 1, "page": 1, "page_size": 20}
         rounds: list[int] = []
 
@@ -2742,24 +2798,12 @@ class TestToolRuntimeRunner(unittest.TestCase):
         ids = [f"skill-{index}" for index in range(1, 7)]
 
         def candidate(skill_id: str) -> dict:
-            return {
-                "skill_id": skill_id,
-                "display": {"name": f"Capability {skill_id}", "description": "Candidate"},
-                "availability": {
-                    "can_launch": True,
-                    "can_delegate": True,
-                    "delegate_reason": None,
-                    # Exactly one auto-fit, the shape that used to execute directly.
-                    "can_auto_select": skill_id == "skill-3",
-                    "reason": None,
-                    "auto_select_reason": None if skill_id == "skill-3" else "not_enabled",
-                },
-                "resolved_version_id": f"version-{skill_id}",
-                "execution_route": "child_run",
-                "preferred_entry_shell": None,
-                "launch_contract": {},
-                "output_object_types": ["file"],
-            }
+            return _inline_artifact_capability_projection(
+                skill_id,
+                name=f"Capability {skill_id}",
+                # Exactly one auto-fit, the shape that used to execute directly.
+                can_auto_select=skill_id == "skill-3",
+            )
 
         mock_library.return_value = {
             "items": [candidate(skill_id) for skill_id in ids],
@@ -2866,16 +2910,11 @@ class TestToolRuntimeRunner(unittest.TestCase):
         from app.services.tool_runtime.run_tool_context import RunToolContext
 
         def candidate(skill_id: str) -> dict:
-            return {
-                "skill_id": skill_id,
-                "display": {"name": f"Capability {skill_id}", "description": "Candidate"},
-                "availability": {"can_launch": True, "can_auto_select": True, "reason": None, "auto_select_reason": None, "can_delegate": True, "delegate_reason": None},
-                "resolved_version_id": f"version-{skill_id}",
-                "execution_route": "child_run",
-                "preferred_entry_shell": None,
-                "launch_contract": {},
-                "output_object_types": ["file"],
-            }
+            return _inline_artifact_capability_projection(
+                skill_id,
+                name=f"Capability {skill_id}",
+                can_auto_select=True,
+            )
 
         mock_library.return_value = {"items": [candidate("skill-1"), candidate("skill-2")], "total": 2, "page": 1, "page_size": 20}
         tools_by_round: list[list[dict]] = []
@@ -2890,7 +2929,15 @@ class TestToolRuntimeRunner(unittest.TestCase):
                 return {
                     "content": "",
                     "tool_calls": [
-                        _tool_call("request_skill_selection", {"skill_ids": ["skill-1", "skill-2"], "reason": "ambiguous"}, call_id="call-select"),
+                        _tool_call(
+                            "request_skill_selection",
+                            {
+                                "skill_ids": ["skill-1", "skill-2"],
+                                "reason": "ambiguous",
+                                "content_source": {"kind": "request"},
+                            },
+                            call_id="call-select",
+                        ),
                         _tool_call("write_file", {"path": "/output/unsafe.txt", "content": "unsafe"}, call_id="call-after-terminal"),
                     ],
                 }
@@ -3046,7 +3093,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
         self.assertEqual(result["status"], "failed")
         self.assertEqual(result["error_code"], "capability_execution_unavailable")
         self.assertIn("terminal_result_failed:capability_execution_unavailable", result["warnings"])
-        self.assertIn("没有可由助手自动执行", result["output"])
+        self.assertIn("没有安全可用的启动方式", result["output"])
         self.assertEqual(len(rounds), 3)
         self.assertEqual(rounds[2], [])
         self.assertNotIn("completed", [event["event_type"] for event in events])
@@ -3061,7 +3108,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
             if step.get("tool") == "terminal_result_failure"
         ]
         self.assertEqual(len(failure_steps), 1)
-        self.assertIn("没有可由助手自动执行", failure_steps[0]["display_summary"])
+        self.assertIn("没有安全可用的启动方式", failure_steps[0]["display_summary"])
         mock_create_session.assert_not_called()
 
     @patch("app.services.deep_agent_tool_runtime_service._persist_artifacts", side_effect=lambda run_id, output_dir, artifacts: artifacts)
@@ -3160,24 +3207,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
                 return_value=SimpleNamespace(row=child_row),
             ), patch(
                 "app.services.tool_runtime.orchestration_tools._project_capabilities",
-                return_value={
-                    "ppt-skill": {
-                        "skill_id": "ppt-skill",
-                        "display": {"name": "PPT Skill", "description": "Create PPT"},
-                        "availability": {
-                            "can_launch": True,
-                            "can_delegate": True,
-                            "delegate_reason": None,
-                            "can_auto_select": True,
-                            "reason": None,
-                            "auto_select_reason": None,
-                        },
-                        "resolved_version_id": "ppt-version",
-                        "execution_route": "child_run",
-                        "launch_contract": {},
-                        "output_object_types": ["file"],
-                    }
-                },
+                return_value={"ppt-skill": _inline_ppt_capability_projection()},
             ), patch(
                 "app.services.general_task_service.run_skill_sync",
                 side_effect=RuntimeError("LLM returned empty response"),
@@ -3304,24 +3334,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
                 return_value=SimpleNamespace(row=child_row),
             ), patch(
                 "app.services.tool_runtime.orchestration_tools._project_capabilities",
-                return_value={
-                    "ppt-skill": {
-                        "skill_id": "ppt-skill",
-                        "display": {"name": "PPT Skill", "description": "Create PPT"},
-                        "availability": {
-                            "can_launch": True,
-                            "can_delegate": True,
-                            "delegate_reason": None,
-                            "can_auto_select": True,
-                            "reason": None,
-                            "auto_select_reason": None,
-                        },
-                        "resolved_version_id": "ppt-version",
-                        "execution_route": "child_run",
-                        "launch_contract": {},
-                        "output_object_types": ["file"],
-                    }
-                },
+                return_value={"ppt-skill": _inline_ppt_capability_projection()},
             ), patch(
                 "app.services.general_task_service.run_skill_sync",
                 return_value={
@@ -3507,24 +3520,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
                 return_value=SimpleNamespace(row=child_row),
             ), patch(
                 "app.services.tool_runtime.orchestration_tools._project_capabilities",
-                return_value={
-                    "ppt-skill": {
-                        "skill_id": "ppt-skill",
-                        "display": {"name": "PPT Skill", "description": "Create PPT"},
-                        "availability": {
-                            "can_launch": True,
-                            "can_delegate": True,
-                            "delegate_reason": None,
-                            "can_auto_select": True,
-                            "reason": None,
-                            "auto_select_reason": None,
-                        },
-                        "resolved_version_id": "ppt-version",
-                        "execution_route": "child_run",
-                        "launch_contract": {},
-                        "output_object_types": ["file"],
-                    }
-                },
+                return_value={"ppt-skill": _inline_ppt_capability_projection()},
             ), patch(
                 "app.services.general_task_service.run_skill_sync",
                 side_effect=run_child,
@@ -3541,7 +3537,16 @@ class TestToolRuntimeRunner(unittest.TestCase):
             ), patch(
                 "app.services.chat_inline_artifact_service.bridge_run_artifacts_to_session",
                 return_value=[{"artifact_id": "art-1", "title": "summer-intro.pptx"}],
-            ) as bridge_artifacts:
+            ) as bridge_artifacts, patch(
+                "app.services.chat_inline_artifact_service.verify_artifact_delivery",
+                return_value={
+                    "ok": True,
+                    "artifact_metas": [
+                        {"artifact_id": "art-1", "title": "summer-intro.pptx"}
+                    ],
+                    "qualifying_count": 1,
+                },
+            ):
                 result = run_tool_runtime_agent(
                     run_id="run-default-agent-child-success",
                     system_prompt="system",
@@ -3732,16 +3737,11 @@ class TestToolRuntimeRunner(unittest.TestCase):
         from app.services.tool_runtime.run_tool_context import RunToolContext
 
         def candidate(skill_id: str) -> dict:
-            return {
-                "skill_id": skill_id,
-                "display": {"name": f"Capability {skill_id}", "description": "Candidate"},
-                "availability": {"can_launch": True, "can_auto_select": True, "reason": None, "auto_select_reason": None, "can_delegate": True, "delegate_reason": None},
-                "resolved_version_id": f"version-{skill_id}",
-                "execution_route": "child_run",
-                "preferred_entry_shell": None,
-                "launch_contract": {},
-                "output_object_types": ["file"],
-            }
+            return _inline_artifact_capability_projection(
+                skill_id,
+                name=f"Capability {skill_id}",
+                can_auto_select=True,
+            )
 
         mock_library.return_value = {"items": [candidate("skill-1"), candidate("skill-2")], "total": 2, "page": 1, "page_size": 20}
         messages_by_round: list[list[dict]] = []
@@ -8951,6 +8951,47 @@ class TestAgentLoopContextPreservation(unittest.TestCase):
         )
         self.assertIs(network_disabled, False)
 
+    def test_active_npm_manifest_exposes_node_without_overriding_skill_ppt_library(self):
+        from app.services.general_agent_runtime_service import run_deep_agent
+
+        mock_settings_obj, mock_session = self._make_mocks()
+        captured_messages: list[list[dict[str, str]]] = []
+
+        def mock_llm_messages(messages, **_kwargs):
+            captured_messages.append(messages[:])
+            return "done"
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            input_dir = Path(tmpdir) / "input"
+            input_dir.mkdir()
+            mock_settings_obj.sandbox_staged_dir = str(Path(tmpdir) / "staged")
+            mock_settings_obj.storage_root = str(Path(tmpdir) / "storage")
+            with patch(f"{_AGENT_SVC}.cleanup_staged_dir"), \
+                 patch(f"{_AGENT_SVC}.stage_input_files", return_value=input_dir), \
+                 patch(f"{_AGENT_SVC}.get_settings", return_value=mock_settings_obj), \
+                 patch("app.services.sandbox_build_service.get_active_packages_for_prompt", return_value={
+                     "python": ["python-pptx==1.0.2"],
+                     "npm": ["pptxgenjs@4.0.1"],
+                 }), \
+                 patch("app.services.sandbox_backend_adapter.create_sandbox_session", return_value=mock_session), \
+                 _patch_llm_messages(side_effect=mock_llm_messages):
+                result = run_deep_agent(
+                    run_id="run-active-npm-prompt",
+                    system_prompt="Use PptxGenJS for this presentation.",
+                    user_input="Create two slides.",
+                    bound_files=[],
+                    agent_policy={"max_steps": 1, "allow_code_execution": True},
+                    version_meta={"required_capabilities": []},
+                )
+
+        self.assertEqual(result["output"], "done")
+        self.assertEqual(len(captured_messages), 1)
+        system_content = captured_messages[0][0]["content"]
+        self.assertIn("Node.js 20", system_content)
+        self.assertIn("pptxgenjs@4.0.1", system_content)
+        self.assertIn("生成 PPT 时遵循当前 Skill 明确指定的库和流程", system_content)
+        self.assertNotIn("生成 PPT 请优先使用 python-pptx", system_content)
+
     @patch(f"{_AGENT_SVC}.cleanup_staged_dir")
     @patch(f"{_AGENT_SVC}.stage_input_files")
     @patch(f"{_AGENT_SVC}.get_settings")
@@ -9155,6 +9196,60 @@ class TestExtractCodeBlock(unittest.TestCase):
         from app.services.general_agent_runtime_service import _extract_code_block
         result = _extract_code_block("```sh\nls\n```")
         self.assertEqual(result, ("ls", "bash"))
+
+    def test_fullwidth_dsml_python_block(self):
+        from app.services.general_agent_runtime_service import _extract_code_block
+
+        result = _extract_code_block(
+            "<Thoughts>ready</Thoughts>\n"
+            "<｜｜DSML｜｜python>\n"
+            "from pathlib import Path\n"
+            "Path('/output/result.txt').write_text('ok')"
+        )
+
+        self.assertEqual(
+            result,
+            (
+                "from pathlib import Path\n"
+                "Path('/output/result.txt').write_text('ok')",
+                "python",
+            ),
+        )
+
+    def test_fullwidth_dsml_rejects_unknown_language(self):
+        from app.services.general_agent_runtime_service import _extract_code_block
+
+        result = _extract_code_block("<｜｜DSML｜｜sql>\nDROP TABLE general_runs")
+
+        self.assertIsNone(result)
+
+    def test_fullwidth_dsml_ll_code_with_python_import(self):
+        from app.services.general_agent_runtime_service import _extract_code_block
+
+        result = _extract_code_block(
+            "<｜｜DSML｜｜ll_code>\n"
+            "import zipfile, pathlib\n"
+            "print(pathlib.Path('/input/source.pptx').exists())"
+        )
+
+        self.assertEqual(
+            result,
+            (
+                "import zipfile, pathlib\n"
+                "print(pathlib.Path('/input/source.pptx').exists())",
+                "python",
+            ),
+        )
+
+    def test_fullwidth_dsml_ll_code_rejects_ambiguous_text(self):
+        from app.services.general_agent_runtime_service import _extract_code_block
+
+        result = _extract_code_block(
+            "<｜｜DSML｜｜ll_code>\n"
+            "Please inspect the source file before editing."
+        )
+
+        self.assertIsNone(result)
 
     def test_unlabeled_block_returns_none(self):
         """Unlabeled code blocks are NOT extracted — prevents mis-executing formatted text."""

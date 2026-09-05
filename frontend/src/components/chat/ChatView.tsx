@@ -37,6 +37,7 @@ import {
   dispatchCapabilitySelection,
   guardCapabilitySelectionSubmit,
   shouldIgnoreCapabilitySelectionStop,
+  terminalRunIdNeedingHydration,
 } from "@/components/chat/capabilitySelection";
 import { AssistantTurnCard } from "@/components/chat/AssistantTurnCard";
 import { GroundedCitationMarkdown } from "@/components/chat/GroundedCitationMarkdown";
@@ -53,6 +54,7 @@ import {
   createChatSession,
   downloadChatArtifact,
   listLibraryFilesForChat,
+  retryChildArtifactDelivery,
   userHeaders,
 } from "@/lib/api";
 import type { LibraryFile } from "@/lib/api";
@@ -1007,6 +1009,15 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
       const requestedSkillId = requestedSkillIdForCurrentRequest(requestBody);
       if (requestedSkillId) {
         body.requested_skill_id = requestedSkillId;
+        const selectionBody = requestBody && typeof requestBody === "object"
+          ? requestBody as Record<string, unknown>
+          : {};
+        if (typeof selectionBody.requested_skill_version_id === "string") {
+          body.requested_skill_version_id = selectionBody.requested_skill_version_id;
+        }
+        if (typeof selectionBody.selection_source_turn_id === "string") {
+          body.selection_source_turn_id = selectionBody.selection_source_turn_id;
+        }
       }
       const requestedDocumentMode = documentAnswerModeForCurrentRequest(requestBody);
       if (requestedDocumentMode) {
@@ -1371,6 +1382,63 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
     () => currentCapabilitySelection(messages, runProgressByToolCall),
     [messages, runProgressByToolCall],
   );
+  const terminalHydratedRunIdsRef = useRef<Set<string>>(new Set());
+  const terminalRunIdToHydrate = terminalRunIdNeedingHydration(
+    runProgressByToolCall,
+    terminalHydratedRunIdsRef.current,
+  );
+
+  // A capability-selection event is derived from the terminal tool receipt and
+  // can become visible just after the stream reports the run as successful.
+  // The normal poll stops at that terminal transition, so perform one bounded
+  // authoritative re-hydration for each terminal run. Without this tail read,
+  // the selection card can require a manual page refresh before it appears.
+  useEffect(() => {
+    if (!terminalRunIdToHydrate) return;
+
+    let cancelled = false;
+    let retryTimer: number | null = null;
+    const hydrate = async (attempt: number) => {
+      try {
+        const full = await getChatSession(sessionId);
+        if (cancelled) return;
+        const progressMap = normalizeRunProgressByToolCall(full.runProgressByToolCall ?? {});
+        terminalHydratedRunIdsRef.current.add(terminalRunIdToHydrate);
+        setRunProgressByToolCall((current) => {
+          let merged = current;
+          for (const [toolCallId, progress] of Object.entries(progressMap)) {
+            merged = mergeRunProgressByToolCall(merged, toolCallId, {
+              runId: progress.runId,
+              status: progress.status,
+              events: progress.events,
+              activity: progress.activity,
+              last_heartbeat_at: progress.last_heartbeat_at,
+            });
+          }
+          return merged;
+        });
+        const status = statusRef.current;
+        if (status !== "submitted" && status !== "streaming" && !userStoppedRef.current) {
+          setMessages(toInitialMessages(full.messages) as unknown as Message[]);
+        }
+      } catch {
+        if (!cancelled && attempt < 2) {
+          retryTimer = window.setTimeout(() => {
+            void hydrate(attempt + 1);
+          }, 500);
+        }
+      }
+    };
+
+    const timer = window.setTimeout(() => {
+      void hydrate(0);
+    }, 350);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      if (retryTimer !== null) window.clearTimeout(retryTimer);
+    };
+  }, [sessionId, terminalRunIdToHydrate]);
 
   // Coarse boolean: should we poll? Avoids effect re-running on every
   // progress object change. pendingCancelKind keeps polling alive when a
@@ -2781,11 +2849,19 @@ function CapabilitySelectionActions({
               variant="secondary"
               size="sm"
               className="h-auto justify-start rounded-lg px-3 py-2 text-left text-xs"
-              disabled={chatStatus !== "ready" || submitting || !onSelectCapability}
+              disabled={
+                chatStatus !== "ready"
+                || submitting
+                || !onSelectCapability
+                || candidate.action === "dedicated"
+                || !candidate.selectionSourceTurnId
+              }
               title={candidate.description}
               onClick={() => onSelectCapability?.(candidate, `使用能力：${candidate.name}`)}
             >
-              {capabilitySelectionCandidateLabel(candidate, index)}
+              {candidate.action === "dedicated"
+                ? `${index + 1}. ${candidate.name} · 请从能力中心进入`
+                : capabilitySelectionCandidateLabel(candidate, index)}
             </Button>
             {candidate.action === "dedicated" && candidate.warning ? (
               <div className="pl-2 text-[11px] leading-5 text-muted-foreground">
@@ -2981,9 +3057,10 @@ export const MessageBubble = React.memo(function MessageBubble({
         onSelectCapability={onSelectCapability}
         chatStatus={chatStatus}
         capabilitySelectionSubmitting={capabilitySelectionSubmitting}
+        sessionId={sessionId}
       />
     );
-  }, [autoOpenedRef, capabilitySelectionSubmitting, chatStatus, hydratedRef, onOpenArtifact, onSelectCapability]);
+  }, [autoOpenedRef, capabilitySelectionSubmitting, chatStatus, hydratedRef, onOpenArtifact, onSelectCapability, sessionId]);
   const renderBlockNode = (block: (typeof messageBlocks)[number]) => (
     <MessageBlockRenderer
       key={block.id}
@@ -3376,6 +3453,7 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
   onSelectCapability,
   chatStatus = "ready",
   capabilitySelectionSubmitting = false,
+  sessionId,
 }: {
   inv: {
     toolCallId: string;
@@ -3394,6 +3472,7 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
   onSelectCapability?: CapabilitySelectionHandler;
   chatStatus?: string;
   capabilitySelectionSubmitting?: boolean;
+  sessionId: string;
 }) {
   const { user } = useAuth();
   const [open, setOpen] = useState(false);
@@ -3589,6 +3668,19 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
         toolCallId={inv.toolCallId}
         actionSlot={defaultAgentResultPromoted ? null : capabilitySelectionActionSlot || defaultAgentActionSlot}
         compactCompleted={shouldCompactDefaultAgentActivity && !capabilitySelection}
+        onRetryDelivery={(childRunId) => retryChildArtifactDelivery(sessionId, childRunId)
+          .then((result) => {
+            toast.success(result.already_delivered ? "文件已在当前会话中" : "文件交付已恢复");
+            // The historical ToolReceipt remains immutable. Reload the same
+            // Chat so its server-side message/artifact association and
+            // recovery event become the new authoritative UI projection.
+            window.location.reload();
+            return result;
+          })
+          .catch((error: unknown) => {
+            toast.error(error instanceof Error ? error.message : "文件交付重试失败");
+            throw error;
+          })}
       />
     );
   }

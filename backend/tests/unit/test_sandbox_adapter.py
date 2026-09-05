@@ -89,6 +89,8 @@ class TestDockerSandboxLifecycle(unittest.TestCase):
         self.assertIn("yxdp2.run_id=run-1", cmd)
         self.assertIn("yxdp2.sandbox_session_id=sandbox-1", cmd)
         self.assertTrue(any(str(arg).startswith("yxdp2.created_at=") for arg in cmd))
+        node_path_index = cmd.index("-e")
+        self.assertEqual(cmd[node_path_index + 1], "NODE_PATH=/usr/local/lib/node_modules")
 
     @patch("app.core.config.get_settings")
     @patch("subprocess.run")

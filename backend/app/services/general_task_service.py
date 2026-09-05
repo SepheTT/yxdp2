@@ -307,10 +307,11 @@ def _validate_launch_contract_runtime_files(
     conn: Any,
     version: dict,
     runtime_file_ids: Any,
+    host_artifact_input: dict[str, Any] | None = None,
 ) -> None:
     """Fail before queueing/LLM when a version declares runtime file inputs."""
     contract = loads_json((version or {}).get("launch_contract_json"), None)
-    if not isinstance(contract, dict) or not contract:
+    if (not isinstance(contract, dict) or not contract) and host_artifact_input is None:
         return
     from app.services.launch_input_validator import validate_launch_input_files
 
@@ -321,7 +322,18 @@ def _validate_launch_contract_runtime_files(
             for file_id in (runtime_file_ids or [])
             if str(file_id)
         ],
+        file_metas=(
+            [{
+                "artifact_id": str(host_artifact_input.get("artifact_id") or ""),
+                "original_name": str(host_artifact_input.get("original_name") or ""),
+                "file_size_bytes": host_artifact_input.get("file_size_bytes"),
+            }]
+            if isinstance(host_artifact_input, dict)
+            else None
+        ),
         launch_contract_snapshot={"launch_contract": contract},
+        require_explicit_contract_when_files=isinstance(host_artifact_input, dict),
+        enabled=True if isinstance(host_artifact_input, dict) else None,
     )
 
 
@@ -1313,6 +1325,7 @@ def run_skill_sync(
     is_admin: bool = False,
     safe_mode: bool = False,
     runtime_file_ids: list[str] | None = None,
+    host_artifact_input: dict[str, Any] | None = None,
     model_override: str | None = None,
     temperature_override: float | None = None,
     run_id_override: str | None = None,
@@ -1388,7 +1401,14 @@ def run_skill_sync(
     if runtime_mode == "deep_agent" and safe_mode:
         raise ValueError("DEEP_AGENT_DISABLED")
 
-    _validate_launch_contract_runtime_files(conn, version, runtime_file_ids or [])
+    if host_artifact_input is not None and runtime_mode != "deep_agent":
+        raise ValueError("host_artifact_input_runtime_unsupported")
+    _validate_launch_contract_runtime_files(
+        conn,
+        version,
+        runtime_file_ids or [],
+        host_artifact_input=host_artifact_input,
+    )
 
     # Create audit record (status=running)
     now = utc_now_iso()
@@ -1418,6 +1438,8 @@ def run_skill_sync(
                 user_id,
                 is_admin=is_admin,
             )
+        if isinstance(host_artifact_input, dict):
+            runtime_files.append(dict(host_artifact_input))
 
     # For non-deep_agent mode, resolve runtime_files for read_uploaded_file tool
     if runtime_mode != "deep_agent":
@@ -1515,6 +1537,18 @@ def run_skill_sync(
             _run_dept_id = _u_dept.get("department") or None
 
     existing = fetch_one(conn, "SELECT run_id FROM general_runs WHERE run_id = %s", (run_id,))
+    parent_agent_invocation_id = str(
+        (options_override or {}).get("parent_agent_invocation_id") or ""
+    ).strip()
+    parent_agent_run_id = str(
+        (options_override or {}).get("parent_agent_run_id") or ""
+    ).strip()
+    if parent_agent_invocation_id:
+        from app.services.general_run_lifecycle_service import (
+            lock_agent_tool_child_cancel_binding,
+        )
+
+        lock_agent_tool_child_cancel_binding(conn, parent_agent_invocation_id)
     if existing:
         execute(
             conn,
@@ -1658,6 +1692,25 @@ def run_skill_sync(
                 now,
             ),
         )
+    if parent_agent_invocation_id:
+        parent_cancel = fetch_one(
+            conn,
+            """SELECT job.cancel_requested_at
+                 FROM domain_tool_jobs job
+                 JOIN domain_tool_invocations invocation
+                   ON invocation.invocation_id=job.invocation_id
+                WHERE job.invocation_id=%s
+                  AND (%s='' OR invocation.run_id=%s)""",
+            (parent_agent_invocation_id, parent_agent_run_id, parent_agent_run_id),
+        )
+        if parent_cancel and parent_cancel.get("cancel_requested_at") is not None:
+            execute(
+                conn,
+                """UPDATE general_runs
+                      SET cancel_requested_at=COALESCE(cancel_requested_at,%s)
+                    WHERE run_id=%s AND status IN ('queued','running')""",
+                (utc_now_iso(), run_id),
+            )
     conn.commit()
 
     append_general_run_event(

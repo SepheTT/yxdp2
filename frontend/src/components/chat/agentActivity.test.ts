@@ -261,6 +261,38 @@ test("failed child call surfaces concise reason", () => {
   assert(view.subtitle.includes("缺少费用明细文件"), `expected reason in subtitle, got: ${view.subtitle}`);
 });
 
+test("delivery failure stays actionable until a persisted recovery event", () => {
+  const failed = buildAgentActivityView(progress([
+    event({
+      seq: 1,
+      event_type: "child_artifact_delivery_failed",
+      status: "error",
+      detail: "文件已生成，可直接重试交付，不会重新生成",
+      payload: { child_run_id: "child-delivery-1", delivery_retryable: true },
+    }),
+  ], "success"));
+  assert(failed.status === "failed", `unexpected status: ${failed.status}`);
+  assert(failed.deliveryRecovery?.status === "failed", "delivery retry must remain visible");
+  assert(failed.deliveryRecovery?.childRunId === "child-delivery-1", "wrong child run");
+
+  const recovered = buildAgentActivityView(progress([
+    event({
+      seq: 1,
+      event_type: "child_artifact_delivery_failed",
+      status: "error",
+      payload: { child_run_id: "child-delivery-1" },
+    }),
+    event({
+      seq: 2,
+      event_type: "artifact_delivery_recovered",
+      status: "done",
+      payload: { child_run_id: "child-delivery-1" },
+    }),
+  ], "success"));
+  assert(recovered.status === "success", `unexpected recovered status: ${recovered.status}`);
+  assert(recovered.deliveryRecovery?.status === "recovered", "recovery must survive refresh");
+});
+
 test("successful runs hide transient internal tool notices", () => {
   const view = buildAgentActivityView(progress([
     event({
@@ -458,6 +490,7 @@ test("host recovery selection keeps all delivered CTA candidates without project
       (key) => [
         "skillId", "skillVersionId", "name", "description", "action", "validatedTarget",
         "launchSummary", "warning", "handoffContext", "executionRoute", "preferredEntryShell",
+        "selectionSourceTurnId",
       ].includes(key),
     )) ?? false,
     "host provenance must stay outside the public candidate projection",
@@ -503,6 +536,7 @@ test("host pre-dispatch selection survives the run_skill result event that follo
       (key) => [
         "skillId", "skillVersionId", "name", "description", "action", "validatedTarget",
         "launchSummary", "warning", "handoffContext", "executionRoute", "preferredEntryShell",
+        "selectionSourceTurnId",
       ].includes(key),
     )) ?? false,
     "host provenance must stay outside the public candidate projection",

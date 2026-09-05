@@ -1732,7 +1732,8 @@ def _build_orchestration_tools_prompt(tool_schemas: list[dict] | None) -> str:
         "- list_skills/request_skill_selection/run_skill 只用于 Default Agent 的通用能力决策；"
         "除宿主提供的结构化目标外，执行型请求必须先完成 list_skills，并等待结果进入下一轮消息。\n"
         "- run_skill 只接受精确 skill_id；名称不是调用依据。多候选或需要确认时，"
-        "request_skill_selection 只能提交已交付候选的子集。\n"
+        "request_skill_selection 只能提交已交付候选的子集，并必须把本轮已确定的 content_source"
+        "（request、previous_answer 或 artifact）原样带入，供用户选择后继续执行。\n"
         "- list_skills 已交付非空候选时，不得改用 write_file、execute_command 等原生执行工具；"
         "必须通过 run_skill 或 request_skill_selection 完成能力决策。只有完整发现结果为空时才可原生执行。\n"
         "- 子 Skill 会作为独立 general_run 执行，并保留自己的权限、证据门禁、launch contract 和产物规则；"
@@ -4059,12 +4060,22 @@ def run_tool_runtime_agent(
 
             requested_target = dispatch_ctx.capability_decision_state.requested_target()
             if requested_target is not None:
+                requested_content_source = (
+                    run_tool_context.audit_source_context.get("selected_content_source")
+                    if isinstance(run_tool_context.audit_source_context, dict)
+                    else None
+                )
                 _dispatch_synthetic_decision_tool(
                     "run_skill",
                     {
                         "skill_id": requested_target["skill_id"],
                         "input_text": user_input,
                         "include_current_files": True,
+                        **(
+                            {"content_source": dict(requested_content_source)}
+                            if isinstance(requested_content_source, dict)
+                            else {}
+                        ),
                     },
                     source="requested_target",
                 )

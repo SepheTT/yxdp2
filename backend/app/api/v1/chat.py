@@ -542,6 +542,84 @@ def _attach_capability_selection_events(conn, progress_by_tool_call: dict[str, d
         ]
 
 
+def _attach_child_delivery_events(conn, progress_by_tool_call: dict[str, dict]) -> None:
+    """Restore delivery failure/recovery state without rewriting old receipts."""
+
+    for progress in progress_by_tool_call.values():
+        if not isinstance(progress, dict):
+            continue
+        parent_run_id = str(progress.get("runId") or "").strip()
+        if not parent_run_id:
+            continue
+        rows = fetch_all(
+            conn,
+            """SELECT receipt.result_json
+                 FROM domain_tool_invocations invocation
+                 JOIN domain_tool_receipts receipt
+                   ON receipt.invocation_id=invocation.invocation_id
+                WHERE invocation.run_id=%s AND invocation.tool_name='run_skill'
+                  AND receipt.status='succeeded'
+                ORDER BY invocation.created_at,invocation.invocation_id""",
+            (parent_run_id,),
+        )
+        failed: dict[str, Any] | None = None
+        for row in rows:
+            result = row.get("result_json")
+            if isinstance(result, str):
+                try:
+                    result = json.loads(result)
+                except json.JSONDecodeError:
+                    result = {}
+            if isinstance(result, dict) and str(
+                result.get("code") or result.get("error_code") or ""
+            ) == "child_artifact_delivery_failed":
+                failed = result
+        if failed is None:
+            continue
+        child_run_id = str(failed.get("child_run_id") or "").strip()
+        recovered = fetch_one(
+            conn,
+            """SELECT event_id FROM general_run_events
+                WHERE run_id=%s AND event_type='artifact_delivery_recovered'
+                LIMIT 1""",
+            (child_run_id,),
+        )
+        events = progress.get("events") if isinstance(progress.get("events"), list) else []
+        projected_event_type = (
+            "artifact_delivery_recovered"
+            if recovered
+            else "child_artifact_delivery_failed"
+        )
+        if any(
+            isinstance(event, dict)
+            and event.get("event_type") == projected_event_type
+            for event in events
+        ):
+            continue
+        seq = max(
+            (int(event.get("seq") or 0) for event in events if isinstance(event, dict)),
+            default=0,
+        ) + 1
+        progress["events"] = [
+            *events,
+            {
+                "seq": seq,
+                "event_type": projected_event_type,
+                "status": "done" if recovered else "error",
+                "label": "文件交付已恢复" if recovered else "文件交付失败",
+                "detail": (
+                    "文件已恢复到当前会话"
+                    if recovered
+                    else "文件已生成，可直接重试交付，不会重新生成"
+                ),
+                "payload": {
+                    "child_run_id": child_run_id,
+                    "delivery_retryable": not bool(recovered),
+                },
+            },
+        ]
+
+
 def _recover_pinned_skill_pending_tool_results(conn, session: dict) -> int:
     """Repair dangling pinned-skill tool calls on session fetch.
 
@@ -1317,6 +1395,164 @@ def api_list_session_artifacts(
         return sas.list_session_artifacts_payload(conn, session_id)
 
 
+@router.post("/sessions/{session_id}/child-runs/{child_run_id}/retry-delivery")
+def api_retry_child_artifact_delivery(
+    session_id: str,
+    child_run_id: str,
+    current_user: CurrentUser = Depends(get_current_user),
+):
+    """Re-index an already successful child run; never execute the Skill again."""
+
+    from app.services.chat_inline_artifact_service import (
+        bridge_run_artifacts_to_session,
+        build_skill_tool_result,
+        verify_artifact_delivery,
+    )
+    from app.services.general_run_event_service import append_general_run_event
+    from app.services.launch_contract_service import resolve_version_completion_contract
+
+    is_admin = (current_user.role or "").lower() == "admin"
+    with get_conn() as conn:
+        session = _require_session_access(
+            conn,
+            session_id,
+            user_id=current_user.user_id,
+            is_admin=is_admin,
+        )
+        session_user_id = str(session.get("user_id") or "")
+        run = fetch_one(
+            conn,
+            """SELECT run.*,skill.skill_name,version.launch_contract_json,
+                      version.output_schema_json,version.runner_scope,
+                      version.runtime_adapter,version.execution_protocol,
+                      version.output_object_types_json,
+                      version.evidence_convergence_json,version.is_published
+                 FROM general_runs run
+                 JOIN skills skill ON skill.skill_id=run.skill_id
+                 JOIN skill_versions version ON version.skill_version_id=run.skill_version_id
+                WHERE run.run_id=%s
+                FOR UPDATE OF run""",
+            (child_run_id,),
+        )
+        if not run or str(run.get("status") or "") != "success":
+            raise HTTPException(409, "child_run_not_successful")
+        if str(run.get("user_id") or "") != session_user_id:
+            raise HTTPException(403, "child_run_access_denied")
+        options = run.get("options_json")
+        if isinstance(options, str):
+            try:
+                options = json.loads(options)
+            except json.JSONDecodeError:
+                options = {}
+        if not isinstance(options, dict):
+            options = {}
+        if (
+            options.get("_source") != "default_agent_child_skill"
+            or str(options.get("chat_session_id") or "") != session_id
+            or not str(options.get("parent_agent_run_id") or "")
+            or not str(options.get("parent_agent_invocation_id") or "")
+        ):
+            raise HTTPException(409, "child_run_delivery_scope_mismatch")
+
+        version = dict(run)
+        completion = resolve_version_completion_contract(version, skill=run)
+        if not completion.is_valid_v3 or completion.kind != "artifact":
+            raise HTTPException(409, "child_run_delivery_contract_invalid")
+        artifacts = run.get("output_artifacts_json")
+        warnings = run.get("warnings_json")
+        for name, value in (("artifacts", artifacts), ("warnings", warnings)):
+            if isinstance(value, str):
+                try:
+                    parsed = json.loads(value)
+                except json.JSONDecodeError:
+                    parsed = []
+                if name == "artifacts":
+                    artifacts = parsed
+                else:
+                    warnings = parsed
+        payload = build_skill_tool_result(
+            str(run.get("skill_name") or run.get("skill_id") or "能力"),
+            {
+                "run_id": child_run_id,
+                "output": str(run.get("output") or ""),
+                "artifacts": artifacts if isinstance(artifacts, list) else [],
+                "warnings": warnings if isinstance(warnings, list) else [],
+                "runtime_mode": str(run.get("runtime_mode") or "default"),
+            },
+        )
+        parent_message = fetch_one(
+            conn,
+            """SELECT message.message_id
+                 FROM chat_agent_turns turn
+                 JOIN chat_messages message
+                   ON message.session_id=turn.chat_session_id
+                  AND message.runtime_ref_id=('turn:' || turn.turn_id || ':parent')
+                WHERE turn.runtime_run_id=%s AND turn.chat_session_id=%s
+                  AND EXISTS(
+                        SELECT 1 FROM domain_tool_invocations invocation
+                         WHERE invocation.run_id=turn.runtime_run_id
+                           AND invocation.invocation_id::text=%s
+                           AND invocation.tool_name='run_skill'
+                  )
+                LIMIT 1""",
+            (
+                str(options["parent_agent_run_id"]),
+                session_id,
+                str(options["parent_agent_invocation_id"]),
+            ),
+        )
+        bridge_run_artifacts_to_session(
+            conn,
+            session_id=session_id,
+            user_id=session_user_id,
+            run_id=child_run_id,
+            skill_name=str(run.get("skill_name") or run.get("skill_id") or "能力"),
+            tool_result_payload=payload,
+            tool_call_message_id=str((parent_message or {}).get("message_id") or "") or None,
+        )
+        delivery = verify_artifact_delivery(
+            conn,
+            session_id=session_id,
+            user_id=session_user_id,
+            role=str(current_user.role or "member"),
+            run_id=child_run_id,
+            completion=completion,
+            tool_call_message_id=str((parent_message or {}).get("message_id") or "") or None,
+        )
+        if delivery.get("ok") is not True:
+            raise HTTPException(409, "child_artifact_delivery_failed")
+        existing_event = fetch_one(
+            conn,
+            """SELECT event_id FROM general_run_events
+                WHERE run_id=%s AND event_type='artifact_delivery_recovered'
+                LIMIT 1""",
+            (child_run_id,),
+        )
+        if existing_event is None:
+            append_general_run_event(
+                conn,
+                child_run_id,
+                event_type="artifact_delivery_recovered",
+                status="done",
+                label="文件交付已恢复",
+                payload={
+                    "chat_session_id": session_id,
+                    "parent_agent_run_id": str(options["parent_agent_run_id"]),
+                    "artifact_ids": [
+                        item["artifact_id"] for item in delivery["artifact_metas"]
+                    ],
+                },
+            )
+        conn.commit()
+        return {
+            "ok": True,
+            "child_run_id": child_run_id,
+            "artifact_metas": delivery["artifact_metas"],
+            "already_delivered": existing_event is not None,
+            "recovered": existing_event is None,
+        }
+
+
 def _session_has_attachment_file(conn, session_id: str, file_id: str) -> bool:
     """Return True if file_id appears in any chat_messages.attachment_ids_json of this session.
 
@@ -1638,6 +1874,7 @@ def api_get_session(session_id: str, current_user: CurrentUser = Depends(get_cur
                 logger.exception("pi chat progress rebuild failed session=%s", session_id)
                 run_progress = {}
             _attach_capability_selection_events(conn, run_progress)
+            _attach_child_delivery_events(conn, run_progress)
         else:
             run_progress = _build_session_run_progress_by_tool_call(conn, session)
     session_payload = dict(session)
@@ -3725,6 +3962,10 @@ async def api_send_message(
                 req.requested_skill_version_id or ""
             ).strip(),
         }
+        if req.selection_source_turn_id:
+            request_identity["selection_source_turn_id"] = str(
+                req.selection_source_turn_id
+            ).strip()
         try:
             with get_conn() as conn:
                 replay = replay_accepted_turn(
@@ -3754,7 +3995,7 @@ async def api_send_message(
     runtime_upload_ids = list(upload_ids)
     runtime_ref_ids = list(ref_ids)
     inherited_runtime_files = False
-    if not runtime_upload_ids and not runtime_ref_ids:
+    if not runtime_upload_ids and not runtime_ref_ids and not req.selection_source_turn_id:
         with get_conn() as conn:
             runtime_upload_ids, runtime_ref_ids = _recent_session_runtime_file_ids(conn, session_id)
             if runtime_upload_ids or runtime_ref_ids:
@@ -3909,6 +4150,16 @@ async def api_send_message(
                         "kb_scope": kb_scope,
                         **({"structured_skill_target": structured_target} if structured_target else {}),
                     }
+                    from app.services.chat_content_work_context_service import (
+                        build_content_work_context,
+                    )
+
+                    dispatch_context["content_work_context"] = build_content_work_context(
+                        conn,
+                        session_id=session_id,
+                        original_request=req.content,
+                    )
+                    dispatch_context["execution_request"] = req.content
                     turn = accept_turn(
                         conn,
                         chat_session_id=session_id,
@@ -3918,6 +4169,11 @@ async def api_send_message(
                         dispatch_context=dispatch_context,
                         request_identity=request_identity,
                         message_meta=meta_kwargs,
+                        selection_source_turn_id=str(req.selection_source_turn_id or "").strip() or None,
+                        selection_skill_id=str(req.requested_skill_id or "").strip() or None,
+                        selection_skill_version_id=str(
+                            req.requested_skill_version_id or ""
+                        ).strip() or None,
                     )
                     conn.commit()
         except AgentChatAdapterError as exc:
@@ -3935,7 +4191,7 @@ async def api_send_message(
         return StreamingResponse(
             _handle_pi_default_agent_turn(
                 turn_id=str(turn["turn_id"]),
-                client_message_id=req.client_message_id,
+                client_message_id=str(turn.get("client_message_id") or req.client_message_id),
                 request=request,
                 is_admin=(current_user.role or "").lower() == "admin",
             ),

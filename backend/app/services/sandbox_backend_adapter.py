@@ -226,7 +226,12 @@ class DockerSandboxSession(SandboxSession):
             "--name", self.container_name,
             "-v", f"{self.input_dir}:/input:ro",
             "-w", "/work",
-            "-e", "NODE_PATH=/usr/lib/node_modules",
+            # The runtime image installs pinned npm packages globally under the
+            # official Node image prefix.  Keep this aligned with
+            # backend/Dockerfile.sandbox so `require("pptxgenjs")` works on the
+            # first execution attempt instead of forcing the model to discover
+            # npm's global root dynamically.
+            "-e", "NODE_PATH=/usr/local/lib/node_modules",
             "--memory", self.memory_limit,
             f"--cpus={self.cpu_limit}",
         ]

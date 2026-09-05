@@ -34,6 +34,7 @@ def validate_launch_input_files(
     skill_ids: Optional[list[str]] = None,
     skill_metas: Optional[list[dict[str, Any]]] = None,
     file_ids: Optional[list[str]] = None,
+    file_metas: Optional[list[dict[str, Any]]] = None,
     case_id: Optional[str] = None,
     launch_contract_snapshot: Optional[dict[str, Any]] = None,
     require_explicit_contract_when_files: bool = False,
@@ -46,8 +47,9 @@ def validate_launch_input_files(
     requirements.
     """
     explicit_file_ids = _dedupe_strings(file_ids or [])
+    explicit_file_metas = [dict(item) for item in (file_metas or []) if isinstance(item, dict)]
     contract = _extract_launch_contract(launch_contract_snapshot)
-    if require_explicit_contract_when_files and explicit_file_ids:
+    if require_explicit_contract_when_files and (explicit_file_ids or explicit_file_metas):
         if not _launch_contract_has_file_requirements(contract):
             raise LaunchInputValidationError(
                 400,
@@ -65,7 +67,10 @@ def validate_launch_input_files(
     metas = skill_metas if skill_metas is not None else _load_skill_metas(conn, skill_ids or [])
 
     if _has_table_batch_runtime(metas) or _launch_contract_requires_table_batch(launch_contract_snapshot):
-        files = _load_effective_files(conn, file_ids=file_ids or [], case_id=case_id)
+        files = [
+            *_load_effective_files(conn, file_ids=file_ids or [], case_id=case_id),
+            *explicit_file_metas,
+        ]
         _validate_table_batch_files(files)
         return LaunchInputValidationResult(
             checked=True,
@@ -76,7 +81,10 @@ def validate_launch_input_files(
     if not _launch_contract_has_file_requirements(contract):
         return LaunchInputValidationResult(checked=False)
 
-    files = _load_effective_files(conn, file_ids=file_ids or [], case_id=case_id)
+    files = [
+        *_load_effective_files(conn, file_ids=file_ids or [], case_id=case_id),
+        *explicit_file_metas,
+    ]
     _validate_launch_contract_files(contract or {}, files)
     return LaunchInputValidationResult(
         checked=True,

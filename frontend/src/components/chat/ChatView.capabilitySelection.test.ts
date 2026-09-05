@@ -13,6 +13,7 @@ import {
   guardCapabilitySelectionSubmit,
   parseCapabilitySelectionOrdinal,
   shouldIgnoreCapabilitySelectionStop,
+  terminalRunIdNeedingHydration,
 } from "./capabilitySelection";
 import {
   KB_FAST_BETA_SCOPE_NOTICE,
@@ -43,6 +44,7 @@ const childCandidate: AgentActivitySelectionCandidate = {
   validatedTarget: { kind: "current_task", transport: "messages" },
   launchSummary: "在当前任务中使用",
   executionRoute: "child_run",
+  selectionSourceTurnId: "chat-turn-child",
 };
 const secondCandidate: AgentActivitySelectionCandidate = {
   skillId: "skill-second",
@@ -52,6 +54,7 @@ const secondCandidate: AgentActivitySelectionCandidate = {
   validatedTarget: { kind: "current_task", transport: "messages" },
   launchSummary: "在当前任务中使用",
   executionRoute: "child_run",
+  selectionSourceTurnId: "chat-turn-second",
 };
 const entryShellCandidate: AgentActivitySelectionCandidate = {
   skillId: "skill-shell",
@@ -115,6 +118,7 @@ const twentyCandidateSelection: AgentActivitySelection = {
     validatedTarget: { kind: "current_task", transport: "messages" },
     launchSummary: "在当前任务中使用",
     executionRoute: "child_run" as const,
+    selectionSourceTurnId: `chat-turn-${index + 1}`,
   })),
   seq: 11,
 };
@@ -155,6 +159,7 @@ function selectionProgress(
             } : undefined,
             execution_route: candidate.executionRoute,
             preferred_entry_shell: candidate.preferredEntryShell,
+            selection_source_turn_id: candidate.selectionSourceTurnId,
           }],
         },
       },
@@ -185,6 +190,7 @@ function hostPreDispatchProgress(count: number, seq = 1): RunProgressState {
               validated_target: { kind: "current_task", transport: "messages" },
               launch_summary: "在当前任务中使用",
               execution_route: "child_run",
+              selection_source_turn_id: "chat-turn-host",
             })),
           },
         },
@@ -254,6 +260,31 @@ async function main() {
     archive_existing_active: true,
   })).session_id, "fresh-session", "the API's direct FastAPI response must be accepted");
   globalThis.fetch = originalFetch;
+
+  assert.equal(
+    terminalRunIdNeedingHydration({
+      running: { runId: "run-running", status: "running", events: [] },
+      terminal: { runId: "run-terminal", status: "success", events: [] },
+    }, new Set()),
+    "run-terminal",
+    "a terminal stream transition must trigger one authoritative tail hydration",
+  );
+  assert.equal(
+    terminalRunIdNeedingHydration({
+      running: { runId: "run-running", status: "running", events: [] },
+      terminal: { runId: "run-terminal", status: "success", events: [] },
+    }, new Set(["run-terminal"])),
+    null,
+    "a terminal run must not be hydrated repeatedly",
+  );
+  assert.equal(
+    terminalRunIdNeedingHydration({
+      terminal: { runId: "run-terminal", status: "success", events: [] },
+      running: { runId: "run-running", status: "running", events: [] },
+    }, new Set()),
+    null,
+    "an older terminal run must not trigger polling while the latest run is active",
+  );
 
   assert.equal(
     isKbFastAnswerEnabled(),
@@ -599,7 +630,11 @@ async function main() {
   assert.equal(hostAppends.length, 1, "the host CTA click must produce exactly one request");
   assert.deepEqual(
     hostAppends[0].options,
-    { body: { requested_skill_id: "skill-3", requested_skill_version_id: "version-skill-3" } },
+    { body: {
+      requested_skill_id: "skill-3",
+      requested_skill_version_id: "version-skill-3",
+      selection_source_turn_id: "chat-turn-host",
+    } },
     "only the clicked capability may be bound to the follow-up request",
   );
 
@@ -620,7 +655,7 @@ async function main() {
       childInputClears += 1;
       simulatedInput = "";
     },
-    append: (message: { role: "user"; content: string }, options: { body: { requested_skill_id: string; requested_skill_version_id: string } }) => {
+    append: (message: { role: "user"; content: string }, options: { body: { requested_skill_id: string; requested_skill_version_id: string; selection_source_turn_id: string } }) => {
       childAppends.push({ message, options });
       return childRequest;
     },
@@ -649,6 +684,7 @@ async function main() {
       body: {
         requested_skill_id: "skill-child",
         requested_skill_version_id: "version-skill-child",
+        selection_source_turn_id: "chat-turn-child",
       },
     },
   });
@@ -742,12 +778,8 @@ async function main() {
 
   const dedicatedLock = { current: false };
   const dedicatedRequests: unknown[] = [];
-  const persistedTurns: unknown[] = [];
   const dedicatedNavigations: string[] = [];
-  let resolveDedicated!: (value: any) => void;
-  const delayedDedicated = new Promise<any>((resolve) => {
-    resolveDedicated = resolve;
-  });
+  let dedicatedErrors = 0;
   const dedicatedOptions = {
     status: "ready",
     lock: dedicatedLock,
@@ -757,161 +789,28 @@ async function main() {
     confirmDedicated: () => true,
     createDedicatedTask: (request: unknown) => {
       dedicatedRequests.push(request);
-      return delayedDedicated;
+      return Promise.reject(new Error("must not create from ordinary Chat"));
     },
-    persistFirstTurn: (sessionId: string, pending: unknown) => {
-      persistedTurns.push({ sessionId, pending });
-    },
+    persistFirstTurn: () => undefined,
     navigate: (href: string) => dedicatedNavigations.push(href),
+    onError: () => { dedicatedErrors += 1; },
   };
   assert.equal(
     dispatchCapabilitySelection(pinnedCandidate, "1", dedicatedOptions as any),
-    true,
-    "a confirmed dedicated selection starts one fresh-task request",
-  );
-  assert.equal(
-    dispatchCapabilitySelection(pinnedCandidate, "1", dedicatedOptions as any),
     false,
-    "a delayed response keeps the synchronous double-click lock",
+    "ordinary Chat must refuse a dedicated candidate instead of creating a new task",
   );
-  assert.equal(dedicatedRequests.length, 1);
-  assert.deepEqual(dedicatedRequests[0], {
-    skill_id: "skill-pinned",
-    skill_version_id: "version-skill-pinned",
-    client_request_id: "capability-parent-run:skill-pinned",
-    original_request: "帮我完成演示文稿",
-    file_ids: ["file-1"],
-    referenced_file_ids: ["file-2"],
-    selected_document_ids: ["doc-1"],
-    selected_collection_ids: ["collection-1"],
-    parent_run_id: "parent-run",
-    parent_session_id: "parent-session",
-    validated_target: pinnedCandidate.validatedTarget,
-    archive_existing_active: true,
-  });
-  resolveDedicated({
-    session_id: "new-session",
-    navigation_href: "/chat/new-session",
-    first_turn: {
-      contractVersion: 2,
-      submissionId: "capability-action:request",
-      content: "帮我完成演示文稿",
-      answerMode: "deep_agent",
-      selectedDocumentIds: ["doc-1"],
-      selectedCollectionIds: ["collection-1"],
-      requestedSkillId: "skill-pinned",
-      requestedSkillVersionId: "version-skill-pinned",
-      files: [],
-      referencedFiles: [],
-    },
-  });
-  await delayedDedicated;
-  await flushPromises();
-  assert.equal(persistedTurns.length, 1, "the first turn must be persisted exactly once");
-  assert.deepEqual(dedicatedNavigations, ["/chat/new-session"]);
-  assert.equal(dedicatedLock.current, true, "successful navigation keeps the lock until unmount");
-
-  let declinedCreates = 0;
-  const declinedLock = { current: false };
-  assert.equal(dispatchCapabilitySelection(pinnedCandidate, "1", {
-    ...dedicatedOptions,
-    lock: declinedLock,
-    confirmDedicated: () => false,
-    createDedicatedTask: () => {
-      declinedCreates += 1;
-      return Promise.reject(new Error("must not run"));
-    },
-  } as any), false);
-  assert.equal(declinedCreates, 0, "dedicated must never be created before confirmation");
-  assert.equal(declinedLock.current, false);
-
-  const failedDedicatedLock = { current: false };
-  let dedicatedErrors = 0;
-  assert.equal(dispatchCapabilitySelection(pinnedCandidate, "1", {
-    ...dedicatedOptions,
-    lock: failedDedicatedLock,
-    createDedicatedTask: () => Promise.reject(new Error("409 stale version")),
-    onError: () => { dedicatedErrors += 1; },
-  } as any), true);
-  await flushPromises();
-  assert.equal(dedicatedErrors, 1, "API conflict must surface once");
-  assert.equal(failedDedicatedLock.current, false, "API failure must allow a deliberate retry");
-
-  const navigationFailureLock = { current: false };
-  let navigationFailurePersisted = 0;
-  let navigationFailureErrors = 0;
-  assert.equal(dispatchCapabilitySelection(pinnedCandidate, "1", {
-    ...dedicatedOptions,
-    lock: navigationFailureLock,
-    createDedicatedTask: () => Promise.resolve({
-      session_id: "already-created-session",
-      navigation_href: "/chat/already-created-session",
-      first_turn: {
-        contractVersion: 2,
-        submissionId: "capability-action:request",
-        content: "帮我完成演示文稿",
-        answerMode: "deep_agent",
-        selectedDocumentIds: [],
-        selectedCollectionIds: [],
-        requestedSkillId: "skill-pinned",
-        requestedSkillVersionId: "version-skill-pinned",
-        files: [],
-        referencedFiles: [],
-      },
-    } as any),
-    persistFirstTurn: () => { navigationFailurePersisted += 1; },
-    navigate: () => { throw new Error("navigation failed"); },
-    onError: () => { navigationFailureErrors += 1; },
-  } as any), true);
-  await flushPromises();
-  assert.equal(navigationFailurePersisted, 1, "created first turn survives navigation failure");
-  assert.equal(navigationFailureErrors, 1);
-  assert.equal(navigationFailureLock.current, false, "navigation failure permits idempotent retry");
+  assert.equal(dedicatedRequests.length, 0);
+  assert.deepEqual(dedicatedNavigations, []);
+  assert.equal(dedicatedErrors, 1);
+  assert.equal(dedicatedLock.current, false);
 
   const shellLock = { current: false };
-  const shellNavigations: string[] = [];
-  let shellAppendCount = 0;
-  const shellOptions = {
-    status: "ready",
+  assert.equal(dispatchCapabilitySelection(entryShellCandidate, "1", {
+    ...dedicatedOptions,
     lock: shellLock,
-    setSubmitting: (_value: boolean) => undefined,
-    clearInput: () => undefined,
-    append: () => {
-      shellAppendCount += 1;
-      return Promise.resolve();
-    },
-    confirmDedicated: () => true,
-    createDedicatedTask: () => Promise.reject(new Error("not used")),
-    persistFirstTurn: () => undefined,
-    navigate: (href: string) => {
-      shellNavigations.push(href);
-    },
-  };
-  assert.equal(dispatchCapabilitySelection(entryShellCandidate, "1", shellOptions), true);
-  assert.equal(dispatchCapabilitySelection(entryShellCandidate, "1", shellOptions), false);
-  assert.equal(shellAppendCount, 0, "entry shell selection must create zero chat requests");
-  assert.deepEqual(shellNavigations, [
-    "/skills/skill-shell/run?skill_version_id=version-skill-shell",
-  ]);
-  assert.equal(shellLock.current, true, "navigation keeps the lock until component unmount");
-
-  const throwingShellLock = { current: false };
-  let navigationErrors = 0;
-  assert.equal(
-    dispatchCapabilitySelection(entryShellCandidate, "1", {
-      ...shellOptions,
-      lock: throwingShellLock,
-      navigate: () => {
-        throw new Error("navigation failed");
-      },
-      onError: () => {
-        navigationErrors += 1;
-      },
-    }),
-    false,
-  );
-  assert.equal(throwingShellLock.current, false, "synchronous navigation failure must release the lock");
-  assert.equal(navigationErrors, 1);
+  } as any), false);
+  assert.equal(shellLock.current, false);
 
   console.log("ChatView capability selection request tests passed");
 }

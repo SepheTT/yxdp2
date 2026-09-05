@@ -49,6 +49,12 @@ export type AgentActivitySelectionCandidate = {
   };
   executionRoute: "child_run" | "entry_shell";
   preferredEntryShell?: "chat" | "case_workspace";
+  selectionSourceTurnId?: string;
+};
+
+export type AgentActivityDeliveryRecovery = {
+  childRunId: string;
+  status: "failed" | "recovered";
 };
 
 export type AgentActivitySelection = {
@@ -91,6 +97,7 @@ export type AgentActivityView = {
   taskCounts?: Record<string, number>;
   discovery?: AgentActivityDiscovery;
   selection?: AgentActivitySelection;
+  deliveryRecovery?: AgentActivityDeliveryRecovery;
   skillCalls: AgentActivitySkillCall[];
   notices: AgentActivityNotice[];
   steps: AgentActivityStep[];
@@ -314,6 +321,7 @@ function buildSelection(events: RunProgressEvent[]): AgentActivitySelection | un
       const action = cleanString(candidate.action);
       const validatedTarget = asRecord(candidate.validated_target);
       const launchSummary = userCopy(candidate.launch_summary);
+      const selectionSourceTurnId = cleanString(candidate.selection_source_turn_id);
       if (
         !skillId
         || !skillVersionId
@@ -354,6 +362,7 @@ function buildSelection(events: RunProgressEvent[]): AgentActivitySelection | un
         handoffContext,
         executionRoute: route,
         preferredEntryShell: shell === "chat" || shell === "case_workspace" ? shell : undefined,
+        selectionSourceTurnId: selectionSourceTurnId || undefined,
       } satisfies AgentActivitySelectionCandidate];
     });
     if (candidates.length === 0) continue;
@@ -446,6 +455,23 @@ function buildNotices(
   return notices.slice(-3);
 }
 
+function buildDeliveryRecovery(events: RunProgressEvent[]): AgentActivityDeliveryRecovery | undefined {
+  let latest: AgentActivityDeliveryRecovery | undefined;
+  for (const event of events) {
+    if (
+      event.event_type !== "child_artifact_delivery_failed"
+      && event.event_type !== "artifact_delivery_recovered"
+    ) continue;
+    const childRunId = cleanString(payloadOf(event).child_run_id);
+    if (!childRunId) continue;
+    latest = {
+      childRunId,
+      status: event.event_type === "artifact_delivery_recovered" ? "recovered" : "failed",
+    };
+  }
+  return latest;
+}
+
 function buildSteps(events: RunProgressEvent[]): AgentActivityStep[] {
   return events
     .map((event) => ({
@@ -498,11 +524,12 @@ export function buildAgentActivityView(
   const { tasks, counts } = buildTasks(events);
   const discovery = buildDiscovery(events);
   const selection = buildSelection(events);
+  const deliveryRecovery = buildDeliveryRecovery(events);
   const skillCalls = buildSkillCalls(events);
   const steps = buildSteps(events);
   const latestStep = steps[steps.length - 1];
 
-  const status = normalizeStatus(
+  const status = deliveryRecovery?.status === "failed" ? "failed" : normalizeStatus(
     runProgress?.status
       || (options.isComplete ? "success" : undefined)
       || events[events.length - 1]?.status,
@@ -543,6 +570,7 @@ export function buildAgentActivityView(
     taskCounts: counts,
     discovery,
     selection,
+    deliveryRecovery,
     skillCalls,
     notices,
     steps,

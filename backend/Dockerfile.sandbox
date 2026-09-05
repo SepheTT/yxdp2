@@ -45,6 +45,10 @@ RUN if [ -s /tmp/sandbox-npm-packages.txt ]; then \
     fi \
     && rm /tmp/sandbox-npm-packages.txt
 
+# Commands run from /work must be able to require packages installed with
+# npm -g above. Node does not search the global prefix unless NODE_PATH is set.
+ENV NODE_PATH=/usr/local/lib/node_modules
+
 # Python packages — from build-time generated file (use tuna mirror)
 COPY sandbox-requirements.txt /tmp/sandbox-requirements.txt
 RUN pip install --no-cache-dir \

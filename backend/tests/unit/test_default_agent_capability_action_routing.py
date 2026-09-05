@@ -358,7 +358,11 @@ class MixedCapabilityDeliveryTests(unittest.TestCase):
         ):
             payload = build_orchestration_tool_catalog()["request_skill_selection"].build_executor(
                 _run_ctx(), ctx
-            )({"reason": "ambiguous", "skill_ids": ["inline", "dedicated"]}).payload
+            )({
+                "reason": "ambiguous",
+                "skill_ids": ["inline", "dedicated"],
+                "content_source": {"kind": "previous_answer"},
+            }).payload
 
         self.assertEqual(payload["selection"]["reason"], "ambiguous")
         self.assertEqual(payload["output"], "请选择一个能力继续。")
@@ -366,6 +370,7 @@ class MixedCapabilityDeliveryTests(unittest.TestCase):
         self.assertEqual([row["action"] for row in candidates], ["inline", "dedicated"])
         self.assertEqual(candidates[0]["skill_version_id"], "version-inline")
         self.assertEqual(candidates[1]["skill_version_id"], "version-dedicated")
+        self.assertEqual(candidates[0]["content_source"], {"kind": "previous_answer"})
         self.assertEqual(candidates[1]["handoff_context"]["file_ids"], ["file-1"])
 
     def test_host_pre_dispatch_mixed_does_not_auto_run_inline(self) -> None:

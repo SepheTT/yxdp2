@@ -36,6 +36,32 @@ def _run_ctx(*, files: bool = False, target: dict | None = None) -> RunToolConte
     )
 
 
+def _run_ctx_with_content_sources(*, selected: dict | None = None) -> RunToolContext:
+    audit = {
+        "_source": "default_agent_chat",
+        "content_work_context": {
+            "schema_version": 1,
+            "previous_answer": {
+                "message_id": "message-1",
+                "source_text": "frozen answer",
+                "source_text_sha256": "hash",
+            },
+            "artifact_candidates": [],
+            "artifact_candidates_complete": True,
+            "unique_artifact_leaf_id": None,
+        },
+    }
+    if selected is not None:
+        audit["selected_content_source"] = selected
+    return RunToolContext.from_run(
+        run_id="parent-1",
+        user_id="member-1",
+        is_admin=False,
+        role="member",
+        audit_source_context=audit,
+    )
+
+
 def _dispatch_ctx() -> SandboxDispatchContext:
     host_conn = MagicMock()
     host_conn.execute.return_value.fetchone.return_value = None
@@ -567,6 +593,57 @@ class CapabilityDecisionOrchestrationTests(unittest.TestCase):
         self.assertEqual(schema["parameters"]["required"], ["keyword"])
         self.assertIn("focused semantic keyword", schema["description"])
 
+    def test_selection_schema_requires_a_server_bound_content_source(self) -> None:
+        schema = build_orchestration_tool_catalog()["request_skill_selection"].schema[
+            "function"
+        ]
+        self.assertEqual(
+            schema["parameters"]["required"],
+            ["skill_ids", "reason", "content_source"],
+        )
+
+    @patch("app.services.tool_runtime.orchestration_tools._project_capabilities")
+    def test_selection_rejects_missing_source_but_allows_unique_leaf_artifact_resolution(self, mock_project) -> None:
+        mock_project.return_value = {
+            "skill-1": _projection("skill-1"),
+            "skill-2": _projection("skill-2"),
+        }
+        ctx = _dispatch_ctx()
+        ctx.capability_decision_state.set_current_round(1)
+        ctx.capability_decision_state.record_pending(
+            [_snapshot("skill-1"), _snapshot("skill-2")]
+        )
+        ctx.capability_decision_state.deliver_pending_for_round(2)
+        executor = build_orchestration_tool_catalog()[
+            "request_skill_selection"
+        ].build_executor(_run_ctx(), ctx)
+        missing = executor({
+            "skill_ids": ["skill-1", "skill-2"],
+            "reason": "ambiguous",
+        })
+        self.assertFalse(missing.payload["ok"])
+        self.assertEqual(missing.payload["code"], "skill_selection_invalid")
+
+        ctx = _dispatch_ctx()
+        ctx.capability_decision_state.set_current_round(1)
+        ctx.capability_decision_state.record_pending(
+            [_snapshot("skill-1"), _snapshot("skill-2")]
+        )
+        ctx.capability_decision_state.deliver_pending_for_round(2)
+        executor = build_orchestration_tool_catalog()[
+            "request_skill_selection"
+        ].build_executor(_run_ctx(), ctx)
+        accepted = executor({
+            "skill_ids": ["skill-1", "skill-2"],
+            "reason": "ambiguous",
+            "content_source": {"kind": "artifact"},
+        })
+        self.assertTrue(accepted.payload["ok"])
+        self.assertEqual(
+            accepted.payload["selection"]["candidates"][0]["content_source"],
+            {"kind": "artifact"},
+        )
+
     @patch("app.services.tool_runtime.orchestration_tools._project_capabilities")
     def test_selection_accepts_only_delivered_subset_and_becomes_terminal(self, mock_project) -> None:
         mock_project.return_value = {
@@ -579,7 +656,11 @@ class CapabilityDecisionOrchestrationTests(unittest.TestCase):
         ctx.capability_decision_state.deliver_pending_for_round(2)
         executor = build_orchestration_tool_catalog()["request_skill_selection"].build_executor(_run_ctx(), ctx)
 
-        result = executor({"skill_ids": ["skill-1", "skill-2"], "reason": "ambiguous"})
+        result = executor({
+            "skill_ids": ["skill-1", "skill-2"],
+            "reason": "ambiguous",
+            "content_source": {"kind": "previous_answer"},
+        })
 
         self.assertTrue(result.payload["ok"])
         self.assertEqual(result.payload["code"], "skill_selection_required")
@@ -587,6 +668,10 @@ class CapabilityDecisionOrchestrationTests(unittest.TestCase):
             [item["skill_id"] for item in result.payload["selection"]["candidates"]],
             ["skill-1", "skill-2"],
         )
+        self.assertTrue(all(
+            item["content_source"] == {"kind": "previous_answer"}
+            for item in result.payload["selection"]["candidates"]
+        ))
         self.assertTrue(ctx.capability_decision_state.terminal)
 
     @patch("app.services.tool_runtime.orchestration_tools._project_capabilities")
@@ -643,6 +728,26 @@ class CapabilityDecisionOrchestrationTests(unittest.TestCase):
 
         self.assertIsNone(result)
         self.assertFalse(ctx.capability_decision_state.terminal)
+
+    @patch("app.services.tool_runtime.orchestration_tools._project_capabilities")
+    def test_host_recovery_does_not_invent_a_source_when_material_exists(self, mock_project) -> None:
+        mock_project.return_value = {"skill-1": _projection("skill-1")}
+        ctx = _dispatch_ctx()
+        ctx.capability_decision_state.set_current_round(1)
+        ctx.capability_decision_state.record_pending([_snapshot("skill-1")])
+        ctx.capability_decision_state.deliver_pending_for_round(2)
+
+        self.assertIsNone(build_host_recovery_selection(_run_ctx_with_content_sources(), ctx))
+        self.assertFalse(ctx.capability_decision_state.terminal)
+
+        resolved = build_host_recovery_selection(
+            _run_ctx_with_content_sources(selected={"kind": "previous_answer"}),
+            ctx,
+        )
+        self.assertEqual(
+            resolved["selection"]["candidates"][0]["content_source"],
+            {"kind": "previous_answer"},
+        )
 
     def test_requested_target_rejects_selection_and_different_skill(self) -> None:
         target = {
@@ -1510,7 +1615,11 @@ class CapabilityDiscoveryCeilingTests(unittest.TestCase):
                     "request_skill_selection"
                 ].build_executor(_run_ctx(), ctx)
 
-                result = executor({"skill_ids": ids, "reason": "ambiguous"})
+                result = executor({
+                    "skill_ids": ids,
+                    "reason": "ambiguous",
+                    "content_source": {"kind": "request"},
+                })
 
                 self.assertTrue(result.payload["ok"])
                 self.assertEqual(result.payload["submitted_subset_size"], size)
@@ -1533,7 +1642,11 @@ class CapabilityDiscoveryCeilingTests(unittest.TestCase):
             ctx,
         )
 
-        result = executor({"skill_ids": ids[:2], "reason": "ambiguous"})
+        result = executor({
+            "skill_ids": ids[:2],
+            "reason": "ambiguous",
+            "content_source": {"kind": "request"},
+        })
 
         self.assertEqual(result.payload["submitted_subset_size"], 2)
         self.assertEqual(result.payload["full_candidate_size"], 6)

@@ -36,6 +36,7 @@ from app.services.agent_runtime_async_tool_service import (
     accept_async_tool,
     get_async_tool_status,
     reconcile_async_tool_jobs,
+    request_async_tool_cancel,
 )
 from app.services.agent_runtime_contracts import canonical_domain_hash, canonical_sha256
 from app.services.agent_runtime_phase6_host_service import (
@@ -453,6 +454,7 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
                 "fresh_task_endpoint": "/api/v1/chat/pinned-sessions/fresh",
             },
             "handoff_context": {"parent_run_id": "runtime-run-1"},
+            "content_source": {"kind": "request"},
             "warning": "confirmation required",
         }
 
@@ -815,6 +817,135 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
         ).fetchone()
         self.assertEqual(int(counts["users"]), 1)
         self.assertEqual(int(counts["parents"]), 1)
+
+    def test_selection_origin_is_consumed_once_and_replays_across_client_ids(self) -> None:
+        origin = accept_turn(
+            self.conn,
+            chat_session_id="chat-1",
+            runtime_session_id="runtime-session-1",
+            client_message_id="selection-origin-client",
+            content="把刚才的答案做成两页 PPT",
+            dispatch_context={
+                "caller_role": "member",
+                "execution_request": "把刚才的答案做成两页 PPT",
+                "content_work_context": {
+                    "schema_version": 1,
+                    "origin_turn_id": None,
+                    "original_request": "把刚才的答案做成两页 PPT",
+                    "previous_answer": {
+                        "message_id": "answer-1",
+                        "source_text": "冻结正文",
+                        "source_text_sha256": hashlib.sha256("冻结正文".encode()).hexdigest(),
+                        "source_citations": [],
+                    },
+                    "artifact_candidates": [],
+                    "artifact_candidates_complete": True,
+                    "unique_artifact_leaf_id": None,
+                },
+            },
+            request_identity={},
+        )
+        self.conn.execute(
+            """UPDATE chat_agent_turns
+                  SET runtime_run_id='runtime-run-1',state='terminal',terminal_at=%s
+                WHERE turn_id=%s""",
+            (self.now, origin["turn_id"]),
+        )
+        self._start_host()
+        self._insert_tool_receipt(
+            invocation_id="018f3d2e-8f00-7abc-8def-0123456789aa",
+            receipt_id="selection-inline-receipt",
+            tool_name="request_skill_selection",
+            result={
+                "ok": True,
+                "control": "request_user_selection",
+                "terminal": True,
+                "code": "skill_selection_required",
+                "terminal_reason": "selection_required",
+                "selection": {
+                    "reason": "confirmation_required",
+                    "candidates": [{
+                        "skill_id": "skill-a",
+                        "skill_version_id": "version-a",
+                        "skill_name": "PPT",
+                        "action": "inline",
+                        "validated_target": {"kind": "current_task", "transport": "messages"},
+                        "content_source": {"kind": "previous_answer"},
+                        "launch_summary": "在当前对话中使用",
+                    }],
+                },
+            },
+        )
+        continuation = accept_turn(
+            self.conn,
+            chat_session_id="chat-1",
+            runtime_session_id="runtime-session-1",
+            client_message_id="selection-continuation-a",
+            content="使用能力：PPT",
+            dispatch_context={
+                "caller_role": "member",
+                "runtime_file_ids": [],
+                "structured_skill_target": {
+                    "source": "requested",
+                    "skill_id": "skill-a",
+                    "skill_version_id": "version-a",
+                },
+            },
+            request_identity={
+                "requested_skill_id": "skill-a",
+                "requested_skill_version_id": "version-a",
+                "selection_source_turn_id": origin["turn_id"],
+            },
+            selection_source_turn_id=origin["turn_id"],
+            selection_skill_id="skill-a",
+            selection_skill_version_id="version-a",
+        )
+        replay = accept_turn(
+            self.conn,
+            chat_session_id="chat-1",
+            runtime_session_id="runtime-session-1",
+            client_message_id="selection-continuation-b",
+            content="1",
+            dispatch_context={"caller_role": "member", "runtime_file_ids": []},
+            request_identity={
+                "requested_skill_id": "skill-a",
+                "requested_skill_version_id": "version-a",
+                "selection_source_turn_id": origin["turn_id"],
+            },
+            selection_source_turn_id=origin["turn_id"],
+            selection_skill_id="skill-a",
+            selection_skill_version_id="version-a",
+        )
+        self.assertEqual(replay["turn_id"], continuation["turn_id"])
+        self.assertTrue(replay["deduplicated"])
+        frozen = self.conn.execute(
+            "SELECT dispatch_context_json FROM chat_agent_turns WHERE turn_id=%s",
+            (continuation["turn_id"],),
+        ).fetchone()["dispatch_context_json"]
+        self.assertEqual(frozen["execution_request"], "把刚才的答案做成两页 PPT")
+        self.assertEqual(frozen["content_work_context"]["previous_answer"]["source_text"], "冻结正文")
+        self.assertEqual(frozen["selected_content_source"], {"kind": "previous_answer"})
+        origin_context = self.conn.execute(
+            "SELECT dispatch_context_json FROM chat_agent_turns WHERE turn_id=%s",
+            (origin["turn_id"],),
+        ).fetchone()["dispatch_context_json"]
+        self.assertEqual(
+            origin_context["selection_resolution"]["continuation_turn_id"],
+            continuation["turn_id"],
+        )
+        with self.assertRaisesRegex(AgentChatAdapterError, "selection_already_resolved"):
+            accept_turn(
+                self.conn,
+                chat_session_id="chat-1",
+                runtime_session_id="runtime-session-1",
+                client_message_id="selection-continuation-conflict",
+                content="选择另一个",
+                dispatch_context={"caller_role": "member"},
+                request_identity={"selection_source_turn_id": origin["turn_id"]},
+                selection_source_turn_id=origin["turn_id"],
+                selection_skill_id="skill-b",
+                selection_skill_version_id="version-b",
+            )
 
     def test_accept_turn_freezes_prepare_timestamp_from_persisted_user_message(self) -> None:
         from app.services.agent_runtime_chat_adapter import _utc_epoch_milliseconds
@@ -2203,9 +2334,36 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
         ).fetchone()
         self.assertGreater(job["lease_expires_at"], deadline)
         self.conn.execute(
-            "UPDATE domain_tool_jobs SET cancel_requested_at=%s WHERE invocation_id=%s",
-            (self.now + timedelta(seconds=1), invocation_id),
+            """INSERT INTO skills (
+                 skill_id,skill_name,skill_code,skill_category,applicable_review_type,
+                 created_at,updated_at
+               ) VALUES ('skill-child','Child','child','test','general',%s,%s)""",
+            (self.now.isoformat(), self.now.isoformat()),
         )
+        self.conn.execute(
+            """INSERT INTO general_runs (
+                 run_id,skill_id,user_id,input_text,options_json,status,created_at
+               ) VALUES ('child-run-cancel','skill-child','user-1','safe fixture',%s,'running',%s)""",
+            (
+                json.dumps({
+                    "parent_agent_run_id": "runtime-run-1",
+                    "parent_agent_invocation_id": invocation_id,
+                }),
+                self.now.isoformat(),
+            ),
+        )
+        self.conn.commit()
+        cancel = request_async_tool_cancel(
+            self.conn,
+            invocation_id=invocation_id,
+            now=self.now + timedelta(seconds=1),
+        )
+        self.assertEqual(cancel["child_run_ids"], ["child-run-cancel"])
+        child = self.conn.execute(
+            "SELECT status,cancel_requested_at FROM general_runs WHERE run_id='child-run-cancel'"
+        ).fetchone()
+        self.assertEqual(child["status"], "running")
+        self.assertIsNotNone(child["cancel_requested_at"])
         duplicate = claim_agent_runtime_tool_job(
             self.conn, invocation_id=invocation_id, worker_id="worker-duplicate",
             now=self.now + timedelta(seconds=1),
@@ -2298,6 +2456,44 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
             dispatcher=lambda _invocation: self.fail("durable receipt must prevent redispatch"),
         )
         self.assertEqual(replay, {"invocation_id": invocation_id, "claimed": False})
+
+    def test_cancelled_child_dispatch_writes_cancelled_tool_receipt(self) -> None:
+        self._start_host()
+        invocation_id = "018f3d2e-8f00-7abc-8def-0123456789b8"
+        body = {
+            "schema_version": "agent-runtime.v1", "invocation_id": invocation_id,
+            "run_id": "runtime-run-1", "attempt_id": "attempt-1", "tool_batch_id": "batch-child-cancel",
+            "tool_batch_size": 1, "tool_batch_index": 0, "tool_name": "run_skill",
+            "args": {"skill_id": "skill-child", "input_text": "safe fixture"}, "args_hash": "0" * 64,
+            "grant_id": self.grant["grant_id"], "grant_token": self.grant["grant_token"],
+            "deadline_at": (self.now + timedelta(minutes=1)).isoformat(timespec="microseconds").replace("+00:00", "Z"),
+            "cancellation_id": "cancel-child-dispatch", "replay_policy": "never",
+        }
+        body["args_hash"] = canonical_domain_hash("tool_args_hash", body)
+        accept_async_tool(
+            self.conn, body=body, grant_token=self.grant["grant_token"], now=self.now,
+            derivation_key=self.key, allow_async=True,
+        )
+        self.conn.commit()
+
+        receipt = execute_agent_runtime_tool_job_sync(
+            invocation_id,
+            worker_id="cancelled-child-worker",
+            now=self.now,
+            completion_clock=lambda: self.now + timedelta(seconds=1),
+            dispatcher=lambda _invocation: ({
+                "ok": False,
+                "status": "cancelled",
+                "error": "user_stop",
+                "child_run_id": "child-run-cancelled",
+            }, None),
+        )
+
+        self.assertEqual(receipt["status"], "cancelled")
+        self.assertFalse(receipt["effect_committed"])
+        self.assertFalse(receipt["termination_eligible"])
+        self.assertEqual(receipt["error_code"], "agent_tool_cancelled")
+        self.assertEqual(receipt["business_refs"], ["child-run-cancelled"])
 
     def test_run_skill_selection_control_qualifies_with_open_task_and_hydrates_once(self) -> None:
         self._start_host()

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
@@ -7,6 +8,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from app.core.config import get_settings
+from app.core.database import fetch_all, fetch_one
 from app.llm.output_sanitizer import strip_internal_tool_markup
 from app.services.artifact_file_validation import validate_run_artifact_file
 
@@ -399,6 +401,97 @@ def bridge_run_artifacts_to_session(
                 )
 
     return metas
+
+
+def verify_artifact_delivery(
+    conn,
+    *,
+    session_id: str,
+    user_id: str,
+    role: str,
+    run_id: str,
+    completion: Any,
+    tool_call_message_id: Optional[str] = None,
+) -> dict[str, Any]:
+    """Prove that required child files are indexed, associated, and downloadable."""
+
+    from app.services.run_artifact_service import resolve_accessible_artifact_path
+    from app.services.session_artifact_service import is_artifact_editable
+
+    if str(getattr(completion, "kind", "") or "") != "artifact":
+        return {"ok": True, "artifact_metas": [], "qualifying_count": 0}
+    formats = {
+        str(item or "").strip().lower().lstrip(".")
+        for item in getattr(completion, "formats", [])
+        if str(item or "").strip()
+    }
+    min_count = max(1, int(getattr(completion, "min_count", 0) or 0))
+    rows = fetch_all(
+        conn,
+        """SELECT * FROM session_artifacts
+            WHERE session_id=%s AND source_type='job_run' AND source_run_id=%s
+            ORDER BY created_at,artifact_id""",
+        (session_id, run_id),
+    )
+    metas: list[dict[str, Any]] = []
+    for row in rows:
+        relative_path = str(row.get("source_artifact_path") or "")
+        suffix = Path(relative_path).suffix.lower().lstrip(".")
+        if formats and suffix not in formats:
+            continue
+        try:
+            file_path = resolve_accessible_artifact_path(
+                conn,
+                run_id=run_id,
+                artifact_path=relative_path,
+                user_id=user_id,
+                role=role,
+            )
+        except ValueError:
+            continue
+        validation = validate_run_artifact_file(run_id, relative_path)
+        if not validation.valid or not file_path.is_file():
+            continue
+        metas.append({
+            "artifact_id": str(row.get("artifact_id") or ""),
+            "title": str(row.get("title") or Path(relative_path).name),
+            "content_type": str(row.get("content_type") or "code"),
+            "current_version": int(row.get("current_version") or 1),
+            "editable": is_artifact_editable(row),
+            "source_type": "job_run",
+        })
+    verified_ids = {
+        str(meta.get("artifact_id") or "")
+        for meta in metas
+        if str(meta.get("artifact_id") or "")
+    }
+    associated_ids: set[str] = set()
+    if tool_call_message_id:
+        message = fetch_one(
+            conn,
+            """SELECT artifact_ids_json FROM chat_messages
+                WHERE message_id=%s AND session_id=%s""",
+            (tool_call_message_id, session_id),
+        )
+        raw_ids = (message or {}).get("artifact_ids_json")
+        if raw_ids:
+            try:
+                parsed_ids = json.loads(raw_ids) if isinstance(raw_ids, str) else raw_ids
+            except (json.JSONDecodeError, TypeError):
+                parsed_ids = []
+            if isinstance(parsed_ids, list):
+                associated_ids = {
+                    str(item) for item in parsed_ids if str(item or "").strip()
+                }
+    association_ok = bool(tool_call_message_id) and verified_ids.issubset(associated_ids)
+    return {
+        "ok": len(metas) >= min_count and association_ok,
+        "artifact_metas": metas,
+        "qualifying_count": len(metas),
+        "min_count": min_count,
+        "formats": sorted(formats),
+        "message_association_ok": association_ok,
+    }
 
 
 def build_skill_tool_result(

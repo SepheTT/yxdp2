@@ -5,6 +5,7 @@ Orchestrates: bound file resolution → sandbox staging → agent execution → 
 from __future__ import annotations
 
 import json as _json
+import hashlib
 import logging
 import re
 import shutil
@@ -524,6 +525,7 @@ def _stage_file_list(staged_dir: Path, files: list[dict]) -> None:
 
     strict_mode = get_settings().file_resolver_mode == FILE_RESOLVER_MODE_STRICT
     for bf in files:
+        required_runtime_input = bf.get("_required_runtime_input") is True
         raw_path = str(bf.get("stored_path") or "")
         src = Path("")
         if bf.get("storage_key") or bf.get("storage_backend"):
@@ -537,6 +539,8 @@ def _stage_file_list(staged_dir: Path, files: list[dict]) -> None:
                         bf.get("file_id"),
                         bf["_stage_error"],
                     )
+                    if required_runtime_input:
+                        raise ValueError(bf["_stage_error"]) from exc
                     continue
                 src = Path(normalize_stored_path(raw_path)) if raw_path else Path("")
             except Exception as exc:
@@ -547,6 +551,8 @@ def _stage_file_list(staged_dir: Path, files: list[dict]) -> None:
                         bf.get("file_id"),
                         exc_info=exc,
                     )
+                    if required_runtime_input:
+                        raise ValueError(bf["_stage_error"]) from exc
                     continue
                 src = Path(normalize_stored_path(raw_path)) if raw_path else Path("")
         else:
@@ -555,7 +561,7 @@ def _stage_file_list(staged_dir: Path, files: list[dict]) -> None:
                 # Rebase path for cross-environment compatibility (Docker ↔ local)
                 src = Path(normalize_stored_path(raw_path)) if raw_path else Path("")
         if src.is_file():
-            raw_name = bf.get("original_name") or src.name
+            raw_name = bf.get("_staged_name") or bf.get("original_name") or src.name
             dest_name = Path(raw_name).name  # strips directory components
             if not dest_name or dest_name in (".", ".."):
                 dest_name = src.name
@@ -563,11 +569,22 @@ def _stage_file_list(staged_dir: Path, files: list[dict]) -> None:
             if dest.exists():
                 stem = dest.stem
                 suffix = dest.suffix
-                dest = staged_dir / f"{stem}_{bf['file_id'][:8]}{suffix}"
+                stable_id = str(bf.get("artifact_id") or bf.get("file_id") or "input")[:24]
+                dest = staged_dir / f"{stem}_{stable_id}{suffix}"
             shutil.copy2(str(src), str(dest))
             bf["_staged_name"] = dest.name
+            if required_runtime_input:
+                expected_hash = str(bf.get("_expected_sha256") or "").strip().lower()
+                if not dest.is_file():
+                    raise ValueError("required_runtime_input_staging_failed")
+                actual_hash = hashlib.sha256(dest.read_bytes()).hexdigest()
+                if not expected_hash or actual_hash != expected_hash:
+                    dest.unlink(missing_ok=True)
+                    raise ValueError("required_runtime_input_hash_mismatch")
         else:
             logger.warning("File not found on disk: %s (also tried: %s)", raw_path, normalize_stored_path(raw_path))
+            if required_runtime_input:
+                raise ValueError("required_runtime_input_missing")
 
 
 def stage_input_files(run_id: str, bound_files: list[dict], *, runtime_files: list[dict] | None = None) -> Path:
@@ -913,25 +930,31 @@ def run_deep_agent(
                 )
             prewarmed_work_section = _build_prewarmed_work_file_section(version_meta)
 
-            # Advertise Node.js only when the skill actually requires it
+            # The active runtime manifest is the executable truth.  Imported or
+            # manually revised versions can legitimately lack a compatibility
+            # report even though the selected image contains a pinned Node toolchain.
+            # Hiding Node in that case makes the generic fallback instruction below
+            # override a Skill that explicitly requires a Node library (for example,
+            # a presentation Skill that requires PptxGenJS).
+            from app.services.sandbox_build_service import get_active_packages_for_prompt
+
+            _pkgs = get_active_packages_for_prompt()
+            _py_list = _pkgs.get("python", [])
+            _npm_list = _pkgs.get("npm", [])
             capabilities = (version_meta.get("required_capabilities") or []) if version_meta else []
-            has_node = "node_runtime" in capabilities
+            has_node = "node_runtime" in capabilities or bool(_npm_list)
             if has_node:
                 runtime_line = "- 已预装：Python 3.11 + Node.js 20（ESM 模式）\n"
                 lang_line = "- 可以用 ```python 或 ```javascript（ESM）代码块\n"
                 cjs_line = (
-                    "- 如需执行 /skill 目录下的 .cjs 脚本，请用 ```bash 代码块：node /skill/scripts/xxx.cjs\n"
+                    "- 如需 CommonJS，先写入 /work/*.cjs，再用 ```bash 代码块运行 node /work/xxx.cjs；"
+                    "也可直接运行 /skill 下已有的 .cjs 脚本\n"
                 )
             else:
                 runtime_line = "- 已预装：Python 3.11\n"
                 lang_line = "- 可以用 ```python 代码块\n"
                 cjs_line = ""
 
-            # Dynamic package list from active manifest (or static fallback)
-            from app.services.sandbox_build_service import get_active_packages_for_prompt
-            _pkgs = get_active_packages_for_prompt()
-            _py_list = _pkgs.get("python", [])
-            _npm_list = _pkgs.get("npm", [])
             # Truncate to 20 packages for prompt brevity
             if len(_py_list) > 20:
                 py_pkg_line = f"- Python 包：{'、'.join(_py_list[:20])}等 {len(_py_list)} 个包\n"
@@ -969,7 +992,8 @@ def run_deep_agent(
                 "- 如果写入 /work 或 /output 下的子目录文件，先创建父目录（例如 Path('/output/foo').mkdir(parents=True, exist_ok=True)）\n"
                 "- 不要使用 write_file、create_file 等不存在的工具\n"
                 "\n## 输出规则\n"
-                "- 生成 PPT 请优先使用 python-pptx 库（已安装），生成 Excel 用 openpyxl，生成 Word 用 python-docx\n"
+                "- 生成 PPT 时遵循当前 Skill 明确指定的库和流程；仅在 Skill 未指定时默认使用 python-pptx。"
+                "生成 Excel 默认用 openpyxl，生成 Word 默认用 python-docx\n"
                 "- 大文件（HTML、PPT、代码、数据等）必须写到 /output/ 目录，不要直接 print 到 stdout\n"
                 "- stdout 有字符限制，超长输出会被截断导致结果不完整\n"
                 "- 小段文本结果可以直接 print\n"
@@ -1865,6 +1889,52 @@ def _extract_code_block(text: str) -> Optional[tuple[str, str]]:
         elif lang in ("bash", "sh"):
             lang = "bash"
         return (code, lang)
+    # Some OpenAI-compatible reasoning endpoints serialize an explicitly
+    # requested code block with their full-width DSML language delimiter
+    # instead of Markdown fences.  It carries the same trust boundary as the
+    # fenced model output above, so accept only the same fixed language
+    # allowlist.  A closing DSML tag is optional because these endpoints often
+    # use the language marker as a start token and terminate at end-of-message.
+    match = re.search(
+        r"<\s*｜｜\s*DSML\s*｜｜\s*(python|javascript|js|bash|sh)\s*>\s*\n"
+        r"(.*?)"
+        r"(?:</\s*｜｜\s*DSML\s*｜｜\s*(?:python|javascript|js|bash|sh)\s*>|"
+        r"<\s*｜｜\s*DSML\s*｜｜\s*end\s*>|\Z)",
+        text,
+        re.DOTALL | re.IGNORECASE,
+    )
+    if match:
+        lang = match.group(1).lower()
+        code = match.group(2).strip()
+        if lang in ("js", "javascript"):
+            lang = "javascript"
+        elif lang in ("bash", "sh"):
+            lang = "bash"
+        return (code, lang)
+    # The same response protocol may use a language-neutral `ll_code` marker.
+    # Do not execute it by default: infer only from an unambiguous first code
+    # statement and otherwise keep treating the response as plain text.
+    match = re.search(
+        r"<\s*｜｜\s*DSML\s*｜｜\s*ll_code\s*>\s*\n"
+        r"(.*?)"
+        r"(?:</\s*｜｜\s*DSML\s*｜｜\s*ll_code\s*>|"
+        r"<\s*｜｜\s*DSML\s*｜｜\s*end\s*>|\Z)",
+        text,
+        re.DOTALL | re.IGNORECASE,
+    )
+    if match:
+        code = match.group(1).strip()
+        first = next((line.strip() for line in code.splitlines() if line.strip()), "")
+        if re.match(
+            r"^(?:from\s+[A-Za-z_][\w.]*\s+import\b|import\s+[A-Za-z_][\w.]*(?:\s*,|\s|$)|"
+            r"def\s+\w+\s*\(|class\s+\w+\b|with\s+.+:|@[A-Za-z_])",
+            first,
+        ):
+            return (code, "python")
+        if re.match(r"^(?:const|let|var)\s+\w+|^import\s+.+\s+from\s+['\"]|^#!/.*\bnode\b", first):
+            return (code, "javascript")
+        if re.match(r"^#!/.*\b(?:ba|z|k)?sh\b", first):
+            return (code, "bash")
     # No unlabeled fallback — only explicit language tags trigger execution.
     # Prevents formatted text (tables, ASCII art) from being mis-extracted as code.
     return None

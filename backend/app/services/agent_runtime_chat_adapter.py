@@ -126,7 +126,7 @@ def _default_agent_chat_prepare_body(
         "session_id": str(turn["runtime_session_id"]),
         "initial_messages": [{
             "role": "user",
-            "content": str(user.get("content") or ""),
+            "content": str(context.get("execution_request") or user.get("content") or ""),
             "timestamp": _initial_message_timestamp_ms(
                 turn=turn,
                 user=user,
@@ -359,6 +359,9 @@ def accept_turn(
     dispatch_context: dict[str, Any],
     request_identity: dict[str, Any] | None = None,
     message_meta: dict[str, Any] | None = None,
+    selection_source_turn_id: str | None = None,
+    selection_skill_id: str | None = None,
+    selection_skill_version_id: str | None = None,
 ) -> dict[str, Any]:
     if not _CLIENT_ID_RE.fullmatch(str(client_message_id or "")):
         raise AgentChatAdapterError("client_message_id_invalid", status_code=422)
@@ -387,6 +390,35 @@ def accept_turn(
     if existing is not None:
         return existing
 
+    selection_origin: dict[str, Any] | None = None
+    if selection_source_turn_id:
+        selection_origin = _resolve_selection_origin(
+            conn,
+            chat_session_id=chat_session_id,
+            selection_source_turn_id=selection_source_turn_id,
+            skill_id=str(selection_skill_id or ""),
+            skill_version_id=str(selection_skill_version_id or ""),
+        )
+        prior_turn = selection_origin.get("continuation_turn")
+        if isinstance(prior_turn, dict):
+            return {**prior_turn, "deduplicated": True}
+        origin_context = selection_origin["origin_context"]
+        origin_content_context = origin_context.get("content_work_context")
+        context["selection_source_turn_id"] = selection_source_turn_id
+        context["execution_request"] = str(
+            origin_context.get("execution_request")
+            or (
+                origin_content_context.get("original_request")
+                if isinstance(origin_content_context, dict)
+                else ""
+            )
+            or content
+        )
+        if isinstance(origin_context.get("content_work_context"), dict):
+            context["content_work_context"] = dict(origin_context["content_work_context"])
+        if isinstance(selection_origin.get("content_source"), dict):
+            context["selected_content_source"] = dict(selection_origin["content_source"])
+
     run_seed = f"{chat_session_id}\0{client_message_id}"
     runtime_run_id = "agent_run_" + hashlib.sha256(run_seed.encode("utf-8")).hexdigest()[:48]
     context["runtime_run_id"] = runtime_run_id
@@ -405,6 +437,13 @@ def accept_turn(
     )
     context["initial_message_timestamp_ms"] = _utc_epoch_milliseconds(user.get("created_at"))
     turn_id = "chat_turn_" + hashlib.sha256(run_seed.encode("utf-8")).hexdigest()[:48]
+    if isinstance(context.get("content_work_context"), dict):
+        context["content_work_context"] = {
+            **context["content_work_context"],
+            "origin_turn_id": str(
+                context["content_work_context"].get("origin_turn_id") or turn_id
+            ),
+        }
     row = fetch_one(
         conn,
         """INSERT INTO chat_agent_turns(
@@ -419,6 +458,22 @@ def accept_turn(
     )
     if row is None:
         raise AgentChatAdapterError("agent_chat_turn_insert_failed", status_code=503)
+    if selection_origin is not None:
+        origin_context = dict(selection_origin["origin_context"])
+        origin_context["selection_resolution"] = {
+            "skill_id": str(selection_skill_id or ""),
+            "skill_version_id": str(selection_skill_version_id or ""),
+            "continuation_turn_id": turn_id,
+        }
+        execute(
+            conn,
+            "UPDATE chat_agent_turns SET dispatch_context_json=%s::jsonb,updated_at=%s WHERE turn_id=%s",
+            (
+                json.dumps(origin_context, ensure_ascii=False, separators=(",", ":")),
+                _utc(),
+                selection_source_turn_id,
+            ),
+        )
     _insert_message(
         conn,
         message_id=parent_message_id,
@@ -437,6 +492,143 @@ def accept_turn(
         runtime_ref_id=f"turn:{turn_id}:parent",
     )
     return {**row, "runtime_run_id_planned": runtime_run_id, "user_seq": user["seq"], "deduplicated": False}
+
+
+def _resolve_selection_origin(
+    conn,
+    *,
+    chat_session_id: str,
+    selection_source_turn_id: str,
+    skill_id: str,
+    skill_version_id: str,
+) -> dict[str, Any]:
+    """Validate and atomically consume one persisted Host selection card."""
+
+    from app.services.tool_runtime.orchestration_tools import (
+        is_capability_selection_control,
+    )
+
+    if not skill_id or not skill_version_id:
+        raise AgentChatAdapterError("selection_source_stale")
+    origin = fetch_one(
+        conn,
+        """SELECT turn.*,message.seq AS user_seq
+             FROM chat_agent_turns turn
+             JOIN chat_messages message ON message.message_id=turn.user_message_id
+            WHERE turn.turn_id=%s AND turn.chat_session_id=%s
+            FOR UPDATE OF turn""",
+        (selection_source_turn_id, chat_session_id),
+    )
+    if origin is None or str(origin.get("state") or "") != "terminal":
+        raise AgentChatAdapterError("selection_source_stale")
+    origin_context = _turn_context(origin)
+    resolution = origin_context.get("selection_resolution")
+    if isinstance(resolution, dict):
+        if (
+            str(resolution.get("skill_id") or "") != skill_id
+            or str(resolution.get("skill_version_id") or "") != skill_version_id
+        ):
+            raise AgentChatAdapterError("selection_already_resolved")
+        continuation = fetch_one(
+            conn,
+            "SELECT * FROM chat_agent_turns WHERE turn_id=%s AND chat_session_id=%s",
+            (str(resolution.get("continuation_turn_id") or ""), chat_session_id),
+        )
+        if continuation is None:
+            raise AgentChatAdapterError("selection_source_stale")
+        return {
+            "origin_context": origin_context,
+            "continuation_turn": continuation,
+        }
+    later_user = fetch_one(
+        conn,
+        """SELECT message_id FROM chat_messages
+            WHERE session_id=%s AND role='user' AND seq>%s
+            LIMIT 1""",
+        (chat_session_id, int(origin.get("user_seq") or 0)),
+    )
+    if later_user is not None:
+        raise AgentChatAdapterError("selection_source_stale")
+
+    rows = fetch_all(
+        conn,
+        """SELECT invocation.tool_name,receipt.status,receipt.effect_committed,
+                  receipt.termination_eligible,receipt.result_json,
+                  receipt.business_refs,receipt.artifact_refs,
+                  host.capability_state_json,
+                  EXISTS(
+                    SELECT 1 FROM general_runs child
+                     WHERE COALESCE(child.options_json,'{}')::jsonb
+                               ->> 'parent_agent_run_id'=invocation.run_id
+                       AND COALESCE(child.options_json,'{}')::jsonb
+                               ->> 'parent_agent_invocation_id'=invocation.invocation_id::text
+                  ) AS child_run_exists
+             FROM domain_tool_invocations invocation
+             JOIN domain_tool_receipts receipt ON receipt.invocation_id=invocation.invocation_id
+             JOIN agent_host_runs host ON host.runtime_run_id=invocation.run_id
+            WHERE invocation.run_id=%s
+              AND invocation.tool_name IN ('request_skill_selection','run_skill')
+              AND receipt.status='succeeded'
+            ORDER BY invocation.created_at,invocation.invocation_id""",
+        (str(origin.get("runtime_run_id") or ""),),
+    )
+    controls: list[dict[str, Any]] = []
+    for receipt in rows:
+        result = receipt.get("result_json")
+        if isinstance(result, str):
+            try:
+                result = json.loads(result)
+            except json.JSONDecodeError:
+                result = {}
+        capability_state = receipt.get("capability_state_json")
+        if isinstance(capability_state, str):
+            try:
+                capability_state = json.loads(capability_state)
+            except json.JSONDecodeError:
+                capability_state = {}
+        if not isinstance(result, dict) or not is_capability_selection_control(
+            tool_name=str(receipt.get("tool_name") or ""),
+            receipt_status=str(receipt.get("status") or ""),
+            effect_committed=receipt.get("effect_committed") is True,
+            termination_eligible=receipt.get("termination_eligible") is True,
+            result=result,
+            business_refs=receipt.get("business_refs"),
+            artifact_refs=receipt.get("artifact_refs"),
+            capability_executed=bool(
+                capability_state.get("capability_executed")
+                if isinstance(capability_state, dict)
+                else False
+            ),
+            child_run_exists=bool(receipt.get("child_run_exists")),
+        ):
+            continue
+        controls.append(result)
+    if len(controls) != 1:
+        raise AgentChatAdapterError("selection_source_stale")
+
+    matches: list[dict[str, Any]] = []
+    for result in controls:
+        selection = result.get("selection") if isinstance(result, dict) else None
+        candidates = selection.get("candidates") if isinstance(selection, dict) else None
+        if not isinstance(candidates, list):
+            continue
+        for candidate in candidates:
+            if (
+                isinstance(candidate, dict)
+                and str(candidate.get("skill_id") or "") == skill_id
+                and str(candidate.get("skill_version_id") or "") == skill_version_id
+            ):
+                matches.append(candidate)
+    if len(matches) != 1 or str(matches[0].get("action") or "") != "inline":
+        raise AgentChatAdapterError("selection_source_stale")
+    selected_content_source = matches[0].get("content_source")
+    if not isinstance(selected_content_source, dict):
+        raise AgentChatAdapterError("selection_source_stale")
+    return {
+        "origin_context": origin_context,
+        "continuation_turn": None,
+        "content_source": dict(selected_content_source),
+    }
 
 
 def _turn_context(turn: dict[str, Any]) -> dict[str, Any]:

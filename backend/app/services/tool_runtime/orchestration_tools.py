@@ -135,6 +135,7 @@ def is_capability_selection_control(
         and bool(str(candidate.get("action") or "").strip())
         and isinstance(candidate.get("validated_target"), dict)
         and bool(candidate["validated_target"])
+        and _selection_content_source(candidate.get("content_source")) is not None
         for candidate in candidates
     )
 
@@ -478,6 +479,36 @@ def _stable_ids(values: Any) -> list[str]:
     return result
 
 
+def _content_source_inventory(run_ctx: Any) -> dict[str, Any] | None:
+    audit = run_ctx.audit_source_context if isinstance(run_ctx.audit_source_context, dict) else {}
+    context = audit.get("content_work_context")
+    if not isinstance(context, dict):
+        return None
+    answer = context.get("previous_answer")
+    candidates = [item for item in (context.get("artifact_candidates") or []) if isinstance(item, dict)]
+    return {
+        "previous_answer": (
+            {
+                "available": True,
+                "message_id": str(answer.get("message_id") or ""),
+                "source_text_sha256": str(answer.get("source_text_sha256") or ""),
+            }
+            if isinstance(answer, dict) and answer.get("source_text")
+            else {"available": False}
+        ),
+        "artifacts": [
+            {
+                "artifact_id": str(item.get("artifact_id") or ""),
+                "title": str(item.get("title") or ""),
+                "artifact_version": int(item.get("artifact_version") or 1),
+            }
+            for item in candidates[:10]
+        ],
+        "artifacts_complete": context.get("artifact_candidates_complete") is True,
+        "unique_artifact_leaf_id": context.get("unique_artifact_leaf_id"),
+    }
+
+
 def _selection_handoff_context(run_ctx: Any, dispatch_ctx: Any) -> dict[str, Any]:
     """Project only request/files/scope lineage needed by a fresh task.
 
@@ -490,7 +521,7 @@ def _selection_handoff_context(run_ctx: Any, dispatch_ctx: Any) -> dict[str, Any
     referenced_ids: list[str] = []
     row = fetch_one(
         dispatch_ctx.host_conn,
-        """SELECT message.attachment_ids_json,message.referenced_ids_json
+        """SELECT turn.turn_id,message.attachment_ids_json,message.referenced_ids_json
              FROM chat_agent_turns turn
              JOIN chat_messages message ON message.message_id=turn.user_message_id
             WHERE turn.dispatch_context_json->>'runtime_run_id'=%s
@@ -509,15 +540,39 @@ def _selection_handoff_context(run_ctx: Any, dispatch_ctx: Any) -> dict[str, Any
     accounted = set(upload_ids) | set(referenced_ids)
     upload_ids.extend(value for value in runtime_ids if value not in accounted)
     kb_scope = run_ctx.kb_scope if isinstance(run_ctx.kb_scope, dict) else {}
+    content_context = audit.get("content_work_context")
+    origin_turn_id = str(
+        (content_context or {}).get("origin_turn_id")
+        if isinstance(content_context, dict)
+        else ""
+    ).strip()
+    if not origin_turn_id and row:
+        origin_turn_id = str(row.get("turn_id") or "").strip()
     return {
         "parent_run_id": str(run_ctx.run_id or ""),
         "parent_session_id": str(audit.get("chat_session_id") or ""),
-        "original_request": str(audit.get("current_user_message") or ""),
+        "original_request": str(
+            audit.get("execution_request") or audit.get("current_user_message") or ""
+        ),
+        "selection_source_turn_id": origin_turn_id,
         "file_ids": upload_ids,
         "referenced_file_ids": referenced_ids,
         "selected_document_ids": _stable_ids(kb_scope.get("doc_ids")),
         "selected_collection_ids": _stable_ids(kb_scope.get("collection_ids")),
     }
+
+
+def _selection_content_source(value: Any) -> dict[str, Any] | None:
+    if not isinstance(value, dict):
+        return None
+    kind = str(value.get("kind") or "").strip()
+    allowed = {"kind", "artifact_id"} if kind == "artifact" else {"kind"}
+    if kind not in {"request", "previous_answer", "artifact"} or set(value) - allowed:
+        return None
+    artifact_id = str(value.get("artifact_id") or "").strip()
+    if kind != "artifact" and artifact_id:
+        return None
+    return {"kind": kind, **({"artifact_id": artifact_id} if artifact_id else {})}
 
 
 def _selection_candidate(
@@ -538,6 +593,12 @@ def _selection_candidate(
         "execution_route": candidate["execution_route"],
         "preferred_entry_shell": candidate["preferred_entry_shell"],
     }
+    if handoff_context and handoff_context.get("selection_source_turn_id"):
+        selected["selection_source_turn_id"] = str(
+            handoff_context["selection_source_turn_id"]
+        )
+    if handoff_context and isinstance(handoff_context.get("content_source"), dict):
+        selected["content_source"] = dict(handoff_context["content_source"])
     if candidate["action"] == "dedicated" and handoff_context:
         selected["handoff_context"] = dict(handoff_context)
     return selected
@@ -745,6 +806,19 @@ def build_host_recovery_selection(run_ctx: Any, dispatch_ctx: Any) -> dict[str, 
         return None
 
     handoff = _selection_handoff_context(run_ctx, dispatch_ctx)
+    audit = run_ctx.audit_source_context if isinstance(run_ctx.audit_source_context, dict) else {}
+    content_source = _selection_content_source(audit.get("selected_content_source"))
+    inventory = _content_source_inventory(run_ctx)
+    if content_source is None and inventory is not None and (
+        bool((inventory.get("previous_answer") or {}).get("available"))
+        or bool(inventory.get("artifacts"))
+    ):
+        # Recovery runs only after the model made no source decision.  When the
+        # host knows more than one semantic source could be intended, choosing
+        # request/previous_answer/artifact here would silently risk the wrong
+        # material. Fail closed and let the caller ask for a fresh decision.
+        return None
+    handoff["content_source"] = content_source or {"kind": "request"}
     candidates = [
         _selection_candidate(row, handoff_context=handoff)
         for row in ordered[:CAPABILITY_DISCOVERY_MAX_CANDIDATES]
@@ -772,6 +846,8 @@ def _host_pre_dispatch_selection(
     run_ctx: Any,
     dispatch_ctx: Any,
     ordered_rows: list[dict[str, Any]],
+    *,
+    content_source: dict[str, Any],
 ) -> ToolDispatchResult:
     """Terminal host CTA raised before any child run or Entry Shell handoff.
 
@@ -781,6 +857,7 @@ def _host_pre_dispatch_selection(
     """
 
     handoff = _selection_handoff_context(run_ctx, dispatch_ctx)
+    handoff["content_source"] = dict(content_source)
     candidates = [
         _selection_candidate(row, handoff_context=handoff)
         for row in ordered_rows[:CAPABILITY_DISCOVERY_MAX_CANDIDATES]
@@ -915,7 +992,10 @@ def _run_skill_schema() -> dict[str, Any]:
             "name": RUN_SKILL_TOOL_NAME,
             "description": (
                 "Run one existing yxdp2 Skill as a child run. Provide the exact skill_id "
-                "returned by list_skills; names and fuzzy matching are not accepted."
+                "returned by list_skills; names and fuzzy matching are not accepted. "
+                "For a task based on the previous answer use content_source.previous_answer; "
+                "for editing an already delivered file use content_source.artifact. Never copy "
+                "source text or a filesystem path into arguments to imitate a bound source."
             ),
             "parameters": {
                 "type": "object",
@@ -926,6 +1006,32 @@ def _run_skill_schema() -> dict[str, Any]:
                         "type": "boolean",
                         "default": True,
                         "description": "Inherit current uploaded files visible to the Default Agent.",
+                    },
+                    "content_source": {
+                        "oneOf": [
+                            {
+                                "type": "object",
+                                "properties": {"kind": {"const": "request"}},
+                                "required": ["kind"],
+                                "additionalProperties": False,
+                            },
+                            {
+                                "type": "object",
+                                "properties": {"kind": {"const": "previous_answer"}},
+                                "required": ["kind"],
+                                "additionalProperties": False,
+                            },
+                            {
+                                "type": "object",
+                                "properties": {
+                                    "kind": {"const": "artifact"},
+                                    "artifact_id": {"type": "string", "minLength": 1},
+                                },
+                                "required": ["kind"],
+                                "additionalProperties": False,
+                            },
+                        ],
+                        "description": "Server-bound source. Omit only when the request is self-contained.",
                     },
                 },
                 "required": ["skill_id", "input_text"],
@@ -955,8 +1061,34 @@ def _request_skill_selection_schema() -> dict[str, Any]:
                         "type": "string",
                         "enum": ["ambiguous", "confirmation_required"],
                     },
+                    "content_source": {
+                        "oneOf": [
+                            {
+                                "type": "object",
+                                "properties": {"kind": {"const": "request"}},
+                                "required": ["kind"],
+                                "additionalProperties": False,
+                            },
+                            {
+                                "type": "object",
+                                "properties": {"kind": {"const": "previous_answer"}},
+                                "required": ["kind"],
+                                "additionalProperties": False,
+                            },
+                            {
+                                "type": "object",
+                                "properties": {
+                                    "kind": {"const": "artifact"},
+                                    "artifact_id": {"type": "string", "minLength": 1},
+                                },
+                                "required": ["kind"],
+                                "additionalProperties": False,
+                            },
+                        ],
+                        "description": "The exact server-bound content source to carry through the user's selection.",
+                    },
                 },
-                "required": ["skill_ids", "reason"],
+                "required": ["skill_ids", "reason", "content_source"],
                 "additionalProperties": False,
             },
         },
@@ -1077,6 +1209,9 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                         else f"{len(skills)}/{actionable_total} 个可见技能"
                     ),
                 }
+                content_sources = _content_source_inventory(run_ctx)
+                if content_sources is not None:
+                    payload["content_sources"] = content_sources
                 if discovery_enabled:
                     decision_state = dispatch_ctx.capability_decision_state
                     budget = dispatch_ctx.orchestration_state
@@ -1213,8 +1348,10 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
             raw_ids = args.get("skill_ids")
             skill_ids = [str(value or "").strip() for value in raw_ids] if isinstance(raw_ids, list) else []
             reason = str(args.get("reason") or "").strip()
+            content_source = _selection_content_source(args.get("content_source"))
             if (
                 reason not in {"ambiguous", "confirmation_required"}
+                or content_source is None
                 or not 1 <= len(skill_ids) <= CAPABILITY_DISCOVERY_MAX_CANDIDATES
                 or any(not value for value in skill_ids)
                 or len(set(skill_ids)) != len(skill_ids)
@@ -1269,6 +1406,7 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                     reason="skill_selection_invalid",
                 )
             handoff = _selection_handoff_context(run_ctx, dispatch_ctx)
+            handoff["content_source"] = content_source
             selection = {
                 "reason": reason,
                 "candidates": [
@@ -1330,6 +1468,21 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
             child_skill_id = ""
             child_skill_name = ""
             try:
+                raw_content_source = args.get("content_source")
+                selection_content_source = (
+                    {"kind": "request"}
+                    if raw_content_source is None
+                    else _selection_content_source(raw_content_source)
+                )
+                if selection_content_source is None:
+                    return _terminal_result(
+                        dispatch_ctx,
+                        _error_payload(
+                            "内容来源必须明确为当前请求、上一条回答或指定产物。",
+                            code="content_source_missing",
+                        ),
+                        reason="content_source_missing",
+                    )
                 decision = dispatch_ctx.capability_decision_state
                 target = decision.frozen_target or _structured_target_from_audit_context(run_ctx)
                 if (
@@ -1419,7 +1572,10 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                             )
                         if len(delivered_runnable) > 1:
                             return _host_pre_dispatch_selection(
-                                run_ctx, dispatch_ctx, delivered_runnable
+                                run_ctx,
+                                dispatch_ctx,
+                                delivered_runnable,
+                                content_source=selection_content_source,
                             )
                         only_candidate = _candidate_from_projection(delivered_runnable[0])
                         if (
@@ -1427,7 +1583,10 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                             or not only_candidate.get("can_auto_select")
                         ):
                             return _host_pre_dispatch_selection(
-                                run_ctx, dispatch_ctx, delivered_runnable
+                                run_ctx,
+                                dispatch_ctx,
+                                delivered_runnable,
+                                content_source=selection_content_source,
                             )
 
                     current_projection = current_map.get(skill_id)
@@ -1447,7 +1606,10 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                             current_projection, dict
                         ):
                             return _host_pre_dispatch_selection(
-                                run_ctx, dispatch_ctx, [current_projection]
+                                run_ctx,
+                                dispatch_ctx,
+                                [current_projection],
+                                content_source=selection_content_source,
                             )
                         return _terminal_result(
                             dispatch_ctx,
@@ -1545,6 +1707,41 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                     if isinstance(raw_contract_value, dict)
                     else loads_json(raw_contract_value, {})
                 )
+                audit_context = (
+                    run_ctx.audit_source_context
+                    if isinstance(run_ctx.audit_source_context, dict)
+                    else {}
+                )
+                from app.services.chat_content_work_context_service import (
+                    ContentWorkContextError,
+                    resolve_content_source,
+                )
+
+                try:
+                    resolved_source = resolve_content_source(
+                        dispatch_ctx.host_conn,
+                        context=(
+                            audit_context.get("content_work_context")
+                            if isinstance(audit_context.get("content_work_context"), dict)
+                            else None
+                        ),
+                        content_source=args.get("content_source"),
+                        input_text=input_text,
+                        session_id=_chat_session_id_from_audit_context(run_ctx),
+                        user_id=run_ctx.user_id,
+                        role=run_ctx.effective_role,
+                        launch_contract=raw_contract if isinstance(raw_contract, dict) else None,
+                    )
+                except ContentWorkContextError as exc:
+                    return _terminal_result(
+                        dispatch_ctx,
+                        _error_payload(str(exc), code=exc.code),
+                        reason=exc.code,
+                    )
+                input_text = str(resolved_source["input_text"])
+                host_artifact_input = resolved_source.get("host_artifact_input")
+                if resolved_source.get("runtime_file_ids_mode") == "empty":
+                    runtime_file_ids = []
                 if decision.enabled:
                     try:
                         validate_launch_input_files(
@@ -1604,14 +1801,16 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                     "parent_agent_source": _source_from_audit_context(run_ctx),
                     "child_run_ordinal": ordinal,
                 }
-                audit_context = (
-                    run_ctx.audit_source_context
-                    if isinstance(run_ctx.audit_source_context, dict)
-                    else {}
-                )
-                original_request = str(audit_context.get("current_user_message") or "").strip()
+                original_request = str(
+                    audit_context.get("execution_request")
+                    or audit_context.get("current_user_message")
+                    or ""
+                ).strip()
                 if original_request:
                     options_override["original_user_request"] = original_request
+                options_override["content_work_context"] = dict(
+                    resolved_source["persisted_context"]
+                )
                 if isinstance(run_ctx.kb_scope, dict):
                     options_override["kb_scope"] = {
                         "doc_ids": _stable_ids(run_ctx.kb_scope.get("doc_ids")),
@@ -1641,6 +1840,11 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                         is_admin=run_ctx.is_admin,
                         safe_mode=False,
                         runtime_file_ids=runtime_file_ids,
+                        host_artifact_input=(
+                            dict(host_artifact_input)
+                            if isinstance(host_artifact_input, dict)
+                            else None
+                        ),
                         run_id_override=child_run_id,
                         lifecycle_enforcement="active_published",
                         run_purpose="agent_child_skill",
@@ -1664,6 +1868,7 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                 from app.services.chat_inline_artifact_service import (
                     bridge_run_artifacts_to_session,
                     build_skill_tool_result,
+                    verify_artifact_delivery,
                 )
 
                 child_ok = child_status == "success"
@@ -1718,9 +1923,41 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                         "display_summary": f"{row.get('skill_name')} · {child_status}",
                     }
                 )
+                delivery = {"ok": completion.kind != "artifact", "artifact_metas": []}
                 if chat_session_id and child_ok:
                     try:
                         with get_conn() as bridge_conn:
+                            parent_invocation_id = str(
+                                options_override.get("parent_agent_invocation_id") or ""
+                            )
+                            parent_message_query = """SELECT message.message_id
+                                     FROM chat_agent_turns turn
+                                     JOIN chat_messages message
+                                       ON message.session_id=turn.chat_session_id
+                                      AND message.runtime_ref_id=('turn:' || turn.turn_id || ':parent')
+                                    WHERE turn.runtime_run_id=%s
+                                      AND turn.chat_session_id=%s"""
+                            parent_message_params: tuple[Any, ...] = (
+                                run_ctx.run_id,
+                                chat_session_id,
+                            )
+                            if parent_invocation_id:
+                                parent_message_query += """
+                                      AND EXISTS(
+                                            SELECT 1 FROM domain_tool_invocations invocation
+                                             WHERE invocation.run_id=turn.runtime_run_id
+                                               AND invocation.invocation_id::text=%s
+                                               AND invocation.tool_name='run_skill'
+                                      )"""
+                                parent_message_params = (
+                                    *parent_message_params,
+                                    parent_invocation_id,
+                                )
+                            parent_message = fetch_one(
+                                bridge_conn,
+                                parent_message_query + " LIMIT 1",
+                                parent_message_params,
+                            )
                             metas = bridge_run_artifacts_to_session(
                                 bridge_conn,
                                 session_id=chat_session_id,
@@ -1728,12 +1965,44 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                                 run_id=str(response.get("child_run_id") or ""),
                                 skill_name=row["skill_name"],
                                 tool_result_payload=response,
+                                tool_call_message_id=str(
+                                    (parent_message or {}).get("message_id") or ""
+                                ) or None,
+                            )
+                            delivery = verify_artifact_delivery(
+                                bridge_conn,
+                                session_id=chat_session_id,
+                                user_id=run_ctx.user_id,
+                                role=run_ctx.effective_role,
+                                run_id=str(response.get("child_run_id") or ""),
+                                completion=completion,
+                                tool_call_message_id=str(
+                                    (parent_message or {}).get("message_id") or ""
+                                ) or None,
                             )
                             bridge_conn.commit()
-                        if metas:
-                            response["artifact_metas"] = metas
+                        verified_metas = list(delivery.get("artifact_metas") or [])
+                        if verified_metas:
+                            response["artifact_metas"] = verified_metas
                     except Exception:
-                        response.setdefault("warnings", []).append("child_artifact_bridge_failed")
+                        delivery = {"ok": False, "artifact_metas": []}
+                        response.setdefault("warnings", []).append(
+                            "child_artifact_bridge_failed"
+                        )
+                if child_ok and completion.kind == "artifact" and delivery.get("ok") is not True:
+                    response.update({
+                        "ok": False,
+                        "status": "delivery_failed",
+                        "child_execution_status": "success",
+                        "code": "child_artifact_delivery_failed",
+                        "error_code": "child_artifact_delivery_failed",
+                        "error": "子技能已生成文件，但尚未交付到当前会话。可直接重试交付，不会重新生成。",
+                        "failure_class": "delivery",
+                        "retryable": False,
+                        "delivery_retryable": True,
+                        "display_title": "文件交付失败",
+                        "display_summary": f"{row.get('skill_name')} · 可重试交付",
+                    })
 
                 dispatch_ctx.emit(
                     "child_skill_finished",
@@ -1746,6 +2015,9 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                         "skill_name": row.get("skill_name"),
                         "child_run_id": response.get("child_run_id"),
                         "status": response.get("status"),
+                        "code": response.get("code") or response.get("error_code"),
+                        "child_execution_status": response.get("child_execution_status"),
+                        "delivery_retryable": response.get("delivery_retryable") is True,
                         "budget": dispatch_ctx.orchestration_state.snapshot(),
                     },
                 )
@@ -1761,7 +2033,7 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                     dispatch_ctx,
                     response,
                     skill_id=str(row.get("skill_id") or skill_id),
-                    outcome="success" if child_ok else "failed",
+                    outcome="success" if response.get("ok") else "failed",
                 )
             except ValueError as exc:
                 if child_run_id:

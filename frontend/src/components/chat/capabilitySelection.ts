@@ -45,6 +45,19 @@ export function currentCapabilitySelection(
   return latest;
 }
 
+export function terminalRunIdNeedingHydration(
+  runProgressByToolCall: Record<string, RunProgressState>,
+  hydratedRunIds: ReadonlySet<string>,
+): string | null {
+  const progress = Object.values(runProgressByToolCall).at(-1);
+  if (
+    !progress?.runId
+    || progress.status === "running"
+    || hydratedRunIds.has(progress.runId)
+  ) return null;
+  return progress.runId;
+}
+
 export function parseCapabilitySelectionOrdinal(input: string): number | null {
   const value = String(input || "").trim();
   const ordinal = "(20|1[0-9]|[1-9])";
@@ -172,7 +185,11 @@ export type CapabilitySelectionDispatcherOptions = {
   clearInput: () => void;
   append: (
     message: CapabilitySelectionUserMessage,
-    options: { body: { requested_skill_id: string; requested_skill_version_id: string } },
+    options: { body: {
+      requested_skill_id: string;
+      requested_skill_version_id: string;
+      selection_source_turn_id: string;
+    } },
   ) => Promise<unknown>;
   confirmDedicated: (message: string) => boolean;
   createDedicatedTask: (
@@ -200,70 +217,15 @@ export function dispatchCapabilitySelection(
   };
 
   if (candidate.action === "dedicated") {
-    const handoff = candidate.handoffContext;
-    const targetKind = typeof candidate.validatedTarget.kind === "string"
-      ? candidate.validatedTarget.kind
-      : "";
-    if (!handoff) {
-      release();
-      options.onError?.(new Error("dedicated_handoff_context_missing"));
-      return false;
-    }
-    const warning = candidate.warning || "将在新的专用任务中继续。";
-    if (!options.confirmDedicated(`${warning}\n\n是否继续？`)) {
-      release();
-      return false;
-    }
-    if (targetKind === "case_workspace") {
-      const href = typeof candidate.validatedTarget.product_entry === "string"
-        ? candidate.validatedTarget.product_entry
-        : "";
-      if (!href) {
-        release();
-        options.onError?.(new Error("dedicated_case_target_missing"));
-        return false;
-      }
-      try {
-        options.navigate(href);
-        return true;
-      } catch (error) {
-        release();
-        options.onError?.(error);
-        return false;
-      }
-    }
-    if (targetKind !== "pinned_skill_chat") {
-      release();
-      options.onError?.(new Error("dedicated_target_unsupported"));
-      return false;
-    }
-    try {
-      void options.createDedicatedTask({
-        skill_id: candidate.skillId,
-        skill_version_id: candidate.skillVersionId,
-        client_request_id: dedicatedCapabilityClientRequestId(candidate),
-        original_request: handoff.originalRequest,
-        file_ids: handoff.fileIds,
-        referenced_file_ids: handoff.referencedFileIds,
-        selected_document_ids: handoff.selectedDocumentIds,
-        selected_collection_ids: handoff.selectedCollectionIds,
-        parent_run_id: handoff.parentRunId,
-        parent_session_id: handoff.parentSessionId,
-        validated_target: candidate.validatedTarget,
-        archive_existing_active: true,
-      }).then((created) => {
-        options.persistFirstTurn(created.session_id, created.first_turn);
-        options.navigate(created.navigation_href);
-      }).catch((error) => {
-        release();
-        options.onError?.(error);
-      });
-      return true;
-    } catch (error) {
-      release();
-      options.onError?.(error);
-      return false;
-    }
+    release();
+    options.onError?.(new Error("dedicated_capability_requires_explicit_entry"));
+    return false;
+  }
+
+  if (!candidate.selectionSourceTurnId) {
+    release();
+    options.onError?.(new Error("selection_source_turn_id_missing"));
+    return false;
   }
 
   try {
@@ -273,6 +235,7 @@ export function dispatchCapabilitySelection(
         body: {
           requested_skill_id: candidate.skillId,
           requested_skill_version_id: candidate.skillVersionId,
+          selection_source_turn_id: candidate.selectionSourceTurnId,
         },
       },
     ).catch((error) => {

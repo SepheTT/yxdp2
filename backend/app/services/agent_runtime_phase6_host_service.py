@@ -440,6 +440,19 @@ def create_default_host_run_from_binding(
         "department_id": str(row["department_id"]),
         "caller_role": str(context.get("caller_role") or "member"),
         "current_user_message": str(row.get("current_user_message") or ""),
+        "execution_request": str(
+            context.get("execution_request") or row.get("current_user_message") or ""
+        ),
+        "content_work_context": (
+            dict(context["content_work_context"])
+            if isinstance(context.get("content_work_context"), dict)
+            else None
+        ),
+        "selected_content_source": (
+            dict(context["selected_content_source"])
+            if isinstance(context.get("selected_content_source"), dict)
+            else None
+        ),
         "runtime_file_ids": list(context.get("runtime_file_ids") or []),
         "kb_scope": dict(context.get("kb_scope") or {}),
         "model_name": str(row.get("model_name") or ""),

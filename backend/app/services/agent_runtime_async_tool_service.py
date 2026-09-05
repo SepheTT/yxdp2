@@ -12,6 +12,10 @@ from app.services.agent_default_tool_spec_service import get_default_agent_tool_
 from app.services.agent_runtime_contracts import canonical_domain_hash, validate_contract
 from app.services.agent_runtime_phase6_host_service import AgentHostPolicyError, reserve_host_tool
 from app.services.agent_tool_gateway_service import get_tool_receipt
+from app.services.general_run_lifecycle_service import (
+    lock_agent_tool_child_cancel_binding,
+    request_cancel_cascade,
+)
 
 
 _DEADLINE_CLOCK_SKEW_TOLERANCE = timedelta(seconds=1)
@@ -226,6 +230,14 @@ def get_async_tool_status(conn, *, invocation_id: str) -> tuple[int, dict[str, A
 
 
 def request_async_tool_cancel(conn, *, invocation_id: str, now: datetime | None = None) -> dict[str, Any]:
+    invocation = fetch_one(
+        conn,
+        "SELECT run_id,tool_name FROM domain_tool_invocations WHERE invocation_id=%s",
+        (invocation_id,),
+    )
+    if invocation is None:
+        raise AgentAsyncToolError("agent_tool_invocation_not_found", status_code=404)
+    lock_agent_tool_child_cancel_binding(conn, invocation_id)
     row = fetch_one(
         conn,
         """UPDATE domain_tool_jobs SET cancel_requested_at=COALESCE(cancel_requested_at,%s),updated_at=%s
@@ -234,9 +246,35 @@ def request_async_tool_cancel(conn, *, invocation_id: str, now: datetime | None 
     )
     if row is None:
         raise AgentAsyncToolError("agent_tool_invocation_not_found", status_code=404)
+    child_run_ids: list[str] = []
+    if str(invocation.get("tool_name") or "") == "run_skill":
+        children = fetch_all(
+            conn,
+            """SELECT run_id FROM general_runs
+                 WHERE status IN ('queued','running')
+                   AND COALESCE(options_json,'{}')::jsonb ->> 'parent_agent_invocation_id' = %s
+                   AND COALESCE(options_json,'{}')::jsonb ->> 'parent_agent_run_id' = %s
+                 ORDER BY created_at,run_id""",
+            (invocation_id, str(invocation.get("run_id") or "")),
+        )
+        for child in children:
+            child_run_id = str(child.get("run_id") or "").strip()
+            if not child_run_id:
+                continue
+            cascaded = request_cancel_cascade(
+                conn,
+                child_run_id,
+                reason="parent_agent_tool_cancelled",
+                force_close=False,
+            )
+            for run_id in cascaded.get("run_ids") or []:
+                normalized = str(run_id or "").strip()
+                if normalized and normalized not in child_run_ids:
+                    child_run_ids.append(normalized)
     return {
         "schema_version": "agent-runtime.v1", "invocation_id": invocation_id,
         "cancel_requested": True, "status": str(row["state"]),
+        "child_run_ids": child_run_ids,
     }
 
 

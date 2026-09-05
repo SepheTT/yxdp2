@@ -351,6 +351,21 @@ def _dispatch(invocation: dict[str, Any]) -> tuple[dict[str, Any], SandboxDispat
                 "parent_agent_invocation_id": str(invocation["invocation_id"]),
                 "chat_session_id": str(invocation["resource_id"]),
                 "current_user_message": str(frozen.get("current_user_message") or ""),
+                "execution_request": str(
+                    frozen.get("execution_request")
+                    or frozen.get("current_user_message")
+                    or ""
+                ),
+                **(
+                    {"content_work_context": dict(frozen["content_work_context"])}
+                    if isinstance(frozen.get("content_work_context"), dict)
+                    else {}
+                ),
+                **(
+                    {"selected_content_source": dict(frozen["selected_content_source"])}
+                    if isinstance(frozen.get("selected_content_source"), dict)
+                    else {}
+                ),
                 "runtime_file_ids": list(frozen.get("runtime_file_ids") or []),
                 **(
                     {"default_agent_kb_search_ordinal": kb_search_ordinal}
@@ -476,10 +491,12 @@ def execute_agent_runtime_tool_job_sync(
             dispatch_raised = True
     normalized_result = _normalize_result(str(claimed["tool_name"]), payload)
     failed_statuses = {"error", "failed", "blocked", "cancelled"}
+    normalized_status = str(normalized_result.get("status") or "").lower()
+    cancelled = normalized_status == "cancelled"
     succeeded = (
         normalized_result.get("ok") is not False
         and not str(normalized_result.get("error") or "")
-        and str(normalized_result.get("status") or "").lower() not in failed_statuses
+        and normalized_status not in failed_statuses
     )
     with get_conn() as conn:
         current = _load_job(conn, invocation_id, lock=True)
@@ -576,11 +593,25 @@ def execute_agent_runtime_tool_job_sync(
                             canonical_sha256(token), _utc(now),
                         ),
                     )
+        receipt_status = "succeeded" if succeeded else "cancelled" if cancelled else "failed"
+        receipt_error_code = (
+            None
+            if succeeded
+            else "agent_tool_cancelled"
+            if cancelled
+            else str(result.get("error") or "agent_tool_failed")[:160]
+        )
         receipt = write_tool_receipt(
-            conn, invocation=current, status="succeeded" if succeeded else "failed",
+            conn, invocation=current, status=receipt_status,
             effect_committed=succeeded, termination_eligible=bool(succeeded and result.get("control") == "terminate"),
-            result=result, error_code=None if succeeded else str(result.get("error") or "agent_tool_failed")[:160],
-            error_message_safe=None if succeeded else "tool execution failed",
+            result=result, error_code=receipt_error_code,
+            error_message_safe=(
+                None
+                if succeeded
+                else "tool execution was cancelled"
+                if cancelled
+                else "tool execution failed"
+            ),
             business_refs=[str(result["child_run_id"])] if result.get("child_run_id") else [],
             evidence_refs=sorted(set([
                 *[str(item) for item in result.get("evidence_refs") or []],

@@ -45,6 +45,10 @@ class SendMessageRequest(BaseModel):
     #: it belongs to that Skill, is published and is runnable by this caller and
     #: refuses the turn otherwise rather than silently using the newest version.
     requested_skill_version_id: Optional[str] = None
+    #: Host-owned turn that produced the persisted capability selection. The
+    #: server consumes it atomically; it never trusts a client-supplied copy of
+    #: the original task or source material.
+    selection_source_turn_id: Optional[str] = Field(None, max_length=120)
     file_ids: Optional[List[str]] = None
     referenced_file_ids: Optional[List[str]] = None
     selected_document_ids: List[str] = Field(default_factory=list, max_length=100)

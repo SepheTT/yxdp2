@@ -9,9 +9,11 @@ import {
   CircleDot,
   Loader2,
   Search,
+  RotateCcw,
   Wrench,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import {
   Collapsible,
   CollapsibleContent,
@@ -54,6 +56,7 @@ export function AgentActivityCard({
   toolCallId,
   actionSlot,
   compactCompleted = false,
+  onRetryDelivery,
   className,
 }: {
   runProgress?: RunProgressState;
@@ -61,10 +64,13 @@ export function AgentActivityCard({
   toolCallId?: string;
   actionSlot?: ReactNode;
   compactCompleted?: boolean;
+  onRetryDelivery?: (childRunId: string) => Promise<unknown>;
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [compactOpen, setCompactOpen] = useState(false);
+  const [retryingDelivery, setRetryingDelivery] = useState(false);
+  const [deliveryRecovered, setDeliveryRecovered] = useState(false);
   const view = useMemo(
     () => buildAgentActivityView(runProgress, { isComplete }),
     [runProgress, isComplete],
@@ -162,6 +168,35 @@ export function AgentActivityCard({
               </div>
             ))}
           </div>
+        </div>
+      ) : null}
+
+      {view.deliveryRecovery ? (
+        <div className="px-3 pb-3">
+          {view.deliveryRecovery.status === "recovered" || deliveryRecovered ? (
+            <div className="text-xs text-success-fg">文件已恢复到当前会话</div>
+          ) : (
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={retryingDelivery || !onRetryDelivery}
+              onClick={() => {
+                if (!onRetryDelivery) return;
+                setRetryingDelivery(true);
+                void onRetryDelivery(view.deliveryRecovery!.childRunId)
+                  .then(() => setDeliveryRecovered(true))
+                  .catch(() => undefined)
+                  .finally(() => setRetryingDelivery(false));
+              }}
+            >
+              {retryingDelivery ? (
+                <Loader2 className="mr-1.5 size-3.5 animate-spin" />
+              ) : (
+                <RotateCcw className="mr-1.5 size-3.5" />
+              )}
+              {retryingDelivery ? "正在重试交付" : "重试交付"}
+            </Button>
+          )}
         </div>
       ) : null}
 

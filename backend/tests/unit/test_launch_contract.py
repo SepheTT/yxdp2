@@ -1,7 +1,13 @@
 """Tests for launch_contract_service — inference, validation, edge cases."""
 import unittest
+from unittest.mock import MagicMock
+
+from app.services.general_task_service import _validate_launch_contract_runtime_files
+from app.services.launch_input_validator import LaunchInputValidationError
 from app.services.launch_contract_service import (
     infer_launch_contract,
+    normalize_launch_contract_payload,
+    resolve_completion_contract,
     validate_launch_contract,
 )
 from app.services.skill_service import resolve_preferred_entry_shell
@@ -21,6 +27,53 @@ class TestValidateLaunchContract(unittest.TestCase):
         c = validate_launch_contract({"mode": "job", "result_surface": "artifact_preview"})
         self.assertIsNotNone(c)
         self.assertEqual(c["result_surface"], "artifact_preview")
+
+    def test_ppt_content_work_candidate_has_owned_v3_completion_contract(self):
+        candidate = normalize_launch_contract_payload({
+            "contract_schema_version": "v3",
+            "mode": "job",
+            "result_surface": "artifact_preview",
+            "runner_scope": "general",
+            "requires_upload": False,
+            "accepts_file_types": ["pptx"],
+            "max_files_per_run": 1,
+            "max_file_size_mb": 50,
+            "export_formats": ["pptx"],
+            "completion": {
+                "schema_version": "completion_v1",
+                "kind": "artifact",
+                "min_count": 1,
+                "formats": ["pptx"],
+                "validator_ids": ["artifact_file_v1"],
+            },
+        })
+        resolved = resolve_completion_contract(
+            candidate,
+            version_meta={
+                "runtime_mode": "deep_agent",
+                "execution_protocol": "code_block_v1",
+                "output_object_types_json": '["artifact"]',
+            },
+        )
+        self.assertTrue(resolved.is_valid_v3, resolved)
+        self.assertEqual(resolved.formats, ["pptx"])
+
+    def test_host_artifact_cannot_bypass_a_missing_file_contract(self):
+        with self.assertRaises(LaunchInputValidationError) as raised:
+            _validate_launch_contract_runtime_files(
+                MagicMock(),
+                {"launch_contract_json": None},
+                [],
+                host_artifact_input={
+                    "artifact_id": "art-1",
+                    "original_name": "source-art-1.pptx",
+                    "file_size_bytes": 1024,
+                },
+            )
+        self.assertEqual(
+            raised.exception.detail["error"],
+            "explicit_file_contract_required",
+        )
 
     def test_valid_job_table_batch_report(self):
         c = validate_launch_contract(

@@ -765,6 +765,149 @@ class TestSessionAccessHelper(unittest.TestCase):
                 )
         self.assertEqual(cm.exception.status_code, 403)
 
+
+class TestChildArtifactDeliveryRetry(unittest.TestCase):
+    def test_recovered_event_is_appended_after_existing_failure_projection(self):
+        from app.api.v1 import chat as chat_api
+
+        progress = {
+            "tool-1": {
+                "runId": "parent-1",
+                "events": [{
+                    "seq": 1,
+                    "event_type": "child_artifact_delivery_failed",
+                    "status": "error",
+                    "label": "文件交付失败",
+                }],
+            },
+        }
+        receipt = {
+            "result_json": json.dumps({
+                "code": "child_artifact_delivery_failed",
+                "child_run_id": "child-1",
+            }),
+        }
+        with patch.object(chat_api, "fetch_all", return_value=[receipt]), \
+             patch.object(chat_api, "fetch_one", return_value={"event_id": "event-1"}):
+            chat_api._attach_child_delivery_events(MagicMock(), progress)
+
+        events = progress["tool-1"]["events"]
+        self.assertEqual(
+            [event["event_type"] for event in events],
+            ["child_artifact_delivery_failed", "artifact_delivery_recovered"],
+        )
+        self.assertFalse(events[-1]["payload"]["delivery_retryable"])
+
+    def test_retry_rebridges_existing_run_once_without_rerunning_skill(self):
+        from types import SimpleNamespace
+
+        from app.api.v1 import chat as chat_api
+
+        conn = MagicMock()
+        recovery = {"persisted": False}
+        run = {
+            "run_id": "child-1",
+            "skill_id": "skill-ppt",
+            "skill_version_id": "version-ppt",
+            "skill_name": "PPT Skill",
+            "user_id": "owner-1",
+            "status": "success",
+            "runtime_mode": "default",
+            "output": "done",
+            "output_artifacts_json": [{"name": "deck.pptx", "path": "deck.pptx"}],
+            "warnings_json": [],
+            "options_json": {
+                "_source": "default_agent_child_skill",
+                "chat_session_id": "session-1",
+                "parent_agent_run_id": "parent-1",
+                "parent_agent_invocation_id": "invocation-1",
+            },
+            "launch_contract_json": {
+                "contract_schema_version": "v3",
+                "mode": "job",
+                "result_surface": "artifact_preview",
+                "runner_scope": "general",
+                "export_formats": ["pptx"],
+                "completion": {
+                    "schema_version": "completion_v1",
+                    "kind": "artifact",
+                    "min_count": 1,
+                    "formats": ["pptx"],
+                    "validator_ids": ["artifact_file_v1"],
+                },
+            },
+            "output_object_types_json": ["artifact"],
+            "evidence_convergence_json": None,
+        }
+
+        def fake_fetch_one(_conn, query, _params=None):
+            if "FROM general_runs run" in query:
+                return dict(run)
+            if "FROM chat_agent_turns turn" in query:
+                return {"message_id": "parent-message-1"}
+            if "event_type='artifact_delivery_recovered'" in query:
+                return {"event_id": "event-1"} if recovery["persisted"] else None
+            return None
+
+        def append_event(*_args, **_kwargs):
+            recovery["persisted"] = True
+
+        user = SimpleNamespace(user_id="admin-1", role="admin")
+        with patch.object(chat_api, "get_conn", return_value=nullcontext(conn)), \
+             patch.object(
+                 chat_api,
+                 "_require_session_access",
+                 return_value={"session_id": "session-1", "user_id": "owner-1"},
+             ), \
+             patch.object(chat_api, "fetch_one", side_effect=fake_fetch_one) as fetch_one_mock, \
+             patch(
+                 "app.services.chat_inline_artifact_service.build_skill_tool_result",
+                 return_value={"child_run_id": "child-1", "artifacts": [{"path": "deck.pptx"}]},
+             ), \
+             patch(
+                 "app.services.chat_inline_artifact_service.bridge_run_artifacts_to_session",
+                 return_value=[{"artifact_id": "artifact-1"}],
+             ) as bridge, \
+             patch(
+                 "app.services.chat_inline_artifact_service.verify_artifact_delivery",
+                 return_value={
+                     "ok": True,
+                     "artifact_metas": [{"artifact_id": "artifact-1"}],
+                 },
+             ) as verify, \
+             patch(
+                 "app.services.general_run_event_service.append_general_run_event",
+                 side_effect=append_event,
+             ) as append, \
+             patch("app.services.general_task_service.run_skill_sync") as rerun:
+            first = chat_api.api_retry_child_artifact_delivery(
+                "session-1", "child-1", user
+            )
+            second = chat_api.api_retry_child_artifact_delivery(
+                "session-1", "child-1", user
+            )
+
+        self.assertTrue(first["recovered"])
+        self.assertFalse(first["already_delivered"])
+        self.assertFalse(second["recovered"])
+        self.assertTrue(second["already_delivered"])
+        self.assertEqual(append.call_count, 1)
+        self.assertEqual(bridge.call_count, 2)
+        self.assertEqual(verify.call_count, 2)
+        self.assertTrue(all(call.kwargs["user_id"] == "owner-1" for call in bridge.call_args_list))
+        self.assertTrue(all(call.kwargs["user_id"] == "owner-1" for call in verify.call_args_list))
+        parent_queries = [
+            call for call in fetch_one_mock.call_args_list
+            if "FROM chat_agent_turns turn" in call.args[1]
+        ]
+        self.assertEqual(
+            parent_queries[0].args[2],
+            ("parent-1", "session-1", "invocation-1"),
+        )
+        rerun.assert_not_called()
+
+
+class TestSessionAccessAdminRoutes(unittest.TestCase):
     def test_document_feedback_route_allows_admin_cross_user_access(self):
         from app.api.v1 import chat as chat_api
         from app.schemas.auth import CurrentUser

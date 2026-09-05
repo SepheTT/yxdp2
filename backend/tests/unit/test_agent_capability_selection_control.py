@@ -23,6 +23,7 @@ def _candidate(skill_id: str, version_id: str) -> dict:
             "fresh_task_endpoint": "/api/v1/chat/pinned-sessions/fresh",
         },
         "handoff_context": {"parent_run_id": "run-1"},
+        "content_source": {"kind": "request"},
         "warning": "confirmation required",
     }
 

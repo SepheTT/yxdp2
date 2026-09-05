@@ -43,6 +43,7 @@ _DIST_TO_IMPORT: dict[str, str] = {
 # Accepts: "package", "package==1.2.3", "package>=1.0", "package~=2.0"
 _PYTHON_SPEC_RE = re.compile(
     r"^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?"
+    r"(\[[A-Za-z0-9._-]+(,[A-Za-z0-9._-]+)*\])?"
     r"(\s*(==|>=|<=|!=|~=|>|<)\s*[A-Za-z0-9.*+!]+)?$"
 )
 # Accepts: "package", "package@1.2.3", "@scope/package", "@scope/package@1.2.3"
@@ -54,9 +55,9 @@ _NPM_SPEC_RE = re.compile(
 DEFAULT_PYTHON_PACKAGES: list[str] = [
     "defusedxml", "duckdb", "numpy", "openpyxl",
     "pandas", "Pillow", "PyMuPDF==1.26.4", "pdf2docx==0.5.8",
-    "python-docx", "python-pptx", "jsonschema",
+    "python-docx", "python-pptx", "markitdown[pptx]==0.1.7", "jsonschema",
 ]
-DEFAULT_NPM_PACKAGES: list[str] = ["pptxgenjs", "docx"]
+DEFAULT_NPM_PACKAGES: list[str] = ["pptxgenjs@4.0.1", "docx"]
 
 
 def normalize_python_name(name: str) -> str:
@@ -70,9 +71,9 @@ def normalize_python_name(name: str) -> str:
 def extract_python_name(spec: str) -> str:
     """Extract the distribution name from a pip requirement spec.
 
-    'Pillow>=10.0' → 'Pillow', 'numpy' → 'numpy'
+    'Pillow>=10.0' → 'Pillow', 'markitdown[pptx]==0.1.7' → 'markitdown'
     """
-    return re.split(r"[><=!~\s]", spec, maxsplit=1)[0]
+    return re.split(r"[\[><=!~\s]", spec, maxsplit=1)[0]
 
 
 def normalize_npm_name(spec: str) -> str:

@@ -7998,6 +7998,7 @@ export type SendChatMessageBody = {
    * version is not this Skill's, is unpublished, or is not runnable here.
    */
   requested_skill_version_id?: string;
+  selection_source_turn_id?: string;
   file_ids?: string[];
   referenced_file_ids?: string[];
   selected_collection_ids?: string[];
@@ -8123,6 +8124,22 @@ export async function fetchSessionArtifacts(
   );
   if (!resp.ok) throw await buildApiError(resp);
   return resp.json();
+}
+
+export async function retryChildArtifactDelivery(
+  sessionId: string,
+  childRunId: string,
+): Promise<{
+  ok: true;
+  child_run_id: string;
+  artifact_metas: ArtifactMeta[];
+  already_delivered: boolean;
+  recovered: boolean;
+}> {
+  return requestJson(
+    `/chat/sessions/${encodeURIComponent(sessionId)}/child-runs/${encodeURIComponent(childRunId)}/retry-delivery`,
+    { method: "POST", headers: userHeaders() },
+  );
 }
 
 export async function fetchArtifactContent(

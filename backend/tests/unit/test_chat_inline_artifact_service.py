@@ -4,6 +4,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -272,6 +273,86 @@ class TestChatInlineArtifactService(unittest.TestCase):
 
         self.assertEqual(metas, [])
         mock_create.assert_not_called()
+
+    def test_delivery_requires_indexed_downloadable_completion_artifact(self):
+        from app.services.chat_inline_artifact_service import verify_artifact_delivery
+
+        row = {
+            "artifact_id": "art-1",
+            "title": "deck.pptx",
+            "content_type": "code",
+            "current_version": 1,
+            "editable": False,
+            "source_artifact_path": "deck.pptx",
+        }
+        completion = SimpleNamespace(kind="artifact", formats=["pptx"], min_count=1)
+        with patch(
+            "app.services.chat_inline_artifact_service.fetch_all",
+            return_value=[row],
+        ), patch(
+            "app.services.chat_inline_artifact_service.fetch_one",
+            return_value={"artifact_ids_json": '["art-1"]'},
+        ), patch(
+            "app.services.run_artifact_service.resolve_accessible_artifact_path",
+            return_value=Path(__file__),
+        ), patch(
+            "app.services.chat_inline_artifact_service.validate_run_artifact_file",
+            return_value=MagicMock(valid=True),
+        ):
+            delivered = verify_artifact_delivery(
+                MagicMock(), session_id="session-1", user_id="user-1",
+                role="member", run_id="run-1", completion=completion,
+                tool_call_message_id="message-1",
+            )
+        self.assertTrue(delivered["ok"])
+        self.assertEqual([item["artifact_id"] for item in delivered["artifact_metas"]], ["art-1"])
+
+        with patch(
+            "app.services.chat_inline_artifact_service.fetch_all",
+            return_value=[],
+        ), patch(
+            "app.services.chat_inline_artifact_service.fetch_one",
+            return_value={"artifact_ids_json": "[]"},
+        ):
+            missing = verify_artifact_delivery(
+                MagicMock(), session_id="session-1", user_id="user-1",
+                role="member", run_id="run-1", completion=completion,
+                tool_call_message_id="message-1",
+            )
+        self.assertFalse(missing["ok"])
+
+    def test_delivery_fails_when_downloadable_artifact_is_not_on_parent_message(self):
+        from app.services.chat_inline_artifact_service import verify_artifact_delivery
+
+        row = {
+            "artifact_id": "art-1",
+            "title": "deck.pptx",
+            "content_type": "code",
+            "current_version": 1,
+            "editable": False,
+            "source_artifact_path": "deck.pptx",
+        }
+        completion = SimpleNamespace(kind="artifact", formats=["pptx"], min_count=1)
+        with patch(
+            "app.services.chat_inline_artifact_service.fetch_all", return_value=[row],
+        ), patch(
+            "app.services.chat_inline_artifact_service.fetch_one",
+            return_value={"artifact_ids_json": "[]"},
+        ), patch(
+            "app.services.run_artifact_service.resolve_accessible_artifact_path",
+            return_value=Path(__file__),
+        ), patch(
+            "app.services.chat_inline_artifact_service.validate_run_artifact_file",
+            return_value=MagicMock(valid=True),
+        ):
+            delivery = verify_artifact_delivery(
+                MagicMock(), session_id="session-1", user_id="user-1",
+                role="member", run_id="run-1", completion=completion,
+                tool_call_message_id="message-1",
+            )
+
+        self.assertFalse(delivery["ok"])
+        self.assertFalse(delivery["message_association_ok"])
 
 
 class TestChatArtifactDownloadEndpoint(unittest.TestCase):

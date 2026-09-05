@@ -25,7 +25,14 @@ from app.services.github_import_service import (
     _detect_bundle,
     _generate_skill_code,
 )
-from app.services.sandbox_package_metadata import DEFAULT_PYTHON_PACKAGES, active_packages_to_import_names
+from app.services.sandbox_package_metadata import (
+    DEFAULT_NPM_PACKAGES,
+    DEFAULT_PYTHON_PACKAGES,
+    active_packages_to_import_names,
+    extract_python_name,
+    normalize_npm_name,
+    validate_python_spec,
+)
 from app.services.version_resolver import (
     resolve_effective_version,
     resolve_installed_version,
@@ -762,6 +769,23 @@ class TestSandboxPackageDefaults(unittest.TestCase):
         self.assertIn("pymupdf", normalized)
         self.assertIn("pdf2docx", import_names)
         self.assertIn("fitz", import_names)
+
+    def test_ppt_dependencies_are_versioned_default_runtime_packages(self):
+        python_by_name = {
+            extract_python_name(spec).lower(): spec
+            for spec in DEFAULT_PYTHON_PACKAGES
+        }
+        npm_by_name = {
+            normalize_npm_name(spec): spec
+            for spec in DEFAULT_NPM_PACKAGES
+        }
+        self.assertEqual(
+            python_by_name["markitdown"],
+            "markitdown[pptx]==0.1.7",
+        )
+        self.assertEqual(npm_by_name["pptxgenjs"], "pptxgenjs@4.0.1")
+        self.assertIsNone(validate_python_spec(python_by_name["markitdown"]))
+        self.assertIn("markitdown", active_packages_to_import_names(DEFAULT_PYTHON_PACKAGES))
 
 
 class TestBundleDetection(unittest.TestCase):
