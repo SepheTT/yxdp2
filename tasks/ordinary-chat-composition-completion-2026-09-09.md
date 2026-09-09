@@ -290,3 +290,36 @@ scripts/dev/start-local-stack.sh
 ```
 
 服务保持运行；本轮不推送、不创建 PR、不合并、不部署到其他环境。
+
+## 11. 2026-09-10 普通 Chat 资料发布旁路定点收口
+
+### 11.1 实现结果
+
+本轮从 `87c771dfcfbc14b55797a04421479d569af959f1` 之后的现有组合实现继续，关键实现检查点为 `28bf397a`。变更没有把普通 Chat 改成资料专用会话，也没有删除 Skill 工具或跨轮上下文。
+
+- 普通候选在正式提交前必须通过一次与真实问题、候选 hash、当前 publication 集合及 run/attempt 身份绑定的完成检查；没有调用 QFO 也不能绕过。
+- 检查判定需要资料而当前没有 publication 时，Host 暂存候选并在同一父 turn 继续正规 QFO；未经审核的候选增量不进入网络正文。
+- QFO 已发生但没有形成 publication 时，不再把资料草稿交给 generic 正文出口。合法 publication 与真正独立的普通任务文字可以在同一最终消息中组合。
+- 所有 `composable_evidence_publications` 都由现有消息对象交给页面来源卡、原文预览、反馈和导出，不只显示最后一份 publication。
+- PostgreSQL、JSON Schema 和 Node 解析器已经共同接纳版本化的 `default_agent_composable_*_v2` finalization receipt，避免 Host 已核验对象在提交边界被旧枚举拒绝。
+- 新用户 turn 会移除上一 turn 的 Host 完成授权与已结束 QFO 流量，但保留公共对话及 Skill 历史，旧 token 不能跨 turn 复用。
+- 纯普通回答不再被错误标成“资料阅读没有形成答案”；真正存在未完成资料子任务时仍显示准确提示。
+
+这些约束不依赖药名、医学任务词典、编辑动作白名单、零工具默认放行或模型自报 `sufficient`。
+
+### 11.2 实际会话证据
+
+会话：[医学资料来源与普通追问连续验证](http://127.0.0.1:3000/chat/000984e8-475f-42be-a4ef-dee23fd95f6e)
+
+- 资料 run `agent_run_7a6090c453780c23cfa53d01103476115aa1dd3e69113e2d` 实际执行 `Query → select → completion_review`，提交 `default_agent_composable_mixed_v2`。页面和已提交消息共同显示 `质子泵抑制剂审方规则专家共识.pdf`、第 3 页、表 5 的目标行、完整审核内容、来源卡和打开资料入口。
+- 保存的失败 run `agent_run_5fdee5e219652d85b58b7a76355dc196cfded072563a1f2a` 证明旧 Host continuation 曾被下一轮模型重复使用；Host 全部拒绝且没有发布候选。修复后该权限只在原 turn 保留。
+- 当前代码复测 run `agent_run_84ebd77c5527920992c4c4d9a024da2cc44ecb841a837469` 在同一 Chat 完成普通改写，DB finalization kind 为 `default_agent_composable_ordinary_v2`；正式正文只有经检查的普通结果，不含旧资料、旧来源或虚假的资料失败提示。页面刷新后仍同时保留前一轮真实来源和本轮普通回答。
+
+### 11.3 定向验证与证明边界
+
+- 后端组合、finalizer 与 Host policy：45 项通过。
+- Agent Runtime 的候选抑制、完成检查、同 turn 接续、跨 turn 清理、Skill 历史保留及提交失败边界：30 项通过。
+- Agent Runtime 构建及 `git diff --check`：通过。
+- 本机端口 3000、8000、8091 与 PostgreSQL、Redis、Qdrant 均健康；文档队列身份一致。
+
+结论：三个已知发布缺口已经在当前普通 Chat 路径收口，来源展示和跨轮普通回答在实际页面成立。完成检查仍是语义模型判断，不能据此宣称所有医学自然语言都能被确定性识别，也不等于医学正确性、患者适用性或临床安全认证。
