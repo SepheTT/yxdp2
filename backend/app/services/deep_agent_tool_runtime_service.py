@@ -1711,7 +1711,9 @@ def _append_capability_target_prompt(prompt: str, target: dict[str, Any] | None)
         instruction = (
             "这是用户通过可见 CTA/Picker 为本轮明确选择的一次性硬绑定。"
             "必须直接调用 run_skill，并使用其中的精确 skill_id；不得改用 list_skills、"
-            "request_skill_selection 或原生执行工具。"
+            "request_skill_selection、document_source_quote 或其他原生执行工具。"
+            "本轮 Host 已恢复选择时冻结的 content_source；不要重新查询或复制资料。"
+            "绑定 Skill 成功返回后，才可按用户尚未完成的要求继续其他工具。"
         )
     else:
         instruction = (
@@ -1735,7 +1737,8 @@ def _build_orchestration_tools_prompt(tool_schemas: list[dict] | None) -> str:
         "除宿主提供的结构化目标外，执行型请求必须先完成 list_skills，并等待结果进入下一轮消息。\n"
         "- run_skill 只接受精确 skill_id；名称不是调用依据。多候选或需要确认时，"
         "request_skill_selection 只能提交已交付候选的子集，并必须把本轮已确定的 content_source"
-        "（request、previous_answer 或 artifact）原样带入，供用户选择后继续执行。\n"
+        "（request、previous_answer、current_evidence 或 artifact）原样带入，供用户选择后继续执行；"
+        "current_evidence 只能使用 Host 发放的 result_refs，不得复制正文或哈希代替。\n"
         "- list_skills 已交付非空候选时，不得改用 write_file、execute_command 等原生执行工具；"
         "必须通过 run_skill 或 request_skill_selection 完成能力决策。只有完整发现结果为空时才可原生执行。\n"
         "- 子 Skill 会作为独立 general_run 执行，并保留自己的权限、证据门禁、launch contract 和产物规则；"

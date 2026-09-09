@@ -259,6 +259,86 @@ class AgentDefaultPolicyTests(unittest.TestCase):
             {"skill_id": "skill-child", "input_text": "safe input"},
         )
 
+    def test_selected_skill_must_run_before_a_new_qfo_subtask(self) -> None:
+        from app.services.agent_default_tool_executor_service import _dispatch
+        from app.services.agent_default_tool_spec_service import get_default_agent_tool_specs
+        from app.services.agent_runtime_phase6_host_service import (
+            default_capability_state,
+            default_orchestration_state,
+            default_runtime_counters,
+        )
+
+        tool_specs = get_default_agent_tool_specs(
+            include_web_search=False,
+            composable_qfo=True,
+        )
+        structured_target = {
+            "skill_id": "skill-child",
+            "skill_version_id": "version-child",
+            "source": "requested",
+        }
+        invocation = {
+            "run_id": "runtime-run-1",
+            "attempt_id": "attempt-1",
+            "invocation_id": "invocation-1",
+            "resource_id": "chat-1",
+            "subject_user_id": "user-1",
+            "tool_name": "document_source_quote",
+            "args_json": {"action": "query", "query_text": "new source question"},
+            "frozen_target_json": {
+                "structured_skill_target": structured_target,
+                "tool_specs": tool_specs,
+                "default_agent_version_metadata": synthetic_default_agent_version_metadata(
+                    tool_specs=tool_specs,
+                ),
+            },
+            "capability_state_json": default_capability_state(
+                frozen_target={"structured_skill_target": structured_target},
+            ),
+            "orchestration_state_json": default_orchestration_state(),
+            "runtime_counters_json": default_runtime_counters(),
+        }
+        context = MagicMock()
+        context.__enter__.return_value = MagicMock()
+        context.__exit__.return_value = False
+        with patch(
+            "app.services.agent_default_tool_executor_service.get_conn",
+            return_value=context,
+        ), patch(
+            "app.services.agent_controlled_excerpt_tool_service.execute_controlled_excerpt_tool",
+        ) as execute_qfo:
+            blocked, dispatch_context = _dispatch(invocation)
+
+        self.assertFalse(blocked["ok"])
+        self.assertEqual("requested_skill_target_required", blocked["code"])
+        self.assertIsNone(dispatch_context)
+        execute_qfo.assert_not_called()
+
+        after_skill = default_capability_state(
+            frozen_target={"structured_skill_target": structured_target},
+        )
+        after_skill.update(
+            {
+                "capability_executed": True,
+                "capability_outcome": "success",
+                "decision_path_committed": True,
+                "first_child_skill_id": "skill-child",
+            }
+        )
+        invocation["capability_state_json"] = after_skill
+        with patch(
+            "app.services.agent_default_tool_executor_service.get_conn",
+            return_value=context,
+        ), patch(
+            "app.services.agent_controlled_excerpt_tool_service.execute_controlled_excerpt_tool",
+            return_value={"ok": True, "phase": "query"},
+        ) as execute_qfo_after_skill:
+            allowed, _dispatch_context = _dispatch(invocation)
+
+        self.assertTrue(allowed["ok"])
+        self.assertEqual("query", allowed["phase"])
+        execute_qfo_after_skill.assert_called_once()
+
 
 if __name__ == "__main__":  # pragma: no cover
     unittest.main()

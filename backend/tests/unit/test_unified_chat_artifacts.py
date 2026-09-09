@@ -368,6 +368,44 @@ class TestCoreToUiMessagesInjection(unittest.TestCase):
         self.assertEqual(publication, out[1]["controlledExcerptPublication"])
         self.assertEqual("workset-final-message", out[1]["controlledExcerptMessageId"])
 
+    def test_composable_message_restores_every_publication_without_fake_artifact(self):
+        from app.services.chat_artifact_service import artifact_json_has_artifact
+        from app.services.chat_message_adapter import core_to_ui_messages
+
+        publications = [
+            {
+                "schema_version": "document-source-excerpt-publication/v7",
+                "template_version": "document-source-excerpt-literal-markdown/v7",
+                "mode": "controlled_full_unit_excerpt",
+                "status": "published",
+                "body_markdown": f"完整原文 {index}",
+                "publication_hash": "sha256:" + str(index) * 64,
+                "excerpts": [{"unit_ref": f"unit:{index}"}],
+                "sources": [{"document_title": f"资料{index}"}],
+            }
+            for index in (1, 2)
+        ]
+        artifact = {
+            "controlled_excerpt_publication": publications[-1],
+            "composable_evidence_publications": publications,
+            "composable_response_parts": {
+                "schema_version": "default-agent-composable-response/v1",
+                "ordinary": {"text": "会议邀请"},
+                "publication_hashes": [item["publication_hash"] for item in publications],
+            },
+        }
+        row = {
+            "message_id": "mixed-final", "seq": 1, "role": "assistant",
+            "message_type": "text",
+            "content": "会议邀请\n\n完整原文 1\n\n完整原文 2",
+            "artifact_json": json.dumps(artifact, ensure_ascii=False),
+        }
+        restored = core_to_ui_messages([row], artifacts_enabled=True)[0]
+        self.assertEqual(publications, restored["controlledExcerptPublications"])
+        self.assertEqual("mixed-final", restored["controlledExcerptMessageId"])
+        self.assertNotIn("hasArtifact", restored)
+        self.assertFalse(artifact_json_has_artifact(row["artifact_json"]))
+
     def test_medical_publication_versions_survive_history_adapter(self):
         from app.services.chat_message_adapter import core_to_ui_messages
 

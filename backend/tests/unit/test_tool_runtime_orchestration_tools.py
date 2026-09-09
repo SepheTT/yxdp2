@@ -242,6 +242,35 @@ class TestToolRuntimeOrchestrationTools(unittest.TestCase):
             dispatch_ctx or _dispatch_ctx(host_conn=object()),
         )
 
+    def test_redundant_selection_after_user_confirmation_is_recoverable(self) -> None:
+        dispatch_ctx = _dispatch_ctx(host_conn=object())
+        dispatch_ctx.capability_decision_state.enabled = True
+        dispatch_ctx.capability_decision_state.set_frozen_target(
+            {
+                "source": "requested",
+                "skill_id": "sk-child",
+                "skill_version_id": "sv-child",
+            }
+        )
+        executor = build_orchestration_tool_catalog()[
+            "request_skill_selection"
+        ].build_executor(_run_ctx(), dispatch_ctx)
+
+        result = executor(
+            {
+                "reason": "confirmation_required",
+                "skill_ids": ["sk-child"],
+                "content_source": {"kind": "request"},
+            }
+        )
+
+        self.assertFalse(result.payload["ok"])
+        self.assertEqual("requested_skill_target_required", result.payload["code"])
+        self.assertEqual("sk-child", result.payload["skill_id"])
+        self.assertEqual("continue", result.payload["control"])
+        self.assertNotIn("terminal", result.payload)
+        self.assertFalse(dispatch_ctx.capability_decision_state.terminal)
+
     @patch("app.services.tool_runtime.orchestration_tools.fetch_one")
     def test_run_skill_requires_explicit_target_and_does_not_auto_match(self, mock_fetch_one) -> None:
         result = self._executor()({"input_text": "please run something"})
@@ -1375,6 +1404,81 @@ class TestToolRuntimeOrchestrationContext(unittest.TestCase):
             _selection_content_source({"kind": "artifact", "artifact_id": "artifact-1"}),
             {"kind": "artifact", "artifact_id": "artifact-1"},
         )
+
+    def test_confirmation_source_accepts_only_bounded_unique_host_evidence_refs(self) -> None:
+        from app.services.tool_runtime.orchestration_tools import _selection_content_source
+
+        self.assertEqual(
+            _selection_content_source(
+                {
+                    "kind": "current_evidence",
+                    "result_refs": ["evidence_result_1", "evidence_result_2"],
+                }
+            ),
+            {
+                "kind": "current_evidence",
+                "result_refs": ["evidence_result_1", "evidence_result_2"],
+            },
+        )
+        self.assertIsNone(
+            _selection_content_source(
+                {
+                    "kind": "current_evidence",
+                    "result_refs": ["evidence_result_1", "evidence_result_1"],
+                }
+            )
+        )
+        self.assertIsNone(
+            _selection_content_source(
+                {"kind": "current_evidence", "result_refs": []}
+            )
+        )
+
+    def test_confirmed_evidence_source_survives_omitted_run_skill_argument(self) -> None:
+        from app.services.tool_runtime.orchestration_tools import (
+            _effective_run_skill_content_source,
+        )
+
+        run_ctx = _run_ctx(
+            audit_source_context={
+                "selected_content_source": {
+                    "kind": "current_evidence",
+                    "result_refs": ["evidence_result_1", "evidence_result_2"],
+                }
+            }
+        )
+        self.assertEqual(
+            {
+                "kind": "current_evidence",
+                "result_refs": ["evidence_result_1", "evidence_result_2"],
+            },
+            _effective_run_skill_content_source(
+                {"skill_id": "sk-child", "input_text": "make it"}, run_ctx
+            ),
+        )
+        self.assertEqual(
+            {
+                "kind": "current_evidence",
+                "result_refs": ["evidence_result_1", "evidence_result_2"],
+            },
+            _effective_run_skill_content_source(
+                {"content_source": {"kind": "previous_answer"}}, run_ctx
+            ),
+        )
+
+    def test_run_skill_schema_has_one_current_evidence_branch(self) -> None:
+        from app.services.tool_runtime.orchestration_tools import _run_skill_schema
+
+        variants = _run_skill_schema()["function"]["parameters"]["properties"][
+            "content_source"
+        ]["oneOf"]
+        current_evidence_variants = [
+            item
+            for item in variants
+            if item.get("properties", {}).get("kind", {}).get("const")
+            == "current_evidence"
+        ]
+        self.assertEqual(1, len(current_evidence_variants))
 
     def test_audit_source_context_uses_runtime_options_and_resolved_files_only(self) -> None:
         from app.services.general_task_service import _build_tool_runtime_audit_source_context

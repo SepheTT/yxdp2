@@ -208,6 +208,32 @@ def _controlled_excerpt_from_artifact(value: Any) -> Optional[dict[str, Any]]:
     return dict(publication)
 
 
+def _controlled_excerpts_from_artifact(value: Any) -> list[dict[str, Any]]:
+    """Restore every committed composable publication without choosing a last one."""
+
+    if not value:
+        return []
+    try:
+        payload = json.loads(value) if isinstance(value, str) else value
+    except (json.JSONDecodeError, TypeError):
+        return []
+    if not isinstance(payload, dict):
+        return []
+    raw = payload.get("composable_evidence_publications")
+    if not isinstance(raw, list):
+        publication = _controlled_excerpt_from_artifact(payload)
+        return [publication] if publication is not None else []
+    restored: list[dict[str, Any]] = []
+    for item in raw:
+        publication = _controlled_excerpt_from_artifact(
+            {"controlled_excerpt_publication": item}
+        )
+        if publication is None:
+            return []
+        restored.append(publication)
+    return restored
+
+
 def _unsupported_controlled_excerpt_from_artifact(value: Any) -> Optional[dict[str, str]]:
     """Keep a known controlled result separate when its version is unsupported."""
 
@@ -494,6 +520,9 @@ def core_to_ui_messages(
         controlled_excerpt = (
             _controlled_excerpt_from_artifact(artifact_raw) if role == "assistant" else None
         )
+        controlled_excerpts = (
+            _controlled_excerpts_from_artifact(artifact_raw) if role == "assistant" else []
+        )
         controlled_excerpt_unsupported = (
             _unsupported_controlled_excerpt_from_artifact(artifact_raw)
             if role == "assistant"
@@ -575,6 +604,11 @@ def core_to_ui_messages(
             if controlled_excerpt is not None:
                 msg["controlledExcerptPublication"] = controlled_excerpt
                 msg["controlledExcerptMessageId"] = row_msg_id
+            if controlled_excerpts:
+                msg["controlledExcerptPublications"] = controlled_excerpts
+                msg["controlledExcerptMessageId"] = row_msg_id
+                if row_msg_id in feedback_by_msg:
+                    msg["documentFeedback"] = feedback_by_msg[row_msg_id]
             if controlled_excerpt_unsupported is not None:
                 msg["controlledExcerptUnavailable"] = controlled_excerpt_unsupported
                 msg["controlledExcerptMessageId"] = row_msg_id

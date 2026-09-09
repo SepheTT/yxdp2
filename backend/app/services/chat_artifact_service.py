@@ -327,7 +327,14 @@ def artifact_json_has_artifact(artifact_json_raw: Optional[str]) -> bool:
     payload = _load_artifact_payload(artifact_json_raw)
     if payload is None:
         return True
-    metadata_only_keys = {KNOWLEDGE_GROUNDING_KEY, "controlled_excerpt_publication"}
+    metadata_only_keys = {
+        KNOWLEDGE_GROUNDING_KEY,
+        "controlled_excerpt_publication",
+        "composable_evidence_publications",
+        "composable_evidence_completion",
+        "composable_response_parts",
+        "controlled_protocol_completion",
+    }
     return not set(payload.keys()).issubset(metadata_only_keys)
 
 

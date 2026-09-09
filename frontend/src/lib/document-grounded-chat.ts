@@ -698,6 +698,43 @@ export function documentAnswerEnvelopeFromMessage(message: unknown): DocumentAns
   return { messageId: message.id, answer: withDocumentAnswerOrigin(answer), feedback };
 }
 
+/** Build controls for a mixed ordinary/QFO message without replacing its body. */
+export function composableEvidenceActionsEnvelopeFromMessage(
+  message: unknown,
+): DocumentAnswerEnvelope | null {
+  if (!isRecord(message) || typeof message.id !== "string" || typeof message.content !== "string") {
+    return null;
+  }
+  const publications = message.controlledExcerptPublications;
+  const persistedMessageId = message.controlledExcerptMessageId;
+  if (
+    !Array.isArray(publications)
+    || publications.length === 0
+    || publications.some((publication) => !isControlledExcerptPublication(publication))
+    || !isNonEmptyString(persistedMessageId)
+    || persistedMessageId !== message.id
+  ) return null;
+  const publication = publications[publications.length - 1] as ControlledExcerptPublication;
+  const feedback = isRecord(message.documentFeedback)
+    ? message.documentFeedback as DocumentFeedbackState
+    : null;
+  return {
+    messageId: persistedMessageId,
+    feedback,
+    answer: {
+      contract_version: "document-source-excerpt-answer/v1",
+      answer_status: "answered",
+      answerability: "not_evaluated",
+      answer_origin: "document_evidence",
+      answer_text: message.content,
+      answer_markdown: message.content,
+      knowledge_citations: [],
+      raw_block_matches: [],
+      publication,
+    },
+  };
+}
+
 export function documentAnswerCopyText(answer: DocumentGroundedAnswer): string {
   const failureText = documentAnswerFailureText(answer);
   if (failureText) return failureText;

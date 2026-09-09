@@ -333,6 +333,22 @@ def _dispatch(invocation: dict[str, Any]) -> tuple[dict[str, Any], SandboxDispat
             list(frozen.get("tool_specs") or []),
         )
         if str(invocation["tool_name"]) == "document_source_quote":
+            # A user-confirmed Skill continuation already carries its Host-bound
+            # content source.  Until that Skill has actually executed, another
+            # QFO read would repeat the previous parent task and can replace the
+            # selected source set.  Keep QFO available after the child returns so
+            # the same parent run can continue with a new evidence subtask.
+            if capability.requested_target() is not None and not capability.capability_executed:
+                conn.rollback()
+                return {
+                    "ok": False,
+                    "code": "requested_skill_target_required",
+                    "error": "The user already selected this capability. Call run_skill directly before starting another evidence task.",
+                    "control": "continue",
+                    "skill_id": capability.requested_target()["skill_id"],
+                    "display_title": "已选择能力",
+                    "display_summary": "请先执行已选择的能力，再继续新的资料任务",
+                }, None
             from app.services.agent_controlled_excerpt_tool_service import (
                 execute_controlled_excerpt_tool,
             )

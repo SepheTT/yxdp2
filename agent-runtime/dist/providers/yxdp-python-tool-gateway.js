@@ -193,7 +193,9 @@ function parseAssistantFinalizationReceipt(value) {
         item.finalization_kind !== "default_agent_controlled_excerpt_v1" &&
         item.finalization_kind !== "default_agent_controlled_protocol_incomplete_v1" &&
         item.finalization_kind !== "default_agent_composable_evidence_v1" &&
-        item.finalization_kind !== "default_agent_composable_evidence_unavailable_v1") {
+        item.finalization_kind !== "default_agent_composable_evidence_unavailable_v1" &&
+        item.finalization_kind !== "default_agent_composable_mixed_v1" &&
+        item.finalization_kind !== "default_agent_composable_partial_v1") {
         throw new Error("agent_finalization_kind_invalid");
     }
     return {

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
+  composableEvidenceActionsEnvelopeFromMessage,
   documentAnswerCopyText,
   documentAnswerEnvelopeFromMessage,
   documentInteractionModeForContextType,
@@ -592,6 +593,55 @@ test("persisted model-general answers keep their distinct origin", () => {
   });
   assert.equal(envelope?.answer.answer_origin, "model_general_knowledge");
   assert.deepEqual(envelope?.answer.knowledge_citations, []);
+});
+
+test("mixed ordinary and QFO messages keep their body while exposing evidence actions", () => {
+  const publication = {
+    schema_version: "document-source-excerpt-publication/v2",
+    template_version: "document-source-excerpt-literal-markdown/v2",
+    mode: "controlled_full_unit_excerpt",
+    status: "published",
+    body_markdown: "原文一",
+    rendered_body_hash: `sha256:${"2".repeat(64)}`,
+    publication_hash: `sha256:${"1".repeat(64)}`,
+    document: {
+      document_id: "doc-1", document_title: "source.txt", parse_run_id: "parse-1",
+      projection_id: "projection-1", source_file_id: "file-1",
+      source_file_sha256: `sha256:${"3".repeat(64)}`,
+      document_ir_hash: `sha256:${"4".repeat(64)}`,
+    },
+    medical_support: "not_evaluated",
+    answer_completeness: "not_evaluated",
+    patient_applicability: "not_evaluated",
+    excerpts: [{
+      unit_ref: "unit-1", source_ref: `sha256:${"5".repeat(64)}`,
+      chunk_id: "chunk-1", source_unit_id: "source-unit-1", page_no: 1,
+      locator: "page:1", text: "原文一", content_hash: `sha256:${"6".repeat(64)}`,
+      context_completeness: "not_evaluated",
+    }],
+    sources: [{
+      source_ref: `sha256:${"5".repeat(64)}`, document_id: "doc-1",
+      document_title: "source.txt", parse_run_id: "parse-1", projection_id: "projection-1",
+      page_no: 1, locator: "page:1", content_hash: `sha256:${"6".repeat(64)}`,
+    }],
+  };
+  const envelope = composableEvidenceActionsEnvelopeFromMessage({
+    id: "mixed-1",
+    content: "## 其他任务结果\n\n会议邀请\n\n## 资料结果\n\n原文一",
+    controlledExcerptMessageId: "mixed-1",
+    controlledExcerptPublications: [publication],
+    documentFeedback: { reaction: "up", status: "active" },
+  });
+  assert.equal(envelope?.answer.answer_text?.includes("会议邀请"), true);
+  assert.equal(envelope?.answer.publication?.publication_hash, publication.publication_hash);
+  assert.equal(envelope?.feedback?.reaction, "up");
+  assert.equal(documentAnswerEnvelopeFromMessage({
+    id: "mixed-1",
+    content: "会议邀请和原文一",
+    controlledExcerptMessageId: "mixed-1",
+    controlledExcerptPublication: publication,
+    controlledExcerptPublications: [publication],
+  }), null);
 });
 
 if (failed > 0) process.exit(1);

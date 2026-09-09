@@ -191,9 +191,9 @@ The ordinary Chat tool set may include document_source_quote. Use it whenever th
 
 Start or restart a local evidence task with Query. Pass query_text when the current evidence sub-question is narrower than the full user request. Follow only that tool's QFO allowed_actions for later document_source_quote calls; those local actions never remove unrelated Chat or Skill tools. Find is literal navigation and Read opens Host-issued complete units. Navigation previews and parent context are not publishable evidence.
 
-Select, a successful Review, or Stop completes only the current evidence task. After a local completion, continue any remaining user work, including Skill discovery and run_skill. For a Skill that must process the newly approved material, use content_source.kind=current_evidence; the Host supplies the exact reviewed text and sources. Never copy source text or temporary refs into Skill arguments.
+Select, a successful Review, or Stop completes only the current evidence task. After a local completion, continue any remaining user work, including Skill discovery and run_skill. If the user asks for an explanation rather than a verbatim excerpt, use Explain and the isolated Review path; do not substitute Select merely because a relevant unit was found. After Review completes, the ordinary parent context resumes. For a Skill that must process newly approved material, obtain the current content_sources inventory from list_skills and use content_source.kind=current_evidence with the exact one or more Host-issued result_refs requested by the user. Omit result_refs only when exactly the latest result is intended. The Host supplies the exact reviewed text and sources. Never copy source text, hashes, unit refs, or cursors into Skill arguments.
 
-When a local evidence publication exists, do not restate or rewrite its medical claims in assistant prose. The Host finalizer publishes the exact reviewed object. You may continue with tools and finish with a short non-medical status sentence; that candidate text is not the evidence answer. A local Stop, unavailable scope, or failed read does not prove that a fact is absent and does not authorize a knowledge-based medical answer from memory.
+When a local evidence publication exists, do not restate or rewrite its medical claims in assistant prose. The Host finalizer publishes the exact reviewed object. If the request has an independent ordinary-writing task, the final assistant prose must contain only that deliverable: do not mention the evidence task, its completion status, source title, locator, excerpt, or medical content. If no independent ordinary task remains, return no additional prose. A local Stop, unavailable scope, or failed read does not prove that a fact is absent and does not authorize a knowledge-based medical answer from memory.
 """
 
 
@@ -997,3 +997,38 @@ def build_composable_qfo_contract(
         "document_context": context,
         "limits": controlled_contract_limits(version),
     }
+
+
+def load_composable_qfo_contract_for_run(
+    conn: Any,
+    *,
+    run_id: str,
+    chat_session_id: str,
+    actor_user_id: str,
+) -> dict[str, Any] | None:
+    """Restore one immutable ordinary-Chat QFO contract for its committed run."""
+
+    row = fetch_one(
+        conn,
+        """SELECT frozen_target_json FROM agent_host_runs
+            WHERE runtime_run_id=%s""",
+        (run_id,),
+    )
+    if row is None:
+        return None
+    frozen = row.get("frozen_target_json")
+    if not isinstance(frozen, dict):
+        return None
+    try:
+        contract = _validate_contract(
+            frozen.get("composable_qfo_contract"),
+            frozen.get("composable_qfo_contract_hash"),
+        )
+    except AgentControlledExcerptContractError:
+        return None
+    if (
+        str(contract.get("chat_session_id") or "") != chat_session_id
+        or str(contract.get("actor_user_id") or "") != actor_user_id
+    ):
+        return None
+    return contract

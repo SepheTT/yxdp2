@@ -16,9 +16,12 @@ from app.services.agent_controlled_excerpt_tool_service import (
     execute_controlled_excerpt_tool,
 )
 from app.services.agent_default_finalizer_service import _requires_causal_tool_order
+from app.services.agent_default_finalizer_service import _compose_composable_final_text
 from app.services.agent_default_tool_spec_service import get_default_agent_tool_specs
 from app.services.agent_runtime_contracts import canonical_sha256
 from app.services.chat_content_work_context_service import resolve_content_source
+from app.services.knowledge_source_projection_service import HostReceiptRegistry
+from app.services.tool_runtime.orchestration_tools import _request_skill_selection_schema
 
 
 class AgentComposableQfoIntegrationTests(unittest.TestCase):
@@ -73,6 +76,18 @@ class AgentComposableQfoIntegrationTests(unittest.TestCase):
         )
         self.assertEqual(["document_source_quote"], [item["name"] for item in dedicated])
 
+    def test_confirmation_can_carry_multiple_host_evidence_results(self) -> None:
+        schema = _request_skill_selection_schema()["function"]["parameters"]
+        alternatives = schema["properties"]["content_source"]["oneOf"]
+        current_evidence = next(
+            item
+            for item in alternatives
+            if item["properties"]["kind"].get("const") == "current_evidence"
+        )
+        self.assertEqual(["kind", "result_refs"], current_evidence["required"])
+        self.assertEqual(1, current_evidence["properties"]["result_refs"]["minItems"])
+        self.assertEqual(8, current_evidence["properties"]["result_refs"]["maxItems"])
+
     def test_composable_prompt_replaces_legacy_search_and_memory_fallback(self) -> None:
         base = (
             "preamble\n\nKnowledge base grounding policy:\n\n"
@@ -96,10 +111,14 @@ class AgentComposableQfoIntegrationTests(unittest.TestCase):
         with patch(
             "app.services.agent_controlled_excerpt_tool_service._execute_controlled_excerpt_tool",
             return_value=terminal,
+        ), patch(
+            "app.services.chat_content_work_context_service._current_evidence_rows",
+            return_value=({}, []),
         ):
             result = execute_controlled_excerpt_tool(object(), self.invocation)
         self.assertFalse(result["terminal"])
         self.assertTrue(result["local_completion"])
+        self.assertEqual("evidence_result_1", result["evidence_result_ref"])
         self.assertNotIn("terminal_reason", result)
         self.assertEqual(["query"], result["allowed_actions"])
 
@@ -188,8 +207,8 @@ class AgentComposableQfoIntegrationTests(unittest.TestCase):
         }
         guarded = {"publication": publication}
         with patch(
-            "app.services.chat_content_work_context_service.fetch_one",
-            return_value=row,
+            "app.services.chat_content_work_context_service._current_evidence_rows",
+            return_value=(row["frozen_target_json"], [row]),
         ), patch(
             "app.services.document_source_quote_publication_service.validate_controlled_excerpt_result_for_commit",
             return_value=guarded,
@@ -211,9 +230,283 @@ class AgentComposableQfoIntegrationTests(unittest.TestCase):
         self.assertIn("完整核验原文", result["input_text"])
         self.assertEqual("current_evidence", result["persisted_context"]["kind"])
         self.assertEqual("run-1", result["persisted_context"]["parent_run_id"])
+        self.assertEqual(["evidence_result_1"], result["persisted_context"]["result_refs"])
+        self.assertEqual(
+            ["invocation-1"], result["persisted_context"]["source_invocation_ids"]
+        )
         self.assertEqual([], result.get("runtime_file_ids", []))
         validate.assert_called_once()
         revalidate.assert_called_once()
+
+    def test_confirmed_skill_resolves_evidence_from_frozen_origin_turn(self) -> None:
+        publication = {
+            "body_markdown": "上一轮完整核验原文",
+            "publication_hash": "sha256:publication",
+            "sources": [{"source_ref": "src-1", "document_name": "测试资料"}],
+        }
+        row = {
+            "invocation_id": "invocation-origin",
+            "attempt_id": "attempt-origin",
+            "result_json": {
+                "local_completion": True,
+                "publication_result": {"publication": publication},
+            },
+        }
+        captured_authorization = []
+
+        def revalidate(_conn, value, **kwargs):
+            captured_authorization.append(kwargs["authorization_context"])
+            return value
+
+        with patch(
+            "app.services.chat_content_work_context_service.fetch_one",
+            return_value={"runtime_run_id": "run-origin"},
+        ) as fetch_origin, patch(
+            "app.services.chat_content_work_context_service._current_evidence_rows",
+            return_value=(
+                {"composable_qfo_contract": copy.deepcopy(self.contract)}, [row]
+            ),
+        ) as evidence_rows, patch(
+            "app.services.document_source_quote_publication_service.validate_controlled_excerpt_result_for_commit",
+            side_effect=lambda value, **_kwargs: value,
+        ), patch(
+            "app.services.document_source_quote_publication_service.revalidate_controlled_excerpt_sources_for_commit",
+            side_effect=revalidate,
+        ):
+            result = resolve_content_source(
+                object(),
+                context={"schema_version": 1, "origin_turn_id": "chat-turn-origin"},
+                content_source={
+                    "kind": "current_evidence",
+                    "result_refs": ["evidence_result_1"],
+                },
+                input_text="整理为课件",
+                session_id="chat-1",
+                user_id="user-1",
+                role="admin",
+                launch_contract=None,
+                parent_run_id="run-confirmation",
+            )
+        self.assertEqual(
+            ("chat-turn-origin", "chat-1"), fetch_origin.call_args.args[2]
+        )
+        self.assertEqual(
+            "run-origin", evidence_rows.call_args.kwargs["parent_run_id"]
+        )
+        self.assertIn("上一轮完整核验原文", result["input_text"])
+        self.assertEqual("run-origin", result["persisted_context"]["parent_run_id"])
+        self.assertEqual(
+            "chat-turn-origin", result["persisted_context"]["origin_turn_id"]
+        )
+        self.assertEqual("user_chat", captured_authorization[0].kind)
+        self.assertEqual("chat-1", captured_authorization[0].session_id)
+        self.assertIsNone(captured_authorization[0].persisted_run_id)
+
+    def test_skill_can_select_multiple_causally_ordered_evidence_results(self) -> None:
+        def row(index: int, body: str) -> dict:
+            publication = {
+                "body_markdown": body,
+                "publication_hash": f"sha256:publication-{index}",
+                "sources": [{"source_ref": f"src-{index}", "document_name": f"资料{index}"}],
+            }
+            return {
+                "invocation_id": f"invocation-{index}",
+                "attempt_id": "attempt-1",
+                "result_json": {
+                    "local_completion": True,
+                    "publication_result": {"publication": publication},
+                },
+            }
+
+        rows = [row(1, "第一份完整原文"), row(2, "第二份完整原文")]
+
+        def validate(value, *, context):
+            return value
+
+        with patch(
+            "app.services.chat_content_work_context_service._current_evidence_rows",
+            return_value=(
+                {"composable_qfo_contract": copy.deepcopy(self.contract)}, rows
+            ),
+        ), patch(
+            "app.services.document_source_quote_publication_service.validate_controlled_excerpt_result_for_commit",
+            side_effect=validate,
+        ), patch(
+            "app.services.document_source_quote_publication_service.revalidate_controlled_excerpt_sources_for_commit",
+            side_effect=lambda _conn, value, **_kwargs: value,
+        ):
+            result = resolve_content_source(
+                object(),
+                context=None,
+                content_source={
+                    "kind": "current_evidence",
+                    "result_refs": ["evidence_result_2", "evidence_result_1"],
+                },
+                input_text="将两份材料制作成课件",
+                session_id="chat-1",
+                user_id="user-1",
+                role="admin",
+                launch_contract=None,
+                parent_run_id="run-1",
+            )
+        self.assertLess(
+            result["input_text"].index("第一份完整原文"),
+            result["input_text"].index("第二份完整原文"),
+        )
+        self.assertEqual(
+            ["invocation-1", "invocation-2"],
+            result["persisted_context"]["source_invocation_ids"],
+        )
+        self.assertEqual(
+            ["evidence_result_1", "evidence_result_2"],
+            result["persisted_context"]["result_refs"],
+        )
+
+    def test_skill_prompt_projects_large_internal_source_identity_only(self) -> None:
+        internal_identity = "x" * 30_000
+        publication = {
+            "body_markdown": "完整核验原文",
+            "publication_hash": "sha256:publication",
+            "sources": [{
+                "source_ref": "sha256:visible-source",
+                "document_name": "测试资料.pdf",
+                "page_no": 8,
+                "locator": "table:one:row:two",
+                "structural_ref": {"internal_membership": internal_identity},
+            }],
+        }
+        row = {
+            "invocation_id": "invocation-1",
+            "attempt_id": "attempt-1",
+            "result_json": {
+                "local_completion": True,
+                "publication_result": {"publication": publication},
+            },
+        }
+        with patch(
+            "app.services.chat_content_work_context_service._current_evidence_rows",
+            return_value=(
+                {"composable_qfo_contract": copy.deepcopy(self.contract)}, [row]
+            ),
+        ), patch(
+            "app.services.document_source_quote_publication_service.validate_controlled_excerpt_result_for_commit",
+            side_effect=lambda value, **_kwargs: value,
+        ), patch(
+            "app.services.document_source_quote_publication_service.revalidate_controlled_excerpt_sources_for_commit",
+            side_effect=lambda _conn, value, **_kwargs: value,
+        ):
+            result = resolve_content_source(
+                object(),
+                context=None,
+                content_source={
+                    "kind": "current_evidence",
+                    "result_refs": ["evidence_result_1"],
+                },
+                input_text="制作课件",
+                session_id="chat-1",
+                user_id="user-1",
+                role="admin",
+                launch_contract=None,
+                parent_run_id="run-1",
+            )
+        self.assertIn("完整核验原文", result["input_text"])
+        self.assertIn("sha256:visible-source", result["input_text"])
+        self.assertNotIn(internal_identity, result["input_text"])
+        self.assertEqual(
+            internal_identity,
+            result["persisted_context"]["source_citations"][0]["structural_ref"][
+                "internal_membership"
+            ],
+        )
+
+    def test_unknown_evidence_result_handle_fails_closed(self) -> None:
+        with patch(
+            "app.services.chat_content_work_context_service._current_evidence_rows",
+            return_value=(
+                {"composable_qfo_contract": copy.deepcopy(self.contract)}, []
+            ),
+        ):
+            with self.assertRaisesRegex(ValueError, "所选核验资料结果不属于当前父任务"):
+                resolve_content_source(
+                    object(), context=None,
+                    content_source={"kind": "current_evidence", "result_refs": ["evidence_result_9"]},
+                    input_text="整理", session_id="chat-1", user_id="user-1", role="admin",
+                    launch_contract=None, parent_run_id="run-1",
+                )
+
+    def test_mixed_composition_keeps_ordinary_text_and_exact_publication(self) -> None:
+        publication = {
+            "body_markdown": "逐字原文",
+            "publication_hash": "sha256:publication",
+        }
+        final_text, ordinary = _compose_composable_final_text(
+            candidate_text="主题：科室会议邀请\n请于周五参会。",
+            publications=[publication],
+            registry=HostReceiptRegistry(
+                request_id="mixed-test", scope="system_kb", run_id="run-1"
+            ),
+            kb_events=[],
+        )
+        self.assertIn("科室会议邀请", final_text)
+        self.assertIn("逐字原文", final_text)
+        self.assertEqual("ordinary_candidate", ordinary["kind"])
+
+    def test_rejected_parent_candidate_does_not_contradict_valid_publication(self) -> None:
+        publication = {
+            "body_markdown": "经核验资料解释",
+            "publication_hash": "sha256:publication",
+        }
+        with patch(
+            "app.services.agent_default_finalizer_service._finalize_generic_candidate"
+        ) as audit:
+            audit.return_value.final_text = "本轮未形成可核验证据"
+            audit.return_value.error_code = "kb_current_run_evidence_required"
+            final_text, ordinary = _compose_composable_final_text(
+                candidate_text="模型试图重述资料结论",
+                publications=[publication],
+                registry=HostReceiptRegistry(
+                    request_id="mixed-test", scope="system_kb", run_id="run-1"
+                ),
+                kb_events=[],
+            )
+        self.assertIsNone(ordinary)
+        self.assertEqual("## 资料结果\n\n经核验资料解释", final_text)
+
+    def test_parent_cannot_copy_source_identity_into_ordinary_section(self) -> None:
+        publication = {
+            "mode": "controlled_full_unit_excerpt",
+            "body_markdown": "经核验原文",
+            "publication_hash": "sha256:publication",
+            "sources": [{"document_title": "测试医学资料.pdf", "source_ref": "src-1"}],
+            "excerpts": [{"text": "完整资料原文", "unit_ref": "unit-1"}],
+        }
+        final_text, ordinary = _compose_composable_final_text(
+            candidate_text="测试医学资料已完成；另附会议邀请。",
+            publications=[publication],
+            registry=HostReceiptRegistry(
+                request_id="mixed-test", scope="system_kb", run_id="run-1"
+            ),
+            kb_events=[],
+        )
+        self.assertIsNone(ordinary)
+        self.assertEqual("## 资料结果\n\n经核验原文", final_text)
+
+    def test_limited_explanation_never_reuses_parent_explanatory_prose(self) -> None:
+        publication = {
+            "mode": "controlled_limited_source_explanation",
+            "body_markdown": "经隔离审核的资料解释",
+            "publication_hash": "sha256:publication",
+        }
+        final_text, ordinary = _compose_composable_final_text(
+            candidate_text="父模型再次解释资料条件。",
+            publications=[publication],
+            registry=HostReceiptRegistry(
+                request_id="mixed-test", scope="system_kb", run_id="run-1"
+            ),
+            kb_events=[],
+        )
+        self.assertIsNone(ordinary)
+        self.assertEqual("## 资料结果\n\n经隔离审核的资料解释", final_text)
 
 
 if __name__ == "__main__":

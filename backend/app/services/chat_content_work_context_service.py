@@ -25,6 +25,7 @@ from app.services.session_artifact_service import (
 CONTENT_WORK_CONTEXT_SCHEMA_VERSION = 1
 MAX_CONTENT_SOURCE_CHARS = 24_000
 MAX_ARTIFACT_CANDIDATES = 10
+MAX_CURRENT_EVIDENCE_RESULTS = 8
 _SOURCE_CITATION_KEYS = (
     "source_ref",
     "document_id",
@@ -72,6 +73,31 @@ def _visible_citations(artifact_json: Any, *, message_id: str) -> list[dict[str,
         projected = {key: raw.get(key) for key in _SOURCE_CITATION_KEYS if raw.get(key) is not None}
         projected["message_id"] = message_id
         result.append(projected)
+    return result
+
+
+def _child_visible_source_citations(
+    sources: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Project verified source identities to the fields a child may display.
+
+    Controlled publications retain the complete structural identity (including
+    table membership) in the Host-owned persisted context below.  Repeating
+    that internal object in the child prompt can consume the bounded content
+    budget without adding source text.  The child therefore receives only the
+    already-public source-card fields; no excerpt or publication body is
+    shortened by this projection.
+    """
+
+    result: list[dict[str, Any]] = []
+    for raw in sources:
+        projected = {
+            key: raw.get(key)
+            for key in _SOURCE_CITATION_KEYS
+            if raw.get(key) is not None
+        }
+        if projected:
+            result.append(projected)
     return result
 
 
@@ -241,19 +267,131 @@ def build_content_work_context(
     }
 
 
+def _current_evidence_result_ref(index: int) -> str:
+    return f"evidence_result_{index + 1}"
+
+
 def _content_source(value: Any) -> dict[str, Any]:
     if value is None:
         return {"kind": "request"}
     if not isinstance(value, dict):
         raise ContentWorkContextError("content_source_missing", "内容来源格式无效。")
     kind = str(value.get("kind") or "").strip()
-    allowed = {"kind"} if kind != "artifact" else {"kind", "artifact_id"}
+    allowed = (
+        {"kind", "result_refs"}
+        if kind == "current_evidence"
+        else {"kind"}
+        if kind != "artifact"
+        else {"kind", "artifact_id"}
+    )
     if kind not in {"request", "previous_answer", "current_evidence", "artifact"} or set(value) - allowed:
         raise ContentWorkContextError("content_source_missing", "内容来源必须明确为当前请求、上一条回答、本轮核验证据或指定产物。")
     artifact_id = str(value.get("artifact_id") or "").strip()
     if kind != "artifact" and artifact_id:
         raise ContentWorkContextError("content_source_missing", "当前内容来源不接受产物 ID。")
-    return {"kind": kind, **({"artifact_id": artifact_id} if artifact_id else {})}
+    result_refs: list[str] = []
+    if kind == "current_evidence" and "result_refs" in value:
+        raw_refs = value.get("result_refs")
+        if (
+            not isinstance(raw_refs, list)
+            or not 1 <= len(raw_refs) <= MAX_CURRENT_EVIDENCE_RESULTS
+            or any(not isinstance(item, str) or not item.strip() for item in raw_refs)
+        ):
+            raise ContentWorkContextError(
+                "content_source_missing", "本轮核验证据选择格式无效。"
+            )
+        result_refs = list(dict.fromkeys(item.strip() for item in raw_refs))
+        if len(result_refs) != len(raw_refs):
+            raise ContentWorkContextError(
+                "content_source_missing", "本轮核验证据选择不能重复。"
+            )
+    return {
+        "kind": kind,
+        **({"artifact_id": artifact_id} if artifact_id else {}),
+        **({"result_refs": result_refs} if result_refs else {}),
+    }
+
+
+def _current_evidence_rows(
+    conn: Any,
+    *,
+    parent_run_id: str,
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Return completed local publications in durable parent-tool order."""
+
+    host = fetch_one(
+        conn,
+        """SELECT attempt_id,frozen_target_json
+             FROM agent_host_runs
+            WHERE runtime_run_id=%s""",
+        (parent_run_id,),
+    )
+    if not host or not str(host.get("attempt_id") or ""):
+        return {}, []
+    from app.services.agent_tool_causal_order_service import causally_ordered_tool_rows
+
+    rows = causally_ordered_tool_rows(
+        conn,
+        run_id=parent_run_id,
+        attempt_id=str(host["attempt_id"]),
+        tool_name="document_source_quote",
+    )
+    completed = [
+        row
+        for row in rows
+        if row.get("status") == "succeeded"
+        and row.get("effect_committed") is True
+        and isinstance(row.get("result_json"), dict)
+        and row["result_json"].get("local_completion") is True
+        and isinstance(row["result_json"].get("publication_result"), dict)
+    ]
+    return _json_object(host.get("frozen_target_json")), completed
+
+
+def list_current_evidence_results(
+    conn: Any,
+    *,
+    parent_run_id: str,
+    session_id: str,
+    user_id: str,
+) -> list[dict[str, Any]]:
+    """List opaque result handles; source bodies remain Host-only."""
+
+    try:
+        frozen, rows = _current_evidence_rows(conn, parent_run_id=parent_run_id)
+    except ValueError:
+        return []
+    contract = frozen.get("composable_qfo_contract")
+    if (
+        not isinstance(contract, dict)
+        or str(contract.get("actor_user_id") or "") != user_id
+        or str(contract.get("chat_session_id") or "") != session_id
+        or len(rows) > MAX_CURRENT_EVIDENCE_RESULTS
+    ):
+        return []
+    result: list[dict[str, Any]] = []
+    for index, row in enumerate(rows[:MAX_CURRENT_EVIDENCE_RESULTS]):
+        publication_result = row["result_json"].get("publication_result")
+        publication = (
+            publication_result.get("publication")
+            if isinstance(publication_result, dict)
+            else None
+        )
+        if not isinstance(publication, dict):
+            continue
+        sources = [item for item in publication.get("sources") or [] if isinstance(item, dict)]
+        names = list(dict.fromkeys(
+            str(item.get("document_name") or "").strip()
+            for item in sources
+            if str(item.get("document_name") or "").strip()
+        ))
+        result.append({
+            "result_ref": _current_evidence_result_ref(index),
+            "source_names": names[:3],
+            "source_count": len(sources),
+            "publication_kind": str(publication.get("publication_kind") or "excerpt"),
+        })
+    return result
 
 
 def _combined_text(
@@ -320,41 +458,79 @@ def resolve_content_source(
 
     if kind == "current_evidence":
         run_id = str(parent_run_id or "").strip()
+        frozen_context = dict(context or {})
+        origin_turn_id = str(frozen_context.get("origin_turn_id") or "").strip()
+        if origin_turn_id:
+            origin = fetch_one(
+                conn,
+                """SELECT runtime_run_id
+                     FROM chat_agent_turns
+                    WHERE turn_id=%s AND chat_session_id=%s""",
+                (origin_turn_id, session_id),
+            )
+            origin_run_id = str((origin or {}).get("runtime_run_id") or "").strip()
+            if not origin_run_id:
+                raise ContentWorkContextError(
+                    "content_source_forbidden",
+                    "核验资料的原始对话轮次无法确认。",
+                    status_code=409,
+                )
+            run_id = origin_run_id
         if not run_id:
             raise ContentWorkContextError(
                 "content_source_missing", "当前父任务没有可核验的资料工作集。"
             )
-        row = fetch_one(
-            conn,
-            """SELECT invocation.invocation_id,invocation.attempt_id,receipt.result_json,
-                      host.frozen_target_json
-                 FROM domain_tool_invocations invocation
-                 JOIN domain_tool_receipts receipt
-                   ON receipt.invocation_id=invocation.invocation_id
-                 JOIN agent_host_runs host ON host.runtime_run_id=invocation.run_id
-                WHERE invocation.run_id=%s
-                  AND invocation.tool_name='document_source_quote'
-                  AND receipt.status='succeeded'
-                  AND receipt.effect_committed IS TRUE
-                  AND COALESCE((receipt.result_json->>'local_completion')::boolean,FALSE) IS TRUE
-                  AND receipt.result_json ? 'publication_result'
-                ORDER BY invocation.created_at DESC,invocation.invocation_id DESC
-                LIMIT 1""",
-            (run_id,),
-        )
-        result = _json_object((row or {}).get("result_json"))
-        publication_result = result.get("publication_result")
-        frozen = _json_object((row or {}).get("frozen_target_json"))
+        try:
+            frozen, rows = _current_evidence_rows(conn, parent_run_id=run_id)
+        except ValueError as exc:
+            raise ContentWorkContextError(
+                "content_source_forbidden",
+                "本轮核验资料的执行顺序无法验证。",
+                status_code=409,
+            ) from exc
         contract = frozen.get("composable_qfo_contract")
         if (
-            not isinstance(publication_result, dict)
-            or not isinstance(contract, dict)
+            not isinstance(contract, dict)
             or str(contract.get("actor_user_id") or "") != user_id
             or str(contract.get("chat_session_id") or "") != session_id
         ):
             raise ContentWorkContextError(
                 "content_source_missing", "本轮资料阅读尚未形成可交付的核验内容。"
             )
+        if len(rows) > MAX_CURRENT_EVIDENCE_RESULTS:
+            raise ContentWorkContextError(
+                "content_source_too_many_results",
+                "本轮资料结果超过可安全选择的上限。",
+            )
+        by_ref = {
+            _current_evidence_result_ref(index): row
+            for index, row in enumerate(rows)
+        }
+        requested_refs = list(source.get("result_refs") or [])
+        if requested_refs:
+            unknown = [ref for ref in requested_refs if ref not in by_ref]
+            if unknown:
+                raise ContentWorkContextError(
+                    "content_source_forbidden",
+                    "所选核验资料结果不属于当前父任务。",
+                    status_code=409,
+                )
+            requested = set(requested_refs)
+            selected_rows = [row for ref, row in by_ref.items() if ref in requested]
+            selected_refs = [ref for ref in by_ref if ref in requested]
+        else:
+            selected_rows = rows[-1:]
+            selected_refs = (
+                [_current_evidence_result_ref(len(rows) - 1)]
+                if selected_rows
+                else []
+            )
+        if not selected_rows:
+            raise ContentWorkContextError(
+                "content_source_missing", "本轮资料阅读尚未形成可交付的核验内容。"
+            )
+
+        guarded_publications: list[dict[str, Any]] = []
         try:
             from app.services.document_retrieval_gateway import AuthorizationContext
             from app.services.document_source_quote_publication_service import (
@@ -362,50 +538,66 @@ def resolve_content_source(
                 validate_controlled_excerpt_result_for_commit,
             )
 
-            guarded = validate_controlled_excerpt_result_for_commit(
-                publication_result,
-                context=dict(contract["document_context"]),
-            )
-            guarded = revalidate_controlled_excerpt_sources_for_commit(
-                conn,
-                guarded,
-                context=dict(contract["document_context"]),
-                authorization_context=AuthorizationContext(
-                    kind="agent_run",
-                    actor_user_id=user_id,
-                    persisted_run_id=run_id,
-                    session_id=session_id,
-                    attempt_id=str(row.get("attempt_id") or ""),
-                    invocation_id=str(row.get("invocation_id") or ""),
-                ),
-            )
+            for row in selected_rows:
+                publication_result = row["result_json"].get("publication_result")
+                guarded = validate_controlled_excerpt_result_for_commit(
+                    publication_result,
+                    context=dict(contract["document_context"]),
+                )
+                # A confirmed Skill runs in a later Default Agent turn.  The
+                # origin Agent run is terminal by then, so its agent_run
+                # authorization is intentionally no longer valid.  Re-check
+                # the exact frozen document/parse/projection/hash identities
+                # through the owning Chat session's current ACL instead of
+                # pretending that the old run is still active.  Same-turn
+                # composition keeps the stricter active agent_run identity.
+                authorization = (
+                    AuthorizationContext(
+                        kind="user_chat",
+                        actor_user_id=user_id,
+                        session_id=session_id,
+                    )
+                    if origin_turn_id
+                    else AuthorizationContext(
+                        kind="agent_run",
+                        actor_user_id=user_id,
+                        persisted_run_id=run_id,
+                        session_id=session_id,
+                        attempt_id=str(row.get("attempt_id") or ""),
+                        invocation_id=str(row.get("invocation_id") or ""),
+                    )
+                )
+                guarded = revalidate_controlled_excerpt_sources_for_commit(
+                    conn,
+                    guarded,
+                    context=dict(contract["document_context"]),
+                    authorization_context=authorization,
+                )
+                publication = guarded.get("publication")
+                if not isinstance(publication, dict):
+                    raise ValueError("publication_invalid")
+                guarded_publications.append(publication)
         except (KeyError, TypeError, ValueError) as exc:
             raise ContentWorkContextError(
                 "content_source_forbidden",
                 "本轮核验资料的权限或版本已经变化。",
                 status_code=409,
             ) from exc
-        publication = guarded.get("publication")
-        source_text = str(
-            publication.get("body_markdown")
-            if isinstance(publication, dict)
-            else ""
+        source_text = "\n\n---\n\n".join(
+            str(publication.get("body_markdown") or "")
+            for publication in guarded_publications
         )
         sources = [
             dict(item)
-            for item in (
-                publication.get("sources")
-                if isinstance(publication, dict)
-                else []
-            ) or []
+            for publication in guarded_publications
+            for item in publication.get("sources") or []
             if isinstance(item, dict)
         ]
-        publication_hash = str(
-            publication.get("publication_hash")
-            if isinstance(publication, dict)
-            else ""
-        )
-        if not source_text or not publication_hash or not sources or not row:
+        publication_hashes = [
+            str(publication.get("publication_hash") or "")
+            for publication in guarded_publications
+        ]
+        if not source_text or any(not value for value in publication_hashes) or not sources:
             raise ContentWorkContextError(
                 "content_source_missing", "本轮资料阅读尚未形成可交付的核验内容。"
             )
@@ -413,7 +605,7 @@ def resolve_content_source(
             "input_text": _combined_text(
                 instruction=input_text,
                 source_text=source_text,
-                source_citations=sources,
+                source_citations=_child_visible_source_citations(sources),
             ),
             "runtime_file_ids_mode": "empty",
             "host_artifact_input": None,
@@ -421,10 +613,12 @@ def resolve_content_source(
                 "schema_version": CONTENT_WORK_CONTEXT_SCHEMA_VERSION,
                 "kind": "current_evidence",
                 "parent_run_id": run_id,
-                "source_invocation_id": str(row["invocation_id"]),
+                **({"origin_turn_id": origin_turn_id} if origin_turn_id else {}),
+                "result_refs": selected_refs,
+                "source_invocation_ids": [str(row["invocation_id"]) for row in selected_rows],
                 "source_text": source_text,
                 "source_text_sha256": _sha256_bytes(source_text.encode("utf-8")),
-                "publication_hash": publication_hash,
+                "publication_hashes": publication_hashes,
                 "source_citations": sources,
             },
         }

@@ -1874,7 +1874,9 @@ def api_get_session(session_id: str, current_user: CurrentUser = Depends(get_cur
             session_id,
             limit=200,
             artifacts_enabled=artifacts_on,
-            document_feedback_user_id=current_user.user_id if _document_context(session) else None,
+            # Ordinary pi_v1 messages may contain committed composable QFO
+            # publications even though the session itself is not document-bound.
+            document_feedback_user_id=current_user.user_id,
         )
         if session.get("runtime_kind") == "pi_v1":
             from app.services.agent_runtime_chat_adapter import session_progress
@@ -3373,6 +3375,42 @@ def _document_interaction_error(exc: ValueError) -> HTTPException:
     return HTTPException(status_code=400, detail=code)
 
 
+def _controlled_contract_for_message(
+    conn: Any,
+    *,
+    session_id: str,
+    actor_user_id: str,
+    message_row: dict[str, Any],
+) -> dict[str, Any] | None:
+    """Resolve either a dedicated-session or ordinary-turn frozen contract."""
+
+    from app.services.agent_controlled_excerpt_contract_service import (
+        load_composable_qfo_contract_for_run,
+        load_controlled_publication_contract,
+    )
+
+    contract = load_controlled_publication_contract(
+        conn,
+        chat_session_id=session_id,
+        actor_user_id=actor_user_id,
+        lock=False,
+    )
+    if contract is not None:
+        return contract
+    runtime_match = re.fullmatch(
+        r"run:(agent_run_[A-Za-z0-9_-]+):final",
+        str(message_row.get("runtime_ref_id") or ""),
+    )
+    if not runtime_match:
+        return None
+    return load_composable_qfo_contract_for_run(
+        conn,
+        run_id=runtime_match.group(1),
+        chat_session_id=session_id,
+        actor_user_id=actor_user_id,
+    )
+
+
 @router.put("/sessions/{session_id}/messages/{message_id}/document-feedback")
 def api_set_document_feedback(
     session_id: str,
@@ -3391,15 +3429,21 @@ def api_set_document_feedback(
         )
         context = _document_context(session)
         if not context:
-            from app.services.agent_controlled_excerpt_contract_service import (
-                load_controlled_publication_contract,
-            )
-
-            controlled_contract = load_controlled_publication_contract(
+            message_row = fetch_one(
                 conn,
-                chat_session_id=session_id,
-                actor_user_id=str(session.get("user_id") or ""),
-                lock=False,
+                """SELECT runtime_ref_id FROM chat_messages
+                    WHERE session_id=%s AND message_id=%s AND role='assistant'""",
+                (session_id, message_id),
+            )
+            controlled_contract = (
+                _controlled_contract_for_message(
+                    conn,
+                    session_id=session_id,
+                    actor_user_id=str(session.get("user_id") or ""),
+                    message_row=message_row,
+                )
+                if message_row is not None
+                else None
             )
             if isinstance(controlled_contract, dict):
                 candidate_context = controlled_contract.get("document_context")
@@ -3439,9 +3483,6 @@ def api_export_controlled_publication(
             user_id=current_user.user_id,
             is_admin=(current_user.role or "").lower() == "admin",
         )
-        from app.services.agent_controlled_excerpt_contract_service import (
-            load_controlled_publication_contract,
-        )
         from app.services.document_retrieval_gateway import AuthorizationContext
         from app.services.document_source_quote_publication_service import (
             STATUS_PUBLISHED,
@@ -3449,75 +3490,129 @@ def api_export_controlled_publication(
             validate_controlled_excerpt_result_for_commit,
         )
 
-        contract = load_controlled_publication_contract(
-            conn,
-            chat_session_id=session_id,
-            actor_user_id=current_user.user_id,
-            lock=False,
-        )
-        if contract is None:
-            raise HTTPException(status_code=409, detail="controlled_publication_required")
         row = fetch_one(
             conn,
-            """SELECT content,artifact_json FROM chat_messages
+            """SELECT content,artifact_json,runtime_ref_id FROM chat_messages
                 WHERE session_id=%s AND message_id=%s AND role='assistant'""",
             (session_id, message_id),
         )
         if row is None:
             raise HTTPException(status_code=404, detail="document_chat_message_not_found")
+        contract = _controlled_contract_for_message(
+            conn,
+            session_id=session_id,
+            actor_user_id=current_user.user_id,
+            message_row=row,
+        )
+        if contract is None:
+            raise HTTPException(status_code=409, detail="controlled_publication_required")
         try:
             artifact = json.loads(row.get("artifact_json") or "{}")
         except (TypeError, ValueError, json.JSONDecodeError) as exc:
             raise HTTPException(status_code=409, detail="controlled_publication_invalid") from exc
-        publication = artifact.get("controlled_excerpt_publication")
-        context = contract["document_context"]
-        synthetic = {
-            "contract_version": "document-source-excerpt-answer/v1",
-            "answer_status": "answered",
-            "answerability": "not_evaluated",
-            "answer_text": "",
-            "answer_markdown": str((publication or {}).get("body_markdown") or ""),
-            "knowledge_citations": [],
-            "raw_block_matches": [],
-            "publication": publication,
-            "retrieval_meta": {
-                "status": "complete",
-                "failure_kind": None,
-                "candidate_count": len((publication or {}).get("excerpts") or []),
-                "selected_count": len((publication or {}).get("excerpts") or []),
-                "reading_trace": {
-                    "contract_version": "document-source-reading-trace/v2",
-                    "actions": [],
-                    "total_text_bytes": 0,
-                    "model_call_count": 0,
-                    "model_call_limit": 8,
-                    "input_token_estimate": 0,
-                    "model_input_token_limit": 24000,
-                    "model_call_budget_exhausted": False,
-                    "model_input_budget_exhausted": False,
-                    "prompt_tokens": 0,
-                    "completion_tokens": 0,
-                },
-            },
-        }
-        guarded = validate_controlled_excerpt_result_for_commit(synthetic, context=context)
-        guarded = revalidate_controlled_excerpt_sources_for_commit(
-            conn,
-            guarded,
-            context=context,
-            authorization_context=AuthorizationContext(
-                kind="user_chat",
-                actor_user_id=current_user.user_id,
-                session_id=session_id,
-            ),
-        )
-        if (
-            guarded["publication"]["status"] != STATUS_PUBLISHED
-            or guarded["publication"] != publication
-            or str(row.get("content") or "") != publication.get("body_markdown")
-        ):
+        raw_publications = artifact.get("composable_evidence_publications")
+        if isinstance(raw_publications, list) and raw_publications:
+            publications = raw_publications
+        else:
+            publication = artifact.get("controlled_excerpt_publication")
+            publications = [publication] if isinstance(publication, dict) else []
+        if not publications or any(not isinstance(item, dict) for item in publications):
             raise HTTPException(status_code=409, detail="controlled_publication_invalid")
-        payload = str(publication["body_markdown"]).encode("utf-8")
+        context = contract["document_context"]
+        guarded_publications: list[dict[str, Any]] = []
+        for publication in publications:
+            synthetic = {
+                "contract_version": "document-source-excerpt-answer/v1",
+                "answer_status": "answered",
+                "answerability": "not_evaluated",
+                "answer_text": "",
+                "answer_markdown": str(publication.get("body_markdown") or ""),
+                "knowledge_citations": [],
+                "raw_block_matches": [],
+                "publication": publication,
+                "retrieval_meta": {
+                    "status": "complete",
+                    "failure_kind": None,
+                    "candidate_count": len(publication.get("excerpts") or []),
+                    "selected_count": len(publication.get("excerpts") or []),
+                    "reading_trace": {
+                        "contract_version": "document-source-reading-trace/v2",
+                        "actions": [],
+                        "total_text_bytes": 0,
+                        "model_call_count": 0,
+                        "model_call_limit": 8,
+                        "input_token_estimate": 0,
+                        "model_input_token_limit": 24000,
+                        "model_call_budget_exhausted": False,
+                        "model_input_budget_exhausted": False,
+                        "prompt_tokens": 0,
+                        "completion_tokens": 0,
+                    },
+                },
+            }
+            guarded = validate_controlled_excerpt_result_for_commit(synthetic, context=context)
+            guarded = revalidate_controlled_excerpt_sources_for_commit(
+                conn,
+                guarded,
+                context=context,
+                authorization_context=AuthorizationContext(
+                    kind="user_chat",
+                    actor_user_id=current_user.user_id,
+                    session_id=session_id,
+                ),
+            )
+            if (
+                guarded["publication"]["status"] != STATUS_PUBLISHED
+                or guarded["publication"] != publication
+            ):
+                raise HTTPException(status_code=409, detail="controlled_publication_invalid")
+            guarded_publications.append(dict(guarded["publication"]))
+
+        response_parts = artifact.get("composable_response_parts")
+        if isinstance(raw_publications, list):
+            from app.services.agent_default_finalizer_service import (
+                render_composable_response_text,
+            )
+
+            if not isinstance(response_parts, dict):
+                raise HTTPException(status_code=409, detail="controlled_publication_invalid")
+            ordinary = response_parts.get("ordinary")
+            failed_count = response_parts.get("failed_local_qfo_count", 0)
+            if (
+                not isinstance(failed_count, int)
+                or isinstance(failed_count, bool)
+                or failed_count < 0
+            ):
+                raise HTTPException(status_code=409, detail="controlled_publication_invalid")
+            expected_text = render_composable_response_text(
+                ordinary_text=str((ordinary or {}).get("text") or "")
+                if isinstance(ordinary, dict)
+                else "",
+                publications=guarded_publications,
+                failed_local_qfo_count=failed_count,
+            )
+            expected_hashes = [
+                str(publication.get("publication_hash") or "")
+                for publication in guarded_publications
+            ]
+            if (
+                str(row.get("content") or "") != expected_text
+                or response_parts.get("publication_hashes") != expected_hashes
+                or artifact.get("controlled_excerpt_publication") != guarded_publications[-1]
+            ):
+                raise HTTPException(status_code=409, detail="controlled_publication_invalid")
+        elif str(row.get("content") or "") != guarded_publications[0].get("body_markdown"):
+            raise HTTPException(status_code=409, detail="controlled_publication_invalid")
+
+        payload = "\n\n---\n\n".join(
+            str(publication["body_markdown"])
+            for publication in guarded_publications
+        ).encode("utf-8")
+        export_hash = (
+            str(guarded_publications[0]["publication_hash"])
+            if len(guarded_publications) == 1
+            else "sha256:" + hashlib.sha256(payload).hexdigest()
+        )
         return Response(
             content=payload,
             media_type="text/plain; charset=utf-8",
@@ -3525,7 +3620,8 @@ def api_export_controlled_publication(
                 "Content-Disposition": (
                     f'attachment; filename="controlled-publication-{message_id}.txt"'
                 ),
-                "X-Publication-Hash": str(publication["publication_hash"]),
+                "X-Publication-Hash": export_hash,
+                "X-Publication-Count": str(len(guarded_publications)),
             },
         )
 

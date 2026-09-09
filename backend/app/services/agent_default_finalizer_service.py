@@ -432,6 +432,116 @@ def _finalize_generic_candidate(
     )
 
 
+def render_composable_response_text(
+    *,
+    ordinary_text: str,
+    publications: list[dict[str, Any]],
+    failed_local_qfo_count: int = 0,
+) -> str:
+    """Render the one persisted mixed-response object from audited parts."""
+
+    parts: list[str] = []
+    if ordinary_text.strip():
+        parts.extend(["## 其他任务结果", ordinary_text.strip()])
+    if publications:
+        parts.extend([
+            "## 资料结果",
+            "\n\n".join(str(publication["body_markdown"]) for publication in publications),
+        ])
+        if failed_local_qfo_count:
+            parts.extend([
+                "## 未完成的资料任务",
+                f"⚠️ 另有 {failed_local_qfo_count} 项资料阅读未形成经核验、可发布的答案。",
+            ])
+    else:
+        parts.extend([
+            "## 资料结果",
+            "⚠️ 本轮资料阅读没有形成经核验、可发布的答案。",
+        ])
+    return "\n\n".join(parts)
+
+
+def _candidate_leaks_publication_material(
+    candidate: str,
+    publications: list[dict[str, Any]],
+) -> bool:
+    """Reject copied Host identity/source material from the ordinary channel."""
+
+    for publication in publications:
+        if publication.get("mode") == "controlled_limited_source_explanation":
+            # The reviewed publication is the only permitted explanatory prose.
+            return True
+        for source in publication.get("sources") or []:
+            if not isinstance(source, dict):
+                continue
+            for key in (
+                "source_ref", "document_title", "document_name", "locator",
+                "content_hash", "projection_id", "parse_run_id",
+            ):
+                value = str(source.get(key) or "").strip()
+                if value and value in candidate:
+                    return True
+                if key in {"document_title", "document_name"} and "." in value:
+                    visible_stem = value.rsplit(".", 1)[0].strip()
+                    if len(visible_stem) >= 4 and visible_stem in candidate:
+                        return True
+        for excerpt in publication.get("excerpts") or []:
+            if not isinstance(excerpt, dict):
+                continue
+            for key in ("source_ref", "unit_ref", "locator", "content_hash"):
+                value = str(excerpt.get(key) or "").strip()
+                if value and value in candidate:
+                    return True
+            excerpt_text = str(excerpt.get("text") or "").strip()
+            if excerpt_text and excerpt_text in candidate:
+                return True
+    if "evidence_result_" in candidate:
+        return True
+    return False
+
+
+def _compose_composable_final_text(
+    *,
+    candidate_text: str,
+    publications: list[dict[str, Any]],
+    registry: HostReceiptRegistry,
+    kb_events: list[dict[str, Any]],
+) -> tuple[str, dict[str, Any] | None]:
+    """Compose ordinary output beside immutable Host publications.
+
+    The candidate never becomes a source publication and is subjected to the
+    ordinary citation audit.  Reviewed medical/source-dependent prose must
+    already be represented by a publication; the ordinary-Agent prompt keeps
+    the candidate to independent non-source work or a short status.
+    """
+
+    candidate = candidate_text.strip()
+    ordinary: dict[str, Any] | None = None
+    if candidate and not _candidate_leaks_publication_material(candidate, publications):
+        audited = _finalize_generic_candidate(
+            candidate,
+            registry=registry,
+            kb_events=kb_events,
+            current_run_kb_evidence_available=False,
+        )
+        ordinary_text = audited.final_text.strip()
+        # A rejected parent candidate is never useful beside an already
+        # committed evidence publication: rendering its generic warning would
+        # contradict the successful local result.  This is driven by the
+        # existing citation audit verdict, not by words in the candidate.
+        if ordinary_text and not (publications and audited.error_code is not None):
+            ordinary = {
+                "kind": "ordinary_candidate",
+                "text": ordinary_text,
+                "text_sha256": hashlib.sha256(ordinary_text.encode("utf-8")).hexdigest(),
+                "citation_audit_error_code": audited.error_code,
+            }
+    return render_composable_response_text(
+        ordinary_text=str((ordinary or {}).get("text") or ""),
+        publications=publications,
+    ), ordinary
+
+
 def _collect_token_ids(value: Any) -> set[str]:
     found: set[str] = set()
     if isinstance(value, dict):
@@ -752,10 +862,13 @@ def finalize_default_agent_assistant(
         if not isinstance(context, dict):
             _fatal(conn, run_id, "agent_finalizer_composable_qfo_contract_invalid", now)
         guarded_publications: list[dict[str, Any]] = []
+        failed_local_qfo_count = 0
         for qfo_row in composable_qfo_rows:
             result_json = dict(qfo_row.get("result_json") or {})
             publication_result = result_json.get("publication_result")
             if publication_result is None:
+                if result_json.get("local_completion") is True:
+                    failed_local_qfo_count += 1
                 continue
             if result_json.get("local_completion") is not True:
                 _fatal(conn, run_id, "agent_finalizer_composable_qfo_result_invalid", now)
@@ -778,9 +891,16 @@ def finalize_default_agent_assistant(
             )
             guarded_publications.append(dict(guarded["publication"]))
         if guarded_publications:
-            final_text = "\n\n".join(
-                str(publication["body_markdown"])
-                for publication in guarded_publications
+            final_text, ordinary_response = _compose_composable_final_text(
+                candidate_text=str(body["candidate_text"]),
+                publications=guarded_publications,
+                registry=registry,
+                kb_events=kb_events,
+            )
+            final_text = render_composable_response_text(
+                ordinary_text=str((ordinary_response or {}).get("text") or ""),
+                publications=guarded_publications,
+                failed_local_qfo_count=failed_local_qfo_count,
             )
             artifact_projection["controlled_excerpt_publication"] = dict(
                 guarded_publications[-1]
@@ -788,21 +908,49 @@ def finalize_default_agent_assistant(
             artifact_projection["composable_evidence_publications"] = list(
                 guarded_publications
             )
+            artifact_projection["composable_response_parts"] = {
+                "schema_version": "default-agent-composable-response/v1",
+                "ordinary": ordinary_response,
+                "publication_hashes": [
+                    str(publication.get("publication_hash") or "")
+                    for publication in guarded_publications
+                ],
+                "failed_local_qfo_count": failed_local_qfo_count,
+            }
             evidence_refs = sorted({
                 str(source.get("source_ref") or "")
                 for publication in guarded_publications
                 for source in publication.get("sources") or []
                 if str(source.get("source_ref") or "")
             })
-            finalization_kind = "default_agent_composable_evidence_v1"
+            finalization_kind = (
+                "default_agent_composable_mixed_v1"
+                if ordinary_response is not None
+                else "default_agent_composable_evidence_v1"
+            )
         else:
-            final_text = "⚠️ 本轮资料阅读没有形成经核验、可发布的答案。"
+            final_text, ordinary_response = _compose_composable_final_text(
+                candidate_text=str(body["candidate_text"]),
+                publications=[],
+                registry=registry,
+                kb_events=kb_events,
+            )
             artifact_projection["composable_evidence_completion"] = {
                 "completion_state": "no_publication",
                 "local_results": len(composable_qfo_rows),
             }
+            artifact_projection["composable_response_parts"] = {
+                "schema_version": "default-agent-composable-response/v1",
+                "ordinary": ordinary_response,
+                "publication_hashes": [],
+                "failed_local_qfo_count": failed_local_qfo_count,
+            }
             evidence_refs = []
-            finalization_kind = "default_agent_composable_evidence_unavailable_v1"
+            finalization_kind = (
+                "default_agent_composable_partial_v1"
+                if ordinary_response is not None
+                else "default_agent_composable_evidence_unavailable_v1"
+            )
     elif kb_terminal:
         terminal = kb_terminal[0]
         result = dict(terminal.get("result_json") or {})

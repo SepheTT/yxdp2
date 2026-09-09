@@ -2825,5 +2825,16 @@ def execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> di
     localized["local_completion_reason"] = str(
         localized.pop("terminal_reason", "default_agent_controlled_excerpt_v1")
     )
+    if isinstance(localized.get("publication_result"), dict):
+        from app.services.chat_content_work_context_service import (
+            _current_evidence_result_ref,
+            _current_evidence_rows,
+        )
+
+        _frozen, completed = _current_evidence_rows(
+            conn,
+            parent_run_id=str(invocation.get("run_id") or ""),
+        )
+        localized["evidence_result_ref"] = _current_evidence_result_ref(len(completed))
     localized["allowed_actions"] = ["query"]
     return localized

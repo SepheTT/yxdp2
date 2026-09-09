@@ -167,8 +167,9 @@ import {
   type SubmissionLock,
 } from "@/components/chat/first-turn";
 import { dispatchChatSessionListInvalidated } from "@/components/chat/chat-session-events";
-import { DocumentGroundedAnswerCard } from "@/components/chat/DocumentGroundedAnswer";
+import { ComposableEvidenceActions, DocumentGroundedAnswerCard } from "@/components/chat/DocumentGroundedAnswer";
 import {
+  composableEvidenceActionsEnvelopeFromMessage,
   documentAnswerEnvelopeFromMessage,
   documentAnswerEnvelopeFromDataPart,
   type DocumentAnswerEnvelope,
@@ -2342,6 +2343,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
                       : undefined;
                     const persistedDocumentAnswer = documentAnswerEnvelopeFromMessage(message);
                     const documentAnswerEnvelope = persistedDocumentAnswer || liveDocumentAnswers[message.id] || null;
+                    const composableEvidenceActionsEnvelope = composableEvidenceActionsEnvelopeFromMessage(message);
                     // Persisted history wins over the live data part: after a
                     // refresh both describe the same row, and the DB copy is the
                     // audited one. Either way the bound value carries the backend
@@ -2385,6 +2387,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
                           || controlledEvidence
                         }
                         documentAnswerEnvelope={documentAnswerEnvelope}
+                        composableEvidenceActionsEnvelope={composableEvidenceActionsEnvelope}
                         knowledgeGrounding={knowledgeGrounding}
                         documentFeedbackHrefBase={documentFeedbackHrefBase}
                         sessionId={sessionId}
@@ -2948,6 +2951,7 @@ export const MessageBubble = React.memo(function MessageBubble({
   documentMode = false,
   documentFeedbackEnabled = false,
   documentAnswerEnvelope = null,
+  composableEvidenceActionsEnvelope = null,
   knowledgeGrounding = null,
   knowledgeSourceOwner = null,
   documentFeedbackHrefBase,
@@ -2984,6 +2988,7 @@ export const MessageBubble = React.memo(function MessageBubble({
   documentMode?: boolean;
   documentFeedbackEnabled?: boolean;
   documentAnswerEnvelope?: DocumentAnswerEnvelope | null;
+  composableEvidenceActionsEnvelope?: DocumentAnswerEnvelope | null;
   knowledgeGrounding?: KnowledgeGrounding | null;
   knowledgeSourceOwner?: KnowledgeSourceOwner | null;
   documentFeedbackHrefBase?: string;
@@ -3318,6 +3323,13 @@ export const MessageBubble = React.memo(function MessageBubble({
             {!isUser && !documentAnswerEnvelope && fallbackHiddenPinnedRunDownloads.length > 0 ? (
               <GeneratedFileDownloadStrip entries={fallbackHiddenPinnedRunDownloads} />
             ) : null}
+            {!isUser && !documentAnswerEnvelope && composableEvidenceActionsEnvelope ? (
+              <ComposableEvidenceActions
+                sessionId={sessionId}
+                envelope={composableEvidenceActionsEnvelope}
+                feedbackCaseHrefBase={documentFeedbackHrefBase}
+              />
+            ) : null}
             {!isUser && kbFastAnswer && kbFastAnswer.answerMode === "fast_answer" && onKbAnswerAction ? (
               <KbFastAnswerActions
                 status={kbFastAnswer.status}
@@ -3403,6 +3415,7 @@ export const MessageBubble = React.memo(function MessageBubble({
   if (prev.onKbAnswerAction !== next.onKbAnswerAction) return false;
   if (prev.kbAnswerActionDisabled !== next.kbAnswerActionDisabled) return false;
   if (prev.documentAnswerEnvelope !== next.documentAnswerEnvelope) return false;
+  if (prev.composableEvidenceActionsEnvelope !== next.composableEvidenceActionsEnvelope) return false;
   if (prev.knowledgeGrounding !== next.knowledgeGrounding) return false;
   if (prev.artifactPanelOpen !== next.artifactPanelOpen) return false;
   if (prev.artifactPanelState.isOpen !== next.artifactPanelState.isOpen) return false;

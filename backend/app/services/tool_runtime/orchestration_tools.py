@@ -479,14 +479,14 @@ def _stable_ids(values: Any) -> list[str]:
     return result
 
 
-def _content_source_inventory(run_ctx: Any) -> dict[str, Any] | None:
+def _content_source_inventory(run_ctx: Any, conn: Any | None = None) -> dict[str, Any] | None:
     audit = run_ctx.audit_source_context if isinstance(run_ctx.audit_source_context, dict) else {}
     context = audit.get("content_work_context")
     if not isinstance(context, dict):
         return None
     answer = context.get("previous_answer")
     candidates = [item for item in (context.get("artifact_candidates") or []) if isinstance(item, dict)]
-    return {
+    inventory = {
         "previous_answer": (
             {
                 "available": True,
@@ -507,6 +507,16 @@ def _content_source_inventory(run_ctx: Any) -> dict[str, Any] | None:
         "artifacts_complete": context.get("artifact_candidates_complete") is True,
         "unique_artifact_leaf_id": context.get("unique_artifact_leaf_id"),
     }
+    if conn is not None:
+        from app.services.chat_content_work_context_service import list_current_evidence_results
+
+        inventory["current_evidence"] = list_current_evidence_results(
+            conn,
+            parent_run_id=str(run_ctx.run_id or ""),
+            session_id=str(audit.get("chat_session_id") or ""),
+            user_id=str(run_ctx.user_id or ""),
+        )
+    return inventory
 
 
 def _selection_handoff_context(run_ctx: Any, dispatch_ctx: Any) -> dict[str, Any]:
@@ -566,13 +576,61 @@ def _selection_content_source(value: Any) -> dict[str, Any] | None:
     if not isinstance(value, dict):
         return None
     kind = str(value.get("kind") or "").strip()
-    allowed = {"kind", "artifact_id"} if kind == "artifact" else {"kind"}
+    allowed = (
+        {"kind", "artifact_id"}
+        if kind == "artifact"
+        else {"kind", "result_refs"}
+        if kind == "current_evidence"
+        else {"kind"}
+    )
     if kind not in {"request", "previous_answer", "current_evidence", "artifact"} or set(value) - allowed:
         return None
     artifact_id = str(value.get("artifact_id") or "").strip()
     if kind != "artifact" and artifact_id:
         return None
-    return {"kind": kind, **({"artifact_id": artifact_id} if artifact_id else {})}
+    raw_refs = value.get("result_refs")
+    result_refs = (
+        [str(item or "").strip() for item in raw_refs]
+        if kind == "current_evidence" and isinstance(raw_refs, list)
+        else []
+    )
+    if kind == "current_evidence" and raw_refs is not None and (
+        not isinstance(raw_refs, list)
+        or not 1 <= len(result_refs) <= 8
+        or any(not item for item in result_refs)
+        or len(set(result_refs)) != len(result_refs)
+    ):
+        return None
+    return {
+        "kind": kind,
+        **({"artifact_id": artifact_id} if artifact_id else {}),
+        **({"result_refs": result_refs} if result_refs else {}),
+    }
+
+
+def _effective_run_skill_content_source(
+    args: dict[str, Any], run_ctx: Any
+) -> dict[str, Any] | None:
+    """Keep a Host-confirmed source authoritative for the selected Skill turn.
+
+    The model chooses a semantic source on an initial turn. After the user has
+    confirmed a visible Skill candidate, that choice is frozen by the Host in
+    the continuation context. The model may omit its optional copy or send a
+    stale alternative, but neither may downgrade verified evidence to request
+    text or a previous answer.
+    """
+
+    audit = (
+        run_ctx.audit_source_context
+        if isinstance(run_ctx.audit_source_context, dict)
+        else {}
+    )
+    confirmed = _selection_content_source(audit.get("selected_content_source"))
+    if confirmed is not None:
+        return confirmed
+    if "content_source" in args:
+        return _selection_content_source(args.get("content_source"))
+    return {"kind": "request"}
 
 
 def _selection_candidate(
@@ -808,10 +866,11 @@ def build_host_recovery_selection(run_ctx: Any, dispatch_ctx: Any) -> dict[str, 
     handoff = _selection_handoff_context(run_ctx, dispatch_ctx)
     audit = run_ctx.audit_source_context if isinstance(run_ctx.audit_source_context, dict) else {}
     content_source = _selection_content_source(audit.get("selected_content_source"))
-    inventory = _content_source_inventory(run_ctx)
+    inventory = _content_source_inventory(run_ctx, dispatch_ctx.host_conn)
     if content_source is None and inventory is not None and (
         bool((inventory.get("previous_answer") or {}).get("available"))
         or bool(inventory.get("artifacts"))
+        or bool(inventory.get("current_evidence"))
     ):
         # Recovery runs only after the model made no source decision.  When the
         # host knows more than one semantic source could be intended, choosing
@@ -996,7 +1055,9 @@ def _run_skill_schema() -> dict[str, Any]:
                 "Run one existing yxdp2 Skill as a child run. Provide the exact skill_id "
                 "returned by list_skills; names and fuzzy matching are not accepted. "
                 "For a task based on the previous answer use content_source.previous_answer; "
-                "for editing an already delivered file use content_source.artifact. Never copy "
+                "for one or more Host-verified QFO results use current_evidence with the exact "
+                "result_refs returned in content_sources; for editing an already delivered file "
+                "use content_source.artifact. Never copy "
                 "source text or a filesystem path into arguments to imitate a bound source."
             ),
             "parameters": {
@@ -1025,7 +1086,20 @@ def _run_skill_schema() -> dict[str, Any]:
                             },
                             {
                                 "type": "object",
-                                "properties": {"kind": {"const": "current_evidence"}},
+                                "properties": {
+                                    "kind": {"const": "current_evidence"},
+                                    "result_refs": {
+                                        "type": "array",
+                                        "minItems": 1,
+                                        "maxItems": 8,
+                                        "uniqueItems": True,
+                                        "items": {"type": "string", "minLength": 1},
+                                        "description": (
+                                            "Host-issued result handles from content_sources.current_evidence. "
+                                            "Select one or more exact results; omit for the latest result."
+                                        ),
+                                    },
+                                },
                                 "required": ["kind"],
                                 "additionalProperties": False,
                             },
@@ -1086,6 +1160,25 @@ def _request_skill_selection_schema() -> dict[str, Any]:
                             {
                                 "type": "object",
                                 "properties": {
+                                    "kind": {"const": "current_evidence"},
+                                    "result_refs": {
+                                        "type": "array",
+                                        "minItems": 1,
+                                        "maxItems": 8,
+                                        "uniqueItems": True,
+                                        "items": {"type": "string", "minLength": 1},
+                                        "description": (
+                                            "Host-issued result handles from completed QFO results. "
+                                            "Carry the exact selected set through user confirmation."
+                                        ),
+                                    },
+                                },
+                                "required": ["kind", "result_refs"],
+                                "additionalProperties": False,
+                            },
+                            {
+                                "type": "object",
+                                "properties": {
                                     "kind": {"const": "artifact"},
                                     "artifact_id": {"type": "string", "minLength": 1},
                                 },
@@ -1093,7 +1186,11 @@ def _request_skill_selection_schema() -> dict[str, Any]:
                                 "additionalProperties": False,
                             },
                         ],
-                        "description": "The exact server-bound content source to carry through the user's selection.",
+                        "description": (
+                            "The exact server-bound content source to carry through the user's selection. "
+                            "When QFO completed before a confirmation-required Skill, use current_evidence "
+                            "with the Host-issued result_refs instead of copying excerpts into request text."
+                        ),
                     },
                 },
                 "required": ["skill_ids", "reason", "content_source"],
@@ -1256,7 +1353,7 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                         else f"{len(skills)}/{actionable_total} 个可见技能"
                     ),
                 }
-                content_sources = _content_source_inventory(run_ctx)
+                content_sources = _content_source_inventory(run_ctx, dispatch_ctx.host_conn)
                 if content_sources is not None:
                     payload["content_sources"] = content_sources
                 if discovery_enabled:
@@ -1383,15 +1480,24 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
 
     def request_skill_selection_executor(run_ctx: Any, dispatch_ctx: Any):
         def execute(args: dict[str, Any]) -> ToolDispatchResult:
-            if dispatch_ctx.capability_decision_state.requested_target() is not None:
-                return _terminal_result(
-                    dispatch_ctx,
-                    _error_payload(
-                        "本轮已由用户明确选择能力，不能改为候选选择",
-                        code="requested_skill_target_mismatch",
-                    ),
-                    reason="requested_skill_target_mismatch",
-                )
+            requested_target = dispatch_ctx.capability_decision_state.requested_target()
+            if requested_target is not None:
+                # The model may redundantly ask for a picker after the user has
+                # already confirmed one candidate.  That is an invalid model
+                # action, but not a terminal task outcome: the Host still has a
+                # precise, frozen target and owes the model one chance to issue
+                # run_skill.  Keep the target opaque and do not manufacture a
+                # second selection or silently execute it here.
+                return ToolDispatchResult({
+                    "ok": False,
+                    "code": "requested_skill_target_required",
+                    "error": "The user already selected this capability. Call run_skill directly.",
+                    "skill_id": requested_target["skill_id"],
+                    "skill_version_id": requested_target["skill_version_id"],
+                    "control": "continue",
+                    "display_title": "已选择能力",
+                    "display_summary": "请直接执行本轮已选择的能力",
+                })
             raw_ids = args.get("skill_ids")
             skill_ids = [str(value or "").strip() for value in raw_ids] if isinstance(raw_ids, list) else []
             reason = str(args.get("reason") or "").strip()
@@ -1515,17 +1621,12 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
             child_skill_id = ""
             child_skill_name = ""
             try:
-                raw_content_source = args.get("content_source")
-                selection_content_source = (
-                    {"kind": "request"}
-                    if raw_content_source is None
-                    else _selection_content_source(raw_content_source)
-                )
+                selection_content_source = _effective_run_skill_content_source(args, run_ctx)
                 if selection_content_source is None:
                     return _terminal_result(
                         dispatch_ctx,
                         _error_payload(
-                            "内容来源必须明确为当前请求、上一条回答或指定产物。",
+                            "内容来源必须明确为当前请求、上一条回答、本轮核验证据或指定产物。",
                             code="content_source_missing",
                         ),
                         reason="content_source_missing",
@@ -1772,7 +1873,7 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                             if isinstance(audit_context.get("content_work_context"), dict)
                             else None
                         ),
-                        content_source=args.get("content_source"),
+                        content_source=selection_content_source,
                         input_text=input_text,
                         session_id=_chat_session_id_from_audit_context(run_ctx),
                         user_id=run_ctx.user_id,

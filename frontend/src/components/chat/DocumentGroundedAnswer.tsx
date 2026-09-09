@@ -399,6 +399,22 @@ function FeedbackBar({ sessionId, envelope, feedbackCaseHrefBase }: FeedbackBarP
   );
 }
 
+export function ComposableEvidenceActions({
+  sessionId,
+  envelope,
+  feedbackCaseHrefBase,
+}: FeedbackBarProps) {
+  return (
+    <div data-testid="composable-evidence-actions">
+      <FeedbackBar
+        sessionId={sessionId}
+        envelope={envelope}
+        feedbackCaseHrefBase={feedbackCaseHrefBase}
+      />
+    </div>
+  );
+}
+
 export function DocumentGroundedAnswerCard({
   sessionId,
   envelope,
