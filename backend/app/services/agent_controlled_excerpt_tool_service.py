@@ -128,7 +128,25 @@ def _contract(
     invocation: dict[str, Any],
 ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
     frozen = invocation.get("frozen_target_json")
-    contract = frozen.get("controlled_publication_contract") if isinstance(frozen, dict) else None
+    controlled = (
+        frozen.get("controlled_publication_contract")
+        if isinstance(frozen, dict)
+        else None
+    )
+    contract = (
+        controlled
+        if isinstance(controlled, dict)
+        else frozen.get("composable_qfo_contract")
+        if isinstance(frozen, dict)
+        else None
+    )
+    expected_hash = (
+        frozen.get("controlled_publication_contract_hash")
+        if isinstance(controlled, dict)
+        else frozen.get("composable_qfo_contract_hash")
+        if isinstance(frozen, dict)
+        else None
+    )
     if (
         not isinstance(contract, dict)
         or contract.get("contract_version") not in {
@@ -147,7 +165,7 @@ def _contract(
             PRIOR_BOUNDED_CONTRACT_VERSION,
         }
         or canonical_sha256(contract)
-        != str(frozen.get("controlled_publication_contract_hash") or "")
+        != str(expected_hash or "")
         or str(contract.get("actor_user_id") or "")
         != str(invocation.get("subject_user_id") or "")
         or str(contract.get("chat_session_id") or "")
@@ -161,10 +179,23 @@ def _contract(
         raise AgentControlledExcerptToolError(
             "agent_controlled_publication_contract_invalid", status_code=409
         )
-    return (
-        dict(contract),
-        dict(context),
-        controlled_contract_policy(contract.get("contract_version")),
+    policy = controlled_contract_policy(contract.get("contract_version"))
+    if _is_composable_qfo(invocation):
+        # A dedicated document session binds one page selector to excerpt or
+        # explanation.  Ordinary Chat has no such selector: both outcomes are
+        # locally safe because Select is Host-rendered and Explain still needs
+        # the existing isolated Review.  Only remove that UI-owned exclusivity;
+        # source, reading, review and publication rules stay identical.
+        policy = {**policy, "delivery_mode_bound": False}
+    return dict(contract), dict(context), policy
+
+
+def _is_composable_qfo(invocation: dict[str, Any]) -> bool:
+    frozen = invocation.get("frozen_target_json")
+    return bool(
+        isinstance(frozen, dict)
+        and frozen.get("controlled_publication_contract") is None
+        and frozen.get("composable_qfo_enabled") is True
     )
 
 
@@ -243,7 +274,11 @@ def _prior_results(
             raise AgentControlledExcerptToolError(
                 "agent_controlled_tool_history_invalid", status_code=409
             )
-        if bool(policy.get("measured_terminal_input_budget")) and result.get("terminal") is not True:
+        if (
+            bool(policy.get("measured_terminal_input_budget"))
+            and result.get("terminal") is not True
+            and result.get("local_completion") is not True
+        ):
             terminal_budget = state.get("terminal_input_budget")
             if not isinstance(terminal_budget, dict):
                 raise AgentControlledExcerptToolError(
@@ -300,6 +335,13 @@ def _prior_results(
                     "agent_controlled_tool_history_invalid", status_code=409
                 )
         results.append(dict(result))
+    if _is_composable_qfo(invocation):
+        last_completion = -1
+        for index, result in enumerate(results):
+            if result.get("local_completion") is True:
+                last_completion = index
+        if last_completion >= 0:
+            results = results[last_completion + 1 :]
     if len(results) >= int(policy["max_tool_actions"]):
         raise AgentControlledExcerptToolError(
             "agent_controlled_tool_action_budget_exhausted", status_code=409
@@ -1821,7 +1863,7 @@ def _recoverable_protocol_result(
     )
 
 
-def execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> dict[str, Any]:
+def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> dict[str, Any]:
     """Execute one Host-authorized native tool action without model prose."""
 
     _contract_value, context, policy = _contract(invocation)
@@ -1829,8 +1871,18 @@ def execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> di
     prior = _prior_results(conn, invocation, policy)
     budget = _reading_budget(prior, policy)
     try:
+        model_args = _model_args(invocation)
+        query_text = ""
+        if _is_composable_qfo(invocation):
+            query_text = str(model_args.pop("query_text", "") or "").strip()
+            if len(query_text) > 1200 or (
+                query_text and str(model_args.get("action") or "") != "query"
+            ):
+                raise AgentControlledExcerptToolError(
+                    "agent_controlled_tool_args_invalid"
+                )
         action, keyword, refs, cursor_ref, explanation_segments, review = _validate_args(
-            _model_args(invocation),
+            model_args,
             _expected_actions(prior, policy),
             continuable_reading=bool(policy["continuable_reading"]),
             typed_action_fields=bool(policy.get("typed_action_fields")),
@@ -1893,7 +1945,10 @@ def execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> di
 
     auth = _authorization(invocation)
     frozen = dict(invocation.get("frozen_target_json") or {})
-    question = str(frozen.get("execution_request") or frozen.get("current_user_message") or "")
+    question = (
+        query_text
+        or str(frozen.get("execution_request") or frozen.get("current_user_message") or "")
+    )
     scope_contexts = _scope_contexts(context)
     contexts_by_doc = _context_by_doc_id(context)
     doc_ids = list(contexts_by_doc)
@@ -1914,7 +1969,19 @@ def execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> di
                 authorization_context=auth,
                 **retrieval_kwargs,
             )
-            if str(meta.get("retrieval_status") or "") != "complete":
+            retrieval_status = str(meta.get("retrieval_status") or "")
+            accepted_retrieval_statuses = {"complete"}
+            if (
+                _is_composable_qfo(invocation)
+                and retrieval_status == "degraded"
+                and candidates
+            ):
+                # Ordinary Chat's existing KB path keeps permission-scoped
+                # lexical results when only the semantic branch is unavailable.
+                # Keep the degraded status visible and retain every existing
+                # receipt, membership, version, type, and full-unit check.
+                accepted_retrieval_statuses.add("degraded")
+            if retrieval_status not in accepted_retrieval_statuses:
                 return _fixed_terminal(
                     context=context,
                     phase="query",
@@ -1951,6 +2018,7 @@ def execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> di
                     context=scope_contexts[0],
                     budget=target_budget,
                     supported_source_types=_supported_source_types(policy),
+                    accepted_retrieval_statuses=accepted_retrieval_statuses,
                 )
                 if len(scope_contexts) > 1:
                     _merge_scoped_budget(budget, target_budget)
@@ -1968,6 +2036,7 @@ def execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> di
                     context=document_context,
                     authorization_context=auth,
                     candidates=list(candidate_group),
+                    accepted_retrieval_statuses=accepted_retrieval_statuses,
                 )
                 structurally_unusable_candidate_count += max(
                     0, len(candidate_group) - len(verified_group)
@@ -1985,6 +2054,7 @@ def execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> di
                         authorization_context=auth,
                         budget=target_budget,
                         supported_source_types=_supported_source_types(policy),
+                        accepted_retrieval_statuses=accepted_retrieval_statuses,
                     )
                 if read is None:
                     read = prepare_query_read(
@@ -1994,6 +2064,7 @@ def execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> di
                         context=document_context,
                         budget=target_budget,
                         supported_source_types=_supported_source_types(policy),
+                        accepted_retrieval_statuses=accepted_retrieval_statuses,
                     )
                 if len(scope_contexts) > 1:
                     _merge_scoped_budget(budget, target_budget)
@@ -2127,6 +2198,8 @@ def execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> di
                     "small_document_full_read": bool(read.get("small_document_full_read")),
                 },
                 retrieval_policy=retrieval_policy,
+                retrieval_status=retrieval_status,
+                retrieval_degraded=(retrieval_status == "degraded"),
             )
 
         if action == "find":
@@ -2724,3 +2797,33 @@ def execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> di
         model_input_bytes=(model_input_bytes if "model_input_bytes" in locals() else None),
         model_input_budget_exhausted="budget" in failure,
     )
+
+
+def execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> dict[str, Any]:
+    """Execute the dedicated contract or one local ordinary-Chat QFO task."""
+
+    if not _is_composable_qfo(invocation):
+        return _execute_controlled_excerpt_tool(conn, invocation)
+    frozen = dict(invocation.get("frozen_target_json") or {})
+    if not isinstance(frozen.get("composable_qfo_contract"), dict):
+        return {
+            "contract_version": "default-agent-composable-qfo/v1",
+            "ok": True,
+            "status": "scope_unavailable",
+            "phase": "query",
+            "terminal": False,
+            "local_completion": True,
+            "local_completion_reason": "authorized_scope_unavailable",
+            "allowed_actions": ["query"],
+        }
+    result = _execute_controlled_excerpt_tool(conn, invocation)
+    if result.get("terminal") is not True:
+        return result
+    localized = dict(result)
+    localized["terminal"] = False
+    localized["local_completion"] = True
+    localized["local_completion_reason"] = str(
+        localized.pop("terminal_reason", "default_agent_controlled_excerpt_v1")
+    )
+    localized["allowed_actions"] = ["query"]
+    return localized

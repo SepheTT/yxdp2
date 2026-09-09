@@ -8,6 +8,13 @@ import type { JsonValue } from "@earendil-works/pi-agent-core";
  */
 export declare function stripCompletedControlledToolHistory(payload: JsonValue, hostContinuationTimestamps?: ReadonlySet<number>): JsonValue;
 /**
+ * Drop completed QFO traffic and transient Skill discovery/selection protocol
+ * before the current user turn. Public conversation, completed run_skill child
+ * results, and artifact work remain available. This prevents a new turn from
+ * treating an old candidate snapshot as current execution authority.
+ */
+export declare function stripCompletedComposableQfoHistory(payload: JsonValue): JsonValue;
+/**
  * Project the active v10+ turn to one complete, current Host workset.
  *
  * Python deliberately repeats every still-selectable full unit in the newest

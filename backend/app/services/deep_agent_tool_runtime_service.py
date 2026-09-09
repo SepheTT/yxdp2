@@ -1729,6 +1729,8 @@ def _build_orchestration_tools_prompt(tool_schemas: list[dict] | None) -> str:
     if not any(name in set(ORCHESTRATION_TOOL_NAMES) for name in _tool_names_from_schemas(tool_schemas)):
         return ""
     return (
+        "- 用户明确给出 Skill 名称时，list_skills 的 keyword 必须使用完整名称，"
+        "不要先缩写为更宽的类别词。\n"
         "- list_skills/request_skill_selection/run_skill 只用于 Default Agent 的通用能力决策；"
         "除宿主提供的结构化目标外，执行型请求必须先完成 list_skills，并等待结果进入下一轮消息。\n"
         "- run_skill 只接受精确 skill_id；名称不是调用依据。多候选或需要确认时，"
@@ -1738,6 +1740,8 @@ def _build_orchestration_tools_prompt(tool_schemas: list[dict] | None) -> str:
         "必须通过 run_skill 或 request_skill_selection 完成能力决策。只有完整发现结果为空时才可原生执行。\n"
         "- 子 Skill 会作为独立 general_run 执行，并保留自己的权限、证据门禁、launch contract 和产物规则；"
         "不要把子 Skill 的结果伪装成你自己直接验证过的事实。\n"
+        "- 当前用户明确要求重试 Skill 时，上一用户轮次的成功或失败回执只作历史上下文；"
+        "必须完成本轮发现与执行，不能把旧失败复述成本轮结果。\n"
         "- run_skill 有很小的次数预算；相同 Skill 的重复调用也会消耗预算。\n"
     )
 

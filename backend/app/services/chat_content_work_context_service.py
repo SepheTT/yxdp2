@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from app.core.database import fetch_all, fetch_one
-from app.services.artifact_file_validation import validate_artifact_file
+from app.services.artifact_file_validation import validate_completion_artifact_file
 from app.services.launch_input_validator import LaunchInputValidationError, validate_launch_input_files
 from app.services.run_artifact_service import resolve_accessible_artifact_path
 from app.services.session_artifact_service import (
@@ -76,13 +76,15 @@ def _visible_citations(artifact_json: Any, *, message_id: str) -> list[dict[str,
 
 
 def _artifact_candidate(row: dict[str, Any]) -> dict[str, Any]:
+    relative_path = str(row.get("source_artifact_path") or "")
     return {
         "artifact_id": str(row.get("artifact_id") or ""),
         "title": str(row.get("title") or ""),
         "artifact_version": int(row.get("current_version") or 1),
         "content_ref": str(row.get("content_ref") or ""),
         "source_run_id": str(row.get("source_run_id") or ""),
-        "relative_path": str(row.get("source_artifact_path") or ""),
+        "relative_path": relative_path,
+        "format": Path(relative_path).suffix.lower().lstrip("."),
         "created_at": str(row.get("created_at") or ""),
     }
 
@@ -93,7 +95,7 @@ def build_content_work_context(
     session_id: str,
     original_request: str,
 ) -> dict[str, Any]:
-    """Freeze the nearest visible answer and a bounded PPTX artifact inventory."""
+    """Freeze the nearest visible answer and bounded delivered-artifact metadata."""
 
     answer = fetch_one(
         conn,
@@ -149,7 +151,6 @@ def build_content_work_context(
              JOIN general_runs run ON run.run_id=artifact.source_run_id
             WHERE artifact.session_id=%s
               AND artifact.source_type='job_run'
-              AND lower(artifact.source_artifact_path) LIKE '%%.pptx'
               AND run.status='success'
               AND EXISTS(
                     SELECT 1 FROM chat_messages message
@@ -193,7 +194,6 @@ def build_content_work_context(
                          WHERE successor_artifact.session_id=%s
                            AND successor_artifact.source_type='job_run'
                            AND successor_artifact.source_run_id=successor.run_id
-                           AND lower(successor_artifact.source_artifact_path) LIKE '%%.pptx'
                            AND EXISTS(
                                 SELECT 1 FROM chat_messages message
                                  WHERE message.session_id=successor_artifact.session_id
@@ -248,8 +248,8 @@ def _content_source(value: Any) -> dict[str, Any]:
         raise ContentWorkContextError("content_source_missing", "内容来源格式无效。")
     kind = str(value.get("kind") or "").strip()
     allowed = {"kind"} if kind != "artifact" else {"kind", "artifact_id"}
-    if kind not in {"request", "previous_answer", "artifact"} or set(value) - allowed:
-        raise ContentWorkContextError("content_source_missing", "内容来源必须明确为当前请求、上一条回答或指定产物。")
+    if kind not in {"request", "previous_answer", "current_evidence", "artifact"} or set(value) - allowed:
+        raise ContentWorkContextError("content_source_missing", "内容来源必须明确为当前请求、上一条回答、本轮核验证据或指定产物。")
     artifact_id = str(value.get("artifact_id") or "").strip()
     if kind != "artifact" and artifact_id:
         raise ContentWorkContextError("content_source_missing", "当前内容来源不接受产物 ID。")
@@ -295,6 +295,7 @@ def resolve_content_source(
     user_id: str,
     role: str,
     launch_contract: dict[str, Any] | None,
+    parent_run_id: str | None = None,
 ) -> dict[str, Any]:
     """Resolve one declared source without trusting model-supplied content or paths."""
 
@@ -314,6 +315,117 @@ def resolve_content_source(
                 "schema_version": CONTENT_WORK_CONTEXT_SCHEMA_VERSION,
                 "kind": "request",
                 "original_request": input_text,
+            },
+        }
+
+    if kind == "current_evidence":
+        run_id = str(parent_run_id or "").strip()
+        if not run_id:
+            raise ContentWorkContextError(
+                "content_source_missing", "当前父任务没有可核验的资料工作集。"
+            )
+        row = fetch_one(
+            conn,
+            """SELECT invocation.invocation_id,invocation.attempt_id,receipt.result_json,
+                      host.frozen_target_json
+                 FROM domain_tool_invocations invocation
+                 JOIN domain_tool_receipts receipt
+                   ON receipt.invocation_id=invocation.invocation_id
+                 JOIN agent_host_runs host ON host.runtime_run_id=invocation.run_id
+                WHERE invocation.run_id=%s
+                  AND invocation.tool_name='document_source_quote'
+                  AND receipt.status='succeeded'
+                  AND receipt.effect_committed IS TRUE
+                  AND COALESCE((receipt.result_json->>'local_completion')::boolean,FALSE) IS TRUE
+                  AND receipt.result_json ? 'publication_result'
+                ORDER BY invocation.created_at DESC,invocation.invocation_id DESC
+                LIMIT 1""",
+            (run_id,),
+        )
+        result = _json_object((row or {}).get("result_json"))
+        publication_result = result.get("publication_result")
+        frozen = _json_object((row or {}).get("frozen_target_json"))
+        contract = frozen.get("composable_qfo_contract")
+        if (
+            not isinstance(publication_result, dict)
+            or not isinstance(contract, dict)
+            or str(contract.get("actor_user_id") or "") != user_id
+            or str(contract.get("chat_session_id") or "") != session_id
+        ):
+            raise ContentWorkContextError(
+                "content_source_missing", "本轮资料阅读尚未形成可交付的核验内容。"
+            )
+        try:
+            from app.services.document_retrieval_gateway import AuthorizationContext
+            from app.services.document_source_quote_publication_service import (
+                revalidate_controlled_excerpt_sources_for_commit,
+                validate_controlled_excerpt_result_for_commit,
+            )
+
+            guarded = validate_controlled_excerpt_result_for_commit(
+                publication_result,
+                context=dict(contract["document_context"]),
+            )
+            guarded = revalidate_controlled_excerpt_sources_for_commit(
+                conn,
+                guarded,
+                context=dict(contract["document_context"]),
+                authorization_context=AuthorizationContext(
+                    kind="agent_run",
+                    actor_user_id=user_id,
+                    persisted_run_id=run_id,
+                    session_id=session_id,
+                    attempt_id=str(row.get("attempt_id") or ""),
+                    invocation_id=str(row.get("invocation_id") or ""),
+                ),
+            )
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ContentWorkContextError(
+                "content_source_forbidden",
+                "本轮核验资料的权限或版本已经变化。",
+                status_code=409,
+            ) from exc
+        publication = guarded.get("publication")
+        source_text = str(
+            publication.get("body_markdown")
+            if isinstance(publication, dict)
+            else ""
+        )
+        sources = [
+            dict(item)
+            for item in (
+                publication.get("sources")
+                if isinstance(publication, dict)
+                else []
+            ) or []
+            if isinstance(item, dict)
+        ]
+        publication_hash = str(
+            publication.get("publication_hash")
+            if isinstance(publication, dict)
+            else ""
+        )
+        if not source_text or not publication_hash or not sources or not row:
+            raise ContentWorkContextError(
+                "content_source_missing", "本轮资料阅读尚未形成可交付的核验内容。"
+            )
+        return {
+            "input_text": _combined_text(
+                instruction=input_text,
+                source_text=source_text,
+                source_citations=sources,
+            ),
+            "runtime_file_ids_mode": "empty",
+            "host_artifact_input": None,
+            "persisted_context": {
+                "schema_version": CONTENT_WORK_CONTEXT_SCHEMA_VERSION,
+                "kind": "current_evidence",
+                "parent_run_id": run_id,
+                "source_invocation_id": str(row["invocation_id"]),
+                "source_text": source_text,
+                "source_text_sha256": _sha256_bytes(source_text.encode("utf-8")),
+                "publication_hash": publication_hash,
+                "source_citations": sources,
             },
         }
 
@@ -355,12 +467,12 @@ def resolve_content_source(
     artifact_id = str(source.get("artifact_id") or "")
     if not artifact_id:
         if frozen.get("artifact_candidates_complete") is not True:
-            raise ContentWorkContextError("content_source_ambiguous", "产物候选未完整枚举，请明确选择要修改的 PPT。")
+            raise ContentWorkContextError("content_source_ambiguous", "产物候选未完整枚举，请明确选择要修改的产物。")
         artifact_id = str(frozen.get("unique_artifact_leaf_id") or "")
     matches = [item for item in candidates if str(item.get("artifact_id") or "") == artifact_id]
     if len(matches) != 1:
         code = "content_source_ambiguous" if not artifact_id else "content_source_forbidden"
-        raise ContentWorkContextError(code, "无法从本次请求的服务端候选中唯一确定 PPT。")
+        raise ContentWorkContextError(code, "无法从本次请求的服务端候选中唯一确定产物。")
     snapshot = matches[0]
     try:
         row = require_artifact_owner(conn, artifact_id, user_id, is_admin=role.lower() == "admin")
@@ -380,8 +492,9 @@ def resolve_content_source(
             "content_source_forbidden",
             "所选产物来源已变化，请刷新后重试。",
         )
-    if Path(relative_path).suffix.lower() != ".pptx":
-        raise ContentWorkContextError("content_source_forbidden", "首批续改仅支持已交付的 PPTX。")
+    suffix = Path(relative_path).suffix.lower()
+    if not suffix:
+        raise ContentWorkContextError("content_source_forbidden", "所选产物缺少可验证的文件格式。")
     version = fetch_one(
         conn,
         """SELECT content_ref,edit_source FROM artifact_versions
@@ -395,7 +508,7 @@ def resolve_content_source(
         or version.get("edit_source") != "system"
         or str(version.get("content_ref") or "") != expected_ref
     ):
-        raise ContentWorkContextError("content_source_forbidden", "所选 PPT 不是可复用的不可变运行产物。")
+        raise ContentWorkContextError("content_source_forbidden", "所选产物不是可复用的不可变运行产物。")
     try:
         file_path = resolve_accessible_artifact_path(
             conn,
@@ -407,22 +520,22 @@ def resolve_content_source(
     except ValueError as exc:
         raise ContentWorkContextError(
             "content_source_forbidden",
-            "所选 PPT 文件不可访问或已不存在。",
+            "所选产物文件不可访问或已不存在。",
         ) from exc
-    validation = validate_artifact_file(file_path, relative_path)
+    validation = validate_completion_artifact_file(file_path, relative_path)
     if not validation.valid:
-        raise ContentWorkContextError("content_source_forbidden", f"所选 PPT 校验失败：{validation.reason}")
+        raise ContentWorkContextError("content_source_forbidden", f"所选产物校验失败：{validation.reason}")
     try:
         data = file_path.read_bytes()
     except OSError as exc:
         raise ContentWorkContextError(
             "content_source_forbidden",
-            "所选 PPT 文件不可读取。",
+            "所选产物文件不可读取。",
         ) from exc
     sha256 = _sha256_bytes(data)
     file_meta = {
         "artifact_id": artifact_id,
-        "original_name": f"source-{artifact_id}.pptx",
+        "original_name": f"source-{artifact_id}{suffix}",
         "file_size_bytes": len(data),
     }
     try:
@@ -436,7 +549,7 @@ def resolve_content_source(
     except LaunchInputValidationError as exc:
         raise ContentWorkContextError(
             "content_source_forbidden",
-            str(exc.detail.get("message") or "所选 PPT 不符合能力输入合同。"),
+            str(exc.detail.get("message") or "所选产物不符合能力输入合同。"),
         ) from exc
     persisted = {
         "schema_version": CONTENT_WORK_CONTEXT_SCHEMA_VERSION,

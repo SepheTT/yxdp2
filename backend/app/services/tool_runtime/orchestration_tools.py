@@ -567,7 +567,7 @@ def _selection_content_source(value: Any) -> dict[str, Any] | None:
         return None
     kind = str(value.get("kind") or "").strip()
     allowed = {"kind", "artifact_id"} if kind == "artifact" else {"kind"}
-    if kind not in {"request", "previous_answer", "artifact"} or set(value) - allowed:
+    if kind not in {"request", "previous_answer", "current_evidence", "artifact"} or set(value) - allowed:
         return None
     artifact_id = str(value.get("artifact_id") or "").strip()
     if kind != "artifact" and artifact_id:
@@ -960,6 +960,8 @@ def _list_skills_schema() -> dict[str, Any]:
             "description": (
                 "List visible published yxdp2 Skills that the Default Agent may call. "
                 "Always provide a focused semantic keyword derived from the requested deliverable. "
+                "If the user names a Skill exactly, pass that complete name verbatim instead of "
+                "shortening it to a broader category keyword. "
                 f"Discovery returns at most {CAPABILITY_DISCOVERY_MAX_CANDIDATES} candidates. "
                 "A truncated result is incomplete and requires the one allowed narrower retry."
             ),
@@ -1018,6 +1020,12 @@ def _run_skill_schema() -> dict[str, Any]:
                             {
                                 "type": "object",
                                 "properties": {"kind": {"const": "previous_answer"}},
+                                "required": ["kind"],
+                                "additionalProperties": False,
+                            },
+                            {
+                                "type": "object",
+                                "properties": {"kind": {"const": "current_evidence"}},
                                 "required": ["kind"],
                                 "additionalProperties": False,
                             },
@@ -1114,6 +1122,22 @@ def build_orchestration_tool_specs() -> list[ToolSpec]:
 def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
     def list_skills_executor(run_ctx: Any, dispatch_ctx: Any):
         def execute(args: dict[str, Any]) -> ToolDispatchResult:
+            requested_target = dispatch_ctx.capability_decision_state.requested_target()
+            if requested_target is not None:
+                # A client-confirmed target is already frozen by the Host. Do
+                # not spend discovery budget or manufacture a second choice;
+                # return the same opaque identity so the next model round can
+                # issue run_skill while every normal version/ACL gate remains.
+                return ToolDispatchResult({
+                    "ok": False,
+                    "code": "requested_skill_target_required",
+                    "error": "The user already selected this capability. Call run_skill directly.",
+                    "skill_id": requested_target["skill_id"],
+                    "skill_version_id": requested_target["skill_version_id"],
+                    "control": "continue",
+                    "display_title": "已选择能力",
+                    "display_summary": "请直接执行本轮已选择的能力",
+                })
             keyword = str(args.get("keyword") or "").strip() or None
             limit = _limit(args.get("limit"))
             if dispatch_ctx.capability_decision_state.enabled:
@@ -1146,6 +1170,29 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                     ),
                 )
                 rows = [row for row in (projection.get("items") or []) if isinstance(row, dict)]
+                if discovery_enabled:
+                    # An exact public Skill name/code is an identity choice, not a
+                    # semantic-ranking decision. Prefer that single row so an
+                    # explicitly named capability does not become an artificial
+                    # multi-candidate confirmation merely because search also
+                    # returned related Skills. Later authorization, version and
+                    # completion-contract checks remain unchanged.
+                    exact_keyword = str(keyword or "").strip().casefold()
+                    exact_rows = [
+                        row
+                        for row in rows
+                        if exact_keyword
+                        and exact_keyword
+                        in {
+                            str((row.get("display") or {}).get("name") or "")
+                            .strip()
+                            .casefold(),
+                            str(row.get("skill_code") or "").strip().casefold(),
+                        }
+                    ]
+                    if exact_rows:
+                        rows = exact_rows
+                        projection = {**projection, "total": len(exact_rows)}
                 raw_total = int(projection.get("total") or 0)
                 raw_truncated = raw_total > len(rows)
                 all_candidates: list[dict[str, Any]] = []
@@ -1731,6 +1778,7 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                         user_id=run_ctx.user_id,
                         role=run_ctx.effective_role,
                         launch_contract=raw_contract if isinstance(raw_contract, dict) else None,
+                        parent_run_id=str(run_ctx.run_id or ""),
                     )
                 except ContentWorkContextError as exc:
                     return _terminal_result(

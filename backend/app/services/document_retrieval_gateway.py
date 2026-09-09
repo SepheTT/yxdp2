@@ -990,10 +990,27 @@ def _resolve_run_constraints(
         ):
             raise DocumentRetrievalGatewayError("agent_run_identity_mismatch")
         frozen = row.get("frozen_target_json")
-        contract = frozen.get("controlled_publication_contract") if isinstance(frozen, dict) else None
+        contract = None
+        contract_hash = ""
+        if isinstance(frozen, dict):
+            dedicated = frozen.get("controlled_publication_contract")
+            composable = frozen.get("composable_qfo_contract")
+            if isinstance(dedicated, dict):
+                contract = dedicated
+                contract_hash = str(
+                    frozen.get("controlled_publication_contract_hash") or ""
+                )
+            elif (
+                frozen.get("composable_qfo_enabled") is True
+                and isinstance(composable, dict)
+            ):
+                contract = composable
+                contract_hash = str(
+                    frozen.get("composable_qfo_contract_hash") or ""
+                )
         if (
             not isinstance(contract, dict)
-            or canonical_sha256(contract) != str(frozen.get("controlled_publication_contract_hash") or "")
+            or canonical_sha256(contract) != contract_hash
             or str(contract.get("actor_user_id") or "") != actor_user_id
             or str(contract.get("chat_session_id") or "") != session_id
         ):

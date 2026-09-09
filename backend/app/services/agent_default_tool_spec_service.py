@@ -242,6 +242,22 @@ for _review_field in (
         _limited_properties[_review_field]
     )
 
+COMPOSABLE_QFO_EXECUTOR_SCHEMA: dict[str, Any] = deepcopy(
+    CONTROLLED_UNIFIED_READ_EXECUTOR_SCHEMA
+)
+_composable_function = COMPOSABLE_QFO_EXECUTOR_SCHEMA["function"]
+_composable_function["description"] = (
+    "Read the current Host-authorized knowledge-base scope inside an ordinary Chat turn. "
+    "Query starts or restarts one local evidence task; Find and Read continue it; Select, "
+    "Explain/Review, and Stop complete only that evidence task so other Chat or Skill work may continue."
+)
+_composable_function["parameters"]["properties"]["query_text"] = {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 1200,
+    "description": "Query only: the exact current evidence sub-question; omit to use the user request.",
+}
+
 
 def _catalog_schemas(*, include_web_search: bool) -> list[dict[str, Any]]:
     catalogs = [
@@ -303,12 +319,16 @@ def _descriptor(schema: dict[str, Any]) -> dict[str, Any]:
 
 def controlled_document_source_tool_spec(
     controlled_contract: dict[str, Any] | None = None,
+    *,
+    composable: bool = False,
 ) -> dict[str, Any]:
     from app.services.agent_controlled_excerpt_contract_service import (
         controlled_contract_policy,
     )
 
-    if controlled_contract is None:
+    if composable:
+        schema = COMPOSABLE_QFO_EXECUTOR_SCHEMA
+    elif controlled_contract is None:
         schema = CONTROLLED_DOCUMENT_SOURCE_SCHEMA
     else:
         policy = controlled_contract_policy(
@@ -332,6 +352,7 @@ def get_default_agent_tool_specs(
     *,
     include_web_search: bool | None = None,
     controlled_contract: dict[str, Any] | None = None,
+    composable_qfo: bool = False,
 ) -> list[dict[str, Any]]:
     """Return the stable, sorted execution-profile ToolSpec projection."""
 
@@ -340,7 +361,15 @@ def get_default_agent_tool_specs(
 
     enabled = bool(getattr(get_settings(), "tool_runtime_network_tools_enabled", False))
     include_search = enabled if include_web_search is None else bool(include_web_search)
-    values = [_descriptor(schema) for schema in _catalog_schemas(include_web_search=include_search)]
+    schemas = _catalog_schemas(include_web_search=include_search)
+    if composable_qfo:
+        schemas = [
+            schema for schema in schemas
+            if str((schema.get("function") or {}).get("name") or "") != "search_skill_kb"
+        ]
+    values = [_descriptor(schema) for schema in schemas]
+    if composable_qfo:
+        values.append(controlled_document_source_tool_spec(composable=True))
     names = [item["name"] for item in values]
     if len(names) != len(set(names)):
         raise ValueError("agent_default_tool_schema_duplicate")

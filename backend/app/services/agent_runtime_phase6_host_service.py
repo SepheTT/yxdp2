@@ -454,6 +454,8 @@ def create_default_host_run_from_binding(
     if not isinstance(context, dict):
         raise AgentHostPolicyError("agent_host_dispatch_context_invalid", status_code=409)
     from app.services.agent_controlled_excerpt_contract_service import (
+        build_composable_qfo_contract,
+        composable_qfo_runtime_available,
         controlled_system_prompt_for_contract,
         load_controlled_publication_contract,
     )
@@ -471,10 +473,12 @@ def create_default_host_run_from_binding(
         raise AgentHostPolicyError(
             "agent_controlled_publication_contract_drift", status_code=409
         )
+    composable_qfo = persisted_contract is None and composable_qfo_runtime_available()
     tool_specs = get_default_agent_tool_specs(
         controlled_contract=(
             dict(persisted_contract) if isinstance(persisted_contract, dict) else None
         ),
+        composable_qfo=composable_qfo,
     )
     version_metadata = synthetic_default_agent_version_metadata(tool_specs=tool_specs)
     validate_synthetic_default_agent_version_metadata(
@@ -521,6 +525,24 @@ def create_default_host_run_from_binding(
             frozen_target["controlled_output_mode"] = str(
                 context["controlled_output_mode"]
             )
+    elif composable_qfo:
+        composable_contract = build_composable_qfo_contract(
+            conn,
+            chat_session_id=str(row["chat_session_id"]),
+            actor_user_id=str(row["subject_user_id"]),
+            is_admin=str(context.get("caller_role") or "").lower() == "admin",
+            kb_scope=(
+                dict(context["kb_scope"])
+                if isinstance(context.get("kb_scope"), dict)
+                else None
+            ),
+        )
+        frozen_target["composable_qfo_enabled"] = True
+        if composable_contract is not None:
+            frozen_target["composable_qfo_contract"] = composable_contract
+            frozen_target["composable_qfo_contract_hash"] = canonical_sha256(
+                composable_contract
+            )
     structured = context.get("structured_skill_target")
     if isinstance(structured, dict):
         frozen_target["structured_skill_target"] = dict(structured)
@@ -554,18 +576,24 @@ def start_host_round(
         raise AgentHostPolicyError("agent_host_round_state_invalid", status_code=409)
     frozen = dict(host.get("frozen_target_json") or {})
     controlled_contract = frozen.get("controlled_publication_contract")
+    composable_contract = frozen.get("composable_qfo_contract")
+    measured_contract = (
+        controlled_contract
+        if isinstance(controlled_contract, dict)
+        else composable_contract
+        if isinstance(composable_contract, dict)
+        else None
+    )
     cumulative_input_bytes: int | None = None
-    if controlled_contract is not None:
+    if measured_contract is not None:
         from app.services.agent_controlled_excerpt_contract_service import (
             controlled_contract_limits,
         )
 
         limits = controlled_contract_limits(
-            dict(controlled_contract).get("contract_version")
-            if isinstance(controlled_contract, dict)
-            else ""
+            measured_contract.get("contract_version")
         )
-        if round_number > limits["max_model_rounds"]:
+        if controlled_contract is not None and round_number > limits["max_model_rounds"]:
             raise AgentHostPolicyError(
                 "agent_controlled_publication_model_budget_exhausted", status_code=409
             )
@@ -593,13 +621,14 @@ def start_host_round(
                 limits["max_cumulative_model_input_bytes"],
             )
         )
-        if input_bytes > max_single_input:
+        if controlled_contract is not None and input_bytes > max_single_input:
             raise AgentHostPolicyError(
                 "agent_controlled_publication_single_model_input_exhausted",
                 status_code=409,
             )
         if (
-            limits.get("cumulative_model_input_limit_enabled", True) is not False
+            controlled_contract is not None
+            and limits.get("cumulative_model_input_limit_enabled", True) is not False
             and cumulative_input_bytes > limits["max_cumulative_model_input_bytes"]
         ):
             raise AgentHostPolicyError(

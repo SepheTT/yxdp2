@@ -172,6 +172,65 @@ class ChatContentWorkContextTests(unittest.TestCase):
             self.assertEqual(resolved["persisted_context"]["source_artifact"]["sha256"], expected)
             validate_contract.assert_called_once()
 
+    def test_html_artifact_source_uses_declared_format_and_host_validation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            html = Path(tmp) / "deck.html"
+            html.write_text("<!doctype html><html><body><h1>原标题</h1></body></html>")
+            artifact = {
+                "artifact_id": "art-html",
+                "session_id": "session-1",
+                "user_id": "user-1",
+                "source_type": "job_run",
+                "source_run_id": "run-html",
+                "source_artifact_path": "deck.html",
+                "current_version": 1,
+            }
+            context = {
+                "schema_version": 1,
+                "artifact_candidates": [{
+                    "artifact_id": "art-html",
+                    "artifact_version": 1,
+                    "content_ref": "run:run-html:path:deck.html",
+                    "source_run_id": "run-html",
+                    "relative_path": "deck.html",
+                    "format": "html",
+                }],
+                "artifact_candidates_complete": True,
+                "unique_artifact_leaf_id": "art-html",
+            }
+            with patch(
+                "app.services.chat_content_work_context_service.require_artifact_owner",
+                return_value=artifact,
+            ), patch(
+                "app.services.chat_content_work_context_service.fetch_one",
+                return_value={
+                    "content_ref": "run:run-html:path:deck.html",
+                    "edit_source": "system",
+                },
+            ), patch(
+                "app.services.chat_content_work_context_service.resolve_accessible_artifact_path",
+                return_value=html,
+            ), patch(
+                "app.services.chat_content_work_context_service.validate_launch_input_files"
+            ) as validate_contract:
+                resolved = resolve_content_source(
+                    object(), context=context,
+                    content_source={"kind": "artifact", "artifact_id": "art-html"},
+                    input_text="修改标题", session_id="session-1",
+                    user_id="user-1", role="member",
+                    launch_contract={"accepts_file_types": ["html"]},
+                )
+
+            self.assertEqual(
+                resolved["host_artifact_input"]["original_name"],
+                "source-art-html.html",
+            )
+            self.assertEqual(
+                resolved["persisted_context"]["source_artifact"]["relative_path"],
+                "deck.html",
+            )
+            validate_contract.assert_called_once()
+
     def test_multiple_unrelated_artifacts_require_explicit_id(self) -> None:
         context = {
             "schema_version": 1,

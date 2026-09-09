@@ -192,6 +192,12 @@ export default function ChatSessionPage() {
     && String((controlledPublication as Record<string, unknown>).mode || "")
       === "controlled_full_unit_excerpt",
   );
+  const composableQfoEnabled = Boolean(
+    process.env.NEXT_PUBLIC_DEFAULT_AGENT_COMPOSABLE_QFO_ENABLED === "true"
+      && session?.runtime_kind === "pi_v1"
+      && session?.session_type === "chat"
+      && !controlledPublicationActive,
+  );
   const pinnedDocument = documentInteractionMode === "single_document_validation"
     ? documents.find((item) => item.document_id === documentContext?.document_id)
     : null;
@@ -225,6 +231,11 @@ export default function ChatSessionPage() {
         {process.env.NEXT_PUBLIC_MEDICAL_KB_DOCTOR_TEST_ENABLED === "true" ? (
           <div className="border-b border-primary/20 bg-primary/5 px-4 py-2 text-sm leading-6 text-foreground" data-testid="doctor-test-instructions">
             医生测试版：默认使用医学知识库作有限资料解释。可切换为原文摘录；回答后可展开原文、导出并标记正确、部分正确、错误或没回答。当前结果用于医生评价，不用于直接诊疗决策。
+          </div>
+        ) : null}
+        {composableQfoEnabled ? (
+          <div className="border-b border-primary/20 bg-primary/5 px-4 py-2 text-sm leading-6 text-foreground" data-testid="composable-qfo-instructions">
+            普通对话已接入知识库阅读：需要资料依据时会在当前会话查阅并核验来源，也可以继续调用 Skill、修改产物和追问。
           </div>
         ) : null}
         {versionSuperseded ? <div className="border-b border-warning-border bg-warning-bg px-4 py-2 text-sm text-warning-fg">此会话使用的是历史版本，不能继续提问。请从当前版本新建会话。</div> : null}

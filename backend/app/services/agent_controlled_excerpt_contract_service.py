@@ -185,6 +185,17 @@ DOCTOR_TEST_SYSTEM_PROMPT = MEDICAL_DOCUMENT_SYSTEM_PROMPT.replace(
     "The Host records cumulative usage but does not withdraw a useful action merely because earlier rounds consumed an old experiment-wide cost allowance. A provider response without a tool action is not a business Stop.",
 )
 
+COMPOSABLE_QFO_SYSTEM_PROMPT = """# Composable knowledge-base reading
+
+The ordinary Chat tool set may include document_source_quote. Use it whenever the answer must be grounded in the user's authorized knowledge base. It is a local evidence task inside the current parent turn, not a separate agent or a command to end the parent task.
+
+Start or restart a local evidence task with Query. Pass query_text when the current evidence sub-question is narrower than the full user request. Follow only that tool's QFO allowed_actions for later document_source_quote calls; those local actions never remove unrelated Chat or Skill tools. Find is literal navigation and Read opens Host-issued complete units. Navigation previews and parent context are not publishable evidence.
+
+Select, a successful Review, or Stop completes only the current evidence task. After a local completion, continue any remaining user work, including Skill discovery and run_skill. For a Skill that must process the newly approved material, use content_source.kind=current_evidence; the Host supplies the exact reviewed text and sources. Never copy source text or temporary refs into Skill arguments.
+
+When a local evidence publication exists, do not restate or rewrite its medical claims in assistant prose. The Host finalizer publishes the exact reviewed object. You may continue with tools and finish with a short non-medical status sentence; that candidate text is not the evidence answer. A local Stop, unavailable scope, or failed read does not prove that a fact is absent and does not authorize a knowledge-based medical answer from memory.
+"""
+
 
 def controlled_contract_policy(contract_version: Any) -> dict[str, Any]:
     version = str(contract_version or "")
@@ -848,3 +859,141 @@ def enroll_controlled_publication_scope_contract(
 
 def controlled_contract_runtime_available() -> bool:
     return bool(get_settings().document_source_quote_experiment_enabled)
+
+
+def composable_qfo_runtime_available() -> bool:
+    settings = get_settings()
+    return bool(
+        settings.document_source_quote_experiment_enabled
+        and getattr(settings, "default_agent_composable_qfo_enabled", False)
+    )
+
+
+def composable_qfo_system_prompt(base_prompt: str) -> str:
+    # The ordinary prompt retains the legacy search_skill_kb policy for
+    # deployments where composable QFO is disabled.  In an enabled run the
+    # Host removes that mutually incompatible section before appending the
+    # versioned QFO contract; merely appending another instruction left the
+    # model with two different evidence tools and failure policies.
+    start = "\nKnowledge base grounding policy:\n"
+    end = "\nWeb grounding policy:\n"
+    prefix, marker, remainder = base_prompt.partition(start)
+    if marker:
+        _legacy, end_marker, suffix = remainder.partition(end)
+        if end_marker:
+            base_prompt = (
+                f"{prefix}\nKnowledge base grounding policy:\n\n"
+                "- When a request depends on the user's authorized knowledge base, "
+                "follow the composable QFO contract below.\n"
+                "- Do not answer a failed or incomplete knowledge-base task from model memory.\n"
+                f"{end}{suffix}"
+            )
+    return f"{base_prompt.rstrip()}\n\n{COMPOSABLE_QFO_SYSTEM_PROMPT.strip()}\n"
+
+
+def build_composable_qfo_contract(
+    conn: Any,
+    *,
+    chat_session_id: str,
+    actor_user_id: str,
+    is_admin: bool,
+    kb_scope: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    """Freeze current readable canonical KB members for one ordinary Agent run.
+
+    This object is stored only in the immutable Host run target.  It never
+    enrolls or changes the Chat session.
+    """
+
+    if not composable_qfo_runtime_available():
+        return None
+    from app.services.library_access_service import resolve_readable_doc_ids
+
+    readable = set(
+        resolve_readable_doc_ids(
+            conn, user_id=actor_user_id, is_admin=is_admin
+        )
+    )
+    scope = kb_scope if isinstance(kb_scope, dict) else {}
+    requested_docs = {
+        str(item or "").strip()
+        for item in scope.get("doc_ids") or []
+        if str(item or "").strip()
+    }
+    collection_ids = list(dict.fromkeys(
+        str(item or "").strip()
+        for item in scope.get("collection_ids") or []
+        if str(item or "").strip()
+    ))
+    selected = sorted(readable & requested_docs) if requested_docs else sorted(readable)
+    if not selected:
+        return None
+    params: list[Any] = [selected]
+    collection_clause = ""
+    if collection_ids:
+        collection_clause = " AND f.folder_id=ANY(%s)"
+        params.append(collection_ids)
+    rows = fetch_all(
+        conn,
+        """SELECT d.doc_id,f.file_id
+             FROM kb_documents d
+             JOIN files f ON f.file_id=d.source_file_id
+            WHERE d.doc_id=ANY(%s)
+              AND d.is_searchable IS TRUE
+              AND f.lifecycle_status='active'"""
+        + collection_clause
+        + " ORDER BY d.doc_id,f.file_id",
+        tuple(params),
+    )
+    documents: list[dict[str, Any]] = []
+    for row in rows:
+        try:
+            documents.append(
+                resolve_library_document_chat_context(
+                    conn,
+                    file_id=str(row["file_id"]),
+                    user_id=actor_user_id,
+                    is_admin=is_admin,
+                    bind_controlled_excerpt_experiment=False,
+                )
+            )
+        except ValueError:
+            # One unusable canonical member must not disable ordinary Chat.
+            # It is omitted from this run's immutable evidence scope.
+            continue
+    if not documents:
+        return None
+    strategy = str(get_settings().document_source_quote_retrieval_strategy or "lexical_only")
+    context = bind_controlled_excerpt_publication({
+        "context_type": SCOPE_CONTEXT_TYPE,
+        "scope_kind": "knowledge_base",
+        "documents": documents,
+        "document_count": len(documents),
+        "collection_ids": collection_ids,
+        "medical_evidence_contract": {
+            "schema_version": "medical-document-evidence-contract/v2",
+            "supported_source_types": ["paragraph", "heading", "table_row"],
+            "table_context_schema_version": "document-table-row-context/v1",
+            "source_explicit_dosage": True,
+            "patient_specific_decisions": False,
+            "patient_applicability": "not_evaluated",
+        },
+        "controlled_retrieval_policy": {
+            "schema_version": "controlled-document-retrieval-policy/v1",
+            "strategy": strategy,
+            "semantic_external_authorized": bool(
+                get_settings().document_source_quote_semantic_external_authorized
+            ),
+        },
+    })
+    version = DOCTOR_TEST_CONTRACT_VERSION
+    return {
+        "schema_version": CONTRACT_SCHEMA_VERSION,
+        "contract_version": version,
+        "mode": controlled_contract_policy(version)["mode"],
+        "state": "active",
+        "chat_session_id": str(chat_session_id),
+        "actor_user_id": str(actor_user_id),
+        "document_context": context,
+        "limits": controlled_contract_limits(version),
+    }

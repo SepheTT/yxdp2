@@ -191,7 +191,9 @@ function parseAssistantFinalizationReceipt(value) {
     if (item.finalization_kind !== "generic_citation_audit" &&
         item.finalization_kind !== "default_agent_kb_v2" &&
         item.finalization_kind !== "default_agent_controlled_excerpt_v1" &&
-        item.finalization_kind !== "default_agent_controlled_protocol_incomplete_v1") {
+        item.finalization_kind !== "default_agent_controlled_protocol_incomplete_v1" &&
+        item.finalization_kind !== "default_agent_composable_evidence_v1" &&
+        item.finalization_kind !== "default_agent_composable_evidence_unavailable_v1") {
         throw new Error("agent_finalization_kind_invalid");
     }
     return {

@@ -241,6 +241,51 @@ class AgentRuntimePhase6HostPolicyTests(unittest.TestCase):
                     input_bytes=192_001,
                 )
 
+    def test_composable_qfo_records_real_input_without_applying_session_budget(self) -> None:
+        capability = capability_state()
+        capability["current_round"] = 39
+        host = {
+            "runtime_run_id": "composable-run",
+            "attempt_id": "composable-attempt",
+            "state": "active",
+            "state_version": 1,
+            "current_round": 39,
+            "capability_state_json": capability,
+            "capability_state_hash": canonical_sha256(capability),
+            "orchestration_state_json": orchestration_state(),
+            "orchestration_state_hash": canonical_sha256(orchestration_state()),
+            "runtime_counters_json": runtime_counters(),
+            "runtime_counters_hash": canonical_sha256(runtime_counters()),
+            "frozen_target_json": {
+                "composable_qfo_contract": {
+                    "contract_version": DOCTOR_TEST_CONTRACT_VERSION,
+                }
+            },
+        }
+        host["frozen_target_hash"] = canonical_sha256(host["frozen_target_json"])
+        updated = {**host, "state_version": 2, "current_round": 40}
+        with (
+            patch(
+                "app.services.agent_runtime_phase6_host_service.fetch_one",
+                side_effect=[host, {"total": 250_000}, None, {"runtime_run_id": "composable-run"}],
+            ),
+            patch(
+                "app.services.agent_runtime_phase6_host_service._write_host_states",
+                return_value=updated,
+            ),
+        ):
+            response = start_host_round(
+                object(),
+                runtime_run_id="composable-run",
+                attempt_id="composable-attempt",
+                round_number=40,
+                request_hash="a" * 64,
+                payload_hash="b" * 64,
+                input_bytes=200_000,
+            )
+        self.assertEqual(450_000, response["cumulative_input_bytes"])
+        self.assertEqual(200_000, response["input_bytes"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -422,6 +422,8 @@ def get_session_execution_profile(conn, *, session_id: str) -> dict[str, Any] | 
     }
     if result["runtime_profile"] == "default_agent_v1":
         from app.services.agent_controlled_excerpt_contract_service import (
+            composable_qfo_runtime_available,
+            composable_qfo_system_prompt,
             controlled_system_prompt_for_contract,
             load_controlled_publication_contract,
         )
@@ -432,14 +434,22 @@ def get_session_execution_profile(conn, *, session_id: str) -> dict[str, Any] | 
             conn,
             chat_session_id=str(row["resource_id"]),
         )
+        composable_qfo = contract is None and composable_qfo_runtime_available()
         result["tool_specs"] = get_default_agent_tool_specs(
             controlled_contract=contract,
+            composable_qfo=composable_qfo,
         )
-        result["system_prompt"] = (
+        base_prompt = (
             controlled_system_prompt_for_contract(contract)
             if contract is not None
             else default_agent_system_prompt()
         )
+        result["system_prompt"] = (
+            composable_qfo_system_prompt(base_prompt)
+            if composable_qfo
+            else base_prompt
+        )
+        result["composable_qfo_enabled"] = composable_qfo
         result["controlled_publication_contract_hash"] = (
             canonical_sha256(contract) if contract is not None else None
         )

@@ -695,6 +695,10 @@ def dispatch_turn(*, turn_id: str, node: AgentRuntimeNodeClient) -> dict[str, An
 
     specs = get_default_agent_tool_specs(
         controlled_contract=persisted_controlled_contract,
+        composable_qfo=(
+            persisted_controlled_contract is None
+            and bool(getattr(get_settings(), "default_agent_composable_qfo_enabled", False))
+        ),
     )
     effects = [str(item.get("max_effect") or "read") for item in specs]
     max_effect = max(effects, key=lambda item: _EFFECT_RANK.get(item, -1))

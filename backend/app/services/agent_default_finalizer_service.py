@@ -140,11 +140,11 @@ def _tool_rows(
 
 def _requires_causal_tool_order(host: dict[str, Any]) -> bool:
     frozen = host.get("frozen_target_json")
-    contract = (
-        frozen.get("controlled_publication_contract")
-        if isinstance(frozen, dict)
-        else None
-    )
+    contract = None
+    if isinstance(frozen, dict):
+        contract = frozen.get("controlled_publication_contract")
+        if not isinstance(contract, dict):
+            contract = frozen.get("composable_qfo_contract")
     if not isinstance(contract, dict):
         return False
     from app.services.agent_controlled_excerpt_contract_service import (
@@ -610,6 +610,12 @@ def finalize_default_agent_assistant(
         _fatal(conn, run_id, "agent_finalizer_source_receipt_invalid", now)
     frozen_target = dict(host.get("frozen_target_json") or {})
     controlled_contract = frozen_target.get("controlled_publication_contract")
+    composable_qfo_contract = frozen_target.get("composable_qfo_contract")
+    composable_qfo_rows = [
+        row for row in rows
+        if str(row.get("tool_name") or "") == "document_source_quote"
+        and isinstance(row.get("result_json"), dict)
+    ]
     controlled_terminal = [
         row for row in rows
         if str((row.get("result_json") or {}).get("terminal_reason") or "")
@@ -731,6 +737,72 @@ def finalize_default_agent_assistant(
                 if str(item.get("source_ref") or "")
             }
         )
+    elif composable_qfo_contract is not None and composable_qfo_rows:
+        from app.services.document_retrieval_gateway import AuthorizationContext
+        from app.services.document_source_quote_publication_service import (
+            revalidate_controlled_excerpt_sources_for_commit,
+            validate_controlled_excerpt_result_for_commit,
+        )
+
+        if canonical_sha256(composable_qfo_contract) != str(
+            frozen_target.get("composable_qfo_contract_hash") or ""
+        ):
+            _fatal(conn, run_id, "agent_finalizer_composable_qfo_contract_drift", now)
+        context = composable_qfo_contract.get("document_context")
+        if not isinstance(context, dict):
+            _fatal(conn, run_id, "agent_finalizer_composable_qfo_contract_invalid", now)
+        guarded_publications: list[dict[str, Any]] = []
+        for qfo_row in composable_qfo_rows:
+            result_json = dict(qfo_row.get("result_json") or {})
+            publication_result = result_json.get("publication_result")
+            if publication_result is None:
+                continue
+            if result_json.get("local_completion") is not True:
+                _fatal(conn, run_id, "agent_finalizer_composable_qfo_result_invalid", now)
+            guarded = validate_controlled_excerpt_result_for_commit(
+                publication_result,
+                context=context,
+            )
+            guarded = revalidate_controlled_excerpt_sources_for_commit(
+                conn,
+                guarded,
+                context=context,
+                authorization_context=AuthorizationContext(
+                    kind="agent_run",
+                    actor_user_id=str(composable_qfo_contract["actor_user_id"]),
+                    persisted_run_id=run_id,
+                    session_id=str(host["chat_session_id"]),
+                    attempt_id=str(body["attempt_id"]),
+                    invocation_id=str(qfo_row["invocation_id"]),
+                ),
+            )
+            guarded_publications.append(dict(guarded["publication"]))
+        if guarded_publications:
+            final_text = "\n\n".join(
+                str(publication["body_markdown"])
+                for publication in guarded_publications
+            )
+            artifact_projection["controlled_excerpt_publication"] = dict(
+                guarded_publications[-1]
+            )
+            artifact_projection["composable_evidence_publications"] = list(
+                guarded_publications
+            )
+            evidence_refs = sorted({
+                str(source.get("source_ref") or "")
+                for publication in guarded_publications
+                for source in publication.get("sources") or []
+                if str(source.get("source_ref") or "")
+            })
+            finalization_kind = "default_agent_composable_evidence_v1"
+        else:
+            final_text = "⚠️ 本轮资料阅读没有形成经核验、可发布的答案。"
+            artifact_projection["composable_evidence_completion"] = {
+                "completion_state": "no_publication",
+                "local_results": len(composable_qfo_rows),
+            }
+            evidence_refs = []
+            finalization_kind = "default_agent_composable_evidence_unavailable_v1"
     elif kb_terminal:
         terminal = kb_terminal[0]
         result = dict(terminal.get("result_json") or {})

@@ -28,12 +28,14 @@ import {
   compactActiveControlledToolHistory,
   isolateControlledReviewRequest,
   projectControlledGeneratorRequest,
+  stripCompletedComposableQfoHistory,
   stripCompletedControlledToolHistory,
 } from "./isolated-review-context.js";
 
 interface RuntimeSession {
   runtimeProfile: RuntimeProfile;
   controlledPublicationContractHash?: string;
+  composableQfoEnabled?: boolean;
   session: Session<PostgresSessionMetadata>;
   adapter: Phase2ManualDriveAdapter;
   authorization: { current: GatewayAuthorization | undefined };
@@ -67,6 +69,7 @@ interface InFlightSession {
   create: boolean;
   runtimeProfile: RuntimeProfile;
   controlledPublicationContractHash?: string;
+  composableQfoEnabled?: boolean;
   promise: Promise<RuntimeSession>;
 }
 
@@ -78,6 +81,7 @@ interface ExecutionProfile {
   systemPrompt?: string;
   controlledPublicationContractHash?: string;
   controlledPublicationContractVersion?: string;
+  composableQfoEnabled?: boolean;
 }
 
 interface RuntimeLiveEvent {
@@ -256,6 +260,7 @@ export class AgentRuntimeService {
     await this.requirePythonGatewayReady("full", profile.runtimeProfile);
     const runtime = await this.ensureSession(
       body.session_id, false, profile.runtimeProfile, profile.controlledPublicationContractHash,
+      profile.composableQfoEnabled,
     );
     const prepared = await runtime.adapter.prepare({ body, grantExpiresAt });
     return prepared;
@@ -310,6 +315,7 @@ export class AgentRuntimeService {
     }
     const runtime = await this.ensureSession(
       prepared.session_id, false, profile.runtimeProfile, profile.controlledPublicationContractHash,
+      profile.composableQfoEnabled,
     );
     runtime.adapter.attachPrepared(prepared);
     if (authorizationDeniedReconciliation) {
@@ -374,7 +380,8 @@ export class AgentRuntimeService {
     if (
       cached !== undefined &&
       (cached.runtimeProfile !== profile.runtimeProfile ||
-        cached.controlledPublicationContractHash !== profile.controlledPublicationContractHash)
+        cached.controlledPublicationContractHash !== profile.controlledPublicationContractHash ||
+        cached.composableQfoEnabled !== profile.composableQfoEnabled)
     ) {
       throw new Error("agent_runtime_profile_mismatch");
     }
@@ -383,6 +390,7 @@ export class AgentRuntimeService {
     }
     const runtime = cached ?? await this.ensureSession(
       row.session_id, false, profile.runtimeProfile, profile.controlledPublicationContractHash,
+      profile.composableQfoEnabled,
     );
     await runtime.adapter.abort();
     return { run_id: runId, cancel_requested: true };
@@ -565,11 +573,15 @@ export class AgentRuntimeService {
     create: boolean,
     resolvedProfile: RuntimeProfile,
     controlledPublicationContractHash?: string,
+    composableQfoEnabled?: boolean,
   ): Promise<RuntimeSession> {
     const existing = this.sessions.get(sessionId);
     if (existing !== undefined) {
       if (existing.runtimeProfile !== resolvedProfile) throw new Error("agent_runtime_profile_mismatch");
-      if (existing.controlledPublicationContractHash === controlledPublicationContractHash) {
+      if (
+        existing.controlledPublicationContractHash === controlledPublicationContractHash
+        && existing.composableQfoEnabled === composableQfoEnabled
+      ) {
         return existing;
       }
       throw new Error("agent_runtime_controlled_contract_changed_while_materialized");
@@ -578,7 +590,8 @@ export class AgentRuntimeService {
     if (inFlight !== undefined) {
       if (
         inFlight.runtimeProfile !== resolvedProfile ||
-        inFlight.controlledPublicationContractHash !== controlledPublicationContractHash
+        inFlight.controlledPublicationContractHash !== controlledPublicationContractHash ||
+        inFlight.composableQfoEnabled !== composableQfoEnabled
       ) throw new Error("agent_runtime_profile_mismatch");
       try {
         return await inFlight.promise;
@@ -589,6 +602,7 @@ export class AgentRuntimeService {
           }
           return this.ensureSession(
             sessionId, true, resolvedProfile, controlledPublicationContractHash,
+            composableQfoEnabled,
           );
         }
         throw error;
@@ -596,6 +610,7 @@ export class AgentRuntimeService {
     }
     const promise = this.initializeSession(
       sessionId, create, resolvedProfile, controlledPublicationContractHash,
+      composableQfoEnabled,
     );
     const entry: InFlightSession = {
       create,
@@ -603,6 +618,7 @@ export class AgentRuntimeService {
       ...(controlledPublicationContractHash === undefined ? {} : {
         controlledPublicationContractHash,
       }),
+      ...(composableQfoEnabled === true ? { composableQfoEnabled: true } : {}),
       promise,
     };
     this.sessionInitializations.set(sessionId, entry);
@@ -620,6 +636,7 @@ export class AgentRuntimeService {
     create: boolean,
     resolvedProfile: RuntimeProfile,
     controlledPublicationContractHash?: string,
+    composableQfoEnabled?: boolean,
   ): Promise<RuntimeSession> {
     const metadata = (await this.repository.list()).find((item) => item.id === sessionId);
     let session: Session<PostgresSessionMetadata>;
@@ -638,7 +655,8 @@ export class AgentRuntimeService {
       ? await this.resolveExecutionProfile(sessionId, "materialize_or_run")
       : undefined;
     if (
-      executionProfile?.controlledPublicationContractHash !== controlledPublicationContractHash
+      executionProfile?.controlledPublicationContractHash !== controlledPublicationContractHash ||
+      executionProfile?.composableQfoEnabled !== composableQfoEnabled
     ) throw new Error("agent_runtime_controlled_contract_changed_during_materialization");
     const toolGateway = new YxdpPythonToolGateway({
       baseUrl: this.config.pythonGatewayUrl ?? "",
@@ -648,7 +666,7 @@ export class AgentRuntimeService {
       policy,
       toolSpecs: executionProfile?.toolSpecs ?? [],
       ...(["default-agent-document-limited-explanation/v9", "default-agent-document-limited-explanation/v10", "default-agent-medical-document-evidence/v11", "default-agent-medical-document-structure-evidence/v12", "default-agent-medical-document-doctor-test/v13"]
-        .includes(executionProfile?.controlledPublicationContractVersion ?? "")
+        .includes(executionProfile?.controlledPublicationContractVersion ?? "") || executionProfile?.composableQfoEnabled === true
         ? {
             isolatedReviewExecution: {
               maxTokens: 16_384,
@@ -658,7 +676,8 @@ export class AgentRuntimeService {
           }
         : {}),
     });
-    const controlledModelBoundary = executionProfile?.controlledPublicationContractHash === undefined
+    const qfoModelBoundary = executionProfile?.controlledPublicationContractHash === undefined
+      && executionProfile?.composableQfoEnabled !== true
       ? undefined
       : async (payload: JsonValue): Promise<JsonValue> => {
           const current = authorization.current;
@@ -673,10 +692,13 @@ export class AgentRuntimeService {
           const hostContinuationTimestamps = new Set(
             persistedHostContinuation === undefined ? [] : [persistedHostContinuation.timestamp],
           );
+          const activePayload = executionProfile?.controlledPublicationContractHash !== undefined
+            ? stripCompletedControlledToolHistory(payload, hostContinuationTimestamps)
+            : executionProfile?.composableQfoEnabled === true
+              ? stripCompletedComposableQfoHistory(payload)
+              : payload;
           const continuationPayload = projectControlledGeneratorRequest(
-            compactActiveControlledToolHistory(
-              stripCompletedControlledToolHistory(payload, hostContinuationTimestamps),
-            ),
+            compactActiveControlledToolHistory(activePayload),
           );
           const dispatchedPayload = isolateControlledReviewRequest(continuationPayload);
           await toolGateway.prepareDefaultAgentModelRound({
@@ -690,8 +712,10 @@ export class AgentRuntimeService {
       serviceToken: this.config.pythonServiceToken ?? "",
       modelId: policy.syntheticModelId,
       authorization: () => authorization.current,
-      ...(controlledModelBoundary === undefined ? {} : { beforeRequest: controlledModelBoundary }),
-      ...(controlledModelBoundary === undefined ? {} : { parallelToolCalls: false }),
+      ...(qfoModelBoundary === undefined ? {} : { beforeRequest: qfoModelBoundary }),
+      ...(executionProfile?.controlledPublicationContractHash === undefined
+        ? {}
+        : { parallelToolCalls: false }),
     });
     const localTools = new DefaultAgentLocalTools(
       session,
@@ -704,6 +728,7 @@ export class AgentRuntimeService {
       ...(controlledPublicationContractHash === undefined ? {} : {
         controlledPublicationContractHash,
       }),
+      ...(executionProfile?.composableQfoEnabled === true ? { composableQfoEnabled: true } : {}),
       session,
       authorization,
       toolGateway,
@@ -718,6 +743,7 @@ export class AgentRuntimeService {
         ...(policy.completionMode !== "host_finalizer" ? {} : {
           hostFinalizer: {
             ...(executionProfile?.controlledPublicationContractHash === undefined
+              && executionProfile?.composableQfoEnabled !== true
               ? {
                   beforeModelRequest: (identity: { run_id: string; attempt_id: string }) =>
                     toolGateway.prepareDefaultAgentModelRound(identity),
@@ -868,7 +894,10 @@ export class AgentRuntimeService {
       if (update?.type === "text_delta" && typeof update.delta === "string" && update.delta.length > 0) {
         // Controlled-publication drafts are not user-visible content.  Only the
         // Host-finalized message may cross the live-event boundary.
-        if (this.sessions.get(sessionId)?.controlledPublicationContractHash === undefined) {
+        if (
+          this.sessions.get(sessionId)?.controlledPublicationContractHash === undefined
+          && this.sessions.get(sessionId)?.composableQfoEnabled !== true
+        ) {
           this.nextLiveEvent(runId, "model_delta", { text: update.delta });
         }
       }
@@ -1030,6 +1059,10 @@ export class AgentRuntimeService {
         ].includes(controlledPublicationContractVersion ?? "")
       )
     ) throw new Error("agent_runtime_controlled_contract_version_invalid");
+    const composableQfoEnabled = value.composable_qfo_enabled === true;
+    if (value.composable_qfo_enabled != null && typeof value.composable_qfo_enabled !== "boolean") {
+      throw new Error("agent_runtime_composable_qfo_flag_invalid");
+    }
     return {
       sessionId,
       runtimeProfile,
@@ -1042,6 +1075,7 @@ export class AgentRuntimeService {
       ...(controlledPublicationContractVersion === undefined ? {} : {
         controlledPublicationContractVersion,
       }),
+      ...(composableQfoEnabled ? { composableQfoEnabled: true } : {}),
     };
   }
 

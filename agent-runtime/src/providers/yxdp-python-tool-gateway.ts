@@ -90,7 +90,9 @@ export interface AssistantFinalizationReceiptV1 extends JsonRecord {
     | "generic_citation_audit"
     | "default_agent_kb_v2"
     | "default_agent_controlled_excerpt_v1"
-    | "default_agent_controlled_protocol_incomplete_v1";
+    | "default_agent_controlled_protocol_incomplete_v1"
+    | "default_agent_composable_evidence_v1"
+    | "default_agent_composable_evidence_unavailable_v1";
   final_text: string;
   final_text_hash: string;
   artifact_projection_json: JsonRecord;
@@ -334,7 +336,9 @@ function parseAssistantFinalizationReceipt(value: unknown): AssistantFinalizatio
     item.finalization_kind !== "generic_citation_audit" &&
     item.finalization_kind !== "default_agent_kb_v2" &&
     item.finalization_kind !== "default_agent_controlled_excerpt_v1" &&
-    item.finalization_kind !== "default_agent_controlled_protocol_incomplete_v1"
+    item.finalization_kind !== "default_agent_controlled_protocol_incomplete_v1" &&
+    item.finalization_kind !== "default_agent_composable_evidence_v1" &&
+    item.finalization_kind !== "default_agent_composable_evidence_unavailable_v1"
   ) {
     throw new Error("agent_finalization_kind_invalid");
   }

@@ -258,6 +258,7 @@ def _validate_query_receipt(
     candidates: list[dict[str, Any]],
     retrieval_meta: dict[str, Any],
     context: dict[str, Any],
+    accepted_retrieval_statuses: set[str] | None = None,
 ) -> None:
     receipt = retrieval_meta.get("retrieval_receipt")
     if not isinstance(receipt, dict):
@@ -277,7 +278,12 @@ def _validate_query_receipt(
         raise DocumentSourceReadingError("query_receipt_query_hash_invalid")
     if str(receipt.get("receipt_hash") or "") != _hash_payload(payload):
         raise DocumentSourceReadingError("query_receipt_hash_invalid")
-    if str(receipt.get("retrieval_status") or "") != "complete":
+    accepted_statuses = accepted_retrieval_statuses or {"complete"}
+    receipt_status = str(receipt.get("retrieval_status") or "")
+    if (
+        receipt_status not in accepted_statuses
+        or str(retrieval_meta.get("retrieval_status") or "") != receipt_status
+    ):
         raise DocumentSourceReadingError("query_receipt_status_invalid")
     ids = receipt.get("candidate_ids")
     scope_hashes = receipt.get("candidate_scope_hashes")
@@ -318,6 +324,7 @@ def prepare_query_read(
     context: dict[str, Any],
     budget: ReadingBudget,
     supported_source_types: set[str] | None = None,
+    accepted_retrieval_statuses: set[str] | None = None,
 ) -> dict[str, Any]:
     """Validate Query provenance and expose bounded complete units/context."""
 
@@ -327,6 +334,7 @@ def prepare_query_read(
         candidates=candidates,
         retrieval_meta=retrieval_meta,
         context=context,
+        accepted_retrieval_statuses=accepted_retrieval_statuses,
     )
     per_call_remaining = min(MAX_QUERY_BYTES, budget.remaining_bytes)
     visible: list[dict[str, Any]] = []
@@ -409,6 +417,7 @@ def prepare_small_document_query_read(
     resolve_fn: Callable[..., Any] | None = None,
     fetch_fn: Callable[..., list[dict[str, Any]]] | None = None,
     supported_source_types: set[str] | None = None,
+    accepted_retrieval_statuses: set[str] | None = None,
 ) -> dict[str, Any] | None:
     """Return every ordinary paragraph only when the bound document is small.
 
@@ -423,6 +432,7 @@ def prepare_small_document_query_read(
         candidates=candidates,
         retrieval_meta=retrieval_meta,
         context=context,
+        accepted_retrieval_statuses=accepted_retrieval_statuses,
     )
     resolved, exact = _resolve_bound_canonical_scope(
         conn,
@@ -1170,6 +1180,7 @@ def revalidate_query_candidates_before_model(
     candidates: list[dict[str, Any]],
     resolve_fn: Callable[..., Any] | None = None,
     fetch_fn: Callable[..., list[dict[str, Any]]] | None = None,
+    accepted_retrieval_statuses: set[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Recover authoritative unit types before any Query candidate reaches a model."""
 
@@ -1178,6 +1189,7 @@ def revalidate_query_candidates_before_model(
         candidates=candidates,
         retrieval_meta=retrieval_meta,
         context=context,
+        accepted_retrieval_statuses=accepted_retrieval_statuses,
     )
     resolved, exact = _resolve_bound_canonical_scope(
         conn,

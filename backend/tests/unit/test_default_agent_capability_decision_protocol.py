@@ -775,6 +775,25 @@ class CapabilityDecisionOrchestrationTests(unittest.TestCase):
         self.assertEqual(run_result.payload["code"], "requested_skill_target_mismatch")
         self.assertTrue(other_ctx.capability_decision_state.terminal)
 
+    def test_requested_target_redirects_discovery_to_the_frozen_skill(self) -> None:
+        target = {
+            "source": "requested",
+            "skill_id": "skill-1",
+            "skill_version_id": "version-skill-1",
+        }
+        ctx = _dispatch_ctx()
+        ctx.capability_decision_state.set_frozen_target(target)
+
+        result = build_orchestration_tool_catalog()["list_skills"].build_executor(
+            _run_ctx(target=target), ctx
+        )({"keyword": "related category"})
+
+        self.assertEqual(result.payload["code"], "requested_skill_target_required")
+        self.assertEqual(result.payload["skill_id"], "skill-1")
+        self.assertEqual(result.payload["skill_version_id"], "version-skill-1")
+        self.assertEqual(ctx.orchestration_state.list_skills_calls, 0)
+        self.assertFalse(ctx.capability_decision_state.terminal)
+
     @patch("app.services.tool_runtime.orchestration_tools._project_capabilities")
     def test_implicit_non_auto_candidate_returns_confirmation_cta_without_native_fallback(
         self,
@@ -1493,6 +1512,41 @@ class CapabilityDiscoveryCeilingTests(unittest.TestCase):
         self.assertIn(
             f"at most {CAPABILITY_DISCOVERY_MAX_CANDIDATES} candidates",
             schema["description"],
+        )
+
+    @patch("app.services.capability_library_service.list_capability_library")
+    def test_exact_skill_name_is_not_returned_as_a_semantic_candidate_set(
+        self,
+        mock_library,
+    ) -> None:
+        exact = _projection("html-ppt", auto=False)
+        exact["display"]["name"] = "html-ppt"
+        related = _projection("frontend-slides", auto=False)
+        related["display"]["name"] = "frontend-slides"
+        mock_library.return_value = {
+            "items": [related, exact],
+            "total": 2,
+            "page": 1,
+            "page_size": 20,
+        }
+        ctx = _dispatch_ctx()
+        ctx.capability_decision_state.set_current_round(1)
+
+        result = build_orchestration_tool_catalog()["list_skills"].build_executor(
+            _run_ctx(), ctx
+        )({"keyword": "html-ppt"})
+
+        self.assertTrue(result.payload["ok"])
+        self.assertEqual(result.payload["total"], 1)
+        self.assertEqual(result.payload["matched_total"], 1)
+        self.assertEqual(
+            [item["skill_id"] for item in result.payload["skills"]],
+            ["html-ppt"],
+        )
+        self.assertTrue(ctx.capability_decision_state.deliver_pending_for_round(2))
+        self.assertEqual(
+            list(ctx.capability_decision_state.delivered_candidates),
+            ["html-ppt"],
         )
 
     @patch("app.services.capability_library_service.list_capability_library")

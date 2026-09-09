@@ -9,6 +9,7 @@ import {
   compactActiveControlledToolHistory,
   isolateControlledReviewRequest,
   projectControlledGeneratorRequest,
+  stripCompletedComposableQfoHistory,
   stripCompletedControlledToolHistory,
 } from "../runtime/isolated-review-context.js";
 
@@ -465,6 +466,81 @@ test("v10 active turn keeps one complete workset and hash-bound superseded recei
   assert.equal(encoded.split("同一文字").length - 1, 2);
   assert.equal(encoded.includes("unit-a"), true);
   assert.equal(encoded.includes("unit-b"), true);
+});
+
+test("composable QFO compaction preserves interleaved Skill results and tools", () => {
+  const tools = [{ name: "document_source_quote" }, { name: "run_skill" }, { name: "list_skills" }];
+  const first = {
+    contract_version: "default-agent-controlled-excerpt-tool/v13",
+    phase: "query",
+    status: "ok",
+    terminal: false,
+    units: [{ unit_ref: "unit-a", text: "完整原文 A" }],
+  };
+  const latest = {
+    contract_version: "default-agent-controlled-excerpt-tool/v13",
+    phase: "read",
+    status: "opened",
+    terminal: false,
+    units: [{ unit_ref: "unit-a", text: "完整原文 A" }, { unit_ref: "unit-b", text: "完整原文 B" }],
+  };
+  const original = {
+    context: {
+      messages: [
+        { role: "user", content: "先查资料，再调用 Skill", timestamp: 1 },
+        { role: "assistant", content: [{ type: "toolCall", id: "qfo-1", name: "document_source_quote" }], timestamp: 2 },
+        { role: "toolResult", toolCallId: "qfo-1", toolName: "document_source_quote", content: [{ type: "text", text: JSON.stringify(first) }], timestamp: 3 },
+        { role: "assistant", content: [{ type: "toolCall", id: "skill-1", name: "run_skill" }], timestamp: 4 },
+        { role: "toolResult", toolCallId: "skill-1", toolName: "run_skill", content: [{ type: "text", text: JSON.stringify({ status: "success", child_run_id: "child-1", artifact_metas: [{ artifact_id: "artifact-1" }] }) }], timestamp: 5 },
+        { role: "assistant", content: [{ type: "toolCall", id: "qfo-2", name: "document_source_quote" }], timestamp: 6 },
+        { role: "toolResult", toolCallId: "qfo-2", toolName: "document_source_quote", content: [{ type: "text", text: JSON.stringify(latest) }], timestamp: 7 },
+      ],
+      tools,
+    },
+  } as JsonValue;
+  const projected = compactActiveControlledToolHistory(original) as Record<string, unknown>;
+  const context = projected.context as Record<string, unknown>;
+  const encoded = JSON.stringify(context.messages);
+  assert.equal(encoded.includes("superseded_in_model_view"), true);
+  assert.equal(encoded.includes("child-1"), true);
+  assert.equal(encoded.includes("artifact-1"), true);
+  assert.equal(encoded.includes("完整原文 B"), true);
+  assert.deepEqual(context.tools, tools);
+});
+
+test("new ordinary Chat turn removes only completed QFO traffic and keeps Skill history", () => {
+  const original = {
+    context: {
+      messages: [
+        { role: "user", content: "先查资料再做文件", timestamp: 1 },
+        { role: "assistant", content: [{ type: "toolCall", id: "qfo-old", name: "document_source_quote" }], timestamp: 2 },
+        { role: "toolResult", toolCallId: "qfo-old", toolName: "document_source_quote", content: [{ type: "text", text: "very large old QFO receipt" }], timestamp: 3 },
+        { role: "assistant", content: [{ type: "toolCall", id: "list-old", name: "list_skills" }], timestamp: 4 },
+        { role: "toolResult", toolCallId: "list-old", toolName: "list_skills", content: [{ type: "text", text: "old delivered candidate snapshot" }], timestamp: 5 },
+        { role: "assistant", content: [{ type: "toolCall", id: "selection-old", name: "request_skill_selection" }], timestamp: 6 },
+        { role: "toolResult", toolCallId: "selection-old", toolName: "request_skill_selection", content: [{ type: "text", text: "old selection authority" }], timestamp: 7 },
+        { role: "assistant", content: [{ type: "toolCall", id: "skill-old", name: "run_skill" }], timestamp: 8 },
+        { role: "toolResult", toolCallId: "skill-old", toolName: "run_skill", content: [{ type: "text", text: "child run and artifact result" }], timestamp: 9 },
+        { role: "assistant", content: [{ type: "text", text: "Host published evidence and artifact" }], timestamp: 10 },
+        { role: "user", content: "继续追问", timestamp: 11 },
+      ],
+      tools: [{ name: "document_source_quote" }, { name: "run_skill" }],
+    },
+  } as JsonValue;
+  const projected = stripCompletedComposableQfoHistory(original) as Record<string, unknown>;
+  const context = projected.context as Record<string, unknown>;
+  const encoded = JSON.stringify(context.messages);
+  assert.equal(encoded.includes("very large old QFO receipt"), false);
+  assert.equal(encoded.includes("qfo-old"), false);
+  assert.equal(encoded.includes("old delivered candidate snapshot"), false);
+  assert.equal(encoded.includes("old selection authority"), false);
+  assert.equal(encoded.includes("list-old"), false);
+  assert.equal(encoded.includes("selection-old"), false);
+  assert.equal(encoded.includes("skill-old"), true);
+  assert.equal(encoded.includes("child run and artifact result"), true);
+  assert.equal(encoded.includes("Host published evidence and artifact"), true);
+  assert.equal(encoded.includes("继续追问"), true);
+  assert.deepEqual(context.tools, [{ name: "document_source_quote" }, { name: "run_skill" }]);
 });
 
 test("v11 medical active turn keeps the complete Host workset without reinterpreting source text", () => {

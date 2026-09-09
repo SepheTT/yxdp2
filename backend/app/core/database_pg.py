@@ -2617,7 +2617,7 @@ assistant_finalization_receipts = Table(
     Column("model_receipt_refs", JSONB, nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
     CheckConstraint(
-        "finalization_kind IN ('generic_citation_audit','default_agent_kb_v2','default_agent_controlled_excerpt_v1','default_agent_controlled_protocol_incomplete_v1')",
+        "finalization_kind IN ('generic_citation_audit','default_agent_kb_v2','default_agent_controlled_excerpt_v1','default_agent_controlled_protocol_incomplete_v1','default_agent_composable_evidence_v1','default_agent_composable_evidence_unavailable_v1')",
         name="ck_assistant_finalization_kind",
     ),
     CheckConstraint("length(request_hash) = 64", name="ck_assistant_finalization_request_hash"),
@@ -4178,7 +4178,7 @@ def init_pg_tables() -> None:
                SELECT 1 FROM pg_constraint
                WHERE conname = 'ck_assistant_finalization_kind'
                  AND conrelid = 'assistant_finalization_receipts'::regclass
-                 AND pg_get_constraintdef(oid) NOT LIKE '%default_agent_controlled_protocol_incomplete_v1%'
+                 AND pg_get_constraintdef(oid) NOT LIKE '%default_agent_composable_evidence_v1%'
              ) THEN
                ALTER TABLE assistant_finalization_receipts
                  DROP CONSTRAINT ck_assistant_finalization_kind;
@@ -4188,7 +4188,9 @@ def init_pg_tables() -> None:
                      'generic_citation_audit',
                      'default_agent_kb_v2',
                      'default_agent_controlled_excerpt_v1',
-                     'default_agent_controlled_protocol_incomplete_v1'
+                     'default_agent_controlled_protocol_incomplete_v1',
+                     'default_agent_composable_evidence_v1',
+                     'default_agent_composable_evidence_unavailable_v1'
                    )
                  );
              END IF;

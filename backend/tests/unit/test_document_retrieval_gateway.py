@@ -3616,6 +3616,102 @@ class AgentRunFrozenScopeTests(unittest.TestCase):
         self.assertIsNone(skill_version_id)
 
     @patch("app.services.document_retrieval_gateway.fetch_one")
+    def test_agent_run_uses_hash_bound_composable_qfo_scope(
+        self, fetch_row: MagicMock
+    ) -> None:
+        from app.services import document_retrieval_gateway as gateway
+
+        contract = {
+            "actor_user_id": "user-1",
+            "chat_session_id": "chat-1",
+            "document_context": {
+                "context_type": "controlled_document_scope_qa",
+                "scope_kind": "knowledge_base",
+                "documents": [self._document("doc-1")],
+            },
+        }
+        fetch_row.return_value = {
+            "attempt_id": "attempt-1",
+            "run_state": "active",
+            "subject_user_id": "user-1",
+            "resource_kind": "chat_session",
+            "chat_session_id": "chat-1",
+            "session_state": "active",
+            "host_attempt_id": "attempt-1",
+            "host_state": "active",
+            "tool_name": "document_source_quote",
+            "frozen_target_json": {
+                "composable_qfo_enabled": True,
+                "composable_qfo_contract": contract,
+                "composable_qfo_contract_hash": gateway.canonical_sha256(contract),
+            },
+        }
+
+        doc_ids, skill_version_id = _resolve_run_constraints(
+            object(),
+            AuthorizationContext(
+                kind="agent_run",
+                actor_user_id="user-1",
+                persisted_run_id="run-1",
+                session_id="chat-1",
+                attempt_id="attempt-1",
+                invocation_id="invocation-1",
+            ),
+            actor_user_id="user-1",
+            is_admin=False,
+        )
+
+        self.assertEqual(doc_ids, {"doc-1"})
+        self.assertIsNone(skill_version_id)
+
+    @patch("app.services.document_retrieval_gateway.fetch_one")
+    def test_agent_run_rejects_tampered_composable_qfo_scope(
+        self, fetch_row: MagicMock
+    ) -> None:
+        contract = {
+            "actor_user_id": "user-1",
+            "chat_session_id": "chat-1",
+            "document_context": {
+                "context_type": "controlled_document_scope_qa",
+                "scope_kind": "knowledge_base",
+                "documents": [self._document("doc-1")],
+            },
+        }
+        fetch_row.return_value = {
+            "attempt_id": "attempt-1",
+            "run_state": "active",
+            "subject_user_id": "user-1",
+            "resource_kind": "chat_session",
+            "chat_session_id": "chat-1",
+            "session_state": "active",
+            "host_attempt_id": "attempt-1",
+            "host_state": "active",
+            "tool_name": "document_source_quote",
+            "frozen_target_json": {
+                "composable_qfo_enabled": True,
+                "composable_qfo_contract": contract,
+                "composable_qfo_contract_hash": "0" * 64,
+            },
+        }
+
+        with self.assertRaisesRegex(
+            DocumentRetrievalGatewayError, "agent_run_contract_invalid"
+        ):
+            _resolve_run_constraints(
+                object(),
+                AuthorizationContext(
+                    kind="agent_run",
+                    actor_user_id="user-1",
+                    persisted_run_id="run-1",
+                    session_id="chat-1",
+                    attempt_id="attempt-1",
+                    invocation_id="invocation-1",
+                ),
+                actor_user_id="user-1",
+                is_admin=False,
+            )
+
+    @patch("app.services.document_retrieval_gateway.fetch_one")
     def test_agent_run_rejects_invalid_frozen_multi_document_member(
         self, fetch_row: MagicMock
     ) -> None:

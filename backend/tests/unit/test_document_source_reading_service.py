@@ -185,6 +185,39 @@ class QueryReadingFixedEvidenceTest(unittest.TestCase):
         self.assertEqual([candidate], result["citeable_units"])
         self.assertEqual(len("不建议停药".encode("utf-8")), budget.consumed_bytes)
 
+    def test_degraded_query_receipt_requires_explicit_caller_opt_in(self) -> None:
+        question = "词法降级结果"
+        candidate = _candidate("仍需按权威投影恢复的完整原文")
+        meta = _query_meta(question, [candidate])
+        meta["retrieval_status"] = "degraded"
+        receipt = meta["retrieval_receipt"]
+        receipt["retrieval_status"] = "degraded"
+        receipt["receipt_hash"] = service._hash_payload(
+            {key: value for key, value in receipt.items() if key != "receipt_hash"}
+        )
+
+        with self.assertRaisesRegex(
+            service.DocumentSourceReadingError, "query_receipt_status_invalid"
+        ):
+            service.prepare_query_read(
+                question=question,
+                candidates=[candidate],
+                retrieval_meta=meta,
+                context=_context(),
+                budget=service.ReadingBudget(),
+            )
+
+        result = service.prepare_query_read(
+            question=question,
+            candidates=[candidate],
+            retrieval_meta=meta,
+            context=_context(),
+            budget=service.ReadingBudget(),
+            accepted_retrieval_statuses={"complete", "degraded"},
+        )
+        self.assertEqual("ok", result["status"])
+        self.assertEqual([candidate], result["citeable_units"])
+
     def test_query_receipt_tamper_or_scope_mismatch_fails_closed(self) -> None:
         question = "定位"
         candidate = _candidate()

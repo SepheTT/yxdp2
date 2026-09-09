@@ -175,6 +175,7 @@ class Settings:
     document_rag_answerability_runtime_mode: str
     document_rag_structural_qa_mode: str
     document_source_quote_experiment_enabled: bool
+    default_agent_composable_qfo_enabled: bool
     document_source_quote_resource_policy: str
     document_source_quote_retrieval_strategy: str
     document_source_quote_semantic_external_authorized: bool
@@ -746,6 +747,10 @@ def _get_settings_cached() -> Settings:
         ),
         document_source_quote_experiment_enabled=_parse_strict_bool_env(
             "DOCUMENT_SOURCE_QUOTE_EXPERIMENT_ENABLED",
+            False,
+        ),
+        default_agent_composable_qfo_enabled=_parse_strict_bool_env(
+            "DEFAULT_AGENT_COMPOSABLE_QFO_ENABLED",
             False,
         ),
         document_source_quote_resource_policy=_validated_enum_env(

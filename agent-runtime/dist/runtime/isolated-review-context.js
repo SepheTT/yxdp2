@@ -101,6 +101,109 @@ export function stripCompletedControlledToolHistory(payload, hostContinuationTim
         context: { ...context, messages },
     };
 }
+const COMPOSABLE_TRANSIENT_TOOL_NAMES = new Set([
+    "document_source_quote",
+    "list_skills",
+    "request_skill_selection",
+]);
+function stripComposableTransientCallsFromAssistant(message) {
+    let changed = false;
+    let content = message.content;
+    if (Array.isArray(content)) {
+        const filtered = content.filter((item) => {
+            if (typeof item !== "object" || item === null || Array.isArray(item))
+                return true;
+            const part = item;
+            const isToolCall = ["toolCall", "tool_call", "toolUse", "tool_use"].includes(String(part.type));
+            if (isToolCall && COMPOSABLE_TRANSIENT_TOOL_NAMES.has(String(part.name))) {
+                changed = true;
+                return false;
+            }
+            return true;
+        });
+        if (filtered.length === 0)
+            return undefined;
+        content = filtered;
+    }
+    let toolCalls = message.tool_calls;
+    if (Array.isArray(toolCalls)) {
+        const filtered = toolCalls.filter((item) => {
+            if (typeof item !== "object" || item === null || Array.isArray(item))
+                return true;
+            const call = item;
+            const fn = typeof call.function === "object" && call.function !== null && !Array.isArray(call.function)
+                ? call.function : undefined;
+            if (COMPOSABLE_TRANSIENT_TOOL_NAMES.has(String(call.name))
+                || COMPOSABLE_TRANSIENT_TOOL_NAMES.has(String(fn?.name))) {
+                changed = true;
+                return false;
+            }
+            return true;
+        });
+        if (filtered.length === 0 && !hasPublicAssistantText({ ...message, content }))
+            return undefined;
+        toolCalls = filtered;
+    }
+    if (!changed)
+        return message;
+    return {
+        ...message,
+        ...(content === undefined ? {} : { content }),
+        ...(toolCalls === undefined ? {} : { tool_calls: toolCalls }),
+    };
+}
+/**
+ * Drop completed QFO traffic and transient Skill discovery/selection protocol
+ * before the current user turn. Public conversation, completed run_skill child
+ * results, and artifact work remain available. This prevents a new turn from
+ * treating an old candidate snapshot as current execution authority.
+ */
+export function stripCompletedComposableQfoHistory(payload) {
+    const request = record(payload, "agent_composable_qfo_gateway_request_invalid");
+    const context = record(request.context, "agent_composable_qfo_gateway_context_invalid");
+    if (!Array.isArray(context.messages))
+        throw new Error("agent_composable_qfo_gateway_messages_invalid");
+    let latestUserIndex = -1;
+    for (let index = context.messages.length - 1; index >= 0; index -= 1) {
+        const message = record(context.messages[index], "agent_composable_qfo_gateway_message_invalid");
+        if (message.role === "user") {
+            latestUserIndex = index;
+            break;
+        }
+    }
+    if (latestUserIndex <= 0)
+        return payload;
+    let changed = false;
+    const messages = [];
+    for (let index = 0; index < context.messages.length; index += 1) {
+        const raw = context.messages[index];
+        if (index >= latestUserIndex) {
+            messages.push(raw);
+            continue;
+        }
+        const message = record(raw, "agent_composable_qfo_gateway_message_invalid");
+        if (message.role === "toolResult"
+            && COMPOSABLE_TRANSIENT_TOOL_NAMES.has(String(message.toolName))) {
+            changed = true;
+            continue;
+        }
+        if (message.role === "assistant") {
+            const projected = stripComposableTransientCallsFromAssistant(message);
+            if (projected === undefined) {
+                changed = true;
+                continue;
+            }
+            if (projected !== message)
+                changed = true;
+            messages.push(projected);
+            continue;
+        }
+        messages.push(raw);
+    }
+    if (!changed)
+        return payload;
+    return { ...request, context: { ...context, messages } };
+}
 /**
  * Project the active v10+ turn to one complete, current Host workset.
  *
