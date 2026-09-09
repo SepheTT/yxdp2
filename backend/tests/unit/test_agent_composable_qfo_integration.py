@@ -563,20 +563,34 @@ class AgentComposableQfoIntegrationTests(unittest.TestCase):
                 tool_rows=[],
             )
             token = preflight["review_context"]["completion_token"]
+            self.assertLess(len(token), 768)
+            persisted = {
+                "response_json": {
+                    "composable_completion_preflight": preflight["_host_preflight_state"]
+                }
+            }
             required = copy.deepcopy(self.invocation)
             required["args_json"] = {
                 "action": "completion_review",
                 "completion_token": token,
                 "evidence_requirement": "required",
             }
-            result = execute_controlled_excerpt_tool(object(), required)
+            with patch(
+                "app.services.agent_controlled_excerpt_tool_service.fetch_one",
+                return_value=persisted,
+            ):
+                result = execute_controlled_excerpt_tool(object(), required)
             self.assertTrue(result["local_completion"])
             self.assertEqual(["query"], result["allowed_actions"])
             self.assertNotIn(candidate, str(result))
 
             approved = copy.deepcopy(required)
             approved["args_json"]["evidence_requirement"] = "not_required"
-            result = execute_controlled_excerpt_tool(object(), approved)
+            with patch(
+                "app.services.agent_controlled_excerpt_tool_service.fetch_one",
+                return_value=persisted,
+            ):
+                result = execute_controlled_excerpt_tool(object(), approved)
             self.assertTrue(result["terminal"])
             self.assertEqual("terminate", result["control"])
             self.assertEqual(candidate, result["output"])
@@ -584,7 +598,11 @@ class AgentComposableQfoIntegrationTests(unittest.TestCase):
             tampered = copy.deepcopy(approved)
             tampered["run_id"] = "other-run"
             with self.assertRaisesRegex(Exception, "completion_review_binding_invalid"):
-                execute_controlled_excerpt_tool(object(), tampered)
+                with patch(
+                    "app.services.agent_controlled_excerpt_tool_service.fetch_one",
+                    return_value=persisted,
+                ):
+                    execute_controlled_excerpt_tool(object(), tampered)
 
 
 if __name__ == "__main__":

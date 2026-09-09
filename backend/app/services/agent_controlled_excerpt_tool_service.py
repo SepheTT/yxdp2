@@ -175,7 +175,8 @@ def composable_completion_preflight_context(
             "agent_composable_completion_candidate_hash_mismatch", status_code=409
         )
     publications = _composable_publication_snapshot(tool_rows)
-    payload = {
+    publications_hash = canonical_sha256(publications)
+    token_payload = {
         "schema_version": COMPOSABLE_COMPLETION_PREFLIGHT_VERSION,
         "run_id": run_id,
         "attempt_id": attempt_id,
@@ -183,22 +184,20 @@ def composable_completion_preflight_context(
         "actor_user_id": str(contract.get("actor_user_id") or ""),
         "contract_hash": canonical_sha256(contract),
         "current_round": int(current_round),
-        "user_request": str(
-            frozen_target.get("execution_request")
-            or frozen_target.get("current_user_message")
-            or ""
-        ),
-        "candidate_text": candidate,
         "candidate_text_hash": actual_hash,
-        "publications": publications,
-        "publications_hash": canonical_sha256(publications),
+        "publications_hash": publications_hash,
     }
-    token = _encode_completion_preflight(payload)
+    token = _encode_completion_preflight(token_payload)
+    user_request = str(
+        frozen_target.get("execution_request")
+        or frozen_target.get("current_user_message")
+        or ""
+    )
     review_context = {
         "schema_version": COMPOSABLE_COMPLETION_PREFLIGHT_VERSION,
         "completion_token": token,
         "candidate_text_hash": actual_hash,
-        "user_request": payload["user_request"],
+        "user_request": user_request,
         "candidate_text": candidate,
         "existing_publications": publications,
         "decision_contract": {
@@ -219,6 +218,13 @@ def composable_completion_preflight_context(
     return {
         "schema_version": COMPOSABLE_COMPLETION_PREFLIGHT_VERSION,
         "recovery_permitted": True,
+        "_host_preflight_state": {
+            "schema_version": COMPOSABLE_COMPLETION_PREFLIGHT_VERSION,
+            "candidate_text": candidate,
+            "candidate_text_hash": actual_hash,
+            "publications": publications,
+            "publications_hash": publications_hash,
+        },
         "review_context": review_context,
         "recovery_prompt": "[HOST_COMPLETION_PREFLIGHT_V1]\n" + json.dumps(
             review_context, ensure_ascii=False, sort_keys=True, separators=(",", ":")
@@ -226,7 +232,7 @@ def composable_completion_preflight_context(
     }
 
 
-def _execute_composable_completion_review(invocation: dict[str, Any]) -> dict[str, Any]:
+def _execute_composable_completion_review(conn: Any, invocation: dict[str, Any]) -> dict[str, Any]:
     args = dict(invocation.get("args_json") or {})
     if set(args) != {"action", "completion_token", "evidence_requirement"}:
         raise AgentControlledExcerptToolError("agent_composable_completion_review_args_invalid")
@@ -239,6 +245,18 @@ def _execute_composable_completion_review(invocation: dict[str, Any]) -> dict[st
     frozen = dict(invocation.get("frozen_target_json") or {})
     contract = frozen.get("composable_qfo_contract")
     _contract_value, _context, policy = _contract(invocation)
+    preflight_round = int(payload.get("current_round") or -1)
+    persisted = fetch_one(
+        conn,
+        """SELECT response_json FROM agent_host_rounds
+             WHERE runtime_run_id=%s AND round=%s""",
+        (str(invocation.get("run_id") or ""), preflight_round),
+    )
+    persisted_state = (
+        (persisted.get("response_json") or {}).get("composable_completion_preflight")
+        if isinstance(persisted, dict) and isinstance(persisted.get("response_json"), dict)
+        else None
+    )
     if (
         payload.get("schema_version") != COMPOSABLE_COMPLETION_PREFLIGHT_VERSION
         or not isinstance(contract, dict)
@@ -252,9 +270,15 @@ def _execute_composable_completion_review(invocation: dict[str, Any]) -> dict[st
             and int(payload.get("current_round") or -1) + 1
             != int(invocation.get("host_current_round") or -1)
         )
-        or hashlib.sha256(str(payload.get("candidate_text") or "").encode("utf-8")).hexdigest()
+        or not isinstance(persisted_state, dict)
+        or persisted_state.get("schema_version") != COMPOSABLE_COMPLETION_PREFLIGHT_VERSION
+        or hashlib.sha256(str(persisted_state.get("candidate_text") or "").encode("utf-8")).hexdigest()
         != str(payload.get("candidate_text_hash") or "")
-        or canonical_sha256(payload.get("publications") or [])
+        or str(persisted_state.get("candidate_text_hash") or "")
+        != str(payload.get("candidate_text_hash") or "")
+        or canonical_sha256(persisted_state.get("publications") or [])
+        != str(payload.get("publications_hash") or "")
+        or str(persisted_state.get("publications_hash") or "")
         != str(payload.get("publications_hash") or "")
     ):
         raise AgentControlledExcerptToolError(
@@ -293,7 +317,7 @@ def _execute_composable_completion_review(invocation: dict[str, Any]) -> dict[st
             "control": "terminate",
             "terminal": True,
             "terminal_reason": COMPOSABLE_COMPLETION_TERMINAL_REASON,
-            "output": str(payload.get("candidate_text") or ""),
+            "output": str(persisted_state.get("candidate_text") or ""),
         }
     return {
         **result,
@@ -3022,7 +3046,7 @@ def execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> di
     if not _is_composable_qfo(invocation):
         return _execute_controlled_excerpt_tool(conn, invocation)
     if str((invocation.get("args_json") or {}).get("action") or "") == "completion_review":
-        return _execute_composable_completion_review(invocation)
+        return _execute_composable_completion_review(conn, invocation)
     frozen = dict(invocation.get("frozen_target_json") or {})
     if not isinstance(frozen.get("composable_qfo_contract"), dict):
         return {

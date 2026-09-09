@@ -601,6 +601,26 @@ def composable_completion_preflight(
                     if row.get("tool_name") == "document_source_quote"
                 ],
             )
+            if context is not None:
+                persisted_state = context.pop("_host_preflight_state")
+                saved = fetch_one(
+                    conn,
+                    """UPDATE agent_host_rounds
+                          SET response_json=response_json || jsonb_build_object(
+                              'composable_completion_preflight', %s::jsonb
+                          )
+                        WHERE runtime_run_id=%s AND round=%s
+                        RETURNING runtime_run_id""",
+                    (
+                        json.dumps(persisted_state, ensure_ascii=False, separators=(",", ":")),
+                        run_id,
+                        int(host["current_round"]),
+                    ),
+                )
+                if saved is None:
+                    raise AgentAssistantFinalizationError(
+                        "agent_composable_completion_preflight_round_missing", status_code=409
+                    )
             return {
                 "schema_version": "agent-runtime.v1",
                 "run_id": run_id,
