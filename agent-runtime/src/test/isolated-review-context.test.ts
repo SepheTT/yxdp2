@@ -600,6 +600,36 @@ test("new ordinary Chat turn removes only completed QFO traffic and keeps Skill 
   assert.deepEqual(context.tools, [{ name: "document_source_quote" }, { name: "run_skill" }]);
 });
 
+test("new ordinary Chat turn removes stale Host completion authority", () => {
+  const oldPreflight = "[HOST_COMPLETION_PREFLIGHT_V1]\n"
+    + JSON.stringify({ completion_token: "v2.old-run-token", candidate_text: "旧候选" });
+  const original = {
+    context: {
+      messages: [
+        { role: "user", content: "上一轮资料问题", timestamp: 1 },
+        { role: "assistant", content: [{ type: "toolCall", id: "qfo-old", name: "document_source_quote" }], timestamp: 2 },
+        { role: "toolResult", toolCallId: "qfo-old", toolName: "document_source_quote", content: [{ type: "text", text: "old publication" }], timestamp: 3 },
+        { role: "user", content: oldPreflight, timestamp: 4 },
+        { role: "assistant", content: [{ type: "toolCall", id: "review-old", name: "document_source_quote" }], timestamp: 5 },
+        { role: "toolResult", toolCallId: "review-old", toolName: "document_source_quote", content: [{ type: "text", text: "old completion result" }], timestamp: 6 },
+        { role: "assistant", content: [{ type: "text", text: "上一轮已发布结果" }], timestamp: 7 },
+        { role: "user", content: "请礼貌改写会议通知", timestamp: 8 },
+      ],
+      tools: [{ name: "document_source_quote" }, { name: "run_skill" }],
+    },
+  } as JsonValue;
+
+  const projected = stripCompletedComposableQfoHistory(original) as Record<string, unknown>;
+  const context = projected.context as Record<string, unknown>;
+  const encoded = JSON.stringify(context.messages);
+  assert.equal(encoded.includes("v2.old-run-token"), false);
+  assert.equal(encoded.includes("old publication"), false);
+  assert.equal(encoded.includes("old completion result"), false);
+  assert.equal(encoded.includes("上一轮已发布结果"), true);
+  assert.equal(encoded.includes("请礼貌改写会议通知"), true);
+  assert.deepEqual(context.tools, [{ name: "document_source_quote" }, { name: "run_skill" }]);
+});
+
 test("v11 medical active turn keeps the complete Host workset without reinterpreting source text", () => {
   const first = {
     contract_version: "default-agent-controlled-excerpt-tool/v11",

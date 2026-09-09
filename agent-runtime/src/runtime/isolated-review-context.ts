@@ -105,6 +105,12 @@ const COMPOSABLE_TRANSIENT_TOOL_NAMES = new Set([
   "request_skill_selection",
 ]);
 
+function isComposableHostContinuation(message: JsonRecord): boolean {
+  if (message.role !== "user" || typeof message.content !== "string") return false;
+  return message.content.startsWith("[HOST_COMPLETION_PREFLIGHT_V1]\n")
+    || message.content.startsWith("[HOST_PROTOCOL_FINALIZATION_V2]");
+}
+
 function stripComposableTransientCallsFromAssistant(message: JsonRecord): JsonRecord | undefined {
   let changed = false;
   let content = message.content;
@@ -162,7 +168,10 @@ export function stripCompletedComposableQfoHistory(payload: JsonValue): JsonValu
   let latestUserIndex = -1;
   for (let index = context.messages.length - 1; index >= 0; index -= 1) {
     const message = record(context.messages[index], "agent_composable_qfo_gateway_message_invalid");
-    if (message.role === "user") {
+    // Host-owned same-turn continuation messages are persisted for crash
+    // recovery. They are not user turns and, once a later real user message
+    // starts, must not carry an old token or action constraint into that turn.
+    if (message.role === "user" && !isComposableHostContinuation(message)) {
       latestUserIndex = index;
       break;
     }
@@ -177,6 +186,10 @@ export function stripCompletedComposableQfoHistory(payload: JsonValue): JsonValu
       continue;
     }
     const message = record(raw, "agent_composable_qfo_gateway_message_invalid");
+    if (isComposableHostContinuation(message)) {
+      changed = true;
+      continue;
+    }
     if (
       message.role === "toolResult"
       && COMPOSABLE_TRANSIENT_TOOL_NAMES.has(String(message.toolName))
