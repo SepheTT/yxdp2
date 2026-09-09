@@ -114,6 +114,7 @@ def _build_payload(
     max_tokens: int,
     tools: Optional[List[Dict[str, Any]]],
     parallel_tool_calls: Optional[bool] = None,
+    tool_choice: Optional[str] = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     settings = target.settings
     payload: dict[str, Any] = {
@@ -126,7 +127,7 @@ def _build_payload(
     }
     if tools:
         payload["tools"] = tools
-        payload["tool_choice"] = "auto"
+        payload["tool_choice"] = tool_choice or "auto"
         if parallel_tool_calls is not None:
             payload["parallel_tool_calls"] = bool(parallel_tool_calls)
     apply_llm_request_options(
@@ -157,6 +158,7 @@ async def stream_chat_completion_to_target(
     max_tokens: int = 2000,
     tools: Optional[List[Dict[str, Any]]] = None,
     parallel_tool_calls: Optional[bool] = None,
+    tool_choice: Optional[str] = None,
     logical_call_id: str | None = None,
     emit_terminal_receipt: bool = False,
 ) -> AsyncGenerator[StreamEvent, None]:
@@ -169,6 +171,7 @@ async def stream_chat_completion_to_target(
         max_tokens=max_tokens,
         tools=tools,
         parallel_tool_calls=parallel_tool_calls,
+        tool_choice=tool_choice,
     )
     headers = {"Authorization": f"Bearer {target.api_key}"} if target.api_key else {}
     call_id = logical_call_id or new_logical_call_id()

@@ -133,6 +133,32 @@ test("controlled default-agent request can disable parallel tool calls", async (
         parallelToolCalls: false,
     });
 });
+test("isolated completion review can require a tool call", async () => {
+    let capturedBody;
+    const gateway = createYxdpPythonGateway({
+        baseUrl: "http://127.0.0.1:8000",
+        serviceToken,
+        modelId: "default_agent_turn_v1",
+        authorization: () => authorization,
+        fetch: async (_input, init) => {
+            capturedBody = JSON.parse(String(init?.body));
+            const logicalCallId = String(capturedBody.logical_call_id);
+            return streamResponse([{
+                    schema_version: "agent-runtime.v1",
+                    event: "model.terminal",
+                    logical_call_id: logicalCallId,
+                    stop_reason: "stop",
+                    error_code: null,
+                    receipt: receipt(logicalCallId, "default_agent_turn_v1"),
+                }]);
+        },
+    });
+    await gateway.models.completeSimple(gateway.model, requestContext(), { toolChoice: "required" });
+    assert.deepEqual(capturedBody?.options, {
+        maxTokens: 16_384,
+        toolChoice: "required",
+    });
+});
 test("beforeRequest receives the exact validated payload and can stop network dispatch", async () => {
     let fetchCount = 0;
     let inspected;

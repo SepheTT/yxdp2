@@ -166,6 +166,9 @@ function gatewayOptions(
       ? { reasoning: options.reasoning }
       : {}),
     ...(parallelToolCalls === undefined ? {} : { parallelToolCalls }),
+    ...(options !== undefined && "toolChoice" in options && options.toolChoice !== undefined
+      ? { toolChoice: options.toolChoice }
+      : {}),
   });
 }
 

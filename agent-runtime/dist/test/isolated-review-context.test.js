@@ -41,6 +41,7 @@ test("composable completion preflight sees exact candidate and only the verdict 
     assert.equal(JSON.stringify(context.messages).includes(candidate), true);
     assert.equal(JSON.stringify(context.messages).includes("run_skill"), false);
     assert.equal(projected.options.parallelToolCalls, false);
+    assert.equal(projected.options.toolChoice, "required");
     const completed = structuredClone(original);
     const completedContext = completed.context;
     completedContext.messages.push({
@@ -338,7 +339,7 @@ test("executor-only review fields are removed from generator requests", () => {
                 additionalProperties: false,
                 required: ["action"],
                 properties: {
-                    action: { type: "string", enum: ["query", "read", "select", "explain", "review", "stop"] },
+                    action: { type: "string", enum: ["query", "read", "select", "explain", "review", "completion_review", "stop"] },
                     read_ref: { type: "string" },
                     select_refs: { type: "array" },
                     candidate_hash: { type: "string" },
@@ -347,6 +348,8 @@ test("executor-only review fields are removed from generator requests", () => {
                     task_completeness: { type: "string" },
                     applicability_boundary: { type: "string" },
                     segment_reviews: { type: "array" },
+                    completion_token: { type: "string" },
+                    evidence_requirement: { type: "string" },
                 },
             },
         }];
@@ -360,6 +363,7 @@ test("executor-only review fields are removed from generator requests", () => {
     for (const field of [
         "candidate_hash", "evidence_hash", "support_assessment",
         "task_completeness", "applicability_boundary", "segment_reviews",
+        "completion_token", "evidence_requirement",
     ])
         assert.equal(field in properties, false);
     assert.equal(JSON.stringify(original).includes("support_assessment"), true);

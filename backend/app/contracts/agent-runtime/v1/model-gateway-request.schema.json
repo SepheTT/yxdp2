@@ -77,7 +77,8 @@
         "maxTokens": { "type": "integer", "minimum": 1, "maximum": 131072 },
         "cacheRetention": { "enum": ["none", "short", "long"] },
         "reasoning": { "enum": ["minimal", "low", "medium", "high", "xhigh", "max"] },
-        "parallelToolCalls": { "type": "boolean" }
+        "parallelToolCalls": { "type": "boolean" },
+        "toolChoice": { "enum": ["auto", "required", "none"] }
       }
     },
     "grant_id": { "type": "string", "minLength": 1, "maxLength": 128 }

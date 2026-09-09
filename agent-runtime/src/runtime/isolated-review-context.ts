@@ -426,6 +426,7 @@ export function isolateComposableCompletionPreflightRequest(payload: JsonValue):
       maxTokens: 1024,
       temperature: 0,
       parallelToolCalls: false,
+      toolChoice: "required",
     },
     context: {
       systemPrompt: (

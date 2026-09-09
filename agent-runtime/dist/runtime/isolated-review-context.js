@@ -443,6 +443,7 @@ export function isolateComposableCompletionPreflightRequest(payload) {
             maxTokens: 1024,
             temperature: 0,
             parallelToolCalls: false,
+            toolChoice: "required",
         },
         context: {
             systemPrompt: ("You are the completion preflight for one ordinary Chat turn. Judge the entire exact "

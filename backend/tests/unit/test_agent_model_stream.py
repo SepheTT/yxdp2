@@ -32,6 +32,7 @@ class _Response:
 
 class _Client:
     response: _Response
+    last_stream_kwargs: dict | None = None
 
     def __init__(self, *_args, **_kwargs) -> None:
         pass
@@ -42,7 +43,8 @@ class _Client:
     async def __aexit__(self, *_args):
         return False
 
-    def stream(self, *_args, **_kwargs):
+    def stream(self, *_args, **kwargs):
+        type(self).last_stream_kwargs = kwargs
         return self.response
 
 
@@ -77,6 +79,25 @@ def _target() -> ChatCompletionTarget:
 
 
 class AgentModelStreamTests(unittest.IsolatedAsyncioTestCase):
+    async def test_required_tool_choice_reaches_provider_payload(self) -> None:
+        _Client.response = _Response([
+            'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}',
+            "data: [DONE]",
+        ])
+        with patch("app.llm.chat_stream.httpx.AsyncClient", _Client), patch(
+            "app.llm.chat_stream.record_chat_completion_attempt", return_value="audit-required"
+        ):
+            _events = [
+                event
+                async for event in stream_chat_completion_to_target(
+                    _target(),
+                    messages=[{"role": "user", "content": "review"}],
+                    tools=[{"type": "function", "function": {"name": "review", "parameters": {"type": "object"}}}],
+                    tool_choice="required",
+                )
+            ]
+        self.assertEqual((_Client.last_stream_kwargs or {})["json"]["tool_choice"], "required")
+
     async def test_terminal_receipt_carries_usage_and_audit_identity(self) -> None:
         _Client.response = _Response([
             'data: {"choices":[{"delta":{"content":"hello"},"finish_reason":null}]}',

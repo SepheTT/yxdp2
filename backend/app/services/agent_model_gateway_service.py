@@ -417,6 +417,7 @@ async def stream_model(
             "temperature": options.get("temperature"),
             "max_tokens": _request_max_tokens(request),
             "parallel_tool_calls": options.get("parallelToolCalls"),
+            "tool_choice": options.get("toolChoice"),
         },
         "response_events": [],
         "completed": False,
@@ -430,6 +431,7 @@ async def stream_model(
             temperature=options.get("temperature"),
             max_tokens=_request_max_tokens(request),
             parallel_tool_calls=options.get("parallelToolCalls"),
+            tool_choice=options.get("toolChoice"),
             logical_call_id=request["logical_call_id"],
             emit_terminal_receipt=True,
         ):

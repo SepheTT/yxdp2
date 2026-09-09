@@ -91,6 +91,9 @@ function gatewayOptions(options, defaultMaxTokens, parallelToolCalls) {
             ? { reasoning: options.reasoning }
             : {}),
         ...(parallelToolCalls === undefined ? {} : { parallelToolCalls }),
+        ...(options !== undefined && "toolChoice" in options && options.toolChoice !== undefined
+            ? { toolChoice: options.toolChoice }
+            : {}),
     });
 }
 function buildRequest(model, context, options, authorization, expectedModelId, parallelToolCalls, logicalCallId = randomUUID()) {
