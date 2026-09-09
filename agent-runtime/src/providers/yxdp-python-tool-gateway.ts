@@ -354,7 +354,11 @@ function parseAssistantFinalizationReceipt(value: unknown): AssistantFinalizatio
     item.finalization_kind !== "default_agent_composable_evidence_v1" &&
     item.finalization_kind !== "default_agent_composable_evidence_unavailable_v1" &&
     item.finalization_kind !== "default_agent_composable_mixed_v1" &&
-    item.finalization_kind !== "default_agent_composable_partial_v1"
+    item.finalization_kind !== "default_agent_composable_partial_v1" &&
+    item.finalization_kind !== "default_agent_composable_evidence_v2" &&
+    item.finalization_kind !== "default_agent_composable_evidence_unavailable_v2" &&
+    item.finalization_kind !== "default_agent_composable_mixed_v2" &&
+    item.finalization_kind !== "default_agent_composable_ordinary_v2"
   ) {
     throw new Error("agent_finalization_kind_invalid");
   }

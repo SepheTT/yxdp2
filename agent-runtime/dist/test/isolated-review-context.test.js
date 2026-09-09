@@ -41,6 +41,7 @@ test("composable completion preflight sees exact candidate and only the verdict 
     assert.equal(properties.completion_token?.const, preflight.completion_token);
     assert.equal(JSON.stringify(context.messages).includes(candidate), true);
     assert.equal(JSON.stringify(context.messages).includes("run_skill"), false);
+    assert.equal(projected.options.maxTokens, 16000);
     assert.equal(projected.options.parallelToolCalls, false);
     assert.equal(projected.options.toolChoice, "auto");
     const completed = structuredClone(original);

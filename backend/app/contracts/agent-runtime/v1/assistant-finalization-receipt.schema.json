@@ -25,7 +25,11 @@
         "default_agent_composable_evidence_v1",
         "default_agent_composable_evidence_unavailable_v1",
         "default_agent_composable_mixed_v1",
-        "default_agent_composable_partial_v1"
+        "default_agent_composable_partial_v1",
+        "default_agent_composable_evidence_v2",
+        "default_agent_composable_evidence_unavailable_v2",
+        "default_agent_composable_mixed_v2",
+        "default_agent_composable_ordinary_v2"
       ]
     },
     "final_text": { "type": "string", "maxLength": 1048576 },

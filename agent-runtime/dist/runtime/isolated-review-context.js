@@ -439,9 +439,12 @@ export function isolateComposableCompletionPreflightRequest(payload) {
         ...request,
         options: {
             ...record(request.options, "agent_completion_preflight_options_invalid"),
-            maxTokens: 1024,
             temperature: 0,
             parallelToolCalls: false,
+            // Preserve the already-governed per-call output capacity.  The active
+            // reasoning route can consume more than 1024 completion tokens before
+            // emitting this tiny tool call; lowering it here made the Host promise
+            // a semantic review that the provider could not finish.
             // The current Default Agent route rejects tool_choice=required at the
             // provider boundary.  The Host still exposes only this verdict tool and
             // requires its signed receipt before any candidate can be published.
