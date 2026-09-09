@@ -855,9 +855,9 @@ export function ModelConfigurationWorkspace({
                     <div>路由状态：{registryMode === "true" ? "已启用" : registryMode === "shadow" ? "观察模式" : "未启用"}</div>
                     {modelInfo ? (
                       <label className="block space-y-1.5 border-t border-faint pt-3">
-                        <span className="font-medium text-foreground">兼容模型的深度思考</span>
+                        <span className="font-medium text-foreground">Qwen 兼容模型的深度思考</span>
                         <select
-                          aria-label="兼容模型的深度思考方式"
+                          aria-label="Qwen 兼容模型的深度思考方式"
                           className={modelSelectClassName()}
                           disabled={savingThinking}
                           value={modelInfo.qwen36_thinking_mode ?? "provider_default"}
@@ -867,7 +867,7 @@ export function ModelConfigurationWorkspace({
                           <option value="enabled">始终开启</option>
                           <option value="disabled">始终关闭</option>
                         </select>
-                        <span className="block">仅影响支持该能力的 Qwen3.6 模型。</span>
+                        <span className="block">当前适用于 qwen3.8-27b，也兼容已接入的 Qwen3.6 模型。</span>
                       </label>
                     ) : null}
                   </div>

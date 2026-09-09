@@ -166,7 +166,7 @@ class LlmModelSwitchRegistryPgTests(unittest.TestCase):
                  '["chat", "reasoning"]'::jsonb, 'enabled', false, true, 0),
                 ('model-deepseek', 'provider-1', 'deepseek-v4-flash', 'deepseek-v4-flash', 'deepseek-v4-flash',
                  '["chat", "reasoning"]'::jsonb, 'enabled', true, false, 10),
-                ('model-qwen', 'provider-1', 'qwen3.6-27b', 'Qwen3.8-27B-FP8', 'qwen3.6-27b',
+                ('model-qwen', 'provider-1', 'qwen3.6-27b', 'qwen3.8-27b', 'qwen3.6-27b',
                  '["chat", "reasoning"]'::jsonb, 'enabled', false, false, 20),
                 ('model-custom', 'provider-1', 'custom-pinned', 'custom-pinned', 'custom-pinned',
                  '["chat", "reasoning"]'::jsonb, 'enabled', false, false, 30)
@@ -264,7 +264,7 @@ class LlmModelSwitchRegistryPgTests(unittest.TestCase):
         # read side must never offer a banned model as selectable.
         self.assertEqual(
             available,
-            ["Qwen3.8-27B-FP8", "custom-pinned"],
+            ["qwen3.8-27b", "custom-pinned"],
         )
         deepseek = self.conn.execute(
             "SELECT status FROM llm_model_registry WHERE model_id = 'model-deepseek'"

@@ -323,9 +323,9 @@ export default function AdminSettingsPage() {
       try {
         const info = await updateQwen36ThinkingMode(mode);
         setModelInfo(info);
-        toast.success(`Qwen3.6 思考模式已切换为 ${QWEN36_THINKING_LABELS[info.qwen36_thinking_mode ?? mode]}`);
+        toast.success(`Qwen 兼容模型思考模式已切换为 ${QWEN36_THINKING_LABELS[info.qwen36_thinking_mode ?? mode]}`);
       } catch (error) {
-        toast.error(error instanceof Error ? error.message : "保存 Qwen3.6 思考模式失败");
+        toast.error(error instanceof Error ? error.message : "保存 Qwen 兼容模型思考模式失败");
       } finally {
         setSavingThinking(false);
       }
@@ -741,9 +741,9 @@ export default function AdminSettingsPage() {
               <div className="rounded-md border border-border bg-surface px-4 py-3">
                 <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
                   <div className="min-w-0">
-                    <div className="text-sm font-medium">Qwen3.6 思考模式</div>
+                    <div className="text-sm font-medium">Qwen 兼容模型思考模式</div>
                     <div className="mt-1 text-xs text-muted-foreground">
-                      仅对 qwen3.6-27b / Qwen3.6-27B 请求生效
+                      当前适用于 qwen3.8-27b，也兼容已接入的 Qwen3.6 模型
                     </div>
                   </div>
                   <div className="flex flex-col gap-2 sm:flex-row sm:items-center">

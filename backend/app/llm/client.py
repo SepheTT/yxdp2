@@ -18,7 +18,7 @@ from app.core.forbidden_models import assert_api_base_allowed, assert_model_allo
 from app.llm.prompt_loader import load_prompt
 from app.llm.request_options import (
     apply_llm_request_options,
-    is_qwen36_model,
+    is_qwen_thinking_model,
     qwen36_thinking_metadata,
 )
 from app.services.llm_registry_service import (
@@ -524,7 +524,7 @@ class LLMClient:
         if controls.get("seed") is not None:
             payload["seed"] = controls["seed"]
         qwen36_mode, qwen36_source = get_effective_qwen36_thinking_mode(settings=self.settings)
-        if is_qwen36_model(str(payload["model"])):
+        if is_qwen_thinking_model(str(payload["model"])):
             # Same gateway constraint as the structured path: thinking mode must
             # be off before the provider accepts function tools reliably.
             qwen36_mode = "disabled"
@@ -536,7 +536,7 @@ class LLMClient:
             reasoning_split=self.settings.llm_reasoning_split,
             legacy_enable_thinking=getattr(self.settings, "llm_enable_thinking", False),
         )
-        if is_qwen36_model(str(payload["model"])):
+        if is_qwen_thinking_model(str(payload["model"])):
             payload["enable_thinking"] = False
         qwen36_meta = qwen36_thinking_metadata(
             model_name=str(payload["model"]),
@@ -935,7 +935,7 @@ class LLMClient:
                 }
             )
         qwen36_mode, qwen36_source = get_effective_qwen36_thinking_mode(settings=self.settings)
-        if structured_output_tool_name and is_qwen36_model(str(payload["model"])):
+        if structured_output_tool_name and is_qwen_thinking_model(str(payload["model"])):
             qwen36_mode = "disabled"
             qwen36_source = "structured_output_required"
         apply_llm_request_options(
@@ -945,7 +945,7 @@ class LLMClient:
             reasoning_split=self.settings.llm_reasoning_split,
             legacy_enable_thinking=getattr(self.settings, "llm_enable_thinking", False),
         )
-        if structured_output_tool_name and is_qwen36_model(str(payload["model"])):
+        if structured_output_tool_name and is_qwen_thinking_model(str(payload["model"])):
             # The Chocwell gateway requires both transports to exit thinking mode
             # before it accepts a directed function tool_choice.
             payload["enable_thinking"] = False

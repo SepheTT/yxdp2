@@ -1,6 +1,6 @@
 import unittest
 
-from app.llm.request_options import apply_llm_request_options, is_qwen36_model
+from app.llm.request_options import apply_llm_request_options, is_qwen36_model, is_qwen38_model
 
 
 class TestQwen36ModelMatch(unittest.TestCase):
@@ -14,11 +14,17 @@ class TestQwen36ModelMatch(unittest.TestCase):
         self.assertTrue(is_qwen36_model("Qwen3.6-35B-A3B"))
         self.assertTrue(is_qwen36_model("Qwen/Qwen3.6-35B-A3B"))
 
+    def test_matches_qwen38_27b_case_insensitive(self):
+        self.assertTrue(is_qwen38_model("qwen3.8-27b"))
+        self.assertTrue(is_qwen38_model("Qwen3.8-27B"))
+        self.assertTrue(is_qwen38_model("Qwen/Qwen3.8-27B"))
+
     def test_does_not_match_other_models(self):
         self.assertFalse(is_qwen36_model("qwen3.5-27b"))
         self.assertFalse(is_qwen36_model("qwen3-32b"))
         self.assertFalse(is_qwen36_model("legacy-model-x"))
         self.assertFalse(is_qwen36_model("deepseek-v4-flash"))
+        self.assertFalse(is_qwen38_model("qwen3.6-27b"))
 
 
 class TestApplyLlmRequestOptions(unittest.TestCase):
@@ -44,6 +50,17 @@ class TestApplyLlmRequestOptions(unittest.TestCase):
         self.assertFalse(payload["chat_template_kwargs"]["enable_thinking"])
         self.assertNotIn("enable_thinking", payload)
         self.assertNotIn("extra_body", payload)
+
+    def test_disabled_writes_top_level_enable_thinking_for_qwen38(self):
+        payload = {"model": "qwen3.8-27b", "messages": []}
+        apply_llm_request_options(
+            payload,
+            model_name="qwen3.8-27b",
+            qwen36_thinking_mode="disabled",
+            reasoning_split=False,
+        )
+        self.assertFalse(payload["enable_thinking"])
+        self.assertNotIn("chat_template_kwargs", payload)
 
     def test_existing_chat_template_kwargs_sibling_keys_preserved(self):
         payload = {
