@@ -45,6 +45,7 @@ test("composable completion preflight sees exact candidate and only the verdict 
   const context = projected.context as Record<string, unknown>;
   const tools = context.tools as Record<string, unknown>[];
   assert.deepEqual(tools.map((tool) => tool.name), ["document_source_quote"]);
+  assert.deepEqual(Object.keys(tools[0] ?? {}).sort(), ["description", "name", "parameters"]);
   const parameters = tools[0]?.parameters as Record<string, unknown>;
   const properties = parameters.properties as Record<string, Record<string, unknown>>;
   assert.deepEqual(properties.action?.enum, ["completion_review"]);

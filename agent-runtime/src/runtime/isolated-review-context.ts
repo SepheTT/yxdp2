@@ -400,7 +400,6 @@ export function isolateComposableCompletionPreflightRequest(payload: JsonValue):
   }
   const tool = {
     name: "document_source_quote",
-    label: "Review complete response candidate",
     description: (
       "Submit exactly one semantic completion verdict for the Host-frozen candidate. "
       + "Do not answer the user and do not call any other action."
