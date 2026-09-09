@@ -19,6 +19,7 @@ from zipfile import BadZipFile, ZipFile
 from app.core.config import get_settings
 from app.core.database import utc_now_iso
 from app.core.storage import require_local_path
+from app.llm.registry_runtime import next_visible_output_recovery_budget
 from app.services.document_report_service import assemble_document_report
 from app.services.document_runtime_service import build_document_scan_bundle
 from app.services.execution_budget import (
@@ -3833,6 +3834,8 @@ def run_tool_runtime_agent(
             terminal_finalization_started = False
             capability_decision_retries = 0
             final_gate_retries = 0
+            truncated_tool_response_recoveries = 0
+            next_tool_response_max_tokens: int | None = None
             child_run_snapshots: list[dict[str, Any]] = []
             capability_observation_pending = ""
             llm_source_context = {
@@ -4190,11 +4193,15 @@ def run_tool_runtime_agent(
                     },
                 )
                 try:
+                    effective_llm_kwargs = dict(llm_kwargs)
+                    if next_tool_response_max_tokens is not None:
+                        effective_llm_kwargs["max_tokens"] = next_tool_response_max_tokens
+                        next_tool_response_max_tokens = None
                     response = _call_llm_with_tools(
                         messages,
                         round_tool_schemas,
                         source_context=llm_source_context,
-                        **llm_kwargs,
+                        **effective_llm_kwargs,
                     )
                     # Reuse the same boundary for mocked/future callers that
                     # bypass the provider wrapper's validation marker.
@@ -4284,6 +4291,81 @@ def run_tool_runtime_agent(
                     return _cancelled_result()
                 tool_calls = response.get("tool_calls") or []
                 content = str(response.get("content") or "").strip()
+
+                # A provider-side length stop without a completed tool call is
+                # not a final answer and must not fall through to the artifact
+                # completion gate as ``required_artifact_missing``.  Give the
+                # model one response-driven recovery round with a bounded larger
+                # budget, while deliberately withholding the truncated fragment
+                # from both history and user-visible output.
+                if (
+                    str(response.get("finish_reason") or "").strip().lower() == "length"
+                    and not tool_calls
+                ):
+                    requested_max_tokens = int(
+                        effective_llm_kwargs.get("max_tokens")
+                        or _TOOL_RUNTIME_DEFAULT_MAX_TOKENS
+                    )
+                    recovery_budget = next_visible_output_recovery_budget(
+                        requested_max_tokens=requested_max_tokens,
+                        finish_reason="length",
+                        raw_content_present=bool(content),
+                        reasoning_present=False,
+                        tool_calls_present=False,
+                    )
+                    recovery_ordinal = truncated_tool_response_recoveries + 1
+                    trace_steps.append(
+                        {
+                            "step": round_idx + 1,
+                            "tool": "llm_truncated_tool_response",
+                            "status": "retrying" if recovery_budget is not None and recovery_ordinal == 1 else "failed",
+                            "finish_reason": "length",
+                            "requested_max_tokens": requested_max_tokens,
+                            "recovery_max_tokens": recovery_budget,
+                            "recovery_ordinal": recovery_ordinal,
+                            "raw_content_present": bool(content),
+                            "tool_calls_present": False,
+                            "timestamp": utc_now_iso(),
+                        }
+                    )
+                    if recovery_budget is None or truncated_tool_response_recoveries >= 1:
+                        warnings.append("llm_truncated_tool_response_exhausted")
+                        raise DeepAgentError(
+                            "llm_truncated_after_recovery:length",
+                            partial_trace=_build_partial_trace(
+                                trace_steps,
+                                dispatch_ctx,
+                                warnings=warnings,
+                                total_duration_ms=int((time.monotonic() - total_start) * 1000),
+                            ),
+                        )
+                    truncated_tool_response_recoveries += 1
+                    next_tool_response_max_tokens = recovery_budget
+                    warnings.append("llm_truncated_tool_response_recovery")
+                    emit(
+                        "llm_truncated_tool_response",
+                        "running",
+                        "正在恢复未完成的工具调用",
+                        detail="模型响应达到长度上限，正在请求一个最小合法工具动作",
+                        payload={
+                            "finish_reason": "length",
+                            "requested_max_tokens": requested_max_tokens,
+                            "recovery_max_tokens": recovery_budget,
+                            "recovery_ordinal": recovery_ordinal,
+                        },
+                    )
+                    messages.append(
+                        {
+                            "role": "system",
+                            "content": (
+                                "Your previous response reached the output limit before producing a usable action. "
+                                "Do not repeat the plan or draft the artifact in prose. Emit only the single smallest "
+                                "valid tool call that advances the current task; use the available file tools when the "
+                                "task requires a file."
+                            ),
+                        }
+                    )
+                    continue
 
                 if terminal_finalization_started:
                     output_text = content or "本轮能力执行已结束。"

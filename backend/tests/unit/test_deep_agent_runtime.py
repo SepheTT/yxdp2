@@ -4111,6 +4111,163 @@ class TestToolRuntimeRunner(unittest.TestCase):
     @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
     @patch("app.services.general_task_service._call_llm_with_tools")
     @patch("app.services.deep_agent_tool_runtime_service.get_settings")
+    def test_tool_runtime_length_truncation_recovers_into_a_file_tool_call(
+        self,
+        mock_settings,
+        mock_call_llm,
+        mock_create_session,
+        mock_stage_input,
+        _mock_cleanup,
+        _mock_persist,
+    ):
+        """A truncated plan is neither a final answer nor an artifact failure."""
+        from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
+
+        captured_messages: list[list[dict]] = []
+        captured_max_tokens: list[int] = []
+        responses = [
+            {
+                "content": "I will first create a detailed plan and then eventually write",
+                "tool_calls": [],
+                "finish_reason": "length",
+            },
+            {
+                "content": "",
+                "tool_calls": [
+                    _tool_call(
+                        "write_file",
+                        {"path": "/output/recovered.txt", "content": "recovered\n"},
+                        call_id="call-recovered-write",
+                    )
+                ],
+                "finish_reason": "tool_calls",
+            },
+            {"content": "done", "tool_calls": [], "finish_reason": "stop"},
+        ]
+
+        def llm_side_effect(messages, _tools, **kwargs):
+            captured_messages.append(deepcopy(messages))
+            captured_max_tokens.append(int(kwargs["max_tokens"]))
+            return responses.pop(0)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir)
+            input_dir = staged_root / "input"
+            input_dir.mkdir()
+            mock_settings.return_value = SimpleNamespace(
+                sandbox_image="skill-runtime:latest",
+                sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
+                sandbox_staged_dir=staged_root,
+            )
+            mock_stage_input.return_value = input_dir
+            mock_create_session.return_value = _FakeToolRuntimeSession()
+            mock_call_llm.side_effect = llm_side_effect
+
+            result = run_tool_runtime_agent(
+                run_id="run-truncated-tool-response-recovered",
+                system_prompt="system",
+                user_input="write output",
+                bound_files=[],
+                agent_policy={"max_steps": 4},
+                version_meta={"bundle_root_path": "/bundle"},
+            )
+
+        self.assertEqual(result["status"], "success")
+        self.assertEqual(result["output"], "done")
+        self.assertEqual([artifact["path"] for artifact in result["artifacts"]], ["recovered.txt"])
+        self.assertEqual(captured_max_tokens, [4000, 8000, 4000])
+        self.assertIn("llm_truncated_tool_response_recovery", result["warnings"])
+        recovery_step = next(
+            step for step in result["trace"]["steps"]
+            if step.get("tool") == "llm_truncated_tool_response"
+        )
+        self.assertEqual(recovery_step["status"], "retrying")
+        self.assertNotIn(
+            "I will first create a detailed plan",
+            json.dumps(captured_messages[1], ensure_ascii=False),
+        )
+
+    @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
+    @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
+    @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
+    @patch("app.services.general_task_service._call_llm_with_tools")
+    @patch("app.services.deep_agent_tool_runtime_service.get_settings")
+    def test_tool_runtime_repeat_length_truncation_keeps_the_true_failure(
+        self,
+        mock_settings,
+        mock_call_llm,
+        mock_create_session,
+        mock_stage_input,
+        _mock_cleanup,
+    ):
+        from app.services.deep_agent_tool_runtime_service import DeepAgentError, run_tool_runtime_agent
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir)
+            input_dir = staged_root / "input"
+            input_dir.mkdir()
+            mock_settings.return_value = SimpleNamespace(
+                sandbox_image="skill-runtime:latest",
+                sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
+                sandbox_staged_dir=staged_root,
+            )
+            mock_stage_input.return_value = input_dir
+            mock_create_session.side_effect = AssertionError("truncated prose must not start the sandbox")
+            mock_call_llm.side_effect = [
+                {"content": "partial one", "tool_calls": [], "finish_reason": "length"},
+                {"content": "partial two", "tool_calls": [], "finish_reason": "length"},
+            ]
+
+            with self.assertRaisesRegex(DeepAgentError, "llm_truncated_after_recovery:length") as ctx:
+                run_tool_runtime_agent(
+                    run_id="run-truncated-tool-response-exhausted",
+                    system_prompt="system",
+                    user_input="write output",
+                    bound_files=[],
+                    agent_policy={"max_steps": 4},
+                    version_meta={
+                        "bundle_root_path": "/bundle",
+                        "launch_contract_json": {
+                            "contract_schema_version": "v3",
+                            "mode": "artifact",
+                            "result_surface": "download",
+                            "completion": {
+                                "schema_version": "completion_v1",
+                                "kind": "artifact",
+                                "min_count": 1,
+                                "formats": ["txt"],
+                                "validator_ids": ["artifact_file_v1"],
+                            },
+                        },
+                    },
+                )
+
+        self.assertEqual(mock_call_llm.call_count, 2)
+        self.assertEqual(
+            [call.kwargs["max_tokens"] for call in mock_call_llm.call_args_list],
+            [4000, 8000],
+        )
+        self.assertNotIn(
+            "required_artifact_missing",
+            json.dumps(ctx.exception.partial_trace, ensure_ascii=False, default=str),
+        )
+        self.assertEqual(
+            [
+                step["status"] for step in ctx.exception.partial_trace["steps"]
+                if step.get("tool") == "llm_truncated_tool_response"
+            ],
+            ["retrying", "failed"],
+        )
+        mock_create_session.assert_not_called()
+
+    @patch("app.services.deep_agent_tool_runtime_service._persist_artifacts", side_effect=lambda run_id, output_dir, artifacts: artifacts)
+    @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
+    @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
+    @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
+    @patch("app.services.general_task_service._call_llm_with_tools")
+    @patch("app.services.deep_agent_tool_runtime_service.get_settings")
     def test_create_rich_artifact_redacts_progress_and_trace_args(
         self,
         mock_settings,

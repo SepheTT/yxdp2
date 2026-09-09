@@ -168,3 +168,125 @@ scripts/dev/start-local-stack.sh
 ```
 
 本批未推送、未创建 PR、未合并、未部署到其他环境。
+
+## 7. 2026-09-09 公共 Skill 执行与产物交付定点收口
+
+### 7.1 本轮起点与范围
+
+- 实际接续 HEAD：`5cbe2260ab6b8aee0217f25c0a95fb12b23f168e`。
+- 分支：`codex/medical-kb-main-integration-20260909`。
+- 起点只有 `storage/composable-qfo-model-captures/` 未跟踪历史证据；本轮未清理、覆盖或纳入提交。
+- 本轮没有修改 QFO、医学知识库、来源核验、受限解释、Skill 包、前端或消息 finalizer；只修正所有文件型 Tool Runtime 共用的“模型输出在工具调用前被截断”处理。
+
+### 7.2 三组记录的最早偏差
+
+对两次已保存失败和一条可比成功记录逐层核对后，结论不是文件工具缺失，也不是 QFO 内容没有传到子任务：
+
+| 记录 | Skill 版本 | 模型侧结果 | 文件工具 | artifact/完成合同 |
+|---|---|---|---|---|
+| 历史成功子 run `93f31fa1-9e4f-47db-b4d5-ab8532d8c5e9` | `98fea697-7253-40ee-91c0-fccc120c0dd0` | 正常进入工具循环 | 15 个工具步骤，包含实际 `write_file` | 生成 4,857 字节 HTML，`qualifying_count=1` |
+| 原会话两次失败 | 同一版本 | 每次只发生 1 次模型调用，`completion_tokens=4000`、`finish_reason=length` | 0 个工具调用，sandbox 未启动 | 之后被通用完成门禁笼统记为 `required_artifact_missing` |
+| 本轮新父 turn | 同一版本 | 第一个子 run 两次响应均被截断；现有父级自动重试的第二个子 run 首次截断后恢复 | 第二个子 run 实际 `write_file` 三次并 `read_file` 一次 | 合格 HTML 被收集、注册、展示和下载 |
+
+原两次失败的子输入分别约 1,590 和 1,573 字，均带两个 `current_evidence` 句柄、冻结正文 hash 及完整文档/parse/projection/结构身份。最早偏差发生在模型尚未形成工具调用时：运行器已解析 `finish_reason=length`，却把无工具的截断片段继续交给“是否有必需 artifact”的完成门禁，因而丢失了真实原因。
+
+同一 Skill 版本的成功记录证明文件写入、输出目录、artifact 收集和完成合同在可执行工具调用到达后可以工作；它不证明该 Skill 的模型执行始终稳定。
+
+### 7.3 公共修复
+
+`backend/app/services/deep_agent_tool_runtime_service.py` 现对“`finish_reason=length` 且没有完整工具调用”执行共用处理：
+
+1. 截断正文不进入后续历史，也不进入用户可见输出；
+2. 使用既有 `next_visible_output_recovery_budget` 做一次有界的响应驱动恢复，当前实测从 4,000 增至 8,000 tokens；
+3. 恢复提示只要求最小合法工具动作，不要求重复计划或在正文中起草文件；
+4. 第二次仍截断时以 `llm_truncated_after_recovery:length` 终止，保留真实 trace，不再被改写成 `required_artifact_missing`；
+5. 不提高全局限制、不弱化 artifact 必需条件，也没有按 `html-ppt` 或其他 Skill 名称添加特殊分支。
+
+该修复属于共用 Tool Runtime 的错误分类和一次性恢复能力。它没有改变某个 Skill 的提示词、模型路由、模板或内容标准。
+
+### 7.4 自动化结果
+
+新增固定测试覆盖：
+
+- 首次截断后恢复为真实 `write_file`，并验证截断草稿没有回灌模型历史；
+- 连续两次截断时保留 `llm_truncated_after_recovery:length`，不启动 sandbox，不出现 `required_artifact_missing`。
+
+实际执行结果：
+
+- 新增测试及相邻 finalizer 定向测试：6 项通过；
+- 普通 Chat/QFO/Skill/受限解释既有定向回归：140 项通过；
+- `test_deep_agent_runtime` 与 `test_child_skill_completion_contract`：`Ran 309 tests`，`OK`；
+- `git diff --check`：通过。
+
+这些固定测试证明共用运行器的截断处理和完成错误不会相互覆盖；不证明任意模型或任意文件 Skill 一定会生成合格产物。
+
+## 8. 当前版本的真实连续路径
+
+医生可直接打开本轮会话：
+
+[医学资料检索、Skill 产物与后续普通问答](http://127.0.0.1:3000/chat/ab77daf3-39bf-4446-b4ff-09212ee0959e)
+
+### 8.1 资料任务
+
+父 run `agent_run_4a69389f6de961559c2156525b34c1238ecd3f0597a07860` 在正常知识库路径中取得并发布两个独立、Host 冻结的表格行：
+
+1. `质子泵抑制剂审方规则专家共识.pdf` 中奥美拉唑口服制剂适应证行；
+2. `儿童流感诊疗及预防指南(1).pdf` 中奥司他韦 `>40 kg` 的治疗和预防用法行。
+
+正式消息 `6d231562-31a8-5966-8ebd-1f45f1ebca0e` 的受控导出返回 200，`x-publication-count: 2`；响应体 1,659 字节，SHA-256 为 `b2bf86234dc7805e71708d3d3a94b6d4a2bfbf9a3ae1415bb77f6ad300a59451`，与响应头 publication hash 一致。
+
+### 8.2 Skill 与真实 artifact
+
+确认父 run `agent_run_6671af4f4b9fd0bf67dfd4861748415d641a31c66492e957` 使用原生父级重试策略运行同一已发布 `html-ppt` 版本：
+
+- 首个子 run `915c0e25-2db2-4bb1-8d00-92339d8b1612`：4,000→8,000 tokens 后仍被截断，准确失败为 `llm_truncated_after_recovery:length`，没有伪造 artifact；
+- 自动重试子 run `77f97fe0-3848-47f8-a1fc-07c266f8e29e`：首次截断后恢复成文件工具调用，成功生成 `verified-excerpts.html`。
+
+产物链的同一对象证据：
+
+- 文件大小：4,540 字节；
+- 文件与 HTTP 下载 SHA-256：`908ab5c31c70c722b406b53228a405a4c4e3769fea6f26bf35bc07acd94b0b60`；
+- `session_artifacts.artifact_id=art_0269c407742440ad`；
+- `artifact_versions.version_id=ver_36af5dbfb2c54e46`，`content_ref=run:77f97fe0-3848-47f8-a1fc-07c266f8e29e:path:verified-excerpts.html`；
+- 会话 artifact API 返回相同 run、文件名、4,540 字节和可预览/可下载状态；
+- 下载接口返回 200、`content-disposition: attachment; filename="verified-excerpts.html"`，下载字节与存储文件哈希一致。
+
+页面里的 artifact 卡片是正式下载入口；后端可复核地址为：
+
+`http://127.0.0.1:8000/api/v1/chat/artifacts/77f97fe0-3848-47f8-a1fc-07c266f8e29e/verified-excerpts.html?download=1`
+
+### 8.3 Skill 后继续普通 Chat
+
+同一会话后续 run `agent_run_e054b084d93badacff87d1274a826e6c983a11b462ad1bb7` 对“`12 * 13`”使用 0 个工具、1 次模型调用，正式 SSE 和数据库消息均为 `156`，发布核验通过。文件子任务的首个失败没有抹掉资料结果，也没有锁死父 Chat。
+
+受限资料解释的最新既有实测仍是第 4.3 节会话 `05289fd7-88af-4b80-be08-3ccdd025d3c1`：解释经审核发布后可继续普通问答。本轮未修改该链，按任务约束没有为重复证明而再次调用模型。
+
+## 9. 按模式状态与影响范围
+
+- **普通 Chat 医学资料问答：可供医生测试。** 当前版本实际取得两份知识库表格来源，来源卡、反馈和受控导出仍使用同一 Host publication；受限解释沿用已验证链。
+- **普通 Chat 与 Skill 组合：可供医生测试。** 多份已核验资料能进入子 Skill；Skill 成败是父任务内的局部结果，随后可继续普通问答。
+- **公共文件执行与交付：本轮确认无独立写入/收集/注册阻塞。** 共用运行器已修正工具调用前截断的恢复和真实错误归因；本轮有真实文件、注册、版本和下载同对象证据。
+- **`html-ppt`：本次父级最终交付成功，但仍不稳定。** 同一父 turn 的首次子尝试仍在 8,000 tokens 后截断，第二个子尝试才成功。后续若要提升稳定性，应作为该 Skill/模型执行质量单独处理；本批不再改提示词、模板或换模型刷成功。
+- **未知或未证明：** 本轮没有证明所有 Skill、所有输入或所有医学问题都成功；也没有增加患者适用性判断或医学领域安全认证。
+
+另有一次自然重试中，模型把可见来源 SHA 当成 `current_evidence.result_refs`；Host 在确认时以 `content_source_forbidden` 拒绝，未创建子 run。该记录证明来源边界没有因本轮修复而放宽，也说明跨 turn 调用应使用页面生成的 Host 选择句柄，不能把来源 SHA 当句柄。它不影响本轮正确选择路径的成功结果。
+
+## 10. 当前服务与停用
+
+本轮只重启本机开发栈以加载当前代码；没有部署到外部环境。医生入口继续使用：
+
+`http://127.0.0.1:3000/chat`
+
+停止应用且保留数据库、知识库和本地产物：
+
+```bash
+scripts/dev/stop-local-stack.sh
+```
+
+恢复：
+
+```bash
+scripts/dev/start-local-stack.sh
+```
+
+服务保持运行；本轮不推送、不创建 PR、不合并、不部署到其他环境。
