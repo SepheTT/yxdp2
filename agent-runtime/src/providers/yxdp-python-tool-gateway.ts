@@ -130,7 +130,9 @@ interface ControlledNoToolRecoveryContext extends JsonRecord {
 }
 
 interface ComposableCompletionPreflightContext extends JsonRecord {
-  schema_version: "default-agent-composable-completion-preflight/v1";
+  schema_version:
+    | "default-agent-composable-completion-preflight/v1"
+    | "default-agent-composable-completion-preflight/v2";
   recovery_permitted: true;
   recovery_prompt: string;
 }
@@ -429,16 +431,20 @@ function parseComposableCompletionPreflight(
   const raw = envelope.composable_completion_preflight;
   if (raw === null) return null;
   const context = record(raw, "agent_composable_completion_preflight_invalid");
+  const schemaVersion = context.schema_version;
   if (
     envelope.schema_version !== "agent-runtime.v1"
-    || context.schema_version !== "default-agent-composable-completion-preflight/v1"
+    || ![
+      "default-agent-composable-completion-preflight/v1",
+      "default-agent-composable-completion-preflight/v2",
+    ].includes(String(schemaVersion))
     || context.recovery_permitted !== true
     || typeof context.recovery_prompt !== "string"
     || !context.recovery_prompt.startsWith("[HOST_COMPLETION_PREFLIGHT_V1]\n")
   ) throw new Error("agent_composable_completion_preflight_invalid");
   return {
     ...context,
-    schema_version: "default-agent-composable-completion-preflight/v1",
+    schema_version: schemaVersion as ComposableCompletionPreflightContext["schema_version"],
     recovery_permitted: true,
     recovery_prompt: context.recovery_prompt,
   };
