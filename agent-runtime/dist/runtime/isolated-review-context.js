@@ -442,7 +442,10 @@ export function isolateComposableCompletionPreflightRequest(payload) {
             maxTokens: 1024,
             temperature: 0,
             parallelToolCalls: false,
-            toolChoice: "required",
+            // The current Default Agent route rejects tool_choice=required at the
+            // provider boundary.  The Host still exposes only this verdict tool and
+            // requires its signed receipt before any candidate can be published.
+            toolChoice: "auto",
         },
         context: {
             systemPrompt: ("You are the completion preflight for one ordinary Chat turn. Judge the entire exact "
