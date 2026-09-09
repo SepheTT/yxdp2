@@ -12,11 +12,13 @@ export function DocumentSetPickerDialog({
   documents,
   onOpenChange,
   onCreate,
+  controlledEvidence = false,
 }: {
   open: boolean;
   documents: DistilledDocument[];
   onOpenChange: (open: boolean) => void;
   onCreate: (documentIds: string[]) => Promise<void>;
+  controlledEvidence?: boolean;
 }) {
   const [selected, setSelected] = useState<string[]>([]);
   const [query, setQuery] = useState("");
@@ -42,8 +44,9 @@ export function DocumentSetPickerDialog({
     setSelected((current) => {
       if (!checked) return current.filter((value) => value !== documentId);
       if (current.includes(documentId)) return current;
-      if (current.length >= 5) {
-        setError("一次最多选择 5 份文档");
+      const limit = controlledEvidence ? 3 : 5;
+      if (current.length >= limit) {
+        setError(`一次最多选择 ${limit} 份文档`);
         return current;
       }
       return [...current, documentId];
@@ -70,7 +73,11 @@ export function DocumentSetPickerDialog({
             <Files className="size-4 text-primary" />
             选择已审核文档
           </DialogTitle>
-          <DialogDescription>选择 1–5 份当前版本文档，新建一次独立问答会话。</DialogDescription>
+          <DialogDescription>
+            {controlledEvidence
+              ? "选择 2–3 份当前版本文档，进入受控摘录或受限解释。"
+              : "选择 1–5 份当前版本文档，新建一次独立问答会话。"}
+          </DialogDescription>
         </DialogHeader>
         <div className="px-5 py-4">
           <label className="flex h-9 items-center gap-2 rounded-sm border border-border bg-surface px-3 text-sm">
@@ -104,10 +111,10 @@ export function DocumentSetPickerDialog({
           {error ? <p className="mt-2 text-sm text-danger-fg">{error}</p> : null}
         </div>
         <div className="flex items-center justify-between border-t border-faint px-5 py-3">
-          <span className="text-xs text-muted-foreground">已选择 {selected.length}/5</span>
+          <span className="text-xs text-muted-foreground">已选择 {selected.length}/{controlledEvidence ? 3 : 5}</span>
           <div className="flex items-center gap-2">
             <Button type="button" variant="ghost" size="sm" onClick={() => onOpenChange(false)} disabled={busy}>取消</Button>
-            <Button type="button" size="sm" onClick={() => void create()} disabled={busy || selected.length === 0}>
+            <Button type="button" size="sm" onClick={() => void create()} disabled={busy || selected.length < (controlledEvidence ? 2 : 1)}>
               {busy ? <Loader2 className="mr-2 size-4 animate-spin" /> : null}
               开始问答
             </Button>

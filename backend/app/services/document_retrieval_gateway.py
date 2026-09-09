@@ -36,6 +36,8 @@ from app.services.library_access_service import (
 )
 from app.services.document_ingest_contract import unicode_tokenizer_v1
 from app.services.document_ir_repository_service import DocumentIrRepositoryError, load_document_ir_view
+from app.services.document_retrieval_projection_service import build_table_row_context
+from app.services.agent_runtime_contracts import canonical_sha256
 from app.services.document_structure_contract import graph_qa_eligible
 from app.retrieval.query_priority_terms import (
     prioritize_candidates,
@@ -72,6 +74,7 @@ _AUTH_KINDS = {
     "review_run",
     "content_validation",
     "admin_diagnostic",
+    "agent_run",
 }
 _INTENTS = {
     "semantic",
@@ -308,6 +311,7 @@ class AuthorizationContext:
         "review_run",
         "content_validation",
         "admin_diagnostic",
+        "agent_run",
     ]
     actor_user_id: str = ""
     persisted_run_id: str | None = None
@@ -316,6 +320,8 @@ class AuthorizationContext:
     generation: int | None = None
     owner_token: str | None = None
     session_id: str | None = None
+    attempt_id: str | None = None
+    invocation_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -728,13 +734,9 @@ def _authenticated_actor(conn: Any, context: AuthorizationContext) -> tuple[str,
         raise DocumentRetrievalGatewayError("admin_diagnostic_forbidden")
     session_id = str(context.session_id or "").strip()
     if session_id:
-        if kind != "user_chat":
+        if kind not in {"user_chat", "agent_run"}:
             raise DocumentRetrievalGatewayError("unexpected_session_identity")
-        session = fetch_one(
-            conn,
-            "SELECT user_id FROM chat_sessions WHERE session_id=%s",
-            (session_id,),
-        )
+        session = fetch_one(conn, "SELECT user_id FROM chat_sessions WHERE session_id=%s", (session_id,))
         if not session or str(session.get("user_id") or "").strip() != actor_user_id:
             raise DocumentRetrievalGatewayError("persisted_session_actor_mismatch")
     return actor_user_id, is_admin
@@ -942,12 +944,84 @@ def _resolve_run_constraints(
 ) -> tuple[set[str] | None, str | None]:
     """Return (pinned doc ids, DB-authoritative skill version id)."""
     run_id = str(context.persisted_run_id or "").strip()
-    if context.kind not in {"skill_run", "review_run"}:
+    if context.kind not in {"skill_run", "review_run", "agent_run"}:
         if run_id:
             raise DocumentRetrievalGatewayError("unexpected_persisted_run")
         return None, None
     if not run_id:
         raise DocumentRetrievalGatewayError("persisted_run_required")
+
+    if context.kind == "agent_run":
+        attempt_id = str(context.attempt_id or "").strip()
+        session_id = str(context.session_id or "").strip()
+        invocation_id = str(context.invocation_id or "").strip()
+        if not attempt_id or not session_id or not invocation_id:
+            raise DocumentRetrievalGatewayError("agent_run_identity_incomplete")
+        row = fetch_one(
+            conn,
+            """SELECT run.attempt_id,run.state AS run_state,
+                      session.subject_user_id,session.resource_kind,
+                      session.resource_id AS chat_session_id,
+                      session.state AS session_state,
+                      host.attempt_id AS host_attempt_id,host.state AS host_state,
+                      host.frozen_target_json,invocation.tool_name
+                 FROM agent_run_bindings run
+                 JOIN agent_session_bindings session ON session.session_id=run.session_id
+                 JOIN agent_host_runs host ON host.runtime_run_id=run.run_id
+                 JOIN domain_tool_invocations invocation
+                   ON invocation.run_id=run.run_id
+                  AND invocation.attempt_id=run.attempt_id
+                  AND invocation.invocation_id=%s
+                WHERE run.run_id=%s""",
+            (invocation_id, run_id),
+        )
+        if not row:
+            raise DocumentRetrievalGatewayError("agent_run_not_found")
+        if (
+            str(row.get("attempt_id") or "") != attempt_id
+            or str(row.get("host_attempt_id") or "") != attempt_id
+            or str(row.get("subject_user_id") or "") != actor_user_id
+            or row.get("resource_kind") != "chat_session"
+            or str(row.get("chat_session_id") or "") != session_id
+            or row.get("run_state") != "active"
+            or row.get("session_state") != "active"
+            or row.get("host_state") != "active"
+            or row.get("tool_name") != "document_source_quote"
+        ):
+            raise DocumentRetrievalGatewayError("agent_run_identity_mismatch")
+        frozen = row.get("frozen_target_json")
+        contract = frozen.get("controlled_publication_contract") if isinstance(frozen, dict) else None
+        if (
+            not isinstance(contract, dict)
+            or canonical_sha256(contract) != str(frozen.get("controlled_publication_contract_hash") or "")
+            or str(contract.get("actor_user_id") or "") != actor_user_id
+            or str(contract.get("chat_session_id") or "") != session_id
+        ):
+            raise DocumentRetrievalGatewayError("agent_run_contract_invalid")
+        document_context = contract.get("document_context")
+        if not isinstance(document_context, dict):
+            raise DocumentRetrievalGatewayError("agent_run_scope_unavailable")
+        try:
+            # Import locally because the publication service also consumes the
+            # retrieval gateway.  The frozen publication contract is the
+            # authority for both single-document and bounded multi-document
+            # agent runs; request arguments must not widen it.
+            from app.services.document_source_quote_publication_service import (
+                controlled_scope_documents,
+            )
+
+            documents = controlled_scope_documents(document_context)
+        except (TypeError, ValueError):
+            raise DocumentRetrievalGatewayError(
+                "agent_run_scope_unavailable"
+            ) from None
+        doc_ids = {
+            str(item.get("source_document_id") or "").strip()
+            for item in documents
+        }
+        if not doc_ids or "" in doc_ids:
+            raise DocumentRetrievalGatewayError("agent_run_scope_unavailable")
+        return doc_ids, None
 
     if context.kind == "skill_run":
         raw = fetch_one(
@@ -1125,6 +1199,8 @@ def resolve_retrieval_scope(
             else None
         ),
         "session_id": str(authorization_context.session_id or "") or None,
+        "attempt_id": str(authorization_context.attempt_id or "") or None,
+        "invocation_id": str(authorization_context.invocation_id or "") or None,
         "canonical": [asdict(item) for item in version_scope.canonical_scopes],
         "approved_derived": [asdict(item) for item in version_scope.approved_derived_scopes],
         "seed": [asdict(item) for item in version_scope.seed_scopes],
@@ -1154,6 +1230,116 @@ def resolve_retrieval_scope(
         _display_metadata=display_metadata,
         _seal=_RESOLVED_SCOPE_SEAL,
     )
+
+
+def find_canonical_children_literal(
+    conn: Any,
+    *,
+    resolved_scope: ResolvedRetrievalScope,
+    exact_scope: CanonicalDocumentScope,
+    literal_keyword: str,
+    limit: int,
+) -> list[dict[str, Any]]:
+    """Locate current canonical children without upgrading previews to evidence."""
+
+    if (
+        resolved_scope._seal is not _RESOLVED_SCOPE_SEAL
+        or exact_scope not in resolved_scope.canonical_scopes
+    ):
+        raise DocumentRetrievalGatewayError("untrusted_resolved_scope")
+    keyword = str(literal_keyword or "")
+    if not keyword or "\x00" in keyword:
+        raise DocumentRetrievalGatewayError("literal_keyword_invalid")
+    bounded_limit = max(1, min(int(limit), 64))
+    return fetch_evidence(
+        conn,
+        exact_chunk_ids=[],
+        exact_evidence_scope=exact_scope,
+        literal_keyword=keyword,
+        literal_limit=bounded_limit,
+    )
+
+
+def open_canonical_children(
+    conn: Any,
+    *,
+    resolved_scope: ResolvedRetrievalScope,
+    exact_scope: CanonicalDocumentScope,
+    chunk_ids: list[str],
+) -> list[dict[str, Any]]:
+    """Read exact complete children from one already-authorized current scope."""
+
+    if (
+        resolved_scope._seal is not _RESOLVED_SCOPE_SEAL
+        or exact_scope not in resolved_scope.canonical_scopes
+    ):
+        raise DocumentRetrievalGatewayError("untrusted_resolved_scope")
+    ids = _clean_ids(chunk_ids)
+    if not ids or len(ids) != len(chunk_ids) or len(ids) > 8:
+        raise DocumentRetrievalGatewayError("canonical_child_selection_invalid")
+    return fetch_evidence(
+        conn,
+        exact_chunk_ids=ids,
+        exact_evidence_scope=exact_scope,
+    )
+
+
+def browse_canonical_children(
+    conn: Any,
+    *,
+    resolved_scope: ResolvedRetrievalScope,
+    exact_scope: CanonicalDocumentScope,
+    after_chunk_order: int,
+    limit: int,
+) -> list[dict[str, Any]]:
+    """Read a bounded projection-order window from one authorized version.
+
+    ``chunk_order`` is assigned by the canonical projection builder from the
+    authoritative ordered IR units.  The opaque cursor carries only the last
+    accepted order; callers never sort or advance by a hash identifier.
+    """
+
+    if (
+        resolved_scope._seal is not _RESOLVED_SCOPE_SEAL
+        or exact_scope not in resolved_scope.canonical_scopes
+    ):
+        raise DocumentRetrievalGatewayError("untrusted_resolved_scope")
+    if (
+        not isinstance(after_chunk_order, int)
+        or isinstance(after_chunk_order, bool)
+        or after_chunk_order < -1
+    ):
+        raise DocumentRetrievalGatewayError("canonical_browse_cursor_invalid")
+    bounded_limit = max(1, min(int(limit), 9))
+    rows = fetch_all(
+        conn,
+        """SELECT kb_chunk_id,chunk_order FROM kb_chunks
+            WHERE doc_id=%s AND parse_run_id=%s AND projection_id=%s
+              AND chunk_order>%s
+            ORDER BY chunk_order
+            LIMIT %s""",
+        (
+            exact_scope.doc_id,
+            exact_scope.active_parse_run_id,
+            exact_scope.active_projection_id,
+            after_chunk_order,
+            bounded_limit,
+        ),
+    )
+    chunk_ids = [str(row.get("kb_chunk_id") or "") for row in rows]
+    opened = fetch_evidence(
+        conn,
+        exact_chunk_ids=chunk_ids,
+        exact_evidence_scope=exact_scope,
+    )
+    by_id = {str(row.get("kb_chunk_id") or ""): row for row in opened}
+    if any(not chunk_id or chunk_id not in by_id for chunk_id in chunk_ids):
+        raise DocumentRetrievalGatewayError("canonical_browse_unit_missing")
+    return [
+        {**by_id[chunk_id], "chunk_order": int(row["chunk_order"])}
+        for row, chunk_id in zip(rows, chunk_ids)
+        if chunk_id in by_id
+    ]
 
 
 def authorize_document_source_index_runs(
@@ -1279,8 +1465,12 @@ def _partition_unsupported_search_unit_hits(
 def _trusted_structural_ref(hit: dict[str, Any]) -> dict[str, Any]:
     """Bind projection-owned table/graph identity to an immutable child."""
 
-    raw = hit.get("source_ref")
-    if not isinstance(raw, dict):
+    # ``kb_chunks.source_ref_json`` is intentionally stored as TEXT, while
+    # semantic retrieval adapters may already return a decoded object.  Treat
+    # both representations identically; a malformed/non-object value remains
+    # fail-closed and can never be promoted into structural evidence.
+    raw = _json_dict(hit.get("source_ref"))
+    if not raw:
         return {}
     unit_kind = str(raw.get("unit_kind") or "").strip()
     paragraph_id = str(hit.get("paragraph_id") or "")
@@ -1389,6 +1579,22 @@ def _hydrate_structural_refs(conn: Any, candidates: list[dict[str, Any]]) -> Non
                 (value for value in ir.get("tables") or [] if str(value.get("table_id") or "") == unit_id),
                 None,
             )
+            row_id = str(structural_ref.get("row_id") or "")
+            table_rows = [
+                value
+                for value in ir.get("table_rows") or []
+                if str(value.get("table_id") or "") == unit_id
+            ]
+            row = next(
+                (value for value in table_rows if str(value.get("row_id") or "") == row_id),
+                None,
+            )
+            cells_by_id = {
+                str(value.get("cell_id") or ""): value
+                for value in ir.get("table_cells") or []
+                if str(value.get("table_id") or "") == unit_id
+                and str(value.get("cell_id") or "")
+            }
             raw_structure = str((table or {}).get("structure_html") or "")
             actual_hash = str((table or {}).get("structure_html_hash") or "")
         else:
@@ -1437,11 +1643,38 @@ def _hydrate_structural_refs(conn: Any, candidates: list[dict[str, Any]]) -> Non
             continue
         structural_ref["structure_raw"] = raw_structure
         structural_ref["structure_hydration_status"] = "exact"
+        if unit_kind == "table_row":
+            if table is not None and row is not None and cells_by_id:
+                table_context = build_table_row_context(table, row, table_rows, cells_by_id)
+                if (
+                    str(table_context.get("rendered_text") or "")
+                    and _SHA256_URI_RE.fullmatch(
+                        str(table_context.get("rendered_text_hash") or "")
+                    )
+                ):
+                    candidate["table_context"] = table_context
         source_identity = candidate.get("source_identity")
         if isinstance(source_identity, dict):
             source_identity["structural_ref"] = dict(structural_ref)
         verified.append(candidate)
     candidates[:] = verified
+
+
+def _freeze_public_structural_refs(candidates: list[dict[str, Any]]) -> None:
+    """Keep verified identity while excluding the private full structure blob.
+
+    ``structure_raw`` is used only while proving the paired immutable artifact.
+    It is not a citable unit and must not make Query differ from an exact Open
+    re-read (or inflate the model context with a whole table/graph).
+    """
+    for candidate in candidates:
+        structural = candidate.get("structural_ref")
+        if not isinstance(structural, dict):
+            continue
+        structural.pop("structure_raw", None)
+        source_identity = candidate.get("source_identity")
+        if isinstance(source_identity, dict):
+            source_identity["structural_ref"] = dict(structural)
 
 
 def _drop_unhydrated_structural_candidates(candidates: list[dict[str, Any]]) -> None:
@@ -1696,14 +1929,18 @@ def _empty_bundle(
         "authorization_scope_hash": scope.authorization_scope_hash if scope else None,
         "candidate_count": 0,
         "ignored_unsupported_search_unit_count": 0,
+        "retrieval_status": "failed",
         "elapsed_ms": round((time.monotonic() - started) * 1000, 1),
     }
     receipt = {
         "contract_version": RETRIEVAL_RECEIPT_VERSION,
         "authorization_scope_hash": trace["authorization_scope_hash"],
         "candidate_ids": [],
+        "candidate_scope_hashes": [],
         "complete": False,
+        "retrieval_status": "failed",
         "limitation": limitation,
+        "limitations": [limitation],
     }
     receipt["receipt_hash"] = _stable_hash(receipt)
     return RetrievedContextBundle((), (), scope, trace, receipt, (limitation,))
@@ -2497,6 +2734,7 @@ def search(
     try:
         with deadline_budget.in_stage("structure_hydration"):
             _hydrate_structural_refs(guarded_conn, candidates)
+            _freeze_public_structural_refs(candidates)
         with deadline_budget.in_stage("parent_hydration_sql"):
             parent_contexts, context_truncated, omitted_parent_ids = _expand_parent_contexts(
                 guarded_conn,
@@ -2620,14 +2858,101 @@ def fetch_evidence(
     *,
     exact_chunk_ids: list[str],
     exact_evidence_scope: ExactEvidenceScope,
+    literal_keyword: str | None = None,
+    literal_limit: int = 0,
 ) -> list[dict[str, Any]]:
     """Reload exact evidence text under one typed lifecycle identity."""
+    canonical_unit_type_sql = """CASE
+        WHEN c.chunk_kind='body'
+         AND split_part(c.paragraph_id,':',1)='block'
+         AND split_part(c.paragraph_id,':',3)='window'
+         AND split_part(c.paragraph_id,':',4) ~ '^(0|[1-9][0-9]*)$'
+         AND EXISTS (
+               SELECT 1 FROM document_blocks b
+                WHERE b.parse_run_id=c.parse_run_id
+                  AND b.block_id=split_part(c.paragraph_id,':',2)
+             )
+          THEN 'paragraph'
+        WHEN c.chunk_kind='heading'
+         AND split_part(c.paragraph_id,':',1)='block'
+         AND split_part(c.paragraph_id,':',3)='window'
+         AND split_part(c.paragraph_id,':',4) ~ '^(0|[1-9][0-9]*)$'
+         AND EXISTS (
+               SELECT 1 FROM document_blocks b
+                WHERE b.parse_run_id=c.parse_run_id
+                  AND b.block_id=split_part(c.paragraph_id,':',2)
+                  AND b.block_kind='section_heading'
+                  AND b.role_hint='heading'
+             )
+          THEN 'heading'
+        WHEN c.chunk_kind='table_row'
+         AND split_part(c.paragraph_id,':',1)='table'
+         AND split_part(c.paragraph_id,':',3)='row'
+         AND EXISTS (
+               SELECT 1 FROM document_tables t
+                WHERE t.parse_run_id=c.parse_run_id
+                  AND t.table_id=split_part(c.paragraph_id,':',2)
+             )
+         AND EXISTS (
+               SELECT 1 FROM document_table_cells tc
+                WHERE tc.parse_run_id=c.parse_run_id
+                  AND tc.table_id=split_part(c.paragraph_id,':',2)
+                  AND tc.row_id=split_part(c.paragraph_id,':',4)
+             )
+          THEN 'table_row'
+        WHEN c.chunk_kind IN ('figure_node','figure_edge')
+         AND split_part(c.paragraph_id,':',1)='figure'
+         AND EXISTS (
+               SELECT 1 FROM document_figures f
+                WHERE f.parse_run_id=c.parse_run_id
+                  AND f.figure_id=split_part(c.paragraph_id,':',2)
+             )
+          THEN 'figure'
+        ELSE 'unknown'
+      END"""
+    if literal_keyword is not None:
+        if not isinstance(exact_evidence_scope, CanonicalDocumentScope):
+            raise DocumentRetrievalGatewayError(
+                "literal_find_requires_canonical_document"
+            )
+        keyword = str(literal_keyword or "")
+        if not keyword or "\x00" in keyword:
+            raise DocumentRetrievalGatewayError("literal_keyword_invalid")
+        limit = max(1, min(int(literal_limit), 64))
+        rows = fetch_all(
+            conn,
+            f"""SELECT c.kb_chunk_id,c.doc_id,c.parse_run_id,c.projection_id,c.source_unit_id,
+                      c.page_no,c.paragraph_id,c.semantic_parent_id,c.child_order_in_parent,
+                      COALESCE(c.evidence_text,c.chunk_text) AS evidence_text,
+                      c.evidence_text_hash,c.section_path_json,c.source_ref_json AS source_ref,
+                      {canonical_unit_type_sql} AS source_unit_type,
+                      COUNT(*) OVER() AS total_unit_matches
+                 FROM kb_chunks c
+                WHERE c.doc_id=%s AND c.parse_run_id=%s AND c.projection_id=%s
+                  AND POSITION(%s IN COALESCE(c.evidence_text,c.chunk_text)) > 0
+                ORDER BY c.page_no,c.child_order_in_parent,c.kb_chunk_id
+                LIMIT %s""",
+            (
+                exact_evidence_scope.doc_id,
+                exact_evidence_scope.active_parse_run_id,
+                exact_evidence_scope.active_projection_id,
+                keyword,
+                limit,
+            ),
+        )
+        for row in rows:
+            structural_ref = _trusted_structural_ref(row)
+            if structural_ref:
+                row["structural_ref"] = structural_ref
+        _hydrate_structural_refs(conn, rows)
+        _freeze_public_structural_refs(rows)
+        return rows
     chunk_ids = _clean_ids(exact_chunk_ids)
     if not chunk_ids:
         return []
     params: list[Any] = [chunk_ids, exact_evidence_scope.doc_id]
     if isinstance(exact_evidence_scope, CanonicalDocumentScope):
-        predicate = "parse_run_id=%s AND projection_id=%s"
+        predicate = "c.parse_run_id=%s AND c.projection_id=%s"
         params.extend(
             [
                 exact_evidence_scope.active_parse_run_id,
@@ -2636,16 +2961,16 @@ def fetch_evidence(
         )
     elif isinstance(exact_evidence_scope, ApprovedDerivedScope):
         predicate = (
-            "parse_run_id IS NULL AND projection_id IS NULL "
-            "AND retrieval_tier='approved_derived' AND lifecycle_identity=%s AND lifecycle_hash=%s"
+            "c.parse_run_id IS NULL AND c.projection_id IS NULL "
+            "AND c.retrieval_tier='approved_derived' AND c.lifecycle_identity=%s AND c.lifecycle_hash=%s"
         )
         params.extend(
             [exact_evidence_scope.lifecycle_identity, exact_evidence_scope.lifecycle_hash]
         )
     elif isinstance(exact_evidence_scope, SeedScope):
         predicate = (
-            "parse_run_id IS NULL AND projection_id IS NULL "
-            "AND retrieval_tier='seed' AND lifecycle_identity=%s AND lifecycle_hash=%s"
+            "c.parse_run_id IS NULL AND c.projection_id IS NULL "
+            "AND c.retrieval_tier='seed' AND c.lifecycle_identity=%s AND c.lifecycle_hash=%s"
         )
         params.extend(
             [exact_evidence_scope.lifecycle_identity, exact_evidence_scope.lifecycle_hash]
@@ -2654,34 +2979,52 @@ def fetch_evidence(
         raise DocumentRetrievalGatewayError("exact_evidence_scope_invalid")
     rows = fetch_all(
         conn,
-        f"""SELECT kb_chunk_id,doc_id,parse_run_id,projection_id,retrieval_tier,
-                  lifecycle_identity,lifecycle_hash,source_unit_id,page_no,paragraph_id,
-                  evidence_text,evidence_text_hash,section_path_json
-             FROM kb_chunks
-            WHERE kb_chunk_id=ANY(%s) AND doc_id=%s AND {predicate}""",
+        f"""SELECT c.kb_chunk_id,c.doc_id,c.parse_run_id,c.projection_id,c.retrieval_tier,
+                  c.lifecycle_identity,c.lifecycle_hash,c.source_unit_id,c.page_no,c.paragraph_id,
+                  c.chunk_order,c.semantic_parent_id,c.child_order_in_parent,
+                  c.evidence_text,c.evidence_text_hash,c.section_path_json,
+                  c.source_ref_json AS source_ref,
+                  {canonical_unit_type_sql} AS source_unit_type
+             FROM kb_chunks c
+            WHERE c.kb_chunk_id=ANY(%s) AND c.doc_id=%s AND {predicate}""",
         tuple(params),
     )
     by_id = {str(row.get("kb_chunk_id") or ""): row for row in rows}
-    return [
+    candidates = [
         {
             **by_id[chunk_id],
             "chunk_id": chunk_id,
             "child_id": chunk_id,
             "text": str(by_id[chunk_id].get("evidence_text") or ""),
-            "child_identity": {"child_id": chunk_id},
+            "child_identity": {
+                "child_id": chunk_id,
+                "semantic_parent_id": by_id[chunk_id].get("semantic_parent_id"),
+                "child_order_in_parent": by_id[chunk_id].get("child_order_in_parent"),
+            },
             "source_identity": {
                 "doc_id": exact_evidence_scope.doc_id,
                 "source_unit_id": by_id[chunk_id].get("source_unit_id"),
                 "page_no": by_id[chunk_id].get("page_no"),
                 "paragraph_id": by_id[chunk_id].get("paragraph_id"),
                 "evidence_text_hash": by_id[chunk_id].get("evidence_text_hash"),
+                "section_path_json": _normalized_section_path(
+                    by_id[chunk_id].get("section_path_json")
+                ),
                 "exact_evidence_scope": asdict(exact_evidence_scope),
             },
             "exact_evidence_scope": asdict(exact_evidence_scope),
+            **(
+                {"structural_ref": _trusted_structural_ref(by_id[chunk_id])}
+                if _trusted_structural_ref(by_id[chunk_id])
+                else {}
+            ),
         }
         for chunk_id in chunk_ids
         if chunk_id in by_id and str(by_id[chunk_id].get("evidence_text") or "")
     ]
+    _hydrate_structural_refs(conn, candidates)
+    _freeze_public_structural_refs(candidates)
+    return candidates
 
 
 def traverse_structure(

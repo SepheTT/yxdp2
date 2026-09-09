@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import type { Model } from "@earendil-works/pi-ai";
+import type { JsonValue, Model } from "@earendil-works/pi-ai";
 
 import {
   createYxdpPythonGateway,
@@ -119,6 +119,100 @@ test("default-agent requests carry the synthetic model output budget", async () 
   });
   await gateway.models.completeSimple(gateway.model, requestContext());
   assert.deepEqual(capturedBody?.options, { maxTokens: 16_384 });
+});
+
+test("controlled default-agent request can disable parallel tool calls", async () => {
+  const defaultAgentModelId = "default_agent_turn_v1";
+  let capturedBody: Record<string, unknown> | undefined;
+  const gateway = createYxdpPythonGateway({
+    baseUrl: "http://127.0.0.1:8000",
+    serviceToken,
+    modelId: defaultAgentModelId,
+    authorization: () => authorization,
+    parallelToolCalls: false,
+    fetch: async (_input, init) => {
+      capturedBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      const logicalCallId = String(capturedBody.logical_call_id);
+      return streamResponse([{
+        schema_version: "agent-runtime.v1",
+        event: "model.terminal",
+        logical_call_id: logicalCallId,
+        stop_reason: "stop",
+        error_code: null,
+        receipt: receipt(logicalCallId, defaultAgentModelId),
+      }]);
+    },
+  });
+  await gateway.models.completeSimple(gateway.model, requestContext());
+  assert.deepEqual(capturedBody?.options, {
+    maxTokens: 16_384,
+    parallelToolCalls: false,
+  });
+});
+
+test("beforeRequest receives the exact validated payload and can stop network dispatch", async () => {
+  let fetchCount = 0;
+  let inspected: Record<string, unknown> | undefined;
+  const gateway = createYxdpPythonGateway({
+    baseUrl: "http://127.0.0.1:8000",
+    serviceToken,
+    modelId: "default_agent_turn_v1",
+    authorization: () => authorization,
+    beforeRequest: async (request) => {
+      inspected = request as Record<string, unknown>;
+      throw new Error("host_model_round_budget_rejected");
+    },
+    fetch: async () => {
+      fetchCount += 1;
+      throw new Error("network dispatch must not occur");
+    },
+  });
+
+  const message = await gateway.models.completeSimple(gateway.model, requestContext());
+
+  assert.equal(fetchCount, 0);
+  assert.equal(message.stopReason, "error");
+  assert.equal(message.errorMessage, "host_model_round_budget_rejected");
+  assert.equal(inspected?.run_id, authorization.runId);
+  assert.equal(inspected?.attempt_id, authorization.attemptId);
+  assert.equal(inspected?.task_name, "default_agent_turn_v1");
+  assert.deepEqual(inspected?.options, { maxTokens: 16_384 });
+  assert.deepEqual(inspected?.context, {
+    messages: [{ role: "user", content: "hello", timestamp: 1_723_597_444_123 }],
+  });
+});
+
+test("beforeRequest returned payload is the exact validated network dispatch", async () => {
+  let capturedBody: Record<string, unknown> | undefined;
+  const gateway = createYxdpPythonGateway({
+    baseUrl: "http://127.0.0.1:8000",
+    serviceToken,
+    modelId: "default_agent_turn_v1",
+    authorization: () => authorization,
+    beforeRequest: async (request) => {
+      const value = request as Record<string, unknown>;
+      return {
+        ...value,
+        context: { messages: [{ role: "user", content: "isolated", timestamp: 0 }] },
+      } as JsonValue;
+    },
+    fetch: async (_input, init) => {
+      capturedBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      return streamResponse([{
+        schema_version: "agent-runtime.v1",
+        event: "model.terminal",
+        logical_call_id: String(capturedBody.logical_call_id),
+        stop_reason: "stop",
+        error_code: null,
+        receipt: receipt(String(capturedBody.logical_call_id), "default_agent_turn_v1"),
+      }]);
+    },
+  });
+
+  await gateway.models.completeSimple(gateway.model, requestContext());
+  assert.deepEqual(capturedBody?.context, {
+    messages: [{ role: "user", content: "isolated", timestamp: 0 }],
+  });
 });
 
 test("deferred handle remains stable until one fetch and cancel use the same request identity", async () => {

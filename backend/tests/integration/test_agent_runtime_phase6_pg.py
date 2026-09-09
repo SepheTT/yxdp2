@@ -665,6 +665,19 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
                FROM chat_messages WHERE session_id='chat-1'"""
         ).fetchone()
         self.assertEqual(counts, {"final_rows": 1, "terminal_rows": 1})
+        ordered_refs = [
+            row["runtime_ref_id"]
+            for row in self.conn.execute(
+                """SELECT runtime_ref_id FROM chat_messages
+                     WHERE session_id='chat-1'
+                       AND runtime_ref_id IN ('run:runtime-run-1:terminal','run:runtime-run-1:final')
+                     ORDER BY seq"""
+            ).fetchall()
+        ]
+        self.assertEqual(
+            ordered_refs,
+            ["run:runtime-run-1:terminal", "run:runtime-run-1:final"],
+        )
 
     def test_terminal_projection_blocks_false_completion_even_if_node_claims_success(self) -> None:
         turn = self._create_projection_turn("projection-false")

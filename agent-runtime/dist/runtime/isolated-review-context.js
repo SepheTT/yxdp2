@@ -1,0 +1,372 @@
+import { createHash } from "node:crypto";
+import { canonicalBytes, canonicalSha256 } from "../contracts.js";
+function record(value, code) {
+    if (typeof value !== "object" || value === null || Array.isArray(value))
+        throw new Error(code);
+    return value;
+}
+function string(value, code) {
+    if (typeof value !== "string" || value.length === 0)
+        throw new Error(code);
+    return value;
+}
+function lastReviewerContext(payload) {
+    const context = record(payload.context, "agent_review_gateway_context_invalid");
+    if (!Array.isArray(context.messages))
+        throw new Error("agent_review_gateway_messages_invalid");
+    for (let index = context.messages.length - 1; index >= 0; index -= 1) {
+        const message = record(context.messages[index], "agent_review_gateway_message_invalid");
+        if (message.role !== "toolResult" || message.toolName !== "document_source_quote")
+            continue;
+        if (!Array.isArray(message.content))
+            throw new Error("agent_review_gateway_tool_result_invalid");
+        for (const item of message.content) {
+            const content = record(item, "agent_review_gateway_tool_result_invalid");
+            if (content.type !== "text" || typeof content.text !== "string")
+                continue;
+            let parsed;
+            try {
+                parsed = JSON.parse(content.text);
+            }
+            catch {
+                continue;
+            }
+            const result = record(parsed, "agent_review_gateway_result_invalid");
+            if (result.status !== "candidate_frozen_for_review")
+                return undefined;
+            return record(result.reviewer_context, "agent_review_context_missing");
+        }
+    }
+    return undefined;
+}
+function hasToolCall(message) {
+    if (Array.isArray(message.tool_calls) && message.tool_calls.length > 0)
+        return true;
+    if (!Array.isArray(message.content))
+        return false;
+    return message.content.some((item) => {
+        if (typeof item !== "object" || item === null || Array.isArray(item))
+            return false;
+        const type = item.type;
+        return type === "toolCall" || type === "tool_call" || type === "toolUse" || type === "tool_use";
+    });
+}
+function hasPublicAssistantText(message) {
+    if (typeof message.content === "string")
+        return message.content.length > 0;
+    if (!Array.isArray(message.content))
+        return false;
+    return message.content.some((item) => {
+        if (typeof item !== "object" || item === null || Array.isArray(item))
+            return false;
+        const content = item;
+        return content.type === "text" && typeof content.text === "string" && content.text.length > 0;
+    });
+}
+/**
+ * Keep completed turns as conversation context, never as evidence for the new
+ * turn.  A controlled turn must re-read source units, so previous tool calls,
+ * tool results, and private reasoning are neither useful nor authoritative.
+ * Messages from the latest user message onward are the active turn and remain
+ * byte-for-byte intact.
+ */
+export function stripCompletedControlledToolHistory(payload, hostContinuationTimestamps = new Set()) {
+    const request = record(payload, "agent_controlled_gateway_request_invalid");
+    const context = record(request.context, "agent_controlled_gateway_context_invalid");
+    if (!Array.isArray(context.messages))
+        throw new Error("agent_controlled_gateway_messages_invalid");
+    let latestUserIndex = -1;
+    for (let index = context.messages.length - 1; index >= 0; index -= 1) {
+        const message = record(context.messages[index], "agent_controlled_gateway_message_invalid");
+        if (message.role === "user"
+            && !hostContinuationTimestamps.has(Number(message.timestamp))) {
+            latestUserIndex = index;
+            break;
+        }
+    }
+    if (latestUserIndex <= 0)
+        return payload;
+    const messages = context.messages.filter((value, index) => {
+        if (index >= latestUserIndex)
+            return true;
+        const message = record(value, "agent_controlled_gateway_message_invalid");
+        if (message.role === "user")
+            return true;
+        return message.role === "assistant" && !hasToolCall(message) && hasPublicAssistantText(message);
+    });
+    if (messages.length === context.messages.length)
+        return payload;
+    return {
+        ...request,
+        context: { ...context, messages },
+    };
+}
+/**
+ * Project the active v10+ turn to one complete, current Host workset.
+ *
+ * Python deliberately repeats every still-selectable full unit in the newest
+ * v10 result. Earlier results remain durable audit records, but resending all
+ * of their text on every round adds no model-visible evidence. Keep message
+ * order and tool pairing while replacing only superseded result text with a
+ * hash-bound receipt. Older contracts are byte-for-byte unchanged.
+ */
+export function compactActiveControlledToolHistory(payload) {
+    const request = record(payload, "agent_controlled_gateway_request_invalid");
+    const context = record(request.context, "agent_controlled_gateway_context_invalid");
+    if (!Array.isArray(context.messages))
+        throw new Error("agent_controlled_gateway_messages_invalid");
+    let latestUserIndex = -1;
+    for (let index = context.messages.length - 1; index >= 0; index -= 1) {
+        const message = record(context.messages[index], "agent_controlled_gateway_message_invalid");
+        if (message.role === "user") {
+            latestUserIndex = index;
+            break;
+        }
+    }
+    if (latestUserIndex < 0)
+        return payload;
+    const resultIndexes = [];
+    for (let index = latestUserIndex + 1; index < context.messages.length; index += 1) {
+        const message = record(context.messages[index], "agent_controlled_gateway_message_invalid");
+        if (message.role !== "toolResult" || message.toolName !== "document_source_quote")
+            continue;
+        if (!Array.isArray(message.content))
+            continue;
+        const isV10 = message.content.some((item) => {
+            if (typeof item !== "object" || item === null || Array.isArray(item))
+                return false;
+            const content = item;
+            if (content.type !== "text" || typeof content.text !== "string")
+                return false;
+            try {
+                const parsed = JSON.parse(content.text);
+                return ["default-agent-controlled-excerpt-tool/v10", "default-agent-controlled-excerpt-tool/v11", "default-agent-controlled-excerpt-tool/v12", "default-agent-controlled-excerpt-tool/v13"]
+                    .includes(String(parsed.contract_version));
+            }
+            catch {
+                return false;
+            }
+        });
+        if (isV10)
+            resultIndexes.push(index);
+    }
+    if (resultIndexes.length < 2)
+        return payload;
+    const keepIndex = resultIndexes[resultIndexes.length - 1];
+    const replaceIndexes = new Set(resultIndexes.slice(0, -1));
+    const messages = context.messages.map((raw, index) => {
+        if (!replaceIndexes.has(index) || index === keepIndex)
+            return raw;
+        const message = record(raw, "agent_controlled_gateway_message_invalid");
+        const content = message.content.map((item) => {
+            if (typeof item !== "object" || item === null || Array.isArray(item))
+                return item;
+            const part = item;
+            if (part.type !== "text" || typeof part.text !== "string")
+                return item;
+            let parsed;
+            try {
+                parsed = record(JSON.parse(part.text), "agent_controlled_gateway_result_invalid");
+            }
+            catch {
+                return item;
+            }
+            if (!["default-agent-controlled-excerpt-tool/v10", "default-agent-controlled-excerpt-tool/v11", "default-agent-controlled-excerpt-tool/v12", "default-agent-controlled-excerpt-tool/v13"]
+                .includes(String(parsed.contract_version)))
+                return item;
+            const receipt = {
+                contract_version: parsed.contract_version,
+                phase: parsed.phase,
+                original_status: parsed.status,
+                status: "superseded_in_model_view",
+                control: "history_compacted",
+                terminal: false,
+                public_result_hash: `sha256:${canonicalSha256(parsed)}`,
+            };
+            return { ...part, text: JSON.stringify(receipt) };
+        });
+        return { ...message, content };
+    });
+    return { ...request, context: { ...context, messages } };
+}
+const REVIEWER_ONLY_FIELDS = new Set([
+    "candidate_hash",
+    "evidence_hash",
+    "support_assessment",
+    "task_completeness",
+    "applicability_boundary",
+    "segment_reviews",
+]);
+/**
+ * The harness carries an executor-only superset so it can validate the sealed
+ * reviewer response.  Never expose that superset to the generator.  This
+ * request projection is the model-visible v7 contract; the isolated reviewer
+ * receives its own Host-signed schema in isolateControlledReviewRequest.
+ */
+export function projectControlledGeneratorRequest(payload) {
+    const request = record(payload, "agent_controlled_gateway_request_invalid");
+    const context = record(request.context, "agent_controlled_gateway_context_invalid");
+    if (!Array.isArray(context.tools))
+        throw new Error("agent_controlled_gateway_tools_invalid");
+    let changed = false;
+    const tools = context.tools.map((value) => {
+        const tool = record(value, "agent_controlled_gateway_tool_invalid");
+        if (tool.name !== "document_source_quote")
+            return tool;
+        const parameters = record(tool.parameters, "agent_controlled_gateway_tool_parameters_invalid");
+        const properties = record(parameters.properties, "agent_controlled_gateway_tool_properties_invalid");
+        const action = record(properties.action, "agent_controlled_gateway_tool_action_invalid");
+        const actionEnum = action.enum;
+        if (!Array.isArray(actionEnum) || !actionEnum.includes("review"))
+            return tool;
+        changed = true;
+        return {
+            ...tool,
+            parameters: {
+                ...parameters,
+                properties: Object.fromEntries(Object.entries(properties)
+                    .filter(([key]) => !REVIEWER_ONLY_FIELDS.has(key))
+                    .map(([key, item]) => key === "action"
+                    ? [key, { ...record(item, "agent_controlled_gateway_tool_action_invalid"), enum: actionEnum.filter((name) => name !== "review") }]
+                    : [key, item])),
+            },
+        };
+    });
+    if (!changed)
+        return payload;
+    return {
+        ...request,
+        context: { ...context, tools },
+    };
+}
+export function isolateControlledReviewRequest(payload) {
+    const request = record(payload, "agent_review_gateway_request_invalid");
+    const review = lastReviewerContext(request);
+    if (review === undefined)
+        return payload;
+    const legacy = (review.schema_version === "document-source-limited-explanation-review-context/v1" &&
+        review.tool_contract_version === "default-agent-controlled-excerpt-tool/v6");
+    const priorWorkset = (review.schema_version === "document-source-limited-explanation-review-context/v2" &&
+        review.tool_contract_version === "default-agent-controlled-excerpt-tool/v8");
+    const workset = (review.schema_version === "document-source-limited-explanation-review-context/v2" &&
+        [
+            "default-agent-controlled-excerpt-tool/v9",
+            "default-agent-controlled-excerpt-tool/v10",
+            "default-agent-controlled-excerpt-tool/v11",
+            "default-agent-controlled-excerpt-tool/v12",
+            "default-agent-controlled-excerpt-tool/v13",
+        ].includes(String(review.tool_contract_version)));
+    if (!legacy && !priorWorkset && !workset)
+        throw new Error("agent_review_context_version_invalid");
+    const reviewContextHash = string(review.review_context_hash, "agent_review_context_hash_missing");
+    const unsigned = Object.fromEntries(Object.entries(review).filter(([key]) => key !== "review_context_hash"));
+    if (`sha256:${canonicalSha256(unsigned)}` !== reviewContextHash) {
+        throw new Error("agent_review_context_hash_invalid");
+    }
+    const question = string(review.question, "agent_review_question_invalid");
+    const candidate = record(review.candidate, "agent_review_candidate_invalid");
+    const evidence = record(review.evidence, "agent_review_evidence_invalid");
+    const contract = record(review.review_contract, "agent_review_contract_invalid");
+    const tool = record(review.review_tool, "agent_review_tool_invalid");
+    const execution = workset
+        ? record(review.review_execution, "agent_review_execution_missing")
+        : undefined;
+    if (review.candidate_hash !== candidate.candidate_hash ||
+        `sha256:${canonicalSha256(Object.fromEntries(Object.entries(candidate).filter(([key]) => key !== "candidate_hash")))}` !== review.candidate_hash ||
+        `sha256:${canonicalSha256(evidence)}` !== review.evidence_hash ||
+        `sha256:${createHash("sha256").update(question, "utf8").digest("hex")}` !== review.question_hash ||
+        review.evidence_hash !== contract.evidence_hash ||
+        review.candidate_hash !== contract.candidate_hash ||
+        !Array.isArray(evidence.units) || evidence.units.length === 0 ||
+        tool.name !== "document_source_quote")
+        throw new Error("agent_review_context_binding_invalid");
+    if (execution !== undefined && (execution.schema_version !== "document-source-limited-explanation-review-execution/v1" ||
+        execution.review_context_schema_version !== review.schema_version ||
+        execution.review_schema_version !== contract.schema_version ||
+        execution.max_output_tokens !== 16_384 ||
+        execution.temperature !== 0 ||
+        execution.parallel_tool_calls !== false ||
+        execution.max_attempts !== 1 ||
+        execution.truncation_disposition !== "protocol_unavailable"))
+        throw new Error("agent_review_execution_invalid");
+    if (workset || priorWorkset) {
+        if (contract.schema_version !== "document-source-limited-explanation-review/v3") {
+            throw new Error("agent_review_context_contract_version_invalid");
+        }
+        const documents = evidence.documents;
+        const units = evidence.units;
+        const cited = evidence.candidate_cited_unit_refs;
+        const coverage = record(evidence.workset_coverage, "agent_review_workset_coverage_invalid");
+        if (!Array.isArray(documents) || documents.length === 0 ||
+            !Array.isArray(units) || units.length === 0 ||
+            !Array.isArray(cited) || cited.length === 0 ||
+            coverage.scope !== "all_host_delivered_full_units" ||
+            coverage.complete !== true || coverage.truncated !== false ||
+            coverage.navigation_previews_included !== false ||
+            coverage.unread_units_included !== false)
+            throw new Error("agent_review_workset_invalid");
+        const documentRefs = new Set();
+        for (const rawDocument of documents) {
+            const document = record(rawDocument, "agent_review_document_invalid");
+            const documentRef = string(document.document_ref, "agent_review_document_ref_missing");
+            const identity = Object.fromEntries(Object.entries(document).filter(([key]) => key !== "document_ref"));
+            if (documentRefs.has(documentRef) ||
+                `sha256:${canonicalSha256(identity)}` !== documentRef)
+                throw new Error("agent_review_document_ref_invalid");
+            documentRefs.add(documentRef);
+        }
+        const citedRefs = new Set(cited.map((value) => string(value, "agent_review_cited_ref_invalid")));
+        const unitRefs = new Set();
+        for (const rawUnit of units) {
+            const unit = record(rawUnit, "agent_review_unit_invalid");
+            const unitRef = string(unit.unit_ref, "agent_review_unit_ref_missing");
+            const documentRef = string(unit.document_ref, "agent_review_unit_document_ref_missing");
+            const expectedUsage = citedRefs.has(unitRef) ? "candidate_cited" : "read_context";
+            if (unitRefs.has(unitRef) || !documentRefs.has(documentRef) ||
+                unit.usage !== expectedUsage)
+                throw new Error("agent_review_unit_binding_invalid");
+            unitRefs.add(unitRef);
+        }
+        if (citedRefs.size !== cited.length ||
+            citedRefs.size !== candidate.cited_unit_refs.length ||
+            candidate.cited_unit_refs.some((value) => !citedRefs.has(String(value))) ||
+            [...citedRefs].some((value) => !unitRefs.has(value)))
+            throw new Error("agent_review_cited_set_invalid");
+    }
+    const sourceInput = {
+        schema_version: review.schema_version,
+        review_context_hash: reviewContextHash,
+        question,
+        question_hash: review.question_hash,
+        candidate,
+        candidate_hash: review.candidate_hash,
+        evidence,
+        evidence_hash: review.evidence_hash,
+        review_contract: contract,
+        revision_index: review.revision_index,
+        ...(Object.hasOwn(review, "answer_contract")
+            ? { answer_contract: record(review.answer_contract, "agent_review_answer_contract_invalid") }
+            : {}),
+    };
+    return {
+        ...request,
+        ...(execution === undefined ? {} : {
+            options: {
+                ...record(request.options, "agent_review_gateway_options_invalid"),
+                maxTokens: Number(execution.max_output_tokens),
+                temperature: Number(execution.temperature),
+                parallelToolCalls: false,
+            },
+        }),
+        context: {
+            systemPrompt: string(review.system_prompt, "agent_review_system_prompt_invalid"),
+            messages: [{
+                    role: "user",
+                    content: canonicalBytes(sourceInput).toString("utf8"),
+                    timestamp: 0,
+                }],
+            tools: [tool],
+        },
+    };
+}
+//# sourceMappingURL=isolated-review-context.js.map

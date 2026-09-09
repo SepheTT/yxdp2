@@ -56,7 +56,7 @@ def _load_source_rows(
                   d.doc_id,d.doc_title,d.index_status,d.is_searchable,
                   d.availability_state,d.active_parse_run_id,
                   d.active_retrieval_projection_id,d.retrieval_tier,
-                  p.parse_status,p.document_ir_hash,
+                  p.parse_status,p.document_ir_hash,p.parser_backend,
                   p.source_file_id AS parse_source_file_id,
                   p.source_file_sha256 AS parse_source_file_sha256,
                   rp.status AS projection_status,rp.chunk_count
@@ -143,6 +143,11 @@ def _summary_for_row(
         return {**base, "state": "processing", "reason": processing_reason}
     if doc_id not in readable_doc_ids:
         return {**base, "state": "failed", "reason": "document_not_readable"}
+    if str(row.get("parse_status") or "") != "success":
+        # Do not hide a known incomplete/failed active parse behind the broader
+        # projection-unavailable label.  This remains a rejection; no partial
+        # status is promoted here.
+        return {**base, "state": "failed", "reason": "parse_not_complete"}
     identity = (doc_id, parse_run_id, projection_id)
     ready = bool(
         str(row.get("lifecycle_status") or "") == "active"
@@ -219,6 +224,7 @@ def resolve_library_document_chat_context(
     file_id: str,
     user_id: str,
     is_admin: bool,
+    bind_controlled_excerpt_experiment: bool = False,
 ) -> dict[str, Any]:
     """Freeze one readable active canonical projection into a chat context."""
 
@@ -269,7 +275,7 @@ def resolve_library_document_chat_context(
     doc_id = str(row.get("doc_id") or "").strip()
     projection_id = str(row.get("active_retrieval_projection_id") or "").strip()
     title = str(row.get("original_name") or row.get("doc_title") or "文档")
-    return {
+    context = {
         "context_type": "document_source_qa",
         "source_owner_type": "library_document",
         "library_file_id": normalized_file_id,
@@ -296,3 +302,20 @@ def resolve_library_document_chat_context(
         "source_chunk_count": int(chunk_counts.get((doc_id, parse_run_id, projection_id)) or 0),
         "source_limitations": list(summary.get("limitations") or []),
     }
+    if bind_controlled_excerpt_experiment:
+        from app.core.config import get_settings
+        from app.services.document_source_quote_publication_service import (
+            bind_controlled_excerpt_publication,
+        )
+
+        if not get_settings().document_source_quote_experiment_enabled:
+            raise ValueError("DOCUMENT_SOURCE_QUOTE_EXPERIMENT_DISABLED")
+        parser_backends = {
+            value.strip()
+            for value in str(row.get("parser_backend") or "").split(",")
+            if value.strip()
+        }
+        if "docx_structure_limited" in parser_backends:
+            raise ValueError("DOCUMENT_SOURCE_QA_STRUCTURE_NOT_ELIGIBLE")
+        context = bind_controlled_excerpt_publication(context)
+    return context

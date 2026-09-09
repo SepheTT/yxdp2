@@ -32,6 +32,7 @@ import {
 import {
   capabilitySelectionCandidateForOrdinal,
   capabilitySelectionCandidateLabel,
+  canApplyTerminalHistoryHydration,
   createFreshDedicatedSkillTask,
   currentCapabilitySelection,
   dispatchCapabilitySelection,
@@ -607,6 +608,7 @@ interface ChatViewProps {
   initialSubmission?: PendingFirstTurn | null;
   initialKnowledgeDocumentIds?: string[];
   onInitialSubmissionAccepted?: () => void;
+  controlledEvidence?: boolean;
 }
 
 export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatView({
@@ -633,6 +635,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
   initialSubmission = null,
   initialKnowledgeDocumentIds = [],
   onInitialSubmissionAccepted,
+  controlledEvidence = false,
 }, ref) {
   const router = useRouter();
   const documentMode = documentInteractionMode !== "none";
@@ -650,6 +653,11 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
         : initialSubmission?.answerMode ?? initialKbAnswerMode(kbFastAnswerEnabled, session.session_type),
   );
   const [kbFastProgress, setKbAnswerProgress] = useState<KbAnswerProgress | null>(null);
+  const [controlledOutputMode, setControlledOutputMode] = useState<"excerpt" | "explanation">(
+    process.env.NEXT_PUBLIC_MEDICAL_KB_DOCTOR_TEST_ENABLED === "true"
+      ? "explanation"
+      : "excerpt",
+  );
   const [activeRequestTransport, setActiveRequestTransport] = useState<ChatRequestTransport | null>(null);
   const activeRequestTransportRef = useRef<ChatRequestTransport | null>(null);
   const evidenceFirstRequestActiveRef = useRef(false);
@@ -927,7 +935,10 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
       const pendingFirstTurn = initialSubmissionRef.current;
       if (pendingFirstTurn && !initialSubmissionAcceptedRef.current) {
         if (session.session_type === "chat") {
-          return pendingFirstTurnRequestBody(pendingFirstTurn);
+          return {
+            ...pendingFirstTurnRequestBody(pendingFirstTurn),
+            ...(controlledEvidence ? { controlled_output_mode: controlledOutputMode } : {}),
+          };
         }
         if (session.session_type === "pinned_skill") {
           const body = pendingFirstTurnRequestBody(pendingFirstTurn);
@@ -939,7 +950,10 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
               selectedDocumentIds
             );
           }
-          return body;
+          return {
+            ...body,
+            ...(controlledEvidence ? { controlled_output_mode: controlledOutputMode } : {}),
+          };
         }
         if (session.session_type === "knowledge_query") {
           const pendingMode = answerModeForQuestion(
@@ -986,6 +1000,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
       const body: Record<string, unknown> = {
         content: lastMsg?.content ?? "",
         client_message_id: lastMsg?.id,
+        ...(controlledEvidence ? { controlled_output_mode: controlledOutputMode } : {}),
       };
       // Attach uploaded file_ids (new uploads)
       const uploadedIds = attachedFiles
@@ -1394,7 +1409,10 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
   // authoritative re-hydration for each terminal run. Without this tail read,
   // the selection card can require a manual page refresh before it appears.
   useEffect(() => {
-    if (!terminalRunIdToHydrate) return;
+    if (
+      !terminalRunIdToHydrate
+      || !canApplyTerminalHistoryHydration(status, userStoppedRef.current)
+    ) return;
 
     let cancelled = false;
     let retryTimer: number | null = null;
@@ -1403,7 +1421,6 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
         const full = await getChatSession(sessionId);
         if (cancelled) return;
         const progressMap = normalizeRunProgressByToolCall(full.runProgressByToolCall ?? {});
-        terminalHydratedRunIdsRef.current.add(terminalRunIdToHydrate);
         setRunProgressByToolCall((current) => {
           let merged = current;
           for (const [toolCallId, progress] of Object.entries(progressMap)) {
@@ -1417,10 +1434,12 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
           }
           return merged;
         });
-        const status = statusRef.current;
-        if (status !== "submitted" && status !== "streaming" && !userStoppedRef.current) {
-          setMessages(toInitialMessages(full.messages) as unknown as Message[]);
-        }
+        if (!canApplyTerminalHistoryHydration(statusRef.current, userStoppedRef.current)) return;
+        setMessages(toInitialMessages(full.messages) as unknown as Message[]);
+        // Mark only after the authoritative snapshot was actually applied. A
+        // terminal progress event can arrive while useChat is still streaming;
+        // marking before this point permanently skipped the committed DTO.
+        terminalHydratedRunIdsRef.current.add(terminalRunIdToHydrate);
       } catch {
         if (!cancelled && attempt < 2) {
           retryTimer = window.setTimeout(() => {
@@ -1438,7 +1457,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
       window.clearTimeout(timer);
       if (retryTimer !== null) window.clearTimeout(retryTimer);
     };
-  }, [sessionId, terminalRunIdToHydrate]);
+  }, [sessionId, status, terminalRunIdToHydrate]);
 
   // Coarse boolean: should we poll? Avoids effect re-running on every
   // progress object change. pendingCancelKind keeps polling alive when a
@@ -2361,7 +2380,10 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
                         isInitialHistoryMessage={initialMessageIdsRef.current.has(message.id)}
                         runProgressByToolCall={msgProgress}
                         documentMode={documentMode}
-                        documentFeedbackEnabled={documentInteractionMode === "single_document_validation"}
+                        documentFeedbackEnabled={
+                          documentInteractionMode === "single_document_validation"
+                          || controlledEvidence
+                        }
                         documentAnswerEnvelope={documentAnswerEnvelope}
                         knowledgeGrounding={knowledgeGrounding}
                         documentFeedbackHrefBase={documentFeedbackHrefBase}
@@ -2432,6 +2454,34 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
               )}
             </div>
           </div>
+
+          {controlledEvidence && !readOnly ? (
+            <div className="border-t border-faint bg-surface px-4 py-2">
+              <div className="mx-auto flex max-w-3xl items-center gap-2 text-xs" data-testid="controlled-output-mode-selector">
+                <span className="text-muted-foreground">本轮交付</span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={controlledOutputMode === "excerpt" ? "default" : "outline"}
+                  className="h-7 px-3 text-xs"
+                  disabled={status === "submitted" || status === "streaming"}
+                  onClick={() => setControlledOutputMode("excerpt")}
+                >
+                  原文摘录
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={controlledOutputMode === "explanation" ? "default" : "outline"}
+                  className="h-7 px-3 text-xs"
+                  disabled={status === "submitted" || status === "streaming"}
+                  onClick={() => setControlledOutputMode("explanation")}
+                >
+                  有限资料解释
+                </Button>
+              </div>
+            </div>
+          ) : null}
 
           {readOnly ? (
             <div className="border-t border-faint bg-surface-raised px-4 py-3 text-center text-sm text-muted-foreground">
@@ -3093,7 +3143,7 @@ export const MessageBubble = React.memo(function MessageBubble({
     return undefined;
   })();
 
-  const turnCardNode = !isUser && turnView.kind !== "plain" ? (
+  const turnCardNode = !isUser && !documentAnswerEnvelope && turnView.kind !== "plain" ? (
     <AssistantTurnCard
       key={`${message.id}:assistant-turn`}
       view={turnView}

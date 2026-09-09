@@ -24,6 +24,24 @@
     "grant_token": { "type": "string", "pattern": "^[A-Za-z0-9_-]{43}$" },
     "deadline_at": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{6}Z$" },
     "cancellation_id": { "type": "string", "minLength": 1, "maxLength": 128 },
-    "replay_policy": { "enum": ["safe", "never"] }
+    "replay_policy": { "enum": ["safe", "never"] },
+    "host_context": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version", "current_model_payload_hash", "current_model_input_bytes",
+        "terminal_request_prefix_bytes", "terminal_request_suffix_bytes", "context_hash"
+      ],
+      "properties": {
+        "schema_version": { "const": "agent-terminal-input-budget/v1" },
+        "current_model_payload_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "current_model_input_bytes": { "type": "integer", "minimum": 1, "maximum": 192000 },
+        "terminal_request_prefix_bytes": { "type": "integer", "minimum": 1, "maximum": 262144 },
+        "terminal_request_suffix_bytes": { "type": "integer", "minimum": 1, "maximum": 262144 },
+        "isolated_context_request_prefix_bytes": { "type": "integer", "minimum": 0, "maximum": 262144 },
+        "isolated_context_request_suffix_bytes": { "type": "integer", "minimum": 0, "maximum": 262144 },
+        "context_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    }
   }
 }

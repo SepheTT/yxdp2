@@ -17,7 +17,11 @@ from app.services.agent_capability_grant_service import (
     rederive_active_grant_token,
     rotate_resume_grant,
 )
-from app.services.agent_runtime_contracts import canonical_domain_hash, resume_request_id
+from app.services.agent_runtime_contracts import (
+    canonical_domain_hash,
+    canonical_sha256,
+    resume_request_id,
+)
 from app.services.agent_runtime_node_client import AgentRuntimeNodeClient, AgentRuntimeNodeError
 from app.services.agent_prepare_envelope_service import (
     AgentPrepareEnvelopeError,
@@ -401,8 +405,10 @@ def get_session_execution_profile(conn, *, session_id: str) -> dict[str, Any] | 
     row = fetch_one(
         conn,
         """
-        SELECT session_id, runtime_profile, state AS binding_state
+        SELECT binding.session_id, binding.runtime_profile,
+               binding.state AS binding_state, binding.resource_id
         FROM agent_session_bindings
+        AS binding
         WHERE session_id = %s
         """,
         (session_id,),
@@ -415,9 +421,33 @@ def get_session_execution_profile(conn, *, session_id: str) -> dict[str, Any] | 
         "binding_state": str(row["binding_state"]),
     }
     if result["runtime_profile"] == "default_agent_v1":
+        from app.services.agent_controlled_excerpt_contract_service import (
+            controlled_system_prompt_for_contract,
+            load_controlled_publication_contract,
+        )
+        from app.services.agent_runtime_contracts import default_agent_system_prompt
         from app.services.agent_default_tool_spec_service import get_default_agent_tool_specs
 
-        result["tool_specs"] = get_default_agent_tool_specs()
+        contract = load_controlled_publication_contract(
+            conn,
+            chat_session_id=str(row["resource_id"]),
+        )
+        result["tool_specs"] = get_default_agent_tool_specs(
+            controlled_contract=contract,
+        )
+        result["system_prompt"] = (
+            controlled_system_prompt_for_contract(contract)
+            if contract is not None
+            else default_agent_system_prompt()
+        )
+        result["controlled_publication_contract_hash"] = (
+            canonical_sha256(contract) if contract is not None else None
+        )
+        result["controlled_publication_contract_version"] = (
+            str(contract.get("contract_version") or "")
+            if isinstance(contract, dict)
+            else None
+        )
     return result
 
 

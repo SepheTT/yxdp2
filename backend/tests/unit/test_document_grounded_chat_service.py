@@ -2382,6 +2382,16 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
                 document_ids=["doc-a"],
                 version_id="client-forged-version",
             )
+        self.assertEqual(
+            ["doc-a", "doc-b", "doc-c", "doc-d", "doc-e"],
+            document_distillation_api.CreateDocumentSetChatRequest(
+                document_ids=["doc-a", "doc-b", "doc-c", "doc-d", "doc-e"]
+            ).document_ids,
+        )
+        with self.assertRaises(ValidationError):
+            document_distillation_api.CreateDocumentSetChatRequest(
+                document_ids=["doc-a", "doc-b", "doc-c", "doc-d", "doc-e", "doc-f"]
+            )
 
     def test_remediation_capture_does_not_mutate_knowledge(self) -> None:
         message = {

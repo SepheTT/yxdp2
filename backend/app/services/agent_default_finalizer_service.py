@@ -104,7 +104,21 @@ def _fatal(conn, run_id: str, code: str, now: datetime | None) -> None:
     raise AgentAssistantFinalizationError(code, status_code=409)
 
 
-def _tool_rows(conn, run_id: str, attempt_id: str) -> list[dict[str, Any]]:
+def _tool_rows(
+    conn,
+    run_id: str,
+    attempt_id: str,
+    *,
+    causal_order: bool = False,
+) -> list[dict[str, Any]]:
+    if causal_order:
+        from app.services.agent_tool_causal_order_service import (
+            causally_ordered_tool_rows,
+        )
+
+        return causally_ordered_tool_rows(
+            conn, run_id=run_id, attempt_id=attempt_id
+        )
     return fetch_all(
         conn,
         """SELECT invocation.invocation_id,invocation.run_id,invocation.attempt_id,
@@ -122,6 +136,29 @@ def _tool_rows(conn, run_id: str, attempt_id: str) -> list[dict[str, Any]]:
                      invocation.invocation_id""",
         (run_id, attempt_id),
     )
+
+
+def _requires_causal_tool_order(host: dict[str, Any]) -> bool:
+    frozen = host.get("frozen_target_json")
+    contract = (
+        frozen.get("controlled_publication_contract")
+        if isinstance(frozen, dict)
+        else None
+    )
+    if not isinstance(contract, dict):
+        return False
+    from app.services.agent_controlled_excerpt_contract_service import (
+        controlled_contract_policy,
+    )
+
+    try:
+        return bool(
+            controlled_contract_policy(contract.get("contract_version")).get(
+                "causal_receipt_order"
+            )
+        )
+    except ValueError:
+        return False
 
 
 def _model_refs(conn, run_id: str) -> tuple[list[str], bool]:
@@ -179,7 +216,15 @@ def get_default_agent_finalization_context(
         or host.get("state") not in {"active", "finalizing"}
     ):
         raise AgentAssistantFinalizationError("agent_finalizer_host_state_invalid", status_code=409)
-    rows = _tool_rows(conn, run_id, attempt_id)
+    try:
+        rows = _tool_rows(
+            conn,
+            run_id,
+            attempt_id,
+            causal_order=_requires_causal_tool_order(host),
+        )
+    except ValueError as exc:
+        raise AgentAssistantFinalizationError(str(exc), status_code=409) from exc
     model_refs, models_healthy = _model_refs(conn, run_id)
     finalizers = fetch_all(
         conn,
@@ -540,7 +585,15 @@ def finalize_default_agent_assistant(
         or host.get("session_state") != "active" or host.get("state") not in {"active", "finalizing"}
     ):
         raise AgentAssistantFinalizationError("agent_finalizer_host_state_invalid", status_code=409)
-    rows = _tool_rows(conn, run_id, str(body["attempt_id"]))
+    try:
+        rows = _tool_rows(
+            conn,
+            run_id,
+            str(body["attempt_id"]),
+            causal_order=_requires_causal_tool_order(host),
+        )
+    except ValueError as exc:
+        _fatal(conn, run_id, str(exc), now)
     if any(row.get("receipt_id") is None for row in rows):
         if any(row.get("job_state") == "suspended_manual" for row in rows):
             _fatal(conn, run_id, "agent_finalizer_tool_suspended_manual", now)
@@ -555,12 +608,21 @@ def finalize_default_agent_assistant(
         registry, kb_events = _host_registry(rows, run_id)
     except (TypeError, ValueError):
         _fatal(conn, run_id, "agent_finalizer_source_receipt_invalid", now)
+    frozen_target = dict(host.get("frozen_target_json") or {})
+    controlled_contract = frozen_target.get("controlled_publication_contract")
+    controlled_terminal = [
+        row for row in rows
+        if str((row.get("result_json") or {}).get("terminal_reason") or "")
+        == "default_agent_controlled_excerpt_v1"
+    ]
     kb_terminal = [
         row for row in rows
         if str((row.get("result_json") or {}).get("terminal_reason") or "") == "default_agent_kb_v2"
     ]
     if len(kb_terminal) > 1:
         _fatal(conn, run_id, "agent_finalizer_kb_v2_not_unique", now)
+    if len(controlled_terminal) > 1:
+        _fatal(conn, run_id, "agent_finalizer_controlled_excerpt_not_unique", now)
     try:
         artifact_projection = _artifact_projection(
             conn, rows=rows, chat_session_id=str(host["chat_session_id"]), run_id=run_id,
@@ -573,7 +635,103 @@ def finalize_default_agent_assistant(
     except AgentRuntimeContractError:
         _fatal(conn, run_id, "agent_finalizer_grounded_facts_contract_invalid", now)
     evidence_refs = sorted({str(ref) for row in rows for ref in row.get("evidence_refs") or []})
-    if kb_terminal:
+    if controlled_contract is not None:
+        from app.services.agent_controlled_excerpt_contract_service import (
+            CONTRACT_VERSION,
+            PRIOR_MEDICAL_CONTRACT_VERSION,
+            load_controlled_publication_contract,
+        )
+        from app.services.document_retrieval_gateway import AuthorizationContext
+        from app.services.document_source_quote_publication_service import (
+            STATUS_SELECTION_INVALID,
+            fixed_controlled_excerpt_result,
+            revalidate_controlled_excerpt_sources_for_commit,
+            validate_controlled_excerpt_result_for_commit,
+        )
+
+        persisted_contract = load_controlled_publication_contract(
+            conn,
+            chat_session_id=str(host["chat_session_id"]),
+            actor_user_id=str(controlled_contract.get("actor_user_id") or ""),
+            lock=True,
+        )
+        if (
+            persisted_contract != controlled_contract
+            or canonical_sha256(controlled_contract)
+            != str(frozen_target.get("controlled_publication_contract_hash") or "")
+        ):
+            _fatal(conn, run_id, "agent_finalizer_controlled_contract_drift", now)
+        context = controlled_contract.get("document_context")
+        if not isinstance(context, dict):
+            _fatal(conn, run_id, "agent_finalizer_controlled_contract_invalid", now)
+        if controlled_terminal:
+            terminal = controlled_terminal[0]
+            result_json = dict(terminal.get("result_json") or {})
+            if (
+                result_json.get("control") != "terminate"
+                or result_json.get("terminal") is not True
+                or terminal.get("status") != "succeeded"
+                or not bool(terminal.get("effect_committed"))
+                or not bool(terminal.get("termination_eligible"))
+                or not isinstance(result_json.get("publication_result"), dict)
+            ):
+                _fatal(conn, run_id, "agent_finalizer_controlled_terminal_invalid", now)
+            guarded = validate_controlled_excerpt_result_for_commit(
+                result_json["publication_result"],
+                context=context,
+            )
+            guarded = revalidate_controlled_excerpt_sources_for_commit(
+                conn,
+                guarded,
+                context=context,
+                authorization_context=AuthorizationContext(
+                    kind="agent_run",
+                    actor_user_id=str(controlled_contract["actor_user_id"]),
+                    persisted_run_id=run_id,
+                    session_id=str(host["chat_session_id"]),
+                    attempt_id=str(body["attempt_id"]),
+                    invocation_id=str(terminal["invocation_id"]),
+                ),
+            )
+        else:
+            protocol_incomplete = (
+                str(controlled_contract.get("contract_version") or "")
+                in {PRIOR_MEDICAL_CONTRACT_VERSION, CONTRACT_VERSION}
+            )
+            guarded = fixed_controlled_excerpt_result(
+                context,
+                status=STATUS_SELECTION_INVALID,
+                retrieval_status="validation_failed",
+                failure_kind=(
+                    "provider_stop_without_terminal_action"
+                    if protocol_incomplete
+                    else "controlled_terminal_missing"
+                ),
+            )
+        finalization_kind = (
+            "default_agent_controlled_protocol_incomplete_v1"
+            if not controlled_terminal
+            and str(controlled_contract.get("contract_version") or "")
+            in {PRIOR_MEDICAL_CONTRACT_VERSION, CONTRACT_VERSION}
+            else "default_agent_controlled_excerpt_v1"
+        )
+        final_text = str(guarded["publication"]["body_markdown"])
+        artifact_projection["controlled_excerpt_publication"] = dict(
+            guarded["publication"]
+        )
+        if finalization_kind == "default_agent_controlled_protocol_incomplete_v1":
+            artifact_projection["controlled_protocol_completion"] = {
+                "completion_state": "incomplete",
+                "failure_kind": "provider_stop_without_terminal_action",
+            }
+        evidence_refs = sorted(
+            {
+                str(item.get("source_ref") or "")
+                for item in guarded["publication"].get("sources") or []
+                if str(item.get("source_ref") or "")
+            }
+        )
+    elif kb_terminal:
         terminal = kb_terminal[0]
         result = dict(terminal.get("result_json") or {})
         trace_step = result.get("trace_step")

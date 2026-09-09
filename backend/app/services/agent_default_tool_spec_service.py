@@ -30,6 +30,219 @@ ARTIFACT_WRITE_TOOLS = frozenset({
 })
 
 
+CONTROLLED_DOCUMENT_SOURCE_SCHEMA: dict[str, Any] = {
+    "type": "function",
+    "function": {
+        "name": "document_source_quote",
+        "description": (
+            "Read the one Host-bound document and either select complete issued "
+            "paragraph units for controlled publication or stop. Query must be first."
+        ),
+        "parameters": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["action"],
+            "properties": {
+                "action": {
+                    "type": "string",
+                    "enum": ["query", "find", "open", "select", "stop"],
+                },
+                "literal_keyword": {"type": "string", "maxLength": 200},
+                "unit_refs": {
+                    "type": "array",
+                    "maxItems": 4,
+                    "uniqueItems": True,
+                    "items": {"type": "string", "minLength": 1},
+                },
+            },
+        },
+    },
+}
+
+
+CONTROLLED_BOUNDED_READING_SCHEMA: dict[str, Any] = deepcopy(
+    CONTROLLED_DOCUMENT_SOURCE_SCHEMA
+)
+CONTROLLED_BOUNDED_READING_SCHEMA["function"]["description"] = (
+    "Read the one Host-bound document through bounded Query, repeatable literal "
+    "Find, exact Open, or sequential cursor Open; select only complete units "
+    "actually delivered in this run, or stop. Query must be first."
+)
+CONTROLLED_BOUNDED_READING_SCHEMA["function"]["parameters"]["properties"][
+    "cursor_ref"
+] = {"type": "string", "minLength": 1, "maxLength": 96}
+
+CONTROLLED_SELF_REVIEW_EXPLANATION_SCHEMA: dict[str, Any] = {
+    "type": "function",
+    "function": {
+        "name": "document_source_quote",
+        "description": (
+            "One sequential Host-bound document action. Call exactly once per response. "
+            "query starts; find uses literal_keyword; open uses open_refs or cursor_ref; "
+            "select uses select_refs; explain submits non-public plain-text segments with "
+            "read evidence refs; review assesses the exact frozen candidate; stop ends safely."
+        ),
+        "parameters": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["action"],
+            "properties": {
+                "action": {
+                    "type": "string",
+                    "enum": ["query", "find", "open", "select", "explain", "review", "stop"],
+                    "description": "Choose exactly one action from Host allowed_actions.",
+                },
+                "literal_keyword": {
+                    "type": "string", "maxLength": 200,
+                    "description": "Find only: one literal string to locate in the bound document.",
+                },
+                "open_refs": {
+                    "type": "array", "maxItems": 4, "uniqueItems": True,
+                    "items": {"type": "string", "minLength": 1},
+                    "description": "Open only: exact navigation refs issued by Find; never use for Select.",
+                },
+                "select_refs": {
+                    "type": "array", "maxItems": 4, "uniqueItems": True,
+                    "items": {"type": "string", "minLength": 1},
+                    "description": "Select only: complete unit refs already delivered to the model.",
+                },
+                "cursor_ref": {
+                    "type": "string", "minLength": 1, "maxLength": 96,
+                    "description": "Open only: one current Host-issued sequential reading cursor.",
+                },
+                "explanation_segments": {
+                    "type": "array", "minItems": 1, "maxItems": 6,
+                    "description": "Explain only: plain-text claims; never source text, title, Markdown or source-card fields.",
+                    "items": {
+                        "type": "object", "additionalProperties": False,
+                        "required": ["text", "evidence_refs"],
+                        "properties": {
+                            "text": {"type": "string", "minLength": 1, "maxLength": 1200},
+                            "evidence_refs": {
+                                "type": "array", "minItems": 1, "maxItems": 4,
+                                "uniqueItems": True,
+                                "items": {"type": "string", "minLength": 1},
+                            },
+                        },
+                    },
+                },
+                "candidate_hash": {
+                    "type": "string", "pattern": "^sha256:[0-9a-f]{64}$",
+                    "description": "Review only: exact Host-issued frozen explanation candidate hash.",
+                },
+                "coverage": {
+                    "type": "string", "enum": ["complete", "partial", "unsupported", "unknown"],
+                    "description": "Review only: whether the cited source fully supports the requested limited answer.",
+                },
+                "segment_reviews": {
+                    "type": "array", "minItems": 1, "maxItems": 6,
+                    "description": "Review only: one ordered verdict for every frozen segment.",
+                    "items": {
+                        "type": "object", "additionalProperties": False,
+                        "required": ["segment_id", "verdict", "evidence_refs"],
+                        "properties": {
+                            "segment_id": {"type": "string", "pattern": "^segment-[1-6]$"},
+                            "verdict": {"type": "string", "enum": ["supported", "unsupported", "conflict", "unknown"]},
+                            "evidence_refs": {
+                                "type": "array", "maxItems": 4, "uniqueItems": True,
+                                "items": {"type": "string", "minLength": 1},
+                            },
+                        },
+                    },
+                },
+            },
+        },
+    },
+}
+
+
+CONTROLLED_LIMITED_EXPLANATION_SCHEMA: dict[str, Any] = deepcopy(
+    CONTROLLED_SELF_REVIEW_EXPLANATION_SCHEMA
+)
+_limited_function = CONTROLLED_LIMITED_EXPLANATION_SCHEMA["function"]
+_limited_function["description"] = (
+    "One sequential Host-bound document action. Query/Find/Open read; Select "
+    "publishes complete units; Explain proposes a frozen candidate; an isolated "
+    "review context may Review or Stop; one rejected review may permit Revise."
+)
+_limited_properties = _limited_function["parameters"]["properties"]
+_limited_properties["action"]["enum"] = [
+    "query", "find", "open", "select", "explain", "review", "revise", "stop"
+]
+_limited_properties["evidence_hash"] = {
+    "type": "string", "pattern": "^sha256:[0-9a-f]{64}$",
+    "description": "Review only: exact Host-issued authoritative evidence-object hash.",
+}
+_limited_properties["support_assessment"] = {
+    "type": "string",
+    "enum": ["complete", "partial", "unsupported", "conflict", "unknown"],
+}
+_limited_properties["task_completeness"] = {
+    "type": "string",
+    "enum": ["complete", "partial", "not_answered", "unknown"],
+}
+_limited_properties["applicability_boundary"] = {
+    "type": "string",
+    "enum": [
+        "within_source_scope", "overreaches_source_scope", "not_applicable", "unknown"
+    ],
+}
+
+
+# v7 deliberately gives the generator one unambiguous read locator.  The Host
+# owns the opaque handle -> exact-hit/cursor mapping; the model can neither
+# submit both locator kinds nor see reviewer-only verdict fields.
+CONTROLLED_UNIFIED_READ_SCHEMA: dict[str, Any] = deepcopy(
+    CONTROLLED_LIMITED_EXPLANATION_SCHEMA
+)
+_unified_function = CONTROLLED_UNIFIED_READ_SCHEMA["function"]
+_unified_function["description"] = (
+    "One sequential Host-bound evidence action. Query starts; Find uses one "
+    "literal_keyword; Read uses exactly one Host-issued read_ref; Select uses "
+    "complete delivered select_refs; Explain/Revise submit non-public segments; "
+    "Stop ends safely. Reviewer fields are available only in the isolated review context."
+)
+_unified_properties = _unified_function["parameters"]["properties"]
+_unified_properties["action"]["enum"] = [
+    "query", "find", "read", "select", "explain", "revise", "stop"
+]
+for _review_or_legacy_field in (
+    "open_refs", "cursor_ref", "candidate_hash", "coverage", "evidence_hash",
+    "support_assessment", "task_completeness", "applicability_boundary",
+    "segment_reviews",
+):
+    _unified_properties.pop(_review_or_legacy_field, None)
+_unified_properties["read_ref"] = {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 128,
+    "description": "Read only: exactly one opaque locator previously issued by the Host in this run.",
+}
+
+# Pi validates returned tool calls against the tool schema installed in the
+# harness, not the request-local schema sent to the provider.  The isolated
+# reviewer therefore needs an executor-only superset that accepts its sealed
+# ``review`` action.  Node projects this back to CONTROLLED_UNIFIED_READ_SCHEMA
+# before every generator request, so reviewer-only fields never become part of
+# the generator's model-visible contract.
+CONTROLLED_UNIFIED_READ_EXECUTOR_SCHEMA: dict[str, Any] = deepcopy(
+    CONTROLLED_UNIFIED_READ_SCHEMA
+)
+_unified_executor_properties = CONTROLLED_UNIFIED_READ_EXECUTOR_SCHEMA[
+    "function"
+]["parameters"]["properties"]
+CONTROLLED_UNIFIED_READ_EXECUTOR_SCHEMA["function"]["parameters"]["properties"][
+    "action"
+]["enum"].append("review")
+for _review_field in (
+    "candidate_hash", "evidence_hash", "support_assessment",
+    "task_completeness", "applicability_boundary", "segment_reviews",
+):
+    _unified_executor_properties[_review_field] = deepcopy(
+        _limited_properties[_review_field]
+    )
+
+
 def _catalog_schemas(*, include_web_search: bool) -> list[dict[str, Any]]:
     catalogs = [
         build_task_tool_catalog(),
@@ -88,8 +301,42 @@ def _descriptor(schema: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def get_default_agent_tool_specs(*, include_web_search: bool | None = None) -> list[dict[str, Any]]:
+def controlled_document_source_tool_spec(
+    controlled_contract: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    from app.services.agent_controlled_excerpt_contract_service import (
+        controlled_contract_policy,
+    )
+
+    if controlled_contract is None:
+        schema = CONTROLLED_DOCUMENT_SOURCE_SCHEMA
+    else:
+        policy = controlled_contract_policy(
+            controlled_contract.get("contract_version")
+        )
+        schema = (
+            CONTROLLED_UNIFIED_READ_EXECUTOR_SCHEMA
+            if policy.get("unified_read_ref")
+            else CONTROLLED_LIMITED_EXPLANATION_SCHEMA
+            if policy.get("isolated_reviewer_context")
+            else CONTROLLED_SELF_REVIEW_EXPLANATION_SCHEMA
+            if policy.get("limited_explanation")
+            else CONTROLLED_BOUNDED_READING_SCHEMA
+            if policy["continuable_reading"]
+            else CONTROLLED_DOCUMENT_SOURCE_SCHEMA
+        )
+    return _descriptor(schema)
+
+
+def get_default_agent_tool_specs(
+    *,
+    include_web_search: bool | None = None,
+    controlled_contract: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
     """Return the stable, sorted execution-profile ToolSpec projection."""
+
+    if controlled_contract is not None:
+        return [controlled_document_source_tool_spec(controlled_contract)]
 
     enabled = bool(getattr(get_settings(), "tool_runtime_network_tools_enabled", False))
     include_search = enabled if include_web_search is None else bool(include_web_search)

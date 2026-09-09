@@ -114,35 +114,34 @@ async function run() {
     assert.ok(requests[0].url.includes("/messages/assistant-message-42/document-sources/approved_1234567890abcdef1234567890abcdef"));
   });
 
-  await test("thumbs up toggles on and off without using latest", async () => {
+  await test("doctor correct feedback toggles on and off without using latest", async () => {
     const view = render(<DocumentGroundedAnswerCard sessionId="session-1" envelope={approvedEnvelope} />);
-    fireEvent.click(view.getByRole("button", { name: "这条回答正确" }));
+    fireEvent.click(view.getByRole("button", { name: "正确" }));
     await waitFor(() => assert.equal(requests.length, 1));
     assert.equal(requests[0].method, "PUT");
     assert.equal(requests[0].body?.reaction, "up");
     assert.ok(requests[0].url.includes("assistant-message-42"));
     assert.equal(requests[0].url.includes("latest"), false);
 
-    fireEvent.click(view.getByRole("button", { name: "取消正确反馈" }));
+    fireEvent.click(view.getByRole("button", { name: "正确" }));
     await waitFor(() => assert.equal(requests.length, 2));
     assert.equal(requests[1].body?.reaction, "none");
   });
 
-  await test("thumbs down collects an issue type and a second click cancels it", async () => {
+  await test("doctor partial feedback keeps its explicit category and a second click cancels it", async () => {
     const view = render(<DocumentGroundedAnswerCard sessionId="session-1" envelope={approvedEnvelope} />);
-    fireEvent.click(view.getByRole("button", { name: "这条回答有问题" }));
+    fireEvent.click(view.getByRole("button", { name: "部分正确" }));
     assert.ok(view.getByText("这条回答有什么问题？"));
-    fireEvent.click(view.getByRole("radio", { name: "内容有遗漏" }));
     fireEvent.change(view.getByPlaceholderText("可选：补充说明具体哪里不对"), { target: { value: "缺少妊娠期建议" } });
     fireEvent.click(view.getByRole("button", { name: "保存反馈" }));
     await waitFor(() => assert.equal(requests.length, 1));
     assert.equal(requests[0].body?.reaction, "down");
-    assert.equal(requests[0].body?.case_type, "missing_knowledge");
+    assert.equal(requests[0].body?.case_type, "partial_answer");
     assert.equal(requests[0].body?.note, "缺少妊娠期建议");
-    assert.ok(view.getByRole("button", { name: "取消问题反馈" }));
+    assert.equal(view.getByRole("button", { name: "部分正确" }).getAttribute("aria-pressed"), "true");
     assert.ok(view.getByRole("button", { name: "修改反馈" }));
 
-    fireEvent.click(view.getByRole("button", { name: "取消问题反馈" }));
+    fireEvent.click(view.getByRole("button", { name: "部分正确" }));
     await waitFor(() => assert.equal(requests.length, 2));
     assert.equal(requests[1].body?.reaction, "none");
   });

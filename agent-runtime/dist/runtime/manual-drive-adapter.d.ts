@@ -1,6 +1,10 @@
 import { type AgentHarnessTool, type AgentMessage, type DriveResult, type Session } from "@earendil-works/pi-agent-core";
 import type { Api, Model, Models } from "@earendil-works/pi-ai";
 import { type AssistantFinalizationReceiptV1, type CompletionReceiptV1, type ToolSettlement } from "../providers/yxdp-python-tool-gateway.js";
+export declare const HOST_NO_TOOL_RECOVERY_CUSTOM_TYPE = "yxdp.host-no-tool-recovery.v1";
+export declare function persistedHostNoToolRecoveryMessage(session: Session, runId: string, recoveryTag?: string, inMemoryMessages?: AgentMessage[]): Promise<Extract<AgentMessage, {
+    role: "user";
+}> | undefined>;
 export interface Phase2RunPrepareBody {
     run_id: string;
     session_id: string;
@@ -40,10 +44,14 @@ export interface Phase2ManualDriveAdapterOptions<TContext extends object | undef
         attempt_id: string;
     }) => Promise<ToolSettlement | undefined>;
     hostFinalizer?: {
-        beforeModelRequest: (identity: {
+        beforeModelRequest?: (identity: {
             run_id: string;
             attempt_id: string;
         }) => Promise<void>;
+        beforeModelPayload?: (identity: {
+            run_id: string;
+            attempt_id: string;
+        }, payload: unknown) => Promise<void>;
         finalizeAssistant: (identity: {
             run_id: string;
             attempt_id: string;
@@ -59,6 +67,13 @@ export interface Phase2ManualDriveAdapterOptions<TContext extends object | undef
         terminalMessage: (finalization: AssistantFinalizationReceiptV1) => AgentMessage;
     };
     runtimeObserver?: (runId: string, event: Record<string, unknown>) => void | Promise<void>;
+    noToolTerminalRecovery?: {
+        followUp?: string;
+        resolveFollowUp?: (identity: {
+            run_id: string;
+            attempt_id: string;
+        }) => Promise<string | undefined>;
+    };
 }
 export type Phase4ReconciliationDisposition = {
     kind: "receipt_only";
@@ -86,6 +101,8 @@ export declare class Phase2ManualDriveAdapter<TContext extends object | undefine
     private readonly hostFinalizer;
     private readonly runtimeObserver;
     private readonly pendingCommittedEntries;
+    private readonly noToolRecoveryPending;
+    private readonly noToolRecoveryUsed;
     private constructor();
     static create<TContext extends object | undefined = object | undefined>(options: Phase2ManualDriveAdapterOptions<TContext>): Promise<Phase2ManualDriveAdapter<TContext>>;
     prepare(options: Phase2PrepareOptions): Promise<Phase2PreparedRun>;

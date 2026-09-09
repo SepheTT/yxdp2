@@ -7922,6 +7922,7 @@ export type ChatSession = {
   default_skill_name?: string | null;
   default_skill_status?: "active" | "unavailable" | null;
   document_context_json?: string | null;
+  controlled_publication_contract_json?: Record<string, unknown> | string | null;
   runtime_kind?: "legacy" | "pi_v1";
   runtime_lifecycle_state?: "open" | "resetting" | "deleting" | "lifecycle_failed";
   runtime_assigned_at?: string | null;
@@ -7934,6 +7935,15 @@ export type ApiChatMessage = {
   hasArtifact?: boolean;
   documentGroundedAnswer?: import("@/lib/document-grounded-chat").DocumentGroundedAnswer;
   documentFeedback?: import("@/lib/document-grounded-chat").DocumentFeedbackState;
+  /** Exact Host-verified controlled excerpt restored from the committed row. */
+  controlledExcerptPublication?: import("@/lib/document-grounded-chat").ControlledExcerptPublication;
+  /** Persisted message row that owns controlledExcerptPublication. */
+  controlledExcerptMessageId?: string;
+  /** Known controlled result whose exact contract version is unsupported. */
+  controlledExcerptUnavailable?: {
+    status: "unsupported_controlled_publication";
+    schema_version: string;
+  };
   /** Host-verified KB sources adopted by this answer (see chat_message_adapter). */
   knowledgeGrounding?: import("@/lib/knowledge-grounding").KnowledgeGrounding;
   /**
@@ -7990,6 +8000,7 @@ export type ChatSessionDetail = ChatSession & {
 export type SendChatMessageBody = {
   content: string;
   client_message_id?: string;
+  controlled_output_mode?: "excerpt" | "explanation";
   document_answer_mode?: "document_only" | "model_general";
   requested_skill_id?: string;
   /**
@@ -8481,6 +8492,26 @@ export async function downloadChatArtifact(
   const link = document.createElement("a");
   link.href = url;
   link.download = downloadName;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+export async function downloadControlledPublication(
+  sessionId: string,
+  messageId: string,
+): Promise<void> {
+  const response = await fetch(
+    `${API_BASE}/chat/sessions/${encodeURIComponent(sessionId)}/messages/${encodeURIComponent(messageId)}/controlled-publication-export`,
+    { headers: userHeaders() },
+  );
+  if (!response.ok) throw await buildApiError(response);
+  const blob = await response.blob();
+  const disposition = response.headers.get("Content-Disposition") || "";
+  const match = disposition.match(/filename="?([^";]+)"?/i);
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = match?.[1] || `controlled-publication-${messageId}.txt`;
   link.click();
   URL.revokeObjectURL(url);
 }
@@ -9162,10 +9193,18 @@ export async function getFileReferences(fileId: string): Promise<FileReferences>
   });
 }
 
-export async function createLibraryDocumentChatSession(fileId: string): Promise<ChatSession> {
+export async function createLibraryDocumentChatSession(
+  fileId: string,
+  options: { controlledExcerptExperiment?: boolean } = {},
+): Promise<ChatSession> {
   return requestJson<ChatSession>(
     `/library/files/${encodeURIComponent(fileId)}/chat-session`,
-    { method: "POST", body: JSON.stringify({}) },
+    {
+      method: "POST",
+      body: JSON.stringify({
+        controlled_excerpt_experiment: options.controlledExcerptExperiment === true,
+      }),
+    },
   );
 }
 
@@ -12339,10 +12378,33 @@ export async function createCurrentDocumentChatSession(documentId: string): Prom
   });
 }
 
-export async function createDocumentSetChatSession(documentIds: string[]): Promise<ChatSession> {
+export async function createDocumentSetChatSession(
+  documentIds: string[],
+  options: { controlledExcerptExperiment?: boolean } = {},
+): Promise<ChatSession> {
   return requestJson("/document-distillation/document-set/chat-session", {
     method: "POST",
-    body: JSON.stringify({ document_ids: documentIds }),
+    body: JSON.stringify({
+      document_ids: documentIds,
+      controlled_excerpt_experiment: options.controlledExcerptExperiment === true,
+    }),
+  });
+}
+
+export async function createControlledEvidenceChatSession(payload: {
+  scopeKind: "knowledge_base" | "explicit_comparison";
+  fileIds?: string[];
+  collectionIds?: string[];
+  modelName?: string;
+}): Promise<ChatSession> {
+  return requestJson<ChatSession>("/library/controlled-evidence-chat-session", {
+    method: "POST",
+    body: JSON.stringify({
+      scope_kind: payload.scopeKind,
+      file_ids: payload.fileIds || [],
+      collection_ids: payload.collectionIds || [],
+      model_name: payload.modelName || null,
+    }),
   });
 }
 

@@ -58,7 +58,7 @@ def _ir() -> dict:
                 "table_id": "t1",
                 "page_no": 4,
                 "caption": ["表 1 不同年龄人群的用药范围"],
-                "footnote": ["注：具体范围以药品说明书为准"],
+                "footnote": ["注：a具体范围以药品说明书为准"],
                 "structure_status": "structured",
             }
         ],
@@ -67,7 +67,7 @@ def _ir() -> dict:
         ],
         "table_cells": [
             {"cell_id": "c1", "text": "拉莫三嗪", "header_path_json": [_header("药物", 1)]},
-            {"cell_id": "c2", "text": "2岁及以上", "header_path_json": [_header("适用年龄", 2)]},
+            {"cell_id": "c2", "text": "2岁及以上a", "header_path_json": [_header("适用年龄", 2)]},
         ],
     }
 
@@ -78,10 +78,20 @@ class DocumentSourceRetrievalServiceTests(unittest.TestCase):
         table = next(chunk for chunk in chunks if str(chunk["paragraph_id"]).startswith("table:"))
         self.assertIn("表 1 不同年龄人群的用药范围", table["text"])
         self.assertIn("药物: 拉莫三嗪", table["text"])
-        self.assertIn("适用年龄: 2岁及以上", table["text"])
+        self.assertIn("适用年龄: 2岁及以上a", table["text"])
         self.assertIn("具体范围以药品说明书为准", table["text"])
         self.assertEqual(table["source_scope"], "document_source")
         self.assertEqual(table["run_id"], "run-1")
+
+    def test_unmarked_table_note_is_not_attached_to_every_row(self) -> None:
+        ir = _ir()
+        ir["table_rows"][0]["text"] = "拉莫三嗪 | 2岁及以上"
+        ir["table_cells"][1]["text"] = "2岁及以上"
+        chunks = build_document_source_chunks(
+            ir, run_id="run-1", document_id="doc-1", file_id="file-1"
+        )
+        table = next(chunk for chunk in chunks if str(chunk["paragraph_id"]).startswith("table:"))
+        self.assertNotIn("具体范围以药品说明书为准", table["text"])
 
     def test_table_row_never_leaks_header_path_object_identity(self) -> None:
         """Header entries are objects; only their text may reach retrieval content.

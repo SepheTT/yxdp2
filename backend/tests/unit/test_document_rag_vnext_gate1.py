@@ -214,6 +214,19 @@ class Gate1SchemaTests(unittest.TestCase):
             "retrieval_tier",
             "lifecycle_identity",
             "lifecycle_hash",
+            "file_id",
+            "folder_id",
+            "visibility_scope",
+            "owner_user_id",
+            "lifecycle_status",
+            "is_searchable",
+            "source_ref_json",
+            "is_citable",
+            "semantic_unit_kind",
+            "page_start",
+            "page_end",
+            "member_count",
+            "short_unit_reason",
         ):
             self.assertIn(f"ADD COLUMN IF NOT EXISTS {column}", joined)
         self.assertTrue(all("IF NOT EXISTS" in sql for sql in statements))
@@ -581,7 +594,15 @@ class Gate1ReceiptAndRequestFencingTests(unittest.TestCase):
         )
         self.assertIn("requested_parse_fact_identity_hash", insert_sql)
         self.assertIn("expected_old_active_retrieval_projection_id", insert_sql)
-        receipts = json.loads(params[16])
+        columns_sql = insert_sql.split("(", 1)[1].split(") VALUES", 1)[0]
+        columns = [value.strip() for value in columns_sql.split(",")]
+        bound = dict(zip(columns, params))
+        self.assertEqual(bound["requested_parse_fact_identity_hash"], "parse-1")
+        self.assertEqual(bound["requested_annotation_identity_hash"], "annotation-1")
+        self.assertEqual(bound["requested_projection_identity_hash"], "projection-1")
+        self.assertEqual(bound["expected_old_active_retrieval_projection_id"], "active-projection")
+        self.assertEqual(bound["last_completed_stage"], contract.STAGE_REQUEST_CREATED)
+        receipts = json.loads(bound["stage_receipts_json"])
         self.assertEqual(
             receipts[contract.STAGE_REQUEST_CREATED]["outputs"]["outcome"], "created"
         )

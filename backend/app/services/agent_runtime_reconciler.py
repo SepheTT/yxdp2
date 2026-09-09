@@ -15,11 +15,42 @@ from app.services.agent_session_lifecycle_service import (
     purge_lifecycle_tombstones,
     reconcile_lifecycle_operations,
 )
-from app.core.database import get_conn
+from app.core.database import fetch_all, get_conn
+from app.services.agent_runtime_chat_adapter import reconcile_session
 
 _last_phase6_purge_day: str | None = None
 
 logger = logging.getLogger(__name__)
+
+
+def _reconcile_projection_failed_chat_turns(node: AgentRuntimeNodeClient) -> dict[str, int]:
+    """Re-project Chat turns whose stream owner died during Runtime recovery.
+
+    These turns already have a durable Runtime run id. Reusing the ordinary
+    Chat reconciler preserves its completion/finalizer checks and message exit;
+    this recovery owner does not construct or publish an answer itself.
+    """
+
+    with get_conn() as conn:
+        sessions = fetch_all(
+            conn,
+            """SELECT DISTINCT chat_session_id
+                 FROM chat_agent_turns
+                WHERE state<>'terminal'
+                  AND error_code='agent_chat_reconcile_failed'
+                  AND runtime_run_id IS NOT NULL
+                ORDER BY chat_session_id""",
+        )
+    counts = {"sessions": 0, "projected": 0, "running": 0, "failed": 0}
+    for row in sessions:
+        session_id = str(row.get("chat_session_id") or "")
+        if not session_id:
+            continue
+        result = reconcile_session(chat_session_id=session_id, node=node)
+        counts["sessions"] += 1
+        for key in ("projected", "running", "failed"):
+            counts[key] += int(result.get(key) or 0)
+    return counts
 
 
 def reconcile_agent_runtime_sync() -> dict[str, int]:
@@ -33,6 +64,7 @@ def reconcile_agent_runtime_sync() -> dict[str, int]:
     try:
         counts = reconcile_once(node=node)
         lifecycle = reconcile_lifecycle_operations(node)
+        chat_projection = _reconcile_projection_failed_chat_turns(node)
         with get_conn() as conn:
             requeue = reconcile_async_tool_jobs(conn)
             conn.commit()
@@ -41,6 +73,7 @@ def reconcile_agent_runtime_sync() -> dict[str, int]:
 
             counts["async_tool_enqueued"] = asyncio.run(enqueue_agent_runtime_tool_jobs(requeue))
         counts.update({f"lifecycle_{key}": value for key, value in lifecycle.items()})
+        counts.update({f"chat_projection_{key}": value for key, value in chat_projection.items()})
         counts["async_tool_requeue"] = len(requeue)
         today = datetime.now(timezone.utc).date().isoformat()
         if _last_phase6_purge_day != today:

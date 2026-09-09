@@ -183,6 +183,220 @@ def _row_cell_ids_with_merged_origins(
     return list(dict.fromkeys(ids))
 
 
+_FOOTNOTE_PREFIX_RE = re.compile(
+    r"^\s*(?:注\s*[:：]\s*)?(?:\$?\s*\^\{(?P<sup>[^{}]{1,8})\}\$?|(?P<plain>[*†‡§¶①-⑳a-zA-Z]))"
+)
+
+
+def _table_footnotes_for_row(
+    table: dict[str, Any],
+    row: dict[str, Any],
+    cells_by_id: dict[str, dict[str, Any]],
+) -> tuple[list[tuple[int, str]], list[tuple[int, str]]]:
+    """Return explicitly row-linked notes and unmarked whole-table notes.
+
+    A marked note is row-linked only when its marker occurs in the source row.
+    An unmarked note is preserved as an original whole-table restriction, but
+    its label explicitly avoids claiming that it applies to this row alone.
+    """
+
+    row_text = " ".join(
+        _compact((cells_by_id.get(cell_id) or {}).get("text"))
+        for cell_id in _row_cell_ids_with_merged_origins(table, row)
+    )
+    linked: list[tuple[int, str]] = []
+    whole_table: list[tuple[int, str]] = []
+    for index, value in enumerate(table.get("footnote") or [], start=1):
+        text = _compact(value)
+        match = _FOOTNOTE_PREFIX_RE.match(text)
+        marker = str(
+            (match.group("sup") or match.group("plain") or "") if match else ""
+        ).strip()
+        if not text:
+            continue
+        if not marker:
+            whole_table.append((index, text))
+            continue
+        marker_patterns = (
+            rf"\^\{{{re.escape(marker)}\}}",
+            rf"{re.escape(marker)}(?=$|[\s,，。；;、)])",
+        )
+        if any(re.search(pattern, row_text) for pattern in marker_patterns):
+            linked.append((index, text))
+    return linked, whole_table
+
+
+def build_table_row_context(
+    table: dict[str, Any],
+    row: dict[str, Any],
+    table_rows: list[dict[str, Any]],
+    cells_by_id: dict[str, dict[str, Any]],
+) -> dict[str, Any]:
+    """Build one bounded, auditable table-row view from immutable IR members.
+
+    Slot-map rowspan/colspan inheritance is authoritative.  If the parser did
+    not preserve a row-group relation, a bounded original-position region may
+    be exposed as uncertain context; it is never labelled as a confirmed group.
+    """
+
+    target_ids = _row_cell_ids_with_merged_origins(table, row)
+    target_origin_ids = [str(value) for value in row.get("cell_ids") or [] if str(value)]
+    inherited_target_ids = [value for value in target_ids if value not in set(target_origin_ids)]
+    target_nonempty = sum(
+        1 for cell_id in target_origin_ids if _compact((cells_by_id.get(cell_id) or {}).get("text"))
+    )
+    row_index = _int_or_none(row.get("row_index"))
+    context_rows: list[dict[str, Any]] = []
+    ambiguous_region = False
+    if row_index is not None and target_nonempty >= 4 and not inherited_target_ids:
+        prior_rows = sorted(
+            (
+                value
+                for value in table_rows
+                if _int_or_none(value.get("row_index")) is not None
+                and int(value.get("row_index")) < row_index
+            ),
+            key=lambda value: int(value.get("row_index")),
+        )
+        # This is a bounded source region, not a guessed row-group link.  Eight
+        # rows is the same maximum unit count as one controlled Open window and
+        # avoids the old "nearest three" cutoff that hid a still-visible group
+        # label four or more rows above the target.
+        bounded_prior = prior_rows[-8:]
+        last_sparse_index: int | None = None
+        for index, prior in enumerate(bounded_prior):
+            prior_ids = [str(value) for value in prior.get("cell_ids") or [] if str(value)]
+            if bool(prior.get("is_header")) or any(
+                bool((cells_by_id.get(cell_id) or {}).get("is_header"))
+                for cell_id in prior_ids
+            ):
+                last_sparse_index = None
+                continue
+            prior_nonempty = sum(
+                1 for cell_id in prior_ids if _compact((cells_by_id.get(cell_id) or {}).get("text"))
+            )
+            if 0 < prior_nonempty <= max(2, target_nonempty // 2):
+                last_sparse_index = index
+        if last_sparse_index is not None:
+            context_rows = bounded_prior[last_sparse_index:]
+            ambiguous_region = True
+
+    def display_cells(source_row: dict[str, Any]) -> list[dict[str, str]]:
+        displayed: list[dict[str, str]] = []
+        for cell_id in _row_cell_ids_with_merged_origins(table, source_row):
+            cell = cells_by_id.get(str(cell_id))
+            value = _compact((cell or {}).get("text"))
+            if not cell or not value:
+                continue
+            headers = [text for text in map(_header_label, cell.get("header_path_json") or []) if text]
+            label = " > ".join(dict.fromkeys(headers))
+            displayed.append({"label": "" if label == value else label, "value": value})
+        return displayed
+
+    def render_cells(source_row: dict[str, Any]) -> str:
+        return "；".join(
+            f"{item['label']}: {item['value']}" if item["label"] else item["value"]
+            for item in display_cells(source_row)
+        )
+
+    pieces: list[str] = []
+    captions = [_compact(value) for value in table.get("caption") or [] if _compact(value)]
+    if captions:
+        pieces.append("表题：" + "；".join(captions))
+    if context_rows:
+        region_text = "\n".join(
+            value
+            for value in (render_cells(context_row) for context_row in context_rows)
+            if value
+        )
+        if region_text:
+            pieces.append(
+                "原表有界位置区域（关系尚不能确定，不自动判定为目标行的人群或剂量条件）："
+                + region_text
+            )
+    target_text = render_cells(row)
+    target_prefix = "目标表格行"
+    if inherited_target_ids:
+        target_prefix += "（含原表合并单元的矩阵继承；未单独证明医学归属）"
+    pieces.append(target_prefix + "：" + (target_text or _compact(row.get("text"))))
+    linked, whole_table = _table_footnotes_for_row(table, row, cells_by_id)
+    if linked:
+        pieces.append("本行标记关联表注：" + "；".join(text for _, text in linked))
+    if whole_table:
+        pieces.append(
+            "整表原文限制（未自动判定为仅适用于目标行）："
+            + "；".join(text for _, text in whole_table)
+        )
+    component_rows = [*context_rows, row]
+    header_cell_ids = list(
+        dict.fromkeys(
+            str(header.get("cell_id") or "")
+            for cell_id in target_ids
+            for header in (cells_by_id.get(cell_id) or {}).get("header_path_json") or []
+            if isinstance(header, dict) and str(header.get("cell_id") or "")
+        )
+    )
+    component_cell_ids = list(
+        dict.fromkeys(
+            [
+                *header_cell_ids,
+                *(
+                    cell_id
+                    for component in component_rows
+                    for cell_id in _row_cell_ids_with_merged_origins(table, component)
+                ),
+            ]
+        )
+    )
+    rendered_text = "\n".join(piece for piece in pieces if piece and not piece.endswith("："))
+    return {
+        "schema_version": "document-table-row-context/v1",
+        "rendered_text": rendered_text,
+        "rendered_text_hash": chunk_text_hash(rendered_text),
+        "target_row_id": str(row.get("row_id") or ""),
+        "context_row_ids": [str(value.get("row_id") or "") for value in context_rows],
+        "component_cell_ids": component_cell_ids,
+        "header_cell_ids": header_cell_ids,
+        "merged_inherited_cell_ids": inherited_target_ids,
+        "linked_footnote_indices": [index for index, _ in linked],
+        "whole_table_footnote_indices": [index for index, _ in whole_table],
+        "context_scope": "bounded_position_region" if ambiguous_region else "target_row",
+        "relation_status": (
+            "position_only"
+            if ambiguous_region
+            else "matrix_inheritance_not_semantically_validated"
+            if inherited_target_ids
+            else "explicit_row_and_headers_only"
+        ),
+        # A presentational projection of the same immutable component cells.
+        # The frontend renders this object directly instead of reverse-parsing
+        # the audit linearization or inventing medical table relationships.
+        "display": {
+            "schema_version": "document-table-row-display/v1",
+            "captions": captions,
+            "context_rows": [
+                {
+                    "row_id": str(value.get("row_id") or ""),
+                    "cells": display_cells(value),
+                    "relationship": "position_only",
+                }
+                for value in context_rows
+            ],
+            "target_row": {
+                "row_id": str(row.get("row_id") or ""),
+                "cells": display_cells(row),
+                "relationship": (
+                    "matrix_inheritance_not_semantically_validated"
+                    if inherited_target_ids
+                    else "explicit_row_and_headers_only"
+                ),
+            },
+            "linked_footnotes": [text for _, text in linked],
+            "whole_table_footnotes": [text for _, text in whole_table],
+        },
+    }
+
+
 def render_figure_node_evidence(node: dict[str, Any]) -> str:
     text = _compact(node.get("text"))
     return f"流程节点：{text}" if text else ""
@@ -210,7 +424,6 @@ def render_table_row(
     cells_by_id: dict[str, dict[str, Any]],
 ) -> str:
     captions = [_compact(value) for value in table.get("caption") or [] if _compact(value)]
-    footnotes = [_compact(value) for value in table.get("footnote") or [] if _compact(value)]
     cells: list[str] = []
     for cell_id in _row_cell_ids_with_merged_origins(table, row):
         cell = cells_by_id.get(str(cell_id))
@@ -227,8 +440,9 @@ def render_table_row(
     if captions:
         pieces.append("表题：" + "；".join(captions))
     pieces.append("表格行：" + "；".join(cells or [_compact(row.get("text"))]))
+    footnotes, _ = _table_footnotes_for_row(table, row, cells_by_id)
     if footnotes:
-        pieces.append("表注：" + "；".join(footnotes))
+        pieces.append("表注：" + "；".join(text for _, text in footnotes))
     return "\n".join(piece for piece in pieces if piece and not piece.endswith("："))
 
 
@@ -1385,14 +1599,14 @@ def build_document_retrieval_projection_v3(
                         "text_hash": chunk_text_hash(str(cell.get("text") or "")),
                     }
                 )
+            linked_footnotes, _ = _table_footnotes_for_row(table, row, cells_by_id)
             row_segments.extend(
                 {
                     "kind": "footnote",
                     "index": index,
-                    "text_hash": chunk_text_hash(str(value or "")),
+                    "text_hash": chunk_text_hash(value),
                 }
-                for index, value in enumerate(table.get("footnote") or [], start=1)
-                if _compact(value)
+                for index, value in linked_footnotes
             )
             _emit_windows(
                 chunk_kind=CHUNK_KIND_TABLE_ROW,

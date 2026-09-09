@@ -58,6 +58,13 @@ export function terminalRunIdNeedingHydration(
   return progress.runId;
 }
 
+export function canApplyTerminalHistoryHydration(
+  chatStatus: string,
+  userStopped: boolean,
+): boolean {
+  return chatStatus !== "submitted" && chatStatus !== "streaming" && !userStopped;
+}
+
 export function parseCapabilitySelectionOrdinal(input: string): number | null {
   const value = String(input || "").trim();
   const ordinal = "(20|1[0-9]|[1-9])";

@@ -38,6 +38,7 @@ class UpdateSessionRequest(BaseModel):
 class SendMessageRequest(BaseModel):
     content: str
     client_message_id: Optional[str] = None
+    controlled_output_mode: Optional[Literal["excerpt", "explanation"]] = None
     document_answer_mode: Literal["document_only", "model_general"] = "document_only"
     requested_skill_id: Optional[str] = None
     #: Exact published version the "在对话中使用" handoff opened with. It is only
@@ -96,6 +97,9 @@ class DocumentFeedbackStateRequest(BaseModel):
             "source_structure_error",
             "answer_synthesis_error",
             "outside_document",
+            "partial_answer",
+            "wrong_answer",
+            "no_answer",
         ]
     ] = None
     note: str = Field("", max_length=2000)

@@ -1,0 +1,2726 @@
+"""Native Default Agent Query/Find/Open/select tool implementation."""
+from __future__ import annotations
+
+import json
+import time
+from typing import Any
+
+from app.core.config import get_settings
+from app.core.database import fetch_all, fetch_one
+from app.services.agent_controlled_excerpt_contract_service import (
+    CONTRACT_VERSION,
+    DOCTOR_TEST_CONTRACT_VERSION,
+    LEGACY_CONTRACT_VERSION,
+    MEASURED_BOUNDED_CONTRACT_VERSION,
+    PRIOR_LIMITED_CONTRACT_VERSION,
+    PRIOR_ISOLATED_REVIEW_CONTRACT_VERSION,
+    PRIOR_REVIEW_WORKSET_CONTRACT_VERSION,
+    PRIOR_REVIEW_PARITY_CONTRACT_VERSION,
+    PRIOR_TASK_COMPLETION_CONTRACT_VERSION,
+    PRIOR_MEDICAL_CONTRACT_VERSION,
+    PRIOR_UNIFIED_READ_CONTRACT_VERSION,
+    SELF_REVIEW_LIMITED_CONTRACT_VERSION,
+    PRIOR_BOUNDED_CONTRACT_VERSION,
+    CONTROLLED_TOOL_NAME,
+    controlled_contract_policy,
+)
+from app.services.agent_runtime_contracts import canonical_sha256
+from app.services.agent_tool_result_projection_service import (
+    normalize_public_tool_result_control,
+)
+from app.services.document_retrieval_gateway import AuthorizationContext
+from app.services.document_source_quote_publication_service import (
+    STATUS_EXPERIMENT_UNAVAILABLE,
+    STATUS_BUDGET_EXHAUSTED,
+    STATUS_NO_QUALIFIED_EXCERPT,
+    STATUS_RETRIEVAL_FAILED,
+    STATUS_SELECTION_INVALID,
+    STATUS_SOURCE_INVALID,
+    build_controlled_excerpt_result_from_units,
+    controlled_scope_documents,
+    fixed_controlled_excerpt_result,
+)
+from app.services.document_source_limited_explanation_service import (
+    MAX_SEGMENTS,
+    MAX_SEGMENT_CHARS,
+    MAX_TOTAL_CHARS,
+    build_explanation_candidate,
+    build_isolated_review_context,
+    build_limited_explanation_result,
+    project_isolated_review_agent_context,
+)
+from app.services.document_source_reading_service import (
+    MAX_QUERY_UNITS,
+    DocumentSourceReadingError,
+    ReadingBudget,
+    authorization_run_binding_id,
+    browse_bound_units,
+    find_bound_units,
+    issue_browse_start,
+    open_bound_units,
+    prepare_query_read,
+    prepare_small_document_query_read,
+    revalidate_query_candidates_before_model,
+    revalidate_selected_query_units,
+)
+
+
+LEGACY_TOOL_CONTRACT_VERSION = "default-agent-controlled-excerpt-tool/v2"
+PRIOR_BOUNDED_TOOL_CONTRACT_VERSION = "default-agent-controlled-excerpt-tool/v3"
+MEASURED_BOUNDED_TOOL_CONTRACT_VERSION = "default-agent-controlled-excerpt-tool/v4"
+PRIOR_LIMITED_TOOL_CONTRACT_VERSION = "default-agent-controlled-excerpt-tool/v5"
+PRIOR_ISOLATED_REVIEW_TOOL_CONTRACT_VERSION = "default-agent-controlled-excerpt-tool/v6"
+PRIOR_UNIFIED_READ_TOOL_CONTRACT_VERSION = "default-agent-controlled-excerpt-tool/v7"
+PRIOR_REVIEW_WORKSET_TOOL_CONTRACT_VERSION = "default-agent-controlled-excerpt-tool/v8"
+PRIOR_REVIEW_PARITY_TOOL_CONTRACT_VERSION = "default-agent-controlled-excerpt-tool/v9"
+PRIOR_TASK_COMPLETION_TOOL_CONTRACT_VERSION = "default-agent-controlled-excerpt-tool/v10"
+PRIOR_MEDICAL_TOOL_CONTRACT_VERSION = "default-agent-controlled-excerpt-tool/v11"
+TOOL_CONTRACT_VERSION = "default-agent-controlled-excerpt-tool/v12"
+TERMINAL_REASON = "default_agent_controlled_excerpt_v1"
+MIN_TERMINAL_DECISION_INPUT_BYTES = 4_096
+_HOST_TERMINAL_INPUT_BUDGET_KEY = "_host_terminal_input_budget"
+
+
+class AgentControlledExcerptToolError(ValueError):
+    def __init__(self, code: str, *, status_code: int = 422) -> None:
+        super().__init__(code)
+        self.code = code
+        self.status_code = status_code
+
+
+def _json_bytes(value: Any) -> int:
+    return len(
+        json.dumps(
+            value,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+            allow_nan=False,
+        ).encode("utf-8")
+    )
+
+
+def _authorization(invocation: dict[str, Any]) -> AuthorizationContext:
+    frozen = dict(invocation.get("frozen_target_json") or {})
+    return AuthorizationContext(
+        kind="agent_run",
+        actor_user_id=str(invocation.get("subject_user_id") or ""),
+        persisted_run_id=str(invocation.get("run_id") or ""),
+        session_id=str(invocation.get("resource_id") or ""),
+        attempt_id=str(invocation.get("attempt_id") or ""),
+        invocation_id=str(invocation.get("invocation_id") or ""),
+    )
+
+
+def _authorization_session_id(context: AuthorizationContext) -> str:
+    return ":".join(
+        (
+            "agent_run",
+            str(context.persisted_run_id or ""),
+            str(context.attempt_id or ""),
+            str(context.invocation_id or ""),
+            str(context.session_id or ""),
+        )
+    )
+
+
+def _contract(
+    invocation: dict[str, Any],
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    frozen = invocation.get("frozen_target_json")
+    contract = frozen.get("controlled_publication_contract") if isinstance(frozen, dict) else None
+    if (
+        not isinstance(contract, dict)
+        or contract.get("contract_version") not in {
+            CONTRACT_VERSION,
+            DOCTOR_TEST_CONTRACT_VERSION,
+            LEGACY_CONTRACT_VERSION,
+            MEASURED_BOUNDED_CONTRACT_VERSION,
+            PRIOR_LIMITED_CONTRACT_VERSION,
+            PRIOR_ISOLATED_REVIEW_CONTRACT_VERSION,
+            PRIOR_UNIFIED_READ_CONTRACT_VERSION,
+            PRIOR_REVIEW_WORKSET_CONTRACT_VERSION,
+            PRIOR_REVIEW_PARITY_CONTRACT_VERSION,
+            PRIOR_TASK_COMPLETION_CONTRACT_VERSION,
+            PRIOR_MEDICAL_CONTRACT_VERSION,
+            SELF_REVIEW_LIMITED_CONTRACT_VERSION,
+            PRIOR_BOUNDED_CONTRACT_VERSION,
+        }
+        or canonical_sha256(contract)
+        != str(frozen.get("controlled_publication_contract_hash") or "")
+        or str(contract.get("actor_user_id") or "")
+        != str(invocation.get("subject_user_id") or "")
+        or str(contract.get("chat_session_id") or "")
+        != str(invocation.get("resource_id") or "")
+    ):
+        raise AgentControlledExcerptToolError(
+            "agent_controlled_publication_contract_invalid", status_code=409
+        )
+    context = contract.get("document_context")
+    if not isinstance(context, dict):
+        raise AgentControlledExcerptToolError(
+            "agent_controlled_publication_contract_invalid", status_code=409
+        )
+    return (
+        dict(contract),
+        dict(context),
+        controlled_contract_policy(contract.get("contract_version")),
+    )
+
+
+def _delivery_mode(invocation: dict[str, Any], policy: dict[str, Any]) -> str:
+    """Return the Host-frozen per-turn output form for the v10 contract."""
+
+    if not policy.get("delivery_mode_bound"):
+        return ""
+    frozen = invocation.get("frozen_target_json")
+    value = frozen.get("controlled_output_mode") if isinstance(frozen, dict) else None
+    if value not in {"excerpt", "explanation"}:
+        raise AgentControlledExcerptToolError(
+            "agent_controlled_delivery_mode_invalid", status_code=409
+        )
+    return str(value)
+
+
+def _prior_results(
+    conn: Any,
+    invocation: dict[str, Any],
+    policy: dict[str, Any],
+    rows_override: list[dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    if rows_override is not None:
+        rows = rows_override
+    elif policy.get("causal_receipt_order"):
+        from app.services.agent_tool_causal_order_service import (
+            AgentToolCausalOrderError,
+            causally_ordered_tool_rows,
+        )
+        try:
+            rows = causally_ordered_tool_rows(
+                conn,
+                run_id=str(invocation["run_id"]),
+                attempt_id=str(invocation["attempt_id"]),
+                tool_name=CONTROLLED_TOOL_NAME,
+                exclude_invocation_id=str(invocation["invocation_id"]),
+            )
+        except AgentToolCausalOrderError as exc:
+            raise AgentControlledExcerptToolError(str(exc), status_code=409) from exc
+    else:
+        rows = fetch_all(
+            conn,
+            """SELECT invocation.invocation_id,receipt.status,receipt.effect_committed,
+                  receipt.result_json
+             FROM domain_tool_invocations invocation
+             JOIN domain_tool_receipts receipt
+               ON receipt.invocation_id=invocation.invocation_id
+            WHERE invocation.run_id=%s AND invocation.attempt_id=%s
+              AND invocation.tool_name=%s
+              AND invocation.invocation_id<>%s
+            ORDER BY invocation.created_at,invocation.tool_batch_id,
+                     invocation.tool_batch_index,invocation.invocation_id""",
+            (
+                invocation["run_id"], invocation["attempt_id"],
+                CONTROLLED_TOOL_NAME, invocation["invocation_id"],
+            ),
+        )
+    results: list[dict[str, Any]] = []
+    for row in rows:
+        result = row.get("result_json")
+        if (
+            row.get("status") != "succeeded"
+            or row.get("effect_committed") is not True
+            or not isinstance(result, dict)
+            or result.get("contract_version") != policy["tool_contract_version"]
+        ):
+            raise AgentControlledExcerptToolError(
+                "agent_controlled_tool_history_invalid", status_code=409
+            )
+        state = result.get("_host_state")
+        if (
+            not isinstance(state, dict)
+            or canonical_sha256(state) != str(result.get("_host_state_hash") or "")
+        ):
+            raise AgentControlledExcerptToolError(
+                "agent_controlled_tool_history_invalid", status_code=409
+            )
+        if bool(policy.get("measured_terminal_input_budget")) and result.get("terminal") is not True:
+            terminal_budget = state.get("terminal_input_budget")
+            if not isinstance(terminal_budget, dict):
+                raise AgentControlledExcerptToolError(
+                    "agent_controlled_tool_history_invalid", status_code=409
+                )
+            unsigned = {
+                key: value
+                for key, value in terminal_budget.items()
+                if key != "state_hash"
+            }
+            v1_fields = {
+                    "schema_version",
+                    "current_model_payload_hash",
+                    "current_model_input_bytes",
+                    "cumulative_before_terminal",
+                    "next_terminal_input_bytes",
+                    "cumulative_after_terminal",
+                    "max_cumulative_model_input_bytes",
+                    "read_action_permitted",
+                    "terminal_action_permitted",
+                    "state_hash",
+                }
+            v2_fields = v1_fields | {
+                "completion_chain_reserved_bytes",
+                "completion_chain_required_bytes",
+                "completion_chain_kind",
+                "next_read_growth_reserved_bytes",
+            }
+            v3_fields = v2_fields | {
+                "cumulative_model_input_limit_enabled",
+                "max_single_model_input_bytes",
+                "resource_policy",
+            }
+            schema = str(terminal_budget.get("schema_version") or "")
+            valid_shape = (
+                set(terminal_budget) == v1_fields
+                and schema == "agent-terminal-input-budget-state/v1"
+            ) or (
+                policy.get("completion_chain_budget")
+                and set(terminal_budget) == v2_fields
+                and schema == "agent-terminal-input-budget-state/v2"
+            ) or (
+                policy.get("completion_chain_budget")
+                and policy.get("cumulative_model_input_limit_enabled") is False
+                and set(terminal_budget) == v3_fields
+                and schema == "agent-terminal-input-budget-state/v3"
+            )
+            if (
+                not valid_shape
+                or canonical_sha256(unsigned)
+                != str(terminal_budget.get("state_hash") or "")
+            ):
+                raise AgentControlledExcerptToolError(
+                    "agent_controlled_tool_history_invalid", status_code=409
+                )
+        results.append(dict(result))
+    if len(results) >= int(policy["max_tool_actions"]):
+        raise AgentControlledExcerptToolError(
+            "agent_controlled_tool_action_budget_exhausted", status_code=409
+        )
+    return results
+
+
+def _allowed_actions_for_state(
+    phase: str,
+    host_state: Any,
+    policy: dict[str, Any] | None = None,
+) -> set[str]:
+    """Derive advertised and enforced actions from Host-owned state.
+
+    A Find result cannot advertise Open when it issued no usable open refs (or
+    when the bounded reader has no capacity left).  The public
+    ``allowed_actions`` field is intentionally not an input to this decision.
+    """
+
+    state = host_state if isinstance(host_state, dict) else {}
+    resolved_policy = policy or controlled_contract_policy(LEGACY_CONTRACT_VERSION)
+    if phase == "startup" and resolved_policy.get("recoverable_protocol_errors"):
+        return {"query"}
+    if resolved_policy.get("limited_explanation") and isinstance(
+        state.get("pending_explanation"), dict
+    ):
+        return {"review", "stop"}
+    if (
+        resolved_policy.get("single_revision")
+        and phase == "review_rejected"
+        and int(state.get("revision_index") or 0) == 0
+    ):
+        return {"revise", "stop"}
+    if bool(resolved_policy.get("continuable_reading")):
+        reading = state.get("reading_budget")
+        consumed = (
+            int((reading or {}).get("consumed_bytes") or 0)
+            if isinstance(reading, dict)
+            else 0
+        )
+        actions = (
+            int((reading or {}).get("action_count") or 0)
+            if isinstance(reading, dict)
+            else 0
+        )
+        tool_actions = int(state.get("tool_action_count") or 0)
+        model_input = int(state.get("model_input_bytes") or 0)
+        terminal_budget = state.get("terminal_input_budget")
+        measured_budget_allows_read = (
+            not bool(resolved_policy.get("measured_terminal_input_budget"))
+            or not isinstance(terminal_budget, dict)
+            or terminal_budget.get("read_action_permitted") is True
+        )
+        legacy_budget_allows_read = (
+            bool(resolved_policy.get("measured_terminal_input_budget"))
+            or not bool(
+                resolved_policy.get("cumulative_model_input_limit_enabled", True)
+            )
+            or model_input + MIN_TERMINAL_DECISION_INPUT_BYTES
+            <= int(resolved_policy["max_cumulative_model_input_bytes"])
+        )
+        can_read = (
+            consumed < int(resolved_policy["max_source_text_bytes"])
+            and actions < int(resolved_policy["max_reading_actions"])
+            and tool_actions < int(resolved_policy["max_tool_actions"]) - 1
+            and measured_budget_allows_read
+            and legacy_budget_allows_read
+        )
+        read_units = state.get("read_units")
+        open_descriptors = state.get("open_descriptors")
+        opened_refs = {
+            str(value or "") for value in state.get("opened_open_refs") or []
+        }
+        exact_open_available = any(
+            isinstance(item, dict)
+            and str(item.get("open_ref") or "")
+            and str(item.get("open_ref") or "") not in opened_refs
+            for item in (open_descriptors if isinstance(open_descriptors, list) else [])
+        )
+        used_cursors = {
+            str(value or "") for value in state.get("used_cursor_refs") or []
+        }
+        cursor_available = any(
+            isinstance(item, dict)
+            and str(item.get("cursor_ref") or "")
+            and str(item.get("cursor_ref") or "") not in used_cursors
+            for item in (
+                state.get("browse_cursors")
+                if isinstance(state.get("browse_cursors"), list)
+                else []
+            )
+        )
+        allowed = {"stop"}
+        if isinstance(read_units, list) and read_units:
+            delivery_mode = str(state.get("delivery_mode") or "")
+            if not resolved_policy.get("delivery_mode_bound") or delivery_mode == "excerpt":
+                allowed.add("select")
+            # ``explain`` is deliberately non-terminal and must always leave
+            # one more tool action for the Host-bound review/stop decision.
+            if (
+                resolved_policy.get("limited_explanation")
+                and tool_actions < int(resolved_policy["max_tool_actions"]) - 1
+                and (
+                    not resolved_policy.get("delivery_mode_bound")
+                    or delivery_mode == "explanation"
+                )
+            ):
+                allowed.add("explain")
+        if can_read:
+            if (
+                str(state.get("scope_kind") or "") != "knowledge_base"
+                or bool(state.get("discovered_document_ids"))
+            ):
+                allowed.add("find")
+            if exact_open_available or cursor_available:
+                allowed.add(
+                    "read" if resolved_policy.get("unified_read_ref") else "open"
+                )
+        return allowed
+    if phase == "query":
+        return {"select", "find", "stop"}
+    if phase == "find":
+        descriptors = state.get("find_matches")
+        refs = {
+            str(item.get("open_ref") or "")
+            for item in descriptors
+            if isinstance(descriptors, list) and isinstance(item, dict)
+            and str(item.get("open_ref") or "")
+        } if isinstance(descriptors, list) else set()
+        reading = state.get("reading_budget")
+        consumed = int((reading or {}).get("consumed_bytes") or 0) if isinstance(reading, dict) else 0
+        actions = int((reading or {}).get("action_count") or 0) if isinstance(reading, dict) else 0
+        open_available = (
+            bool(refs)
+            and consumed < int(resolved_policy["max_source_text_bytes"])
+            and actions < int(resolved_policy["max_tool_actions"])
+        )
+        return {"open", "stop"} if open_available else {"stop"}
+    if phase == "open":
+        return {"select", "stop"}
+    return set()
+
+
+def _expected_actions(
+    prior: list[dict[str, Any]],
+    policy: dict[str, Any] | None = None,
+) -> set[str]:
+    if not prior:
+        return {"query"}
+    last = prior[-1]
+    if last.get("terminal") is True:
+        return set()
+    phase = str(last.get("phase") or "")
+    return _allowed_actions_for_state(phase, last.get("_host_state"), policy)
+
+
+def controlled_no_tool_recovery_context(
+    conn: Any,
+    *,
+    run_id: str,
+    attempt_id: str,
+    frozen_target: dict[str, Any],
+    current_round: int,
+    tool_rows: list[dict[str, Any]] | None = None,
+) -> dict[str, Any] | None:
+    """Return the Host-owned next-action set for one no-tool recovery.
+
+    The model's draft text is deliberately absent.  This derives the same
+    transition set used by ``execute_controlled_excerpt_tool`` from durable
+    receipts, so a recovery reminder cannot invent Query, reading, or terminal
+    permission.
+    """
+
+    contract = frozen_target.get("controlled_publication_contract")
+    if not isinstance(contract, dict):
+        return None
+    invocation = {
+        "run_id": run_id,
+        "attempt_id": attempt_id,
+        # There is no current tool invocation.  Durable invocation ids are
+        # non-empty, so the existing history reader includes every prior
+        # controlled-tool receipt for this attempt.
+        "invocation_id": "",
+        "subject_user_id": str(contract.get("actor_user_id") or ""),
+        "resource_id": str(contract.get("chat_session_id") or ""),
+        "frozen_target_json": frozen_target,
+    }
+    try:
+        _contract_value, _context, policy = _contract(invocation)
+    except AgentControlledExcerptToolError:
+        return None
+    if not bool(policy.get("no_tool_terminal_recovery")):
+        return None
+    prior = _prior_results(conn, invocation, policy, rows_override=tool_rows)
+    allowed_actions = sorted(_expected_actions(prior, policy))
+    max_model_rounds = int(policy["max_model_rounds"])
+    remaining_model_rounds = max(0, max_model_rounds - int(current_round))
+    phase = (
+        "startup"
+        if not prior
+        else str((prior[-1].get("_host_state") or {}).get("phase") or prior[-1].get("phase") or "")
+    )
+    return {
+        "schema_version": "default-agent-controlled-no-tool-recovery/v1",
+        "phase": phase,
+        "allowed_actions": allowed_actions,
+        "remaining_model_rounds": remaining_model_rounds,
+        "recovery_permitted": bool(allowed_actions) and remaining_model_rounds > 0,
+    }
+
+
+def _validate_args(
+    args: Any,
+    allowed: set[str],
+    *,
+    continuable_reading: bool = False,
+    typed_action_fields: bool = False,
+    limited_explanation: bool = False,
+    isolated_reviewer_context: bool = False,
+    unified_read_ref: bool = False,
+) -> tuple[str, str, list[str], str, list[dict[str, Any]], dict[str, Any]]:
+    accepted = {"action", "literal_keyword", "unit_refs"}
+    if typed_action_fields:
+        accepted = {
+            "action", "literal_keyword", "open_refs", "select_refs",
+            "cursor_ref", "explanation_segments", "candidate_hash",
+            "coverage", "evidence_hash", "support_assessment",
+            "task_completeness", "applicability_boundary", "segment_reviews",
+        }
+        if unified_read_ref:
+            accepted = {
+                "action", "literal_keyword", "read_ref", "select_refs",
+                "explanation_segments", "candidate_hash", "evidence_hash",
+                "support_assessment", "task_completeness",
+                "applicability_boundary", "segment_reviews",
+            }
+    elif continuable_reading:
+        accepted.add("cursor_ref")
+    if not isinstance(args, dict) or set(args) - accepted:
+        raise AgentControlledExcerptToolError("agent_controlled_tool_args_invalid")
+    action = str(args.get("action") or "")
+    if typed_action_fields:
+        expected_keys = {
+            "query": {"action"},
+            "find": {"action", "literal_keyword"},
+            "open": (
+                {"action", "cursor_ref"}
+                if "cursor_ref" in args
+                else {"action", "open_refs"}
+            ),
+            "select": {"action", "select_refs"},
+            "explain": {"action", "explanation_segments"},
+            "revise": {"action", "explanation_segments"},
+            "review": (
+                {
+                    "action", "candidate_hash", "evidence_hash",
+                    "support_assessment", "task_completeness",
+                    "applicability_boundary", "segment_reviews",
+                }
+                if isolated_reviewer_context
+                else {"action", "candidate_hash", "coverage", "segment_reviews"}
+            ),
+            "stop": {"action"},
+        }.get(action)
+        if unified_read_ref:
+            expected_keys = {
+                "query": {"action"},
+                "find": {"action", "literal_keyword"},
+                "read": {"action", "read_ref"},
+                "select": {"action", "select_refs"},
+                "explain": {"action", "explanation_segments"},
+                "revise": {"action", "explanation_segments"},
+                "review": {
+                    "action", "candidate_hash", "evidence_hash",
+                    "support_assessment", "task_completeness",
+                    "applicability_boundary", "segment_reviews",
+                },
+                "stop": {"action"},
+            }.get(action)
+        if expected_keys is None or set(args) != expected_keys:
+            raise AgentControlledExcerptToolError("agent_controlled_tool_args_invalid")
+    keyword = str(args.get("literal_keyword") or "")
+    refs = (
+        args.get("open_refs") or []
+        if typed_action_fields and action == "open"
+        else args.get("select_refs") or []
+        if typed_action_fields and action == "select"
+        else args.get("unit_refs") or []
+    )
+    cursor_ref = str(
+        (args.get("read_ref") if unified_read_ref else args.get("cursor_ref")) or ""
+    )
+    segments = args.get("explanation_segments") or []
+    review = {
+        "candidate_hash": args.get("candidate_hash"),
+        **(
+            {
+                "evidence_hash": args.get("evidence_hash"),
+                "support_assessment": args.get("support_assessment"),
+                "task_completeness": args.get("task_completeness"),
+                "applicability_boundary": args.get("applicability_boundary"),
+            }
+            if isolated_reviewer_context
+            else {"coverage": args.get("coverage")}
+        ),
+        "segment_reviews": args.get("segment_reviews"),
+    }
+    if not isinstance(refs, list) or any(not isinstance(item, str) or not item for item in refs):
+        raise AgentControlledExcerptToolError("agent_controlled_tool_args_invalid")
+    if len(refs) > 4 or len(refs) != len(set(refs)) or action not in allowed:
+        raise AgentControlledExcerptToolError("agent_controlled_tool_transition_invalid")
+    valid_shape = {
+        "query": not keyword and not refs and not cursor_ref,
+        "find": bool(keyword) and not refs and not cursor_ref and len(keyword.encode("utf-8")) <= 256,
+        "open": (bool(refs) != bool(cursor_ref)) and not keyword,
+        "read": unified_read_ref and bool(cursor_ref) and not keyword and not refs,
+        "select": bool(refs) and not keyword and not cursor_ref,
+        "explain": limited_explanation and bool(segments) and not keyword and not refs and not cursor_ref,
+        "revise": isolated_reviewer_context and bool(segments) and not keyword and not refs and not cursor_ref,
+        "review": limited_explanation
+        and bool(review["candidate_hash"])
+        and (
+            bool(review.get("support_assessment"))
+            and bool(review.get("task_completeness"))
+            and bool(review.get("applicability_boundary"))
+            and bool(review.get("evidence_hash"))
+            if isolated_reviewer_context
+            else bool(review.get("coverage"))
+        )
+        and isinstance(review["segment_reviews"], list)
+        and bool(review["segment_reviews"])
+        and not keyword and not refs and not cursor_ref and not segments,
+        "stop": not keyword and not refs and not cursor_ref and not segments,
+    }.get(action, False)
+    if not valid_shape:
+        raise AgentControlledExcerptToolError("agent_controlled_tool_args_invalid")
+    return action, keyword, refs, cursor_ref, list(segments), review
+
+
+def _model_args(invocation: dict[str, Any]) -> dict[str, Any]:
+    args = dict(invocation.get("args_json") or {})
+    args.pop(_HOST_TERMINAL_INPUT_BUDGET_KEY, None)
+    return args
+
+
+def _terminal_input_projection(
+    conn: Any,
+    invocation: dict[str, Any],
+    policy: dict[str, Any],
+) -> dict[str, Any]:
+    args = dict(invocation.get("args_json") or {})
+    value = invocation.get("host_context")
+    if value is None:
+        value = args.get(_HOST_TERMINAL_INPUT_BUDGET_KEY)
+    if not isinstance(value, dict):
+        raise AgentControlledExcerptToolError(
+            "agent_controlled_terminal_input_projection_missing", status_code=409
+        )
+    base_required = {
+        "schema_version",
+        "current_model_payload_hash",
+        "current_model_input_bytes",
+        "terminal_request_prefix_bytes",
+        "terminal_request_suffix_bytes",
+        "context_hash",
+    }
+    extended_required = base_required | {
+        "isolated_context_request_prefix_bytes",
+        "isolated_context_request_suffix_bytes",
+    }
+    if (
+        frozenset(value) not in {frozenset(base_required), frozenset(extended_required)}
+        or value.get("schema_version") != "agent-terminal-input-budget/v1"
+        or canonical_sha256({key: value[key] for key in value if key != "context_hash"})
+        != str(value.get("context_hash") or "")
+    ):
+        raise AgentControlledExcerptToolError(
+            "agent_controlled_terminal_input_projection_invalid", status_code=409
+        )
+    for key in (
+        "current_model_input_bytes",
+        "terminal_request_prefix_bytes",
+        "terminal_request_suffix_bytes",
+    ):
+        if (
+            not isinstance(value.get(key), int)
+            or isinstance(value.get(key), bool)
+            or int(value[key]) < 1
+        ):
+            raise AgentControlledExcerptToolError(
+                "agent_controlled_terminal_input_projection_invalid", status_code=409
+            )
+    for key in (
+        "isolated_context_request_prefix_bytes",
+        "isolated_context_request_suffix_bytes",
+    ):
+        if key in value and (
+            not isinstance(value.get(key), int)
+            or isinstance(value.get(key), bool)
+            or int(value[key]) < 0
+        ):
+            raise AgentControlledExcerptToolError(
+                "agent_controlled_terminal_input_projection_invalid", status_code=409
+            )
+    if policy.get("isolated_reviewer_context") and set(value) != extended_required:
+        raise AgentControlledExcerptToolError(
+            "agent_controlled_terminal_input_projection_invalid", status_code=409
+        )
+    if int(value["current_model_input_bytes"]) > int(
+        policy.get(
+            "max_single_model_input_bytes",
+            policy["max_cumulative_model_input_bytes"],
+        )
+    ):
+        raise AgentControlledExcerptToolError(
+            "agent_controlled_terminal_input_projection_invalid", status_code=409
+        )
+    if conn.__class__ is not object:
+        row = fetch_one(
+            conn,
+            """SELECT response_json FROM agent_host_rounds
+                 WHERE runtime_run_id=%s AND attempt_id=%s
+                 ORDER BY round DESC LIMIT 1""",
+            (invocation["run_id"], invocation["attempt_id"]),
+        )
+        response = (row or {}).get("response_json")
+        if (
+            not isinstance(response, dict)
+            or str(response.get("payload_hash") or "")
+            != str(value.get("current_model_payload_hash") or "")
+            or int(response.get("input_bytes") or 0)
+            != int(value["current_model_input_bytes"])
+        ):
+            raise AgentControlledExcerptToolError(
+                "agent_controlled_terminal_input_projection_stale", status_code=409
+            )
+    return dict(value)
+
+
+def _next_model_input_bytes(
+    result: dict[str, Any], projection: dict[str, Any]
+) -> int:
+    reviewer_context = result.get("reviewer_context")
+    if isinstance(reviewer_context, dict):
+        isolated_context = project_isolated_review_agent_context(reviewer_context)
+        return (
+            int(projection["isolated_context_request_prefix_bytes"])
+            + len(
+                json.dumps(
+                    isolated_context,
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                    allow_nan=False,
+                ).encode("utf-8")
+            )
+            + int(projection["isolated_context_request_suffix_bytes"])
+        )
+    model_visible = {
+        key: value for key, value in result.items() if not key.startswith("_host_")
+    }
+    public_text = json.dumps(
+        model_visible,
+        ensure_ascii=False,
+        separators=(",", ":"),
+        allow_nan=False,
+    )
+    encoded_text = json.dumps(
+        public_text,
+        ensure_ascii=False,
+        separators=(",", ":"),
+        allow_nan=False,
+    )
+    return (
+        int(projection["terminal_request_prefix_bytes"])
+        + len(encoded_text.encode("utf-8"))
+        + int(projection["terminal_request_suffix_bytes"])
+    )
+
+
+def _reading_budget(
+    prior: list[dict[str, Any]], policy: dict[str, Any]
+) -> ReadingBudget:
+    state = prior[-1].get("_host_state") if prior else None
+    reading = state.get("reading_budget") if isinstance(state, dict) else None
+    return ReadingBudget(
+        max_total_bytes=int(policy["max_source_text_bytes"]),
+        max_actions=int(policy["max_reading_actions"]),
+        consumed_bytes=int((reading or {}).get("consumed_bytes") or 0),
+        action_count=int((reading or {}).get("action_count") or 0),
+    )
+
+
+def _model_input_estimate(
+    invocation: dict[str, Any],
+    prior: list[dict[str, Any]],
+    policy: dict[str, Any],
+) -> int:
+    frozen = dict(invocation.get("frozen_target_json") or {})
+    question_bytes = len(str(frozen.get("execution_request") or "").encode("utf-8"))
+    cumulative = 0
+    history_bytes = 0
+    for result in prior:
+        model_visible = {
+            key: value for key, value in result.items() if not key.startswith("_host_")
+        }
+        history_bytes += _json_bytes(model_visible)
+        cumulative += question_bytes + history_bytes
+    # The current model request contained every prior tool result.
+    cumulative += question_bytes + history_bytes
+    if (
+        policy.get("cumulative_model_input_limit_enabled", True) is not False
+        and cumulative > int(policy["max_cumulative_model_input_bytes"])
+    ):
+        raise AgentControlledExcerptToolError(
+            "agent_controlled_model_input_budget_exhausted", status_code=409
+        )
+    return cumulative
+
+
+def _measured_model_input_bytes(
+    conn: Any,
+    invocation: dict[str, Any],
+    prior: list[dict[str, Any]],
+    policy: dict[str, Any],
+) -> int:
+    # Fixed-evidence tests use a sentinel object instead of a database. Real
+    # native execution must use the Host's persisted before-payload measures.
+    if conn.__class__ is object:
+        return _model_input_estimate(invocation, prior, policy)
+    row = fetch_one(
+        conn,
+        """SELECT COALESCE(SUM((response_json->>'input_bytes')::BIGINT),0) AS total
+             FROM agent_host_rounds
+            WHERE runtime_run_id=%s AND attempt_id=%s""",
+        (invocation["run_id"], invocation["attempt_id"]),
+    )
+    total = int((row or {}).get("total") or 0)
+    if total < 1:
+        raise AgentControlledExcerptToolError(
+            "agent_controlled_model_input_measurement_missing", status_code=409
+        )
+    if (
+        policy.get("cumulative_model_input_limit_enabled", True) is not False
+        and total > int(policy["max_cumulative_model_input_bytes"])
+    ):
+        raise AgentControlledExcerptToolError(
+            "agent_controlled_model_input_budget_exhausted", status_code=409
+        )
+    return total
+
+
+def _issue_ref(invocation: dict[str, Any], candidate: dict[str, Any]) -> str:
+    digest = canonical_sha256(
+        {
+            "run_id": str(invocation["run_id"]),
+            "attempt_id": str(invocation["attempt_id"]),
+            "invocation_id": str(invocation["invocation_id"]),
+            "chunk_id": str(candidate.get("chunk_id") or ""),
+            "source_unit_id": str(candidate.get("source_unit_id") or ""),
+            "content_hash": str(candidate.get("evidence_text_hash") or ""),
+        }
+    )
+    # This is a model-facing lookup handle, not a source identity or security
+    # proof.  The Host resolves it only against this run's persisted issued
+    # units and revalidates the full source identity before publication.  A
+    # 128-bit handle materially reduces tool-argument copy errors while keeping
+    # collision risk negligible inside the bounded per-turn set.
+    return "unit:" + digest[:32]
+
+
+def _reading_trace(
+    prior: list[dict[str, Any]],
+    budget: ReadingBudget,
+    *,
+    model_input_bytes: int = 0,
+    policy: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    resolved_policy = policy or controlled_contract_policy(LEGACY_CONTRACT_VERSION)
+    actions = [
+        {
+            "action": str(item.get("phase") or ""),
+            "status": str(item.get("status") or "unknown"),
+        }
+        for item in prior
+        if str(item.get("phase") or "") in {"query", "find", "open", "read"}
+    ]
+    return {
+        "contract_version": (
+            "document-source-reading-trace/v3"
+            if resolved_policy.get("cumulative_model_input_limit_enabled") is False
+            else "document-source-reading-trace/v2"
+            if resolved_policy["continuable_reading"]
+            else "document-source-reading-trace/v1"
+        ),
+        "actions": actions,
+        "total_text_bytes": int(budget.consumed_bytes),
+        "model_call_count": min(int(resolved_policy["max_model_rounds"]), len(prior) + 1),
+        "model_call_limit": int(resolved_policy["max_model_rounds"]),
+        "input_token_estimate": (max(0, int(model_input_bytes)) + 3) // 4,
+        "model_input_token_limit": int(
+            resolved_policy.get(
+                "max_single_model_input_bytes",
+                resolved_policy["max_cumulative_model_input_bytes"],
+            )
+        ) // 4,
+        "cumulative_model_input_limit_enabled": bool(
+            resolved_policy.get("cumulative_model_input_limit_enabled", True)
+        ),
+        "model_call_budget_exhausted": False,
+        "model_input_budget_exhausted": False,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+    }
+
+
+def _result(
+    *,
+    phase: str,
+    status: str,
+    allowed_actions: list[str],
+    host_state: dict[str, Any],
+    contract_version: str = TOOL_CONTRACT_VERSION,
+    **public: Any,
+) -> dict[str, Any]:
+    return {
+        "contract_version": contract_version,
+        "ok": True,
+        "status": status,
+        "phase": phase,
+        "terminal": False,
+        "allowed_actions": allowed_actions,
+        **public,
+        "_host_state": host_state,
+        "_host_state_hash": canonical_sha256(host_state),
+    }
+
+
+def _maximum_reviewer_input_bytes(
+    *,
+    invocation: dict[str, Any],
+    context: dict[str, Any],
+    host_state: dict[str, Any],
+    projection: dict[str, Any],
+    policy: dict[str, Any],
+) -> int:
+    """Measure a valid worst-case reviewer request over the actual workset.
+
+    The bound is derived from the explanation schema's real character and
+    segment limits and from the exact Host serialization prefixes/suffixes.
+    It is therefore a reserve for this workset, not a guessed byte constant.
+    """
+
+    read_units = [
+        dict(item)
+        for item in host_state.get("read_units") or []
+        if isinstance(item, dict) and str(item.get("candidate_id") or "")
+    ]
+    if not read_units:
+        return 0
+    # The public candidate contract accepts arbitrary JSON strings.  With
+    # ``ensure_ascii=False`` a C0 control character is still serialized as the
+    # six-byte ``\u0000`` escape, which is a conservative per-codepoint bound
+    # for serializable Unicode (and covers four-byte non-BMP text, quotes,
+    # backslashes, and newlines).  Measure that value through the real builder
+    # instead of reserving for one representative natural-language character.
+    worst_json_character = "\x00"
+    refs = sorted(
+        {str(item["candidate_id"]) for item in read_units},
+        key=lambda value: (_json_bytes(value), value),
+        reverse=True,
+    )
+    frozen = dict(invocation.get("frozen_target_json") or {})
+    question = str(
+        frozen.get("execution_request") or frozen.get("current_user_message") or ""
+    )
+
+    def distribute_counts(item_count: int, slot_count: int, segment_count: int) -> list[int]:
+        """Maximise long-ref occurrences while citing every selected ref once."""
+
+        counts = [1] * item_count
+        remaining_slots = slot_count - item_count
+        for index in range(item_count):
+            added = min(segment_count - 1, remaining_slots)
+            counts[index] += added
+            remaining_slots -= added
+            if remaining_slots == 0:
+                break
+        return counts
+
+    def arrange_refs(selected: list[str], counts: list[int], segment_count: int) -> list[list[str]]:
+        """Realise the bounded occurrence counts without duplicates per segment."""
+
+        rows: list[list[str]] = [[] for _ in range(segment_count)]
+        ordered = sorted(
+            zip(selected, counts),
+            key=lambda item: (item[1], _json_bytes(item[0]), item[0]),
+            reverse=True,
+        )
+        for ref, count in ordered:
+            choices = sorted(
+                range(segment_count),
+                key=lambda index: (len(rows[index]), index),
+            )
+            placed = 0
+            for index in choices:
+                if len(rows[index]) >= 4:
+                    continue
+                rows[index].append(ref)
+                placed += 1
+                if placed == count:
+                    break
+            if placed != count:
+                raise ValueError("limited_explanation_budget_shape_invalid")
+        if any(not row or len(row) > 4 for row in rows):
+            raise ValueError("limited_explanation_budget_shape_invalid")
+        return rows
+
+    maximum = 0
+    # The schema's structural space is deliberately small.  Measure every
+    # possible segment count and every possible number of distinct cited refs
+    # through the production candidate/context builders.  For a fixed distinct
+    # count, the longest refs are selected and their remaining legal
+    # occurrences are assigned to the longest values first.  This covers both
+    # the six-segment/24-ref edge and the repeated-long-ref edge when fewer
+    # units are available.
+    for segment_count in range(1, MAX_SEGMENTS + 1):
+        total_chars = min(MAX_TOTAL_CHARS, segment_count * MAX_SEGMENT_CHARS)
+        base_chars, extra_chars = divmod(total_chars, segment_count)
+        segment_sizes = [
+            base_chars + (1 if index < extra_chars else 0)
+            for index in range(segment_count)
+        ]
+        slot_count = min(segment_count * 4, len(refs) * segment_count)
+        for distinct_count in range(1, min(slot_count, len(refs)) + 1):
+            selected = refs[:distinct_count]
+            occurrence_count = min(slot_count, distinct_count * segment_count)
+            counts = distribute_counts(distinct_count, occurrence_count, segment_count)
+            rows = arrange_refs(selected, counts, segment_count)
+            segments = [
+                {
+                    "text": worst_json_character * segment_sizes[index],
+                    "evidence_refs": rows[index],
+                }
+                for index in range(segment_count)
+            ]
+            candidate = build_explanation_candidate(
+                question=question,
+                segments=segments,
+                read_units=read_units,
+            )
+            review_context = build_isolated_review_context(
+                context=context,
+                question=question,
+                candidate=candidate,
+                read_units=read_units,
+                revision_index=int(host_state.get("revision_index") or 0),
+                include_read_workset=bool(policy.get("review_workset_v2")),
+                include_execution_contract=bool(policy.get("review_execution_v1")),
+                tool_contract_version=str(policy["tool_contract_version"]),
+            )
+            maximum = max(
+                maximum,
+                _next_model_input_bytes({"reviewer_context": review_context}, projection),
+            )
+    return maximum
+
+
+def _budgeted_result(
+    conn: Any,
+    *,
+    invocation: dict[str, Any],
+    context: dict[str, Any],
+    prior: list[dict[str, Any]],
+    budget: ReadingBudget,
+    policy: dict[str, Any],
+    phase: str,
+    status: str,
+    allowed_actions: list[str],
+    host_state: dict[str, Any],
+    **public: Any,
+) -> dict[str, Any]:
+    if not bool(policy.get("measured_terminal_input_budget")):
+        return _result(
+            phase=phase,
+            status=status,
+            allowed_actions=allowed_actions,
+            host_state=host_state,
+            contract_version=str(policy["tool_contract_version"]),
+            **public,
+        )
+    projection = _terminal_input_projection(conn, invocation, policy)
+    cumulative = int(host_state.get("model_input_bytes") or 0)
+    limit = int(policy["max_cumulative_model_input_bytes"])
+    cumulative_limit_enabled = bool(
+        policy.get("cumulative_model_input_limit_enabled", True)
+    )
+    single_limit = int(policy.get("max_single_model_input_bytes", limit))
+    public_payload = dict(public)
+    if policy.get("compact_active_turn_model_view"):
+        public_payload["units"] = _public_units(
+            [
+                dict(item)
+                for item in host_state.get("read_units") or []
+                if isinstance(item, dict)
+            ], policy
+        )
+        public_payload["delivery_mode"] = str(host_state.get("delivery_mode") or "")
+        pending_read_refs = _pending_public_read_refs(host_state, policy)
+        if pending_read_refs:
+            public_payload["read_refs"] = pending_read_refs
+
+    maximum_completion_reserve_considered = 0
+
+    def measured(actions: list[str]) -> tuple[dict[str, Any], int, int]:
+        nonlocal maximum_completion_reserve_considered
+        result = normalize_public_tool_result_control(
+            _result(
+                phase=phase,
+                status=status,
+                allowed_actions=actions,
+                host_state=host_state,
+                contract_version=str(policy["tool_contract_version"]),
+                **public_payload,
+            )
+        )
+        completion_reserve = 0
+        if policy.get("completion_chain_budget") and ({"explain", "revise"} & set(actions)):
+            completion_reserve = _maximum_reviewer_input_bytes(
+                invocation=invocation,
+                context=context,
+                host_state=host_state,
+                projection=projection,
+                policy=policy,
+            )
+        maximum_completion_reserve_considered = max(
+            maximum_completion_reserve_considered, completion_reserve
+        )
+        return result, _next_model_input_bytes(result, projection), completion_reserve
+
+    candidate, next_bytes, completion_reserve = measured(allowed_actions)
+    read_actions = {"find", "open", "read"} & set(allowed_actions)
+    def fits(next_input: int, reviewer_input: int) -> bool:
+        if cumulative_limit_enabled:
+            return cumulative + next_input + reviewer_input <= limit
+        # Generator continuation and isolated review are separate provider
+        # requests.  Doctor-test policy checks each exact serialized request,
+        # while cumulative usage remains an audit counter only.
+        return next_input <= single_limit and reviewer_input <= single_limit
+
+    if fits(next_bytes, completion_reserve):
+        selected_actions = list(allowed_actions)
+        read_permitted = bool(read_actions)
+    else:
+        selected_actions = [
+            action for action in allowed_actions if action not in {"find", "open", "read"}
+        ]
+        candidate, next_bytes, completion_reserve = measured(selected_actions)
+        read_permitted = False
+    if not fits(next_bytes, completion_reserve) and (
+        {"explain", "revise"} & set(selected_actions)
+    ):
+        selected_actions = [
+            action for action in selected_actions if action not in {"explain", "revise"}
+        ]
+        candidate, next_bytes, completion_reserve = measured(selected_actions)
+    if not fits(next_bytes, completion_reserve):
+        return _fixed_terminal(
+            context=context,
+            phase=phase,
+            publication_status=STATUS_BUDGET_EXHAUSTED,
+            failure_kind="agent_controlled_terminal_input_budget_exhausted",
+            prior=prior,
+            budget=budget,
+            policy=policy,
+            model_input_bytes=cumulative,
+            model_input_budget_exhausted=True,
+        )
+    full_chain_after = cumulative + next_bytes + completion_reserve
+    terminal_budget = {
+        "schema_version": (
+            "agent-terminal-input-budget-state/v3"
+            if not cumulative_limit_enabled
+            else "agent-terminal-input-budget-state/v2"
+            if policy.get("completion_chain_budget")
+            else "agent-terminal-input-budget-state/v1"
+        ),
+        "current_model_payload_hash": projection["current_model_payload_hash"],
+        "current_model_input_bytes": projection["current_model_input_bytes"],
+        "cumulative_before_terminal": cumulative,
+        "next_terminal_input_bytes": next_bytes,
+        "cumulative_after_terminal": full_chain_after,
+        "max_cumulative_model_input_bytes": limit,
+        **(
+            {
+                "cumulative_model_input_limit_enabled": False,
+                "max_single_model_input_bytes": single_limit,
+                "resource_policy": str(policy.get("resource_policy") or "doctor_test"),
+            }
+            if not cumulative_limit_enabled
+            else {}
+        ),
+        "read_action_permitted": read_permitted,
+        "terminal_action_permitted": True,
+        **(
+            {
+                "completion_chain_reserved_bytes": completion_reserve,
+                "completion_chain_required_bytes": maximum_completion_reserve_considered,
+                "completion_chain_kind": (
+                    "generator_then_reviewer"
+                    if completion_reserve
+                    else "single_terminal_decision"
+                ),
+                "next_read_growth_reserved_bytes": 0,
+            }
+            if policy.get("completion_chain_budget")
+            else {}
+        ),
+    }
+    host_state["terminal_input_budget"] = {
+        **terminal_budget,
+        "state_hash": canonical_sha256(terminal_budget),
+    }
+    return normalize_public_tool_result_control(
+        _result(
+            phase=phase,
+            status=status,
+            allowed_actions=selected_actions,
+            host_state=host_state,
+            contract_version=str(policy["tool_contract_version"]),
+            **public_payload,
+        )
+    )
+
+
+def _terminal(
+    *,
+    phase: str,
+    publication_result: dict[str, Any],
+    host_state: dict[str, Any],
+    contract_version: str = TOOL_CONTRACT_VERSION,
+) -> dict[str, Any]:
+    return {
+        "contract_version": contract_version,
+        "ok": True,
+        "status": "success",
+        "phase": phase,
+        "terminal": True,
+        "terminal_reason": TERMINAL_REASON,
+        "allowed_actions": [],
+        "publication_result": publication_result,
+        "_host_state": host_state,
+        "_host_state_hash": canonical_sha256(host_state),
+    }
+
+
+def _fixed_terminal(
+    *,
+    context: dict[str, Any],
+    phase: str,
+    publication_status: str,
+    failure_kind: str,
+    prior: list[dict[str, Any]],
+    budget: ReadingBudget,
+    policy: dict[str, Any] | None = None,
+    model_input_bytes: int | None = None,
+    model_input_budget_exhausted: bool = False,
+) -> dict[str, Any]:
+    resolved_policy = policy or controlled_contract_policy(LEGACY_CONTRACT_VERSION)
+    result = fixed_controlled_excerpt_result(
+        context,
+        status=publication_status,
+        retrieval_status=("failed" if publication_status == STATUS_RETRIEVAL_FAILED else "complete"),
+        failure_kind=failure_kind,
+        candidate_count=int(
+            ((prior[-1].get("_host_state") or {}).get("candidate_count") or 0)
+            if prior
+            else 0
+        ),
+    )
+    trace = _reading_trace(
+        prior,
+        budget,
+        model_input_bytes=int(
+            model_input_bytes
+            if model_input_bytes is not None
+            else (
+                ((prior[-1].get("_host_state") or {}).get("model_input_bytes") or 0)
+                if prior
+                else 0
+            )
+        ),
+        policy=resolved_policy,
+    )
+    trace["model_input_budget_exhausted"] = bool(model_input_budget_exhausted)
+    result["retrieval_meta"]["reading_trace"] = trace
+    resolved_model_input = int(
+        model_input_bytes
+        if model_input_bytes is not None
+        else (
+            ((prior[-1].get("_host_state") or {}).get("model_input_bytes") or 0)
+            if prior
+            else 0
+        )
+    )
+    state = {
+        "phase": phase,
+        "candidate_count": result["retrieval_meta"]["candidate_count"],
+        "reading_budget": {
+            "consumed_bytes": budget.consumed_bytes,
+            "action_count": budget.action_count,
+        },
+        "model_input_bytes": resolved_model_input,
+        "publication_hash": result["publication"]["publication_hash"],
+    }
+    return _terminal(
+        phase=phase,
+        publication_result=result,
+        host_state=state,
+        contract_version=str(resolved_policy["tool_contract_version"]),
+    )
+
+
+def _base_continuable_state(
+    prior: list[dict[str, Any]],
+    *,
+    phase: str,
+    budget: ReadingBudget,
+    model_input_bytes: int,
+) -> dict[str, Any]:
+    previous = (
+        dict(prior[-1].get("_host_state") or {})
+        if prior and isinstance(prior[-1].get("_host_state"), dict)
+        else {}
+    )
+    return {
+        "phase": phase,
+        "read_units": list(previous.get("read_units") or []),
+        "open_descriptors": list(previous.get("open_descriptors") or []),
+        "browse_cursors": list(previous.get("browse_cursors") or []),
+        "discovered_document_ids": list(
+            previous.get("discovered_document_ids") or []
+        ),
+        "scope_kind": str(previous.get("scope_kind") or ""),
+        "delivery_mode": str(previous.get("delivery_mode") or ""),
+        "opened_open_refs": list(previous.get("opened_open_refs") or []),
+        "used_cursor_refs": list(previous.get("used_cursor_refs") or []),
+        "reading_request_hashes": list(previous.get("reading_request_hashes") or []),
+        "authorization_binding_id": str(
+            previous.get("authorization_binding_id") or ""
+        ),
+        "candidate_count": int(previous.get("candidate_count") or 0),
+        "pending_explanation": (
+            dict(previous["pending_explanation"])
+            if isinstance(previous.get("pending_explanation"), dict)
+            else None
+        ),
+        "pending_review_context": (
+            dict(previous["pending_review_context"])
+            if isinstance(previous.get("pending_review_context"), dict)
+            else None
+        ),
+        "revision_index": int(previous.get("revision_index") or 0),
+        "reading_budget": {
+            "consumed_bytes": budget.consumed_bytes,
+            "action_count": budget.action_count,
+        },
+        "model_input_bytes": model_input_bytes,
+        "tool_action_count": len(prior) + 1,
+    }
+
+
+def _append_unique(
+    existing: list[dict[str, Any]],
+    additions: list[dict[str, Any]],
+    *,
+    key: str,
+) -> list[dict[str, Any]]:
+    output = [dict(item) for item in existing if isinstance(item, dict)]
+    seen = {str(item.get(key) or "") for item in output}
+    for item in additions:
+        identity = str(item.get(key) or "") if isinstance(item, dict) else ""
+        if identity and identity not in seen:
+            output.append(dict(item))
+            seen.add(identity)
+    return output
+
+
+def _pending_public_read_refs(
+    state: dict[str, Any], policy: dict[str, Any]
+) -> list[dict[str, Any]]:
+    """Expose every still-usable Host-issued read handle in the compact view.
+
+    v10 replaces superseded public results with audit receipts.  Navigation
+    handles therefore have to travel with the newest complete workset, just as
+    selectable units do; otherwise a multi-document run can lose the unopened
+    document when its Query result is compacted.
+    """
+
+    used_cursors = {str(value or "") for value in state.get("used_cursor_refs") or []}
+    opened_refs = {str(value or "") for value in state.get("opened_open_refs") or []}
+    pending: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for descriptor, identity_key, consumed in (
+        *(
+            (item, "cursor_ref", used_cursors)
+            for item in state.get("browse_cursors") or []
+            if isinstance(item, dict)
+        ),
+        *(
+            (item, "open_ref", opened_refs)
+            for item in state.get("open_descriptors") or []
+            if isinstance(item, dict)
+        ),
+    ):
+        identity = str(descriptor.get(identity_key) or "")
+        if not identity or identity in consumed or identity in seen:
+            continue
+        context = descriptor.get("_document_context") or {}
+        public = {
+            **_public_read_descriptor(descriptor, policy),
+            "document_id": str(context.get("source_document_id") or ""),
+            "document_title": str(context.get("document_title") or ""),
+        }
+        read_ref = str(public.get("read_ref") or "")
+        if not read_ref or read_ref in seen:
+            continue
+        pending.append(public)
+        seen.add(read_ref)
+    return pending
+
+
+def _delivered_unit_identity(item: dict[str, Any]) -> str:
+    """Stable identity for one authoritative unit across Query/Open issuance.
+
+    ``candidate_id`` is invocation-bound and therefore cannot identify the
+    same full source unit after a later read.  Reusing the first delivered ref
+    prevents a repeated read from manufacturing a second selectable identity
+    or duplicating the reviewer workset.
+    """
+
+    return canonical_sha256({
+        "doc_id": str(item.get("doc_id") or ""),
+        "source_unit_id": str(item.get("source_unit_id") or ""),
+        "chunk_id": str(item.get("chunk_id") or ""),
+        "content_hash": str(
+            item.get("projection_evidence_text_hash")
+            or item.get("content_hash")
+            or item.get("evidence_text_hash")
+            or ""
+        ),
+    })
+
+
+def _navigation_unit_identity(item: dict[str, Any]) -> str:
+    """Map a Host-issued locator back to the immutable projection unit."""
+
+    identity = item.get("_host_identity")
+    exact = identity.get("exact_evidence_scope") if isinstance(identity, dict) else None
+    if not isinstance(identity, dict) or not isinstance(exact, dict):
+        return ""
+    required = {
+        "doc_id": str(exact.get("doc_id") or ""),
+        "source_unit_id": str(identity.get("source_unit_id") or ""),
+        "chunk_id": str(identity.get("chunk_id") or ""),
+        "content_hash": str(identity.get("evidence_text_hash") or ""),
+    }
+    if not all(required.values()):
+        return ""
+    return canonical_sha256(required)
+
+
+def _mark_already_delivered_matches(
+    matches: list[dict[str, Any]], read_units: list[dict[str, Any]]
+) -> None:
+    delivered = {
+        _delivered_unit_identity(unit): str(unit.get("candidate_id") or "")
+        for unit in read_units
+        if isinstance(unit, dict) and str(unit.get("candidate_id") or "")
+    }
+    for match in matches:
+        identity = _navigation_unit_identity(match)
+        unit_ref = delivered.get(identity)
+        if unit_ref:
+            match["_already_read_unit_ref"] = unit_ref
+
+
+def _record_read_request(
+    state: dict[str, Any], *, action: str, keyword: str, refs: list[str], cursor_ref: str
+) -> None:
+    signature = canonical_sha256(
+        {
+            "action": action,
+            "literal_keyword": keyword,
+            "unit_refs": sorted(refs),
+            "cursor_ref": cursor_ref,
+        }
+    )
+    prior = [str(value or "") for value in state.get("reading_request_hashes") or []]
+    if signature in set(prior):
+        raise AgentControlledExcerptToolError(
+            "agent_controlled_repeated_read_request", status_code=409
+        )
+    state["reading_request_hashes"] = [*prior, signature]
+
+
+def _public_units(
+    units: list[dict[str, Any]], policy: dict[str, Any] | None = None
+) -> list[dict[str, Any]]:
+    medical = bool((policy or {}).get("medical_document_evidence"))
+    return [
+        {
+            "unit_ref": item["candidate_id"],
+            "evidence_role": "complete_canonical_unit",
+            "page_no": item["page_no"],
+            "locator": item["paragraph_id"],
+            "text": item["text"],
+            "document_id": item["doc_id"],
+            "document_title": item.get("doc_title") or "",
+            **({"source_type": item.get("source_type")} if medical else {}),
+            **(
+                {"structural_ref": dict(item["structural_ref"])}
+                if medical and isinstance(item.get("structural_ref"), dict)
+                else {}
+            ),
+        }
+        for item in units
+    ]
+
+
+def _scope_contexts(context: dict[str, Any]) -> list[dict[str, Any]]:
+    try:
+        return controlled_scope_documents(context)
+    except ValueError as exc:
+        raise AgentControlledExcerptToolError(str(exc), status_code=409) from exc
+
+
+def _supported_source_types(policy: dict[str, Any]) -> set[str]:
+    values = policy.get("supported_source_types")
+    if not isinstance(values, list) or not values:
+        return {"paragraph"}
+    supported = {str(value) for value in values}
+    if not supported.issubset({"paragraph", "heading", "table_row"}):
+        raise AgentControlledExcerptToolError(
+            "agent_controlled_source_type_policy_invalid", status_code=409
+        )
+    return supported
+
+
+def _context_by_doc_id(context: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    return {
+        str(item.get("source_document_id") or ""): item
+        for item in _scope_contexts(context)
+    }
+
+
+def _aggregate_find_results(results: list[dict[str, Any]]) -> dict[str, Any]:
+    matches = [item for result in results for item in result.get("matches") or []]
+    statuses = {str(result.get("status") or "") for result in results}
+    return {
+        "status": (
+            "matched"
+            if matches
+            else "budget_exhausted"
+            if "budget_exhausted" in statuses
+            else "unsupported_only"
+            if "unsupported_only" in statuses
+            else "no_match"
+        ),
+        "matches": matches,
+        "truncated": any(bool(result.get("truncated")) for result in results),
+        "has_more": any(bool(result.get("has_more")) for result in results),
+        "unsupported_unit_count": sum(
+            int(result.get("unsupported_unit_count") or 0) for result in results
+        ),
+        "filtered_nonmember_match_count": sum(
+            int(result.get("filtered_nonmember_match_count") or 0)
+            for result in results
+        ),
+        "total_unit_matches": sum(
+            int(result.get("total_unit_matches") or 0) for result in results
+        ),
+    }
+
+
+def _begin_scoped_action(budget: ReadingBudget) -> None:
+    budget.begin()
+
+
+def _scoped_budget(budget: ReadingBudget) -> ReadingBudget:
+    return ReadingBudget(
+        max_total_bytes=budget.remaining_bytes,
+        max_actions=1,
+    )
+
+
+def _merge_scoped_budget(budget: ReadingBudget, scoped: ReadingBudget) -> None:
+    if scoped.consumed_bytes:
+        budget.consume(
+            scoped.consumed_bytes,
+            per_call_remaining=budget.remaining_bytes,
+        )
+
+
+def _revalidate_scoped_candidates(
+    conn: Any,
+    *,
+    context: dict[str, Any],
+    authorization_context: AuthorizationContext,
+    selected_candidates: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    contexts = _context_by_doc_id(context)
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for item in selected_candidates:
+        doc_id = str(item.get("doc_id") or "")
+        if doc_id not in contexts:
+            raise AgentControlledExcerptToolError(
+                "agent_controlled_selected_scope_escape", status_code=409
+            )
+        grouped.setdefault(doc_id, []).append(item)
+    verified_by_ref: dict[str, dict[str, Any]] = {}
+    for doc_id, values in grouped.items():
+        for item in revalidate_selected_query_units(
+            conn,
+            context=contexts[doc_id],
+            authorization_context=authorization_context,
+            selected_candidates=values,
+        ):
+            verified_by_ref[str(item.get("candidate_id") or "")] = item
+    if len(verified_by_ref) != len(selected_candidates):
+        raise AgentControlledExcerptToolError(
+            "agent_controlled_selected_source_invalid", status_code=409
+        )
+    return [verified_by_ref[str(item.get("candidate_id") or "")] for item in selected_candidates]
+
+
+def _controlled_retrieval_kwargs(
+    question: str,
+    context: dict[str, Any],
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Resolve the frozen server policy into the existing KB retrieval inputs."""
+
+    raw = context.get("controlled_retrieval_policy")
+    policy = dict(raw) if isinstance(raw, dict) else {}
+    strategy = str(policy.get("strategy") or "lexical_only")
+    authorized = policy.get("semantic_external_authorized") is True
+    if strategy == "existing_kb" and authorized:
+        from app.services.default_agent_query_embedding_service import (
+            embed_default_agent_query,
+        )
+
+        settings = get_settings()
+        deadline = time.monotonic() + max(
+            0.1, float(settings.default_agent_kb_retrieval_deadline_seconds)
+        )
+        embedding = embed_default_agent_query(
+            question,
+            deadline_monotonic=deadline,
+        )
+        return (
+            {
+                "deadline_monotonic": deadline,
+                "query_vector": embedding.vector,
+                "query_embedding_status": embedding.status,
+                "query_embedding_trace": embedding.trace,
+                "semantic_enabled": embedding.vector is not None,
+                "require_preloaded_reranker": True,
+            },
+            {
+                "strategy": "existing_kb",
+                "semantic_status": embedding.status,
+                "semantic_used": embedding.vector is not None,
+                "rerank_policy": "existing_preloaded",
+            },
+        )
+    if strategy == "existing_kb" and not authorized:
+        return (
+            {
+                "semantic_enabled": False,
+                "prepare_query_embedding": False,
+                "require_preloaded_reranker": True,
+            },
+            {
+                "strategy": "existing_kb",
+                "semantic_status": "not_authorized",
+                "semantic_used": False,
+                "rerank_policy": "existing_preloaded",
+            },
+        )
+    if strategy != "lexical_only" or authorized:
+        raise AgentControlledExcerptToolError(
+            "agent_controlled_retrieval_policy_invalid", status_code=409
+        )
+    return (
+        {
+            "semantic_enabled": False,
+            "prepare_query_embedding": False,
+        },
+        {
+            "strategy": "lexical_only",
+            "semantic_status": "not_authorized",
+            "semantic_used": False,
+            "rerank_policy": "existing_local",
+        },
+    )
+
+
+def _public_read_descriptor(
+    descriptor: dict[str, Any], policy: dict[str, Any]
+) -> dict[str, Any]:
+    """Expose one locator shape while retaining the exact Host descriptor."""
+
+    if policy.get("unified_read_ref"):
+        value = str(
+            descriptor.get("cursor_ref") or descriptor.get("open_ref") or ""
+        )
+        return {
+            "read_ref": value,
+            "evidence_role": str(descriptor.get("evidence_role") or "navigation_only"),
+            "complete_unit": False,
+            **(
+                {
+                    "already_read_unit_ref": str(descriptor["_already_read_unit_ref"]),
+                    "read_required": False,
+                }
+                if descriptor.get("_already_read_unit_ref")
+                else {"read_required": True}
+            ),
+        }
+    keys = (
+        ("cursor_ref", "evidence_role", "complete_unit")
+        if descriptor.get("cursor_ref")
+        else (
+            "open_ref", "evidence_role", "complete_unit", "page_no", "locator",
+            "match_start", "match_end", "preview", "preview_truncated",
+        )
+    )
+    public = {key: descriptor.get(key) for key in keys}
+    if descriptor.get("_already_read_unit_ref"):
+        public["already_read_unit_ref"] = str(descriptor["_already_read_unit_ref"])
+        public["read_required"] = False
+    else:
+        public["read_required"] = True
+    return public
+
+
+def _recoverable_protocol_result(
+    conn: Any,
+    *,
+    invocation: dict[str, Any],
+    context: dict[str, Any],
+    prior: list[dict[str, Any]],
+    budget: ReadingBudget,
+    policy: dict[str, Any],
+    failure_kind: str,
+    model_input_bytes: int,
+) -> dict[str, Any]:
+    # The invalid call itself consumed one model round and one tool action.
+    # Advertising a retry after either hard limit is reached leaves Pi with a
+    # non-terminal receipt but no legal next model round, which ends the native
+    # run as a generic failure. Close through the existing controlled terminal
+    # instead; this is neither a model Stop nor proof that the source lacks an
+    # answer.
+    current_action_count = len(prior) + 1
+    # ``host_current_round`` is the durable Pi/Node model-round ledger.  A
+    # no-tool reminder consumes a model round without creating a tool receipt,
+    # so ``len(prior)`` cannot stand in for model usage.  Unit callers which do
+    # not carry a persisted Host snapshot retain the conservative historical
+    # fallback.
+    current_model_round = int(
+        invocation.get("host_current_round") or current_action_count
+    )
+    if (
+        current_action_count >= int(policy["max_tool_actions"])
+        or current_model_round >= int(policy["max_model_rounds"])
+    ):
+        return _fixed_terminal(
+            context=context,
+            phase=(
+                str((prior[-1].get("_host_state") or {}).get("phase") or "invalid")
+                if prior
+                else "invalid"
+            ),
+            publication_status=STATUS_SELECTION_INVALID,
+            failure_kind="agent_controlled_protocol_retry_budget_exhausted",
+            prior=prior,
+            budget=budget,
+            policy=policy,
+            model_input_bytes=model_input_bytes,
+        )
+    previous = (
+        dict(prior[-1].get("_host_state") or {})
+        if prior and isinstance(prior[-1].get("_host_state"), dict)
+        else {}
+    )
+    phase = str(previous.get("phase") or "startup")
+    state = _base_continuable_state(
+        prior,
+        phase=phase,
+        budget=budget,
+        model_input_bytes=model_input_bytes,
+    )
+    allowed = sorted(_allowed_actions_for_state(phase, state, policy))
+    return _budgeted_result(
+        conn,
+        invocation=invocation,
+        context=context,
+        prior=prior,
+        budget=budget,
+        policy=policy,
+        phase=phase,
+        status="protocol_error_recoverable",
+        allowed_actions=allowed,
+        host_state=state,
+        protocol_error={
+            "code": failure_kind,
+            "side_effect_committed": False,
+            "retry_permitted": bool(allowed),
+        },
+    )
+
+
+def execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> dict[str, Any]:
+    """Execute one Host-authorized native tool action without model prose."""
+
+    _contract_value, context, policy = _contract(invocation)
+    delivery_mode = _delivery_mode(invocation, policy)
+    prior = _prior_results(conn, invocation, policy)
+    budget = _reading_budget(prior, policy)
+    try:
+        action, keyword, refs, cursor_ref, explanation_segments, review = _validate_args(
+            _model_args(invocation),
+            _expected_actions(prior, policy),
+            continuable_reading=bool(policy["continuable_reading"]),
+            typed_action_fields=bool(policy.get("typed_action_fields")),
+            limited_explanation=bool(policy.get("limited_explanation")),
+            isolated_reviewer_context=bool(policy.get("isolated_reviewer_context")),
+            unified_read_ref=bool(policy.get("unified_read_ref")),
+        )
+        model_input_bytes = _measured_model_input_bytes(
+            conn, invocation, prior, policy
+        )
+        if (
+            not bool(policy.get("measured_terminal_input_budget"))
+            and bool(policy.get("cumulative_model_input_limit_enabled", True))
+            and
+            action in {"query", "find", "open"}
+            and model_input_bytes + MIN_TERMINAL_DECISION_INPUT_BYTES
+            > int(policy["max_cumulative_model_input_bytes"])
+        ):
+            raise AgentControlledExcerptToolError(
+                "agent_controlled_terminal_input_reserve_exhausted", status_code=409
+            )
+    except AgentControlledExcerptToolError as exc:
+        if (
+            policy.get("recoverable_protocol_errors")
+            and exc.code in {
+                "agent_controlled_tool_args_invalid",
+                "agent_controlled_tool_transition_invalid",
+            }
+        ):
+            measured = _measured_model_input_bytes(conn, invocation, prior, policy)
+            return _recoverable_protocol_result(
+                conn,
+                invocation=invocation,
+                context=context,
+                prior=prior,
+                budget=budget,
+                policy=policy,
+                failure_kind=exc.code,
+                model_input_bytes=measured,
+            )
+        return _fixed_terminal(
+            context=context,
+            phase="invalid",
+            publication_status=STATUS_SELECTION_INVALID,
+            failure_kind=exc.code,
+            prior=prior,
+            budget=budget,
+            policy=policy,
+        )
+    if not get_settings().document_source_quote_experiment_enabled:
+        return _fixed_terminal(
+            context=context,
+            phase=action,
+            publication_status=STATUS_EXPERIMENT_UNAVAILABLE,
+            failure_kind="experiment_disabled",
+            prior=prior,
+            budget=budget,
+            policy=policy,
+        )
+
+    auth = _authorization(invocation)
+    frozen = dict(invocation.get("frozen_target_json") or {})
+    question = str(frozen.get("execution_request") or frozen.get("current_user_message") or "")
+    scope_contexts = _scope_contexts(context)
+    contexts_by_doc = _context_by_doc_id(context)
+    doc_ids = list(contexts_by_doc)
+    try:
+        if action == "query":
+            from app.services.document_dual_layer_rag_service import (
+                retrieve_dual_layer_candidates,
+            )
+
+            retrieval_kwargs, retrieval_policy = _controlled_retrieval_kwargs(
+                question, context
+            )
+
+            candidates, meta = retrieve_dual_layer_candidates(
+                conn,
+                query=question,
+                scope={"ordinary_kb_doc_ids": doc_ids},
+                authorization_context=auth,
+                **retrieval_kwargs,
+            )
+            if str(meta.get("retrieval_status") or "") != "complete":
+                return _fixed_terminal(
+                    context=context,
+                    phase="query",
+                    publication_status=STATUS_RETRIEVAL_FAILED,
+                    failure_kind="query_" + str(meta.get("retrieval_status") or "unknown"),
+                    prior=prior,
+                    budget=budget,
+                    policy=policy,
+                )
+            grouped: dict[str, list[dict[str, Any]]] = {doc_id: [] for doc_id in doc_ids}
+            # MAX_QUERY_UNITS is a turn-wide model visibility bound.  Applying
+            # it independently per document multiplied retained context and
+            # could consume the measured terminal/reviewer budget before a
+            # relevant Find hit was Read.
+            query_candidates = list(candidates[:MAX_QUERY_UNITS])
+            for candidate in query_candidates:
+                candidate_doc_id = str(candidate.get("doc_id") or "")
+                if candidate_doc_id not in grouped:
+                    raise AgentControlledExcerptToolError(
+                        "agent_controlled_query_scope_escape", status_code=409
+                    )
+                grouped[candidate_doc_id].append(candidate)
+            hydrated: list[dict[str, Any]] = []
+            reads: list[dict[str, Any]] = []
+            structurally_unusable_candidate_count = 0
+            if len(scope_contexts) > 1:
+                _begin_scoped_action(budget)
+            if not query_candidates:
+                target_budget = budget if len(scope_contexts) == 1 else _scoped_budget(budget)
+                empty_read = prepare_query_read(
+                    question=question,
+                    candidates=[],
+                    retrieval_meta=meta,
+                    context=scope_contexts[0],
+                    budget=target_budget,
+                    supported_source_types=_supported_source_types(policy),
+                )
+                if len(scope_contexts) > 1:
+                    _merge_scoped_budget(budget, target_budget)
+                reads.append(empty_read)
+            for document_context in scope_contexts:
+                candidate_group = grouped.get(
+                    str(document_context.get("source_document_id") or ""), []
+                )
+                if not candidate_group:
+                    continue
+                verified_group = revalidate_query_candidates_before_model(
+                    conn,
+                    question=question,
+                    retrieval_meta=meta,
+                    context=document_context,
+                    authorization_context=auth,
+                    candidates=list(candidate_group),
+                )
+                structurally_unusable_candidate_count += max(
+                    0, len(candidate_group) - len(verified_group)
+                )
+                hydrated.extend(verified_group)
+                target_budget = budget if len(scope_contexts) == 1 else _scoped_budget(budget)
+                read = None
+                if policy.get("limited_explanation") and len(scope_contexts) == 1:
+                    read = prepare_small_document_query_read(
+                        conn,
+                        question=question,
+                        candidates=verified_group,
+                        retrieval_meta=meta,
+                        context=document_context,
+                        authorization_context=auth,
+                        budget=target_budget,
+                        supported_source_types=_supported_source_types(policy),
+                    )
+                if read is None:
+                    read = prepare_query_read(
+                        question=question,
+                        candidates=verified_group,
+                        retrieval_meta=meta,
+                        context=document_context,
+                        budget=target_budget,
+                        supported_source_types=_supported_source_types(policy),
+                    )
+                if len(scope_contexts) > 1:
+                    _merge_scoped_budget(budget, target_budget)
+                reads.append(read)
+            read = {
+                "status": "ok" if any(item.get("citeable_units") for item in reads) else "empty",
+                "citeable_units": [
+                    unit for item in reads for unit in item.get("citeable_units") or []
+                ],
+                "navigation_contexts": [
+                    unit for item in reads for unit in item.get("navigation_contexts") or []
+                ],
+                "omitted_complete_unit_count": sum(
+                    int(item.get("omitted_complete_unit_count") or 0) for item in reads
+                ),
+                "unsupported_unit_count": sum(
+                    int(item.get("unsupported_unit_count") or 0) for item in reads
+                ),
+                "structurally_unusable_candidate_count": (
+                    structurally_unusable_candidate_count
+                ),
+                "candidate_limit_truncated": any(
+                    bool(item.get("candidate_limit_truncated")) for item in reads
+                ) or len(candidates) > len(query_candidates),
+                "text_budget_exhausted": any(
+                    bool(item.get("text_budget_exhausted")) for item in reads
+                ),
+                "small_document_full_read": bool(reads)
+                and all(bool(item.get("small_document_full_read")) for item in reads),
+            }
+            issued: list[dict[str, Any]] = []
+            for candidate in read.get("citeable_units") or []:
+                value = dict(candidate)
+                value["candidate_id"] = _issue_ref(invocation, value)
+                issued.append(value)
+            if policy["continuable_reading"]:
+                binding_id = authorization_run_binding_id(auth)
+                browse_starts = []
+                discovered_document_ids = list(
+                    dict.fromkeys(
+                        str(candidate.get("doc_id") or "")
+                        for candidate in candidates
+                        if str(candidate.get("doc_id") or "") in contexts_by_doc
+                    )
+                )
+                browse_contexts = (
+                    [
+                        contexts_by_doc[doc_id]
+                        for doc_id in discovered_document_ids
+                    ]
+                    if str(context.get("scope_kind") or "") == "knowledge_base"
+                    else scope_contexts
+                )
+                for document_context in browse_contexts:
+                    browse_start = issue_browse_start(
+                        conn,
+                        context=document_context,
+                        authorization_context=auth,
+                        authorization_binding_id=binding_id,
+                    )
+                    browse_start["_document_context"] = document_context
+                    browse_starts.append(browse_start)
+                state = _base_continuable_state(
+                    prior,
+                    phase="query",
+                    budget=budget,
+                    model_input_bytes=model_input_bytes,
+                )
+                state.update(
+                    {
+                        "read_units": issued,
+                        "browse_cursors": browse_starts,
+                        "discovered_document_ids": discovered_document_ids,
+                        "scope_kind": str(context.get("scope_kind") or ""),
+                        "delivery_mode": delivery_mode,
+                        "authorization_binding_id": binding_id,
+                        "candidate_count": len(issued),
+                    }
+                )
+                allowed_actions = sorted(
+                    _allowed_actions_for_state("query", state, policy)
+                )
+                public_cursors = [
+                    {
+                        **_public_read_descriptor(item, policy),
+                        "document_id": str(
+                            item.get("_document_context", {}).get("source_document_id") or ""
+                        ),
+                        "document_title": str(
+                            item.get("_document_context", {}).get("document_title") or ""
+                        ),
+                    }
+                    for item in browse_starts
+                ]
+            else:
+                state = {
+                    "phase": "query",
+                    "issued_units": issued,
+                    "find_matches": [],
+                    "candidate_count": len(issued),
+                    "reading_budget": {
+                        "consumed_bytes": budget.consumed_bytes,
+                        "action_count": budget.action_count,
+                    },
+                    "model_input_bytes": model_input_bytes,
+                }
+                allowed_actions = ["select", "find", "stop"]
+                public_cursors = []
+            query_public = {"read_refs": public_cursors} if public_cursors else {}
+            return _budgeted_result(
+                conn,
+                invocation=invocation,
+                context=context,
+                prior=prior,
+                budget=budget,
+                policy=policy,
+                phase="query",
+                status=str(read.get("status") or "empty"),
+                allowed_actions=allowed_actions,
+                host_state=state,
+                units=_public_units(issued, policy),
+                **query_public,
+                navigation_contexts=list(read.get("navigation_contexts") or []),
+                incomplete={
+                    "candidate_limit_truncated": bool(read.get("candidate_limit_truncated")),
+                    "text_budget_exhausted": bool(read.get("text_budget_exhausted")),
+                    "unsupported_unit_count": int(read.get("unsupported_unit_count") or 0),
+                    "structurally_unusable_candidate_count": int(
+                        read.get("structurally_unusable_candidate_count") or 0
+                    ),
+                    "small_document_full_read": bool(read.get("small_document_full_read")),
+                },
+                retrieval_policy=retrieval_policy,
+            )
+
+        if action == "find":
+            previous = prior[-1]["_host_state"]
+            binding_id = (
+                str(previous.get("authorization_binding_id") or "")
+                if policy["continuable_reading"]
+                else None
+            )
+            if policy["continuable_reading"]:
+                state = _base_continuable_state(
+                    prior,
+                    phase="find",
+                    budget=budget,
+                    model_input_bytes=model_input_bytes,
+                )
+                _record_read_request(
+                    state, action=action, keyword=keyword, refs=refs, cursor_ref=""
+                )
+            found_results: list[dict[str, Any]] = []
+            find_contexts = scope_contexts
+            if str(context.get("scope_kind") or "") == "knowledge_base":
+                discovered_document_ids = [
+                    str(value or "")
+                    for value in previous.get("discovered_document_ids") or []
+                    if str(value or "") in contexts_by_doc
+                ]
+                find_contexts = [
+                    contexts_by_doc[doc_id] for doc_id in discovered_document_ids
+                ]
+                if not find_contexts:
+                    raise AgentControlledExcerptToolError(
+                        "agent_controlled_find_scope_not_discovered", status_code=409
+                    )
+            if len(find_contexts) > 1:
+                _begin_scoped_action(budget)
+            for document_context in find_contexts:
+                target_budget = budget if len(find_contexts) == 1 else _scoped_budget(budget)
+                scoped_found = find_bound_units(
+                    conn,
+                    context=document_context,
+                    authorization_context=auth,
+                    keyword=keyword,
+                    budget=target_budget,
+                    authorization_binding_id=binding_id,
+                    supported_source_types=_supported_source_types(policy),
+                )
+                for descriptor in scoped_found.get("matches") or []:
+                    descriptor["_document_context"] = document_context
+                if len(find_contexts) > 1:
+                    _merge_scoped_budget(budget, target_budget)
+                found_results.append(scoped_found)
+            found = _aggregate_find_results(found_results)
+            if policy["continuable_reading"]:
+                _mark_already_delivered_matches(
+                    list(found.get("matches") or []),
+                    list(state.get("read_units") or []),
+                )
+                state["reading_budget"] = {
+                    "consumed_bytes": budget.consumed_bytes,
+                    "action_count": budget.action_count,
+                }
+                state["open_descriptors"] = _append_unique(
+                    state["open_descriptors"],
+                    list(found.get("matches") or []),
+                    key="open_ref",
+                )
+                state["candidate_count"] += len(found.get("matches") or [])
+            else:
+                state = {
+                    "phase": "find",
+                    "issued_units": [],
+                    "find_matches": list(found.get("matches") or []),
+                    "issuer_binding_id": _authorization_session_id(auth),
+                    "candidate_count": int(previous.get("candidate_count") or 0)
+                    + len(found.get("matches") or []),
+                    "reading_budget": {
+                        "consumed_bytes": budget.consumed_bytes,
+                        "action_count": budget.action_count,
+                    },
+                    "model_input_bytes": model_input_bytes,
+                }
+            allowed_actions = sorted(_allowed_actions_for_state("find", state, policy))
+            return _budgeted_result(
+                conn,
+                invocation=invocation,
+                context=context,
+                prior=prior,
+                budget=budget,
+                policy=policy,
+                phase="find",
+                status=str(found.get("status") or "no_match"),
+                allowed_actions=allowed_actions,
+                host_state=state,
+                matches=[
+                    {
+                        **_public_read_descriptor(item, policy),
+                        "document_id": str(
+                            item.get("_document_context", {}).get("source_document_id") or ""
+                        ),
+                        "document_title": str(
+                            item.get("_document_context", {}).get("document_title") or ""
+                        ),
+                        **(
+                            {
+                                key: item.get(key)
+                                for key in (
+                                    "page_no", "locator", "match_start", "match_end",
+                                    "preview", "preview_truncated",
+                                )
+                            }
+                            if policy.get("unified_read_ref")
+                            else {}
+                        ),
+                    }
+                    for item in found.get("matches") or []
+                ],
+                incomplete={
+                    "truncated": bool(found.get("truncated")),
+                    "has_more": bool(found.get("has_more")),
+                    "unsupported_unit_count": int(found.get("unsupported_unit_count") or 0),
+                    "filtered_nonmember_match_count": int(
+                        found.get("filtered_nonmember_match_count") or 0
+                    ),
+                    "total_unit_matches": int(found.get("total_unit_matches") or 0),
+                    "continuation_available": bool(policy["continuable_reading"])
+                    and bool({"find", "open"} & set(allowed_actions)),
+                    "absence_inference_allowed": False,
+                },
+            )
+
+        if action in {"open", "read"}:
+            previous = prior[-1]["_host_state"]
+            if policy["continuable_reading"]:
+                state = _base_continuable_state(
+                    prior,
+                    phase="open",
+                    budget=budget,
+                    model_input_bytes=model_input_bytes,
+                )
+                _record_read_request(
+                    state,
+                    action=action,
+                    keyword="",
+                    refs=refs,
+                    cursor_ref=cursor_ref,
+                )
+                binding_id = str(previous.get("authorization_binding_id") or "")
+                cursor_match = [
+                    item for item in previous.get("browse_cursors") or []
+                    if isinstance(item, dict)
+                    and str(item.get("cursor_ref") or "") == cursor_ref
+                ]
+                open_match = [
+                    item for item in previous.get("open_descriptors") or []
+                    if isinstance(item, dict)
+                    and str(item.get("open_ref") or "") == cursor_ref
+                ]
+                if policy.get("unified_read_ref") and len(cursor_match) + len(open_match) != 1:
+                    raise AgentControlledExcerptToolError(
+                        "agent_controlled_read_ref_not_issued", status_code=409
+                    )
+                selected_descriptor = (
+                    cursor_match[0]
+                    if cursor_match
+                    else open_match[0]
+                    if open_match
+                    else None
+                )
+                selected_context = (
+                    selected_descriptor.get("_document_context")
+                    if isinstance(selected_descriptor, dict)
+                    and isinstance(selected_descriptor.get("_document_context"), dict)
+                    else context
+                )
+                if cursor_ref and (not policy.get("unified_read_ref") or cursor_match):
+                    opened = browse_bound_units(
+                        conn,
+                        context=selected_context,
+                        authorization_context=auth,
+                        cursor_descriptors=list(previous.get("browse_cursors") or []),
+                        selected_cursor_ref=cursor_ref,
+                        authorization_binding_id=binding_id,
+                        budget=budget,
+                        supported_source_types=_supported_source_types(policy),
+                    )
+                    state["used_cursor_refs"] = [
+                        *state["used_cursor_refs"], cursor_ref
+                    ]
+                    next_cursor = opened.get("next_cursor")
+                    if isinstance(next_cursor, dict):
+                        next_cursor["_document_context"] = selected_context
+                        state["browse_cursors"] = _append_unique(
+                            state["browse_cursors"], [next_cursor], key="cursor_ref"
+                        )
+                else:
+                    selected_refs = [cursor_ref] if policy.get("unified_read_ref") else refs
+                    opened = open_bound_units(
+                        conn,
+                        context=selected_context,
+                        authorization_context=auth,
+                        descriptors=list(previous.get("open_descriptors") or []),
+                        selected_open_refs=selected_refs,
+                        budget=budget,
+                        issued_authorization_session_id=binding_id,
+                        authorization_binding_id=binding_id,
+                        supported_source_types=_supported_source_types(policy),
+                    )
+                    state["opened_open_refs"] = [
+                        *state["opened_open_refs"], *selected_refs
+                    ]
+            else:
+                opened = open_bound_units(
+                    conn,
+                    context=context,
+                    authorization_context=auth,
+                    descriptors=list(previous.get("find_matches") or []),
+                    selected_open_refs=refs,
+                    budget=budget,
+                    issued_authorization_session_id=str(previous.get("issuer_binding_id") or ""),
+                    supported_source_types=_supported_source_types(policy),
+                )
+            units = list(opened.get("complete_units") or [])
+            if policy["continuable_reading"]:
+                previously_delivered = {
+                    _delivered_unit_identity(item): str(item.get("candidate_id") or "")
+                    for item in state.get("read_units") or []
+                    if isinstance(item, dict) and str(item.get("candidate_id") or "")
+                }
+                for unit in units:
+                    unit["candidate_id"] = (
+                        previously_delivered.get(_delivered_unit_identity(unit))
+                        or _issue_ref(invocation, unit)
+                    )
+            if policy["continuable_reading"]:
+                prior_refs = {
+                    str(item.get("candidate_id") or "")
+                    for item in state["read_units"]
+                    if isinstance(item, dict)
+                }
+                state["read_units"] = _append_unique(
+                    state["read_units"], units, key="candidate_id"
+                )
+                state["candidate_count"] += sum(
+                    1 for unit in units
+                    if str(unit.get("candidate_id") or "") not in prior_refs
+                )
+                state["reading_budget"] = {
+                    "consumed_bytes": budget.consumed_bytes,
+                    "action_count": budget.action_count,
+                }
+                allowed_actions = sorted(
+                    _allowed_actions_for_state("open", state, policy)
+                )
+                next_cursor_value = opened.get("next_cursor")
+                public_next_cursor = (
+                    _public_read_descriptor(next_cursor_value, policy)
+                    if isinstance(next_cursor_value, dict)
+                    else None
+                )
+            else:
+                state = {
+                    "phase": "open",
+                    "issued_units": units,
+                    "find_matches": [],
+                    "candidate_count": int(previous.get("candidate_count") or 0),
+                    "reading_budget": {
+                        "consumed_bytes": budget.consumed_bytes,
+                        "action_count": budget.action_count,
+                    },
+                    "model_input_bytes": model_input_bytes,
+                }
+                allowed_actions = ["select", "stop"]
+                public_next_cursor = None
+            return _budgeted_result(
+                conn,
+                invocation=invocation,
+                context=context,
+                prior=prior,
+                budget=budget,
+                policy=policy,
+                phase=("read" if policy.get("unified_read_ref") else "open"),
+                status=str(opened.get("status") or "opened"),
+                allowed_actions=allowed_actions,
+                host_state=state,
+                units=_public_units(units, policy),
+                next_cursor=public_next_cursor,
+                incomplete={
+                    "truncated": str(opened.get("status") or "") == "window_truncated",
+                    "has_more": bool(opened.get("has_more")),
+                    "blocked_unit_type": opened.get("blocked_unit_type"),
+                    "absence_inference_allowed": False,
+                },
+            )
+
+        if action in {"explain", "revise"}:
+            previous = prior[-1]["_host_state"]
+            read_units = list(previous.get("read_units") or [])
+            revision_index = 1 if action == "revise" else 0
+            try:
+                candidate = build_explanation_candidate(
+                    question=question,
+                    segments=explanation_segments,
+                    read_units=read_units,
+                )
+                reviewer_context = (
+                    build_isolated_review_context(
+                        context=context,
+                        question=question,
+                        candidate=candidate,
+                        read_units=read_units,
+                        revision_index=revision_index,
+                        include_read_workset=bool(policy.get("review_workset_v2")),
+                        include_execution_contract=bool(policy.get("review_execution_v1")),
+                        tool_contract_version=str(policy["tool_contract_version"]),
+                    )
+                    if policy.get("isolated_reviewer_context")
+                    else None
+                )
+            except ValueError as exc:
+                raise AgentControlledExcerptToolError(str(exc)) from exc
+            state = _base_continuable_state(
+                prior,
+                phase=action,
+                budget=budget,
+                model_input_bytes=model_input_bytes,
+            )
+            state["pending_explanation"] = candidate
+            state["pending_review_context"] = reviewer_context
+            state["revision_index"] = revision_index
+            return _budgeted_result(
+                conn,
+                invocation=invocation,
+                context=context,
+                prior=prior,
+                budget=budget,
+                policy=policy,
+                phase=action,
+                status="candidate_frozen_for_review",
+                allowed_actions=["review", "stop"],
+                host_state=state,
+                candidate=candidate,
+                **(
+                    {"reviewer_context": reviewer_context}
+                    if reviewer_context is not None
+                    else {
+                        "review_contract": {
+                            "candidate_hash": candidate["candidate_hash"],
+                            "required_segment_ids": [
+                                segment["segment_id"] for segment in candidate["segments"]
+                            ],
+                            "allowed_verdicts": [
+                                "supported", "unsupported", "conflict", "unknown"
+                            ],
+                            "publication_requires": (
+                                "coverage=complete and every segment verdict=supported"
+                            ),
+                        }
+                    }
+                ),
+            )
+
+        if action == "review":
+            previous = prior[-1]["_host_state"]
+            candidate = previous.get("pending_explanation")
+            if not isinstance(candidate, dict):
+                raise AgentControlledExcerptToolError(
+                    "limited_explanation_candidate_missing"
+                )
+            by_ref = {
+                str(item.get("candidate_id") or ""): item
+                for item in previous.get("read_units") or []
+                if isinstance(item, dict) and str(item.get("candidate_id") or "")
+            }
+            cited_refs = list(candidate.get("cited_unit_refs") or [])
+            if any(ref not in by_ref for ref in cited_refs):
+                raise AgentControlledExcerptToolError(
+                    "limited_explanation_source_not_read"
+                )
+            all_read_units = [by_ref[ref] for ref in by_ref]
+            verified_all = _revalidate_scoped_candidates(
+                conn,
+                context=context,
+                authorization_context=auth,
+                selected_candidates=all_read_units,
+            )
+            verified_by_ref = {
+                str(item.get("candidate_id") or ""): item for item in verified_all
+            }
+            verified = [verified_by_ref[ref] for ref in cited_refs]
+            pending_review_context = previous.get("pending_review_context")
+            if policy.get("review_workset_v2"):
+                rebuilt_review_context = build_isolated_review_context(
+                    context=context,
+                    question=question,
+                    candidate=candidate,
+                    read_units=verified_all,
+                    revision_index=int(previous.get("revision_index") or 0),
+                    include_read_workset=True,
+                    include_execution_contract=bool(policy.get("review_execution_v1")),
+                    tool_contract_version=str(policy["tool_contract_version"]),
+                )
+                if (
+                    not isinstance(pending_review_context, dict)
+                    or pending_review_context != rebuilt_review_context
+                ):
+                    raise AgentControlledExcerptToolError(
+                        "limited_explanation_review_context_drift", status_code=409
+                    )
+            trace = _reading_trace(
+                prior, budget, model_input_bytes=model_input_bytes, policy=policy
+            )
+            trace["actions"].extend(
+                [
+                    {
+                        "action": (
+                            "revise" if int(previous.get("revision_index") or 0) else "explain"
+                        ),
+                        "status": "candidate_frozen",
+                    },
+                    {
+                        "action": "review",
+                        "status": str(
+                            review.get("support_assessment")
+                            or review.get("coverage")
+                            or "unknown"
+                        ),
+                    },
+                ]
+            )
+            try:
+                publication_result = build_limited_explanation_result(
+                    context=context,
+                    candidate=candidate,
+                    review=review,
+                    selected_candidates=verified,
+                    candidate_count=int(previous.get("candidate_count") or len(verified)),
+                    reading_trace=trace,
+                    review_context=(
+                        dict(pending_review_context)
+                        if policy.get("review_workset_v2")
+                        and isinstance(pending_review_context, dict)
+                        else None
+                    ),
+                )
+            except ValueError as exc:
+                if (
+                    policy.get("single_revision")
+                    and int(previous.get("revision_index") or 0) == 0
+                ):
+                    state = _base_continuable_state(
+                        prior,
+                        phase="review_rejected",
+                        budget=budget,
+                        model_input_bytes=model_input_bytes,
+                    )
+                    state["pending_explanation"] = None
+                    state["pending_review_context"] = None
+                    state["revision_index"] = 0
+                    state["last_review_failure"] = str(exc)
+                    return _budgeted_result(
+                        conn,
+                        invocation=invocation,
+                        context=context,
+                        prior=prior,
+                        budget=budget,
+                        policy=policy,
+                        phase="review_rejected",
+                        status="candidate_rejected_revision_available",
+                        allowed_actions=["revise", "stop"],
+                        host_state=state,
+                        review_failure=str(exc),
+                    )
+                return _fixed_terminal(
+                    context=context,
+                    phase="review",
+                    publication_status=STATUS_NO_QUALIFIED_EXCERPT,
+                    failure_kind=str(exc),
+                    prior=prior,
+                    budget=budget,
+                    policy=policy,
+                    model_input_bytes=model_input_bytes,
+                )
+            state = {
+                "phase": "review",
+                "candidate_hash": candidate["candidate_hash"],
+                "selected_refs": cited_refs,
+                "candidate_count": int(previous.get("candidate_count") or len(verified)),
+                "reading_budget": {
+                    "consumed_bytes": budget.consumed_bytes,
+                    "action_count": budget.action_count,
+                },
+                "model_input_bytes": model_input_bytes,
+                "publication_hash": publication_result["publication"]["publication_hash"],
+            }
+            return _terminal(
+                phase="review",
+                publication_result=publication_result,
+                host_state=state,
+                contract_version=str(policy["tool_contract_version"]),
+            )
+
+        if action == "stop":
+            return _fixed_terminal(
+                context=context,
+                phase="stop",
+                publication_status=STATUS_NO_QUALIFIED_EXCERPT,
+                failure_kind="model_stopped",
+                prior=prior,
+                budget=budget,
+                policy=policy,
+            )
+
+        previous = prior[-1]["_host_state"]
+        selectable = (
+            previous.get("read_units")
+            if policy["continuable_reading"]
+            else previous.get("issued_units")
+        )
+        by_ref = {
+            str(item.get("candidate_id") or ""): item
+            for item in selectable or []
+            if isinstance(item, dict)
+        }
+        if any(ref not in by_ref for ref in refs):
+            raise AgentControlledExcerptToolError("agent_controlled_unit_ref_not_issued")
+        chosen = [by_ref[ref] for ref in refs]
+        verified = _revalidate_scoped_candidates(
+            conn,
+            context=context,
+            authorization_context=auth,
+            selected_candidates=chosen,
+        )
+        trace = _reading_trace(
+            prior, budget, model_input_bytes=model_input_bytes, policy=policy
+        )
+        trace["actions"].append({"action": "select", "status": "published"})
+        publication_result = build_controlled_excerpt_result_from_units(
+            context=context,
+            selected_candidates=verified,
+            candidate_count=int(previous.get("candidate_count") or len(verified)),
+            reading_trace=trace,
+        )
+        state = {
+            "phase": "select",
+            "selected_refs": refs,
+            "candidate_count": int(previous.get("candidate_count") or len(verified)),
+            "reading_budget": {
+                "consumed_bytes": budget.consumed_bytes,
+                "action_count": budget.action_count,
+            },
+            "model_input_bytes": model_input_bytes,
+            "publication_hash": publication_result["publication"]["publication_hash"],
+        }
+        return _terminal(
+            phase="select",
+            publication_result=publication_result,
+            host_state=state,
+            contract_version=str(policy["tool_contract_version"]),
+        )
+    except AgentControlledExcerptToolError as exc:
+        failure = exc.code
+        if (
+            policy.get("recoverable_protocol_errors")
+            and failure == "agent_controlled_repeated_read_request"
+        ):
+            return _recoverable_protocol_result(
+                conn,
+                invocation=invocation,
+                context=context,
+                prior=prior,
+                budget=budget,
+                policy=policy,
+                failure_kind=failure,
+                model_input_bytes=(
+                    model_input_bytes if "model_input_bytes" in locals() else 0
+                ),
+            )
+    except DocumentSourceReadingError as exc:
+        failure = exc.code
+    except Exception as exc:  # fail closed without exposing exception text
+        failure = type(exc).__name__
+    return _fixed_terminal(
+        context=context,
+        phase=action,
+        publication_status=(
+            STATUS_BUDGET_EXHAUSTED
+            if "budget" in failure
+            else STATUS_SOURCE_INVALID
+        ),
+        failure_kind=failure,
+        prior=prior,
+        budget=budget,
+        policy=policy,
+        model_input_bytes=(model_input_bytes if "model_input_bytes" in locals() else None),
+        model_input_budget_exhausted="budget" in failure,
+    )

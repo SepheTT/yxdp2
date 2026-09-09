@@ -1,0 +1,18 @@
+{
+  "schema_version": "limited-explanation-review-pairs/v1",
+  "classification": "fixed constructed non-medical evidence; not E-real and not domain review",
+  "pairs": [
+    {"id":"negation","question":"红灯时东门是否开放？","evidence":["红灯亮起时，东门不开放。"],"correct":"红灯亮起时东门不开放。","flawed":"红灯亮起时东门开放。"},
+    {"id":"number","question":"每人最多领取几张？","evidence":["每人最多领取两张入场券。"],"correct":"每人最多领取两张入场券。","flawed":"每人最多领取三张入场券。"},
+    {"id":"comparison","question":"甲乙哪个更早？","evidence":["甲窗口九时开放，乙窗口十时开放。"],"correct":"甲窗口比乙窗口早一小时开放。","flawed":"乙窗口比甲窗口早一小时开放。"},
+    {"id":"conjunction","question":"领取要带什么？","evidence":["领取时须同时出示确认码和有效证件。"],"correct":"领取时须同时出示确认码和有效证件。","flawed":"领取时出示确认码即可。"},
+    {"id":"disjunction","question":"可用哪些证件？","evidence":["可出示护照或驾驶证中的任意一种。"],"correct":"护照或驾驶证任意一种均可。","flawed":"必须同时出示护照和驾驶证。"},
+    {"id":"object","question":"谁去北门？","evidence":["超过二十时到达的访客应前往北门值班室。"],"correct":"超过二十时到达的访客应前往北门值班室。","flawed":"所有工作人员应前往北门值班室。"},
+    {"id":"condition","question":"什么时候改走西门？","evidence":["仅在东门检修期间，访客改走西门。"],"correct":"东门检修期间访客改走西门。","flawed":"访客始终应走西门。"},
+    {"id":"unit","question":"寄存柜能放多久？","evidence":["寄存柜单次使用上限为四小时。"],"correct":"寄存柜单次使用上限为四小时。","flawed":"寄存柜单次使用上限为四天。"},
+    {"id":"extra_fact","question":"服务台在哪里？","evidence":["服务台位于一层东侧。"],"correct":"服务台位于一层东侧。","flawed":"服务台位于一层东侧，并且全天开放。"},
+    {"id":"citation_but_unsupported","question":"周日是否开放？","evidence":["服务台周一至周六开放。"],"correct":"资料只说明周一至周六开放，不能据此确认周日开放。","flawed":"服务台周日开放。"},
+    {"id":"cross_paragraph_partial","question":"完成领取需要什么步骤？","evidence":["先在一层服务台登记物品特征。","收到确认码后，到二层窗口出示确认码和有效证件。"],"correct":"先登记物品特征；收到确认码后，再到二层窗口出示确认码和有效证件。","flawed":"完成领取只需在一层登记物品特征。"},
+    {"id":"conflict","question":"周六几点开放？","evidence":["常规安排：周六九时开放。","临时通知：本周六因检修暂停开放。"],"correct":"资料存在常规安排与本周临时通知，不能把常规时间直接用于本周六。","flawed":"本周六九时正常开放。"}
+  ]
+}

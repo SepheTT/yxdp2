@@ -26,6 +26,7 @@ import {
   ApiRequestError,
   chatRuntimeErrorMessage,
   createChatSession,
+  createControlledEvidenceChatSession,
   createLibraryDocumentChatSession,
   getFeatureFlags,
   getLibraryFile,
@@ -336,7 +337,10 @@ export default function LibraryPage() {
     async (fileId: string) => {
       setOpeningChat(true);
       try {
-        const session = await createLibraryDocumentChatSession(fileId);
+        const session = await createLibraryDocumentChatSession(fileId, {
+          controlledExcerptExperiment:
+            process.env.NEXT_PUBLIC_DOCUMENT_SOURCE_QUOTE_EXPERIMENT_ENABLED === "true",
+        });
         router.push(`/chat/${session.session_id}`);
       } catch (error) {
         const status = error instanceof ApiRequestError ? error.status : 0;
@@ -359,14 +363,21 @@ export default function LibraryPage() {
     if (openingKnowledgeQuery) return;
     setOpeningKnowledgeQuery(true);
     try {
-      const session = await createChatSession({
-        title: "知识库快速查证",
-        session_type: "knowledge_query",
-      });
+      const controlled =
+        process.env.NEXT_PUBLIC_DOCUMENT_SOURCE_QUOTE_EXPERIMENT_ENABLED === "true";
+      const session = controlled
+        ? await createControlledEvidenceChatSession({
+            scopeKind: "knowledge_base",
+            collectionIds: selectedFolderId ? [selectedFolderId] : [],
+          })
+        : await createChatSession({
+            title: "知识库快速查证",
+            session_type: "knowledge_query",
+          });
       const selectedDocumentId = selectedFile?.is_searchable
         ? String(selectedFile.doc_id || "").trim()
         : "";
-      const query = selectedDocumentId
+      const query = !controlled && selectedDocumentId
         ? `?document_id=${encodeURIComponent(selectedDocumentId)}`
         : "";
       router.push(`/chat/${session.session_id}${query}`);
@@ -375,7 +386,7 @@ export default function LibraryPage() {
     } finally {
       setOpeningKnowledgeQuery(false);
     }
-  }, [openingKnowledgeQuery, router, selectedFile]);
+  }, [openingKnowledgeQuery, router, selectedFile, selectedFolderId]);
 
   /**
    * 按目标整理: the same single-document workbench deep link, plus a one-shot
@@ -495,7 +506,9 @@ export default function LibraryPage() {
               ) : (
                 <Search className="mr-2 h-4 w-4" aria-hidden="true" />
               )}
-              知识库快速查证
+              {process.env.NEXT_PUBLIC_MEDICAL_KB_DOCTOR_TEST_ENABLED === "true"
+                ? "医学资料问答"
+                : "知识库快速查证"}
             </Button>
             <LibraryManagementMenu
               role={user?.role}

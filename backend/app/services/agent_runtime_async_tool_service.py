@@ -8,7 +8,10 @@ from typing import Any
 
 from app.core.database import fetch_all, fetch_one
 from app.services.agent_capability_grant_service import AgentGrantError, verify_tool_grant
-from app.services.agent_default_tool_spec_service import get_default_agent_tool_specs
+from app.services.agent_default_tool_spec_service import (
+    controlled_document_source_tool_spec,
+    get_default_agent_tool_specs,
+)
 from app.services.agent_runtime_contracts import canonical_domain_hash, validate_contract
 from app.services.agent_runtime_phase6_host_service import AgentHostPolicyError, reserve_host_tool
 from app.services.agent_tool_gateway_service import get_tool_receipt
@@ -24,7 +27,10 @@ _ALL_DEFAULT_AGENT_TOOL_SPECS = {
     for item in get_default_agent_tool_specs(include_web_search=True)
     if item.get("owner") == "python"
 }
+_controlled_spec = controlled_document_source_tool_spec()
+_ALL_DEFAULT_AGENT_TOOL_SPECS[str(_controlled_spec["name"])] = _controlled_spec
 ASYNC_TOOL_NAMES = frozenset(_ALL_DEFAULT_AGENT_TOOL_SPECS)
+_HOST_TERMINAL_INPUT_BUDGET_KEY = "_host_terminal_input_budget"
 
 
 def _frozen_tool_specs(conn, *, run_id: str, attempt_id: str) -> dict[str, dict[str, Any]]:
@@ -73,10 +79,17 @@ def _parse_iso(value: str) -> datetime:
 
 
 def _same(existing: dict[str, Any], body: dict[str, Any]) -> bool:
-    return all(str(existing.get(key)) == str(body.get(key)) for key in (
+    identity_matches = all(str(existing.get(key)) == str(body.get(key)) for key in (
         "run_id", "attempt_id", "tool_batch_id", "tool_batch_size", "tool_batch_index",
         "tool_name", "args_hash", "grant_id", "cancellation_id", "replay_policy",
     ))
+    persisted_args = existing.get("args_json")
+    persisted_host_context = (
+        persisted_args.get(_HOST_TERMINAL_INPUT_BUDGET_KEY)
+        if isinstance(persisted_args, dict)
+        else None
+    )
+    return identity_matches and persisted_host_context == body.get("host_context")
 
 
 def accept_async_tool(
@@ -157,6 +170,9 @@ def accept_async_tool(
         )
     except AgentHostPolicyError as exc:
         raise AgentAsyncToolError(exc.code, status_code=exc.status_code) from exc
+    stored_args = dict(body["args"])
+    if body.get("host_context") is not None:
+        stored_args[_HOST_TERMINAL_INPUT_BUDGET_KEY] = dict(body["host_context"])
     invocation = fetch_one(
         conn,
         """INSERT INTO domain_tool_invocations (
@@ -166,7 +182,7 @@ def accept_async_tool(
         (
             body["invocation_id"], body["run_id"], body["attempt_id"], body["tool_batch_id"],
             body["tool_batch_size"], body["tool_batch_index"], body["tool_name"],
-            json.dumps(body["args"], separators=(",", ":")), body["args_hash"], body["grant_id"],
+            json.dumps(stored_args, separators=(",", ":")), body["args_hash"], body["grant_id"],
             deadline, body["cancellation_id"], body["replay_policy"], _utc(now),
         ),
     )

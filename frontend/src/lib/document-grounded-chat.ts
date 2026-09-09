@@ -72,6 +72,45 @@ export function documentInteractionModeForContextType(contextType: string): Docu
   return "none";
 }
 
+function jsonObject(value: unknown): Record<string, unknown> | null {
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    return value as Record<string, unknown>;
+  }
+  if (typeof value !== "string" || !value.trim()) return null;
+  try {
+    const parsed = JSON.parse(value) as unknown;
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? parsed as Record<string, unknown>
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Resolve the server-owned document context used by the Chat page.
+ *
+ * Direct controlled Agent sessions intentionally keep the legacy
+ * `document_context_json` column empty. Their immutable enrollment contract is
+ * therefore the authoritative page context. Other sessions retain the legacy
+ * field, and malformed or inactive controlled contracts cannot activate the
+ * controlled UI.
+ */
+export function effectiveDocumentContext(
+  documentContextJson: unknown,
+  controlledPublicationContractJson: unknown,
+): Record<string, unknown> | null {
+  const legacy = jsonObject(documentContextJson);
+  const contract = jsonObject(controlledPublicationContractJson);
+  if (
+    contract?.mode === "controlled_document_evidence_delivery"
+    && contract?.state === "active"
+  ) {
+    return jsonObject(contract.document_context);
+  }
+  return legacy;
+}
+
 export type DocumentRawMatch = {
   source_key: string;
   run_id?: string | null;
@@ -137,6 +176,168 @@ export type DocumentRelatedEvidence = {
   }>;
 };
 
+export type ControlledFullExcerptPublication = {
+  schema_version: "document-source-excerpt-publication/v2" | "document-source-excerpt-publication/v3" | "document-source-excerpt-publication/v4" | "document-source-excerpt-publication/v5" | "document-source-excerpt-publication/v6" | "document-source-excerpt-publication/v7";
+  template_version: "document-source-excerpt-literal-markdown/v2" | "document-source-excerpt-literal-markdown/v3" | "document-source-excerpt-literal-markdown/v4" | "document-source-excerpt-literal-markdown/v5" | "document-source-excerpt-literal-markdown/v6" | "document-source-excerpt-literal-markdown/v7";
+  mode: "controlled_full_unit_excerpt";
+  status: string;
+  body_markdown: string;
+  rendered_body_hash: string;
+  document?: {
+    document_id: string;
+    document_title: string;
+    parse_run_id: string;
+    projection_id: string;
+    source_file_id: string;
+    source_file_sha256: string;
+    document_ir_hash: string;
+  };
+  documents?: Array<{
+    document_id: string;
+    document_title: string;
+    parse_run_id: string;
+    projection_id: string;
+    source_file_id: string;
+    source_file_sha256: string;
+    document_ir_hash: string;
+  }>;
+  excerpts: Array<{
+    unit_ref: string;
+    source_ref: string;
+    chunk_id: string;
+    source_unit_id: string;
+    page_no: number;
+    locator: string;
+    text: string;
+    content_hash: string;
+    context_completeness: "not_evaluated";
+    source_type?: "paragraph" | "heading" | "table_row";
+    structural_ref?: {
+      unit_kind: "table_row";
+      table_id: string;
+      row_id: string;
+      cell_ids: string[];
+      row_index?: number | null;
+      paired_structure_kind: "html";
+      paired_structure_hash: string;
+      linearization_hash?: string | null;
+      structure_hydration_status: "exact";
+      table_context_binding?: {
+        schema_version: "document-table-row-context/v1";
+        rendered_text_hash: string;
+        target_row_id: string;
+        context_row_ids: string[];
+        component_cell_ids: string[];
+        linked_footnote_indices: number[];
+        relation_status: "position_only" | "matrix_inheritance_not_semantically_validated" | "explicit_row_and_headers_only";
+        display?: {
+          schema_version: "document-table-row-display/v1";
+          captions: string[];
+          context_rows: Array<{
+            row_id: string;
+            cells: Array<{ label: string; value: string }>;
+            relationship: "position_only";
+          }>;
+          target_row: {
+            row_id: string;
+            cells: Array<{ label: string; value: string }>;
+            relationship: "matrix_inheritance_not_semantically_validated" | "explicit_row_and_headers_only";
+          };
+          linked_footnotes: string[];
+          whole_table_footnotes: string[];
+        };
+      };
+    };
+    document?: NonNullable<ControlledFullExcerptPublication["document"]>;
+  }>;
+  sources: Array<{
+    source_ref: string;
+    document_id: string;
+    document_title: string;
+    parse_run_id: string;
+    projection_id: string;
+    page_no: number;
+    locator: string;
+    content_hash: string;
+    source_type?: "paragraph" | "heading" | "table_row";
+    structural_ref?: ControlledFullExcerptPublication["excerpts"][number]["structural_ref"];
+  }>;
+  medical_support: "not_evaluated";
+  answer_completeness: "not_evaluated";
+  patient_applicability: "not_evaluated";
+  publication_hash: string;
+};
+
+export type ControlledLimitedExplanationPublication = {
+  schema_version:
+    | "document-source-limited-explanation-publication/v1"
+    | "document-source-limited-explanation-publication/v2"
+    | "document-source-limited-explanation-publication/v3"
+    | "document-source-limited-explanation-publication/v4"
+    | "document-source-limited-explanation-publication/v5"
+    | "document-source-limited-explanation-publication/v6"
+    | "document-source-limited-explanation-publication/v7"
+    | "document-source-limited-explanation-publication/v8"
+    | "document-source-limited-explanation-publication/v9";
+  template_version:
+    | "document-source-limited-explanation-plain/v1"
+    | "document-source-limited-explanation-plain/v2"
+    | "document-source-limited-explanation-plain/v3"
+    | "document-source-limited-explanation-plain/v4"
+    | "document-source-limited-explanation-plain/v5";
+  mode: "controlled_limited_source_explanation";
+  status: "published";
+  body_markdown: string;
+  rendered_body_hash: string;
+  document?: ControlledFullExcerptPublication["document"];
+  documents?: ControlledFullExcerptPublication["documents"];
+  segments: Array<{
+    segment_id: string;
+    text: string;
+    evidence_source_refs: string[];
+  }>;
+  excerpts: ControlledFullExcerptPublication["excerpts"];
+  sources: ControlledFullExcerptPublication["sources"];
+  review: {
+    reviewer_kind: "same_route_structured_support_review";
+    candidate_hash: string;
+    coverage: "complete";
+    segment_reviews: Array<{
+      segment_id: string;
+      verdict: "supported";
+      evidence_unit_refs: string[];
+    }>;
+    medical_applicability_checked: false;
+  } | {
+    schema_version:
+      | "document-source-limited-explanation-review/v2"
+      | "document-source-limited-explanation-review/v3";
+    reviewer_kind: "isolated_same_route_semantic_review";
+    candidate_hash: string;
+    evidence_hash: string;
+    source_integrity: "host_revalidated";
+    support_assessment: "complete";
+    task_completeness: "complete";
+    applicability_boundary: "within_source_scope" | "not_applicable";
+    segment_reviews: Array<{
+      segment_id: string;
+      verdict: "supported";
+      evidence_unit_refs: string[];
+    }>;
+    medical_applicability_checked: false;
+    review_hash: string;
+    review_context_hash?: string;
+  };
+  medical_support: "not_evaluated";
+  answer_completeness: "limited_source_scope_reviewed";
+  patient_applicability: "not_evaluated";
+  publication_hash: string;
+};
+
+export type ControlledExcerptPublication =
+  | ControlledFullExcerptPublication
+  | ControlledLimitedExplanationPublication;
+
 export type DocumentGroundedAnswer = {
   answer_status:
     | "answered"
@@ -150,11 +351,14 @@ export type DocumentGroundedAnswer = {
     | "evidence_validation_failed"
     | "model_general_answer"
     | "not_found_in_document"
-    | "not_found_in_selected_documents";
+    | "not_found_in_selected_documents"
+    | "retrieval_error"
+    | "generation_error"
+    | "experiment_unavailable";
   answer_markdown?: string;
   answer_text?: string;
   answer_origin?: "document_evidence" | "model_general_knowledge";
-  answerability?: "direct" | "partial" | "none" | "needs_clarification" | "conflict";
+  answerability?: "direct" | "partial" | "none" | "needs_clarification" | "conflict" | "not_evaluated";
   decision_status?: "ok" | "schema_invalid" | "model_error" | "contract_invalid";
   /** Present on answers projected from the V2 evidence decision. */
   contract_version?: string;
@@ -176,6 +380,7 @@ export type DocumentGroundedAnswer = {
   answer_interpretation?: string;
   limitations?: string[];
   safe_actions?: string[];
+  publication?: ControlledExcerptPublication;
   grounded_facts?: Array<{
     fact_id: string;
     fact_type: string;
@@ -219,6 +424,9 @@ export type DocumentSourceDetail = {
 };
 
 export const DOCUMENT_FEEDBACK_ISSUES = [
+  { value: "partial_answer", label: "部分正确" },
+  { value: "wrong_answer", label: "回答错误" },
+  { value: "no_answer", label: "没有回答问题" },
   { value: "knowledge_claim_incorrect", label: "结论有误" },
   { value: "citation_mismatch", label: "引用与结论不符" },
   { value: "missing_knowledge", label: "内容有遗漏" },
@@ -228,6 +436,179 @@ export const DOCUMENT_FEEDBACK_ISSUES = [
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0;
+}
+
+export function isControlledExcerptPublication(
+  value: unknown,
+): value is ControlledExcerptPublication {
+  if (!isRecord(value)) return false;
+  const legacyLimitedExplanation =
+    value.schema_version === "document-source-limited-explanation-publication/v1"
+    && value.template_version === "document-source-limited-explanation-plain/v1"
+    && value.mode === "controlled_limited_source_explanation";
+  const isolatedLimitedExplanation = (
+    (value.schema_version === "document-source-limited-explanation-publication/v2"
+      && value.template_version === "document-source-limited-explanation-plain/v2")
+    || (value.schema_version === "document-source-limited-explanation-publication/v3"
+      && value.template_version === "document-source-limited-explanation-plain/v3")
+    || (value.schema_version === "document-source-limited-explanation-publication/v4"
+      && value.template_version === "document-source-limited-explanation-plain/v2")
+    || (value.schema_version === "document-source-limited-explanation-publication/v5"
+      && value.template_version === "document-source-limited-explanation-plain/v3")
+    || (["document-source-limited-explanation-publication/v6", "document-source-limited-explanation-publication/v7"].includes(String(value.schema_version))
+      && value.template_version === "document-source-limited-explanation-plain/v4")
+    || (["document-source-limited-explanation-publication/v8", "document-source-limited-explanation-publication/v9"].includes(String(value.schema_version))
+      && value.template_version === "document-source-limited-explanation-plain/v5")
+  ) && value.mode === "controlled_limited_source_explanation";
+  const limitedExplanation = legacyLimitedExplanation || isolatedLimitedExplanation;
+  const fullExcerpt = (
+    (value.schema_version === "document-source-excerpt-publication/v2"
+      && value.template_version === "document-source-excerpt-literal-markdown/v2")
+    || (value.schema_version === "document-source-excerpt-publication/v3"
+      && value.template_version === "document-source-excerpt-literal-markdown/v3")
+    || (value.schema_version === "document-source-excerpt-publication/v4"
+      && value.template_version === "document-source-excerpt-literal-markdown/v4")
+    || (value.schema_version === "document-source-excerpt-publication/v5"
+      && value.template_version === "document-source-excerpt-literal-markdown/v5")
+    || (value.schema_version === "document-source-excerpt-publication/v6"
+      && value.template_version === "document-source-excerpt-literal-markdown/v6")
+    || (value.schema_version === "document-source-excerpt-publication/v7"
+      && value.template_version === "document-source-excerpt-literal-markdown/v7")
+  ) && value.mode === "controlled_full_unit_excerpt";
+  if (
+    (!fullExcerpt && !limitedExplanation)
+    || !isNonEmptyString(value.status)
+    || !isNonEmptyString(value.body_markdown)
+    || !isNonEmptyString(value.rendered_body_hash)
+    || !isNonEmptyString(value.publication_hash)
+    || value.medical_support !== "not_evaluated"
+    || (
+      fullExcerpt
+        ? value.answer_completeness !== "not_evaluated"
+        : value.answer_completeness !== "limited_source_scope_reviewed"
+    )
+    || value.patient_applicability !== "not_evaluated"
+    || !Array.isArray(value.excerpts)
+    || !Array.isArray(value.sources)
+  ) return false;
+  if (limitedExplanation) {
+    if (
+      value.status !== "published"
+      || !Array.isArray(value.segments)
+      || value.segments.length === 0
+      || !isRecord(value.review)
+      || value.review.medical_applicability_checked !== false
+    ) return false;
+    if (
+      legacyLimitedExplanation
+      && (
+        value.review.reviewer_kind !== "same_route_structured_support_review"
+        || value.review.coverage !== "complete"
+      )
+    ) return false;
+    if (
+      isolatedLimitedExplanation
+      && (
+        value.review.schema_version !== (
+          ["document-source-limited-explanation-publication/v4", "document-source-limited-explanation-publication/v5", "document-source-limited-explanation-publication/v6", "document-source-limited-explanation-publication/v7", "document-source-limited-explanation-publication/v8", "document-source-limited-explanation-publication/v9"]
+            .includes(String(value.schema_version))
+            ? "document-source-limited-explanation-review/v3"
+            : "document-source-limited-explanation-review/v2"
+        )
+        || value.review.reviewer_kind !== "isolated_same_route_semantic_review"
+        || value.review.source_integrity !== "host_revalidated"
+        || value.review.support_assessment !== "complete"
+        || value.review.task_completeness !== "complete"
+        || !["within_source_scope", "not_applicable"].includes(String(value.review.applicability_boundary))
+        || !isNonEmptyString(value.review.evidence_hash)
+        || !isNonEmptyString(value.review.review_hash)
+        || (
+          ["document-source-limited-explanation-publication/v4", "document-source-limited-explanation-publication/v5", "document-source-limited-explanation-publication/v6", "document-source-limited-explanation-publication/v7", "document-source-limited-explanation-publication/v8", "document-source-limited-explanation-publication/v9"]
+            .includes(String(value.schema_version))
+          && !isNonEmptyString(value.review.review_context_hash)
+        )
+      )
+    ) return false;
+    const sourceRefs = new Set(
+      (value.sources as unknown[])
+        .filter(isRecord)
+        .map((source) => source.source_ref)
+        .filter(isNonEmptyString),
+    );
+    if (!(value.segments as unknown[]).every((segment, index) => (
+      isRecord(segment)
+      && segment.segment_id === `segment-${index + 1}`
+      && isNonEmptyString(segment.text)
+      && Array.isArray(segment.evidence_source_refs)
+      && segment.evidence_source_refs.length > 0
+      && segment.evidence_source_refs.every((ref) => isNonEmptyString(ref) && sourceRefs.has(ref))
+    ))) return false;
+  }
+  const multi = [
+    "document-source-excerpt-publication/v3",
+    "document-source-limited-explanation-publication/v3",
+    "document-source-limited-explanation-publication/v5",
+    "document-source-excerpt-publication/v5",
+    "document-source-limited-explanation-publication/v7",
+    "document-source-excerpt-publication/v7",
+    "document-source-limited-explanation-publication/v9",
+  ].includes(String(value.schema_version));
+  const documents = multi ? value.documents : [value.document];
+  if (!Array.isArray(documents) || documents.length < 1 || !documents.every(isRecord)) return false;
+  const document = documents[0];
+  const excerpts = value.excerpts;
+  const sources = value.sources;
+  if (!["document_id", "document_title", "parse_run_id", "projection_id", "source_file_id", "source_file_sha256", "document_ir_hash"]
+    .every((key) => isNonEmptyString(document[key]))) return false;
+  if (!excerpts.every((rawExcerpt) => {
+    if (!isRecord(rawExcerpt)) return false;
+    if (multi && !isRecord(rawExcerpt.document)) return false;
+    return ["unit_ref", "source_ref", "chunk_id", "source_unit_id", "locator", "text", "content_hash"]
+      .every((key) => isNonEmptyString(rawExcerpt[key]))
+      && Number.isInteger(rawExcerpt.page_no)
+      && Number(rawExcerpt.page_no) > 0
+      && rawExcerpt.context_completeness === "not_evaluated"
+      && (![
+        "document-source-excerpt-publication/v4", "document-source-excerpt-publication/v5",
+        "document-source-excerpt-publication/v6", "document-source-excerpt-publication/v7",
+        "document-source-limited-explanation-publication/v6", "document-source-limited-explanation-publication/v7",
+        "document-source-limited-explanation-publication/v8", "document-source-limited-explanation-publication/v9",
+      ].includes(String(value.schema_version))
+        || (["document-source-excerpt-publication/v6", "document-source-excerpt-publication/v7", "document-source-limited-explanation-publication/v8", "document-source-limited-explanation-publication/v9"].includes(String(value.schema_version))
+          ? ["paragraph", "heading", "table_row"].includes(String(rawExcerpt.source_type))
+          : ["paragraph", "table_row"].includes(String(rawExcerpt.source_type))))
+      && (rawExcerpt.source_type !== "table_row"
+        || (isRecord(rawExcerpt.structural_ref)
+          && rawExcerpt.structural_ref.unit_kind === "table_row"
+          && rawExcerpt.structural_ref.structure_hydration_status === "exact"
+          && (!["document-source-excerpt-publication/v6", "document-source-excerpt-publication/v7", "document-source-limited-explanation-publication/v8", "document-source-limited-explanation-publication/v9"].includes(String(value.schema_version))
+            || (isRecord(rawExcerpt.structural_ref.table_context_binding)
+              && rawExcerpt.structural_ref.table_context_binding.schema_version === "document-table-row-context/v1"
+              && rawExcerpt.structural_ref.table_context_binding.rendered_text_hash === rawExcerpt.content_hash))));
+  })) return false;
+  if (sources.length !== excerpts.length) return false;
+  return sources.every((rawSource, index) => {
+    if (!isRecord(rawSource)) return false;
+    const excerpt = excerpts[index];
+    if (!isRecord(excerpt)) return false;
+    const owner = multi && isRecord(excerpt.document) ? excerpt.document : document;
+    return ["source_ref", "document_id", "document_title", "parse_run_id", "projection_id", "locator", "content_hash"]
+      .every((key) => isNonEmptyString(rawSource[key]))
+      && Number.isInteger(rawSource.page_no)
+      && Number(rawSource.page_no) > 0
+      && rawSource.source_ref === excerpt.source_ref
+      && rawSource.document_id === owner.document_id
+      && rawSource.document_title === owner.document_title
+      && rawSource.parse_run_id === owner.parse_run_id
+      && rawSource.projection_id === owner.projection_id
+      && rawSource.page_no === excerpt.page_no
+      && rawSource.locator === excerpt.locator
+      && rawSource.content_hash === excerpt.content_hash;
+  });
 }
 
 export function isDocumentGroundedAnswer(value: unknown): value is DocumentGroundedAnswer {
@@ -276,6 +657,39 @@ export function isDocumentAnswerDataPart(value: unknown): boolean {
 
 export function documentAnswerEnvelopeFromMessage(message: unknown): DocumentAnswerEnvelope | null {
   if (!isRecord(message) || typeof message.id !== "string") return null;
+  const publication = message.controlledExcerptPublication;
+  if (isControlledExcerptPublication(publication)) {
+    const persistedMessageId = message.controlledExcerptMessageId;
+    if (
+      !isNonEmptyString(persistedMessageId)
+      || persistedMessageId !== message.id
+      || message.content !== publication.body_markdown
+    ) return null;
+    const answerStatus: DocumentGroundedAnswer["answer_status"] =
+      publication.status === "published"
+        ? "answered"
+        : publication.status === "no_qualified_excerpt"
+          ? "not_found_in_document"
+          : publication.status === "retrieval_failed"
+            ? "retrieval_error"
+            : publication.status === "experiment_unavailable"
+              ? "experiment_unavailable"
+              : "generation_error";
+    return {
+      messageId: persistedMessageId,
+      answer: {
+        contract_version: "document-source-excerpt-answer/v1",
+        answer_status: answerStatus,
+        answerability: "not_evaluated",
+        answer_origin: "document_evidence",
+        answer_text: "",
+        answer_markdown: publication.body_markdown,
+        knowledge_citations: [],
+        raw_block_matches: [],
+        publication,
+      },
+    };
+  }
   const answer = message.documentGroundedAnswer;
   if (!isDocumentGroundedAnswer(answer)) return null;
   const feedback = isRecord(message.documentFeedback)

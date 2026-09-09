@@ -174,6 +174,10 @@ class Settings:
     document_rag_prose_response_mode: str
     document_rag_answerability_runtime_mode: str
     document_rag_structural_qa_mode: str
+    document_source_quote_experiment_enabled: bool
+    document_source_quote_resource_policy: str
+    document_source_quote_retrieval_strategy: str
+    document_source_quote_semantic_external_authorized: bool
     reranker_enabled: bool
     reranker_model_name: str
     reranker_use_fp16: bool
@@ -739,6 +743,24 @@ def _get_settings_cached() -> Settings:
             "DOCUMENT_RAG_STRUCTURAL_QA_MODE",
             "off",
             _VALID_DOCUMENT_RAG_STRUCTURAL_QA_MODES,
+        ),
+        document_source_quote_experiment_enabled=_parse_strict_bool_env(
+            "DOCUMENT_SOURCE_QUOTE_EXPERIMENT_ENABLED",
+            False,
+        ),
+        document_source_quote_resource_policy=_validated_enum_env(
+            "DOCUMENT_SOURCE_QUOTE_RESOURCE_POLICY",
+            "bounded",
+            frozenset({"bounded", "doctor_test"}),
+        ),
+        document_source_quote_retrieval_strategy=_validated_enum_env(
+            "DOCUMENT_SOURCE_QUOTE_RETRIEVAL_STRATEGY",
+            "lexical_only",
+            frozenset({"lexical_only", "existing_kb"}),
+        ),
+        document_source_quote_semantic_external_authorized=_parse_strict_bool_env(
+            "DOCUMENT_SOURCE_QUOTE_SEMANTIC_EXTERNAL_AUTHORIZED",
+            False,
         ),
         reranker_enabled=os.getenv("RERANKER_ENABLED", "true").lower() in {"1", "true", "yes", "on"},
         reranker_model_name=os.getenv("RERANKER_MODEL_NAME", "BAAI/bge-reranker-v2-m3").strip(),

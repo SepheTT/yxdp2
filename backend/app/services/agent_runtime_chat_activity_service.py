@@ -239,9 +239,9 @@ def project_pi_chat_activity(
     if finalization is not None:
         final_status = "success" if qualified else "failed" if completion is not None else "running"
         final_summary = (
-            f"采用 {adopted_documents} 份文献 · 引用验证通过"
+            f"采用 {adopted_documents} 份文献 · 来源与发布校验完成"
             if qualified and adopted_documents > 0
-            else "验证通过" if qualified
+            else "执行与发布校验完成" if qualified
             else "正在生成并验证" if completion is None
             else "验证未通过"
         )

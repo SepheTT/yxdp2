@@ -123,6 +123,9 @@ CASE_TYPES = {
     "source_structure_error",
     "answer_synthesis_error",
     "outside_document",
+    "partial_answer",
+    "wrong_answer",
+    "no_answer",
 }
 RAW_ROLE_PRIOR = {
     "recommendation": 30,
@@ -2491,6 +2494,27 @@ def build_document_grounded_answer(
     # once up front so neither path becomes an ACL exception merely because the
     # question classifier returned ``None``.
     require_direct_access()
+    from app.services.document_source_quote_publication_service import (
+        build_controlled_excerpt_answer,
+        controlled_excerpt_binding_present,
+    )
+
+    if controlled_excerpt_binding_present(context):
+        controlled_scope = {
+            "ordinary_kb_doc_ids": canonical_doc_ids,
+            "ordinary_kb_doc_pairs": canonical_doc_pairs,
+            "distilled_kb_doc_ids": [],
+            "document_source_run_ids": source_run_ids,
+            "exclude_raw_structural_candidates": True,
+        }
+        return build_controlled_excerpt_answer(
+            conn,
+            context=context,
+            question=question,
+            scope=controlled_scope,
+            collection_id="",
+            authorization_context=authorization_context,
+        )
     if flow_visual_attempted:
         visual_answer = resolve_visual_page_question(
             conn,
@@ -3776,7 +3800,15 @@ def set_document_message_feedback(
     if not message:
         raise ValueError("document_chat_message_not_found")
     artifact = _loads(message.get("artifact_json"), {})
-    if not isinstance(artifact, dict) or not isinstance(artifact.get("document_grounded_answer"), dict):
+    controlled_publication = (
+        artifact.get("controlled_excerpt_publication")
+        if isinstance(artifact, dict)
+        else None
+    )
+    if not isinstance(artifact, dict) or (
+        not isinstance(artifact.get("document_grounded_answer"), dict)
+        and not isinstance(controlled_publication, dict)
+    ):
         raise ValueError("document_grounded_answer_required")
 
     normalized_note = str(note or "").strip()
@@ -3826,7 +3858,11 @@ def set_document_message_feedback(
     if reaction == "down":
         issue_type = str(case_type)
         stored_note = normalized_note
-        if context.get("context_type") != "document_source_qa":
+        if (
+            context.get("context_type")
+            not in {"document_source_qa", "controlled_document_scope_qa"}
+            and not isinstance(controlled_publication, dict)
+        ):
             case = create_remediation_case(
                 conn,
                 context=context,

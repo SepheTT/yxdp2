@@ -1,0 +1,520 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import test from "node:test";
+import { canonicalBytes, canonicalSha256 } from "../contracts.js";
+import { compactActiveControlledToolHistory, isolateControlledReviewRequest, projectControlledGeneratorRequest, stripCompletedControlledToolHistory, } from "../runtime/isolated-review-context.js";
+function payload() {
+    const candidatePayload = {
+        schema_version: "document-source-limited-explanation-candidate/v1",
+        question_hash: `sha256:${createHash("sha256").update("几点开放？", "utf8").digest("hex")}`,
+        segments: [{ segment_id: "segment-1", text: "开放时间为九时。", evidence_unit_refs: ["unit-1"] }],
+        cited_unit_refs: ["unit-1"],
+    };
+    const candidate = { ...candidatePayload, candidate_hash: `sha256:${canonicalSha256(candidatePayload)}` };
+    const evidence = {
+        document: { document_id: "doc-1" },
+        units: [{ unit_ref: "unit-1", text: "开放时间为九时。" }],
+    };
+    const reviewContract = {
+        schema_version: "document-source-limited-explanation-review/v2",
+        candidate_hash: candidate.candidate_hash,
+        evidence_hash: `sha256:${canonicalSha256(evidence)}`,
+        required_segment_ids: ["segment-1"],
+    };
+    const reviewer = {
+        schema_version: "document-source-limited-explanation-review-context/v1",
+        tool_contract_version: "default-agent-controlled-excerpt-tool/v6",
+        system_prompt: "Independent review only.",
+        question: "几点开放？",
+        question_hash: candidate.question_hash,
+        candidate,
+        candidate_hash: candidate.candidate_hash,
+        evidence,
+        evidence_hash: reviewContract.evidence_hash,
+        review_contract: reviewContract,
+        review_tool: {
+            name: "document_source_quote",
+            description: "Review or stop.",
+            parameters: {
+                type: "object", additionalProperties: false, required: ["action"],
+                properties: { action: { type: "string", enum: ["review", "stop"] } },
+            },
+        },
+        revision_index: 0,
+    };
+    const signed = { ...reviewer, review_context_hash: `sha256:${canonicalSha256(reviewer)}` };
+    return {
+        schema_version: "agent-runtime.v1",
+        logical_call_id: "call-1",
+        run_id: "run-1",
+        session_id: "session-1",
+        attempt_id: "attempt-1",
+        task_name: "default_agent_turn_v1",
+        model: { provider: "yxdp-python-gateway", id: "default_agent_turn_v1", api: "yxdp-python-gateway-v1" },
+        context: {
+            systemPrompt: "generator secret rationale",
+            messages: [
+                { role: "user", content: "original", timestamp: 1 },
+                { role: "assistant", content: [{ type: "thinking", thinking: "self justification" }], timestamp: 2 },
+                {
+                    role: "toolResult", toolCallId: "tool-1", toolName: "document_source_quote",
+                    content: [{ type: "text", text: JSON.stringify({ status: "candidate_frozen_for_review", reviewer_context: signed }) }],
+                    isError: false, timestamp: 3,
+                },
+            ],
+            tools: [{ name: "other_tool", description: "forbidden", parameters: { type: "object" } }],
+        },
+        options: { maxTokens: 1000, parallelToolCalls: false },
+        grant_id: "grant-1",
+    };
+}
+function worksetPayload() {
+    const original = payload();
+    const context = original.context;
+    const message = context.messages[2];
+    const item = message.content[0];
+    const result = JSON.parse(String(item.text));
+    const prior = result.reviewer_context;
+    const documentIdentity = {
+        document_id: "doc-1", document_title: "规则.txt", parse_run_id: "parse-1",
+        projection_id: "projection-1", source_file_id: "file-1",
+        source_file_sha256: `sha256:${"a".repeat(64)}`,
+        document_ir_hash: `sha256:${"b".repeat(64)}`,
+    };
+    const documentRef = `sha256:${canonicalSha256(documentIdentity)}`;
+    const evidence = {
+        documents: [{ document_ref: documentRef, ...documentIdentity }],
+        units: [
+            {
+                unit_ref: "unit-1", document_ref: documentRef, usage: "candidate_cited",
+                source_ref: `sha256:${"c".repeat(64)}`, page_no: 1, locator: "p-1",
+                text: "开放时间为九时。", content_hash: `sha256:${"d".repeat(64)}`,
+            },
+            {
+                unit_ref: "unit-2", document_ref: documentRef, usage: "read_context",
+                source_ref: `sha256:${"e".repeat(64)}`, page_no: 2, locator: "p-2",
+                text: "维护日暂停开放。", content_hash: `sha256:${"f".repeat(64)}`,
+            },
+        ],
+        candidate_cited_unit_refs: ["unit-1"],
+        workset_coverage: {
+            scope: "all_host_delivered_full_units", complete: true, truncated: false,
+            navigation_previews_included: false, unread_units_included: false,
+        },
+    };
+    const evidenceHash = `sha256:${canonicalSha256(evidence)}`;
+    const reviewContract = {
+        ...prior.review_contract,
+        schema_version: "document-source-limited-explanation-review/v3",
+        evidence_hash: evidenceHash,
+    };
+    const reviewer = {
+        ...prior,
+        schema_version: "document-source-limited-explanation-review-context/v2",
+        tool_contract_version: "default-agent-controlled-excerpt-tool/v8",
+        evidence,
+        evidence_hash: evidenceHash,
+        review_contract: reviewContract,
+    };
+    const unsigned = Object.fromEntries(Object.entries(reviewer).filter(([key]) => key !== "review_context_hash"));
+    result.reviewer_context = {
+        ...unsigned,
+        review_context_hash: `sha256:${canonicalSha256(unsigned)}`,
+    };
+    item.text = JSON.stringify(result);
+    return original;
+}
+function currentWorksetPayload(toolContractVersion = "default-agent-controlled-excerpt-tool/v9") {
+    const original = worksetPayload();
+    const context = original.context;
+    const message = context.messages[2];
+    const item = message.content[0];
+    const result = JSON.parse(String(item.text));
+    const reviewer = result.reviewer_context;
+    reviewer.tool_contract_version = toolContractVersion;
+    reviewer.review_execution = {
+        schema_version: "document-source-limited-explanation-review-execution/v1",
+        review_context_schema_version: reviewer.schema_version,
+        review_schema_version: reviewer.review_contract.schema_version,
+        max_output_tokens: 16_384,
+        temperature: 0,
+        parallel_tool_calls: false,
+        max_attempts: 1,
+        truncation_disposition: "protocol_unavailable",
+    };
+    const unsigned = Object.fromEntries(Object.entries(reviewer).filter(([key]) => key !== "review_context_hash"));
+    reviewer.review_context_hash = `sha256:${canonicalSha256(unsigned)}`;
+    item.text = JSON.stringify(result);
+    return original;
+}
+test("isolated review request excludes generator history and preserves outer identity", () => {
+    const original = payload();
+    const transformed = isolateControlledReviewRequest(original);
+    assert.equal(transformed.run_id, original.run_id);
+    assert.equal(transformed.attempt_id, original.attempt_id);
+    assert.equal(transformed.logical_call_id, original.logical_call_id);
+    const context = transformed.context;
+    assert.equal(context.systemPrompt, "Independent review only.");
+    assert.equal(context.messages.length, 1);
+    assert.equal(context.tools[0]?.name, "document_source_quote");
+    const encoded = JSON.stringify(context);
+    assert.equal(encoded.includes("generator secret rationale"), false);
+    assert.equal(encoded.includes("self justification"), false);
+    assert.equal(encoded.includes("开放时间为九时"), true);
+});
+test("tampered reviewer context fails closed", () => {
+    const original = payload();
+    const context = original.context;
+    const message = context.messages[2];
+    const item = message.content[0];
+    const result = JSON.parse(String(item.text));
+    result.reviewer_context.question = "篡改问题";
+    item.text = JSON.stringify(result);
+    assert.throws(() => isolateControlledReviewRequest(original), /agent_review_context_hash_invalid/);
+});
+test("v2 reviewer receives attributed cited and uncited full units", () => {
+    const transformed = isolateControlledReviewRequest(worksetPayload());
+    const context = transformed.context;
+    const encoded = JSON.stringify(context.messages);
+    assert.equal(encoded.includes("candidate_cited"), true);
+    assert.equal(encoded.includes("read_context"), true);
+    assert.equal(encoded.includes("维护日暂停开放"), true);
+    assert.equal(encoded.includes("document_ref"), true);
+});
+test("current reviewer uses Host-signed output budget and request projection", () => {
+    const original = currentWorksetPayload();
+    const transformed = isolateControlledReviewRequest(original);
+    assert.deepEqual(transformed.options, {
+        maxTokens: 16_384,
+        parallelToolCalls: false,
+        temperature: 0,
+    });
+    const context = transformed.context;
+    assert.equal(context.messages.length, 1);
+    assert.equal(context.tools[0]?.name, "document_source_quote");
+});
+test("medical reviewer receives the same canonical answer contract as the Host projection", () => {
+    const original = currentWorksetPayload();
+    const outer = original.context;
+    const message = outer.messages[2];
+    const item = message.content[0];
+    const result = JSON.parse(String(item.text));
+    const reviewer = result.reviewer_context;
+    reviewer.answer_contract = {
+        schema_version: "medical-document-evidence-contract/v1",
+        source_explicit_dosage: true,
+        patient_specific_decisions: false,
+        patient_applicability: "not_evaluated",
+        supported_source_types: ["paragraph", "table_row"],
+    };
+    const unsigned = Object.fromEntries(Object.entries(reviewer).filter(([key]) => key !== "review_context_hash"));
+    reviewer.review_context_hash = `sha256:${canonicalSha256(unsigned)}`;
+    item.text = JSON.stringify(result);
+    const transformed = isolateControlledReviewRequest(original);
+    const context = transformed.context;
+    const encoded = String(context.messages[0]?.content || "");
+    const decoded = JSON.parse(encoded);
+    assert.deepEqual(decoded.answer_contract, reviewer.answer_contract);
+    assert.equal(encoded, canonicalBytes(decoded).toString("utf8"));
+});
+test("v12 medical reviewer accepts the Host-bound structured evidence contract", () => {
+    const original = currentWorksetPayload("default-agent-controlled-excerpt-tool/v12");
+    const outer = original.context;
+    const message = outer.messages[2];
+    const item = message.content[0];
+    const result = JSON.parse(String(item.text));
+    const reviewer = result.reviewer_context;
+    reviewer.answer_contract = {
+        schema_version: "medical-document-evidence-contract/v2",
+        source_explicit_dosage: true,
+        patient_specific_decisions: false,
+        patient_applicability: "not_evaluated",
+        supported_source_types: ["paragraph", "heading", "table_row"],
+        table_context_schema_version: "document-table-row-context/v1",
+    };
+    const unsigned = Object.fromEntries(Object.entries(reviewer).filter(([key]) => key !== "review_context_hash"));
+    reviewer.review_context_hash = `sha256:${canonicalSha256(unsigned)}`;
+    item.text = JSON.stringify(result);
+    const transformed = isolateControlledReviewRequest(original);
+    const context = transformed.context;
+    const decoded = JSON.parse(String(context.messages[0]?.content || ""));
+    assert.deepEqual(decoded.answer_contract, reviewer.answer_contract);
+});
+test("current reviewer rejects execution budget drift even when outer hash is recomputed", () => {
+    const original = currentWorksetPayload();
+    const context = original.context;
+    const message = context.messages[2];
+    const item = message.content[0];
+    const result = JSON.parse(String(item.text));
+    const reviewer = result.reviewer_context;
+    reviewer.review_execution.max_output_tokens = 2_048;
+    const unsigned = Object.fromEntries(Object.entries(reviewer).filter(([key]) => key !== "review_context_hash"));
+    reviewer.review_context_hash = `sha256:${canonicalSha256(unsigned)}`;
+    item.text = JSON.stringify(result);
+    assert.throws(() => isolateControlledReviewRequest(original), /agent_review_execution_invalid/);
+});
+test("v2 reviewer rejects a unit/document or cited-usage mismatch", () => {
+    for (const mutate of [
+        (evidence) => {
+            const units = evidence.units;
+            units[1].document_ref = `sha256:${"9".repeat(64)}`;
+        },
+        (evidence) => {
+            const units = evidence.units;
+            units[1].usage = "candidate_cited";
+        },
+    ]) {
+        const original = worksetPayload();
+        const context = original.context;
+        const message = context.messages[2];
+        const item = message.content[0];
+        const result = JSON.parse(String(item.text));
+        const reviewer = result.reviewer_context;
+        mutate(reviewer.evidence);
+        reviewer.evidence_hash = `sha256:${canonicalSha256(reviewer.evidence)}`;
+        reviewer.review_contract.evidence_hash = reviewer.evidence_hash;
+        const unsigned = Object.fromEntries(Object.entries(reviewer).filter(([key]) => key !== "review_context_hash"));
+        reviewer.review_context_hash = `sha256:${canonicalSha256(unsigned)}`;
+        item.text = JSON.stringify(result);
+        assert.throws(() => isolateControlledReviewRequest(original), /agent_review_(unit_binding|context_binding)_invalid/);
+    }
+});
+test("executor-only review fields are removed from generator requests", () => {
+    const original = payload();
+    const context = original.context;
+    context.tools = [{
+            name: "document_source_quote",
+            description: "Controlled evidence action.",
+            parameters: {
+                type: "object",
+                additionalProperties: false,
+                required: ["action"],
+                properties: {
+                    action: { type: "string", enum: ["query", "read", "select", "explain", "review", "stop"] },
+                    read_ref: { type: "string" },
+                    select_refs: { type: "array" },
+                    candidate_hash: { type: "string" },
+                    evidence_hash: { type: "string" },
+                    support_assessment: { type: "string" },
+                    task_completeness: { type: "string" },
+                    applicability_boundary: { type: "string" },
+                    segment_reviews: { type: "array" },
+                },
+            },
+        }];
+    const projected = projectControlledGeneratorRequest(original);
+    const projectedContext = projected.context;
+    const tool = projectedContext.tools[0];
+    const parameters = tool.parameters;
+    const properties = parameters.properties;
+    const action = properties.action;
+    assert.deepEqual(action.enum, ["query", "read", "select", "explain", "stop"]);
+    for (const field of [
+        "candidate_hash", "evidence_hash", "support_assessment",
+        "task_completeness", "applicability_boundary", "segment_reviews",
+    ])
+        assert.equal(field in properties, false);
+    assert.equal(JSON.stringify(original).includes("support_assessment"), true);
+});
+test("completed controlled tool history is removed while public conversation remains", () => {
+    const original = {
+        schema_version: "agent-runtime.v1",
+        context: {
+            systemPrompt: "controlled system",
+            messages: [
+                { role: "user", content: "上一轮问题", timestamp: 1 },
+                { role: "assistant", content: [{ type: "toolCall", id: "old-call", name: "document_source_quote" }], timestamp: 2 },
+                { role: "toolResult", toolCallId: "old-call", toolName: "document_source_quote", content: [{ type: "text", text: "old private receipt" }], timestamp: 3 },
+                { role: "assistant", content: [{ type: "thinking", thinking: "old private reasoning" }], timestamp: 4 },
+                { role: "assistant", content: [{ type: "text", text: "上一轮已发布原文" }], timestamp: 5 },
+                { role: "user", content: "本轮追问", timestamp: 6 },
+                { role: "assistant", content: [{ type: "toolCall", id: "new-call", name: "document_source_quote" }], timestamp: 7 },
+                { role: "toolResult", toolCallId: "new-call", toolName: "document_source_quote", content: [{ type: "text", text: "current authoritative receipt" }], timestamp: 8 },
+            ],
+            tools: [{ name: "document_source_quote" }],
+        },
+    };
+    const transformed = stripCompletedControlledToolHistory(original);
+    const context = transformed.context;
+    const encoded = JSON.stringify(context.messages);
+    assert.equal(encoded.includes("上一轮问题"), true);
+    assert.equal(encoded.includes("上一轮已发布原文"), true);
+    assert.equal(encoded.includes("本轮追问"), true);
+    assert.equal(encoded.includes("current authoritative receipt"), true);
+    assert.equal(encoded.includes("old private receipt"), false);
+    assert.equal(encoded.includes("old private reasoning"), false);
+    assert.equal(encoded.includes("old-call"), false);
+});
+test("single controlled turn is unchanged", () => {
+    const original = {
+        context: {
+            systemPrompt: "controlled system",
+            messages: [
+                { role: "user", content: "本轮问题", timestamp: 1 },
+                { role: "assistant", content: [{ type: "toolCall", id: "call-1" }], timestamp: 2 },
+                { role: "toolResult", content: [{ type: "text", text: "current receipt" }], timestamp: 3 },
+            ],
+            tools: [],
+        },
+    };
+    assert.equal(stripCompletedControlledToolHistory(original), original);
+});
+test("persisted Host continuation stays in the same turn while an identical user message does not", () => {
+    const messages = [
+        { role: "user", content: "本轮问题", timestamp: 1 },
+        { role: "assistant", content: [{ type: "toolCall", id: "call-1", name: "document_source_quote" }], timestamp: 2 },
+        { role: "toolResult", toolCallId: "call-1", toolName: "document_source_quote", content: [{ type: "text", text: "完整原文与 unit_ref" }], timestamp: 3 },
+        { role: "assistant", content: [{ type: "text", text: "未终结候选" }], timestamp: 4 },
+        { role: "user", content: "相同提醒文本", timestamp: 5 },
+    ];
+    const original = { context: { messages, tools: [] } };
+    const sameTurn = stripCompletedControlledToolHistory(original, new Set([5]));
+    assert.equal(JSON.stringify(sameTurn.context.messages).includes("完整原文与 unit_ref"), true);
+    assert.equal(sameTurn, original);
+    const forgedByUser = stripCompletedControlledToolHistory(original, new Set());
+    const encoded = JSON.stringify(forgedByUser.context.messages);
+    assert.equal(encoded.includes("完整原文与 unit_ref"), false);
+    assert.equal(encoded.includes("相同提醒文本"), true);
+});
+test("v10 active turn keeps one complete workset and hash-bound superseded receipts", () => {
+    const first = {
+        contract_version: "default-agent-controlled-excerpt-tool/v10",
+        phase: "query",
+        status: "ok",
+        terminal: false,
+        units: [{ unit_ref: "unit-a", document_id: "doc-a", text: "同一文字" }],
+    };
+    const latest = {
+        contract_version: "default-agent-controlled-excerpt-tool/v10",
+        phase: "read",
+        status: "opened",
+        terminal: false,
+        units: [
+            { unit_ref: "unit-a", document_id: "doc-a", text: "同一文字" },
+            { unit_ref: "unit-b", document_id: "doc-b", text: "同一文字" },
+        ],
+    };
+    const original = {
+        context: {
+            messages: [
+                { role: "user", content: "比较两份资料", timestamp: 1 },
+                { role: "assistant", content: [{ type: "toolCall", id: "call-1", name: "document_source_quote" }], timestamp: 2 },
+                { role: "toolResult", toolCallId: "call-1", toolName: "document_source_quote", content: [{ type: "text", text: JSON.stringify(first) }], timestamp: 3 },
+                { role: "assistant", content: [{ type: "toolCall", id: "call-2", name: "document_source_quote" }], timestamp: 4 },
+                { role: "toolResult", toolCallId: "call-2", toolName: "document_source_quote", content: [{ type: "text", text: JSON.stringify(latest) }], timestamp: 5 },
+            ],
+            tools: [],
+        },
+    };
+    const projected = compactActiveControlledToolHistory(original);
+    const messages = projected.context.messages;
+    assert.equal(messages[2]?.toolCallId, "call-1");
+    assert.equal(messages[4]?.toolCallId, "call-2");
+    const encoded = JSON.stringify(messages);
+    assert.equal(encoded.includes("superseded_in_model_view"), true);
+    assert.equal(encoded.includes(`sha256:${canonicalSha256(first)}`), true);
+    assert.equal(encoded.split("同一文字").length - 1, 2);
+    assert.equal(encoded.includes("unit-a"), true);
+    assert.equal(encoded.includes("unit-b"), true);
+});
+test("v11 medical active turn keeps the complete Host workset without reinterpreting source text", () => {
+    const first = {
+        contract_version: "default-agent-controlled-excerpt-tool/v11",
+        phase: "query",
+        status: "ok",
+        terminal: false,
+        units: [{ unit_ref: "paragraph-a", source_type: "paragraph", text: "不建议突然停药。" }],
+    };
+    const latest = {
+        contract_version: "default-agent-controlled-excerpt-tool/v11",
+        phase: "read",
+        status: "opened",
+        terminal: false,
+        units: [
+            { unit_ref: "paragraph-a", source_type: "paragraph", text: "不建议突然停药。" },
+            { unit_ref: "table-a", source_type: "table_row", text: "年龄：>15~23 kg；剂量：45 mg/次。" },
+        ],
+    };
+    const original = {
+        context: {
+            messages: [
+                { role: "user", content: "按资料读取", timestamp: 1 },
+                { role: "assistant", content: [{ type: "toolCall", id: "call-1", name: "document_source_quote" }], timestamp: 2 },
+                { role: "toolResult", toolCallId: "call-1", toolName: "document_source_quote", content: [{ type: "text", text: JSON.stringify(first) }], timestamp: 3 },
+                { role: "assistant", content: [{ type: "toolCall", id: "call-2", name: "document_source_quote" }], timestamp: 4 },
+                { role: "toolResult", toolCallId: "call-2", toolName: "document_source_quote", content: [{ type: "text", text: JSON.stringify(latest) }], timestamp: 5 },
+            ],
+            tools: [],
+        },
+    };
+    const projected = compactActiveControlledToolHistory(original);
+    const encoded = JSON.stringify(projected.context.messages);
+    assert.equal(encoded.includes("superseded_in_model_view"), true);
+    assert.equal(encoded.includes("不建议突然停药。"), true);
+    assert.equal(encoded.includes("年龄：>15~23 kg；剂量：45 mg/次。"), true);
+    assert.equal(encoded.includes("paragraph-a"), true);
+    assert.equal(encoded.includes("table-a"), true);
+});
+test("v12 medical active turn keeps heading clauses and Host table contexts", () => {
+    const first = {
+        contract_version: "default-agent-controlled-excerpt-tool/v12",
+        phase: "query",
+        status: "ok",
+        terminal: false,
+        units: [{ unit_ref: "heading-a", source_type: "heading", text: "6.3.3 共识意见：逐渐减量至停药。" }],
+    };
+    const latest = {
+        contract_version: "default-agent-controlled-excerpt-tool/v12",
+        phase: "read",
+        status: "opened",
+        terminal: false,
+        units: [
+            ...first.units,
+            {
+                unit_ref: "table-a",
+                source_type: "table_row",
+                text: "相邻稀疏上文（仅证明原表位置，不自动判定行组关系）：≥12月龄\n目标表格行：>15~23 kg；45 mg/次。",
+            },
+        ],
+    };
+    const original = {
+        context: {
+            messages: [
+                { role: "user", content: "按结构读取", timestamp: 1 },
+                { role: "assistant", content: [{ type: "toolCall", id: "call-1", name: "document_source_quote" }], timestamp: 2 },
+                { role: "toolResult", toolCallId: "call-1", toolName: "document_source_quote", content: [{ type: "text", text: JSON.stringify(first) }], timestamp: 3 },
+                { role: "assistant", content: [{ type: "toolCall", id: "call-2", name: "document_source_quote" }], timestamp: 4 },
+                { role: "toolResult", toolCallId: "call-2", toolName: "document_source_quote", content: [{ type: "text", text: JSON.stringify(latest) }], timestamp: 5 },
+            ],
+            tools: [],
+        },
+    };
+    const projected = compactActiveControlledToolHistory(original);
+    const encoded = JSON.stringify(projected.context.messages);
+    assert.equal(encoded.includes("superseded_in_model_view"), true);
+    assert.equal(encoded.includes("6.3.3 共识意见"), true);
+    assert.equal(encoded.includes("仅证明原表位置"), true);
+    assert.equal(encoded.includes("heading-a"), true);
+    assert.equal(encoded.includes("table-a"), true);
+});
+test("v9 active turn remains byte-for-byte unchanged", () => {
+    const result = {
+        contract_version: "default-agent-controlled-excerpt-tool/v9",
+        phase: "query",
+        status: "ok",
+        terminal: false,
+        units: [{ unit_ref: "unit-a", text: "保留旧合同" }],
+    };
+    const original = {
+        context: {
+            messages: [
+                { role: "user", content: "问题", timestamp: 1 },
+                { role: "toolResult", toolCallId: "call-1", toolName: "document_source_quote", content: [{ type: "text", text: JSON.stringify(result) }], timestamp: 2 },
+                { role: "toolResult", toolCallId: "call-2", toolName: "document_source_quote", content: [{ type: "text", text: JSON.stringify(result) }], timestamp: 3 },
+            ],
+            tools: [],
+        },
+    };
+    assert.equal(compactActiveControlledToolHistory(original), original);
+});
+//# sourceMappingURL=isolated-review-context.test.js.map

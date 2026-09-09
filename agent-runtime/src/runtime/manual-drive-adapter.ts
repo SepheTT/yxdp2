@@ -33,6 +33,76 @@ import {
 const RUN_BINDING_HOOK_ID = "yxdp.run-binding.v1";
 const RUN_BINDING_CUSTOM_TYPE = "yxdp.run-binding.v1";
 const RUN_TERMINAL_CUSTOM_TYPE = "yxdp.run-terminal.v1";
+export const HOST_NO_TOOL_RECOVERY_CUSTOM_TYPE = "yxdp.host-no-tool-recovery.v1";
+
+export async function persistedHostNoToolRecoveryMessage(
+  session: Session,
+  runId: string,
+  recoveryTag?: string,
+  inMemoryMessages: AgentMessage[] = [],
+): Promise<Extract<AgentMessage, { role: "user" }> | undefined> {
+  const markers = await session.findEntries({
+    type: "custom", customType: HOST_NO_TOOL_RECOVERY_CUSTOM_TYPE, order: "asc",
+  });
+  const messages = await session.findEntries({ type: "message", order: "asc" });
+  for (const marker of markers) {
+    if (marker.type !== "custom" || typeof marker.data !== "object" || marker.data === null || Array.isArray(marker.data)) continue;
+    const data = marker.data as Record<string, unknown>;
+    if (
+      data.schema_version !== HOST_NO_TOOL_RECOVERY_CUSTOM_TYPE
+      || typeof data.content_hash !== "string"
+      || (recoveryTag !== undefined && data.content_hash !== canonicalSha256(recoveryTag))
+    ) continue;
+    if (data.run_id !== runId && data.operation_id !== runId) continue;
+    const persistedMessage = messages.find((entry) => (
+      entry.seq > marker.seq
+      && entry.type === "message"
+      && entry.message.role === "user"
+      && typeof entry.message.content === "string"
+      && canonicalSha256(entry.message.content) === data.content_hash
+    ));
+    if (persistedMessage?.type === "message" && persistedMessage.message.role === "user") {
+      return persistedMessage.message;
+    }
+    const pendingMessage = inMemoryMessages.find((message) => (
+      message.role === "user"
+      && typeof message.content === "string"
+      && canonicalSha256(message.content) === data.content_hash
+      && message.timestamp >= marker.timestamp
+    ));
+    if (pendingMessage?.role === "user") return pendingMessage;
+  }
+  return undefined;
+}
+
+async function appendDetachedHostRecoveryMarker(
+  session: Session,
+  runId: string,
+  operationId: string,
+  recoveryTag: string,
+): Promise<void> {
+  await session.mutate("main", async (mutator) => {
+    const leaf = await mutator.getRegister("lane.leaf", "main");
+    if (leaf === undefined) throw new Error("agent_runtime_recovery_marker_lane_missing");
+    await mutator.commit({
+      writes: [{
+        kind: "entry",
+        entry: {
+          id: session.idGenerator.next(),
+          parentId: leaf.value,
+          type: "custom",
+          customType: HOST_NO_TOOL_RECOVERY_CUSTOM_TYPE,
+          data: {
+            schema_version: HOST_NO_TOOL_RECOVERY_CUSTOM_TYPE,
+            run_id: runId,
+            operation_id: operationId,
+            content_hash: canonicalSha256(recoveryTag),
+          },
+        },
+      }],
+    });
+  });
+}
 
 function safeDriveFailure(error: unknown): { code: string; message: string } {
   const errors: Error[] = [];
@@ -110,7 +180,11 @@ export interface Phase2ManualDriveAdapterOptions<TContext extends object | undef
     identity: { run_id: string; attempt_id: string },
   ) => Promise<ToolSettlement | undefined>;
   hostFinalizer?: {
-    beforeModelRequest: (identity: { run_id: string; attempt_id: string }) => Promise<void>;
+    beforeModelRequest?: (identity: { run_id: string; attempt_id: string }) => Promise<void>;
+    beforeModelPayload?: (
+      identity: { run_id: string; attempt_id: string },
+      payload: unknown,
+    ) => Promise<void>;
     finalizeAssistant: (
       identity: { run_id: string; attempt_id: string },
       candidateText: string,
@@ -129,6 +203,12 @@ export interface Phase2ManualDriveAdapterOptions<TContext extends object | undef
     runId: string,
     event: Record<string, unknown>,
   ) => void | Promise<void>;
+  noToolTerminalRecovery?: {
+    followUp?: string;
+    resolveFollowUp?: (
+      identity: { run_id: string; attempt_id: string },
+    ) => Promise<string | undefined>;
+  };
 }
 
 export type Phase4ReconciliationDisposition =
@@ -209,6 +289,8 @@ export class Phase2ManualDriveAdapter<TContext extends object | undefined = obje
   private readonly hostFinalizer: Phase2ManualDriveAdapterOptions<TContext>["hostFinalizer"];
   private readonly runtimeObserver: Phase2ManualDriveAdapterOptions<TContext>["runtimeObserver"];
   private readonly pendingCommittedEntries = new Map<string, string>();
+  private readonly noToolRecoveryPending = new Map<string, string>();
+  private readonly noToolRecoveryUsed = new Set<string>();
 
   private constructor(
     harness: AgentHarnessInstance<TContext>,
@@ -216,12 +298,69 @@ export class Phase2ManualDriveAdapter<TContext extends object | undefined = obje
     receiptReconciler: Phase2ManualDriveAdapterOptions<TContext>["receiptReconciler"],
     hostFinalizer: Phase2ManualDriveAdapterOptions<TContext>["hostFinalizer"],
     runtimeObserver: Phase2ManualDriveAdapterOptions<TContext>["runtimeObserver"],
+    noToolTerminalRecovery: Phase2ManualDriveAdapterOptions<TContext>["noToolTerminalRecovery"],
   ) {
     this.harness = harness;
     this.session = session;
     this.receiptReconciler = receiptReconciler;
     this.hostFinalizer = hostFinalizer;
     this.runtimeObserver = runtimeObserver;
+    const staticFollowUp = noToolTerminalRecovery?.followUp;
+    const resolveFollowUp = noToolTerminalRecovery?.resolveFollowUp;
+    if (noToolTerminalRecovery !== undefined) {
+      if ((staticFollowUp === undefined) === (resolveFollowUp === undefined)) {
+        throw new Error("agent_runtime_no_tool_recovery_config_invalid");
+      }
+      const markerForRun = async (runId: string, recoveryTag: string): Promise<boolean> => {
+        const entries = await this.session.findEntries({
+          type: "custom", customType: HOST_NO_TOOL_RECOVERY_CUSTOM_TYPE, order: "asc",
+        });
+        return entries.some((entry) => (
+          entry.type === "custom"
+          && typeof entry.data === "object"
+          && entry.data !== null
+          && !Array.isArray(entry.data)
+          && entry.data.schema_version === HOST_NO_TOOL_RECOVERY_CUSTOM_TYPE
+          && (entry.data.run_id === runId || entry.data.operation_id === runId)
+          && entry.data.content_hash === canonicalSha256(recoveryTag)
+        ));
+      };
+      this.harness.hooks.on(
+        "transform_context",
+        async ({ runId, messages }) => {
+          if (await persistedHostNoToolRecoveryMessage(this.session, runId, undefined, messages)) {
+            this.noToolRecoveryUsed.add(runId);
+          }
+          return undefined;
+        },
+        { id: "yxdp.controlled-no-tool-context.v1" },
+      );
+      this.harness.hooks.on(
+        "before_run_end",
+        async ({ runId, messages }) => {
+          const recoveryTag = this.noToolRecoveryPending.get(runId);
+          if (recoveryTag === undefined) return undefined;
+          this.noToolRecoveryPending.delete(runId);
+          if (await persistedHostNoToolRecoveryMessage(this.session, runId, recoveryTag, messages)) return undefined;
+          if (!await markerForRun(runId, recoveryTag)) {
+            await appendDetachedHostRecoveryMarker(
+              this.session,
+              this.identityForOperation(runId).run_id,
+              runId,
+              recoveryTag,
+            );
+          }
+          // Returning followUp transfers this run into the single Host-owned
+          // recovery round.  Mark it here as well as in transform_context:
+          // the harness may deliver that follow-up without invoking the
+          // transform hook again, while the durable marker remains the source
+          // used by the controlled model boundary and restart recovery.
+          this.noToolRecoveryUsed.add(runId);
+          return { followUp: recoveryTag };
+        },
+        { id: "yxdp.controlled-no-tool-run-end.v1", failureMode: "propagate" },
+      );
+    }
     this.harness.hooks.on(
       "before_run",
       ({ runId }) => {
@@ -235,15 +374,31 @@ export class Phase2ManualDriveAdapter<TContext extends object | undefined = obje
     );
     if (this.hostFinalizer !== undefined) {
       const critical = { failureMode: "propagate" } as const;
-      this.harness.hooks.on(
-        "before_request",
-        async ({ runId, step }) => {
-          if (step !== "assistant") return undefined;
-          await this.hostFinalizer!.beforeModelRequest(this.identityForOperation(runId));
-          return undefined;
-        },
-        critical,
-      );
+      const beforeModelPayload = this.hostFinalizer.beforeModelPayload;
+      const beforeModelRequest = this.hostFinalizer.beforeModelRequest;
+      if (beforeModelPayload !== undefined && beforeModelRequest !== undefined) {
+        throw new Error("agent_host_model_budget_hook_invalid");
+      }
+      if (beforeModelPayload !== undefined) {
+        this.harness.hooks.on(
+          "before_payload",
+          async ({ runId, payload }) => {
+            await beforeModelPayload(this.identityForOperation(runId), payload);
+            return undefined;
+          },
+          critical,
+        );
+      } else if (beforeModelRequest !== undefined) {
+        this.harness.hooks.on(
+          "before_request",
+          async ({ runId, step }) => {
+            if (step !== "assistant") return undefined;
+            await beforeModelRequest(this.identityForOperation(runId));
+            return undefined;
+          },
+          critical,
+        );
+      }
       this.harness.hooks.on(
         "after_response",
         async ({ runId, message }) => {
@@ -254,12 +409,29 @@ export class Phase2ManualDriveAdapter<TContext extends object | undefined = obje
           if (message.content.some((item) => item.type === "toolCall")) {
             throw new Error("agent_finalizer_terminal_message_contains_tool_call");
           }
+          const candidateText = message.content
+            .filter((item): item is Extract<typeof item, { type: "text" }> => item.type === "text")
+            .map((item) => item.text)
+            .join("");
+          if (
+            noToolTerminalRecovery !== undefined &&
+            !this.noToolRecoveryUsed.has(runId)
+          ) {
+            const identity = this.identityForOperation(runId);
+            const recoveryTag = staticFollowUp ?? await resolveFollowUp!(identity);
+            if (typeof recoveryTag === "string" && recoveryTag.trim().length > 0) {
+              this.noToolRecoveryPending.set(runId, recoveryTag);
+              return {
+                message: {
+                  ...message,
+                  content: [],
+                },
+              };
+            }
+          }
           const finalization = await this.hostFinalizer!.finalizeAssistant(
             this.identityForOperation(runId),
-            message.content
-              .filter((item): item is Extract<typeof item, { type: "text" }> => item.type === "text")
-              .map((item) => item.text)
-              .join(""),
+            candidateText,
           );
           return {
             message: {
@@ -333,6 +505,7 @@ export class Phase2ManualDriveAdapter<TContext extends object | undefined = obje
       options.receiptReconciler,
       options.hostFinalizer,
       options.runtimeObserver,
+      options.noToolTerminalRecovery,
     );
   }
 

@@ -3383,8 +3383,16 @@ def _resolve_parse_run(
         trace={"doc_id": doc_id, "owner_user_id": document.get("owner_user_id")},
     )
     if str(getattr(parsed, "parse_status", "")) == "failed" or not getattr(parsed, "pages", None):
+        metadata = getattr(parsed, "metadata", None)
+        failure_detail = (
+            str(metadata.get("failure_reason") or "")
+            if isinstance(metadata, dict)
+            else ""
+        )
         raise CanonicalIngestError(
-            contract.STAGE_PARSER_COMPLETED, contract.FAILURE_PARSE_FAILED, str(parsed.parse_status)
+            contract.STAGE_PARSER_COMPLETED,
+            contract.FAILURE_PARSE_FAILED,
+            failure_detail or str(parsed.parse_status),
         )
     heartbeat.fence(conn)
     requests.record_stage(

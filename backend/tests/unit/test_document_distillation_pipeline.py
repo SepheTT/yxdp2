@@ -270,6 +270,34 @@ class DocumentDistillationPipelineTests(unittest.TestCase):
         self.assertFalse(report["table_structure_proven"])
         self.assertEqual(report["packet_to_parse_reconstruction_rate"], 1.0)
 
+    def test_packet_persists_plain_text_source_identity_receipt(self):
+        identity = {
+            "schema_version": "plain-text-source-identity/v1",
+            "parser_contract_version": "plain_text_utf8_complete/v1",
+            "source_bytes_hash": "sha256:" + "a" * 64,
+            "decoded_text_hash": "sha256:" + "b" * 64,
+            "coverage_status": "complete",
+            "truncated": False,
+            "text_transformations": [],
+        }
+        parsed = SimpleNamespace(
+            parse_status="success",
+            pages=[{"page_no": 1, "text": "对象  A\n不建议停药", "source": "plain_text_utf8"}],
+            total_pages=1,
+            ocr_pages=0,
+            parse_failed_pages=0,
+            skipped_pages=0,
+            parse_sources=["plain_text_utf8"],
+            metadata={"source_text_identity": identity},
+        )
+        manifest = json.loads((self.run_dir / "source_manifest.json").read_text())
+
+        packet, report = pipeline.build_source_packet(manifest, parsed)
+
+        self.assertEqual(packet["source_text_identity"], identity)
+        self.assertEqual(report["source_text_identity"], identity)
+        self.assertEqual(packet["blocks"][0]["text"], "对象  A\n不建议停药")
+
     def test_packet_builder_excludes_blank_physical_pages_from_content_coverage(self):
         parsed = SimpleNamespace(
             parse_status="success",

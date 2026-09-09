@@ -7,6 +7,7 @@ pending model action or decides whether the Pi loop should continue.
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import hashlib
 import json
 from typing import Any
 
@@ -264,6 +265,30 @@ def reserve_host_tool(
     capability = capability_state_from_json(dict(host["capability_state_json"]))
     orchestration = orchestration_state_from_json(dict(host["orchestration_state_json"]))
     counters = runtime_counters_from_json(dict(host["runtime_counters_json"]))
+    frozen = dict(host.get("frozen_target_json") or {})
+    if frozen.get("controlled_publication_contract") is not None:
+        from app.services.agent_controlled_excerpt_contract_service import (
+            CONTROLLED_TOOL_NAME,
+            controlled_contract_limits,
+        )
+
+        if tool_name != CONTROLLED_TOOL_NAME:
+            raise AgentHostPolicyError(
+                "agent_controlled_publication_tool_forbidden", status_code=403
+            )
+        prior = fetch_one(
+            conn,
+            """SELECT COUNT(*) AS count FROM domain_tool_invocations
+                WHERE run_id=%s AND attempt_id=%s AND tool_name=%s""",
+            (runtime_run_id, attempt_id, CONTROLLED_TOOL_NAME),
+        )
+        limits = controlled_contract_limits(
+            dict(frozen["controlled_publication_contract"]).get("contract_version")
+        )
+        if int((prior or {}).get("count") or 0) >= limits["max_tool_actions"]:
+            raise AgentHostPolicyError(
+                "agent_controlled_publication_tool_budget_exhausted", status_code=409
+            )
     counters.tool_calls_executed += 1
     if tool_name == "list_skills":
         keyword = str(args.get("keyword") or "").strip().lower()
@@ -428,7 +453,29 @@ def create_default_host_run_from_binding(
         context = json.loads(context)
     if not isinstance(context, dict):
         raise AgentHostPolicyError("agent_host_dispatch_context_invalid", status_code=409)
-    tool_specs = get_default_agent_tool_specs()
+    from app.services.agent_controlled_excerpt_contract_service import (
+        controlled_system_prompt_for_contract,
+        load_controlled_publication_contract,
+    )
+
+    frozen_contract = context.get("controlled_publication_contract")
+    persisted_contract = load_controlled_publication_contract(
+        conn,
+        chat_session_id=str(row["chat_session_id"]),
+        actor_user_id=str(row["subject_user_id"]),
+        lock=True,
+    )
+    if (frozen_contract is None) != (persisted_contract is None) or (
+        frozen_contract is not None and frozen_contract != persisted_contract
+    ):
+        raise AgentHostPolicyError(
+            "agent_controlled_publication_contract_drift", status_code=409
+        )
+    tool_specs = get_default_agent_tool_specs(
+        controlled_contract=(
+            dict(persisted_contract) if isinstance(persisted_contract, dict) else None
+        ),
+    )
     version_metadata = synthetic_default_agent_version_metadata(tool_specs=tool_specs)
     validate_synthetic_default_agent_version_metadata(
         version_metadata,
@@ -461,6 +508,19 @@ def create_default_host_run_from_binding(
         "tool_specs": tool_specs,
         "default_agent_version_metadata": version_metadata,
     }
+    if persisted_contract is not None:
+        controlled_prompt = controlled_system_prompt_for_contract(persisted_contract)
+        frozen_target["controlled_publication_contract"] = dict(persisted_contract)
+        frozen_target["controlled_publication_contract_hash"] = canonical_sha256(
+            persisted_contract
+        )
+        frozen_target["controlled_system_prompt_sha256"] = hashlib.sha256(
+            controlled_prompt.encode("utf-8")
+        ).hexdigest()
+        if context.get("controlled_output_mode") is not None:
+            frozen_target["controlled_output_mode"] = str(
+                context["controlled_output_mode"]
+            )
     structured = context.get("structured_skill_target")
     if isinstance(structured, dict):
         frozen_target["structured_skill_target"] = dict(structured)
@@ -480,6 +540,8 @@ def start_host_round(
     attempt_id: str,
     round_number: int,
     request_hash: str,
+    payload_hash: str | None = None,
+    input_bytes: int | None = None,
     now: datetime | None = None,
 ) -> dict[str, Any]:
     if round_number < 1 or len(request_hash) != 64:
@@ -490,6 +552,60 @@ def start_host_round(
     _verify_row_hashes(host)
     if str(host["attempt_id"]) != attempt_id or host["state"] != "active":
         raise AgentHostPolicyError("agent_host_round_state_invalid", status_code=409)
+    frozen = dict(host.get("frozen_target_json") or {})
+    controlled_contract = frozen.get("controlled_publication_contract")
+    cumulative_input_bytes: int | None = None
+    if controlled_contract is not None:
+        from app.services.agent_controlled_excerpt_contract_service import (
+            controlled_contract_limits,
+        )
+
+        limits = controlled_contract_limits(
+            dict(controlled_contract).get("contract_version")
+            if isinstance(controlled_contract, dict)
+            else ""
+        )
+        if round_number > limits["max_model_rounds"]:
+            raise AgentHostPolicyError(
+                "agent_controlled_publication_model_budget_exhausted", status_code=409
+            )
+        if (
+            not isinstance(payload_hash, str)
+            or len(payload_hash) != 64
+            or not isinstance(input_bytes, int)
+            or isinstance(input_bytes, bool)
+            or input_bytes < 1
+        ):
+            raise AgentHostPolicyError(
+                "agent_controlled_publication_model_input_invalid", status_code=422
+            )
+        totals = fetch_one(
+            conn,
+            """SELECT COALESCE(SUM((response_json->>'input_bytes')::BIGINT),0) AS total
+                 FROM agent_host_rounds
+                WHERE runtime_run_id=%s AND attempt_id=%s AND round<%s""",
+            (runtime_run_id, attempt_id, round_number),
+        )
+        cumulative_input_bytes = int((totals or {}).get("total") or 0) + input_bytes
+        max_single_input = int(
+            limits.get(
+                "max_single_model_input_bytes",
+                limits["max_cumulative_model_input_bytes"],
+            )
+        )
+        if input_bytes > max_single_input:
+            raise AgentHostPolicyError(
+                "agent_controlled_publication_single_model_input_exhausted",
+                status_code=409,
+            )
+        if (
+            limits.get("cumulative_model_input_limit_enabled", True) is not False
+            and cumulative_input_bytes > limits["max_cumulative_model_input_bytes"]
+        ):
+            raise AgentHostPolicyError(
+                "agent_controlled_publication_model_input_budget_exhausted",
+                status_code=409,
+            )
     existing = fetch_one(
         conn,
         "SELECT * FROM agent_host_rounds WHERE runtime_run_id=%s AND attempt_id=%s AND round=%s",
@@ -522,6 +638,15 @@ def start_host_round(
         "round": round_number,
         "state_version": state_version,
         "authorized": True,
+        **(
+            {}
+            if cumulative_input_bytes is None
+            else {
+                "payload_hash": payload_hash,
+                "input_bytes": input_bytes,
+                "cumulative_input_bytes": cumulative_input_bytes,
+            }
+        ),
     }
     fetch_one(
         conn,

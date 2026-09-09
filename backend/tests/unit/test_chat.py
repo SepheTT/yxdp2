@@ -764,6 +764,31 @@ class TestChatServiceUnit(unittest.TestCase):
         )
         self.assertEqual(len(derive_local_chat_title("测" * 21)), 20)
 
+    def test_controlled_default_agent_turn_does_not_dispatch_title_model(self):
+        from app.api.v1.chat import _should_auto_generate_default_agent_title
+
+        self.assertFalse(
+            _should_auto_generate_default_agent_title(
+                message_count=0,
+                content="请引用资料原文",
+                controlled_publication_contract={"contract_version": "controlled/v1"},
+            )
+        )
+        self.assertTrue(
+            _should_auto_generate_default_agent_title(
+                message_count=0,
+                content="普通聊天问题",
+                controlled_publication_contract=None,
+            )
+        )
+        self.assertFalse(
+            _should_auto_generate_default_agent_title(
+                message_count=1,
+                content="继续",
+                controlled_publication_contract=None,
+            )
+        )
+
     def test_local_fast_title_update_is_atomic_and_best_effort(self):
         from app.services.chat_service import update_fast_chat_title_if_default
 
@@ -1679,6 +1704,160 @@ class TestPinnedSkillSessionRecovery(unittest.TestCase):
         mock_execute.assert_not_called()
         mock_append.assert_not_called()
         mock_event.assert_not_called()
+
+    def test_controlled_pi_document_context_is_owned_by_native_runtime_only_when_bound(self):
+        from app.api.v1.chat import _classify_chat_message_ingress
+
+        base = {
+            "runtime_kind": "pi_v1",
+            "session_type": "chat",
+            "pinned_skill_id": None,
+            "document_context_json": '{"context_type":"controlled_document_scope_qa"}',
+        }
+        self.assertEqual("unsupported", _classify_chat_message_ingress(base))
+        bound = {
+            **base,
+            "controlled_publication_contract_json": {"schema_version": "test"},
+            "controlled_publication_contract_hash": "sha256:test",
+            "controlled_publication_enrolled_at": "2026-09-07T00:00:00Z",
+        }
+        self.assertEqual("pi_ordinary", _classify_chat_message_ingress(bound))
+
+    def test_doctor_contract_accepts_bound_explanation_mode(self):
+        from app.api.v1.chat import _controlled_output_mode_for_dispatch
+        from app.services.agent_controlled_excerpt_contract_service import (
+            CONTRACT_VERSION,
+            DOCTOR_TEST_CONTRACT_VERSION,
+            LEGACY_CONTRACT_VERSION,
+        )
+
+        self.assertEqual(
+            "explanation",
+            _controlled_output_mode_for_dispatch(
+                {"contract_version": DOCTOR_TEST_CONTRACT_VERSION}, "explanation"
+            ),
+        )
+        self.assertEqual(
+            "excerpt",
+            _controlled_output_mode_for_dispatch(
+                {"contract_version": CONTRACT_VERSION}, None
+            ),
+        )
+        with self.assertRaisesRegex(
+            ValueError, "agent_controlled_delivery_mode_unsupported"
+        ):
+            _controlled_output_mode_for_dispatch(
+                {"contract_version": LEGACY_CONTRACT_VERSION}, "explanation"
+            )
+
+    def test_doctor_v13_resolves_the_requested_delivery_mode(self):
+        from app.api.v1.chat import _controlled_output_mode_for_dispatch
+        from app.services.agent_controlled_excerpt_contract_service import (
+            DOCTOR_TEST_CONTRACT_VERSION,
+        )
+
+        contract = {"contract_version": DOCTOR_TEST_CONTRACT_VERSION}
+        self.assertEqual(
+            "explanation",
+            _controlled_output_mode_for_dispatch(contract, "explanation"),
+        )
+        self.assertEqual(
+            "excerpt",
+            _controlled_output_mode_for_dispatch(contract, None),
+        )
+
+    def test_unbound_contract_rejects_a_requested_delivery_mode(self):
+        from app.api.v1.chat import _controlled_output_mode_for_dispatch
+
+        with self.assertRaisesRegex(
+            ValueError, "agent_controlled_delivery_mode_unsupported"
+        ):
+            _controlled_output_mode_for_dispatch(
+                {"contract_version": "default-agent-document-excerpt/v1"},
+                "explanation",
+            )
+
+
+class TestControlledPublicationExport(unittest.TestCase):
+    @staticmethod
+    def _user():
+        from app.schemas.auth import CurrentUser
+
+        return CurrentUser(
+            user_id="owner",
+            role="member",
+            display_name="owner",
+            auth_method="test",
+        )
+
+    def _call(self, *, persisted_body: str):
+        from contextlib import nullcontext
+
+        from app.api.v1 import chat as chat_api
+
+        publication = {
+            "schema_version": "document-source-excerpt-publication/v3",
+            "mode": "controlled_full_unit_excerpt",
+            "status": "published",
+            "body_markdown": "已审核的公开正文",
+            "publication_hash": "sha256:" + "a" * 64,
+            "excerpts": [{"source_ref": "sha256:" + "b" * 64}],
+        }
+        guarded = {"publication": publication}
+        conn = MagicMock()
+        with (
+            patch.object(chat_api, "get_conn", return_value=nullcontext(conn)),
+            patch.object(
+                chat_api,
+                "_require_session_access",
+                return_value={"session_id": "s1", "user_id": "owner"},
+            ),
+            patch.object(
+                chat_api,
+                "fetch_one",
+                return_value={
+                    "content": persisted_body,
+                    "artifact_json": json.dumps(
+                        {"controlled_excerpt_publication": publication}
+                    ),
+                },
+            ),
+            patch(
+                "app.services.agent_controlled_excerpt_contract_service.load_controlled_publication_contract",
+                return_value={"document_context": {"context_type": "controlled_document_scope_qa"}},
+            ),
+            patch(
+                "app.services.document_source_quote_publication_service.validate_controlled_excerpt_result_for_commit",
+                return_value=guarded,
+            ) as validate,
+            patch(
+                "app.services.document_source_quote_publication_service.revalidate_controlled_excerpt_sources_for_commit",
+                return_value=guarded,
+            ) as revalidate,
+        ):
+            response = chat_api.api_export_controlled_publication(
+                "s1", "m1", current_user=self._user()
+            )
+        return response, publication, validate, revalidate
+
+    def test_exports_only_the_exact_committed_revalidated_body(self):
+        response, publication, validate, revalidate = self._call(
+            persisted_body="已审核的公开正文"
+        )
+        self.assertEqual(publication["body_markdown"].encode(), response.body)
+        self.assertEqual(
+            publication["publication_hash"], response.headers["x-publication-hash"]
+        )
+        validate.assert_called_once()
+        revalidate.assert_called_once()
+
+    def test_rejects_when_db_message_does_not_match_publication(self):
+        from fastapi import HTTPException
+
+        with self.assertRaises(HTTPException) as ctx:
+            self._call(persisted_body="被替换的正文")
+        self.assertEqual(409, ctx.exception.status_code)
+        self.assertEqual("controlled_publication_invalid", ctx.exception.detail)
 
 
 if __name__ == "__main__":

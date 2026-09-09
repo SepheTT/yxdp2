@@ -4,6 +4,63 @@ import { canonicalDomainHash, canonicalSha256, readRuntimeConstants, validateCon
 const RUN_BINDING_HOOK_ID = "yxdp.run-binding.v1";
 const RUN_BINDING_CUSTOM_TYPE = "yxdp.run-binding.v1";
 const RUN_TERMINAL_CUSTOM_TYPE = "yxdp.run-terminal.v1";
+export const HOST_NO_TOOL_RECOVERY_CUSTOM_TYPE = "yxdp.host-no-tool-recovery.v1";
+export async function persistedHostNoToolRecoveryMessage(session, runId, recoveryTag, inMemoryMessages = []) {
+    const markers = await session.findEntries({
+        type: "custom", customType: HOST_NO_TOOL_RECOVERY_CUSTOM_TYPE, order: "asc",
+    });
+    const messages = await session.findEntries({ type: "message", order: "asc" });
+    for (const marker of markers) {
+        if (marker.type !== "custom" || typeof marker.data !== "object" || marker.data === null || Array.isArray(marker.data))
+            continue;
+        const data = marker.data;
+        if (data.schema_version !== HOST_NO_TOOL_RECOVERY_CUSTOM_TYPE
+            || typeof data.content_hash !== "string"
+            || (recoveryTag !== undefined && data.content_hash !== canonicalSha256(recoveryTag)))
+            continue;
+        if (data.run_id !== runId && data.operation_id !== runId)
+            continue;
+        const persistedMessage = messages.find((entry) => (entry.seq > marker.seq
+            && entry.type === "message"
+            && entry.message.role === "user"
+            && typeof entry.message.content === "string"
+            && canonicalSha256(entry.message.content) === data.content_hash));
+        if (persistedMessage?.type === "message" && persistedMessage.message.role === "user") {
+            return persistedMessage.message;
+        }
+        const pendingMessage = inMemoryMessages.find((message) => (message.role === "user"
+            && typeof message.content === "string"
+            && canonicalSha256(message.content) === data.content_hash
+            && message.timestamp >= marker.timestamp));
+        if (pendingMessage?.role === "user")
+            return pendingMessage;
+    }
+    return undefined;
+}
+async function appendDetachedHostRecoveryMarker(session, runId, operationId, recoveryTag) {
+    await session.mutate("main", async (mutator) => {
+        const leaf = await mutator.getRegister("lane.leaf", "main");
+        if (leaf === undefined)
+            throw new Error("agent_runtime_recovery_marker_lane_missing");
+        await mutator.commit({
+            writes: [{
+                    kind: "entry",
+                    entry: {
+                        id: session.idGenerator.next(),
+                        parentId: leaf.value,
+                        type: "custom",
+                        customType: HOST_NO_TOOL_RECOVERY_CUSTOM_TYPE,
+                        data: {
+                            schema_version: HOST_NO_TOOL_RECOVERY_CUSTOM_TYPE,
+                            run_id: runId,
+                            operation_id: operationId,
+                            content_hash: canonicalSha256(recoveryTag),
+                        },
+                    },
+                }],
+        });
+    });
+}
 function safeDriveFailure(error) {
     const errors = [];
     let candidate = error;
@@ -96,12 +153,57 @@ export class Phase2ManualDriveAdapter {
     hostFinalizer;
     runtimeObserver;
     pendingCommittedEntries = new Map();
-    constructor(harness, session, receiptReconciler, hostFinalizer, runtimeObserver) {
+    noToolRecoveryPending = new Map();
+    noToolRecoveryUsed = new Set();
+    constructor(harness, session, receiptReconciler, hostFinalizer, runtimeObserver, noToolTerminalRecovery) {
         this.harness = harness;
         this.session = session;
         this.receiptReconciler = receiptReconciler;
         this.hostFinalizer = hostFinalizer;
         this.runtimeObserver = runtimeObserver;
+        const staticFollowUp = noToolTerminalRecovery?.followUp;
+        const resolveFollowUp = noToolTerminalRecovery?.resolveFollowUp;
+        if (noToolTerminalRecovery !== undefined) {
+            if ((staticFollowUp === undefined) === (resolveFollowUp === undefined)) {
+                throw new Error("agent_runtime_no_tool_recovery_config_invalid");
+            }
+            const markerForRun = async (runId, recoveryTag) => {
+                const entries = await this.session.findEntries({
+                    type: "custom", customType: HOST_NO_TOOL_RECOVERY_CUSTOM_TYPE, order: "asc",
+                });
+                return entries.some((entry) => (entry.type === "custom"
+                    && typeof entry.data === "object"
+                    && entry.data !== null
+                    && !Array.isArray(entry.data)
+                    && entry.data.schema_version === HOST_NO_TOOL_RECOVERY_CUSTOM_TYPE
+                    && (entry.data.run_id === runId || entry.data.operation_id === runId)
+                    && entry.data.content_hash === canonicalSha256(recoveryTag)));
+            };
+            this.harness.hooks.on("transform_context", async ({ runId, messages }) => {
+                if (await persistedHostNoToolRecoveryMessage(this.session, runId, undefined, messages)) {
+                    this.noToolRecoveryUsed.add(runId);
+                }
+                return undefined;
+            }, { id: "yxdp.controlled-no-tool-context.v1" });
+            this.harness.hooks.on("before_run_end", async ({ runId, messages }) => {
+                const recoveryTag = this.noToolRecoveryPending.get(runId);
+                if (recoveryTag === undefined)
+                    return undefined;
+                this.noToolRecoveryPending.delete(runId);
+                if (await persistedHostNoToolRecoveryMessage(this.session, runId, recoveryTag, messages))
+                    return undefined;
+                if (!await markerForRun(runId, recoveryTag)) {
+                    await appendDetachedHostRecoveryMarker(this.session, this.identityForOperation(runId).run_id, runId, recoveryTag);
+                }
+                // Returning followUp transfers this run into the single Host-owned
+                // recovery round.  Mark it here as well as in transform_context:
+                // the harness may deliver that follow-up without invoking the
+                // transform hook again, while the durable marker remains the source
+                // used by the controlled model boundary and restart recovery.
+                this.noToolRecoveryUsed.add(runId);
+                return { followUp: recoveryTag };
+            }, { id: "yxdp.controlled-no-tool-run-end.v1", failureMode: "propagate" });
+        }
         this.harness.hooks.on("before_run", ({ runId }) => {
             const pending = this.pendingPrepare;
             if (pending === undefined || pending.runId !== runId) {
@@ -111,12 +213,25 @@ export class Phase2ManualDriveAdapter {
         }, { id: RUN_BINDING_HOOK_ID });
         if (this.hostFinalizer !== undefined) {
             const critical = { failureMode: "propagate" };
-            this.harness.hooks.on("before_request", async ({ runId, step }) => {
-                if (step !== "assistant")
+            const beforeModelPayload = this.hostFinalizer.beforeModelPayload;
+            const beforeModelRequest = this.hostFinalizer.beforeModelRequest;
+            if (beforeModelPayload !== undefined && beforeModelRequest !== undefined) {
+                throw new Error("agent_host_model_budget_hook_invalid");
+            }
+            if (beforeModelPayload !== undefined) {
+                this.harness.hooks.on("before_payload", async ({ runId, payload }) => {
+                    await beforeModelPayload(this.identityForOperation(runId), payload);
                     return undefined;
-                await this.hostFinalizer.beforeModelRequest(this.identityForOperation(runId));
-                return undefined;
-            }, critical);
+                }, critical);
+            }
+            else if (beforeModelRequest !== undefined) {
+                this.harness.hooks.on("before_request", async ({ runId, step }) => {
+                    if (step !== "assistant")
+                        return undefined;
+                    await beforeModelRequest(this.identityForOperation(runId));
+                    return undefined;
+                }, critical);
+            }
             this.harness.hooks.on("after_response", async ({ runId, message }) => {
                 if (message.stopReason === "length") {
                     throw new Error("agent_finalizer_terminal_output_truncated");
@@ -126,10 +241,25 @@ export class Phase2ManualDriveAdapter {
                 if (message.content.some((item) => item.type === "toolCall")) {
                     throw new Error("agent_finalizer_terminal_message_contains_tool_call");
                 }
-                const finalization = await this.hostFinalizer.finalizeAssistant(this.identityForOperation(runId), message.content
+                const candidateText = message.content
                     .filter((item) => item.type === "text")
                     .map((item) => item.text)
-                    .join(""));
+                    .join("");
+                if (noToolTerminalRecovery !== undefined &&
+                    !this.noToolRecoveryUsed.has(runId)) {
+                    const identity = this.identityForOperation(runId);
+                    const recoveryTag = staticFollowUp ?? await resolveFollowUp(identity);
+                    if (typeof recoveryTag === "string" && recoveryTag.trim().length > 0) {
+                        this.noToolRecoveryPending.set(runId, recoveryTag);
+                        return {
+                            message: {
+                                ...message,
+                                content: [],
+                            },
+                        };
+                    }
+                }
+                const finalization = await this.hostFinalizer.finalizeAssistant(this.identityForOperation(runId), candidateText);
                 return {
                     message: {
                         ...message,
@@ -194,7 +324,7 @@ export class Phase2ManualDriveAdapter {
             await created.harness.close();
             throw new Error("agent_runtime_single_main_lane_required");
         }
-        return new Phase2ManualDriveAdapter(created.harness, options.session, options.receiptReconciler, options.hostFinalizer, options.runtimeObserver);
+        return new Phase2ManualDriveAdapter(created.harness, options.session, options.receiptReconciler, options.hostFinalizer, options.runtimeObserver, options.noToolTerminalRecovery);
     }
     async prepare(options) {
         if (this.pendingPrepare !== undefined)
@@ -595,7 +725,18 @@ export class Phase2ManualDriveAdapter {
         if ((last.outcome === "aborted" ||
             (last.outcome === "completed" && last.runCompletion === "terminated_tools")) &&
             typeof last.leafId === "string") {
-            const terminalLeaf = await this.session.getEntry(last.leafId);
+            let terminalLeafId = last.leafId;
+            let terminalLeaf = await this.session.getEntry(terminalLeafId);
+            // Python tools settle asynchronously. The accepted-effect carrier can be
+            // appended immediately after the tool-result message and therefore own
+            // the lane leaf when a host control ends the run. It is not the terminal
+            // invocation: unwrap exactly that carrier to the receipt-bearing result.
+            if (terminalLeaf?.type === "custom" &&
+                terminalLeaf.customType === "yxdp.tool-accepted.v1" &&
+                typeof terminalLeaf.parentId === "string") {
+                terminalLeafId = terminalLeaf.parentId;
+                terminalLeaf = await this.session.getEntry(terminalLeafId);
+            }
             const isToolResult = terminalLeaf?.type === "message" && terminalLeaf.message.role === "toolResult";
             if (!isToolResult && last.outcome === "completed") {
                 throw new Error("agent_terminal_tool_invocation_identity_invalid");
@@ -603,10 +744,10 @@ export class Phase2ManualDriveAdapter {
             if (terminalLeaf?.type === "message" && terminalLeaf.message.role === "toolResult") {
                 const details = terminalLeaf.message.details;
                 if (typeof details === "object" && details !== null && !Array.isArray(details) &&
-                    "invocation_id" in details && details.invocation_id !== last.leafId) {
+                    "invocation_id" in details && details.invocation_id !== terminalLeafId) {
                     throw new Error("agent_terminal_tool_invocation_identity_invalid");
                 }
-                terminalInvocationId = last.leafId;
+                terminalInvocationId = terminalLeafId;
             }
         }
         const settlement = terminalInvocationId !== undefined && this.receiptReconciler !== undefined

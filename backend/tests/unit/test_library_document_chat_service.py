@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from fastapi import HTTPException
@@ -8,6 +9,7 @@ from fastapi import HTTPException
 from app.api.v1 import library as library_api
 from app.schemas.auth import CurrentUser
 from app.services import document_distillation_lifecycle_service as lifecycle
+from app.services import document_source_quote_publication_service as quote_publication
 from app.services import library_document_chat_service as service
 
 
@@ -110,6 +112,62 @@ class LibraryDocumentChatServiceTest(unittest.TestCase):
         self.assertIn("JOIN kb_documents", calls[0])
         self.assertNotIn("LEFT JOIN kb_documents", calls[0])
         self.assertIn("FOR SHARE OF f,d,p,rp", calls[0])
+        self.assertNotIn(quote_publication.BINDING_KEY, context)
+
+    def test_server_binds_experiment_only_when_explicitly_requested_and_enabled(self) -> None:
+        calls: list[str] = []
+        with (
+            patch.object(service, "fetch_all", side_effect=self._fetch_all(calls, _ready_row())),
+            patch.object(service, "fetch_one", return_value={"file_id": "file-1"}),
+            patch.object(service, "resolve_readable_doc_ids", return_value=["doc-1"]),
+            patch.object(service, "batch_structure_limitations", return_value={}),
+            patch.object(service, "get_retrieval_chunks_table", return_value="retrieval_chunks"),
+            patch(
+                "app.core.config.get_settings",
+                return_value=SimpleNamespace(
+                    document_source_quote_experiment_enabled=True
+                ),
+            ),
+        ):
+            context = service.resolve_library_document_chat_context(
+                object(),
+                file_id="file-1",
+                user_id="admin-1",
+                is_admin=True,
+                bind_controlled_excerpt_experiment=True,
+            )
+
+        self.assertEqual(
+            "bound",
+            quote_publication.controlled_excerpt_binding_state(context),
+        )
+
+    def test_explicit_binding_fails_when_server_experiment_is_disabled(self) -> None:
+        calls: list[str] = []
+        with (
+            patch.object(service, "fetch_all", side_effect=self._fetch_all(calls, _ready_row())),
+            patch.object(service, "fetch_one", return_value={"file_id": "file-1"}),
+            patch.object(service, "resolve_readable_doc_ids", return_value=["doc-1"]),
+            patch.object(service, "batch_structure_limitations", return_value={}),
+            patch.object(service, "get_retrieval_chunks_table", return_value="retrieval_chunks"),
+            patch(
+                "app.core.config.get_settings",
+                return_value=SimpleNamespace(
+                    document_source_quote_experiment_enabled=False
+                ),
+            ),
+        ):
+            with self.assertRaisesRegex(
+                ValueError,
+                "DOCUMENT_SOURCE_QUOTE_EXPERIMENT_DISABLED",
+            ):
+                service.resolve_library_document_chat_context(
+                    object(),
+                    file_id="file-1",
+                    user_id="admin-1",
+                    is_admin=True,
+                    bind_controlled_excerpt_experiment=True,
+                )
 
     def test_existing_file_with_incomplete_active_identity_is_not_ready(self) -> None:
         with (
@@ -136,6 +194,23 @@ class LibraryDocumentChatServiceTest(unittest.TestCase):
             )["file-1"]
         self.assertEqual("processing", result["state"])
         self.assertEqual("document_processing", result["reason"])
+
+    def test_partial_parse_is_rejected_with_accurate_reason(self) -> None:
+        row = _ready_row()
+        row["parse_status"] = "partial"
+        calls: list[str] = []
+        with (
+            patch.object(service, "fetch_all", side_effect=self._fetch_all(calls, row)),
+            patch.object(service, "resolve_readable_doc_ids", return_value=["doc-1"]),
+            patch.object(service, "batch_structure_limitations", return_value={}),
+            patch.object(service, "get_retrieval_chunks_table", return_value="retrieval_chunks"),
+        ):
+            result = service.build_library_document_source_qa_summaries(
+                object(), ["file-1"], user_id="admin-1", is_admin=True,
+            )["file-1"]
+
+        self.assertEqual("failed", result["state"])
+        self.assertEqual("parse_not_complete", result["reason"])
 
 
 class LibraryDocumentPinnedContextTest(unittest.TestCase):
@@ -240,6 +315,7 @@ class LibraryDocumentChatRouteTest(unittest.TestCase):
             file_id="file-1",
             user_id="admin-1",
             is_admin=True,
+            bind_controlled_excerpt_experiment=False,
         )
         self.assertEqual(context, create.call_args.kwargs["document_context"])
         self.assertEqual("session-1", response["data"]["session_id"])
@@ -281,6 +357,93 @@ class LibraryDocumentChatRouteTest(unittest.TestCase):
                 )
         self.assertEqual(403, raised.exception.status_code)
         self.assertEqual("DOCUMENT_SOURCE_QA_FORBIDDEN", raised.exception.detail)
+
+    def test_disabled_experiment_maps_to_service_unavailable(self) -> None:
+        with (
+            patch.object(library_api, "get_file_or_raise"),
+            patch.object(
+                library_api,
+                "resolve_library_document_chat_context",
+                side_effect=ValueError(
+                    "DOCUMENT_SOURCE_QUOTE_EXPERIMENT_DISABLED"
+                ),
+            ) as resolve,
+        ):
+            with self.assertRaises(HTTPException) as raised:
+                library_api.create_library_document_chat_session(
+                    "file-1",
+                    library_api.CreateLibraryDocumentChatBody(
+                        controlled_excerpt_experiment=True
+                    ),
+                    conn=object(),
+                    current_user=self._user(),
+                )
+        self.assertEqual(503, raised.exception.status_code)
+        self.assertEqual(
+            "DOCUMENT_SOURCE_QUOTE_EXPERIMENT_DISABLED",
+            raised.exception.detail,
+        )
+        self.assertTrue(
+            resolve.call_args.kwargs["bind_controlled_excerpt_experiment"]
+        )
+
+    def test_controlled_route_persists_native_session_contract(self) -> None:
+        context = {
+            "document_title": "source.txt",
+            "document_id": "doc-1",
+            "parse_run_id": "parse-1",
+            "retrieval_projection_id": "projection-1",
+        }
+        contract = {
+            "mode": "controlled_document_evidence_delivery",
+            "contract_version": "default-agent-document-limited-explanation/v6",
+        }
+        with (
+            patch.object(library_api, "get_file_or_raise"),
+            patch.object(
+                library_api,
+                "resolve_library_document_chat_context",
+                return_value=context,
+            ),
+            patch.object(
+                library_api,
+                "create_session",
+                return_value={"session_id": "session-1"},
+            ),
+            patch(
+                "app.services.agent_controlled_excerpt_contract_service."
+                "enroll_controlled_publication_contract",
+                return_value=contract,
+            ) as enroll,
+            patch(
+                "app.services.agent_runtime_node_client.AgentRuntimeNodeClient"
+            ) as node_client,
+            patch(
+                "app.services.agent_runtime_chat_adapter.ensure_runtime_session_binding"
+            ) as ensure_binding,
+        ):
+            response = library_api.create_library_document_chat_session(
+                "file-1",
+                library_api.CreateLibraryDocumentChatBody(
+                    controlled_excerpt_experiment=True
+                ),
+                conn=object(),
+                current_user=self._user(),
+            )
+
+        enroll.assert_called_once_with(
+            unittest.mock.ANY,
+            chat_session_id="session-1",
+            actor_user_id="admin-1",
+            file_id="file-1",
+            is_admin=True,
+        )
+        ensure_binding.assert_called_once()
+        node_client.return_value.close.assert_called_once()
+        self.assertEqual(
+            "default-agent-document-limited-explanation/v6",
+            response["data"]["controlled_publication_contract_version"],
+        )
 
     def test_missing_file_maps_to_not_found(self) -> None:
         with patch.object(

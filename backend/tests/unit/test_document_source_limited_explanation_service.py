@@ -1,0 +1,441 @@
+"""Fixed-evidence tests for limited explanation publication.
+
+These tests use constructed complete units and review decisions.  They prove
+schema, binding, hash, fail-closed, and public-object invariants only; they do
+not prove real retrieval or medical semantic correctness.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import unittest
+
+from app.services import document_source_limited_explanation_service as service
+from app.services.document_source_quote_publication_service import (
+    validate_controlled_excerpt_result_for_commit,
+)
+from backend.tests.unit.test_document_source_quote_publication_service import (
+    _base_context,
+    _bound_context,
+    _candidate,
+    _second_context_and_candidate,
+)
+
+
+class LimitedExplanationFixedEvidenceTests(unittest.TestCase):
+    def _candidate(self) -> tuple[dict, list[dict]]:
+        units = [
+            _candidate("unit-1", text="候车区在东门内侧，开放时间为每日八时至二十时。"),
+            _candidate("unit-2", text="超过二十时到达的访客应前往北门值班室登记。", page_no=3),
+        ]
+        candidate = service.build_explanation_candidate(
+            question="晚上九点从哪里登记？",
+            segments=[{
+                "text": "晚上九点已超过候车区开放时段，应到北门值班室登记。",
+                "evidence_refs": ["unit-1", "unit-2"],
+            }],
+            read_units=units,
+        )
+        return candidate, units
+
+    def _review(self, candidate: dict, verdict: str = "supported", coverage: str = "complete") -> dict:
+        return {
+            "candidate_hash": candidate["candidate_hash"],
+            "coverage": coverage,
+            "segment_reviews": [{
+                "segment_id": "segment-1",
+                "verdict": verdict,
+                "evidence_refs": ["unit-1", "unit-2"] if verdict == "supported" else [],
+            }],
+        }
+
+    def _review_v2(
+        self,
+        candidate: dict,
+        units: list[dict],
+        *,
+        verdict: str = "supported",
+        support: str = "complete",
+        completeness: str = "complete",
+        applicability: str = "within_source_scope",
+        context: dict | None = None,
+    ) -> dict:
+        issued = service.build_isolated_review_context(
+            context=context or _bound_context(), question="晚上九点从哪里登记？",
+            candidate=candidate, read_units=units, revision_index=0,
+        )
+        return {
+            "candidate_hash": candidate["candidate_hash"],
+            "evidence_hash": issued["evidence_hash"],
+            "support_assessment": support,
+            "task_completeness": completeness,
+            "applicability_boundary": applicability,
+            "segment_reviews": [{
+                "segment_id": "segment-1",
+                "verdict": verdict,
+                "evidence_refs": ["unit-1", "unit-2"] if verdict == "supported" else [],
+            }],
+        }
+
+    def _review_v3(
+        self,
+        candidate: dict,
+        units: list[dict],
+        *,
+        context: dict | None = None,
+        verdict: str = "supported",
+        support: str = "complete",
+        completeness: str = "complete",
+        evidence_refs: list[str] | None = None,
+    ) -> tuple[dict, dict]:
+        issued = service.build_isolated_review_context(
+            context=context or _bound_context(), question="晚上九点从哪里登记？",
+            candidate=candidate, read_units=units, revision_index=0,
+            include_read_workset=True,
+        )
+        review = {
+            "candidate_hash": candidate["candidate_hash"],
+            "evidence_hash": issued["evidence_hash"],
+            "support_assessment": support,
+            "task_completeness": completeness,
+            "applicability_boundary": "within_source_scope",
+            "segment_reviews": [{
+                "segment_id": "segment-1", "verdict": verdict,
+                "evidence_refs": (
+                    evidence_refs
+                    if evidence_refs is not None
+                    else list(candidate["segments"][0]["evidence_unit_refs"])
+                ),
+            }],
+        }
+        return issued, review
+
+    def test_v2_reviewer_workset_preserves_per_unit_document_and_uncited_units(self) -> None:
+        from app.services import document_source_quote_publication_service as quote
+
+        second_context, second_unit = _second_context_and_candidate()
+        context = quote.bind_controlled_excerpt_publication({
+            "context_type": quote.SCOPE_CONTEXT_TYPE,
+            "scope_kind": "explicit_comparison",
+            "documents": [_base_context(), second_context],
+            "document_count": 2,
+            "collection_ids": [],
+            "controlled_retrieval_policy": {
+                "schema_version": "controlled-document-retrieval-policy/v1",
+                "strategy": "lexical_only",
+                "semantic_external_authorized": False,
+            },
+        })
+        cited = _candidate("unit-1", text="甲资料说明日间入口开放至二十时。")
+        candidate = service.build_explanation_candidate(
+            question="日间入口何时关闭？",
+            segments=[{
+                "text": "甲资料的日间入口开放至二十时。",
+                "evidence_refs": ["unit-1"],
+            }],
+            read_units=[cited, second_unit],
+        )
+        issued = service.build_isolated_review_context(
+            context=context, question="日间入口何时关闭？", candidate=candidate,
+            read_units=[cited, second_unit], revision_index=0,
+            include_read_workset=True,
+        )
+        self.assertEqual(service.WORKSET_REVIEW_CONTEXT_SCHEMA_VERSION, issued["schema_version"])
+        self.assertEqual(2, len(issued["evidence"]["documents"]))
+        self.assertEqual(
+            ["candidate_cited", "read_context"],
+            [item["usage"] for item in issued["evidence"]["units"]],
+        )
+        document_refs = {row["document_ref"] for row in issued["evidence"]["documents"]}
+        self.assertEqual(document_refs, {row["document_ref"] for row in issued["evidence"]["units"]})
+        without_uncited = service.build_isolated_review_context(
+            context=context, question="日间入口何时关闭？", candidate=candidate,
+            read_units=[cited], revision_index=0, include_read_workset=True,
+        )
+        self.assertNotEqual(issued["evidence_hash"], without_uncited["evidence_hash"])
+
+    def test_workset_review_can_cite_uncited_conflict_and_blocks_publication(self) -> None:
+        candidate, units = self._candidate()
+        exception = _candidate(
+            "unit-3", text="维护期间北门值班室暂停办理登记。", page_no=4,
+            paragraph_id="paragraph-3",
+        )
+        issued, review = self._review_v3(
+            candidate, [*units, exception], verdict="conflict", support="conflict",
+            completeness="partial", evidence_refs=["unit-3"],
+        )
+        with self.assertRaisesRegex(ValueError, "limited_explanation_not_supported"):
+            service.build_limited_explanation_result(
+                context=_bound_context(), candidate=candidate, review=review,
+                selected_candidates=units, candidate_count=3, reading_trace={},
+                review_context=issued,
+            )
+
+    def test_workset_positive_publication_binds_review_context_hash(self) -> None:
+        candidate, units = self._candidate()
+        issued, review = self._review_v3(candidate, units)
+        result = service.build_limited_explanation_result(
+            context=_bound_context(), candidate=candidate, review=review,
+            selected_candidates=units, candidate_count=2, reading_trace={},
+            review_context=issued,
+        )
+        publication = result["publication"]
+        self.assertEqual(service.WORKSET_PUBLICATION_SCHEMA_VERSION, publication["schema_version"])
+        self.assertEqual(issued["review_context_hash"], publication["review"]["review_context_hash"])
+        validate_controlled_excerpt_result_for_commit(result, context=_bound_context())
+
+    def test_host_review_execution_projects_one_native_and_evaluation_request(self) -> None:
+        candidate, units = self._candidate()
+        issued, _review = self._review_v3(candidate, units)
+        request = service.project_isolated_review_model_request(issued)
+        self.assertEqual(service.REVIEW_MAX_OUTPUT_TOKENS, request["max_tokens"])
+        self.assertEqual(0.0, request["temperature"])
+        self.assertFalse(request["parallel_tool_calls"])
+        self.assertEqual(["document_source_quote"], [
+            row["function"]["name"] for row in request["tools"]
+        ])
+        source_input = json.loads(request["messages"][1]["content"])
+        self.assertEqual(issued["review_context_hash"], source_input["review_context_hash"])
+        self.assertEqual(issued["evidence_hash"], source_input["evidence_hash"])
+
+        from scripts import evidence_qa_rc1_e_real_reviewer as runner
+
+        self.assertEqual(request, runner._model_payload(issued))
+
+    def test_shared_review_validator_allows_diagnostic_workset_refs_only_for_failure(self) -> None:
+        candidate, units = self._candidate()
+        exception = _candidate(
+            "unit-3", text="维护期间北门值班室暂停办理登记。", page_no=4,
+            paragraph_id="paragraph-3",
+        )
+        issued, review = self._review_v3(
+            candidate, [*units, exception], verdict="conflict", support="conflict",
+            completeness="partial", evidence_refs=["unit-3"],
+        )
+        checked = service.validate_isolated_review_response(issued, review)
+        self.assertEqual("conflict", checked["segment_reviews"][0]["verdict"])
+        self.assertFalse(service.review_allows_publication(checked))
+
+        claimed_support = copy.deepcopy(review)
+        claimed_support["support_assessment"] = "complete"
+        claimed_support["task_completeness"] = "complete"
+        claimed_support["segment_reviews"][0]["verdict"] = "supported"
+        with self.assertRaisesRegex(ValueError, "limited_explanation_review_invalid"):
+            service.validate_isolated_review_response(issued, claimed_support)
+
+    def test_review_execution_tamper_fails_before_response_validation(self) -> None:
+        candidate, units = self._candidate()
+        issued, review = self._review_v3(candidate, units)
+        tampered = copy.deepcopy(issued)
+        tampered["review_execution"]["max_output_tokens"] = 2048
+        with self.assertRaisesRegex(ValueError, "limited_explanation_review_context_invalid"):
+            service.validate_isolated_review_response(tampered, review)
+
+    def test_workset_explanation_accepts_single_member_kb_scope_without_direct_wrapper(self) -> None:
+        from app.services import document_source_quote_publication_service as quote
+
+        context = quote.bind_controlled_excerpt_publication({
+            "context_type": quote.SCOPE_CONTEXT_TYPE,
+            "scope_kind": "knowledge_base",
+            "documents": [_base_context()],
+            "document_count": 1,
+            "collection_ids": [],
+            "controlled_retrieval_policy": {
+                "schema_version": "controlled-document-retrieval-policy/v1",
+                "strategy": "existing_kb",
+                "semantic_external_authorized": False,
+            },
+        })
+        candidate, units = self._candidate()
+        issued, review = self._review_v3(candidate, units, context=context)
+        result = service.build_limited_explanation_result(
+            context=context, candidate=candidate, review=review,
+            selected_candidates=units, candidate_count=2, reading_trace={},
+            review_context=issued,
+        )
+        publication = result["publication"]
+        self.assertEqual(service.WORKSET_PUBLICATION_SCHEMA_VERSION, publication["schema_version"])
+        self.assertEqual("doc-1", publication["document"]["document_id"])
+        validate_controlled_excerpt_result_for_commit(result, context=context)
+
+    def test_multi_document_explanation_requires_and_publishes_per_source_identity(self) -> None:
+        from app.services import document_source_quote_publication_service as quote
+
+        second_context, second_unit = _second_context_and_candidate()
+        context = quote.bind_controlled_excerpt_publication(
+            {
+                "context_type": quote.SCOPE_CONTEXT_TYPE,
+                "scope_kind": "explicit_comparison",
+                "documents": [_base_context(), second_context],
+                "document_count": 2,
+                "collection_ids": [],
+                "controlled_retrieval_policy": {
+                    "schema_version": "controlled-document-retrieval-policy/v1",
+                    "strategy": "lexical_only",
+                    "semantic_external_authorized": False,
+                },
+            }
+        )
+        units = [_candidate("unit-1", text="日间入口开放至二十时。"), second_unit]
+        candidate = service.build_explanation_candidate(
+            question="分别说明两个入口限制",
+            segments=[{
+                "text": "日间入口开放至二十时；补充规则只适用于夜间入口。",
+                "evidence_refs": ["unit-1", "unit-2"],
+            }],
+            read_units=units,
+        )
+        result = service.build_limited_explanation_result(
+            context=context,
+            candidate=candidate,
+            review=self._review_v2(candidate, units, context=context),
+            selected_candidates=units,
+            candidate_count=2,
+            reading_trace={
+                "contract_version": "document-source-reading-trace/v2",
+                "actions": [], "total_text_bytes": 10,
+                "model_call_count": 3, "model_call_limit": 8,
+                "input_token_estimate": 10, "model_input_token_limit": 24000,
+                "model_call_budget_exhausted": False,
+                "model_input_budget_exhausted": False,
+                "prompt_tokens": 0, "completion_tokens": 0,
+            },
+        )
+        publication = result["publication"]
+        self.assertEqual(service.MULTI_PUBLICATION_SCHEMA_VERSION, publication["schema_version"])
+        self.assertEqual(["doc-1", "doc-2"], [row["document_id"] for row in publication["sources"]])
+        self.assertEqual(
+            publication,
+            validate_controlled_excerpt_result_for_commit(result, context=context)["publication"],
+        )
+
+    def _result(self) -> dict:
+        candidate, units = self._candidate()
+        return service.build_limited_explanation_result(
+            context=_bound_context(),
+            candidate=candidate,
+            review=self._review(candidate),
+            selected_candidates=units,
+            candidate_count=2,
+            reading_trace={
+                "contract_version": "document-source-reading-trace/v2",
+                "actions": [],
+                "total_text_bytes": 120,
+                "model_call_count": 4,
+                "model_call_limit": 8,
+                "input_token_estimate": 1000,
+                "model_input_token_limit": 24000,
+                "model_call_budget_exhausted": False,
+                "model_input_budget_exhausted": False,
+                "prompt_tokens": 0,
+                "completion_tokens": 0,
+            },
+        )
+
+    def test_supported_complete_candidate_is_host_rendered_and_commit_valid(self) -> None:
+        result = self._result()
+        publication = result["publication"]
+        self.assertEqual("controlled_limited_source_explanation", publication["mode"])
+        self.assertEqual("limited_source_scope_reviewed", publication["answer_completeness"])
+        self.assertEqual("not_evaluated", publication["medical_support"])
+        self.assertEqual("not_evaluated", publication["patient_applicability"])
+        self.assertEqual(2, len(publication["excerpts"]))
+        self.assertEqual(publication["body_markdown"], result["answer_markdown"])
+        self.assertEqual(
+            publication,
+            validate_controlled_excerpt_result_for_commit(
+                result, context=_bound_context()
+            )["publication"],
+        )
+
+    def test_unsupported_unknown_or_partial_review_cannot_publish(self) -> None:
+        candidate, units = self._candidate()
+        for verdict, coverage in (
+            ("unsupported", "unsupported"),
+            ("unknown", "unknown"),
+            ("supported", "partial"),
+        ):
+            with self.assertRaisesRegex(ValueError, "limited_explanation_not_supported"):
+                service.build_limited_explanation_result(
+                    context=_bound_context(),
+                    candidate=candidate,
+                    review=self._review(candidate, verdict, coverage),
+                    selected_candidates=units,
+                    candidate_count=2,
+                    reading_trace={},
+                )
+
+    def test_unread_source_and_candidate_hash_tamper_are_rejected(self) -> None:
+        candidate, units = self._candidate()
+        tampered = self._review(candidate)
+        tampered["candidate_hash"] = "sha256:" + "0" * 64
+        with self.assertRaisesRegex(ValueError, "limited_explanation_review_invalid"):
+            service.build_limited_explanation_result(
+                context=_bound_context(), candidate=candidate, review=tampered,
+                selected_candidates=units, candidate_count=2, reading_trace={},
+            )
+        with self.assertRaisesRegex(ValueError, "limited_explanation_sources_invalid"):
+            service.build_limited_explanation_result(
+                context=_bound_context(), candidate=candidate,
+                review=self._review(candidate), selected_candidates=units[:1],
+                candidate_count=2, reading_trace={},
+            )
+
+    def test_public_text_source_or_order_change_fails_commit_validation(self) -> None:
+        for mutate in (
+            lambda value: value["publication"]["segments"][0].__setitem__("text", "改写后正文"),
+            lambda value: value["publication"]["sources"].reverse(),
+            lambda value: value["publication"]["excerpts"].reverse(),
+        ):
+            result = copy.deepcopy(self._result())
+            mutate(result)
+            guarded = validate_controlled_excerpt_result_for_commit(
+                result, context=_bound_context()
+            )
+            self.assertEqual("source_invalid", guarded["publication"]["status"])
+
+    def test_isolated_review_binds_candidate_evidence_and_review_hashes(self) -> None:
+        candidate, units = self._candidate()
+        result = service.build_limited_explanation_result(
+            context=_bound_context(), candidate=candidate,
+            review=self._review_v2(candidate, units), selected_candidates=units,
+            candidate_count=2, reading_trace={},
+        )
+        publication = result["publication"]
+        self.assertEqual(
+            "document-source-limited-explanation-publication/v2",
+            publication["schema_version"],
+        )
+        self.assertEqual(candidate["candidate_hash"], publication["review"]["candidate_hash"])
+        self.assertTrue(publication["review"]["evidence_hash"].startswith("sha256:"))
+        self.assertTrue(publication["review"]["review_hash"].startswith("sha256:"))
+        validate_controlled_excerpt_result_for_commit(result, context=_bound_context())
+
+    def test_partial_task_or_scope_overreach_fails_closed(self) -> None:
+        candidate, units = self._candidate()
+        for overrides in (
+            {"completeness": "partial"},
+            {"applicability": "overreaches_source_scope"},
+            {"support": "unknown", "verdict": "unknown"},
+        ):
+            with self.assertRaisesRegex(ValueError, "limited_explanation_not_supported"):
+                service.build_limited_explanation_result(
+                    context=_bound_context(), candidate=candidate,
+                    review=self._review_v2(candidate, units, **overrides),
+                    selected_candidates=units, candidate_count=2, reading_trace={},
+                )
+
+    def test_evidence_hash_tamper_fails_closed(self) -> None:
+        candidate, units = self._candidate()
+        review = self._review_v2(candidate, units)
+        review["evidence_hash"] = "sha256:" + "0" * 64
+        with self.assertRaisesRegex(ValueError, "limited_explanation_review_evidence_mismatch"):
+            service.build_limited_explanation_result(
+                context=_bound_context(), candidate=candidate, review=review,
+                selected_candidates=units, candidate_count=2, reading_trace={},
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()

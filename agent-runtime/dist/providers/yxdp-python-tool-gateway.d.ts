@@ -1,4 +1,4 @@
-import type { AgentHarnessTool, Session } from "@earendil-works/pi-agent-core";
+import type { AgentHarnessTool, JsonValue, Session } from "@earendil-works/pi-agent-core";
 import type { RuntimeProfilePolicy } from "../runtime/runtime-profile.js";
 import type { ExecutionToolSpec } from "../runtime/agent-runtime.js";
 import type { GatewayAuthorization } from "./yxdp-python-gateway.js";
@@ -6,6 +6,7 @@ export declare const TOOL_RECEIPT_FACT_PREFIX = "yxdp.tool-receipt/";
 export declare const COMPLETION_RECEIPT_FACT_PREFIX = "yxdp.completion/";
 export declare const TOOL_ACCEPTANCE_FACT_PREFIX = "yxdp.tool-acceptance/";
 export declare const ASSISTANT_FINALIZATION_FACT_PREFIX = "yxdp.finalization/";
+export declare const MODEL_INPUT_BUDGET_FACT_PREFIX = "yxdp.model-input-budget/";
 type JsonRecord = Record<string, unknown>;
 export interface ToolReceiptV1 extends JsonRecord {
     schema_version: "agent-runtime.v1";
@@ -51,7 +52,7 @@ export interface AssistantFinalizationReceiptV1 extends JsonRecord {
     request_hash: string;
     run_id: string;
     attempt_id: string;
-    finalization_kind: "generic_citation_audit" | "default_agent_kb_v2";
+    finalization_kind: "generic_citation_audit" | "default_agent_kb_v2" | "default_agent_controlled_excerpt_v1" | "default_agent_controlled_protocol_incomplete_v1";
     final_text: string;
     final_text_hash: string;
     artifact_projection_json: JsonRecord;
@@ -67,8 +68,26 @@ interface ToolGatewayOptions {
     session: Session;
     policy: RuntimeProfilePolicy;
     toolSpecs?: readonly ExecutionToolSpec[];
+    isolatedReviewExecution?: {
+        maxTokens: number;
+        temperature: number;
+        parallelToolCalls: false;
+    };
     now?: () => number;
 }
+export declare function buildTerminalInputBudgetContext(options: {
+    modelPayload: JsonValue;
+    continuationPayload?: JsonValue;
+    assistantMessage: unknown;
+    invocationId: string;
+    toolCallId: string;
+    toolName: string;
+    isolatedReviewExecution?: {
+        maxTokens: number;
+        temperature: number;
+        parallelToolCalls: false;
+    };
+}): JsonRecord;
 export declare class YxdpPythonToolGateway {
     private readonly options;
     readonly tools: AgentHarnessTool<object | undefined>[];
@@ -80,7 +99,11 @@ export declare class YxdpPythonToolGateway {
     prepareDefaultAgentModelRound(identity: {
         run_id: string;
         attempt_id: string;
-    }): Promise<void>;
+    }, modelPayload?: unknown, continuationPayload?: unknown): Promise<void>;
+    defaultAgentNoToolRecoveryPrompt(identity: {
+        run_id: string;
+        attempt_id: string;
+    }): Promise<string | undefined>;
     finalizeDefaultAgentAssistant(identity: {
         run_id: string;
         attempt_id: string;
@@ -107,8 +130,10 @@ export declare class YxdpPythonToolGateway {
     private toolResult;
     private tool;
     private batchMetadata;
+    private terminalInputBudgetContext;
     private lookupReceipt;
     private invocationToolName;
+    private hasPersistedAcceptance;
     private persistToolAcceptance;
     private pollAsync;
     private requestCancel;

@@ -3,8 +3,8 @@ import test from "node:test";
 import { MemorySessionRepo, } from "@earendil-works/pi-agent-core";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
-import { canonicalDomainHash, readRuntimeConstants, uuidV5 } from "../contracts.js";
-import { Phase2ManualDriveAdapter } from "../runtime/manual-drive-adapter.js";
+import { canonicalDomainHash, canonicalSha256, readRuntimeConstants, uuidV5 } from "../contracts.js";
+import { HOST_NO_TOOL_RECOVERY_CUSTOM_TYPE, Phase2ManualDriveAdapter, } from "../runtime/manual-drive-adapter.js";
 const ATTEMPT_ID = "0198b0e4-1b40-7000-8000-000000000001";
 const CREATED_AT = "2026-08-15T01:02:03.004000Z";
 const GRANT_EXPIRES_AT = "2026-08-15T02:02:03.004000Z";
@@ -247,6 +247,104 @@ test("length-truncated assistant output fails before host finalization or commit
         const messages = await session.findEntries({ type: "message", order: "asc" });
         assert.equal(messages.some((entry) => entry.type === "message" && entry.message.role === "assistant"), false);
         assert.equal(JSON.stringify(messages).includes("truncated candidate must not commit"), false);
+        const terminals = await session.findEntries({
+            type: "custom",
+            customType: "yxdp.run-terminal.v1",
+            order: "asc",
+        });
+        assert.equal(terminals.length, 1);
+        assert.equal(terminals[0]?.type, "custom");
+        if (terminals[0]?.type !== "custom")
+            throw new Error("expected terminal entry");
+        assert.equal(terminals[0].data.terminal_outcome, "failed");
+    }
+    finally {
+        await adapter.close();
+        await repository.close();
+    }
+});
+test("controlled no-tool terminal gets one durable recovery prompt then fails without a fabricated stop", async () => {
+    const repository = new MemorySessionRepo();
+    const session = await repository.create({ id: "session-controlled-no-tool-recovery" });
+    const faux = fauxProvider();
+    faux.setResponses([
+        fauxAssistantMessage("unreviewed draft must not commit"),
+        fauxAssistantMessage("second unreviewed draft must not commit"),
+    ]);
+    const models = createModels();
+    models.setProvider(faux.provider);
+    const followUp = "[yxdp-controlled-terminal-recovery/v1] Call exactly one currently allowed terminal action.";
+    let receipt;
+    let finalizationCalls = 0;
+    const adapter = await Phase2ManualDriveAdapter.create({
+        session,
+        models,
+        model: faux.getModel(),
+        noToolTerminalRecovery: { followUp },
+        hostFinalizer: {
+            beforeModelRequest: async () => undefined,
+            finalizeAssistant: async (identity, candidate) => {
+                finalizationCalls += 1;
+                assert.equal(candidate, "second unreviewed draft must not commit");
+                const finalized = {
+                    ...finalizationReceipt(identity.run_id, identity.attempt_id),
+                    finalization_kind: "default_agent_controlled_protocol_incomplete_v1",
+                    final_text: "受控资料任务未由模型提交合法终态动作。",
+                };
+                receipt = finalized;
+                return finalized;
+            },
+            persistedFinalization: async () => receipt,
+            verifyCompletion: async (identity, finalization, finalAssistantEntryId) => ({
+                schema_version: "agent-runtime.v1",
+                completion_receipt_id: "completion-controlled-no-tool-recovery",
+                verification_id: "verification-controlled-no-tool-recovery",
+                request_hash: "c".repeat(64),
+                run_id: identity.run_id,
+                completion_kind: "default_agent_turn_v1",
+                qualified: false,
+                tool_receipt_refs: [],
+                model_receipt_refs: finalization.model_receipt_refs,
+                business_refs: [`entry:${finalAssistantEntryId}`],
+                validation_refs: [`entry:${finalAssistantEntryId}`],
+                failure_codes: ["provider_stop_without_terminal_action"],
+                created_at: CREATED_AT,
+            }),
+            terminalMessage: (finalization) => fauxAssistantMessage(finalization.final_text, { responseId: finalization.receipt_id, timestamp: 1 }),
+        },
+    });
+    try {
+        const prepared = await adapter.prepare({
+            body: {
+                run_id: "run-controlled-no-tool-recovery",
+                session_id: session.metadata.id,
+                initial_messages: [{ role: "user", content: "use the controlled terminal action", timestamp: 1 }],
+                initial_grant_id: "grant-controlled-no-tool-recovery",
+                prepare_request_id: "prepare-controlled-no-tool-recovery",
+            },
+            grantExpiresAt: GRANT_EXPIRES_AT,
+        });
+        const driven = await adapter.drivePrepared(prepared.operation_id);
+        assert.equal(driven.ok, true);
+        assert.equal(faux.state.callCount, 2);
+        assert.equal(finalizationCalls, 1);
+        const messages = await session.findEntries({ type: "message", order: "asc" });
+        const recoveryPrompts = messages.filter((entry) => (entry.type === "message" && entry.message.role === "user" && entry.message.content === followUp));
+        assert.equal(recoveryPrompts.length, 1);
+        const recoveryMarkers = await session.findEntries({
+            type: "custom", customType: HOST_NO_TOOL_RECOVERY_CUSTOM_TYPE, order: "asc",
+        });
+        assert.equal(recoveryMarkers.length, 1);
+        assert.equal(recoveryMarkers[0]?.type, "custom");
+        if (recoveryMarkers[0]?.type !== "custom")
+            throw new Error("expected recovery marker");
+        assert.equal(recoveryMarkers[0].data.run_id, prepared.run_id);
+        assert.equal(recoveryMarkers[0].data.operation_id, prepared.operation_id);
+        assert.equal(recoveryMarkers[0].data.content_hash, canonicalSha256(followUp));
+        assert.ok(recoveryPrompts[0].seq > recoveryMarkers[0].seq);
+        assert.equal(JSON.stringify(messages).includes('"action":"stop"'), false);
+        assert.equal(JSON.stringify(messages).includes("unreviewed draft must not commit"), false);
+        assert.equal(JSON.stringify(messages).includes("second unreviewed draft must not commit"), false);
         const terminals = await session.findEntries({
             type: "custom",
             customType: "yxdp.run-terminal.v1",

@@ -10,13 +10,14 @@ from fastapi import APIRouter, Body, Header, HTTPException
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from app.core.config import get_settings
-from app.core.database import get_conn
+from app.core.database import fetch_one, get_conn
 from app.services.agent_capability_grant_service import AgentGrantError, rotate_resume_grant
 from app.services.agent_completion_service import AgentCompletionError, verify_completion
 from app.services.agent_default_finalizer_service import (
     AgentAssistantFinalizationError,
     finalize_default_agent_assistant,
     get_default_agent_finalization_context,
+    _tool_rows,
 )
 from app.services.agent_model_gateway_service import (
     AgentModelGatewayError,
@@ -48,6 +49,9 @@ from app.services.agent_tool_gateway_service import (
     AgentToolGatewayError,
     get_tool_receipt,
     invoke_tool,
+)
+from app.services.agent_controlled_excerpt_tool_service import (
+    controlled_no_tool_recovery_context,
 )
 
 router = APIRouter(prefix="/internal/agent-runtime/v1", include_in_schema=False)
@@ -138,6 +142,55 @@ def session_execution_profile(
     if result is None:
         raise HTTPException(status_code=404, detail={"code": "agent_session_binding_not_found"})
     return result
+
+
+@router.post("/default-agent/controlled-excerpt-enrollments")
+def controlled_excerpt_enrollment(
+    body: dict[str, Any] = Body(...),
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    """Service-authenticated test/operations enrollment; Chat clients cannot self-bind."""
+
+    _service_auth(authorization)
+    chat_session_id = str(body.get("chat_session_id") or "").strip()
+    actor_user_id = str(body.get("actor_user_id") or "").strip()
+    file_id = str(body.get("file_id") or "").strip()
+    if not chat_session_id or not actor_user_id or not file_id or set(body) != {
+        "chat_session_id", "actor_user_id", "file_id"
+    }:
+        raise HTTPException(status_code=422, detail={"code": "controlled_excerpt_enrollment_invalid"})
+    try:
+        from app.services.agent_controlled_excerpt_contract_service import (
+            enroll_controlled_publication_contract,
+        )
+        from app.services.agent_runtime_contracts import canonical_sha256
+
+        with get_conn() as conn:
+            actor = fetch_one(
+                conn,
+                "SELECT role,is_active FROM users WHERE user_id=%s",
+                (actor_user_id,),
+            )
+            if not actor or actor.get("is_active") is not True:
+                raise HTTPException(status_code=403, detail={"code": "actor_not_authenticated"})
+            contract = enroll_controlled_publication_contract(
+                conn,
+                chat_session_id=chat_session_id,
+                actor_user_id=actor_user_id,
+                file_id=file_id,
+                is_admin=str(actor.get("role") or "").lower() == "admin",
+            )
+            conn.commit()
+        return {
+            "chat_session_id": chat_session_id,
+            "contract_version": str(contract["contract_version"]),
+            "contract_hash": canonical_sha256(contract),
+            "state": str(contract["state"]),
+        }
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise _map_error(exc) from exc
 
 
 @router.post("/tools/invoke")
@@ -380,7 +433,11 @@ def host_round_start(
     authorization: str | None = Header(default=None),
 ) -> dict[str, Any]:
     _service_auth(authorization)
-    if set(body) != {"attempt_id", "request_hash"}:
+    body_keys = set(body)
+    if body_keys not in (
+        {"attempt_id", "request_hash"},
+        {"attempt_id", "request_hash", "payload_hash", "input_bytes"},
+    ):
         raise HTTPException(status_code=422, detail={"code": "agent_host_round_schema_invalid"})
     try:
         with get_conn() as conn:
@@ -390,6 +447,18 @@ def host_round_start(
                 attempt_id=str(body["attempt_id"]),
                 round_number=round_number,
                 request_hash=str(body["request_hash"]),
+                payload_hash=(
+                    str(body["payload_hash"])
+                    if "payload_hash" in body
+                    else None
+                ),
+                input_bytes=(
+                    int(body["input_bytes"])
+                    if "input_bytes" in body
+                    and isinstance(body["input_bytes"], int)
+                    and not isinstance(body["input_bytes"], bool)
+                    else None
+                ),
             )
             conn.commit()
         return result
@@ -441,6 +510,49 @@ def finalization_context(
                 attempt_id=attempt_id,
                 allow_default_agent=bool(get_settings().agent_runtime_enabled),
             )
+    except Exception as exc:
+        raise _map_error(exc) from exc
+
+
+@router.get("/runs/{run_id}/controlled-no-tool-recovery")
+def controlled_no_tool_recovery(
+    run_id: str,
+    attempt_id: str,
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    _service_auth(authorization)
+    try:
+        with get_conn() as conn:
+            host = fetch_one(
+                conn,
+                """SELECT frozen_target_json,current_round,attempt_id,state
+                     FROM agent_host_runs WHERE runtime_run_id=%s""",
+                (run_id,),
+            )
+            if (
+                host is None or str(host.get("attempt_id") or "") != attempt_id
+                or host.get("state") not in {"active", "finalizing"}
+                or not isinstance(host.get("frozen_target_json"), dict)
+            ):
+                raise AgentAssistantFinalizationError(
+                    "agent_finalizer_host_binding_invalid", status_code=409
+                )
+            return {
+                "schema_version": "agent-runtime.v1",
+                "run_id": run_id,
+                "attempt_id": attempt_id,
+                "controlled_no_tool_recovery": controlled_no_tool_recovery_context(
+                    conn,
+                    run_id=run_id,
+                    attempt_id=attempt_id,
+                    frozen_target=dict(host["frozen_target_json"]),
+                    current_round=int(host["current_round"]),
+                    tool_rows=[
+                        row for row in _tool_rows(conn, run_id, attempt_id)
+                        if row.get("tool_name") == "document_source_quote"
+                    ],
+                ),
+            }
     except Exception as exc:
         raise _map_error(exc) from exc
 

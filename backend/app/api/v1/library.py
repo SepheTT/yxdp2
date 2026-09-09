@@ -1015,6 +1015,14 @@ def get_saved_artifacts(
 # canonical Document IR files and legacy generic KB projections.
 class CreateLibraryDocumentChatBody(BaseModel):
     model_name: Optional[str] = None
+    controlled_excerpt_experiment: bool = False
+
+
+class CreateControlledEvidenceChatBody(BaseModel):
+    scope_kind: str
+    file_ids: list[str] = Field(default_factory=list, max_length=3)
+    collection_ids: list[str] = Field(default_factory=list, max_length=20)
+    model_name: Optional[str] = None
 
 
 @router.post("/files/{file_id}/chat-session")
@@ -1038,6 +1046,7 @@ def create_library_document_chat_session(
             file_id=file_id,
             user_id=current_user.user_id,
             is_admin=True,
+            bind_controlled_excerpt_experiment=body.controlled_excerpt_experiment,
         )
         session = create_session(
             conn,
@@ -1045,7 +1054,43 @@ def create_library_document_chat_session(
             title=f"问文档：{context['document_title']}",
             model_name=body.model_name,
             document_context=context,
+            runtime_kind="pi_v1" if body.controlled_excerpt_experiment else "legacy",
         )
+        if body.controlled_excerpt_experiment:
+            # The document context controls rendering, but the native Pi path
+            # only becomes fail-closed when the server-owned session contract
+            # is persisted as well.  Do both in the same transaction.
+            from app.services.agent_controlled_excerpt_contract_service import (
+                enroll_controlled_publication_contract,
+            )
+
+            contract = enroll_controlled_publication_contract(
+                conn,
+                chat_session_id=str(session["session_id"]),
+                actor_user_id=current_user.user_id,
+                file_id=file_id,
+                is_admin=True,
+            )
+            session = {
+                **session,
+                "controlled_publication_mode": str(contract["mode"]),
+                "controlled_publication_contract_version": str(
+                    contract["contract_version"]
+                ),
+            }
+            from app.services.agent_runtime_chat_adapter import ensure_runtime_session_binding
+            from app.services.agent_runtime_node_client import AgentRuntimeNodeClient
+
+            node = AgentRuntimeNodeClient()
+            try:
+                ensure_runtime_session_binding(
+                    chat_session_id=str(session["session_id"]),
+                    subject_user_id=current_user.user_id,
+                    department_id=current_user.department,
+                    node=node,
+                )
+            finally:
+                node.close()
         return ok(session)
     except ValueError as exc:
         code = str(exc)
@@ -1055,6 +1100,92 @@ def create_library_document_chat_session(
             raise HTTPException(status_code=403, detail=code) from exc
         if code == "DOCUMENT_SOURCE_QA_NOT_READY":
             raise HTTPException(status_code=409, detail=code) from exc
+        if code == "DOCUMENT_SOURCE_QUOTE_EXPERIMENT_DISABLED":
+            raise HTTPException(status_code=503, detail=code) from exc
+        raise
+
+
+@router.post("/controlled-evidence-chat-session")
+def create_controlled_evidence_chat_session(
+    body: CreateControlledEvidenceChatBody,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    """Create one default-off, server-frozen KB or comparison evidence session."""
+
+    from app.services.agent_controlled_excerpt_contract_service import (
+        AgentControlledExcerptContractError,
+        enroll_controlled_publication_scope_contract,
+    )
+    from app.services.agent_runtime_chat_adapter import (
+        AgentChatAdapterError,
+        ensure_runtime_session_binding,
+        require_default_agent_runtime_ready,
+        validate_pi_model,
+    )
+    from app.services.agent_runtime_node_client import AgentRuntimeNodeClient
+    from app.services.chat_service import archive_session, create_session
+
+    created_session_id = ""
+    try:
+        runtime_kind = require_default_agent_runtime_ready()
+        validate_pi_model(conn, body.model_name)
+        title = (
+            "受控资料对照"
+            if body.scope_kind == "explicit_comparison"
+            else "受控知识库查证"
+        )
+        session = create_session(
+            conn,
+            user_id=current_user.user_id,
+            title=title,
+            model_name=body.model_name,
+            runtime_kind=runtime_kind,
+            session_type="chat",
+        )
+        created_session_id = str(session["session_id"])
+        contract = enroll_controlled_publication_scope_contract(
+            conn,
+            chat_session_id=str(session["session_id"]),
+            actor_user_id=current_user.user_id,
+            is_admin=current_user.role == "admin",
+            scope_kind=body.scope_kind,
+            file_ids=body.file_ids,
+            collection_ids=body.collection_ids,
+        )
+        conn.commit()
+        node = AgentRuntimeNodeClient()
+        try:
+            ensure_runtime_session_binding(
+                chat_session_id=str(session["session_id"]),
+                subject_user_id=current_user.user_id,
+                department_id=current_user.department,
+                node=node,
+            )
+        finally:
+            node.close()
+        return ok(
+            {
+                **session,
+                "controlled_publication_mode": contract["mode"],
+                "controlled_publication_contract_version": contract["contract_version"],
+                "controlled_scope_kind": body.scope_kind,
+                "controlled_document_count": len(
+                    contract["document_context"].get("documents") or []
+                ),
+            }
+        )
+    except AgentControlledExcerptContractError as exc:
+        if created_session_id:
+            archive_session(conn, created_session_id)
+        raise HTTPException(status_code=exc.status_code, detail=exc.code) from exc
+    except AgentChatAdapterError as exc:
+        if created_session_id:
+            archive_session(conn, created_session_id)
+        raise HTTPException(status_code=exc.status_code, detail=exc.code) from exc
+    except Exception:
+        if created_session_id:
+            archive_session(conn, created_session_id)
         raise
 
 

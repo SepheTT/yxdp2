@@ -5,6 +5,8 @@ from __future__ import annotations
 from datetime import datetime, timezone
 import hashlib
 import json
+import os
+from pathlib import Path
 import uuid
 from typing import Any, AsyncGenerator
 
@@ -48,6 +50,36 @@ class AgentModelGatewayError(ValueError):
 
 
 DEFAULT_AGENT_MAX_TOKENS = 16_384
+
+
+def _evaluation_capture_path(logical_call_id: str) -> Path | None:
+    """Return an opt-in isolated-evaluation capture path.
+
+    The setting is intentionally absent from normal configuration.  A dedicated
+    evaluation runner may set it for its own backend process; no credential or
+    HTTP header is ever included in the capture.
+    """
+
+    root = os.environ.get("AGENT_MODEL_EVALUATION_CAPTURE_DIR", "").strip()
+    if not root:
+        return None
+    safe_id = "".join(ch for ch in logical_call_id if ch.isalnum() or ch in "-_")
+    if not safe_id:
+        return None
+    directory = Path(root).expanduser().resolve()
+    directory.mkdir(parents=True, exist_ok=True)
+    return directory / f"{safe_id}.json"
+
+
+def _write_evaluation_capture(path: Path | None, value: dict[str, Any]) -> None:
+    if path is None:
+        return
+    temporary = path.with_suffix(".json.tmp")
+    temporary.write_text(
+        json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True, default=str) + "\n",
+        encoding="utf-8",
+    )
+    temporary.replace(path)
 
 
 def _request_max_tokens(request: dict[str, Any]) -> int:
@@ -362,66 +394,104 @@ async def stream_model(
         # make an external provider call under a route the user did not bind.
         raise AgentModelGatewayError("agent_model_route_changed_before_dispatch")
     options = request.get("options") or {}
-    async for event in stream_chat_completion_to_target(
-        target,
-        messages=_openai_messages(request["context"]),
-        tools=_openai_tools(request["context"]),
-        temperature=options.get("temperature"),
-        max_tokens=_request_max_tokens(request),
-        logical_call_id=request["logical_call_id"],
-        emit_terminal_receipt=True,
-    ):
-        if event.type == "text":
-            payload = {
-                "schema_version": "agent-runtime.v1",
-                "event": "model.delta",
-                "logical_call_id": request["logical_call_id"],
-                "text": str(event.data),
-            }
-        elif event.type in {"tool_call_start", "tool_call_delta", "tool_call_done"}:
-            mapping = {
-                "tool_call_start": "model.tool_call_start",
-                "tool_call_delta": "model.tool_call_delta",
-                "tool_call_done": "model.tool_call_done",
-            }
-            payload = {
-                "schema_version": "agent-runtime.v1",
-                "event": mapping[event.type],
-                "logical_call_id": request["logical_call_id"],
-                **dict(event.data),
-            }
-        elif event.type == "terminal_receipt":
-            data = dict(event.data)
-            receipt = {
-                "schema_version": "agent-runtime.v1",
-                "logical_call_id": request["logical_call_id"],
-                "audit_call_id": data["audit_call_id"],
-                "request_hash": request_hash,
-                "provider_id": str(target.resolved.provider_id),
-                "model_id": str(target.resolved.model_id),
-                "model_name": target.model_name,
-                "config_version": int(target.resolved.config_version),
-                "task_name": request["task_name"],
-                **_binding_payload(binding),
-                "retry_index": 0,
-                "status": "cancelled" if data["stop_reason"] == "aborted" else ("failed" if data["stop_reason"] == "error" else "succeeded"),
-                "usage": _usage_payload(data["usage"]),
-                "elapsed_ms": int(data["elapsed_ms"]),
-                "created_at": _iso_now(),
-            }
-            receipt.pop("route_fingerprint", None)
-            payload = {
-                "schema_version": "agent-runtime.v1",
-                "event": "model.terminal",
-                "logical_call_id": request["logical_call_id"],
-                "stop_reason": data["stop_reason"],
-                "error_code": data["error_code"],
-                "receipt": receipt,
-            }
-        else:
-            raise AgentModelGatewayError("agent_model_internal_event_unknown")
-        validate_contract("model-stream.schema.json", payload)
-        yield payload
+    messages = _openai_messages(request["context"])
+    tools = _openai_tools(request["context"])
+    capture_path = _evaluation_capture_path(str(request["logical_call_id"]))
+    capture: dict[str, Any] = {
+        "schema_version": "agent-model-evaluation-capture/v1",
+        "capture_point": "application dispatch immediately before registry transport; not raw provider HTTP bytes",
+        "created_at": _iso_now(),
+        "request": {
+            "run_id": request["run_id"],
+            "attempt_id": request["attempt_id"],
+            "session_id": request["session_id"],
+            "logical_call_id": request["logical_call_id"],
+            "task_name": request["task_name"],
+            "model_name": target.model_name,
+            "provider_id": str(target.resolved.provider_id),
+            "model_id": str(target.resolved.model_id),
+            "config_version": int(target.resolved.config_version),
+            "api_base": str(target.resolved.api_base),
+            "messages": messages,
+            "tools": tools,
+            "temperature": options.get("temperature"),
+            "max_tokens": _request_max_tokens(request),
+            "parallel_tool_calls": options.get("parallelToolCalls"),
+        },
+        "response_events": [],
+        "completed": False,
+    }
+    _write_evaluation_capture(capture_path, capture)
+    try:
+        async for event in stream_chat_completion_to_target(
+            target,
+            messages=messages,
+            tools=tools,
+            temperature=options.get("temperature"),
+            max_tokens=_request_max_tokens(request),
+            parallel_tool_calls=options.get("parallelToolCalls"),
+            logical_call_id=request["logical_call_id"],
+            emit_terminal_receipt=True,
+        ):
+            if event.type == "text":
+                payload = {
+                    "schema_version": "agent-runtime.v1",
+                    "event": "model.delta",
+                    "logical_call_id": request["logical_call_id"],
+                    "text": str(event.data),
+                }
+            elif event.type in {"tool_call_start", "tool_call_delta", "tool_call_done"}:
+                mapping = {
+                    "tool_call_start": "model.tool_call_start",
+                    "tool_call_delta": "model.tool_call_delta",
+                    "tool_call_done": "model.tool_call_done",
+                }
+                payload = {
+                    "schema_version": "agent-runtime.v1",
+                    "event": mapping[event.type],
+                    "logical_call_id": request["logical_call_id"],
+                    **dict(event.data),
+                }
+            elif event.type == "terminal_receipt":
+                data = dict(event.data)
+                receipt = {
+                    "schema_version": "agent-runtime.v1",
+                    "logical_call_id": request["logical_call_id"],
+                    "audit_call_id": data["audit_call_id"],
+                    "request_hash": request_hash,
+                    "provider_id": str(target.resolved.provider_id),
+                    "model_id": str(target.resolved.model_id),
+                    "model_name": target.model_name,
+                    "config_version": int(target.resolved.config_version),
+                    "task_name": request["task_name"],
+                    **_binding_payload(binding),
+                    "retry_index": 0,
+                    "status": "cancelled" if data["stop_reason"] == "aborted" else ("failed" if data["stop_reason"] == "error" else "succeeded"),
+                    "usage": _usage_payload(data["usage"]),
+                    "elapsed_ms": int(data["elapsed_ms"]),
+                    "created_at": _iso_now(),
+                }
+                receipt.pop("route_fingerprint", None)
+                payload = {
+                    "schema_version": "agent-runtime.v1",
+                    "event": "model.terminal",
+                    "logical_call_id": request["logical_call_id"],
+                    "stop_reason": data["stop_reason"],
+                    "error_code": data["error_code"],
+                    "receipt": receipt,
+                }
+            else:
+                raise AgentModelGatewayError("agent_model_internal_event_unknown")
+            validate_contract("model-stream.schema.json", payload)
+            capture["response_events"].append(payload)
+            if payload["event"] == "model.terminal":
+                capture["completed"] = True
+            _write_evaluation_capture(capture_path, capture)
+            yield payload
+    except BaseException as exc:
+        capture["capture_error"] = {"type": type(exc).__name__, "message": str(exc)}
+        _write_evaluation_capture(capture_path, capture)
+        raise
 
 
 def preflight_model_request(

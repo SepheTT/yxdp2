@@ -270,6 +270,8 @@ def _verify_default_agent_completion(
             failures.append("completion_default_tool_receipts_mismatch")
         if list(finalizer.get("model_receipt_refs") or []) != list(body.get("model_receipt_refs") or []):
             failures.append("completion_default_model_receipts_mismatch")
+        if str(finalizer.get("finalization_kind") or "") == "default_agent_controlled_protocol_incomplete_v1":
+            failures.append("completion_default_controlled_protocol_incomplete")
 
     authoritative_tools = fetch_all(
         conn,

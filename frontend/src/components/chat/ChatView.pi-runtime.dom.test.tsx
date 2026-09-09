@@ -556,6 +556,59 @@ async function main() {
   assert.equal(producerRendered.container.textContent?.includes("SECRET ADJACENT BODY"), false);
   assert.equal(producerRendered.container.textContent?.includes("report.md"), true);
   cleanup();
+
+  const literalSource = [
+    "已取得以下原文展示单元。",
+    "",
+    "### 原文单元 1",
+    "",
+    "````",
+    "<!--必须可见--><img src=x onerror=alert(1)>",
+    "[链接文字](https://example.invalid) ![图片](https://example.invalid/x.png)",
+    "# 行首标题",
+    "> 行首引用",
+    "```围栏内容```",
+    "````",
+  ].join("\n");
+  const nativeExcerptMessage = {
+    id: "history-controlled-excerpt",
+    role: "assistant",
+    content: literalSource,
+    parts: [
+      {
+        type: "tool-invocation",
+        toolInvocation: {
+          toolCallId: "default-agent:controlled-excerpt",
+          toolName: "default_agent",
+          args: { mode: "default_agent_chat" },
+          state: "result",
+          result: safeResult,
+        },
+      },
+      { type: "text", text: literalSource },
+    ],
+  };
+  for (const isHistory of [false, true]) {
+    const rendered = render(
+      <MessageBubble
+        message={nativeExcerptMessage as never}
+        artifactPanelState={{ isOpen: false }}
+        sessionId="controlled-excerpt-session"
+        chatStatus="ready"
+        isLatestAssistantMessage={!isHistory}
+        isInitialHistoryMessage={isHistory}
+      />,
+    );
+    await waitFor(() => assert.ok(rendered.container.querySelector("pre")));
+    const literal = rendered.container.querySelector("pre")?.textContent || "";
+    assert.equal(literal.includes("<!--必须可见--><img src=x onerror=alert(1)>") , true);
+    assert.equal(literal.includes("[链接文字](https://example.invalid)"), true);
+    assert.equal(literal.includes("# 行首标题"), true);
+    assert.equal(literal.includes("> 行首引用"), true);
+    assert.equal(rendered.container.querySelector("img"), null);
+    assert.equal(rendered.container.querySelector("a[href='https://example.invalid']"), null);
+    cleanup();
+  }
   console.log("Pi Chat runtime DOM tests passed");
 }
 

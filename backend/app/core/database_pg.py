@@ -2617,7 +2617,7 @@ assistant_finalization_receipts = Table(
     Column("model_receipt_refs", JSONB, nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
     CheckConstraint(
-        "finalization_kind IN ('generic_citation_audit','default_agent_kb_v2')",
+        "finalization_kind IN ('generic_citation_audit','default_agent_kb_v2','default_agent_controlled_excerpt_v1','default_agent_controlled_protocol_incomplete_v1')",
         name="ck_assistant_finalization_kind",
     ),
     CheckConstraint("length(request_hash) = 64", name="ck_assistant_finalization_request_hash"),
@@ -3638,6 +3638,9 @@ chat_sessions = Table(
     Column("runtime_kind", String, nullable=False, server_default="legacy"),
     Column("runtime_lifecycle_state", String, nullable=False, server_default="open"),
     Column("runtime_assigned_at", DateTime(timezone=True)),
+    Column("controlled_publication_contract_json", JSONB),
+    Column("controlled_publication_contract_hash", String),
+    Column("controlled_publication_enrolled_at", DateTime(timezone=True)),
     Column("created_at", String, nullable=False),
     Column("updated_at", String, nullable=False),
     CheckConstraint("runtime_kind IN ('legacy','pi_v1')", name="ck_chat_session_runtime_kind"),
@@ -4136,6 +4139,27 @@ def _document_rag_retrieval_schema_migrations(schema_name: str) -> tuple[str, ..
         f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS retrieval_tier TEXT",
         f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS lifecycle_identity TEXT",
         f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS lifecycle_hash TEXT",
+        # The shared retrieval adapter reads these ACL, citation, and semantic
+        # membership fields on every query.  Fresh isolated databases must have
+        # the same columns as long-lived databases that acquired them through
+        # earlier migrations; otherwise an exact active snapshot cannot be
+        # exercised without weakening identity or manufacturing defaults.
+        f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS file_id TEXT",
+        f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS folder_id TEXT",
+        f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS visibility_scope TEXT",
+        f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS owner_user_id TEXT",
+        f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS lifecycle_status TEXT",
+        f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS is_searchable BOOLEAN",
+        f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS text_hash TEXT",
+        f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS projection_write_token TEXT",
+        f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS source_ref_json JSONB",
+        f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS is_citable BOOLEAN",
+        f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS semantic_unit_kind TEXT",
+        f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS semantic_builder_version TEXT",
+        f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS page_start INTEGER",
+        f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS page_end INTEGER",
+        f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS member_count INTEGER",
+        f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS short_unit_reason TEXT",
         f"CREATE INDEX IF NOT EXISTS idx_retrieval_chunks_doc_run_projection ON {table_name}(source_scope,doc_id,run_id,projection_id)",
         f"CREATE INDEX IF NOT EXISTS idx_retrieval_chunks_parent ON {table_name}(projection_id,semantic_parent_id,child_order_in_parent)",
         f"CREATE INDEX IF NOT EXISTS idx_retrieval_chunks_tier_lifecycle ON {table_name}(retrieval_tier,lifecycle_identity,lifecycle_hash)",
@@ -4149,9 +4173,32 @@ def init_pg_tables() -> None:
     # Idempotent schema migrations for columns added after initial release
     _migrations = [
         "CREATE UNIQUE INDEX IF NOT EXISTS uq_assistant_finalization_attempt ON assistant_finalization_receipts(run_id,attempt_id)",
+        """DO $$ BEGIN
+             IF EXISTS (
+               SELECT 1 FROM pg_constraint
+               WHERE conname = 'ck_assistant_finalization_kind'
+                 AND conrelid = 'assistant_finalization_receipts'::regclass
+                 AND pg_get_constraintdef(oid) NOT LIKE '%default_agent_controlled_protocol_incomplete_v1%'
+             ) THEN
+               ALTER TABLE assistant_finalization_receipts
+                 DROP CONSTRAINT ck_assistant_finalization_kind;
+               ALTER TABLE assistant_finalization_receipts
+                 ADD CONSTRAINT ck_assistant_finalization_kind CHECK (
+                   finalization_kind IN (
+                     'generic_citation_audit',
+                     'default_agent_kb_v2',
+                     'default_agent_controlled_excerpt_v1',
+                     'default_agent_controlled_protocol_incomplete_v1'
+                   )
+                 );
+             END IF;
+           END $$""",
         "ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS runtime_kind TEXT NOT NULL DEFAULT 'legacy'",
         "ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS runtime_lifecycle_state TEXT NOT NULL DEFAULT 'open'",
         "ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS runtime_assigned_at TIMESTAMPTZ",
+        "ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS controlled_publication_contract_json JSONB",
+        "ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS controlled_publication_contract_hash TEXT",
+        "ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS controlled_publication_enrolled_at TIMESTAMPTZ",
         "ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS client_message_id TEXT",
         "ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS runtime_session_id TEXT",
         "ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS runtime_ref_id TEXT",

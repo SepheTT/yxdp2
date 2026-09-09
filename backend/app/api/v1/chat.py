@@ -109,6 +109,21 @@ from app.schemas.auth import CurrentUser
 logger = logging.getLogger(__name__)
 
 
+def _should_auto_generate_default_agent_title(
+    *,
+    message_count: int,
+    content: str,
+    controlled_publication_contract: dict[str, Any] | None,
+) -> bool:
+    """Keep a controlled evidence turn on its authorized model route only."""
+
+    return (
+        controlled_publication_contract is None
+        and int(message_count) == 0
+        and bool(str(content).strip())
+    )
+
+
 def _record_sandbox_force_close_results_sync(docker_results: list[dict], reason: str) -> None:
     if not docker_results:
         return
@@ -3045,6 +3060,7 @@ def _document_context(session: dict[str, Any]) -> dict[str, Any] | None:
     if not isinstance(value, dict) or value.get("context_type") not in {
         "distilled_document_validation",
         "document_source_qa",
+        "controlled_document_scope_qa",
     }:
         return None
     return value
@@ -3200,7 +3216,14 @@ async def _handle_document_grounded_turn(
                 yield format_text_delta("文档上下文已变化，已阻止本次回答。")
                 yield format_finish(finish_reason="error")
                 return
-            if document_answer_mode == "model_general":
+            from app.services.document_source_quote_publication_service import (
+                controlled_excerpt_binding_present,
+                revalidate_controlled_excerpt_sources_for_commit,
+                validate_controlled_excerpt_result_for_commit,
+            )
+
+            controlled_excerpt = controlled_excerpt_binding_present(context)
+            if document_answer_mode == "model_general" and not controlled_excerpt:
                 result = build_document_model_general_answer(
                     user_message,
                     actor_user_id=user_id,
@@ -3214,6 +3237,31 @@ async def _handle_document_grounded_turn(
                     run_dir,
                     actor_user_id=user_id,
                     session_id=session_id,
+                )
+            if controlled_excerpt:
+                result = validate_controlled_excerpt_result_for_commit(
+                    result,
+                    context=context,
+                )
+                # The model/tool phase may outlive a source activation, ACL
+                # change, or session refresh. Re-check the full pinned context,
+                # ownership, exact source rows, and publication object at the
+                # one existing append/SSE boundary.
+                validate_pinned_source_context(conn, context)
+                latest = _require_session_owner(conn, session_id, user_id)
+                if _document_context(latest) != context:
+                    raise ValueError("document_source_context_changed")
+                from app.services.document_retrieval_gateway import AuthorizationContext
+
+                result = revalidate_controlled_excerpt_sources_for_commit(
+                    conn,
+                    result,
+                    context=context,
+                    authorization_context=AuthorizationContext(
+                        kind="user_chat",
+                        actor_user_id=user_id,
+                        session_id=session_id,
+                    ),
                 )
             assistant = append_message(
                 conn,
@@ -3343,6 +3391,21 @@ def api_set_document_feedback(
         )
         context = _document_context(session)
         if not context:
+            from app.services.agent_controlled_excerpt_contract_service import (
+                load_controlled_publication_contract,
+            )
+
+            controlled_contract = load_controlled_publication_contract(
+                conn,
+                chat_session_id=session_id,
+                actor_user_id=str(session.get("user_id") or ""),
+                lock=False,
+            )
+            if isinstance(controlled_contract, dict):
+                candidate_context = controlled_contract.get("document_context")
+                if isinstance(candidate_context, dict):
+                    context = candidate_context
+        if not context:
             raise HTTPException(status_code=409, detail="document_context_required")
         try:
             result = set_document_message_feedback(
@@ -3359,6 +3422,112 @@ def api_set_document_feedback(
             raise _document_interaction_error(exc) from exc
         conn.commit()
     return result
+
+
+@router.get("/sessions/{session_id}/messages/{message_id}/controlled-publication-export")
+def api_export_controlled_publication(
+    session_id: str,
+    message_id: str,
+    current_user: CurrentUser = Depends(get_current_user),
+) -> Response:
+    """Mechanically export only the committed, freshly revalidated publication."""
+
+    with get_conn() as conn:
+        _require_session_access(
+            conn,
+            session_id,
+            user_id=current_user.user_id,
+            is_admin=(current_user.role or "").lower() == "admin",
+        )
+        from app.services.agent_controlled_excerpt_contract_service import (
+            load_controlled_publication_contract,
+        )
+        from app.services.document_retrieval_gateway import AuthorizationContext
+        from app.services.document_source_quote_publication_service import (
+            STATUS_PUBLISHED,
+            revalidate_controlled_excerpt_sources_for_commit,
+            validate_controlled_excerpt_result_for_commit,
+        )
+
+        contract = load_controlled_publication_contract(
+            conn,
+            chat_session_id=session_id,
+            actor_user_id=current_user.user_id,
+            lock=False,
+        )
+        if contract is None:
+            raise HTTPException(status_code=409, detail="controlled_publication_required")
+        row = fetch_one(
+            conn,
+            """SELECT content,artifact_json FROM chat_messages
+                WHERE session_id=%s AND message_id=%s AND role='assistant'""",
+            (session_id, message_id),
+        )
+        if row is None:
+            raise HTTPException(status_code=404, detail="document_chat_message_not_found")
+        try:
+            artifact = json.loads(row.get("artifact_json") or "{}")
+        except (TypeError, ValueError, json.JSONDecodeError) as exc:
+            raise HTTPException(status_code=409, detail="controlled_publication_invalid") from exc
+        publication = artifact.get("controlled_excerpt_publication")
+        context = contract["document_context"]
+        synthetic = {
+            "contract_version": "document-source-excerpt-answer/v1",
+            "answer_status": "answered",
+            "answerability": "not_evaluated",
+            "answer_text": "",
+            "answer_markdown": str((publication or {}).get("body_markdown") or ""),
+            "knowledge_citations": [],
+            "raw_block_matches": [],
+            "publication": publication,
+            "retrieval_meta": {
+                "status": "complete",
+                "failure_kind": None,
+                "candidate_count": len((publication or {}).get("excerpts") or []),
+                "selected_count": len((publication or {}).get("excerpts") or []),
+                "reading_trace": {
+                    "contract_version": "document-source-reading-trace/v2",
+                    "actions": [],
+                    "total_text_bytes": 0,
+                    "model_call_count": 0,
+                    "model_call_limit": 8,
+                    "input_token_estimate": 0,
+                    "model_input_token_limit": 24000,
+                    "model_call_budget_exhausted": False,
+                    "model_input_budget_exhausted": False,
+                    "prompt_tokens": 0,
+                    "completion_tokens": 0,
+                },
+            },
+        }
+        guarded = validate_controlled_excerpt_result_for_commit(synthetic, context=context)
+        guarded = revalidate_controlled_excerpt_sources_for_commit(
+            conn,
+            guarded,
+            context=context,
+            authorization_context=AuthorizationContext(
+                kind="user_chat",
+                actor_user_id=current_user.user_id,
+                session_id=session_id,
+            ),
+        )
+        if (
+            guarded["publication"]["status"] != STATUS_PUBLISHED
+            or guarded["publication"] != publication
+            or str(row.get("content") or "") != publication.get("body_markdown")
+        ):
+            raise HTTPException(status_code=409, detail="controlled_publication_invalid")
+        payload = str(publication["body_markdown"]).encode("utf-8")
+        return Response(
+            content=payload,
+            media_type="text/plain; charset=utf-8",
+            headers={
+                "Content-Disposition": (
+                    f'attachment; filename="controlled-publication-{message_id}.txt"'
+                ),
+                "X-Publication-Hash": str(publication["publication_hash"]),
+            },
+        )
 
 
 @router.get("/sessions/{session_id}/messages/{message_id}/document-sources/{source_key}")
@@ -3683,6 +3852,14 @@ async def _handle_pi_default_agent_turn(
                         [],
                         activity=terminal_activity,
                     )
+                safe_result = projected.get("safe_result") or {
+                    "run_id": run_id,
+                    "status": projected.get("status") or "failed",
+                }
+                yield format_tool_result(
+                    tool_call_id,
+                    json.dumps(safe_result, ensure_ascii=False, separators=(",", ":")),
+                )
                 final_text = str(projected.get("final_text") or "")
                 if final_text:
                     yield format_text_delta(final_text)
@@ -3693,14 +3870,6 @@ async def _handle_pi_default_agent_turn(
                         message_id=grounding_message_id,
                         knowledge_grounding=grounding,
                     )
-                safe_result = projected.get("safe_result") or {
-                    "run_id": run_id,
-                    "status": projected.get("status") or "failed",
-                }
-                yield format_tool_result(
-                    tool_call_id,
-                    json.dumps(safe_result, ensure_ascii=False, separators=(",", ":")),
-                )
                 yield format_finish("stop" if projected.get("status") == "success" else "error")
                 return
             yield format_keepalive()
@@ -3734,10 +3903,15 @@ def _classify_chat_message_ingress(session: dict[str, Any]) -> str:
     single_document = _document_context(session) is not None
     document_set = _document_set_context(session) is not None
     raw_document = bool(session.get("document_context_json"))
+    controlled_bound = bool(
+        session.get("controlled_publication_contract_json")
+        and session.get("controlled_publication_contract_hash")
+        and session.get("controlled_publication_enrolled_at")
+    )
     recognized_document = single_document ^ document_set
 
     if runtime_kind == "pi_v1":
-        if ordinary_type and not pinned_id and not raw_document:
+        if ordinary_type and not pinned_id and (not raw_document or controlled_bound):
             return "pi_ordinary"
         return "unsupported"
     if runtime_kind != "legacy":
@@ -3759,6 +3933,23 @@ def _classify_chat_message_ingress(session: dict[str, Any]) -> str:
     if ordinary_type and not pinned_id and not raw_document:
         return "legacy_ordinary"
     return "unsupported"
+
+
+def _controlled_output_mode_for_dispatch(
+    contract: dict[str, Any], requested: str | None
+) -> str | None:
+    """Resolve a Host-bound delivery mode from the enrolled contract policy."""
+
+    from app.services.agent_controlled_excerpt_contract_service import (
+        controlled_contract_policy,
+    )
+
+    version = str(contract.get("contract_version") or "")
+    if controlled_contract_policy(version).get("delivery_mode_bound"):
+        return requested or "excerpt"
+    if requested is not None:
+        raise ValueError("agent_controlled_delivery_mode_unsupported")
+    return None
 
 
 def _accept_specialized_user_message(
@@ -4150,6 +4341,35 @@ async def api_send_message(
                         "kb_scope": kb_scope,
                         **({"structured_skill_target": structured_target} if structured_target else {}),
                     }
+                    from app.services.agent_controlled_excerpt_contract_service import (
+                        load_controlled_publication_contract,
+                    )
+
+                    controlled_contract = load_controlled_publication_contract(
+                        conn,
+                        chat_session_id=session_id,
+                        actor_user_id=user_id,
+                        lock=True,
+                    )
+                    if controlled_contract is not None:
+                        dispatch_context.pop("structured_skill_target", None)
+                        dispatch_context["controlled_publication_contract"] = controlled_contract
+                        try:
+                            controlled_output_mode = _controlled_output_mode_for_dispatch(
+                                controlled_contract, req.controlled_output_mode
+                            )
+                        except ValueError:
+                            raise AgentChatAdapterError(
+                                "agent_controlled_delivery_mode_unsupported",
+                                status_code=409,
+                            )
+                        if controlled_output_mode is not None:
+                            dispatch_context["controlled_output_mode"] = controlled_output_mode
+                    elif req.controlled_output_mode is not None:
+                        raise AgentChatAdapterError(
+                            "agent_controlled_delivery_mode_not_bound",
+                            status_code=409,
+                        )
                     from app.services.chat_content_work_context_service import (
                         build_content_work_context,
                     )
@@ -4184,7 +4404,11 @@ async def api_send_message(
             raise HTTPException(422, str(exc)) from exc
         finally:
             node.close()
-        if session.get("message_count", 0) == 0 and req.content.strip():
+        if _should_auto_generate_default_agent_title(
+            message_count=int(session.get("message_count", 0) or 0),
+            content=req.content,
+            controlled_publication_contract=controlled_contract,
+        ):
             from app.services.chat_service import auto_generate_title
 
             asyncio.get_running_loop().run_in_executor(None, auto_generate_title, session_id, req.content)

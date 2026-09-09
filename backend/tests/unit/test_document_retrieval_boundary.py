@@ -153,6 +153,10 @@ _ALLOWED_LOW_LEVEL = {
     ("app/services/document_source_retrieval_service.py", "retry_document_source_index", "get_retrieval_chunks_table"),
     ("app/services/document_grounded_chat_service.py", "_document_source_record", "get_retrieval_chunks_table"),
     ("app/services/document_grounded_chat_service.py", "_canonical_source_chunk", "get_retrieval_chunks_table"),
+    # Library source-QA readiness only counts searchable rows for readable
+    # document ids.  It does not rank or expose chunk text.
+    ("app/services/library_document_chat_service.py", "<module>", "get_retrieval_chunks_table"),
+    ("app/services/library_document_chat_service.py", "_active_chunk_counts", "get_retrieval_chunks_table"),
 }
 
 # These are build/schema/repair paths or gateway-scoped exact identity readers.
@@ -168,8 +172,10 @@ _ALLOWED_DIRECT_SQL = {
     ("app/services/general_run_knowledge_source_service.py", "_require_live_locator", "kb_chunks"),
     ("app/services/document_retrieval_gateway.py", "_expand_parent_contexts", "kb_chunks"),
     ("app/services/document_retrieval_gateway.py", "_explicit_clause_anchor_hits", "kb_chunks"),
+    ("app/services/document_retrieval_gateway.py", "browse_canonical_children", "kb_chunks"),
     ("app/services/document_retrieval_gateway.py", "fetch_evidence", "kb_chunks"),
     ("app/services/document_retrieval_gateway.py", "traverse_structure", "kb_chunks"),
+    ("app/services/document_table_page_safety_service.py", "read_degraded_safe_text", "kb_chunks"),
     ("app/services/general_agent_runtime_service.py", "_export_parsed_text_for_pdfs", "retrieval_chunks"),
     ("app/services/general_task_service.py", "_exec_read_uploaded", "kb_chunks"),
     ("app/services/general_workflow_runtime.py", "_remint_child_grounding", "kb_chunks"),
@@ -228,6 +234,33 @@ _EXACT_BROWSE_REQUIREMENTS = {
         "_canonical_source_chunk",
         "get_retrieval_chunks_table",
     ): frozenset({"doc_id", "run_id", "projection_id", "chunk_id"}),
+    (
+        "app/services/document_retrieval_gateway.py",
+        "browse_canonical_children",
+        "kb_chunks",
+    ): frozenset(
+        {
+            "resolved_scope._seal",
+            "exact_scope",
+            "active_parse_run_id",
+            "active_projection_id",
+            "chunk_order",
+            "fetch_evidence",
+        }
+    ),
+    (
+        "app/services/document_table_page_safety_service.py",
+        "read_degraded_safe_text",
+        "kb_chunks",
+    ): frozenset(
+        {
+            "resolve_canonical_source_safety",
+            "safety[\"doc_id\"]",
+            "safety[\"parse_run_id\"]",
+            "safety[\"projection_id\"]",
+            "chunk_order",
+        }
+    ),
     ("app/api/v1/chat.py", "_get_kb_parsed_text", "kb_chunks"): frozenset(
         {"file_id", "source_file_id", "active_version_predicate"}
     ),

@@ -641,6 +641,7 @@ def _turn_context(turn: dict[str, Any]) -> dict[str, Any]:
 
 
 def dispatch_turn(*, turn_id: str, node: AgentRuntimeNodeClient) -> dict[str, Any]:
+    persisted_controlled_contract: dict[str, Any] | None = None
     with get_conn() as conn:
         turn = fetch_one(conn, "SELECT * FROM chat_agent_turns WHERE turn_id=%s", (turn_id,))
         if turn is None:
@@ -651,6 +652,27 @@ def dispatch_turn(*, turn_id: str, node: AgentRuntimeNodeClient) -> dict[str, An
             raise AgentChatAdapterError("agent_chat_runtime_run_id_missing")
         if turn.get("runtime_run_id"):
             return {"binding": turn, "node": node.lookup_run(str(turn["runtime_run_id"]))}
+        from app.services.agent_controlled_excerpt_contract_service import (
+            load_controlled_publication_contract,
+        )
+
+        persisted_controlled_contract = load_controlled_publication_contract(
+            conn,
+            chat_session_id=str(turn["chat_session_id"]),
+            lock=True,
+        )
+        frozen_contract = context.get("controlled_publication_contract")
+        if (
+            ("controlled_publication_contract" in context)
+            != (persisted_controlled_contract is not None)
+            or (
+                persisted_controlled_contract is not None
+                and frozen_contract != persisted_controlled_contract
+            )
+        ):
+            raise AgentChatAdapterError(
+                "agent_controlled_publication_contract_drift", status_code=409
+            )
         user = fetch_one(conn, "SELECT content,created_at FROM chat_messages WHERE message_id=%s", (turn["user_message_id"],))
         if user is None:
             raise AgentChatAdapterError("agent_chat_user_message_missing")
@@ -671,7 +693,9 @@ def dispatch_turn(*, turn_id: str, node: AgentRuntimeNodeClient) -> dict[str, An
         )
         conn.commit()
 
-    specs = get_default_agent_tool_specs()
+    specs = get_default_agent_tool_specs(
+        controlled_contract=persisted_controlled_contract,
+    )
     effects = [str(item.get("max_effect") or "read") for item in specs]
     max_effect = max(effects, key=lambda item: _EFFECT_RANK.get(item, -1))
     result = provision_run(
@@ -873,6 +897,25 @@ def _qualified_default_agent_projection(
     return {**matches[0], "qualified_final_text": final_text, "finalization": finalization}, completion, ""
 
 
+def _controlled_protocol_incomplete_error(conn, *, runtime_run_id: str) -> str:
+    """Expose only the authoritative failure code; never publish rejected text."""
+    row = fetch_one(
+        conn,
+        """SELECT finalization.finalization_kind,completion.qualified,completion.failure_codes
+             FROM assistant_finalization_receipts finalization
+             JOIN completion_receipts completion
+               ON completion.run_id=finalization.run_id
+              AND completion.completion_kind='default_agent_turn_v1'
+            WHERE finalization.run_id=%s
+              AND finalization.finalization_kind='default_agent_controlled_protocol_incomplete_v1'""",
+        (runtime_run_id,),
+    )
+    failures = _json_array((row or {}).get("failure_codes"))
+    if row is not None and row.get("qualified") is False and "completion_default_controlled_protocol_incomplete" in failures:
+        return "provider_stop_without_terminal_action"
+    return ""
+
+
 def project_terminal_turn(*, turn_id: str, lookup: dict[str, Any], node: AgentRuntimeNodeClient) -> dict[str, Any]:
     with get_conn() as conn:
         turn = fetch_one(conn, "SELECT * FROM chat_agent_turns WHERE turn_id=%s", (turn_id,))
@@ -896,6 +939,11 @@ def project_terminal_turn(*, turn_id: str, lookup: dict[str, Any], node: AgentRu
         with get_conn() as conn:
             final_item, completion, error_code = _qualified_default_agent_projection(
                 conn, runtime_run_id=runtime_run_id, committed=committed,
+            )
+    elif outcome == "failed":
+        with get_conn() as conn:
+            error_code = _controlled_protocol_incomplete_error(
+                conn, runtime_run_id=runtime_run_id,
             )
     qualified = outcome == "succeeded" and final_item is not None and completion is not None
     terminal_status = (
@@ -926,6 +974,26 @@ def project_terminal_turn(*, turn_id: str, lookup: dict[str, Any], node: AgentRu
             )
             conn.commit()
             return result
+        result_json = json.dumps(safe_result, ensure_ascii=False, separators=(",", ":"))
+        # The compact terminal receipt owns the only publishable assistant
+        # text.  Persist it before that text so history has the same
+        # tool-result -> final-text ordering as the UI safety contract.  Both
+        # rows remain in this transaction, so this does not expose a partial
+        # result if projection fails.
+        _insert_message(
+            conn,
+            message_id=str(uuid.uuid5(uuid.NAMESPACE_URL, f"chat-terminal:{runtime_run_id}")),
+            session_id=str(locked["chat_session_id"]),
+            role="assistant",
+            content=result_json,
+            message_type="tool_result",
+            tool_call_id=f"default-agent:{locked['client_message_id']}",
+            tool_name="default_agent",
+            tool_result_json=result_json,
+            runtime_session_id=runtime_session_id,
+            runtime_ref_id=f"run:{runtime_run_id}:terminal",
+            runtime_cursor_epoch=epoch,
+        )
         final_message_id: str | None = None
         if qualified:
             artifact = finalization.get("artifact_projection_json") or {}
@@ -942,21 +1010,6 @@ def project_terminal_turn(*, turn_id: str, lookup: dict[str, Any], node: AgentRu
                 runtime_event_seq=int(final_item.get("seq") or 0),
                 artifact_json=json.dumps(artifact, ensure_ascii=False, separators=(",", ":")),
             )
-        result_json = json.dumps(safe_result, ensure_ascii=False, separators=(",", ":"))
-        _insert_message(
-            conn,
-            message_id=str(uuid.uuid5(uuid.NAMESPACE_URL, f"chat-terminal:{runtime_run_id}")),
-            session_id=str(locked["chat_session_id"]),
-            role="assistant",
-            content=result_json,
-            message_type="tool_result",
-            tool_call_id=f"default-agent:{locked['client_message_id']}",
-            tool_name="default_agent",
-            tool_result_json=result_json,
-            runtime_session_id=runtime_session_id,
-            runtime_ref_id=f"run:{runtime_run_id}:terminal",
-            runtime_cursor_epoch=epoch,
-        )
         execute(
             conn,
             """UPDATE chat_agent_turns SET state='terminal',state_version=state_version+1,
@@ -1021,6 +1074,13 @@ def reconcile_session(*, chat_session_id: str, node: AgentRuntimeNodeClient | No
                         conn.commit()
                     counts["running"] += 1
             except Exception:
+                logger.exception(
+                    "agent_chat_turn_projection_failed",
+                    extra={
+                        "turn_id": str(turn.get("turn_id") or ""),
+                        "runtime_run_id": str(turn.get("runtime_run_id") or ""),
+                    },
+                )
                 counts["failed"] += 1
                 with get_conn() as conn:
                     execute(

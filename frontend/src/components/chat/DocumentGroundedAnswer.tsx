@@ -7,19 +7,19 @@ import {
   ChevronDown,
   ChevronUp,
   Copy,
+  Download,
   FileSearch,
   Loader2,
   MessageSquareWarning,
-  ThumbsDown,
-  ThumbsUp,
 } from "lucide-react";
 import { toast } from "sonner";
-import { getDocumentChatSource, setDocumentChatFeedback } from "@/lib/api";
+import { downloadControlledPublication, getDocumentChatSource, setDocumentChatFeedback } from "@/lib/api";
 import {
   DOCUMENT_FEEDBACK_ISSUES,
   documentAnswerCopyText,
   documentAnswerFailureText,
   type DocumentAnswerEnvelope,
+  type ControlledExcerptPublication,
   type DocumentFeedbackState,
   type DocumentRawMatch,
   type DocumentSourceDetail,
@@ -69,6 +69,48 @@ function structureLabel(unitKind?: string): string {
   if (unitKind === "figure_node") return "流程节点证据";
   if (unitKind === "figure_edge") return "流程连线证据";
   return "";
+}
+
+type ControlledExcerpt = ControlledExcerptPublication["excerpts"][number];
+
+function TableEvidenceDisplay({ excerpt }: { excerpt: ControlledExcerpt }) {
+  const display = excerpt.structural_ref?.table_context_binding?.display;
+  if (!display || display.schema_version !== "document-table-row-display/v1") return null;
+  const target = display.target_row?.cells || [];
+  if (target.length === 0) return null;
+  return (
+    <div className="mt-2 overflow-hidden rounded-md border border-border bg-card" data-testid="controlled-table-readable-view">
+      {display.captions.length ? (
+        <div className="border-b border-faint bg-surface-subtle px-3 py-2 text-sm font-semibold text-foreground">
+          {display.captions.join("；")}
+        </div>
+      ) : null}
+      <dl className="grid sm:grid-cols-2">
+        {target.map((cell, index) => (
+          <div key={`${cell.label}:${index}`} className="border-b border-faint px-3 py-2 sm:odd:border-r">
+            {cell.label ? <dt className="text-xs text-muted-foreground">{cell.label}</dt> : null}
+            <dd className="mt-0.5 whitespace-pre-wrap text-sm font-medium text-foreground">{cell.value}</dd>
+          </div>
+        ))}
+      </dl>
+      {display.linked_footnotes.length || display.whole_table_footnotes.length ? (
+        <div className="space-y-1 border-t border-faint px-3 py-2 text-xs leading-5 text-muted-foreground">
+          {display.linked_footnotes.map((note, index) => <p key={`linked:${index}`}>本行表注：{note}</p>)}
+          {display.whole_table_footnotes.map((note, index) => <p key={`whole:${index}`}>整表说明：{note}</p>)}
+        </div>
+      ) : null}
+      {display.context_rows.length ? (
+        <details className="border-t border-faint px-3 py-2 text-xs text-muted-foreground">
+          <summary className="cursor-pointer font-medium text-primary">查看相邻原表行（关系待核）</summary>
+          <div className="mt-2 space-y-2">
+            {display.context_rows.map((row) => (
+              <p key={row.row_id}>{row.cells.map((cell) => `${cell.label ? `${cell.label}：` : ""}${cell.value}`).join("；")}</p>
+            ))}
+          </div>
+        </details>
+      ) : null}
+    </div>
+  );
 }
 
 function SourceCard({ sessionId, messageId, kind, source, allowFullSource = true }: SourceCardProps) {
@@ -174,6 +216,13 @@ type FeedbackBarProps = {
   feedbackCaseHrefBase?: string;
 };
 
+const DOCTOR_FEEDBACK_CHOICES = [
+  { key: "correct", label: "正确", reaction: "up" as const },
+  { key: "partial_answer", label: "部分正确", reaction: "down" as const },
+  { key: "wrong_answer", label: "错误", reaction: "down" as const },
+  { key: "no_answer", label: "没回答", reaction: "down" as const },
+];
+
 function FeedbackBar({ sessionId, envelope, feedbackCaseHrefBase }: FeedbackBarProps) {
   const [feedback, setFeedback] = useState<DocumentFeedbackState | null>(envelope.feedback || null);
   const [formOpen, setFormOpen] = useState(false);
@@ -205,17 +254,7 @@ function FeedbackBar({ sessionId, envelope, feedbackCaseHrefBase }: FeedbackBarP
     }
   }
 
-  function handleUp() {
-    void save(activeReaction === "up" ? { reaction: "none" } : { reaction: "up" });
-  }
-
-  function handleDown() {
-    if (activeReaction === "down") {
-      void save({ reaction: "none" });
-      return;
-    }
-    setFormOpen(true);
-  }
+  const activeChoice = activeReaction === "up" ? "correct" : activeReaction === "down" ? feedback?.issue_type : null;
 
   async function copyAnswer() {
     try {
@@ -223,6 +262,15 @@ function FeedbackBar({ sessionId, envelope, feedbackCaseHrefBase }: FeedbackBarP
       toast.success("已复制本条回答");
     } catch {
       toast.error("复制失败");
+    }
+  }
+
+  async function exportPublication() {
+    try {
+      await downloadControlledPublication(sessionId, envelope.messageId);
+      toast.success("已导出当前已发布版本");
+    } catch (cause) {
+      toast.error(cause instanceof Error ? cause.message : "导出失败");
     }
   }
 
@@ -242,42 +290,48 @@ function FeedbackBar({ sessionId, envelope, feedbackCaseHrefBase }: FeedbackBarP
           </TooltipTrigger>
           <TooltipContent>复制本条回答</TooltipContent>
         </Tooltip>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <button
-              type="button"
-              className={cn(
-                "inline-flex size-8 items-center justify-center rounded-sm hover:bg-surface-subtle",
-                activeReaction === "up" ? "bg-success-bg text-success-fg" : "text-muted-foreground hover:text-foreground",
-              )}
-              onClick={handleUp}
-              disabled={saving}
-              aria-pressed={activeReaction === "up"}
-              aria-label={activeReaction === "up" ? "取消正确反馈" : "这条回答正确"}
-            >
-              <ThumbsUp className="size-4" />
-            </button>
-          </TooltipTrigger>
-          <TooltipContent>{activeReaction === "up" ? "再次点击取消" : "回答正确"}</TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <button
-              type="button"
-              className={cn(
-                "inline-flex size-8 items-center justify-center rounded-sm hover:bg-surface-subtle",
-                activeReaction === "down" ? "bg-danger-bg text-danger-fg" : "text-muted-foreground hover:text-foreground",
-              )}
-              onClick={handleDown}
-              disabled={saving}
-              aria-pressed={activeReaction === "down"}
-              aria-label={activeReaction === "down" ? "取消问题反馈" : "这条回答有问题"}
-            >
-              <ThumbsDown className="size-4" />
-            </button>
-          </TooltipTrigger>
-          <TooltipContent>{activeReaction === "down" ? "再次点击取消" : "报告问题"}</TooltipContent>
-        </Tooltip>
+        {envelope.answer.publication ? (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                className="inline-flex size-8 items-center justify-center rounded-sm text-muted-foreground hover:bg-surface-subtle hover:text-foreground"
+                onClick={() => void exportPublication()}
+                aria-label="导出已发布版本"
+              >
+                <Download className="size-4" />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent>导出已发布版本</TooltipContent>
+          </Tooltip>
+        ) : null}
+        <span className="ml-1 text-xs text-muted-foreground">医生评价：</span>
+        {DOCTOR_FEEDBACK_CHOICES.map((choice) => (
+          <button
+            key={choice.key}
+            type="button"
+            className={cn(
+              "rounded-full border px-2.5 py-1 text-xs hover:bg-surface-subtle",
+              activeChoice === choice.key
+                ? choice.reaction === "up" ? "border-success-border bg-success-bg text-success-fg" : "border-warning-border bg-warning-bg text-warning-fg"
+                : "border-border text-muted-foreground",
+            )}
+            onClick={() => {
+              if (activeChoice === choice.key) {
+                void save({ reaction: "none" });
+              } else if (choice.reaction === "up") {
+                void save({ reaction: "up" });
+              } else {
+                setIssueType(choice.key);
+                setFormOpen(true);
+              }
+            }}
+            disabled={saving}
+            aria-pressed={activeChoice === choice.key}
+          >
+            {choice.label}
+          </button>
+        ))}
         {saving ? <Loader2 className="ml-1 size-3.5 animate-spin text-muted-foreground" /> : null}
         {activeReaction === "down" ? (
           <>
@@ -300,7 +354,7 @@ function FeedbackBar({ sessionId, envelope, feedbackCaseHrefBase }: FeedbackBarP
             这条回答有什么问题？
           </div>
           <div className="grid gap-2 sm:grid-cols-2">
-            {DOCUMENT_FEEDBACK_ISSUES.map((issue) => (
+            {DOCUMENT_FEEDBACK_ISSUES.filter((issue) => !["partial_answer", "wrong_answer", "no_answer"].includes(issue.value)).map((issue) => (
               <label key={issue.value} className="flex cursor-pointer items-center gap-2 text-sm">
                 <input
                   type="radio"
@@ -363,6 +417,16 @@ export function DocumentGroundedAnswerCard({
   modelGeneralSubmitting?: boolean;
 }) {
   const { answer } = envelope;
+  const controlledPublication =
+    answer.contract_version === "document-source-excerpt-answer/v1"
+      ? answer.publication
+      : null;
+  const controlledExcerpt = controlledPublication?.mode === "controlled_full_unit_excerpt"
+    ? controlledPublication
+    : null;
+  const controlledExplanation = controlledPublication?.mode === "controlled_limited_source_explanation"
+    ? controlledPublication
+    : null;
   const modelGeneral = answer.answer_status === "model_general_answer"
     || answer.answer_origin === "model_general_knowledge";
   const partialWithMissing = (
@@ -401,6 +465,10 @@ export function DocumentGroundedAnswerCard({
   );
   const heading = groundedFacts
     ? "结构化事实抽取"
+    : controlledExplanation
+    ? "资料解释"
+    : controlledExcerpt
+      ? "受控原文摘录"
     : modelGeneral
     ? "模型通用知识补充"
     : evidenceReview
@@ -469,7 +537,143 @@ export function DocumentGroundedAnswerCard({
         ) : null}
       </div>
 
-      {modern ? (
+      {controlledExplanation ? (
+        <div
+          className="mt-3"
+          data-testid="controlled-source-explanation-publication"
+          data-controlled-message-id={envelope.messageId}
+          data-publication-hash={controlledExplanation.publication_hash}
+          data-template-version={controlledExplanation.template_version}
+        >
+          <div className="flex flex-wrap gap-2 text-xs">
+            <span className="rounded-full bg-success-bg px-2 py-1 text-success-fg">资料定位成功</span>
+            <span className="rounded-full bg-success-bg px-2 py-1 text-success-fg">解释经模型核对</span>
+            <span className="rounded-full bg-warning-bg px-2 py-1 text-warning-fg">待医生评价</span>
+          </div>
+          <p className="mt-2 text-sm leading-7 text-muted-foreground">当前回答仅核对资料支持范围，未判断患者个体适用性。</p>
+          <div className="mt-3 space-y-3">
+            {controlledExplanation.segments.map((segment) => (
+              <p
+                key={segment.segment_id}
+                className="whitespace-pre-wrap text-[15px] leading-7 text-foreground"
+                data-testid="controlled-source-explanation-segment"
+                data-evidence-source-refs={segment.evidence_source_refs.join(",")}
+              >
+                {segment.text}
+              </p>
+            ))}
+          </div>
+          <details className="mt-4">
+            <summary className="cursor-pointer text-sm font-medium text-primary">查看核验原文</summary>
+            <div className="mt-3 space-y-4">
+              {controlledExplanation.excerpts.map((excerpt, index) => (
+                (() => {
+                  const owner = excerpt.document || controlledExplanation.document;
+                  const sourceTarget = owner?.source_file_id
+                    ? buildDocumentWorkbenchBackTarget({ entry: "library", libraryFileId: owner.source_file_id })
+                    : null;
+                  return <section
+                  key={`${excerpt.source_ref}:${index}`}
+                  className="border-l-2 border-primary/35 pl-3"
+                  data-testid="controlled-source-explanation-evidence"
+                  data-source-ref={excerpt.source_ref}
+                >
+                  <p className="text-xs text-muted-foreground">
+                    资料：{owner?.document_title || "未命名文档"} · 第 {excerpt.page_no} 页
+                    {excerpt.source_type === "table_row" ? " · 表格行上下文" : excerpt.source_type === "heading" ? " · 标题式条款" : excerpt.source_type === "paragraph" ? " · 正文段落" : ""}
+                    {sourceTarget ? <Link className="ml-2 font-medium text-primary hover:underline" href={sourceTarget}>返回资料</Link> : null}
+                  </p>
+                  <TableEvidenceDisplay excerpt={excerpt} />
+                  <pre
+                    className="mt-2 overflow-x-auto whitespace-pre-wrap break-words rounded-md border border-border bg-surface-subtle p-3 text-[13px] leading-6 text-foreground"
+                    data-content-hash={excerpt.content_hash}
+                  >
+                    {excerpt.source_type === "table_row" && excerpt.structural_ref?.table_context_binding?.display
+                      ? `线性原文：\n${excerpt.text}`
+                      : excerpt.text}
+                  </pre>
+                  <details className="mt-2 text-[11px] text-muted-foreground">
+                    <summary className="cursor-pointer font-medium text-primary">技术详情</summary>
+                    <p className="mt-1 break-all">位置：{excerpt.locator}</p>
+                    <p className="mt-1 break-all">来源标识：{excerpt.source_ref}</p>
+                    {excerpt.structural_ref ? <p className="mt-1 break-all">结构：表 {excerpt.structural_ref.table_id} · 行 {excerpt.structural_ref.row_id}</p> : null}
+                  </details>
+                </section>;
+                })()
+              ))}
+            </div>
+          </details>
+        </div>
+      ) : controlledExcerpt ? (
+        <div
+          className="mt-3"
+          data-testid="controlled-source-excerpt-publication"
+          data-controlled-message-id={envelope.messageId}
+          data-publication-hash={controlledExcerpt.publication_hash}
+          data-template-version={controlledExcerpt.template_version}
+          data-publication-status={controlledExcerpt.status}
+        >
+          {controlledExcerpt.status === "published" ? (
+            <>
+              <div className="flex flex-wrap gap-2 text-xs">
+                <span className="rounded-full bg-success-bg px-2 py-1 text-success-fg">资料定位成功</span>
+                <span className="rounded-full bg-warning-bg px-2 py-1 text-warning-fg">待医生评价</span>
+              </div>
+              <p className="mt-2 text-sm leading-7 text-muted-foreground">以下为完整核验原文，尚未进行资料解释或患者适用性判断。</p>
+              <div className="mt-3 space-y-4">
+                {controlledExcerpt.excerpts.map((excerpt, index) => (
+                  (() => {
+                    const owner = excerpt.document || controlledExcerpt.document;
+                    if (!owner) return null;
+                    const sourceTarget = owner.source_file_id
+                      ? buildDocumentWorkbenchBackTarget({ entry: "library", libraryFileId: owner.source_file_id })
+                      : null;
+                    return (
+                  <section
+                    key={`${excerpt.source_ref}:${index}`}
+                    className="border-l-2 border-primary/35 pl-3"
+                    data-testid="controlled-source-excerpt-unit"
+                    data-source-ref={excerpt.source_ref}
+                    data-document-id={owner.document_id}
+                    data-parse-run-id={owner.parse_run_id}
+                    data-projection-id={owner.projection_id}
+                    data-source-locator={excerpt.locator}
+                  >
+                    <h3 className="text-sm font-semibold text-foreground">原文单元 {index + 1}</h3>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      资料：{owner.document_title} · 第 {excerpt.page_no} 页
+                      {excerpt.source_type === "table_row" ? " · 表格行上下文" : excerpt.source_type === "heading" ? " · 标题式条款" : excerpt.source_type === "paragraph" ? " · 正文段落" : ""}
+                      {sourceTarget ? <Link className="ml-2 font-medium text-primary hover:underline" href={sourceTarget}>返回资料</Link> : null}
+                    </p>
+                    <TableEvidenceDisplay excerpt={excerpt} />
+                    <pre
+                      className="mt-2 overflow-x-auto whitespace-pre-wrap break-words rounded-md border border-border bg-surface-subtle p-3 text-[13px] leading-6 text-foreground"
+                      data-content-hash={excerpt.content_hash}
+                      data-testid="controlled-source-excerpt-text"
+                    >
+                      {excerpt.source_type === "table_row" && excerpt.structural_ref?.table_context_binding?.display
+                        ? `线性原文：\n${excerpt.text}`
+                        : excerpt.text}
+                    </pre>
+                    <details className="mt-2 text-[11px] text-muted-foreground">
+                      <summary className="cursor-pointer font-medium text-primary">技术详情</summary>
+                      <p className="mt-1 break-all">位置：{excerpt.locator}</p>
+                      <p className="mt-1 break-all">来源标识：{excerpt.source_ref}</p>
+                      {excerpt.structural_ref ? <p className="mt-1 break-all">结构：表 {excerpt.structural_ref.table_id} · 行 {excerpt.structural_ref.row_id}</p> : null}
+                    </details>
+                  </section>
+                    );
+                  })()
+                ))}
+              </div>
+            </>
+          ) : (
+            <p className="whitespace-pre-wrap text-sm leading-7 text-muted-foreground">
+              {controlledExcerpt.body_markdown}
+            </p>
+          )}
+        </div>
+      ) : modern ? (
         <div className="mt-3">
           {failureText ? (
             <p className="text-sm leading-7 text-warning-fg">{failureText}</p>

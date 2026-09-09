@@ -70,6 +70,9 @@ def _document_answer_from_artifact(value: Any) -> Optional[dict[str, Any]]:
         "possible_distillation_gap",
         "evidence_review_required",
         "evidence_validation_failed",
+        "retrieval_error",
+        "generation_error",
+        "experiment_unavailable",
         "not_found_in_document",
         "not_found_in_selected_documents",
     }:
@@ -94,6 +97,132 @@ _KB_FAST_ANSWER_STATUSES = {
     "source_conflict",
     "evidence_first",
 }
+
+
+def _controlled_excerpt_publication_payload(value: Any) -> Optional[dict[str, Any]]:
+    if not value:
+        return None
+    try:
+        payload = json.loads(value) if isinstance(value, str) else value
+    except (json.JSONDecodeError, TypeError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    publication = payload.get("controlled_excerpt_publication")
+    if not isinstance(publication, dict):
+        return None
+    return publication
+
+
+def _controlled_excerpt_from_artifact(value: Any) -> Optional[dict[str, Any]]:
+    """Project only an explicitly supported committed publication envelope."""
+
+    publication = _controlled_excerpt_publication_payload(value)
+    if publication is None:
+        return None
+    schema_version = str(publication.get("schema_version") or "")
+    template_version = str(publication.get("template_version") or "")
+    version_matrix = {
+        "document-source-excerpt-publication/v2": (
+            "controlled_full_unit_excerpt", "document-source-excerpt-literal-markdown/v2", None,
+        ),
+        "document-source-excerpt-publication/v3": (
+            "controlled_full_unit_excerpt", "document-source-excerpt-literal-markdown/v3", None,
+        ),
+        "document-source-excerpt-publication/v4": (
+            "controlled_full_unit_excerpt", "document-source-excerpt-literal-markdown/v4", None,
+        ),
+        "document-source-excerpt-publication/v5": (
+            "controlled_full_unit_excerpt", "document-source-excerpt-literal-markdown/v5", None,
+        ),
+        "document-source-excerpt-publication/v6": (
+            "controlled_full_unit_excerpt", "document-source-excerpt-literal-markdown/v6", None,
+        ),
+        "document-source-excerpt-publication/v7": (
+            "controlled_full_unit_excerpt", "document-source-excerpt-literal-markdown/v7", None,
+        ),
+        "document-source-limited-explanation-publication/v1": (
+            "controlled_limited_source_explanation", "document-source-limited-explanation-plain/v1", None,
+        ),
+        "document-source-limited-explanation-publication/v2": (
+            "controlled_limited_source_explanation", "document-source-limited-explanation-plain/v2",
+            "document-source-limited-explanation-review/v2",
+        ),
+        "document-source-limited-explanation-publication/v3": (
+            "controlled_limited_source_explanation", "document-source-limited-explanation-plain/v3",
+            "document-source-limited-explanation-review/v2",
+        ),
+        "document-source-limited-explanation-publication/v4": (
+            "controlled_limited_source_explanation", "document-source-limited-explanation-plain/v2",
+            "document-source-limited-explanation-review/v3",
+        ),
+        "document-source-limited-explanation-publication/v5": (
+            "controlled_limited_source_explanation", "document-source-limited-explanation-plain/v3",
+            "document-source-limited-explanation-review/v3",
+        ),
+        "document-source-limited-explanation-publication/v6": (
+            "controlled_limited_source_explanation", "document-source-limited-explanation-plain/v4",
+            "document-source-limited-explanation-review/v3",
+        ),
+        "document-source-limited-explanation-publication/v7": (
+            "controlled_limited_source_explanation", "document-source-limited-explanation-plain/v4",
+            "document-source-limited-explanation-review/v3",
+        ),
+        "document-source-limited-explanation-publication/v8": (
+            "controlled_limited_source_explanation", "document-source-limited-explanation-plain/v5",
+            "document-source-limited-explanation-review/v3",
+        ),
+        "document-source-limited-explanation-publication/v9": (
+            "controlled_limited_source_explanation", "document-source-limited-explanation-plain/v5",
+            "document-source-limited-explanation-review/v3",
+        ),
+    }
+    expected = version_matrix.get(schema_version)
+    if (
+        expected is None
+        or publication.get("mode") != expected[0]
+        or template_version != expected[1]
+        or not isinstance(publication.get("status"), str)
+        or not isinstance(publication.get("body_markdown"), str)
+        or not isinstance(publication.get("publication_hash"), str)
+        or not isinstance(publication.get("excerpts"), list)
+        or not isinstance(publication.get("sources"), list)
+    ):
+        return None
+    if schema_version in {
+            "document-source-limited-explanation-publication/v1",
+            "document-source-limited-explanation-publication/v2",
+            "document-source-limited-explanation-publication/v3",
+            "document-source-limited-explanation-publication/v4",
+            "document-source-limited-explanation-publication/v5",
+            "document-source-limited-explanation-publication/v6",
+            "document-source-limited-explanation-publication/v7",
+            "document-source-limited-explanation-publication/v8",
+            "document-source-limited-explanation-publication/v9",
+        }:
+        review = publication.get("review")
+        if not isinstance(publication.get("segments"), list) or not isinstance(review, dict):
+            return None
+        if expected[2] is not None and review.get("schema_version") != expected[2]:
+            return None
+    return dict(publication)
+
+
+def _unsupported_controlled_excerpt_from_artifact(value: Any) -> Optional[dict[str, str]]:
+    """Keep a known controlled result separate when its version is unsupported."""
+
+    publication = _controlled_excerpt_publication_payload(value)
+    if publication is None or publication.get("mode") not in {
+        "controlled_full_unit_excerpt",
+        "controlled_limited_source_explanation",
+    }:
+        return None
+    if _controlled_excerpt_from_artifact(value) is not None:
+        return None
+    return {
+        "status": "unsupported_controlled_publication",
+        "schema_version": str(publication.get("schema_version") or "unknown"),
+    }
 
 
 def _project_fast_request_scope(answer: dict[str, Any]) -> tuple[list[str], list[str]]:
@@ -362,6 +491,14 @@ def core_to_ui_messages(
         content = row.get("content", "")
         artifact_raw = row.get("artifact_json")
         document_answer = _document_answer_from_artifact(artifact_raw) if role == "assistant" else None
+        controlled_excerpt = (
+            _controlled_excerpt_from_artifact(artifact_raw) if role == "assistant" else None
+        )
+        controlled_excerpt_unsupported = (
+            _unsupported_controlled_excerpt_from_artifact(artifact_raw)
+            if role == "assistant"
+            else None
+        )
         kb_fast_answer = _kb_fast_answer_from_artifact(artifact_raw) if role == "assistant" else None
         knowledge_grounding = None
         if role == "assistant" and artifact_raw:
@@ -377,6 +514,8 @@ def core_to_ui_messages(
                 from app.services.chat_artifact_service import restore_artifact_as_plaintext
                 content = restore_artifact_as_plaintext(content, artifact_raw)
         content = _sanitize_display_text(role, content)
+        if controlled_excerpt_unsupported is not None:
+            content = "该受控资料结果的合同版本当前不受支持，未作为普通回答展示。请重试或刷新后再核对。"
         from app.services.chat_artifact_service import artifact_json_has_artifact
 
         has_artifact = (
@@ -390,6 +529,8 @@ def core_to_ui_messages(
             ui_messages
             and ui_messages[-1]["role"] == row["role"]
             and document_answer is None
+            and controlled_excerpt is None
+            and controlled_excerpt_unsupported is None
             and ui_messages[-1].get("documentGroundedAnswer") is None
         ):
             # Merge into existing message
@@ -431,6 +572,12 @@ def core_to_ui_messages(
                 msg["documentGroundedAnswer"] = document_answer
                 if row_msg_id in feedback_by_msg:
                     msg["documentFeedback"] = feedback_by_msg[row_msg_id]
+            if controlled_excerpt is not None:
+                msg["controlledExcerptPublication"] = controlled_excerpt
+                msg["controlledExcerptMessageId"] = row_msg_id
+            if controlled_excerpt_unsupported is not None:
+                msg["controlledExcerptUnavailable"] = controlled_excerpt_unsupported
+                msg["controlledExcerptMessageId"] = row_msg_id
             ui_messages.append(msg)
 
     return ui_messages

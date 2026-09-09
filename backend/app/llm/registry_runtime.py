@@ -3,6 +3,8 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
+from pathlib import Path
 import time
 import uuid
 from dataclasses import dataclass
@@ -52,6 +54,38 @@ _CHART_QC_INPATIENT_V2 = "chart_qc_inpatient_v2"
 CONFIRMED_REASONING_FIELDS: tuple[str, ...] = ("reasoning_content",)
 _VISIBLE_OUTPUT_RECOVERY_FLOOR = 256
 _VISIBLE_OUTPUT_RECOVERY_CAP = 8192
+
+
+def _write_evaluation_capture(
+    *, logical_call_id: str, attempt: int, request_payload: dict[str, Any],
+    response_payload: dict[str, Any] | None = None, error: BaseException | None = None,
+) -> None:
+    """Persist an opt-in, credential-free evaluation transport observation."""
+
+    root = os.environ.get("LLM_EVALUATION_CAPTURE_DIR", "").strip()
+    if not root:
+        return
+    safe_id = "".join(ch for ch in logical_call_id if ch.isalnum() or ch in "-_")
+    if not safe_id:
+        return
+    directory = Path(root).expanduser().resolve()
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / f"{safe_id}-attempt-{attempt:02d}.json"
+    temporary = path.with_suffix(".json.tmp")
+    value = {
+        "schema_version": "llm-evaluation-capture/v1",
+        "capture_point": "registry transport payload and decoded response; not raw provider HTTP bytes",
+        "logical_call_id": logical_call_id,
+        "attempt": attempt,
+        "request": request_payload,
+        "response": response_payload,
+        "error": None if error is None else {"type": type(error).__name__, "message": str(error)},
+    }
+    temporary.write_text(
+        json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True, default=str) + "\n",
+        encoding="utf-8",
+    )
+    temporary.replace(path)
 
 
 class LLMProviderResponseError(RuntimeError):
@@ -693,6 +727,16 @@ def _post_chat_completion_to_target(
             started = time.monotonic()
             status_code: int | None = None
             usage: dict[str, Any] = {}
+            _write_evaluation_capture(
+                logical_call_id=logical_call_id,
+                attempt=attempt,
+                request_payload={
+                    "task_name": target.task_name,
+                    "model_name": target.model_name,
+                    "api_base": target.api_base,
+                    "payload": payload,
+                },
+            )
             try:
                 resp = client.post(
                     target.url,
@@ -703,6 +747,17 @@ def _post_chat_completion_to_target(
                 resp.raise_for_status()
                 data = resp.json()
                 _validate_chat_completion_response(data)
+                _write_evaluation_capture(
+                    logical_call_id=logical_call_id,
+                    attempt=attempt,
+                    request_payload={
+                        "task_name": target.task_name,
+                        "model_name": target.model_name,
+                        "api_base": target.api_base,
+                        "payload": payload,
+                    },
+                    response_payload=data,
+                )
                 usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
                 elapsed_ms = int((time.monotonic() - started) * 1000)
                 # Response-shape evidence is captured before the caller sanitizes
@@ -750,6 +805,17 @@ def _post_chat_completion_to_target(
             except httpx.HTTPStatusError as exc:
                 status_code = exc.response.status_code
                 last_error = exc
+                _write_evaluation_capture(
+                    logical_call_id=logical_call_id,
+                    attempt=attempt,
+                    request_payload={
+                        "task_name": target.task_name,
+                        "model_name": target.model_name,
+                        "api_base": target.api_base,
+                        "payload": payload,
+                    },
+                    error=exc,
+                )
                 record_chat_completion_attempt(
                     target,
                     logical_call_id=logical_call_id,
@@ -767,6 +833,17 @@ def _post_chat_completion_to_target(
                 time.sleep(min(max(0.2, target.settings.llm_retry_backoff_seconds) * float(attempt + 1), 4.0))
             except LLMProviderResponseError as exc:
                 last_error = exc
+                _write_evaluation_capture(
+                    logical_call_id=logical_call_id,
+                    attempt=attempt,
+                    request_payload={
+                        "task_name": target.task_name,
+                        "model_name": target.model_name,
+                        "api_base": target.api_base,
+                        "payload": payload,
+                    },
+                    error=exc,
+                )
                 record_chat_completion_attempt(
                     target,
                     logical_call_id=logical_call_id,
@@ -788,6 +865,17 @@ def _post_chat_completion_to_target(
                 if isinstance(exc, AuditWriteFailed):
                     raise
                 last_error = exc
+                _write_evaluation_capture(
+                    logical_call_id=logical_call_id,
+                    attempt=attempt,
+                    request_payload={
+                        "task_name": target.task_name,
+                        "model_name": target.model_name,
+                        "api_base": target.api_base,
+                        "payload": payload,
+                    },
+                    error=exc,
+                )
                 record_chat_completion_attempt(
                     target,
                     logical_call_id=logical_call_id,

@@ -462,6 +462,20 @@ def build_parse_plan(
         "table_structure_requested": effective == "mineru_table_first",
         "fallback_policy": "fail_closed" if effective in {"force_vlm_ocr", "mineru_table_first"} else "no_external_auto_fallback",
     }
+    if source_path.suffix.lower() in {".txt", ".docx"}:
+        # Bind the exact local parser contract into the parse fact identity. A
+        # reparse after either fidelity rule changes cannot silently reuse a
+        # projection minted by an earlier lossy fallback.
+        from app.parsing.non_pdf_parser import (
+            DOCX_TEXT_PARSE_CONTRACT_VERSION,
+            PLAIN_TEXT_PARSE_CONTRACT_VERSION,
+        )
+
+        plan["parser_contract_version"] = (
+            PLAIN_TEXT_PARSE_CONTRACT_VERSION
+            if source_path.suffix.lower() == ".txt"
+            else DOCX_TEXT_PARSE_CONTRACT_VERSION
+        )
     plan["parse_plan_hash"] = canonical_hash(plan)
     return plan
 

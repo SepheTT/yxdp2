@@ -395,6 +395,12 @@ def build_source_packet(manifest: dict[str, Any], parsed: Any) -> tuple[dict[str
         "page_semantics": page_semantics,
         "blocks": blocks,
     }
+    source_text_identity = metadata.get("source_text_identity")
+    if isinstance(source_text_identity, dict):
+        # Persist the parser-owned byte/text coverage receipt beside the source
+        # packet.  The packet and IR remain separately hashed artifacts; no
+        # consumer infers completeness merely from the file extension.
+        packet["source_text_identity"] = dict(source_text_identity)
     report = {
         "schema_version": "document_distillation_ingestion_quality/v3c",
         "parse_strategy": manifest["parse_strategy"],
@@ -416,6 +422,8 @@ def build_source_packet(manifest: dict[str, Any], parsed: Any) -> tuple[dict[str
         "pdf_spot_checks": [],
         "raw_pdf_ingestion_proven": False,
     }
+    if isinstance(source_text_identity, dict):
+        report["source_text_identity"] = dict(source_text_identity)
     if anchor_coverage != 1.0 or reconstruction != 1.0:
         raise DocumentDistillationError("ingestion_quality_gate_failed")
     return packet, report

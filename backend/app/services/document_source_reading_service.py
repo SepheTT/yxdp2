@@ -1,0 +1,1430 @@
+"""Bound Query/Find/Open primitives for controlled document-source reading.
+
+The service keeps navigation text and publishable evidence separate. Query may
+return already-complete canonical children. Find only returns bounded previews
+and opaque Open references. Open re-resolves authorization and the active
+document version, then returns complete canonical children or fails closed.
+"""
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+import hashlib
+import json
+from typing import Any, Callable
+
+
+READING_CONTRACT_VERSION = "document-source-reading/v1"
+BOUNDED_READING_CONTRACT_VERSION = "document-source-reading/v2"
+QUERY_RECEIPT_VERSION = "document_retrieval_receipt/v1"
+OPEN_REF_VERSION = "document-source-open-ref/v1"
+BROWSE_CURSOR_VERSION = "document-source-browse-cursor/v1"
+MAX_QUERY_UNITS = 5
+MAX_FIND_UNITS = 8
+MAX_OPEN_UNITS = 4
+MAX_FIND_KEYWORD_BYTES = 256
+MAX_QUERY_BYTES = 12_000
+MAX_FIND_PREVIEW_BYTES = 4_000
+MAX_OPEN_BYTES = 12_000
+MAX_BROWSE_UNITS = 8
+MAX_BROWSE_BYTES = 12_000
+MAX_SMALL_DOCUMENT_UNITS = 8
+MAX_SMALL_DOCUMENT_BYTES = 24_000
+MAX_TURN_BYTES = 24_000
+MAX_READING_ACTIONS = 3
+PER_FIND_PREVIEW_BYTES = 768
+
+
+class DocumentSourceReadingError(ValueError):
+    """Stable fail-closed reading error with a non-semantic reason code."""
+
+    def __init__(self, code: str):
+        self.code = str(code or "reading_failed")
+        super().__init__(self.code)
+
+
+@dataclass
+class ReadingBudget:
+    """Host-owned byte/action budget for one answer turn."""
+
+    max_total_bytes: int = MAX_TURN_BYTES
+    max_actions: int = MAX_READING_ACTIONS
+    consumed_bytes: int = 0
+    action_count: int = 0
+
+    @property
+    def remaining_bytes(self) -> int:
+        return max(0, int(self.max_total_bytes) - int(self.consumed_bytes))
+
+    def begin(self) -> None:
+        if self.action_count >= self.max_actions:
+            raise DocumentSourceReadingError("reading_action_budget_exhausted")
+        self.action_count += 1
+
+    def consume(self, byte_count: int, *, per_call_remaining: int) -> int:
+        amount = max(0, int(byte_count))
+        if amount > per_call_remaining or amount > self.remaining_bytes:
+            raise DocumentSourceReadingError("reading_text_budget_exhausted")
+        self.consumed_bytes += amount
+        return per_call_remaining - amount
+
+
+def _hash_payload(value: Any) -> str:
+    serialized = json.dumps(
+        value,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
+    ).encode("utf-8")
+    return "sha256:" + hashlib.sha256(serialized).hexdigest()
+
+
+def _text_hash(value: str) -> str:
+    return "sha256:" + hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def _byte_len(value: Any) -> int:
+    return len(str(value or "").encode("utf-8"))
+
+
+def _json_list(value: Any) -> list[Any]:
+    if isinstance(value, list):
+        return list(value)
+    if not value:
+        return []
+    try:
+        parsed = json.loads(str(value))
+    except (TypeError, ValueError, json.JSONDecodeError):
+        return []
+    return list(parsed) if isinstance(parsed, list) else []
+
+
+def _utf8_prefix(value: str, limit: int) -> tuple[str, bool]:
+    raw = value.encode("utf-8")
+    if len(raw) <= limit:
+        return value, False
+    return raw[: max(0, int(limit))].decode("utf-8", errors="ignore"), True
+
+
+def _expected_scope(context: dict[str, Any]) -> dict[str, str]:
+    return {
+        "doc_id": str(context.get("source_document_id") or ""),
+        "active_parse_run_id": str(context.get("parse_run_id") or ""),
+        "active_projection_id": str(context.get("retrieval_projection_id") or ""),
+        "retrieval_tier": "canonical",
+    }
+
+
+def _authorization_session_id(authorization_context: Any) -> str:
+    session_id = str(getattr(authorization_context, "session_id", "") or "")
+    if str(getattr(authorization_context, "kind", "") or "") != "agent_run":
+        return session_id
+    return ":".join(
+        (
+            "agent_run",
+            str(getattr(authorization_context, "persisted_run_id", "") or ""),
+            str(getattr(authorization_context, "attempt_id", "") or ""),
+            str(getattr(authorization_context, "invocation_id", "") or ""),
+            session_id,
+        )
+    )
+
+
+def authorization_run_binding_id(authorization_context: Any) -> str:
+    """Stable authorization identity for refs that survive tool invocations."""
+
+    session_id = str(getattr(authorization_context, "session_id", "") or "")
+    if str(getattr(authorization_context, "kind", "") or "") != "agent_run":
+        return session_id
+    return ":".join(
+        (
+            "agent_run",
+            str(getattr(authorization_context, "persisted_run_id", "") or ""),
+            str(getattr(authorization_context, "attempt_id", "") or ""),
+            session_id,
+        )
+    )
+
+
+def _browse_cursor_payload(
+    *,
+    context: dict[str, Any],
+    exact: Any,
+    authorization_binding_id: str,
+    after_chunk_order: int,
+) -> dict[str, Any]:
+    return {
+        "schema_version": BROWSE_CURSOR_VERSION,
+        "authorization_binding_id": str(authorization_binding_id or ""),
+        "exact_evidence_scope": asdict(exact),
+        "source_file_id": str(context.get("source_file_id") or ""),
+        "source_file_sha256": str(context.get("source_file_sha256") or ""),
+        "document_ir_hash": str(context.get("document_ir_hash") or ""),
+        "after_chunk_order": int(after_chunk_order),
+    }
+
+
+def issue_browse_start(
+    conn: Any,
+    *,
+    context: dict[str, Any],
+    authorization_context: Any,
+    authorization_binding_id: str,
+    resolve_fn: Callable[..., Any] | None = None,
+) -> dict[str, Any]:
+    """Issue an opaque start cursor without reading or prefetching any unit."""
+
+    _resolved, exact = _resolve_bound_canonical_scope(
+        conn,
+        context=context,
+        authorization_context=authorization_context,
+        resolve_fn=resolve_fn,
+    )
+    expected_binding = authorization_run_binding_id(authorization_context)
+    if not expected_binding or authorization_binding_id != expected_binding:
+        raise DocumentSourceReadingError("browse_cursor_authorization_invalid")
+    payload = _browse_cursor_payload(
+        context=context,
+        exact=exact,
+        authorization_binding_id=authorization_binding_id,
+        after_chunk_order=-1,
+    )
+    return {
+        "cursor_ref": _hash_payload(payload),
+        "evidence_role": "navigation_only",
+        "complete_unit": False,
+        "_host_identity": payload,
+    }
+
+
+def _resolve_bound_canonical_scope(
+    conn: Any,
+    *,
+    context: dict[str, Any],
+    authorization_context: Any,
+    resolve_fn: Callable[..., Any] | None = None,
+) -> tuple[Any, Any]:
+    if resolve_fn is None:
+        from app.services.document_retrieval_gateway import (
+            RequestedScope,
+            resolve_retrieval_scope,
+        )
+
+        resolve_fn = resolve_retrieval_scope
+        requested_scope = RequestedScope(
+            requested_doc_ids=(str(context.get("source_document_id") or ""),),
+        )
+    else:
+        requested_scope = {
+            "requested_doc_ids": (str(context.get("source_document_id") or ""),),
+        }
+    try:
+        resolved = resolve_fn(conn, authorization_context, requested_scope)
+    except DocumentSourceReadingError:
+        raise
+    except Exception as exc:
+        raise DocumentSourceReadingError("reading_scope_resolution_failed") from exc
+    expected = _expected_scope(context)
+    denied = {
+        str(item or "") for item in getattr(resolved, "denied_requested_ids", ())
+    }
+    if expected["doc_id"] in denied:
+        raise DocumentSourceReadingError("reading_permission_denied")
+    matches = [
+        item
+        for item in getattr(resolved, "canonical_scopes", ())
+        if str(getattr(item, "doc_id", "") or "") == expected["doc_id"]
+    ]
+    if len(matches) != 1:
+        raise DocumentSourceReadingError("reading_source_unavailable")
+    exact = matches[0]
+    if asdict(exact) != expected:
+        raise DocumentSourceReadingError("reading_version_changed")
+    try:
+        current_title = str(resolved.authoritative_doc_title(expected["doc_id"]) or "")
+    except Exception as exc:
+        raise DocumentSourceReadingError("reading_source_identity_invalid") from exc
+    if not current_title or current_title != str(context.get("document_title") or ""):
+        raise DocumentSourceReadingError("reading_source_identity_changed")
+    scope_hash = str(getattr(resolved, "authorization_scope_hash", "") or "")
+    if not scope_hash:
+        raise DocumentSourceReadingError("reading_authorization_scope_invalid")
+    return resolved, exact
+
+
+def _validate_query_receipt(
+    *,
+    question: str,
+    candidates: list[dict[str, Any]],
+    retrieval_meta: dict[str, Any],
+    context: dict[str, Any],
+) -> None:
+    receipt = retrieval_meta.get("retrieval_receipt")
+    if not isinstance(receipt, dict):
+        raise DocumentSourceReadingError("query_receipt_missing")
+    scope_hash = str(retrieval_meta.get("authorization_scope_hash") or "")
+    payload = {key: value for key, value in receipt.items() if key != "receipt_hash"}
+    if receipt.get("contract_version") != QUERY_RECEIPT_VERSION:
+        raise DocumentSourceReadingError("query_receipt_contract_invalid")
+    if (
+        not scope_hash
+        or str(receipt.get("authorization_scope_hash") or "") != scope_hash
+    ):
+        raise DocumentSourceReadingError("query_receipt_authorization_scope_invalid")
+    expected_query_hash = _hash_payload(str(question or ""))
+    actual_query_hash = str(receipt.get("query_hash") or "")
+    if actual_query_hash != expected_query_hash:
+        raise DocumentSourceReadingError("query_receipt_query_hash_invalid")
+    if str(receipt.get("receipt_hash") or "") != _hash_payload(payload):
+        raise DocumentSourceReadingError("query_receipt_hash_invalid")
+    if str(receipt.get("retrieval_status") or "") != "complete":
+        raise DocumentSourceReadingError("query_receipt_status_invalid")
+    ids = receipt.get("candidate_ids")
+    scope_hashes = receipt.get("candidate_scope_hashes")
+    if (
+        not isinstance(ids, list)
+        or not isinstance(scope_hashes, list)
+        or len(ids) != len(scope_hashes)
+    ):
+        raise DocumentSourceReadingError("query_receipt_candidate_index_invalid")
+    receipt_index: dict[str, str] = {}
+    for raw_id, raw_hash in zip(ids, scope_hashes):
+        chunk_id = str(raw_id or "")
+        evidence_scope_hash = str(raw_hash or "")
+        if not chunk_id or not evidence_scope_hash:
+            raise DocumentSourceReadingError("query_receipt_candidate_index_invalid")
+        if chunk_id in receipt_index and receipt_index[chunk_id] != evidence_scope_hash:
+            raise DocumentSourceReadingError("query_receipt_candidate_index_invalid")
+        receipt_index[chunk_id] = evidence_scope_hash
+    expected = _expected_scope(context)
+    for candidate in candidates:
+        if not isinstance(candidate, dict):
+            raise DocumentSourceReadingError("query_candidate_invalid")
+        chunk_id = str(candidate.get("chunk_id") or "")
+        exact_scope = candidate.get("exact_evidence_scope")
+        if (
+            not chunk_id
+            or exact_scope != expected
+            or receipt_index.get(chunk_id) != _hash_payload(exact_scope)
+        ):
+            raise DocumentSourceReadingError("query_receipt_coverage_invalid")
+
+
+def prepare_query_read(
+    *,
+    question: str,
+    candidates: list[dict[str, Any]],
+    retrieval_meta: dict[str, Any],
+    context: dict[str, Any],
+    budget: ReadingBudget,
+    supported_source_types: set[str] | None = None,
+) -> dict[str, Any]:
+    """Validate Query provenance and expose bounded complete units/context."""
+
+    budget.begin()
+    _validate_query_receipt(
+        question=question,
+        candidates=candidates,
+        retrieval_meta=retrieval_meta,
+        context=context,
+    )
+    per_call_remaining = min(MAX_QUERY_BYTES, budget.remaining_bytes)
+    visible: list[dict[str, Any]] = []
+    omitted_for_bytes = 0
+    omitted_for_type = 0
+    allowed_types = supported_source_types or {"paragraph"}
+    for raw_candidate in candidates[:MAX_QUERY_UNITS]:
+        candidate = _materialize_structured_source_context(context, raw_candidate)
+        if candidate.get("source_type") not in allowed_types:
+            omitted_for_type += 1
+            continue
+        _require_structural_identity(candidate)
+        text = candidate.get("text")
+        if not isinstance(text, str) or not text:
+            raise DocumentSourceReadingError("query_candidate_invalid")
+        size = _byte_len(text)
+        if size > per_call_remaining or size > budget.remaining_bytes:
+            omitted_for_bytes += 1
+            continue
+        per_call_remaining = budget.consume(size, per_call_remaining=per_call_remaining)
+        visible.append(candidate)
+    omitted_for_limit = max(0, len(candidates) - MAX_QUERY_UNITS)
+    omitted_units = omitted_for_bytes + omitted_for_type + omitted_for_limit
+
+    navigation: list[dict[str, Any]] = []
+    seen_parents: set[str] = set()
+    for candidate in candidates[:MAX_QUERY_UNITS]:
+        parent = candidate.get("parent_context")
+        parent_id = str(candidate.get("semantic_parent_id") or "")
+        if not isinstance(parent, dict) or not parent_id or parent_id in seen_parents:
+            continue
+        if parent.get("context_is_evidence") is not False:
+            raise DocumentSourceReadingError("query_parent_role_invalid")
+        text = str(parent.get("text") or "")
+        if not text:
+            continue
+        allowed = min(per_call_remaining, budget.remaining_bytes, PER_FIND_PREVIEW_BYTES)
+        if allowed <= 0:
+            break
+        preview, byte_truncated = _utf8_prefix(text, allowed)
+        if not preview:
+            break
+        per_call_remaining = budget.consume(
+            _byte_len(preview), per_call_remaining=per_call_remaining
+        )
+        navigation.append(
+            {
+                "navigation_ref": "query_parent:" + parent_id,
+                "evidence_role": "navigation_only",
+                "complete_unit": False,
+                "preview": preview,
+                "truncated": bool(parent.get("context_truncated")) or byte_truncated,
+            }
+        )
+        seen_parents.add(parent_id)
+    return {
+        "contract_version": READING_CONTRACT_VERSION,
+        "action": "query",
+        "status": "ok" if visible else "empty",
+        "citeable_units": visible,
+        "navigation_contexts": navigation,
+        "omitted_complete_unit_count": omitted_units,
+        "unsupported_unit_count": omitted_for_type,
+        "candidate_limit_truncated": bool(omitted_for_limit),
+        "text_budget_exhausted": bool(omitted_for_bytes),
+        "consumed_bytes": budget.consumed_bytes,
+        "action_count": budget.action_count,
+    }
+
+
+def prepare_small_document_query_read(
+    conn: Any,
+    *,
+    question: str,
+    candidates: list[dict[str, Any]],
+    retrieval_meta: dict[str, Any],
+    context: dict[str, Any],
+    authorization_context: Any,
+    budget: ReadingBudget,
+    resolve_fn: Callable[..., Any] | None = None,
+    fetch_fn: Callable[..., list[dict[str, Any]]] | None = None,
+    supported_source_types: set[str] | None = None,
+) -> dict[str, Any] | None:
+    """Return every ordinary paragraph only when the bound document is small.
+
+    The probe is authoritative and ACL/version checked.  It is all-or-nothing:
+    long documents, mixed structure, oversized units, or a 33rd row fall back
+    to ordinary bounded Query plus cursored Open.  No partial full-document
+    claim is emitted.
+    """
+
+    _validate_query_receipt(
+        question=question,
+        candidates=candidates,
+        retrieval_meta=retrieval_meta,
+        context=context,
+    )
+    resolved, exact = _resolve_bound_canonical_scope(
+        conn,
+        context=context,
+        authorization_context=authorization_context,
+        resolve_fn=resolve_fn,
+    )
+    if fetch_fn is None:
+        from app.services.document_retrieval_gateway import browse_canonical_children
+
+        rows = browse_canonical_children(
+            conn,
+            resolved_scope=resolved,
+            exact_scope=exact,
+            after_chunk_order=-1,
+            limit=MAX_SMALL_DOCUMENT_UNITS + 1,
+        )
+    else:
+        rows = fetch_fn(
+            conn, resolved, exact, -1, MAX_SMALL_DOCUMENT_UNITS + 1
+        )
+    if not rows or len(rows) > MAX_SMALL_DOCUMENT_UNITS:
+        return None
+    units: list[dict[str, Any]] = []
+    prior_order = -1
+    total_bytes = 0
+    allowed_types = supported_source_types or {"paragraph"}
+    for row in rows:
+        order = row.get("chunk_order")
+        if not isinstance(order, int) or isinstance(order, bool) or order <= prior_order:
+            raise DocumentSourceReadingError("small_document_projection_order_invalid")
+        prior_order = order
+        unit = _candidate_from_row(
+            context=context, exact=exact, row=row, unit_ref=""
+        )
+        if unit["source_type"] not in allowed_types:
+            return None
+        _require_structural_identity(unit)
+        size = _byte_len(unit["text"])
+        if size > MAX_SMALL_DOCUMENT_BYTES:
+            return None
+        total_bytes += size
+        if total_bytes > min(MAX_SMALL_DOCUMENT_BYTES, budget.remaining_bytes):
+            return None
+        units.append(unit)
+    budget.begin()
+    remaining = min(MAX_SMALL_DOCUMENT_BYTES, budget.remaining_bytes)
+    for unit in units:
+        remaining = budget.consume(
+            _byte_len(unit["text"]), per_call_remaining=remaining
+        )
+    return {
+        "contract_version": BOUNDED_READING_CONTRACT_VERSION,
+        "action": "query",
+        "status": "complete_document",
+        "citeable_units": units,
+        "navigation_contexts": [],
+        "omitted_complete_unit_count": 0,
+        "unsupported_unit_count": 0,
+        "candidate_limit_truncated": False,
+        "text_budget_exhausted": False,
+        "small_document_full_read": True,
+        "absence_inference_allowed": False,
+        "consumed_bytes": budget.consumed_bytes,
+        "action_count": budget.action_count,
+    }
+
+
+def _find_preview(text: str, keyword: str) -> tuple[str, int, int, bool]:
+    start = text.find(keyword)
+    if start < 0:
+        raise DocumentSourceReadingError("find_match_inconsistent")
+    left = max(0, start - 180)
+    right = min(len(text), start + len(keyword) + 180)
+    preview = text[left:right]
+    preview, byte_truncated = _utf8_prefix(preview, PER_FIND_PREVIEW_BYTES)
+    return preview, start, start + len(keyword), bool(left or right < len(text) or byte_truncated)
+
+
+def _open_ref_payload(
+    *,
+    exact_scope: Any,
+    scope_hash: str,
+    session_id: str,
+    row: dict[str, Any],
+) -> dict[str, Any]:
+    return {
+        "schema_version": OPEN_REF_VERSION,
+        "authorization_scope_hash": scope_hash,
+        "session_id": session_id,
+        "exact_evidence_scope": asdict(exact_scope),
+        "chunk_id": str(row.get("kb_chunk_id") or ""),
+        "source_unit_id": str(row.get("source_unit_id") or ""),
+        "page_no": row.get("page_no"),
+        "paragraph_id": str(row.get("paragraph_id") or ""),
+        "evidence_text_hash": str(row.get("evidence_text_hash") or ""),
+    }
+
+
+def find_bound_units(
+    conn: Any,
+    *,
+    context: dict[str, Any],
+    authorization_context: Any,
+    keyword: str,
+    budget: ReadingBudget,
+    resolve_fn: Callable[..., Any] | None = None,
+    fetch_fn: Callable[..., list[dict[str, Any]]] | None = None,
+    authorization_binding_id: str | None = None,
+    supported_source_types: set[str] | None = None,
+) -> dict[str, Any]:
+    """Find literal text in the current bound projection; return previews only."""
+
+    budget.begin()
+    literal = str(keyword or "")
+    if (
+        not literal
+        or "\x00" in literal
+        or _byte_len(literal) > MAX_FIND_KEYWORD_BYTES
+    ):
+        raise DocumentSourceReadingError("find_keyword_invalid")
+    resolved, exact = _resolve_bound_canonical_scope(
+        conn,
+        context=context,
+        authorization_context=authorization_context,
+        resolve_fn=resolve_fn,
+    )
+    if fetch_fn is None:
+        from app.services.document_retrieval_gateway import (
+            find_canonical_children_literal,
+        )
+
+        rows = find_canonical_children_literal(
+            conn,
+            resolved_scope=resolved,
+            exact_scope=exact,
+            literal_keyword=literal,
+            limit=MAX_FIND_UNITS + 1,
+        )
+    else:
+        rows = fetch_fn(conn, resolved, exact, literal, MAX_FIND_UNITS + 1)
+    total = int(rows[0].get("total_unit_matches") or len(rows)) if rows else 0
+    per_call_remaining = min(MAX_FIND_PREVIEW_BYTES, budget.remaining_bytes)
+    matches: list[dict[str, Any]] = []
+    unsupported_unit_count = 0
+    filtered_nonmember_match_count = 0
+    scope_hash = str(resolved.authorization_scope_hash)
+    session_id = (
+        str(authorization_binding_id)
+        if authorization_binding_id is not None
+        else _authorization_session_id(authorization_context)
+    )
+    if authorization_binding_id is not None and session_id != authorization_run_binding_id(
+        authorization_context
+    ):
+        raise DocumentSourceReadingError("open_ref_authorization_invalid")
+    allowed_types = supported_source_types or {"paragraph"}
+    for row in rows[:MAX_FIND_UNITS]:
+        if str(row.get("source_unit_type") or "unknown") not in allowed_types:
+            # Find previews are navigation only. Withhold unsupported units but
+            # keep scanning for independently valid paragraph/table matches.
+            unsupported_unit_count += 1
+            continue
+        unit = _candidate_from_row(
+            context=context,
+            exact=exact,
+            row=row,
+            unit_ref="",
+        )
+        if _medical_evidence_contract_v2(context):
+            _require_structural_identity(unit)
+        text = str(unit.get("text") or "")
+        # Literal SQL searches the immutable projection row.  A v2 table view
+        # may intentionally remove a table-level note that is not linked to
+        # this row.  Such a raw hit remains an audit fact, but it must not be
+        # exposed to the model as if the note applied to the row.
+        if literal not in text:
+            filtered_nonmember_match_count += 1
+            continue
+        preview, match_start, match_end, preview_truncated = _find_preview(text, literal)
+        preview_size = _byte_len(preview)
+        if preview_size > per_call_remaining or preview_size > budget.remaining_bytes:
+            break
+        per_call_remaining = budget.consume(
+            preview_size, per_call_remaining=per_call_remaining
+        )
+        payload = _open_ref_payload(
+            exact_scope=exact,
+            scope_hash=scope_hash,
+            session_id=session_id,
+            row=row,
+        )
+        matches.append(
+            {
+                "open_ref": _hash_payload(payload),
+                "evidence_role": "navigation_only",
+                "complete_unit": False,
+                "page_no": row.get("page_no"),
+                "locator": str(row.get("paragraph_id") or ""),
+                "match_start": match_start,
+                "match_end": match_end,
+                "preview": preview,
+                "preview_truncated": preview_truncated,
+                "_host_identity": payload,
+            }
+        )
+    withheld_count = unsupported_unit_count + filtered_nonmember_match_count
+    budget_exhausted = bool(rows and not matches and withheld_count < len(rows))
+    unsupported_only = bool(rows and not matches and unsupported_unit_count == len(rows))
+    filtered_only = bool(
+        rows
+        and not matches
+        and filtered_nonmember_match_count > 0
+        and withheld_count == len(rows)
+    )
+    return {
+        "contract_version": READING_CONTRACT_VERSION,
+        "action": "find",
+        "status": (
+            "no_match"
+            if not rows or filtered_only
+            else "unsupported_only"
+            if unsupported_only
+            else "budget_exhausted"
+            if budget_exhausted
+            else "matched"
+        ),
+        "literal_keyword": literal,
+        "matches": matches,
+        "unsupported_unit_count": unsupported_unit_count,
+        "filtered_nonmember_match_count": filtered_nonmember_match_count,
+        "returned_unit_count": len(matches),
+        "total_unit_matches": total,
+        "truncated": len(matches) < total,
+        "has_more": len(matches) < total,
+        # The first experiment intentionally exposes no cursor/offset contract.
+        # has_more is an incompleteness signal, not a promise that another Find
+        # can be requested in this turn.
+        "continuation_available": False,
+        "absence_inference_allowed": False,
+        "consumed_bytes": budget.consumed_bytes,
+        "action_count": budget.action_count,
+    }
+
+
+def _load_rows_by_chunk_ids(
+    conn: Any,
+    *,
+    resolved: Any,
+    exact: Any,
+    chunk_ids: list[str],
+    fetch_fn: Callable[..., list[dict[str, Any]]] | None,
+) -> dict[str, dict[str, Any]]:
+    if fetch_fn is None:
+        from app.services.document_retrieval_gateway import open_canonical_children
+
+        rows = []
+        # The gateway deliberately caps one exact Open at eight units. Query
+        # receipts can contain more than eight candidates, so pre-model type
+        # hydration must preserve that bound while covering the whole receipt.
+        for offset in range(0, len(chunk_ids), 8):
+            rows.extend(
+                open_canonical_children(
+                    conn,
+                    resolved_scope=resolved,
+                    exact_scope=exact,
+                    chunk_ids=chunk_ids[offset : offset + 8],
+                )
+            )
+    else:
+        rows = fetch_fn(conn, resolved, exact, chunk_ids)
+    return {
+        str(row.get("kb_chunk_id") or ""): row
+        for row in rows
+        if str(row.get("kb_chunk_id") or "")
+    }
+
+
+def _candidate_from_row(
+    *,
+    context: dict[str, Any],
+    exact: Any,
+    row: dict[str, Any],
+    unit_ref: str,
+) -> dict[str, Any]:
+    return _materialize_structured_source_context(
+        context,
+        _raw_candidate_from_row(
+            context=context,
+            exact=exact,
+            row=row,
+            unit_ref=unit_ref,
+        ),
+    )
+
+
+def _raw_candidate_from_row(
+    *,
+    context: dict[str, Any],
+    exact: Any,
+    row: dict[str, Any],
+    unit_ref: str,
+) -> dict[str, Any]:
+    """Build the immutable projection identity before structured assembly.
+
+    Query receipts contain the retrieval projection row, not the temporary
+    Host ``table_context`` produced by an authoritative IR read.  Keeping this
+    layer separate lets Query verify the raw row first and then use exactly the
+    same structured materialization as Open and commit-time revalidation.
+    """
+
+    text = str(row.get("evidence_text") or "")
+    chunk_id = str(row.get("kb_chunk_id") or "")
+    source_unit_id = str(row.get("source_unit_id") or "")
+    paragraph_id = str(row.get("paragraph_id") or "")
+    evidence_hash = str(row.get("evidence_text_hash") or "")
+    page_no = row.get("page_no")
+    source_type = str(row.get("source_unit_type") or "unknown")
+    if source_type not in {"paragraph", "heading", "table_row", "figure", "unknown"}:
+        source_type = "unknown"
+    if (
+        not text
+        or not chunk_id
+        or not source_unit_id
+        or not paragraph_id
+        or not isinstance(page_no, int)
+        or isinstance(page_no, bool)
+        or page_no < 1
+        or evidence_hash != _text_hash(text)
+    ):
+        raise DocumentSourceReadingError("open_source_unit_invalid")
+    exact_scope = asdict(exact)
+    structural_ref = row.get("structural_ref")
+    candidate = {
+        "candidate_id": unit_ref,
+        "evidence_tier": "source_document",
+        "retrieval_tier": "canonical",
+        "doc_id": exact.doc_id,
+        "parse_run_id": exact.active_parse_run_id,
+        "projection_id": exact.active_projection_id,
+        "chunk_id": chunk_id,
+        "child_id": chunk_id,
+        "semantic_parent_id": row.get("semantic_parent_id"),
+        "child_order_in_parent": row.get("child_order_in_parent"),
+        "source_unit_id": source_unit_id,
+        "evidence_text_hash": evidence_hash,
+        "doc_title": str(context.get("document_title") or ""),
+        "page_no": page_no,
+        "paragraph_id": paragraph_id,
+        "source_type": source_type,
+        **({"structural_ref": dict(structural_ref)} if isinstance(structural_ref, dict) else {}),
+        "text": text,
+        "exact_evidence_scope": exact_scope,
+        "child_identity": {
+            "child_id": chunk_id,
+            "semantic_parent_id": row.get("semantic_parent_id"),
+            "child_order_in_parent": row.get("child_order_in_parent"),
+        },
+        "source_identity": {
+            "doc_id": exact.doc_id,
+            "source_unit_id": source_unit_id,
+            "page_no": page_no,
+            "paragraph_id": paragraph_id,
+            "evidence_text_hash": evidence_hash,
+            "section_path_json": _json_list(row.get("section_path_json")),
+            "exact_evidence_scope": exact_scope,
+            **({"structural_ref": dict(structural_ref)} if isinstance(structural_ref, dict) else {}),
+        },
+    }
+    if isinstance(row.get("table_context"), dict):
+        candidate["table_context"] = dict(row["table_context"])
+    return candidate
+
+
+def _medical_evidence_contract_v2(context: dict[str, Any]) -> bool:
+    return context.get("medical_evidence_contract") == {
+        "schema_version": "medical-document-evidence-contract/v2",
+        "supported_source_types": ["paragraph", "heading", "table_row"],
+        "table_context_schema_version": "document-table-row-context/v1",
+        "source_explicit_dosage": True,
+        "patient_specific_decisions": False,
+        "patient_applicability": "not_evaluated",
+    }
+
+
+def _materialize_structured_source_context(
+    context: dict[str, Any], candidate: dict[str, Any]
+) -> dict[str, Any]:
+    """Use the Host-built table view only for the versioned v2 contract."""
+
+    result = dict(candidate)
+    source_identity = result.get("source_identity")
+    if isinstance(source_identity, dict):
+        result["source_identity"] = dict(source_identity)
+    structural_ref = result.get("structural_ref")
+    if isinstance(structural_ref, dict):
+        result["structural_ref"] = dict(structural_ref)
+    if result.get("source_type") != "table_row" or not _medical_evidence_contract_v2(context):
+        return result
+    table_context = result.get("table_context")
+    if not isinstance(table_context, dict):
+        # Query/Open strips the private rendered_text after issuing the public
+        # unit and retains a Host-bound table_context_binding.  Commit-time
+        # revalidation must accept that already-materialized form while the
+        # freshly re-read projection below independently rebuilds the context.
+        public_structural_ref = result.get("structural_ref")
+        binding = (
+            public_structural_ref.get("table_context_binding")
+            if isinstance(public_structural_ref, dict)
+            else None
+        )
+        if (
+            isinstance(binding, dict)
+            and binding.get("schema_version") == "document-table-row-context/v1"
+            and binding.get("rendered_text_hash") == result.get("evidence_text_hash")
+            and str(binding.get("target_row_id") or "")
+            == str((public_structural_ref or {}).get("row_id") or "")
+            and isinstance(binding.get("component_cell_ids"), list)
+            and binding.get("component_cell_ids")
+            and _text_hash(str(result.get("text") or ""))
+            == result.get("evidence_text_hash")
+        ):
+            return result
+        raise DocumentSourceReadingError("table_row_context_missing")
+    rendered_text = str(table_context.get("rendered_text") or "")
+    rendered_hash = str(table_context.get("rendered_text_hash") or "")
+    binding = {
+        key: value
+        for key, value in table_context.items()
+        if key not in {"rendered_text"}
+    }
+    if (
+        table_context.get("schema_version") != "document-table-row-context/v1"
+        or not rendered_text
+        or rendered_hash != _text_hash(rendered_text)
+        or str(table_context.get("target_row_id") or "")
+        != str((result.get("structural_ref") or {}).get("row_id") or "")
+        or not isinstance(table_context.get("component_cell_ids"), list)
+        or not table_context.get("component_cell_ids")
+    ):
+        raise DocumentSourceReadingError("table_row_context_invalid")
+    public_structural_ref = dict(result.get("structural_ref") or {})
+    public_structural_ref["table_context_binding"] = binding
+    # Preserve the exact raw projection mapping separately from the Host
+    # composite.  The public evidence hash continues to bind the actual text
+    # shown to the model and user; this pair proves which immutable projection
+    # row was assembled without rewriting that row's historical hash.
+    result["projection_evidence_text"] = str(result.get("text") or "")
+    result["projection_evidence_text_hash"] = result.get("evidence_text_hash")
+    result["text"] = rendered_text
+    result["evidence_text"] = rendered_text
+    result["evidence_text_hash"] = rendered_hash
+    result["structural_ref"] = public_structural_ref
+    result.pop("table_context", None)
+    identity = result.get("source_identity")
+    if isinstance(identity, dict):
+        identity["evidence_text_hash"] = rendered_hash
+        identity["structural_ref"] = dict(public_structural_ref)
+    return result
+
+
+def _require_structural_identity(unit: dict[str, Any]) -> None:
+    if unit.get("source_type") != "table_row":
+        return
+    structural_ref = unit.get("structural_ref")
+    source_identity = unit.get("source_identity")
+    if (
+        not isinstance(structural_ref, dict)
+        or structural_ref.get("unit_kind") != "table_row"
+        or structural_ref.get("structure_hydration_status") != "exact"
+        or not isinstance(source_identity, dict)
+        or source_identity.get("structural_ref") != structural_ref
+    ):
+        raise DocumentSourceReadingError("open_structural_identity_invalid")
+
+
+def open_bound_units(
+    conn: Any,
+    *,
+    context: dict[str, Any],
+    authorization_context: Any,
+    descriptors: list[dict[str, Any]],
+    selected_open_refs: list[str],
+    budget: ReadingBudget,
+    resolve_fn: Callable[..., Any] | None = None,
+    fetch_fn: Callable[..., list[dict[str, Any]]] | None = None,
+    issued_authorization_session_id: str | None = None,
+    authorization_binding_id: str | None = None,
+    supported_source_types: set[str] | None = None,
+) -> dict[str, Any]:
+    """Open complete units from Find under a fresh ACL/version snapshot."""
+
+    budget.begin()
+    if (
+        not selected_open_refs
+        or len(selected_open_refs) > MAX_OPEN_UNITS
+        or len(set(selected_open_refs)) != len(selected_open_refs)
+    ):
+        raise DocumentSourceReadingError("open_selection_invalid")
+    by_ref = {
+        str(item.get("open_ref") or ""): item
+        for item in descriptors
+        if isinstance(item, dict) and str(item.get("open_ref") or "")
+    }
+    if any(ref not in by_ref for ref in selected_open_refs):
+        raise DocumentSourceReadingError("open_ref_not_issued")
+    resolved, exact = _resolve_bound_canonical_scope(
+        conn,
+        context=context,
+        authorization_context=authorization_context,
+        resolve_fn=resolve_fn,
+    )
+    selected_descriptors = [by_ref[ref] for ref in selected_open_refs]
+    chunk_ids = [
+        str(item.get("_host_identity", {}).get("chunk_id") or "")
+        for item in selected_descriptors
+    ]
+    rows = _load_rows_by_chunk_ids(
+        conn,
+        resolved=resolved,
+        exact=exact,
+        chunk_ids=chunk_ids,
+        fetch_fn=fetch_fn,
+    )
+    per_call_remaining = min(MAX_OPEN_BYTES, budget.remaining_bytes)
+    units: list[dict[str, Any]] = []
+    scope_hash = str(resolved.authorization_scope_hash)
+    session_id = (
+        str(authorization_binding_id)
+        if authorization_binding_id is not None
+        else _authorization_session_id(authorization_context)
+    )
+    if authorization_binding_id is not None and session_id != authorization_run_binding_id(
+        authorization_context
+    ):
+        raise DocumentSourceReadingError("open_ref_authorization_invalid")
+    allowed_types = supported_source_types or {"paragraph"}
+    for ref, descriptor, chunk_id in zip(
+        selected_open_refs, selected_descriptors, chunk_ids
+    ):
+        row = rows.get(chunk_id)
+        if row is None:
+            raise DocumentSourceReadingError("open_source_unit_missing")
+        payload = _open_ref_payload(
+            exact_scope=exact,
+            scope_hash=scope_hash,
+            session_id=session_id,
+            row=row,
+        )
+        issued_payload = descriptor.get("_host_identity")
+        if not isinstance(issued_payload, dict) or ref != _hash_payload(issued_payload):
+            raise DocumentSourceReadingError("open_ref_identity_changed")
+        expected_issuer = issued_authorization_session_id or session_id
+        comparable_keys = {
+            "schema_version",
+            "exact_evidence_scope",
+            "chunk_id",
+            "source_unit_id",
+            "page_no",
+            "paragraph_id",
+            "evidence_text_hash",
+        }
+        if (
+            str(issued_payload.get("session_id") or "") != expected_issuer
+            or {key: issued_payload.get(key) for key in comparable_keys}
+            != {key: payload.get(key) for key in comparable_keys}
+        ):
+            raise DocumentSourceReadingError("open_ref_identity_changed")
+        unit = _candidate_from_row(
+            context=context,
+            exact=exact,
+            row=row,
+            unit_ref=ref,
+        )
+        if unit["source_type"] not in allowed_types:
+            raise DocumentSourceReadingError("open_source_unit_type_unsupported")
+        _require_structural_identity(unit)
+        size = _byte_len(unit["text"])
+        if size > per_call_remaining or size > budget.remaining_bytes:
+            raise DocumentSourceReadingError("open_complete_unit_budget_exhausted")
+        per_call_remaining = budget.consume(size, per_call_remaining=per_call_remaining)
+        units.append(unit)
+    return {
+        "contract_version": READING_CONTRACT_VERSION,
+        "action": "open",
+        "status": "opened",
+        "complete_units": units,
+        "returned_unit_count": len(units),
+        "truncated": False,
+        "consumed_bytes": budget.consumed_bytes,
+        "action_count": budget.action_count,
+    }
+
+
+def browse_bound_units(
+    conn: Any,
+    *,
+    context: dict[str, Any],
+    authorization_context: Any,
+    cursor_descriptors: list[dict[str, Any]],
+    selected_cursor_ref: str,
+    authorization_binding_id: str,
+    budget: ReadingBudget,
+    resolve_fn: Callable[..., Any] | None = None,
+    fetch_fn: Callable[..., list[dict[str, Any]]] | None = None,
+    supported_source_types: set[str] | None = None,
+) -> dict[str, Any]:
+    """Open one bounded projection-order window under a fresh ACL snapshot."""
+
+    budget.begin()
+    by_ref = {
+        str(item.get("cursor_ref") or ""): item
+        for item in cursor_descriptors
+        if isinstance(item, dict) and str(item.get("cursor_ref") or "")
+    }
+    descriptor = by_ref.get(str(selected_cursor_ref or ""))
+    if descriptor is None:
+        raise DocumentSourceReadingError("browse_cursor_not_issued")
+    issued = descriptor.get("_host_identity")
+    if not isinstance(issued, dict) or selected_cursor_ref != _hash_payload(issued):
+        raise DocumentSourceReadingError("browse_cursor_identity_invalid")
+    expected_binding = authorization_run_binding_id(authorization_context)
+    if (
+        not expected_binding
+        or authorization_binding_id != expected_binding
+        or str(issued.get("authorization_binding_id") or "") != expected_binding
+    ):
+        raise DocumentSourceReadingError("browse_cursor_authorization_invalid")
+    resolved, exact = _resolve_bound_canonical_scope(
+        conn,
+        context=context,
+        authorization_context=authorization_context,
+        resolve_fn=resolve_fn,
+    )
+    try:
+        after_order = int(issued.get("after_chunk_order"))
+    except (TypeError, ValueError) as exc:
+        raise DocumentSourceReadingError("browse_cursor_position_invalid") from exc
+    expected_payload = _browse_cursor_payload(
+        context=context,
+        exact=exact,
+        authorization_binding_id=authorization_binding_id,
+        after_chunk_order=after_order,
+    )
+    if issued != expected_payload:
+        raise DocumentSourceReadingError("browse_cursor_identity_changed")
+    if fetch_fn is None:
+        from app.services.document_retrieval_gateway import browse_canonical_children
+
+        rows = browse_canonical_children(
+            conn,
+            resolved_scope=resolved,
+            exact_scope=exact,
+            after_chunk_order=after_order,
+            limit=MAX_BROWSE_UNITS + 1,
+        )
+    else:
+        rows = fetch_fn(
+            conn, resolved, exact, after_order, MAX_BROWSE_UNITS + 1
+        )
+    previous_order = after_order
+    for row in rows:
+        order = row.get("chunk_order")
+        if (
+            not isinstance(order, int)
+            or isinstance(order, bool)
+            or order <= previous_order
+        ):
+            raise DocumentSourceReadingError("browse_projection_order_invalid")
+        previous_order = order
+
+    per_call_remaining = min(MAX_BROWSE_BYTES, budget.remaining_bytes)
+    units: list[dict[str, Any]] = []
+    status = "opened"
+    blocked_kind: str | None = None
+    last_order = after_order
+    considered = rows[:MAX_BROWSE_UNITS]
+    allowed_types = supported_source_types or {"paragraph"}
+    for row in considered:
+        unit = _candidate_from_row(
+            context=context,
+            exact=exact,
+            row=row,
+            unit_ref="",
+        )
+        if unit["source_type"] not in allowed_types:
+            status = "unsupported_unit"
+            blocked_kind = unit["source_type"]
+            break
+        _require_structural_identity(unit)
+        size = _byte_len(unit["text"])
+        if size > MAX_BROWSE_BYTES:
+            status = "oversized_unit"
+            blocked_kind = "paragraph"
+            break
+        if size > per_call_remaining or size > budget.remaining_bytes:
+            status = "window_truncated" if units else "budget_exhausted"
+            break
+        per_call_remaining = budget.consume(
+            size, per_call_remaining=per_call_remaining
+        )
+        units.append(unit)
+        last_order = int(row["chunk_order"])
+
+    has_more = False
+    next_cursor: dict[str, Any] | None = None
+    if status not in {"unsupported_unit", "oversized_unit", "budget_exhausted"}:
+        has_more = len(rows) > len(units)
+        if has_more and units:
+            next_payload = _browse_cursor_payload(
+                context=context,
+                exact=exact,
+                authorization_binding_id=authorization_binding_id,
+                after_chunk_order=last_order,
+            )
+            next_cursor = {
+                "cursor_ref": _hash_payload(next_payload),
+                "evidence_role": "navigation_only",
+                "complete_unit": False,
+                "_host_identity": next_payload,
+            }
+    return {
+        "contract_version": BOUNDED_READING_CONTRACT_VERSION,
+        "action": "open",
+        "open_kind": "sequential_window",
+        "status": status if rows else "end_of_document",
+        "complete_units": units,
+        "returned_unit_count": len(units),
+        "has_more": has_more,
+        "next_cursor": next_cursor,
+        "blocked_unit_type": blocked_kind,
+        "absence_inference_allowed": False,
+        "consumed_bytes": budget.consumed_bytes,
+        "action_count": budget.action_count,
+    }
+
+
+def revalidate_query_candidates_before_model(
+    conn: Any,
+    *,
+    question: str,
+    retrieval_meta: dict[str, Any],
+    context: dict[str, Any],
+    authorization_context: Any,
+    candidates: list[dict[str, Any]],
+    resolve_fn: Callable[..., Any] | None = None,
+    fetch_fn: Callable[..., list[dict[str, Any]]] | None = None,
+) -> list[dict[str, Any]]:
+    """Recover authoritative unit types before any Query candidate reaches a model."""
+
+    _validate_query_receipt(
+        question=question,
+        candidates=candidates,
+        retrieval_meta=retrieval_meta,
+        context=context,
+    )
+    resolved, exact = _resolve_bound_canonical_scope(
+        conn,
+        context=context,
+        authorization_context=authorization_context,
+        resolve_fn=resolve_fn,
+    )
+    chunk_ids = [str(item.get("chunk_id") or "") for item in candidates]
+    rows = _load_rows_by_chunk_ids(
+        conn,
+        resolved=resolved,
+        exact=exact,
+        chunk_ids=chunk_ids,
+        fetch_fn=fetch_fn,
+    )
+    hydrated: list[dict[str, Any]] = []
+    compared_fields = (
+        "doc_id",
+        "parse_run_id",
+        "projection_id",
+        "chunk_id",
+        "child_id",
+        "source_unit_id",
+        "page_no",
+        "paragraph_id",
+        "exact_evidence_scope",
+        "child_identity",
+    )
+
+    def projection_view(candidate: dict[str, Any]) -> dict[str, Any]:
+        """Normalize raw and already-materialized candidates to one identity."""
+
+        raw_hash = str(
+            candidate.get("projection_evidence_text_hash")
+            or candidate.get("evidence_text_hash")
+            or ""
+        )
+        raw_text_value = candidate.get("projection_evidence_text")
+        raw_text = (
+            str(raw_text_value)
+            if isinstance(raw_text_value, str)
+            else str(candidate.get("text") or "")
+        )
+        # An already-materialized legacy in-memory candidate may predate the
+        # explicit raw text field.  Its projection hash remains authoritative;
+        # its public composite is still self-hash checked below.
+        raw_text_known = bool(
+            isinstance(raw_text_value, str)
+            or not candidate.get("projection_evidence_text_hash")
+        )
+        if not raw_hash or (raw_text_known and _text_hash(raw_text) != raw_hash):
+            raise DocumentSourceReadingError("query_candidate_changed")
+        public_text = str(candidate.get("text") or "")
+        public_hash = str(candidate.get("evidence_text_hash") or "")
+        if not public_text or _text_hash(public_text) != public_hash:
+            raise DocumentSourceReadingError("query_candidate_changed")
+        structural = candidate.get("structural_ref")
+        raw_structural = (
+            dict(structural) if isinstance(structural, dict) and structural else None
+        )
+        if raw_structural is not None:
+            raw_structural.pop("table_context_binding", None)
+            if not raw_structural:
+                raw_structural = None
+        identity = candidate.get("source_identity")
+        raw_identity = dict(identity) if isinstance(identity, dict) else identity
+        if isinstance(raw_identity, dict):
+            raw_identity["evidence_text_hash"] = raw_hash
+            if raw_structural is not None:
+                raw_identity["structural_ref"] = raw_structural
+            else:
+                # An empty provider structural_ref and an omitted canonical
+                # structural_ref both mean that no structural claim exists.
+                raw_identity.pop("structural_ref", None)
+        return {
+            **{field: candidate.get(field) for field in compared_fields},
+            "projection_evidence_text_hash": raw_hash,
+            "projection_evidence_text": raw_text if raw_text_known else None,
+            "source_identity": raw_identity,
+            "structural_ref": raw_structural,
+        }
+
+    for original, chunk_id in zip(candidates, chunk_ids):
+        row = rows.get(chunk_id)
+        if row is None:
+            raise DocumentSourceReadingError("query_candidate_missing")
+        try:
+            current_raw = _raw_candidate_from_row(
+                context=context,
+                exact=exact,
+                row=row,
+                # Query candidates have not received a Host publication ref at
+                # this boundary.  ``candidate_id`` is an issued capability,
+                # not part of the immutable projection identity, so its
+                # missing-vs-empty representation must not invalidate an
+                # otherwise exact authoritative re-read.
+                unit_ref=str(original.get("candidate_id") or ""),
+            )
+            original_view = projection_view(original)
+            current_view = projection_view(current_raw)
+        except DocumentSourceReadingError as exc:
+            # Structurally incomplete table rows are not publishable evidence,
+            # but one such retrieval hit must not invalidate unrelated complete
+            # paragraph/heading/table candidates in the same Query response.
+            if exc.code in {"table_row_context_missing", "table_row_context_invalid"}:
+                continue
+            raise
+        if any(
+            original_view.get(field) != current_view.get(field)
+            for field in (*compared_fields, "projection_evidence_text_hash", "source_identity", "structural_ref")
+        ) or (
+            original_view.get("projection_evidence_text") is not None
+            and original_view.get("projection_evidence_text")
+            != current_view.get("projection_evidence_text")
+        ):
+            raise DocumentSourceReadingError("query_candidate_changed")
+        try:
+            hydrated.append(_materialize_structured_source_context(context, current_raw))
+        except DocumentSourceReadingError as exc:
+            # A valid retrieval hit can still be structurally unusable.  Keep
+            # that distinct from "no retrieval result" while allowing other
+            # complete candidates to remain available.
+            if exc.code in {"table_row_context_missing", "table_row_context_invalid"}:
+                continue
+            raise
+    return hydrated
+
+
+def revalidate_selected_query_units(
+    conn: Any,
+    *,
+    context: dict[str, Any],
+    authorization_context: Any,
+    selected_candidates: list[dict[str, Any]],
+    resolve_fn: Callable[..., Any] | None = None,
+    fetch_fn: Callable[..., list[dict[str, Any]]] | None = None,
+) -> list[dict[str, Any]]:
+    """Re-read Query-selected units before constructing the publication."""
+
+    resolved, exact = _resolve_bound_canonical_scope(
+        conn,
+        context=context,
+        authorization_context=authorization_context,
+        resolve_fn=resolve_fn,
+    )
+    chunk_ids = [str(item.get("chunk_id") or "") for item in selected_candidates]
+    rows = _load_rows_by_chunk_ids(
+        conn,
+        resolved=resolved,
+        exact=exact,
+        chunk_ids=chunk_ids,
+        fetch_fn=fetch_fn,
+    )
+    verified: list[dict[str, Any]] = []
+    for original, chunk_id in zip(selected_candidates, chunk_ids):
+        original = _materialize_structured_source_context(context, original)
+        row = rows.get(chunk_id)
+        if row is None:
+            raise DocumentSourceReadingError("query_selected_unit_missing")
+        current = _candidate_from_row(
+            context=context,
+            exact=exact,
+            row=row,
+            unit_ref=str(original.get("candidate_id") or ""),
+        )
+        compared_fields = (
+            "candidate_id",
+            "doc_id",
+            "parse_run_id",
+            "projection_id",
+            "chunk_id",
+            "child_id",
+            "source_unit_id",
+            "evidence_text_hash",
+            "page_no",
+            "paragraph_id",
+            "text",
+            "exact_evidence_scope",
+            "child_identity",
+            "source_identity",
+            "source_type",
+        )
+        if any(original.get(field) != current.get(field) for field in compared_fields):
+            raise DocumentSourceReadingError("query_selected_unit_changed")
+        verified.append(current)
+    return verified
+
+
+def revalidate_publication_excerpts(
+    conn: Any,
+    *,
+    context: dict[str, Any],
+    authorization_context: Any,
+    excerpts: list[dict[str, Any]],
+    resolve_fn: Callable[..., Any] | None = None,
+    fetch_fn: Callable[..., list[dict[str, Any]]] | None = None,
+) -> None:
+    """Re-read every exact unit immediately before the existing commit outlet."""
+
+    medical_contract = context.get("medical_evidence_contract")
+    supported_source_types = (
+        {"paragraph", "heading", "table_row"}
+        if _medical_evidence_contract_v2(context)
+        else {"paragraph", "table_row"}
+        if medical_contract == {
+            "schema_version": "medical-document-evidence-contract/v1",
+            "supported_source_types": ["paragraph", "table_row"],
+            "source_explicit_dosage": True,
+            "patient_specific_decisions": False,
+            "patient_applicability": "not_evaluated",
+        }
+        else {"paragraph"}
+    )
+
+    resolved, exact = _resolve_bound_canonical_scope(
+        conn,
+        context=context,
+        authorization_context=authorization_context,
+        resolve_fn=resolve_fn,
+    )
+    chunk_ids = [str(item.get("chunk_id") or "") for item in excerpts]
+    rows = _load_rows_by_chunk_ids(
+        conn,
+        resolved=resolved,
+        exact=exact,
+        chunk_ids=chunk_ids,
+        fetch_fn=fetch_fn,
+    )
+    for excerpt, chunk_id in zip(excerpts, chunk_ids):
+        row = rows.get(chunk_id)
+        if row is None:
+            raise DocumentSourceReadingError("commit_source_unit_missing")
+        current = _candidate_from_row(
+            context=context,
+            exact=exact,
+            row=row,
+            unit_ref=str(excerpt.get("unit_ref") or ""),
+        )
+        if (
+            current["source_type"] not in supported_source_types
+            or
+            excerpt.get("source_unit_id") != current["source_unit_id"]
+            or excerpt.get("page_no") != current["page_no"]
+            or excerpt.get("locator") != current["paragraph_id"]
+            or excerpt.get("text") != current["text"]
+            or excerpt.get("content_hash") != current["evidence_text_hash"]
+            or excerpt.get("source_type", "paragraph") != current["source_type"]
+            or excerpt.get("structural_ref") != current.get("structural_ref")
+        ):
+            raise DocumentSourceReadingError("commit_source_unit_changed")

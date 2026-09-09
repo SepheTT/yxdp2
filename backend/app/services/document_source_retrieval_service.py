@@ -12,6 +12,7 @@ from app.retrieval.pg_fts import replace_retrieval_chunks_by_run
 from app.retrieval.vector_qdrant import delete_qdrant_by_run, upsert_document_source_semantic_chunks
 from app.retrieval.pg_fts import get_retrieval_chunks_table
 from app.core.database import fetch_all, fetch_one
+from app.services.document_retrieval_projection_service import render_table_row
 
 
 SOURCE_SCOPE = "document_source"
@@ -124,29 +125,7 @@ def _render_table_row(
     row: dict[str, Any],
     cells_by_id: dict[str, dict[str, Any]],
 ) -> str:
-    captions = [_compact(value) for value in table.get("caption") or [] if _compact(value)]
-    footnotes = [_compact(value) for value in table.get("footnote") or [] if _compact(value)]
-    cells: list[str] = []
-    for cell_id in row.get("cell_ids") or []:
-        cell = cells_by_id.get(str(cell_id))
-        if not cell:
-            continue
-        value = _compact(cell.get("text"))
-        if not value:
-            continue
-        headers = [text for text in map(_header_label, cell.get("header_path_json") or []) if text]
-        label = " > ".join(dict.fromkeys(headers))
-        # Only a label that repeats the value verbatim is noise ("药物: 药物").
-        # A multi-level path whose last level equals the value still carries the
-        # levels above it, so it stays.
-        cells.append(value if label == value else (f"{label}: {value}" if label else value))
-    pieces = []
-    if captions:
-        pieces.append("表题：" + "；".join(captions))
-    pieces.append("表格行：" + "；".join(cells or [_compact(row.get("text"))]))
-    if footnotes:
-        pieces.append("表注：" + "；".join(footnotes))
-    return "\n".join(piece for piece in pieces if piece and not piece.endswith("："))
+    return render_table_row(table, row, cells_by_id)
 
 
 def build_document_source_chunks(

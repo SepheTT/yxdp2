@@ -10,6 +10,9 @@ from typing import Any, Callable
 from app.core.config import get_settings
 from app.core.database import fetch_all, fetch_one, get_conn
 from app.services.agent_runtime_contracts import canonical_sha256, validate_contract
+from app.services.agent_tool_result_projection_service import (
+    normalize_public_tool_result_control,
+)
 from app.services.agent_runtime_phase6_host_service import (
     AgentHostPolicyError,
     capability_state_from_json,
@@ -305,7 +308,7 @@ def _kb_search_invocation_ordinal(conn, invocation: dict[str, Any]) -> int | Non
     raise AgentDefaultToolExecutionError("agent_host_tool_invocation_ordinal_missing", status_code=409)
 
 
-def _dispatch(invocation: dict[str, Any]) -> tuple[dict[str, Any], SandboxDispatchContext]:
+def _dispatch(invocation: dict[str, Any]) -> tuple[dict[str, Any], SandboxDispatchContext | None]:
     frozen = dict(invocation.get("frozen_target_json") or {})
     frozen_specs = {
         str(item.get("name")): item
@@ -329,6 +332,14 @@ def _dispatch(invocation: dict[str, Any]) -> tuple[dict[str, Any], SandboxDispat
             dict(version_value),
             list(frozen.get("tool_specs") or []),
         )
+        if str(invocation["tool_name"]) == "document_source_quote":
+            from app.services.agent_controlled_excerpt_tool_service import (
+                execute_controlled_excerpt_tool,
+            )
+
+            payload = execute_controlled_excerpt_tool(conn, invocation)
+            conn.rollback()
+            return payload, None
         workspace_ref, workspace_root, input_dir = _workspace(str(invocation["run_id"]))
         manager = LazySandboxSessionManager(
             image=str(DEFAULT_AGENT_POLICY.get("sandbox_image") or "skill-runtime:latest"),
@@ -422,16 +433,10 @@ def _artifact_refs(payload: dict[str, Any]) -> list[str]:
 
 
 def _normalize_result(tool_name: str, payload: dict[str, Any]) -> dict[str, Any]:
-    result = dict(payload)
-    terminal_reason = str(result.get("terminal_reason") or "")
-    if result.get("terminal") is True:
-        result["control"] = (
-            "request_user_selection"
-            if terminal_reason in CAPABILITY_SELECTION_TERMINAL_REASONS
-            else "terminate"
-        )
-    else:
-        result["control"] = "continue"
+    result = normalize_public_tool_result_control(
+        payload,
+        capability_selection_terminal_reasons=CAPABILITY_SELECTION_TERMINAL_REASONS,
+    )
     if tool_name == "run_skill" and str(result.get("status") or "") == "success":
         facts = result.get("grounded_fact_sets")
         facts = list(facts) if isinstance(facts, list) else []
@@ -466,7 +471,9 @@ def execute_agent_runtime_tool_job_sync(
     invocation_id: str,
     *,
     worker_id: str,
-    dispatcher: Callable[[dict[str, Any]], tuple[dict[str, Any], SandboxDispatchContext]] | None = None,
+    dispatcher: Callable[
+        [dict[str, Any]], tuple[dict[str, Any], SandboxDispatchContext | None]
+    ] | None = None,
     now: datetime | None = None,
     completion_clock: Callable[[], datetime] | None = None,
 ) -> dict[str, Any]:

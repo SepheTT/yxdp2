@@ -156,7 +156,7 @@ class PiChatActivityProjectionTests(TestCase):
 
         self.assertEqual(result["run_status"], "success")
         self.assertEqual(result["summary"]["adopted_documents"], 1)
-        self.assertEqual(result["actions"][-1]["summary"], "采用 1 份文献 · 引用验证通过")
+        self.assertEqual(result["actions"][-1]["summary"], "采用 1 份文献 · 来源与发布校验完成")
         self.assertEqual(result["admin"]["run_id"], "run-1")
         self.assertEqual(result["admin"]["model_calls"], 3)
 

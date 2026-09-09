@@ -287,6 +287,237 @@ class TestCoreToUiMessagesInjection(unittest.TestCase):
         self.assertNotIn("documentGroundedAnswer", out[0])
         self.assertIn("documentGroundedAnswer", out[1])
 
+    def test_controlled_excerpt_keeps_committed_message_identity_on_reload(self):
+        from app.services.chat_message_adapter import core_to_ui_messages
+
+        publication = {
+            "schema_version": "document-source-excerpt-publication/v2",
+            "template_version": "document-source-excerpt-literal-markdown/v2",
+            "mode": "controlled_full_unit_excerpt",
+            "status": "published",
+            "body_markdown": "```text\n完整限定原文。\n```",
+            "publication_hash": "sha256:" + "a" * 64,
+            "excerpts": [{"unit_ref": "unit:one", "text": "完整限定原文。"}],
+            "sources": [{"document_title": "公开测试资料.txt", "page_no": 1}],
+        }
+        rows = [
+            {
+                "message_id": "tool-call-message",
+                "seq": 1,
+                "role": "assistant",
+                "message_type": "tool_call",
+                "tool_call_id": "call-1",
+                "tool_name": "default_agent",
+                "tool_args_json": "{}",
+            },
+            {
+                "message_id": "controlled-final-message",
+                "seq": 2,
+                "role": "assistant",
+                "message_type": "text",
+                "content": publication["body_markdown"],
+                "artifact_json": json.dumps(
+                    {"controlled_excerpt_publication": publication},
+                    ensure_ascii=False,
+                ),
+            },
+        ]
+
+        out = core_to_ui_messages(rows, artifacts_enabled=True)
+
+        self.assertEqual([message["id"] for message in out], [
+            "call-1", "controlled-final-message",
+        ])
+        restored = out[1]
+        self.assertEqual(restored["content"], publication["body_markdown"])
+        self.assertEqual(restored["controlledExcerptPublication"], publication)
+        self.assertEqual(
+            restored["controlledExcerptMessageId"], "controlled-final-message"
+        )
+        self.assertNotIn("hasArtifact", restored)
+
+    def test_current_workset_explanation_keeps_its_own_history_message(self):
+        from app.services.chat_message_adapter import core_to_ui_messages
+
+        publication = {
+            "schema_version": "document-source-limited-explanation-publication/v4",
+            "template_version": "document-source-limited-explanation-plain/v2",
+            "mode": "controlled_limited_source_explanation",
+            "status": "published",
+            "body_markdown": "资料解释\n\n当前受审解释。",
+            "publication_hash": "sha256:" + "a" * 64,
+            "segments": [{"segment_id": "segment-1"}],
+            "review": {"schema_version": "document-source-limited-explanation-review/v3"},
+            "excerpts": [{"unit_ref": "unit:one"}],
+            "sources": [{"document_title": "公开测试资料.txt"}],
+        }
+        rows = [
+            {
+                "message_id": "tool-call-message", "seq": 1, "role": "assistant",
+                "message_type": "tool_call", "tool_call_id": "call-1",
+                "tool_name": "default_agent", "tool_args_json": "{}",
+            },
+            {
+                "message_id": "workset-final-message", "seq": 2, "role": "assistant",
+                "message_type": "text", "content": publication["body_markdown"],
+                "artifact_json": json.dumps({"controlled_excerpt_publication": publication}),
+            },
+        ]
+        out = core_to_ui_messages(rows, artifacts_enabled=True)
+        self.assertEqual(["call-1", "workset-final-message"], [message["id"] for message in out])
+        self.assertEqual(publication, out[1]["controlledExcerptPublication"])
+        self.assertEqual("workset-final-message", out[1]["controlledExcerptMessageId"])
+
+    def test_medical_publication_versions_survive_history_adapter(self):
+        from app.services.chat_message_adapter import core_to_ui_messages
+
+        variants = [
+            (
+                "document-source-excerpt-publication/v4",
+                "document-source-excerpt-literal-markdown/v4",
+                "controlled_full_unit_excerpt",
+                None,
+            ),
+            (
+                "document-source-excerpt-publication/v5",
+                "document-source-excerpt-literal-markdown/v5",
+                "controlled_full_unit_excerpt",
+                None,
+            ),
+            (
+                "document-source-excerpt-publication/v6",
+                "document-source-excerpt-literal-markdown/v6",
+                "controlled_full_unit_excerpt",
+                None,
+            ),
+            (
+                "document-source-excerpt-publication/v7",
+                "document-source-excerpt-literal-markdown/v7",
+                "controlled_full_unit_excerpt",
+                None,
+            ),
+            (
+                "document-source-limited-explanation-publication/v6",
+                "document-source-limited-explanation-plain/v4",
+                "controlled_limited_source_explanation",
+                "document-source-limited-explanation-review/v3",
+            ),
+            (
+                "document-source-limited-explanation-publication/v7",
+                "document-source-limited-explanation-plain/v4",
+                "controlled_limited_source_explanation",
+                "document-source-limited-explanation-review/v3",
+            ),
+            (
+                "document-source-limited-explanation-publication/v8",
+                "document-source-limited-explanation-plain/v5",
+                "controlled_limited_source_explanation",
+                "document-source-limited-explanation-review/v3",
+            ),
+            (
+                "document-source-limited-explanation-publication/v9",
+                "document-source-limited-explanation-plain/v5",
+                "controlled_limited_source_explanation",
+                "document-source-limited-explanation-review/v3",
+            ),
+        ]
+        for index, (schema, template, mode, review_schema) in enumerate(variants, start=1):
+            publication = {
+                "schema_version": schema,
+                "template_version": template,
+                "mode": mode,
+                "status": "published",
+                "body_markdown": f"医学资料结果 {index}",
+                "publication_hash": "sha256:" + str(index) * 64,
+                "excerpts": [{"unit_ref": f"unit:{index}"}],
+                "sources": [{"document_title": "测试医学文献.pdf"}],
+            }
+            if review_schema is not None:
+                publication["segments"] = [{"segment_id": "segment-1"}]
+                publication["review"] = {"schema_version": review_schema}
+            row = {
+                "message_id": f"medical-{index}", "seq": index,
+                "role": "assistant", "message_type": "text",
+                "content": publication["body_markdown"],
+                "artifact_json": json.dumps({"controlled_excerpt_publication": publication}),
+            }
+            restored = core_to_ui_messages([row], artifacts_enabled=True)[0]
+            self.assertEqual(publication, restored["controlledExcerptPublication"])
+            self.assertEqual(f"medical-{index}", restored["controlledExcerptMessageId"])
+            self.assertNotIn("controlledExcerptUnavailable", restored)
+
+    def test_controlled_publication_version_matrix_rejects_crossed_or_missing_consumers(self):
+        from app.services.chat_message_adapter import core_to_ui_messages
+
+        base = {
+            "schema_version": "document-source-excerpt-publication/v2",
+            "template_version": "document-source-excerpt-literal-markdown/v3",
+            "mode": "controlled_full_unit_excerpt",
+            "status": "published",
+            "body_markdown": "不应显示为普通正文",
+            "publication_hash": "sha256:" + "a" * 64,
+            "excerpts": [],
+            "sources": [],
+        }
+        rows = [{
+            "message_id": "crossed", "seq": 1, "role": "assistant",
+            "message_type": "text", "content": base["body_markdown"],
+            "artifact_json": json.dumps({"controlled_excerpt_publication": base}),
+        }]
+        out = core_to_ui_messages(rows, artifacts_enabled=True)
+        self.assertEqual("unsupported_controlled_publication", out[0]["controlledExcerptUnavailable"]["status"])
+        self.assertNotIn(base["body_markdown"], out[0]["content"])
+
+        explanation = {
+            **base,
+            "schema_version": "document-source-limited-explanation-publication/v4",
+            "template_version": "document-source-limited-explanation-plain/v2",
+            "mode": "controlled_limited_source_explanation",
+            "segments": [{"segment_id": "segment-1"}],
+            "review": {"schema_version": "document-source-limited-explanation-review/v2"},
+        }
+        rows[0]["artifact_json"] = json.dumps({"controlled_excerpt_publication": explanation})
+        out = core_to_ui_messages(rows, artifacts_enabled=True)
+        self.assertEqual("unsupported_controlled_publication", out[0]["controlledExcerptUnavailable"]["status"])
+
+    def test_unknown_controlled_publication_is_not_merged_as_plain_assistant_text(self):
+        from app.services.chat_message_adapter import core_to_ui_messages
+
+        publication = {
+            "schema_version": "document-source-limited-explanation-publication/v999",
+            "mode": "controlled_limited_source_explanation",
+            "status": "published",
+            "body_markdown": "不应作为普通答案显示",
+        }
+        rows = [
+            {"message_id": "prior", "seq": 1, "role": "assistant", "message_type": "text", "content": "此前进度"},
+            {
+                "message_id": "unknown-controlled", "seq": 2, "role": "assistant",
+                "message_type": "text", "content": publication["body_markdown"],
+                "artifact_json": json.dumps({"controlled_excerpt_publication": publication}),
+            },
+        ]
+        out = core_to_ui_messages(rows, artifacts_enabled=True)
+        self.assertEqual(["prior", "unknown-controlled"], [message["id"] for message in out])
+        self.assertNotIn("不应作为普通答案显示", out[1]["content"])
+        self.assertEqual("unsupported_controlled_publication", out[1]["controlledExcerptUnavailable"]["status"])
+
+    def test_controlled_excerpt_and_grounding_are_metadata_not_artifacts(self):
+        from app.services.chat_artifact_service import artifact_json_has_artifact
+
+        controlled = {
+            "controlled_excerpt_publication": {
+                "schema_version": "document-source-excerpt-publication/v2",
+            }
+        }
+        self.assertFalse(artifact_json_has_artifact(json.dumps(controlled)))
+        controlled["knowledge_grounding"] = {
+            "schema_version": "knowledge-grounding/v1",
+        }
+        self.assertFalse(artifact_json_has_artifact(json.dumps(controlled)))
+        controlled["type"] = "markdown"
+        self.assertTrue(artifact_json_has_artifact(json.dumps(controlled)))
+
     def test_evidence_validation_failure_survives_history_adapter(self):
         from app.services.chat_message_adapter import core_to_ui_messages
 
@@ -331,6 +562,9 @@ class TestCoreToUiMessagesInjection(unittest.TestCase):
             "not_found_in_document",
             "not_found_in_selected_documents",
             "evidence_validation_failed",
+            "retrieval_error",
+            "generation_error",
+            "experiment_unavailable",
         ]
         for status in modern_statuses:
             with self.subTest(status=status):
@@ -908,6 +1142,45 @@ class TestChildArtifactDeliveryRetry(unittest.TestCase):
 
 
 class TestSessionAccessAdminRoutes(unittest.TestCase):
+    def test_controlled_publication_feedback_uses_server_bound_contract_context(self):
+        from app.api.v1 import chat as chat_api
+        from app.schemas.auth import CurrentUser
+        from app.schemas.chat import DocumentFeedbackStateRequest
+
+        conn = MagicMock()
+        session = {"session_id": "s1", "user_id": "owner"}
+        context = {"context_type": "controlled_document_scope_qa", "scope_hash": "scope-1"}
+        current_user = CurrentUser(
+            user_id="owner", role="member", display_name="Owner", auth_method="test"
+        )
+        with patch.object(chat_api, "get_conn", return_value=nullcontext(conn)), \
+             patch.object(chat_api, "_require_session_access", return_value=session), \
+             patch.object(chat_api, "_document_context", return_value=None), \
+             patch(
+                 "app.services.agent_controlled_excerpt_contract_service.load_controlled_publication_contract",
+                 return_value={"document_context": context},
+             ) as load_contract, \
+             patch.object(
+                 chat_api,
+                 "set_document_message_feedback",
+                 return_value={"reaction": "up"},
+             ) as set_feedback:
+            result = chat_api.api_set_document_feedback(
+                "s1",
+                "m1",
+                DocumentFeedbackStateRequest(reaction="up"),
+                current_user,
+            )
+        load_contract.assert_called_once_with(
+            conn,
+            chat_session_id="s1",
+            actor_user_id="owner",
+            lock=False,
+        )
+        self.assertEqual(context, set_feedback.call_args.kwargs["context"])
+        conn.commit.assert_called_once()
+        self.assertEqual("up", result["reaction"])
+
     def test_document_feedback_route_allows_admin_cross_user_access(self):
         from app.api.v1 import chat as chat_api
         from app.schemas.auth import CurrentUser

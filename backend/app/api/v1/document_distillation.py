@@ -224,8 +224,12 @@ class CreateDocumentChatRequest(BaseModel):
 class CreateDocumentSetChatRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    # Existing document-set sessions retain their established five-document
+    # ceiling.  The new controlled comparison contract applies its separate
+    # three-document limit during server-owned enrollment.
     document_ids: list[str] = Field(min_length=1, max_length=5)
     model_name: Optional[str] = None
+    controlled_excerpt_experiment: bool = False
 
 
 class CreateDistilledDocumentRequest(BaseModel):
@@ -2761,6 +2765,7 @@ def api_create_document_set_chat(
     payload: CreateDocumentSetChatRequest,
     current_user: CurrentUser = Depends(require_role("member")),
 ) -> dict[str, Any]:
+    created_controlled_session_id = ""
     try:
         with get_conn() as conn:
             context = resolve_document_set_chat_context(
@@ -2769,6 +2774,8 @@ def api_create_document_set_chat(
                 user_id=current_user.user_id,
                 is_admin=current_user.role == "admin",
             )
+            if payload.controlled_excerpt_experiment and not 2 <= len(payload.document_ids) <= 3:
+                raise ValueError("agent_controlled_scope_invalid")
             titles = [str(value.get("document_title") or "") for value in context["documents"]]
             summary = "、".join(value for value in titles[:2] if value)
             if len(titles) > 2:
@@ -2778,10 +2785,57 @@ def api_create_document_set_chat(
                 user_id=current_user.user_id,
                 title=f"问资料：{summary or '已审核文档'}",
                 model_name=payload.model_name,
-                document_context=context,
+                document_context=(None if payload.controlled_excerpt_experiment else context),
+                runtime_kind=("pi_v1" if payload.controlled_excerpt_experiment else "legacy"),
             )
+            if payload.controlled_excerpt_experiment:
+                created_controlled_session_id = str(session["session_id"])
+            if payload.controlled_excerpt_experiment:
+                from app.services.agent_controlled_excerpt_contract_service import (
+                    enroll_controlled_publication_scope_contract,
+                )
+
+                file_ids = [
+                    str(document.get("source_file_id") or "")
+                    for document in context["documents"]
+                ]
+                if any(not value for value in file_ids):
+                    raise ValueError("agent_controlled_scope_source_file_required")
+                contract = enroll_controlled_publication_scope_contract(
+                    conn,
+                    chat_session_id=str(session["session_id"]),
+                    actor_user_id=current_user.user_id,
+                    is_admin=current_user.role == "admin",
+                    scope_kind="explicit_comparison",
+                    file_ids=file_ids,
+                )
+                session = {
+                    **session,
+                    "controlled_publication_mode": contract["mode"],
+                    "controlled_publication_contract_version": contract["contract_version"],
+                }
+                conn.commit()
+        if payload.controlled_excerpt_experiment:
+            from app.services.agent_runtime_chat_adapter import ensure_runtime_session_binding
+            from app.services.agent_runtime_node_client import AgentRuntimeNodeClient
+
+            node = AgentRuntimeNodeClient()
+            try:
+                ensure_runtime_session_binding(
+                    chat_session_id=str(session["session_id"]),
+                    subject_user_id=current_user.user_id,
+                    department_id=current_user.department,
+                    node=node,
+                )
+            finally:
+                node.close()
         return _ok(session)
     except Exception as exc:
+        if created_controlled_session_id:
+            from app.services.chat_service import archive_session
+
+            with get_conn() as cleanup_conn:
+                archive_session(cleanup_conn, created_controlled_session_id)
         raise _map_exception(exc) from exc
 
 

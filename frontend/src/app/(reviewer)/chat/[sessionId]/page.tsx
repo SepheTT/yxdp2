@@ -30,7 +30,10 @@ import {
   type PendingFirstTurn,
 } from "@/components/chat/first-turn";
 import { DocumentSetPickerDialog } from "@/components/document-distillation/DocumentSetPickerDialog";
-import { documentInteractionModeForContextType } from "@/lib/document-grounded-chat";
+import {
+  documentInteractionModeForContextType,
+  effectiveDocumentContext,
+} from "@/lib/document-grounded-chat";
 
 export default function ChatSessionPage() {
   const params = useParams();
@@ -176,12 +179,19 @@ export default function ChatSessionPage() {
     );
   }
 
-  let documentContext: Record<string, unknown> | null = null;
-  if (session?.document_context_json) {
-    try { documentContext = JSON.parse(session.document_context_json) as Record<string, unknown>; } catch { documentContext = null; }
-  }
+  const documentContext = effectiveDocumentContext(
+    session?.document_context_json,
+    session?.controlled_publication_contract_json,
+  );
   const contextType = String(documentContext?.context_type || "");
   const documentInteractionMode = documentInteractionModeForContextType(contextType);
+  const controlledPublication = documentContext?.controlled_excerpt_publication;
+  const controlledPublicationActive = Boolean(
+    controlledPublication
+    && typeof controlledPublication === "object"
+    && String((controlledPublication as Record<string, unknown>).mode || "")
+      === "controlled_full_unit_excerpt",
+  );
   const pinnedDocument = documentInteractionMode === "single_document_validation"
     ? documents.find((item) => item.document_id === documentContext?.document_id)
     : null;
@@ -202,19 +212,41 @@ export default function ChatSessionPage() {
   const residualLegacyOrdinary = session ? isResidualLegacyOrdinarySession(session) : false;
 
   async function createDocumentSet(documentIds: string[]) {
-    const next = await createDocumentSetChatSession(documentIds);
+    const next = await createDocumentSetChatSession(documentIds, {
+      controlledExcerptExperiment:
+        process.env.NEXT_PUBLIC_DOCUMENT_SOURCE_QUOTE_EXPERIMENT_ENABLED === "true",
+    });
     router.push(`/chat/${next.session_id}`);
   }
 
   return (
     <>
       <div className="flex h-full min-h-0 flex-col">
+        {process.env.NEXT_PUBLIC_MEDICAL_KB_DOCTOR_TEST_ENABLED === "true" ? (
+          <div className="border-b border-primary/20 bg-primary/5 px-4 py-2 text-sm leading-6 text-foreground" data-testid="doctor-test-instructions">
+            医生测试版：默认使用医学知识库作有限资料解释。可切换为原文摘录；回答后可展开原文、导出并标记正确、部分正确、错误或没回答。当前结果用于医生评价，不用于直接诊疗决策。
+          </div>
+        ) : null}
         {versionSuperseded ? <div className="border-b border-warning-border bg-warning-bg px-4 py-2 text-sm text-warning-fg">此会话使用的是历史版本，不能继续提问。请从当前版本新建会话。</div> : null}
         {documentInteractionMode === "single_document_validation" ? (
           <div className="flex flex-wrap items-center gap-2 border-b bg-surface-subtle px-4 py-2 text-xs">
             <span className="font-medium">正在验收：{String(documentContext?.source_title || "蒸馏文档")} · v{String(documentContext?.version_number || "-")}</span>
             <span className="text-muted-foreground">当前检索可能漏掉不同措辞的问题</span>
             <Link href={user?.role === "admin" && documentContext?.document_id ? `/document-distillation/documents/${encodeURIComponent(String(documentContext.document_id))}` : "/document-distillation"} className="ml-auto font-medium text-primary hover:underline">返回蒸馏工作台</Link>
+          </div>
+        ) : null}
+        {documentInteractionMode === "single_document_source" ? (
+          <div
+            className="flex flex-wrap items-center gap-2 border-b bg-surface-subtle px-4 py-2 text-xs"
+            data-testid="document-source-qa-mode"
+          >
+            <span className="font-medium">正在读取：{String(documentContext?.document_title || "当前文档")}</span>
+            <span className="text-muted-foreground">
+              {controlledPublicationActive
+                ? "受控原文摘录与有限资料解释；仅发布已核验内容"
+                : "原文问答"}
+            </span>
+            <span className="ml-auto text-muted-foreground">固定资料版本</span>
           </div>
         ) : null}
         {documentInteractionMode === "multi_document_qa" ? (
@@ -250,6 +282,7 @@ export default function ChatSessionPage() {
             initialSubmission={initialMessages.length === 0 ? initialSubmission : null}
             initialKnowledgeDocumentIds={initialKnowledgeDocumentIds}
             onInitialSubmissionAccepted={() => setInitialSubmission(null)}
+            controlledEvidence={controlledPublicationActive}
           />
         </div>
       </div>
@@ -266,6 +299,9 @@ export default function ChatSessionPage() {
         documents={documents}
         onOpenChange={setDocumentPickerOpen}
         onCreate={createDocumentSet}
+        controlledEvidence={
+          process.env.NEXT_PUBLIC_DOCUMENT_SOURCE_QUOTE_EXPERIMENT_ENABLED === "true"
+        }
       />
     </>
   );

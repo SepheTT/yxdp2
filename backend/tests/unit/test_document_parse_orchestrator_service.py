@@ -67,6 +67,33 @@ class DocumentParseOrchestratorServiceTests(unittest.TestCase):
         self.assertEqual(plan["effective_strategy"], "fast")
         self.assertFalse(plan["external_transmission_required"])
 
+    def test_txt_and_docx_plans_bind_their_versioned_parser_contracts(self):
+        from app.parsing.non_pdf_parser import (
+            DOCX_TEXT_PARSE_CONTRACT_VERSION,
+            PLAIN_TEXT_PARSE_CONTRACT_VERSION,
+        )
+
+        txt_plan = orchestrator.build_parse_plan(
+            source_path=Path("/tmp/source.txt"),
+            requested_strategy="fast",
+            ocr_transmission_authorized=False,
+        )
+        docx_plan = orchestrator.build_parse_plan(
+            source_path=Path("/tmp/source.docx"),
+            requested_strategy="fast",
+            ocr_transmission_authorized=False,
+        )
+
+        self.assertEqual(
+            txt_plan["parser_contract_version"],
+            PLAIN_TEXT_PARSE_CONTRACT_VERSION,
+        )
+        self.assertNotEqual(txt_plan["parse_plan_hash"], docx_plan["parse_plan_hash"])
+        self.assertEqual(
+            docx_plan["parser_contract_version"],
+            DOCX_TEXT_PARSE_CONTRACT_VERSION,
+        )
+
     def test_mineru_table_first_routes_all_pages_and_preserves_plan(self):
         plan = orchestrator.build_parse_plan(
             source_path=Path("/tmp/source.pdf"),

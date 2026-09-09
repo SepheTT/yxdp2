@@ -41,6 +41,8 @@ export interface GatewayProviderOptions {
   serviceToken: string;
   modelId: SyntheticModelId;
   authorization: () => GatewayAuthorization | undefined;
+  beforeRequest?: (request: JsonValue) => Promise<JsonValue | void>;
+  parallelToolCalls?: boolean;
   fetch?: typeof globalThis.fetch;
 }
 
@@ -153,6 +155,7 @@ function gatewayContext(context: Context): JsonValue {
 function gatewayOptions(
   options: StreamOptions | SimpleStreamOptions | undefined,
   defaultMaxTokens?: number,
+  parallelToolCalls?: boolean,
 ): JsonValue {
   const maxTokens = options?.maxTokens ?? defaultMaxTokens;
   return cloneJson({
@@ -162,6 +165,7 @@ function gatewayOptions(
     ...(options !== undefined && "reasoning" in options && options.reasoning !== undefined
       ? { reasoning: options.reasoning }
       : {}),
+    ...(parallelToolCalls === undefined ? {} : { parallelToolCalls }),
   });
 }
 
@@ -171,6 +175,7 @@ function buildRequest(
   options: StreamOptions | SimpleStreamOptions | undefined,
   authorization: GatewayAuthorization,
   expectedModelId: SyntheticModelId,
+  parallelToolCalls?: boolean,
   logicalCallId = randomUUID(),
 ): ModelGatewayRequest {
   if (
@@ -196,6 +201,7 @@ function buildRequest(
     options: gatewayOptions(
       options,
       expectedModelId === "default_agent_turn_v1" ? model.maxTokens : undefined,
+      parallelToolCalls,
     ),
     grant_id: authorization.grantId,
   };
@@ -439,10 +445,25 @@ export function createYxdpPythonGateway(options: GatewayProviderOptions): {
   const streams = {
     stream(requestModel: Model<Api>, context: Context, streamOptions?: StreamOptions): AssistantMessageEventStream {
       const authorization = requireAuthorization(options);
-      const request = buildRequest(requestModel, context, streamOptions, authorization, options.modelId);
+      const request = buildRequest(
+        requestModel,
+        context,
+        streamOptions,
+        authorization,
+        options.modelId,
+        options.parallelToolCalls,
+      );
       const pending = createAssistantMessageEventStream();
-      void post(options, "/internal/agent-runtime/v1/model/stream", request, streamOptions?.signal)
-        .then((response) => consumeGatewayStream(requestModel, response, request, streamOptions?.signal))
+      void Promise.resolve()
+        .then(() => options.beforeRequest?.(cloneJson(request)))
+        .then((prepared) => {
+          const dispatched = prepared === undefined ? request : cloneJson(prepared) as unknown as ModelGatewayRequest;
+          const validation = validateContract("model-gateway-request.schema.json", dispatched);
+          if (!validation.valid) throw new Error(`agent_runtime_model_request_invalid:${validation.errors.join("|")}`);
+          return post(options, "/internal/agent-runtime/v1/model/stream", dispatched, streamOptions?.signal)
+            .then((response) => ({ response, dispatched }));
+        })
+        .then(({ response, dispatched }) => consumeGatewayStream(requestModel, response, dispatched, streamOptions?.signal))
         .then(async (source) => {
           for await (const event of source) pending.push(event);
         })
@@ -474,8 +495,20 @@ export function createYxdpPythonGateway(options: GatewayProviderOptions): {
       const validation = validateContract("model-gateway-request.schema.json", request);
       if (!validation.valid) throw new Error(`agent_runtime_deferred_request_invalid:${validation.errors.join("|")}`);
       const pending = createAssistantMessageEventStream();
-      void post(options, `/internal/agent-runtime/v1/model/deferred/${encodeURIComponent(handle.id)}/fetch`, request, fetchOptions?.signal)
-        .then((response) => consumeGatewayStream(requestModel, response, request, fetchOptions?.signal))
+      void Promise.resolve()
+        .then(() => options.beforeRequest?.(cloneJson(request)))
+        .then((prepared) => {
+          const dispatched = prepared === undefined ? request : cloneJson(prepared) as unknown as ModelGatewayRequest;
+          const validation = validateContract("model-gateway-request.schema.json", dispatched);
+          if (!validation.valid) throw new Error(`agent_runtime_deferred_request_invalid:${validation.errors.join("|")}`);
+          return post(
+            options,
+            `/internal/agent-runtime/v1/model/deferred/${encodeURIComponent(handle.id)}/fetch`,
+            dispatched,
+            fetchOptions?.signal,
+          ).then((response) => ({ response, dispatched }));
+        })
+        .then(({ response, dispatched }) => consumeGatewayStream(requestModel, response, dispatched, fetchOptions?.signal))
         .then(async (source) => {
           for await (const event of source) pending.push(event);
         })

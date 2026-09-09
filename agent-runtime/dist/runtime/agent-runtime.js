@@ -6,8 +6,9 @@ import { createYxdpPythonGateway, } from "../providers/yxdp-python-gateway.js";
 import { YxdpPythonToolGateway } from "../providers/yxdp-python-tool-gateway.js";
 import { YxdpRunProjection } from "./event-projector.js";
 import { parseRuntimeProfile, runtimeProfilePolicy, } from "./runtime-profile.js";
-import { Phase2ManualDriveAdapter, } from "./manual-drive-adapter.js";
+import { Phase2ManualDriveAdapter, persistedHostNoToolRecoveryMessage, } from "./manual-drive-adapter.js";
 import { DefaultAgentLocalTools } from "./default-agent-local-tools.js";
+import { compactActiveControlledToolHistory, isolateControlledReviewRequest, projectControlledGeneratorRequest, stripCompletedControlledToolHistory, } from "./isolated-review-context.js";
 function safeNumber(value) {
     const number = typeof value === "string" ? Number(value) : value;
     if (!Number.isSafeInteger(number) || number < 0)
@@ -70,8 +71,12 @@ export class AgentRuntimeService {
     }
     async createSession(sessionId) {
         this.requireIdentity(sessionId, "agent_runtime_session_id");
-        const profile = await this.resolveExecutionProfile(sessionId, "materialize_or_run");
-        await this.ensureSession(sessionId, true, profile.runtimeProfile);
+        await this.resolveExecutionProfile(sessionId, "materialize_or_run");
+        const metadata = (await this.repository.list()).find((item) => item.id === sessionId);
+        if (metadata === undefined) {
+            const session = await this.repository.create({ id: sessionId });
+            await session.close();
+        }
         return { session_id: sessionId, engine_state: "ready" };
     }
     async lookupSession(sessionId) {
@@ -147,7 +152,7 @@ export class AgentRuntimeService {
             return prepared;
         }
         await this.requirePythonGatewayReady("full", profile.runtimeProfile);
-        const runtime = await this.ensureSession(body.session_id, false, profile.runtimeProfile);
+        const runtime = await this.ensureSession(body.session_id, false, profile.runtimeProfile, profile.controlledPublicationContractHash);
         const prepared = await runtime.adapter.prepare({ body, grantExpiresAt });
         return prepared;
     }
@@ -191,7 +196,7 @@ export class AgentRuntimeService {
         if (!authorizationDeniedReconciliation) {
             await this.requirePythonGatewayReady(receiptOnlyReconciliation ? "receipt_only" : "full", profile.runtimeProfile);
         }
-        const runtime = await this.ensureSession(prepared.session_id, false, profile.runtimeProfile);
+        const runtime = await this.ensureSession(prepared.session_id, false, profile.runtimeProfile, profile.controlledPublicationContractHash);
         runtime.adapter.attachPrepared(prepared);
         if (authorizationDeniedReconciliation) {
             await runtime.adapter.markControllerState(prepared.operation_id, "waiting_authorization");
@@ -251,13 +256,15 @@ export class AgentRuntimeService {
             throw new Error("agent_runtime_run_not_found");
         const profile = await this.resolveExecutionProfile(row.session_id, "cancel_or_rebuild");
         const cached = this.sessions.get(row.session_id);
-        if (cached !== undefined && cached.runtimeProfile !== profile.runtimeProfile) {
+        if (cached !== undefined &&
+            (cached.runtimeProfile !== profile.runtimeProfile ||
+                cached.controlledPublicationContractHash !== profile.controlledPublicationContractHash)) {
             throw new Error("agent_runtime_profile_mismatch");
         }
         if (cached === undefined && ["failed", "revoked"].includes(profile.bindingState)) {
             return { run_id: runId, cancel_requested: false, no_active_drive: true };
         }
-        const runtime = cached ?? await this.ensureSession(row.session_id, false, profile.runtimeProfile);
+        const runtime = cached ?? await this.ensureSession(row.session_id, false, profile.runtimeProfile, profile.controlledPublicationContractHash);
         await runtime.adapter.abort();
         return { run_id: runId, cancel_requested: true };
     }
@@ -416,16 +423,20 @@ export class AgentRuntimeService {
         await this.repository.close();
         await this.pool.end();
     }
-    async ensureSession(sessionId, create, resolvedProfile) {
+    async ensureSession(sessionId, create, resolvedProfile, controlledPublicationContractHash) {
         const existing = this.sessions.get(sessionId);
         if (existing !== undefined) {
             if (existing.runtimeProfile !== resolvedProfile)
                 throw new Error("agent_runtime_profile_mismatch");
-            return existing;
+            if (existing.controlledPublicationContractHash === controlledPublicationContractHash) {
+                return existing;
+            }
+            throw new Error("agent_runtime_controlled_contract_changed_while_materialized");
         }
         const inFlight = this.sessionInitializations.get(sessionId);
         if (inFlight !== undefined) {
-            if (inFlight.runtimeProfile !== resolvedProfile)
+            if (inFlight.runtimeProfile !== resolvedProfile ||
+                inFlight.controlledPublicationContractHash !== controlledPublicationContractHash)
                 throw new Error("agent_runtime_profile_mismatch");
             try {
                 return await inFlight.promise;
@@ -435,13 +446,20 @@ export class AgentRuntimeService {
                     if (this.sessionInitializations.get(sessionId) === inFlight) {
                         this.sessionInitializations.delete(sessionId);
                     }
-                    return this.ensureSession(sessionId, true, resolvedProfile);
+                    return this.ensureSession(sessionId, true, resolvedProfile, controlledPublicationContractHash);
                 }
                 throw error;
             }
         }
-        const promise = this.initializeSession(sessionId, create, resolvedProfile);
-        const entry = { create, runtimeProfile: resolvedProfile, promise };
+        const promise = this.initializeSession(sessionId, create, resolvedProfile, controlledPublicationContractHash);
+        const entry = {
+            create,
+            runtimeProfile: resolvedProfile,
+            ...(controlledPublicationContractHash === undefined ? {} : {
+                controlledPublicationContractHash,
+            }),
+            promise,
+        };
         this.sessionInitializations.set(sessionId, entry);
         try {
             return await promise;
@@ -452,7 +470,7 @@ export class AgentRuntimeService {
             }
         }
     }
-    async initializeSession(sessionId, create, resolvedProfile) {
+    async initializeSession(sessionId, create, resolvedProfile, controlledPublicationContractHash) {
         const metadata = (await this.repository.list()).find((item) => item.id === sessionId);
         let session;
         if (metadata === undefined) {
@@ -468,15 +486,11 @@ export class AgentRuntimeService {
         if (resolvedProfile === "effect_probe_v1" && !this.config.testOnlyEffectProbeEnabled) {
             throw new Error("agent_effect_probe_test_only_disabled");
         }
-        const gateway = createYxdpPythonGateway({
-            baseUrl: this.config.pythonGatewayUrl ?? "",
-            serviceToken: this.config.pythonServiceToken ?? "",
-            modelId: policy.syntheticModelId,
-            authorization: () => authorization.current,
-        });
         const executionProfile = resolvedProfile === "default_agent_v1"
             ? await this.resolveExecutionProfile(sessionId, "materialize_or_run")
             : undefined;
+        if (executionProfile?.controlledPublicationContractHash !== controlledPublicationContractHash)
+            throw new Error("agent_runtime_controlled_contract_changed_during_materialization");
         const toolGateway = new YxdpPythonToolGateway({
             baseUrl: this.config.pythonGatewayUrl ?? "",
             serviceToken: this.config.pythonServiceToken ?? "",
@@ -484,11 +498,52 @@ export class AgentRuntimeService {
             session,
             policy,
             toolSpecs: executionProfile?.toolSpecs ?? [],
+            ...(["default-agent-document-limited-explanation/v9", "default-agent-document-limited-explanation/v10", "default-agent-medical-document-evidence/v11", "default-agent-medical-document-structure-evidence/v12", "default-agent-medical-document-doctor-test/v13"]
+                .includes(executionProfile?.controlledPublicationContractVersion ?? "")
+                ? {
+                    isolatedReviewExecution: {
+                        maxTokens: 16_384,
+                        temperature: 0,
+                        parallelToolCalls: false,
+                    },
+                }
+                : {}),
+        });
+        const controlledModelBoundary = executionProfile?.controlledPublicationContractHash === undefined
+            ? undefined
+            : async (payload) => {
+                const current = authorization.current;
+                if (current === undefined)
+                    throw new Error("agent_runtime_gateway_authorization_missing");
+                const payloadContext = payload.context;
+                const payloadMessages = Array.isArray(payloadContext?.messages)
+                    ? payloadContext.messages
+                    : [];
+                const persistedHostContinuation = await persistedHostNoToolRecoveryMessage(session, current.runId, undefined, payloadMessages);
+                const hostContinuationTimestamps = new Set(persistedHostContinuation === undefined ? [] : [persistedHostContinuation.timestamp]);
+                const continuationPayload = projectControlledGeneratorRequest(compactActiveControlledToolHistory(stripCompletedControlledToolHistory(payload, hostContinuationTimestamps)));
+                const dispatchedPayload = isolateControlledReviewRequest(continuationPayload);
+                await toolGateway.prepareDefaultAgentModelRound({
+                    run_id: current.runId,
+                    attempt_id: current.attemptId,
+                }, dispatchedPayload, continuationPayload);
+                return dispatchedPayload;
+            };
+        const gateway = createYxdpPythonGateway({
+            baseUrl: this.config.pythonGatewayUrl ?? "",
+            serviceToken: this.config.pythonServiceToken ?? "",
+            modelId: policy.syntheticModelId,
+            authorization: () => authorization.current,
+            ...(controlledModelBoundary === undefined ? {} : { beforeRequest: controlledModelBoundary }),
+            ...(controlledModelBoundary === undefined ? {} : { parallelToolCalls: false }),
         });
         const localTools = new DefaultAgentLocalTools(session, executionProfile?.toolSpecs ?? [], () => authorization.current);
         const tools = [...localTools.tools, ...toolGateway.tools];
         const runtime = {
             runtimeProfile: resolvedProfile,
+            ...(controlledPublicationContractHash === undefined ? {} : {
+                controlledPublicationContractHash,
+            }),
             session,
             authorization,
             toolGateway,
@@ -501,7 +556,11 @@ export class AgentRuntimeService {
                 receiptReconciler: (invocationId, identity) => toolGateway.reconcileInvocation(invocationId, identity),
                 ...(policy.completionMode !== "host_finalizer" ? {} : {
                     hostFinalizer: {
-                        beforeModelRequest: (identity) => toolGateway.prepareDefaultAgentModelRound(identity),
+                        ...(executionProfile?.controlledPublicationContractHash === undefined
+                            ? {
+                                beforeModelRequest: (identity) => toolGateway.prepareDefaultAgentModelRound(identity),
+                            }
+                            : {}),
                         finalizeAssistant: (identity, candidateText) => toolGateway.finalizeDefaultAgentAssistant(identity, candidateText),
                         persistedFinalization: (identity) => toolGateway.getPersistedDefaultAgentFinalization(identity),
                         verifyCompletion: (identity, finalization, entryId) => toolGateway.verifyDefaultAgentCompletion(identity, finalization, entryId),
@@ -521,7 +580,21 @@ export class AgentRuntimeService {
                         }),
                     },
                 }),
-                systemPrompt: policy.systemPrompt,
+                systemPrompt: executionProfile?.systemPrompt ?? policy.systemPrompt,
+                ...(![
+                    "default-agent-document-limited-explanation/v8",
+                    "default-agent-document-limited-explanation/v9",
+                    "default-agent-document-limited-explanation/v10",
+                    "default-agent-medical-document-evidence/v11",
+                    "default-agent-medical-document-structure-evidence/v12",
+                    "default-agent-medical-document-doctor-test/v13",
+                ].includes(executionProfile?.controlledPublicationContractVersion ?? "")
+                    ? {}
+                    : {
+                        noToolTerminalRecovery: {
+                            resolveFollowUp: (identity) => toolGateway.defaultAgentNoToolRecoveryPrompt(identity),
+                        },
+                    }),
             }),
         };
         this.sessions.set(sessionId, runtime);
@@ -613,7 +686,11 @@ export class AgentRuntimeService {
                 ? event.event
                 : undefined;
             if (update?.type === "text_delta" && typeof update.delta === "string" && update.delta.length > 0) {
-                this.nextLiveEvent(runId, "model_delta", { text: update.delta });
+                // Controlled-publication drafts are not user-visible content.  Only the
+                // Host-finalized message may cross the live-event boundary.
+                if (this.sessions.get(sessionId)?.controlledPublicationContractHash === undefined) {
+                    this.nextLiveEvent(runId, "model_delta", { text: update.delta });
+                }
             }
             return;
         }
@@ -736,11 +813,40 @@ export class AgentRuntimeService {
         const toolSpecs = runtimeProfile === "default_agent_v1"
             ? this.parseExecutionToolSpecs(value.tool_specs)
             : [];
+        const systemPrompt = runtimeProfile === "default_agent_v1"
+            ? String(value.system_prompt ?? "")
+            : undefined;
+        const controlledPublicationContractHash = value.controlled_publication_contract_hash == null
+            ? undefined
+            : String(value.controlled_publication_contract_hash);
+        if (controlledPublicationContractHash !== undefined &&
+            !/^[0-9a-f]{64}$/.test(controlledPublicationContractHash))
+            throw new Error("agent_runtime_controlled_contract_hash_invalid");
+        if (controlledPublicationContractHash !== undefined && systemPrompt?.length === 0) {
+            throw new Error("agent_runtime_system_prompt_invalid");
+        }
+        const controlledPublicationContractVersion = value.controlled_publication_contract_version == null
+            ? undefined
+            : String(value.controlled_publication_contract_version);
+        if (controlledPublicationContractHash !== undefined &&
+            !(/^default-agent-document-(?:excerpt|bounded-reading|limited-explanation)\/v(?:[1-9]|10)$/.test(controlledPublicationContractVersion ?? "") || [
+                "default-agent-medical-document-evidence/v11",
+                "default-agent-medical-document-structure-evidence/v12",
+                "default-agent-medical-document-doctor-test/v13",
+            ].includes(controlledPublicationContractVersion ?? "")))
+            throw new Error("agent_runtime_controlled_contract_version_invalid");
         return {
             sessionId,
             runtimeProfile,
             bindingState: bindingState,
             toolSpecs,
+            ...(systemPrompt === undefined || systemPrompt.length === 0 ? {} : { systemPrompt }),
+            ...(controlledPublicationContractHash === undefined ? {} : {
+                controlledPublicationContractHash,
+            }),
+            ...(controlledPublicationContractVersion === undefined ? {} : {
+                controlledPublicationContractVersion,
+            }),
         };
     }
     parseExecutionToolSpecs(value) {

@@ -29,6 +29,7 @@ from app.services.document_retrieval_gateway import (
     _PostgresDeadlineConnection,
     _RetrievalDeadlineExceeded,
     _resolve_authoritative_display_metadata,
+    _resolve_run_constraints,
     _token_count,
 )
 from app.services.document_ingest_contract import unicode_tokenizer_v1
@@ -87,6 +88,7 @@ class TypedDocumentScopeTests(unittest.TestCase):
         self.assertNotIn("structural_ref", candidates[0])
         self.assertNotIn("structural_ref", candidates[0]["source_identity"])
 
+
     def test_table_row_structural_ref_requires_matching_projection_identity(self) -> None:
         from app.services.document_retrieval_gateway import _trusted_structural_ref
 
@@ -116,6 +118,13 @@ class TypedDocumentScopeTests(unittest.TestCase):
                 {**hit, "paragraph_id": "table:table-1:row:row-other:window:1"}
             ),
             {},
+        )
+        # kb_chunks.source_ref_json is stored as TEXT.  The real PostgreSQL
+        # reader therefore returns JSON text rather than the in-memory dict
+        # used by older fixtures; both representations must bind identically.
+        self.assertEqual(
+            _trusted_structural_ref({**hit, "source_ref": json.dumps(hit["source_ref"])}),
+            trusted,
         )
 
     def test_figure_edge_structural_ref_requires_matching_projection_identity(self) -> None:
@@ -3539,6 +3548,124 @@ class LinearRagProjectionTests(unittest.TestCase):
         self.assertLess(elapsed, 0.35)
         retrieve.assert_not_called()
         enrich.assert_not_called()
+
+
+class AgentRunFrozenScopeTests(unittest.TestCase):
+    @staticmethod
+    def _document(document_id: str) -> dict[str, object]:
+        return {
+            "context_type": "document_source_qa",
+            "source_document_id": document_id,
+            "document_title": f"Document {document_id}",
+            "parse_run_id": f"parse-{document_id}",
+            "retrieval_projection_id": f"projection-{document_id}",
+            "source_file_id": f"file-{document_id}",
+            "source_file_sha256": "sha256:" + "1" * 64,
+            "document_ir_hash": "sha256:" + "2" * 64,
+        }
+
+    @patch("app.services.document_retrieval_gateway.fetch_one")
+    def test_agent_run_uses_exact_multi_document_frozen_scope(
+        self, fetch_row: MagicMock
+    ) -> None:
+        from app.services import document_retrieval_gateway as gateway
+
+        document_context = {
+            "context_type": "controlled_document_scope_qa",
+            "scope_kind": "explicit_comparison",
+            "documents": [self._document("doc-1"), self._document("doc-2")],
+        }
+        contract = {
+            "actor_user_id": "user-1",
+            "chat_session_id": "chat-1",
+            "document_context": document_context,
+        }
+        fetch_row.return_value = {
+            "attempt_id": "attempt-1",
+            "run_state": "active",
+            "subject_user_id": "user-1",
+            "resource_kind": "chat_session",
+            "chat_session_id": "chat-1",
+            "session_state": "active",
+            "host_attempt_id": "attempt-1",
+            "host_state": "active",
+            "tool_name": "document_source_quote",
+            "frozen_target_json": {
+                "controlled_publication_contract": contract,
+                "controlled_publication_contract_hash": gateway.canonical_sha256(
+                    contract
+                ),
+            },
+        }
+
+        doc_ids, skill_version_id = _resolve_run_constraints(
+            object(),
+            AuthorizationContext(
+                kind="agent_run",
+                actor_user_id="user-1",
+                persisted_run_id="run-1",
+                session_id="chat-1",
+                attempt_id="attempt-1",
+                invocation_id="invocation-1",
+            ),
+            actor_user_id="user-1",
+            is_admin=False,
+        )
+
+        self.assertEqual(doc_ids, {"doc-1", "doc-2"})
+        self.assertIsNone(skill_version_id)
+
+    @patch("app.services.document_retrieval_gateway.fetch_one")
+    def test_agent_run_rejects_invalid_frozen_multi_document_member(
+        self, fetch_row: MagicMock
+    ) -> None:
+        from app.services import document_retrieval_gateway as gateway
+
+        invalid_document = self._document("doc-1")
+        invalid_document["retrieval_projection_id"] = ""
+        contract = {
+            "actor_user_id": "user-1",
+            "chat_session_id": "chat-1",
+            "document_context": {
+                "context_type": "controlled_document_scope_qa",
+                "scope_kind": "knowledge_base",
+                "documents": [invalid_document],
+            },
+        }
+        fetch_row.return_value = {
+            "attempt_id": "attempt-1",
+            "run_state": "active",
+            "subject_user_id": "user-1",
+            "resource_kind": "chat_session",
+            "chat_session_id": "chat-1",
+            "session_state": "active",
+            "host_attempt_id": "attempt-1",
+            "host_state": "active",
+            "tool_name": "document_source_quote",
+            "frozen_target_json": {
+                "controlled_publication_contract": contract,
+                "controlled_publication_contract_hash": gateway.canonical_sha256(
+                    contract
+                ),
+            },
+        }
+
+        with self.assertRaisesRegex(
+            DocumentRetrievalGatewayError, "agent_run_scope_unavailable"
+        ):
+            _resolve_run_constraints(
+                object(),
+                AuthorizationContext(
+                    kind="agent_run",
+                    actor_user_id="user-1",
+                    persisted_run_id="run-1",
+                    session_id="chat-1",
+                    attempt_id="attempt-1",
+                    invocation_id="invocation-1",
+                ),
+                actor_user_id="user-1",
+                is_admin=False,
+            )
 
 
 if __name__ == "__main__":

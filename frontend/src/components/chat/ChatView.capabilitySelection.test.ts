@@ -14,6 +14,7 @@ import {
   parseCapabilitySelectionOrdinal,
   shouldIgnoreCapabilitySelectionStop,
   terminalRunIdNeedingHydration,
+  canApplyTerminalHistoryHydration,
 } from "./capabilitySelection";
 import {
   KB_FAST_BETA_SCOPE_NOTICE,
@@ -284,6 +285,14 @@ async function main() {
     }, new Set()),
     null,
     "an older terminal run must not trigger polling while the latest run is active",
+  );
+  assert.equal(canApplyTerminalHistoryHydration("streaming", false), false);
+  assert.equal(canApplyTerminalHistoryHydration("submitted", false), false);
+  assert.equal(canApplyTerminalHistoryHydration("ready", true), false);
+  assert.equal(
+    canApplyTerminalHistoryHydration("ready", false),
+    true,
+    "the persisted terminal snapshot is applied only after streaming finishes",
   );
 
   assert.equal(

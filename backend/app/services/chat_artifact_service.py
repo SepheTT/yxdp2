@@ -327,7 +327,8 @@ def artifact_json_has_artifact(artifact_json_raw: Optional[str]) -> bool:
     payload = _load_artifact_payload(artifact_json_raw)
     if payload is None:
         return True
-    return set(payload.keys()) != {KNOWLEDGE_GROUNDING_KEY}
+    metadata_only_keys = {KNOWLEDGE_GROUNDING_KEY, "controlled_excerpt_publication"}
+    return not set(payload.keys()).issubset(metadata_only_keys)
 
 
 def restore_artifact_in_content(content: str, artifact_json_raw: Optional[str]) -> str:
