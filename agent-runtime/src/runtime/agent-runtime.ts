@@ -26,6 +26,7 @@ import {
 import { DefaultAgentLocalTools } from "./default-agent-local-tools.js";
 import {
   compactActiveControlledToolHistory,
+  isolateComposableCompletionPreflightRequest,
   isolateControlledReviewRequest,
   projectControlledGeneratorRequest,
   stripCompletedComposableQfoHistory,
@@ -700,7 +701,9 @@ export class AgentRuntimeService {
           const continuationPayload = projectControlledGeneratorRequest(
             compactActiveControlledToolHistory(activePayload),
           );
-          const dispatchedPayload = isolateControlledReviewRequest(continuationPayload);
+          const dispatchedPayload = isolateComposableCompletionPreflightRequest(
+            isolateControlledReviewRequest(continuationPayload),
+          );
           await toolGateway.prepareDefaultAgentModelRound({
             run_id: current.runId,
             attempt_id: current.attemptId,
@@ -782,11 +785,17 @@ export class AgentRuntimeService {
           "default-agent-medical-document-structure-evidence/v12",
           "default-agent-medical-document-doctor-test/v13",
         ].includes(executionProfile?.controlledPublicationContractVersion ?? "")
+          && executionProfile?.composableQfoEnabled !== true
           ? {}
           : {
               noToolTerminalRecovery: {
-                resolveFollowUp: (identity: { run_id: string; attempt_id: string }) =>
-                  toolGateway.defaultAgentNoToolRecoveryPrompt(identity),
+                resolveFollowUp: (
+                  identity: { run_id: string; attempt_id: string },
+                  candidateText: string,
+                ) => toolGateway.defaultAgentNoToolRecoveryPrompt(identity, candidateText),
+                ...(executionProfile?.composableQfoEnabled === true
+                  ? { repeatable: true, maxRecoveries: 4 }
+                  : {}),
               },
             }),
       }),

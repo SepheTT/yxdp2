@@ -72,7 +72,9 @@ export interface Phase2ManualDriveAdapterOptions<TContext extends object | undef
         resolveFollowUp?: (identity: {
             run_id: string;
             attempt_id: string;
-        }) => Promise<string | undefined>;
+        }, candidateText: string) => Promise<string | undefined>;
+        repeatable?: boolean;
+        maxRecoveries?: number;
     };
 }
 export type Phase4ReconciliationDisposition = {
@@ -103,6 +105,7 @@ export declare class Phase2ManualDriveAdapter<TContext extends object | undefine
     private readonly pendingCommittedEntries;
     private readonly noToolRecoveryPending;
     private readonly noToolRecoveryUsed;
+    private readonly noToolRecoveryCounts;
     private constructor();
     static create<TContext extends object | undefined = object | undefined>(options: Phase2ManualDriveAdapterOptions<TContext>): Promise<Phase2ManualDriveAdapter<TContext>>;
     prepare(options: Phase2PrepareOptions): Promise<Phase2PreparedRun>;

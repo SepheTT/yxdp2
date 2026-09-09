@@ -31,4 +31,6 @@ export declare function compactActiveControlledToolHistory(payload: JsonValue): 
  * receives its own Host-signed schema in isolateControlledReviewRequest.
  */
 export declare function projectControlledGeneratorRequest(payload: JsonValue): JsonValue;
+/** Isolate the exact frozen parent candidate from ordinary and QFO generation. */
+export declare function isolateComposableCompletionPreflightRequest(payload: JsonValue): JsonValue;
 export declare function isolateControlledReviewRequest(payload: JsonValue): JsonValue;

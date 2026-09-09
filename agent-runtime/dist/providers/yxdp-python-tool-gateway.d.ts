@@ -52,7 +52,7 @@ export interface AssistantFinalizationReceiptV1 extends JsonRecord {
     request_hash: string;
     run_id: string;
     attempt_id: string;
-    finalization_kind: "generic_citation_audit" | "default_agent_kb_v2" | "default_agent_controlled_excerpt_v1" | "default_agent_controlled_protocol_incomplete_v1" | "default_agent_composable_evidence_v1" | "default_agent_composable_evidence_unavailable_v1" | "default_agent_composable_mixed_v1" | "default_agent_composable_partial_v1";
+    finalization_kind: "generic_citation_audit" | "default_agent_kb_v2" | "default_agent_controlled_excerpt_v1" | "default_agent_controlled_protocol_incomplete_v1" | "default_agent_composable_evidence_v1" | "default_agent_composable_evidence_unavailable_v1" | "default_agent_composable_mixed_v1" | "default_agent_composable_partial_v1" | "default_agent_composable_evidence_v2" | "default_agent_composable_evidence_unavailable_v2" | "default_agent_composable_mixed_v2" | "default_agent_composable_ordinary_v2";
     final_text: string;
     final_text_hash: string;
     artifact_projection_json: JsonRecord;
@@ -103,7 +103,7 @@ export declare class YxdpPythonToolGateway {
     defaultAgentNoToolRecoveryPrompt(identity: {
         run_id: string;
         attempt_id: string;
-    }): Promise<string | undefined>;
+    }, candidateText?: string): Promise<string | undefined>;
     finalizeDefaultAgentAssistant(identity: {
         run_id: string;
         attempt_id: string;

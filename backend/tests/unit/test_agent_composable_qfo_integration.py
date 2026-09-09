@@ -13,6 +13,7 @@ from app.services.agent_controlled_excerpt_contract_service import (
 from app.services.agent_controlled_excerpt_tool_service import (
     _contract,
     _prior_results,
+    composable_completion_preflight_context,
     execute_controlled_excerpt_tool,
 )
 from app.services.agent_default_finalizer_service import _requires_causal_tool_order
@@ -446,6 +447,7 @@ class AgentComposableQfoIntegrationTests(unittest.TestCase):
                 request_id="mixed-test", scope="system_kb", run_id="run-1"
             ),
             kb_events=[],
+            candidate_preflight_approved=True,
         )
         self.assertIn("科室会议邀请", final_text)
         self.assertIn("逐字原文", final_text)
@@ -507,6 +509,82 @@ class AgentComposableQfoIntegrationTests(unittest.TestCase):
         )
         self.assertIsNone(ordinary)
         self.assertEqual("## 资料结果\n\n经隔离审核的资料解释", final_text)
+
+    def test_unreviewed_candidate_is_withheld_with_or_without_publication(self) -> None:
+        registry = HostReceiptRegistry(
+            request_id="preflight-test", scope="system_kb", run_id="run-1"
+        )
+        for publications in ([], [{
+            "mode": "controlled_limited_source_explanation",
+            "body_markdown": "经隔离审核的资料解释",
+            "publication_hash": "sha256:publication",
+        }]):
+            final_text, ordinary = _compose_composable_final_text(
+                candidate_text="模型直接给出未核验的医学结论",
+                publications=publications,
+                registry=registry,
+                kb_events=[],
+            )
+            self.assertIsNone(ordinary)
+            self.assertNotIn("未核验的医学结论", final_text)
+
+    def test_preflight_approved_independent_text_survives_explanation_publication(self) -> None:
+        publication = {
+            "mode": "controlled_limited_source_explanation",
+            "body_markdown": "经隔离审核的资料解释",
+            "publication_hash": "sha256:publication",
+        }
+        final_text, ordinary = _compose_composable_final_text(
+            candidate_text="主题：周五科室会议邀请\n请于十五点参会。",
+            publications=[publication],
+            registry=HostReceiptRegistry(
+                request_id="mixed-preflight", scope="system_kb", run_id="run-1"
+            ),
+            kb_events=[],
+            candidate_preflight_approved=True,
+        )
+        self.assertIsNotNone(ordinary)
+        self.assertIn("周五科室会议邀请", final_text)
+        self.assertIn("经隔离审核的资料解释", final_text)
+
+    def test_completion_review_token_binds_candidate_and_routes_required_to_query(self) -> None:
+        candidate = "奥美拉唑可用于某适应证。"
+        with patch(
+            "app.services.agent_controlled_excerpt_tool_service.get_settings",
+            return_value=SimpleNamespace(jwt_secret="x" * 64),
+        ):
+            preflight = composable_completion_preflight_context(
+                run_id="run-1",
+                attempt_id="attempt-1",
+                frozen_target=self.invocation["frozen_target_json"],
+                candidate_text=candidate,
+                candidate_text_hash=__import__("hashlib").sha256(candidate.encode()).hexdigest(),
+                current_round=1,
+                tool_rows=[],
+            )
+            token = preflight["review_context"]["completion_token"]
+            required = copy.deepcopy(self.invocation)
+            required["args_json"] = {
+                "action": "completion_review",
+                "completion_token": token,
+                "evidence_requirement": "required",
+            }
+            result = execute_controlled_excerpt_tool(object(), required)
+            self.assertTrue(result["local_completion"])
+            self.assertEqual(["query"], result["allowed_actions"])
+            self.assertNotIn(candidate, str(result))
+
+            approved = copy.deepcopy(required)
+            approved["args_json"]["evidence_requirement"] = "not_required"
+            result = execute_controlled_excerpt_tool(object(), approved)
+            self.assertTrue(result["terminal"])
+            self.assertEqual("terminate", result["control"])
+            self.assertEqual(candidate, result["output"])
+
+            tampered = copy.deepcopy(approved)
+            tampered["run_id"] = "other-run"
+            with self.assertRaisesRegex(Exception, "completion_review_binding_invalid"):
+                execute_controlled_excerpt_tool(object(), tampered)
 
 
 if __name__ == "__main__":

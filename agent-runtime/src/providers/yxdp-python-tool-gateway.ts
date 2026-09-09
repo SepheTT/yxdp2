@@ -94,7 +94,11 @@ export interface AssistantFinalizationReceiptV1 extends JsonRecord {
     | "default_agent_composable_evidence_v1"
     | "default_agent_composable_evidence_unavailable_v1"
     | "default_agent_composable_mixed_v1"
-    | "default_agent_composable_partial_v1";
+    | "default_agent_composable_partial_v1"
+    | "default_agent_composable_evidence_v2"
+    | "default_agent_composable_evidence_unavailable_v2"
+    | "default_agent_composable_mixed_v2"
+    | "default_agent_composable_ordinary_v2";
   final_text: string;
   final_text_hash: string;
   artifact_projection_json: JsonRecord;
@@ -123,6 +127,12 @@ interface ControlledNoToolRecoveryContext extends JsonRecord {
   allowed_actions: string[];
   remaining_model_rounds: number;
   recovery_permitted: boolean;
+}
+
+interface ComposableCompletionPreflightContext extends JsonRecord {
+  schema_version: "default-agent-composable-completion-preflight/v1";
+  recovery_permitted: true;
+  recovery_prompt: string;
 }
 
 interface ToolGatewayOptions {
@@ -412,6 +422,28 @@ function parseControlledNoToolRecovery(value: unknown): ControlledNoToolRecovery
     recovery_permitted: recovery.recovery_permitted };
 }
 
+function parseComposableCompletionPreflight(
+  value: unknown,
+): ComposableCompletionPreflightContext | null {
+  const envelope = record(value, "agent_composable_completion_preflight_invalid");
+  const raw = envelope.composable_completion_preflight;
+  if (raw === null) return null;
+  const context = record(raw, "agent_composable_completion_preflight_invalid");
+  if (
+    envelope.schema_version !== "agent-runtime.v1"
+    || context.schema_version !== "default-agent-composable-completion-preflight/v1"
+    || context.recovery_permitted !== true
+    || typeof context.recovery_prompt !== "string"
+    || !context.recovery_prompt.startsWith("[HOST_COMPLETION_PREFLIGHT_V1]\n")
+  ) throw new Error("agent_composable_completion_preflight_invalid");
+  return {
+    ...context,
+    schema_version: "default-agent-composable-completion-preflight/v1",
+    recovery_permitted: true,
+    recovery_prompt: context.recovery_prompt,
+  };
+}
+
 function sha256Text(value: string): string {
   return createHash("sha256").update(value, "utf8").digest("hex");
 }
@@ -549,8 +581,28 @@ export class YxdpPythonToolGateway {
 
   async defaultAgentNoToolRecoveryPrompt(
     identity: { run_id: string; attempt_id: string },
+    candidateText = "",
   ): Promise<string | undefined> {
     this.requireDefaultAgentProfile();
+    const completionResponse = await fetch(
+      `${this.options.baseUrl}/internal/agent-runtime/v1/runs/${encodeURIComponent(identity.run_id)}` +
+        "/composable-completion-preflight",
+      {
+        method: "POST",
+        headers: this.serviceHeaders(),
+        body: JSON.stringify({
+          attempt_id: identity.attempt_id,
+          candidate_text: candidateText,
+          candidate_text_hash: sha256Text(candidateText),
+        }),
+      },
+    );
+    if (completionResponse.ok) {
+      const completion = parseComposableCompletionPreflight(await responseJson(completionResponse));
+      if (completion?.recovery_permitted === true) return completion.recovery_prompt;
+    } else if (completionResponse.status !== 404) {
+      await responseJson(completionResponse);
+    }
     const response = await fetch(
       `${this.options.baseUrl}/internal/agent-runtime/v1/runs/${encodeURIComponent(identity.run_id)}` +
         `/controlled-no-tool-recovery?attempt_id=${encodeURIComponent(identity.attempt_id)}`,

@@ -257,6 +257,22 @@ _composable_function["parameters"]["properties"]["query_text"] = {
     "maxLength": 1200,
     "description": "Query only: the exact current evidence sub-question; omit to use the user request.",
 }
+_composable_properties = _composable_function["parameters"]["properties"]
+_composable_properties["action"]["enum"].append("completion_review")
+_composable_properties["completion_token"] = {
+    "type": "string",
+    "minLength": 32,
+    "maxLength": 131_072,
+    "description": "Completion review only: the exact opaque Host token from the isolated preflight context.",
+}
+_composable_properties["evidence_requirement"] = {
+    "type": "string",
+    "enum": ["not_required", "required", "uncertain"],
+    "description": (
+        "Completion review only: whether any user-visible candidate claim or requested "
+        "subtask still depends on authorized source evidence not represented by a Host publication."
+    ),
+}
 
 
 def _catalog_schemas(*, include_web_search: bool) -> list[dict[str, Any]]:

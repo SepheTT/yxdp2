@@ -404,8 +404,83 @@ export function ComposableEvidenceActions({
   envelope,
   feedbackCaseHrefBase,
 }: FeedbackBarProps) {
+  const publications = envelope.publications || (
+    envelope.answer.publication ? [envelope.answer.publication] : []
+  );
   return (
     <div data-testid="composable-evidence-actions">
+      <div className="mt-4 space-y-4" data-testid="composable-evidence-sources">
+        {publications.map((publication, publicationIndex) => (
+          <section
+            key={`${publication.publication_hash}:${publicationIndex}`}
+            className="rounded-md border border-border bg-surface-subtle p-3"
+            data-testid="composable-evidence-publication"
+            data-publication-hash={publication.publication_hash}
+          >
+            <p className="text-sm font-semibold text-foreground">
+              {publications.length > 1 ? `资料依据 ${publicationIndex + 1}` : "资料依据"}
+            </p>
+            <div className="mt-2 space-y-3">
+              {publication.excerpts.map((excerpt, excerptIndex) => {
+                const owner = excerpt.document || publication.document;
+                const sourceTarget = owner?.source_file_id
+                  ? buildDocumentWorkbenchBackTarget({
+                      entry: "library",
+                      libraryFileId: owner.source_file_id,
+                    })
+                  : null;
+                const page = excerpt.page_no === null || excerpt.page_no === undefined
+                  ? excerpt.locator
+                  : `第 ${excerpt.page_no} 页`;
+                return (
+                  <details
+                    key={`${publication.publication_hash}:${excerpt.source_ref}:${excerptIndex}`}
+                    className="border-l-2 border-primary/35 pl-3"
+                    open={publication.excerpts.length === 1}
+                    data-testid="composable-evidence-source"
+                    data-source-ref={excerpt.source_ref}
+                  >
+                    <summary className="cursor-pointer text-xs text-muted-foreground">
+                      <span className="font-medium text-foreground">
+                        {owner?.document_title || "未命名文档"}
+                      </span>
+                      {page ? ` · ${page}` : ""}
+                      {excerpt.source_type === "table_row"
+                        ? " · 表格行上下文"
+                        : excerpt.source_type === "heading"
+                          ? " · 标题式条款"
+                          : excerpt.source_type === "paragraph"
+                            ? " · 正文段落"
+                            : ""}
+                    </summary>
+                    <TableEvidenceDisplay excerpt={excerpt} />
+                    <pre
+                      className="mt-2 overflow-x-auto whitespace-pre-wrap break-words rounded-md border border-border bg-card p-3 text-[13px] leading-6 text-foreground"
+                      data-content-hash={excerpt.content_hash}
+                    >
+                      {excerpt.source_type === "table_row" && excerpt.structural_ref?.table_context_binding?.display
+                        ? `线性原文：\n${excerpt.text}`
+                        : excerpt.text}
+                    </pre>
+                    <div className="mt-2 flex flex-wrap items-center gap-3 text-xs">
+                      {sourceTarget ? (
+                        <Link className="font-medium text-primary hover:underline" href={sourceTarget}>
+                          打开对应资料
+                        </Link>
+                      ) : null}
+                      <details className="text-[11px] text-muted-foreground">
+                        <summary className="cursor-pointer font-medium text-primary">技术详情</summary>
+                        <p className="mt-1 break-all">位置：{excerpt.locator}</p>
+                        <p className="mt-1 break-all">来源标识：{excerpt.source_ref}</p>
+                      </details>
+                    </div>
+                  </details>
+                );
+              })}
+            </div>
+          </section>
+        ))}
+      </div>
       <FeedbackBar
         sessionId={sessionId}
         envelope={envelope}

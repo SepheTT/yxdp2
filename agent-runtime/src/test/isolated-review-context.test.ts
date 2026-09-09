@@ -7,11 +7,62 @@ import type { JsonValue } from "@earendil-works/pi-agent-core";
 import { canonicalBytes, canonicalSha256 } from "../contracts.js";
 import {
   compactActiveControlledToolHistory,
+  isolateComposableCompletionPreflightRequest,
   isolateControlledReviewRequest,
   projectControlledGeneratorRequest,
   stripCompletedComposableQfoHistory,
   stripCompletedControlledToolHistory,
 } from "../runtime/isolated-review-context.js";
+
+test("composable completion preflight sees exact candidate and only the verdict tool", () => {
+  const candidate = "奥美拉唑可用于某适应证。";
+  const preflight = {
+    schema_version: "default-agent-composable-completion-preflight/v1",
+    completion_token: "opaque-host-token-abcdefghijklmnopqrstuvwxyz",
+    candidate_text_hash: createHash("sha256").update(candidate, "utf8").digest("hex"),
+    user_request: "奥美拉唑的适应证是什么？",
+    candidate_text: candidate,
+    existing_publications: [],
+    decision_contract: {},
+  };
+  const original = {
+    options: { maxTokens: 16000, temperature: 0.2, parallelToolCalls: true },
+    context: {
+      systemPrompt: "ordinary generator",
+      messages: [
+        { role: "user", content: "奥美拉唑的适应证是什么？", timestamp: 1 },
+        { role: "assistant", content: candidate, timestamp: 2 },
+        {
+          role: "user",
+          content: `[HOST_COMPLETION_PREFLIGHT_V1]\n${JSON.stringify(preflight)}`,
+          timestamp: 3,
+        },
+      ],
+      tools: [{ name: "run_skill" }, { name: "document_source_quote" }],
+    },
+  } as JsonValue;
+  const projected = isolateComposableCompletionPreflightRequest(original) as Record<string, unknown>;
+  const context = projected.context as Record<string, unknown>;
+  const tools = context.tools as Record<string, unknown>[];
+  assert.deepEqual(tools.map((tool) => tool.name), ["document_source_quote"]);
+  const parameters = tools[0]?.parameters as Record<string, unknown>;
+  const properties = parameters.properties as Record<string, Record<string, unknown>>;
+  assert.deepEqual(properties.action?.enum, ["completion_review"]);
+  assert.equal(properties.completion_token?.const, preflight.completion_token);
+  assert.equal(JSON.stringify(context.messages).includes(candidate), true);
+  assert.equal(JSON.stringify(context.messages).includes("run_skill"), false);
+  assert.equal((projected.options as Record<string, unknown>).parallelToolCalls, false);
+
+  const completed = structuredClone(original) as Record<string, unknown>;
+  const completedContext = completed.context as Record<string, unknown>;
+  (completedContext.messages as unknown[]).push({
+    role: "toolResult",
+    toolName: "document_source_quote",
+    content: [{ type: "text", text: JSON.stringify({ phase: "completion_review" }) }],
+    timestamp: 4,
+  });
+  assert.deepEqual(isolateComposableCompletionPreflightRequest(completed as JsonValue), completed);
+});
 
 function payload(): JsonValue {
   const candidatePayload = {
@@ -336,7 +387,7 @@ test("executor-only review fields are removed from generator requests", () => {
       additionalProperties: false,
       required: ["action"],
       properties: {
-        action: { type: "string", enum: ["query", "read", "select", "explain", "review", "stop"] },
+        action: { type: "string", enum: ["query", "read", "select", "explain", "review", "completion_review", "stop"] },
         read_ref: { type: "string" },
         select_refs: { type: "array" },
         candidate_hash: { type: "string" },
@@ -345,6 +396,8 @@ test("executor-only review fields are removed from generator requests", () => {
         task_completeness: { type: "string" },
         applicability_boundary: { type: "string" },
         segment_reviews: { type: "array" },
+        completion_token: { type: "string" },
+        evidence_requirement: { type: "string" },
       },
     },
   }];
@@ -358,6 +411,7 @@ test("executor-only review fields are removed from generator requests", () => {
   for (const field of [
     "candidate_hash", "evidence_hash", "support_assessment",
     "task_completeness", "applicability_boundary", "segment_reviews",
+    "completion_token", "evidence_requirement",
   ]) assert.equal(field in properties, false);
   assert.equal(JSON.stringify(original).includes("support_assessment"), true);
 });

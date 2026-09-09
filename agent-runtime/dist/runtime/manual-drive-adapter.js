@@ -155,6 +155,7 @@ export class Phase2ManualDriveAdapter {
     pendingCommittedEntries = new Map();
     noToolRecoveryPending = new Map();
     noToolRecoveryUsed = new Set();
+    noToolRecoveryCounts = new Map();
     constructor(harness, session, receiptReconciler, hostFinalizer, runtimeObserver, noToolTerminalRecovery) {
         this.harness = harness;
         this.session = session;
@@ -163,8 +164,24 @@ export class Phase2ManualDriveAdapter {
         this.runtimeObserver = runtimeObserver;
         const staticFollowUp = noToolTerminalRecovery?.followUp;
         const resolveFollowUp = noToolTerminalRecovery?.resolveFollowUp;
+        const repeatableRecovery = noToolTerminalRecovery?.repeatable === true;
+        const maxRecoveries = noToolTerminalRecovery?.maxRecoveries ?? 1;
+        const recoveryCountForRun = async (runId) => {
+            const entries = await this.session.findEntries({
+                type: "custom", customType: HOST_NO_TOOL_RECOVERY_CUSTOM_TYPE, order: "asc",
+            });
+            return entries.filter((entry) => (entry.type === "custom"
+                && typeof entry.data === "object"
+                && entry.data !== null
+                && !Array.isArray(entry.data)
+                && entry.data.schema_version === HOST_NO_TOOL_RECOVERY_CUSTOM_TYPE
+                && (entry.data.run_id === runId || entry.data.operation_id === runId))).length;
+        };
         if (noToolTerminalRecovery !== undefined) {
-            if ((staticFollowUp === undefined) === (resolveFollowUp === undefined)) {
+            if ((staticFollowUp === undefined) === (resolveFollowUp === undefined)
+                || !Number.isSafeInteger(maxRecoveries)
+                || maxRecoveries < 1
+                || maxRecoveries > 8) {
                 throw new Error("agent_runtime_no_tool_recovery_config_invalid");
             }
             const markerForRun = async (runId, recoveryTag) => {
@@ -180,7 +197,9 @@ export class Phase2ManualDriveAdapter {
                     && entry.data.content_hash === canonicalSha256(recoveryTag)));
             };
             this.harness.hooks.on("transform_context", async ({ runId, messages }) => {
-                if (await persistedHostNoToolRecoveryMessage(this.session, runId, undefined, messages)) {
+                const persistedCount = await recoveryCountForRun(runId);
+                this.noToolRecoveryCounts.set(runId, persistedCount);
+                if (!repeatableRecovery && await persistedHostNoToolRecoveryMessage(this.session, runId, undefined, messages)) {
                     this.noToolRecoveryUsed.add(runId);
                 }
                 return undefined;
@@ -201,6 +220,7 @@ export class Phase2ManualDriveAdapter {
                 // transform hook again, while the durable marker remains the source
                 // used by the controlled model boundary and restart recovery.
                 this.noToolRecoveryUsed.add(runId);
+                this.noToolRecoveryCounts.set(runId, Math.max(this.noToolRecoveryCounts.get(runId) ?? 0, await recoveryCountForRun(runId)));
                 return { followUp: recoveryTag };
             }, { id: "yxdp.controlled-no-tool-run-end.v1", failureMode: "propagate" });
         }
@@ -246,9 +266,11 @@ export class Phase2ManualDriveAdapter {
                     .map((item) => item.text)
                     .join("");
                 if (noToolTerminalRecovery !== undefined &&
-                    !this.noToolRecoveryUsed.has(runId)) {
+                    (repeatableRecovery
+                        ? (this.noToolRecoveryCounts.get(runId) ?? await recoveryCountForRun(runId)) < maxRecoveries
+                        : !this.noToolRecoveryUsed.has(runId))) {
                     const identity = this.identityForOperation(runId);
-                    const recoveryTag = staticFollowUp ?? await resolveFollowUp(identity);
+                    const recoveryTag = staticFollowUp ?? await resolveFollowUp(identity, candidateText);
                     if (typeof recoveryTag === "string" && recoveryTag.trim().length > 0) {
                         this.noToolRecoveryPending.set(runId, recoveryTag);
                         return {

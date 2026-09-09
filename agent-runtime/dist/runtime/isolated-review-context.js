@@ -299,6 +299,8 @@ const REVIEWER_ONLY_FIELDS = new Set([
     "task_completeness",
     "applicability_boundary",
     "segment_reviews",
+    "completion_token",
+    "evidence_requirement",
 ]);
 /**
  * The harness carries an executor-only superset so it can validate the sealed
@@ -330,7 +332,10 @@ export function projectControlledGeneratorRequest(payload) {
                 properties: Object.fromEntries(Object.entries(properties)
                     .filter(([key]) => !REVIEWER_ONLY_FIELDS.has(key))
                     .map(([key, item]) => key === "action"
-                    ? [key, { ...record(item, "agent_controlled_gateway_tool_action_invalid"), enum: actionEnum.filter((name) => name !== "review") }]
+                    ? [key, {
+                            ...record(item, "agent_controlled_gateway_tool_action_invalid"),
+                            enum: actionEnum.filter((name) => name !== "review" && name !== "completion_review"),
+                        }]
                     : [key, item])),
             },
         };
@@ -340,6 +345,121 @@ export function projectControlledGeneratorRequest(payload) {
     return {
         ...request,
         context: { ...context, tools },
+    };
+}
+function messageText(message) {
+    if (typeof message.content === "string")
+        return message.content;
+    if (!Array.isArray(message.content))
+        return "";
+    return message.content.map((item) => {
+        if (typeof item !== "object" || item === null || Array.isArray(item))
+            return "";
+        const part = item;
+        return part.type === "text" && typeof part.text === "string" ? part.text : "";
+    }).join("");
+}
+function activeCompletionPreflight(payload) {
+    const context = record(payload.context, "agent_completion_preflight_context_invalid");
+    if (!Array.isArray(context.messages))
+        throw new Error("agent_completion_preflight_messages_invalid");
+    let promptIndex = -1;
+    let parsed;
+    for (let index = context.messages.length - 1; index >= 0; index -= 1) {
+        const message = record(context.messages[index], "agent_completion_preflight_message_invalid");
+        if (message.role !== "user")
+            continue;
+        const text = messageText(message);
+        if (!text.startsWith("[HOST_COMPLETION_PREFLIGHT_V1]\n"))
+            continue;
+        try {
+            parsed = record(JSON.parse(text.slice("[HOST_COMPLETION_PREFLIGHT_V1]\n".length)), "agent_completion_preflight_payload_invalid");
+        }
+        catch {
+            throw new Error("agent_completion_preflight_payload_invalid");
+        }
+        promptIndex = index;
+        break;
+    }
+    if (promptIndex < 0 || parsed === undefined)
+        return undefined;
+    for (let index = promptIndex + 1; index < context.messages.length; index += 1) {
+        const message = record(context.messages[index], "agent_completion_preflight_message_invalid");
+        if (message.role !== "toolResult" || message.toolName !== "document_source_quote")
+            continue;
+        const text = messageText(message);
+        try {
+            const result = record(JSON.parse(text), "agent_completion_preflight_result_invalid");
+            if (result.phase === "completion_review")
+                return undefined;
+        }
+        catch {
+            continue;
+        }
+    }
+    return parsed;
+}
+/** Isolate the exact frozen parent candidate from ordinary and QFO generation. */
+export function isolateComposableCompletionPreflightRequest(payload) {
+    const request = record(payload, "agent_completion_preflight_request_invalid");
+    const preflight = activeCompletionPreflight(request);
+    if (preflight === undefined)
+        return payload;
+    if (typeof preflight.candidate_text !== "string") {
+        throw new Error("agent_completion_preflight_candidate_invalid");
+    }
+    const candidateText = preflight.candidate_text;
+    const candidateHash = string(preflight.candidate_text_hash, "agent_completion_preflight_candidate_hash_invalid");
+    if (createHash("sha256").update(candidateText, "utf8").digest("hex") !== candidateHash) {
+        throw new Error("agent_completion_preflight_candidate_hash_invalid");
+    }
+    const completionToken = string(preflight.completion_token, "agent_completion_preflight_token_invalid");
+    if (!Array.isArray(preflight.existing_publications)) {
+        throw new Error("agent_completion_preflight_publications_invalid");
+    }
+    const tool = {
+        name: "document_source_quote",
+        label: "Review complete response candidate",
+        description: ("Submit exactly one semantic completion verdict for the Host-frozen candidate. "
+            + "Do not answer the user and do not call any other action."),
+        parameters: {
+            type: "object",
+            additionalProperties: false,
+            required: ["action", "completion_token", "evidence_requirement"],
+            properties: {
+                action: { type: "string", enum: ["completion_review"] },
+                completion_token: { type: "string", const: completionToken },
+                evidence_requirement: {
+                    type: "string",
+                    enum: ["not_required", "required", "uncertain"],
+                },
+            },
+        },
+    };
+    return {
+        ...request,
+        options: {
+            ...record(request.options, "agent_completion_preflight_options_invalid"),
+            maxTokens: 1024,
+            temperature: 0,
+            parallelToolCalls: false,
+        },
+        context: {
+            systemPrompt: ("You are the completion preflight for one ordinary Chat turn. Judge the entire exact "
+                + "candidate against the current user request and the listed Host publications. "
+                + "Choose not_required only when every candidate statement is an independent ordinary "
+                + "deliverable and no requested or generated factual claim depends on documents or medical "
+                + "evidence. A valid publication covers only its own exact reviewed body; it never exempts "
+                + "other claims. Choose required when QFO must continue, and uncertain when reliable separation "
+                + "is not possible. Call document_source_quote exactly once with action=completion_review. "
+                + "Do not emit prose."),
+            messages: [{
+                    role: "user",
+                    content: canonicalBytes(preflight).toString("utf8"),
+                    timestamp: 0,
+                }],
+            tools: [tool],
+        },
     };
 }
 export function isolateControlledReviewRequest(payload) {

@@ -397,6 +397,91 @@ test("controlled no-tool terminal gets one durable recovery prompt then fails wi
   }
 });
 
+test("composable completion preflight can recover more than once without committing either draft", async () => {
+  const repository = new MemorySessionRepo();
+  const session = await repository.create({ id: "session-repeatable-completion-preflight" });
+  const faux = fauxProvider();
+  faux.setResponses([
+    fauxAssistantMessage("first source-dependent draft"),
+    fauxAssistantMessage("second mixed draft"),
+    fauxAssistantMessage("final independently approved text"),
+  ]);
+  const models = createModels();
+  models.setProvider(faux.provider);
+  let recoveryCalls = 0;
+  let receipt: AssistantFinalizationReceiptV1 | undefined;
+  const adapter = await Phase2ManualDriveAdapter.create({
+    session,
+    models,
+    model: faux.getModel(),
+    noToolTerminalRecovery: {
+      repeatable: true,
+      maxRecoveries: 2,
+      resolveFollowUp: async (_identity, candidate) => {
+        recoveryCalls += 1;
+        return `[HOST_COMPLETION_PREFLIGHT_V1]\n${JSON.stringify({ recoveryCalls, candidate })}`;
+      },
+    },
+    hostFinalizer: {
+      beforeModelRequest: async () => undefined,
+      finalizeAssistant: async (identity, candidate) => {
+        assert.equal(candidate, "final independently approved text");
+        const finalized: AssistantFinalizationReceiptV1 = {
+          ...finalizationReceipt(identity.run_id, identity.attempt_id),
+          finalization_kind: "default_agent_composable_ordinary_v2",
+          final_text: candidate,
+        };
+        receipt = finalized;
+        return finalized;
+      },
+      persistedFinalization: async () => receipt,
+      verifyCompletion: async (identity, finalization, finalAssistantEntryId) => ({
+        schema_version: "agent-runtime.v1",
+        completion_receipt_id: "completion-repeatable-preflight",
+        verification_id: "verification-repeatable-preflight",
+        request_hash: "d".repeat(64),
+        run_id: identity.run_id,
+        completion_kind: "default_agent_turn_v1",
+        qualified: true,
+        tool_receipt_refs: [],
+        model_receipt_refs: finalization.model_receipt_refs,
+        business_refs: [`entry:${finalAssistantEntryId}`],
+        validation_refs: [`entry:${finalAssistantEntryId}`],
+        failure_codes: [],
+        created_at: CREATED_AT,
+      }),
+      terminalMessage: (finalization) => fauxAssistantMessage(
+        finalization.final_text,
+        { responseId: finalization.receipt_id, timestamp: 1 },
+      ),
+    },
+  });
+  try {
+    const prepared = await adapter.prepare({
+      body: {
+        run_id: "run-repeatable-completion-preflight",
+        session_id: session.metadata.id,
+        initial_messages: [{ role: "user", content: "mixed task", timestamp: 1 }],
+        initial_grant_id: "grant-repeatable-completion-preflight",
+        prepare_request_id: "prepare-repeatable-completion-preflight",
+      },
+      grantExpiresAt: GRANT_EXPIRES_AT,
+    });
+    const driven = await adapter.drivePrepared(prepared.operation_id);
+    assert.equal(driven.ok, true);
+    assert.equal(recoveryCalls, 2);
+    const assistantEntries = (await session.findEntries({ type: "message", order: "asc" }))
+      .filter((entry) => entry.type === "message" && entry.message.role === "assistant");
+    const publicAssistant = JSON.stringify(assistantEntries);
+    assert.equal(publicAssistant.includes("first source-dependent draft"), false);
+    assert.equal(publicAssistant.includes("second mixed draft"), false);
+    assert.equal(publicAssistant.includes("final independently approved text"), true);
+  } finally {
+    await adapter.close();
+    await repository.close();
+  }
+});
+
 test("post-Harness finalization failures persist one failed terminal and clear durable ownership", async () => {
   for (const failurePoint of ["persistedFinalization", "verifyCompletion"] as const) {
     const repository = new MemorySessionRepo();

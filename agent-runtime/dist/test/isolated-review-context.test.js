@@ -2,7 +2,55 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
 import { canonicalBytes, canonicalSha256 } from "../contracts.js";
-import { compactActiveControlledToolHistory, isolateControlledReviewRequest, projectControlledGeneratorRequest, stripCompletedComposableQfoHistory, stripCompletedControlledToolHistory, } from "../runtime/isolated-review-context.js";
+import { compactActiveControlledToolHistory, isolateComposableCompletionPreflightRequest, isolateControlledReviewRequest, projectControlledGeneratorRequest, stripCompletedComposableQfoHistory, stripCompletedControlledToolHistory, } from "../runtime/isolated-review-context.js";
+test("composable completion preflight sees exact candidate and only the verdict tool", () => {
+    const candidate = "奥美拉唑可用于某适应证。";
+    const preflight = {
+        schema_version: "default-agent-composable-completion-preflight/v1",
+        completion_token: "opaque-host-token-abcdefghijklmnopqrstuvwxyz",
+        candidate_text_hash: createHash("sha256").update(candidate, "utf8").digest("hex"),
+        user_request: "奥美拉唑的适应证是什么？",
+        candidate_text: candidate,
+        existing_publications: [],
+        decision_contract: {},
+    };
+    const original = {
+        options: { maxTokens: 16000, temperature: 0.2, parallelToolCalls: true },
+        context: {
+            systemPrompt: "ordinary generator",
+            messages: [
+                { role: "user", content: "奥美拉唑的适应证是什么？", timestamp: 1 },
+                { role: "assistant", content: candidate, timestamp: 2 },
+                {
+                    role: "user",
+                    content: `[HOST_COMPLETION_PREFLIGHT_V1]\n${JSON.stringify(preflight)}`,
+                    timestamp: 3,
+                },
+            ],
+            tools: [{ name: "run_skill" }, { name: "document_source_quote" }],
+        },
+    };
+    const projected = isolateComposableCompletionPreflightRequest(original);
+    const context = projected.context;
+    const tools = context.tools;
+    assert.deepEqual(tools.map((tool) => tool.name), ["document_source_quote"]);
+    const parameters = tools[0]?.parameters;
+    const properties = parameters.properties;
+    assert.deepEqual(properties.action?.enum, ["completion_review"]);
+    assert.equal(properties.completion_token?.const, preflight.completion_token);
+    assert.equal(JSON.stringify(context.messages).includes(candidate), true);
+    assert.equal(JSON.stringify(context.messages).includes("run_skill"), false);
+    assert.equal(projected.options.parallelToolCalls, false);
+    const completed = structuredClone(original);
+    const completedContext = completed.context;
+    completedContext.messages.push({
+        role: "toolResult",
+        toolName: "document_source_quote",
+        content: [{ type: "text", text: JSON.stringify({ phase: "completion_review" }) }],
+        timestamp: 4,
+    });
+    assert.deepEqual(isolateComposableCompletionPreflightRequest(completed), completed);
+});
 function payload() {
     const candidatePayload = {
         schema_version: "document-source-limited-explanation-candidate/v1",

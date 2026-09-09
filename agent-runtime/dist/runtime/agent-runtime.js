@@ -8,7 +8,7 @@ import { YxdpRunProjection } from "./event-projector.js";
 import { parseRuntimeProfile, runtimeProfilePolicy, } from "./runtime-profile.js";
 import { Phase2ManualDriveAdapter, persistedHostNoToolRecoveryMessage, } from "./manual-drive-adapter.js";
 import { DefaultAgentLocalTools } from "./default-agent-local-tools.js";
-import { compactActiveControlledToolHistory, isolateControlledReviewRequest, projectControlledGeneratorRequest, stripCompletedComposableQfoHistory, stripCompletedControlledToolHistory, } from "./isolated-review-context.js";
+import { compactActiveControlledToolHistory, isolateComposableCompletionPreflightRequest, isolateControlledReviewRequest, projectControlledGeneratorRequest, stripCompletedComposableQfoHistory, stripCompletedControlledToolHistory, } from "./isolated-review-context.js";
 function safeNumber(value) {
     const number = typeof value === "string" ? Number(value) : value;
     if (!Number.isSafeInteger(number) || number < 0)
@@ -533,7 +533,7 @@ export class AgentRuntimeService {
                         ? stripCompletedComposableQfoHistory(payload)
                         : payload;
                 const continuationPayload = projectControlledGeneratorRequest(compactActiveControlledToolHistory(activePayload));
-                const dispatchedPayload = isolateControlledReviewRequest(continuationPayload);
+                const dispatchedPayload = isolateComposableCompletionPreflightRequest(isolateControlledReviewRequest(continuationPayload));
                 await toolGateway.prepareDefaultAgentModelRound({
                     run_id: current.runId,
                     attempt_id: current.attemptId,
@@ -604,10 +604,14 @@ export class AgentRuntimeService {
                     "default-agent-medical-document-structure-evidence/v12",
                     "default-agent-medical-document-doctor-test/v13",
                 ].includes(executionProfile?.controlledPublicationContractVersion ?? "")
+                    && executionProfile?.composableQfoEnabled !== true
                     ? {}
                     : {
                         noToolTerminalRecovery: {
-                            resolveFollowUp: (identity) => toolGateway.defaultAgentNoToolRecoveryPrompt(identity),
+                            resolveFollowUp: (identity, candidateText) => toolGateway.defaultAgentNoToolRecoveryPrompt(identity, candidateText),
+                            ...(executionProfile?.composableQfoEnabled === true
+                                ? { repeatable: true, maxRecoveries: 4 }
+                                : {}),
                         },
                     }),
             }),

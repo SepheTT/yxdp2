@@ -51,6 +51,7 @@ from app.services.agent_tool_gateway_service import (
     invoke_tool,
 )
 from app.services.agent_controlled_excerpt_tool_service import (
+    composable_completion_preflight_context,
     controlled_no_tool_recovery_context,
 )
 
@@ -552,6 +553,59 @@ def controlled_no_tool_recovery(
                         if row.get("tool_name") == "document_source_quote"
                     ],
                 ),
+            }
+    except Exception as exc:
+        raise _map_error(exc) from exc
+
+
+@router.post("/runs/{run_id}/composable-completion-preflight")
+def composable_completion_preflight(
+    run_id: str,
+    body: dict[str, Any] = Body(...),
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    """Freeze the exact no-tool candidate for an isolated semantic review."""
+
+    _service_auth(authorization)
+    if set(body) != {"attempt_id", "candidate_text", "candidate_text_hash"}:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "agent_composable_completion_preflight_schema_invalid"},
+        )
+    try:
+        with get_conn() as conn:
+            host = fetch_one(
+                conn,
+                """SELECT frozen_target_json,current_round,attempt_id,state
+                     FROM agent_host_runs WHERE runtime_run_id=%s""",
+                (run_id,),
+            )
+            attempt_id = str(body.get("attempt_id") or "")
+            if (
+                host is None or str(host.get("attempt_id") or "") != attempt_id
+                or host.get("state") not in {"active", "finalizing"}
+                or not isinstance(host.get("frozen_target_json"), dict)
+            ):
+                raise AgentAssistantFinalizationError(
+                    "agent_finalizer_host_binding_invalid", status_code=409
+                )
+            context = composable_completion_preflight_context(
+                run_id=run_id,
+                attempt_id=attempt_id,
+                frozen_target=dict(host["frozen_target_json"]),
+                candidate_text=str(body.get("candidate_text") or ""),
+                candidate_text_hash=str(body.get("candidate_text_hash") or ""),
+                current_round=int(host["current_round"]),
+                tool_rows=[
+                    row for row in _tool_rows(conn, run_id, attempt_id)
+                    if row.get("tool_name") == "document_source_quote"
+                ],
+            )
+            return {
+                "schema_version": "agent-runtime.v1",
+                "run_id": run_id,
+                "attempt_id": attempt_id,
+                "composable_completion_preflight": context,
             }
     except Exception as exc:
         raise _map_error(exc) from exc

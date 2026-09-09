@@ -30,7 +30,7 @@ let failed = 0;
 
 async function run() {
   const { cleanup, fireEvent, render, waitFor } = await import("@testing-library/react");
-  const { DocumentGroundedAnswerCard } = await import("./DocumentGroundedAnswer");
+  const { ComposableEvidenceActions, DocumentGroundedAnswerCard } = await import("./DocumentGroundedAnswer");
   type Envelope = React.ComponentProps<typeof DocumentGroundedAnswerCard>["envelope"];
   const requests: Array<{ url: string; method: string; body: Record<string, unknown> | null }> = [];
 
@@ -735,6 +735,53 @@ async function run() {
     );
 
     assert.equal(view.queryByTestId("related-evidence-preview"), null);
+  });
+
+  await test("composable answer displays every publication source with page original and link", () => {
+    const publication = {
+      schema_version: "document-source-excerpt-publication/v7",
+      template_version: "document-source-excerpt-literal-markdown/v7",
+      mode: "controlled_full_unit_excerpt",
+      status: "published",
+      body_markdown: "已发布原文",
+      rendered_body_hash: `sha256:${"1".repeat(64)}`,
+      document: { document_id: "doc-1", document_title: "PPI临床资料.pdf", source_file_id: "file-1" },
+      excerpts: [{
+        unit_ref: "unit-1", source_ref: `sha256:${"2".repeat(64)}`,
+        document_id: "doc-1", source_type: "paragraph", text: "完整核验原文。",
+        page_no: 7, locator: "page:7#paragraph:2", content_hash: `sha256:${"3".repeat(64)}`,
+      }],
+      sources: [{
+        source_ref: `sha256:${"2".repeat(64)}`, document_id: "doc-1",
+        document_title: "PPI临床资料.pdf", parse_run_id: "parse-1", projection_id: "projection-1",
+        page_no: 7, locator: "page:7#paragraph:2", content_hash: `sha256:${"3".repeat(64)}`,
+      }],
+      medical_support: "not_evaluated",
+      answer_completeness: "not_evaluated",
+      patient_applicability: "not_evaluated",
+      publication_hash: `sha256:${"4".repeat(64)}`,
+    };
+    const envelope = {
+      messageId: "mixed-message-1",
+      publications: [publication],
+      answer: {
+        answer_status: "answered",
+        answerability: "not_evaluated",
+        answer_origin: "document_evidence",
+        answer_text: "普通任务和资料结果",
+        answer_markdown: "普通任务和资料结果",
+        knowledge_citations: [],
+        raw_block_matches: [],
+        publication,
+      },
+    } as unknown as Envelope;
+    const view = render(<ComposableEvidenceActions sessionId="session-1" envelope={envelope} />);
+    assert.ok(view.getByText("资料依据"));
+    assert.ok(view.getByText(/PPI临床资料\.pdf/));
+    assert.ok(view.getByText(/第 7 页/));
+    assert.ok(view.getByText("完整核验原文。"));
+    const link = view.getByRole("link", { name: "打开对应资料" });
+    assert.equal(link.getAttribute("href")?.includes("file-1"), true);
   });
 
   await test("truncated related evidence shows an external excerpt marker", () => {

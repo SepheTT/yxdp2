@@ -468,9 +468,6 @@ def _candidate_leaks_publication_material(
     """Reject copied Host identity/source material from the ordinary channel."""
 
     for publication in publications:
-        if publication.get("mode") == "controlled_limited_source_explanation":
-            # The reviewed publication is the only permitted explanatory prose.
-            return True
         for source in publication.get("sources") or []:
             if not isinstance(source, dict):
                 continue
@@ -506,6 +503,7 @@ def _compose_composable_final_text(
     publications: list[dict[str, Any]],
     registry: HostReceiptRegistry,
     kb_events: list[dict[str, Any]],
+    candidate_preflight_approved: bool = False,
 ) -> tuple[str, dict[str, Any] | None]:
     """Compose ordinary output beside immutable Host publications.
 
@@ -517,7 +515,11 @@ def _compose_composable_final_text(
 
     candidate = candidate_text.strip()
     ordinary: dict[str, Any] | None = None
-    if candidate and not _candidate_leaks_publication_material(candidate, publications):
+    if (
+        candidate
+        and candidate_preflight_approved
+        and not _candidate_leaks_publication_material(candidate, publications)
+    ):
         audited = _finalize_generic_candidate(
             candidate,
             registry=registry,
@@ -847,8 +849,12 @@ def finalize_default_agent_assistant(
                 if str(item.get("source_ref") or "")
             }
         )
-    elif composable_qfo_contract is not None and composable_qfo_rows:
+    elif composable_qfo_contract is not None:
         from app.services.document_retrieval_gateway import AuthorizationContext
+        from app.services.agent_controlled_excerpt_tool_service import (
+            COMPOSABLE_COMPLETION_PREFLIGHT_VERSION,
+            COMPOSABLE_COMPLETION_TERMINAL_REASON,
+        )
         from app.services.document_source_quote_publication_service import (
             revalidate_controlled_excerpt_sources_for_commit,
             validate_controlled_excerpt_result_for_commit,
@@ -861,10 +867,42 @@ def finalize_default_agent_assistant(
         context = composable_qfo_contract.get("document_context")
         if not isinstance(context, dict):
             _fatal(conn, run_id, "agent_finalizer_composable_qfo_contract_invalid", now)
+        completion_rows = [
+            row for row in composable_qfo_rows
+            if str((row.get("result_json") or {}).get("terminal_reason") or "")
+            == COMPOSABLE_COMPLETION_TERMINAL_REASON
+        ]
+        if len(completion_rows) > 1:
+            _fatal(conn, run_id, "agent_finalizer_completion_preflight_not_unique", now)
+        candidate_text = str(body["candidate_text"])
+        candidate_hash = hashlib.sha256(candidate_text.encode("utf-8")).hexdigest()
+        candidate_preflight_approved = False
+        approved_publications_hash: str | None = None
+        if completion_rows:
+            completion_row = completion_rows[0]
+            completion_result = dict(completion_row.get("result_json") or {})
+            completion = completion_result.get("completion_preflight")
+            candidate_preflight_approved = bool(
+                completion_row.get("status") == "succeeded"
+                and completion_row.get("effect_committed") is True
+                and completion_row.get("termination_eligible") is True
+                and completion_result.get("control") == "terminate"
+                and completion_result.get("terminal") is True
+                and completion_result.get("output") == candidate_text
+                and isinstance(completion, dict)
+                and completion.get("schema_version") == COMPOSABLE_COMPLETION_PREFLIGHT_VERSION
+                and completion.get("evidence_requirement") == "not_required"
+                and completion.get("candidate_text_hash") == candidate_hash
+            )
+            if not candidate_preflight_approved:
+                _fatal(conn, run_id, "agent_finalizer_completion_preflight_invalid", now)
+            approved_publications_hash = str(completion.get("publications_hash") or "")
         guarded_publications: list[dict[str, Any]] = []
         failed_local_qfo_count = 0
         for qfo_row in composable_qfo_rows:
             result_json = dict(qfo_row.get("result_json") or {})
+            if result_json.get("phase") == "completion_review":
+                continue
             publication_result = result_json.get("publication_result")
             if publication_result is None:
                 if result_json.get("local_completion") is True:
@@ -890,12 +928,26 @@ def finalize_default_agent_assistant(
                 ),
             )
             guarded_publications.append(dict(guarded["publication"]))
+        current_publications_snapshot = [
+            {
+                "publication_hash": str(publication.get("publication_hash") or ""),
+                "mode": str(publication.get("mode") or ""),
+                "body_markdown": str(publication.get("body_markdown") or ""),
+            }
+            for publication in guarded_publications
+        ]
+        if (
+            candidate_preflight_approved
+            and approved_publications_hash != canonical_sha256(current_publications_snapshot)
+        ):
+            _fatal(conn, run_id, "agent_finalizer_completion_publication_set_drift", now)
         if guarded_publications:
             final_text, ordinary_response = _compose_composable_final_text(
                 candidate_text=str(body["candidate_text"]),
                 publications=guarded_publications,
                 registry=registry,
                 kb_events=kb_events,
+                candidate_preflight_approved=candidate_preflight_approved,
             )
             final_text = render_composable_response_text(
                 ordinary_text=str((ordinary_response or {}).get("text") or ""),
@@ -924,16 +976,17 @@ def finalize_default_agent_assistant(
                 if str(source.get("source_ref") or "")
             })
             finalization_kind = (
-                "default_agent_composable_mixed_v1"
+                "default_agent_composable_mixed_v2"
                 if ordinary_response is not None
-                else "default_agent_composable_evidence_v1"
+                else "default_agent_composable_evidence_v2"
             )
         else:
             final_text, ordinary_response = _compose_composable_final_text(
-                candidate_text=str(body["candidate_text"]),
+                candidate_text=candidate_text,
                 publications=[],
                 registry=registry,
                 kb_events=kb_events,
+                candidate_preflight_approved=candidate_preflight_approved,
             )
             artifact_projection["composable_evidence_completion"] = {
                 "completion_state": "no_publication",
@@ -947,9 +1000,9 @@ def finalize_default_agent_assistant(
             }
             evidence_refs = []
             finalization_kind = (
-                "default_agent_composable_partial_v1"
+                "default_agent_composable_ordinary_v2"
                 if ordinary_response is not None
-                else "default_agent_composable_evidence_unavailable_v1"
+                else "default_agent_composable_evidence_unavailable_v2"
             )
     elif kb_terminal:
         terminal = kb_terminal[0]

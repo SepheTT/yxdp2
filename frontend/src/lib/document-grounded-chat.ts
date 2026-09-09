@@ -404,6 +404,7 @@ export type DocumentAnswerEnvelope = {
   messageId: string;
   answer: DocumentGroundedAnswer;
   feedback?: DocumentFeedbackState | null;
+  publications?: ControlledExcerptPublication[];
 };
 
 export type DocumentSourceDetail = {
@@ -721,6 +722,7 @@ export function composableEvidenceActionsEnvelopeFromMessage(
   return {
     messageId: persistedMessageId,
     feedback,
+    publications: publications as ControlledExcerptPublication[],
     answer: {
       contract_version: "document-source-excerpt-answer/v1",
       answer_status: "answered",
