@@ -249,7 +249,10 @@ def composable_completion_preflight_context(
 
 
 def _execute_composable_completion_review(conn: Any, invocation: dict[str, Any]) -> dict[str, Any]:
-    args = dict(invocation.get("args_json") or {})
+    # The Node Host appends its measured-input envelope to every controlled
+    # tool call.  It is trusted execution metadata, not a model argument, and
+    # must be projected away exactly as it is for Query/Find/Open/Review.
+    args = _model_args(invocation)
     if set(args) != {"action", "completion_token", "evidence_requirement"}:
         raise AgentControlledExcerptToolError("agent_composable_completion_review_args_invalid")
     if args.get("action") != "completion_review":

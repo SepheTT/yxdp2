@@ -576,6 +576,9 @@ class AgentComposableQfoIntegrationTests(unittest.TestCase):
                 "action": "completion_review",
                 "completion_token": token,
                 "evidence_requirement": "required",
+                "_host_terminal_input_budget": {
+                    "schema_version": "agent-terminal-input-budget/v1"
+                },
             }
             with patch(
                 "app.services.agent_controlled_excerpt_tool_service.fetch_one",
