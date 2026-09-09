@@ -18,6 +18,7 @@ from app.services.agent_controlled_excerpt_tool_service import (
 )
 from app.services.agent_default_finalizer_service import _requires_causal_tool_order
 from app.services.agent_default_finalizer_service import _compose_composable_final_text
+from app.services.agent_default_finalizer_service import render_composable_response_text
 from app.services.agent_default_tool_spec_service import get_default_agent_tool_specs
 from app.services.agent_runtime_contracts import canonical_sha256
 from app.services.chat_content_work_context_service import resolve_content_source
@@ -546,6 +547,25 @@ class AgentComposableQfoIntegrationTests(unittest.TestCase):
         self.assertIsNotNone(ordinary)
         self.assertIn("周五科室会议邀请", final_text)
         self.assertIn("经隔离审核的资料解释", final_text)
+
+    def test_reviewed_ordinary_only_response_has_no_false_source_failure(self) -> None:
+        final_text = render_composable_response_text(
+            ordinary_text="请您明天上午九点准时参会，谢谢。",
+            publications=[],
+            failed_local_qfo_count=0,
+        )
+        self.assertIn("请您明天上午九点准时参会", final_text)
+        self.assertNotIn("资料结果", final_text)
+        self.assertNotIn("资料阅读没有形成", final_text)
+
+    def test_failed_source_task_without_publication_remains_visible(self) -> None:
+        final_text = render_composable_response_text(
+            ordinary_text="资料任务未完成，您仍可继续普通对话。",
+            publications=[],
+            failed_local_qfo_count=1,
+        )
+        self.assertIn("资料结果", final_text)
+        self.assertIn("资料阅读没有形成", final_text)
 
     def test_completion_review_token_binds_candidate_and_routes_required_to_query(self) -> None:
         candidate = "奥美拉唑可用于某适应证。"

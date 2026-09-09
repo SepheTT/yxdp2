@@ -453,7 +453,7 @@ def render_composable_response_text(
                 "## 未完成的资料任务",
                 f"⚠️ 另有 {failed_local_qfo_count} 项资料阅读未形成经核验、可发布的答案。",
             ])
-    else:
+    elif failed_local_qfo_count or not ordinary_text.strip():
         parts.extend([
             "## 资料结果",
             "⚠️ 本轮资料阅读没有形成经核验、可发布的答案。",
@@ -988,10 +988,16 @@ def finalize_default_agent_assistant(
                 kb_events=kb_events,
                 candidate_preflight_approved=candidate_preflight_approved,
             )
-            artifact_projection["composable_evidence_completion"] = {
-                "completion_state": "no_publication",
-                "local_results": len(composable_qfo_rows),
-            }
+            source_task_results = [
+                row
+                for row in composable_qfo_rows
+                if dict(row.get("result_json") or {}).get("phase") != "completion_review"
+            ]
+            if source_task_results or ordinary_response is None:
+                artifact_projection["composable_evidence_completion"] = {
+                    "completion_state": "no_publication",
+                    "local_results": len(source_task_results),
+                }
             artifact_projection["composable_response_parts"] = {
                 "schema_version": "default-agent-composable-response/v1",
                 "ordinary": ordinary_response,
