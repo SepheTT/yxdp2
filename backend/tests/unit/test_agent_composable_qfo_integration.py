@@ -563,13 +563,15 @@ class AgentComposableQfoIntegrationTests(unittest.TestCase):
                 tool_rows=[],
             )
             token = preflight["review_context"]["completion_token"]
-            self.assertLess(len(token), 768)
+            self.assertTrue(token.startswith("v2."))
+            self.assertLess(len(token), 64)
             persisted = {
                 "response_json": {
                     "composable_completion_preflight": preflight["_host_preflight_state"]
                 }
             }
             required = copy.deepcopy(self.invocation)
+            required["host_current_round"] = 2
             required["args_json"] = {
                 "action": "completion_review",
                 "completion_token": token,
@@ -603,6 +605,15 @@ class AgentComposableQfoIntegrationTests(unittest.TestCase):
                     return_value=persisted,
                 ):
                     execute_controlled_excerpt_tool(object(), tampered)
+
+            stale_round = copy.deepcopy(approved)
+            stale_round["host_current_round"] = 3
+            with self.assertRaisesRegex(Exception, "completion_review_binding_invalid"):
+                with patch(
+                    "app.services.agent_controlled_excerpt_tool_service.fetch_one",
+                    return_value=persisted,
+                ):
+                    execute_controlled_excerpt_tool(object(), stale_round)
 
 
 if __name__ == "__main__":

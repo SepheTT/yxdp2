@@ -82,7 +82,10 @@ TOOL_CONTRACT_VERSION = "default-agent-controlled-excerpt-tool/v12"
 TERMINAL_REASON = "default_agent_controlled_excerpt_v1"
 MIN_TERMINAL_DECISION_INPUT_BYTES = 4_096
 _HOST_TERMINAL_INPUT_BUDGET_KEY = "_host_terminal_input_budget"
-COMPOSABLE_COMPLETION_PREFLIGHT_VERSION = "default-agent-composable-completion-preflight/v1"
+LEGACY_COMPOSABLE_COMPLETION_PREFLIGHT_VERSION = (
+    "default-agent-composable-completion-preflight/v1"
+)
+COMPOSABLE_COMPLETION_PREFLIGHT_VERSION = "default-agent-composable-completion-preflight/v2"
 COMPOSABLE_COMPLETION_TERMINAL_REASON = "default_agent_composable_completion_preflight_v1"
 
 
@@ -104,14 +107,27 @@ def _completion_preflight_secret() -> bytes:
 
 
 def _encode_completion_preflight(payload: dict[str, Any]) -> str:
+    """Return a compact signed handle; the bound payload remains Host-persisted.
+
+    v1 embedded the complete binding payload in the model-visible token.  That
+    made an otherwise tiny verdict exceed the provider's bounded output on a
+    real route.  v2 signs the same canonical binding without asking the model
+    to copy it back.
+    """
     raw = json.dumps(
         payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
     ).encode("utf-8")
     signature = hmac.new(_completion_preflight_secret(), raw, hashlib.sha256).digest()
-    return base64.urlsafe_b64encode(raw + b"." + signature).decode("ascii").rstrip("=")
+    return "v2." + base64.urlsafe_b64encode(signature).decode("ascii").rstrip("=")
+
+
+def _verify_completion_preflight(value: str, payload: dict[str, Any]) -> bool:
+    expected = _encode_completion_preflight(payload)
+    return hmac.compare_digest(str(value or ""), expected)
 
 
 def _decode_completion_preflight(value: str) -> dict[str, Any]:
+    """Decode only the historical self-contained v1 token format."""
     try:
         padded = str(value or "") + "=" * (-len(str(value or "")) % 4)
         encoded = base64.urlsafe_b64decode(padded.encode("ascii"))
@@ -241,11 +257,21 @@ def _execute_composable_completion_review(conn: Any, invocation: dict[str, Any])
     requirement = str(args.get("evidence_requirement") or "")
     if requirement not in {"not_required", "required", "uncertain"}:
         raise AgentControlledExcerptToolError("agent_composable_completion_review_verdict_invalid")
-    payload = _decode_completion_preflight(str(args.get("completion_token") or ""))
+    completion_token = str(args.get("completion_token") or "")
     frozen = dict(invocation.get("frozen_target_json") or {})
     contract = frozen.get("composable_qfo_contract")
     _contract_value, _context, policy = _contract(invocation)
-    preflight_round = int(payload.get("current_round") or -1)
+    host_current_round = invocation.get("host_current_round")
+    legacy_payload: dict[str, Any] | None = None
+    if completion_token.startswith("v2."):
+        if host_current_round is None:
+            raise AgentControlledExcerptToolError(
+                "agent_composable_completion_review_binding_invalid", status_code=409
+            )
+        preflight_round = int(host_current_round) - 1
+    else:
+        legacy_payload = _decode_completion_preflight(completion_token)
+        preflight_round = int(legacy_payload.get("current_round") or -1)
     persisted = fetch_one(
         conn,
         """SELECT response_json FROM agent_host_rounds
@@ -257,30 +283,63 @@ def _execute_composable_completion_review(conn: Any, invocation: dict[str, Any])
         if isinstance(persisted, dict) and isinstance(persisted.get("response_json"), dict)
         else None
     )
-    if (
-        payload.get("schema_version") != COMPOSABLE_COMPLETION_PREFLIGHT_VERSION
-        or not isinstance(contract, dict)
-        or str(payload.get("run_id") or "") != str(invocation.get("run_id") or "")
-        or str(payload.get("attempt_id") or "") != str(invocation.get("attempt_id") or "")
-        or str(payload.get("session_id") or "") != str(invocation.get("resource_id") or "")
-        or str(payload.get("actor_user_id") or "") != str(invocation.get("subject_user_id") or "")
-        or str(payload.get("contract_hash") or "") != canonical_sha256(contract)
-        or (
-            invocation.get("host_current_round") is not None
-            and int(payload.get("current_round") or -1) + 1
-            != int(invocation.get("host_current_round") or -1)
+    persisted_version = (
+        str(persisted_state.get("schema_version") or "")
+        if isinstance(persisted_state, dict)
+        else ""
+    )
+    payload = legacy_payload
+    if persisted_version == COMPOSABLE_COMPLETION_PREFLIGHT_VERSION:
+        payload = {
+            "schema_version": COMPOSABLE_COMPLETION_PREFLIGHT_VERSION,
+            "run_id": str(invocation.get("run_id") or ""),
+            "attempt_id": str(invocation.get("attempt_id") or ""),
+            "session_id": str(contract.get("chat_session_id") or "")
+            if isinstance(contract, dict)
+            else "",
+            "actor_user_id": str(contract.get("actor_user_id") or "")
+            if isinstance(contract, dict)
+            else "",
+            "contract_hash": canonical_sha256(contract) if isinstance(contract, dict) else "",
+            "current_round": preflight_round,
+            "candidate_text_hash": str(persisted_state.get("candidate_text_hash") or ""),
+            "publications_hash": str(persisted_state.get("publications_hash") or ""),
+        }
+    binding_valid = (
+        isinstance(payload, dict)
+        and payload.get("schema_version")
+        in {
+            LEGACY_COMPOSABLE_COMPLETION_PREFLIGHT_VERSION,
+            COMPOSABLE_COMPLETION_PREFLIGHT_VERSION,
+        }
+        and isinstance(contract, dict)
+        and str(payload.get("run_id") or "") == str(invocation.get("run_id") or "")
+        and str(payload.get("attempt_id") or "") == str(invocation.get("attempt_id") or "")
+        and str(payload.get("session_id") or "") == str(invocation.get("resource_id") or "")
+        and str(payload.get("actor_user_id") or "") == str(invocation.get("subject_user_id") or "")
+        and str(payload.get("contract_hash") or "") == canonical_sha256(contract)
+        and (
+            host_current_round is None
+            or int(payload.get("current_round") or -1) + 1 == int(host_current_round)
         )
-        or not isinstance(persisted_state, dict)
-        or persisted_state.get("schema_version") != COMPOSABLE_COMPLETION_PREFLIGHT_VERSION
-        or hashlib.sha256(str(persisted_state.get("candidate_text") or "").encode("utf-8")).hexdigest()
-        != str(payload.get("candidate_text_hash") or "")
-        or str(persisted_state.get("candidate_text_hash") or "")
-        != str(payload.get("candidate_text_hash") or "")
-        or canonical_sha256(persisted_state.get("publications") or [])
-        != str(payload.get("publications_hash") or "")
-        or str(persisted_state.get("publications_hash") or "")
-        != str(payload.get("publications_hash") or "")
-    ):
+        and isinstance(persisted_state, dict)
+        and persisted_version == str(payload.get("schema_version") or "")
+        and hashlib.sha256(
+            str(persisted_state.get("candidate_text") or "").encode("utf-8")
+        ).hexdigest()
+        == str(payload.get("candidate_text_hash") or "")
+        and str(persisted_state.get("candidate_text_hash") or "")
+        == str(payload.get("candidate_text_hash") or "")
+        and canonical_sha256(persisted_state.get("publications") or [])
+        == str(payload.get("publications_hash") or "")
+        and str(persisted_state.get("publications_hash") or "")
+        == str(payload.get("publications_hash") or "")
+        and (
+            payload.get("schema_version") == LEGACY_COMPOSABLE_COMPLETION_PREFLIGHT_VERSION
+            or _verify_completion_preflight(completion_token, payload)
+        )
+    )
+    if not binding_valid:
         raise AgentControlledExcerptToolError(
             "agent_composable_completion_review_binding_invalid", status_code=409
         )
