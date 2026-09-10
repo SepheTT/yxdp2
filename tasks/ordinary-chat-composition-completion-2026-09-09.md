@@ -323,3 +323,58 @@ scripts/dev/start-local-stack.sh
 - 本机端口 3000、8000、8091 与 PostgreSQL、Redis、Qdrant 均健康；文档队列身份一致。
 
 结论：三个已知发布缺口已经在当前普通 Chat 路径收口，来源展示和跨轮普通回答在实际页面成立。完成检查仍是语义模型判断，不能据此宣称所有医学自然语言都能被确定性识别，也不等于医学正确性、患者适用性或临床安全认证。
+
+## 12. 2026-09-10 可组合完成循环与终态所有权收口
+
+### 12.1 起点与版本边界
+
+- 本轮在 `codex/medical-kb-main-integration-20260909` 的实际 `894a883336f6553f8ab13cdcc4ca9d9be76345f0` 上继续；回退引用为 `codex/composable-completion-loop-pre-fix-20260910`。
+- 本轮开始时通过远端实时查询确认 `origin/main=87c771dfcfbc14b55797a04421479d569af959f1`；没有推送或合并远端。
+- 保留既有未跟踪模型捕获和历史证据；没有 reset、clean、rebase，也没有修改主工作树或 B1/B1.1。
+
+### 12.2 已确认的因果链与实现
+
+原会话 `5ee3a2b0-8c9a-424e-88e5-1ef5b5053bc8` 的失败 run `agent_run_31af7bc2d777e86b57edca45a5c167046ac428621b93171e` 在取得资料后反复进入 completion review。错误不是知识库没有答案，而是完成检查调用把不断增长的父级上下文送到隔离 reviewer，连续触发 `terminal_request_prefix_bytes must be <= 262144`；Host 仍保持 active，最终累计 253 轮和 2,057,896 输入字节。
+
+本轮形成四个代码检查点：
+
+1. `a1c7dfaf`：完成检查改为持久化 preflight；格式错误只允许一次纠正；Host/schema/binding/prefix 错误直接终结；completion reviewer 只计量自己的隔离请求；没有 publication 的 QFO 结果用固定不可用终态结束；可组合父级改用有限模型轮次和单请求上限。
+2. `56c2a494`：当 QFO 已经提交受审 publication，而父级额外候选未获支持时，保留并发布既有受审结果，丢弃未受审增量，不再次打开同一资料任务。
+3. `684690c8`：Node Runtime 与 Python 的 `completion_preflight/v3` 契约保持一致，旧 v1/v2 继续兼容。
+4. `84bb79dc`：任何已传播到调用方的终态 Harness 故障都会标记缓存会话；下一用户轮次关闭故障 adapter，并从同一持久 session 重建，既不重放失败操作，也不让内存故障永久污染会话。
+
+页面实测随后发现：成功的 compact terminal 回执旁仍会因为中间工具失败事件显示一张“未能完成”卡片。`606d5c63` 将 Host 的成功 terminal envelope 设为父轮次唯一终态；中间失败仍留在执行详情，不能再生成与已提交答案矛盾的失败表面，也不额外显示空的“已生成结果”标题。
+
+这些修改没有用药名/任务词典、编辑豁免或零工具默认放行；没有删除 QFO、Skill、连续对话、来源身份、受审对象或 finalizer 约束。
+
+### 12.3 分层验证
+
+- Agent Runtime 构建通过；manual drive、隔离 reviewer、真实终结输入计量、故障 Harness 重建共 36 项通过。
+- Agent Runtime service 独立测试 1 项通过。组合执行时曾观察到一次测试自身的并发 session-create 抖动；单项立即复现为通过，没有修改 allowlist 掩盖。
+- Python 可组合 QFO、Chat adapter、Host policy、library document route 共 66 项通过。
+- PostgreSQL 的“投影失败保留错误并精确关闭同一 attempt”集成测试 1 项通过。
+- 前端 `assistantTurnView` 39 项、`AssistantTurnCard` 7 项及 Pi Chat DOM 回归通过；生产构建通过。
+- E-controlled 真实 TXT parser/IR/projection/index 与原生 Pi/Node/Python/DB/SSE/history 链通过：`tasks/evidence/qfo-remediation-e-controlled-20260910t020833z-ce21d6a4`。Query 未给出目标、Find 预览没有前提，Read 返回完整第 16 页单元后才选择；DB、SSE、history 哈希一致，表格类型负例仍被拒绝。
+
+### 12.4 真实运行与失败保留
+
+本轮没有只保留最好结果：
+
+- `agent_run_e411bd24...`：QFO 已提交受审 PPI publication 后，旧父级又执行 completion review 并重开 Query；该记录直接促成 `56c2a494`。
+- `agent_run_98cdb700...`：Python 已输出 v3、Node 只接收 v1/v2，准确失败为 `agent_composable_completion_preflight_invalid`；该记录促成 `684690c8`。
+- `agent_run_812bc6...`：受限解释 reviewer 返回长度截断，Host 准确终结为 `agent_finalizer_terminal_output_truncated`，没有 publication。紧随其后的同会话新轮次暴露内存 Harness 故障持续污染，促成 `84bb79dc`。
+
+最终实际会话：`e197a85e-491f-43aa-beb0-a4fbed44d8c8`。
+
+- 首轮 PPI 给药问题 run `agent_run_925da61b16347d68ff5d13aaf51cbc6a2414f68a1a5465ba`：8 次模型调用、6 个工具、约 46 秒，成功发布 1 个受控解释对象。来源是 `质子泵抑制剂优化应用专家共识.pdf` 第 6 页正文段落；最终消息 `7c5e3e07-c99c-5288-b3b9-8242e50540c9`，publication hash `sha256:f100e2865e7a2657f230a4eb6edbdc87822cffa74b10d28a643a5b10c342785b`。
+- 同一会话第二轮奥美拉唑适应证 run `agent_run_b6ade843db347c2b645abf0bf1339e9d299ea894bb727270` 成功。最终消息 `4f8e7f07-c845-5c55-88d7-adbed2cc0ab8`，publication hash `sha256:718b5eedc23a78af40497d6a645a4ed3292ec663d93f4d5202482f6f69a42fdb`；来源包含同一共识第 3 页表格行上下文、第 2 页及第 1 页正文段落。表格结构以 exact hydration 绑定目标行和列头。
+- 两轮 history 都消费已经提交的 Host publication；页面显示文件名、页码、正文/表格类型、原文、打开资料、反馈及导出入口。未经审核的父级候选没有进入正式正文。
+
+这证明当前候选能在普通 Chat 中有限完成资料任务并继续下一轮，不证明所有模型输出都不会截断，也不证明医学安全性、患者适用性或领域 D 已完成。
+
+### 12.5 当前判断
+
+- **本机医生测试：可继续。** 普通 Chat、QFO、受限资料解释、来源卡、反馈/导出和跨轮连续性在上述实际会话成立。
+- **故障恢复：边界已收口。** 持久终态精确关闭 attempt；故障 Harness 的下一轮重建由 Runtime 回归覆盖。没有把失败改写成成功或自动重放。
+- **远端 main：未包含本轮修复。** 本轮没有推送、合并或部署到其他环境；最终远端 SHA 以交付时再次实时查询为准。
+- **保留风险：** 外部模型仍可能产生长度截断或低质量动作；中间工具失败只改变页面终态投影，不从审计中删除；本轮未重跑全部历史 E-real，也没有扩大医学能力范围。
