@@ -104,6 +104,10 @@ export declare class YxdpPythonToolGateway {
         run_id: string;
         attempt_id: string;
     }, candidateText?: string): Promise<string | undefined>;
+    defaultAgentControlledBatchRecoveryPrompt(identity: {
+        run_id: string;
+        attempt_id: string;
+    }): Promise<string | undefined>;
     finalizeDefaultAgentAssistant(identity: {
         run_id: string;
         attempt_id: string;

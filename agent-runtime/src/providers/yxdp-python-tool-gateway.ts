@@ -133,7 +133,8 @@ interface ComposableCompletionPreflightContext extends JsonRecord {
   schema_version:
     | "default-agent-composable-completion-preflight/v1"
     | "default-agent-composable-completion-preflight/v2"
-    | "default-agent-composable-completion-preflight/v3";
+    | "default-agent-composable-completion-preflight/v3"
+    | "default-agent-composable-completion-preflight/v4";
   recovery_permitted: true;
   recovery_prompt: string;
 }
@@ -451,6 +452,7 @@ function parseComposableCompletionPreflight(
       "default-agent-composable-completion-preflight/v1",
       "default-agent-composable-completion-preflight/v2",
       "default-agent-composable-completion-preflight/v3",
+      "default-agent-composable-completion-preflight/v4",
     ].includes(String(schemaVersion))
     || context.recovery_permitted !== true
     || typeof context.recovery_prompt !== "string"
@@ -639,6 +641,24 @@ export class YxdpPythonToolGateway {
     return `[HOST_PROTOCOL_FINALIZATION_V2] 上一响应未提交工具动作，正文未被采用。` +
       `请只调用 document_source_quote，并从 Host 当前允许动作（${actions}）中选择恰好一个。` +
       "不要输出正文。";
+  }
+
+  async defaultAgentControlledBatchRecoveryPrompt(
+    identity: { run_id: string; attempt_id: string },
+  ): Promise<string | undefined> {
+    this.requireDefaultAgentProfile();
+    const response = await fetch(
+      `${this.options.baseUrl}/internal/agent-runtime/v1/runs/${encodeURIComponent(identity.run_id)}` +
+        `/controlled-no-tool-recovery?attempt_id=${encodeURIComponent(identity.attempt_id)}`,
+      { headers: { authorization: `Bearer ${this.options.serviceToken}` } },
+    );
+    const recovery = parseControlledNoToolRecovery(await responseJson(response));
+    if (
+      recovery === null || recovery.recovery_permitted !== true || recovery.allowed_actions.length === 0
+    ) return undefined;
+    const actions = recovery.allowed_actions.join("、");
+    return "[HOST_QFO_ACTION_BATCH_REJECTED_V1] 同一有状态资料任务的一批多个动作已在执行前整体拒绝，未执行任何一个动作。" +
+      `请从 Host 当前允许动作（${actions}）中只提交一个，并只使用该动作当前公开的参数。不要输出正文。`;
   }
 
   async finalizeDefaultAgentAssistant(

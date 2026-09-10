@@ -15,6 +15,7 @@ from app.services.agent_controlled_excerpt_contract_service import (
     LIMITED_CONTRACT_MODE,
     MEASURED_BOUNDED_CONTRACT_VERSION,
     PRIOR_BOUNDED_CONTRACT_VERSION,
+    PRIOR_DOCTOR_TEST_CONTRACT_VERSION,
     PRIOR_ISOLATED_REVIEW_CONTRACT_VERSION,
     PRIOR_REVIEW_WORKSET_CONTRACT_VERSION,
     PRIOR_REVIEW_PARITY_CONTRACT_VERSION,
@@ -27,8 +28,10 @@ from app.services.agent_controlled_excerpt_contract_service import (
     _validate_contract,
 )
 from app.services.agent_controlled_excerpt_tool_service import (
+    AgentControlledExcerptToolError,
     TERMINAL_REASON,
     _allowed_actions_for_state,
+    _apply_structured_revision,
     _budgeted_result,
     _controlled_retrieval_kwargs,
     controlled_no_tool_recovery_context,
@@ -36,9 +39,12 @@ from app.services.agent_controlled_excerpt_tool_service import (
     _issue_ref,
     _maximum_reviewer_input_bytes,
     _mark_already_delivered_matches,
+    _pending_public_read_refs,
     _next_model_input_bytes,
     _prior_results,
     _result,
+    _validate_args,
+    _workset_progress,
     execute_controlled_excerpt_tool,
 )
 from app.services.document_source_limited_explanation_service import (
@@ -336,11 +342,20 @@ class NativeControlledExcerptFixedEvidenceTests(unittest.TestCase):
         self.assertEqual(doctor, _validate_contract(doctor, canonical_sha256(doctor)))
         doctor_policy = controlled_contract_policy(DOCTOR_TEST_CONTRACT_VERSION)
         self.assertEqual(
-            "default-agent-controlled-excerpt-tool/v13",
+            "default-agent-controlled-excerpt-tool/v14",
             doctor_policy["tool_contract_version"],
         )
         self.assertFalse(doctor_policy["cumulative_model_input_limit_enabled"])
-        self.assertIn("doctor test evidence agent v13", controlled_system_prompt_for_contract(doctor))
+        self.assertIn("doctor test evidence agent v14", controlled_system_prompt_for_contract(doctor))
+        self.assertTrue(doctor_policy["evidence_gap_required"])
+        self.assertTrue(doctor_policy["structured_revision"])
+
+        prior_doctor = controlled_contract_policy(PRIOR_DOCTOR_TEST_CONTRACT_VERSION)
+        self.assertEqual(
+            "default-agent-controlled-excerpt-tool/v13",
+            prior_doctor["tool_contract_version"],
+        )
+        self.assertFalse(prior_doctor["evidence_gap_required"])
         prior_medical = copy.deepcopy(current)
         prior_medical["contract_version"] = PRIOR_MEDICAL_CONTRACT_VERSION
         self.assertIn(
@@ -407,6 +422,32 @@ class NativeControlledExcerptFixedEvidenceTests(unittest.TestCase):
             "default-agent-controlled-excerpt-tool/v5",
             controlled_contract_policy(SELF_REVIEW_LIMITED_CONTRACT_VERSION)["tool_contract_version"],
         )
+
+    def test_v14_revise_rejects_seven_patches_with_structured_field_details(self) -> None:
+        with self.assertRaisesRegex(
+            AgentControlledExcerptToolError,
+            "agent_controlled_tool_args_invalid",
+        ) as caught:
+            _validate_args(
+                {
+                    "action": "revise",
+                    "base_candidate_hash": _sha("candidate"),
+                    "segment_revisions": [
+                        {"segment_id": f"segment-{index}", "operation": "delete"}
+                        for index in range(7)
+                    ],
+                },
+                {"revise"},
+                typed_action_fields=True,
+                limited_explanation=True,
+                isolated_reviewer_context=True,
+                unified_read_ref=True,
+                evidence_gap_required=True,
+                structured_revision=True,
+            )
+        self.assertEqual("segment_revisions", caught.exception.details["path"])
+        self.assertEqual(7, caught.exception.details["received_items"])
+        self.assertEqual(6, caught.exception.details["max_items"])
 
     def test_query_is_required_and_direct_query_units_can_be_selected(self) -> None:
         query_read = {
@@ -1433,6 +1474,103 @@ class NativeControlledExcerptFixedEvidenceTests(unittest.TestCase):
         self.assertFalse(found["matches"][0]["read_required"])
         self.assertEqual(1, len(found["_host_state"]["read_units"]))
         self.assertIn("select", found["allowed_actions"])
+
+    def test_v14_repeated_locator_reuses_unit_without_advertising_read(self) -> None:
+        delivered = copy.deepcopy(self.unit)
+        delivered["candidate_id"] = "unit:first-delivery"
+        descriptor = {
+            "open_ref": "repeat-locator",
+            "_already_read_unit_ref": "unit:first-delivery",
+        }
+        state = {
+            "read_units": [delivered],
+            "open_descriptors": [descriptor],
+            "browse_cursors": [],
+            "opened_open_refs": [],
+            "used_cursor_refs": [],
+            "reading_budget": {"consumed_bytes": 10, "action_count": 2},
+            "tool_action_count": 2,
+            "delivery_mode": "",
+            "scope_kind": "document_set",
+        }
+        policy = controlled_contract_policy(DOCTOR_TEST_CONTRACT_VERSION)
+        actions = _allowed_actions_for_state("find", state, policy)
+        self.assertNotIn("read", actions)
+        self.assertEqual([], _pending_public_read_refs(state, policy))
+
+    def test_v14_read_requires_concrete_gap_and_structured_revision_preserves_supported_segment(self) -> None:
+        allowed = {"read"}
+        with self.assertRaisesRegex(ValueError, "agent_controlled_tool_args_invalid"):
+            _validate_args(
+                {"action": "read", "read_ref": "read:one"},
+                allowed,
+                typed_action_fields=True,
+                limited_explanation=True,
+                isolated_reviewer_context=True,
+                unified_read_ref=True,
+                evidence_gap_required=True,
+                structured_revision=True,
+            )
+        parsed = _validate_args(
+            {
+                "action": "read", "read_ref": "read:one",
+                "evidence_gap": "尚缺注射剂型的适应证",
+            },
+            allowed,
+            typed_action_fields=True,
+            limited_explanation=True,
+            isolated_reviewer_context=True,
+            unified_read_ref=True,
+            evidence_gap_required=True,
+            structured_revision=True,
+        )
+        self.assertEqual("尚缺注射剂型的适应证", parsed[6])
+
+        unit = copy.deepcopy(self.unit)
+        unit["candidate_id"] = "unit:one"
+        candidate = build_explanation_candidate(
+            question="问题",
+            segments=[
+                {"text": "保留句。", "evidence_refs": ["unit:one"]},
+                {"text": "错误句。", "evidence_refs": ["unit:one"]},
+            ],
+            read_units=[unit],
+        )
+        rebuilt = _apply_structured_revision(
+            base_candidate_hash=candidate["candidate_hash"],
+            revisions=[{
+                "segment_id": "segment-2", "operation": "replace",
+                "text": "修订句。", "evidence_refs": ["unit:one"],
+            }],
+            rejected_candidate=candidate,
+            rejected_review={
+                "segment_reviews": [
+                    {"segment_id": "segment-1", "verdict": "supported"},
+                    {"segment_id": "segment-2", "verdict": "unsupported"},
+                ],
+            },
+        )
+        self.assertEqual("保留句。", rebuilt[0]["text"])
+        self.assertEqual("修订句。", rebuilt[1]["text"])
+
+    def test_v14_workset_progress_distinguishes_reuse_and_structure_augmentation(self) -> None:
+        original = copy.deepcopy(self.unit)
+        original["candidate_id"] = "unit:original"
+        augmented = copy.deepcopy(original)
+        augmented["candidate_id"] = "unit:augmented"
+        augmented["text"] += " 表头：剂型。"
+        augmented["evidence_text_hash"] = _sha(augmented["text"])
+        augmented["source_identity"]["evidence_text_hash"] = augmented["evidence_text_hash"]
+        progress = _workset_progress(
+            before=[original],
+            after=[original, augmented],
+            current_units=[augmented],
+            navigation=[{"open_ref": "repeat", "_already_read_unit_ref": "unit:original"}],
+        )
+        self.assertEqual(["unit:augmented"], progress["new_complete_unit_refs"])
+        self.assertEqual(["unit:augmented"], progress["structure_augmented_unit_refs"])
+        self.assertEqual(["unit:original"], progress["reused_complete_unit_refs"])
+        self.assertFalse(progress["semantic_sufficiency_decided"])
 
     def test_terminal_space_and_duplicate_read_are_host_derived(self) -> None:
         policy = controlled_contract_policy(MEASURED_BOUNDED_CONTRACT_VERSION)

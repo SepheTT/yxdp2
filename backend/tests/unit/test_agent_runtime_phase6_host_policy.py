@@ -174,7 +174,7 @@ class AgentRuntimePhase6HostPolicyTests(unittest.TestCase):
         self.assertEqual(192_000, policy["max_single_model_input_bytes"])
         self.assertEqual(16, policy["max_model_rounds"])
         self.assertEqual(
-            "default-agent-controlled-excerpt-tool/v13",
+            "default-agent-controlled-excerpt-tool/v14",
             policy["tool_contract_version"],
         )
         limits = controlled_contract_limits(DOCTOR_TEST_CONTRACT_VERSION)

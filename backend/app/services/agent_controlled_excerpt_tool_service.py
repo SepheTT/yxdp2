@@ -13,6 +13,7 @@ from app.core.database import fetch_all, fetch_one
 from app.services.agent_controlled_excerpt_contract_service import (
     CONTRACT_VERSION,
     DOCTOR_TEST_CONTRACT_VERSION,
+    PRIOR_DOCTOR_TEST_CONTRACT_VERSION,
     LEGACY_CONTRACT_VERSION,
     MEASURED_BOUNDED_CONTRACT_VERSION,
     PRIOR_LIMITED_CONTRACT_VERSION,
@@ -51,6 +52,8 @@ from app.services.document_source_limited_explanation_service import (
     build_isolated_review_context,
     build_limited_explanation_result,
     project_isolated_review_agent_context,
+    review_allows_publication,
+    validate_isolated_review_response,
 )
 from app.services.document_source_reading_service import (
     MAX_QUERY_UNITS,
@@ -79,6 +82,8 @@ PRIOR_REVIEW_PARITY_TOOL_CONTRACT_VERSION = "default-agent-controlled-excerpt-to
 PRIOR_TASK_COMPLETION_TOOL_CONTRACT_VERSION = "default-agent-controlled-excerpt-tool/v10"
 PRIOR_MEDICAL_TOOL_CONTRACT_VERSION = "default-agent-controlled-excerpt-tool/v11"
 TOOL_CONTRACT_VERSION = "default-agent-controlled-excerpt-tool/v12"
+PRIOR_DOCTOR_TOOL_CONTRACT_VERSION = "default-agent-controlled-excerpt-tool/v13"
+DOCTOR_TOOL_CONTRACT_VERSION = "default-agent-controlled-excerpt-tool/v14"
 TERMINAL_REASON = "default_agent_controlled_excerpt_v1"
 MIN_TERMINAL_DECISION_INPUT_BYTES = 4_096
 _HOST_TERMINAL_INPUT_BUDGET_KEY = "_host_terminal_input_budget"
@@ -88,7 +93,10 @@ LEGACY_COMPOSABLE_COMPLETION_PREFLIGHT_VERSION = (
 PRIOR_COMPOSABLE_COMPLETION_PREFLIGHT_VERSION = (
     "default-agent-composable-completion-preflight/v2"
 )
-COMPOSABLE_COMPLETION_PREFLIGHT_VERSION = "default-agent-composable-completion-preflight/v3"
+PREVIOUS_COMPOSABLE_COMPLETION_PREFLIGHT_VERSION = (
+    "default-agent-composable-completion-preflight/v3"
+)
+COMPOSABLE_COMPLETION_PREFLIGHT_VERSION = "default-agent-composable-completion-preflight/v4"
 COMPOSABLE_COMPLETION_TERMINAL_REASON = "default_agent_composable_completion_preflight_v1"
 COMPOSABLE_EVIDENCE_UNAVAILABLE_TERMINAL_REASON = (
     "default_agent_composable_evidence_unavailable_v1"
@@ -99,10 +107,17 @@ COMPOSABLE_EVIDENCE_RESULT_TERMINAL_REASON = (
 
 
 class AgentControlledExcerptToolError(ValueError):
-    def __init__(self, code: str, *, status_code: int = 422) -> None:
+    def __init__(
+        self,
+        code: str,
+        *,
+        status_code: int = 422,
+        details: dict[str, Any] | None = None,
+    ) -> None:
         super().__init__(code)
         self.code = code
         self.status_code = status_code
+        self.details = dict(details or {})
 
 
 def _completion_preflight_secret() -> bytes:
@@ -230,6 +245,11 @@ def composable_completion_preflight_context(
                 "Every visible statement in candidate_text is a genuinely independent ordinary "
                 "task result and does not state, transform, infer, or complete source-dependent facts."
             ),
+            "publication_only": (
+                "candidate_text contains only a status, acknowledgement, pointer, or restatement "
+                "about existing_publications and no independently requested ordinary deliverable. "
+                "The Host must publish the reviewed object without this candidate text."
+            ),
             "required": (
                 "The request or candidate contains a source-dependent factual task not fully "
                 "represented by existing_publications; normal QFO must continue before publication."
@@ -267,7 +287,7 @@ def _execute_composable_completion_review(conn: Any, invocation: dict[str, Any])
     if args.get("action") != "completion_review":
         raise AgentControlledExcerptToolError("agent_composable_completion_review_action_invalid")
     requirement = str(args.get("evidence_requirement") or "")
-    if requirement not in {"not_required", "required", "uncertain"}:
+    if requirement not in {"not_required", "publication_only", "required", "uncertain"}:
         raise AgentControlledExcerptToolError("agent_composable_completion_review_verdict_invalid")
     completion_token = str(args.get("completion_token") or "")
     frozen = dict(invocation.get("frozen_target_json") or {})
@@ -323,6 +343,7 @@ def _execute_composable_completion_review(conn: Any, invocation: dict[str, Any])
         in {
             LEGACY_COMPOSABLE_COMPLETION_PREFLIGHT_VERSION,
             PRIOR_COMPOSABLE_COMPLETION_PREFLIGHT_VERSION,
+            PREVIOUS_COMPOSABLE_COMPLETION_PREFLIGHT_VERSION,
             COMPOSABLE_COMPLETION_PREFLIGHT_VERSION,
         }
         and isinstance(contract, dict)
@@ -392,6 +413,11 @@ def _execute_composable_completion_review(conn: Any, invocation: dict[str, Any])
             "output": str(persisted_state.get("candidate_text") or ""),
         }
     completed_qfo = _completed_composable_qfo_status(conn, invocation, policy)
+    if requirement == "publication_only" and completed_qfo != "published":
+        raise AgentControlledExcerptToolError(
+            "agent_composable_completion_publication_only_without_publication",
+            status_code=409,
+        )
     if completed_qfo is not None:
         # The evidence subtask already reached an authoritative local result.
         # A later parent candidate may still contain an unsupported statement,
@@ -540,6 +566,7 @@ def _contract(
         not isinstance(contract, dict)
         or contract.get("contract_version") not in {
             CONTRACT_VERSION,
+            PRIOR_DOCTOR_TEST_CONTRACT_VERSION,
             DOCTOR_TEST_CONTRACT_VERSION,
             LEGACY_CONTRACT_VERSION,
             MEASURED_BOUNDED_CONTRACT_VERSION,
@@ -808,6 +835,7 @@ def _allowed_actions_for_state(
             isinstance(item, dict)
             and str(item.get("open_ref") or "")
             and str(item.get("open_ref") or "") not in opened_refs
+            and not str(item.get("_already_read_unit_ref") or "")
             for item in (open_descriptors if isinstance(open_descriptors, list) else [])
         )
         used_cursors = {
@@ -904,7 +932,14 @@ def controlled_no_tool_recovery_context(
     permission.
     """
 
-    contract = frozen_target.get("controlled_publication_contract")
+    controlled_contract = frozen_target.get("controlled_publication_contract")
+    contract = (
+        controlled_contract
+        if isinstance(controlled_contract, dict)
+        else frozen_target.get("composable_qfo_contract")
+        if frozen_target.get("composable_qfo_enabled") is True
+        else None
+    )
     if not isinstance(contract, dict):
         return None
     invocation = {
@@ -951,7 +986,12 @@ def _validate_args(
     limited_explanation: bool = False,
     isolated_reviewer_context: bool = False,
     unified_read_ref: bool = False,
-) -> tuple[str, str, list[str], str, list[dict[str, Any]], dict[str, Any]]:
+    evidence_gap_required: bool = False,
+    structured_revision: bool = False,
+) -> tuple[
+    str, str, list[str], str, list[dict[str, Any]], dict[str, Any], str,
+    list[dict[str, Any]],
+]:
     accepted = {"action", "literal_keyword", "unit_refs"}
     if typed_action_fields:
         accepted = {
@@ -967,6 +1007,10 @@ def _validate_args(
                 "support_assessment", "task_completeness",
                 "applicability_boundary", "segment_reviews",
             }
+            if evidence_gap_required:
+                accepted.add("evidence_gap")
+            if structured_revision:
+                accepted.update({"base_candidate_hash", "segment_revisions"})
     elif continuable_reading:
         accepted.add("cursor_ref")
     if not isinstance(args, dict) or set(args) - accepted:
@@ -1010,8 +1054,19 @@ def _validate_args(
                 },
                 "stop": {"action"},
             }.get(action)
+            if evidence_gap_required and action in {"find", "read"}:
+                expected_keys = set(expected_keys or set()) | {"evidence_gap"}
+            if structured_revision and action == "revise":
+                expected_keys = {"action", "base_candidate_hash", "segment_revisions"}
         if expected_keys is None or set(args) != expected_keys:
-            raise AgentControlledExcerptToolError("agent_controlled_tool_args_invalid")
+            raise AgentControlledExcerptToolError(
+                "agent_controlled_tool_args_invalid",
+                details={
+                    "path": "args",
+                    "received_fields": sorted(str(key) for key in args),
+                    "allowed_fields": sorted(expected_keys or []),
+                },
+            )
     keyword = str(args.get("literal_keyword") or "")
     refs = (
         args.get("open_refs") or []
@@ -1024,6 +1079,32 @@ def _validate_args(
         (args.get("read_ref") if unified_read_ref else args.get("cursor_ref")) or ""
     )
     segments = args.get("explanation_segments") or []
+    evidence_gap = str(args.get("evidence_gap") or "").strip()
+    revisions = args.get("segment_revisions") or []
+    if action == "explain" and (
+        not isinstance(segments, list) or not 1 <= len(segments) <= MAX_SEGMENTS
+    ):
+        raise AgentControlledExcerptToolError(
+            "agent_controlled_tool_args_invalid",
+            details={
+                "path": "explanation_segments",
+                "received_items": len(segments) if isinstance(segments, list) else None,
+                "min_items": 1,
+                "max_items": MAX_SEGMENTS,
+            },
+        )
+    if action == "revise" and structured_revision and (
+        not isinstance(revisions, list) or not 1 <= len(revisions) <= MAX_SEGMENTS
+    ):
+        raise AgentControlledExcerptToolError(
+            "agent_controlled_tool_args_invalid",
+            details={
+                "path": "segment_revisions",
+                "received_items": len(revisions) if isinstance(revisions, list) else None,
+                "min_items": 1,
+                "max_items": MAX_SEGMENTS,
+            },
+        )
     review = {
         "candidate_hash": args.get("candidate_hash"),
         **(
@@ -1041,15 +1122,29 @@ def _validate_args(
     if not isinstance(refs, list) or any(not isinstance(item, str) or not item for item in refs):
         raise AgentControlledExcerptToolError("agent_controlled_tool_args_invalid")
     if len(refs) > 4 or len(refs) != len(set(refs)) or action not in allowed:
-        raise AgentControlledExcerptToolError("agent_controlled_tool_transition_invalid")
+        raise AgentControlledExcerptToolError(
+            "agent_controlled_tool_transition_invalid",
+            details={
+                "path": "action",
+                "received": action,
+                "allowed_actions": sorted(allowed),
+            },
+        )
     valid_shape = {
         "query": not keyword and not refs and not cursor_ref,
-        "find": bool(keyword) and not refs and not cursor_ref and len(keyword.encode("utf-8")) <= 256,
+        "find": bool(keyword) and not refs and not cursor_ref and len(keyword.encode("utf-8")) <= 256
+        and (not evidence_gap_required or 0 < len(evidence_gap) <= 400),
         "open": (bool(refs) != bool(cursor_ref)) and not keyword,
-        "read": unified_read_ref and bool(cursor_ref) and not keyword and not refs,
+        "read": unified_read_ref and bool(cursor_ref) and not keyword and not refs
+        and (not evidence_gap_required or 0 < len(evidence_gap) <= 400),
         "select": bool(refs) and not keyword and not cursor_ref,
         "explain": limited_explanation and bool(segments) and not keyword and not refs and not cursor_ref,
-        "revise": isolated_reviewer_context and bool(segments) and not keyword and not refs and not cursor_ref,
+        "revise": isolated_reviewer_context
+        and (
+            bool(revisions) and structured_revision and not segments
+            or bool(segments) and not structured_revision and not revisions
+        )
+        and not keyword and not refs and not cursor_ref,
         "review": limited_explanation
         and bool(review["candidate_hash"])
         and (
@@ -1066,8 +1161,14 @@ def _validate_args(
         "stop": not keyword and not refs and not cursor_ref and not segments,
     }.get(action, False)
     if not valid_shape:
-        raise AgentControlledExcerptToolError("agent_controlled_tool_args_invalid")
-    return action, keyword, refs, cursor_ref, list(segments), review
+        raise AgentControlledExcerptToolError(
+            "agent_controlled_tool_args_invalid",
+            details={"path": f"action.{action or 'missing'}", "allowed_actions": sorted(allowed)},
+        )
+    return (
+        action, keyword, refs, cursor_ref, list(segments), review,
+        evidence_gap, list(revisions) if isinstance(revisions, list) else [],
+    )
 
 
 def _model_args(invocation: dict[str, Any]) -> dict[str, Any]:
@@ -1792,6 +1893,17 @@ def _base_continuable_state(
             if isinstance(previous.get("pending_review_context"), dict)
             else None
         ),
+        "rejected_explanation": (
+            dict(previous["rejected_explanation"])
+            if isinstance(previous.get("rejected_explanation"), dict)
+            else None
+        ),
+        "rejected_review": (
+            dict(previous["rejected_review"])
+            if isinstance(previous.get("rejected_review"), dict)
+            else None
+        ),
+        "rejected_workset_hash": str(previous.get("rejected_workset_hash") or ""),
         "revision_index": int(previous.get("revision_index") or 0),
         "reading_budget": {
             "consumed_bytes": budget.consumed_bytes,
@@ -1843,6 +1955,7 @@ def _pending_public_read_refs(
             (item, "open_ref", opened_refs)
             for item in state.get("open_descriptors") or []
             if isinstance(item, dict)
+            and not str(item.get("_already_read_unit_ref") or "")
         ),
     ):
         identity = str(descriptor.get(identity_key) or "")
@@ -1882,6 +1995,165 @@ def _delivered_unit_identity(item: dict[str, Any]) -> str:
             or ""
         ),
     })
+
+
+def _delivered_unit_base_identity(item: dict[str, Any]) -> str:
+    """Identity the authoritative unit without collapsing changed composite context."""
+
+    return canonical_sha256({
+        "doc_id": str(item.get("doc_id") or ""),
+        "source_unit_id": str(item.get("source_unit_id") or ""),
+        "chunk_id": str(item.get("chunk_id") or ""),
+    })
+
+
+def _workset_progress(
+    *,
+    before: list[dict[str, Any]],
+    after: list[dict[str, Any]],
+    current_units: list[dict[str, Any]] | None = None,
+    navigation: list[dict[str, Any]] | None = None,
+    known_limits: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Project factual read progress without deciding semantic sufficiency."""
+
+    before_exact = {
+        _delivered_unit_identity(unit): str(unit.get("candidate_id") or "")
+        for unit in before if isinstance(unit, dict)
+    }
+    before_base = {
+        _delivered_unit_base_identity(unit): _delivered_unit_identity(unit)
+        for unit in before if isinstance(unit, dict)
+    }
+    new_refs: list[str] = []
+    reused_refs: list[str] = []
+    augmented_refs: list[str] = []
+    for unit in after if current_units is None else current_units:
+        if not isinstance(unit, dict):
+            continue
+        ref = str(unit.get("candidate_id") or "")
+        exact = _delivered_unit_identity(unit)
+        base = _delivered_unit_base_identity(unit)
+        if not ref:
+            continue
+        if exact in before_exact:
+            reused_refs.append(before_exact[exact] or ref)
+        elif base in before_base and before_base[base] != exact:
+            augmented_refs.append(ref)
+            new_refs.append(ref)
+        else:
+            new_refs.append(ref)
+    navigation_refs: list[str] = []
+    for descriptor in navigation or []:
+        if not isinstance(descriptor, dict):
+            continue
+        reused = str(descriptor.get("_already_read_unit_ref") or "")
+        if reused:
+            reused_refs.append(reused)
+            continue
+        ref = str(descriptor.get("cursor_ref") or descriptor.get("open_ref") or "")
+        if ref:
+            navigation_refs.append(ref)
+    limits = [
+        key for key, value in sorted((known_limits or {}).items())
+        if value not in {False, 0, None, ""}
+    ]
+    identities = sorted(
+        _delivered_unit_identity(unit)
+        for unit in after if isinstance(unit, dict)
+    )
+    return {
+        "schema_version": "document-source-read-workset-progress/v1",
+        "workset_hash": "sha256:" + canonical_sha256(identities),
+        "new_complete_unit_refs": list(dict.fromkeys(new_refs)),
+        "reused_complete_unit_refs": list(dict.fromkeys(reused_refs)),
+        "new_navigation_refs": list(dict.fromkeys(navigation_refs)),
+        "structure_augmented_unit_refs": list(dict.fromkeys(augmented_refs)),
+        "known_structure_limits": limits,
+        "semantic_sufficiency_decided": False,
+    }
+
+
+def _apply_structured_revision(
+    *,
+    base_candidate_hash: str,
+    revisions: list[dict[str, Any]],
+    rejected_candidate: Any,
+    rejected_review: Any,
+) -> list[dict[str, Any]]:
+    """Apply one bounded segment patch to the exact Host-frozen rejection."""
+
+    if (
+        not isinstance(rejected_candidate, dict)
+        or base_candidate_hash != str(rejected_candidate.get("candidate_hash") or "")
+        or not isinstance(rejected_review, dict)
+        or not isinstance(revisions, list)
+        or not 1 <= len(revisions) <= MAX_SEGMENTS
+    ):
+        raise AgentControlledExcerptToolError(
+            "agent_controlled_revision_invalid",
+            details={"path": "base_candidate_hash"},
+        )
+    base_segments = [
+        dict(item) for item in rejected_candidate.get("segments") or []
+        if isinstance(item, dict)
+    ]
+    review_by_segment = {
+        str(item.get("segment_id") or ""): str(item.get("verdict") or "")
+        for item in rejected_review.get("segment_reviews") or []
+        if isinstance(item, dict)
+    }
+    patches: dict[str, dict[str, Any]] = {}
+    existing = {str(item.get("segment_id") or "") for item in base_segments}
+    for raw in revisions:
+        if not isinstance(raw, dict):
+            raise AgentControlledExcerptToolError(
+                "agent_controlled_revision_invalid",
+                details={"path": "segment_revisions"},
+            )
+        segment_id = str(raw.get("segment_id") or "")
+        operation = str(raw.get("operation") or "")
+        expected = (
+            {"segment_id", "operation", "text", "evidence_refs"}
+            if operation == "replace"
+            else {"segment_id", "operation"}
+            if operation == "delete"
+            else set()
+        )
+        if (
+            set(raw) != expected
+            or segment_id not in existing
+            or segment_id in patches
+            or review_by_segment.get(segment_id) == "supported"
+        ):
+            raise AgentControlledExcerptToolError(
+                "agent_controlled_revision_invalid",
+                details={
+                    "path": f"segment_revisions.{segment_id or 'unknown'}",
+                    "allowed_operations": ["replace", "delete"],
+                },
+            )
+        patches[segment_id] = dict(raw)
+    rebuilt: list[dict[str, Any]] = []
+    for segment in base_segments:
+        segment_id = str(segment.get("segment_id") or "")
+        patch = patches.get(segment_id)
+        if patch is None:
+            rebuilt.append({
+                "text": str(segment.get("text") or ""),
+                "evidence_refs": list(segment.get("evidence_unit_refs") or []),
+            })
+        elif patch["operation"] == "replace":
+            rebuilt.append({
+                "text": patch.get("text"),
+                "evidence_refs": patch.get("evidence_refs"),
+            })
+    if not rebuilt:
+        raise AgentControlledExcerptToolError(
+            "agent_controlled_revision_invalid",
+            details={"path": "segment_revisions", "reason": "empty_candidate"},
+        )
+    return rebuilt
 
 
 def _navigation_unit_identity(item: dict[str, Any]) -> str:
@@ -2186,6 +2458,7 @@ def _recoverable_protocol_result(
     policy: dict[str, Any],
     failure_kind: str,
     model_input_bytes: int,
+    failure_details: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     # The invalid call itself consumed one model round and one tool action.
     # Advertising a retry after either hard limit is reached leaves Pi with a
@@ -2248,6 +2521,8 @@ def _recoverable_protocol_result(
             "code": failure_kind,
             "side_effect_committed": False,
             "retry_permitted": bool(allowed),
+            "current_allowed_actions": allowed,
+            **({"details": dict(failure_details)} if failure_details else {}),
         },
     )
 
@@ -2270,7 +2545,10 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                 raise AgentControlledExcerptToolError(
                     "agent_controlled_tool_args_invalid"
                 )
-        action, keyword, refs, cursor_ref, explanation_segments, review = _validate_args(
+        (
+            action, keyword, refs, cursor_ref, explanation_segments, review,
+            evidence_gap, segment_revisions,
+        ) = _validate_args(
             model_args,
             _expected_actions(prior, policy),
             continuable_reading=bool(policy["continuable_reading"]),
@@ -2278,6 +2556,8 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
             limited_explanation=bool(policy.get("limited_explanation")),
             isolated_reviewer_context=bool(policy.get("isolated_reviewer_context")),
             unified_read_ref=bool(policy.get("unified_read_ref")),
+            evidence_gap_required=bool(policy.get("evidence_gap_required")),
+            structured_revision=bool(policy.get("structured_revision")),
         )
         model_input_bytes = _measured_model_input_bytes(
             conn, invocation, prior, policy
@@ -2299,6 +2579,7 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
             and exc.code in {
                 "agent_controlled_tool_args_invalid",
                 "agent_controlled_tool_transition_invalid",
+                "agent_controlled_revision_invalid",
             }
         ):
             measured = _measured_model_input_bytes(conn, invocation, prior, policy)
@@ -2311,6 +2592,7 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                 policy=policy,
                 failure_kind=exc.code,
                 model_input_bytes=measured,
+                failure_details=exc.details,
             )
         return _fixed_terminal(
             context=context,
@@ -2563,6 +2845,20 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                 allowed_actions = ["select", "find", "stop"]
                 public_cursors = []
             query_public = {"read_refs": public_cursors} if public_cursors else {}
+            query_incomplete = {
+                "candidate_limit_truncated": bool(read.get("candidate_limit_truncated")),
+                "text_budget_exhausted": bool(read.get("text_budget_exhausted")),
+                "unsupported_unit_count": int(read.get("unsupported_unit_count") or 0),
+                "structurally_unusable_candidate_count": int(
+                    read.get("structurally_unusable_candidate_count") or 0
+                ),
+                "small_document_full_read": bool(read.get("small_document_full_read")),
+            }
+            if policy.get("workset_progress_v1"):
+                query_public["workset_progress"] = _workset_progress(
+                    before=[], after=issued, current_units=issued, navigation=browse_starts,
+                    known_limits=query_incomplete,
+                )
             return _budgeted_result(
                 conn,
                 invocation=invocation,
@@ -2577,15 +2873,7 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                 units=_public_units(issued, policy),
                 **query_public,
                 navigation_contexts=list(read.get("navigation_contexts") or []),
-                incomplete={
-                    "candidate_limit_truncated": bool(read.get("candidate_limit_truncated")),
-                    "text_budget_exhausted": bool(read.get("text_budget_exhausted")),
-                    "unsupported_unit_count": int(read.get("unsupported_unit_count") or 0),
-                    "structurally_unusable_candidate_count": int(
-                        read.get("structurally_unusable_candidate_count") or 0
-                    ),
-                    "small_document_full_read": bool(read.get("small_document_full_read")),
-                },
+                incomplete=query_incomplete,
                 retrieval_policy=retrieval_policy,
                 retrieval_status=retrieval_status,
                 retrieval_degraded=(retrieval_status == "degraded"),
@@ -2672,6 +2960,29 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                     "model_input_bytes": model_input_bytes,
                 }
             allowed_actions = sorted(_allowed_actions_for_state("find", state, policy))
+            find_incomplete = {
+                "truncated": bool(found.get("truncated")),
+                "has_more": bool(found.get("has_more")),
+                "unsupported_unit_count": int(found.get("unsupported_unit_count") or 0),
+                "filtered_nonmember_match_count": int(
+                    found.get("filtered_nonmember_match_count") or 0
+                ),
+                "total_unit_matches": int(found.get("total_unit_matches") or 0),
+                "continuation_available": bool(policy["continuable_reading"])
+                and bool({"find", "open", "read"} & set(allowed_actions)),
+                "absence_inference_allowed": False,
+            }
+            find_public: dict[str, Any] = {}
+            if policy.get("evidence_gap_required"):
+                find_public["requested_evidence_gap"] = evidence_gap
+            if policy.get("workset_progress_v1"):
+                find_public["workset_progress"] = _workset_progress(
+                    before=list(state.get("read_units") or []),
+                    after=list(state.get("read_units") or []),
+                    current_units=[],
+                    navigation=list(found.get("matches") or []),
+                    known_limits=find_incomplete,
+                )
             return _budgeted_result(
                 conn,
                 invocation=invocation,
@@ -2683,6 +2994,7 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                 status=str(found.get("status") or "no_match"),
                 allowed_actions=allowed_actions,
                 host_state=state,
+                **find_public,
                 matches=[
                     {
                         **_public_read_descriptor(item, policy),
@@ -2706,22 +3018,12 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                     }
                     for item in found.get("matches") or []
                 ],
-                incomplete={
-                    "truncated": bool(found.get("truncated")),
-                    "has_more": bool(found.get("has_more")),
-                    "unsupported_unit_count": int(found.get("unsupported_unit_count") or 0),
-                    "filtered_nonmember_match_count": int(
-                        found.get("filtered_nonmember_match_count") or 0
-                    ),
-                    "total_unit_matches": int(found.get("total_unit_matches") or 0),
-                    "continuation_available": bool(policy["continuable_reading"])
-                    and bool({"find", "open"} & set(allowed_actions)),
-                    "absence_inference_allowed": False,
-                },
+                incomplete=find_incomplete,
             )
 
         if action in {"open", "read"}:
             previous = prior[-1]["_host_state"]
+            prior_read_units = list(previous.get("read_units") or [])
             if policy["continuable_reading"]:
                 state = _base_continuable_state(
                     prior,
@@ -2758,6 +3060,21 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                     if open_match
                     else None
                 )
+                if (
+                    isinstance(selected_descriptor, dict)
+                    and selected_descriptor.get("_already_read_unit_ref")
+                ):
+                    raise AgentControlledExcerptToolError(
+                        "agent_controlled_read_ref_already_delivered",
+                        status_code=409,
+                        details={
+                            "path": "read_ref",
+                            "received": cursor_ref,
+                            "already_read_unit_ref": str(
+                                selected_descriptor["_already_read_unit_ref"]
+                            ),
+                        },
+                    )
                 selected_context = (
                     selected_descriptor.get("_document_context")
                     if isinstance(selected_descriptor, dict)
@@ -2863,6 +3180,23 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                 }
                 allowed_actions = ["select", "stop"]
                 public_next_cursor = None
+            read_incomplete = {
+                "truncated": str(opened.get("status") or "") == "window_truncated",
+                "has_more": bool(opened.get("has_more")),
+                "blocked_unit_type": opened.get("blocked_unit_type"),
+                "absence_inference_allowed": False,
+            }
+            read_public: dict[str, Any] = {}
+            if policy.get("evidence_gap_required"):
+                read_public["requested_evidence_gap"] = evidence_gap
+            if policy.get("workset_progress_v1"):
+                read_public["workset_progress"] = _workset_progress(
+                    before=prior_read_units,
+                    after=list(state.get("read_units") or units),
+                    current_units=units,
+                    navigation=([opened["next_cursor"]] if isinstance(opened.get("next_cursor"), dict) else []),
+                    known_limits=read_incomplete,
+                )
             return _budgeted_result(
                 conn,
                 invocation=invocation,
@@ -2874,20 +3208,23 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                 status=str(opened.get("status") or "opened"),
                 allowed_actions=allowed_actions,
                 host_state=state,
+                **read_public,
                 units=_public_units(units, policy),
                 next_cursor=public_next_cursor,
-                incomplete={
-                    "truncated": str(opened.get("status") or "") == "window_truncated",
-                    "has_more": bool(opened.get("has_more")),
-                    "blocked_unit_type": opened.get("blocked_unit_type"),
-                    "absence_inference_allowed": False,
-                },
+                incomplete=read_incomplete,
             )
 
         if action in {"explain", "revise"}:
             previous = prior[-1]["_host_state"]
             read_units = list(previous.get("read_units") or [])
             revision_index = 1 if action == "revise" else 0
+            if action == "revise" and policy.get("structured_revision"):
+                explanation_segments = _apply_structured_revision(
+                    base_candidate_hash=str(model_args.get("base_candidate_hash") or ""),
+                    revisions=segment_revisions,
+                    rejected_candidate=previous.get("rejected_explanation"),
+                    rejected_review=previous.get("rejected_review"),
+                )
             try:
                 candidate = build_explanation_candidate(
                     question=question,
@@ -2918,6 +3255,9 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
             )
             state["pending_explanation"] = candidate
             state["pending_review_context"] = reviewer_context
+            state["rejected_explanation"] = None
+            state["rejected_review"] = None
+            state["rejected_workset_hash"] = ""
             state["revision_index"] = revision_index
             return _budgeted_result(
                 conn,
@@ -3019,7 +3359,15 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                     },
                 ]
             )
+            checked_review: dict[str, Any] | None = None
             try:
+                if (
+                    policy.get("structured_revision")
+                    and isinstance(pending_review_context, dict)
+                ):
+                    checked_review = validate_isolated_review_response(
+                        pending_review_context, review
+                    )
                 publication_result = build_limited_explanation_result(
                     context=context,
                     candidate=candidate,
@@ -3035,9 +3383,17 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                     ),
                 )
             except ValueError as exc:
+                semantic_rejection = (
+                    checked_review is not None
+                    and not review_allows_publication(checked_review)
+                )
                 if (
                     policy.get("single_revision")
                     and int(previous.get("revision_index") or 0) == 0
+                    and (
+                        not policy.get("structured_revision")
+                        or semantic_rejection
+                    )
                 ):
                     state = _base_continuable_state(
                         prior,
@@ -3047,8 +3403,44 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                     )
                     state["pending_explanation"] = None
                     state["pending_review_context"] = None
+                    state["rejected_explanation"] = dict(candidate)
+                    state["rejected_review"] = (
+                        dict(checked_review) if checked_review is not None else None
+                    )
+                    state["rejected_workset_hash"] = str(
+                        _workset_progress(
+                            before=[], after=verified_all
+                        )["workset_hash"]
+                    )
                     state["revision_index"] = 0
                     state["last_review_failure"] = str(exc)
+                    revision_guidance = None
+                    if checked_review is not None:
+                        revision_guidance = {
+                            "schema_version": "document-source-segment-revision-guidance/v1",
+                            "base_candidate_hash": candidate["candidate_hash"],
+                            "workset_hash": state["rejected_workset_hash"],
+                            "support_assessment": checked_review.get("support_assessment"),
+                            "task_completeness": checked_review.get("task_completeness"),
+                            "applicability_boundary": checked_review.get("applicability_boundary"),
+                            "segments": [
+                                {
+                                    "segment_id": row.get("segment_id"),
+                                    "verdict": row.get("verdict"),
+                                    "diagnostic_evidence_refs": list(
+                                        row.get("evidence_unit_refs") or []
+                                    ),
+                                    "required_action": (
+                                        "preserve"
+                                        if row.get("verdict") == "supported"
+                                        else "replace_or_delete"
+                                    ),
+                                }
+                                for row in checked_review.get("segment_reviews") or []
+                                if isinstance(row, dict)
+                            ],
+                            "full_candidate_re_review_required": True,
+                        }
                     return _budgeted_result(
                         conn,
                         invocation=invocation,
@@ -3061,6 +3453,10 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                         allowed_actions=["revise", "stop"],
                         host_state=state,
                         review_failure=str(exc),
+                        **(
+                            {"revision_guidance": revision_guidance}
+                            if revision_guidance is not None else {}
+                        ),
                     )
                 return _fixed_terminal(
                     context=context,
@@ -3153,7 +3549,11 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
         failure = exc.code
         if (
             policy.get("recoverable_protocol_errors")
-            and failure == "agent_controlled_repeated_read_request"
+            and failure in {
+                "agent_controlled_repeated_read_request",
+                "agent_controlled_read_ref_already_delivered",
+                "agent_controlled_revision_invalid",
+            }
         ):
             return _recoverable_protocol_result(
                 conn,
@@ -3166,6 +3566,7 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                 model_input_bytes=(
                     model_input_bytes if "model_input_bytes" in locals() else 0
                 ),
+                failure_details=exc.details,
             )
     except DocumentSourceReadingError as exc:
         failure = exc.code

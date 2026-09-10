@@ -65,6 +65,10 @@ export interface Phase2ManualDriveAdapterOptions<TContext extends object | undef
             attempt_id: string;
         }, finalization: AssistantFinalizationReceiptV1, finalAssistantEntryId: string) => Promise<CompletionReceiptV1>;
         terminalMessage: (finalization: AssistantFinalizationReceiptV1) => AgentMessage;
+        resolveControlledBatchRejection?: (identity: {
+            run_id: string;
+            attempt_id: string;
+        }) => Promise<string | undefined>;
     };
     runtimeObserver?: (runId: string, event: Record<string, unknown>) => void | Promise<void>;
     noToolTerminalRecovery?: {

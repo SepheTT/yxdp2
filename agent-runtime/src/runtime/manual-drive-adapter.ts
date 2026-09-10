@@ -198,6 +198,9 @@ export interface Phase2ManualDriveAdapterOptions<TContext extends object | undef
       finalAssistantEntryId: string,
     ) => Promise<CompletionReceiptV1>;
     terminalMessage: (finalization: AssistantFinalizationReceiptV1) => AgentMessage;
+    resolveControlledBatchRejection?: (
+      identity: { run_id: string; attempt_id: string },
+    ) => Promise<string | undefined>;
   };
   runtimeObserver?: (
     runId: string,
@@ -434,6 +437,25 @@ export class Phase2ManualDriveAdapter<TContext extends object | undefined = obje
         async ({ runId, message }) => {
           if (message.stopReason === "length") {
             throw new Error("agent_finalizer_terminal_output_truncated");
+          }
+          const toolCalls = message.content.filter(
+            (item): item is Extract<typeof item, { type: "toolCall" }> => item.type === "toolCall",
+          );
+          if (
+            toolCalls.length > 1
+            && toolCalls.some((item) => item.name === "document_source_quote")
+            && this.hostFinalizer?.resolveControlledBatchRejection !== undefined
+          ) {
+            const recoveryTag = await this.hostFinalizer.resolveControlledBatchRejection(
+              this.identityForOperation(runId),
+            );
+            if (typeof recoveryTag === "string" && recoveryTag.trim().length > 0) {
+              this.noToolRecoveryPending.set(runId, recoveryTag);
+              return {
+                message: { ...message, content: [], stopReason: "stop" as const },
+              };
+            }
+            throw new Error("agent_controlled_tool_batch_must_be_single_call");
           }
           if (message.stopReason !== "stop") return undefined;
           if (message.content.some((item) => item.type === "toolCall")) {

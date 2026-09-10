@@ -108,7 +108,8 @@ const COMPOSABLE_TRANSIENT_TOOL_NAMES = new Set([
 function isComposableHostContinuation(message: JsonRecord): boolean {
   if (message.role !== "user" || typeof message.content !== "string") return false;
   return message.content.startsWith("[HOST_COMPLETION_PREFLIGHT_V1]\n")
-    || message.content.startsWith("[HOST_PROTOCOL_FINALIZATION_V2]");
+    || message.content.startsWith("[HOST_PROTOCOL_FINALIZATION_V2]")
+    || message.content.startsWith("[HOST_QFO_ACTION_BATCH_REJECTED_V1]");
 }
 
 function stripComposableTransientCallsFromAssistant(message: JsonRecord): JsonRecord | undefined {
@@ -247,7 +248,7 @@ export function compactActiveControlledToolHistory(payload: JsonValue): JsonValu
       if (content.type !== "text" || typeof content.text !== "string") return false;
       try {
         const parsed = JSON.parse(content.text) as JsonRecord;
-        return ["default-agent-controlled-excerpt-tool/v10", "default-agent-controlled-excerpt-tool/v11", "default-agent-controlled-excerpt-tool/v12", "default-agent-controlled-excerpt-tool/v13"]
+        return ["default-agent-controlled-excerpt-tool/v10", "default-agent-controlled-excerpt-tool/v11", "default-agent-controlled-excerpt-tool/v12", "default-agent-controlled-excerpt-tool/v13", "default-agent-controlled-excerpt-tool/v14"]
           .includes(String(parsed.contract_version));
       } catch {
         return false;
@@ -271,7 +272,7 @@ export function compactActiveControlledToolHistory(payload: JsonValue): JsonValu
       } catch {
         return item;
       }
-      if (!["default-agent-controlled-excerpt-tool/v10", "default-agent-controlled-excerpt-tool/v11", "default-agent-controlled-excerpt-tool/v12", "default-agent-controlled-excerpt-tool/v13"]
+      if (!["default-agent-controlled-excerpt-tool/v10", "default-agent-controlled-excerpt-tool/v11", "default-agent-controlled-excerpt-tool/v12", "default-agent-controlled-excerpt-tool/v13", "default-agent-controlled-excerpt-tool/v14"]
         .includes(String(parsed.contract_version))) return item;
       const receipt = {
         contract_version: parsed.contract_version,
@@ -300,16 +301,94 @@ const REVIEWER_ONLY_FIELDS = new Set([
   "evidence_requirement",
 ]);
 
+const GENERATOR_FIELDS_BY_ACTION: Readonly<Record<string, readonly string[]>> = {
+  query: ["query_text"],
+  find: ["literal_keyword", "evidence_gap"],
+  read: ["read_ref", "evidence_gap"],
+  select: ["select_refs"],
+  explain: ["explanation_segments"],
+  revise: ["base_candidate_hash", "segment_revisions"],
+  stop: [],
+};
+const V14_ONLY_GENERATOR_FIELDS = new Set([
+  "evidence_gap", "base_candidate_hash", "segment_revisions",
+]);
+
+interface ActiveControlledGeneratorState {
+  contractVersion: string;
+  allowedActions: string[];
+  readRefs: string[];
+  selectableRefs: string[];
+  baseCandidateHash?: string;
+}
+
+function activeControlledGeneratorState(request: JsonRecord): ActiveControlledGeneratorState | undefined {
+  const context = record(request.context, "agent_controlled_gateway_context_invalid");
+  if (!Array.isArray(context.messages)) throw new Error("agent_controlled_gateway_messages_invalid");
+  for (let index = context.messages.length - 1; index >= 0; index -= 1) {
+    const message = record(context.messages[index], "agent_controlled_gateway_message_invalid");
+    if (message.role !== "toolResult" || message.toolName !== "document_source_quote") continue;
+    const text = messageText(message);
+    if (text.length === 0) continue;
+    let result: JsonRecord;
+    try {
+      result = record(JSON.parse(text), "agent_controlled_gateway_result_invalid");
+    } catch {
+      continue;
+    }
+    const contractVersion = String(result.contract_version ?? "");
+    if (!contractVersion.startsWith("default-agent-controlled-excerpt-tool/")) continue;
+    const allowedActions = Array.isArray(result.allowed_actions)
+      ? result.allowed_actions.filter((item): item is string => typeof item === "string")
+      : [];
+    const readRefs: string[] = [];
+    const collectReadRef = (value: unknown): void => {
+      if (typeof value !== "object" || value === null || Array.isArray(value)) return;
+      const row = value as JsonRecord;
+      if (row.read_required === false) return;
+      if (typeof row.read_ref === "string" && row.read_ref.length > 0) readRefs.push(row.read_ref);
+    };
+    if (Array.isArray(result.read_refs)) result.read_refs.forEach(collectReadRef);
+    if (Array.isArray(result.matches)) result.matches.forEach(collectReadRef);
+    collectReadRef(result.next_cursor);
+    const selectableRefs = Array.isArray(result.units)
+      ? result.units.flatMap((value) => {
+          if (typeof value !== "object" || value === null || Array.isArray(value)) return [];
+          const ref = (value as JsonRecord).unit_ref;
+          return typeof ref === "string" && ref.length > 0 ? [ref] : [];
+        })
+      : [];
+    const guidance = typeof result.revision_guidance === "object" && result.revision_guidance !== null
+      && !Array.isArray(result.revision_guidance)
+      ? result.revision_guidance as JsonRecord : undefined;
+    return {
+      contractVersion,
+      allowedActions,
+      readRefs: [...new Set(readRefs)],
+      selectableRefs: [...new Set(selectableRefs)],
+      ...(typeof guidance?.base_candidate_hash === "string"
+        ? { baseCandidateHash: guidance.base_candidate_hash } : {}),
+    };
+  }
+  return undefined;
+}
+
 /**
  * The harness carries an executor-only superset so it can validate the sealed
  * reviewer response.  Never expose that superset to the generator.  This
  * request projection is the model-visible v7 contract; the isolated reviewer
  * receives its own Host-signed schema in isolateControlledReviewRequest.
  */
-export function projectControlledGeneratorRequest(payload: JsonValue): JsonValue {
+export function projectControlledGeneratorRequest(
+  payload: JsonValue,
+  currentToolContractVersion?: string,
+): JsonValue {
   const request = record(payload, "agent_controlled_gateway_request_invalid");
   const context = record(request.context, "agent_controlled_gateway_context_invalid");
   if (!Array.isArray(context.tools)) throw new Error("agent_controlled_gateway_tools_invalid");
+  const active = activeControlledGeneratorState(request);
+  const v14 = active?.contractVersion === "default-agent-controlled-excerpt-tool/v14"
+    || (active === undefined && currentToolContractVersion === "default-agent-controlled-excerpt-tool/v14");
   let changed = false;
   const tools = context.tools.map((value) => {
     const tool = record(value, "agent_controlled_gateway_tool_invalid");
@@ -320,18 +399,46 @@ export function projectControlledGeneratorRequest(payload: JsonValue): JsonValue
     const actionEnum = action.enum;
     if (!Array.isArray(actionEnum) || !actionEnum.includes("review")) return tool;
     changed = true;
+    const generatorActions = actionEnum.filter((name) => name !== "review" && name !== "completion_review");
+    const allowedActions = v14
+      ? (active?.allowedActions.length ? active.allowedActions : ["query"])
+        .filter((name) => generatorActions.includes(name))
+      : generatorActions;
+    const allowedFields = new Set(
+      allowedActions.flatMap((name) => GENERATOR_FIELDS_BY_ACTION[name] ?? []),
+    );
+    const projectedProperties = Object.fromEntries(Object.entries(properties)
+      .filter(([key]) => !REVIEWER_ONLY_FIELDS.has(key))
+      .filter(([key]) => key === "action" || !v14 || allowedFields.has(key))
+      .filter(([key]) => v14 || !V14_ONLY_GENERATOR_FIELDS.has(key))
+      .map(([key, item]) => {
+        if (key === "action") return [key, {
+          ...record(item, "agent_controlled_gateway_tool_action_invalid"),
+          enum: allowedActions,
+        }];
+        if (v14 && key === "read_ref" && active !== undefined && active.readRefs.length > 0) {
+          return [key, { ...record(item, "agent_controlled_gateway_read_ref_invalid"), enum: active.readRefs }];
+        }
+        if (v14 && key === "select_refs" && active !== undefined && active.selectableRefs.length > 0) {
+          const value = record(item, "agent_controlled_gateway_select_refs_invalid");
+          return [key, {
+            ...value,
+            items: { ...record(value.items, "agent_controlled_gateway_select_ref_items_invalid"), enum: active.selectableRefs },
+          }];
+        }
+        if (v14 && key === "base_candidate_hash" && active?.baseCandidateHash !== undefined) {
+          return [key, { ...record(item, "agent_controlled_gateway_base_candidate_hash_invalid"), const: active.baseCandidateHash }];
+        }
+        return [key, item];
+      }));
     return {
       ...tool,
+      description: v14
+        ? "Submit exactly one Host-allowed QFO action. Reading requires a concrete evidence_gap; answer preparation uses only delivered complete units."
+        : tool.description,
       parameters: {
         ...parameters,
-        properties: Object.fromEntries(Object.entries(properties)
-          .filter(([key]) => !REVIEWER_ONLY_FIELDS.has(key))
-          .map(([key, item]) => key === "action"
-            ? [key, {
-                ...record(item, "agent_controlled_gateway_tool_action_invalid"),
-                enum: actionEnum.filter((name) => name !== "review" && name !== "completion_review"),
-              }]
-            : [key, item])),
+        properties: projectedProperties,
       },
     };
   });
@@ -436,6 +543,8 @@ export function isolateComposableCompletionPreflightRequest(payload: JsonValue):
   const active = activeCompletionPreflight(request);
   if (active === undefined) return payload;
   const preflight = active.preflight;
+  const publicationOnlyEnabled = preflight.schema_version
+    === "default-agent-composable-completion-preflight/v4";
   if (typeof preflight.candidate_text !== "string") {
     throw new Error("agent_completion_preflight_candidate_invalid");
   }
@@ -469,7 +578,9 @@ export function isolateComposableCompletionPreflightRequest(payload: JsonValue):
         completion_token: { type: "string", const: completionToken },
         evidence_requirement: {
           type: "string",
-          enum: ["not_required", "required", "uncertain"],
+          enum: publicationOnlyEnabled
+            ? ["not_required", "publication_only", "required", "uncertain"]
+            : ["not_required", "required", "uncertain"],
         },
       },
     },
@@ -495,8 +606,14 @@ export function isolateComposableCompletionPreflightRequest(payload: JsonValue):
         + "candidate against the current user request and the listed Host publications. "
         + "Choose not_required only when every candidate statement is an independent ordinary "
         + "deliverable and no requested or generated factual claim depends on documents or medical "
-        + "evidence. A valid publication covers only its own exact reviewed body; it never exempts "
-        + "other claims. Choose required when QFO must continue, and uncertain when reliable separation "
+        + "evidence. A status, acknowledgement, pointer, or restatement such as saying that the reviewed "
+        + "answer is published above is never an independent deliverable. "
+        + (publicationOnlyEnabled
+          ? "When existing_publications already are the complete requested result and candidate_text only refers to them, choose publication_only so the Host publishes the reviewed object without the candidate. "
+          : "When the candidate only refers to an existing publication, choose required or uncertain so the Host withholds it. ")
+        + "A valid "
+        + "publication covers only its own exact reviewed body; it never exempts other claims. Choose "
+        + "required when QFO must continue, and uncertain when reliable separation "
         + "is not possible. Call document_source_quote exactly once with action=completion_review. "
         + "Do not emit prose."
         + (active.correction === undefined ? "" : (
@@ -534,6 +651,7 @@ export function isolateControlledReviewRequest(payload: JsonValue): JsonValue {
       "default-agent-controlled-excerpt-tool/v11",
       "default-agent-controlled-excerpt-tool/v12",
       "default-agent-controlled-excerpt-tool/v13",
+      "default-agent-controlled-excerpt-tool/v14",
     ].includes(String(review.tool_contract_version))
   );
   if (!legacy && !priorWorkset && !workset) throw new Error("agent_review_context_version_invalid");

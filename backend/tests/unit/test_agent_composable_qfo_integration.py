@@ -14,6 +14,7 @@ from app.services.agent_controlled_excerpt_tool_service import (
     _contract,
     _prior_results,
     composable_completion_preflight_context,
+    controlled_no_tool_recovery_context,
     execute_controlled_excerpt_tool,
 )
 from app.services.agent_default_finalizer_service import _requires_causal_tool_order
@@ -134,6 +135,39 @@ class AgentComposableQfoIntegrationTests(unittest.TestCase):
         }
         _contract_value, _context, dedicated_policy = _contract(dedicated)
         self.assertTrue(dedicated_policy["delivery_mode_bound"])
+
+    def test_composable_qfo_batch_rejection_recovers_from_the_same_host_state(self) -> None:
+        query_result = {
+            "contract_version": "default-agent-controlled-excerpt-tool/v14",
+            "phase": "query",
+            "terminal": False,
+            "_host_state": {
+                "phase": "query",
+                "read_units": [{"unit_ref": "unit:one"}],
+                "open_descriptors": [],
+                "browse_cursors": [{"cursor_ref": "cursor:next"}],
+                "reading_budget": {"consumed_bytes": 0, "action_count": 1},
+                "tool_action_count": 1,
+            },
+        }
+        query_result["_host_state_hash"] = canonical_sha256(query_result["_host_state"])
+        with patch(
+            "app.services.agent_controlled_excerpt_tool_service._prior_results",
+            return_value=[query_result],
+        ):
+            recovery = controlled_no_tool_recovery_context(
+                object(),
+                run_id="run-1",
+                attempt_id="attempt-1",
+                frozen_target=self.invocation["frozen_target_json"],
+                current_round=2,
+            )
+        self.assertIsNotNone(recovery)
+        self.assertTrue(recovery["recovery_permitted"])
+        self.assertEqual(
+            ["explain", "find", "read", "select", "stop"],
+            recovery["allowed_actions"],
+        )
 
     def test_new_local_query_starts_after_previous_qfo_completion(self) -> None:
         def result(phase: str, *, local_completion: bool = False) -> dict:
@@ -646,7 +680,7 @@ class AgentComposableQfoIntegrationTests(unittest.TestCase):
             "status": "succeeded",
             "effect_committed": True,
             "result_json": {
-                "contract_version": "default-agent-controlled-excerpt-tool/v13",
+                "contract_version": "default-agent-controlled-excerpt-tool/v14",
                 "phase": "stop",
                 "terminal": False,
                 "local_completion": True,
@@ -698,7 +732,7 @@ class AgentComposableQfoIntegrationTests(unittest.TestCase):
             "status": "succeeded",
             "effect_committed": True,
             "result_json": {
-                "contract_version": "default-agent-controlled-excerpt-tool/v13",
+                "contract_version": "default-agent-controlled-excerpt-tool/v14",
                 "phase": "review",
                 "terminal": False,
                 "local_completion": True,
@@ -730,7 +764,7 @@ class AgentComposableQfoIntegrationTests(unittest.TestCase):
             invocation["args_json"] = {
                 "action": "completion_review",
                 "completion_token": preflight["review_context"]["completion_token"],
-                "evidence_requirement": "required",
+                "evidence_requirement": "publication_only",
             }
             persisted = {
                 "response_json": {
@@ -753,6 +787,40 @@ class AgentComposableQfoIntegrationTests(unittest.TestCase):
             result["terminal_reason"],
         )
         self.assertNotIn(candidate, str(result))
+
+    def test_publication_only_cannot_hide_candidate_without_a_guarded_publication(self) -> None:
+        candidate = "模型声称答案已发布"
+        with patch(
+            "app.services.agent_controlled_excerpt_tool_service.get_settings",
+            return_value=SimpleNamespace(jwt_secret="x" * 64),
+        ):
+            preflight = composable_completion_preflight_context(
+                run_id="run-1", attempt_id="attempt-1",
+                frozen_target=self.invocation["frozen_target_json"],
+                candidate_text=candidate,
+                candidate_text_hash=__import__("hashlib").sha256(candidate.encode()).hexdigest(),
+                current_round=1, tool_rows=[],
+            )
+            invocation = copy.deepcopy(self.invocation)
+            invocation["host_current_round"] = 2
+            invocation["args_json"] = {
+                "action": "completion_review",
+                "completion_token": preflight["review_context"]["completion_token"],
+                "evidence_requirement": "publication_only",
+            }
+            persisted = {
+                "response_json": {
+                    "composable_completion_preflight": preflight["_host_preflight_state"]
+                }
+            }
+            with self.assertRaisesRegex(
+                Exception, "completion_publication_only_without_publication"
+            ):
+                with patch(
+                    "app.services.agent_controlled_excerpt_tool_service.fetch_one",
+                    return_value=persisted,
+                ):
+                    execute_controlled_excerpt_tool(object(), invocation)
 
 
 if __name__ == "__main__":

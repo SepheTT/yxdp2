@@ -855,6 +855,7 @@ def finalize_default_agent_assistant(
             COMPOSABLE_COMPLETION_PREFLIGHT_VERSION,
             COMPOSABLE_COMPLETION_TERMINAL_REASON,
             LEGACY_COMPOSABLE_COMPLETION_PREFLIGHT_VERSION,
+            PREVIOUS_COMPOSABLE_COMPLETION_PREFLIGHT_VERSION,
             PRIOR_COMPOSABLE_COMPLETION_PREFLIGHT_VERSION,
         )
         from app.services.document_source_quote_publication_service import (
@@ -895,6 +896,7 @@ def finalize_default_agent_assistant(
                 and completion.get("schema_version") in {
                     LEGACY_COMPOSABLE_COMPLETION_PREFLIGHT_VERSION,
                     PRIOR_COMPOSABLE_COMPLETION_PREFLIGHT_VERSION,
+                    PREVIOUS_COMPOSABLE_COMPLETION_PREFLIGHT_VERSION,
                     COMPOSABLE_COMPLETION_PREFLIGHT_VERSION,
                 }
                 and completion.get("evidence_requirement") == "not_required"

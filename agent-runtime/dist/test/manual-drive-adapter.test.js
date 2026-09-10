@@ -455,6 +455,79 @@ test("controlled no-tool terminal gets one durable recovery prompt then fails wi
         await repository.close();
     }
 });
+test("stateful QFO multi-action response is rejected once before either action executes", async () => {
+    const repository = new MemorySessionRepo();
+    const session = await repository.create({ id: "session-qfo-batch-rejection" });
+    const faux = fauxProvider();
+    faux.setResponses([
+        fauxAssistantMessage([
+            fauxToolCall("document_source_quote", { action: "read", read_ref: "read:one", evidence_gap: "缺一" }),
+            fauxToolCall("document_source_quote", { action: "find", literal_keyword: "另一处", evidence_gap: "缺二" }),
+        ], { stopReason: "toolUse" }),
+        fauxAssistantMessage("post-correction terminal"),
+    ]);
+    const models = createModels();
+    models.setProvider(faux.provider);
+    let executions = 0;
+    const tool = {
+        name: "document_source_quote",
+        label: "QFO",
+        description: "stateful",
+        parameters: Type.Object({ action: Type.String() }, { additionalProperties: true }),
+        execute: async () => {
+            executions += 1;
+            return { content: [{ type: "text", text: "must not execute" }], details: {}, terminate: false };
+        },
+    };
+    const recovery = "[HOST_QFO_ACTION_BATCH_REJECTED_V1] choose exactly one";
+    let receipt;
+    const adapter = await Phase2ManualDriveAdapter.create({
+        session, models, model: faux.getModel(), tools: [tool],
+        noToolTerminalRecovery: { followUp: "generic recovery must not replace batch recovery" },
+        hostFinalizer: {
+            beforeModelRequest: async () => undefined,
+            resolveControlledBatchRejection: async () => recovery,
+            finalizeAssistant: async (identity, candidate) => {
+                assert.equal(candidate, "post-correction terminal");
+                receipt = { ...finalizationReceipt(identity.run_id, identity.attempt_id), final_text: candidate };
+                return receipt;
+            },
+            persistedFinalization: async () => receipt,
+            verifyCompletion: async (identity, finalization, finalAssistantEntryId) => ({
+                schema_version: "agent-runtime.v1", completion_receipt_id: "completion-qfo-batch",
+                verification_id: "verification-qfo-batch", request_hash: "e".repeat(64),
+                run_id: identity.run_id, completion_kind: "default_agent_turn_v1", qualified: true,
+                tool_receipt_refs: [], model_receipt_refs: finalization.model_receipt_refs,
+                business_refs: [`entry:${finalAssistantEntryId}`], validation_refs: [`entry:${finalAssistantEntryId}`],
+                failure_codes: [], created_at: CREATED_AT,
+            }),
+            terminalMessage: (finalization) => fauxAssistantMessage(finalization.final_text, {
+                responseId: finalization.receipt_id, timestamp: 1,
+            }),
+        },
+    });
+    try {
+        const prepared = await adapter.prepare({
+            body: {
+                run_id: "run-qfo-batch-rejection", session_id: session.metadata.id,
+                initial_messages: [{ role: "user", content: "查资料", timestamp: 1 }],
+                initial_grant_id: "grant-qfo-batch-rejection", prepare_request_id: "prepare-qfo-batch-rejection",
+            },
+            grantExpiresAt: GRANT_EXPIRES_AT,
+        });
+        const driven = await adapter.drivePrepared(prepared.operation_id);
+        assert.equal(driven.ok, true);
+        assert.equal(executions, 0);
+        assert.equal(faux.state.callCount, 2);
+        const messages = await session.findEntries({ type: "message", order: "asc" });
+        assert.equal(messages.filter((entry) => entry.type === "message" && entry.message.role === "user" && entry.message.content === recovery).length, 1);
+        assert.equal(JSON.stringify(messages).includes("must not execute"), false);
+    }
+    finally {
+        await adapter.close();
+        await repository.close();
+    }
+});
 test("composable completion preflight can recover more than once without committing either draft", async () => {
     const repository = new MemorySessionRepo();
     const session = await repository.create({ id: "session-repeatable-completion-preflight" });

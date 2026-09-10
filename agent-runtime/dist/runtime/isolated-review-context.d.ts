@@ -30,7 +30,7 @@ export declare function compactActiveControlledToolHistory(payload: JsonValue): 
  * request projection is the model-visible v7 contract; the isolated reviewer
  * receives its own Host-signed schema in isolateControlledReviewRequest.
  */
-export declare function projectControlledGeneratorRequest(payload: JsonValue): JsonValue;
+export declare function projectControlledGeneratorRequest(payload: JsonValue, currentToolContractVersion?: string): JsonValue;
 /** Isolate the exact frozen parent candidate from ordinary and QFO generation. */
 export declare function isolateComposableCompletionPreflightRequest(payload: JsonValue): JsonValue;
 export declare function isolateControlledReviewRequest(payload: JsonValue): JsonValue;

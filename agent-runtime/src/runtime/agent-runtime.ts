@@ -713,7 +713,7 @@ export class AgentRuntimeService {
       session,
       policy,
       toolSpecs: executionProfile?.toolSpecs ?? [],
-      ...(["default-agent-document-limited-explanation/v9", "default-agent-document-limited-explanation/v10", "default-agent-medical-document-evidence/v11", "default-agent-medical-document-structure-evidence/v12", "default-agent-medical-document-doctor-test/v13"]
+      ...(["default-agent-document-limited-explanation/v9", "default-agent-document-limited-explanation/v10", "default-agent-medical-document-evidence/v11", "default-agent-medical-document-structure-evidence/v12", "default-agent-medical-document-doctor-test/v13", "default-agent-medical-document-doctor-test/v14"]
         .includes(executionProfile?.controlledPublicationContractVersion ?? "") || executionProfile?.composableQfoEnabled === true
         ? {
             isolatedReviewExecution: {
@@ -747,6 +747,9 @@ export class AgentRuntimeService {
               : payload;
           const continuationPayload = projectControlledGeneratorRequest(
             compactActiveControlledToolHistory(activePayload),
+            executionProfile?.composableQfoEnabled === true
+              ? "default-agent-controlled-excerpt-tool/v14"
+              : undefined,
           );
           const dispatchedPayload = isolateComposableCompletionPreflightRequest(
             isolateControlledReviewRequest(continuationPayload),
@@ -764,6 +767,7 @@ export class AgentRuntimeService {
       authorization: () => authorization.current,
       ...(qfoModelBoundary === undefined ? {} : { beforeRequest: qfoModelBoundary }),
       ...(executionProfile?.controlledPublicationContractHash === undefined
+        && executionProfile?.composableQfoEnabled !== true
         ? {}
         : { parallelToolCalls: false }),
     });
@@ -821,6 +825,13 @@ export class AgentRuntimeService {
               stopReason: "stop" as const,
               timestamp: Date.now(),
             }),
+            ...(executionProfile?.composableQfoEnabled === true
+              ? {
+                  resolveControlledBatchRejection: (
+                    identity: { run_id: string; attempt_id: string },
+                  ) => toolGateway.defaultAgentControlledBatchRecoveryPrompt(identity),
+                }
+              : {}),
           },
         }),
         systemPrompt: executionProfile?.systemPrompt ?? policy.systemPrompt,
@@ -831,6 +842,7 @@ export class AgentRuntimeService {
           "default-agent-medical-document-evidence/v11",
           "default-agent-medical-document-structure-evidence/v12",
           "default-agent-medical-document-doctor-test/v13",
+          "default-agent-medical-document-doctor-test/v14",
         ].includes(executionProfile?.controlledPublicationContractVersion ?? "")
           && executionProfile?.composableQfoEnabled !== true
           ? {}
@@ -1112,6 +1124,7 @@ export class AgentRuntimeService {
           "default-agent-medical-document-evidence/v11",
           "default-agent-medical-document-structure-evidence/v12",
           "default-agent-medical-document-doctor-test/v13",
+          "default-agent-medical-document-doctor-test/v14",
         ].includes(controlledPublicationContractVersion ?? "")
       )
     ) throw new Error("agent_runtime_controlled_contract_version_invalid");

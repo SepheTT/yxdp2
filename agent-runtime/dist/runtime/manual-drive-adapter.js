@@ -256,6 +256,19 @@ export class Phase2ManualDriveAdapter {
                 if (message.stopReason === "length") {
                     throw new Error("agent_finalizer_terminal_output_truncated");
                 }
+                const toolCalls = message.content.filter((item) => item.type === "toolCall");
+                if (toolCalls.length > 1
+                    && toolCalls.some((item) => item.name === "document_source_quote")
+                    && this.hostFinalizer?.resolveControlledBatchRejection !== undefined) {
+                    const recoveryTag = await this.hostFinalizer.resolveControlledBatchRejection(this.identityForOperation(runId));
+                    if (typeof recoveryTag === "string" && recoveryTag.trim().length > 0) {
+                        this.noToolRecoveryPending.set(runId, recoveryTag);
+                        return {
+                            message: { ...message, content: [], stopReason: "stop" },
+                        };
+                    }
+                    throw new Error("agent_controlled_tool_batch_must_be_single_call");
+                }
                 if (message.stopReason !== "stop")
                     return undefined;
                 if (message.content.some((item) => item.type === "toolCall")) {

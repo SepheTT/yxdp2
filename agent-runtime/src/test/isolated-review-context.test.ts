@@ -17,7 +17,7 @@ import {
 test("composable completion preflight sees exact candidate and only the verdict tool", () => {
   const candidate = "奥美拉唑可用于某适应证。";
   const preflight = {
-    schema_version: "default-agent-composable-completion-preflight/v1",
+    schema_version: "default-agent-composable-completion-preflight/v4",
     completion_token: "opaque-host-token-abcdefghijklmnopqrstuvwxyz",
     candidate_text_hash: createHash("sha256").update(candidate, "utf8").digest("hex"),
     user_request: "奥美拉唑的适应证是什么？",
@@ -49,9 +49,13 @@ test("composable completion preflight sees exact candidate and only the verdict 
   const parameters = tools[0]?.parameters as Record<string, unknown>;
   const properties = parameters.properties as Record<string, Record<string, unknown>>;
   assert.deepEqual(properties.action?.enum, ["completion_review"]);
+  assert.deepEqual(properties.evidence_requirement?.enum, [
+    "not_required", "publication_only", "required", "uncertain",
+  ]);
   assert.equal(properties.completion_token?.const, preflight.completion_token);
   assert.equal(JSON.stringify(context.messages).includes(candidate), true);
   assert.equal(JSON.stringify(context.messages).includes("run_skill"), false);
+  assert.equal(String(context.systemPrompt).includes("publication_only"), true);
   assert.equal((projected.options as Record<string, unknown>).maxTokens, 16000);
   assert.equal((projected.options as Record<string, unknown>).parallelToolCalls, false);
   assert.equal((projected.options as Record<string, unknown>).toolChoice, "auto");
@@ -67,10 +71,30 @@ test("composable completion preflight sees exact candidate and only the verdict 
   assert.deepEqual(isolateComposableCompletionPreflightRequest(completed as JsonValue), completed);
 });
 
+test("legacy completion preflight does not expose the v4-only publication verdict", () => {
+  const payload = completionPreflightPayload();
+  const context = payload.context as Record<string, unknown>;
+  const messages = context.messages as Array<Record<string, unknown>>;
+  const marker = "[HOST_COMPLETION_PREFLIGHT_V1]\n";
+  const raw = String(messages[0]?.content ?? "");
+  const preflight = JSON.parse(raw.slice(marker.length)) as Record<string, unknown>;
+  preflight.schema_version = "default-agent-composable-completion-preflight/v3";
+  messages[0] = { ...messages[0], content: marker + JSON.stringify(preflight) };
+  const projected = isolateComposableCompletionPreflightRequest(payload as JsonValue) as Record<string, unknown>;
+  const projectedContext = projected.context as Record<string, unknown>;
+  const tool = (projectedContext.tools as Array<Record<string, unknown>>)[0];
+  const parameters = tool!.parameters as Record<string, unknown>;
+  const properties = parameters.properties as Record<string, Record<string, unknown>>;
+  assert.deepEqual(properties.evidence_requirement?.enum, [
+    "not_required", "required", "uncertain",
+  ]);
+  assert.equal(String(projectedContext.systemPrompt).includes("choose publication_only"), false);
+});
+
 function completionPreflightPayload(): Record<string, unknown> {
   const candidate = "需要资料依据的候选。";
   const preflight = {
-    schema_version: "default-agent-composable-completion-preflight/v3",
+    schema_version: "default-agent-composable-completion-preflight/v4",
     completion_token: "v2.opaque-token",
     candidate_text_hash: createHash("sha256").update(candidate, "utf8").digest("hex"),
     user_request: "请依据资料回答",
@@ -501,6 +525,83 @@ test("executor-only review fields are removed from generator requests", () => {
     "completion_token", "evidence_requirement",
   ]) assert.equal(field in properties, false);
   assert.equal(JSON.stringify(original).includes("support_assessment"), true);
+});
+
+test("v14 generator sees only Host-current actions and action fields", () => {
+  const tool = {
+    name: "document_source_quote",
+    description: "executor superset",
+    parameters: {
+      type: "object", additionalProperties: false, required: ["action"],
+      properties: {
+        action: { type: "string", enum: ["query", "find", "read", "select", "explain", "revise", "review", "completion_review", "stop"] },
+        query_text: { type: "string" }, literal_keyword: { type: "string" },
+        evidence_gap: { type: "string" }, read_ref: { type: "string" },
+        select_refs: { type: "array", items: { type: "string" } },
+        explanation_segments: { type: "array" }, base_candidate_hash: { type: "string" },
+        segment_revisions: { type: "array" }, candidate_hash: { type: "string" },
+        segment_reviews: { type: "array" }, completion_token: { type: "string" },
+      },
+    },
+  };
+  const result = {
+    contract_version: "default-agent-controlled-excerpt-tool/v14",
+    phase: "query", status: "ok", terminal: false,
+    allowed_actions: ["explain", "find", "read", "select", "stop"],
+    units: [{ unit_ref: "unit:ready", text: "完整原文" }],
+    read_refs: [
+      { read_ref: "read:new", read_required: true },
+      { read_ref: "read:repeat", read_required: false, already_read_unit_ref: "unit:ready" },
+    ],
+  };
+  const original = {
+    context: {
+      systemPrompt: "v14",
+      messages: [
+        { role: "user", content: "资料问题", timestamp: 1 },
+        { role: "toolResult", toolName: "document_source_quote", content: [{ type: "text", text: JSON.stringify(result) }], timestamp: 2 },
+      ],
+      tools: [tool],
+    },
+  } as JsonValue;
+  const projected = projectControlledGeneratorRequest(
+    original, "default-agent-controlled-excerpt-tool/v14",
+  ) as Record<string, unknown>;
+  const projectedTool = (((projected.context as Record<string, unknown>).tools as Record<string, unknown>[])[0]!);
+  const parameters = projectedTool.parameters as Record<string, unknown>;
+  const properties = parameters.properties as Record<string, Record<string, unknown>>;
+  assert.deepEqual(properties.action?.enum, ["explain", "find", "read", "select", "stop"]);
+  assert.deepEqual(properties.read_ref?.enum, ["read:new"]);
+  assert.deepEqual((properties.select_refs?.items as Record<string, unknown>).enum, ["unit:ready"]);
+  assert.deepEqual(Object.keys(properties).sort(), [
+    "action", "evidence_gap", "explanation_segments", "literal_keyword", "read_ref", "select_refs",
+  ]);
+
+  const startup = projectControlledGeneratorRequest({
+    context: { systemPrompt: "v14", messages: [{ role: "user", content: "问题", timestamp: 1 }], tools: [tool] },
+  } as JsonValue, "default-agent-controlled-excerpt-tool/v14") as Record<string, unknown>;
+  const startupProperties = (((((startup.context as Record<string, unknown>).tools as Record<string, unknown>[])[0]!).parameters as Record<string, unknown>).properties) as Record<string, Record<string, unknown>>;
+  assert.deepEqual(startupProperties.action?.enum, ["query"]);
+  assert.deepEqual(Object.keys(startupProperties).sort(), ["action", "query_text"]);
+
+  const rejected = structuredClone(original) as Record<string, unknown>;
+  const rejectedMessages = ((rejected.context as Record<string, unknown>).messages as Record<string, unknown>[]);
+  rejectedMessages[1] = {
+    role: "toolResult", toolName: "document_source_quote", timestamp: 2,
+    content: [{ type: "text", text: JSON.stringify({
+      contract_version: "default-agent-controlled-excerpt-tool/v14",
+      phase: "review_rejected", status: "candidate_rejected_revision_available",
+      terminal: false, allowed_actions: ["revise", "stop"],
+      revision_guidance: { base_candidate_hash: `sha256:${"a".repeat(64)}` },
+    }) }],
+  };
+  const revised = projectControlledGeneratorRequest(
+    rejected as JsonValue, "default-agent-controlled-excerpt-tool/v14",
+  ) as Record<string, unknown>;
+  const revisedProperties = (((((revised.context as Record<string, unknown>).tools as Record<string, unknown>[])[0]!).parameters as Record<string, unknown>).properties) as Record<string, Record<string, unknown>>;
+  assert.deepEqual(Object.keys(revisedProperties).sort(), ["action", "base_candidate_hash", "segment_revisions"]);
+  assert.deepEqual(revisedProperties.action?.enum, ["revise", "stop"]);
+  assert.equal(revisedProperties.base_candidate_hash?.const, `sha256:${"a".repeat(64)}`);
 });
 
 test("completed controlled tool history is removed while public conversation remains", () => {

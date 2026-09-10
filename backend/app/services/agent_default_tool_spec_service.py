@@ -218,6 +218,41 @@ _unified_properties["read_ref"] = {
     "maxLength": 128,
     "description": "Read only: exactly one opaque locator previously issued by the Host in this run.",
 }
+_unified_properties["evidence_gap"] = {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 400,
+    "description": (
+        "Find/Read only in the current short-path contract: the concrete unresolved "
+        "evidence gap this read is intended to close. It never proves sufficiency."
+    ),
+}
+_unified_properties["base_candidate_hash"] = {
+    "type": "string",
+    "pattern": "^sha256:[0-9a-f]{64}$",
+    "description": "Revise only: exact rejected candidate frozen by the Host.",
+}
+_unified_properties["segment_revisions"] = {
+    "type": "array",
+    "minItems": 1,
+    "maxItems": 6,
+    "description": "Revise only: replace or delete named rejected segments; unchanged segments stay frozen.",
+    "items": {
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["segment_id", "operation"],
+        "properties": {
+            "segment_id": {"type": "string", "pattern": "^segment-[1-6]$"},
+            "operation": {"type": "string", "enum": ["replace", "delete"]},
+            "text": {"type": "string", "minLength": 1, "maxLength": 1200},
+            "evidence_refs": {
+                "type": "array", "minItems": 1, "maxItems": 4,
+                "uniqueItems": True,
+                "items": {"type": "string", "minLength": 1},
+            },
+        },
+    },
+}
 
 # Pi validates returned tool calls against the tool schema installed in the
 # harness, not the request-local schema sent to the provider.  The isolated
