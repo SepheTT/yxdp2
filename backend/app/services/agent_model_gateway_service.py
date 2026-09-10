@@ -289,7 +289,14 @@ def _openai_messages(context: dict[str, Any]) -> list[dict[str, Any]]:
                     "type": "function",
                     "function": {"name": item["name"], "arguments": json.dumps(item["arguments"], separators=(",", ":"))},
                 })
-        converted: dict[str, Any] = {"role": "assistant", "content": "".join(text_parts) or None}
+        text = "".join(text_parts)
+        if not text and not tool_calls:
+            # A Host-rejected batch remains in the durable Harness audit as an
+            # empty assistant entry. It is not a provider message: neither a
+            # generated answer nor an executed tool call may be invented here.
+            # Preserve the following Host correction and every real tool pair.
+            continue
+        converted: dict[str, Any] = {"role": "assistant", "content": text or None}
         if tool_calls:
             converted["tool_calls"] = tool_calls
         result.append(converted)

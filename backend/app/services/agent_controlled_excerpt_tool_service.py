@@ -278,6 +278,8 @@ def composable_completion_preflight_context(
 
 
 def _execute_composable_completion_review(conn: Any, invocation: dict[str, Any]) -> dict[str, Any]:
+    from app.services.agent_default_tool_spec_service import COMPOSABLE_COMPLETION_REQUIREMENTS
+
     # The Node Host appends its measured-input envelope to every controlled
     # tool call.  It is trusted execution metadata, not a model argument, and
     # must be projected away exactly as it is for Query/Find/Open/Review.
@@ -287,7 +289,7 @@ def _execute_composable_completion_review(conn: Any, invocation: dict[str, Any])
     if args.get("action") != "completion_review":
         raise AgentControlledExcerptToolError("agent_composable_completion_review_action_invalid")
     requirement = str(args.get("evidence_requirement") or "")
-    if requirement not in {"not_required", "publication_only", "required", "uncertain"}:
+    if requirement not in COMPOSABLE_COMPLETION_REQUIREMENTS:
         raise AgentControlledExcerptToolError("agent_composable_completion_review_verdict_invalid")
     completion_token = str(args.get("completion_token") or "")
     frozen = dict(invocation.get("frozen_target_json") or {})
@@ -377,6 +379,8 @@ def _execute_composable_completion_review(conn: Any, invocation: dict[str, Any])
         raise AgentControlledExcerptToolError(
             "agent_composable_completion_review_binding_invalid", status_code=409
         )
+    if requirement == "publication_only" and persisted_version != COMPOSABLE_COMPLETION_PREFLIGHT_VERSION:
+        raise AgentControlledExcerptToolError("agent_composable_completion_review_verdict_invalid")
     state = {
         "schema_version": COMPOSABLE_COMPLETION_PREFLIGHT_VERSION,
         "phase": "completion_review",

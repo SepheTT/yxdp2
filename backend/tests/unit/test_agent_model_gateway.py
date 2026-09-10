@@ -8,6 +8,7 @@ from unittest.mock import patch
 from app.services.agent_model_gateway_service import (
     AgentModelGatewayError,
     _handle_id,
+    _openai_messages,
     _request_max_tokens,
     preflight_model_request,
     stream_model,
@@ -34,6 +35,29 @@ def _request() -> dict:
 
 
 class AgentModelGatewayTests(unittest.IsolatedAsyncioTestCase):
+    def test_host_rejected_empty_assistant_is_not_a_provider_message(self) -> None:
+        context = {"messages": [
+            {"role": "user", "content": "查资料"},
+            {"role": "assistant", "content": []},
+            {"role": "user", "content": "[HOST_QFO_ACTION_BATCH_REJECTED_V1] 只提交一个动作"},
+        ]}
+        messages = _openai_messages(context)
+        self.assertEqual(["user", "user"], [row["role"] for row in messages])
+        self.assertEqual(context["messages"][2]["content"], messages[-1]["content"])
+        self.assertEqual(3, len(context["messages"]), "durable context must not be mutated")
+
+    def test_projection_preserves_tool_pairs_and_real_assistant_text(self) -> None:
+        context = {"messages": [
+            {"role": "assistant", "content": [{"type": "toolCall", "id": "call-1",
+              "name": "document_source_quote", "arguments": {"action": "query"}}]},
+            {"role": "toolResult", "toolCallId": "call-1", "content": [{"type": "text", "text": ""}]},
+            {"role": "assistant", "content": [{"type": "text", "text": "完成"}]},
+        ]}
+        messages = _openai_messages(context)
+        self.assertEqual(["assistant", "tool", "assistant"], [row["role"] for row in messages])
+        self.assertEqual(messages[0]["tool_calls"][0]["id"], messages[1]["tool_call_id"])
+        self.assertEqual("完成", messages[2]["content"])
+
     async def test_default_agent_uses_full_synthetic_output_budget_when_unspecified(self) -> None:
         request = _request()
         request["task_name"] = "default_agent_turn_v1"

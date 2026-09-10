@@ -79,6 +79,33 @@ def _target() -> ChatCompletionTarget:
 
 
 class AgentModelStreamTests(unittest.IsolatedAsyncioTestCase):
+    async def test_http_rejection_body_is_available_to_existing_audit(self) -> None:
+        class Body(httpx.AsyncByteStream):
+            async def __aiter__(self):
+                yield b'{"error":{"message":"assistant content must not be null"}}'
+
+        response = httpx.Response(400, stream=Body(), request=httpx.Request("POST", "http://local.invalid/v1/chat/completions"))
+        class RejectedResponse(_Response):
+            async def aread(self):
+                return await response.aread()
+            def raise_for_status(self):
+                response.raise_for_status()
+
+        _Client.response = RejectedResponse([], status_code=400)
+        with patch("app.llm.chat_stream.httpx.AsyncClient", _Client), patch(
+            "app.llm.chat_stream.record_chat_completion_attempt", return_value="audit-http400"
+        ) as audit:
+            events = [event async for event in stream_chat_completion_to_target(
+                _target(), messages=[{"role": "user", "content": "hi"}], emit_terminal_receipt=True
+            )]
+        from app.llm.registry_runtime import _audit_error_text
+        self.assertEqual(1, audit.call_count)
+        error = audit.call_args.kwargs["error"]
+        self.assertIsInstance(error, httpx.HTTPStatusError)
+        self.assertIn("assistant content must not be null", _audit_error_text(error))
+        self.assertEqual("error", events[-1].data["stop_reason"])
+        self.assertEqual({}, events[-1].data["usage"])
+
     async def test_required_tool_choice_reaches_provider_payload(self) -> None:
         _Client.response = _Response([
             'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}',

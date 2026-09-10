@@ -189,6 +189,11 @@ async def stream_chat_completion_to_target(
         async with httpx.AsyncClient(timeout=timeout) as client:
             async with client.stream("POST", target.url, json=payload, headers=headers) as response:
                 status_code = response.status_code
+                if status_code >= 400:
+                    # Streaming responses have no .text until read. Preserve
+                    # the actual provider rejection for the existing bounded
+                    # audit preview and context-overflow classification.
+                    await response.aread()
                 response.raise_for_status()
                 raw_buffer = ""
                 yielded_len = 0

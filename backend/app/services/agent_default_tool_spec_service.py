@@ -300,9 +300,14 @@ _composable_properties["completion_token"] = {
     "maxLength": 131_072,
     "description": "Completion review only: the exact opaque Host token from the isolated preflight context.",
 }
+COMPOSABLE_COMPLETION_REQUIREMENTS = (
+    "not_required", "publication_only", "required", "uncertain",
+)
 _composable_properties["evidence_requirement"] = {
     "type": "string",
-    "enum": ["not_required", "required", "uncertain"],
+    # Executor superset: the request-local preflight still restricts this by
+    # version. Pi validates here before Python can verify the signed decision.
+    "enum": list(COMPOSABLE_COMPLETION_REQUIREMENTS),
     "description": (
         "Completion review only: whether any user-visible candidate claim or requested "
         "subtask still depends on authorized source evidence not represented by a Host publication."

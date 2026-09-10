@@ -423,3 +423,71 @@ scripts/dev/start-local-stack.sh
 - 成立：本机 3000/8000/8091 使用当前脏工作树构建并保持运行；数据库和知识库数据未清理。
 - 未完全成立：外部模型仍会在同一状态输出两个工具调用；当前端点随后两次纠正请求均流式失败。Host 保证失败关闭，但医生侧可用性仍受模型/端点稳定性影响。
 - 未宣称：检索 100% 命中、医学语义普遍正确、患者适用、所有 Skill 通过或生产可上线。没有新增充分性分类器，也没有重建检索。
+
+## 14. 2026-09-10 普通 Chat 三个已证实边界的定点修复
+
+### 14.1 当前基线与历史结论更正
+
+本轮继续实际提供本机服务的 `yxdp2-medical-kb-main-integration-20260909` 工作树，HEAD 为 `a64506a0f36dddeaef38691f16db90ff3c0e50aa`。开始时已跟踪源码干净，既有未跟踪捕获和历史证据全部保留。本轮没有提交、推送、合并、重建知识库或修改运行开关。实时 `git ls-remote origin refs/heads/main` 返回 `87c771dfcfbc14b55797a04421479d569af959f1`，不是本机修复版本。
+
+第 13 节的历史成功记录发生在最后 v4 完成合同修订之前，不能证明最后 v4 的完整发布链已经成功。随后 10 道题实际有 13 个 turn（测试脚本误发了 3 个重复 turn）：13 次中 9 次被执行器的完成枚举拒绝、4 次 HTTP 400，均没有正式 finalization/completion 回执。应保留这个失败基线，不能以早期成功替代最终代码验证；重叠执行也不能用作可靠的串行时延基线。
+
+### 14.2 因果链与最小改动
+
+1. **模型侧 schema 与实际 Pi 执行 schema 不一致。** Python preflight 和 Node 隔离请求已经允许 `publication_only`，但 `agent_default_tool_spec_service.py` 提供给已安装工具的 schema 仍只有旧三值。Pi 在调用 Python 之前就拒绝了合法结果。现在执行器使用共同枚举全集，逐请求合同继续按版本收窄；Python 仍检查持久状态、签名、run/attempt、候选和 publication 身份，并明确拒绝旧合同使用新值。没有以 `publication_only` 放行未审核候选或不存在的 publication。
+2. **Host 批次拒绝遗留空 assistant，被错误转换为供应商消息。** Node 保留被拒绝批次的空审计记录和 Host 纠正，但 `_openai_messages` 以前会外发 `{role: assistant, content: null}`，没有正文也没有工具调用。本轮仅在供应商转换处跳过这种空消息；不修改持久记录，不丢弃真实工具调用/结果配对，也不删除纠正提示。相同历史请求的真实对照：修改前 HTTP 400，端点明确返回 `Invalid assistant message: content or tool_calls must be set`；仅去掉该空消息后 HTTP 200。请求、响应和审计均已留存。`chat_stream.py` 同时读取流式错误响应体，让原有有界错误审计能记录真实原因，不再只剩模糊的 stream error；没有增加重试。
+3. **资料审核对混合事实的判定过粗。** 旧 Q08 候选把来源内剂量规则与自认“并非资料原文”的一般药理解释放在同一段，reviewer 仍全部标为 supported。本轮只细化现有资料审核提示：每个事实子句都要有支持；一段混入未支持机制、逆推或常识时不能因为主旨相关而通过；可保留资料规定并明确解释缺口。沿用原候选、来源、完整重审和 Host 门禁，没有新增医学词典、分类器或另一个审核框架。提示与 review_context_hash 一起变化，不改写旧回执。
+
+### 14.3 固定回归与真实边界对照
+
+- Python 六个相关模块合计 82 项通过，覆盖消息转换、HTTP 错误审计、资料审核合同、组合 QFO、finalizer 与 Default Agent policy。
+- 使用锁定 Node 22.19.0 构建，Runtime 37 项通过。新测试读取实际 Python execution schema 和 preflight，经过 Node 请求投影，再调用安装依赖的 `validateToolArguments`；不是分别 mock 两个 schema。兼容测试保留 v3 请求可见枚举、非法新值、候选暂存、批次拒绝、Skill 历史和故障终态。
+- `git diff --check` 通过。未改前端业务代码，未重跑全部历史或文件生成 Skill。
+- 真实传输对照为同一请求的 400→200，只证明供应商消息表示修复，不执行返回工具、不冒充原生端到端。
+- 真实 reviewer 对旧 Q08 候选改判拒绝。另一份事先标成“accept”的人工修订 fixture 仅删除第 4 段额外机制，但第 3 段仍有“未超过阈值就维持每天一次”等逆推；reviewer 同样拒绝。原预期及失败保留，没有偷偷改为通过，也没有继续放宽审核。该 fixture 的正例标签不充分，不能归纳为模型质量提升/下降；后述真实 LPRD 发布提供正常正例。没有将模型审核结果冒充独立医学 D 结论。
+
+本轮工具脚本自身的问题也保留：最初直接传输探针用了不在现有 DB 合同内的 `source_kind`，实际外部请求后审计写入失败；后改用已有 `admin_test`，不修改数据库枚举。该外部失败请求计入事实，共 5 次直接传输/审核探针请求（含该次失败）。初版新 Node 测试缺少 ToolCall 的 type，编译报错后修正；Python 初次组合命令漏 `scripts` 导入路径，修正命令后通过，没有删除断言。
+
+### 14.4 真实普通 Chat 与操作中断记录
+
+所有自然请求沿现有普通 Chat API、Pi、Python gateway、QFO、review、completion 与 Host finalizer 执行。使用原有 Registry 36 的 `default_agent_turn_v1 → deepseek-v4-flash`，未更换端点或模型，不控制查询排序或动作序列。
+
+| 场景 | 实际会话 / run | 结果与耗时 |
+|---|---|---|
+| 口服奥美拉唑适应证 | `d948c40c-f71e-4d78-b140-e7c1c2791cbb` / `agent_run_25c984511a6cdc90b7e822b142d5b3027d8732f3316682c9` | 166.152 秒，11 次模型调用、9 个工具。已经取得核心依据，但另加的跨文件制剂范围概括在一次修订后仍未获支持，最终固定不可用提示。**任务回答失败**，不因 qualified completion 而计成功。 |
+| LPRD 饮食与生活方式 | `68276e5f-4742-43ce-af6c-cbf93edb6a4b` / `agent_run_af56eea811d0f0e0267c99522ffb49d89f62f4f86617d9c1` | 81.901 秒，8 个工具，实际 `query → find → read ×3 → explain → review → completion_review(publication_only)`。成功发布资料解释，来源为《咽喉反流性疾病诊断与治疗专家共识.pdf》第 10 页的标题式条款和正文；页面可展开原文、文件名、页码和打开资料入口。 |
+| 资料失败后同 Chat 普通追问 | 上述口服适应证 Chat / `agent_run_acd6f3ca78c5303fe7bcf1b0b157ce320c48e785fb4ae78e` | 8.590 秒，回答 12×13=156，`default_agent_composable_ordinary_v2`；没有重新调用 QFO 或把会话永久锁成资料模式。附加了可继续旧话题的提示，不影响算式答案，但仍有可精简的冗余。 |
+
+剂量理由原问题第一次运行 `agent_run_4aa40b655acd19d9bb208ae5ca84c48fda0363e9479a778e` 因本轮操作失误中断：在 SSE 进行中追加测试脚本的离线比较函数，触发 uvicorn 全目录 WatchFiles 重载，旧连接继续轮询而新 Host 请求无法接入。保存了中断前工具/轮次、原 SSE、失败 DB 记录和恢复后的 history；随后通过现有本机脚本恢复应用，数据库未停用或清理。导出首次和直接 localhost 重试也在这段重载期间超时，不能据此断言导出模块或代理故障。恢复后同一消息导出 HTTP 200（1541 bytes）。
+
+这次中断不是自然模型失败，也不是成功回答。没有覆盖原记录；补测 runner 放在工作树之外并保存源码副本，业务源码保持冻结，仅替代这一被操作中断的场景，不重跑已完成失败以刷分。
+
+### 14.5 可复核材料与命令
+
+本轮证据单独存放 `tasks/evidence/chat-boundary-closeout-20260910/`：业务源码哈希、测试日志、固定请求和预期、真实传输/审核响应、Chat 原请求、工具和审核回执、finalizer/消息 artifact、网络流、history、页面 DOM/截图及实际导出。没有重新打包全部历史。
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=backend:scripts:. backend/.venv/bin/python -m unittest backend.tests.unit.test_agent_model_gateway backend.tests.unit.test_agent_model_stream backend.tests.unit.test_document_source_limited_explanation_service backend.tests.unit.test_agent_composable_qfo_integration backend.tests.unit.test_agent_default_finalizer_service backend.tests.unit.test_agent_default_policy -v
+cd agent-runtime
+/Users/ryan/.npm/_npx/707631dc084b9937/node_modules/node/bin/node --test dist/test/composable-boundary-contract.test.js dist/test/isolated-review-context.test.js dist/test/manual-drive-adapter.test.js
+```
+
+`scripts/chat_boundary_closeout.py` 保存本轮探针与普通 Chat runner。`prepare/transport/review/live` 会产生相应副作用（后三者含真实模型），不能当作离线回归自动重跑；请求文件使用独占创建，防止覆盖原结果。正常完整批次可用 `compare` 离线核对消息；本次人工操作中断及单独补测须按实际记录分列。捕获位置是应用请求与解码流，不声称供应商原始字节。
+
+本机启动/更新和停用沿用 `scripts/dev/start-local-stack.sh`、`scripts/dev/stop-local-stack.sh`（不带 `--infra`）。本轮保持服务运行；`a64506a0` 是目录基线，当前服务另加载本轮未提交源码，不能把基线 SHA 或远端 `87c771df` 当作运行中完整代码身份。
+
+### 14.6 本轮最终结果与边界
+
+剂量理由问题补测会话为 `638c0a0b-b89c-4c24-aeb8-b52421213453`，run 为 `agent_run_9e839eeb6cd4b29ab554061818e6789a89434391b9942d82`。6 次模型调用、5 个工具，121.092 秒；`query → find → explain → review → completion_review(publication_only)` 成功提交。Query 原本已提供最终采用的完整表格单元，Find 是导航，不冒充已读证据。最终回答区分了口服/注射门槛，来源为《质子泵抑制剂审方规则专家共识.pdf》第 3、2 页表格行及必要上下文；没有复现旧候选那段自称资料之外的药理解释。但它把“为什么”改述成“资料规则要求如此”，未明确解释缺口，故人工任务判断为**部分回答**，不接受 reviewer 的 `task_completeness=complete` 作为最终评分。“强制用法限定”的措辞强度也未经领域人员裁定。
+
+四个完整执行的自然 turn 分列为：LPRD 与普通追问完成；口服适应证未完成；剂量理由部分完成。另有一个本次脚本重载导致的中断，不混入自然质量分母。完整执行的四轮均无枚举拒绝/HTTP 400，并已提交一致的终态正文；这不是“四题全对”。LPRD 10 次模型调用、81.901 秒，含一次 Host 拒绝后接续；口服题也实际出现初轮 Query+task_create 被整批拒绝后正常继续，保存的两份原生请求证明新转换没有再发空 assistant，而不是仅靠直接供应商探针。
+
+`message-comparison-v2.json` 核对了 finalizer 的正文 hash、DB 正文、DB artifact、网络唯一正文以及 history 对应对象。三条资料类终态保留相同 message_id；普通文本按照既有 `chat_message_adapter.core_to_ui_messages` 的相邻合并合同，history 的 UI id 是原生 default_agent 工具分组 id，因此还用同 run_id + client_message_id + 完整正文确认对应关系。第一版比较把这个已有 UI 分组规则误当成身份丢失，其失败输出保留，第二版明确记录映射而非只凭同文放行。资料 publication 的 hash 存在于同消息 history；SSE 此路径交付已提交正文与消息生命周期，并不另传整份 publication。未声称 SSE 存有实际上没有的 publication hash。
+
+失败和后处理的源码版本分别留存：`live-executed-runner.py.txt` 的 SHA-256 精确匹配首次调用前 `live-freeze.json`（`7c60bb30497bf146c63a80ec4966dd5a2138ecdbd680cb62a8615125c28acba5`）；恢复脚本来自工作树外，有独立冻结；后处理版本另存，不冒充全部执行时源码。原生记录包括 43 次主路由审计（含中断运行的 14 次）、8 次标题审计；直接传输/审核探针另有 5 次，含 1 次事后审计写入失败。全部失败保留，无新一轮全面评估或费用效果结论。
+
+最终服务检查：3000 PID 15927，8000 reloader PID 15654 / 加载子进程 PID 17206，8091 PID 15788，工作目录都在本实验工作树；健康检查、知识库数据哨兵、文档队列身份正常。UI 已验证 LPRD 回答、文件名/页码、原文展开、反馈控件；实际导出文件为 `tasks/evidence/chat-boundary-closeout-20260910/lprd-published-export.txt`。没有替医生提交评价，也没有把这些验证当作领域审核。
+
+- **Now（本轮完成）：** 两个明确阻断交付的 schema/消息转换缺陷修复；旧混合事实误放行反例在新审核请求中被拒绝；原生发布、来源页面与跨轮普通回答得到实际验证。本机服务保持运行，源码未提交，远端未改变。
+- **Later（明确剩余）：** 已有资料仍可能因无效修订而整题不答；“回答了规定但没有回答原因”仍可能被模型误标完整，真实审核还有误判风险。下一步应围绕这两份完整失败记录修复回答完成性，不能用更大检索规模或调高通过率替代根因。
+- **Not needed：** 本轮不重建检索、不新增分类器/编辑白名单、不重新优化 html-ppt、不扩大普通 Chat 为独占资料会话。不能宣布全部医学问题已解决或可用于临床决策。

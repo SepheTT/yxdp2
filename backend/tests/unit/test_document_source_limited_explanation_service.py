@@ -24,6 +24,32 @@ from backend.tests.unit.test_document_source_quote_publication_service import (
 
 
 class LimitedExplanationFixedEvidenceTests(unittest.TestCase):
+    def test_disclaimed_external_rationale_still_requires_full_segment_support(self) -> None:
+        # Fixed evidence + supplied reviewer verdict, not proof that a real
+        # reviewer detects this error. The real captured counterexample is
+        # evaluated separately through the approved Registry route.
+        context = _bound_context()
+        context["medical_evidence_contract"] = {"schema_version": "medical-document-evidence-contract/v1"}
+        units = [_candidate("unit-1", text="资料规定条件A成立时采用措施B，未说明其机制。")]
+        text = "条件A成立时采用措施B。从一般认识推测这是因为机制C，但此解释不来自资料。"
+        candidate = service.build_explanation_candidate(
+            question="资料规定什么措施及其原因？", segments=[{"text": text, "evidence_refs": ["unit-1"]}], read_units=units,
+        )
+        issued = service.build_isolated_review_context(
+            context=context, question="资料规定什么措施及其原因？", candidate=candidate,
+            read_units=units, revision_index=0, include_read_workset=True,
+        )
+        self.assertEqual(text, issued["candidate"]["segments"][0]["text"])
+        self.assertIn("A partly supported segment is not supported", issued["system_prompt"])
+        self.assertIn("does not authorize publishing", issued["system_prompt"])
+        reviewed = service.validate_isolated_review_response(issued, {
+            "candidate_hash": issued["candidate_hash"], "evidence_hash": issued["evidence_hash"],
+            "support_assessment": "partial", "task_completeness": "partial",
+            "applicability_boundary": "overreaches_source_scope",
+            "segment_reviews": [{"segment_id": "segment-1", "verdict": "unsupported", "evidence_refs": ["unit-1"]}],
+        })
+        self.assertFalse(service.review_allows_publication(reviewed))
+
     def _candidate(self) -> tuple[dict, list[dict]]:
         units = [
             _candidate("unit-1", text="候车区在东门内侧，开放时间为每日八时至二十时。"),
