@@ -6,6 +6,7 @@ from backend.tests.unit import test_agent_composable_completion_loop as fixtures
 from app.services import agent_controlled_excerpt_tool_service as service
 from app.services.agent_controlled_excerpt_contract_service import (
     COMPOSABLE_REFERENCE_CONTRACT_VERSION as VERSION,
+    COMPOSABLE_REVIEW_RETURN_CONTRACT_VERSION,
     COMPOSABLE_ANCHORED_READING_CONTRACT_VERSION as OLD_VERSION,
     controlled_contract_limits, controlled_contract_policy,
 )
@@ -85,6 +86,13 @@ class CandidateReferenceProtocolTests(unittest.TestCase):
         self.assertNotEqual("protocol_error_recoverable", result.get("status"))
         self.assertEqual("limited_explanation_candidate_invalid", result["publication_result"]["retrieval_meta"]["failure_kind"])
         self.assertEqual(controlled_contract_limits(OLD_VERSION), controlled_contract_limits(VERSION))
+
+    def test_v18_inherits_reference_and_review_rules_and_existing_limits(self):
+        f = self.fixture(COMPOSABLE_REVIEW_RETURN_CONTRACT_VERSION)
+        self.assertEqual(controlled_contract_limits(VERSION), controlled_contract_limits(COMPOSABLE_REVIEW_RETURN_CONTRACT_VERSION))
+        candidate = f.step(self.args())
+        self.assertEqual("default-agent-controlled-excerpt-tool/v18", candidate["reviewer_context"]["tool_contract_version"])
+        self.assertEqual("published", f.review(candidate, complete=True)["publication_result"]["publication"]["status"])
 
     def test_no_correction_promised_when_model_budget_exhausted(self):
         f = self.fixture()

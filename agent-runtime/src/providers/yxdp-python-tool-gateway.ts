@@ -7,6 +7,7 @@ import { canonicalDomainHash, canonicalSha256, validateContract } from "../contr
 import type { RuntimeProfilePolicy } from "../runtime/runtime-profile.js";
 import type { ExecutionToolSpec } from "../runtime/agent-runtime.js";
 import type { GatewayAuthorization } from "./yxdp-python-gateway.js";
+import { projectReviewReturnBudgetTemplate } from "../runtime/isolated-review-context.js";
 
 export const TOOL_RECEIPT_FACT_PREFIX = "yxdp.tool-receipt/";
 export const COMPLETION_RECEIPT_FACT_PREFIX = "yxdp.completion/";
@@ -254,7 +255,8 @@ export function buildTerminalInputBudgetContext(options: {
       timestamp: 9_999_999_999_999,
     },
   ];
-  const serialized = JSON.stringify(nextPayload);
+  const serialized = JSON.stringify(completionReviewPhase ? nextPayload
+    : projectReviewReturnBudgetTemplate(nextPayload as JsonValue, placeholder));
   const encodedPlaceholder = JSON.stringify(placeholder);
   const marker = serialized.indexOf(encodedPlaceholder);
   if (marker < 0 || marker !== serialized.lastIndexOf(encodedPlaceholder)) {

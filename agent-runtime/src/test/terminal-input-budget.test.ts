@@ -3,6 +3,72 @@ import test from "node:test";
 
 import { validateContract } from "../contracts.js";
 import { buildTerminalInputBudgetContext } from "../providers/yxdp-python-tool-gateway.js";
+import { compactActiveControlledToolHistory, projectControlledGeneratorRequest,
+  needsUnprojectedReviewReturnBudget } from "../runtime/isolated-review-context.js";
+
+test("v18 review return bounds the actual compact/project request, not duplicate frozen evidence", () => {
+  const units = Array.from({ length: 19 }, (_, i) => ({ unit_ref: `unit:${i.toString().padStart(32, "0")}`,
+    text: `完整条件${i}：` + "x".repeat(850), structural_ref: { fixture_metadata: "元".repeat(650) } }));
+  const candidateHash = "sha256:" + "a".repeat(64);
+  const segments = Array.from({ length: 5 }, (_, i) => ({ segment_id: `segment-${i+1}`, text: "bounded draft",
+    evidence_unit_refs: [units[i]!.unit_ref] }));
+  const result = { contract_version: "default-agent-controlled-excerpt-tool/v18", status: "candidate_frozen_for_review",
+    phase: "explain", terminal: false, allowed_actions: ["review", "stop"], units,
+    read_refs: [{ read_ref: "cursor:next", read_kind: "next_window", read_required: true }],
+    candidate: { segments, candidate_hash: candidateHash }, reviewer_context: {
+      tool_contract_version: "default-agent-controlled-excerpt-tool/v18", candidate_hash: candidateHash,
+      candidate: { segments }, evidence: { units } } };
+  const raw = { context: { systemPrompt: "原生普通Chat规则".repeat(1500),
+    messages: [{ role: "user", content: "核对多个完整项目及全部条件".repeat(80), timestamp: 1 },
+      { role: "toolResult", toolName: "document_source_quote", toolCallId: "explain-1",
+        content: [{ type: "text", text: JSON.stringify(result) }], timestamp: 2 }],
+    tools: [{ name: "document_source_quote", parameters: { type: "object", properties: {
+      action: { type: "string", enum: ["query", "find", "read", "select", "explain", "revise", "review", "stop"] },
+      literal_keyword: { type: "string" }, evidence_gap: { type: "string" }, read_ref: { type: "string" },
+      base_candidate_hash: { type: "string" }, explanation_segments: { type: "array", maxItems: 6, items: { type: "object",
+        properties: { text: { type: "string", maxLength: 1200 }, evidence_refs: { type: "array", maxItems: 4, items: { type: "string" } } } } },
+    } } }, { name: "run_skill", parameters: { type: "object" } }] }, options: { maxTokens: 16384 } };
+  const modelPayload = { context: { systemPrompt: "isolated reviewer", messages: [], tools: [] }, options: { maxTokens: 16384 } };
+  const assistant = { role: "assistant", content: [{ type: "toolCall", id: "review-call", name: "document_source_quote",
+    arguments: { action: "review", candidate_hash: candidateHash, support_assessment: "partial" } }], timestamp: 3 };
+  const projection = buildTerminalInputBudgetContext({ modelPayload, continuationPayload: raw,
+    assistantMessage: assistant, invocationId: "id-budget", toolCallId: "review-call", toolName: "document_source_quote" });
+  const actionSubsets = Array.from({ length: 8 }, (_, mask) => [
+    ...["find", "read", "revise"].filter((_, index) => mask & (1 << index)), "stop",
+  ]);
+  for (const actions of actionSubsets) {
+    const returned = { contract_version: result.contract_version, status: "candidate_rejected_revision_available", phase: "review_rejected",
+      terminal: false, allowed_actions: actions, units, read_refs: result.read_refs,
+      rejected_candidate: result.candidate, revision_guidance: { base_candidate_hash: candidateHash, review: { support_assessment: "partial" } } };
+    const next = structuredClone(raw) as any;
+    next.context.messages.push(assistant, { role: "toolResult", toolCallId: "review-call", toolName: "document_source_quote",
+      content: [{ type: "text", text: JSON.stringify(returned) }], isError: false, timestamp: 9_999_999_999_999 });
+    const actual = projectControlledGeneratorRequest(compactActiveControlledToolHistory(next)) as any;
+    const bound = Number(projection.terminal_request_prefix_bytes) + Number(projection.terminal_request_suffix_bytes)
+      + Buffer.byteLength(JSON.stringify(JSON.stringify(returned)), "utf8");
+    const actualBytes = Buffer.byteLength(JSON.stringify(actual), "utf8");
+    assert.ok(bound >= actualBytes, `${actions}: ${bound} < ${actualBytes}`);
+    assert.ok(bound < 192_000, `${bound} must fit without raising capacity`);
+    const last = JSON.parse(actual.context.messages.at(-1).content[0].text);
+    assert.deepEqual(last.units, units);
+    assert.deepEqual(last.rejected_candidate, result.candidate);
+    if (actions.includes("revise")) assert.deepEqual(actual.context.tools[0].parameters.properties.explanation_segments.items.properties.evidence_refs.items.enum,
+      units.map(u => u.unit_ref));
+    const old = structuredClone(raw) as any;
+    const oldResult = { ...result, contract_version: "default-agent-controlled-excerpt-tool/v17",
+      reviewer_context: { ...result.reviewer_context, tool_contract_version: "default-agent-controlled-excerpt-tool/v17" } };
+    old.context.messages[1].content[0].text = JSON.stringify(oldResult);
+    const oldBasis = projectControlledGeneratorRequest(compactActiveControlledToolHistory(old));
+    const oldProjection = buildTerminalInputBudgetContext({ modelPayload, continuationPayload: oldBasis,
+      assistantMessage: assistant, invocationId: "old", toolCallId: "review-call", toolName: "document_source_quote" });
+    const oldBytes = Number(oldProjection.terminal_request_prefix_bytes) + Number(oldProjection.terminal_request_suffix_bytes)
+      + Buffer.byteLength(JSON.stringify(JSON.stringify(returned)), "utf8");
+    assert.ok(oldBytes > 192_000, `${oldBytes} should reproduce the old false exhaustion`);
+    assert.equal(needsUnprojectedReviewReturnBudget(oldBasis), false);
+    assert.equal(needsUnprojectedReviewReturnBudget(actual), false);
+  }
+  assert.equal(needsUnprojectedReviewReturnBudget(raw), true);
+});
 
 test("terminal input projection equals the next serialized model request with unicode history", () => {
   const invocationId = "018f7d1a-3b4c-7def-8abc-1234567890ab";

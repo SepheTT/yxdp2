@@ -47,3 +47,13 @@ R1 CHANGES REQUIRED：必须先保证完整锚点再分配邻居字节；前后�
 定向F 232通过、Node 47通过。E-controlled-reference四条本地原生链通过：直接解释；支持但不完整后Find/Read及完整修订；命中窗口后反向补读；未发引用→原协议错误→模型自行改正→审核发布。新增链实际HTTP请求中的Explain schema枚举与实际交付units相同，错误调用计数为2且不形成publication，最终DB/artifact/finalizer/SSE/history同版。所有原记录保留，受控provider不代表真实模型能力。实现closure及原题E-real另记，不将这些测试当成原题完成。
 
 最终独立closure READY：实际provider nested Explain enum与交付units一致；错误调用local_model_calls=2、remaining_tools=14，无candidate/reviewer/publication；更正后候选hash与审核hash相同，实际DB/SSE/history同文。后补第7个F在第14模型轮仅公开select/stop，完整233项最终日志为 `f-reference-final.log`，之前232日志仍保留。未新增P1，可冻结并进行原题一次E-real；尚未发生的真实验证不计通过。
+
+## Review 返回预算 v18
+
+§7独立计划READY：不能只减去Explain重复体，也不能在已窄化为Stop的schema上计量Revise。已采用仅v18 frozen review使用raw parent基底，经实际compactor/projector构造动作超集上界；旧合同和非Review不变。
+
+实施closure独立复算长TXT实际记录：prefix21111+suffix19887+实际公开结果双层JSON31345=72343，等于第7轮正式Host payload；当前payloadhash仍绑定第6轮39999字节隔离Review。实际provider下一Revise schema的actions、base candidate const、20个refs enum与真实退回回执一致，没有预算占位符外发。原fact仍核验run/attempt及两个payload hash；源/候选/审核合同未放宽。
+
+234项Python与51项Node通过；补全8种含Stop动作子集后的4项预算Node再次通过。正常TXT长上下文Review(partial)→Revise→完整重审发布通过，同message DB/artifact/finalizer/SSE/history一致。另4条原生E-controlled回归全部通过：直接成功、缺项后补读修订、锚点前序窗口、未发ref纠错。新旧原始失败保留，不把受控provider算E-real。
+
+本段只审§7责任范围，不宣称十药原题已完成。原题须检查点与服务重建后单次验收。

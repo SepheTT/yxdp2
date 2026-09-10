@@ -16,7 +16,7 @@ function string(value: unknown, code: string): string {
   return value;
 }
 
-function lastReviewerContext(payload: JsonRecord): JsonRecord | undefined {
+function lastFrozenReviewResult(payload: JsonRecord): JsonRecord | undefined {
   const context = record(payload.context, "agent_review_gateway_context_invalid");
   if (!Array.isArray(context.messages)) throw new Error("agent_review_gateway_messages_invalid");
   for (let index = context.messages.length - 1; index >= 0; index -= 1) {
@@ -34,10 +34,58 @@ function lastReviewerContext(payload: JsonRecord): JsonRecord | undefined {
       }
       const result = record(parsed, "agent_review_gateway_result_invalid");
       if (result.status !== "candidate_frozen_for_review") return undefined;
-      return record(result.reviewer_context, "agent_review_context_missing");
+      return result;
     }
   }
   return undefined;
+}
+
+function lastReviewerContext(payload: JsonRecord): JsonRecord | undefined {
+  const result = lastFrozenReviewResult(payload);
+  return result === undefined ? undefined : record(result.reviewer_context, "agent_review_context_missing");
+}
+
+/** Only this dispatched review needs an unprojected parent basis for return. */
+export function needsUnprojectedReviewReturnBudget(payload: JsonValue): boolean {
+  return lastReviewerContext(record(payload, "agent_review_budget_payload_invalid"))?.tool_contract_version
+    === "default-agent-controlled-excerpt-tool/v18";
+}
+
+/**
+ * Host-only size template, never a receipt or a model input. The actual Python
+ * public result replaces the whole placeholder. The action/field superset is
+ * conservative; all refs and the candidate hash come from the same frozen
+ * workset. Use the real compactor/projector on RAW history, not twice-compacted
+ * history or a generator schema already narrowed to Stop.
+ */
+export function projectReviewReturnBudgetTemplate(payload: JsonValue, placeholder: string): JsonValue {
+  const request = record(payload, "agent_review_budget_payload_invalid");
+  if (!needsUnprojectedReviewReturnBudget(payload)) return payload;
+  const previous = lastFrozenReviewResult(request)!;
+  const review = record(previous.reviewer_context, "agent_review_context_missing");
+  const candidate = record(review.candidate, "agent_review_candidate_invalid");
+  const next = structuredClone(request);
+  const context = record(next.context, "agent_review_budget_context_invalid");
+  const messages = context.messages as JsonRecord[];
+  const last = record(messages[messages.length - 1], "agent_review_budget_placeholder_invalid");
+  if (!Array.isArray(last.content)) throw new Error("agent_review_budget_placeholder_invalid");
+  const content = last.content;
+  const part = record(content[0], "agent_review_budget_placeholder_invalid");
+  if (last.role !== "toolResult" || last.toolName !== "document_source_quote"
+    || content.length !== 1 || part.text !== placeholder) throw new Error("agent_review_budget_placeholder_invalid");
+  part.text = JSON.stringify({
+    contract_version: previous.contract_version, phase: "review_rejected", terminal: false,
+    allowed_actions: ["find", "read", "revise", "stop"],
+    units: previous.units, read_refs: previous.read_refs,
+    revision_guidance: { base_candidate_hash: candidate.candidate_hash ?? review.candidate_hash },
+  });
+  const projected = projectControlledGeneratorRequest(compactActiveControlledToolHistory(next as JsonValue));
+  const projectedMessages = record(record(projected, "agent_review_budget_payload_invalid").context,
+    "agent_review_budget_context_invalid").messages as JsonRecord[];
+  const projectedLast = record(projectedMessages[projectedMessages.length - 1], "agent_review_budget_placeholder_invalid");
+  const projectedPart = record((projectedLast.content as unknown[])[0], "agent_review_budget_placeholder_invalid");
+  projectedPart.text = placeholder;
+  return projected;
 }
 
 function hasToolCall(message: JsonRecord): boolean {
@@ -249,7 +297,7 @@ export function compactActiveControlledToolHistory(payload: JsonValue): JsonValu
       if (content.type !== "text" || typeof content.text !== "string") return false;
       try {
         const parsed = JSON.parse(content.text) as JsonRecord;
-        return ["default-agent-controlled-excerpt-tool/v10", "default-agent-controlled-excerpt-tool/v11", "default-agent-controlled-excerpt-tool/v12", "default-agent-controlled-excerpt-tool/v13", "default-agent-controlled-excerpt-tool/v14", "default-agent-controlled-excerpt-tool/v15", "default-agent-controlled-excerpt-tool/v16", "default-agent-controlled-excerpt-tool/v17"]
+        return ["default-agent-controlled-excerpt-tool/v10", "default-agent-controlled-excerpt-tool/v11", "default-agent-controlled-excerpt-tool/v12", "default-agent-controlled-excerpt-tool/v13", "default-agent-controlled-excerpt-tool/v14", "default-agent-controlled-excerpt-tool/v15", "default-agent-controlled-excerpt-tool/v16", "default-agent-controlled-excerpt-tool/v17", "default-agent-controlled-excerpt-tool/v18"]
           .includes(String(parsed.contract_version));
       } catch {
         return false;
@@ -273,7 +321,7 @@ export function compactActiveControlledToolHistory(payload: JsonValue): JsonValu
       } catch {
         return item;
       }
-      if (!["default-agent-controlled-excerpt-tool/v10", "default-agent-controlled-excerpt-tool/v11", "default-agent-controlled-excerpt-tool/v12", "default-agent-controlled-excerpt-tool/v13", "default-agent-controlled-excerpt-tool/v14", "default-agent-controlled-excerpt-tool/v15", "default-agent-controlled-excerpt-tool/v16", "default-agent-controlled-excerpt-tool/v17"]
+      if (!["default-agent-controlled-excerpt-tool/v10", "default-agent-controlled-excerpt-tool/v11", "default-agent-controlled-excerpt-tool/v12", "default-agent-controlled-excerpt-tool/v13", "default-agent-controlled-excerpt-tool/v14", "default-agent-controlled-excerpt-tool/v15", "default-agent-controlled-excerpt-tool/v16", "default-agent-controlled-excerpt-tool/v17", "default-agent-controlled-excerpt-tool/v18"]
         .includes(String(parsed.contract_version))) return item;
       const receipt = {
         contract_version: parsed.contract_version,
@@ -388,7 +436,7 @@ export function projectControlledGeneratorRequest(
   const context = record(request.context, "agent_controlled_gateway_context_invalid");
   if (!Array.isArray(context.tools)) throw new Error("agent_controlled_gateway_tools_invalid");
   const active = activeControlledGeneratorState(request);
-  const v17 = active?.contractVersion === "default-agent-controlled-excerpt-tool/v17";
+  const v17 = ["default-agent-controlled-excerpt-tool/v17", "default-agent-controlled-excerpt-tool/v18"].includes(active?.contractVersion ?? "");
   const v16 = v17 || active?.contractVersion === "default-agent-controlled-excerpt-tool/v16";
   const v15 = v16 || active?.contractVersion === "default-agent-controlled-excerpt-tool/v15";
   const v14 = v15 || active?.contractVersion === "default-agent-controlled-excerpt-tool/v14"
@@ -684,6 +732,7 @@ export function isolateControlledReviewRequest(payload: JsonValue): JsonValue {
       "default-agent-controlled-excerpt-tool/v15",
       "default-agent-controlled-excerpt-tool/v16",
       "default-agent-controlled-excerpt-tool/v17",
+      "default-agent-controlled-excerpt-tool/v18",
     ].includes(String(review.tool_contract_version))
   );
   if (!legacy && !priorWorkset && !workset) throw new Error("agent_review_context_version_invalid");
@@ -717,7 +766,7 @@ export function isolateControlledReviewRequest(payload: JsonValue): JsonValue {
   const recoverable = execution?.schema_version === "document-source-limited-explanation-review-execution/v2";
   if (execution !== undefined && (
     (!recoverable && execution.schema_version !== "document-source-limited-explanation-review-execution/v1") ||
-    (recoverable && !["default-agent-controlled-excerpt-tool/v14", "default-agent-controlled-excerpt-tool/v15", "default-agent-controlled-excerpt-tool/v16", "default-agent-controlled-excerpt-tool/v17"].includes(String(review.tool_contract_version))) ||
+    (recoverable && !["default-agent-controlled-excerpt-tool/v14", "default-agent-controlled-excerpt-tool/v15", "default-agent-controlled-excerpt-tool/v16", "default-agent-controlled-excerpt-tool/v17", "default-agent-controlled-excerpt-tool/v18"].includes(String(review.tool_contract_version))) ||
     execution.review_context_schema_version !== review.schema_version ||
     execution.review_schema_version !== contract.schema_version ||
     execution.max_output_tokens !== 16_384 ||

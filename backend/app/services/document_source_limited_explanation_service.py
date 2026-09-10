@@ -366,7 +366,7 @@ def build_isolated_review_context(
         if include_read_workset
         else "default-agent-controlled-excerpt-tool/v6"
     )
-    if resolved_tool_contract in {"default-agent-controlled-excerpt-tool/v16", "default-agent-controlled-excerpt-tool/v17"} and segment_bound_refs is not False:
+    if resolved_tool_contract in {"default-agent-controlled-excerpt-tool/v16", "default-agent-controlled-excerpt-tool/v17", "default-agent-controlled-excerpt-tool/v18"} and segment_bound_refs is not False:
         # Express the *existing* Host support/diagnostic rule in the tool the
         # reviewer actually receives. Never repair an invalid verdict or expand
         # the frozen candidate's citations after review.
@@ -422,6 +422,7 @@ def build_isolated_review_context(
                     "default-agent-controlled-excerpt-tool/v15",
                     "default-agent-controlled-excerpt-tool/v16",
                     "default-agent-controlled-excerpt-tool/v17",
+                    "default-agent-controlled-excerpt-tool/v18",
                 },
             ),
         } if include_execution_contract else {}),
@@ -474,6 +475,7 @@ def _validated_review_execution(review_context: Any) -> dict[str, Any]:
         "default-agent-controlled-excerpt-tool/v15",
         "default-agent-controlled-excerpt-tool/v16",
         "default-agent-controlled-excerpt-tool/v17",
+        "default-agent-controlled-excerpt-tool/v18",
     }:
         raise ValueError("limited_explanation_review_execution_invalid")
     expected = _review_execution_contract(

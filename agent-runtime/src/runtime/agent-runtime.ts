@@ -29,6 +29,7 @@ import {
   isolateComposableCompletionPreflightRequest,
   isolateControlledReviewRequest,
   projectControlledGeneratorRequest,
+  needsUnprojectedReviewReturnBudget,
   stripCompletedComposableQfoHistory,
   stripCompletedControlledToolHistory,
 } from "./isolated-review-context.js";
@@ -757,7 +758,8 @@ export class AgentRuntimeService {
           await toolGateway.prepareDefaultAgentModelRound({
             run_id: current.runId,
             attempt_id: current.attemptId,
-          }, dispatchedPayload, continuationPayload);
+          }, dispatchedPayload, needsUnprojectedReviewReturnBudget(continuationPayload)
+            ? activePayload : continuationPayload);
           return dispatchedPayload;
         };
     const gateway = createYxdpPythonGateway({

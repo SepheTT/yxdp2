@@ -70,3 +70,11 @@ F应证明真实失败response旧schema可容纳、Host拒绝、新schema也拒�
 同范围最小收口：新普通run用v17继承v16阅读/审核/所有预算，旧v16和历史结果不改。Node对Explain/Revise每段evidence_refs enum约束为当前实际已读集合；不改ref命名、不匹配/替换错误ID、不删正文。Host在冻结candidate前仅检测字符串ref不在本run已读集合的明确协议错误，通过原 `_recoverable_protocol_result` 返回真实invalid_refs和当前工作集、动作，模型自己纠正；错误调用照常计入现有16模型/工具上限，不加重试次数或模型额度，不将源hash/ACL/type/结构错误变可恢复。修正后candidate仍全量审核；若refs已合法但语义错误，不能称通过。
 
 F覆盖合法Explain、未发/跨run错ref拒绝且没有候选/发布、纠正后审核、预算尽头不再承诺Explain、v16保留原拒绝行为。受控链补一个错ref→同集合纠正→全量审核的技术例，不外发新资料、不改排序。无上下文review后修复，先冻当前已结束批次，保留其失败，不拿多次重跑概率当因果证据。最终针对原题再一次；不继续扩建检索或新增审核Agent。
+
+## 7. 真实拒绝审核返回修订时的预算基底
+
+dc8ddb50原题已结束，172.335秒/11模型、19完整units（4453原文字节），refs全部合法。首轮审核正确拒绝只凭表头确认十药及额外未引用条目，但尚有局部轮数时被 `agent_controlled_terminal_input_budget_exhausted` 关闭。真实review invocation `01a08bab-e5ab-7131-b342-ab113185c22d` 的私有Host projection：隔离review input=69909，parent continuation prefix=149927、suffix=19887。公开Explain自身117173字节，其中reviewer_context66048、units43020、candidate2811。预算在保留该Explain完整副本后又加下一完整工作集，正式下一轮却会compact旧Explain；另原基底已project为stop工具，不能简单减字节后冒充未来Revise工具预算。
+
+新v18仅继承v17并收口review→generator测量：qfoModelBoundary仅在v18已冻结review实际dispatch这一轮，在原持久预算fact的continuation_payload保存strip后、compact/project前的activePayload（仍与run/attempt及hash绑定）；非review Query/Find/Read等轮次、旧v17及completion preflight继续保存原projected基底，不能把raw历史带入其旧预算。实际外发仍走原compact→project→isolate。Node仅对v18已冻结review返回边界，使用同一原生compact/project函数和原完整工具schema制作预算模板：当前真实已读units/ref/cursor与候选hash不变，下一允许动作取review后可能生成动作的超集，schema保留对应字段/enum。附加的Host预算占位对象仅用于计算，不写工具回执、不交模型、不增加已读或调用次数；投影完成后整段占位文字由Python实际公开result字节替换。旧历史原文只按正式下一轮相同compactor成为hash回执，最新完整工作集保留。模型/工具字段超集是可验证保守上界，不冒称实际下一请求字节严格相等；真正外发仍有现有Host输入硬门禁。旧v17和completion preflight预算不变，不提高192k/16轮/48k。
+
+F覆盖真实117kExplain+新完整工作集的旧假超限、下一Revise工具schema枚举/上下文开销、原文/拒绝候选/全部已读refs不丢、预算上界大于等于正式compact→project的实际请求、未知/旧合同不激活新测量。实际E-controlled以多条较长但总原文未超限的普通TXT和既有partial→修订链制造同边界，保存Node真实输入字节与测量上界及同版消息；沿正常parser/IR/index不改检索排序。若真实实际请求仍超过上限则如实停止，不摘要原文或改额度。独立计划READY后做必要修改，保留前轮失败；F/E通过及冻结后原题仅再一次验收。目标仍为原题真正发布，不是把预算错误文案修好。
