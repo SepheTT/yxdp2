@@ -24,6 +24,57 @@ from backend.tests.unit.test_document_source_quote_publication_service import (
 
 
 class LimitedExplanationFixedEvidenceTests(unittest.TestCase):
+    def test_v16_tool_schema_matches_host_per_segment_support_and_diagnostic_refs(self):
+        from jsonschema import Draft202012Validator
+        units = [_candidate("unit-1", text="条目甲。"), _candidate("unit-2", text="条目乙。", page_no=3),
+                 _candidate("unit-3", text="必要限定。", page_no=4)]
+        candidate = service.build_explanation_candidate(question="核对甲乙", segments=[
+            {"text": "甲。", "evidence_refs": ["unit-1"]}, {"text": "乙。", "evidence_refs": ["unit-2"]},
+        ], read_units=units)
+        def issue(version):
+            return service.build_isolated_review_context(context=_bound_context(), question="核对甲乙", candidate=candidate,
+                read_units=units, revision_index=0, include_read_workset=True,
+                tool_contract_version="default-agent-controlled-excerpt-tool/" + version)
+        old, current = issue("v15"), issue("v16")
+        legacy_v16 = service.build_isolated_review_context(context=_bound_context(), question="核对甲乙", candidate=candidate,
+            read_units=units, revision_index=0, include_read_workset=True,
+            tool_contract_version="default-agent-controlled-excerpt-tool/v16", segment_bound_refs=False)
+        self.assertEqual(old["review_tool"], legacy_v16["review_tool"])
+        self.assertNotIn("tool_shape_version", legacy_v16["review_contract"])
+        self.assertNotIn("tool_shape_version", old["review_contract"])
+        self.assertEqual("segment-bound-review-tool/v1", current["review_contract"]["tool_shape_version"])
+        schema = current["review_tool"]["parameters"]
+        Draft202012Validator.check_schema(schema)
+        validate = Draft202012Validator(schema).is_valid
+        action = {"action": "review", "candidate_hash": current["candidate_hash"], "evidence_hash": current["evidence_hash"],
+            "support_assessment": "complete", "task_completeness": "complete", "applicability_boundary": "within_source_scope",
+            "segment_reviews": [
+                {"segment_id": "segment-1", "verdict": "supported", "evidence_refs": ["unit-1"]},
+                {"segment_id": "segment-2", "verdict": "supported", "evidence_refs": ["unit-2"]},
+            ]}
+        self.assertTrue(validate(action))
+        self.assertTrue(validate({"action": "stop"}))
+        service.validate_isolated_review_response(current, {k:v for k,v in action.items() if k != "action"})
+        for ref in ("unit-1", "unit-3", "unit:unread"):
+            changed = copy.deepcopy(action)
+            changed["segment_reviews"][1]["evidence_refs"].append(ref)
+            self.assertTrue(Draft202012Validator(old["review_tool"]["parameters"]).is_valid(changed))
+            self.assertFalse(validate(changed))
+            with self.assertRaisesRegex(ValueError, "limited_explanation_review_invalid"):
+                service.validate_isolated_review_response(current, {k:v for k,v in changed.items() if k != "action"})
+        diagnostic = copy.deepcopy(action)
+        diagnostic["segment_reviews"][1].update(verdict="unknown", evidence_refs=["unit-3"])
+        diagnostic["support_assessment"] = diagnostic["task_completeness"] = "unknown"
+        self.assertTrue(validate(diagnostic))
+        self.assertFalse(service.review_allows_publication(service.validate_isolated_review_response(
+            current, {k:v for k,v in diagnostic.items() if k != "action"})))
+        # oneOf does not certify order/coverage: Host continues to reject both.
+        for rows in (list(reversed(action["segment_reviews"])), [action["segment_reviews"][0]]*2):
+            changed = {**action, "segment_reviews": rows}
+            self.assertTrue(validate(changed))
+            with self.assertRaisesRegex(ValueError, "limited_explanation_review_invalid"):
+                service.validate_isolated_review_response(current, {k:v for k,v in changed.items() if k != "action"})
+
     def test_review_retry_contract_is_versioned_without_reducing_evidence_or_raising_cap(self) -> None:
         candidate, units = self._candidate()
         for version, attempts in [("v9", 1), ("v14", 2)]:

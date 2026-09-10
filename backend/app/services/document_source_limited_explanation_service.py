@@ -206,6 +206,7 @@ def build_isolated_review_context(
     include_read_workset: bool = False,
     include_execution_contract: bool = True,
     tool_contract_version: str | None = None,
+    segment_bound_refs: bool | None = None,
 ) -> dict[str, Any]:
     """Build the exact Host-issued context for a separate semantic review round."""
 
@@ -348,6 +349,33 @@ def build_isolated_review_context(
         if include_read_workset
         else "default-agent-controlled-excerpt-tool/v6"
     )
+    if resolved_tool_contract == "default-agent-controlled-excerpt-tool/v16" and segment_bound_refs is not False:
+        # Express the *existing* Host support/diagnostic rule in the tool the
+        # reviewer actually receives. Never repair an invalid verdict or expand
+        # the frozen candidate's citations after review.
+        review_contract["tool_shape_version"] = "segment-bound-review-tool/v1"
+        alternatives = []
+        for segment in candidate["segments"]:
+            for supported in (True, False):
+                allowed_refs = (segment["evidence_unit_refs"] if supported
+                                else [unit["unit_ref"] for unit in evidence_units])
+                alternatives.append({
+                    "type": "object", "additionalProperties": False,
+                    "required": ["segment_id", "verdict", "evidence_refs"],
+                    "properties": {
+                        "segment_id": {"type": "string", "enum": [segment["segment_id"]]},
+                        "verdict": {"type": "string", "enum": ["supported"] if supported else ["unsupported", "conflict", "unknown"]},
+                        "evidence_refs": {
+                            "type": "array", "minItems": 1 if supported else 0, "maxItems": 4, "uniqueItems": True,
+                            "items": {"type": "string", "enum": allowed_refs},
+                        },
+                    },
+                })
+        review_tool["parameters"]["properties"]["segment_reviews"] = {
+            "type": "array", "minItems": len(candidate["segments"]), "maxItems": len(candidate["segments"]),
+            "description": "Review every segment once in candidate order. Supported refs must already be cited by that segment; other delivered refs can diagnose a failure, never repair support.",
+            "items": {"oneOf": alternatives},
+        }
     medical = _is_medical_context(context)
     structured_medical = _is_structured_medical_context(context)
     payload = {

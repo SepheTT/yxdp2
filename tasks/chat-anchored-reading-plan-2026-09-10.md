@@ -52,3 +52,13 @@ Python/Node 公开与接纳都来自当前 v16 receipt，新增导航字段在�
 ## 4. Now / Later / Not needed
 
 Now：这两个读取接点、已有全候选闭环集成、针对性实际答题与页面交付。Later：资料不可达或原阅读能力之外的新缺口据实列出；不以失败收口代替解决。Not needed：新 Agent/数据库/检索、医学词典、产物 Skill 优化、全部历史重跑、远端发布。
+
+## 5. 实测后的同范围增补：审核逐段引用 schema
+
+3dfbe50f 自然原题 run `agent_run_7e262338607fad15ebcfe79022e8016631f2597db724976c` 已经经 anchor/previous 实际读齐十项，Explain四段覆盖十药。审核返回 complete，但 segment-4 supported 的refs追加了候选该段未引用的分类行 `unit:24704f7c4484e978d0892e21cae79433`。现有 `_validated_segment_reviews` 正确拒绝为 limited_explanation_review_invalid；没有发生错误发布。旧模型可见review_tool只约束ref为任意非空字符串，而“supported只能引用本段已引用refs”仅写在system prompt，缺少同源schema约束。
+
+这是第3节第5项授权的已读齐后发布阻塞，不再改阅读或预算。拟在新v16 review context添加版本化 `segment-bound-review-tool/v1` 形状：按实际冻结candidate各段生成 items.oneOf；supported分支的segment_id固定、refs enum仅该段候选所引refs（至少1）；unsupported/conflict/unknown分支仅整个已读workset refs（可空），供诊断而非新支持。条数精确为候选段数；保持Host顺序/身份/hash/来源和完整审核校验不变，不自动删除多余引用、不更改verdict、不恢复自由正文或新增审核重试。旧v15及旧已发review对象不重写。
+
+F应证明真实失败response旧schema可容纳、Host拒绝、新schema也拒绝；合法supported、跨段误引用、未读引用、diagnostic refs、stop均测试，Node实际投影保留该schema。本地受控仍走现有三条链，不为通过造审核回执。若schema扩展被现有资格/供应商拒绝明确保留，不换路由。
+
+当前已冻结3条真实运行先完整结束，不边跑边改。修复冻结为单独检查点、保存改前/改后；只针对本次具体阻塞再一次原题与短对照/普通追问，不重跑历史题集。原3dfbe50f失败永久保留，不能计成功或覆盖日志。实际答案与引用仍离线逐项核对，不把schema合法等同医学支持。需独立closure review后进入此小修复。

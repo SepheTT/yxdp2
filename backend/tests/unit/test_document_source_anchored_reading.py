@@ -206,6 +206,38 @@ class V16NativeContractFixedTests(unittest.TestCase):
         self.assertTrue(stopped["qfo_closed_for_parent_turn"])
         self.assertFalse(stopped["terminal"])
 
+    def test_legacy_v16_review_rebuilds_issued_shape_not_new_default(self):
+        from app.services.document_source_limited_explanation_service import build_isolated_review_context
+        from app.services.agent_runtime_contracts import canonical_sha256
+        f = self.fixture()
+        candidate = f.step({"action": "explain", "explanation_segments": [
+            {"text": "资料中的完整步骤。", "evidence_refs": ["unit:first"]}]})
+        issued = candidate["reviewer_context"]
+        old = build_isolated_review_context(context=f.contract["document_context"], question=issued["question"],
+            candidate=issued["candidate"], read_units=candidate["_host_state"]["read_units"], revision_index=0,
+            include_read_workset=True, tool_contract_version=f.policy["tool_contract_version"], segment_bound_refs=False)
+        candidate["reviewer_context"] = old
+        candidate["_host_state"]["pending_review_context"] = old
+        candidate["_host_state_hash"] = canonical_sha256(candidate["_host_state"])
+        result = f.review(candidate, complete=True)
+        self.assertEqual("published", result["publication_result"]["publication"]["status"])
+
+    def test_v16_pending_shape_marker_removed_or_unknown_cannot_silently_migrate(self):
+        for marker in (None, "unknown-version"):
+            f = self.fixture()
+            candidate = f.step({"action": "explain", "explanation_segments": [
+                {"text": "资料中的完整步骤。", "evidence_refs": ["unit:first"]}]})
+            pending = candidate["_host_state"]["pending_review_context"]
+            if marker is None:
+                pending["review_contract"].pop("tool_shape_version")
+            else:
+                pending["review_contract"]["tool_shape_version"] = marker
+            with self.subTest(marker=marker):
+                rejected = f.review(candidate, complete=True)
+                self.assertEqual("limited_explanation_review_context_drift", rejected["publication_result"]["retrieval_meta"]["failure_kind"])
+                self.assertNotEqual("published", rejected["publication_result"]["publication"]["status"])
+                self.assertEqual([], rejected["publication_result"]["publication"]["excerpts"])
+
 
 class ReverseGatewayFixedTests(unittest.TestCase):
     def test_reverse_uses_exact_scope_nearest_order_then_full_identity_hydration(self):

@@ -25,3 +25,15 @@ R1 CHANGES REQUIRED：必须先保证完整锚点再分配邻居字节；前后�
 - E-controlled r1：三条真实本地链都发布并同版，新增断言“首次 Query 三项全部缺失”失败。保存原始 Query 可见夜班签字锚点，钥匙/故障设备两项缺失；检查应证明需要的前/后资料不在 Query，而非强求锚点本身缺失。r2 保留相同资料、问题、排序与返回逻辑，只收紧到两个必要缺项的实证；不冒充自然模型能力。r1 原始记录不删除。
 
 原始证据目录 `tasks/evidence/chat-anchored-reading-20260910/`。旧所有评分和失败不改写。
+
+## 真实读齐后的审核 schema 定点收口
+
+3dfbe50f 原题与短对照都实际得到所需原文/形成候选，但真实review把其他段落或只读上下文ref加入supported当前段，触发既有Host的 limited_explanation_review_invalid。两个原始响应均能通过旧模型可见schema，却被Host拒绝；不是来源不存在，也不是窗口没读齐。普通追问仍回答156。原始失败在 real-frozen，不追认为成功。
+
+第5节计划独立READY。修复只为新v16生成 `segment-bound-review-tool/v1`：supported只允许本段候选所引refs，diagnostic允许已读工作集，仍保留Host顺序/完整性校验，不改候选/verdict、没有隐式补引用。上下文hash绑定新schema。
+
+独立实现评审指出旧v16 pending恢复会因新schema漂移，已补内部segment_bound_refs选择：新Explain默认新shape；提交前重建从已持久Host标记恢复旧/新形状。整对象比较仍在，删标记/未知标记不能迁移新形状。真实旧两条context/hash的完整精确重建及旧schema/new schema/Host差异由 `scripts/chat_review_segment_schema_probe.py` 只读验证；绝不提交重建对象。
+
+截至此修复：226项定向F通过；E-controlled三条路径均通过，四个实际review请求从Node送到本地provider时schema与对应持久对象完全相同。原始对照 `review-schema-offline-final.json`。新增marker测试最初预期抛异常，但原出口将错误封装为source_invalid固定终态；改为检查真实 failure_kind=review_context_drift、空excerpt、未发布，不改业务来满足错误测试预期。
+
+最终独立 closure-only：READY，旧v16恢复兼容P1关闭；reviewer自行复核两条真实旧对象的重建脚本/结果、四个实际provider schema及标记反例。未调用真实模型，不代表自然原题完成。

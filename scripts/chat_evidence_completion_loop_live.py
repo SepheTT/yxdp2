@@ -30,7 +30,9 @@ SOURCE_FILES = [
     "agent-runtime/dist/runtime/isolated-review-context.js",
     "backend/tests/unit/test_agent_composable_completion_loop.py",
     "backend/tests/unit/test_document_source_anchored_reading.py",
+    "backend/tests/unit/test_document_source_limited_explanation_service.py",
     "scripts/chat_anchored_reading_probe.py",
+    "scripts/chat_review_segment_schema_probe.py",
     "scripts/chat_evidence_completion_loop_probe.py",
     "scripts/chat_evidence_completion_loop_live.py",
 ]

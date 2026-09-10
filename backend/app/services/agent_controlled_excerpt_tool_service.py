@@ -3594,6 +3594,13 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                     include_read_workset=True,
                     include_execution_contract=bool(policy.get("review_execution_v1")),
                     tool_contract_version=str(policy["tool_contract_version"]),
+                    # Rebuild the Host-issued shape, including pre-shape v16
+                    # receipts. Model action fields never choose this flag.
+                    segment_bound_refs=(
+                        isinstance(pending_review_context, dict)
+                        and isinstance(pending_review_context.get("review_contract"), dict)
+                        and pending_review_context["review_contract"].get("tool_shape_version") == "segment-bound-review-tool/v1"
+                    ),
                 )
                 if (
                     not isinstance(pending_review_context, dict)
