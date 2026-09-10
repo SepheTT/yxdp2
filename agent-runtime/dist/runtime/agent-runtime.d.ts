@@ -29,6 +29,7 @@ export declare class AgentRuntimeService {
     private readonly liveEvents;
     private readonly liveSeq;
     private readonly durableEventChains;
+    private readonly sessionsNeedingReload;
     private readonly schema;
     private closed;
     private maintenanceTimer;

@@ -263,6 +263,100 @@ test("length-truncated assistant output fails before host finalization or commit
         await repository.close();
     }
 });
+test("rehydrating a faulted harness preserves the session and admits the next turn", async () => {
+    const repository = new MemorySessionRepo();
+    let session = await repository.create({ id: "session-length-truncated-next-turn" });
+    const faux = fauxProvider();
+    faux.setResponses([
+        fauxAssistantMessage("truncated candidate must not commit", { stopReason: "length" }),
+        fauxAssistantMessage("next turn candidate"),
+    ]);
+    const models = createModels();
+    models.setProvider(faux.provider);
+    let receipt;
+    const createAdapter = (currentSession) => Phase2ManualDriveAdapter.create({
+        session: currentSession,
+        models,
+        model: faux.getModel(),
+        hostFinalizer: {
+            beforeModelRequest: async () => undefined,
+            finalizeAssistant: async (identity, candidate) => {
+                assert.equal(candidate, "next turn candidate");
+                receipt = finalizationReceipt(identity.run_id, identity.attempt_id);
+                return receipt;
+            },
+            persistedFinalization: async () => receipt,
+            verifyCompletion: async (identity, finalization, finalAssistantEntryId) => ({
+                schema_version: "agent-runtime.v1",
+                completion_receipt_id: `completion-${identity.run_id}`,
+                verification_id: `verification-${identity.run_id}`,
+                request_hash: "c".repeat(64),
+                run_id: identity.run_id,
+                completion_kind: "default_agent_turn_v1",
+                qualified: true,
+                tool_receipt_refs: [],
+                model_receipt_refs: finalization.model_receipt_refs,
+                business_refs: [`entry:${finalAssistantEntryId}`],
+                validation_refs: [`entry:${finalAssistantEntryId}`],
+                failure_codes: [],
+                created_at: CREATED_AT,
+            }),
+            terminalMessage: (finalization) => ({
+                role: "assistant",
+                content: [{ type: "text", text: finalization.final_text }],
+                timestamp: 2,
+                responseId: finalization.receipt_id,
+                provider: "host",
+                model: "host-finalizer",
+                api: "host-finalizer",
+                usage: {
+                    input: 0, output: 0, cacheRead: 0, cacheWrite: 0,
+                    totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+                },
+                stopReason: "stop",
+            }),
+        },
+    });
+    let adapter = await createAdapter(session);
+    try {
+        const first = await adapter.prepare({
+            body: {
+                run_id: "run-length-truncated-first",
+                session_id: session.metadata.id,
+                initial_messages: [{ role: "user", content: "first turn", timestamp: 1 }],
+                initial_grant_id: "grant-length-truncated-first",
+                prepare_request_id: "prepare-length-truncated-first",
+            },
+            grantExpiresAt: GRANT_EXPIRES_AT,
+        });
+        await assert.rejects(adapter.drivePrepared(first.operation_id), /AgentHarness storage or invariant fault/);
+        await adapter.close();
+        session = await repository.open(session.metadata);
+        adapter = await createAdapter(session);
+        const second = await adapter.prepare({
+            body: {
+                run_id: "run-after-length-truncated",
+                session_id: session.metadata.id,
+                initial_messages: [{ role: "user", content: "second turn", timestamp: 3 }],
+                initial_grant_id: "grant-after-length-truncated",
+                prepare_request_id: "prepare-after-length-truncated",
+            },
+            grantExpiresAt: GRANT_EXPIRES_AT,
+        });
+        const completed = await adapter.drivePrepared(second.operation_id);
+        if (!completed.ok)
+            throw completed.error;
+        assert.equal(completed.ok, true);
+        assert.equal(completed.value.kind, "settled");
+        if (completed.value.kind !== "settled")
+            throw new Error("expected settled drive");
+        assert.equal(completed.value.outcome.kind, "completed");
+    }
+    finally {
+        await adapter.close();
+        await repository.close();
+    }
+});
 test("controlled no-tool terminal gets one durable recovery prompt then fails without a fabricated stop", async () => {
     const repository = new MemorySessionRepo();
     const session = await repository.create({ id: "session-controlled-no-tool-recovery" });

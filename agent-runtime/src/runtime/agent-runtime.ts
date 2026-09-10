@@ -141,6 +141,7 @@ export class AgentRuntimeService {
   private readonly liveEvents = new Map<string, RuntimeLiveEvent[]>();
   private readonly liveSeq = new Map<string, number>();
   private readonly durableEventChains = new Map<string, Promise<void>>();
+  private readonly sessionsNeedingReload = new Set<string>();
   private readonly schema: string;
   private closed = false;
   private maintenanceTimer: ReturnType<typeof setInterval> | undefined;
@@ -385,11 +386,22 @@ export class AgentRuntimeService {
       await runtime.adapter.activateGrant(prepared.operation_id, grantId, grantExpiresAt);
     }
     if (!this.drives.has(runId)) {
+      let driveFailed = false;
       const drive = runtime.adapter.drivePrepared(prepared.operation_id, pollDeferred)
         .then(() => undefined)
+        .catch((error) => {
+          driveFailed = true;
+          throw error;
+        })
         .finally(() => {
           runtime.authorization.current = undefined;
           this.drives.delete(runId);
+          // AgentHarness treats a propagated Host/provider invariant failure as
+          // a fault of the materialized harness. The failed run remains fully
+          // persisted and terminal, but that in-memory harness must not own the
+          // next user turn. Rehydrate the same durable session on demand; never
+          // retry or rewrite the failed operation.
+          if (driveFailed) this.sessionsNeedingReload.add(prepared.session_id);
         });
       this.drives.set(runId, drive);
       drive.catch(() => undefined);
@@ -603,7 +615,15 @@ export class AgentRuntimeService {
     controlledPublicationContractHash?: string,
     composableQfoEnabled?: boolean,
   ): Promise<RuntimeSession> {
-    const existing = this.sessions.get(sessionId);
+    let existing = this.sessions.get(sessionId);
+    if (this.sessionsNeedingReload.has(sessionId)) {
+      if (existing !== undefined) {
+        await existing.adapter.close().catch(() => undefined);
+        if (this.sessions.get(sessionId) === existing) this.sessions.delete(sessionId);
+      }
+      this.sessionsNeedingReload.delete(sessionId);
+      existing = undefined;
+    }
     if (existing !== undefined) {
       if (existing.runtimeProfile !== resolvedProfile) throw new Error("agent_runtime_profile_mismatch");
       if (
