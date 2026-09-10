@@ -62,3 +62,11 @@ Now：这两个读取接点、已有全候选闭环集成、针对性实际答�
 F应证明真实失败response旧schema可容纳、Host拒绝、新schema也拒绝；合法supported、跨段误引用、未读引用、diagnostic refs、stop均测试，Node实际投影保留该schema。本地受控仍走现有三条链，不为通过造审核回执。若schema扩展被现有资格/供应商拒绝明确保留，不换路由。
 
 当前已冻结3条真实运行先完整结束，不边跑边改。修复冻结为单独检查点、保存改前/改后；只针对本次具体阻塞再一次原题与短对照/普通追问，不重跑历史题集。原3dfbe50f失败永久保留，不能计成功或覆盖日志。实际答案与引用仍离线逐项核对，不把schema合法等同医学支持。需独立closure review后进入此小修复。
+
+## 6. 生成端同一引用合同遗漏
+
+0425689b真实短对照已通过新schema审核并发布；原题又已读齐十项，但Explain第四段给出未发 `unit:15fc6942c48148e2514f11ccb06e16d`，build_explanation_candidate正确拒绝。独立复核纠正初始归因：它混合了目录罗沙司他ref前缀与PPI兰索拉唑相互作用ref后缀，不能断定意图引用哪一条，更不能自动替换。不是源文变化/权限错误。原记录 `real-review-shape-frozen/original-records.json` 保留。生成端Node只对Select绑定refs enum，Explain/Revise的refs仍为任意字符串；该候选格式错误还直接映成source_invalid终结。
+
+同范围最小收口：新普通run用v17继承v16阅读/审核/所有预算，旧v16和历史结果不改。Node对Explain/Revise每段evidence_refs enum约束为当前实际已读集合；不改ref命名、不匹配/替换错误ID、不删正文。Host在冻结candidate前仅检测字符串ref不在本run已读集合的明确协议错误，通过原 `_recoverable_protocol_result` 返回真实invalid_refs和当前工作集、动作，模型自己纠正；错误调用照常计入现有16模型/工具上限，不加重试次数或模型额度，不将源hash/ACL/type/结构错误变可恢复。修正后candidate仍全量审核；若refs已合法但语义错误，不能称通过。
+
+F覆盖合法Explain、未发/跨run错ref拒绝且没有候选/发布、纠正后审核、预算尽头不再承诺Explain、v16保留原拒绝行为。受控链补一个错ref→同集合纠正→全量审核的技术例，不外发新资料、不改排序。无上下文review后修复，先冻当前已结束批次，保留其失败，不拿多次重跑概率当因果证据。最终针对原题再一次；不继续扩建检索或新增审核Agent。

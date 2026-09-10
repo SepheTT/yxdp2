@@ -100,11 +100,20 @@ def _source_rows(document: dict[str, Any] | None, excerpts: list[dict[str, Any]]
     ]
 
 
+class CandidateUnissuedReferenceError(ValueError):
+    """A well-shaped proposal names refs outside the actual delivered workset."""
+
+    def __init__(self, invalid_refs: list[str]):
+        super().__init__("limited_explanation_candidate_ref_not_issued")
+        self.invalid_refs = invalid_refs
+
+
 def build_explanation_candidate(
     *,
     question: str,
     segments: Any,
     read_units: list[dict[str, Any]],
+    classify_unissued_refs: bool = False,
 ) -> dict[str, Any]:
     if not isinstance(segments, list) or not 1 <= len(segments) <= MAX_SEGMENTS:
         raise ValueError("limited_explanation_candidate_invalid")
@@ -116,6 +125,7 @@ def build_explanation_candidate(
     normalized: list[dict[str, Any]] = []
     total_chars = 0
     cited: list[str] = []
+    unissued: list[str] = []
     for index, raw in enumerate(segments):
         if not isinstance(raw, dict) or set(raw) != {"text", "evidence_refs"}:
             raise ValueError("limited_explanation_candidate_invalid")
@@ -128,13 +138,16 @@ def build_explanation_candidate(
             or not isinstance(refs, list)
             or not 1 <= len(refs) <= 4
             or len(refs) != len(set(refs))
-            or any(not isinstance(ref, str) or ref not in by_ref for ref in refs)
+            or any(not isinstance(ref, str) or not ref for ref in refs)
+            or (not classify_unissued_refs and any(ref not in by_ref for ref in refs))
         ):
             raise ValueError("limited_explanation_candidate_invalid")
         total_chars += len(text)
         if total_chars > MAX_TOTAL_CHARS:
             raise ValueError("limited_explanation_candidate_invalid")
         for ref in refs:
+            if ref not in by_ref and ref not in unissued:
+                unissued.append(ref)
             if ref not in cited:
                 cited.append(ref)
         normalized.append(
@@ -144,6 +157,10 @@ def build_explanation_candidate(
                 "evidence_unit_refs": list(refs),
             }
         )
+    # Finish every structural check before classifying this one protocol error.
+    # No candidate/hash may be frozen with an unissued ref, and no ref is repaired.
+    if unissued:
+        raise CandidateUnissuedReferenceError(unissued)
     payload = {
         "schema_version": CANDIDATE_SCHEMA_VERSION,
         "question_hash": _text_hash(question),
@@ -349,7 +366,7 @@ def build_isolated_review_context(
         if include_read_workset
         else "default-agent-controlled-excerpt-tool/v6"
     )
-    if resolved_tool_contract == "default-agent-controlled-excerpt-tool/v16" and segment_bound_refs is not False:
+    if resolved_tool_contract in {"default-agent-controlled-excerpt-tool/v16", "default-agent-controlled-excerpt-tool/v17"} and segment_bound_refs is not False:
         # Express the *existing* Host support/diagnostic rule in the tool the
         # reviewer actually receives. Never repair an invalid verdict or expand
         # the frozen candidate's citations after review.
@@ -404,6 +421,7 @@ def build_isolated_review_context(
                     "default-agent-controlled-excerpt-tool/v14",
                     "default-agent-controlled-excerpt-tool/v15",
                     "default-agent-controlled-excerpt-tool/v16",
+                    "default-agent-controlled-excerpt-tool/v17",
                 },
             ),
         } if include_execution_contract else {}),
@@ -455,6 +473,7 @@ def _validated_review_execution(review_context: Any) -> dict[str, Any]:
         "default-agent-controlled-excerpt-tool/v14",
         "default-agent-controlled-excerpt-tool/v15",
         "default-agent-controlled-excerpt-tool/v16",
+        "default-agent-controlled-excerpt-tool/v17",
     }:
         raise ValueError("limited_explanation_review_execution_invalid")
     expected = _review_execution_contract(

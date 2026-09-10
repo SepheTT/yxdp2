@@ -31,6 +31,8 @@ SOURCE_FILES = [
     "backend/tests/unit/test_agent_composable_completion_loop.py",
     "backend/tests/unit/test_document_source_anchored_reading.py",
     "backend/tests/unit/test_document_source_limited_explanation_service.py",
+    "backend/tests/unit/test_composable_candidate_reference_protocol.py",
+    "agent-runtime/src/test/isolated-review-context.test.ts",
     "scripts/chat_anchored_reading_probe.py",
     "scripts/chat_review_segment_schema_probe.py",
     "scripts/chat_evidence_completion_loop_probe.py",
@@ -51,7 +53,7 @@ def route():
             "config_version": model.config_version, "qualified": qualified}
 
 
-def prepare(out):
+def prepare(out, *, original_only=False):
     source = ROOT / "tasks/evidence/chat-review-truncation-20260910/verified/frozen-input.json"
     question = json.loads(source.read_text())["question"]
     cases = [
@@ -59,6 +61,8 @@ def prepare(out):
         {"name": "short-control", "question": "根据知识库中的国家基本药物目录，维生素B12注射液有哪些规格？请标明文件和页码。", "session": "new"},
         {"name": "ordinary-followup", "question": "换个话题，12×13是多少？", "session": "same-as-original"},
     ]
+    if original_only:
+        cases = cases[:1]
     save(out / "freeze.json", {"at": datetime.now(timezone.utc).isoformat(), "route": route(), "cases": cases,
         "head": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
         "source_sha256": {p: hashlib.sha256((ROOT / p).read_bytes()).hexdigest() for p in SOURCE_FILES},
@@ -163,5 +167,10 @@ def live(out):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(); p.add_argument("mode", choices=["prepare", "live"])
-    p.add_argument("--output", type=Path, required=True); a = p.parse_args()
-    (prepare if a.mode == "prepare" else live)(a.output.resolve())
+    p.add_argument("--output", type=Path, required=True)
+    p.add_argument("--original-only", action="store_true", help="prepare only the original, not another control batch")
+    a = p.parse_args()
+    if a.mode == "prepare":
+        prepare(a.output.resolve(), original_only=a.original_only)
+    else:
+        live(a.output.resolve())

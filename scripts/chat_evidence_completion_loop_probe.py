@@ -32,7 +32,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PORTS = dict(bounded.PORTS)
 FIRST = "登记受理：报修申请需要提交设备编号和联系人电话。"
 SECOND = "紧急联络：闭馆之后，请到西门接待台提交回执。"
-VERSION = "default-agent-controlled-excerpt-tool/v16"
+VERSION = "default-agent-controlled-excerpt-tool/v17"
 
 
 def save(path, value):

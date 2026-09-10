@@ -774,6 +774,31 @@ test("single controlled turn is unchanged", () => {
   assert.equal(stripCompletedControlledToolHistory(original), original);
 });
 
+test("v17 Explain and full Revise refs use only delivered units; v16 shape stays unchanged", () => {
+  for (const version of ["v16", "v17"]) for (const action of ["explain", "revise"]) {
+    const result = { contract_version: `default-agent-controlled-excerpt-tool/${version}`, phase: "read", terminal: false,
+      allowed_actions: [action, "stop"], units: [{ unit_ref: "unit:old", text: "已读" }, { unit_ref: "unit:new", text: "新读" }],
+      matches: [{ read_ref: "preview:not-evidence" }], revision_guidance: { base_candidate_hash: "sha256:current" } };
+    const segments = { type: "array", minItems: 1, maxItems: 6, items: { type: "object", additionalProperties: false,
+      required: ["text", "evidence_refs"], properties: { text: { type: "string", maxLength: 1200 },
+        evidence_refs: { type: "array", minItems: 1, maxItems: 4, items: { type: "string" } } } } };
+    const original = { context: { systemPrompt: "ordinary", messages: [{ role: "toolResult", toolName: "document_source_quote",
+      toolCallId: "call-1", content: [{ type: "text", text: JSON.stringify(result) }] }], tools: [{ name: "document_source_quote",
+      parameters: { type: "object", properties: { action: { type: "string", enum: ["explain", "revise", "review", "stop"] },
+        explanation_segments: segments, base_candidate_hash: { type: "string" } } } }, { name: "run_skill" }] } };
+    const projected = projectControlledGeneratorRequest(original as JsonValue) as any;
+    const fields = projected.context.tools[0].parameters.properties;
+    assert.deepEqual(fields.action.enum, [action, "stop"]);
+    assert.deepEqual(fields.explanation_segments.items.properties.evidence_refs.items.enum,
+      version === "v17" ? ["unit:old", "unit:new"] : undefined);
+    assert.equal(fields.explanation_segments.items.properties.text.maxLength, 1200);
+    assert.equal(fields.explanation_segments.maxItems, 6);
+    assert.equal(projected.context.tools[1].name, "run_skill");
+    assert.equal((segments.items.properties.evidence_refs.items as any).enum, undefined);
+    if (action === "revise") assert.equal(fields.base_candidate_hash.const, "sha256:current");
+  }
+});
+
 test("persisted Host continuation stays in the same turn while an identical user message does not", () => {
   const messages = [
     { role: "user", content: "本轮问题", timestamp: 1 },

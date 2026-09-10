@@ -249,7 +249,7 @@ export function compactActiveControlledToolHistory(payload: JsonValue): JsonValu
       if (content.type !== "text" || typeof content.text !== "string") return false;
       try {
         const parsed = JSON.parse(content.text) as JsonRecord;
-        return ["default-agent-controlled-excerpt-tool/v10", "default-agent-controlled-excerpt-tool/v11", "default-agent-controlled-excerpt-tool/v12", "default-agent-controlled-excerpt-tool/v13", "default-agent-controlled-excerpt-tool/v14", "default-agent-controlled-excerpt-tool/v15", "default-agent-controlled-excerpt-tool/v16"]
+        return ["default-agent-controlled-excerpt-tool/v10", "default-agent-controlled-excerpt-tool/v11", "default-agent-controlled-excerpt-tool/v12", "default-agent-controlled-excerpt-tool/v13", "default-agent-controlled-excerpt-tool/v14", "default-agent-controlled-excerpt-tool/v15", "default-agent-controlled-excerpt-tool/v16", "default-agent-controlled-excerpt-tool/v17"]
           .includes(String(parsed.contract_version));
       } catch {
         return false;
@@ -273,7 +273,7 @@ export function compactActiveControlledToolHistory(payload: JsonValue): JsonValu
       } catch {
         return item;
       }
-      if (!["default-agent-controlled-excerpt-tool/v10", "default-agent-controlled-excerpt-tool/v11", "default-agent-controlled-excerpt-tool/v12", "default-agent-controlled-excerpt-tool/v13", "default-agent-controlled-excerpt-tool/v14", "default-agent-controlled-excerpt-tool/v15", "default-agent-controlled-excerpt-tool/v16"]
+      if (!["default-agent-controlled-excerpt-tool/v10", "default-agent-controlled-excerpt-tool/v11", "default-agent-controlled-excerpt-tool/v12", "default-agent-controlled-excerpt-tool/v13", "default-agent-controlled-excerpt-tool/v14", "default-agent-controlled-excerpt-tool/v15", "default-agent-controlled-excerpt-tool/v16", "default-agent-controlled-excerpt-tool/v17"]
         .includes(String(parsed.contract_version))) return item;
       const receipt = {
         contract_version: parsed.contract_version,
@@ -388,7 +388,8 @@ export function projectControlledGeneratorRequest(
   const context = record(request.context, "agent_controlled_gateway_context_invalid");
   if (!Array.isArray(context.tools)) throw new Error("agent_controlled_gateway_tools_invalid");
   const active = activeControlledGeneratorState(request);
-  const v16 = active?.contractVersion === "default-agent-controlled-excerpt-tool/v16";
+  const v17 = active?.contractVersion === "default-agent-controlled-excerpt-tool/v17";
+  const v16 = v17 || active?.contractVersion === "default-agent-controlled-excerpt-tool/v16";
   const v15 = v16 || active?.contractVersion === "default-agent-controlled-excerpt-tool/v15";
   const v14 = v15 || active?.contractVersion === "default-agent-controlled-excerpt-tool/v14"
     || (active === undefined && currentToolContractVersion === "default-agent-controlled-excerpt-tool/v14");
@@ -433,6 +434,21 @@ export function projectControlledGeneratorRequest(
         }
         if (v14 && key === "base_candidate_hash" && active?.baseCandidateHash !== undefined) {
           return [key, { ...record(item, "agent_controlled_gateway_base_candidate_hash_invalid"), const: active.baseCandidateHash }];
+        }
+        if (v17 && key === "explanation_segments" && active !== undefined) {
+          const segments = record(item, "agent_controlled_gateway_segments_invalid");
+          const segment = record(segments.items, "agent_controlled_gateway_segment_invalid");
+          const fields = record(segment.properties, "agent_controlled_gateway_segment_fields_invalid");
+          const refs = record(fields.evidence_refs, "agent_controlled_gateway_segment_refs_invalid");
+          return [key, { ...segments,
+            description: "The COMPLETE candidate, with exact refs copied from the delivered units enum. Unissued refs are protocol errors; the Host never guesses or repairs a ref. Revise requires the current base_candidate_hash; every segment is reviewed again.",
+            items: { ...segment, properties: { ...fields,
+              evidence_refs: { ...refs, items: {
+                ...record(refs.items, "agent_controlled_gateway_segment_ref_items_invalid"),
+                enum: active.selectableRefs,
+              } },
+            } },
+          }];
         }
         if (v15 && key === "explanation_segments") return [key, {
           ...record(item, "agent_controlled_gateway_segments_invalid"),
@@ -667,6 +683,7 @@ export function isolateControlledReviewRequest(payload: JsonValue): JsonValue {
       "default-agent-controlled-excerpt-tool/v14",
       "default-agent-controlled-excerpt-tool/v15",
       "default-agent-controlled-excerpt-tool/v16",
+      "default-agent-controlled-excerpt-tool/v17",
     ].includes(String(review.tool_contract_version))
   );
   if (!legacy && !priorWorkset && !workset) throw new Error("agent_review_context_version_invalid");
@@ -700,7 +717,7 @@ export function isolateControlledReviewRequest(payload: JsonValue): JsonValue {
   const recoverable = execution?.schema_version === "document-source-limited-explanation-review-execution/v2";
   if (execution !== undefined && (
     (!recoverable && execution.schema_version !== "document-source-limited-explanation-review-execution/v1") ||
-    (recoverable && !["default-agent-controlled-excerpt-tool/v14", "default-agent-controlled-excerpt-tool/v15", "default-agent-controlled-excerpt-tool/v16"].includes(String(review.tool_contract_version))) ||
+    (recoverable && !["default-agent-controlled-excerpt-tool/v14", "default-agent-controlled-excerpt-tool/v15", "default-agent-controlled-excerpt-tool/v16", "default-agent-controlled-excerpt-tool/v17"].includes(String(review.tool_contract_version))) ||
     execution.review_context_schema_version !== review.schema_version ||
     execution.review_schema_version !== contract.schema_version ||
     execution.max_output_tokens !== 16_384 ||

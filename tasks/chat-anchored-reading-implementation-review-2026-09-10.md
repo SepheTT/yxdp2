@@ -37,3 +37,13 @@ R1 CHANGES REQUIRED：必须先保证完整锚点再分配邻居字节；前后�
 截至此修复：226项定向F通过；E-controlled三条路径均通过，四个实际review请求从Node送到本地provider时schema与对应持久对象完全相同。原始对照 `review-schema-offline-final.json`。新增marker测试最初预期抛异常，但原出口将错误封装为source_invalid固定终态；改为检查真实 failure_kind=review_context_drift、空excerpt、未发布，不改业务来满足错误测试预期。
 
 最终独立 closure-only：READY，旧v16恢复兼容P1关闭；reviewer自行复核两条真实旧对象的重建脚本/结果、四个实际provider schema及标记反例。未调用真实模型，不代表自然原题完成。
+
+## 生成引用合同 v17
+
+0425689b短对照已发布（57.288秒、7模型），原题168.126秒、14模型再次读齐，但生成器提交未发ref而未进入Review。初始将该值推定为某个已发ref笔误的归因不成立：独立复核发现其混合不同来源ID字符，现纠正为“未发ref，不推断意图”。没有自动映射或补引用，原始失败保留在 real-review-shape-frozen。
+
+§6独立计划READY后实施。新v17继承v16读取/审核和全部预算，旧v16不升级。生成schema仅枚举实际已读refs；原build_explanation_candidate先检查所有段形状/类型/去重/长度，再仅分类未发字符串ref。该错误由原protocol回执返回，错误动作计数，候选不冻结，模型自行纠正后仍完整审核。源hash/ACL/结构失败不变。
+
+定向F 232通过、Node 47通过。E-controlled-reference四条本地原生链通过：直接解释；支持但不完整后Find/Read及完整修订；命中窗口后反向补读；未发引用→原协议错误→模型自行改正→审核发布。新增链实际HTTP请求中的Explain schema枚举与实际交付units相同，错误调用计数为2且不形成publication，最终DB/artifact/finalizer/SSE/history同版。所有原记录保留，受控provider不代表真实模型能力。实现closure及原题E-real另记，不将这些测试当成原题完成。
+
+最终独立closure READY：实际provider nested Explain enum与交付units一致；错误调用local_model_calls=2、remaining_tools=14，无candidate/reviewer/publication；更正后候选hash与审核hash相同，实际DB/SSE/history同文。后补第7个F在第14模型轮仅公开select/stop，完整233项最终日志为 `f-reference-final.log`，之前232日志仍保留。未新增P1，可冻结并进行原题一次E-real；尚未发生的真实验证不计通过。

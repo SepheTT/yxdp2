@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""E-controlled v16, using the existing isolated native runner and TXT ingest.
+"""E-controlled v17, using the existing isolated native runner and TXT ingest.
 
 Deterministic local decisions/reviewer, not E-real or medical quality. No Query
 result edits, receipt injection, hidden-answer product prompts, or live DB writes.
@@ -14,12 +14,20 @@ ANCHOR = "夜班交接：晚班人员在值班室当面签字，次日上午复�
 EARLY = "钥匙移交：备用钥匙应由交班者和接班者共同点验。"
 LATE = "设备交接：故障设备应留存编号和最近一次检查记录。"
 QUESTION = "请根据资料说明夜班的钥匙、当面签字和故障设备交接要求。"
-VERSION = "default-agent-controlled-excerpt-tool/v16"
+VERSION = "default-agent-controlled-excerpt-tool/v17"
+REF_QUESTION = "登记受理应提供哪些信息？请引用资料回答。"
 base_decision = prior.decision
 
 
 def decision(payload):
     encoded = json.dumps(payload.get("messages", []), ensure_ascii=False)
+    if REF_QUESTION in encoded and "document-source-limited-explanation-review-context/" not in encoded and "default-agent-composable-completion-preflight/" not in encoded:
+        results = prior.bounded._visible_tool_results(payload)
+        latest = results[-1] if results else {}
+        if latest.get("phase") == "query":
+            first = next(u for u in latest["units"] if prior.FIRST in u.get("text", ""))
+            ref = first["unit_ref"] if latest.get("status") == "protocol_error_recoverable" else "unit:controlled-unissued"
+            return {"action": "explain", "explanation_segments": [{"text": prior.FIRST, "evidence_refs": [ref]}]}
     if QUESTION not in encoded:
         return base_decision(payload)
     # Review fixture certifies plumbing only; use the normal review schema.
@@ -54,6 +62,31 @@ def decision(payload):
 
 def verify(chain, *, name, out):
     prior.VERSION = VERSION
+    if name == "reference-correction":
+        # Keep both real gateway calls. The first invalid candidate never becomes
+        # a pending review/publication; only the provider's second action may.
+        all_tools = chain["tool_invocations"]
+        tools = [t for t in all_tools if t["args_json"].get("action") != "completion_review"]
+        invalid = tools[1]["result_json"]
+        filtered = {**chain, "tool_invocations": [t for t in all_tools if t is not tools[1]]}
+        checked = prior.verify_chain(filtered, repair=False, out=out)
+        requests = [json.loads(p.read_text())["request"] for p in (out / "provider").glob("*-request.json")]
+        checks = checked["checks"]
+        checks.update(
+            actual_action_sequence=[t["args_json"]["action"] for t in tools] == ["query", "explain", "explain", "review"],
+            invalid_candidate_not_frozen=not any(k in invalid for k in ("candidate", "reviewer_context", "publication_result")),
+            error_not_ref_replacement=invalid["protocol_error"]["details"]["invalid_refs"] == ["unit:controlled-unissued"],
+            invalid_call_counted=invalid["_host_state"]["tool_action_count"] == 2,
+            complete_workset_retained=invalid["units"] == tools[0]["result_json"]["units"],
+            correction_received_real_protocol_error=any(any(r.get("status") == "protocol_error_recoverable" for r in prior.bounded._visible_tool_results(p)) for p in requests),
+        )
+        schemas = [t["function"]["parameters"]["properties"].get("explanation_segments") for p in requests
+                   for t in p.get("tools", []) if t.get("function", {}).get("name") == "document_source_quote"]
+        expected_refs = [u["unit_ref"] for u in invalid["units"]]
+        checks["actual_provider_explain_schema_has_delivered_refs_enum"] = any(
+            s and s["items"]["properties"]["evidence_refs"]["items"].get("enum") == expected_refs for s in schemas)
+        checked["actions"] = [t["args_json"]["action"] for t in tools]
+        return checked
     if name != "anchored":
         return prior.verify_chain(chain, repair=name == "repair", out=out)
     tools = [t for t in chain["tool_invocations"] if t["args_json"].get("action") != "completion_review"]
@@ -65,7 +98,7 @@ def verify(chain, *, name, out):
     selected = {r for segment in tools[4]["args_json"]["explanation_segments"] for r in segment["evidence_refs"]}
     checks = {
         "actions": actions == ["query", "find", "read", "read", "explain", "review"],
-        "v16_actual_receipts": all(t["result_json"]["contract_version"] == VERSION for t in tools),
+        "current_tool_contract_receipts": all(t["result_json"]["contract_version"] == VERSION for t in tools),
         "natural_query_lacks_required_early_and_late_units": all(s not in json.dumps(query.get("units"), ensure_ascii=False) for s in (EARLY, LATE)),
         "find_does_not_add_read_units": {u["unit_ref"] for u in query["units"]} == {u["unit_ref"] for u in found["units"]},
         "read_uses_host_anchor_ref": any(m.get("window_read_ref") == tools[2]["args_json"]["read_ref"] for m in found["matches"]),
@@ -95,6 +128,7 @@ def run(out):
         ("direct", "登记受理需要提供什么？请根据资料回答。"),
         ("repair", "请说明登记受理需要的材料，以及闭馆后在哪里提交回执。"),
         ("anchored", QUESTION),
+        ("reference-correction", REF_QUESTION),
     ], verifier=verify, provider_entrypoint=__file__)
 
 

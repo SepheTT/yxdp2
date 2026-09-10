@@ -12,6 +12,7 @@ from app.core.config import get_settings
 from app.core.database import fetch_all, fetch_one
 from app.services.agent_controlled_excerpt_contract_service import (
     COMPOSABLE_ANCHORED_READING_CONTRACT_VERSION,
+    COMPOSABLE_REFERENCE_CONTRACT_VERSION,
     COMPOSABLE_COMPLETION_LOOP_CONTRACT_VERSION,
     CONTRACT_VERSION,
     DOCTOR_TEST_CONTRACT_VERSION,
@@ -51,6 +52,7 @@ from app.services.document_source_limited_explanation_service import (
     MAX_SEGMENTS,
     MAX_SEGMENT_CHARS,
     MAX_TOTAL_CHARS,
+    CandidateUnissuedReferenceError,
     build_explanation_candidate,
     build_isolated_review_context,
     build_limited_explanation_result,
@@ -580,6 +582,7 @@ def _contract(
         or contract.get("contract_version") not in {
             COMPOSABLE_COMPLETION_LOOP_CONTRACT_VERSION,
             COMPOSABLE_ANCHORED_READING_CONTRACT_VERSION,
+            COMPOSABLE_REFERENCE_CONTRACT_VERSION,
             CONTRACT_VERSION,
             PRIOR_DOCTOR_TEST_CONTRACT_VERSION,
             DOCTOR_TEST_CONTRACT_VERSION,
@@ -3490,6 +3493,7 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                     question=question,
                     segments=explanation_segments,
                     read_units=read_units,
+                    classify_unissued_refs=bool(policy.get("candidate_ref_protocol")),
                 )
                 if action == "revise" and policy.get("full_candidate_revision") and candidate["candidate_hash"] == previous["rejected_explanation"]["candidate_hash"]:
                     raise AgentControlledExcerptToolError(
@@ -3509,6 +3513,11 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                     if policy.get("isolated_reviewer_context")
                     else None
                 )
+            except CandidateUnissuedReferenceError as exc:
+                raise AgentControlledExcerptToolError(
+                    "agent_controlled_candidate_ref_not_issued",
+                    details={"invalid_refs": exc.invalid_refs},
+                ) from exc
             except ValueError as exc:
                 raise AgentControlledExcerptToolError(str(exc)) from exc
             state = _base_continuable_state(
@@ -3820,11 +3829,11 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
         failure = exc.code
         if (
             policy.get("recoverable_protocol_errors")
-            and failure in {
+            and (failure in {
                 "agent_controlled_repeated_read_request",
                 "agent_controlled_read_ref_already_delivered",
                 "agent_controlled_revision_invalid",
-            }
+            } or (policy.get("candidate_ref_protocol") and failure == "agent_controlled_candidate_ref_not_issued"))
         ):
             return _recoverable_protocol_result(
                 conn,
