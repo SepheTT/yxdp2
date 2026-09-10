@@ -19,6 +19,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { AnswerSourceWorkspace } from "@/components/knowledge-sources/AnswerSourceWorkspace";
 import type { KnowledgeGrounding } from "@/lib/knowledge-grounding";
 import type { PiChatActivity, PiChatActivityAction, PiChatActivityStatus } from "@/lib/pi-chat-activity";
+import { completionLabel } from "@/lib/pi-chat-activity";
 import { cn } from "@/lib/utils";
 
 type PendingExecutionProgress = {
@@ -185,7 +186,7 @@ function ExecutionContent({
           <CollapsibleContent>
             <dl className="mt-1 space-y-1 rounded-xl bg-surface-subtle/65 px-3 py-2 font-mono text-[10px] leading-4 text-muted-foreground">
               <div><dt className="inline text-foreground">Run </dt><dd className="inline break-all">{activity.admin.run_id}</dd></div>
-              <div><dt className="inline text-foreground">Completion </dt><dd className="inline">{activity.admin.verification}</dd></div>
+              <div><dt className="inline text-foreground">Completion </dt><dd className="inline">{completionLabel(activity.admin.verification)}</dd></div>
               <div><dt className="inline text-foreground">Model calls </dt><dd className="inline">{activity.admin.model_calls}</dd></div>
               {activity.admin.finalization_receipt_id ? <div><dt className="inline text-foreground">Finalization </dt><dd className="inline break-all">{activity.admin.finalization_receipt_id}</dd></div> : null}
               {activity.admin.completion_receipt_id ? <div><dt className="inline text-foreground">Receipt </dt><dd className="inline break-all">{activity.admin.completion_receipt_id}</dd></div> : null}

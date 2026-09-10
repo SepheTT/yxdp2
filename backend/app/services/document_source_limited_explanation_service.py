@@ -45,6 +45,7 @@ REVIEW_SCHEMA_VERSION = "document-source-limited-explanation-review/v2"
 WORKSET_REVIEW_CONTEXT_SCHEMA_VERSION = "document-source-limited-explanation-review-context/v2"
 WORKSET_REVIEW_SCHEMA_VERSION = "document-source-limited-explanation-review/v3"
 REVIEW_EXECUTION_SCHEMA_VERSION = "document-source-limited-explanation-review-execution/v1"
+RECOVERABLE_REVIEW_EXECUTION_SCHEMA_VERSION = "document-source-limited-explanation-review-execution/v2"
 REVIEW_MAX_OUTPUT_TOKENS = 16_384
 # Keep the signed JSON value integral.  Python's regular JSON encoder emits
 # 0.0 while the Node JCS verifier canonicalizes the same JSON number as 0;
@@ -175,19 +176,23 @@ Review the frozen candidate only against the Host-verified complete source units
 Use candidate-cited refs for support and the remaining read workset only to detect omissions, conflicts, attribution errors, or unknown coverage. Do not repair the candidate. Call document_source_quote exactly once with Review or Stop. Patient applicability and medical safety are not established by this review. Do not emit prose.
 
 Assess every factual clause within each segment, not merely its main topic. A partly supported segment is not supported. An accurate source rule plus an uncited causal mechanism, rationale, general-knowledge addition, or inverse inference must receive unsupported or unknown for that entire segment. Labelling an addition as general knowledge, speculation, or absent from the source does not authorize publishing it inside a source-supported explanation. A source prescribing an action does not by itself establish why that action works. It is valid to report the supported rule and explicitly leave its rationale unanswered when the supplied evidence does not establish it; do not fill that gap yourself or reward the candidate for doing so. Evaluate task completeness separately from factual support.
+
+For a multi-item question, check each requested item's identity and qualifiers separately. A match for some items or a matching document format does not support an all-items assertion. Check the opening conclusion against every later qualification: a later admission of unverified items does not cure an earlier blanket confirmation. Unknown membership is not non-membership. Do not mark task_completeness=complete merely because a few examples were answered.
+
+Return only the compact review arguments: one verdict per segment and the exact refs needed for that verdict. Do not copy source passages, repeat the question, add rationale fields, or draft a replacement answer. If support cannot be established, return unknown/unsupported rather than spending the output on an extended explanation. This does not relax any support or completeness check.
 """
 
 
-def _review_execution_contract(*, context_schema: str, review_schema: str) -> dict[str, Any]:
+def _review_execution_contract(*, context_schema: str, review_schema: str, recoverable: bool = False) -> dict[str, Any]:
     return {
-        "schema_version": REVIEW_EXECUTION_SCHEMA_VERSION,
+        "schema_version": RECOVERABLE_REVIEW_EXECUTION_SCHEMA_VERSION if recoverable else REVIEW_EXECUTION_SCHEMA_VERSION,
         "review_context_schema_version": context_schema,
         "review_schema_version": review_schema,
         "max_output_tokens": REVIEW_MAX_OUTPUT_TOKENS,
         "temperature": REVIEW_TEMPERATURE,
         "parallel_tool_calls": False,
-        "max_attempts": REVIEW_MAX_ATTEMPTS,
-        "truncation_disposition": "protocol_unavailable",
+        "max_attempts": 2 if recoverable else REVIEW_MAX_ATTEMPTS,
+        "truncation_disposition": "retry_once_then_protocol_unavailable" if recoverable else "protocol_unavailable",
     }
 
 
@@ -367,6 +372,7 @@ def build_isolated_review_context(
             "review_execution": _review_execution_contract(
                 context_schema=context_schema,
                 review_schema=review_schema,
+                recoverable=resolved_tool_contract == "default-agent-controlled-excerpt-tool/v14",
             ),
         } if include_execution_contract else {}),
         "revision_index": int(revision_index),
@@ -409,9 +415,16 @@ def _validated_review_execution(review_context: Any) -> dict[str, Any]:
     context_schema, expected_review_schema = _validated_review_context_binding(
         review_context
     )
+    execution = review_context.get("review_execution")
+    if not isinstance(execution, dict):
+        raise ValueError("limited_explanation_review_execution_invalid")
+    recoverable = execution.get("schema_version") == RECOVERABLE_REVIEW_EXECUTION_SCHEMA_VERSION
+    if recoverable and review_context.get("tool_contract_version") != "default-agent-controlled-excerpt-tool/v14":
+        raise ValueError("limited_explanation_review_execution_invalid")
     expected = _review_execution_contract(
         context_schema=context_schema,
         review_schema=expected_review_schema,
+        recoverable=recoverable,
     )
     if review_context.get("review_execution") != expected:
         raise ValueError("limited_explanation_review_execution_invalid")

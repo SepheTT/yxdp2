@@ -368,6 +368,27 @@ test("v2 reviewer receives attributed cited and uncited full units", () => {
   assert.equal(encoded.includes("document_ref"), true);
 });
 
+test("review truncation recovery preserves the full frozen object and ignores stale recovery hashes", () => {
+  const original = currentWorksetPayload("default-agent-controlled-excerpt-tool/v14") as any;
+  const result = JSON.parse(original.context.messages[2].content[0].text);
+  const review = result.reviewer_context;
+  review.review_execution.schema_version = "document-source-limited-explanation-review-execution/v2";
+  review.review_execution.max_attempts = 2;
+  review.review_execution.truncation_disposition = "retry_once_then_protocol_unavailable";
+  review.review_context_hash = `sha256:${canonicalSha256(Object.fromEntries(Object.entries(review).filter(([k]) => k !== "review_context_hash")))}`;
+  original.context.messages[2].content[0].text = JSON.stringify(result);
+  const before = isolateControlledReviewRequest(original) as any;
+  original.context.messages.push({ role: "user", content: "[HOST_REVIEW_TRUNCATED_V1] sha256:" + "0".repeat(64) });
+  assert.deepEqual(isolateControlledReviewRequest(original), before);
+  original.context.messages.push({ role: "user", content: `[HOST_REVIEW_TRUNCATED_V1] ${review.review_context_hash}` });
+  const after = isolateControlledReviewRequest(original) as any;
+  assert.deepEqual(after.context.messages, before.context.messages);
+  assert.deepEqual(after.context.tools, before.context.tools);
+  assert.deepEqual(after.options, before.options);
+  assert.match(after.context.systemPrompt, /single local recovery/);
+  assert.ok(after.context.messages[0].content.includes("维护日暂停开放"));
+});
+
 test("current reviewer uses Host-signed output budget and request projection", () => {
   const original = currentWorksetPayload() as Record<string, unknown>;
   const transformed = isolateControlledReviewRequest(original as JsonValue) as Record<string, unknown>;

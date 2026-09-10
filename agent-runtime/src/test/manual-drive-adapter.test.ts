@@ -227,6 +227,65 @@ test("critical finalizer failure never commits the raw assistant candidate", asy
   }
 });
 
+for (const repeated of [false, true]) test(`isolated review truncation retries once without accepting partial tool arguments: repeated=${repeated}`, async () => {
+  const repository = new MemorySessionRepo();
+  const session = await repository.create({ id: `review-truncation-${repeated}` });
+  const faux = fauxProvider();
+  const truncated = fauxAssistantMessage([
+    fauxToolCall("document_source_quote", { action: "review" }),
+  ], { stopReason: "length" });
+  faux.setResponses([truncated, ...(repeated ? [truncated] : [
+    fauxAssistantMessage([fauxToolCall("document_source_quote", { action: "review" })], { stopReason: "toolUse" }),
+    fauxAssistantMessage("reviewed terminal"),
+  ])]);
+  const models = createModels(); models.setProvider(faux.provider);
+  let executed = 0;
+  let finalized = 0;
+  let final: AssistantFinalizationReceiptV1 | undefined;
+  const recovery = "[HOST_REVIEW_TRUNCATED_V1] sha256:" + "a".repeat(64);
+  const adapter = await Phase2ManualDriveAdapter.create({ session, models, model: faux.getModel(),
+    tools: [{ name: "document_source_quote", label: "QFO", description: "review",
+      parameters: Type.Object({ action: Type.String() }), execute: async () => {
+        executed++;
+        return { content: [{ type: "text" as const, text: "review submitted" }], details: {}, terminate: false };
+      } }],
+    noToolTerminalRecovery: { resolveFollowUp: async () => undefined },
+    hostFinalizer: {
+      resolveReviewTruncation: async () => recovery,
+      finalizeAssistant: async (identity, text) => {
+        finalized++;
+        final = { ...finalizationReceipt(identity.run_id, identity.attempt_id), final_text: text };
+        return final;
+      },
+      persistedFinalization: async () => final,
+      verifyCompletion: async (identity, receipt, entryId) => ({
+        schema_version: "agent-runtime.v1", completion_receipt_id: "review-complete",
+        verification_id: "review-verified", request_hash: "c".repeat(64), run_id: identity.run_id,
+        completion_kind: "default_agent_turn_v1", qualified: true, tool_receipt_refs: [],
+        model_receipt_refs: receipt.model_receipt_refs, business_refs: [`entry:${entryId}`],
+        validation_refs: [`entry:${entryId}`], failure_codes: [], created_at: CREATED_AT,
+      }),
+      terminalMessage: (receipt) => fauxAssistantMessage(receipt.final_text),
+    },
+  });
+  try {
+    const prepared = await adapter.prepare({ body: { run_id: `review-run-${repeated}`, session_id: session.metadata.id,
+      initial_messages: [{ role: "user", content: "review the source", timestamp: 1 }],
+      initial_grant_id: "review-grant", prepare_request_id: `review-prepare-${repeated}` }, grantExpiresAt: GRANT_EXPIRES_AT });
+    if (repeated) await assert.rejects(adapter.drivePrepared(prepared.operation_id), /storage or invariant fault/);
+    else assert.equal((await adapter.drivePrepared(prepared.operation_id)).ok, true);
+    assert.equal(executed, repeated ? 0 : 1);
+    assert.equal(finalized, repeated ? 0 : 1);
+    assert.equal(faux.state.callCount, repeated ? 2 : 3);
+    const markers = await session.findEntries({ type: "custom", customType: HOST_NO_TOOL_RECOVERY_CUSTOM_TYPE });
+    assert.equal(markers.length, 1);
+    const messages = await session.findEntries({ type: "message" });
+    const adoptedCalls = messages.filter(e => e.type === "message" && e.message.role === "assistant"
+      && JSON.stringify(e.message.content).includes('"action":"review"'));
+    assert.equal(adoptedCalls.length, repeated ? 0 : 1);
+  } finally { await adapter.close(); await repository.close(); }
+});
+
 test("length-truncated assistant output fails before host finalization or commit", async () => {
   const repository = new MemorySessionRepo();
   const session = await repository.create({ id: "session-phase6-length-truncated" });

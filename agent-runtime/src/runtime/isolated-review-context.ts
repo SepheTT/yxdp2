@@ -109,7 +109,8 @@ function isComposableHostContinuation(message: JsonRecord): boolean {
   if (message.role !== "user" || typeof message.content !== "string") return false;
   return message.content.startsWith("[HOST_COMPLETION_PREFLIGHT_V1]\n")
     || message.content.startsWith("[HOST_PROTOCOL_FINALIZATION_V2]")
-    || message.content.startsWith("[HOST_QFO_ACTION_BATCH_REJECTED_V1]");
+    || message.content.startsWith("[HOST_QFO_ACTION_BATCH_REJECTED_V1]")
+    || message.content.startsWith("[HOST_REVIEW_TRUNCATED_V1]");
 }
 
 function stripComposableTransientCallsFromAssistant(message: JsonRecord): JsonRecord | undefined {
@@ -682,15 +683,17 @@ export function isolateControlledReviewRequest(payload: JsonValue): JsonValue {
     !Array.isArray(evidence.units) || evidence.units.length === 0 ||
     tool.name !== "document_source_quote"
   ) throw new Error("agent_review_context_binding_invalid");
+  const recoverable = execution?.schema_version === "document-source-limited-explanation-review-execution/v2";
   if (execution !== undefined && (
-    execution.schema_version !== "document-source-limited-explanation-review-execution/v1" ||
+    (!recoverable && execution.schema_version !== "document-source-limited-explanation-review-execution/v1") ||
+    (recoverable && review.tool_contract_version !== "default-agent-controlled-excerpt-tool/v14") ||
     execution.review_context_schema_version !== review.schema_version ||
     execution.review_schema_version !== contract.schema_version ||
     execution.max_output_tokens !== 16_384 ||
     execution.temperature !== 0 ||
     execution.parallel_tool_calls !== false ||
-    execution.max_attempts !== 1 ||
-    execution.truncation_disposition !== "protocol_unavailable"
+    execution.max_attempts !== (recoverable ? 2 : 1) ||
+    execution.truncation_disposition !== (recoverable ? "retry_once_then_protocol_unavailable" : "protocol_unavailable")
   )) throw new Error("agent_review_execution_invalid");
   if (workset || priorWorkset) {
     if (contract.schema_version !== "document-source-limited-explanation-review/v3") {
@@ -757,6 +760,10 @@ export function isolateControlledReviewRequest(payload: JsonValue): JsonValue {
       ? { answer_contract: record(review.answer_contract, "agent_review_answer_contract_invalid") }
       : {}),
   };
+  const originalContext = record(request.context, "agent_review_gateway_context_invalid");
+  const originalMessages = originalContext.messages as JsonRecord[];
+  const retry = recoverable && originalMessages.some((message) => message.role === "user"
+    && message.content === `[HOST_REVIEW_TRUNCATED_V1] ${reviewContextHash}`);
   return {
     ...request,
     ...(execution === undefined ? {} : {
@@ -768,7 +775,9 @@ export function isolateControlledReviewRequest(payload: JsonValue): JsonValue {
       },
     }),
     context: {
-      systemPrompt: string(review.system_prompt, "agent_review_system_prompt_invalid"),
+      systemPrompt: string(review.system_prompt, "agent_review_system_prompt_invalid") + (retry
+        ? "\nThe previous review output reached its limit; no verdict or text was accepted. Review the SAME complete frozen candidate and evidence. Submit the compact review arguments only, without reproducing sources or drafting an answer. Use unknown when a determination cannot be made; do not assume approval. This is the single local recovery attempt."
+        : ""),
       messages: [{
         role: "user",
         content: canonicalBytes(sourceInput).toString("utf8"),

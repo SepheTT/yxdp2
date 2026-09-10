@@ -24,6 +24,61 @@ from backend.tests.unit.test_document_source_quote_publication_service import (
 
 
 class LimitedExplanationFixedEvidenceTests(unittest.TestCase):
+    def test_review_retry_contract_is_versioned_without_reducing_evidence_or_raising_cap(self) -> None:
+        candidate, units = self._candidate()
+        for version, attempts in [("v9", 1), ("v14", 2)]:
+            issued = service.build_isolated_review_context(
+                context=_bound_context(), question="请逐项核对", candidate=candidate,
+                read_units=units, revision_index=0, include_read_workset=True,
+                tool_contract_version="default-agent-controlled-excerpt-tool/" + version,
+            )
+            request = service.project_isolated_review_model_request(issued)
+            self.assertEqual(16_384, request["max_tokens"])
+            self.assertEqual(attempts, issued["review_execution"]["max_attempts"])
+            self.assertEqual([u["text"] for u in units], [u["text"] for u in issued["evidence"]["units"]])
+
+    def test_partial_list_cannot_be_promoted_by_a_blanket_opening(self) -> None:
+        # Supplied verdict exercises Host enforcement, not automatic semantics.
+        context = _bound_context()
+        context["medical_evidence_contract"] = {"schema_version": "medical-document-evidence-contract/v1"}
+        units = [_candidate("unit-1", text="目录列有甲。")]
+        candidate = service.build_explanation_candidate(question="甲乙是否均在目录？", segments=[
+            {"text": "甲乙均在目录。", "evidence_refs": ["unit-1"]},
+            {"text": "本轮只核对甲，乙尚未核实。", "evidence_refs": ["unit-1"]},
+        ], read_units=units)
+        issued = service.build_isolated_review_context(context=context, question="甲乙是否均在目录？",
+            candidate=candidate, read_units=units, revision_index=0, include_read_workset=True)
+        self.assertIn("later admission of unverified items does not cure", issued["system_prompt"])
+        review = service.validate_isolated_review_response(issued, {
+            "candidate_hash": issued["candidate_hash"], "evidence_hash": issued["evidence_hash"],
+            "support_assessment": "partial", "task_completeness": "partial",
+            "applicability_boundary": "within_source_scope", "segment_reviews": [
+                {"segment_id": "segment-1", "verdict": "unsupported", "evidence_refs": ["unit-1"]},
+                {"segment_id": "segment-2", "verdict": "supported", "evidence_refs": ["unit-1"]},
+            ],
+        })
+        self.assertFalse(service.review_allows_publication(review))
+
+    def test_recovery_execution_requires_v14_in_both_request_projections(self) -> None:
+        candidate, units = self._candidate()
+        issued = service.build_isolated_review_context(
+            context=_bound_context(), question="核对资料", candidate=candidate,
+            read_units=units, revision_index=0, include_read_workset=True,
+            tool_contract_version="default-agent-controlled-excerpt-tool/v14",
+        )
+        for execution, version in [
+            (issued["review_execution"], "default-agent-controlled-excerpt-tool/v9"),
+            ("invalid", "default-agent-controlled-excerpt-tool/v14"),
+        ]:
+            changed = copy.deepcopy(issued)
+            changed["review_execution"] = execution
+            changed["tool_contract_version"] = version
+            changed["review_context_hash"] = service._object_hash({
+                k: v for k, v in changed.items() if k != "review_context_hash"
+            })
+            with self.assertRaisesRegex(ValueError, "limited_explanation_review_execution_invalid"):
+                service.project_isolated_review_model_request(changed)
+
     def test_disclaimed_external_rationale_still_requires_full_segment_support(self) -> None:
         # Fixed evidence + supplied reviewer verdict, not proof that a real
         # reviewer detects this error. The real captured counterexample is

@@ -45,6 +45,17 @@ def invocation(invocation_id: str, query: object, *, total: object = 5, offset: 
 
 
 class PiChatActivityProjectionTests(TestCase):
+    def test_ended_without_completion_is_not_pending_or_a_failed_review_verdict(self) -> None:
+        for state, requested in [("terminal", None), ("active", "failed"), ("active", "cancelled")]:
+            with patch("app.services.agent_runtime_chat_activity_service.fetch_one",
+                side_effect=[host(state=state), None, None, {"count": 16}]), patch(
+                "app.services.agent_runtime_chat_activity_service.fetch_all", return_value=[]):
+                result = project_pi_chat_activity(MagicMock(), run_id="run-1", run_status=requested, is_admin=True)
+            self.assertEqual("not_completed", result["summary"]["verification"])
+            self.assertEqual("not_completed", result["admin"]["verification"])
+            self.assertNotEqual("running", result["run_status"])
+            self.assertIsNone(result["admin"]["completion_receipt_id"])
+
     def test_projects_exact_run_actions_and_revision_ignores_live_clock(self) -> None:
         rows = [
             invocation("inv-1", "奥美拉唑\x00 适应证", offset=1),

@@ -830,6 +830,9 @@ export class AgentRuntimeService {
                   resolveControlledBatchRejection: (
                     identity: { run_id: string; attempt_id: string },
                   ) => toolGateway.defaultAgentControlledBatchRecoveryPrompt(identity),
+                  resolveReviewTruncation: (
+                    identity: { run_id: string; attempt_id: string },
+                  ) => toolGateway.defaultAgentReviewTruncationRecoveryPrompt(identity),
                 }
               : {}),
           },

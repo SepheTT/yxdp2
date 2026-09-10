@@ -972,12 +972,17 @@ def controlled_no_tool_recovery_context(
         if not prior
         else str((prior[-1].get("_host_state") or {}).get("phase") or prior[-1].get("phase") or "")
     )
+    pending_review = (prior[-1].get("_host_state") or {}).get("pending_review_context") if prior else None
     return {
         "schema_version": "default-agent-controlled-no-tool-recovery/v1",
         "phase": phase,
         "allowed_actions": allowed_actions,
         "remaining_model_rounds": remaining_model_rounds,
         "recovery_permitted": bool(allowed_actions) and remaining_model_rounds > 0,
+        **({
+            "pending_review_context_hash": pending_review["review_context_hash"],
+            "review_execution": pending_review.get("review_execution"),
+        } if isinstance(pending_review, dict) and "review" in allowed_actions else {}),
     }
 
 

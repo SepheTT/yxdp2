@@ -1,8 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { parsePiChatActivity } from "./pi-chat-activity";
+import { parsePiChatActivity, completionLabel } from "./pi-chat-activity";
 import { mergeRunProgressState, normalizeRunProgressByToolCall } from "./run-progress";
+
+test("terminal with no completion receipt renders not completed, not pending or failed verdict", () => {
+  const raw = activity(3);
+  const parsed = parsePiChatActivity({ ...raw, run_status: "failed",
+    summary: { ...raw.summary, verification: "not_completed" },
+    admin: { run_id: "r", model_calls: 16, verification: "not_completed", completion_receipt_id: null },
+  });
+  assert.ok(parsed);
+  assert.equal(completionLabel(parsed.admin!.verification), "未完成检查（运行已结束）");
+});
 
 function activity(snapshotSeq: number, status: "running" | "success" = "running") {
   const revision = status === "running" ? "a".repeat(64) : "b".repeat(64);

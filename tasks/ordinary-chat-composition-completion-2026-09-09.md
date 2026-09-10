@@ -491,3 +491,72 @@ cd agent-runtime
 - **Now（本轮完成）：** 两个明确阻断交付的 schema/消息转换缺陷修复；旧混合事实误放行反例在新审核请求中被拒绝；原生发布、来源页面与跨轮普通回答得到实际验证。本机服务保持运行，源码未提交，远端未改变。
 - **Later（明确剩余）：** 已有资料仍可能因无效修订而整题不答；“回答了规定但没有回答原因”仍可能被模型误标完整，真实审核还有误判风险。下一步应围绕这两份完整失败记录修复回答完成性，不能用更大检索规模或调高通过率替代根因。
 - **Not needed：** 本轮不重建检索、不新增分类器/编辑白名单、不重新优化 html-ppt、不扩大普通 Chat 为独占资料会话。不能宣布全部医学问题已解决或可用于临床决策。
+
+## 15. 2026-09-10 审核截断与失败状态显示定点修复
+
+### 15.1 本轮起点和实际根因
+
+用户确认先保存已有修改，再直接修复。开始 HEAD 为 `a64506a0f36dddeaef38691f16db90ff3c0e50aa`；逐文件检查第 14 节的未提交代码，复跑 Python 82 / Runtime 37 项后，仅将该批 11 个源码、测试、脚本及报告文件提交为本地检查点 `cf503b7c39f126eb4ed6baa86b8079c1c607eaf6`。未将历史模型捕获、环境文件、数据库或生成构建目录一起提交；无推送、合并或数据清理。
+
+原失败为普通 Chat `6b5053db-2783-4ddf-959b-9aecade5ee7a`，run `agent_run_7cfaf3f1c539cc883d14758d3a1c72ec10af2738de287065`，attempt `01a08a96-9533-70b3-ad1f-d0ce296e29d4`。17:11:59 至 17:17:03，约 303.8 秒，16 次模型调用、14 个工具动作。第 16 次实际是**隔离资料审核请求**，并非最终回答生成：输入 15,919 tokens、输出 16,384 tokens，达到该次真实上限，HTTP 200 / `stop_reason=length`，耗时 76,532 ms，未取得完整审核工具调用。通用 `after_response` hook 把所有 length 终态命名为 `agent_finalizer_terminal_output_truncated`，因此错误名误导了阶段定位。该 run 没有 finalizer/completion 回执，不是已经发布后 DB 丢失。
+
+原候选开头确认整张药品名单属于目录，正文只验证三项，末段又承认另外七项未经核对。后面的保留意见不能支持前面的全称结论；不能只让截断重试成功就发布这份候选。
+
+`agent_run_bindings` / session binding 的 active 是授权/会话生命周期状态，不等于 Host run 还在运行；已有成功 run 也保留 active。未证明它们是泄漏，因此本轮**不撤销绑定、不重写历史 DB 状态**。真正显示缺陷是 activity 投影在 Host terminal 且无 completion 回执时仍给 `pending`。
+
+### 15.2 代码边界
+
+- 仅组合普通 Chat 的 v14 请求使用新的 `document-source-limited-explanation-review-execution/v2`：同一冻结审核对象最多一次局部恢复（总计两次尝试），单次输出仍为 16,384，temperature=0。旧合同保持 v1，不修改历史审核 hash。
+- `manual-drive-adapter.ts` 在 length 时先查现有 Host 恢复端点。Python 从持久 pending review 提供合同与 hash；Node 同时核对实际外发 payload 的 run、attempt、hash 和隔离 source input。只有同一对象得到许可才复用既有 Host continuation；所有截断正文/工具参数均不采用。重试标记持久化，同一对象再次截断即 `agent_review_output_truncated`，不再次循环。
+- `isolated-review-context.ts` 保留完整候选、完整引用与未引用已读工作集，仅在同 hash 的恢复请求附加紧凑审核指令。后续请求仍经过既有 Host 计量、授权与 finalizer；没有删证据、调高容量或建立另一套审核器。
+- 原审核和生成提示增加通用多项任务约束：逐项判定，局部确认不得写成全称确认，未知不等于目录中不存在。审核只返回紧凑结构，不复制原文或替候选写答案；没有药名、医学词典或测试题特例。
+- activity / 前端增加 `not_completed`：运行结束且未取得 completion 显示“未完成检查（运行已结束）”，与运行中的待检查、真正检查未通过分别表达。普通 Chat、Skill 生命周期和来源发布机制不变。
+
+### 15.3 固定验证和真实审核对照
+
+- 当前相关 Python 91 项、Runtime 41 项、前端 activity 6 项通过；Runtime 使用锁定 Node 22.19 构建。测试覆盖完整证据不变、错误身份/hash、旧合同、仅一次恢复、截断中的看似完整工具也不执行、再次截断失败、普通最终正文截断仍拒绝、结束后无回执的状态显示。
+- Runtime 测试使用安装的原生 Harness、MemorySessionRepo 和受控 provider，属于固定测试；不是实际进程中断恢复或 E-real。未声称恢复经过生产故障演练。
+- 全前端 `tsc --noEmit` **未通过**：未修改的 `frontend/src/lib/assistantTurnView.test.ts:241` fixture 缺少既有 `RunProgressState.runId`。已逐段与 HEAD 对照该 fixture 和类型定义相同，但没有另建干净 HEAD 运行全量对照，故不写成“干净基线测试已执行”。未为了全绿改无关断言。
+- 开发期保存的失败：新 activity 测试 mock 少一次 admin 查询；新 gateway fixture token 未达到既有长度合同；初次 TS execution 对象类型推断报错。均只修正测试/类型适配，没有放宽生产验证。
+
+实际审核对照沿原 Registry 36 `default_agent_turn_v1 → deepseek-v4-flash`（模型 ID `llmm_fd28938daa834fe4953913234105722e`、原端点），使用原问题、原候选和完整旧工作集，仅更新审核提示。结果为 HTTP 200 / toolUse；审计实际输入 16,077、输出 8,151 tokens，耗时 36,488 ms。审核认定第 1 段 unsupported、整体 support/task completeness 均 partial，**拒绝发布**。该单次对照证明这份旧错误候选没有因为恢复改动而放行，不证明普遍医学语义正确，也不等于整轮 Chat 用时 36.5 秒。
+
+原始记录位于 `tasks/evidence/chat-review-truncation-20260910/verified/`：`freeze.json`、原输入/DB 基线、`review-replay-*`、一轮新的 `live-*` 和对应模型捕获。捕获是应用请求与解码流，不是供应商原始 HTTP 字节。初次准备目录保留为历史，实际执行使用 verified 冻结版本；本轮未重跑历史题集。
+
+### 15.4 原问题自然复测：未完成，不计通过
+
+新普通 Chat 为 `b265b44a-5018-40ac-996d-f3d3eb004251`，run `agent_run_3da7ac968bf2ec98f2dc6e65963a7076ebd746b9a54e9e17`，attempt `01a08ac0-2d1b-7240-81b7-3ef0379c2844`。原输入从旧 DB 原样冻结，没有附加正确药名、目标位置、动作顺序或参考答案。使用自然 Query/Find/Read，未调整排序或中途改业务源码。
+
+17:57:25 至 18:13:23，**958.261 秒（15 分 58 秒），48 次主模型调用、46 个工具动作，回答失败**。动作分别为 Query 5、Find 17、Read 17、Explain 2、Review 2、Revise 1、Stop 2。相对旧失败 303.8 秒，整轮约为 3.15 倍，不能宣称时延改善。两个标题审计另计；既有检索策略照常使用语义检索，主模型计数不代表全部外部 HTTP 调用或计费数。没有可信费用账单；Runtime 的 cost=0 字段不是实际免费证据。
+
+本轮的两次**真实原生审核**均完成，未截断：第 16 次模型调用输入 16,339 / 输出 2,789 tokens、11.466 秒；第 46 次输入 13,688 / 输出 7,309 tokens、29.779 秒。两者都认为单段支持成立但任务仅 partial，候选未发布。第一次只核实三个药品条目，第二次仅五项；原问题的十项没有完整交付。审核没有实际触发恢复，因此“截断后恢复成功”只有固定 Harness 测试，不能写成本轮自然模型已实测这一分支。
+
+真实阻塞链：
+
+1. `agent_controlled_excerpt_tool_service._allowed_actions_for_state` 及审核拒绝出口把 `review_rejected` 的可用动作限定为 `revise/stop`。第一份候选漏项后模型试图 Read 补证，但没有合法的审核后补读动作；耗尽协议纠正后被局部结束，失败事实是 `agent_controlled_protocol_retry_budget_exhausted`。
+2. `_localize_composable_result` 将局部失败/Stop 返回父任务并重新公开 Query。此次父任务反复启动同一问题；新局部工作集没有把之前不同局部任务的已读单元合成完整回答。这不是“KB 没有资料”，也不是“模型主动 Stop 因为不存在答案”。
+3. 第二次审核后修订仍未补齐缺项，而且提交的 base_candidate_hash 等参数不合格，局部再次结束。最终第 49 次调用在外发前被既有父任务上限拒绝。Node 最后 message 的 `errorMessage` 为 `agent_composable_parent_model_attempts_exhausted`；Chat 的外层错误仍折叠成 `assistant_error`。没有修改该上限，也没有把这次失败追认为成功。
+
+保存了 48 份主模型应用捕获、工具输入/回执、终态 Node 消息与 DB/history/network。`message-comparison.json` 八项检查成立的是**失败同对象一致性**：同 run 的 DB tool_result 与 SSE/history 相同，无正文 `0:` 输出、无正式 artifact、无 finalizer/completion，Host/Node 已终止，activity 为 failed/not_completed。它不是成功发布闭环证据。数据库 tool_result message 为 `396149f2-0199-5226-9f61-c7668267c08e`；history 按既有父工具分组 ID 展示，并保存相同终态字符串。
+
+实际页面重载后显示“未完成 · 46 个实际动作 / 15 分 58 秒”，技术详情显示“Completion 未完成检查（运行已结束）/ Model calls 48”，没有出现候选药品正文。旧失败页面也验证了这一状态修复。页面刚重载时一次点击未找到尚未加载的技术详情，待真实 DOM 出现后重新点击成功，没有重新发题或伪造 DOM。
+
+### 15.5 最终源码、复现命令与证明范围
+
+实际运行时 runner 副本为 `verified/live-executed-runner.py.txt`，SHA-256 `f21ea5e3157621fff4ef3baa48d2e2713d2b1457f24045ed895390482cb80ff5`，精确匹配调用前 freeze。运行结束后仅补 Python 审核版本校验的 Node 对等检查（v2 只能用于 v14，异常类型明确拒绝）、相应固定负例、离线 inspect 命令和报告；没有改 prompt/读取行为后偷偷重跑。最终 Python **92** 项通过，Runtime **41**、前端 activity **6** 项通过。早期 91 项与最终 92 项日志分开保存。
+
+```bash
+# 在实际实验工作树执行；固定测试不调用外部模型。
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=backend:scripts:. backend/.venv/bin/python -m unittest backend.tests.unit.test_agent_model_gateway backend.tests.unit.test_agent_model_stream backend.tests.unit.test_document_source_limited_explanation_service backend.tests.unit.test_agent_composable_qfo_integration backend.tests.unit.test_agent_default_finalizer_service backend.tests.unit.test_agent_default_policy backend.tests.unit.test_agent_runtime_chat_activity_service -v
+# 锁定 Node 22.19 构建后：
+cd agent-runtime
+/Users/ryan/.npm/_npx/707631dc084b9937/node_modules/node/bin/node --test dist/test/composable-boundary-contract.test.js dist/test/isolated-review-context.test.js dist/test/manual-drive-adapter.test.js dist/test/review-truncation-gateway.test.js
+# frontend 目录：
+/Users/ryan/.npm/_npx/707631dc084b9937/node_modules/node/bin/node node_modules/tsx/dist/cli.mjs src/lib/pi-chat-activity.test.ts
+```
+
+`scripts/chat_review_truncation_closeout.py prepare/reviewer/live/inspect --output <新的独立目录>` 中，prepare 为只读准备，reviewer/live 会真实调用模型；不能当离线测试自动执行。inspect 使用已有 live 记录和只读 Node/DB，输出独占创建、不覆盖旧证据。原问题本轮只执行一次，没有重跑到成功。
+
+- **Now：** 之前代码已存本地检查点；审核截断阶段定位、同冻结对象一次恢复、全称错误反例和结束后无回执状态显示得到对应层次的验证。应用保持本机运行，保留所有旧失败和数据。
+- **Later（真实新增阻塞）：** 审核发现证据缺口后的合法补读/修订接续，以及同一问题跨局部任务的已读资料复用与最终汇总。应从上述两次 review→动作拒绝→重新 Query 的实际记录修责任模块，而不是提高轮数、放宽审核或再调完整性分类器。它涉及现有局部任务状态合同，未在本次截断修复中无声扩大修改。
+- **Not needed：** 不重建检索/知识库、不开新 Skill 试运气、不扩大模型容量、不撤销正常会话绑定、不推送/合并或重新跑历史测试。**原问题的端到端可用性：NOT READY；不能宣布医学问答已修好。**

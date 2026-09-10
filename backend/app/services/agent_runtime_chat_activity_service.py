@@ -167,7 +167,7 @@ def _run_status(host_state: str, requested: str | None, qualified: bool, complet
         return "success"
     if requested in {"failed", "cancelled"}:
         return requested
-    if completion_exists or host_state == "lifecycle_blocked":
+    if completion_exists or host_state in {"lifecycle_blocked", "terminal"}:
         return "failed"
     return "running"
 
@@ -236,12 +236,14 @@ def project_pi_chat_activity(
     }) if grounding and grounding.get("status") == "used" else 0
 
     actions = [_tool_action(dict(row)) for row in rows]
+    status = _run_status(str(host.get("state") or ""), run_status, qualified, completion is not None)
     if finalization is not None:
-        final_status = "success" if qualified else "failed" if completion is not None else "running"
+        final_status = status
         final_summary = (
             f"采用 {adopted_documents} 份文献 · 来源与发布校验完成"
             if qualified and adopted_documents > 0
             else "执行与发布校验完成" if qualified
+            else "运行已结束，完成检查未完成" if completion is None and status != "running"
             else "正在生成并验证" if completion is None
             else "验证未通过"
         )
@@ -266,7 +268,10 @@ def project_pi_chat_activity(
     if omitted_actions:
         actions = [*actions[: _MAX_ACTIONS // 2], *actions[-(_MAX_ACTIONS // 2) :]]
     status = _run_status(str(host.get("state") or ""), run_status, qualified, completion is not None)
-    verification = "passed" if qualified else "failed" if completion is not None else "pending"
+    verification = (
+        "passed" if qualified else "failed" if completion is not None
+        else "not_completed" if status != "running" else "pending"
+    )
     timestamps = [
         host.get("updated_at"), host.get("terminal_at"),
         *((row.get("job_updated_at"), row.get("receipt_created_at")) for row in rows),

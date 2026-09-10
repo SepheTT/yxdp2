@@ -25,7 +25,7 @@ export type PiChatActivity = {
   summary: {
     tool_calls: number;
     adopted_documents: number;
-    verification: "pending" | "passed" | "failed";
+    verification: "pending" | "passed" | "failed" | "not_completed";
     omitted_actions?: number;
   };
   admin?: {
@@ -33,7 +33,7 @@ export type PiChatActivity = {
     finalization_receipt_id?: string | null;
     completion_receipt_id?: string | null;
     model_calls: number;
-    verification: "pending" | "passed" | "failed";
+    verification: "pending" | "passed" | "failed" | "not_completed";
   };
 };
 
@@ -42,7 +42,11 @@ const KINDS = new Set([
   "knowledge_search", "skill_call", "file_work", "artifact_work",
   "web_lookup", "other_tool", "finalization",
 ]);
-const VERIFICATIONS = new Set(["pending", "passed", "failed"]);
+const VERIFICATIONS = new Set(["pending", "passed", "failed", "not_completed"]);
+
+export function completionLabel(value: PiChatActivity["summary"]["verification"]): string {
+  return { pending: "待检查", passed: "已通过", failed: "检查未通过", not_completed: "未完成检查（运行已结束）" }[value];
+}
 
 function record(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" && !Array.isArray(value)

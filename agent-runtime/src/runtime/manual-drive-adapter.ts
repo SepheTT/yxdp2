@@ -201,6 +201,9 @@ export interface Phase2ManualDriveAdapterOptions<TContext extends object | undef
     resolveControlledBatchRejection?: (
       identity: { run_id: string; attempt_id: string },
     ) => Promise<string | undefined>;
+    resolveReviewTruncation?: (
+      identity: { run_id: string; attempt_id: string },
+    ) => Promise<string | undefined>;
   };
   runtimeObserver?: (
     runId: string,
@@ -436,6 +439,24 @@ export class Phase2ManualDriveAdapter<TContext extends object | undefined = obje
         "after_response",
         async ({ runId, message }) => {
           if (message.stopReason === "length") {
+            const recoveryTag = await this.hostFinalizer?.resolveReviewTruncation?.(
+              this.identityForOperation(runId),
+            );
+            if (recoveryTag !== undefined && noToolTerminalRecovery !== undefined) {
+              // Reuse the durable Host continuation lane, never execute even
+              // apparently complete tool calls from a length-truncated response.
+              const markers = await this.session.findEntries({
+                type: "custom", customType: HOST_NO_TOOL_RECOVERY_CUSTOM_TYPE, order: "asc",
+              });
+              if (markers.some((entry) => entry.type === "custom"
+                && typeof entry.data === "object" && entry.data !== null && !Array.isArray(entry.data)
+                && (entry.data.run_id === this.identityForOperation(runId).run_id || entry.data.operation_id === runId)
+                && entry.data.content_hash === canonicalSha256(recoveryTag))) {
+                throw new Error("agent_review_output_truncated");
+              }
+              this.noToolRecoveryPending.set(runId, recoveryTag);
+              return { message: { ...message, content: [], stopReason: "stop" as const } };
+            }
             throw new Error("agent_finalizer_terminal_output_truncated");
           }
           const toolCalls = message.content.filter(
