@@ -85,10 +85,16 @@ _HOST_TERMINAL_INPUT_BUDGET_KEY = "_host_terminal_input_budget"
 LEGACY_COMPOSABLE_COMPLETION_PREFLIGHT_VERSION = (
     "default-agent-composable-completion-preflight/v1"
 )
-COMPOSABLE_COMPLETION_PREFLIGHT_VERSION = "default-agent-composable-completion-preflight/v2"
+PRIOR_COMPOSABLE_COMPLETION_PREFLIGHT_VERSION = (
+    "default-agent-composable-completion-preflight/v2"
+)
+COMPOSABLE_COMPLETION_PREFLIGHT_VERSION = "default-agent-composable-completion-preflight/v3"
 COMPOSABLE_COMPLETION_TERMINAL_REASON = "default_agent_composable_completion_preflight_v1"
 COMPOSABLE_EVIDENCE_UNAVAILABLE_TERMINAL_REASON = (
     "default_agent_composable_evidence_unavailable_v1"
+)
+COMPOSABLE_EVIDENCE_RESULT_TERMINAL_REASON = (
+    "default_agent_composable_evidence_result_v1"
 )
 
 
@@ -316,6 +322,7 @@ def _execute_composable_completion_review(conn: Any, invocation: dict[str, Any])
         and payload.get("schema_version")
         in {
             LEGACY_COMPOSABLE_COMPLETION_PREFLIGHT_VERSION,
+            PRIOR_COMPOSABLE_COMPLETION_PREFLIGHT_VERSION,
             COMPOSABLE_COMPLETION_PREFLIGHT_VERSION,
         }
         and isinstance(contract, dict)
@@ -384,18 +391,29 @@ def _execute_composable_completion_review(conn: Any, invocation: dict[str, Any])
             "terminal_reason": COMPOSABLE_COMPLETION_TERMINAL_REASON,
             "output": str(persisted_state.get("candidate_text") or ""),
         }
-    if _has_completed_unpublished_composable_qfo(conn, invocation, policy):
-        # The evidence subtask already reached an authoritative local Stop (or
-        # another committed no-publication completion). Reopening the same
-        # scope because the semantic review still says "required" cannot add
-        # evidence. Terminate through the existing Host finalizer with an empty
-        # candidate so it publishes only the fixed unavailable status.
+    completed_qfo = _completed_composable_qfo_status(conn, invocation, policy)
+    if completed_qfo is not None:
+        # The evidence subtask already reached an authoritative local result.
+        # A later parent candidate may still contain an unsupported statement,
+        # but reopening the same evidence task solely because the semantic
+        # completion review says "required" cannot improve that frozen result.
+        # Withhold the candidate and let the existing finalizer publish either
+        # the guarded publication(s) or its fixed unavailable status.
+        has_publication = completed_qfo == "published"
         return {
             **result,
-            "status": "evidence_unavailable_after_completed_reading",
+            "status": (
+                "guarded_evidence_result_finalized_candidate_withheld"
+                if has_publication
+                else "evidence_unavailable_after_completed_reading"
+            ),
             "control": "terminate",
             "terminal": True,
-            "terminal_reason": COMPOSABLE_EVIDENCE_UNAVAILABLE_TERMINAL_REASON,
+            "terminal_reason": (
+                COMPOSABLE_EVIDENCE_RESULT_TERMINAL_REASON
+                if has_publication
+                else COMPOSABLE_EVIDENCE_UNAVAILABLE_TERMINAL_REASON
+            ),
             "output": "",
         }
     return {
@@ -408,12 +426,12 @@ def _execute_composable_completion_review(conn: Any, invocation: dict[str, Any])
     }
 
 
-def _has_completed_unpublished_composable_qfo(
+def _completed_composable_qfo_status(
     conn: Any,
     invocation: dict[str, Any],
     policy: dict[str, Any],
-) -> bool:
-    """Return true only for a committed local evidence completion in this attempt."""
+) -> str | None:
+    """Return the latest committed local evidence result in this attempt."""
 
     if conn.__class__ is object:
         rows = list(invocation.get("_test_prior_tool_rows") or [])
@@ -451,8 +469,12 @@ def _has_completed_unpublished_composable_qfo(
                 "agent_controlled_tool_history_invalid", status_code=409
             )
         if result.get("local_completion") is True:
-            return result.get("publication_result") is None
-    return False
+            return (
+                "published"
+                if isinstance(result.get("publication_result"), dict)
+                else "unpublished"
+            )
+    return None
 
 
 def _json_bytes(value: Any) -> int:

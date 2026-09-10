@@ -854,6 +854,8 @@ def finalize_default_agent_assistant(
         from app.services.agent_controlled_excerpt_tool_service import (
             COMPOSABLE_COMPLETION_PREFLIGHT_VERSION,
             COMPOSABLE_COMPLETION_TERMINAL_REASON,
+            LEGACY_COMPOSABLE_COMPLETION_PREFLIGHT_VERSION,
+            PRIOR_COMPOSABLE_COMPLETION_PREFLIGHT_VERSION,
         )
         from app.services.document_source_quote_publication_service import (
             revalidate_controlled_excerpt_sources_for_commit,
@@ -890,7 +892,11 @@ def finalize_default_agent_assistant(
                 and completion_result.get("terminal") is True
                 and completion_result.get("output") == candidate_text
                 and isinstance(completion, dict)
-                and completion.get("schema_version") == COMPOSABLE_COMPLETION_PREFLIGHT_VERSION
+                and completion.get("schema_version") in {
+                    LEGACY_COMPOSABLE_COMPLETION_PREFLIGHT_VERSION,
+                    PRIOR_COMPOSABLE_COMPLETION_PREFLIGHT_VERSION,
+                    COMPOSABLE_COMPLETION_PREFLIGHT_VERSION,
+                }
                 and completion.get("evidence_requirement") == "not_required"
                 and completion.get("candidate_text_hash") == candidate_hash
             )

@@ -691,6 +691,69 @@ class AgentComposableQfoIntegrationTests(unittest.TestCase):
         )
         self.assertNotIn(candidate, str(result))
 
+    def test_completion_review_after_guarded_publication_keeps_publication_and_withholds_candidate(self) -> None:
+        candidate = "模型额外声称患者一定适用，禁止发布"
+        state = {"phase": "review", "publication_status": "ready"}
+        published = {
+            "status": "succeeded",
+            "effect_committed": True,
+            "result_json": {
+                "contract_version": "default-agent-controlled-excerpt-tool/v13",
+                "phase": "review",
+                "terminal": False,
+                "local_completion": True,
+                "publication_result": {
+                    "publication": {
+                        "mode": "controlled_limited_source_explanation",
+                        "body_markdown": "经审核的资料解释",
+                        "publication_hash": "sha256:publication",
+                    }
+                },
+                "_host_state": state,
+                "_host_state_hash": canonical_sha256(state),
+            },
+        }
+        with patch(
+            "app.services.agent_controlled_excerpt_tool_service.get_settings",
+            return_value=SimpleNamespace(jwt_secret="x" * 64),
+        ):
+            preflight = composable_completion_preflight_context(
+                run_id="run-1", attempt_id="attempt-1",
+                frozen_target=self.invocation["frozen_target_json"],
+                candidate_text=candidate,
+                candidate_text_hash=__import__("hashlib").sha256(candidate.encode()).hexdigest(),
+                current_round=4, tool_rows=[published],
+            )
+            invocation = copy.deepcopy(self.invocation)
+            invocation["host_current_round"] = 5
+            invocation["_test_prior_tool_rows"] = [published]
+            invocation["args_json"] = {
+                "action": "completion_review",
+                "completion_token": preflight["review_context"]["completion_token"],
+                "evidence_requirement": "required",
+            }
+            persisted = {
+                "response_json": {
+                    "composable_completion_preflight": preflight["_host_preflight_state"]
+                }
+            }
+            with patch(
+                "app.services.agent_controlled_excerpt_tool_service.fetch_one",
+                return_value=persisted,
+            ):
+                result = execute_controlled_excerpt_tool(object(), invocation)
+        self.assertTrue(result["terminal"])
+        self.assertEqual("terminate", result["control"])
+        self.assertEqual("", result["output"])
+        self.assertEqual(
+            "guarded_evidence_result_finalized_candidate_withheld", result["status"]
+        )
+        self.assertEqual(
+            "default_agent_composable_evidence_result_v1",
+            result["terminal_reason"],
+        )
+        self.assertNotIn(candidate, str(result))
+
 
 if __name__ == "__main__":
     unittest.main()
