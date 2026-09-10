@@ -1317,6 +1317,20 @@ function deriveStatus(params: {
   const postCancelRemnant = tools.some((tool) => tool.statusHints.postCancelRemnant);
   const flags: AssistantTurnView["flags"] = {};
 
+  // The compact Default Agent envelope is the Host-owned terminal verdict for
+  // the parent turn. A successful envelope may legitimately follow failed
+  // intermediate tool attempts which remain available in the execution rail;
+  // those attempts must not create a second, contradictory failed terminal
+  // surface beside the separately persisted final answer.
+  const authoritativeCompactSuccess = tools.length === 1
+    && tools[0].isDefaultAgentCompactTerminal
+    && !diagnosticFailed
+    && !["failed", "error", "blocked", "cancelled"].includes(
+      cleanString(tools[0].block.runProgress?.status).toLowerCase(),
+    );
+
+  if (authoritativeCompactSuccess) return { status: "success", flags };
+
   if (cancelled && hasUsableResult) {
     flags.cancelledWithResult = true;
     if (postCancelRemnant) flags.postCancelRemnant = true;
@@ -1604,7 +1618,14 @@ export function deriveAssistantTurnView(input: DeriveAssistantTurnViewInput): As
   const artifactDisplayTitle = panelTitle
     || nonGenericHeadingTitle
     || (hasArtifactGroup ? `已生成 ${resultUnits.length} 个结果` : undefined);
-  const displayTitle = kind === "artifact_result" || kind === "artifact_group"
+  const compactSuccessActivityOnly = kind === "activity"
+    && status === "success"
+    && !hasUsableResult
+    && consumedTools.length === 1
+    && consumedTools[0].isDefaultAgentCompactTerminal;
+  const displayTitle = compactSuccessActivityOnly
+    ? undefined
+    : kind === "artifact_result" || kind === "artifact_group"
     ? artifactDisplayTitle
     : kind === "activity" || kind === "error"
       ? statusTitle(status)

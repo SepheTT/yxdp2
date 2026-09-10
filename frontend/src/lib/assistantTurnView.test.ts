@@ -219,6 +219,43 @@ test("Pi compact terminal promotes the unique following Markdown text without su
   assert(view.consumedBlockIds.length === 2);
 });
 
+test("successful Pi terminal owns the turn after intermediate tool failures", () => {
+  const message: MessageLike = {
+    id: "m-pi-compact-terminal-owner",
+    role: "assistant",
+    parts: [
+      {
+        type: "tool-invocation",
+        toolInvocation: {
+          toolCallId: "tool-pi-compact-terminal-owner",
+          toolName: "default_agent",
+          state: "result",
+          result: compactTerminalResult(),
+        },
+      },
+    ],
+  };
+
+  const view = derive(message, {
+    progress: {
+      "tool-pi-compact-terminal-owner": {
+        status: "success",
+        events: [
+          { seq: 1, event_type: "tool_call_failed", status: "error", label: "工具失败" },
+          { seq: 2, event_type: "tool_call_finished", status: "done", label: "工具完成" },
+        ],
+      },
+    },
+  });
+
+  assert(view.kind === "activity");
+  assert(view.status === "success");
+  assert(view.primaryContent.kind === "progress");
+  assert(!view.displayTitle, "terminal-only success must not render a second result heading");
+  assert(view.bodies.length === 0);
+  assert(view.activityDetails.length > 0, "intermediate evidence remains inspectable");
+});
+
 test("Pi compact terminal fails closed when canonical text ownership is ambiguous", () => {
   const cases: Array<{ name: string; parts: NonNullable<MessageLike["parts"]> }> = [
     {
