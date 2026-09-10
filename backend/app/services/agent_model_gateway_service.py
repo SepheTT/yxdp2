@@ -441,6 +441,7 @@ async def stream_model(
             tool_choice=options.get("toolChoice"),
             logical_call_id=request["logical_call_id"],
             emit_terminal_receipt=True,
+            capture_response_shape=capture_path is not None,
         ):
             if event.type == "text":
                 payload = {
@@ -463,6 +464,10 @@ async def stream_model(
                 }
             elif event.type == "terminal_receipt":
                 data = dict(event.data)
+                if capture_path is not None and isinstance(data.get("response_shape"), dict):
+                    # Evaluation-only field distribution. It is deliberately
+                    # excluded from the public model-stream receipt below.
+                    capture["transport_response_shape"] = data["response_shape"]
                 receipt = {
                     "schema_version": "agent-runtime.v1",
                     "logical_call_id": request["logical_call_id"],

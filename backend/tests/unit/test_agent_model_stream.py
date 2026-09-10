@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import httpx
 from types import SimpleNamespace
 import unittest
@@ -79,6 +80,86 @@ def _target() -> ChatCompletionTarget:
 
 
 class AgentModelStreamTests(unittest.IsolatedAsyncioTestCase):
+    async def test_absent_tool_argument_field_is_not_counted_as_a_chunk(self) -> None:
+        _Client.response = _Response([
+            'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"check"}}]}}]}',
+            'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{}"}}]},"finish_reason":"tool_calls"}]}',
+            "data: [DONE]",
+        ])
+        with patch("app.llm.chat_stream.httpx.AsyncClient", _Client), patch(
+            "app.llm.chat_stream.record_chat_completion_attempt", return_value="audit-fields"
+        ):
+            events = [e async for e in stream_chat_completion_to_target(
+                _target(), messages=[], emit_terminal_receipt=True, capture_response_shape=True)]
+        self.assertEqual(1, events[-1].data["response_shape"]["tool_arguments_chunks"])
+        self.assertEqual(2, events[-1].data["response_shape"]["tool_arguments_utf8_bytes"])
+        self.assertEqual({}, next(e.data["args"] for e in events if e.type == "tool_call_done"))
+
+    async def test_opt_in_field_counts_do_not_emit_reasoning_or_change_usage(self) -> None:
+        cases = [
+            ({"reasoning_content": "仅计数，不记录此内容"}, "length", ["terminal_receipt"]),
+            ({"content": "原文"}, "stop", ["text", "terminal_receipt"]),
+            ({"tool_calls": [{"index": 0, "id": "c1", "function": {"name": "check", "arguments": '{"action":"stop"}'}}]},
+             "tool_calls", ["tool_call_start", "tool_call_delta", "tool_call_done", "terminal_receipt"]),
+        ]
+        for delta, finish, kinds in cases:
+            with self.subTest(finish=finish):
+                _Client.response = _Response([
+                    "data: " + json.dumps({"choices": [{"delta": delta, "finish_reason": None}]}),
+                    "data: " + json.dumps({"choices": [{"delta": {}, "finish_reason": finish}], "usage": {"completion_tokens": 16384}}),
+                    "data: [DONE]",
+                ])
+                with patch("app.llm.chat_stream.httpx.AsyncClient", _Client), patch(
+                    "app.llm.chat_stream.record_chat_completion_attempt", return_value="audit-shape"
+                ):
+                    events = [e async for e in stream_chat_completion_to_target(
+                        _target(), messages=[{"role": "user", "content": "check"}], emit_terminal_receipt=True,
+                        capture_response_shape=True)]
+                self.assertEqual(kinds, [e.type for e in events])
+                shape = events[-1].data["response_shape"]
+                self.assertEqual(2, shape["parsed_sse_chunks"])
+                self.assertEqual(len(delta.get("content", "").encode()), shape["content_utf8_bytes"])
+                self.assertEqual(len(delta.get("reasoning_content", "").encode()), shape["reasoning_content_utf8_bytes"])
+                self.assertEqual(17 if finish == "tool_calls" else 0, shape["tool_arguments_utf8_bytes"])
+                self.assertTrue(shape["measurement_complete"])
+                self.assertEqual(finish, shape["provider_finish_reason"])
+                self.assertEqual(16384, events[-1].data["usage"]["completion_tokens"])
+                self.assertNotIn("仅计数", json.dumps([e.data for e in events], ensure_ascii=False))
+
+    async def test_ignored_reasoning_shapes_and_surrogates_remain_nonfatal(self) -> None:
+        for value in ({"unrecognized": "object"}, "\ud800"):
+            _Client.response = _Response([
+                "data: " + json.dumps({"choices": [{"delta": {"reasoning_content": value}, "finish_reason": "length"}]}),
+                "data: [DONE]",
+            ])
+            with patch("app.llm.chat_stream.httpx.AsyncClient", _Client), patch(
+                "app.llm.chat_stream.record_chat_completion_attempt", return_value="audit-ignored"
+            ):
+                events = [e async for e in stream_chat_completion_to_target(
+                    _target(), messages=[], emit_terminal_receipt=True, capture_response_shape=True)]
+            self.assertEqual(["terminal_receipt"], [e.type for e in events])
+            self.assertEqual("length", events[0].data["stop_reason"])
+            shape = events[0].data["response_shape"]
+            self.assertFalse(shape["measurement_complete"])
+            self.assertEqual(1, shape["unexpected_field_shapes"] + shape["uncountable_string_fields"])
+
+    async def test_opt_in_error_shape_is_partial_and_default_has_no_shape(self) -> None:
+        for enabled in (False, True):
+            _Client.response = _Response([
+                'data: {"choices":[{"delta":{"reasoning_content":"未完成"}}]}', "invalid-sse",
+            ])
+            with patch("app.llm.chat_stream.httpx.AsyncClient", _Client), patch(
+                "app.llm.chat_stream.record_chat_completion_attempt", return_value="audit-partial"
+            ):
+                events = [e async for e in stream_chat_completion_to_target(
+                    _target(), messages=[], emit_terminal_receipt=True, capture_response_shape=enabled)]
+            self.assertEqual(["terminal_receipt"], [e.type for e in events])
+            self.assertEqual("error", events[0].data["stop_reason"])
+            self.assertEqual(enabled, "response_shape" in events[0].data)
+            if enabled:
+                self.assertFalse(events[0].data["response_shape"]["measurement_complete"])
+                self.assertFalse(events[0].data["response_shape"]["stream_completed"])
+
     async def test_http_rejection_body_is_available_to_existing_audit(self) -> None:
         class Body(httpx.AsyncByteStream):
             async def __aiter__(self):
@@ -214,7 +295,8 @@ class AgentModelStreamTests(unittest.IsolatedAsyncioTestCase):
             "app.llm.chat_stream.record_chat_completion_attempt", return_value="audit-cancel"
         ) as audit:
             generator = stream_chat_completion_to_target(
-                _target(), messages=[{"role": "user", "content": "hi"}], emit_terminal_receipt=True
+                _target(), messages=[{"role": "user", "content": "hi"}], emit_terminal_receipt=True,
+                capture_response_shape=True,
             )
             first = await anext(generator)
             self.assertEqual(first.type, "text")

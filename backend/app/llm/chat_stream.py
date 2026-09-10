@@ -79,6 +79,24 @@ def _usage(raw: Any) -> dict[str, Any]:
     return result
 
 
+def _count_response_field(shape: dict[str, Any], field: str, value: Any) -> None:
+    """Opt-in diagnostics only. Never make previously ignored fields fatal."""
+    if value is None:
+        return
+    if not isinstance(value, str):
+        shape["unexpected_field_shapes"] += 1
+        return
+    shape[field + "_chunks"] += 1
+    try:
+        size = len(value.encode("utf-8"))
+    except UnicodeError:
+        # JSON permits escaped lone surrogates. They are not valid UTF-8;
+        # do not normalize them or pretend their byte length was measured.
+        shape["uncountable_string_fields"] += 1
+        return
+    shape[field + "_utf8_bytes"] += size
+
+
 def _context_overflow(error: BaseException) -> bool:
     parts = [str(error)]
     if isinstance(error, httpx.HTTPStatusError) and error.response is not None:
@@ -161,6 +179,7 @@ async def stream_chat_completion_to_target(
     tool_choice: Optional[str] = None,
     logical_call_id: str | None = None,
     emit_terminal_receipt: bool = False,
+    capture_response_shape: bool = False,
 ) -> AsyncGenerator[StreamEvent, None]:
     """Stream one already-resolved target. This function never resolves or retries."""
 
@@ -183,6 +202,15 @@ async def stream_chat_completion_to_target(
     accumulators: dict[int, _ToolCallAccumulator] = {}
     terminal_error: BaseException | None = None
     audit_call_id: str | None = None
+    shape = ({
+        "schema_version": "decoded-stream-response-shape/v1",
+        "parsed_sse_chunks": 0,
+        "content_chunks": 0, "content_utf8_bytes": 0,
+        "reasoning_content_chunks": 0, "reasoning_content_utf8_bytes": 0,
+        "tool_arguments_chunks": 0, "tool_arguments_utf8_bytes": 0,
+        "unexpected_field_shapes": 0, "uncountable_string_fields": 0,
+        "scope": "parsed delta field counters, not raw HTTP bytes or reasoning text",
+    } if capture_response_shape else None)
 
     try:
         timeout = httpx.Timeout(target.settings.chat_stream_timeout_seconds, connect=10.0)
@@ -213,6 +241,8 @@ async def stream_chat_completion_to_target(
                         raise StreamProtocolError("agent_model_stream_malformed_json") from exc
                     if not isinstance(chunk, dict):
                         raise StreamProtocolError("agent_model_stream_chunk_not_object")
+                    if shape is not None:
+                        shape["parsed_sse_chunks"] += 1
                     if chunk.get("error") is not None:
                         raise StreamProtocolError(
                             "agent_model_provider_error:" + json.dumps(chunk["error"], ensure_ascii=False)[:500]
@@ -231,6 +261,9 @@ async def stream_chat_completion_to_target(
                     delta = choice.get("delta", {})
                     if not isinstance(delta, dict):
                         raise StreamProtocolError("agent_model_stream_delta_invalid")
+                    if shape is not None:
+                        _count_response_field(shape, "content", delta.get("content"))
+                        _count_response_field(shape, "reasoning_content", delta.get("reasoning_content"))
                     content = delta.get("content")
                     if content is not None and not isinstance(content, str):
                         raise StreamProtocolError("agent_model_stream_content_invalid")
@@ -262,6 +295,8 @@ async def stream_chat_completion_to_target(
                             accumulator.started = True
                             yield StreamEvent("tool_call_start", {"id": accumulator.id, "name": accumulator.name})
                         arguments = function.get("arguments", "")
+                        if shape is not None:
+                            _count_response_field(shape, "tool_arguments", function.get("arguments"))
                         if not isinstance(arguments, str):
                             raise StreamProtocolError("agent_model_stream_tool_arguments_invalid")
                         if arguments:
@@ -343,6 +378,10 @@ async def stream_chat_completion_to_target(
                 "error_code": error_code,
                 "usage": usage,
                 "elapsed_ms": elapsed_ms,
+                **({"response_shape": {**shape, "provider_finish_reason": finish_reason,
+                     "stream_completed": terminal_error is None,
+                     "measurement_complete": terminal_error is None and shape["unexpected_field_shapes"] == 0
+                     and shape["uncountable_string_fields"] == 0}} if shape is not None else {}),
             },
         )
         return
