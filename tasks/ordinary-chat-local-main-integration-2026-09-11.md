@@ -8,7 +8,8 @@
 - 最新 `git fetch origin main` 为 `87c771dfcfbc14b55797a04421479d569af959f1`，origin `https://github.com/SepheTT/yxdp2.git`。
 - 合并前本地main `0d1509e371899b19f1787b811121ed52ae8ce142` 是远端main祖先；候选包含远端main，增加29个提交，无分叉。
 - 保留回退引用 `codex/backup-main-20260911-localmerge`、`codex/backup-candidate-20260911-localmerge`。
-- 验证/main工作树 `/Users/ryan/Documents/dev/vscodeprjs/yxdp2-main-local-20260911`，不在运行目录构建或切分支。
+- 独立验证工作树 `/Users/ryan/Documents/dev/vscodeprjs/yxdp2-main-local-20260911`，不在运行目录构建或切分支。
+- 实际main仍被锁定归档工作树 `/Volumes/KIOXIA1T/yxdp2-cold-archives/worktrees-20260904/live/yxdp2-middle-deploy-main-20260902` 占用。它没有tracked改动，仅3份未跟踪历史同步报告。先保留其原HEAD及文件，将归档HEAD切为同提交的detached状态（不删除归档锁），再在独立验证树检出main并正常快进；避免改写归档内容或强行更新一个仍被检出的分支。
 
 ## 补齐内容与实际检查
 
