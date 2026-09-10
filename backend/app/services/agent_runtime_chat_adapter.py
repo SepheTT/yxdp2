@@ -920,6 +920,38 @@ def _controlled_protocol_incomplete_error(conn, *, runtime_run_id: str) -> str:
     return ""
 
 
+def _runtime_terminal_error_code(lookup: dict[str, Any]) -> str:
+    """Project the Runtime owner's already-sanitized terminal code to Chat."""
+
+    value = str(lookup.get("terminal_error_code") or "").strip()
+    if re.fullmatch(r"[a-z][a-z0-9_.:-]{2,159}", value):
+        return value
+    return ""
+
+
+def _reconcile_failed_host_run(
+    conn,
+    *,
+    runtime_run_id: str,
+    attempt_id: str,
+    terminal_status: str,
+) -> None:
+    """Idempotently close only the exact failed/cancelled Host attempt."""
+
+    if terminal_status not in {"failed", "cancelled"} or not attempt_id:
+        return
+    execute(
+        conn,
+        """UPDATE agent_host_runs
+              SET state='terminal',state_version=state_version+1,
+                  terminal_at=COALESCE(terminal_at,%s),
+                  last_heartbeat_at=%s,updated_at=%s
+            WHERE runtime_run_id=%s AND attempt_id=%s
+              AND state IN ('active','finalizing','lifecycle_blocked')""",
+        (_utc(), _utc(), _utc(), runtime_run_id, attempt_id),
+    )
+
+
 def project_terminal_turn(*, turn_id: str, lookup: dict[str, Any], node: AgentRuntimeNodeClient) -> dict[str, Any]:
     with get_conn() as conn:
         turn = fetch_one(conn, "SELECT * FROM chat_agent_turns WHERE turn_id=%s", (turn_id,))
@@ -928,13 +960,27 @@ def project_terminal_turn(*, turn_id: str, lookup: dict[str, Any], node: AgentRu
     outcome = str(lookup.get("terminal_outcome") or "failed")
     runtime_run_id = str(turn.get("runtime_run_id") or "")
     runtime_session_id = str(turn.get("runtime_session_id") or "")
+    attempt_id = str(lookup.get("attempt_id") or "")
+    terminal_status_hint = (
+        "cancelled" if outcome in {"cancelled", "aborted"}
+        else "failed" if outcome == "failed"
+        else "success"
+    )
     if turn.get("state") == "terminal":
         with get_conn() as conn:
-            return _existing_terminal_projection(
+            _reconcile_failed_host_run(
+                conn,
+                runtime_run_id=runtime_run_id,
+                attempt_id=attempt_id,
+                terminal_status=terminal_status_hint,
+            )
+            result = _existing_terminal_projection(
                 conn,
                 chat_session_id=str(turn["chat_session_id"]),
                 runtime_run_id=runtime_run_id,
             )
+            conn.commit()
+            return result
     epoch, committed = _all_committed_messages(node, runtime_session_id)
     final_item: dict[str, Any] | None = None
     completion: dict[str, Any] | None = None
@@ -948,7 +994,7 @@ def project_terminal_turn(*, turn_id: str, lookup: dict[str, Any], node: AgentRu
         with get_conn() as conn:
             error_code = _controlled_protocol_incomplete_error(
                 conn, runtime_run_id=runtime_run_id,
-            )
+            ) or _runtime_terminal_error_code(lookup)
     qualified = outcome == "succeeded" and final_item is not None and completion is not None
     terminal_status = (
         "success" if qualified
@@ -971,6 +1017,12 @@ def project_terminal_turn(*, turn_id: str, lookup: dict[str, Any], node: AgentRu
         if locked is None:
             raise AgentChatAdapterError("agent_chat_turn_not_found", status_code=404)
         if locked.get("state") == "terminal":
+            _reconcile_failed_host_run(
+                conn,
+                runtime_run_id=runtime_run_id,
+                attempt_id=attempt_id,
+                terminal_status=terminal_status,
+            )
             result = _existing_terminal_projection(
                 conn,
                 chat_session_id=str(locked["chat_session_id"]),
@@ -978,6 +1030,12 @@ def project_terminal_turn(*, turn_id: str, lookup: dict[str, Any], node: AgentRu
             )
             conn.commit()
             return result
+        _reconcile_failed_host_run(
+            conn,
+            runtime_run_id=runtime_run_id,
+            attempt_id=attempt_id,
+            terminal_status=terminal_status,
+        )
         result_json = json.dumps(safe_result, ensure_ascii=False, separators=(",", ":"))
         # The compact terminal receipt owns the only publishable assistant
         # text.  Persist it before that text so history has the same
@@ -1049,8 +1107,17 @@ def reconcile_session(*, chat_session_id: str, node: AgentRuntimeNodeClient | No
         with get_conn() as conn:
             turns = fetch_all(
                 conn,
-                """SELECT * FROM chat_agent_turns WHERE chat_session_id=%s AND state<>'terminal'
-                     ORDER BY created_at,turn_id""",
+                """SELECT turn.* FROM chat_agent_turns turn
+                    WHERE turn.chat_session_id=%s
+                      AND (
+                        turn.state<>'terminal'
+                        OR EXISTS (
+                          SELECT 1 FROM agent_host_runs host
+                           WHERE host.runtime_run_id=turn.runtime_run_id
+                             AND host.state<>'terminal'
+                        )
+                      )
+                     ORDER BY turn.created_at,turn.turn_id""",
                 (chat_session_id,),
             )
         for turn in turns:

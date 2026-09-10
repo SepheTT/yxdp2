@@ -228,7 +228,15 @@ export function buildTerminalInputBudgetContext(options: {
     options.continuationPayload ?? options.modelPayload,
     "agent_terminal_budget_continuation_payload_invalid",
   );
-  const nextPayload = structuredClone(continuationPayload) as JsonRecord;
+  const payloadContext = record(payload.context, "agent_terminal_budget_model_context_invalid");
+  const completionReviewPhase = typeof payloadContext.systemPrompt === "string"
+    && payloadContext.systemPrompt.startsWith("You are the completion preflight for one ordinary Chat turn.");
+  // A completion-review tool result returns to the small, Host-frozen review
+  // request. It must not be measured as though it were appended to the much
+  // larger parent continuation. The parent request is measured independently
+  // by prepareDefaultAgentModelRound when it actually resumes.
+  const terminalBasis = completionReviewPhase ? payload : continuationPayload;
+  const nextPayload = structuredClone(terminalBasis) as JsonRecord;
   const context = record(nextPayload.context, "agent_terminal_budget_context_invalid");
   if (!Array.isArray(context.messages)) throw new Error("agent_terminal_budget_messages_invalid");
   const placeholder = `__yxdp_terminal_result_${options.invocationId}__`;

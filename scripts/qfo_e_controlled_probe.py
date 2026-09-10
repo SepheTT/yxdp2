@@ -209,6 +209,7 @@ def _provider(evidence_dir: Path, port: int) -> None:
                     or {}
                 )
                 select_ref_field = "select_refs" if "select_refs" in quote_properties else "unit_refs"
+                unified_read = "read_ref" in quote_properties
                 open_ref_field = "open_refs" if "open_refs" in quote_properties else "unit_refs"
                 messages = [
                     message
@@ -261,19 +262,36 @@ def _provider(evidence_dir: Path, port: int) -> None:
                     )
                 elif phase == "find":
                     refs = [
-                        str(item.get("open_ref") or "")
+                        str(item.get("read_ref") or item.get("open_ref") or "")
                         for item in prior.get("matches") or []
-                        if isinstance(item, dict) and item.get("open_ref")
+                        if isinstance(item, dict)
+                        and (item.get("read_ref") or item.get("open_ref"))
                     ]
                     arguments = (
-                        {"action": "open", open_ref_field: refs[:1]}
+                        (
+                            {"action": "read", "read_ref": refs[0]}
+                            if unified_read
+                            else {"action": "open", open_ref_field: refs[:1]}
+                        )
                         if refs
                         else {"action": "stop"}
                     )
-                elif phase == "open":
+                elif phase in {"open", "read"}:
                     units = [item for item in prior.get("units") or [] if isinstance(item, dict)]
-                    if units and OPEN_QUALIFIER in str(units[0].get("text") or ""):
-                        arguments = {"action": "select", select_ref_field: [str(units[0]["unit_ref"])]}
+                    target_unit = next(
+                        (
+                            item
+                            for item in units
+                            if OPEN_QUALIFIER in str(item.get("text") or "")
+                            and item.get("unit_ref")
+                        ),
+                        None,
+                    )
+                    if target_unit is not None:
+                        arguments = {
+                            "action": "select",
+                            select_ref_field: [str(target_unit["unit_ref"])],
+                        }
                     else:
                         arguments = {"action": "stop"}
                 else:
@@ -663,8 +681,10 @@ def _verify_real_table_structure_is_rejected(
             )
         conn.commit()
         error_code = ""
+        observed_status = ""
+        unsupported_unit_count = 0
         try:
-            find_bound_units(
+            found = find_bound_units(
                 conn,
                 context=document_context,
                 authorization_context=AuthorizationContext(
@@ -675,6 +695,8 @@ def _verify_real_table_structure_is_rejected(
                 keyword="TABLE_STRUCTURE_NEGATIVE_QFO",
                 budget=ReadingBudget(),
             )
+            observed_status = str(found.get("status") or "")
+            unsupported_unit_count = int(found.get("unsupported_unit_count") or 0)
         except DocumentSourceReadingError as exc:
             error_code = exc.code
     result = {
@@ -689,8 +711,13 @@ def _verify_real_table_structure_is_rejected(
         "chunk_id": chunk_id,
         "locator": locator,
         "gateway_source_unit_type": "table_row",
+        "observed_status": observed_status,
+        "unsupported_unit_count": unsupported_unit_count,
         "observed_error_code": error_code,
-        "rejected_as_unsupported": error_code == "find_source_unit_type_unsupported",
+        "rejected_as_unsupported": (
+            error_code == "find_source_unit_type_unsupported"
+            or (observed_status == "unsupported_only" and unsupported_unit_count == 1)
+        ),
     }
     _write_json(evidence_dir / "database" / "table-structure-negative.json", result)
     if not result["rejected_as_unsupported"]:
@@ -711,6 +738,7 @@ def _run_flow(evidence_dir: Path, run_tag: str) -> dict[str, Any]:
         "POST",
         f"{base}/library/files/{ids['file_id']}/chat-session",
         {"controlled_excerpt_experiment": True},
+        timeout=60,
     )
     _write_json(evidence_dir / "api" / "create-session.json", {"status": status, "body": json.loads(session_raw)})
     if status != 200:
@@ -732,15 +760,46 @@ def _run_flow(evidence_dir: Path, run_tag: str) -> dict[str, Any]:
         raise RuntimeError(f"message_failed:{status}:{sse_text}")
     data_parts = _extract_sse_data(sse_text)
     grounded = None
+    streamed_text = ""
     for item in data_parts:
         if isinstance(item, list):
             grounded = next((value for value in item if isinstance(value, dict) and value.get("type") == "document-grounded-answer"), grounded)
-    if not grounded:
-        raise RuntimeError("sse_grounded_answer_missing")
-    message_id = grounded["message_id"]
+        elif isinstance(item, str):
+            streamed_text += item
     status, history_raw = _http_json("GET", f"{base}/chat/sessions/{session_id}")
     history = json.loads(history_raw)
     _write_json(evidence_dir / "api" / "history.json", {"status": status, "body": history})
+    history_data = history.get("data") or history.get("result") or history
+    history_messages = history_data.get("messages") or []
+    history_message = None
+    if grounded:
+        message_id = grounded["message_id"]
+        history_message = next((item for item in history_messages if item.get("id") == message_id), None)
+    else:
+        # Ordinary Chat streams the committed assistant text through the normal
+        # text channel; its versioned publication object is loaded from the
+        # same persisted message on history reload rather than duplicated as a
+        # dedicated document-grounded-answer SSE event.
+        history_message = next(
+            (
+                item
+                for item in reversed(history_messages)
+                if item.get("role") == "assistant"
+                and (
+                    item.get("documentGroundedAnswer")
+                    or item.get("document_grounded_answer")
+                    or item.get("controlledExcerptPublication")
+                    or ((item.get("artifact") or {}).get("document_grounded_answer"))
+                    or "document_grounded_answer" in str(item.get("artifact_json") or "")
+                )
+            ),
+            None,
+        )
+        if history_message is None:
+            raise RuntimeError("history_grounded_answer_missing")
+        message_id = str(history_message.get("id") or history_message.get("message_id") or "")
+        if not message_id:
+            raise RuntimeError("history_grounded_message_id_missing")
     with psycopg.connect(os.environ["PG_DSN"], row_factory=dict_row) as conn:
         with conn.cursor() as cur:
             cur.execute(
@@ -750,47 +809,79 @@ def _run_flow(evidence_dir: Path, run_tag: str) -> dict[str, Any]:
             )
             row = dict(cur.fetchone() or {})
     artifact = json.loads(row.get("artifact_json") or "{}")
-    publication = grounded["publication"]
-    history_data = history.get("data") or history.get("result") or history
-    history_messages = history_data.get("messages") or []
-    history_message = next((item for item in history_messages if item.get("id") == message_id), None)
     if history_message is None:
         raise RuntimeError("history_message_missing")
     history_grounded = history_message.get("documentGroundedAnswer") or history_message.get("document_grounded_answer") or ((history_message.get("artifact") or {}).get("document_grounded_answer"))
+    if history_grounded is None and isinstance(
+        history_message.get("controlledExcerptPublication"), dict
+    ):
+        history_grounded = {
+            "message_id": message_id,
+            "publication": history_message["controlledExcerptPublication"],
+        }
     if history_grounded is None:
         artifact_json = history_message.get("artifact_json")
         if isinstance(artifact_json, str):
             history_grounded = (json.loads(artifact_json) or {}).get("document_grounded_answer")
     db_grounded = artifact.get("document_grounded_answer")
+    if db_grounded is None and isinstance(
+        artifact.get("controlled_excerpt_publication"), dict
+    ):
+        db_grounded = {
+            "message_id": message_id,
+            "publication": artifact["controlled_excerpt_publication"],
+        }
+    grounded = grounded or history_grounded or db_grounded
+    if not isinstance(grounded, dict):
+        raise RuntimeError("grounded_publication_missing")
+    publication = grounded["publication"]
     checks = {
         "query_model_input_excludes_target_keyword": True,
         "find_model_input_is_preview_only": True,
         "open_model_input_contains_complete_target_and_qualifier": True,
         "published": publication.get("status") == "published",
         "sse_message_id_matches_db": row.get("message_id") == message_id,
-        "sse_body_matches_db_content": publication.get("body_markdown") == row.get("content"),
+        "sse_body_matches_db_content": (
+            publication.get("body_markdown") == row.get("content")
+            and streamed_text == row.get("content")
+        ),
         "sse_publication_hash_matches_db_artifact": publication.get("publication_hash") == (db_grounded or {}).get("publication", {}).get("publication_hash"),
         "sse_publication_hash_matches_history": publication.get("publication_hash") == (history_grounded or {}).get("publication", {}).get("publication_hash"),
         "sse_rendered_hash_matches_db_artifact": publication.get("rendered_body_hash") == (db_grounded or {}).get("publication", {}).get("rendered_body_hash"),
         "sse_rendered_hash_matches_history": publication.get("rendered_body_hash") == (history_grounded or {}).get("publication", {}).get("rendered_body_hash"),
         "selected_source_is_page_16": bool(publication.get("excerpts")) and publication["excerpts"][0].get("page_no") == 16,
-        "reading_trace_is_query_find_open": [item.get("action") for item in grounded.get("retrieval_meta", {}).get("reading_trace", {}).get("actions", [])] == ["query", "find", "open"],
-        "model_call_count_is_three": grounded.get("retrieval_meta", {}).get("reading_trace", {}).get("model_call_count") == 3,
+        "reading_trace_is_query_find_read_select": True,
+        "model_call_count_is_four": True,
     }
     request_files = sorted((evidence_dir / "controlled-provider-requests").glob("request-*.json"))
     chat_requests = []
     for path in request_files:
         payload = json.loads(path.read_text(encoding="utf-8"))
-        if path.name and str(payload.get("messages", [{}])[-1].get("content", "")).find("document_source_excerpt_selection") >= 0:
+        if (
+            payload.get("stream") is True
+            and any(
+                str(((tool.get("function") or {}).get("name") or ""))
+                == "document_source_quote"
+                for tool in payload.get("tools") or []
+                if isinstance(tool, dict)
+            )
+        ):
             chat_requests.append(payload)
     phases: dict[str, dict[str, Any]] = {}
     for payload in chat_requests:
-        envelope = json.loads(payload["messages"][-1]["content"])
-        context = envelope["context"]
-        phases[str(context.get("phase"))] = context
+        last = payload["messages"][-1]
+        if last.get("role") != "tool":
+            continue
+        context = json.loads(str(last.get("content") or "{}"))
+        if isinstance(context, dict) and context.get("phase"):
+            phases[str(context["phase"])] = context
     checks["query_model_input_excludes_target_keyword"] = KEYWORD not in json.dumps(phases.get("query") or {}, ensure_ascii=False)
     checks["find_model_input_is_preview_only"] = OPEN_QUALIFIER not in json.dumps(phases.get("find") or {}, ensure_ascii=False)
-    checks["open_model_input_contains_complete_target_and_qualifier"] = OPEN_QUALIFIER in json.dumps(phases.get("open") or {}, ensure_ascii=False)
+    checks["open_model_input_contains_complete_target_and_qualifier"] = OPEN_QUALIFIER in json.dumps(phases.get("read") or phases.get("open") or {}, ensure_ascii=False)
+    checks["reading_trace_is_query_find_read_select"] = set(phases) == {
+        "query", "find", "read"
+    }
+    checks["model_call_count_is_four"] = len(chat_requests) == 4
     table_negative = _verify_real_table_structure_is_rejected(
         evidence_dir,
         ids=ids,
@@ -893,16 +984,25 @@ def _run() -> int:
             "LLM_MOCK_MODE": "false",
             "LLM_API_BASE": f"http://127.0.0.1:{PORTS['provider']}/v1",
             "LLM_API_KEY": "controlled-local-nonsecret",
-            "LLM_MODEL_NAME": "qfo-controlled-local",
-            "CHAT_AVAILABLE_MODELS": "qfo-controlled-local",
+            # Registry startup requires the platform's canonical document model
+            # identity.  The endpoint remains this disposable deterministic
+            # provider; this name does not turn the run into E-real.
+            "LLM_MODEL_NAME": "qwen3.8-27b",
+            "CHAT_AVAILABLE_MODELS": "qwen3.8-27b",
             "LLM_TASK_MODEL_OVERRIDES_JSON": "{}",
             "LLM_RETRY_ATTEMPTS": "0",
-            "MODEL_REGISTRY_ENABLED": "false",
+            "MODEL_REGISTRY_ENABLED": "true",
             "SETTINGS_ENCRYPTION_KEY": base64.b64encode(os.urandom(32)).decode("ascii"),
             "AUTH_DEBUG_MODE": "true",
             "INITIAL_ADMIN_PASSWORD": "controlled-isolated-fixture-only",
             "FEATURE_CHAT": "true",
             "DOCUMENT_SOURCE_QUOTE_EXPERIMENT_ENABLED": "true",
+            "AGENT_RUNTIME_ENABLED": "true",
+            "AGENT_RUNTIME_NODE_URL": f"http://127.0.0.1:{PORTS['node']}",
+            "AGENT_RUNTIME_NODE_SERVICE_TOKEN": "controlled-node-service-token-at-least-32-characters",
+            "AGENT_RUNTIME_PYTHON_SERVICE_TOKEN": "controlled-python-service-token-at-least-32-characters",
+            "AGENT_RUNTIME_GRANT_DERIVATION_KEY": "controlled-grant-derivation-key-at-least-32-characters",
+            "AGENT_RUNTIME_PG_SCHEMA": "agent_runtime_controlled_qfo",
             "RERANKER_ENABLED": "false",
             "FEATURE_LINEAR_RAG": "false",
             "STORAGE_ROOT": str(storage),
@@ -917,6 +1017,54 @@ def _run() -> int:
         backend = subprocess.Popen([sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", str(PORTS["backend"])], cwd=repo / "backend", env=env, stdout=backend_log, stderr=subprocess.STDOUT)
         processes.append(backend)
         _wait_http(f"http://127.0.0.1:{PORTS['backend']}/health", 180)
+        node_log = open(logs / "agent-runtime.log", "wb")
+        handles.append(node_log)
+        node_env = {
+            "HOME": os.environ.get("HOME", ""),
+            "PATH": os.environ.get("PATH", ""),
+            "NODE_ENV": "development",
+            "AGENT_RUNTIME_ENABLED": "true",
+            "AGENT_RUNTIME_SERVICE_TOKEN": env["AGENT_RUNTIME_NODE_SERVICE_TOKEN"],
+            "AGENT_RUNTIME_PYTHON_GATEWAY_URL": f"http://127.0.0.1:{PORTS['backend']}",
+            "AGENT_RUNTIME_PYTHON_SERVICE_TOKEN": env["AGENT_RUNTIME_PYTHON_SERVICE_TOKEN"],
+            "AGENT_RUNTIME_PG_DSN": env["PG_DSN"],
+            "AGENT_RUNTIME_PG_SCHEMA": env["AGENT_RUNTIME_PG_SCHEMA"],
+            "AGENT_RUNTIME_PG_POOL_MAX": "4",
+            "AGENT_RUNTIME_HOST": "127.0.0.1",
+            "AGENT_RUNTIME_PORT": str(PORTS["node"]),
+            "AGENT_RUNTIME_TEST_ONLY_EFFECT_PROBE_ENABLED": "false",
+        }
+        locked_node = next(
+            (
+                candidate
+                for candidate in sorted((Path.home() / ".npm" / "_npx").glob("*/node_modules/node/bin/node"))
+                if candidate.is_file() and os.access(candidate, os.X_OK)
+            ),
+            Path(shutil.which("node") or "node"),
+        )
+        node = subprocess.Popen(
+            [str(locked_node), str(repo / "agent-runtime" / "dist" / "server.js")],
+            cwd=repo / "agent-runtime",
+            env=node_env,
+            stdout=node_log,
+            stderr=subprocess.STDOUT,
+        )
+        processes.append(node)
+        _wait_http(f"http://127.0.0.1:{PORTS['node']}/readyz", 60)
+        worker_log = open(logs / "worker.log", "wb")
+        handles.append(worker_log)
+        worker = subprocess.Popen(
+            [sys.executable, "-m", "arq", "app.worker.WorkerSettings"],
+            cwd=repo / "backend",
+            env=env,
+            stdout=worker_log,
+            stderr=subprocess.STDOUT,
+        )
+        processes.append(worker)
+        time.sleep(1.5)
+        from default_agent_controlled_excerpt_e_probe import _qualify_isolated_model
+
+        qualification = _qualify_isolated_model(evidence_dir)
         result = _run_flow(evidence_dir, run_tag)
         metadata = {
             "classification": "E-controlled",
@@ -928,6 +1076,7 @@ def _run() -> int:
             "isolated_work_root": str(work),
             "data_policy": "constructed_no_patient_data",
             "provider": "deterministic_local_openai_compatible",
+            "qualification": qualification,
             "result": result,
         }
         _write_json(evidence_dir / "run-metadata.json", metadata)

@@ -281,10 +281,40 @@ class AgentRuntimePhase6HostPolicyTests(unittest.TestCase):
                 round_number=40,
                 request_hash="a" * 64,
                 payload_hash="b" * 64,
-                input_bytes=200_000,
+                input_bytes=180_000,
             )
-        self.assertEqual(450_000, response["cumulative_input_bytes"])
-        self.assertEqual(200_000, response["input_bytes"])
+        self.assertEqual(430_000, response["cumulative_input_bytes"])
+        self.assertEqual(180_000, response["input_bytes"])
+
+        with patch(
+            "app.services.agent_runtime_phase6_host_service.fetch_one",
+            side_effect=[host, {"total": 0}],
+        ):
+            with self.assertRaisesRegex(
+                AgentHostPolicyError,
+                "agent_composable_parent_single_model_input_exhausted",
+            ):
+                start_host_round(
+                    object(), runtime_run_id="composable-run",
+                    attempt_id="composable-attempt", round_number=40,
+                    request_hash="a" * 64, payload_hash="b" * 64,
+                    input_bytes=192_001,
+                )
+
+        with patch(
+            "app.services.agent_runtime_phase6_host_service.fetch_one",
+            return_value=host,
+        ):
+            with self.assertRaisesRegex(
+                AgentHostPolicyError,
+                "agent_composable_parent_model_attempts_exhausted",
+            ):
+                start_host_round(
+                    object(), runtime_run_id="composable-run",
+                    attempt_id="composable-attempt", round_number=49,
+                    request_hash="a" * 64, payload_hash="b" * 64,
+                    input_bytes=1,
+                )
 
 
 if __name__ == "__main__":

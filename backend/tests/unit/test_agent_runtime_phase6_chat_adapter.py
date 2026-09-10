@@ -21,6 +21,43 @@ class AgentRuntimePhase6ChatAdapterTests(unittest.TestCase):
         context.__exit__.return_value = False
         return conn, context
 
+    def test_runtime_terminal_error_projection_accepts_only_sanitized_codes(self) -> None:
+        from app.services.agent_runtime_chat_adapter import _runtime_terminal_error_code
+
+        self.assertEqual(
+            "agent_model_stream_error",
+            _runtime_terminal_error_code({"terminal_error_code": "agent_model_stream_error"}),
+        )
+        self.assertEqual(
+            "",
+            _runtime_terminal_error_code({"terminal_error_code": "unsafe error with secret=value"}),
+        )
+
+    def test_failed_host_reconciliation_targets_exact_attempt(self) -> None:
+        from app.services.agent_runtime_chat_adapter import _reconcile_failed_host_run
+
+        conn = MagicMock()
+        with patch("app.services.agent_runtime_chat_adapter.execute") as execute:
+            _reconcile_failed_host_run(
+                conn,
+                runtime_run_id="run-1",
+                attempt_id="attempt-1",
+                terminal_status="failed",
+            )
+        sql = " ".join(execute.call_args.args[1].split())
+        self.assertIn("runtime_run_id=%s AND attempt_id=%s", sql)
+        self.assertIn("state IN ('active','finalizing','lifecycle_blocked')", sql)
+        self.assertEqual(execute.call_args.args[2][-2:], ("run-1", "attempt-1"))
+
+        with patch("app.services.agent_runtime_chat_adapter.execute") as execute:
+            _reconcile_failed_host_run(
+                conn,
+                runtime_run_id="run-1",
+                attempt_id="attempt-1",
+                terminal_status="success",
+            )
+        execute.assert_not_called()
+
     def test_create_session_is_pi_only_and_provisions_before_returning(self) -> None:
         from app.api.v1.chat import api_create_session
         from app.schemas.auth import CurrentUser

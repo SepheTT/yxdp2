@@ -145,6 +145,7 @@ test("service drives prepare/start through the Python gateway and finalizes with
         assert.equal(effectReadinessCalls, 2);
         assert.equal(lookup.engine_state, "terminal");
         assert.equal(lookup.terminal_outcome, "failed");
+        assert.equal(lookup.terminal_error_code, "agent_runtime_unqualified_completion");
         const evidence = await admin.query(`
       SELECT
         (SELECT count(*) FROM "${schema}".agent_entries

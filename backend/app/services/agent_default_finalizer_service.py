@@ -456,7 +456,7 @@ def render_composable_response_text(
     elif failed_local_qfo_count or not ordinary_text.strip():
         parts.extend([
             "## 资料结果",
-            "⚠️ 本轮资料阅读没有形成经核验、可发布的答案。",
+            "⚠️ 本轮所查资料未形成足以支持该问题的经核验答案；这不表示资料库证明该结论不存在。",
         ])
     return "\n\n".join(parts)
 

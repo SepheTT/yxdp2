@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import unittest
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from fastapi import HTTPException
 
@@ -398,6 +398,7 @@ class LibraryDocumentChatRouteTest(unittest.TestCase):
             "mode": "controlled_document_evidence_delivery",
             "contract_version": "default-agent-document-limited-explanation/v6",
         }
+        conn = MagicMock()
         with (
             patch.object(library_api, "get_file_or_raise"),
             patch.object(
@@ -427,7 +428,7 @@ class LibraryDocumentChatRouteTest(unittest.TestCase):
                 library_api.CreateLibraryDocumentChatBody(
                     controlled_excerpt_experiment=True
                 ),
-                conn=object(),
+                conn=conn,
                 current_user=self._user(),
             )
 
@@ -439,6 +440,7 @@ class LibraryDocumentChatRouteTest(unittest.TestCase):
             is_admin=True,
         )
         ensure_binding.assert_called_once()
+        conn.commit.assert_called_once()
         node_client.return_value.close.assert_called_once()
         self.assertEqual(
             "default-agent-document-limited-explanation/v6",

@@ -1078,7 +1078,15 @@ def create_library_document_chat_session(
                     contract["contract_version"]
                 ),
             }
-            from app.services.agent_runtime_chat_adapter import ensure_runtime_session_binding
+            # Runtime provisioning re-opens and locks this same session to
+            # derive its authoritative binding. Commit the session/contract
+            # before that cross-service callback so it cannot wait on its own
+            # uncommitted chat_sessions row.
+            conn.commit()
+            from app.services.agent_runtime_chat_adapter import (
+                AgentChatAdapterError,
+                ensure_runtime_session_binding,
+            )
             from app.services.agent_runtime_node_client import AgentRuntimeNodeClient
 
             node = AgentRuntimeNodeClient()
@@ -1089,6 +1097,27 @@ def create_library_document_chat_session(
                     department_id=current_user.department,
                     node=node,
                 )
+            except Exception as exc:
+                from app.core.database import execute as db_execute
+                from app.services.chat_service import utc_now_iso
+
+                db_execute(
+                    conn,
+                    """UPDATE chat_sessions
+                          SET status='archived',runtime_lifecycle_state='lifecycle_failed',updated_at=%s
+                        WHERE session_id=%s AND message_count=0""",
+                    (utc_now_iso(), session["session_id"]),
+                )
+                conn.commit()
+                code = (
+                    exc.code
+                    if isinstance(exc, AgentChatAdapterError)
+                    else "agent_default_session_provision_failed"
+                )
+                status_code = (
+                    exc.status_code if isinstance(exc, AgentChatAdapterError) else 503
+                )
+                raise HTTPException(status_code, code) from exc
             finally:
                 node.close()
         return ok(session)

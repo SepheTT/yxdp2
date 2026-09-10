@@ -372,6 +372,31 @@ function messageText(message) {
         return part.type === "text" && typeof part.text === "string" ? part.text : "";
     }).join("");
 }
+const RECOVERABLE_COMPLETION_REVIEW_ERRORS = [
+    "agent_composable_completion_review_args_invalid",
+    "agent_composable_completion_review_action_invalid",
+    "agent_composable_completion_review_verdict_invalid",
+];
+function completionReviewToolError(text) {
+    const normalized = text.trim();
+    if (normalized.length === 0)
+        return undefined;
+    for (const code of RECOVERABLE_COMPLETION_REVIEW_ERRORS) {
+        if (normalized.includes(code))
+            return { recoverable: true, code };
+    }
+    // These errors are produced by the Host/gateway before a durable domain
+    // invocation exists. Giving them back to the model cannot repair the
+    // payload, identity, version or capacity conflict and previously caused an
+    // unbounded completion-review loop.
+    if (normalized.includes("agent_tool_invocation_invalid:")
+        || normalized.includes("agent_terminal_budget_")
+        || normalized.includes("agent_controlled_terminal_input_projection_")
+        || normalized.includes("agent_composable_completion_review_binding_invalid")
+        || normalized.includes("agent_composable_completion_preflight_"))
+        return { recoverable: false, code: "agent_completion_preflight_host_failure" };
+    return { recoverable: false, code: "agent_completion_preflight_tool_failure" };
+}
 function activeCompletionPreflight(payload) {
     const context = record(payload.context, "agent_completion_preflight_context_invalid");
     if (!Array.isArray(context.messages))
@@ -396,6 +421,8 @@ function activeCompletionPreflight(payload) {
     }
     if (promptIndex < 0 || parsed === undefined)
         return undefined;
+    let completed = false;
+    let correction;
     for (let index = promptIndex + 1; index < context.messages.length; index += 1) {
         const message = record(context.messages[index], "agent_completion_preflight_message_invalid");
         if (message.role !== "toolResult" || message.toolName !== "document_source_quote")
@@ -403,21 +430,32 @@ function activeCompletionPreflight(payload) {
         const text = messageText(message);
         try {
             const result = record(JSON.parse(text), "agent_completion_preflight_result_invalid");
-            if (result.phase === "completion_review")
-                return undefined;
+            if (result.phase === "completion_review") {
+                completed = true;
+                continue;
+            }
         }
         catch {
-            continue;
+            const failure = completionReviewToolError(text);
+            if (failure === undefined)
+                continue;
+            if (completed || !failure.recoverable || correction !== undefined) {
+                throw new Error(failure.code);
+            }
+            correction = failure.code;
         }
     }
-    return parsed;
+    if (completed)
+        return undefined;
+    return { preflight: parsed, ...(correction === undefined ? {} : { correction }) };
 }
 /** Isolate the exact frozen parent candidate from ordinary and QFO generation. */
 export function isolateComposableCompletionPreflightRequest(payload) {
     const request = record(payload, "agent_completion_preflight_request_invalid");
-    const preflight = activeCompletionPreflight(request);
-    if (preflight === undefined)
+    const active = activeCompletionPreflight(request);
+    if (active === undefined)
         return payload;
+    const preflight = active.preflight;
     if (typeof preflight.candidate_text !== "string") {
         throw new Error("agent_completion_preflight_candidate_invalid");
     }
@@ -471,7 +509,9 @@ export function isolateComposableCompletionPreflightRequest(payload) {
                 + "evidence. A valid publication covers only its own exact reviewed body; it never exempts "
                 + "other claims. Choose required when QFO must continue, and uncertain when reliable separation "
                 + "is not possible. Call document_source_quote exactly once with action=completion_review. "
-                + "Do not emit prose."),
+                + "Do not emit prose."
+                + (active.correction === undefined ? "" : (` The previous tool arguments were rejected with ${active.correction}. `
+                    + "Correct the arguments once using exactly the exposed schema; do not repeat the rejected call."))),
             messages: [{
                     role: "user",
                     content: canonicalBytes(preflight).toString("utf8"),

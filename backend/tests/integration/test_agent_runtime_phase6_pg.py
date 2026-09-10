@@ -731,6 +731,38 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
         ).fetchone()
         self.assertEqual(counts, {"final_rows": 0, "terminal_rows": 1})
 
+    def test_failed_runtime_projection_preserves_error_and_closes_exact_host_attempt(self) -> None:
+        turn = self._create_projection_turn("projection-runtime-failure")
+        self._start_host()
+        self.conn.commit()
+        result = project_terminal_turn(
+            turn_id=turn["turn_id"],
+            lookup={
+                "engine_state": "terminal",
+                "terminal_outcome": "failed",
+                "attempt_id": "attempt-1",
+                "terminal_error_code": "agent_model_stream_error",
+            },
+            node=_ProjectionNode([]),
+        )
+        self.assertEqual("failed", result["status"])
+        self.assertEqual("agent_model_stream_error", result["safe_result"]["error_code"])
+        host = self.conn.execute(
+            "SELECT state,terminal_at FROM agent_host_runs WHERE runtime_run_id='runtime-run-1'"
+        ).fetchone()
+        self.assertEqual("terminal", host["state"])
+        self.assertIsNotNone(host["terminal_at"])
+
+        repeated = project_terminal_turn(
+            turn_id=turn["turn_id"],
+            lookup={
+                "engine_state": "terminal", "terminal_outcome": "failed",
+                "attempt_id": "attempt-1", "terminal_error_code": "agent_model_stream_error",
+            },
+            node=_ProjectionNode([]),
+        )
+        self.assertTrue(repeated["deduplicated"])
+
     def test_terminal_projection_blocks_completion_error_or_missing_receipt(self) -> None:
         turn = self._create_projection_turn("projection-missing")
         malformed = {

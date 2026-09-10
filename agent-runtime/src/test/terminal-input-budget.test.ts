@@ -146,3 +146,50 @@ test("isolated reviewer projection includes the signed execution option override
     + Number(projection.isolated_context_request_suffix_bytes);
   assert.equal(projectedBytes, Buffer.byteLength(JSON.stringify(exactNext), "utf8"));
 });
+
+test("completion preflight budgets its actual isolated payload instead of the parent continuation", () => {
+  const modelPayload = {
+    schema_version: "agent-runtime.v1",
+    context: {
+      systemPrompt: "You are the completion preflight for one ordinary Chat turn. Judge once.",
+      messages: [{ role: "user", content: "frozen candidate", timestamp: 1 }],
+      tools: [{ name: "document_source_quote" }],
+    },
+    options: { maxTokens: 16_384 },
+  };
+  const continuationPayload = structuredClone(modelPayload);
+  continuationPayload.context.systemPrompt = "ordinary parent";
+  continuationPayload.context.messages = [{
+    role: "user", content: "父级历史".repeat(100_000), timestamp: 1,
+  }];
+  const assistant = {
+    role: "assistant",
+    content: [{
+      type: "toolCall", id: "completion-call", name: "document_source_quote",
+      arguments: { action: "completion_review" },
+    }],
+    timestamp: 2,
+  };
+  const projection = buildTerminalInputBudgetContext({
+    modelPayload,
+    continuationPayload,
+    assistantMessage: assistant,
+    invocationId: "018f7d1a-3b4c-7def-8abc-1234567890ad",
+    toolCallId: "completion-call",
+    toolName: "document_source_quote",
+  });
+  assert.ok(Number(projection.terminal_request_prefix_bytes) < 262_144);
+  const exactNext = structuredClone(modelPayload);
+  exactNext.context.messages.push(
+    { role: "assistant", content: assistant.content, timestamp: 2 } as never,
+    {
+      role: "toolResult", toolCallId: "completion-call", toolName: "document_source_quote",
+      content: [{ type: "text", text: "RESULT" }], isError: false,
+      timestamp: 9_999_999_999_999,
+    } as never,
+  );
+  const measured = Number(projection.terminal_request_prefix_bytes)
+    + Buffer.byteLength(JSON.stringify("RESULT"), "utf8")
+    + Number(projection.terminal_request_suffix_bytes);
+  assert.equal(measured, Buffer.byteLength(JSON.stringify(exactNext), "utf8"));
+});

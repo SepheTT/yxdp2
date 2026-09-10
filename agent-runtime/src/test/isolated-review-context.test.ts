@@ -67,6 +67,90 @@ test("composable completion preflight sees exact candidate and only the verdict 
   assert.deepEqual(isolateComposableCompletionPreflightRequest(completed as JsonValue), completed);
 });
 
+function completionPreflightPayload(): Record<string, unknown> {
+  const candidate = "需要资料依据的候选。";
+  const preflight = {
+    schema_version: "default-agent-composable-completion-preflight/v2",
+    completion_token: "v2.opaque-token",
+    candidate_text_hash: createHash("sha256").update(candidate, "utf8").digest("hex"),
+    user_request: "请依据资料回答",
+    candidate_text: candidate,
+    existing_publications: [],
+    decision_contract: {},
+  };
+  return {
+    options: { maxTokens: 16000, temperature: 0.2, parallelToolCalls: true },
+    context: {
+      systemPrompt: "ordinary generator",
+      messages: [{
+        role: "user",
+        content: `[HOST_COMPLETION_PREFLIGHT_V1]\n${JSON.stringify(preflight)}`,
+        timestamp: 1,
+      }],
+      tools: [{ name: "document_source_quote" }],
+    },
+  };
+}
+
+test("Host/schema completion-review failure is fatal before another provider request", () => {
+  const payload = completionPreflightPayload();
+  const context = payload.context as Record<string, unknown>;
+  (context.messages as unknown[]).push({
+    role: "toolResult",
+    toolName: "document_source_quote",
+    content: [{
+      type: "text",
+      text: "agent_tool_invocation_invalid:/host_context/terminal_request_prefix_bytes must be <= 262144",
+    }],
+    timestamp: 2,
+  });
+  assert.throws(
+    () => isolateComposableCompletionPreflightRequest(payload as JsonValue),
+    /agent_completion_preflight_host_failure/,
+  );
+});
+
+test("completion-review model format error gets one correction and then fails closed", () => {
+  const payload = completionPreflightPayload();
+  const context = payload.context as Record<string, unknown>;
+  const error = {
+    role: "toolResult",
+    toolName: "document_source_quote",
+    content: [{ type: "text", text: "agent_composable_completion_review_verdict_invalid" }],
+    timestamp: 2,
+  };
+  (context.messages as unknown[]).push(error);
+  const corrected = isolateComposableCompletionPreflightRequest(payload as JsonValue) as Record<string, unknown>;
+  assert.match(
+    String((corrected.context as Record<string, unknown>).systemPrompt),
+    /Correct the arguments once/,
+  );
+  (context.messages as unknown[]).push({ ...error, timestamp: 3 });
+  assert.throws(
+    () => isolateComposableCompletionPreflightRequest(payload as JsonValue),
+    /agent_composable_completion_review_verdict_invalid/,
+  );
+});
+
+test("late completion-review failure cannot reactivate a completed check", () => {
+  const payload = completionPreflightPayload();
+  const context = payload.context as Record<string, unknown>;
+  (context.messages as unknown[]).push(
+    {
+      role: "toolResult", toolName: "document_source_quote",
+      content: [{ type: "text", text: JSON.stringify({ phase: "completion_review" }) }], timestamp: 2,
+    },
+    {
+      role: "toolResult", toolName: "document_source_quote",
+      content: [{ type: "text", text: "agent_composable_completion_review_binding_invalid" }], timestamp: 3,
+    },
+  );
+  assert.throws(
+    () => isolateComposableCompletionPreflightRequest(payload as JsonValue),
+    /agent_completion_preflight_host_failure/,
+  );
+});
+
 function payload(): JsonValue {
   const candidatePayload = {
     schema_version: "document-source-limited-explanation-candidate/v1",

@@ -271,10 +271,37 @@ export class AgentRuntimeService {
     const row = await this.operationByRun(runId);
     if (row === undefined) throw new Error("agent_runtime_run_not_found");
     const prepared = preparedFromRow(row);
+    const snapshot = (
+      typeof row.snapshot === "object" && row.snapshot !== null && !Array.isArray(row.snapshot)
+        ? row.snapshot as Record<string, unknown>
+        : undefined
+    );
+    const laneLastResult = (
+      typeof snapshot?.lane_last_result === "object"
+      && snapshot.lane_last_result !== null
+      && !Array.isArray(snapshot.lane_last_result)
+        ? snapshot.lane_last_result as Record<string, unknown>
+        : undefined
+    );
+    const terminalError = (
+      typeof laneLastResult?.error === "object"
+      && laneLastResult.error !== null
+      && !Array.isArray(laneLastResult.error)
+        ? laneLastResult.error as Record<string, unknown>
+        : undefined
+    );
+    const terminalErrorCode = typeof terminalError?.code === "string"
+      ? terminalError.code.slice(0, 160)
+      : row.terminal_outcome === "failed"
+        ? "agent_runtime_unqualified_completion"
+        : row.terminal_outcome === "cancelled"
+          ? "agent_runtime_cancelled"
+          : undefined;
     return {
       ...prepared,
       engine_state: row.engine_state ?? "unknown",
       terminal_outcome: row.terminal_outcome,
+      ...(terminalErrorCode === undefined ? {} : { terminal_error_code: terminalErrorCode }),
       updated_seq: safeNumber(row.updated_seq),
       controller_active: this.drives.has(runId),
     };

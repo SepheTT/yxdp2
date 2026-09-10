@@ -87,6 +87,9 @@ LEGACY_COMPOSABLE_COMPLETION_PREFLIGHT_VERSION = (
 )
 COMPOSABLE_COMPLETION_PREFLIGHT_VERSION = "default-agent-composable-completion-preflight/v2"
 COMPOSABLE_COMPLETION_TERMINAL_REASON = "default_agent_composable_completion_preflight_v1"
+COMPOSABLE_EVIDENCE_UNAVAILABLE_TERMINAL_REASON = (
+    "default_agent_composable_evidence_unavailable_v1"
+)
 
 
 class AgentControlledExcerptToolError(ValueError):
@@ -381,6 +384,20 @@ def _execute_composable_completion_review(conn: Any, invocation: dict[str, Any])
             "terminal_reason": COMPOSABLE_COMPLETION_TERMINAL_REASON,
             "output": str(persisted_state.get("candidate_text") or ""),
         }
+    if _has_completed_unpublished_composable_qfo(conn, invocation, policy):
+        # The evidence subtask already reached an authoritative local Stop (or
+        # another committed no-publication completion). Reopening the same
+        # scope because the semantic review still says "required" cannot add
+        # evidence. Terminate through the existing Host finalizer with an empty
+        # candidate so it publishes only the fixed unavailable status.
+        return {
+            **result,
+            "status": "evidence_unavailable_after_completed_reading",
+            "control": "terminate",
+            "terminal": True,
+            "terminal_reason": COMPOSABLE_EVIDENCE_UNAVAILABLE_TERMINAL_REASON,
+            "output": "",
+        }
     return {
         **result,
         "control": "continue",
@@ -389,6 +406,53 @@ def _execute_composable_completion_review(conn: Any, invocation: dict[str, Any])
         "local_completion_reason": "completion_preflight_requires_evidence",
         "allowed_actions": ["query"],
     }
+
+
+def _has_completed_unpublished_composable_qfo(
+    conn: Any,
+    invocation: dict[str, Any],
+    policy: dict[str, Any],
+) -> bool:
+    """Return true only for a committed local evidence completion in this attempt."""
+
+    if conn.__class__ is object:
+        rows = list(invocation.get("_test_prior_tool_rows") or [])
+    else:
+        from app.services.agent_tool_causal_order_service import (
+            AgentToolCausalOrderError,
+            causally_ordered_tool_rows,
+        )
+        try:
+            rows = causally_ordered_tool_rows(
+                conn,
+                run_id=str(invocation["run_id"]),
+                attempt_id=str(invocation["attempt_id"]),
+                tool_name=CONTROLLED_TOOL_NAME,
+                exclude_invocation_id=str(invocation["invocation_id"]),
+            )
+        except AgentToolCausalOrderError as exc:
+            raise AgentControlledExcerptToolError(str(exc), status_code=409) from exc
+    for row in reversed(rows):
+        result = row.get("result_json")
+        if (
+            row.get("status") != "succeeded"
+            or row.get("effect_committed") is not True
+            or not isinstance(result, dict)
+            or result.get("contract_version") != policy["tool_contract_version"]
+            or result.get("phase") == "completion_review"
+        ):
+            continue
+        state = result.get("_host_state")
+        if (
+            not isinstance(state, dict)
+            or canonical_sha256(state) != str(result.get("_host_state_hash") or "")
+        ):
+            raise AgentControlledExcerptToolError(
+                "agent_controlled_tool_history_invalid", status_code=409
+            )
+        if result.get("local_completion") is True:
+            return result.get("publication_result") is None
+    return False
 
 
 def _json_bytes(value: Any) -> int:

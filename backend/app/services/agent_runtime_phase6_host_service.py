@@ -39,6 +39,37 @@ RUNTIME_COUNTER_KEYS = frozenset({
     "shadow_work_result_digests",
 })
 
+COMPOSABLE_PARENT_RUNTIME_CONTRACT_VERSION = "default-agent-composable-parent/v1"
+# One parent turn may legitimately contain one 16-round QFO task, one Skill
+# lifecycle, and a final ordinary continuation. Three such bounded phases fit
+# under 48 model attempts while the observed 253-round failure is stopped far
+# before provider/message capacity becomes the de-facto circuit breaker.
+COMPOSABLE_PARENT_MAX_MODEL_ATTEMPTS = 48
+COMPOSABLE_PARENT_MAX_SINGLE_MODEL_INPUT_BYTES = 192_000
+
+
+def composable_parent_runtime_contract() -> dict[str, Any]:
+    return {
+        "schema_version": COMPOSABLE_PARENT_RUNTIME_CONTRACT_VERSION,
+        "max_model_attempts": COMPOSABLE_PARENT_MAX_MODEL_ATTEMPTS,
+        "max_single_model_input_bytes": COMPOSABLE_PARENT_MAX_SINGLE_MODEL_INPUT_BYTES,
+        "cumulative_model_input_limit_enabled": False,
+    }
+
+
+def _composable_parent_limits(frozen: dict[str, Any]) -> dict[str, Any]:
+    value = frozen.get("composable_parent_runtime_contract")
+    if value is None:
+        # Active runs created before v1 keep their identity but receive the safe
+        # finite parent bound. Historical receipts are never rewritten.
+        return composable_parent_runtime_contract()
+    expected = composable_parent_runtime_contract()
+    if value != expected:
+        raise AgentHostPolicyError(
+            "agent_composable_parent_runtime_contract_invalid", status_code=409
+        )
+    return dict(expected)
+
 
 class AgentHostPolicyError(ValueError):
     def __init__(self, code: str, *, status_code: int = 422) -> None:
@@ -538,6 +569,9 @@ def create_default_host_run_from_binding(
             ),
         )
         frozen_target["composable_qfo_enabled"] = True
+        frozen_target["composable_parent_runtime_contract"] = (
+            composable_parent_runtime_contract()
+        )
         if composable_contract is not None:
             frozen_target["composable_qfo_contract"] = composable_contract
             frozen_target["composable_qfo_contract_hash"] = canonical_sha256(
@@ -593,9 +627,24 @@ def start_host_round(
         limits = controlled_contract_limits(
             measured_contract.get("contract_version")
         )
-        if controlled_contract is not None and round_number > limits["max_model_rounds"]:
+        parent_limits = (
+            _composable_parent_limits(frozen)
+            if controlled_contract is None and isinstance(composable_contract, dict)
+            else None
+        )
+        max_model_attempts = (
+            int(parent_limits["max_model_attempts"])
+            if parent_limits is not None
+            else int(limits["max_model_rounds"])
+        )
+        if round_number > max_model_attempts:
             raise AgentHostPolicyError(
-                "agent_controlled_publication_model_budget_exhausted", status_code=409
+                (
+                    "agent_composable_parent_model_attempts_exhausted"
+                    if parent_limits is not None
+                    else "agent_controlled_publication_model_budget_exhausted"
+                ),
+                status_code=409,
             )
         if (
             not isinstance(payload_hash, str)
@@ -615,15 +664,23 @@ def start_host_round(
             (runtime_run_id, attempt_id, round_number),
         )
         cumulative_input_bytes = int((totals or {}).get("total") or 0) + input_bytes
-        max_single_input = int(
-            limits.get(
-                "max_single_model_input_bytes",
-                limits["max_cumulative_model_input_bytes"],
+        max_single_input = (
+            int(parent_limits["max_single_model_input_bytes"])
+            if parent_limits is not None
+            else int(
+                limits.get(
+                    "max_single_model_input_bytes",
+                    limits["max_cumulative_model_input_bytes"],
+                )
             )
         )
-        if controlled_contract is not None and input_bytes > max_single_input:
+        if input_bytes > max_single_input:
             raise AgentHostPolicyError(
-                "agent_controlled_publication_single_model_input_exhausted",
+                (
+                    "agent_composable_parent_single_model_input_exhausted"
+                    if parent_limits is not None
+                    else "agent_controlled_publication_single_model_input_exhausted"
+                ),
                 status_code=409,
             )
         if (
