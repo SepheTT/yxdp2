@@ -70,7 +70,7 @@ test("composable completion preflight sees exact candidate and only the verdict 
 function completionPreflightPayload(): Record<string, unknown> {
   const candidate = "需要资料依据的候选。";
   const preflight = {
-    schema_version: "default-agent-composable-completion-preflight/v2",
+    schema_version: "default-agent-composable-completion-preflight/v3",
     completion_token: "v2.opaque-token",
     candidate_text_hash: createHash("sha256").update(candidate, "utf8").digest("hex"),
     user_request: "请依据资料回答",

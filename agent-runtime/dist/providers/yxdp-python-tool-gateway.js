@@ -283,6 +283,7 @@ function parseComposableCompletionPreflight(value) {
         || ![
             "default-agent-composable-completion-preflight/v1",
             "default-agent-composable-completion-preflight/v2",
+            "default-agent-composable-completion-preflight/v3",
         ].includes(String(schemaVersion))
         || context.recovery_permitted !== true
         || typeof context.recovery_prompt !== "string"
