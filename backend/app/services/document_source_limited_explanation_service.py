@@ -375,6 +375,7 @@ def build_isolated_review_context(
                 recoverable=resolved_tool_contract in {
                     "default-agent-controlled-excerpt-tool/v14",
                     "default-agent-controlled-excerpt-tool/v15",
+                    "default-agent-controlled-excerpt-tool/v16",
                 },
             ),
         } if include_execution_contract else {}),
@@ -425,6 +426,7 @@ def _validated_review_execution(review_context: Any) -> dict[str, Any]:
     if recoverable and review_context.get("tool_contract_version") not in {
         "default-agent-controlled-excerpt-tool/v14",
         "default-agent-controlled-excerpt-tool/v15",
+        "default-agent-controlled-excerpt-tool/v16",
     }:
         raise ValueError("limited_explanation_review_execution_invalid")
     expected = _review_execution_contract(

@@ -1,0 +1,54 @@
+# 命中位置有界阅读：现有闭环增补计划
+
+状态：R2 READY，已完成无上下文独立计划复核及实现范围 closure review；实际答题验收另列。承接 be921e88，不重写上一轮结论。
+
+## 1. 目标、事实与范围
+
+工作树 `/Users/ryan/Documents/dev/vscodeprjs/yxdp2-medical-kb-main-integration-20260909`。保留现有未提交报告、生成物及历史证据。原题 session `5bf74707-5e81-4183-a943-f7cdbce7d868` 实际 292.857 秒、21 模型；12 读取仅取得四项，不是回答成功。
+
+直接证据在 `tasks/evidence/chat-evidence-completion-loop-20260910/real-frozen/original-records.json`：Find 命中目录第46页，却把文档续读 ref 与命中 ref 同时以同文件名的无类型 handle 展示。模型一次选择了说明页续读。`_public_read_descriptor` 在 unified_read_ref 分支丢了 page/locator/kind/preview。精确 `open_bound_units` 只读命中行，无 next_cursor；`browse_bound_units` 已能沿权威 chunk_order 连续读，但只从文档起点/已有续读 cursor 开始。
+
+唯一目标：模型能明确选择命中或浏览，并从已授权命中处查看有限完整原文窗口和前后邻近窗口；在现有普通 Chat 同题补证/修订/重审/发布链中实际完成原十药问答。不改检索/Top-K，不新增词典或充分性分类器，不增预算/调用上限，不替换模型，不改 Skill/消息架构。
+
+## 2. 最小版本化改造
+
+仅新普通组合 run 采用 v16（继承 v15），旧 v15/v14/独占资料/document_source_qa 不改读取合同。Node 启动 Query 共用已有 schema；后续、恢复从本 run 持久回执识别 v16，并保留 v15 的修订/关闭/预算规则。
+
+### A. 描述而非制造发布权
+
+v16 的 read_refs 明确 Host 生成的 kind：document_start、next_window、previous_window、anchor_window、exact_unit。保持单一 `read_ref` 参数，不让模型输入页码、起止位置、scope、原文。命中描述保留 authoritative page/locator、原 Find preview；预览一直是 navigation_only，完整已读集合只有实际 Query/Read 返回的 canonical units。
+
+新 Find 每个精确命中可同时发一个 anchor_window cursor（不预取/不增加已读）。模型在 matches 中看到窗口 ref、原 exact ref 和范围说明；当前 read_refs 保留尚未使用的全部入口，类型/定位不会被 compact 丢掉。引导有多项邻近条目时按窗口读，证据已够则直接 Explain，不强制 Find。
+
+### B. 复用授权投影窗口，从命中附近开始
+
+新 cursor 的 Host hash 绑定：同 run/attempt 授权 binding、document/file/parse/projection/IR/hash、原 Find 的完整身份、方向/正式顺序位置。模型不能改这些字段，未发放、跨 run/版本/ACL 变化仍拒绝。
+
+读取时先按现有 exact Open 方式重读并核对锚点身份/hash，使用已有 gateway/fetch_evidence 恢复合法单元，不能以预览或 parent 定位制造证据。提炼最小共用身份核验函数避免另建旁路。读取序来自 projection chunk_order，不按哈希排序。
+
+复用 `browse_canonical_children` 的边界/封印/恢复能力，只增受限反向参数（before_chunk_order），旧 forward 行为不变。around 固定最多四个前序单元、锚点和三个后序（合计最多8）；两侧各至多一条 lookahead，内部最多10条，仅判 continued 状态，不计已读。返回所有单元按正式原文顺序。分别提供 Host 的 previous/next cursor，前者可用同 gateway 反向选最近8个后恢复正序，后者继续已有 forward 窗口。必须可读取锚点之前的范围，否则第284行无法覆盖前面条目。
+
+锚点优先实际预算：先完整重核和核算锚点，它超12k/剩余累计容量、类型未知或身份异常时明确失败，不返回一堆邻居冒充命中已读。锚点可完整放入才消耗其字节，再分别从紧邻向外加入前最多4、后最多3项；每一侧遇到类型/结构障碍或字节不足就在该侧停止，不越过它。另一侧可以读取，但必须公开 blocked_directions 和 anchor_delivered。交付列表最终恢复原文正序，不能以“按正序拼装”让前文抢完锚点预算。
+
+previous/next 仅按实际交付的最小/最大 chunk_order 生成，不用预取的 lookahead 推进。窗口字节不足可保留停在未交付项之前的续读，类型/超大单元障碍的该侧无可越过障碍的 cursor；has_more/blocked/可继续分别报告，不宣称穷尽。单向后续窗口最多9条用于8交付及该方向lookahead，另一侧至多1条仅判断有无边界，另加每次锚点全文重核1条，故内部最多11（实现复核时补正先前漏算的重核，不改变8条交付预算）；反向先近后远核算字节、最终返回正序。只要实际未送达就不加入 read_units。F 必含多字节锚点+大前邻居、锚点超限、反向部分窗口与前后游标边界。
+
+所有窗口最多8个完整单元、12,000 UTF-8 bytes，累计 source 和真实模型输入沿 v15 硬门禁。超大/未知/不支持单元/剩余 bytes 不足明确返回；不截单元、不悄悄越过障碍并称完整，不把未发给模型的 lookahead 计入已读。原表头/合并单元/脚注继续现有结构物化与发布前重核，每个单元分别保留身份。窗口只是原文邻近，不表示相邻项医学等价。
+
+以原持久 browse_cursors/used_cursor_refs/read_units/open_descriptors 保存新 cursor 和已读；重放不重复采用，前后读到旧单元仍复用原 ref。anchor 是新明确版本读取，不悄悄改变旧 exact Open。没有第二套数据库/工具/执行器。
+
+### C. 原出口与预算不变
+
+Python/Node 公开与接纳都来自当前 v16 receipt，新增导航字段在最终公开结果序列化前加入，计入已有 payload 门禁。引用未实际送达不能 Explain/Select；完整候选仍经隔离审核和原 finalizer。最多16局部模型/工具、12读取、48父模型；保留修订和最终化空间，不仅改变文字。
+
+## 3. 验证和交付顺序
+
+1. 独立 reviewer 读取本计划、相关当前代码与上述旧 run，限定在这两个接点；阻塞修正到 READY 后开发。
+2. F：两个同文档 handle 可区分；已发 anchor 的窗口包含前后合法单元；正序不依赖 id，前/后继续可达；Query已够无需补读；unknown/table身份/oversize/ACL/版本/错scope或run/篡改/ref重放/字节边界拒绝或显式未完成；所有已采用 unit 必须真实已读；v14/v15 与独占入口回归；最终公开对象/Node实际输入不丢描述或多计已读。
+3. E-controlled：复用现有 isolated runner 与正常 TXT parser/IR/projection/index，不手插 receipt/改排名。保留短成功和审核后补读修订两条；新构造长文档，首次 Query 未含目标，Find 在靠后命中，选择窗口后反向补读早于锚点的必要条目，再完整 Explain/Review。验证真实 Node/Python、传给模型的全文、DB/finalizer/artifact/SSE/history同版。控制 provider 只证明技术流程。
+4. 冻结实现、runner 与原十药输入，沿现有获准 Registry36 deepseek-v4-flash/aiapi.chocwell.com 路由和本机测试 KB 原样一次验证；另一次现成短对照及同 Chat 普通追问。绝不将参考答案/目标页码/动作注入模型。原问题逐项、依据、遗漏、实际工具/模型/时延单列，失败留存不追认。发生新失败先离线定位，非盲目重复改提示词刷分。
+5. 原问题实际读齐仍有生成/审核失败时沿当前责任模块做证据支持的最小修复；若需增预算、扩检索/框架、越权/改资料，停止该扩展并具体报告。只修源码与必要回归，不因一个测试绿就完成任务。
+6. 更新服务前确认无正在执行的新 run，保留 be921e88 和数据。因为当前 backend --reload，修改生产 py 前检查活动执行；有用户运行时先做工作树外隔离副本/patch，待空闲应用，不中断用户测试。用本工作树 canonical start/stop 脚本更新本机，不停 infra/不清数据；最终保持运行。允许本地检查点、不推送/合并。更新主报告和实际页面；无重新打包所有历史。
+
+## 4. Now / Later / Not needed
+
+Now：这两个读取接点、已有全候选闭环集成、针对性实际答题与页面交付。Later：资料不可达或原阅读能力之外的新缺口据实列出；不以失败收口代替解决。Not needed：新 Agent/数据库/检索、医学词典、产物 Skill 优化、全部历史重跑、远端发布。

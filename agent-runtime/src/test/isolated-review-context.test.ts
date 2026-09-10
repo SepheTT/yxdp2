@@ -719,6 +719,46 @@ test("v15 full review uses the same isolated workset and bounded recovery as v14
   assert.equal(projected.options.maxTokens, 16_384);
 });
 
+test("v16 preserves typed anchor and previous refs, full delivered workset and native tools", () => {
+  const result = { contract_version: "default-agent-controlled-excerpt-tool/v16", phase: "read", terminal: false,
+    allowed_actions: ["find", "read", "explain", "stop"],
+    units: [{ unit_ref: "unit:old", text: "旧窗口完整限定" }, { unit_ref: "unit:anchor", text: "命中完整单元" }],
+    read_refs: [
+      { read_ref: "ref:anchor", read_kind: "anchor_window", page_no: 46, locator: "row:284", preview: "导航预览", read_required: true },
+      { read_ref: "ref:previous", read_kind: "previous_window", page_no: 46, locator: "row:280", read_required: true },
+    ], reading_guidance: "Host bounded windows; preview is not evidence" };
+  const original = { context: { systemPrompt: "ordinary parent", messages: [
+    { role: "user", content: "请完成资料问题", timestamp: 1 },
+    { role: "toolResult", toolName: "document_source_quote", toolCallId: "call-1", content: [{ type: "text", text: JSON.stringify(result) }], timestamp: 2 },
+  ], tools: [{ name: "document_source_quote", parameters: { type: "object", properties: {
+    action: { type: "string", enum: ["query", "find", "read", "select", "explain", "revise", "review", "stop"] }, query_text: { type: "string" }, literal_keyword: { type: "string" }, read_ref: { type: "string" },
+    evidence_gap: { type: "string" }, explanation_segments: { type: "array" },
+  } } }, { name: "list_skills" }, { name: "run_skill" }] } };
+  const projected = projectControlledGeneratorRequest(compactActiveControlledToolHistory(original as JsonValue), "default-agent-controlled-excerpt-tool/v14") as any;
+  const tool = projected.context.tools[0];
+  assert.deepEqual(tool.parameters.properties.action.enum, result.allowed_actions);
+  assert.deepEqual(tool.parameters.properties.read_ref.enum, ["ref:anchor", "ref:previous"]);
+  assert.match(tool.description, /anchor_window/);
+  assert.equal(tool.parameters.properties.query_text, undefined);
+  const encoded = JSON.stringify(projected.context.messages);
+  for (const text of ["旧窗口完整限定", "命中完整单元", "previous_window", "row:284", "导航预览"]) assert.ok(encoded.includes(text));
+  assert.deepEqual(projected.context.tools.map((t: any) => t.name), ["document_source_quote", "list_skills", "run_skill"]);
+});
+
+test("v16 keeps the v15 whole-candidate isolated reviewer contract", () => {
+  const original = currentWorksetPayload("default-agent-controlled-excerpt-tool/v16") as any;
+  const result = JSON.parse(original.context.messages[2].content[0].text);
+  const reviewer = result.reviewer_context;
+  reviewer.review_execution.schema_version = "document-source-limited-explanation-review-execution/v2";
+  reviewer.review_execution.max_attempts = 2;
+  reviewer.review_execution.truncation_disposition = "retry_once_then_protocol_unavailable";
+  reviewer.review_context_hash = `sha256:${canonicalSha256(Object.fromEntries(Object.entries(reviewer).filter(([k]) => k !== "review_context_hash")))}`;
+  original.context.messages[2].content[0].text = JSON.stringify(result);
+  const projected = isolateControlledReviewRequest(original) as any;
+  assert.equal(projected.context.messages.length, 1);
+  assert.equal(projected.options.maxTokens, 16_384);
+});
+
 test("single controlled turn is unchanged", () => {
   const original = {
     context: {

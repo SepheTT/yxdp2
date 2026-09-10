@@ -32,7 +32,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PORTS = dict(bounded.PORTS)
 FIRST = "登记受理：报修申请需要提交设备编号和联系人电话。"
 SECOND = "紧急联络：闭馆之后，请到西门接待台提交回执。"
-VERSION = "default-agent-controlled-excerpt-tool/v15"
+VERSION = "default-agent-controlled-excerpt-tool/v16"
 
 
 def save(path, value):
@@ -158,7 +158,7 @@ def verify_chain(chain, *, repair, out):
     # Compare final text and publication identities, not a status named success.
     checks = {
         "actions": actions == expected,
-        "v15_actual_receipts": all(t["result_json"]["contract_version"] == VERSION for t in tools),
+        "current_tool_contract_receipts": all(t["result_json"]["contract_version"] == VERSION for t in tools),
         "published": publication["status"] == "published",
         "same_db_finalizer_text": message["content"] == finalizer["final_text"],
         "same_db_sse_text": message["content"] == chain["sse_text_delta"],
@@ -187,7 +187,7 @@ def verify_chain(chain, *, repair, out):
             "run_id": chain["turn"]["runtime_run_id"], "message_id": message["message_id"], "actions": actions}
 
 
-def run(out):
+def run(out, *, fixture_paragraphs=None, cases=None, verifier=None, provider_entrypoint=None):
     out.mkdir(parents=True, exist_ok=False)
     for name in ("logs", "api", "database", "turns", "ingest", "provider", "model/main", "model/title"):
         (out / name).mkdir(parents=True)
@@ -213,13 +213,15 @@ def run(out):
         # Query output and ranking remain entirely production-owned.
         paragraphs = [FIRST] + [f"工作日巡检说明第{i}项：巡检人员检查走廊照明和窗户状态，巡检记录按日期归档，档案柜由白班人员管理。" for i in range(1, 60)]
         paragraphs += [SECOND, "西门接待台只受理闭馆后提交的回执，不代替设备维修。"]
+        if fixture_paragraphs is not None:
+            paragraphs = fixture_paragraphs
         (out / "fixture.txt").write_text("\n\n".join(paragraphs)+"\n", encoding="utf-8")
         pg = work / "postgres"
         subprocess.run(["/opt/homebrew/bin/initdb", "-D", str(pg), "--auth=trust", "--username=postgres", "--no-locale", "--encoding=UTF8"], check=True, stdout=subprocess.DEVNULL)
         start(["/opt/homebrew/bin/postgres", "-D", str(pg), "-h", "127.0.0.1", "-p", str(PORTS["postgres"])], "postgres.log")
         start(["/opt/homebrew/bin/redis-server", "--bind", "127.0.0.1", "--port", str(PORTS["redis"]), "--save", "", "--appendonly", "no", "--dir", str(work)], "redis.log")
         start(["docker", "run", "--rm", "--name", container, "-p", f"127.0.0.1:{PORTS['qdrant_http']}:6333", "-p", f"127.0.0.1:{PORTS['qdrant_grpc']}:6334", "-v", f"{work / 'qdrant'}:/qdrant/storage", "qdrant/qdrant:v1.11.0"], "qdrant.log")
-        start([sys.executable, __file__, "provider", "--output", str(out / "provider")], "provider.log", ROOT)
+        start([sys.executable, str(provider_entrypoint or __file__), "provider", "--output", str(out / "provider")], "provider.log", ROOT)
         infra._wait_http(f"http://127.0.0.1:{PORTS['provider']}/health", 30)
         infra._wait_http(f"http://127.0.0.1:{PORTS['qdrant_http']}/healthz", 60)
         subprocess.run(["/opt/homebrew/bin/createdb", "-h", "127.0.0.1", "-p", str(PORTS["postgres"]), "-U", "postgres", "completion_loop"], check=True)
@@ -250,6 +252,8 @@ def run(out):
         save(out / "isolation.json", {"ports": PORTS, "work": str(work), "container": container, "storage": str(storage),
              "external_model_requests": 0, "head": env["YXDP2_GIT_COMMIT"], "runner_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest()})
         shutil.copy2(__file__, out / "runner-at-execution.py")
+        if provider_entrypoint:
+            shutil.copy2(provider_entrypoint, out / "provider-at-execution.py")
         agent_root = native._build_runtime(ROOT, work, out)
         for function, args in ((native._start_backend, (ROOT, env, out, "completion")), (native._start_node, (agent_root, env, out, "completion"))):
             p, h = function(*args); processes.append(p); handles.append(h)
@@ -257,8 +261,8 @@ def run(out):
         native._qualify_isolated_model(out)  # Local deterministic fixture, never E-real qualification.
         real._ingest_txt(out, tag, {"document_key": "completion", "path": "fixture.txt", "title": "维修受理说明.txt"})
         results = []
-        for name, question in (("direct", "登记受理需要提供什么？请根据资料回答。"),
-                               ("repair", "请说明登记受理需要的材料，以及闭馆后在哪里提交回执。")):
+        for name, question in (cases or (("direct", "登记受理需要提供什么？请根据资料回答。"),
+                               ("repair", "请说明登记受理需要的材料，以及闭馆后在哪里提交回执。"))):
             status, raw = native._http("POST", f"http://127.0.0.1:{PORTS['backend']}/api/v1/chat/sessions", {"title": name, "session_type": "chat"})
             assert status == 200, raw
             session = json.loads(raw)["session_id"]
@@ -268,7 +272,8 @@ def run(out):
                 raise RuntimeError(json.dumps(result))
             save(out / f"{name}-runtime-snapshot.json", bounded._runtime_snapshot(
                 client_message_id=result["chain"]["client_message_id"], schema=env["AGENT_RUNTIME_PG_SCHEMA"]))
-            checks = verify_chain(result["chain"], repair=name == "repair", out=out)
+            checks = (verifier(result["chain"], name=name, out=out) if verifier
+                      else verify_chain(result["chain"], repair=name == "repair", out=out))
             save(out / f"{name}-checks.json", checks); results.append(checks)
             print(json.dumps(checks, ensure_ascii=False), flush=True)
             if not all(checks["checks"].values()):

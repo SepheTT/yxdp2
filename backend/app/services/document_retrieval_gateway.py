@@ -1308,6 +1308,7 @@ def browse_canonical_children(
     exact_scope: CanonicalDocumentScope,
     after_chunk_order: int,
     limit: int,
+    before_chunk_order: int | None = None,
 ) -> list[dict[str, Any]]:
     """Read a bounded projection-order window from one authorized version.
 
@@ -1328,21 +1329,31 @@ def browse_canonical_children(
     ):
         raise DocumentRetrievalGatewayError("canonical_browse_cursor_invalid")
     bounded_limit = max(1, min(int(limit), 9))
+    if before_chunk_order is not None and (
+        not isinstance(before_chunk_order, int) or isinstance(before_chunk_order, bool)
+        or before_chunk_order < 0 or after_chunk_order != -1
+    ):
+        raise DocumentRetrievalGatewayError("canonical_browse_cursor_invalid")
+    # Only Host-bound cursors use the reverse branch; SQL direction is never
+    # supplied by the model. Return canonical order in both directions.
+    reverse = before_chunk_order is not None
     rows = fetch_all(
         conn,
-        """SELECT kb_chunk_id,chunk_order FROM kb_chunks
+        f"""SELECT kb_chunk_id,chunk_order FROM kb_chunks
             WHERE doc_id=%s AND parse_run_id=%s AND projection_id=%s
-              AND chunk_order>%s
-            ORDER BY chunk_order
+              AND chunk_order{'<' if reverse else '>'}%s
+            ORDER BY chunk_order {'DESC' if reverse else 'ASC'}
             LIMIT %s""",
         (
             exact_scope.doc_id,
             exact_scope.active_parse_run_id,
             exact_scope.active_projection_id,
-            after_chunk_order,
+            before_chunk_order if reverse else after_chunk_order,
             bounded_limit,
         ),
     )
+    if reverse:
+        rows.reverse()
     chunk_ids = [str(row.get("kb_chunk_id") or "") for row in rows]
     opened = fetch_evidence(
         conn,

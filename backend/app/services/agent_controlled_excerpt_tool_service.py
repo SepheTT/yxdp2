@@ -11,6 +11,7 @@ from typing import Any
 from app.core.config import get_settings
 from app.core.database import fetch_all, fetch_one
 from app.services.agent_controlled_excerpt_contract_service import (
+    COMPOSABLE_ANCHORED_READING_CONTRACT_VERSION,
     COMPOSABLE_COMPLETION_LOOP_CONTRACT_VERSION,
     CONTRACT_VERSION,
     DOCTOR_TEST_CONTRACT_VERSION,
@@ -65,6 +66,9 @@ from app.services.document_source_reading_service import (
     browse_bound_units,
     find_bound_units,
     issue_browse_start,
+    issue_anchor_window,
+    browse_anchor_window,
+    ANCHOR_CURSOR_VERSION,
     open_bound_units,
     prepare_query_read,
     prepare_small_document_query_read,
@@ -575,6 +579,7 @@ def _contract(
         not isinstance(contract, dict)
         or contract.get("contract_version") not in {
             COMPOSABLE_COMPLETION_LOOP_CONTRACT_VERSION,
+            COMPOSABLE_ANCHORED_READING_CONTRACT_VERSION,
             CONTRACT_VERSION,
             PRIOR_DOCTOR_TEST_CONTRACT_VERSION,
             DOCTOR_TEST_CONTRACT_VERSION,
@@ -1092,7 +1097,7 @@ def assert_composable_local_model_round(
 ) -> None:
     """Existing Host before-request guard; never create a second round ledger."""
     contract = frozen_target.get("composable_qfo_contract")
-    if not isinstance(contract, dict) or contract.get("contract_version") != COMPOSABLE_COMPLETION_LOOP_CONTRACT_VERSION:
+    if not isinstance(contract, dict) or not controlled_contract_policy(str(contract.get("contract_version") or "")).get("completion_loop"):
         return
     invocation = {
         "run_id": run_id, "attempt_id": attempt_id, "invocation_id": "",
@@ -1782,6 +1787,15 @@ def _budgeted_result(
                 "A reading limit or missing lookup does not establish absence in the source."
             ),
         }
+        if policy.get("anchored_reading"):
+            public["reading_guidance"] = (
+                "Read handles have Host-described read_kind, page and locator. exact_unit reads only one hit; "
+                "anchor_window reads that hit and nearby complete units (at most 8 units / 12000 UTF-8 bytes). "
+                "For nearby requested items prefer its anchor_window and previous_window/next_window over repeated Find for each item. "
+                "document_start/next_window from the document start may be far from a Find hit; choose by location, not only title. "
+                "Each side may be blocked or incomplete; inspect blocked_directions and actual delivered units. "
+                "Only units actually returned in units are evidence. When all requested parts are supported, Explain the complete answer."
+            )
         if isinstance(host_state.get("rejected_explanation"), dict):
             public["rejected_candidate"] = host_state["rejected_explanation"]
             public["revision_guidance"] = {
@@ -2613,6 +2627,16 @@ def _public_read_descriptor(
             "read_ref": value,
             "evidence_role": str(descriptor.get("evidence_role") or "navigation_only"),
             "complete_unit": False,
+            **({
+                "read_kind": descriptor.get("read_kind") or (
+                    "exact_unit" if descriptor.get("open_ref") else "document_start"
+                    if (descriptor.get("_host_identity") or {}).get("after_chunk_order") == -1 else "next_window"
+                ),
+                "page_no": descriptor.get("page_no"), "locator": descriptor.get("locator"),
+                "preview": descriptor.get("preview", ""),
+                "preview_truncated": bool(descriptor.get("preview_truncated", False)),
+                **({"window_read_ref": descriptor["_anchor_read_ref"]} if descriptor.get("_anchor_read_ref") else {}),
+            } if policy.get("anchored_reading") else {}),
             **(
                 {
                     "already_read_unit_ref": str(descriptor["_already_read_unit_ref"]),
@@ -3150,6 +3174,13 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                     list(found.get("matches") or []),
                     key="open_ref",
                 )
+                if policy.get("anchored_reading"):
+                    for match in found.get("matches") or []:
+                        window = issue_anchor_window(context=match["_document_context"], descriptor=match,
+                                                     authorization_binding_id=str(binding_id))
+                        window["_document_context"] = match["_document_context"]
+                        match["_anchor_read_ref"] = window["cursor_ref"]
+                        state["browse_cursors"] = _append_unique(state["browse_cursors"], [window], key="cursor_ref")
                 state["candidate_count"] += len(found.get("matches") or [])
             else:
                 state = {
@@ -3288,25 +3319,36 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                     else context
                 )
                 if cursor_ref and (not policy.get("unified_read_ref") or cursor_match):
-                    opened = browse_bound_units(
-                        conn,
-                        context=selected_context,
-                        authorization_context=auth,
-                        cursor_descriptors=list(previous.get("browse_cursors") or []),
-                        selected_cursor_ref=cursor_ref,
-                        authorization_binding_id=binding_id,
-                        budget=budget,
-                        supported_source_types=_supported_source_types(policy),
-                    )
+                    if policy.get("anchored_reading") and (selected_descriptor.get("_host_identity") or {}).get("schema_version") == ANCHOR_CURSOR_VERSION:
+                        opened = browse_anchor_window(conn, context=selected_context, authorization_context=auth,
+                            descriptor=selected_descriptor, selected_cursor_ref=cursor_ref,
+                            authorization_binding_id=binding_id, budget=budget,
+                            supported_source_types=_supported_source_types(policy))
+                    else:
+                        opened = browse_bound_units(
+                            conn, context=selected_context, authorization_context=auth,
+                            cursor_descriptors=list(previous.get("browse_cursors") or []),
+                            selected_cursor_ref=cursor_ref, authorization_binding_id=binding_id,
+                            budget=budget, supported_source_types=_supported_source_types(policy),
+                        )
                     state["used_cursor_refs"] = [
                         *state["used_cursor_refs"], cursor_ref
                     ]
                     next_cursor = opened.get("next_cursor")
                     if isinstance(next_cursor, dict):
+                        if policy.get("anchored_reading") and opened.get("complete_units"):
+                            last = opened["complete_units"][-1]
+                            next_cursor.setdefault("read_kind", "next_window")
+                            next_cursor.setdefault("page_no", last["page_no"])
+                            next_cursor.setdefault("locator", last["paragraph_id"])
                         next_cursor["_document_context"] = selected_context
                         state["browse_cursors"] = _append_unique(
                             state["browse_cursors"], [next_cursor], key="cursor_ref"
                         )
+                    previous_cursor = opened.get("previous_cursor")
+                    if policy.get("anchored_reading") and isinstance(previous_cursor, dict):
+                        previous_cursor["_document_context"] = selected_context
+                        state["browse_cursors"] = _append_unique(state["browse_cursors"], [previous_cursor], key="cursor_ref")
                 else:
                     selected_refs = [cursor_ref] if policy.get("unified_read_ref") else refs
                     opened = open_bound_units(
@@ -3393,6 +3435,11 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                 "absence_inference_allowed": False,
             }
             read_public: dict[str, Any] = {}
+            if policy.get("anchored_reading"):
+                read_public["window"] = {key: opened.get(key) for key in (
+                    "open_kind", "anchor_delivered", "has_more_before", "has_more_after", "blocked_directions")}
+                if isinstance(opened.get("previous_cursor"), dict):
+                    read_public["previous_cursor"] = _public_read_descriptor(opened["previous_cursor"], policy)
             if policy.get("evidence_gap_required"):
                 read_public["requested_evidence_gap"] = evidence_gap
             if policy.get("workset_progress_v1"):
@@ -3834,7 +3881,7 @@ def execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> di
     localized["local_completion_reason"] = str(
         localized.pop("terminal_reason", "default_agent_controlled_excerpt_v1")
     )
-    is_loop = (frozen.get("composable_qfo_contract") or {}).get("contract_version") == COMPOSABLE_COMPLETION_LOOP_CONTRACT_VERSION
+    is_loop = bool(controlled_contract_policy((frozen.get("composable_qfo_contract") or {}).get("contract_version")).get("completion_loop"))
     publication = (localized.get("publication_result") or {}).get("publication") or {}
     closed = is_loop and publication.get("status") != STATUS_PUBLISHED
     if closed:

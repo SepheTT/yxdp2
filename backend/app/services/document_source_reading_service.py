@@ -18,6 +18,7 @@ BOUNDED_READING_CONTRACT_VERSION = "document-source-reading/v2"
 QUERY_RECEIPT_VERSION = "document_retrieval_receipt/v1"
 OPEN_REF_VERSION = "document-source-open-ref/v1"
 BROWSE_CURSOR_VERSION = "document-source-browse-cursor/v1"
+ANCHOR_CURSOR_VERSION = "document-source-anchor-window/v1"
 MAX_QUERY_UNITS = 5
 MAX_FIND_UNITS = 8
 MAX_OPEN_UNITS = 4
@@ -909,6 +910,191 @@ def _require_structural_identity(unit: dict[str, Any]) -> None:
         raise DocumentSourceReadingError("open_structural_identity_invalid")
 
 
+def _validate_open_descriptor(
+    *, descriptor: dict[str, Any], ref: str, row: dict[str, Any],
+    exact: Any, scope_hash: str, session_id: str, expected_issuer: str,
+) -> None:
+    payload = _open_ref_payload(exact_scope=exact, scope_hash=scope_hash, session_id=session_id, row=row)
+    issued = descriptor.get("_host_identity")
+    keys = {"schema_version", "exact_evidence_scope", "chunk_id", "source_unit_id", "page_no", "paragraph_id", "evidence_text_hash"}
+    if (
+        not isinstance(issued, dict) or ref != _hash_payload(issued)
+        or str(issued.get("session_id") or "") != expected_issuer
+        or {key: issued.get(key) for key in keys} != {key: payload.get(key) for key in keys}
+    ):
+        raise DocumentSourceReadingError("open_ref_identity_changed")
+
+
+def issue_anchor_window(
+    *, context: dict[str, Any], descriptor: dict[str, Any], authorization_binding_id: str,
+) -> dict[str, Any]:
+    """Navigation issuance only; the anchor is re-read on every window read."""
+    anchor = descriptor.get("_host_identity")
+    if (not isinstance(anchor, dict) or descriptor.get("open_ref") != _hash_payload(anchor)
+            or anchor.get("session_id") != authorization_binding_id):
+        raise DocumentSourceReadingError("anchor_identity_invalid")
+    payload = {
+        "schema_version": ANCHOR_CURSOR_VERSION,
+        "authorization_binding_id": authorization_binding_id,
+        "source_file_id": str(context.get("source_file_id") or ""),
+        "source_file_sha256": str(context.get("source_file_sha256") or ""),
+        "document_ir_hash": str(context.get("document_ir_hash") or ""),
+        "anchor_identity": dict(anchor), "direction": "around", "boundary_order": None,
+    }
+    return _anchor_descriptor(payload, descriptor)
+
+
+def _anchor_descriptor(payload: dict[str, Any], location: dict[str, Any]) -> dict[str, Any]:
+    direction = payload["direction"]
+    return {
+        "cursor_ref": _hash_payload(payload), "evidence_role": "navigation_only", "complete_unit": False,
+        "read_kind": {"around": "anchor_window", "before": "previous_window", "after": "next_window"}[direction],
+        "page_no": location.get("page_no"), "locator": location.get("locator"),
+        "preview": location.get("preview", ""), "preview_truncated": location.get("preview_truncated", False),
+        "_host_identity": payload,
+    }
+
+
+def browse_anchor_window(
+    conn: Any, *, context: dict[str, Any], authorization_context: Any,
+    descriptor: dict[str, Any], selected_cursor_ref: str, authorization_binding_id: str,
+    budget: ReadingBudget, supported_source_types: set[str] | None = None,
+    resolve_fn: Callable[..., Any] | None = None, fetch_fn: Callable[..., Any] | None = None,
+    browse_fn: Callable[..., Any] | None = None,
+) -> dict[str, Any]:
+    """At most eight full units, anchor-first bytes, separate side barriers.
+
+    All lookahead rows remain internal. Only complete_units enter the existing
+    delivery ledger; no semantic inference is made from physical proximity.
+    """
+    budget.begin()
+    issued = descriptor.get("_host_identity")
+    if not isinstance(issued, dict) or selected_cursor_ref != _hash_payload(issued):
+        raise DocumentSourceReadingError("browse_cursor_identity_invalid")
+    if issued.get("schema_version") != ANCHOR_CURSOR_VERSION:
+        raise DocumentSourceReadingError("browse_cursor_identity_invalid")
+    expected_binding = authorization_run_binding_id(authorization_context)
+    if not expected_binding or issued.get("authorization_binding_id") != expected_binding or authorization_binding_id != expected_binding:
+        raise DocumentSourceReadingError("browse_cursor_authorization_invalid")
+    for key in ("source_file_id", "source_file_sha256", "document_ir_hash"):
+        if issued.get(key) != str(context.get(key) or ""):
+            raise DocumentSourceReadingError("browse_cursor_identity_changed")
+    resolved, exact = _resolve_bound_canonical_scope(conn, context=context, authorization_context=authorization_context, resolve_fn=resolve_fn)
+    anchor = issued.get("anchor_identity")
+    if not isinstance(anchor, dict):
+        raise DocumentSourceReadingError("anchor_identity_invalid")
+    anchor_id = str(anchor.get("chunk_id") or "")
+    rows_by_id = _load_rows_by_chunk_ids(conn, resolved=resolved, exact=exact, chunk_ids=[anchor_id], fetch_fn=fetch_fn)
+    anchor_row = rows_by_id.get(anchor_id)
+    if anchor_row is None:
+        raise DocumentSourceReadingError("open_source_unit_missing")
+    _validate_open_descriptor(descriptor={"_host_identity": anchor}, ref=_hash_payload(anchor), row=anchor_row,
+                              exact=exact, scope_hash=resolved.authorization_scope_hash,
+                              session_id=expected_binding, expected_issuer=expected_binding)
+    # Every direction validates actual anchor bytes and structure, not just the
+    # stored hash field. Validation-only reads are never delivered/charged as evidence.
+    allowed = supported_source_types or {"paragraph"}
+    anchor_unit = _candidate_from_row(context=context, exact=exact, row=anchor_row, unit_ref="")
+    if anchor_unit["source_type"] not in allowed:
+        raise DocumentSourceReadingError("anchor_unsupported_unit")
+    _require_structural_identity(anchor_unit)
+    anchor_order = anchor_row.get("chunk_order")
+    if not isinstance(anchor_order, int) or isinstance(anchor_order, bool) or anchor_order < 0:
+        raise DocumentSourceReadingError("browse_projection_order_invalid")
+    direction, boundary = issued.get("direction"), issued.get("boundary_order")
+    if direction not in {"around", "before", "after"} or (
+        direction == "around" and boundary is not None
+    ) or (direction != "around" and (not isinstance(boundary, int) or isinstance(boundary, bool) or boundary < 0)):
+        raise DocumentSourceReadingError("browse_cursor_position_invalid")
+    if browse_fn is None:
+        from app.services.document_retrieval_gateway import browse_canonical_children
+        browse_fn = browse_canonical_children
+
+    def load(side: str, order: int, limit: int) -> list[dict[str, Any]]:
+        kwargs = {"after_chunk_order": order if side == "after" else -1}
+        if side == "before":
+            kwargs["before_chunk_order"] = order
+        values = browse_fn(conn, resolved_scope=resolved, exact_scope=exact, limit=limit, **kwargs)
+        orders = [r.get("chunk_order") for r in values]
+        if (len(values) > limit or any(not isinstance(o, int) or isinstance(o, bool) or o < 0 for o in orders)
+                or any(a >= b for a, b in zip(orders, orders[1:]))
+                or any(o >= order if side == "before" else o <= order for o in orders)):
+            raise DocumentSourceReadingError("browse_projection_order_invalid")
+        return values
+
+    around = direction == "around"
+    if around:
+        before, after = load("before", anchor_order, 5), load("after", anchor_order, 4)
+        selected = {"before": list(reversed(before[-4:])), "after": after[:3]}
+    elif direction == "before":
+        before, after = load("before", boundary, 9), []
+        selected = {"before": list(reversed(before[-8:])), "after": []}
+    else:
+        before, after = [], load("after", boundary, 9)
+        selected = {"before": [], "after": after[:8]}
+    remaining = min(MAX_BROWSE_BYTES, budget.remaining_bytes)
+    delivered: list[tuple[int, dict[str, Any]]] = []
+    blocked: dict[str, str] = {}
+
+    def add(row: dict[str, Any]) -> str | None:
+        nonlocal remaining
+        unit = _candidate_from_row(context=context, exact=exact, row=row, unit_ref="")
+        if unit["source_type"] not in allowed:
+            return "unsupported_unit"
+        try:
+            _require_structural_identity(unit)
+        except DocumentSourceReadingError as exc:
+            if str(exc) != "open_structural_identity_invalid":
+                raise
+            return "structural_identity_invalid"
+        size = _byte_len(unit["text"])
+        if size > MAX_BROWSE_BYTES:
+            return "oversized_unit"
+        if size > remaining or size > budget.remaining_bytes:
+            return "window_truncated"
+        remaining = budget.consume(size, per_call_remaining=remaining)
+        delivered.append((row["chunk_order"], unit))
+        return None
+
+    if around:
+        error = add(anchor_row)
+        if error:
+            raise DocumentSourceReadingError("anchor_" + error)
+    accepted = {"before": 0, "after": 0}
+    for side in ("before", "after"):
+        for row in selected[side]:
+            error = add(row)
+            if error:
+                blocked[side] = error
+                break
+            accepted[side] += 1
+    delivered.sort(key=lambda entry: entry[0])
+    more_before = len(before) > accepted["before"]
+    more_after = len(after) > accepted["after"]
+    cursors: dict[str, Any] = {"previous_cursor": None, "next_cursor": None}
+    if delivered:
+        if not around and direction == "after":
+            more_before = bool(load("before", delivered[0][0], 1))
+        if not around and direction == "before":
+            more_after = bool(load("after", delivered[-1][0], 1))
+        for side, more, (order, unit), key in (
+            ("before", more_before, delivered[0], "previous_cursor"),
+            ("after", more_after, delivered[-1], "next_cursor"),
+        ):
+            if more and blocked.get(side) not in {"unsupported_unit", "oversized_unit", "structural_identity_invalid"}:
+                cursors[key] = _anchor_descriptor({**issued, "direction": side, "boundary_order": order},
+                    {"page_no": unit["page_no"], "locator": unit["paragraph_id"]})
+    return {
+        "contract_version": "document-source-reading/v3", "action": "open", "open_kind": "anchor_window" if around else direction + "_window",
+        "status": ("window_truncated" if "window_truncated" in blocked.values() else "window_blocked") if blocked else "opened" if delivered else "end_of_document",
+        "complete_units": [unit for _, unit in delivered], "returned_unit_count": len(delivered),
+        "anchor_delivered": any(unit["chunk_id"] == anchor_id for _, unit in delivered),
+        "has_more": more_before or more_after, "has_more_before": more_before, "has_more_after": more_after,
+        "blocked_directions": blocked, "absence_inference_allowed": False,
+        "consumed_bytes": budget.consumed_bytes, "action_count": budget.action_count, **cursors,
+    }
+
+
 def open_bound_units(
     conn: Any,
     *,
@@ -976,31 +1162,9 @@ def open_bound_units(
         row = rows.get(chunk_id)
         if row is None:
             raise DocumentSourceReadingError("open_source_unit_missing")
-        payload = _open_ref_payload(
-            exact_scope=exact,
-            scope_hash=scope_hash,
-            session_id=session_id,
-            row=row,
-        )
-        issued_payload = descriptor.get("_host_identity")
-        if not isinstance(issued_payload, dict) or ref != _hash_payload(issued_payload):
-            raise DocumentSourceReadingError("open_ref_identity_changed")
-        expected_issuer = issued_authorization_session_id or session_id
-        comparable_keys = {
-            "schema_version",
-            "exact_evidence_scope",
-            "chunk_id",
-            "source_unit_id",
-            "page_no",
-            "paragraph_id",
-            "evidence_text_hash",
-        }
-        if (
-            str(issued_payload.get("session_id") or "") != expected_issuer
-            or {key: issued_payload.get(key) for key in comparable_keys}
-            != {key: payload.get(key) for key in comparable_keys}
-        ):
-            raise DocumentSourceReadingError("open_ref_identity_changed")
+        _validate_open_descriptor(descriptor=descriptor, ref=ref, row=row, exact=exact,
+            scope_hash=scope_hash, session_id=session_id,
+            expected_issuer=issued_authorization_session_id or session_id)
         unit = _candidate_from_row(
             context=context,
             exact=exact,

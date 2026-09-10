@@ -24,9 +24,13 @@ SOURCE_FILES = [
     "backend/app/services/agent_controlled_excerpt_tool_service.py",
     "backend/app/services/agent_runtime_phase6_host_service.py",
     "backend/app/services/document_source_limited_explanation_service.py",
+    "backend/app/services/document_source_reading_service.py",
+    "backend/app/services/document_retrieval_gateway.py",
     "agent-runtime/src/runtime/isolated-review-context.ts",
     "agent-runtime/dist/runtime/isolated-review-context.js",
     "backend/tests/unit/test_agent_composable_completion_loop.py",
+    "backend/tests/unit/test_document_source_anchored_reading.py",
+    "scripts/chat_anchored_reading_probe.py",
     "scripts/chat_evidence_completion_loop_probe.py",
     "scripts/chat_evidence_completion_loop_live.py",
 ]
