@@ -97,6 +97,46 @@ def _count_response_field(shape: dict[str, Any], field: str, value: Any) -> None
     shape[field + "_utf8_bytes"] += size
 
 
+def _observe_fields(shape: dict[str, Any], location: str, value: Any) -> None:
+    """Record decoded field shape before sanitization; never keep field text."""
+    if not isinstance(value, dict):
+        return
+    for key, item in value.items():
+        path = location + "." + key
+        try:
+            path.encode("utf-8")
+        except UnicodeError:
+            path = ascii(path)
+            if path not in shape["unmeasurable_paths"]:
+                shape["unmeasurable_paths"].append(path)
+        entry = shape["fields"].setdefault(path, {"chunks": 0, "utf8_bytes": 0, "types": []})
+        entry["chunks"] += 1
+        kind = type(item).__name__
+        if kind not in entry["types"]:
+            entry["types"].append(kind)
+        try:
+            size = len(json.dumps(item, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+            if entry["utf8_bytes"] is not None:
+                entry["utf8_bytes"] += size
+        except (UnicodeError, TypeError, ValueError):
+            entry["utf8_bytes"] = None
+            if path not in shape["unmeasurable_paths"]:
+                shape["unmeasurable_paths"].append(path)
+
+
+def _tool_observation(accumulators: dict[int, _ToolCallAccumulator]) -> list[dict[str, Any]]:
+    result = []
+    for index, item in accumulators.items():
+        try:
+            parsed = json.loads(item.arguments)
+            status = "object" if isinstance(parsed, dict) else "non_object"
+        except (ValueError, TypeError):
+            status = "invalid_or_incomplete"
+        result.append({"index": index, "id": item.id, "name": item.name,
+                       "arguments": item.arguments, "json_status": status, "started": item.started})
+    return result
+
+
 def _context_overflow(error: BaseException) -> bool:
     parts = [str(error)]
     if isinstance(error, httpx.HTTPStatusError) and error.response is not None:
@@ -180,6 +220,7 @@ async def stream_chat_completion_to_target(
     logical_call_id: str | None = None,
     emit_terminal_receipt: bool = False,
     capture_response_shape: bool = False,
+    transport_observation: dict[str, Any] | None = None,
 ) -> AsyncGenerator[StreamEvent, None]:
     """Stream one already-resolved target. This function never resolves or retries."""
 
@@ -203,18 +244,55 @@ async def stream_chat_completion_to_target(
     terminal_error: BaseException | None = None
     audit_call_id: str | None = None
     shape = ({
-        "schema_version": "decoded-stream-response-shape/v1",
+        "schema_version": "decoded-stream-response-shape/v2",
         "parsed_sse_chunks": 0,
         "content_chunks": 0, "content_utf8_bytes": 0,
         "reasoning_content_chunks": 0, "reasoning_content_utf8_bytes": 0,
         "tool_arguments_chunks": 0, "tool_arguments_utf8_bytes": 0,
         "unexpected_field_shapes": 0, "uncountable_string_fields": 0,
         "scope": "parsed delta field counters, not raw HTTP bytes or reasoning text",
+        "fields": {}, "unmeasurable_paths": [], "reasoning_usage_tokens": None,
     } if capture_response_shape else None)
+    raw_buffer = ""
+    saw_done = False
+
+    def finish_observation(error: BaseException | None) -> None:
+        if shape is None:
+            return
+        shape.update({"provider_finish_reason": finish_reason, "saw_done": saw_done,
+                      "stream_completed": error is None,
+                      "exit_kind": type(error).__name__ if error is not None else "completed",
+                      "standard_tool_calls": _tool_observation(accumulators)})
+        try:
+            shape["content_before_sanitizer_utf8_bytes"] = len(raw_buffer.encode("utf-8"))
+            shape["content_after_sanitizer_utf8_bytes"] = len(_get_safe_text(
+                raw_buffer, strip_think=target.settings.llm_reasoning_split).encode("utf-8"))
+        except UnicodeError:
+            shape["uncountable_string_fields"] += 1
+        complete = error is None and shape["unexpected_field_shapes"] == 0 and shape["uncountable_string_fields"] == 0 and not shape["unmeasurable_paths"]
+        shape["observation_complete"] = complete
+        shape["measurement_complete"] = complete
+        if transport_observation is not None:
+            transport_observation["response_shape"] = shape
 
     try:
         timeout = httpx.Timeout(target.settings.chat_stream_timeout_seconds, connect=10.0)
         async with httpx.AsyncClient(timeout=timeout) as client:
+            if shape is not None and transport_observation is not None:
+                # This is the final transport JSON object after request_options.
+                # No headers, credentials, reasoning text or new request is added.
+                transport_observation["request"] = {
+                    "capture_point": "final JSON argument immediately before HTTP client.stream; not wire bytes",
+                    "payload_hash": req_hash,
+                    "keys": sorted(payload),
+                    "parameters": {key: payload[key] for key in (
+                        "model", "temperature", "max_tokens", "stream", "stream_options",
+                        "parallel_tool_calls", "tool_choice", "enable_thinking", "thinking", "reasoning_effort",
+                    ) if key in payload},
+                    "messages_hash": request_hash({"messages": payload["messages"]}),
+                    "tools_hash": request_hash({"tools": payload.get("tools")}),
+                    "payload_json_utf8_bytes": len(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")),
+                }
             async with client.stream("POST", target.url, json=payload, headers=headers) as response:
                 status_code = response.status_code
                 if status_code >= 400:
@@ -243,6 +321,13 @@ async def stream_chat_completion_to_target(
                         raise StreamProtocolError("agent_model_stream_chunk_not_object")
                     if shape is not None:
                         shape["parsed_sse_chunks"] += 1
+                        _observe_fields(shape, "chunk", chunk)
+                        raw_usage = chunk.get("usage")
+                        if isinstance(raw_usage, dict):
+                            _observe_fields(shape, "usage", raw_usage)
+                            details = raw_usage.get("completion_tokens_details")
+                            if isinstance(details, dict) and isinstance(details.get("reasoning_tokens"), int):
+                                shape["reasoning_usage_tokens"] = details["reasoning_tokens"]
                     if chunk.get("error") is not None:
                         raise StreamProtocolError(
                             "agent_model_provider_error:" + json.dumps(chunk["error"], ensure_ascii=False)[:500]
@@ -256,6 +341,10 @@ async def stream_chat_completion_to_target(
                     choice = choices[0]
                     if not isinstance(choice, dict):
                         raise StreamProtocolError("agent_model_stream_choice_invalid")
+                    if shape is not None:
+                        _observe_fields(shape, "choice", choice)
+                        _observe_fields(shape, "delta", choice.get("delta"))
+                        _observe_fields(shape, "message", choice.get("message"))
                     if choice.get("finish_reason") is not None:
                         finish_reason = str(choice["finish_reason"])
                     delta = choice.get("delta", {})
@@ -310,6 +399,7 @@ async def stream_chat_completion_to_target(
                 if not saw_done and finish_reason is None:
                     raise StreamProtocolError("agent_model_stream_missing_terminal")
     except (GeneratorExit, asyncio.CancelledError) as exc:
+        finish_observation(exc)
         try:
             record_chat_completion_attempt(
                 target,
@@ -324,7 +414,8 @@ async def stream_chat_completion_to_target(
             )
         finally:
             raise
-    except AuditWriteFailed:
+    except AuditWriteFailed as exc:
+        finish_observation(exc)
         raise
     except Exception as exc:
         terminal_error = exc
@@ -348,6 +439,7 @@ async def stream_chat_completion_to_target(
             terminal_error = exc
 
     elapsed_ms = int((time.monotonic() - started) * 1000)
+    finish_observation(terminal_error)
     audit_call_id = record_chat_completion_attempt(
         target,
         logical_call_id=call_id,
@@ -378,10 +470,7 @@ async def stream_chat_completion_to_target(
                 "error_code": error_code,
                 "usage": usage,
                 "elapsed_ms": elapsed_ms,
-                **({"response_shape": {**shape, "provider_finish_reason": finish_reason,
-                     "stream_completed": terminal_error is None,
-                     "measurement_complete": terminal_error is None and shape["unexpected_field_shapes"] == 0
-                     and shape["uncountable_string_fields"] == 0}} if shape is not None else {}),
+                **({"response_shape": shape} if shape is not None else {}),
             },
         )
         return

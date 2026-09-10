@@ -8,6 +8,7 @@ document, not a medical-safety or patient-applicability judgment.
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 from typing import Any
@@ -55,6 +56,7 @@ REVIEW_MAX_ATTEMPTS = 1
 MAX_SEGMENTS = 6
 MAX_SEGMENT_CHARS = 1_200
 MAX_TOTAL_CHARS = 4_000
+EVIDENCE_MODEL_VIEW_VERSION = "complete-evidence-model-view/v1"
 
 
 def _object_hash(value: Any) -> str:
@@ -67,6 +69,91 @@ def _object_hash(value: Any) -> str:
             allow_nan=False,
         ).encode("utf-8")
     ).hexdigest()
+
+
+def model_evidence_unit_view(unit: dict[str, Any]) -> dict[str, Any]:
+    """Project a verified unit, not an excerpt or a new evidence authority.
+
+    Existing opaque unit refs are retained so neither candidates nor the wire
+    schema need alias translation. Distinct locations are never text-deduped.
+    """
+    result = {key: copy.deepcopy(unit[key]) for key in (
+        "unit_ref", "document_ref", "document_id", "document_title", "document_version",
+        "usage", "evidence_role", "page_no", "locator", "source_type", "text",
+    ) if key in unit}
+    if not isinstance(result.get("text"), str) or not result.get("unit_ref"):
+        raise ValueError("limited_explanation_model_view_invalid")
+    structural = unit.get("structural_ref")
+    if isinstance(structural, dict):
+        binding = structural.get("table_context_binding")
+        if not isinstance(binding, dict) or not isinstance(binding.get("display"), dict):
+            raise ValueError("limited_explanation_model_view_table_context_missing")
+        # Keep the WHOLE display: headers, cells, inherited/group rows, units,
+        # captions, linked and whole-table footnotes, and uncertain relations.
+        result["table_semantics"] = {key: copy.deepcopy(binding[key]) for key in (
+            "context_scope", "relation_status", "display",
+        ) if key in binding}
+    elif result.get("source_type") == "table_row":
+        raise ValueError("limited_explanation_model_view_table_context_missing")
+    return result
+
+
+def evidence_model_view(authority: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    units = authority.get("units")
+    documents = authority.get("documents")
+    if not isinstance(units, list) or not units or not isinstance(documents, list):
+        raise ValueError("limited_explanation_model_view_invalid")
+    refs = [unit.get("unit_ref") for unit in units]
+    if len(set(refs)) != len(refs):
+        raise ValueError("limited_explanation_model_view_invalid")
+    used = {unit["document_ref"] for unit in units}
+    visible_documents = [{key: copy.deepcopy(doc[key]) for key in (
+        "document_ref", "document_title", "doc_version", "parse_run_id", "projection_id", "source_file_sha256",
+    ) if key in doc} for doc in documents if doc.get("document_ref") in used]
+    if {doc["document_ref"] for doc in visible_documents} != used:
+        raise ValueError("limited_explanation_model_view_document_missing")
+    view = {key: copy.deepcopy(value) for key, value in authority.items() if key not in {"units", "documents"}}
+    view.update(documents=visible_documents, units=[model_evidence_unit_view(unit) for unit in units])
+    mapping = [{"unit_ref": unit["unit_ref"], "authority_unit_hash": _object_hash(unit)} for unit in units]
+    binding = {"schema_version": EVIDENCE_MODEL_VIEW_VERSION,
+               "authority_hash": _object_hash(authority), "model_view_hash": _object_hash(view),
+               "ref_mapping_hash": _object_hash(mapping)}
+    return view, {**binding, "ref_mapping": mapping}
+
+
+def with_evidence_model_view(review_context: dict[str, Any]) -> dict[str, Any]:
+    """Bind a deterministic view without modifying candidate/schema/authority.
+
+    Also used by the frozen A/B fixture. It does not submit a Review or grant
+    publication. Native calls use it only under the new v19 contract.
+    """
+    payload = copy.deepcopy({key: value for key, value in review_context.items() if key != "review_context_hash"})
+    view, binding = evidence_model_view(payload["evidence"])
+    payload.update(evidence_model_view=view, evidence_model_view_binding=binding)
+    return {**payload, "review_context_hash": _object_hash(payload)}
+
+
+def with_uniform_review_schema(review_context: dict[str, Any]) -> dict[str, Any]:
+    """Model wire simplification only; the Host still validates each bound row.
+
+    Do not use wire acceptance as content support. _validated_segment_reviews
+    remains responsible for exact order, coverage, uniqueness and restricting
+    supported verdicts to the frozen segment's own citations.
+    """
+    payload = copy.deepcopy({key: value for key, value in review_context.items() if key != "review_context_hash"})
+    rows = payload["review_tool"]["parameters"]["properties"]["segment_reviews"]
+    rows["items"] = {
+        "type": "object", "additionalProperties": False,
+        "required": ["segment_id", "verdict", "evidence_refs"],
+        "properties": {
+            "segment_id": {"type": "string", "enum": [row["segment_id"] for row in payload["candidate"]["segments"]]},
+            "verdict": {"type": "string", "enum": payload["review_contract"]["segment_verdicts"]},
+            "evidence_refs": {"type": "array", "maxItems": 4, "uniqueItems": True,
+                              "items": {"type": "string", "enum": [unit["unit_ref"] for unit in payload["evidence"]["units"]]}},
+        },
+    }
+    payload["review_contract"]["tool_shape_version"] = "host-bound-uniform-review-tool/v2"
+    return {**payload, "review_context_hash": _object_hash(payload)}
 
 
 def _is_medical_context(context: dict[str, Any]) -> bool:
@@ -366,7 +453,7 @@ def build_isolated_review_context(
         if include_read_workset
         else "default-agent-controlled-excerpt-tool/v6"
     )
-    if resolved_tool_contract in {"default-agent-controlled-excerpt-tool/v16", "default-agent-controlled-excerpt-tool/v17", "default-agent-controlled-excerpt-tool/v18"} and segment_bound_refs is not False:
+    if resolved_tool_contract in {"default-agent-controlled-excerpt-tool/v16", "default-agent-controlled-excerpt-tool/v17", "default-agent-controlled-excerpt-tool/v18", "default-agent-controlled-excerpt-tool/v19"} and segment_bound_refs is not False:
         # Express the *existing* Host support/diagnostic rule in the tool the
         # reviewer actually receives. Never repair an invalid verdict or expand
         # the frozen candidate's citations after review.
@@ -428,7 +515,10 @@ def build_isolated_review_context(
         } if include_execution_contract else {}),
         "revision_index": int(revision_index),
     }
-    return {**payload, "review_context_hash": _object_hash(payload)}
+    result = {**payload, "review_context_hash": _object_hash(payload)}
+    if resolved_tool_contract == "default-agent-controlled-excerpt-tool/v19":
+        return with_uniform_review_schema(with_evidence_model_view(result))
+    return result
 
 
 def _validated_review_context_binding(review_context: Any) -> tuple[str, str]:
@@ -446,6 +536,14 @@ def _validated_review_context_binding(review_context: Any) -> tuple[str, str]:
     }
     if review_context.get("review_context_hash") != _object_hash(unsigned):
         raise ValueError("limited_explanation_review_context_invalid")
+    if "evidence_model_view" in review_context or "evidence_model_view_binding" in review_context:
+        view, binding = evidence_model_view(review_context["evidence"])
+        if (review_context.get("evidence_model_view") != view
+                or review_context.get("evidence_model_view_binding") != binding
+                or binding["authority_hash"] != review_context.get("evidence_hash")):
+            raise ValueError("limited_explanation_model_view_binding_invalid")
+    elif review_context.get("tool_contract_version") == "default-agent-controlled-excerpt-tool/v19":
+        raise ValueError("limited_explanation_model_view_binding_missing")
     expected_review_schema = (
         WORKSET_REVIEW_SCHEMA_VERSION
         if context_schema == WORKSET_REVIEW_CONTEXT_SCHEMA_VERSION
@@ -476,6 +574,7 @@ def _validated_review_execution(review_context: Any) -> dict[str, Any]:
         "default-agent-controlled-excerpt-tool/v16",
         "default-agent-controlled-excerpt-tool/v17",
         "default-agent-controlled-excerpt-tool/v18",
+        "default-agent-controlled-excerpt-tool/v19",
     }:
         raise ValueError("limited_explanation_review_execution_invalid")
     expected = _review_execution_contract(
@@ -497,8 +596,11 @@ def _review_source_input(review_context: dict[str, Any]) -> dict[str, Any]:
         "question_hash": review_context["question_hash"],
         "candidate": review_context["candidate"],
         "candidate_hash": review_context["candidate_hash"],
-        "evidence": review_context["evidence"],
+        "evidence": review_context.get("evidence_model_view", review_context["evidence"]),
         "evidence_hash": review_context["evidence_hash"],
+        **({"evidence_model_view_binding": {
+            key: value for key, value in review_context["evidence_model_view_binding"].items() if key != "ref_mapping"
+        }} if "evidence_model_view_binding" in review_context else {}),
         "review_contract": review_context["review_contract"],
         "revision_index": review_context["revision_index"],
         **({"answer_contract": review_context["answer_contract"]} if "answer_contract" in review_context else {}),

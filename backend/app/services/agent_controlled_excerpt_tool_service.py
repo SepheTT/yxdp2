@@ -14,6 +14,7 @@ from app.services.agent_controlled_excerpt_contract_service import (
     COMPOSABLE_ANCHORED_READING_CONTRACT_VERSION,
     COMPOSABLE_REFERENCE_CONTRACT_VERSION,
     COMPOSABLE_REVIEW_RETURN_CONTRACT_VERSION,
+    COMPOSABLE_MODEL_VIEW_CONTRACT_VERSION,
     COMPOSABLE_COMPLETION_LOOP_CONTRACT_VERSION,
     CONTRACT_VERSION,
     DOCTOR_TEST_CONTRACT_VERSION,
@@ -58,6 +59,7 @@ from app.services.document_source_limited_explanation_service import (
     build_isolated_review_context,
     build_limited_explanation_result,
     project_isolated_review_agent_context,
+    model_evidence_unit_view,
     review_allows_publication,
     validate_isolated_review_response,
 )
@@ -585,6 +587,7 @@ def _contract(
             COMPOSABLE_ANCHORED_READING_CONTRACT_VERSION,
             COMPOSABLE_REFERENCE_CONTRACT_VERSION,
             COMPOSABLE_REVIEW_RETURN_CONTRACT_VERSION,
+            COMPOSABLE_MODEL_VIEW_CONTRACT_VERSION,
             CONTRACT_VERSION,
             PRIOR_DOCTOR_TEST_CONTRACT_VERSION,
             DOCTOR_TEST_CONTRACT_VERSION,
@@ -1792,6 +1795,19 @@ def _budgeted_result(
                 "A reading limit or missing lookup does not establish absence in the source."
             ),
         }
+        if policy.get("complete_evidence_model_view"):
+            public["answer_guidance"] = (
+                "Answer only the user's requested checks. For a list, account for each named item "
+                "and its supplied qualifiers, matching the item's own complete source row and refs. "
+                "State what the consulted file/version establishes; compare formulation/specification "
+                "only when requested or needed to distinguish the item. Numbering or column placement "
+                "is not itself evidence of absence. Group related items within the existing segments "
+                "without omitting any. Do not add unrequested chapter classifications, mechanisms, "
+                "benefits or extra items. Any necessary additional assertion must have its own support "
+                "among that segment's bound refs; the reviewer cannot silently add citations. "
+                "Do not infer official currency or authority from a filename. Unestablished or differing "
+                "items must be marked unconfirmed or differing, not confirmed absent by an empty search."
+            )
         if policy.get("anchored_reading"):
             public["reading_guidance"] = (
                 "Read handles have Host-described read_kind, page and locator. exact_unit reads only one hit; "
@@ -2422,7 +2438,7 @@ def _public_units(
     units: list[dict[str, Any]], policy: dict[str, Any] | None = None
 ) -> list[dict[str, Any]]:
     medical = bool((policy or {}).get("medical_document_evidence"))
-    return [
+    result = [
         {
             "unit_ref": item["candidate_id"],
             "evidence_role": "complete_canonical_unit",
@@ -2440,6 +2456,13 @@ def _public_units(
         }
         for item in units
     ]
+    if (policy or {}).get("complete_evidence_model_view"):
+        for visible, authority in zip(result, units):
+            visible["document_version"] = {key: authority[key] for key in (
+                "parse_run_id", "projection_id",
+            ) if key in authority}
+        return [model_evidence_unit_view(unit) for unit in result]
+    return result
 
 
 def _scope_contexts(context: dict[str, Any]) -> list[dict[str, Any]]:
@@ -3610,7 +3633,9 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                     segment_bound_refs=(
                         isinstance(pending_review_context, dict)
                         and isinstance(pending_review_context.get("review_contract"), dict)
-                        and pending_review_context["review_contract"].get("tool_shape_version") == "segment-bound-review-tool/v1"
+                        and pending_review_context["review_contract"].get("tool_shape_version") in {
+                            "segment-bound-review-tool/v1", "host-bound-uniform-review-tool/v2",
+                        }
                     ),
                 )
                 if (

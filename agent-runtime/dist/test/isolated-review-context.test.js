@@ -320,6 +320,26 @@ test("v2 reviewer receives attributed cited and uncited full units", () => {
     assert.equal(encoded.includes("维护日暂停开放"), true);
     assert.equal(encoded.includes("document_ref"), true);
 });
+test("review truncation recovery preserves the full frozen object and ignores stale recovery hashes", () => {
+    const original = currentWorksetPayload("default-agent-controlled-excerpt-tool/v14");
+    const result = JSON.parse(original.context.messages[2].content[0].text);
+    const review = result.reviewer_context;
+    review.review_execution.schema_version = "document-source-limited-explanation-review-execution/v2";
+    review.review_execution.max_attempts = 2;
+    review.review_execution.truncation_disposition = "retry_once_then_protocol_unavailable";
+    review.review_context_hash = `sha256:${canonicalSha256(Object.fromEntries(Object.entries(review).filter(([k]) => k !== "review_context_hash")))}`;
+    original.context.messages[2].content[0].text = JSON.stringify(result);
+    const before = isolateControlledReviewRequest(original);
+    original.context.messages.push({ role: "user", content: "[HOST_REVIEW_TRUNCATED_V1] sha256:" + "0".repeat(64) });
+    assert.deepEqual(isolateControlledReviewRequest(original), before);
+    original.context.messages.push({ role: "user", content: `[HOST_REVIEW_TRUNCATED_V1] ${review.review_context_hash}` });
+    const after = isolateControlledReviewRequest(original);
+    assert.deepEqual(after.context.messages, before.context.messages);
+    assert.deepEqual(after.context.tools, before.context.tools);
+    assert.deepEqual(after.options, before.options);
+    assert.match(after.context.systemPrompt, /single local recovery/);
+    assert.ok(after.context.messages[0].content.includes("维护日暂停开放"));
+});
 test("current reviewer uses Host-signed output budget and request projection", () => {
     const original = currentWorksetPayload();
     const transformed = isolateControlledReviewRequest(original);
@@ -391,6 +411,51 @@ test("current reviewer rejects execution budget drift even when outer hash is re
     reviewer.review_context_hash = `sha256:${canonicalSha256(unsigned)}`;
     item.text = JSON.stringify(result);
     assert.throws(() => isolateControlledReviewRequest(original), /agent_review_execution_invalid/);
+});
+test("v19 isolates the complete Host model view without changing reviewer protocol or authority", () => {
+    const original = currentWorksetPayload("default-agent-controlled-excerpt-tool/v19");
+    const item = original.context.messages[2].content[0];
+    const result = JSON.parse(item.text);
+    const reviewer = result.reviewer_context;
+    reviewer.evidence_model_view = structuredClone(reviewer.evidence);
+    // Fixed evidence fixture. Python owns the deterministic semantic projection;
+    // Node verifies its Host-issued binding and consumes that very object.
+    for (const unit of reviewer.evidence_model_view.units)
+        delete unit.source_ref;
+    const mapping = reviewer.evidence.units.map((unit) => ({
+        unit_ref: unit.unit_ref, authority_unit_hash: `sha256:${canonicalSha256(unit)}`,
+    }));
+    reviewer.evidence_model_view_binding = {
+        schema_version: "complete-evidence-model-view/v1",
+        authority_hash: reviewer.evidence_hash,
+        model_view_hash: `sha256:${canonicalSha256(reviewer.evidence_model_view)}`,
+        ref_mapping_hash: `sha256:${canonicalSha256(mapping)}`,
+        ref_mapping: mapping,
+    };
+    const seal = () => {
+        reviewer.review_context_hash = `sha256:${canonicalSha256(Object.fromEntries(Object.entries(reviewer).filter(([key]) => key !== "review_context_hash")))}`;
+        item.text = JSON.stringify(result);
+    };
+    seal();
+    const projected = isolateControlledReviewRequest(original);
+    const body = JSON.parse(projected.context.messages[0].content);
+    assert.deepEqual(body.evidence, reviewer.evidence_model_view);
+    assert.equal(body.evidence.units.length, reviewer.evidence.units.length);
+    assert.deepEqual(body.evidence.units.map((u) => u.text), reviewer.evidence.units.map((u) => u.text));
+    assert.equal(body.evidence_hash, reviewer.evidence_hash);
+    assert.equal(body.evidence_model_view_binding.authority_hash, reviewer.evidence_hash);
+    assert.equal(body.evidence_model_view_binding.ref_mapping, undefined);
+    assert.deepEqual(projected.context.tools, [reviewer.review_tool]);
+    assert.equal(projected.context.systemPrompt, reviewer.system_prompt);
+    assert.equal(projected.options.maxTokens, 16384);
+    assert.equal(projected.options.parallelToolCalls, false);
+    reviewer.evidence_model_view.units[0].text = "altered after binding";
+    seal();
+    assert.throws(() => isolateControlledReviewRequest(original), /agent_review_model_view_binding_invalid/);
+    delete reviewer.evidence_model_view;
+    delete reviewer.evidence_model_view_binding;
+    seal();
+    assert.throws(() => isolateControlledReviewRequest(original), /agent_review_model_view_missing/);
 });
 test("v2 reviewer rejects a unit/document or cited-usage mismatch", () => {
     for (const mutate of [
@@ -557,6 +622,106 @@ test("completed controlled tool history is removed while public conversation rem
     assert.equal(encoded.includes("old private reasoning"), false);
     assert.equal(encoded.includes("old-call"), false);
 });
+test("v15 actual receipt upgrades shared Query startup to whole-candidate revision only", () => {
+    const result = {
+        contract_version: "default-agent-controlled-excerpt-tool/v15",
+        phase: "read", status: "opened", terminal: false,
+        allowed_actions: ["find", "read", "revise", "stop"],
+        units: [{ unit_ref: "unit:first", text: "先前完整单元" }, { unit_ref: "unit:second", text: "后续完整单元" }],
+        read_refs: [{ read_ref: "read:next", read_required: true }],
+        rejected_candidate: { candidate_hash: `sha256:${"a".repeat(64)}`, segments: [{ text: "旧候选" }] },
+        revision_guidance: { base_candidate_hash: `sha256:${"a".repeat(64)}`, full_candidate_re_review_required: true },
+    };
+    const tool = { name: "document_source_quote", parameters: { type: "object", properties: {
+                action: { type: "string", enum: ["query", "find", "read", "select", "explain", "revise", "review", "stop"] }, query_text: { type: "string" }, literal_keyword: { type: "string" },
+                evidence_gap: { type: "string" }, read_ref: { type: "string" },
+                explanation_segments: { type: "array" }, base_candidate_hash: { type: "string" },
+                segment_revisions: { type: "array" }, select_refs: { type: "array" },
+            } } };
+    const original = { context: { systemPrompt: "ordinary parent", messages: [
+                { role: "user", content: "请完成两项", timestamp: 1 },
+                { role: "toolResult", toolName: "document_source_quote", content: [{ type: "text", text: JSON.stringify(result) }], timestamp: 2 },
+            ], tools: [tool, { name: "list_skills" }, { name: "run_skill" }] } };
+    const projected = projectControlledGeneratorRequest(original, "default-agent-controlled-excerpt-tool/v14");
+    const properties = projected.context.tools[0].parameters.properties;
+    assert.deepEqual(properties.action.enum, result.allowed_actions);
+    assert.ok(properties.explanation_segments);
+    assert.equal(properties.segment_revisions, undefined);
+    assert.equal(properties.query_text, undefined);
+    assert.equal(properties.select_refs, undefined);
+    assert.equal(properties.base_candidate_hash.const, result.revision_guidance.base_candidate_hash);
+    assert.deepEqual(projected.context.tools.map((t) => t.name), ["document_source_quote", "list_skills", "run_skill"]);
+    assert.ok(JSON.stringify(projected.context.messages).includes("后续完整单元"));
+});
+test("closed v15 QFO removes only its tool for this turn and cannot reactivate Query", () => {
+    const result = { contract_version: "default-agent-controlled-excerpt-tool/v15", phase: "stop",
+        terminal: false, local_completion: true, qfo_closed_for_parent_turn: true, allowed_actions: [] };
+    const original = { context: { systemPrompt: "ordinary", messages: [
+                { role: "user", content: "资料问题", timestamp: 1 },
+                { role: "toolResult", toolName: "document_source_quote", content: [{ type: "text", text: JSON.stringify(result) }], timestamp: 2 },
+            ], tools: [{ name: "document_source_quote", parameters: { properties: { action: { type: "string", enum: ["query", "find", "read", "select", "explain", "revise", "review", "stop"] }, query_text: { type: "string" } } } },
+                { name: "run_skill" }, { name: "list_skills" }] } };
+    const projected = projectControlledGeneratorRequest(original, "default-agent-controlled-excerpt-tool/v14");
+    assert.deepEqual(projected.context.tools.map((t) => t.name), ["run_skill", "list_skills"]);
+    const nextTurn = structuredClone(original);
+    nextTurn.context.messages.push({ role: "user", content: "新的资料问题", timestamp: 3 });
+    const stripped = stripCompletedComposableQfoHistory(nextTurn);
+    const next = projectControlledGeneratorRequest(stripped, "default-agent-controlled-excerpt-tool/v14");
+    assert.deepEqual(next.context.tools[0].parameters.properties.action.enum, ["query"]);
+});
+test("v15 full review uses the same isolated workset and bounded recovery as v14", () => {
+    const original = currentWorksetPayload("default-agent-controlled-excerpt-tool/v15");
+    const result = JSON.parse(original.context.messages[2].content[0].text);
+    const reviewer = result.reviewer_context;
+    reviewer.review_execution.schema_version = "document-source-limited-explanation-review-execution/v2";
+    reviewer.review_execution.max_attempts = 2;
+    reviewer.review_execution.truncation_disposition = "retry_once_then_protocol_unavailable";
+    reviewer.review_context_hash = `sha256:${canonicalSha256(Object.fromEntries(Object.entries(reviewer).filter(([k]) => k !== "review_context_hash")))}`;
+    original.context.messages[2].content[0].text = JSON.stringify(result);
+    const projected = isolateControlledReviewRequest(original);
+    assert.equal(projected.context.messages.length, 1);
+    assert.match(projected.context.messages[0].content, /维护日暂停开放/);
+    assert.equal(projected.options.maxTokens, 16_384);
+});
+test("v16 preserves typed anchor and previous refs, full delivered workset and native tools", () => {
+    const result = { contract_version: "default-agent-controlled-excerpt-tool/v16", phase: "read", terminal: false,
+        allowed_actions: ["find", "read", "explain", "stop"],
+        units: [{ unit_ref: "unit:old", text: "旧窗口完整限定" }, { unit_ref: "unit:anchor", text: "命中完整单元" }],
+        read_refs: [
+            { read_ref: "ref:anchor", read_kind: "anchor_window", page_no: 46, locator: "row:284", preview: "导航预览", read_required: true },
+            { read_ref: "ref:previous", read_kind: "previous_window", page_no: 46, locator: "row:280", read_required: true },
+        ], reading_guidance: "Host bounded windows; preview is not evidence" };
+    const original = { context: { systemPrompt: "ordinary parent", messages: [
+                { role: "user", content: "请完成资料问题", timestamp: 1 },
+                { role: "toolResult", toolName: "document_source_quote", toolCallId: "call-1", content: [{ type: "text", text: JSON.stringify(result) }], timestamp: 2 },
+            ], tools: [{ name: "document_source_quote", parameters: { type: "object", properties: {
+                            action: { type: "string", enum: ["query", "find", "read", "select", "explain", "revise", "review", "stop"] }, query_text: { type: "string" }, literal_keyword: { type: "string" }, read_ref: { type: "string" },
+                            evidence_gap: { type: "string" }, explanation_segments: { type: "array" },
+                        } } }, { name: "list_skills" }, { name: "run_skill" }] } };
+    const projected = projectControlledGeneratorRequest(compactActiveControlledToolHistory(original), "default-agent-controlled-excerpt-tool/v14");
+    const tool = projected.context.tools[0];
+    assert.deepEqual(tool.parameters.properties.action.enum, result.allowed_actions);
+    assert.deepEqual(tool.parameters.properties.read_ref.enum, ["ref:anchor", "ref:previous"]);
+    assert.match(tool.description, /anchor_window/);
+    assert.equal(tool.parameters.properties.query_text, undefined);
+    const encoded = JSON.stringify(projected.context.messages);
+    for (const text of ["旧窗口完整限定", "命中完整单元", "previous_window", "row:284", "导航预览"])
+        assert.ok(encoded.includes(text));
+    assert.deepEqual(projected.context.tools.map((t) => t.name), ["document_source_quote", "list_skills", "run_skill"]);
+});
+test("v16 keeps the v15 whole-candidate isolated reviewer contract", () => {
+    const original = currentWorksetPayload("default-agent-controlled-excerpt-tool/v16");
+    const result = JSON.parse(original.context.messages[2].content[0].text);
+    const reviewer = result.reviewer_context;
+    reviewer.review_execution.schema_version = "document-source-limited-explanation-review-execution/v2";
+    reviewer.review_execution.max_attempts = 2;
+    reviewer.review_execution.truncation_disposition = "retry_once_then_protocol_unavailable";
+    reviewer.review_context_hash = `sha256:${canonicalSha256(Object.fromEntries(Object.entries(reviewer).filter(([k]) => k !== "review_context_hash")))}`;
+    original.context.messages[2].content[0].text = JSON.stringify(result);
+    const projected = isolateControlledReviewRequest(original);
+    assert.equal(projected.context.messages.length, 1);
+    assert.equal(projected.options.maxTokens, 16_384);
+});
 test("single controlled turn is unchanged", () => {
     const original = {
         context: {
@@ -570,6 +735,31 @@ test("single controlled turn is unchanged", () => {
         },
     };
     assert.equal(stripCompletedControlledToolHistory(original), original);
+});
+test("v17 Explain and full Revise refs use only delivered units; v16 shape stays unchanged", () => {
+    for (const version of ["v16", "v17"])
+        for (const action of ["explain", "revise"]) {
+            const result = { contract_version: `default-agent-controlled-excerpt-tool/${version}`, phase: "read", terminal: false,
+                allowed_actions: [action, "stop"], units: [{ unit_ref: "unit:old", text: "已读" }, { unit_ref: "unit:new", text: "新读" }],
+                matches: [{ read_ref: "preview:not-evidence" }], revision_guidance: { base_candidate_hash: "sha256:current" } };
+            const segments = { type: "array", minItems: 1, maxItems: 6, items: { type: "object", additionalProperties: false,
+                    required: ["text", "evidence_refs"], properties: { text: { type: "string", maxLength: 1200 },
+                        evidence_refs: { type: "array", minItems: 1, maxItems: 4, items: { type: "string" } } } } };
+            const original = { context: { systemPrompt: "ordinary", messages: [{ role: "toolResult", toolName: "document_source_quote",
+                            toolCallId: "call-1", content: [{ type: "text", text: JSON.stringify(result) }] }], tools: [{ name: "document_source_quote",
+                            parameters: { type: "object", properties: { action: { type: "string", enum: ["explain", "revise", "review", "stop"] },
+                                    explanation_segments: segments, base_candidate_hash: { type: "string" } } } }, { name: "run_skill" }] } };
+            const projected = projectControlledGeneratorRequest(original);
+            const fields = projected.context.tools[0].parameters.properties;
+            assert.deepEqual(fields.action.enum, [action, "stop"]);
+            assert.deepEqual(fields.explanation_segments.items.properties.evidence_refs.items.enum, version === "v17" ? ["unit:old", "unit:new"] : undefined);
+            assert.equal(fields.explanation_segments.items.properties.text.maxLength, 1200);
+            assert.equal(fields.explanation_segments.maxItems, 6);
+            assert.equal(projected.context.tools[1].name, "run_skill");
+            assert.equal(segments.items.properties.evidence_refs.items.enum, undefined);
+            if (action === "revise")
+                assert.equal(fields.base_candidate_hash.const, "sha256:current");
+        }
 });
 test("persisted Host continuation stays in the same turn while an identical user message does not", () => {
     const messages = [

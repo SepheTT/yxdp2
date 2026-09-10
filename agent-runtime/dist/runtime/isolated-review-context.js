@@ -10,7 +10,7 @@ function string(value, code) {
         throw new Error(code);
     return value;
 }
-function lastReviewerContext(payload) {
+function lastFrozenReviewResult(payload) {
     const context = record(payload.context, "agent_review_gateway_context_invalid");
     if (!Array.isArray(context.messages))
         throw new Error("agent_review_gateway_messages_invalid");
@@ -34,10 +34,56 @@ function lastReviewerContext(payload) {
             const result = record(parsed, "agent_review_gateway_result_invalid");
             if (result.status !== "candidate_frozen_for_review")
                 return undefined;
-            return record(result.reviewer_context, "agent_review_context_missing");
+            return result;
         }
     }
     return undefined;
+}
+function lastReviewerContext(payload) {
+    const result = lastFrozenReviewResult(payload);
+    return result === undefined ? undefined : record(result.reviewer_context, "agent_review_context_missing");
+}
+/** Only this dispatched review needs an unprojected parent basis for return. */
+export function needsUnprojectedReviewReturnBudget(payload) {
+    return ["default-agent-controlled-excerpt-tool/v18", "default-agent-controlled-excerpt-tool/v19"].includes(String(lastReviewerContext(record(payload, "agent_review_budget_payload_invalid"))?.tool_contract_version));
+}
+/**
+ * Host-only size template, never a receipt or a model input. The actual Python
+ * public result replaces the whole placeholder. The action/field superset is
+ * conservative; all refs and the candidate hash come from the same frozen
+ * workset. Use the real compactor/projector on RAW history, not twice-compacted
+ * history or a generator schema already narrowed to Stop.
+ */
+export function projectReviewReturnBudgetTemplate(payload, placeholder) {
+    const request = record(payload, "agent_review_budget_payload_invalid");
+    if (!needsUnprojectedReviewReturnBudget(payload))
+        return payload;
+    const previous = lastFrozenReviewResult(request);
+    const review = record(previous.reviewer_context, "agent_review_context_missing");
+    const candidate = record(review.candidate, "agent_review_candidate_invalid");
+    const next = structuredClone(request);
+    const context = record(next.context, "agent_review_budget_context_invalid");
+    const messages = context.messages;
+    const last = record(messages[messages.length - 1], "agent_review_budget_placeholder_invalid");
+    if (!Array.isArray(last.content))
+        throw new Error("agent_review_budget_placeholder_invalid");
+    const content = last.content;
+    const part = record(content[0], "agent_review_budget_placeholder_invalid");
+    if (last.role !== "toolResult" || last.toolName !== "document_source_quote"
+        || content.length !== 1 || part.text !== placeholder)
+        throw new Error("agent_review_budget_placeholder_invalid");
+    part.text = JSON.stringify({
+        contract_version: previous.contract_version, phase: "review_rejected", terminal: false,
+        allowed_actions: ["find", "read", "revise", "stop"],
+        units: previous.units, read_refs: previous.read_refs,
+        revision_guidance: { base_candidate_hash: candidate.candidate_hash ?? review.candidate_hash },
+    });
+    const projected = projectControlledGeneratorRequest(compactActiveControlledToolHistory(next));
+    const projectedMessages = record(record(projected, "agent_review_budget_payload_invalid").context, "agent_review_budget_context_invalid").messages;
+    const projectedLast = record(projectedMessages[projectedMessages.length - 1], "agent_review_budget_placeholder_invalid");
+    const projectedPart = record(projectedLast.content[0], "agent_review_budget_placeholder_invalid");
+    projectedPart.text = placeholder;
+    return projected;
 }
 function hasToolCall(message) {
     if (Array.isArray(message.tool_calls) && message.tool_calls.length > 0)
@@ -111,7 +157,8 @@ function isComposableHostContinuation(message) {
         return false;
     return message.content.startsWith("[HOST_COMPLETION_PREFLIGHT_V1]\n")
         || message.content.startsWith("[HOST_PROTOCOL_FINALIZATION_V2]")
-        || message.content.startsWith("[HOST_QFO_ACTION_BATCH_REJECTED_V1]");
+        || message.content.startsWith("[HOST_QFO_ACTION_BATCH_REJECTED_V1]")
+        || message.content.startsWith("[HOST_REVIEW_TRUNCATED_V1]");
 }
 function stripComposableTransientCallsFromAssistant(message) {
     let changed = false;
@@ -257,7 +304,7 @@ export function compactActiveControlledToolHistory(payload) {
                 return false;
             try {
                 const parsed = JSON.parse(content.text);
-                return ["default-agent-controlled-excerpt-tool/v10", "default-agent-controlled-excerpt-tool/v11", "default-agent-controlled-excerpt-tool/v12", "default-agent-controlled-excerpt-tool/v13", "default-agent-controlled-excerpt-tool/v14"]
+                return ["default-agent-controlled-excerpt-tool/v10", "default-agent-controlled-excerpt-tool/v11", "default-agent-controlled-excerpt-tool/v12", "default-agent-controlled-excerpt-tool/v13", "default-agent-controlled-excerpt-tool/v14", "default-agent-controlled-excerpt-tool/v15", "default-agent-controlled-excerpt-tool/v16", "default-agent-controlled-excerpt-tool/v17", "default-agent-controlled-excerpt-tool/v18", "default-agent-controlled-excerpt-tool/v19"]
                     .includes(String(parsed.contract_version));
             }
             catch {
@@ -288,7 +335,7 @@ export function compactActiveControlledToolHistory(payload) {
             catch {
                 return item;
             }
-            if (!["default-agent-controlled-excerpt-tool/v10", "default-agent-controlled-excerpt-tool/v11", "default-agent-controlled-excerpt-tool/v12", "default-agent-controlled-excerpt-tool/v13", "default-agent-controlled-excerpt-tool/v14"]
+            if (!["default-agent-controlled-excerpt-tool/v10", "default-agent-controlled-excerpt-tool/v11", "default-agent-controlled-excerpt-tool/v12", "default-agent-controlled-excerpt-tool/v13", "default-agent-controlled-excerpt-tool/v14", "default-agent-controlled-excerpt-tool/v15", "default-agent-controlled-excerpt-tool/v16", "default-agent-controlled-excerpt-tool/v17", "default-agent-controlled-excerpt-tool/v18", "default-agent-controlled-excerpt-tool/v19"]
                 .includes(String(parsed.contract_version)))
                 return item;
             const receipt = {
@@ -401,7 +448,10 @@ export function projectControlledGeneratorRequest(payload, currentToolContractVe
     if (!Array.isArray(context.tools))
         throw new Error("agent_controlled_gateway_tools_invalid");
     const active = activeControlledGeneratorState(request);
-    const v14 = active?.contractVersion === "default-agent-controlled-excerpt-tool/v14"
+    const v17 = ["default-agent-controlled-excerpt-tool/v17", "default-agent-controlled-excerpt-tool/v18", "default-agent-controlled-excerpt-tool/v19"].includes(active?.contractVersion ?? "");
+    const v16 = v17 || active?.contractVersion === "default-agent-controlled-excerpt-tool/v16";
+    const v15 = v16 || active?.contractVersion === "default-agent-controlled-excerpt-tool/v15";
+    const v14 = v15 || active?.contractVersion === "default-agent-controlled-excerpt-tool/v14"
         || (active === undefined && currentToolContractVersion === "default-agent-controlled-excerpt-tool/v14");
     let changed = false;
     const tools = context.tools.map((value) => {
@@ -417,10 +467,12 @@ export function projectControlledGeneratorRequest(payload, currentToolContractVe
         changed = true;
         const generatorActions = actionEnum.filter((name) => name !== "review" && name !== "completion_review");
         const allowedActions = v14
-            ? (active?.allowedActions.length ? active.allowedActions : ["query"])
+            ? (active === undefined ? ["query"] : active.allowedActions)
                 .filter((name) => generatorActions.includes(name))
             : generatorActions;
-        const allowedFields = new Set(allowedActions.flatMap((name) => GENERATOR_FIELDS_BY_ACTION[name] ?? []));
+        const allowedFields = new Set(allowedActions.flatMap((name) => v15 && name === "revise"
+            ? ["base_candidate_hash", "explanation_segments"]
+            : GENERATOR_FIELDS_BY_ACTION[name] ?? []));
         const projectedProperties = Object.fromEntries(Object.entries(properties)
             .filter(([key]) => !REVIEWER_ONLY_FIELDS.has(key))
             .filter(([key]) => key === "action" || !v14 || allowedFields.has(key))
@@ -444,13 +496,35 @@ export function projectControlledGeneratorRequest(payload, currentToolContractVe
             if (v14 && key === "base_candidate_hash" && active?.baseCandidateHash !== undefined) {
                 return [key, { ...record(item, "agent_controlled_gateway_base_candidate_hash_invalid"), const: active.baseCandidateHash }];
             }
+            if (v17 && key === "explanation_segments" && active !== undefined) {
+                const segments = record(item, "agent_controlled_gateway_segments_invalid");
+                const segment = record(segments.items, "agent_controlled_gateway_segment_invalid");
+                const fields = record(segment.properties, "agent_controlled_gateway_segment_fields_invalid");
+                const refs = record(fields.evidence_refs, "agent_controlled_gateway_segment_refs_invalid");
+                return [key, { ...segments,
+                        description: "The COMPLETE candidate, with exact refs copied from the delivered units enum. Unissued refs are protocol errors; the Host never guesses or repairs a ref. Revise requires the current base_candidate_hash; every segment is reviewed again.",
+                        items: { ...segment, properties: { ...fields,
+                                evidence_refs: { ...refs, items: {
+                                        ...record(refs.items, "agent_controlled_gateway_segment_ref_items_invalid"),
+                                        enum: active.selectableRefs,
+                                    } },
+                            } },
+                    }];
+            }
+            if (v15 && key === "explanation_segments")
+                return [key, {
+                        ...record(item, "agent_controlled_gateway_segments_invalid"),
+                        description: "Explain or Revise: the COMPLETE bounded candidate, all requested parts supported by delivered refs; every segment is reviewed again. Revise also requires the current base_candidate_hash.",
+                    }];
             return [key, item];
         }));
         return {
             ...tool,
-            description: v14
-                ? "Submit exactly one Host-allowed QFO action. Reading requires a concrete evidence_gap; answer preparation uses only delivered complete units."
-                : tool.description,
+            description: v16
+                ? "Submit one Host-allowed QFO action. Read accepts an issued read_ref. Use read_kind/page/locator: exact_unit is one hit; anchor_window includes nearby full units, previous_window/next_window continue at that location. Find.window_read_ref selects the anchor window. Read only for a concrete evidence_gap; once all requested parts are supported, Explain the complete answer."
+                : v14
+                    ? "Submit exactly one Host-allowed QFO action. Reading requires a concrete evidence_gap; answer preparation uses only delivered complete units."
+                    : tool.description,
             parameters: {
                 ...parameters,
                 properties: projectedProperties,
@@ -461,7 +535,7 @@ export function projectControlledGeneratorRequest(payload, currentToolContractVe
         return payload;
     return {
         ...request,
-        context: { ...context, tools },
+        context: { ...context, tools: tools.filter((tool) => !(v15 && active?.allowedActions.length === 0 && tool.name === "document_source_quote")) },
     };
 }
 function messageText(message) {
@@ -652,6 +726,11 @@ export function isolateControlledReviewRequest(payload) {
             "default-agent-controlled-excerpt-tool/v12",
             "default-agent-controlled-excerpt-tool/v13",
             "default-agent-controlled-excerpt-tool/v14",
+            "default-agent-controlled-excerpt-tool/v15",
+            "default-agent-controlled-excerpt-tool/v16",
+            "default-agent-controlled-excerpt-tool/v17",
+            "default-agent-controlled-excerpt-tool/v18",
+            "default-agent-controlled-excerpt-tool/v19",
         ].includes(String(review.tool_contract_version)));
     if (!legacy && !priorWorkset && !workset)
         throw new Error("agent_review_context_version_invalid");
@@ -677,14 +756,16 @@ export function isolateControlledReviewRequest(payload) {
         !Array.isArray(evidence.units) || evidence.units.length === 0 ||
         tool.name !== "document_source_quote")
         throw new Error("agent_review_context_binding_invalid");
-    if (execution !== undefined && (execution.schema_version !== "document-source-limited-explanation-review-execution/v1" ||
+    const recoverable = execution?.schema_version === "document-source-limited-explanation-review-execution/v2";
+    if (execution !== undefined && ((!recoverable && execution.schema_version !== "document-source-limited-explanation-review-execution/v1") ||
+        (recoverable && !["default-agent-controlled-excerpt-tool/v14", "default-agent-controlled-excerpt-tool/v15", "default-agent-controlled-excerpt-tool/v16", "default-agent-controlled-excerpt-tool/v17", "default-agent-controlled-excerpt-tool/v18", "default-agent-controlled-excerpt-tool/v19"].includes(String(review.tool_contract_version))) ||
         execution.review_context_schema_version !== review.schema_version ||
         execution.review_schema_version !== contract.schema_version ||
         execution.max_output_tokens !== 16_384 ||
         execution.temperature !== 0 ||
         execution.parallel_tool_calls !== false ||
-        execution.max_attempts !== 1 ||
-        execution.truncation_disposition !== "protocol_unavailable"))
+        execution.max_attempts !== (recoverable ? 2 : 1) ||
+        execution.truncation_disposition !== (recoverable ? "retry_once_then_protocol_unavailable" : "protocol_unavailable")))
         throw new Error("agent_review_execution_invalid");
     if (workset || priorWorkset) {
         if (contract.schema_version !== "document-source-limited-explanation-review/v3") {
@@ -730,6 +811,24 @@ export function isolateControlledReviewRequest(payload) {
             [...citedRefs].some((value) => !unitRefs.has(value)))
             throw new Error("agent_review_cited_set_invalid");
     }
+    const hasModelView = Object.hasOwn(review, "evidence_model_view") || Object.hasOwn(review, "evidence_model_view_binding");
+    if (!hasModelView && review.tool_contract_version === "default-agent-controlled-excerpt-tool/v19") {
+        throw new Error("agent_review_model_view_missing");
+    }
+    const modelView = hasModelView ? record(review.evidence_model_view, "agent_review_model_view_invalid") : evidence;
+    const viewBinding = hasModelView ? record(review.evidence_model_view_binding, "agent_review_model_view_binding_invalid") : undefined;
+    if (viewBinding !== undefined) {
+        const expectedMapping = evidence.units.map((unit) => ({
+            unit_ref: unit.unit_ref, authority_unit_hash: `sha256:${canonicalSha256(unit)}`,
+        }));
+        if (viewBinding.schema_version !== "complete-evidence-model-view/v1" ||
+            viewBinding.authority_hash !== review.evidence_hash ||
+            viewBinding.model_view_hash !== `sha256:${canonicalSha256(modelView)}` ||
+            viewBinding.ref_mapping_hash !== `sha256:${canonicalSha256(expectedMapping)}` ||
+            canonicalSha256(viewBinding.ref_mapping) !== canonicalSha256(expectedMapping)) {
+            throw new Error("agent_review_model_view_binding_invalid");
+        }
+    }
     const sourceInput = {
         schema_version: review.schema_version,
         review_context_hash: reviewContextHash,
@@ -737,14 +836,19 @@ export function isolateControlledReviewRequest(payload) {
         question_hash: review.question_hash,
         candidate,
         candidate_hash: review.candidate_hash,
-        evidence,
+        evidence: modelView,
         evidence_hash: review.evidence_hash,
+        ...(viewBinding === undefined ? {} : { evidence_model_view_binding: Object.fromEntries(Object.entries(viewBinding).filter(([key]) => key !== "ref_mapping")) }),
         review_contract: contract,
         revision_index: review.revision_index,
         ...(Object.hasOwn(review, "answer_contract")
             ? { answer_contract: record(review.answer_contract, "agent_review_answer_contract_invalid") }
             : {}),
     };
+    const originalContext = record(request.context, "agent_review_gateway_context_invalid");
+    const originalMessages = originalContext.messages;
+    const retry = recoverable && originalMessages.some((message) => message.role === "user"
+        && message.content === `[HOST_REVIEW_TRUNCATED_V1] ${reviewContextHash}`);
     return {
         ...request,
         ...(execution === undefined ? {} : {
@@ -756,7 +860,9 @@ export function isolateControlledReviewRequest(payload) {
             },
         }),
         context: {
-            systemPrompt: string(review.system_prompt, "agent_review_system_prompt_invalid"),
+            systemPrompt: string(review.system_prompt, "agent_review_system_prompt_invalid") + (retry
+                ? "\nThe previous review output reached its limit; no verdict or text was accepted. Review the SAME complete frozen candidate and evidence. Submit the compact review arguments only, without reproducing sources or drafting an answer. Use unknown when a determination cannot be made; do not assume approval. This is the single local recovery attempt."
+                : ""),
             messages: [{
                     role: "user",
                     content: canonicalBytes(sourceInput).toString("utf8"),

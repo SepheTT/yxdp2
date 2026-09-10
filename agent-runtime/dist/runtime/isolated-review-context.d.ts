@@ -1,4 +1,14 @@
 import type { JsonValue } from "@earendil-works/pi-agent-core";
+/** Only this dispatched review needs an unprojected parent basis for return. */
+export declare function needsUnprojectedReviewReturnBudget(payload: JsonValue): boolean;
+/**
+ * Host-only size template, never a receipt or a model input. The actual Python
+ * public result replaces the whole placeholder. The action/field superset is
+ * conservative; all refs and the candidate hash come from the same frozen
+ * workset. Use the real compactor/projector on RAW history, not twice-compacted
+ * history or a generator schema already narrowed to Stop.
+ */
+export declare function projectReviewReturnBudgetTemplate(payload: JsonValue, placeholder: string): JsonValue;
 /**
  * Keep completed turns as conversation context, never as evidence for the new
  * turn.  A controlled turn must re-read source units, so previous tool calls,

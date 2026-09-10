@@ -478,6 +478,53 @@ test("current reviewer rejects execution budget drift even when outer hash is re
   );
 });
 
+test("v19 isolates the complete Host model view without changing reviewer protocol or authority", () => {
+  const original = currentWorksetPayload("default-agent-controlled-excerpt-tool/v19") as any;
+  const item = original.context.messages[2].content[0];
+  const result = JSON.parse(item.text);
+  const reviewer = result.reviewer_context;
+  reviewer.evidence_model_view = structuredClone(reviewer.evidence);
+  // Fixed evidence fixture. Python owns the deterministic semantic projection;
+  // Node verifies its Host-issued binding and consumes that very object.
+  for (const unit of reviewer.evidence_model_view.units) delete unit.source_ref;
+  const mapping = reviewer.evidence.units.map((unit: any) => ({
+    unit_ref: unit.unit_ref, authority_unit_hash: `sha256:${canonicalSha256(unit)}`,
+  }));
+  reviewer.evidence_model_view_binding = {
+    schema_version: "complete-evidence-model-view/v1",
+    authority_hash: reviewer.evidence_hash,
+    model_view_hash: `sha256:${canonicalSha256(reviewer.evidence_model_view)}`,
+    ref_mapping_hash: `sha256:${canonicalSha256(mapping)}`,
+    ref_mapping: mapping,
+  };
+  const seal = () => {
+    reviewer.review_context_hash = `sha256:${canonicalSha256(Object.fromEntries(
+      Object.entries(reviewer).filter(([key]) => key !== "review_context_hash"),
+    ))}`;
+    item.text = JSON.stringify(result);
+  };
+  seal();
+  const projected = isolateControlledReviewRequest(original) as any;
+  const body = JSON.parse(projected.context.messages[0].content);
+  assert.deepEqual(body.evidence, reviewer.evidence_model_view);
+  assert.equal(body.evidence.units.length, reviewer.evidence.units.length);
+  assert.deepEqual(body.evidence.units.map((u: any) => u.text), reviewer.evidence.units.map((u: any) => u.text));
+  assert.equal(body.evidence_hash, reviewer.evidence_hash);
+  assert.equal(body.evidence_model_view_binding.authority_hash, reviewer.evidence_hash);
+  assert.equal(body.evidence_model_view_binding.ref_mapping, undefined);
+  assert.deepEqual(projected.context.tools, [reviewer.review_tool]);
+  assert.equal(projected.context.systemPrompt, reviewer.system_prompt);
+  assert.equal(projected.options.maxTokens, 16384);
+  assert.equal(projected.options.parallelToolCalls, false);
+  reviewer.evidence_model_view.units[0].text = "altered after binding";
+  seal();
+  assert.throws(() => isolateControlledReviewRequest(original), /agent_review_model_view_binding_invalid/);
+  delete reviewer.evidence_model_view;
+  delete reviewer.evidence_model_view_binding;
+  seal();
+  assert.throws(() => isolateControlledReviewRequest(original), /agent_review_model_view_missing/);
+});
+
 test("v2 reviewer rejects a unit/document or cited-usage mismatch", () => {
   for (const mutate of [
     (evidence: Record<string, unknown>) => {

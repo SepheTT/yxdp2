@@ -43,6 +43,7 @@ COMPOSABLE_COMPLETION_LOOP_CONTRACT_VERSION = "default-agent-composable-evidence
 COMPOSABLE_ANCHORED_READING_CONTRACT_VERSION = "default-agent-composable-anchored-reading/v16"
 COMPOSABLE_REFERENCE_CONTRACT_VERSION = "default-agent-composable-reference-contract/v17"
 COMPOSABLE_REVIEW_RETURN_CONTRACT_VERSION = "default-agent-composable-review-return/v18"
+COMPOSABLE_MODEL_VIEW_CONTRACT_VERSION = "default-agent-composable-evidence-model-view/v19"
 CONTROLLED_TOOL_NAME = "document_source_quote"
 LIMITED_CONTRACT_MODE = "controlled_document_evidence_delivery"
 LEGACY_MAX_MODEL_ROUNDS = 4
@@ -220,6 +221,13 @@ When a local evidence publication exists, do not restate or rewrite its medical 
 
 def controlled_contract_policy(contract_version: Any) -> dict[str, Any]:
     version = str(contract_version or "")
+    if version == COMPOSABLE_MODEL_VIEW_CONTRACT_VERSION:
+        return {
+            **controlled_contract_policy(COMPOSABLE_REVIEW_RETURN_CONTRACT_VERSION),
+            "contract_version": version,
+            "tool_contract_version": "default-agent-controlled-excerpt-tool/v19",
+            "complete_evidence_model_view": True,
+        }
     if version == COMPOSABLE_REVIEW_RETURN_CONTRACT_VERSION:
         return {
             **controlled_contract_policy(COMPOSABLE_REFERENCE_CONTRACT_VERSION),
@@ -1062,7 +1070,7 @@ def build_composable_qfo_contract(
             ),
         },
     })
-    version = COMPOSABLE_REVIEW_RETURN_CONTRACT_VERSION
+    version = COMPOSABLE_MODEL_VIEW_CONTRACT_VERSION
     return {
         "schema_version": CONTRACT_SCHEMA_VERSION,
         "contract_version": version,

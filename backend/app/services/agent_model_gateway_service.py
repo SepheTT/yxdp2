@@ -430,6 +430,9 @@ async def stream_model(
         "completed": False,
     }
     _write_evaluation_capture(capture_path, capture)
+    transport_observation: dict[str, Any] | None = {} if capture_path is not None else None
+    if transport_observation is not None:
+        capture["transport_observation"] = transport_observation
     try:
         async for event in stream_chat_completion_to_target(
             target,
@@ -442,6 +445,7 @@ async def stream_model(
             logical_call_id=request["logical_call_id"],
             emit_terminal_receipt=True,
             capture_response_shape=capture_path is not None,
+            transport_observation=transport_observation,
         ):
             if event.type == "text":
                 payload = {
