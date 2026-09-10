@@ -249,7 +249,7 @@ export function compactActiveControlledToolHistory(payload: JsonValue): JsonValu
       if (content.type !== "text" || typeof content.text !== "string") return false;
       try {
         const parsed = JSON.parse(content.text) as JsonRecord;
-        return ["default-agent-controlled-excerpt-tool/v10", "default-agent-controlled-excerpt-tool/v11", "default-agent-controlled-excerpt-tool/v12", "default-agent-controlled-excerpt-tool/v13", "default-agent-controlled-excerpt-tool/v14"]
+        return ["default-agent-controlled-excerpt-tool/v10", "default-agent-controlled-excerpt-tool/v11", "default-agent-controlled-excerpt-tool/v12", "default-agent-controlled-excerpt-tool/v13", "default-agent-controlled-excerpt-tool/v14", "default-agent-controlled-excerpt-tool/v15"]
           .includes(String(parsed.contract_version));
       } catch {
         return false;
@@ -273,7 +273,7 @@ export function compactActiveControlledToolHistory(payload: JsonValue): JsonValu
       } catch {
         return item;
       }
-      if (!["default-agent-controlled-excerpt-tool/v10", "default-agent-controlled-excerpt-tool/v11", "default-agent-controlled-excerpt-tool/v12", "default-agent-controlled-excerpt-tool/v13", "default-agent-controlled-excerpt-tool/v14"]
+      if (!["default-agent-controlled-excerpt-tool/v10", "default-agent-controlled-excerpt-tool/v11", "default-agent-controlled-excerpt-tool/v12", "default-agent-controlled-excerpt-tool/v13", "default-agent-controlled-excerpt-tool/v14", "default-agent-controlled-excerpt-tool/v15"]
         .includes(String(parsed.contract_version))) return item;
       const receipt = {
         contract_version: parsed.contract_version,
@@ -388,7 +388,8 @@ export function projectControlledGeneratorRequest(
   const context = record(request.context, "agent_controlled_gateway_context_invalid");
   if (!Array.isArray(context.tools)) throw new Error("agent_controlled_gateway_tools_invalid");
   const active = activeControlledGeneratorState(request);
-  const v14 = active?.contractVersion === "default-agent-controlled-excerpt-tool/v14"
+  const v15 = active?.contractVersion === "default-agent-controlled-excerpt-tool/v15";
+  const v14 = v15 || active?.contractVersion === "default-agent-controlled-excerpt-tool/v14"
     || (active === undefined && currentToolContractVersion === "default-agent-controlled-excerpt-tool/v14");
   let changed = false;
   const tools = context.tools.map((value) => {
@@ -402,11 +403,13 @@ export function projectControlledGeneratorRequest(
     changed = true;
     const generatorActions = actionEnum.filter((name) => name !== "review" && name !== "completion_review");
     const allowedActions = v14
-      ? (active?.allowedActions.length ? active.allowedActions : ["query"])
+      ? (active === undefined ? ["query"] : active.allowedActions)
         .filter((name) => generatorActions.includes(name))
       : generatorActions;
     const allowedFields = new Set(
-      allowedActions.flatMap((name) => GENERATOR_FIELDS_BY_ACTION[name] ?? []),
+      allowedActions.flatMap((name) => v15 && name === "revise"
+        ? ["base_candidate_hash", "explanation_segments"]
+        : GENERATOR_FIELDS_BY_ACTION[name] ?? []),
     );
     const projectedProperties = Object.fromEntries(Object.entries(properties)
       .filter(([key]) => !REVIEWER_ONLY_FIELDS.has(key))
@@ -430,6 +433,10 @@ export function projectControlledGeneratorRequest(
         if (v14 && key === "base_candidate_hash" && active?.baseCandidateHash !== undefined) {
           return [key, { ...record(item, "agent_controlled_gateway_base_candidate_hash_invalid"), const: active.baseCandidateHash }];
         }
+        if (v15 && key === "explanation_segments") return [key, {
+          ...record(item, "agent_controlled_gateway_segments_invalid"),
+          description: "Explain or Revise: the COMPLETE bounded candidate, all requested parts supported by delivered refs; every segment is reviewed again. Revise also requires the current base_candidate_hash.",
+        }];
         return [key, item];
       }));
     return {
@@ -446,7 +453,9 @@ export function projectControlledGeneratorRequest(
   if (!changed) return payload;
   return {
     ...request,
-    context: { ...context, tools },
+    context: { ...context, tools: tools.filter((tool) => !(
+      v15 && active?.allowedActions.length === 0 && tool.name === "document_source_quote"
+    )) },
   } as JsonValue;
 }
 
@@ -653,6 +662,7 @@ export function isolateControlledReviewRequest(payload: JsonValue): JsonValue {
       "default-agent-controlled-excerpt-tool/v12",
       "default-agent-controlled-excerpt-tool/v13",
       "default-agent-controlled-excerpt-tool/v14",
+      "default-agent-controlled-excerpt-tool/v15",
     ].includes(String(review.tool_contract_version))
   );
   if (!legacy && !priorWorkset && !workset) throw new Error("agent_review_context_version_invalid");
@@ -686,7 +696,7 @@ export function isolateControlledReviewRequest(payload: JsonValue): JsonValue {
   const recoverable = execution?.schema_version === "document-source-limited-explanation-review-execution/v2";
   if (execution !== undefined && (
     (!recoverable && execution.schema_version !== "document-source-limited-explanation-review-execution/v1") ||
-    (recoverable && review.tool_contract_version !== "default-agent-controlled-excerpt-tool/v14") ||
+    (recoverable && !["default-agent-controlled-excerpt-tool/v14", "default-agent-controlled-excerpt-tool/v15"].includes(String(review.tool_contract_version))) ||
     execution.review_context_schema_version !== review.schema_version ||
     execution.review_schema_version !== contract.schema_version ||
     execution.max_output_tokens !== 16_384 ||

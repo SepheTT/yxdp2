@@ -39,6 +39,7 @@ PRIOR_MEDICAL_CONTRACT_VERSION = "default-agent-medical-document-evidence/v11"
 CONTRACT_VERSION = "default-agent-medical-document-structure-evidence/v12"
 PRIOR_DOCTOR_TEST_CONTRACT_VERSION = "default-agent-medical-document-doctor-test/v13"
 DOCTOR_TEST_CONTRACT_VERSION = "default-agent-medical-document-doctor-test/v14"
+COMPOSABLE_COMPLETION_LOOP_CONTRACT_VERSION = "default-agent-composable-evidence-completion/v15"
 CONTROLLED_TOOL_NAME = "document_source_quote"
 LIMITED_CONTRACT_MODE = "controlled_document_evidence_delivery"
 LEGACY_MAX_MODEL_ROUNDS = 4
@@ -216,6 +217,15 @@ When a local evidence publication exists, do not restate or rewrite its medical 
 
 def controlled_contract_policy(contract_version: Any) -> dict[str, Any]:
     version = str(contract_version or "")
+    if version == COMPOSABLE_COMPLETION_LOOP_CONTRACT_VERSION:
+        return {
+            **controlled_contract_policy(DOCTOR_TEST_CONTRACT_VERSION),
+            "contract_version": version,
+            "tool_contract_version": "default-agent-controlled-excerpt-tool/v15",
+            "completion_loop": True,
+            "structured_revision": False,
+            "full_candidate_revision": True,
+        }
     if version == LEGACY_CONTRACT_VERSION:
         return {
             "contract_version": version,
@@ -1028,7 +1038,7 @@ def build_composable_qfo_contract(
             ),
         },
     })
-    version = DOCTOR_TEST_CONTRACT_VERSION
+    version = COMPOSABLE_COMPLETION_LOOP_CONTRACT_VERSION
     return {
         "schema_version": CONTRACT_SCHEMA_VERSION,
         "contract_version": version,

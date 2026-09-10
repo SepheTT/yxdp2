@@ -11,6 +11,7 @@ from typing import Any
 from app.core.config import get_settings
 from app.core.database import fetch_all, fetch_one
 from app.services.agent_controlled_excerpt_contract_service import (
+    COMPOSABLE_COMPLETION_LOOP_CONTRACT_VERSION,
     CONTRACT_VERSION,
     DOCTOR_TEST_CONTRACT_VERSION,
     PRIOR_DOCTOR_TEST_CONTRACT_VERSION,
@@ -40,6 +41,7 @@ from app.services.document_source_quote_publication_service import (
     STATUS_RETRIEVAL_FAILED,
     STATUS_SELECTION_INVALID,
     STATUS_SOURCE_INVALID,
+    STATUS_PUBLISHED,
     build_controlled_excerpt_result_from_units,
     controlled_scope_documents,
     fixed_controlled_excerpt_result,
@@ -476,7 +478,7 @@ def _completed_composable_qfo_status(
                 run_id=str(invocation["run_id"]),
                 attempt_id=str(invocation["attempt_id"]),
                 tool_name=CONTROLLED_TOOL_NAME,
-                exclude_invocation_id=str(invocation["invocation_id"]),
+                exclude_invocation_id=str(invocation["invocation_id"]) or None,
             )
         except AgentToolCausalOrderError as exc:
             raise AgentControlledExcerptToolError(str(exc), status_code=409) from exc
@@ -499,6 +501,9 @@ def _completed_composable_qfo_status(
                 "agent_controlled_tool_history_invalid", status_code=409
             )
         if result.get("local_completion") is True:
+            if policy.get("completion_loop"):
+                publication = (result.get("publication_result") or {}).get("publication") or {}
+                return "published" if publication.get("status") == STATUS_PUBLISHED else "unpublished"
             return (
                 "published"
                 if isinstance(result.get("publication_result"), dict)
@@ -569,6 +574,7 @@ def _contract(
     if (
         not isinstance(contract, dict)
         or contract.get("contract_version") not in {
+            COMPOSABLE_COMPLETION_LOOP_CONTRACT_VERSION,
             CONTRACT_VERSION,
             PRIOR_DOCTOR_TEST_CONTRACT_VERSION,
             DOCTOR_TEST_CONTRACT_VERSION,
@@ -600,6 +606,10 @@ def _contract(
             "agent_controlled_publication_contract_invalid", status_code=409
         )
     policy = controlled_contract_policy(contract.get("contract_version"))
+    if policy.get("completion_loop") and not _is_composable_qfo(invocation):
+        raise AgentControlledExcerptToolError(
+            "agent_controlled_publication_contract_invalid", status_code=409
+        )
     if _is_composable_qfo(invocation):
         # A dedicated document session binds one page selector to excerpt or
         # explanation.  Ordinary Chat has no such selector: both outcomes are
@@ -652,7 +662,10 @@ def _prior_results(
                 run_id=str(invocation["run_id"]),
                 attempt_id=str(invocation["attempt_id"]),
                 tool_name=CONTROLLED_TOOL_NAME,
-                exclude_invocation_id=str(invocation["invocation_id"]),
+                # Before-model/no-tool checks have no current invocation.
+                # The causal reader's nullable parameter means no exclusion;
+                # an empty UUID is not a valid database identity.
+                exclude_invocation_id=str(invocation["invocation_id"]) or None,
             )
         except AgentToolCausalOrderError as exc:
             raise AgentControlledExcerptToolError(str(exc), status_code=409) from exc
@@ -758,18 +771,24 @@ def _prior_results(
     if _is_composable_qfo(invocation):
         last_completion = -1
         for index, result in enumerate(results):
+            if policy.get("completion_loop") and (result.get("_host_state") or {}).get(
+                "qfo_closed_for_parent_turn"
+            ) is True:
+                # A failed local task is not a fresh reading grant. Keep the
+                # durable closed receipt across restart, even after later calls.
+                return results[: index + 1]
             if result.get("local_completion") is True:
                 last_completion = index
         if last_completion >= 0:
             results = results[last_completion + 1 :]
-    if len(results) >= int(policy["max_tool_actions"]):
+    if len(results) >= int(policy["max_tool_actions"]) and not policy.get("completion_loop"):
         raise AgentControlledExcerptToolError(
             "agent_controlled_tool_action_budget_exhausted", status_code=409
         )
     return results
 
 
-def _allowed_actions_for_state(
+def _state_actions(
     phase: str,
     host_state: Any,
     policy: dict[str, Any] | None = None,
@@ -791,6 +810,7 @@ def _allowed_actions_for_state(
         return {"review", "stop"}
     if (
         resolved_policy.get("single_revision")
+        and not resolved_policy.get("completion_loop")
         and phase == "review_rejected"
         and int(state.get("revision_index") or 0) == 0
     ):
@@ -906,9 +926,71 @@ def _allowed_actions_for_state(
     return set()
 
 
+def _completion_loop_budget(
+    state: dict[str, Any], policy: dict[str, Any], *, current_round: int | None = None,
+) -> dict[str, int]:
+    from app.services.agent_runtime_phase6_host_service import COMPOSABLE_PARENT_MAX_MODEL_ATTEMPTS
+
+    start = state.get("local_start_parent_round")
+    current = state.get("parent_model_round") if current_round is None else current_round
+    if (
+        not isinstance(start, int) or isinstance(start, bool) or start < 0
+        or not isinstance(current, int) or isinstance(current, bool) or current < start
+    ):
+        raise AgentControlledExcerptToolError("agent_controlled_local_model_identity_invalid", status_code=409)
+    return {
+        "local_start_parent_round": start,
+        "parent_model_round": current,
+        "local_model_calls": current - start,
+        "remaining_local_models": max(0, int(policy["max_model_rounds"]) - (current - start)),
+        "remaining_parent_models": max(0, COMPOSABLE_PARENT_MAX_MODEL_ATTEMPTS - current),
+        "remaining_tools": max(0, int(policy["max_tool_actions"]) - int(state.get("tool_action_count") or 0)),
+        "remaining_reads": max(0, int(policy["max_reading_actions"]) - int((state.get("reading_budget") or {}).get("action_count") or 0)),
+        "parent_finish_model_reserve": 2,
+    }
+
+
+def _allowed_actions_for_state(
+    phase: str, host_state: Any, policy: dict[str, Any] | None = None,
+) -> set[str]:
+    resolved = policy or controlled_contract_policy(LEGACY_CONTRACT_VERSION)
+    state = host_state if isinstance(host_state, dict) else {}
+    actions = _state_actions(phase, state, resolved)
+    if not resolved.get("completion_loop"):
+        return actions
+    if state.get("qfo_closed_for_parent_turn") is True:
+        return set()
+    counts = _completion_loop_budget(state, resolved)
+    if isinstance(state.get("rejected_explanation"), dict):
+        actions -= {"select", "explain"}
+        if int(state.get("revision_index") or 0) == 0:
+            actions.add("revise")
+    # tool / model (includes one reviewer length recovery) / reading cost.
+    costs = {
+        "query": (2, 2, 1), "find": (4, 5, 2), "read": (3, 4, 1),
+        "explain": (2, 3, 0), "revise": (2, 3, 0),
+        "review": (1, 2, 0), "select": (1, 1, 0), "stop": (1, 1, 0),
+    }
+    if isinstance(state.get("pending_explanation"), dict) and counts["parent_model_round"] > int(
+        state.get("pending_review_start_parent_round", counts["parent_model_round"])
+    ):
+        # The next isolated review attempt is already the reserved recovery;
+        # the existing durable truncation gate decides whether it is legal.
+        costs["review"] = (1, 1, 0)
+    return {
+        action for action in actions
+        if action in costs
+        and costs[action][0] <= counts["remaining_tools"]
+        and costs[action][1] <= counts["remaining_local_models"]
+        and costs[action][1] + counts["parent_finish_model_reserve"] <= counts["remaining_parent_models"]
+        and costs[action][2] <= counts["remaining_reads"]
+    }
+
+
 def _expected_actions(
     prior: list[dict[str, Any]],
     policy: dict[str, Any] | None = None,
+    *, current_round: int | None = None,
 ) -> set[str]:
     if not prior:
         return {"query"}
@@ -916,7 +998,15 @@ def _expected_actions(
     if last.get("terminal") is True:
         return set()
     phase = str(last.get("phase") or "")
-    return _allowed_actions_for_state(phase, last.get("_host_state"), policy)
+    state = dict(last.get("_host_state") or {})
+    if (policy or {}).get("completion_loop") and current_round is not None:
+        state["parent_model_round"] = current_round
+    actions = _allowed_actions_for_state(phase, state, policy)
+    if (policy or {}).get("completion_loop"):
+        # The measured public payload may have removed actions for byte
+        # capacity. Never re-grant them from an unmeasured state calculation.
+        actions &= set(last.get("allowed_actions") or [])
+    return actions
 
 
 def controlled_no_tool_recovery_context(
@@ -964,9 +1054,19 @@ def controlled_no_tool_recovery_context(
     if not bool(policy.get("no_tool_terminal_recovery")):
         return None
     prior = _prior_results(conn, invocation, policy, rows_override=tool_rows)
-    allowed_actions = sorted(_expected_actions(prior, policy))
+    allowed_actions = sorted(_expected_actions(prior, policy, current_round=current_round))
     max_model_rounds = int(policy["max_model_rounds"])
     remaining_model_rounds = max(0, max_model_rounds - int(current_round))
+    if policy.get("completion_loop"):
+        state = (prior[-1].get("_host_state") or {}) if prior else None
+        if state and state.get("qfo_closed_for_parent_turn") is True:
+            remaining_model_rounds = 0
+        elif state:
+            remaining_model_rounds = _completion_loop_budget(
+                state, policy, current_round=current_round
+            )["remaining_local_models"]
+        else:
+            remaining_model_rounds = max_model_rounds
     phase = (
         "startup"
         if not prior
@@ -986,6 +1086,28 @@ def controlled_no_tool_recovery_context(
     }
 
 
+def assert_composable_local_model_round(
+    conn: Any, *, run_id: str, attempt_id: str,
+    frozen_target: dict[str, Any], next_round: int,
+) -> None:
+    """Existing Host before-request guard; never create a second round ledger."""
+    contract = frozen_target.get("composable_qfo_contract")
+    if not isinstance(contract, dict) or contract.get("contract_version") != COMPOSABLE_COMPLETION_LOOP_CONTRACT_VERSION:
+        return
+    invocation = {
+        "run_id": run_id, "attempt_id": attempt_id, "invocation_id": "",
+        "subject_user_id": contract["actor_user_id"], "resource_id": contract["chat_session_id"],
+        "frozen_target_json": frozen_target,
+    }
+    _, _, policy = _contract(invocation)
+    prior = _prior_results(conn, invocation, policy)
+    if not prior or prior[-1].get("local_completion") is True:
+        return
+    counts = _completion_loop_budget(prior[-1]["_host_state"], policy, current_round=next_round)
+    if counts["local_model_calls"] > int(policy["max_model_rounds"]):
+        raise AgentControlledExcerptToolError("agent_controlled_local_model_budget_exhausted", status_code=409)
+
+
 def _validate_args(
     args: Any,
     allowed: set[str],
@@ -997,6 +1119,7 @@ def _validate_args(
     unified_read_ref: bool = False,
     evidence_gap_required: bool = False,
     structured_revision: bool = False,
+    full_candidate_revision: bool = False,
 ) -> tuple[
     str, str, list[str], str, list[dict[str, Any]], dict[str, Any], str,
     list[dict[str, Any]],
@@ -1020,6 +1143,8 @@ def _validate_args(
                 accepted.add("evidence_gap")
             if structured_revision:
                 accepted.update({"base_candidate_hash", "segment_revisions"})
+            if full_candidate_revision:
+                accepted.add("base_candidate_hash")
     elif continuable_reading:
         accepted.add("cursor_ref")
     if not isinstance(args, dict) or set(args) - accepted:
@@ -1067,6 +1192,8 @@ def _validate_args(
                 expected_keys = set(expected_keys or set()) | {"evidence_gap"}
             if structured_revision and action == "revise":
                 expected_keys = {"action", "base_candidate_hash", "segment_revisions"}
+            if full_candidate_revision and action == "revise":
+                expected_keys = {"action", "base_candidate_hash", "explanation_segments"}
         if expected_keys is None or set(args) != expected_keys:
             raise AgentControlledExcerptToolError(
                 "agent_controlled_tool_args_invalid",
@@ -1090,7 +1217,7 @@ def _validate_args(
     segments = args.get("explanation_segments") or []
     evidence_gap = str(args.get("evidence_gap") or "").strip()
     revisions = args.get("segment_revisions") or []
-    if action == "explain" and (
+    if (action == "explain" or action == "revise" and full_candidate_revision) and (
         not isinstance(segments, list) or not 1 <= len(segments) <= MAX_SEGMENTS
     ):
         raise AgentControlledExcerptToolError(
@@ -1622,6 +1749,47 @@ def _budgeted_result(
     host_state: dict[str, Any],
     **public: Any,
 ) -> dict[str, Any]:
+    if policy.get("completion_loop"):
+        current = invocation.get("host_current_round")
+        if not isinstance(current, int) or isinstance(current, bool) or current < 1:
+            raise AgentControlledExcerptToolError("agent_controlled_local_model_identity_invalid", status_code=409)
+        if not prior:
+            host_state["local_start_parent_round"] = current - 1
+        host_state["parent_model_round"] = current
+        host_state["task_question"] = str(
+            (invocation.get("frozen_target_json") or {}).get("execution_request") or ""
+        )
+        if phase in {"explain", "revise"}:
+            host_state["pending_review_start_parent_round"] = current
+        allowed_actions = sorted(_allowed_actions_for_state(phase, host_state, policy))
+        if not allowed_actions:
+            return _fixed_terminal(
+                context=context, phase=phase, publication_status=STATUS_BUDGET_EXHAUSTED,
+                failure_kind="agent_controlled_completion_chain_budget_exhausted",
+                prior=prior, budget=budget, policy=policy,
+                model_input_bytes=int(host_state.get("model_input_bytes") or 0),
+            )
+        public["completion_loop"] = {
+            "schema_version": "composable-evidence-completion-loop/v1",
+            "budget": _completion_loop_budget(host_state, policy),
+            "instruction": (
+                "Keep this evidence task active until complete. Reuse delivered complete units. "
+                "After a rejected review, Find/Read may fill concrete gaps; Revise submits "
+                "base_candidate_hash plus the COMPLETE explanation_segments (maximum 6 segments, "
+                "4 refs per segment; group related requested items without omitting any). "
+                "All revised segments are reviewed again. No select/explain bypass after rejection. "
+                "Stop or failure closes QFO for this parent turn, not ordinary Chat or Skill tools. "
+                "A reading limit or missing lookup does not establish absence in the source."
+            ),
+        }
+        if isinstance(host_state.get("rejected_explanation"), dict):
+            public["rejected_candidate"] = host_state["rejected_explanation"]
+            public["revision_guidance"] = {
+                "schema_version": "document-source-candidate-revision-guidance/v2",
+                "base_candidate_hash": host_state["rejected_explanation"]["candidate_hash"],
+                "review": host_state.get("rejected_review"),
+                "full_candidate_re_review_required": True,
+            }
     if not bool(policy.get("measured_terminal_input_budget")):
         return _result(
             phase=phase,
@@ -1656,6 +1824,17 @@ def _budgeted_result(
 
     def measured(actions: list[str]) -> tuple[dict[str, Any], int, int]:
         nonlocal maximum_completion_reserve_considered
+        visible = dict(public_payload)
+        if policy.get("completion_loop"):
+            if isinstance(visible.get("incomplete"), dict) and "continuation_available" in visible["incomplete"]:
+                visible["incomplete"] = {
+                    **visible["incomplete"],
+                    "continuation_available": bool({"find", "read", "open"} & set(actions)),
+                }
+            if isinstance(visible.get("protocol_error"), dict):
+                visible["protocol_error"] = {
+                    **visible["protocol_error"], "current_allowed_actions": list(actions),
+                }
         result = normalize_public_tool_result_control(
             _result(
                 phase=phase,
@@ -1663,7 +1842,7 @@ def _budgeted_result(
                 allowed_actions=actions,
                 host_state=host_state,
                 contract_version=str(policy["tool_contract_version"]),
-                **public_payload,
+                **visible,
             )
         )
         completion_reserve = 0
@@ -1763,16 +1942,12 @@ def _budgeted_result(
         **terminal_budget,
         "state_hash": canonical_sha256(terminal_budget),
     }
-    return normalize_public_tool_result_control(
-        _result(
-            phase=phase,
-            status=status,
-            allowed_actions=selected_actions,
-            host_state=host_state,
-            contract_version=str(policy["tool_contract_version"]),
-            **public_payload,
-        )
-    )
+    # Commit the exact public projection measured above. Only private Host
+    # state changes here; reconstructing from public_payload would restore
+    # pre-budget action hints that were never measured or authorized.
+    candidate["_host_state"] = host_state
+    candidate["_host_state_hash"] = canonical_sha256(host_state)
+    return candidate
 
 
 def _terminal(
@@ -1876,6 +2051,13 @@ def _base_continuable_state(
         else {}
     )
     return {
+        **{
+            key: previous[key] for key in (
+                "local_start_parent_round", "parent_model_round",
+                "pending_review_start_parent_round", "qfo_closed_for_parent_turn",
+                "task_question",
+            ) if key in previous
+        },
         "phase": phase,
         "read_units": list(previous.get("read_units") or []),
         "open_descriptors": list(previous.get("open_descriptors") or []),
@@ -2484,6 +2666,11 @@ def _recoverable_protocol_result(
     current_model_round = int(
         invocation.get("host_current_round") or current_action_count
     )
+    if policy.get("completion_loop") and prior:
+        previous_counts = _completion_loop_budget(
+            prior[-1]["_host_state"], policy, current_round=current_model_round
+        )
+        current_model_round = previous_counts["local_model_calls"]
     if (
         current_action_count >= int(policy["max_tool_actions"])
         or current_model_round >= int(policy["max_model_rounds"])
@@ -2514,7 +2701,7 @@ def _recoverable_protocol_result(
         budget=budget,
         model_input_bytes=model_input_bytes,
     )
-    allowed = sorted(_allowed_actions_for_state(phase, state, policy))
+    allowed = sorted(_state_actions(phase, state, policy))
     return _budgeted_result(
         conn,
         invocation=invocation,
@@ -2543,6 +2730,12 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
     delivery_mode = _delivery_mode(invocation, policy)
     prior = _prior_results(conn, invocation, policy)
     budget = _reading_budget(prior, policy)
+    if policy.get("completion_loop") and prior and (prior[-1].get("_host_state") or {}).get("qfo_closed_for_parent_turn") is True:
+        return _fixed_terminal(
+            context=context, phase="closed", publication_status=STATUS_NO_QUALIFIED_EXCERPT,
+            failure_kind="agent_controlled_qfo_parent_turn_closed",
+            prior=prior, budget=budget, policy=policy,
+        )
     try:
         model_args = _model_args(invocation)
         query_text = ""
@@ -2559,7 +2752,10 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
             evidence_gap, segment_revisions,
         ) = _validate_args(
             model_args,
-            _expected_actions(prior, policy),
+            _expected_actions(
+                prior, policy,
+                current_round=(int(invocation["host_current_round"]) - 1 if policy.get("completion_loop") else None),
+            ),
             continuable_reading=bool(policy["continuable_reading"]),
             typed_action_fields=bool(policy.get("typed_action_fields")),
             limited_explanation=bool(policy.get("limited_explanation")),
@@ -2567,6 +2763,7 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
             unified_read_ref=bool(policy.get("unified_read_ref")),
             evidence_gap_required=bool(policy.get("evidence_gap_required")),
             structured_revision=bool(policy.get("structured_revision")),
+            full_candidate_revision=bool(policy.get("full_candidate_revision")),
         )
         model_input_bytes = _measured_model_input_bytes(
             conn, invocation, prior, policy
@@ -2825,7 +3022,7 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                     }
                 )
                 allowed_actions = sorted(
-                    _allowed_actions_for_state("query", state, policy)
+                    _state_actions("query", state, policy)
                 )
                 public_cursors = [
                     {
@@ -2968,7 +3165,7 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                     },
                     "model_input_bytes": model_input_bytes,
                 }
-            allowed_actions = sorted(_allowed_actions_for_state("find", state, policy))
+            allowed_actions = sorted(_state_actions("find", state, policy))
             find_incomplete = {
                 "truncated": bool(found.get("truncated")),
                 "has_more": bool(found.get("has_more")),
@@ -3167,7 +3364,7 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                     "action_count": budget.action_count,
                 }
                 allowed_actions = sorted(
-                    _allowed_actions_for_state("open", state, policy)
+                    _state_actions("open", state, policy)
                 )
                 next_cursor_value = opened.get("next_cursor")
                 public_next_cursor = (
@@ -3227,6 +3424,13 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
             previous = prior[-1]["_host_state"]
             read_units = list(previous.get("read_units") or [])
             revision_index = 1 if action == "revise" else 0
+            if action == "revise" and policy.get("full_candidate_revision"):
+                rejected = previous.get("rejected_explanation")
+                if (
+                    not isinstance(rejected, dict)
+                    or str(model_args.get("base_candidate_hash") or "") != rejected.get("candidate_hash")
+                ):
+                    raise AgentControlledExcerptToolError("agent_controlled_revision_invalid")
             if action == "revise" and policy.get("structured_revision"):
                 explanation_segments = _apply_structured_revision(
                     base_candidate_hash=str(model_args.get("base_candidate_hash") or ""),
@@ -3240,6 +3444,10 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                     segments=explanation_segments,
                     read_units=read_units,
                 )
+                if action == "revise" and policy.get("full_candidate_revision") and candidate["candidate_hash"] == previous["rejected_explanation"]["candidate_hash"]:
+                    raise AgentControlledExcerptToolError(
+                        "agent_controlled_revision_invalid", details={"reason": "unchanged_candidate"}
+                    )
                 reviewer_context = (
                     build_isolated_review_context(
                         context=context,
@@ -3371,7 +3579,7 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
             checked_review: dict[str, Any] | None = None
             try:
                 if (
-                    policy.get("structured_revision")
+                    (policy.get("structured_revision") or policy.get("full_candidate_revision"))
                     and isinstance(pending_review_context, dict)
                 ):
                     checked_review = validate_isolated_review_response(
@@ -3400,7 +3608,7 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                     policy.get("single_revision")
                     and int(previous.get("revision_index") or 0) == 0
                     and (
-                        not policy.get("structured_revision")
+                        not (policy.get("structured_revision") or policy.get("full_candidate_revision"))
                         or semantic_rejection
                     )
                 ):
@@ -3626,6 +3834,20 @@ def execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> di
     localized["local_completion_reason"] = str(
         localized.pop("terminal_reason", "default_agent_controlled_excerpt_v1")
     )
+    is_loop = (frozen.get("composable_qfo_contract") or {}).get("contract_version") == COMPOSABLE_COMPLETION_LOOP_CONTRACT_VERSION
+    publication = (localized.get("publication_result") or {}).get("publication") or {}
+    closed = is_loop and publication.get("status") != STATUS_PUBLISHED
+    if closed:
+        state = dict(localized.get("_host_state") or {})
+        state["qfo_closed_for_parent_turn"] = True
+        localized["_host_state"] = state
+        localized["_host_state_hash"] = canonical_sha256(state)
+        localized["qfo_closed_for_parent_turn"] = True
+        localized["completion_instruction"] = (
+            "This local evidence task did not publish a qualified answer. QFO is closed for "
+            "this parent turn; do not restart Query. Ordinary Chat and Skill tools remain available. "
+            "The failure/Stop does not prove the requested fact absent from the source."
+        )
     if isinstance(localized.get("publication_result"), dict):
         from app.services.chat_content_work_context_service import (
             _current_evidence_result_ref,
@@ -3637,5 +3859,5 @@ def execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> di
             parent_run_id=str(invocation.get("run_id") or ""),
         )
         localized["evidence_result_ref"] = _current_evidence_result_ref(len(completed))
-    localized["allowed_actions"] = ["query"]
+    localized["allowed_actions"] = [] if closed else ["query"]
     return localized

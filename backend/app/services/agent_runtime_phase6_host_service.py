@@ -703,6 +703,16 @@ def start_host_round(
         return dict(existing["response_json"])
     if round_number != int(host["current_round"]) + 1:
         raise AgentHostPolicyError("agent_host_round_out_of_order", status_code=409)
+    from app.services.agent_controlled_excerpt_tool_service import (
+        AgentControlledExcerptToolError, assert_composable_local_model_round,
+    )
+    try:
+        assert_composable_local_model_round(
+            conn, run_id=runtime_run_id, attempt_id=attempt_id,
+            frozen_target=frozen, next_round=round_number,
+        )
+    except AgentControlledExcerptToolError as exc:
+        raise AgentHostPolicyError(exc.code, status_code=exc.status_code) from exc
     capability = capability_state_from_json(dict(host["capability_state_json"]))
     capability.set_current_round(round_number)
     capability.deliver_pending_for_round(round_number)

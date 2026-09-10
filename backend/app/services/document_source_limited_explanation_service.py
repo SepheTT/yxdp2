@@ -372,7 +372,10 @@ def build_isolated_review_context(
             "review_execution": _review_execution_contract(
                 context_schema=context_schema,
                 review_schema=review_schema,
-                recoverable=resolved_tool_contract == "default-agent-controlled-excerpt-tool/v14",
+                recoverable=resolved_tool_contract in {
+                    "default-agent-controlled-excerpt-tool/v14",
+                    "default-agent-controlled-excerpt-tool/v15",
+                },
             ),
         } if include_execution_contract else {}),
         "revision_index": int(revision_index),
@@ -419,7 +422,10 @@ def _validated_review_execution(review_context: Any) -> dict[str, Any]:
     if not isinstance(execution, dict):
         raise ValueError("limited_explanation_review_execution_invalid")
     recoverable = execution.get("schema_version") == RECOVERABLE_REVIEW_EXECUTION_SCHEMA_VERSION
-    if recoverable and review_context.get("tool_contract_version") != "default-agent-controlled-excerpt-tool/v14":
+    if recoverable and review_context.get("tool_contract_version") not in {
+        "default-agent-controlled-excerpt-tool/v14",
+        "default-agent-controlled-excerpt-tool/v15",
+    }:
         raise ValueError("limited_explanation_review_execution_invalid")
     expected = _review_execution_contract(
         context_schema=context_schema,

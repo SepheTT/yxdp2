@@ -655,6 +655,70 @@ test("completed controlled tool history is removed while public conversation rem
   assert.equal(encoded.includes("old-call"), false);
 });
 
+test("v15 actual receipt upgrades shared Query startup to whole-candidate revision only", () => {
+  const result = {
+    contract_version: "default-agent-controlled-excerpt-tool/v15",
+    phase: "read", status: "opened", terminal: false,
+    allowed_actions: ["find", "read", "revise", "stop"],
+    units: [{ unit_ref: "unit:first", text: "先前完整单元" }, { unit_ref: "unit:second", text: "后续完整单元" }],
+    read_refs: [{ read_ref: "read:next", read_required: true }],
+    rejected_candidate: { candidate_hash: `sha256:${"a".repeat(64)}`, segments: [{ text: "旧候选" }] },
+    revision_guidance: { base_candidate_hash: `sha256:${"a".repeat(64)}`, full_candidate_re_review_required: true },
+  };
+  const tool = { name: "document_source_quote", parameters: { type: "object", properties: {
+    action: { type: "string", enum: ["query", "find", "read", "select", "explain", "revise", "review", "stop"] }, query_text: { type: "string" }, literal_keyword: { type: "string" },
+    evidence_gap: { type: "string" }, read_ref: { type: "string" },
+    explanation_segments: { type: "array" }, base_candidate_hash: { type: "string" },
+    segment_revisions: { type: "array" }, select_refs: { type: "array" },
+  } } };
+  const original = { context: { systemPrompt: "ordinary parent", messages: [
+    { role: "user", content: "请完成两项", timestamp: 1 },
+    { role: "toolResult", toolName: "document_source_quote", content: [{ type: "text", text: JSON.stringify(result) }], timestamp: 2 },
+  ], tools: [tool, { name: "list_skills" }, { name: "run_skill" }] } };
+  const projected = projectControlledGeneratorRequest(original as JsonValue, "default-agent-controlled-excerpt-tool/v14") as any;
+  const properties = projected.context.tools[0].parameters.properties;
+  assert.deepEqual(properties.action.enum, result.allowed_actions);
+  assert.ok(properties.explanation_segments);
+  assert.equal(properties.segment_revisions, undefined);
+  assert.equal(properties.query_text, undefined);
+  assert.equal(properties.select_refs, undefined);
+  assert.equal(properties.base_candidate_hash.const, result.revision_guidance.base_candidate_hash);
+  assert.deepEqual(projected.context.tools.map((t: any) => t.name), ["document_source_quote", "list_skills", "run_skill"]);
+  assert.ok(JSON.stringify(projected.context.messages).includes("后续完整单元"));
+});
+
+test("closed v15 QFO removes only its tool for this turn and cannot reactivate Query", () => {
+  const result = { contract_version: "default-agent-controlled-excerpt-tool/v15", phase: "stop",
+    terminal: false, local_completion: true, qfo_closed_for_parent_turn: true, allowed_actions: [] };
+  const original = { context: { systemPrompt: "ordinary", messages: [
+    { role: "user", content: "资料问题", timestamp: 1 },
+    { role: "toolResult", toolName: "document_source_quote", content: [{ type: "text", text: JSON.stringify(result) }], timestamp: 2 },
+  ], tools: [{ name: "document_source_quote", parameters: { properties: { action: { type: "string", enum: ["query", "find", "read", "select", "explain", "revise", "review", "stop"] }, query_text: { type: "string" } } } },
+    { name: "run_skill" }, { name: "list_skills" }] } };
+  const projected = projectControlledGeneratorRequest(original as JsonValue, "default-agent-controlled-excerpt-tool/v14") as any;
+  assert.deepEqual(projected.context.tools.map((t: any) => t.name), ["run_skill", "list_skills"]);
+  const nextTurn = structuredClone(original);
+  nextTurn.context.messages.push({ role: "user", content: "新的资料问题", timestamp: 3 });
+  const stripped = stripCompletedComposableQfoHistory(nextTurn as JsonValue);
+  const next = projectControlledGeneratorRequest(stripped, "default-agent-controlled-excerpt-tool/v14") as any;
+  assert.deepEqual(next.context.tools[0].parameters.properties.action.enum, ["query"]);
+});
+
+test("v15 full review uses the same isolated workset and bounded recovery as v14", () => {
+  const original = currentWorksetPayload("default-agent-controlled-excerpt-tool/v15") as any;
+  const result = JSON.parse(original.context.messages[2].content[0].text);
+  const reviewer = result.reviewer_context;
+  reviewer.review_execution.schema_version = "document-source-limited-explanation-review-execution/v2";
+  reviewer.review_execution.max_attempts = 2;
+  reviewer.review_execution.truncation_disposition = "retry_once_then_protocol_unavailable";
+  reviewer.review_context_hash = `sha256:${canonicalSha256(Object.fromEntries(Object.entries(reviewer).filter(([k]) => k !== "review_context_hash")))}`;
+  original.context.messages[2].content[0].text = JSON.stringify(result);
+  const projected = isolateControlledReviewRequest(original) as any;
+  assert.equal(projected.context.messages.length, 1);
+  assert.match(projected.context.messages[0].content, /维护日暂停开放/);
+  assert.equal(projected.options.maxTokens, 16_384);
+});
+
 test("single controlled turn is unchanged", () => {
   const original = {
     context: {

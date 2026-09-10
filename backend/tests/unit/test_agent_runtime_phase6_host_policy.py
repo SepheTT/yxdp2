@@ -61,6 +61,33 @@ def runtime_counters() -> dict:
 class AgentRuntimePhase6HostPolicyTests(unittest.TestCase):
     token = "python-service-token-at-least-32-characters"
 
+    def test_composable_local_model_guard_runs_before_write_but_not_on_round_replay(self):
+        from app.services.agent_controlled_excerpt_tool_service import AgentControlledExcerptToolError
+        frozen = {"composable_qfo_enabled": True}
+        capability = {**capability_state(), "current_round": 16}
+        host = {
+            "runtime_run_id": "run-1", "attempt_id": "attempt-1", "state": "active",
+            "state_version": 1, "current_round": 16, "frozen_target_json": frozen,
+            "frozen_target_hash": canonical_sha256(frozen),
+            "capability_state_json": capability, "capability_state_hash": canonical_sha256(capability),
+            "orchestration_state_json": orchestration_state(), "orchestration_state_hash": canonical_sha256(orchestration_state()),
+            "runtime_counters_json": runtime_counters(), "runtime_counters_hash": canonical_sha256(runtime_counters()),
+        }
+        module = "app.services.agent_runtime_phase6_host_service."
+        guard = "app.services.agent_controlled_excerpt_tool_service.assert_composable_local_model_round"
+        with (patch(module + "fetch_one", side_effect=[host, None]),
+              patch(module + "_write_host_states") as write,
+              patch(guard, side_effect=AgentControlledExcerptToolError("agent_controlled_local_model_budget_exhausted")) as check):
+            with self.assertRaisesRegex(AgentHostPolicyError, "local_model_budget_exhausted"):
+                start_host_round(object(), runtime_run_id="run-1", attempt_id="attempt-1", round_number=17, request_hash="a"*64)
+            check.assert_called_once()
+            write.assert_not_called()
+        saved = {"request_hash": "a"*64, "response_json": {"round": 16, "authorized": True}}
+        with patch(module + "fetch_one", side_effect=[host, saved]), patch(guard) as check:
+            result = start_host_round(object(), runtime_run_id="run-1", attempt_id="attempt-1", round_number=16, request_hash="a"*64)
+            self.assertEqual(saved["response_json"], result)
+            check.assert_not_called()
+
     def test_host_state_rejects_unknown_fields_and_noncanonical_sets(self) -> None:
         capability = capability_state()
         capability["unknown"] = True
