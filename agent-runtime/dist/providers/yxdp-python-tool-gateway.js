@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { Type } from "typebox";
 import { canonicalDomainHash, canonicalSha256, validateContract } from "../contracts.js";
+import { projectReviewReturnBudgetTemplate } from "../runtime/isolated-review-context.js";
 export const TOOL_RECEIPT_FACT_PREFIX = "yxdp.tool-receipt/";
 export const COMPLETION_RECEIPT_FACT_PREFIX = "yxdp.completion/";
 export const TOOL_ACCEPTANCE_FACT_PREFIX = "yxdp.tool-acceptance/";
@@ -104,7 +105,8 @@ export function buildTerminalInputBudgetContext(options) {
             timestamp: 9_999_999_999_999,
         },
     ];
-    const serialized = JSON.stringify(nextPayload);
+    const serialized = JSON.stringify(completionReviewPhase ? nextPayload
+        : projectReviewReturnBudgetTemplate(nextPayload, placeholder));
     const encodedPlaceholder = JSON.stringify(placeholder);
     const marker = serialized.indexOf(encodedPlaceholder);
     if (marker < 0 || marker !== serialized.lastIndexOf(encodedPlaceholder)) {
@@ -460,6 +462,40 @@ export class YxdpPythonToolGateway {
         const actions = recovery.allowed_actions.join("、");
         return "[HOST_QFO_ACTION_BATCH_REJECTED_V1] 同一有状态资料任务的一批多个动作已在执行前整体拒绝，未执行任何一个动作。" +
             `请从 Host 当前允许动作（${actions}）中只提交一个，并只使用该动作当前公开的参数。不要输出正文。`;
+    }
+    async defaultAgentReviewTruncationRecoveryPrompt(identity) {
+        this.requireDefaultAgentProfile();
+        const response = await fetch(`${this.options.baseUrl}/internal/agent-runtime/v1/runs/${encodeURIComponent(identity.run_id)}` +
+            `/controlled-no-tool-recovery?attempt_id=${encodeURIComponent(identity.attempt_id)}`, { headers: { authorization: `Bearer ${this.options.serviceToken}` } });
+        const envelope = record(await responseJson(response), "agent_review_recovery_invalid");
+        if (envelope.run_id !== identity.run_id || envelope.attempt_id !== identity.attempt_id) {
+            throw new Error("agent_review_recovery_identity_mismatch");
+        }
+        const recovery = parseControlledNoToolRecovery(envelope);
+        if (recovery === null || !recovery.allowed_actions.includes("review"))
+            return undefined;
+        const hash = recovery.pending_review_context_hash;
+        const execution = recovery.review_execution;
+        if (typeof hash !== "string" || !/^sha256:[0-9a-f]{64}$/.test(hash)
+            || typeof execution !== "object" || execution === null || Array.isArray(execution)
+            || execution.schema_version !== "document-source-limited-explanation-review-execution/v2"
+            || execution.max_attempts !== 2
+            || execution.truncation_disposition !== "retry_once_then_protocol_unavailable"
+            || !recovery.recovery_permitted)
+            throw new Error("agent_review_output_truncated");
+        // Bind the recovery to the actual dispatched review, not only the pending
+        // business phase. The next dispatch still goes through the normal Host meter.
+        const fact = record(await this.options.session.getCustomFact(`${MODEL_INPUT_BUDGET_FACT_PREFIX}${identity.run_id}`), "agent_review_recovery_payload_missing");
+        const payload = record(fact.payload, "agent_review_recovery_payload_missing");
+        const context = record(payload.context, "agent_review_recovery_payload_missing");
+        const messages = context.messages;
+        if (fact.run_id !== identity.run_id || fact.attempt_id !== identity.attempt_id
+            || canonicalSha256(payload) !== fact.payload_hash || !Array.isArray(messages)
+            || messages.length !== 1 || typeof messages[0]?.content !== "string"
+            || JSON.parse(messages[0].content).review_context_hash !== hash) {
+            throw new Error("agent_review_recovery_identity_mismatch");
+        }
+        return `[HOST_REVIEW_TRUNCATED_V1] ${hash}`;
     }
     async finalizeDefaultAgentAssistant(identity, candidateText) {
         this.requireDefaultAgentProfile();

@@ -8,7 +8,7 @@ import { YxdpRunProjection } from "./event-projector.js";
 import { parseRuntimeProfile, runtimeProfilePolicy, } from "./runtime-profile.js";
 import { Phase2ManualDriveAdapter, persistedHostNoToolRecoveryMessage, } from "./manual-drive-adapter.js";
 import { DefaultAgentLocalTools } from "./default-agent-local-tools.js";
-import { compactActiveControlledToolHistory, isolateComposableCompletionPreflightRequest, isolateControlledReviewRequest, projectControlledGeneratorRequest, stripCompletedComposableQfoHistory, stripCompletedControlledToolHistory, } from "./isolated-review-context.js";
+import { compactActiveControlledToolHistory, isolateComposableCompletionPreflightRequest, isolateControlledReviewRequest, projectControlledGeneratorRequest, needsUnprojectedReviewReturnBudget, stripCompletedComposableQfoHistory, stripCompletedControlledToolHistory, } from "./isolated-review-context.js";
 function safeNumber(value) {
     const number = typeof value === "string" ? Number(value) : value;
     if (!Number.isSafeInteger(number) || number < 0)
@@ -582,7 +582,8 @@ export class AgentRuntimeService {
                 await toolGateway.prepareDefaultAgentModelRound({
                     run_id: current.runId,
                     attempt_id: current.attemptId,
-                }, dispatchedPayload, continuationPayload);
+                }, dispatchedPayload, needsUnprojectedReviewReturnBudget(continuationPayload)
+                    ? activePayload : continuationPayload);
                 return dispatchedPayload;
             };
         const gateway = createYxdpPythonGateway({
@@ -642,6 +643,7 @@ export class AgentRuntimeService {
                         ...(executionProfile?.composableQfoEnabled === true
                             ? {
                                 resolveControlledBatchRejection: (identity) => toolGateway.defaultAgentControlledBatchRecoveryPrompt(identity),
+                                resolveReviewTruncation: (identity) => toolGateway.defaultAgentReviewTruncationRecoveryPrompt(identity),
                             }
                             : {}),
                     },

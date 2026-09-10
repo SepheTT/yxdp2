@@ -69,6 +69,10 @@ export interface Phase2ManualDriveAdapterOptions<TContext extends object | undef
             run_id: string;
             attempt_id: string;
         }) => Promise<string | undefined>;
+        resolveReviewTruncation?: (identity: {
+            run_id: string;
+            attempt_id: string;
+        }) => Promise<string | undefined>;
     };
     runtimeObserver?: (runId: string, event: Record<string, unknown>) => void | Promise<void>;
     noToolTerminalRecovery?: {

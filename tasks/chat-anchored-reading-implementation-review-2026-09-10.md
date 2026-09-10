@@ -57,3 +57,9 @@ R1 CHANGES REQUIRED：必须先保证完整锚点再分配邻居字节；前后�
 234项Python与51项Node通过；补全8种含Stop动作子集后的4项预算Node再次通过。正常TXT长上下文Review(partial)→Revise→完整重审发布通过，同message DB/artifact/finalizer/SSE/history一致。另4条原生E-controlled回归全部通过：直接成功、缺项后补读修订、锚点前序窗口、未发ref纠错。新旧原始失败保留，不把受控provider算E-real。
 
 本段只审§7责任范围，不宣称十药原题已完成。原题须检查点与服务重建后单次验收。
+
+## §8 仅观测的 closure
+
+348cfb87新原题在两个隔离Review均length16384而失败，未到预算返回；不能追认为原题通过。独立诊断确认现有schema可满足，system/参数与此前成功审核相同；输入增大只构成相关差异。现有stream日志不含reasoning_content统计，无法据此证明推理循环或原始零输出。
+
+独立计划和实现均READY，仅限无正文response-shape观测。默认关闭，仅既有opt-in capture启用；不加入公开model-stream、业务判断或消息，不改变usage/路由/额度/解析/重试/审核/拒绝。非字符串reasoning和孤立surrogate仅标测量不完整；取消原样重抛，没有制造terminal或零值报告。18项F通过并独立核验。reviewer另指出id/name-only工具块不应计arguments chunk，已改为只计实际存在字段并增专门反例；最终19项通过见 `f-response-shape-final.log`。没有再次外部模型调用，没有拿观测通过宣称截断原因或原题已经解决。

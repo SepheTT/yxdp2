@@ -560,3 +560,192 @@ cd agent-runtime
 - **Now：** 之前代码已存本地检查点；审核截断阶段定位、同冻结对象一次恢复、全称错误反例和结束后无回执状态显示得到对应层次的验证。应用保持本机运行，保留所有旧失败和数据。
 - **Later（真实新增阻塞）：** 审核发现证据缺口后的合法补读/修订接续，以及同一问题跨局部任务的已读资料复用与最终汇总。应从上述两次 review→动作拒绝→重新 Query 的实际记录修责任模块，而不是提高轮数、放宽审核或再调完整性分类器。它涉及现有局部任务状态合同，未在本次截断修复中无声扩大修改。
 - **Not needed：** 不重建检索/知识库、不开新 Skill 试运气、不扩大模型容量、不撤销正常会话绑定、不推送/合并或重新跑历史测试。**原问题的端到端可用性：NOT READY；不能宣布医学问答已修好。**
+
+## 16. 2026-09-10 同题补证—完整修订—重审闭环
+
+### 16.1 计划、独立复核及实现身份
+
+用户要求先 plan、上下文无关子进程 review 到可开发，再直接实施。本轮起点 `7f9d4cf764d7aa72f790a0fc24423e04858252f0`，实际工作树仍为 `/Users/ryan/Documents/dev/vscodeprjs/yxdp2-medical-kb-main-integration-20260909`。保留所有旧提交、14 个 tracked dist 生成物差异及大量未跟踪历史证据，没有 reset/clean 或整包提交。
+
+计划为 `tasks/chat-evidence-completion-loop-plan-2026-09-10.md`。独立任务不继承主任务对话上下文，直接检查计划、代码和指定原始记录。R1 提出三个 P1：失败重开 Query 重置局部状态、Find/Read 到最终化的调用成本与父/局部计数、v15 冻结合同与 Node 恢复兼容。全部纳入 R2，再复核为 READY。两份 review 分别保留在同目录的 `chat-evidence-completion-loop-plan-review-r1-2026-09-10.md` / `...-r2-...md`；没有抹掉首次 NOT READY。这个 READY 只允许进入开发，不是答题质量通过。
+
+实现本地检查点为 **`be921e88e40d8a44dd3c1a5261acd1d3812f9d34`**，13 个明确范围内的源码/测试/runner/计划文件；没有提交模型捕获、环境、数据库或 dist。远端 `git ls-remote origin refs/heads/main` 本轮再次核验为 **`87c771dfcfbc14b55797a04421479d569af959f1`**，没有推送/合并。后续报告性检查点若前进，不代表额外业务部署；本轮真实调用对应上述冻结实现 SHA 与文件 hash。
+
+### 16.2 实际修复了什么
+
+- `agent_controlled_excerpt_contract_service.py`：仅新普通组合 run 绑定 v15；继承来源/容量/发布合同，旧 v14、独占资料和 document_source_qa 不改写。
+- `agent_controlled_excerpt_tool_service.py`：审核失败后保留候选、审核、已读 refs 和同题状态；预算允许时可补 Find/Read，再以 `base_candidate_hash + 完整 explanation_segments` 替换整个有界候选，重新审核所有段。允许合并已有 supported 段腾出结构位置，不自动继承任何段的发布权。仍最多六段、每段四 refs、一次修订；拒绝态不可通过 select/explain 绕过审核。
+- 同模块：失败/Stop 写入原有回执的 `qfo_closed_for_parent_turn`，不再给同父 turn 新 Query，不清掉失败前账本。成功后其他局部资料任务仍可开始，Skill/普通对话不被关闭，下一用户 turn 不受影响。
+- 同模块与 `agent_runtime_phase6_host_service.py`：以当前真实 Host round 减本局部起点计数，包含无工具输出/截断恢复/活动中其他模型调用；恢复/重放不重置计数。外发前执行已有局部模型上限；Find/Read/修订/审核按所需工具、模型、读取及父出口空间统一推导可用动作。没有提高 16 局部模型/工具、12 读取和 48 父模型上限。
+- `isolated-review-context.ts` 与 `document_source_limited_explanation_service.py`：启动 Query 共用旧形状，后续按持久回执版本投影 v15 全候选修订；旧合同仍为原 patch。空动作只移除本次 QFO，不删除 Skill 工具。v15 使用既有隔离审核及同对象一次截断恢复，不建新 finalizer 或审核器。
+- 最终公开回执（包含预算、修订诊断及工作集）就是计量对象；不在测量后重建添加未计字段。实际 PG 验证还修正了新 before-model 查询的空 UUID：使用原 nullable 排除参数 `None`，不伪造调用身份。
+
+### 16.3 固定与本地受控验证
+
+证据目录：`tasks/evidence/chat-evidence-completion-loop-20260910/`。
+
+- Python 定向 **105 项通过**（`fixed/python-r4.log`）；Node 定向 **30 项通过**（`fixed/node.log`）；原生 Python→Node→安装 Pi 的 executor 边界 **1 项通过**（`fixed/node-executor.log`）。Runtime tsc 和锁定 Node 22.19 构建通过；`git diff --check` 通过。没有重跑全仓测试或全部历史 E-real。
+- F 覆盖审核 partial 后补读/旧 refs 保留/全候选重审、六段重排、错误基线 hash、未读来源、禁止 select/explain 旁路、失败不可 Query 重开、父/局部 round 差异及外发前硬门禁、旧 v14 和普通组合回归。F 中的回执/数据库 stub 不是实际恢复演练。
+- `e-controlled-r4` 使用独立 PostgreSQL/Redis/Qdrant/本地 provider/Node/Python 服务和正常 TXT parser/IR/projection/index。两条路径真实执行：① Query→Explain→Review；② Query→Explain→partial Review→Find→Read→完整 Revise→complete Review→父 finalizer。第二条首次 Query 未提供第二目标；完整单元进入实际 provider 请求后才修订；原 refs 保留，新候选 hash 全文重审。DB/message/artifact/SSE/history 逐对象检查成立。
+- E-controlled direct run `agent_run_a4f4242159c4508e0a1c122fd5ba31daa746826a31794107`，message `057c74f1-af93-5fa7-9d8a-5c4627c88376`；repair run `agent_run_b835bf635fd6f8c775e5ec9214eccf85294ec54654e9aaca`，message `05716cad-f71e-5e26-a5f5-b4b80365186f`。确定性 provider 的动作和审核不算真实模型质量、真实医学 D 或生产故障恢复。
+
+失败原样保留：Python 早期 fixture 的 child/round 身份不一致、两次测试模块名称错误；Node fixture 缺真实 executor action enum；E-r1 隔离配置继承不适用视觉路由，改为仅隔离环境关闭；E-r2 发现上述空 UUID 真缺陷；E-r3 的构造背景重复了查询词，正常 Query 没返回短路径目标，改中性背景 fixture 后另开 r4，不改产品排序/Top-K/返回。初期预算公开结果不一致的 F 失败由实际返回测量对象修复，没有删除失败断言。
+
+### 16.4 冻结真实复测：两个成功，一个原题失败
+
+冻结 `real-frozen/freeze.json` 包含 be921e88 源码/编译 JS/runner SHA-256、原问题输入 hash、三个请求。保持 Registry 36 `default_agent_turn_v1 → deepseek-v4-flash`，模型 ID `llmm_fd28938daa834fe4953913234105722e`，既有 `https://aiapi.chocwell.com/v1`，每题一次发送，不注入目标页码/参考答案、不改排序、不边测边改。单独隐藏核对要求没有进入外发请求。捕获是应用层请求与解码响应，不是供应商原始 HTTP 字节。
+
+| 自然运行 | 实际调用/动作 | 用时 | 实际结果 |
+| --- | --- | --- | --- |
+| 原十药问题，新 session `5bf74707-5e81-4183-a943-f7cdbce7d868` | 21 模型、20 工具；2 web_search，1 Query，5 Find，6 Read，Explain/Review/Stop 各 1，2 list_skills，1 completion_review | 292.857 秒 | **未回答完成**。只核实罗沙司他、氯吡格雷、吲哚布芬、替格瑞洛四项，审核 partial；最终固定未取得合格片段提示，无被拒候选正文。 |
+| 短对照：维生素 B12 注射液规格，session `be50e10a-8677-4961-8360-95c52992bbca` | 7 模型、6 工具；Query→Find→Read→Explain→Review→completion_review | 44.912 秒 | 回答 1ml:0.25mg、1ml:0.5mg，来自当前测试文件第 46 页序号 276 的完整表格行；实际页面有文件、页码、表格/线性原文。 |
+| 原题同 Chat 切换普通问题：12×13 | 2 模型、1 completion_review | 4.826 秒 | 正确回答 156，无新 QFO，不被前轮失败锁定。 |
+
+原题 run `agent_run_9629d7cad968483cdcc4dcd4e5da272dfdd5501474c6035b`，message `457c9f5f-fd16-549e-b778-1eb9553bbf63`。短对照 run `agent_run_7b0a64d1aa04223bd5e10b1cbac8a9767607b0855ca6520c`，message `172dd4f1-12ab-54e1-9c4a-95b21ba43697`。普通追问 run `agent_run_56a38ec0d5ca036c7b298a455054db246b4f8892fff63319`。对应 request/records/model-captures/network-sse/history/comparison 全部在 `real-frozen/`。
+
+原题失败有明确前置原因，不是又被 finalizer 截断：
+
+1. 首次自然 Query 的五个完整单元都来自其他 PPI 文献，不是目录目标行。随后给了合法目录导航，但没有从目录直接返回十项答案。本轮未改既有检索。
+2. 模型先浏览目录第 1–3 页；Find 命中替格瑞洛后，一次 Read 选了文档续读 cursor 而不是该命中 ref，又读到说明页。后续读到命中 ref 时仅打开第 284 行，其 `next_cursor=null`，不是可以从该行继续读相邻药品的窗口。
+3. 再以单词 Find/精确 Read 分别取得另外三项。对“维生素B12”的字面 Find 无匹配，不能解释成目录没有该药；短对照之后实际取得了含 `$B_{12}$` 的原表行。到最后 Read 时 12 次读取额度用完，六个缺项没有进入本 run 的完整已读工作集。候选已有四项的证据，不能说“一条资料都没查到”；固定提示指没有通过当前整题审核的发布对象。
+4. Explain 后局部剩 3 模型，Review 正常返回 supported/partial 后剩 2。本轮合同保守预留 Revise/Review/审核截断恢复共 3 模型，因此只允许 Stop。这是保留的容量边界；单独开放两步修订也不会为尚未读到的六项提供证据，不能据此假称根因已修完。
+5. 失败后没有新 Query 重置循环，也没有发布四项候选冒充十项完成。父 finalizer 提交固定未完成提示；随后模型两次发现 Skill（其中一次工具失败）不代表任何 Skill 文件任务成功。本轮未继续 html-ppt 或替代产物。
+
+与第 15 节 958.261 秒/48 模型/46 工具失败相比，新原题 292.857 秒/21 模型/20 工具，消除了反复 Query 的无效循环；**两次都没有完成十项回答，不据此宣称回答能力或成功时延提升**。新同题补证—修订在 E-controlled 成立，本次自然模型没有提前形成可修订且有读取余额的候选，因此没有自然触发成功修订。原十药任务仍为 **NOT READY**，停止追加盲目真实重跑；没有临时提高上限或写题目特例。
+
+本批主路由审计 30 条：输入 721,480、输出 53,622 tokens；两个新会话标题审计去重后 4 条：输入 548、输出 757 tokens，全部保存，无这些审计的 HTTP 错误。普通追问记录里的标题是同会话既有两条，不重复算新增请求。这不是全部外部网络调用统计：既有检索 embedding 和 web_search 另属工具链，没有在这里伪报为主模型调用。没有可信费用账单，不把 Runtime cost=0 写成免费。
+
+### 16.5 真实消息、页面与运行状态
+
+三轮 finalizer 正文 hash、DB 正文、DB artifact、网络唯一正文及 history 对应消息检查均成立。原题 `publication.status=no_qualified_excerpt`，其 sources/excerpts 为空；`completion.qualified=true` 只表示固定终态交付合同成立，**不表示答案正确、医学充分或取得合格原文**。短对照才有实际 `published` 解释对象和来源。SSE 是已提交正文流；不声称它另带不存在的整份 publication 对象。
+
+实际只读浏览器记录为 `real-frozen/frontend-v2/`：成功页和失败页的 DOM、截图、history GET、请求/页面错误记录；未发新问题、未代替医生点“正确”。按实际组合页面的 `[data-assistant-message-id]` 祖先核对 source publication 与同 DB message，而不是独占资料组件的 `data-controlled-message-id`。首次探针使用后者得到 null/false，原 `frontend/` 失败保留；只修取证脚本，不修改前端来造属性或通过结果。正例可见来源文件/第 46 页/完整行；负例空来源只记不适用，不用空集合当来源验证通过。失败页也实际显示下一轮普通回答 156。
+
+更新前保存 `runtime-before.txt`，仅在无新执行中 run 时使用本工作树 `scripts/dev/stop-local-stack.sh`（不带 --infra）和 `start-local-stack.sh`；没有停原 DB/Redis/Qdrant、删除数据或关闭医生测试。Node 22.19 从源码重新构建，Python 新加载子进程与冻结业务源码一致，运行实际业务版本 be921e88。最终检查 3000 PID 59153、8000 reloader 58863/child 58871、8091 Node 59013；健康、DB 哨兵和文档队列身份正常。基础设施为复用的 native 进程，所以 status 中本目录 managed infra PID 显示 not-running 不等于端口服务不可达。应用及医生测试入口保持运行。
+
+```bash
+# 固定验证：在上述实际工作树执行；不调用模型。
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=backend:scripts:. backend/.venv/bin/python -m unittest backend.tests.unit.test_agent_composable_completion_loop backend.tests.unit.test_agent_controlled_excerpt_native_service backend.tests.unit.test_agent_runtime_phase6_host_policy backend.tests.unit.test_document_source_limited_explanation_service backend.tests.unit.test_agent_composable_qfo_integration -v
+# E-controlled，使用新的输出目录；独立本地 provider，不是 E-real。
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=backend:scripts:. backend/.venv/bin/python scripts/chat_evidence_completion_loop_probe.py run --output tasks/evidence/<new-isolated-output>
+# 状态；手动停用只停应用、不删数据：
+scripts/dev/status-local-stack.sh
+scripts/dev/stop-local-stack.sh
+```
+
+`chat_evidence_completion_loop_live.py prepare/live` 的 live 会新增真实请求，不是离线验证；本轮三条冻结请求已执行，不应对旧输出重跑。`git show be921e88` 可核对本轮实际代码 diff。报告/页面后处理另存，不冒充冻结模型请求的原始哈希。
+
+- **Now：** 按独立复核计划完成同题闭环工程、F/E-controlled、一次原题与短题/普通追问实测、本机更新和页面取证。保留真实失败，不把安全终结当根本解决。
+- **Later（明确未完成）：** 十项同文档阅读仍没有充分利用相邻权威行；命中 ref 与文档 cursor 的动作表达/粒度及原始 Query 相关性是剩余实际证据，不应再从 finalizer 报错名猜根因。若继续，应在现有授权投影/窗口原语内核实命中位置邻近读取的最小适配及通用任务进度，不新建检索、不加药名词典、不用提高轮数掩盖。本轮不把这部分宣布完成。
+- **Not needed：** 不重建 Skill/检索/审核平台、不改来源与发布规则、不重跑历史或自动扩展新模型批次、不 push/merge，不将工程 READY 宣传为医学任务 READY 或临床可用认证。
+
+## 17. 2026-09-10 命中位置窗口：原十药问题继续收口
+
+承接 be921e88，不改第16节两个成功/一个失败或任何旧成绩。新业务检查点 `3dfbe50f39c737acd45f5c9b634fa84e3d96f5bd`，分支 `codex/medical-kb-main-integration-20260909`。远端实查 `git ls-remote origin refs/heads/main` 仍 `87c771dfcfbc14b55797a04421479d569af959f1`；本批无 push/merge。
+
+### 17.1 根因对应的最小改造
+
+原失败不仅是错误终态：模型看见同名文档的无类型 Read handle，又只能一条一条打开 Find 命中，未能在12读取内拿齐10项。v16 仅绑定新普通组合 run，继承 v15 的完整候选修订/审核与局部关闭；旧绑定和独立 document_source_qa 不升级。
+
+- `_public_read_descriptor` 与 Node 当前 schema 保留 Host 的 read_kind、页码、locator、预览，明确区分文档起点/续读、单条命中和命中窗口。仍只输入已发 `read_ref`，预览不成为证据。
+- Find 同时发 exact ref 与 anchor window ref；后者读取前最多4项、锚点、后最多3项。锚点先核身份/hash/结构及完整字节，然后两侧由近到远；输出恢复正式 chunk_order。每次最多8完整单元/12k，不加全局检索、词典或预算。
+- 通过现有 gateway 增 before-order 读取；previous/next 按实际交付首尾生成。每次重核锚点实际正文、scope、版本、权限，未知/超大/结构障碍不越过。around最多内部10项，单向续窗含锚点重核最多11项；内部探测不计已读。
+- 所有全文进入原工具回执/工作集、Node下一请求，再走既有 Explain/完整审核/finalizer；不建第二套发布系统。新导航字段在最终公开结果计量前加入，来源/字节/模型/工具硬门禁不变。
+
+独立无上下文计划 R2 和实现评审均 READY；初审两个P1及修复、开发失败在 `tasks/chat-anchored-reading-implementation-review-2026-09-10.md` 保留。READY 不等于原题回答完成。
+
+### 17.2 固定与本地真实技术链
+
+`tasks/evidence/chat-anchored-reading-20260910/f-regression.log`：223项定向Python测试通过，覆盖新窗口、v16实际入口/终结/预算、旧读取、native contract、组合接线、网关、结构/解释审核。`node-regression.log`：46项通过，覆盖完整当前工作集、typed ref实际schema、review隔离、原调度/终结边界。不重跑历史真实题集。
+
+正常TXT parser/IR/projection/index，独立临时PG/Redis/Qdrant/Node/Python/本地受控provider，复用原runner，E-controlled r2：
+
+| 路径 | 实际工具动作 | 结果 |
+| --- | --- | --- |
+| 资料已足够 | Query→Explain→Review | 发布成功，未强制补读 |
+| 审核缺项 | Query→Explain→Review(partial)→Find→Read→Revise→Review | 完整新候选重审发布；原已读ref保留 |
+| 命中附近+反向补读 | Query→Find→Read(anchor)→Read(previous)→Explain→Review | 正常Query缺钥匙和设备两项；前序必要单元在第二窗口才读到，三项全文实际进入下一provider请求后共同发布 |
+
+三条 DB/finalizer正文、artifact publication、网络唯一正文、同message history一致，未提前流出候选。原始run/attempt/tool/模型请求、正常入库记录及每项断言见 `e-controlled-r2/`。受控provider的判断与review是合成行为，只证明技术路径，不是模型阅读质量。
+
+r1三条消息均已同版发布，但断言错误地要求Query连锚点也完全没返回；实际Query含锚点、缺前后两项。r2未改资料、排名、Query返回或产品规则，仅把断言精确到两个必要缺项；r1失败和原始材料完整保留。r2前两条复用runner输出键仍叫 `v15_actual_receipts`，其实际比较值被v16 wrapper明确设为v16，原回执均v16；随后当前runner仅将字段更名为 `current_tool_contract_receipts` 并更新默认版本，不回写执行时副本。
+
+本轮测试复现命令（使用新输出目录，E-controlled无外部模型）：
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=backend:scripts:. backend/.venv/bin/python -m unittest backend.tests.unit.test_document_source_anchored_reading backend.tests.unit.test_document_source_reading_service backend.tests.unit.test_agent_composable_completion_loop backend.tests.unit.test_agent_controlled_excerpt_native_service backend.tests.unit.test_agent_composable_qfo_integration backend.tests.unit.test_document_retrieval_gateway backend.tests.unit.test_document_source_limited_explanation_service -q
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=backend:scripts:. backend/.venv/bin/python scripts/chat_anchored_reading_probe.py run --output tasks/evidence/<new-output>
+```
+
+### 17.3 冻结原题真实验证
+
+已冻结 `real-frozen/freeze.json` 的3dfbe50f源码、实际dist、runner、原问题字节身份；Registry36/现有deepseek-v4-flash和既有测试KB不变。原题、新短对照、原题同Chat普通追问各一次；没有把目标页码、正确词项或参考答案添加到真实输入。实际结果在执行结束后补充，不提前宣称成功。
+
+3dfbe50f 实测结果已落盘：原题195.987秒/15模型，Query→Find(B12无匹配)→Find(阿司匹林)→Read(anchor)→Read(previous)→Explain→Review，已读21个完整单元，十药全部有完整表格行进入候选；但是review对第四段追加了候选该段没有引用的分类ref。旧工具schema接受该形状，Host按逐段引用合同拒绝为 `limited_explanation_review_invalid`，因此**该轮仍是任务失败**。后续父级调用list_files/list_skills未生成产物，不把这些动作当完成。短对照119.683秒/11模型同样因supported的跨段追加ref失败；普通追问9.375秒/2模型正确回答156。三轮DB/finalizer/SSE/history同版；前两轮是固定未完成对象，不是医学回答成功。
+
+原题 session `15ab6b0d-0718-45da-a8e5-89a9fd5aa6b1`、run `agent_run_7e262338607fad15ebcfe79022e8016631f2597db724976c`、message `233956dd-e988-59bd-bb1e-7340842383b9`。短对照 session `d3155e46-dd2e-4302-a221-7bfd2905d951`、run `agent_run_0cad887e93e48c27a86c717df5fa63891d8c2dc54e690487`。失败页实际DOM/截图在 `real-frozen/frontend/`，空来源记不适用，没有复用旧截图冒充。
+
+### 17.4 读齐后阻塞的定点修复
+
+该失败符合本计划“已读齐后仍有审核/发布阻塞”的继续修复条件；不重新立项或放宽引用。独立增补计划READY，代码/兼容closure READY后保存检查点 `0425689b3e473aaee97d327a32c38ebd73f58dad`。
+
+在原review_tool上为新v16生成 `segment-bound-review-tool/v1`：按实际冻结段落约束supported refs为本段所引；未知/冲突/不支持可列已读诊断refs，但不能修补候选。Host `_validated_segment_reviews`、顺序/段数、完整审核、所有发布规则不改。items.oneOf不能单独保证顺序或每段唯一，仍由Host核验，不宣传模型schema代替审核。
+
+旧v16无新形状标记的pending重建显式恢复旧schema，整context比较继续生效；未知/删标记不能把新schema降级。该开关只读Host持久状态，模型无参数可选。离线脚本对原题/短题真实旧对象重建整个context/hash均精确相等；旧schema容纳原非法response、新schema拒绝、Host仍拒绝。四个本地受控review的实际Node→provider schema与已发对象相同，见 `review-schema-offline-final.json`。
+
+新增226项Python定向回归通过；最后小兼容保护后相关51项再通过。`e-controlled-review-shape/` 三条路径再次通过；该运行在显式旧shape兼容参数增加前完成，新shape默认行为相同，旧shape恢复另由真实旧对象只读重建和F验证，不谎称执行了进程中断E。之前所有失败记录保留。
+
+原题与短题均存在同一已证实schema缺口，因此第二次实测使用新的实现冻结/新会话，一次原题、一次短对照、一次同Chat普通追问。不改变旧输入/知识库/路由，前后两组分开，不能把前组失败删掉后宣称一次成功。新的实际结果待后续记录。
+
+### 17.5 生成引用合同与本次接续
+
+0425689b真实结果在 `real-review-shape-frozen/`：原题session `2670777c-c623-48b8-92b1-904f74b15db3`、run `agent_run_0edc4dc9b4ad61cc123a2fd6a8ea55d20dd9880d73bdb0c6`、message `3d6de853-ba67-5531-aa8f-f80025de0289`，168.126秒/14模型。已读29完整单元、含所需十药表格行，但Explain提交未发 `unit:15fc6942c48148e2514f11ccb06e16d`，候选未冻结/未审核，仍是任务失败。该ID混合不同来源ID字符，不能推定模型意图，也不能自动纠正或模糊匹配。
+
+同版短对照session `1cf9b648-155d-4edb-b13c-dc723ebd40cf`、run `agent_run_75b0d7b394de2651b8020873eba99e0c3de3edae3d560ffd`、message `1064d5e0-b682-5f8e-a07c-a702ac279b41`，57.288秒/7模型，已正常发布两种B12注射液规格及第46页对应原文。同Chat普通追问6.324秒/2模型正确回答156。三条DB/finalizer/artifact/SSE/history同版，但原题失败不计任务通过。短对照真实页面及展开原文的DOM/截图见该目录 `frontend/`，显示正文、文件页码、source hash和同message关系均核实，无新问题发送/无反馈代签。
+
+按已授权“读齐后继续修最小发布阻塞”完成§6独立计划READY及实现closure READY。检查点 `dc8ddb50`：普通新run升级v17，继承v16命中窗口、前后续读、既有审核及全部预算；旧v16/独占入口保留。Node Explain/Revise每段evidence_refs枚举实际已读集合；Host原候选构建器在检查全部段形状/类型/去重/长度之后，才将单纯未发字符串ref分类为原协议纠错回执。候选不冻结、不改ref，错误动作计预算，模型自行更正后仍完整审核和来源重核。源ACL/hash/类型错误不降级为可发布或可豁免。
+
+固定回归233通过（`f-reference-final.log`，前232日志保留）、Node47通过，4条本地E-controlled通过。新增反例真实走 query→非法explain→模型自行纠正explain→review；错误调用local model/tool计数2，原字段/全文工作集保留且无publication，下一实际HTTP请求schema的enum与已发units一致。纠正候选经完整审核，DB/artifact/finalizer/SSE/history同版。其他三条回归保留直接短路径、审核不完整后补读修订、Find命中后向前窗口补读。这只证明技术流程，不表示真实模型答题正确。
+
+同范围命令增补：
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=backend:scripts:. backend/.venv/bin/python -m unittest backend.tests.unit.test_composable_candidate_reference_protocol backend.tests.unit.test_document_source_anchored_reading backend.tests.unit.test_document_source_reading_service backend.tests.unit.test_agent_composable_completion_loop backend.tests.unit.test_agent_controlled_excerpt_native_service backend.tests.unit.test_agent_composable_qfo_integration backend.tests.unit.test_document_retrieval_gateway backend.tests.unit.test_document_source_limited_explanation_service -q
+# 以下live会实际调用获准模型；已有目录禁止重复运行。prepare仅冻结、无模型调用。
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=backend:scripts:. backend/.venv/bin/python scripts/chat_evidence_completion_loop_live.py prepare --original-only --output tasks/evidence/<new-real-output>
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=backend:scripts:. backend/.venv/bin/python scripts/chat_evidence_completion_loop_live.py live --output tasks/evidence/<new-real-output>
+```
+
+本机已用canonical stop/start重建Node及应用服务，infra/数据未动；启动记录 `runtime-reference-start.txt`。新真实批仅原十药问题一次，在 `real-reference-frozen/` 冻结源码/dist/测试/runner与原始问题hash，仍为Registry36 deepseek-v4-flash/既有端点和KB，未注入正确词项/目标页码/答案。短对照已通过，不再重跑。实际原题结果待记录。无推送/合并，远端main新查仍为 `87c771dfcfbc14b55797a04421479d569af959f1`。
+
+### 17.6 审核返回修订的实际预算基底（v18）
+
+上一节待记录结果现补齐：dc8ddb50原题session `908e756f-ac48-4b0b-a311-95da2ac9eb83`，run `agent_run_94cb3fb827f3c17cbfafa92d497bea0534d86a3ca7906770`、message `5c98fb21-6e4e-59b7-addd-c7a9ee58d8c7`，172.335秒/11模型。完整读到十药，19个完整unit、原文字节4453，所有候选refs合法；审核正确指出第一段仅引表头却断言十项、第二段无依据分类、第五段夹入未引用的西洛他唑。它不是完整回答成功，也不是来源不存在。
+
+最早新工程偏差在该Review返回：原预算基底prefix149927、suffix19887，保留117173字节的Explain（包含66048字节reviewer_context及43020字节units）再加新的完整工作集；正式下一轮原有compactor却会移除旧Explain重复副本。模板还沿用已窄化为Stop的工具，不能简单减去Explain。Host于是提前以 `agent_controlled_terminal_input_budget_exhausted` 关闭尚可修订的局部任务。没有超额外发或错误候选发布；DB/SSE/history固定未完成对象同版，原题仍失败。真实Host私有budget已只读补存 `real-reference-frozen/review-budget-database-read.json`，注明是失败后读取持久调用，不是补造原供应商报文。
+
+§7独立计划READY后，v18仅在冻结Review dispatch保存compact/project前的raw parent basis，仍用原fact/run/attempt/hash；非Review、旧v17和completion preflight不变。新预算模板运行原生compact/project并保留合法修订动作/字段超集，整段结果由Python最终公开对象计量。实际外发仍经过原Host门禁，不增192000单次输入、16局部回合或48000原文字节。模板不写receipt、不进入模型、不新增已读。
+
+234项Python、51项Node定向回归通过。Node新增完整19单元/五段候选反例：旧基底超过192000，新保守上界可容纳，并覆盖所有含Stop的Find/Read/Revise动作子集。E-controlled正常长TXT（正常parser拆child，非手工结构）20919原文字节，实际Query→Find→Read(anchor)→Read(previous)→Explain→Review(partial)→Revise→Review→发布；下一正式模型请求72343字节，与该例Host上界72343相同，DB/finalizer/artifact/SSE/history同版。该单例相等不代表模板普遍精确，普遍要求仍是可验证上界。证据 `e-controlled-review-return-critical-r2/`，run `agent_run_d890539f0532f5e35bbdc675a32b4c08aeadcc1a91b702f4`、message `960f50c1-037a-5cd7-9b17-b3c785033b8e`。长TXT E证明真实边界，超过192k的对照由F证明，不把二者混称真实模型成功。
+
+开发失败保留：首次TypeScript编译因严格索引类型报错，改显式record核验及fixture非空标注；首次长TXT控制例未考虑正常parser将一段拆多child，向前读到钥匙后没有得到后面的设备条款，provider报 `anchor_full_units_not_delivered`，最终无publication。失败目录 `e-controlled-review-return-critical/` 留存。r2只调整新构造资料条款位置以覆盖目标窗口，不改产品parser/检索/预算，也没有伪造receipt。控制例与真实模型质量分开。
+
+额外受控复现命令：`PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=backend:scripts:. backend/.venv/bin/python scripts/chat_anchored_reading_probe.py run --critical --output tasks/evidence/<new-critical-output>`。新真实原题须待实现closure、冻结及实际服务更新后单次执行；旧失败不得追认。
+
+### 17.7 v18 原题实际结果与诊断边界
+
+§7实现独立closure READY，四条原生受控回归全部通过，检查点 `348cfb87effd46634d6fd483caf7216f34d35d81`。canonical脚本更新应用，保留infra/数据；启动及状态记录 `runtime-review-return-{start,status}.txt`。3000前端PID6427、8000后端reload父6135/当时子6142、8091 Node6293均核对工作目录；Node由锁定Node22.19重建当前dist。原先陈旧running DB行只读核对实际controller均非active，没有取消用户运行或删除记录。远端重新ls-remote仍为87c771df，未推送/合并。
+
+冻结原题单次真实调用在 `real-review-return-frozen/`，session `624ba4c9-1098-4960-9081-c1c325214cc9`、run `agent_run_ee23d02e8a77e5b44d9112ce22a091c5cb2a251e7333a802`，245.025秒/9模型。实际Query→Find→Read三窗→Explain，29个完整unit、四段候选覆盖十药。两个隔离Review请求分别31849/31911输入tokens，均输出16384、finish length，没有可接纳的Review工具结果；终态 `agent_review_output_truncated`。没有finalizer、完成receipt或publication，不能报发布完整性通过；错误通过原Chat终态显示。实际页面“未能完成”、6个动作、4分5秒，DOM/截图已存该目录frontend；没有用失败页空publication集合宣称来源展示通过。原题仍未解决。
+
+独立只读对照：此前v17正常review五段19units，schema8536字节、输入25646/输出12997tokens，toolUse；本次四段29units、schema8697字节，system逐字相同、路由/执行参数相同。当前schema存在合法完整Unknown和Stop解；输入增加与失败相关，不足以证明是schema冲突、模型推理循环或新的预算故障。现有流解析只保存转发的content/tool/terminal，忽略reasoning_content；旧响应没有原始字段分布，不能将缺失当零或补造日志。本机reasoning_split=false、enable_thinking=false，不能由此推断供应商默认模式。
+
+遵照用户“不要补丁式修复”的最新要求，暂停新增业务修复和原题再抽样；不调schema、额度、重试、模型策略，不放宽支持/来源/发布。§8独立评审允许的最小观测改动：仅既有opt-in evaluation capture记录解析字段的content/reasoning_content/tool arguments字节和块数，不记录推理文本，不进入公开model-stream或用户消息。无法按UTF8计量的孤立surrogate及原先忽略的非字符串值记不完整，不新增异常；取消仍原样重抛、不制造terminal。18项流解析/网关F通过（`f-response-shape.log`），证明观测与业务输出隔离，不是截断根因已经确认。之后未再次调用外部模型；旧批次和失败不改写。
+
+当前可用医生入口仍 `http://127.0.0.1:3000/chat`，服务保持运行。348cfb87是业务检查点；后续response-shape工作区观测修改及报告尚未与远端同步，不能说远端main已具备本轮修复。未清数据。停应用命令仍为本工作树 `scripts/dev/stop-local-stack.sh`（不带--infra）。
+
+观测实现独立closure READY后按非阻塞反馈将id/name-only工具块从arguments块计数中排除，不改工具解析；新增反例，最终19项通过 `f-response-shape-final.log`。18项原日志保留。当前唯一待证问题仍是实际审核为何无法在原生单次容量内交付有效结果；没有因该未知而增加业务特例或再抽样原题。
+
+## 18. 2026-09-11 后续结果与本地合入
+
+第16—17节保留为各轮历史，不追改失败。`90c83838`之后原十药已正式完成，另一个自然补读对照仍失败；完整证据、冻结判别和页面结果见 `ten-drug-root-cause-closeout-2026-09-11.md`。用户随后授权本地提交合入，限定检查及已知问题见 `ordinary-chat-local-main-integration-2026-09-11.md`。本地集成不等于远端推送或稳定性问题已解决。

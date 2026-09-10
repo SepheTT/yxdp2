@@ -78,3 +78,9 @@ dc8ddb50原题已结束，172.335秒/11模型、19完整units（4453原文字节
 新v18仅继承v17并收口review→generator测量：qfoModelBoundary仅在v18已冻结review实际dispatch这一轮，在原持久预算fact的continuation_payload保存strip后、compact/project前的activePayload（仍与run/attempt及hash绑定）；非review Query/Find/Read等轮次、旧v17及completion preflight继续保存原projected基底，不能把raw历史带入其旧预算。实际外发仍走原compact→project→isolate。Node仅对v18已冻结review返回边界，使用同一原生compact/project函数和原完整工具schema制作预算模板：当前真实已读units/ref/cursor与候选hash不变，下一允许动作取review后可能生成动作的超集，schema保留对应字段/enum。附加的Host预算占位对象仅用于计算，不写工具回执、不交模型、不增加已读或调用次数；投影完成后整段占位文字由Python实际公开result字节替换。旧历史原文只按正式下一轮相同compactor成为hash回执，最新完整工作集保留。模型/工具字段超集是可验证保守上界，不冒称实际下一请求字节严格相等；真正外发仍有现有Host输入硬门禁。旧v17和completion preflight预算不变，不提高192k/16轮/48k。
 
 F覆盖真实117kExplain+新完整工作集的旧假超限、下一Revise工具schema枚举/上下文开销、原文/拒绝候选/全部已读refs不丢、预算上界大于等于正式compact→project的实际请求、未知/旧合同不激活新测量。实际E-controlled以多条较长但总原文未超限的普通TXT和既有partial→修订链制造同边界，保存Node真实输入字节与测量上界及同版消息；沿正常parser/IR/index不改检索排序。若真实实际请求仍超过上限则如实停止，不摘要原文或改额度。独立计划READY后做必要修改，保留前轮失败；F/E通过及冻结后原题仅再一次验收。目标仍为原题真正发布，不是把预算错误文案修好。
+
+## 8. 最新真实截断：先观测，不凭相关性改业务
+
+348cfb87原题已结束，245.025秒/9模型，29完整已读units、4段候选；两次Review都output_tokens=16384且stop_reason=length，未进入Review工具，因此并未再次命中§7预算边界。独立复核：与此前v17正常Review相比，system逐字相同，参数相同，schema仅多161字节（8697 vs8536），输入31849 vs25646tokens；当前schema完整Unknown和Stop均可满足，不能认定schema不兼容或输入增长就是原因。旧capture只有model-stream事件，chat_stream不计reasoning_content；本机当前reasoning_split/enable_thinking均false，但上游默认未知。没有原始字段统计，不能编造推理循环或认定上游零输出。
+
+暂不新增业务行为、调整模型/schema/额度/重试，也不再次原题抽样。只在现有stream transport累加无正文计数：已解析SSE块、delta.content/reasoning_content/tool arguments的UTF8字节/块数、非字符串reasoning形状数、终止原因。沿既有内部terminal_receipt和opt-in evaluation capture保存；不加入公开model-stream、用户SSE或消息正文，不存推理文本/secret，不改解析、输出、审核、拒绝或重试行为。异常/取消计数仅是已观测前缀，不冒称完整响应。F需证明reasoning-only length、普通正文、工具片段、未知形状、错误/取消原行为不变；未开启捕获不新增文件。独立closure后才能考虑现有原生链上一次最小有观测诊断；当前尚未授权新的入口/绕过执行器，不为取得观测伪造run或receipt。这个步骤只证明观测可用，不是修好了十药原题。
