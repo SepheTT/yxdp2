@@ -13,6 +13,9 @@ from __future__ import annotations
 import logging
 import math
 import time
+import copy
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
+from threading import BoundedSemaphore
 from importlib import util as importlib_util
 from pathlib import Path
 from typing import Any
@@ -26,6 +29,34 @@ _reranker = None
 _reranker_load_failed = False
 _reranker_last_error = ""
 _reranker_scoring_ready = False
+_BOUNDED_RERANK_SLOT = BoundedSemaphore(1)
+_BOUNDED_RERANK_EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="kb-rerank")
+
+
+def rerank_before_deadline(query, documents, *, deadline_monotonic, rerank_fn, **kwargs):
+    """Bound optional ranking, not evidence reads or their authorization.
+
+    Native model inference cannot be forcibly interrupted in a Python thread.
+    Keep at most one bounded job in flight, never queue more work behind a
+    timed-out inference, and never adopt/mutate caller data after the deadline.
+    The caller retains the already authorized unranked candidates.
+    """
+    remaining = deadline_monotonic - time.monotonic()
+    if remaining <= 0:
+        return None, "deadline_exhausted"
+    if not _BOUNDED_RERANK_SLOT.acquire(blocking=False):
+        return None, "busy"
+    try:
+        future = _BOUNDED_RERANK_EXECUTOR.submit(rerank_fn, query, copy.deepcopy(documents), **kwargs)
+    except BaseException:
+        _BOUNDED_RERANK_SLOT.release()
+        raise
+    future.add_done_callback(lambda _: _BOUNDED_RERANK_SLOT.release())
+    try:
+        result = future.result(timeout=max(0, deadline_monotonic - time.monotonic()))
+        return (result, None) if time.monotonic() < deadline_monotonic else (None, "deadline_exhausted")
+    except FutureTimeout:
+        return None, "deadline_exhausted"
 _FAST_WARMUP_TEXT_LENGTHS = (
     231, 306, 360, 392, 367, 543, 341, 250, 358,
     392, 129, 280, 208, 265, 167, 396, 69, 204,

@@ -1132,7 +1132,9 @@ export class YxdpPythonToolGateway {
       { headers: { authorization: `Bearer ${this.options.serviceToken}` } },
     );
     if (response.status === 404) return undefined;
-    return parseToolReceipt(await responseJson(response));
+    const receipt = parseToolReceipt(await responseJson(response));
+    if (receipt.invocation_id !== invocationId) throw new Error("agent_tool_receipt_identity_mismatch");
+    return receipt;
   }
 
   private async invocationToolName(invocationId: string): Promise<string | undefined> {
@@ -1222,6 +1224,15 @@ export class YxdpPythonToolGateway {
           reject(new DOMException("Agent tool request aborted", "AbortError"));
         }, { once: true });
       });
+    }
+    // The execution deadline is not permission to manufacture a local tool
+    // error and advance with an unsettled Python invocation. Ask the existing
+    // cancellation owner to settle an expired safe read, then use its receipt.
+    await this.requestCancel(invocationId);
+    const settled = await this.lookupReceipt(invocationId, identity);
+    if (settled !== undefined) {
+      await this.options.session.setCustomFact(`${TOOL_ACCEPTANCE_FACT_PREFIX}${invocationId}`, undefined);
+      return settled;
     }
     throw new Error("agent_tool_poll_deadline_exceeded");
   }

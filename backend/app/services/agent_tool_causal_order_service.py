@@ -51,7 +51,7 @@ def causally_ordered_tool_rows(
                    binding.session_id AS runtime_session_id,
                    entry.seq AS causal_entry_seq,entry.entry_type AS causal_entry_type,
                    job.state AS job_state,
-                   receipt.receipt_id,receipt.status,receipt.effect_committed,
+                   receipt.receipt_id,receipt.status,receipt.effect_committed,receipt.error_code,
                    receipt.termination_eligible,receipt.result_json,
                    receipt.business_refs,receipt.evidence_refs,receipt.artifact_refs
               FROM domain_tool_invocations invocation

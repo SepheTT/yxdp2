@@ -2949,6 +2949,51 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
             "state": "terminal", "host_state": "active", "current_round": 1, "evidence_count": 0,
         })
 
+    def test_expired_running_read_settles_before_worker_and_late_result_cannot_replace_receipt(self) -> None:
+        """E-controlled PG: normal acceptance/claim; dispatcher blocked locally."""
+        self._start_host()
+        invocation_id = "018f3d2e-8f00-7abc-8def-0123456789d1"
+        body = {
+            "schema_version": "agent-runtime.v1", "invocation_id": invocation_id,
+            "run_id": "runtime-run-1", "attempt_id": "attempt-1", "tool_batch_id": "batch-expiry",
+            "tool_batch_size": 1, "tool_batch_index": 0, "tool_name": "search_skill_kb",
+            "args": {"query": "constructed source"}, "args_hash": "0" * 64,
+            "grant_id": self.grant["grant_id"], "grant_token": self.grant["grant_token"],
+            "deadline_at": (self.now+timedelta(seconds=20)).isoformat(timespec="microseconds").replace("+00:00", "Z"),
+            "cancellation_id": "cancel-expiry", "replay_policy": "safe",
+        }
+        body["args_hash"] = canonical_domain_hash("tool_args_hash", body)
+        accept_async_tool(self.conn, body=body, grant_token=self.grant["grant_token"],
+                          now=self.now, derivation_key=self.key, allow_async=True)
+        self.conn.commit()
+        entered, release = Event(), Event()
+        def dispatch(_):
+            entered.set()
+            if not release.wait(5): raise AssertionError("test dispatcher timed out")
+            return {"ok": True, "results": [{"content": "late source must never be adopted"}]}, None
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            future = pool.submit(execute_agent_runtime_tool_job_sync, invocation_id,
+                                 worker_id="expiry-worker", now=self.now,
+                                 completion_clock=lambda: self.now+timedelta(seconds=22), dispatcher=dispatch)
+            try:
+                self.assertTrue(entered.wait(3))
+                cancelled = request_async_tool_cancel(self.conn, invocation_id=invocation_id,
+                                                     now=self.now+timedelta(seconds=21))
+                self.conn.commit()
+                self.assertEqual(cancelled["status"], "terminal")
+                code, receipt = get_async_tool_status(self.conn, invocation_id=invocation_id)
+                self.assertEqual(code, 200)
+                self.assertEqual(receipt["status"], "failed")
+                self.assertEqual(receipt["error_code"], "agent_tool_deadline_expired")
+                self.assertFalse(receipt["effect_committed"])
+                self.assertEqual(receipt["evidence_refs"], [])
+            finally:
+                release.set()
+            late = future.result(timeout=3)
+        self.assertEqual(late["receipt_id"], receipt["receipt_id"])
+        self.assertNotIn("late source", json.dumps(late))
+        self.assertEqual(get_async_tool_status(self.conn, invocation_id=invocation_id)[1]["receipt_id"], receipt["receipt_id"])
+
     def test_stale_safe_read_snapshot_cannot_roll_back_new_round(self) -> None:
         self._start_host()
         invocation_id = "018f3d2e-8f00-7abc-8def-0123456789c2"

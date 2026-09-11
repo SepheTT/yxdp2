@@ -101,7 +101,7 @@ def _discard_invalid_snapshot(
     row: dict[str, Any],
     invocation_id: str,
     error_code: str,
-    execution_timing: dict[str, int],
+    execution_timing: dict[str, Any],
     completed_at: datetime,
 ) -> dict[str, Any]:
     if not _late_read_is_discardable(row):
@@ -123,6 +123,9 @@ def _discard_invalid_snapshot(
         "discarded_after_execution": True,
         "_host_execution": execution_timing,
     }
+    local_failure = _controlled_failure(conn, row, error_code)
+    if local_failure is not None:
+        discarded = {**local_failure, **discarded}
     receipt = write_tool_receipt(
         conn,
         invocation=row,
@@ -142,6 +145,44 @@ def _discard_invalid_snapshot(
         (completed_at, error_code, completed_at, invocation_id),
     )
     return receipt
+
+
+def _controlled_failure(conn, row: dict[str, Any], error_code: str) -> dict[str, Any] | None:
+    if str(row.get("tool_name") or "") != "document_source_quote":
+        return None
+    from app.services.agent_controlled_excerpt_tool_service import controlled_execution_failure_result
+    return controlled_execution_failure_result(conn, row, error_code)
+
+
+def expire_safe_read_tool(conn, *, invocation_id: str, now: datetime | None = None) -> dict[str, Any] | None:
+    """Settle an expired read at its authoritative deadline, not worker return.
+
+    Called by the existing cancellation endpoint. No client-supplied clock,
+    fabricated receipt, or permission to settle unknown write effects.
+    The worker's existing receipt-first commit check discards any late result.
+    """
+    row = _load_job(conn, invocation_id, lock=False)
+    if row is None or not _late_read_is_discardable(row):
+        return None
+    row = _load_job(conn, invocation_id, lock=True)
+    if row is None or not _late_read_is_discardable(row):
+        return None
+    existing = get_tool_receipt(conn, invocation_id=invocation_id, run_id=str(row["run_id"]),
+                                attempt_id=str(row["attempt_id"]), allow_default_agent=True)
+    if existing is not None:
+        return existing
+    current = _utc(now)
+    if not _late_read_is_discardable(row) or current < _utc(row["deadline_at"]):
+        return None
+    if (str(row["attempt_id"]) != str(row["binding_attempt_id"])
+            or str(row["attempt_id"]) != str(row["host_attempt_id"])
+            or row.get("state") not in {"accepted", "running"}):
+        return None
+    return _discard_invalid_snapshot(
+        conn, row=row, invocation_id=invocation_id, error_code="agent_tool_deadline_expired",
+        execution_timing={"deadline_overrun_ms": _elapsed_ms(_utc(row["deadline_at"]), current)},
+        completed_at=current,
+    )
 
 
 def claim_agent_runtime_tool_job(
@@ -534,11 +575,13 @@ def execute_agent_runtime_tool_job_sync(
             conn.commit()
             return existing
         completed_at = _utc(completion_clock()) if completion_clock is not None else _utc()
-        execution_timing = {
+        execution_timing: dict[str, Any] = {
             "queue_wait_ms": _elapsed_ms(_utc(current["created_at"]), dispatch_started_at),
             "dispatch_elapsed_ms": _elapsed_ms(dispatch_started_at, completed_at),
             "deadline_overrun_ms": max(0, _elapsed_ms(_utc(current["deadline_at"]), completed_at)),
         }
+        if isinstance(claimed.get("_host_query_diagnostics"), dict):
+            execution_timing["query"] = dict(claimed["_host_query_diagnostics"])
         if (
             str(current.get("attempt_id") or "") != str(current.get("binding_attempt_id") or "")
             or str(current.get("attempt_id") or "") != str(current.get("host_attempt_id") or "")
@@ -582,6 +625,11 @@ def execute_agent_runtime_tool_job_sync(
             conn.commit()
             return {"invocation_id": invocation_id, "claimed": False, "result_discarded": True}
         result, receipt_evidence_refs = _attach_finalizer_facts(normalized_result, dispatch_ctx)
+        if not succeeded and not cancelled:
+            local_failure = _controlled_failure(conn, current, str(result.get("error") or "agent_tool_failed"))
+            if local_failure is not None:
+                result = local_failure
+                receipt_evidence_refs = []
         result["_host_execution"] = execution_timing
         if dispatch_ctx is not None:
             try:
