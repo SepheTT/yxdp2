@@ -239,6 +239,7 @@ test("successful Pi terminal owns the turn after intermediate tool failures", ()
   const view = derive(message, {
     progress: {
       "tool-pi-compact-terminal-owner": {
+        runId: "agent-run-compact",
         status: "success",
         events: [
           { seq: 1, event_type: "tool_call_failed", status: "error", label: "工具失败" },

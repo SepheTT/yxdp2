@@ -15,6 +15,7 @@ import {
   sessionFilesFromRunSkillResult,
 } from "./run-skill-artifacts";
 import type { ArtifactMeta } from "./api";
+import { parsePiChatActivity } from "./pi-chat-activity";
 import {
   liveArtifactPanelData,
   persistedPanelDataFromPreview,
@@ -1330,6 +1331,42 @@ function deriveStatus(params: {
     );
 
   if (authoritativeCompactSuccess) return { status: "success", flags };
+
+  // Python's activity projection owns the parent lifecycle (also used by the
+  // execution rail). Tool/trace errors describe attempts, not parent verdicts.
+  // Keep those diagnostics, but do not derive a competing terminal from them.
+  const parent = tools.length === 1 && tools[0].toolName === "default_agent" ? tools[0] : undefined;
+  const progress = parent?.block.runProgress;
+  const activity = parsePiChatActivity(progress?.activity);
+  const parentRunId = cleanString(progress?.runId);
+  const resultRunId = cleanString(parent?.parsed?.run_id);
+  if (parent && activity && parentRunId
+    && (!activity.admin || activity.admin.run_id === parentRunId)
+    && (!resultRunId || resultRunId === parentRunId)) {
+    let parentStatus: string = activity.run_status;
+    // A compact terminal can arrive before the next activity snapshot. It is
+    // still a parent verdict, unlike an error in an intermediate tool event.
+    const terminalStatus = cleanString(asRecord(parent.parsed).status).toLowerCase();
+    if (parentStatus === "running" && parent.isDefaultAgentCompactEnvelope
+      && cleanString(parent.block.invocation.state).toLowerCase() === "result"
+      && resultRunId === parentRunId
+      && ["failed", "error", "blocked", "cancelled"].includes(terminalStatus)) {
+      parentStatus = terminalStatus;
+    }
+    if (parentStatus === "running") {
+      if (hasUsableResult) flags.runningWithResult = true;
+      return { status: "running", flags };
+    }
+    if (parentStatus === "success") return { status: "success", flags };
+    if (parentStatus === "degraded") return { status: "partial_success", flags };
+    if (parentStatus === "cancelled" && hasUsableResult) {
+      flags.cancelledWithResult = true;
+      if (postCancelRemnant) flags.postCancelRemnant = true;
+      return { status: "partial_success", flags };
+    }
+    if (hasUsableResult) return { status: "partial_success", flags };
+    return { status: parentStatus === "cancelled" ? "cancelled" : parentStatus === "blocked" ? "blocked" : "failed", flags };
+  }
 
   if (cancelled && hasUsableResult) {
     flags.cancelledWithResult = true;
