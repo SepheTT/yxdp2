@@ -163,6 +163,59 @@ async function main() {
   assert.equal(currentProgress.container.textContent?.includes("旧任务不应显示"), false);
   cleanup();
 
+  // Local component replay of session 5dfede2a's intermediate failure followed
+  // by continued reading. These snapshots are fixtures, not a new model run.
+  const parentToolId = "default-agent:parent-status-dom";
+  const parentRunId = "parent-status-dom-run";
+  const parentEvents = [
+    { seq: 77, event_type: "tool_call_failed", status: "error", label: "工具失败", detail: "agent_tool_failed" },
+    { seq: 79, event_type: "llm_wait", status: "running", label: "正在思考…" },
+    { seq: 83, event_type: "tool_call_finished", status: "done", label: "工具完成" },
+  ];
+  function parentBubble(status: string, history = false) {
+    const complete = status === "success";
+    const body = complete ? "正式答案仅显示一次" : "";
+    return <MessageBubble
+      message={{ id: "parent-status-dom-message", role: "assistant", content: body, parts: [
+        { type: "tool-invocation", toolInvocation: {
+          toolCallId: parentToolId, toolName: "default_agent", args: {}, state: complete ? "result" : "call",
+          ...(complete ? { result: JSON.stringify({ contract_version: "pi_default_agent_terminal/v1", run_id: parentRunId, status: "success", error_code: null }) } : {}),
+        } },
+        ...(complete ? [{ type: "text", text: body }] : []),
+      ] } as never}
+      artifactPanelState={{ isOpen: false }}
+      sessionId="parent-status-dom-session"
+      chatStatus={history ? "ready" : "streaming"}
+      isStreaming={!history}
+      isLatestAssistantMessage={!history}
+      isInitialHistoryMessage={history}
+      runProgressByToolCall={{ [parentToolId]: {
+        runId: parentRunId, status, events: parentEvents,
+        activity: { ...runningActivity, snapshot_seq: 83, run_status: status,
+          admin: { run_id: parentRunId, model_calls: 4, verification: "pending" },
+        } as never,
+      } }}
+    />;
+  }
+  const parentReplay = render(parentBubble("running"));
+  for (const history of [false, true]) {
+    parentReplay.rerender(parentBubble("running", history));
+    assert.equal(parentReplay.container.querySelector("[data-assistant-turn-status]")?.getAttribute("data-assistant-turn-status"), "running");
+    assert.equal(parentReplay.container.querySelector("[data-assistant-primary-kind]")?.getAttribute("data-assistant-primary-kind"), "progress");
+    assert.equal(parentReplay.container.textContent?.includes("未能完成"), false);
+    assert.equal(parentReplay.getByTestId("pi-execution-rail").textContent?.includes("进行中"), true);
+  }
+  for (const [status, expectedTitle] of [["failed", "未能完成"], ["cancelled", "已停止处理"]]) {
+    parentReplay.rerender(parentBubble(status));
+    assert.equal(parentReplay.container.querySelector("[data-assistant-turn-status]")?.getAttribute("data-assistant-turn-status"), status);
+    assert.equal(parentReplay.container.textContent?.includes(expectedTitle), true);
+  }
+  parentReplay.rerender(parentBubble("success", true));
+  assert.equal(parentReplay.container.querySelector("[data-assistant-turn-status]")?.getAttribute("data-assistant-turn-status"), "success");
+  assert.equal(parentReplay.getAllByText("正式答案仅显示一次").length, 1);
+  assert.equal(parentReplay.container.textContent?.includes("未能完成"), false);
+  cleanup();
+
   const assistantGap = render(
     <PendingChatTurnStatus
       runtimeKind="pi_v1"

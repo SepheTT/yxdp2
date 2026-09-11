@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import json
 import time
+from datetime import datetime, timezone
 from typing import Any
 
 from app.core.config import get_settings
@@ -493,6 +494,11 @@ def _completed_composable_qfo_status(
             raise AgentControlledExcerptToolError(str(exc), status_code=409) from exc
     for row in reversed(rows):
         result = row.get("result_json")
+        if _is_failed_local_task(row, invocation, policy):
+            state = result.get("_host_state")
+            if not isinstance(state, dict) or canonical_sha256(state) != result.get("_host_state_hash"):
+                raise AgentControlledExcerptToolError("agent_controlled_tool_history_invalid", status_code=409)
+            return "unpublished"
         if (
             row.get("status") != "succeeded"
             or row.get("effect_committed") is not True
@@ -703,9 +709,16 @@ def _prior_results(
     results: list[dict[str, Any]] = []
     for row in rows:
         result = row.get("result_json")
+        if row.get("status") is None and row.get("job_state") in {"accepted", "running"}:
+            # Pending execution is not malformed evidence. It must settle at
+            # the gateway before another model round can adopt its result.
+            raise AgentControlledExcerptToolError(
+                "agent_controlled_tool_pending", status_code=409
+            )
+        failed_local_task = _is_failed_local_task(row, invocation, policy)
         if (
-            row.get("status") != "succeeded"
-            or row.get("effect_committed") is not True
+            (not failed_local_task and (row.get("status") != "succeeded"
+             or row.get("effect_committed") is not True))
             or not isinstance(result, dict)
             or result.get("contract_version") != policy["tool_contract_version"]
         ):
@@ -799,6 +812,61 @@ def _prior_results(
             "agent_controlled_tool_action_budget_exhausted", status_code=409
         )
     return results
+
+
+def _is_failed_local_task(row: dict[str, Any], invocation: dict[str, Any], policy: dict[str, Any]) -> bool:
+    """A failed receipt can close a local task, never supply evidence."""
+    result = row.get("result_json")
+    if not (_is_composable_qfo(invocation) and policy.get("completion_loop")
+            and row.get("status") in {"failed", "cancelled"}
+            and row.get("effect_committed") is False and isinstance(result, dict)):
+        return False
+    failure = result.get("execution_failure")
+    publication = (result.get("publication_result") or {}).get("publication") or {}
+    return bool(
+        isinstance(failure, dict)
+        and failure.get("invocation_id") == row.get("invocation_id")
+        and failure.get("run_id") == invocation.get("run_id")
+        and failure.get("attempt_id") == invocation.get("attempt_id")
+        and failure.get("error_code") == row.get("error_code")
+        and row.get("error_code")
+        and result.get("contract_version") == policy["tool_contract_version"]
+        and result.get("local_completion") is True
+        and result.get("terminal") is False
+        and result.get("qfo_closed_for_parent_turn") is True
+        and (result.get("_host_state") or {}).get("qfo_closed_for_parent_turn") is True
+        and publication.get("status") == STATUS_RETRIEVAL_FAILED
+        and not row.get("evidence_refs") and not row.get("artifact_refs")
+        and not result.get("units") and not result.get("evidence_refs")
+    )
+
+
+def controlled_execution_failure_result(conn: Any, invocation: dict[str, Any], error_code: str) -> dict[str, Any] | None:
+    """Project a Host execution failure through the existing local terminal.
+
+    The executor keeps the receipt failed/noncommitted. This object is not a
+    successful read or a model Stop, and carries no newly read units.
+    """
+    if not _is_composable_qfo(invocation):
+        return None
+    _, context, policy = _contract(invocation)
+    if not policy.get("completion_loop"):
+        return None
+    prior = _prior_results(conn, invocation, policy)
+    result = _fixed_terminal(
+        context=context, phase=str((invocation.get("args_json") or {}).get("action") or "query"),
+        publication_status=STATUS_RETRIEVAL_FAILED, failure_kind=error_code,
+        prior=prior, budget=_reading_budget(prior, policy), policy=policy,
+    )
+    result = _localize_terminal(result, policy)
+    result.update({
+        "ok": False, "status": "failed", "error": error_code,
+        "execution_failure": {
+            "invocation_id": invocation["invocation_id"], "run_id": invocation["run_id"],
+            "attempt_id": invocation["attempt_id"], "error_code": error_code,
+        },
+    })
+    return result
 
 
 def _state_actions(
@@ -2574,6 +2642,7 @@ def _revalidate_scoped_candidates(
 def _controlled_retrieval_kwargs(
     question: str,
     context: dict[str, Any],
+    *, deadline_monotonic: float | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Resolve the frozen server policy into the existing KB retrieval inputs."""
 
@@ -2590,6 +2659,8 @@ def _controlled_retrieval_kwargs(
         deadline = time.monotonic() + max(
             0.1, float(settings.default_agent_kb_retrieval_deadline_seconds)
         )
+        if deadline_monotonic is not None:
+            deadline = min(deadline, deadline_monotonic)
         embedding = embed_default_agent_query(
             question,
             deadline_monotonic=deadline,
@@ -2616,6 +2687,7 @@ def _controlled_retrieval_kwargs(
                 "semantic_enabled": False,
                 "prepare_query_embedding": False,
                 "require_preloaded_reranker": True,
+                **({"deadline_monotonic": deadline_monotonic} if deadline_monotonic is not None else {}),
             },
             {
                 "strategy": "existing_kb",
@@ -2632,6 +2704,7 @@ def _controlled_retrieval_kwargs(
         {
             "semantic_enabled": False,
             "prepare_query_embedding": False,
+            **({"deadline_monotonic": deadline_monotonic} if deadline_monotonic is not None else {}),
         },
         {
             "strategy": "lexical_only",
@@ -2887,10 +2960,20 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                 retrieve_dual_layer_candidates,
             )
 
-            retrieval_kwargs, retrieval_policy = _controlled_retrieval_kwargs(
-                question, context
+            query_started = time.monotonic()
+            deadline = invocation.get("deadline_at")
+            if isinstance(deadline, str):
+                deadline = datetime.fromisoformat(deadline.replace("Z", "+00:00"))
+            deadline_monotonic = (
+                query_started + max(0.0, (deadline - datetime.now(timezone.utc)).total_seconds())
+                if isinstance(deadline, datetime) else None
             )
-
+            diagnostics = {"stage": "embedding"}
+            invocation["_host_query_diagnostics"] = diagnostics
+            retrieval_kwargs, retrieval_policy = _controlled_retrieval_kwargs(
+                question, context, deadline_monotonic=deadline_monotonic,
+            )
+            diagnostics.update(stage="retrieval", embedding_elapsed_ms=round((time.monotonic() - query_started)*1000, 1))
             candidates, meta = retrieve_dual_layer_candidates(
                 conn,
                 query=question,
@@ -2898,6 +2981,11 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                 authorization_context=auth,
                 **retrieval_kwargs,
             )
+            diagnostics.update({key: meta.get(key) for key in (
+                "gateway_elapsed_ms", "reranker_elapsed_ms", "postprocess_elapsed_ms",
+                "retrieval_status", "deadline_stage", "reranker_skipped_reason",
+            )})
+            diagnostics.update(stage="unit_validation", retrieval_elapsed_ms=round((time.monotonic()-query_started)*1000, 1))
             retrieval_status = str(meta.get("retrieval_status") or "")
             accepted_retrieval_statuses = {"complete"}
             if (
@@ -3103,6 +3191,7 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                 allowed_actions = ["select", "find", "stop"]
                 public_cursors = []
             query_public = {"read_refs": public_cursors} if public_cursors else {}
+            diagnostics.update(stage="result_budget", validated_elapsed_ms=round((time.monotonic()-query_started)*1000, 1))
             query_incomplete = {
                 "candidate_limit_truncated": bool(read.get("candidate_limit_truncated")),
                 "text_budget_exhausted": bool(read.get("text_budget_exhausted")),
@@ -3134,7 +3223,9 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                 incomplete=query_incomplete,
                 retrieval_policy=retrieval_policy,
                 retrieval_status=retrieval_status,
-                retrieval_degraded=(retrieval_status == "degraded"),
+                retrieval_degraded=(retrieval_status == "degraded" or bool(meta.get("ranking_degraded"))),
+                ranking_degraded=bool(meta.get("ranking_degraded")),
+                ranking_skipped_reason=meta.get("reranker_skipped_reason"),
             )
 
         if action == "find":
@@ -3918,13 +4009,27 @@ def execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> di
     result = _execute_controlled_excerpt_tool(conn, invocation)
     if result.get("terminal") is not True:
         return result
+    policy = controlled_contract_policy((frozen.get("composable_qfo_contract") or {}).get("contract_version"))
+    localized = _localize_terminal(result, policy)
+    if isinstance(localized.get("publication_result"), dict):
+        from app.services.chat_content_work_context_service import (
+            _current_evidence_result_ref,
+            _current_evidence_rows,
+        )
+
+        _frozen, completed = _current_evidence_rows(conn, parent_run_id=str(invocation.get("run_id") or ""))
+        localized["evidence_result_ref"] = _current_evidence_result_ref(len(completed))
+    return localized
+
+
+def _localize_terminal(result: dict[str, Any], policy: dict[str, Any]) -> dict[str, Any]:
     localized = dict(result)
     localized["terminal"] = False
     localized["local_completion"] = True
     localized["local_completion_reason"] = str(
         localized.pop("terminal_reason", "default_agent_controlled_excerpt_v1")
     )
-    is_loop = bool(controlled_contract_policy((frozen.get("composable_qfo_contract") or {}).get("contract_version")).get("completion_loop"))
+    is_loop = bool(policy.get("completion_loop"))
     publication = (localized.get("publication_result") or {}).get("publication") or {}
     closed = is_loop and publication.get("status") != STATUS_PUBLISHED
     if closed:
@@ -3938,16 +4043,5 @@ def execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> di
             "this parent turn; do not restart Query. Ordinary Chat and Skill tools remain available. "
             "The failure/Stop does not prove the requested fact absent from the source."
         )
-    if isinstance(localized.get("publication_result"), dict):
-        from app.services.chat_content_work_context_service import (
-            _current_evidence_result_ref,
-            _current_evidence_rows,
-        )
-
-        _frozen, completed = _current_evidence_rows(
-            conn,
-            parent_run_id=str(invocation.get("run_id") or ""),
-        )
-        localized["evidence_result_ref"] = _current_evidence_result_ref(len(completed))
     localized["allowed_actions"] = [] if closed else ["query"]
     return localized

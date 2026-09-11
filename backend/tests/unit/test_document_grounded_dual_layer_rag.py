@@ -462,7 +462,8 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
             )
 
         self.assertEqual([item["chunk_id"] for item in candidates], ["cold-skip"])
-        self.assertEqual(meta["retrieval_status"], "degraded")
+        self.assertEqual(meta["retrieval_status"], "complete")
+        self.assertTrue(meta["ranking_degraded"])
         self.assertEqual(meta["reranker_skipped_reason"], "not_ready")
         self.assertFalse(meta["reranker_loaded_before"])
         self.assertFalse(meta["reranker_applied"])

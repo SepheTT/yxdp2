@@ -16,7 +16,7 @@ from app.core.forbidden_models import ForbiddenModelError
 from app.llm.client import get_llm_client
 from app.llm.embedding import embed_texts_with_diagnostics
 from app.llm.model_router import resolve_task_model
-from app.retrieval.reranker import get_reranker_status, is_reranker_ready_in_process, rerank
+from app.retrieval.reranker import get_reranker_status, is_reranker_ready_in_process, rerank, rerank_before_deadline
 from app.retrieval.query_priority_terms import prioritize_candidates
 from app.services.document_distillation_skill_projection_service import projection_asset_id
 from app.services.document_rag_answerability_runtime import (
@@ -910,22 +910,21 @@ def retrieve_dual_layer_candidates(
         and not reranker_loaded_before
     ):
         reranker_skipped_reason = "not_ready"
-        retrieval_status = "degraded"
     elif deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
         reranker_skipped_reason = "deadline_exhausted"
-        retrieval_status = "degraded"
     reranker_started = time.monotonic()
-    raw_reranked = (
-        rerank_candidates[: max(1, int(top_k))]
-        if reranker_skipped_reason is not None
-        else rerank_fn(
-            query,
-            rerank_candidates,
-            top_k=max(1, int(top_k)),
-            text_key="_rerank_text",
-            score_key="_rerank_score",
-        )
-    )
+    rank_kwargs = {"top_k": max(1, int(top_k)), "text_key": "_rerank_text", "score_key": "_rerank_score"}
+    raw_reranked = None
+    if reranker_skipped_reason is None:
+        if deadline_monotonic is not None:
+            raw_reranked, reranker_skipped_reason = rerank_before_deadline(
+                query, rerank_candidates, deadline_monotonic=deadline_monotonic,
+                rerank_fn=rerank_fn, **rank_kwargs,
+            )
+        else:
+            raw_reranked = rerank_fn(query, rerank_candidates, **rank_kwargs)
+    if raw_reranked is None:
+        raw_reranked = rerank_candidates[: max(1, int(top_k))]
     reranker_input_count = (
         len(rerank_candidates) if reranker_skipped_reason is None else 0
     )
@@ -998,12 +997,16 @@ def retrieve_dual_layer_candidates(
         else "lexical_only"
     )
     limitations = list(gateway_bundle.limitations) if gateway_bundle else []
-    if reranker_skipped_reason in {"not_ready", "deadline_exhausted"}:
+    if reranker_skipped_reason in {"not_ready", "deadline_exhausted", "busy"}:
         limitations.append(f"reranker_{reranker_skipped_reason}_degraded")
     postprocess_elapsed_ms = round((time.monotonic() - postprocess_started) * 1000, 1)
     retrieval_meta = {
         "retrieval_mode": retrieval_mode,
         "retrieval_status": retrieval_status,
+        # The retrieval receipt proves the source lookup, not optional ranking.
+        # Changing this status without changing its signed receipt made a cold
+        # reranker turn valid source identities into query_receipt_status_invalid.
+        "ranking_degraded": reranker_skipped_reason in {"not_ready", "deadline_exhausted", "busy"},
         "deadline_exceeded": bool(retrieval_receipt.get("deadline_exceeded")),
         "deadline_stage": retrieval_receipt.get("deadline_stage"),
         "reranker_applied": reranker_applied,

@@ -246,6 +246,13 @@ def get_async_tool_status(conn, *, invocation_id: str) -> tuple[int, dict[str, A
 
 
 def request_async_tool_cancel(conn, *, invocation_id: str, now: datetime | None = None) -> dict[str, Any]:
+    from app.services.agent_default_tool_executor_service import expire_safe_read_tool
+    settled = expire_safe_read_tool(conn, invocation_id=invocation_id, now=now)
+    if settled is not None:
+        return {
+            "schema_version": "agent-runtime.v1", "invocation_id": invocation_id,
+            "cancel_requested": False, "status": "terminal", "child_run_ids": [],
+        }
     invocation = fetch_one(
         conn,
         "SELECT run_id,tool_name FROM domain_tool_invocations WHERE invocation_id=%s",
