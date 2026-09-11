@@ -401,6 +401,7 @@ add_backend_restart_set() {
   add_restart_service backend
   service_enabled agent-runtime && add_restart_service agent-runtime
   add_restart_service worker
+  add_restart_service document-distillation-worker
   add_restart_service kb-worker
   add_restart_service external-worker
   service_enabled scheduler && add_restart_service scheduler
@@ -411,6 +412,7 @@ add_backend_restart_set() {
 
 add_worker_restart_set() {
   add_restart_service worker
+  add_restart_service document-distillation-worker
   add_restart_service kb-worker
   add_restart_service external-worker
   service_enabled scheduler && add_restart_service scheduler
@@ -423,6 +425,7 @@ add_all_application_services() {
   service_enabled agent-runtime && add_restart_service agent-runtime
   add_restart_service frontend
   add_restart_service worker
+  add_restart_service document-distillation-worker
   add_restart_service kb-worker
   add_restart_service external-worker
   service_enabled scheduler && add_restart_service scheduler
@@ -556,6 +559,7 @@ derive_data_work() {
 
 reranker_build_args() {
   printf '%s\n' \
+    --build-arg "YXDP2_GIT_COMMIT=$SHA_FULL" \
     --build-arg "RERANKER_MODEL_REPO=$RERANKER_MODEL_REPO" \
     --build-arg "RERANKER_MODEL_LOCAL_PATH=$RERANKER_MODEL_LOCAL_PATH" \
     --build-arg "PREFETCH_RERANKER_MODEL=$PREFETCH_RERANKER_MODEL"
@@ -619,6 +623,9 @@ build_frontend() {
   log "building medai-frontend:$SHA_SHORT"
   docker build -t "medai-frontend:$SHA_SHORT" \
     --build-arg NEXT_PUBLIC_API_BASE_URL=/api/v1 \
+    --build-arg "NEXT_PUBLIC_DEFAULT_AGENT_COMPOSABLE_QFO_ENABLED=${NEXT_PUBLIC_DEFAULT_AGENT_COMPOSABLE_QFO_ENABLED:-false}" \
+    --build-arg "NEXT_PUBLIC_DOCUMENT_SOURCE_QUOTE_EXPERIMENT_ENABLED=${NEXT_PUBLIC_DOCUMENT_SOURCE_QUOTE_EXPERIMENT_ENABLED:-false}" \
+    --build-arg "NEXT_PUBLIC_MEDICAL_KB_DOCTOR_TEST_ENABLED=${NEXT_PUBLIC_MEDICAL_KB_DOCTOR_TEST_ENABLED:-false}" \
     -f "$SOURCE_DIR/frontend/Dockerfile" "$SOURCE_DIR/frontend"
   tag_latest medai-frontend
 }
@@ -973,7 +980,7 @@ restart_services() {
   wait_for_service qdrant 180
 
   local service
-  for service in ocr-adapter backend agent-runtime worker kb-worker external-worker scheduler scheduled-worker sandbox-build-worker frontend hmac-proxy nanobot nginx; do
+  for service in ocr-adapter backend agent-runtime worker document-distillation-worker kb-worker external-worker scheduler scheduled-worker sandbox-build-worker frontend hmac-proxy nanobot nginx; do
     local should=false
     local candidate
     for candidate in "${RESTART_SERVICES[@]}"; do

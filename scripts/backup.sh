@@ -85,7 +85,7 @@ ensure_directories() {
 }
 
 application_layer_services() {
-  local services=(backend frontend worker kb-worker nginx)
+  local services=(backend frontend worker document-distillation-worker kb-worker external-worker nginx)
   if agent_runtime_enabled; then
     services+=(agent-runtime)
   fi
@@ -102,7 +102,7 @@ application_layer_services() {
 }
 
 runtime_services() {
-  local services=(frontend worker kb-worker)
+  local services=(frontend worker document-distillation-worker kb-worker external-worker)
   if env_true "${FEATURE_SCHEDULER:-false}"; then
     services+=(scheduler scheduled-worker)
   fi
@@ -459,10 +459,24 @@ cleanup_old_backups() {
 
   local all_dirs=()
   local dir index
-  while IFS= read -r dir; do
+  while IFS= read -r -d '' dir; do
     [[ -n "$dir" ]] || continue
     all_dirs+=("$dir")
-  done < <(find "$ROOT_DIR/backups" -mindepth 1 -maxdepth 1 -type d | sort -r)
+  # Legacy and current backups use different directory names. Retain newest
+  # directories by actual mtime, not name. Python is already a prerequisite;
+  # NUL delimiters also preserve spaces/newlines on both Linux and macOS.
+  done < <(python3 - "$ROOT_DIR/backups" <<'PY'
+from pathlib import Path
+import os
+import sys
+
+root = Path(sys.argv[1])
+entries = [(p.stat().st_mtime_ns, p.name, p) for p in root.iterdir()
+           if not p.is_symlink() and p.is_dir()]
+for _, _, path in sorted(entries, reverse=True):
+    sys.stdout.buffer.write(os.fsencode(path) + b"\0")
+PY
+  )
 
   if ((${#all_dirs[@]} <= RETENTION)); then
     return 0

@@ -14,6 +14,9 @@ x-backend-env: &backend-env
   DOCUMENT_IR_STORAGE_ROOT: ${DOCUMENT_IR_STORAGE_ROOT:-/data/storage/document-ir}
   DOCUMENT_STRUCTURE_ANNOTATION_STORAGE_ROOT: ${DOCUMENT_STRUCTURE_ANNOTATION_STORAGE_ROOT:-/data/storage/document-structure-annotations}
   DOCUMENT_RETRIEVAL_PROJECTION_STORAGE_ROOT: ${DOCUMENT_RETRIEVAL_PROJECTION_STORAGE_ROOT:-/data/storage/document-retrieval-projections}
+  DOCUMENT_DISTILLATION_RUNTIME_ID: ${DOCUMENT_DISTILLATION_RUNTIME_ID:-}
+  DOCUMENT_DISTILLATION_PROCESS_IDENTITY_DIR: ${DOCUMENT_DISTILLATION_PROCESS_IDENTITY_DIR:-/data/storage/dev-processes/document-distillation}
+  DOCUMENT_DISTILLATION_WORKER_TIMEOUT_SECONDS: ${DOCUMENT_DISTILLATION_WORKER_TIMEOUT_SECONDS:-3600}
   RETRIEVAL_STACK: ${RETRIEVAL_STACK:-pg_qdrant}
   RETRIEVAL_STRICT: ${RETRIEVAL_STRICT:-true}
   PG_DSN: postgresql://postgres:${POSTGRES_PASSWORD}@postgres:5432/pharmacy_review
@@ -40,6 +43,11 @@ x-backend-env: &backend-env
   LLM_REASONING_SPLIT: ${LLM_REASONING_SPLIT:-true}
   LLM_ENABLE_THINKING: ${LLM_ENABLE_THINKING:-false}
   LLM_TASK_MODEL_OVERRIDES_JSON: ${LLM_TASK_MODEL_OVERRIDES_JSON:-}
+  DEFAULT_AGENT_COMPOSABLE_QFO_ENABLED: ${DEFAULT_AGENT_COMPOSABLE_QFO_ENABLED:-false}
+  DOCUMENT_SOURCE_QUOTE_EXPERIMENT_ENABLED: ${DOCUMENT_SOURCE_QUOTE_EXPERIMENT_ENABLED:-false}
+  DOCUMENT_SOURCE_QUOTE_RESOURCE_POLICY: ${DOCUMENT_SOURCE_QUOTE_RESOURCE_POLICY:-bounded}
+  DOCUMENT_SOURCE_QUOTE_RETRIEVAL_STRATEGY: ${DOCUMENT_SOURCE_QUOTE_RETRIEVAL_STRATEGY:-lexical_only}
+  DOCUMENT_SOURCE_QUOTE_SEMANTIC_EXTERNAL_AUTHORIZED: ${DOCUMENT_SOURCE_QUOTE_SEMANTIC_EXTERNAL_AUTHORIZED:-false}
   # Testable grounded-document capability switches. Keep production defaults
   # dormant; a test deployment may opt in explicitly through hospital.env.
   NON_PDF_PARSER_BACKEND: ${NON_PDF_PARSER_BACKEND:-legacy}
@@ -170,6 +178,9 @@ x-backend-env: &backend-env
   # shadow by default; a hospital delivery writes active in hospital.env only
   # after its operator has chosen to enable knowledge-document activation.
   DOCUMENT_IR_UNIFIED_INGEST_MODE: ${DOCUMENT_IR_UNIFIED_INGEST_MODE:-shadow}
+  KNOWLEDGE_DOCUMENT_VISUAL_POLICY: ${KNOWLEDGE_DOCUMENT_VISUAL_POLICY:-disabled}
+  KNOWLEDGE_DOCUMENT_VISUAL_MODE: ${KNOWLEDGE_DOCUMENT_VISUAL_MODE:-off}
+  KNOWLEDGE_DOCUMENT_TABLE_CANDIDATE_ISOLATION_MODE: ${KNOWLEDGE_DOCUMENT_TABLE_CANDIDATE_ISOLATION_MODE:-shadow}
   PDF_PARSE_ENGINE_DEFAULT: ${PDF_PARSE_ENGINE_DEFAULT:-vlm_ocr}
   VLM_OCR_ENABLED: ${VLM_OCR_ENABLED:-false}
   VLM_OCR_API_BASE: ${VLM_OCR_API_BASE:-http://ocr-adapter:8090/api/paas/v4}
@@ -412,6 +423,27 @@ services:
       - storage_data:/data/storage
       - storage_data:/storage
       - /var/run/docker.sock:/var/run/docker.sock:ro
+
+  document-distillation-worker:
+    image: medai-worker:${IMAGE_TAG:-latest}
+    pull_policy: never
+    command: ["python", "-m", "arq", "app.document_distillation_worker.DocumentDistillationWorkerSettings"]
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      qdrant:
+        condition: service_healthy
+      ocr-adapter:
+        condition: service_healthy
+    environment:
+      <<: *backend-env
+      AGENT_RUNTIME_ENABLED: "false"
+    volumes:
+      - storage_data:/data/storage
+      - storage_data:/storage
 
   external-worker:
     image: medai-external-worker:${IMAGE_TAG:-latest}

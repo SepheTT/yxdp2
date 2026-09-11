@@ -157,6 +157,9 @@ build_images() {
   log "构建 medai-frontend:$tag ..."
   docker build --provenance=false --platform "$OFFLINE_IMAGE_PLATFORM" -t "medai-frontend:$tag" \
     --build-arg NEXT_PUBLIC_API_BASE_URL=/api/v1 \
+    --build-arg "NEXT_PUBLIC_DEFAULT_AGENT_COMPOSABLE_QFO_ENABLED=${NEXT_PUBLIC_DEFAULT_AGENT_COMPOSABLE_QFO_ENABLED:-false}" \
+    --build-arg "NEXT_PUBLIC_DOCUMENT_SOURCE_QUOTE_EXPERIMENT_ENABLED=${NEXT_PUBLIC_DOCUMENT_SOURCE_QUOTE_EXPERIMENT_ENABLED:-false}" \
+    --build-arg "NEXT_PUBLIC_MEDICAL_KB_DOCTOR_TEST_ENABLED=${NEXT_PUBLIC_MEDICAL_KB_DOCTOR_TEST_ENABLED:-false}" \
     -f "$ROOT_DIR/frontend/Dockerfile" "$ROOT_DIR/frontend"
 
   if [[ -f "$ROOT_DIR/infra/hmac-proxy/Dockerfile" ]]; then

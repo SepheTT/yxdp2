@@ -174,7 +174,7 @@ check_outside_worktree() {
 }
 
 expected_services() {
-  local services=(postgres redis qdrant ocr-adapter backend frontend worker kb-worker external-worker nginx)
+  local services=(postgres redis qdrant ocr-adapter backend frontend worker document-distillation-worker kb-worker external-worker nginx)
   if agent_runtime_enabled; then
     services+=(agent-runtime)
   fi

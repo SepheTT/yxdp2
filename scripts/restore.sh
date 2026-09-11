@@ -74,7 +74,7 @@ ensure_prereqs() {
 }
 
 buildable_services() {
-  local services=(backend frontend worker kb-worker)
+  local services=(backend frontend worker document-distillation-worker kb-worker external-worker)
   if agent_runtime_enabled; then
     services+=(agent-runtime)
   fi
@@ -91,7 +91,7 @@ buildable_services() {
 }
 
 runtime_services() {
-  local services=(frontend worker kb-worker)
+  local services=(frontend worker document-distillation-worker kb-worker external-worker)
   if env_true "${FEATURE_SCHEDULER:-false}"; then
     services+=(scheduler scheduled-worker)
   fi
@@ -111,8 +111,9 @@ image_ref_for_service() {
     backend) printf 'medai-backend:%s\n' "$tag" ;;
     agent-runtime) printf 'medai-agent-runtime:%s\n' "$tag" ;;
     frontend) printf 'medai-frontend:%s\n' "$tag" ;;
-    worker) printf 'medai-worker:%s\n' "$tag" ;;
+    worker|document-distillation-worker) printf 'medai-worker:%s\n' "$tag" ;;
     kb-worker) printf 'medai-kb-worker:%s\n' "$tag" ;;
+    external-worker) printf 'medai-external-worker:%s\n' "$tag" ;;
     scheduler) printf 'medai-scheduler:%s\n' "$tag" ;;
     scheduled-worker) printf 'medai-scheduled-worker:%s\n' "$tag" ;;
     sandbox-build-worker) printf 'medai-sandbox-build-worker:%s\n' "$tag" ;;

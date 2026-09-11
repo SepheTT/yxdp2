@@ -208,7 +208,7 @@ deploy.sh 内部执行顺序：
 
 首次部署成功后，backend 启动会自动 bootstrap：创建默认管理员（用户名/密码取自 env）+ 创建默认 skills。
 
-> **重要：可选服务不是 compose profile。** `docker-compose.prod.yml` 文件里定义了全部 14 个服务（含 external-worker / scheduler / sandbox-build-worker / hmac-proxy / nanobot 等）。直接跑 `docker compose up -d` 会**启动全部服务**；只有通过 `deploy.sh` 的 service gating 才会按 feature flag 选择性启停。运维若手动 `docker compose` 操作请按 deploy.sh 的列表手动选。
+> **重要：按部署脚本选择服务。** `docker-compose.prod.yml` 定义 17 个服务。Agent Runtime 使用独立 profile；scheduler / sandbox-build-worker / hmac-proxy / nanobot 等仍由脚本按 feature flag 控制。不要用不带服务名的 `docker compose up -d` 代替部署脚本。
 
 ### 2.6 部署后验收
 
@@ -827,15 +827,18 @@ docker compose -f docker-compose.prod.yml --env-file .env.production \
 
 ## 11. 附录
 
-### 11.1 服务清单（`docker-compose.prod.yml` 共 14 个 service）
+### 11.1 服务清单（`docker-compose.prod.yml` 共 17 个 service）
 
 | 类型 | 服务名 | 镜像 | 启用条件 |
 |---|---|---|---|
 | 基础 | `postgres` | `postgres:16-alpine` | 必需 |
 | 基础 | `redis` | `redis:7-alpine` | 必需 |
 | 基础 | `qdrant` | `qdrant/qdrant:v1.11.0` | 必需 |
+| 应用 | `ocr-adapter` | `medai-ocr-adapter:${IMAGE_TAG}` | 必需 |
 | 应用 | `backend` | `medai-backend:${IMAGE_TAG}` | 必需 |
+| 可选 | `agent-runtime` | `medai-agent-runtime:${IMAGE_TAG}` | `AGENT_RUNTIME_ENABLED=true`，沿用现有 profile/授权配置 |
 | 应用 | `worker` | `medai-worker:${IMAGE_TAG}` | 必需 |
+| 应用 | `document-distillation-worker` | `medai-worker:${IMAGE_TAG}` | 必需，独立消费现有文档解析/蒸馏队列 |
 | 应用 | `kb-worker` | `medai-kb-worker:${IMAGE_TAG}` | 必需 |
 | 应用 | `external-worker` | `medai-external-worker:${IMAGE_TAG}` | 必需（External Facade run 消费者） |
 | 应用 | `frontend` | `medai-frontend:${IMAGE_TAG}` | 必需 |
@@ -846,7 +849,17 @@ docker compose -f docker-compose.prod.yml --env-file .env.production \
 | 可选 | `nanobot` | `medai-nanobot:${IMAGE_TAG}` | `FEATURE_MCP=true` |
 | 网关 | `nginx` | `nginx:1.27-alpine` | 必需 |
 
-可选服务**没有用 compose profile 隔离**。直接 `docker compose up -d` 会启动全部 14 个；只有通过 `deploy.sh` 才会按 feature flag 选择性启停。
+除 Agent Runtime 的 profile 外，可选服务由部署脚本选择性启停。文档 worker 复用 backend 镜像别名，不需要第二套解析或索引服务。
+
+#### 通用资料能力部署接线
+
+- `document-distillation-worker` 运行 `python -m arq app.document_distillation_worker.DocumentDistillationWorkerSettings`，与 backend 共用 storage、Redis 和 `DOCUMENT_DISTILLATION_RUNTIME_ID`。更改 runtime ID 会更改队列身份，不能当作无影响的开关；旧队列任务须按既有恢复合同处理。默认留空，保留旧队列兼容。
+- `scripts/deploy-main-fast.sh`、`deploy.sh`、备份/恢复和部署检查均纳入同一个 worker；后端镜像安装用于本进程身份取证的 `ps/lsof`。进程身份检查应在对应容器内运行，不拿容器间相同 PID 冒充同一进程。
+- QFO、受控资料入口及表格隔离配置由 Compose 显式透传，默认值与现有代码一致，不自动开放功能或外部语义调用。环境专属 runtime ID、模型密钥、OCR 地址、历史镜像标签不进入通用配置。
+- 三个 `NEXT_PUBLIC_*_ENABLED` 开关见 `.env.production.template`。快部署读取目标 env 后传给 Docker build；离线构建用构建进程环境传入。修改前端开关后须明确重建前端（快部署选择 `--scope frontend`），仅重启容器或设置容器 runtime env 无效。后端准入开关与前端展示开关各自生效。
+- 备份保留按目录实际修改时间排序，不再把旧命名前缀当作新旧依据。仍使用原备份/恢复机制。
+
+这些是部署接线，不代表功能已启用或业务验收完成；实际部署后仍须核对 worker、队列身份，以及上传→解析→启用→检索→Chat 的实际结果。
 
 > `external-worker` 跑 `python -m app.external.worker`，是把 `external_skill_runs.status='accepted'` 认领为 `running` 并提交给内部 review/general worker 的唯一消费者。**缺这个 worker，外部调用会永远停在 `accepted`。** 没有 feature flag 开关：只要 external facade 路由可用，worker 就必须常驻。
 

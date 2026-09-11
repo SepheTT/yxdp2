@@ -71,7 +71,7 @@ service_enabled() {
 }
 
 expected_services() {
-  local services=(postgres redis qdrant ocr-adapter backend frontend worker kb-worker external-worker nginx)
+  local services=(postgres redis qdrant ocr-adapter backend frontend worker document-distillation-worker kb-worker external-worker nginx)
   if env_true "${FEATURE_SCHEDULER:-false}"; then
     services+=(scheduler scheduled-worker)
   fi
@@ -104,7 +104,7 @@ assert_service_ready() {
     postgres|redis|qdrant|ocr-adapter|backend|hmac-proxy)
       [[ "$state" == "healthy" ]] || die "服务 $service 未就绪，期望 healthy，实际为 $state"
       ;;
-    frontend|worker|kb-worker|external-worker|scheduler|scheduled-worker|sandbox-build-worker|nanobot|nginx)
+    frontend|worker|document-distillation-worker|kb-worker|external-worker|scheduler|scheduled-worker|sandbox-build-worker|nanobot|nginx)
       [[ "$state" == "running" || "$state" == "healthy" ]] || die "服务 $service 未运行，实际为 $state"
       ;;
     *)

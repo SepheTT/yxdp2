@@ -44,7 +44,7 @@ env_true() {
 }
 
 expected_services() {
-  local services=(postgres redis qdrant ocr-adapter backend frontend worker kb-worker external-worker nginx)
+  local services=(postgres redis qdrant ocr-adapter backend frontend worker document-distillation-worker kb-worker external-worker nginx)
   if env_true "${FEATURE_SCHEDULER:-false}"; then
     services+=(scheduler scheduled-worker)
   fi
