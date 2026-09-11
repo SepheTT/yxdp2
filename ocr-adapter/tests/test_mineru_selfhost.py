@@ -250,6 +250,102 @@ class SelfhostCallTest(unittest.TestCase):
         self.assertEqual(out["data_info"]["pagination_mode"], "content_list_fallback")
         self.assertEqual(out["data_info"]["fallback_reason"], "ordered_coverage_below_threshold")
 
+    def test_table_serialization_difference_requires_exact_cells_and_full_text(self):
+        mode_layout, mode_info = _build_layout_details(
+            "Field | Value\n--- | ---\nMarker | CB-29",
+            [
+                {
+                    "type": "table",
+                    "page_idx": 0,
+                    "content": {
+                        "html": "<table><tr><td>Field</td><td>Value</td></tr>"
+                        "<tr><td>Marker</td><td>CB-29</td></tr></table>"
+                    },
+                }
+            ],
+            1,
+            ab_enabled=True,
+        )
+        self.assertEqual(mode_info["pagination_mode"], "content_list")
+        self.assertIsNone(mode_info["fallback_reason"])
+        self.assertEqual(len(mode_layout), 1)
+        self.assertTrue(mode_layout[0])
+        self.assertEqual(mode_info["ordered_prefix_coverage"], 0.0)
+        self.assertTrue(mode_info["table_equivalence_verified"])
+        structured = _structured_content(
+            [{"type": "table", "page_idx": 0, "content": {
+                "html": "<table><tr><td>Field</td><td>Value</td></tr>"
+                        "<tr><td>Marker</td><td>CB-29</td></tr></table>"
+            }}],
+            mode_info,
+        )
+        self.assertTrue(structured["pagination_trusted"])
+
+    def test_single_page_missing_or_replaced_text_keeps_complete_markdown(self):
+        for md, text in [
+            ("适用对象：成年人。前提：仅在检验合格后使用。操作：启动设备。", "操作：启动设备。"),
+            ("仅允许蓝色设备进入仓库。", "所有红色设备均可进入仓库。"),
+            ("背景说明。" * 100 + "不建议停药", "背景说明。" * 100 + "建议停药"),
+            ("背景说明。" * 100 + "条件：成年人。", "背景说明。" * 100),
+        ]:
+            with self.subTest(md=md[-30:], text=text[-30:]):
+                content = [{"type": "text", "page_idx": 0, "text": text}]
+                layout, info = _build_layout_details(md, content, 1, ab_enabled=True)
+                self.assertEqual(layout[0][0]["content"], md)
+                self.assertEqual(info["fallback_reason"], "ordered_coverage_below_threshold")
+                self.assertFalse(_structured_content(content, info)["pagination_trusted"])
+
+    def test_table_comparison_rejects_changed_values_boundaries_and_unknown_html(self):
+        valid = "<table><tr><td>Field</td><td>Value</td></tr><tr><td>Marker</td><td>CB-29</td></tr></table>"
+        md = "Field | Value\n--- | ---\nMarker | CB-29"
+        for html in [
+            valid.replace("CB-29", "WRONG-99"),
+            valid.replace("Marker</td><td>CB-29", "Marker CB-29</td><td>"),
+            valid.replace("<td>Marker", '<td colspan="2">Marker'),
+            valid.replace("CB-29", "<b>CB-29</b>"),
+            valid.replace("<table>", '<table style="display:none">'),
+            valid.replace("</table>", "<script>hidden</script></table>"),
+            valid.replace("CB-29", "<!--not-->CB-29"),
+        ]:
+            with self.subTest(html=html):
+                content = [{"type": "table", "page_idx": 0, "content": {"html": html}}]
+                layout, info = _build_layout_details(md, content, 1, ab_enabled=True)
+                self.assertEqual(layout[0][0]["content"], md)
+                self.assertFalse(_structured_content(content, info)["pagination_trusted"])
+
+    def test_table_equivalence_preserves_surrounding_conditions_and_page_order(self):
+        html = "<table><tr><td>Field</td><td>Value</td></tr><tr><td>Marker</td><td>CB-29</td></tr></table>"
+        table_md = "| Field | Value |\n| :--- | ---: |\n| Marker | CB-29 |"
+        condition = "仅限通过检验的设备。"
+        note = "注：不得省略复核。"
+        content = [
+            {"type": "text", "text": condition, "page_idx": 0},
+            {"type": "table", "page_idx": 0, "table_body": html},
+            {"type": "text", "text": note, "page_idx": 1},
+        ]
+        md = condition + "\n\n" + table_md + "\n\n" + note
+        layout, info = _build_layout_details(md, content, 2, ab_enabled=True)
+        self.assertEqual(info["pagination_mode"], "content_list")
+        self.assertTrue(info["table_equivalence_verified"])
+        self.assertIn(condition, layout[0][0]["content"])
+        self.assertEqual(layout[1][0]["content"], note)
+        for bad in [content[1:], content[:-1], [dict(item, page_idx=1-item["page_idx"]) for item in content]]:
+            with self.subTest(content=bad):
+                layout, info = _build_layout_details(md, bad, 2, ab_enabled=True)
+                self.assertEqual(layout[0][0]["content"], md)
+                self.assertFalse(_structured_content(bad, info)["pagination_trusted"])
+
+    def test_table_sidecar_context_is_not_silently_ignored_by_cell_comparison(self):
+        md = "Field | Value\n--- | ---\nMarker | CB-29"
+        html = "<table><tr><td>Field</td><td>Value</td></tr><tr><td>Marker</td><td>CB-29</td></tr></table>"
+        for key in ("table_caption", "table_footnote"):
+            with self.subTest(key=key):
+                content = [{"type": "table", "page_idx": 0,
+                            "content": {"html": html, key: ["仅限已完成复核的设备。"]}}]
+                layout, info = _build_layout_details(md, content, 1, ab_enabled=True)
+                self.assertEqual(layout[0][0]["content"], md)
+                self.assertFalse(_structured_content(content, info)["pagination_trusted"])
+
     def test_two_page_swap_falls_back_to_pure_A(self):
         # P1 回归（codex）：content_list 两页内容互换（page_idx=0 给 page1 文本、
         # page_idx=1 给 page0 文本）。order-blind 集合覆盖率会误判 0.98+ 通过；
