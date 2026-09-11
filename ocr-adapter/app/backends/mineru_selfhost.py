@@ -5,6 +5,7 @@ import json as _json
 import logging
 import re as _re
 import time
+import xml.etree.ElementTree as _et
 from typing import Any
 
 import fitz
@@ -335,6 +336,99 @@ def _ordered_coverage(page_texts_in_order: list[str], md: str) -> tuple[bool, fl
     return cov >= _COVERAGE_THRESHOLD, round(cov, 4)
 
 
+def _plain_table_rows(html: str) -> list[list[str]] | None:
+    """Compare only simple, explicit cells; unknown HTML is not equivalence.
+
+    This is a comparison view, not a new document parser. The original HTML
+    remains untouched in the structural sidecar. Spans, nested markup and
+    hidden/style-dependent content must keep the normal fallback.
+    """
+    if "<!" in html or "<?" in html:
+        return None
+    try:
+        root = _et.fromstring(html)
+    except _et.ParseError:
+        return None
+    if root.tag != "table" or root.attrib:
+        return None
+    rows: list[list[str]] = []
+
+    def visit(node: Any) -> bool:
+        if (node.text or "").strip():
+            return False
+        for child in node:
+            if (child.tail or "").strip():
+                return False
+            if child.tag in {"thead", "tbody", "tfoot"}:
+                if child.attrib or not visit(child):
+                    return False
+            elif child.tag == "tr" and not child.attrib and not (child.text or "").strip():
+                cells = []
+                for cell in child:
+                    if (cell.tag not in {"th", "td"} or len(cell)
+                            or (cell.tail or "").strip()
+                            or any(k not in {"rowspan", "colspan"} or v != "1"
+                                   for k, v in cell.attrib.items())):
+                        return False
+                    cells.append((cell.text or "").strip())
+                if not cells:
+                    return False
+                rows.append(cells)
+            else:
+                return False
+        return True
+
+    if not visit(root) or not rows or any(len(row) != len(rows[0]) for row in rows):
+        return None
+    return rows
+
+
+def _table_equivalent_markdown(md: str, content_list: Any) -> str | None:
+    """Replace only cell-for-cell equal pipe tables in a comparison copy.
+
+    Do not strip arbitrary punctuation, tags, prose or conditions. All tables
+    must match in order, including cell boundaries, empty cells and values.
+    Unsupported/ambiguous syntax fails closed to the existing full-text path.
+    """
+    structured = _structured_content(content_list, {}) or {}
+    tables = structured.get("tables") or []
+    if not tables or "```" in md or "~~~" in md:
+        return None
+    # The current page-text adapter does not emit table-sidecar captions or
+    # footnotes. Do not claim complete equivalence by comparing cells alone.
+    if any(table["content"].get("caption") or table["content"].get("footnote") for table in tables):
+        return None
+    matrices = [_plain_table_rows(table["content"]["html"]) for table in tables]
+    if any(matrix is None for matrix in matrices):
+        return None
+
+    def cells(line: str) -> list[str]:
+        return [cell.strip() for cell in line.strip().removeprefix("|").removesuffix("|").split("|")]
+
+    lines = md.splitlines()
+    output: list[str] = []
+    index = table_index = 0
+    while index < len(lines):
+        if (index + 1 < len(lines) and "|" in lines[index]
+                and "|" in lines[index + 1]
+                and all(_re.fullmatch(r":?-{3,}:?", cell) for cell in cells(lines[index + 1]))):
+            rows = [cells(lines[index])]
+            if len(cells(lines[index + 1])) != len(rows[0]):
+                return None
+            index += 2
+            while index < len(lines) and "|" in lines[index] and lines[index].strip():
+                rows.append(cells(lines[index]))
+                index += 1
+            if table_index >= len(tables) or rows != matrices[table_index]:
+                return None
+            output.append(tables[table_index]["content"]["text"])
+            table_index += 1
+        else:
+            output.append(lines[index])
+            index += 1
+    return "\n".join(output) if table_index == len(tables) else None
+
+
 def _build_layout_details(
     md: str, content_list: Any, page_count: int, ab_enabled: bool = False
 ) -> tuple[list[list[dict]], dict[str, Any]]:
@@ -346,7 +440,9 @@ def _build_layout_details(
 
     ``ab_enabled`` 为 True 时 A+B 启用需**同时**满足（按优先级判定，任一触发即 pure-A）：
     1. 无 overflow：原始 ``page_idx`` 最大值 < 物理页数（1-based 末页 idx==page_count 会触发）。
-    2. 有序覆盖达标：``_ordered_coverage`` 按物理页序逐页 **有序 offset** 命中（catch 互换/错序/无关/尾丢）。
+    2. 有序覆盖达标；单页还要求全文相等，不能用页数豁免缺失/替换。
+       原始比较失败时，仅允许经逐格核对的简单 Markdown/HTML 表格表示差异，
+       且该比较视图必须全文相等（不使用 95% 阈值放过表外缺失）。
     3. 无 leading-empty 偏移：分配后 ``layout[0]`` 非空（1-based 会让第 0 页空；A+B page_idx
        语义未经真机验证，从严：误伤合法空首页→pure-A 内容安全）。
 
@@ -375,23 +471,34 @@ def _build_layout_details(
                 layout[idx] = [{"index": 0, "content": text, "type": "text", "page_idx": idx}]
                 page_texts_in_order[idx] = text
         coverage_ok, coverage = _ordered_coverage(page_texts_in_order, md)
+        actual_text = _re.sub(r"\s+", "", "".join(page_texts_in_order))
+        if page_count == 1:
+            coverage_ok = coverage_ok and actual_text == _re.sub(r"\s+", "", md)
+        table_equivalence_verified = False
+        if not coverage_ok:
+            comparison = _table_equivalent_markdown(md, content_list)
+            table_equivalence_verified = bool(
+                comparison is not None and actual_text
+                and actual_text == _re.sub(r"\s+", "", comparison)
+            )
 
         # 健全性门槛：overflow（最强信号）→ 有序覆盖 → leading-empty（1-based 偏移兜底）
         raw_max_idx = _raw_max_page_idx(content_list)
         fallback_reason: str | None = None
         if raw_max_idx is not None and raw_max_idx >= page_count:
             fallback_reason = "page_idx_overflow"
-        elif not coverage_ok:
+        elif not coverage_ok and not table_equivalence_verified:
             fallback_reason = "ordered_coverage_below_threshold"
         elif not layout[0]:
             # 有序覆盖达标但第 0 页空 → 全文都在但整体右移 → 疑似 1-based 偏移
             fallback_reason = "leading_empty_suspected_1based"
 
         if fallback_reason is None:
-            # A+B 成功：ordered_prefix_coverage 是真实有序覆盖率
+            # 保留原始覆盖率；表格表示差异的独立核对不将原始 0% 改写为 100%。
             mode_info = {
                 "pagination_mode": "content_list",
                 "ordered_prefix_coverage": coverage,
+                "table_equivalence_verified": table_equivalence_verified,
                 "content_list_pages": len(pages_text),
                 "fallback_reason": None,
             }

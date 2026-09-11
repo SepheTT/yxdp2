@@ -12,6 +12,7 @@ from app.services.grounded_extraction.engine import (
     GroundedExtractionError,
     _PROMPT_DESCRIPTION,
     _langextract_candidates,
+    _normalize_extraction_attributes,
     extract_grounded_fact_set,
 )
 from app.services.grounded_extraction.langextract_adapter import PlatformLangExtractModel
@@ -58,6 +59,23 @@ class _StaticLangExtractModel(base_model.BaseLanguageModel):
 
 
 class GroundedExtractionContractTests(unittest.TestCase):
+    def test_provider_scalar_attributes_are_normalized_without_losing_values(self):
+        self.assertEqual(
+            {
+                "count": "42",
+                "required": "true",
+                "steps": ["human review", "2"],
+            },
+            _normalize_extraction_attributes(
+                {
+                    "count": 42,
+                    "required": True,
+                    "steps": ["human review", 2],
+                    "missing": None,
+                }
+            ),
+        )
+
     def test_langextract_prompt_explicitly_allows_json_object_response_format(self):
         self.assertIn("JSON", _PROMPT_DESCRIPTION)
         self.assertIn('"extractions" array', _PROMPT_DESCRIPTION)
@@ -86,9 +104,12 @@ class GroundedExtractionContractTests(unittest.TestCase):
                 max_model_calls=1,
                 timeout_seconds=10,
             )
+            model.set_source_unit("unit-1")
             list(model.infer(["test prompt"]))
 
         self.assertEqual(post.call_args.kwargs["response_format"], {"type": "json_object"})
+        self.assertEqual(post.call_args.kwargs["source_context"]["unit_id"], "unit-1")
+        self.assertEqual(model.receipts[0]["unit_id"], "unit-1")
 
     def test_registry_adapter_rejects_a_non_object_or_missing_extractions_envelope(self):
         receipt = SimpleNamespace(

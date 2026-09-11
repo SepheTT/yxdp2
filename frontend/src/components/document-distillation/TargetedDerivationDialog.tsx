@@ -130,7 +130,10 @@ export function TargetedDerivationDialog({
         const created = await createTargetedDocumentDerivation(documentId, {
           objective_text: preview.objective_text,
           objective_hash: preview.objective_hash,
-          source_run_id: preview.source_run_id,
+          // Canonical library sources have no legacy source run. Omitting the
+          // field lets the backend apply its empty-string default; sending
+          // JSON null violates the persisted request contract and returns 422.
+          source_run_id: preview.source_run_id || undefined,
           source_document_id: preview.source_document_id,
           parse_run_id: preview.parse_run_id,
           document_ir_hash: preview.document_ir_hash,

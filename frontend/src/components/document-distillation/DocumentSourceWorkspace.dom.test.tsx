@@ -97,6 +97,8 @@ let sourceChunkFailure: "none" | "index_unavailable" = "none";
 let workspaceDetail: Record<string, unknown> = {};
 let currentDerived: Record<string, unknown> = {};
 let createCalls = 0;
+let createBodies: Array<Record<string, unknown>> = [];
+let scopePreviewSourceRunId: string | null = "source-run-1";
 let startCalls: string[] = [];
 // `run:start` vs `run:retry`, so "did it retry the same run?" is a fact and not
 // an inference from the run id alone.
@@ -233,7 +235,7 @@ function detail(overrides: Record<string, unknown> = {}) {
 function scopePreview() {
   return {
     document_id: "doc-1",
-    source_run_id: "source-run-1",
+    source_run_id: scopePreviewSourceRunId,
     parse_run_id: "parse-run-1",
     document_ir_hash: "sha256:ir",
     source_file_id: "file-1",
@@ -400,6 +402,7 @@ Object.defineProperty(globalThis, "fetch", {
     }
     if (url.pathname.endsWith("/documents/doc-1/targeted-derivations") && method === "POST") {
       createCalls += 1;
+      createBodies.push(JSON.parse(String(init?.body || "{}")) as Record<string, unknown>);
       const runId = `targeted-run-${createCalls}`;
       createdRunIds.push(runId);
       return envelope({ run_id: runId, document_id: "doc-1", targeted_status: "prepared" });
@@ -584,6 +587,8 @@ function resetPageState() {
   createdRunIds = [];
   modelReauthorizationCalls = [];
   createCalls = 0;
+  createBodies = [];
+  scopePreviewSourceRunId = "source-run-1";
   startShouldFail = false;
   sourceChunkFailure = "none";
   sourceIndexRetryCalls = 0;
@@ -876,6 +881,7 @@ async function run() {
   // ── Page: enqueue succeeds — drawer closes, 原文 stays usable ─────────
   resetPageState();
   {
+    scopePreviewSourceRunId = null;
     workspaceDetail = detail();
     const view = render(<DocumentPage />);
     await waitFor(() => assert.ok(view.getByTestId("targeted-derivation-trigger")));
@@ -922,6 +928,11 @@ async function run() {
     // here must print a sentence, not a serialized DOM tree.
     assert.ok(view.queryByTestId("resume-prepared-run") === null, "a run a worker is already moving must not still offer 开始整理");
     assert.equal(createCalls, 1);
+    assert.equal(
+      Object.prototype.hasOwnProperty.call(createBodies[0], "source_run_id"),
+      false,
+      "canonical source previews must omit source_run_id instead of sending JSON null",
+    );
     // Never navigated to an empty review page.
     assert.equal(replacedUrls.some((url) => url.includes("tab=review")), false);
     assert.ok(view.getByTestId("document-source-workspace"), "原文 stays rendered and operable");

@@ -12125,7 +12125,7 @@ export async function createTargetedDocumentDerivation(
   payload: {
     objective_text: string;
     objective_hash: string;
-    source_run_id?: string | null;
+    source_run_id?: string;
     source_document_id?: string | null;
     parse_run_id: string;
     document_ir_hash: string;
