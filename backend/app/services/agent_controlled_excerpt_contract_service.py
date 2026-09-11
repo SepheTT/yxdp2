@@ -982,6 +982,7 @@ def build_composable_qfo_contract(
     actor_user_id: str,
     is_admin: bool,
     kb_scope: dict[str, Any] | None,
+    pinned_document_context: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """Freeze current readable canonical KB members for one ordinary Agent run.
 
@@ -989,6 +990,9 @@ def build_composable_qfo_contract(
     enrolls or changes the Chat session.
     """
 
+    if pinned_document_context is not None:
+        from app.services.document_composable_chat_service import validate_document_scope
+        validate_document_scope(conn, pinned_document_context, user_id=actor_user_id, is_admin=is_admin)
     if not composable_qfo_runtime_available():
         return None
     from app.services.library_access_service import resolve_readable_doc_ids
@@ -1009,15 +1013,20 @@ def build_composable_qfo_contract(
         for item in scope.get("collection_ids") or []
         if str(item or "").strip()
     ))
+    if pinned_document_context is not None:
+        requested_docs = {str(pinned_document_context["source_document_id"])}
+        collection_ids = []
     selected = sorted(readable & requested_docs) if requested_docs else sorted(readable)
     if not selected:
+        if pinned_document_context is not None:
+            raise ValueError("DOCUMENT_SOURCE_QA_FORBIDDEN")
         return None
     params: list[Any] = [selected]
     collection_clause = ""
     if collection_ids:
         collection_clause = " AND f.folder_id=ANY(%s)"
         params.append(collection_ids)
-    rows = fetch_all(
+    rows = [] if pinned_document_context is not None else fetch_all(
         conn,
         """SELECT d.doc_id,f.file_id
              FROM kb_documents d
@@ -1029,7 +1038,7 @@ def build_composable_qfo_contract(
         + " ORDER BY d.doc_id,f.file_id",
         tuple(params),
     )
-    documents: list[dict[str, Any]] = []
+    documents: list[dict[str, Any]] = [dict(pinned_document_context)] if pinned_document_context is not None else []
     for row in rows:
         try:
             documents.append(
@@ -1070,6 +1079,13 @@ def build_composable_qfo_contract(
             ),
         },
     })
+    if pinned_document_context is not None:
+        # Keep the normal composable scope representation and its medical
+        # policy, while binding the fixed source semantics into the run hash.
+        from app.services.document_composable_chat_service import BINDING_KEY
+        context[BINDING_KEY] = dict(pinned_document_context[BINDING_KEY])
+        context["scope_kind"] = "fixed_document"
+        context = bind_controlled_excerpt_publication(context)
     version = COMPOSABLE_MODEL_VIEW_CONTRACT_VERSION
     return {
         "schema_version": CONTRACT_SCHEMA_VERSION,

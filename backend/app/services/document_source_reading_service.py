@@ -198,6 +198,46 @@ def issue_browse_start(
     }
 
 
+def read_bound_projection_availability(
+    conn: Any, *, context: dict[str, Any], authorization_context: Any,
+) -> dict[str, Any]:
+    """Navigation facts from the authorized *exact* projection, not evidence.
+
+    Never re-resolve a pinned version as the latest, or mistake excluded pages
+    for proof that a question has no answer.
+    """
+    from app.core.database import fetch_one, loads_json
+    from app.services.document_table_page_safety_service import (
+        validate_table_page_safety_receipt,
+    )
+    _resolve_bound_canonical_scope(conn, context=context, authorization_context=authorization_context)
+    scope = _expected_scope(context)
+    row = fetch_one(conn, """SELECT stats_json FROM document_retrieval_projections
+        WHERE source_document_id=%s AND parse_run_id=%s AND projection_id=%s AND status='active'""",
+        (scope['doc_id'], scope['active_parse_run_id'], scope['active_projection_id']))
+    if not row:
+        raise DocumentSourceReadingError('reading_projection_availability_unknown')
+    stats = row.get('stats_json')
+    stats = stats if isinstance(stats, dict) else loads_json(stats, {})
+    receipt = (stats or {}).get('table_page_safety')
+    if receipt is not None:
+        try:
+            validate_table_page_safety_receipt(receipt)
+            if stats.get('table_page_safety_hash') != receipt['receipt_hash']:
+                raise ValueError('projection receipt mismatch')
+        except ValueError as exc:
+            raise DocumentSourceReadingError('reading_projection_availability_invalid') from exc
+    return {
+        'schema_version': 'bound-projection-availability/v1',
+        **scope,
+        'evidence_role': 'availability_only',
+        'excluded_page_numbers': list(receipt['excluded_page_numbers']) if receipt else [],
+        'reason_codes': list(receipt['reason_codes']) if receipt else [],
+        'receipt_hash': receipt['receipt_hash'] if receipt else None,
+        'instruction': 'Excluded pages are absent from this fixed retrieval projection. Find/Read cannot recover them in this session. This is not proof of absence in the document; do not repeatedly search to bypass the exclusion. No excluded pages does not prove task completeness.',
+    }
+
+
 def _resolve_bound_canonical_scope(
     conn: Any,
     *,

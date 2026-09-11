@@ -11,6 +11,7 @@ import {
   listChatModels,
   listSkills,
   createDocumentSetChatSession,
+  createLibraryDocumentChatSession,
   listDistilledDocuments,
   type DistilledDocument,
   type ChatModel,
@@ -55,6 +56,7 @@ export default function ChatSessionPage() {
   const [runHistoryOpen, setRunHistoryOpen] = useState(false);
   const [documents, setDocuments] = useState<DistilledDocument[]>([]);
   const [documentPickerOpen, setDocumentPickerOpen] = useState(false);
+  const [openingSource, setOpeningSource] = useState(false);
   const [initialDraft, setInitialDraft] = useState("");
   const [initialSubmission, setInitialSubmission] = useState<PendingFirstTurn | null>(null);
   const [pendingFirstTurnLoaded, setPendingFirstTurnLoaded] = useState(false);
@@ -193,7 +195,7 @@ export default function ChatSessionPage() {
       === "controlled_full_unit_excerpt",
   );
   const composableQfoEnabled = Boolean(
-    process.env.NEXT_PUBLIC_DEFAULT_AGENT_COMPOSABLE_QFO_ENABLED === "true"
+    (documentContext?.composable_document_binding || process.env.NEXT_PUBLIC_DEFAULT_AGENT_COMPOSABLE_QFO_ENABLED === "true")
       && session?.runtime_kind === "pi_v1"
       && session?.session_type === "chat"
       && !controlledPublicationActive,
@@ -233,7 +235,7 @@ export default function ChatSessionPage() {
             医生测试版：默认使用医学知识库作有限资料解释。可切换为原文摘录；回答后可展开原文、导出并标记正确、部分正确、错误或没回答。当前结果用于医生评价，不用于直接诊疗决策。
           </div>
         ) : null}
-        {composableQfoEnabled ? (
+        {composableQfoEnabled && !documentContext?.composable_document_binding ? (
           <div className="border-b border-primary/20 bg-primary/5 px-4 py-2 text-sm leading-6 text-foreground" data-testid="composable-qfo-instructions">
             普通对话已接入知识库阅读：需要资料依据时会在当前会话查阅并核验来源，也可以继续调用 Skill、修改产物和追问。
           </div>
@@ -253,11 +255,25 @@ export default function ChatSessionPage() {
           >
             <span className="font-medium">正在读取：{String(documentContext?.document_title || "当前文档")}</span>
             <span className="text-muted-foreground">
-              {controlledPublicationActive
+              {documentContext?.composable_document_binding
+                ? "原生资料问答 · QFO 阅读与审核"
+                : controlledPublicationActive
                 ? "受控原文摘录与有限资料解释；仅发布已核验内容"
                 : "原文问答"}
             </span>
-            <span className="ml-auto text-muted-foreground">固定资料版本</span>
+            <span className="ml-auto text-muted-foreground" title={String(documentContext?.parse_run_id || "")}>仅当前文档 · 固定资料版本</span>
+            {!documentContext?.composable_document_binding && documentContext?.source_owner_type === "library_document" ? (
+              <button className="text-primary hover:underline disabled:opacity-50" disabled={openingSource} onClick={async () => {
+                setOpeningSource(true);
+                try {
+                  const next = await createLibraryDocumentChatSession(String(documentContext.library_file_id));
+                  router.push(`/chat/${next.session_id}`);
+                } catch (error) {
+                  setLoadError(error instanceof Error ? error.message : "无法创建原生资料会话");
+                  setOpeningSource(false);
+                }
+              }}>{openingSource ? "正在创建…" : "用新路径问此文档（保留本页历史）"}</button>
+            ) : null}
           </div>
         ) : null}
         {documentInteractionMode === "multi_document_qa" ? (

@@ -80,6 +80,7 @@ from app.services.document_source_reading_service import (
     prepare_small_document_query_read,
     revalidate_query_candidates_before_model,
     revalidate_selected_query_units,
+    read_bound_projection_availability,
 )
 
 
@@ -393,12 +394,18 @@ def _execute_composable_completion_review(conn: Any, invocation: dict[str, Any])
         )
     if requirement == "publication_only" and persisted_version != COMPOSABLE_COMPLETION_PREFLIGHT_VERSION:
         raise AgentControlledExcerptToolError("agent_composable_completion_review_verdict_invalid")
+    from app.services.document_composable_chat_service import BINDING_KEY
+    reported_requirement = requirement
+    if BINDING_KEY in _context and requirement == "not_required":
+        # A server-bound source contract cannot be exempted by a model verdict.
+        requirement = "required"
     state = {
         "schema_version": COMPOSABLE_COMPLETION_PREFLIGHT_VERSION,
         "phase": "completion_review",
         "candidate_text_hash": str(payload["candidate_text_hash"]),
         "publications_hash": str(payload["publications_hash"]),
         "evidence_requirement": requirement,
+        "reported_evidence_requirement": reported_requirement,
     }
     result = {
         "contract_version": str(policy["tool_contract_version"]),
@@ -492,6 +499,7 @@ def _completed_composable_qfo_status(
             )
         except AgentToolCausalOrderError as exc:
             raise AgentControlledExcerptToolError(str(exc), status_code=409) from exc
+    reused_hash: str | None = None
     for row in reversed(rows):
         result = row.get("result_json")
         if _is_failed_local_task(row, invocation, policy):
@@ -516,6 +524,18 @@ def _completed_composable_qfo_status(
                 "agent_controlled_tool_history_invalid", status_code=409
             )
         if result.get("local_completion") is True:
+            if result.get("status") == "already_adopted":
+                reused_hash = str(result.get("reused_publication_hash") or "")
+                if not reused_hash:
+                    raise AgentControlledExcerptToolError("agent_controlled_tool_history_invalid", status_code=409)
+                continue
+            if reused_hash is not None:
+                publication = (result.get("publication_result") or {}).get("publication") or {}
+                if publication.get("publication_hash") != reused_hash:
+                    continue
+                if publication.get("status") != STATUS_PUBLISHED:
+                    raise AgentControlledExcerptToolError("agent_controlled_tool_history_invalid", status_code=409)
+                return "published"
             if policy.get("completion_loop"):
                 publication = (result.get("publication_result") or {}).get("publication") or {}
                 return "published" if publication.get("status") == STATUS_PUBLISHED else "unpublished"
@@ -524,6 +544,8 @@ def _completed_composable_qfo_status(
                 if isinstance(result.get("publication_result"), dict)
                 else "unpublished"
             )
+    if reused_hash is not None:
+        raise AgentControlledExcerptToolError("agent_controlled_tool_history_invalid", status_code=409)
     return None
 
 
@@ -625,6 +647,9 @@ def _contract(
             "agent_controlled_publication_contract_invalid", status_code=409
         )
     policy = controlled_contract_policy(contract.get("contract_version"))
+    from app.services.document_composable_chat_service import BINDING_KEY, require_available
+    if BINDING_KEY in context:
+        require_available()
     if policy.get("completion_loop") and not _is_composable_qfo(invocation):
         raise AgentControlledExcerptToolError(
             "agent_controlled_publication_contract_invalid", status_code=409
@@ -1850,6 +1875,8 @@ def _budgeted_result(
                 prior=prior, budget=budget, policy=policy,
                 model_input_bytes=int(host_state.get("model_input_bytes") or 0),
             )
+        if host_state.get("source_availability") is not None:
+            public["source_availability"] = host_state["source_availability"]
         public["completion_loop"] = {
             "schema_version": "composable-evidence-completion-loop/v1",
             "budget": _completion_loop_budget(host_state, policy),
@@ -2160,7 +2187,7 @@ def _base_continuable_state(
             key: previous[key] for key in (
                 "local_start_parent_round", "parent_model_round",
                 "pending_review_start_parent_round", "qfo_closed_for_parent_turn",
-                "task_question",
+                "task_question", "source_availability",
             ) if key in previous
         },
         "phase": phase,
@@ -3247,6 +3274,16 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                 allowed_actions = ["select", "find", "stop"]
                 public_cursors = []
             query_public = {"read_refs": public_cursors} if public_cursors else {}
+            # The fixed-document entry promises one exact version. Surface
+            # its already persisted exclusions rather than sending the model
+            # into repeated searches for units the projection cannot contain.
+            from app.services.document_composable_chat_service import BINDING_KEY
+            if BINDING_KEY in context:
+                state["source_availability"] = [
+                    read_bound_projection_availability(
+                        conn, context=item, authorization_context=auth,
+                    ) for item in scope_contexts
+                ]
             diagnostics.update(stage="result_budget", validated_elapsed_ms=round((time.monotonic()-query_started)*1000, 1))
             query_incomplete = {
                 "candidate_limit_truncated": bool(read.get("candidate_limit_truncated")),
@@ -4046,6 +4083,30 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
     )
 
 
+def _excerpt_adoption_identity(publication: Any) -> str | None:
+    """Only identical full excerpt publications can reuse an earlier adoption.
+
+    Invocation-issued refs and derived render hashes differ after a new Query.
+    Preserve every other field (including source scope, full text, order and
+    composite table context); this is not semantic answer deduplication.
+    """
+    if not isinstance(publication, dict) or publication.get("status") != STATUS_PUBLISHED:
+        return None
+    if publication.get("mode") != "controlled_full_unit_excerpt":
+        return None
+    excerpts, sources = publication.get("excerpts"), publication.get("sources")
+    if not excerpts or not sources or len(excerpts) != len(sources):
+        return None
+    return canonical_sha256({
+        "schema_version": publication.get("schema_version"),
+        "template_version": publication.get("template_version"),
+        "document": publication.get("document"),
+        "excerpts": [{key: value for key, value in item.items() if key not in {"unit_ref", "source_ref"}}
+                     for item in excerpts],
+        "sources": [{key: value for key, value in item.items() if key != "source_ref"} for item in sources],
+    })
+
+
 def execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> dict[str, Any]:
     """Execute the dedicated contract or one local ordinary-Chat QFO task."""
 
@@ -4077,6 +4138,23 @@ def execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> di
         )
 
         _frozen, completed = _current_evidence_rows(conn, parent_run_id=str(invocation.get("run_id") or ""))
+        identity = _excerpt_adoption_identity(localized["publication_result"].get("publication"))
+        for index, row in enumerate(completed):
+            earlier = (row["result_json"].get("publication_result") or {}).get("publication")
+            if identity is not None and identity == _excerpt_adoption_identity(earlier):
+                # Current Select already reauthorized and re-read the full
+                # source. Reuse the earlier receipt; never edit its publication
+                # or manufacture a second body in finalizer/SSE/history.
+                localized.pop("publication_result")
+                localized["status"] = "already_adopted"
+                localized["evidence_result_ref"] = _current_evidence_result_ref(index)
+                localized["reused_publication_hash"] = earlier["publication_hash"]
+                localized["completion_instruction"] = (
+                    "These exact complete excerpts are already adopted in this parent turn. "
+                    "Reuse evidence_result_ref; do not Query/Select them again to publish a duplicate. "
+                    "Finish the parent task if nothing else is requested."
+                )
+                return localized
         localized["evidence_result_ref"] = _current_evidence_result_ref(len(completed))
     return localized
 

@@ -337,10 +337,7 @@ export default function LibraryPage() {
     async (fileId: string) => {
       setOpeningChat(true);
       try {
-        const session = await createLibraryDocumentChatSession(fileId, {
-          controlledExcerptExperiment:
-            process.env.NEXT_PUBLIC_DOCUMENT_SOURCE_QUOTE_EXPERIMENT_ENABLED === "true",
-        });
+        const session = await createLibraryDocumentChatSession(fileId);
         router.push(`/chat/${session.session_id}`);
       } catch (error) {
         const status = error instanceof ApiRequestError ? error.status : 0;

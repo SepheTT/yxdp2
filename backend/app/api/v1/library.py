@@ -1048,13 +1048,17 @@ def create_library_document_chat_session(
             is_admin=True,
             bind_controlled_excerpt_experiment=body.controlled_excerpt_experiment,
         )
+        if not body.controlled_excerpt_experiment:
+            from app.services.document_composable_chat_service import bind_document_context, require_available
+            require_available()
+            context = bind_document_context(context)
         session = create_session(
             conn,
             user_id=current_user.user_id,
             title=f"问文档：{context['document_title']}",
             model_name=body.model_name,
             document_context=context,
-            runtime_kind="pi_v1" if body.controlled_excerpt_experiment else "legacy",
+            runtime_kind="pi_v1",
         )
         if body.controlled_excerpt_experiment:
             # The document context controls rendering, but the native Pi path
@@ -1078,6 +1082,7 @@ def create_library_document_chat_session(
                     contract["contract_version"]
                 ),
             }
+        if session.get("runtime_kind") == "pi_v1":
             # Runtime provisioning re-opens and locks this same session to
             # derive its authoritative binding. Commit the session/contract
             # before that cross-service callback so it cannot wait on its own
@@ -1130,6 +1135,8 @@ def create_library_document_chat_session(
         if code == "DOCUMENT_SOURCE_QA_NOT_READY":
             raise HTTPException(status_code=409, detail=code) from exc
         if code == "DOCUMENT_SOURCE_QUOTE_EXPERIMENT_DISABLED":
+            raise HTTPException(status_code=503, detail=code) from exc
+        if code == "document_composable_runtime_unavailable":
             raise HTTPException(status_code=503, detail=code) from exc
         raise
 

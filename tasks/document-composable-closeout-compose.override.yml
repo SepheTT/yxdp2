@@ -1,0 +1,7 @@
+services:
+  backend:
+    image: medai-backend:e39dec9f-document-closeout-20260911
+  worker:
+    image: medai-backend:e39dec9f-document-closeout-20260911
+  kb-worker:
+    image: medai-backend:e39dec9f-document-closeout-20260911

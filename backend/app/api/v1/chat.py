@@ -4005,9 +4005,14 @@ def _classify_chat_message_ingress(session: dict[str, Any]) -> str:
         and session.get("controlled_publication_enrolled_at")
     )
     recognized_document = single_document ^ document_set
+    from app.services.document_composable_chat_service import document_binding
+    try:
+        composable_document = document_binding(session.get("document_context_json")) is not None
+    except ValueError:
+        return "unsupported"
 
     if runtime_kind == "pi_v1":
-        if ordinary_type and not pinned_id and (not raw_document or controlled_bound):
+        if ordinary_type and not pinned_id and (not raw_document or controlled_bound or composable_document):
             return "pi_ordinary"
         return "unsupported"
     if runtime_kind != "legacy":
@@ -4276,13 +4281,25 @@ async def api_send_message(
                 headers=data_stream_headers(),
             )
 
+    from app.services.document_composable_chat_service import (
+        document_binding, validate_request_scope, validate_document_scope,
+    )
+    pinned_document_context = document_binding(session.get("document_context_json"))
+    if pinned_document_context is not None:
+        try:
+            validate_request_scope(pinned_document_context, req)
+            with get_conn() as conn:
+                validate_document_scope(conn, pinned_document_context, user_id=user_id, is_admin=_user_role == "admin")
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+
     # Dedup: if a file_id appears in both fields, treat as new upload (file_ids wins)
     upload_ids = req.file_ids or []
     ref_ids = [fid for fid in (req.referenced_file_ids or []) if fid not in set(upload_ids)]
     runtime_upload_ids = list(upload_ids)
     runtime_ref_ids = list(ref_ids)
     inherited_runtime_files = False
-    if not runtime_upload_ids and not runtime_ref_ids and not req.selection_source_turn_id:
+    if not runtime_upload_ids and not runtime_ref_ids and not req.selection_source_turn_id and pinned_document_context is None:
         with get_conn() as conn:
             runtime_upload_ids, runtime_ref_ids = _recent_session_runtime_file_ids(conn, session_id)
             if runtime_upload_ids or runtime_ref_ids:
@@ -4437,6 +4454,10 @@ async def api_send_message(
                         "kb_scope": kb_scope,
                         **({"structured_skill_target": structured_target} if structured_target else {}),
                     }
+                    if pinned_document_context is not None:
+                        dispatch_context.pop("structured_skill_target", None)
+                        dispatch_context["kb_scope"] = {"doc_ids": [pinned_document_context["source_document_id"]]}
+                        dispatch_context["document_composable_context"] = pinned_document_context
                     from app.services.agent_controlled_excerpt_contract_service import (
                         load_controlled_publication_contract,
                     )

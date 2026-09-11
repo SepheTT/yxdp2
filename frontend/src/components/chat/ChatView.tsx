@@ -2536,7 +2536,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
               canSubmit={canSubmit}
               hasUploadingFiles={hasUploadingFiles || hasParsingFiles}
               documentMode={documentMode}
-              documentModeLabel={documentInteractionMode === "multi_document_qa" ? "仅查询本会话选择的文档与其已审核知识" : "仅查询当前文档与其已审核知识"}
+              documentModeLabel={documentInteractionMode === "multi_document_qa" ? "仅查询本会话选择的文档与其已审核知识" : documentInteractionMode === "single_document_source" ? "仅查询当前文档的固定原文版本" : "仅查询当前文档与其已审核知识"}
               documentInputPlaceholder={documentInteractionMode === "multi_document_qa" ? "询问所选文档中的内容..." : "询问这份文档中的内容..."}
               allowDocumentPicker={allowDocumentPicker}
               onOpenDocumentPicker={onOpenDocumentPicker}

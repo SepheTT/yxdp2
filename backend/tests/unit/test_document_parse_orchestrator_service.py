@@ -689,6 +689,9 @@ class DocumentParseOrchestratorServiceTests(unittest.TestCase):
             (r"人干扰素 $\alpha 1b$ 注射液: $10\mu g$", "人干扰素α1b注射液∶10μg"),
             (r"维生素 $B_{12}$ Vitamin $B_{12}$", "维生素 B12 Vitamin B12"),
             (r"$FeSO_4 \cdot 7H_2O$", "FeSO4·7H2O"),
+            (r"日剂量 $\leqslant 20$ mg", "日剂量≤20 mg"),
+            (r"$x \geq 20$", "x≥20"),
+            (r"作者 $^{\#a}$", "作者#a"),
         )
         for mineru_text, native_text in pairs:
             with self.subTest(mineru_text=mineru_text):
@@ -701,7 +704,7 @@ class DocumentParseOrchestratorServiceTests(unittest.TestCase):
             r"\unknown",
             orchestrator._table_alignment_key(r"$\unknown{value}$"),
         )
-        for unknown_prefix in (r"\mug", r"\triangleleft", r"\alphafoo"):
+        for unknown_prefix in (r"\mug", r"\triangleleft", r"\alphafoo", r"\leqslantfoo"):
             with self.subTest(unknown_prefix=unknown_prefix):
                 self.assertIn(
                     unknown_prefix,
@@ -711,6 +714,15 @@ class DocumentParseOrchestratorServiceTests(unittest.TestCase):
             orchestrator._table_alignment_key(r"$10\mug$"),
             orchestrator._table_alignment_key("10μg"),
         )
+
+    def test_alignment_decoding_preserves_comparators_numbers_and_markers(self):
+        for changed in ("≥20", "<20", "20", "≤200"):
+            with self.subTest(changed=changed):
+                self.assertNotEqual(
+                    orchestrator._table_alignment_key(r"$\leqslant 20$"),
+                    orchestrator._table_alignment_key(changed),
+                )
+        self.assertNotEqual(orchestrator._table_alignment_key(r"$^{\#a}$"), "a")
 
     def test_alignment_failure_receipt_separates_failed_pages_from_retry_pages(self):
         detail = orchestrator._structured_repair_failure_detail(

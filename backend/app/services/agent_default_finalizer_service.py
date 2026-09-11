@@ -877,6 +877,9 @@ def finalize_default_agent_assistant(
         ]
         if len(completion_rows) > 1:
             _fatal(conn, run_id, "agent_finalizer_completion_preflight_not_unique", now)
+        from app.services.document_composable_chat_service import BINDING_KEY
+        if BINDING_KEY in context and completion_rows:
+            _fatal(conn, run_id, "agent_finalizer_fixed_document_candidate_not_reviewed", now)
         candidate_text = str(body["candidate_text"])
         candidate_hash = hashlib.sha256(candidate_text.encode("utf-8")).hexdigest()
         candidate_preflight_approved = False
@@ -913,6 +916,12 @@ def finalize_default_agent_assistant(
                 continue
             publication_result = result_json.get("publication_result")
             if publication_result is None:
+                if result_json.get("status") == "already_adopted":
+                    if result_json.get("reused_publication_hash") not in {
+                        item["publication_hash"] for item in guarded_publications
+                    }:
+                        _fatal(conn, run_id, "agent_finalizer_reused_publication_invalid", now)
+                    continue
                 if result_json.get("local_completion") is True:
                     failed_local_qfo_count += 1
                 continue

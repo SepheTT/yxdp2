@@ -434,10 +434,15 @@ def get_session_execution_profile(conn, *, session_id: str) -> dict[str, Any] | 
             conn,
             chat_session_id=str(row["resource_id"]),
         )
+        from app.services.document_composable_chat_service import load_document_binding, require_available, DOCUMENT_PROMPT
+        pinned_document = load_document_binding(conn, session_id=str(row["resource_id"]))
+        if pinned_document is not None:
+            require_available()
         composable_qfo = contract is None and composable_qfo_runtime_available()
         result["tool_specs"] = get_default_agent_tool_specs(
             controlled_contract=contract,
             composable_qfo=composable_qfo,
+            fixed_document=pinned_document is not None,
         )
         base_prompt = (
             controlled_system_prompt_for_contract(contract)
@@ -450,6 +455,8 @@ def get_session_execution_profile(conn, *, session_id: str) -> dict[str, Any] | 
             else base_prompt
         )
         result["composable_qfo_enabled"] = composable_qfo
+        if pinned_document is not None:
+            result["system_prompt"] += DOCUMENT_PROMPT
         result["controlled_publication_contract_hash"] = (
             canonical_sha256(contract) if contract is not None else None
         )

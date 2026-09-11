@@ -8311,6 +8311,11 @@ export function chatRuntimeErrorMessage(error: unknown, fallback = "Agent Runtim
     ? [error.error_code, error.detail, error.message]
     : [error instanceof Error ? error.message : String(error ?? "")];
   const text = values.filter(Boolean).join(" ");
+  if (text.includes("document_source_context_mismatch") || text.includes("document_composable_scope_drift")) {
+    return "本会话绑定的资料版本已失效或发生变化。请从知识库重新点击“问原文”建立新会话；不会自动改用新版或其他资料。";
+  }
+  if (text.includes("document_composable_runtime_unavailable")) return "原生资料问答当前不可用，已停止新生成；不会降回旧问答路径。";
+  if (text.includes("document_composable_scope_extension_forbidden")) return "本会话仅查询创建时绑定的当前文档，不接受其他资料、附件或 Skill。需要组合任务请使用普通 Chat。";
   for (const [code, message] of Object.entries(CHAT_RUNTIME_ERROR_MESSAGES)) {
     if (text.includes(code)) return message;
   }

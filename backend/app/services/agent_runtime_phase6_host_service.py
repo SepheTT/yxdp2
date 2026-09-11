@@ -504,12 +504,18 @@ def create_default_host_run_from_binding(
         raise AgentHostPolicyError(
             "agent_controlled_publication_contract_drift", status_code=409
         )
+    from app.services.document_composable_chat_service import validate_dispatch_binding
+    try:
+        pinned_document = validate_dispatch_binding(conn, session_id=str(row["chat_session_id"]), dispatch=context)
+    except ValueError as exc:
+        raise AgentHostPolicyError(str(exc), status_code=409) from exc
     composable_qfo = persisted_contract is None and composable_qfo_runtime_available()
     tool_specs = get_default_agent_tool_specs(
         controlled_contract=(
             dict(persisted_contract) if isinstance(persisted_contract, dict) else None
         ),
         composable_qfo=composable_qfo,
+        fixed_document=pinned_document is not None,
     )
     version_metadata = synthetic_default_agent_version_metadata(tool_specs=tool_specs)
     validate_synthetic_default_agent_version_metadata(
@@ -567,6 +573,7 @@ def create_default_host_run_from_binding(
                 if isinstance(context.get("kb_scope"), dict)
                 else None
             ),
+            pinned_document_context=pinned_document,
         )
         frozen_target["composable_qfo_enabled"] = True
         frozen_target["composable_parent_runtime_contract"] = (

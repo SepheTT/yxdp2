@@ -409,6 +409,7 @@ def get_default_agent_tool_specs(
     include_web_search: bool | None = None,
     controlled_contract: dict[str, Any] | None = None,
     composable_qfo: bool = False,
+    fixed_document: bool = False,
 ) -> list[dict[str, Any]]:
     """Return the stable, sorted execution-profile ToolSpec projection."""
 
@@ -418,6 +419,12 @@ def get_default_agent_tool_specs(
     enabled = bool(getattr(get_settings(), "tool_runtime_network_tools_enabled", False))
     include_search = enabled if include_web_search is None else bool(include_web_search)
     schemas = _catalog_schemas(include_web_search=include_search)
+    if fixed_document:
+        if not composable_qfo:
+            raise ValueError("document_composable_runtime_unavailable")
+        # Same native executor; this entry cannot grant a second reading scope
+        # through web, sandbox or child tools. Ordinary Chat is unchanged.
+        schemas = [s for s in schemas if s["function"]["name"] in NODE_LOCAL_TOOLS]
     if composable_qfo:
         schemas = [
             schema for schema in schemas

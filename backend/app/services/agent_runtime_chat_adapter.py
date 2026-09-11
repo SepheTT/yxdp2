@@ -662,6 +662,11 @@ def dispatch_turn(*, turn_id: str, node: AgentRuntimeNodeClient) -> dict[str, An
             lock=True,
         )
         frozen_contract = context.get("controlled_publication_contract")
+        from app.services.document_composable_chat_service import validate_dispatch_binding
+        try:
+            pinned_document = validate_dispatch_binding(conn, session_id=str(turn["chat_session_id"]), dispatch=context)
+        except ValueError as exc:
+            raise AgentChatAdapterError(str(exc), status_code=409) from exc
         if (
             ("controlled_publication_contract" in context)
             != (persisted_controlled_contract is not None)
@@ -699,6 +704,7 @@ def dispatch_turn(*, turn_id: str, node: AgentRuntimeNodeClient) -> dict[str, An
             persisted_controlled_contract is None
             and bool(getattr(get_settings(), "default_agent_composable_qfo_enabled", False))
         ),
+        fixed_document=pinned_document is not None,
     )
     effects = [str(item.get("max_effect") or "read") for item in specs]
     max_effect = max(effects, key=lambda item: _EFFECT_RANK.get(item, -1))

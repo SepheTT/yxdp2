@@ -1,0 +1,7 @@
+services:
+  backend:
+    image: medai-backend:e39dec9f-document-composable-20260911
+  worker:
+    image: medai-worker:e39dec9f-document-composable-20260911
+  frontend:
+    image: medai-frontend:e39dec9f-document-composable-20260911

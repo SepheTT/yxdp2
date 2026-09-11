@@ -35,6 +35,12 @@ _TABLE_PAGE_ALIGNMENT_LATEX_SYMBOLS = {
     r"\mu": "μ",
     r"\triangle": "△",
     r"\cdot": "·",
+    # These are display encodings, not deleted comparison operators.  The
+    # original OCR/IR remains unchanged; only the alignment view is decoded.
+    r"\leqslant": "≤",
+    r"\leq": "≤",
+    r"\geqslant": "≥",
+    r"\geq": "≥",
 }
 
 logger = logging.getLogger(__name__)
@@ -91,6 +97,9 @@ def _structured_repair_failure_detail(
 
 def _table_alignment_key(value: Any) -> str:
     text = str(value or "")
+    # A literal TeX-escaped footnote marker is rendered as '#'. Do not erase
+    # arbitrary commands or the marker itself.
+    text = text.replace(r"\#", "#")
     for command, symbol in _TABLE_PAGE_ALIGNMENT_LATEX_SYMBOLS.items():
         text = re.sub(re.escape(command) + r"(?![A-Za-z])", symbol, text)
     # MinerU uses TeX groups only to represent the rendered symbol stream.  We

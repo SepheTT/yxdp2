@@ -292,21 +292,28 @@ class LibraryDocumentChatRouteTest(unittest.TestCase):
         )
 
     def test_route_uses_file_identity_and_server_owned_context(self) -> None:
+        from app.services.document_composable_chat_service import bind_document_context
         context = {
             "document_title": "guideline.pdf",
+            "context_type": "document_source_qa", "source_owner_type": "library_document",
+            "library_file_id": "file-1", "source_file_id": "file-1",
             "document_id": "doc-1",
+            "source_document_id": "doc-1", "source_file_sha256": "file-hash", "document_ir_hash": "ir-hash",
             "parse_run_id": "parse-1",
             "retrieval_projection_id": "projection-1",
         }
         with (
             patch.object(library_api, "get_file_or_raise") as get_file,
             patch.object(library_api, "resolve_library_document_chat_context", return_value=context) as resolve,
-            patch.object(library_api, "create_session", return_value={"session_id": "session-1"}) as create,
+            patch.object(library_api, "create_session", return_value={"session_id": "session-1", "runtime_kind": "pi_v1"}) as create,
+            patch("app.services.document_composable_chat_service.require_available"),
+            patch("app.services.agent_runtime_node_client.AgentRuntimeNodeClient"),
+            patch("app.services.agent_runtime_chat_adapter.ensure_runtime_session_binding") as provision,
         ):
             response = library_api.create_library_document_chat_session(
                 "file-1",
                 library_api.CreateLibraryDocumentChatBody(),
-                conn=object(),
+                conn=MagicMock(),
                 current_user=self._user(),
             )
         get_file.assert_called_once()
@@ -317,7 +324,9 @@ class LibraryDocumentChatRouteTest(unittest.TestCase):
             is_admin=True,
             bind_controlled_excerpt_experiment=False,
         )
-        self.assertEqual(context, create.call_args.kwargs["document_context"])
+        self.assertEqual(bind_document_context(context), create.call_args.kwargs["document_context"])
+        self.assertEqual("pi_v1", create.call_args.kwargs["runtime_kind"])
+        provision.assert_called_once()
         self.assertEqual("session-1", response["data"]["session_id"])
 
     def test_not_ready_maps_to_conflict(self) -> None:
@@ -409,7 +418,7 @@ class LibraryDocumentChatRouteTest(unittest.TestCase):
             patch.object(
                 library_api,
                 "create_session",
-                return_value={"session_id": "session-1"},
+                return_value={"session_id": "session-1", "runtime_kind": "pi_v1"},
             ),
             patch(
                 "app.services.agent_controlled_excerpt_contract_service."
