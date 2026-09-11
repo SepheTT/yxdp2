@@ -2578,6 +2578,10 @@ def _aggregate_find_results(results: list[dict[str, Any]]) -> dict[str, Any]:
         "unsupported_unit_count": sum(
             int(result.get("unsupported_unit_count") or 0) for result in results
         ),
+        "structurally_unusable_unit_count": sum(
+            int(result.get("structurally_unusable_unit_count") or 0)
+            for result in results
+        ),
         "filtered_nonmember_match_count": sum(
             int(result.get("filtered_nonmember_match_count") or 0)
             for result in results
@@ -3320,6 +3324,9 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                 "truncated": bool(found.get("truncated")),
                 "has_more": bool(found.get("has_more")),
                 "unsupported_unit_count": int(found.get("unsupported_unit_count") or 0),
+                "structurally_unusable_unit_count": int(
+                    found.get("structurally_unusable_unit_count") or 0
+                ),
                 "filtered_nonmember_match_count": int(
                     found.get("filtered_nonmember_match_count") or 0
                 ),

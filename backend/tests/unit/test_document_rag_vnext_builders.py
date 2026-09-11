@@ -901,6 +901,51 @@ class DocumentProjectionV3BuilderTests(unittest.TestCase):
             structure_annotation=annotation,
         )
 
+    def test_degraded_projection_retains_safe_table_without_context_leak(self):
+        ir = _document_ir()
+        for cell in ir["table_cells"]:
+            cell["page_no"] = 1
+        annotation = _annotation(ir)
+        receipt = build_table_page_safety_receipt(
+            excluded_page_numbers=[2],
+            checked_page_numbers=[2],
+            checked_cell_count=1,
+            minimum_similarity=0.1,
+            threshold=0.9,
+        )
+
+        degraded = build_document_retrieval_projection_v3(
+            ir,
+            annotation,
+            source_document_id="doc-1",
+            parse_run_id="prun-1",
+            projection_id="drp-retained-safe-table",
+            embedding_identity={
+                "model": "embed-local",
+                "revision": "sha256:revision",
+                "dimension": 1024,
+            },
+            child_max_tokens=24,
+            token_overlap=4,
+            parent_max_tokens=96,
+            table_page_safety=receipt,
+        )
+
+        table_chunks = [
+            chunk
+            for chunk in degraded["chunks"]
+            if str(chunk.get("chunk_kind") or "").startswith("table_")
+        ]
+        self.assertTrue(table_chunks)
+        self.assertTrue(all(not chunk["search_context"] for chunk in table_chunks))
+        self.assertTrue(all(chunk["semantic_parent_id"] is None for chunk in table_chunks))
+        self.assertTrue(all(chunk["resolution_status"] == "unresolved" for chunk in table_chunks))
+        validate_document_retrieval_projection_v3(
+            degraded,
+            document_ir=ir,
+            structure_annotation=annotation,
+        )
+
     def test_degraded_projection_may_be_empty_when_every_authoritative_page_is_excluded(self):
         ir = _document_ir()
         excluded_pages = sorted(

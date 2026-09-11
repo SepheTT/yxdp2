@@ -1353,7 +1353,13 @@ def build_document_retrieval_projection_v3(
                 group_kind = "semantic_group"
             else:
                 group_kind = "section"
-        context = _search_context(section_path, *search_extra)
+        # A degraded projection deliberately discards every contextual hint,
+        # including table-local linearizations. Keeping those hints would
+        # violate the fail-closed isolation contract enforced by
+        # ``validate_document_retrieval_projection_v3`` even when the table
+        # itself is on a retained page.
+        effective_search_extra = () if table_page_safety is not None else search_extra
+        context = _search_context(section_path, *effective_search_extra)
         for window in windows:
             evidence_text = str(window["text"])
             search_text = _combine_search_text(context, evidence_text)
