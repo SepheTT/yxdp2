@@ -38,6 +38,21 @@ _TOOL_PRESENTATION: dict[str, tuple[str, str]] = {
     "web_fetch": ("web_lookup", "读取公开资料"),
 }
 
+# Presentation only: these labels neither authorize actions nor infer whether
+# evidence or publication checks passed. Never echo unknown actions or payloads.
+_DOCUMENT_SOURCE_ACTION_TITLES: dict[str, str] = {
+    "query": "搜索授权文档",
+    "find": "定位原文",
+    "open": "阅读证据",
+    "read": "阅读证据",
+    "select": "整理原文摘录",
+    "explain": "整理资料解释",
+    "revise": "修订资料解释",
+    "review": "核验结论与引用",
+    "completion_review": "检查任务完成情况",
+    "stop": "结束本次资料查阅",
+}
+
 
 def _utc(value: datetime | None = None) -> datetime:
     current = value or datetime.now(timezone.utc)
@@ -104,6 +119,10 @@ def _tool_action(row: dict[str, Any]) -> dict[str, Any]:
         kind = "knowledge_search"
     else:
         kind, title = _TOOL_PRESENTATION.get(tool_name, ("other_tool", "执行工具"))
+        if tool_name == "document_source_quote":
+            document_action = args.get("action")
+            if isinstance(document_action, str):
+                title = _DOCUMENT_SOURCE_ACTION_TITLES.get(document_action, title)
         summary = ""
 
     receipt_status = str(row.get("receipt_status") or "")

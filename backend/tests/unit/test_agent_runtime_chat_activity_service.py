@@ -5,7 +5,7 @@ import json
 from unittest import TestCase
 from unittest.mock import MagicMock, patch
 
-from app.services.agent_runtime_chat_activity_service import project_pi_chat_activity
+from app.services.agent_runtime_chat_activity_service import _tool_action, project_pi_chat_activity
 
 
 NOW = datetime(2026, 8, 19, 8, 0, tzinfo=timezone.utc)
@@ -45,6 +45,70 @@ def invocation(invocation_id: str, query: object, *, total: object = 5, offset: 
 
 
 class PiChatActivityProjectionTests(TestCase):
+    def test_document_actions_have_safe_titles_without_changing_lifecycle(self) -> None:
+        titles = [
+            ("query", "搜索授权文档"), ("find", "定位原文"),
+            ("read", "阅读证据"), ("read", "阅读证据"),
+            ("explain", "整理资料解释"), ("review", "核验结论与引用"),
+            ("completion_review", "检查任务完成情况"),
+            ("open", "阅读证据"), ("select", "整理原文摘录"),
+            ("revise", "修订资料解释"), ("stop", "结束本次资料查阅"),
+        ]
+        rows = []
+        for index, (action, _) in enumerate(titles):
+            row = invocation(f"inv-{index}", "", offset=index * 3)
+            row.update(tool_name="document_source_quote", args_json={
+                "action": action, "query": "private-query", "unit_refs": ["private-ref"],
+                "claim_text": "private-claim", "title": "untrusted-title",
+            })
+            rows.append(row)
+        with patch(
+            "app.services.agent_runtime_chat_activity_service.fetch_one",
+            side_effect=[host(), None, None],
+        ), patch(
+            "app.services.agent_runtime_chat_activity_service.fetch_all", return_value=rows,
+        ):
+            result = project_pi_chat_activity(MagicMock(), run_id="run-1", now=NOW)
+        self.assertEqual([item["title"] for item in result["actions"]], [t for _, t in titles])
+        for row, item in zip(rows, result["actions"]):
+            generic = _tool_action({**row, "tool_name": "unknown_tool"})
+            self.assertEqual({**item, "title": generic["title"]}, generic)
+        for secret in ("private-query", "private-ref", "private-claim", "untrusted-title", "must not leak"):
+            self.assertNotIn(secret, json.dumps(result))
+
+    def test_document_titles_preserve_receipt_and_running_statuses(self) -> None:
+        for receipt, job, expected in (
+            ("succeeded", "terminal", "success"), ("failed", "terminal", "failed"),
+            ("rejected", "terminal", "failed"), ("cancelled", "terminal", "cancelled"),
+            (None, "accepted", "running"), (None, "suspended_manual", "failed"),
+        ):
+            with self.subTest(receipt=receipt, job=job):
+                row = invocation("inv-1", "")
+                row.update(tool_name="document_source_quote", args_json={"action": "review"},
+                           receipt_status=receipt, job_state=job)
+                if receipt is None:
+                    row.update(receipt_id=None, receipt_created_at=None, terminal_at=None)
+                action = _tool_action(row)
+                self.assertEqual(action["title"], "核验结论与引用")
+                self.assertEqual(action["status"], expected)
+                if receipt is None:
+                    self.assertNotIn("duration_ms", action)
+
+    def test_unknown_or_malformed_document_action_never_echoes_payload(self) -> None:
+        for args in (None, [], {}, {"action": []}, {"action": {}}, {"action": True},
+                     {"action": "private-unknown-action"}):
+            with self.subTest(args=args):
+                row = invocation("inv-1", "")
+                row.update(tool_name="document_source_quote", args_json=args,
+                           result_json={"action": "review", "title": "untrusted-title"})
+                action = _tool_action(row)
+                self.assertEqual(action["title"], "执行工具")
+                self.assertNotIn("summary", action)
+                self.assertNotIn("private", repr(action))
+                self.assertNotIn("untrusted-title", repr(action))
+        row.update(tool_name="unknown_tool", args_json={"action": "review"})
+        self.assertEqual(_tool_action(row)["title"], "执行工具")
+
     def test_ended_without_completion_is_not_pending_or_a_failed_review_verdict(self) -> None:
         for state, requested in [("terminal", None), ("active", "failed"), ("active", "cancelled")]:
             with patch("app.services.agent_runtime_chat_activity_service.fetch_one",
