@@ -2100,7 +2100,8 @@ def _run_targeted_grounded_distillation_sync(run_dir: Path) -> dict[str, Any]:
         "Extract only statements relevant to this objective: " + objective + "\n"
         "Use exactly one class from recommendation, condition, exception, medication, lab, diagnosis, custom. "
         "The extraction text must be the shortest complete verbatim span. Put only explicitly stated fields in attributes. "
-        "Never infer, summarize, or join text across source units."
+        "Never infer, summarize, or join text across source units. "
+        "Return exactly one JSON object with an 'extractions' array; do not return prose or Markdown fences."
     )
     maximum_calls = max(1, len(unit_manifest.get("units") or []) * 2)
     fact_set = None
@@ -2119,6 +2120,9 @@ def _run_targeted_grounded_distillation_sync(run_dir: Path) -> dict[str, Any]:
                 "source_kind": "document_distillation",
                 "source_id": run_dir.name,
                 "run_id": run_dir.name,
+                "config_version": int(
+                    (manifest.get("registry_snapshot") or {}).get("config_version")
+                ),
                 "stage": "targeted_grounded_distilling",
             },
             engine="langextract",
@@ -2351,6 +2355,13 @@ def _run_targeted_grounded_distillation_sync(run_dir: Path) -> dict[str, Any]:
     ledger["coverage_hash"] = canonical_hash({key: value for key, value in ledger.items() if key != "coverage_hash"})
     _atomic_write_json(run_dir / "coverage_ledger.json", ledger)
     ordered_receipts = sorted(receipts, key=lambda value: (str(value.get("unit_id") or ""), str(value.get("audit_call_id") or "")))
+    ordered_items = sorted(
+        all_items,
+        key=lambda item: (
+            str(item.get("structure_node_id") or ""),
+            str(item.get("item_id") or ""),
+        ),
+    )
     aggregate_receipt = {
         "schema_version": "document_distillation_aggregate_receipt/targeted-grounded-v1",
         "artifact_kind": "derived_scope_aggregate",
@@ -2358,7 +2369,7 @@ def _run_targeted_grounded_distillation_sync(run_dir: Path) -> dict[str, Any]:
         "scope_hash": scope["scope_hash"],
         "coverage_hash": ledger["coverage_hash"],
         "distillation_session_id": f"dds_{uuid.uuid4().hex}",
-        "distillation_output_hash": canonical_hash({"items": all_items, "receipts": ordered_receipts}),
+        "distillation_output_hash": canonical_hash({"items": ordered_items, "receipts": ordered_receipts}),
         "unit_call_set_hash": canonical_hash(ordered_receipts),
         "resolved_distiller_identities": sorted({f"{value.get('provider_id')}:{value.get('model_id')}" for value in ordered_receipts}),
         "unit_provenance": ordered_receipts,
@@ -2375,7 +2386,7 @@ def _run_targeted_grounded_distillation_sync(run_dir: Path) -> dict[str, Any]:
         "scope_hash": scope["scope_hash"],
         "coverage_hash": ledger["coverage_hash"],
         "extraction_engine": "grounded",
-        "items": sorted(all_items, key=lambda item: (str(item.get("structure_node_id") or ""), str(item.get("item_id") or ""))),
+        "items": ordered_items,
     }
     _atomic_write_json(run_dir / "aggregate_artifact.json", aggregate_artifact)
     _atomic_write_json(run_dir / "aggregate_receipt.json", aggregate_receipt)
@@ -3619,12 +3630,33 @@ def validate_scope_run(run_dir: Path, *, write_artifacts: bool = True) -> dict[s
     if not coverage.get("review_ready"):
         raise DocumentDistillationError("coverage_not_review_ready")
     receipt = json.loads((run_dir / "aggregate_receipt.json").read_text(encoding="utf-8"))
+    artifact = json.loads((run_dir / "aggregate_artifact.json").read_text(encoding="utf-8"))
     if receipt.get("artifact_kind") != "derived_scope_aggregate" or receipt.get("coverage_hash") != coverage.get("coverage_hash"):
         raise DocumentDistillationError("scope_aggregate_invalid")
     entries = sorted(receipt.get("unit_provenance") or [], key=lambda value: value["unit_id"])
-    if canonical_hash(entries) != manifest.get("distillation_output_hash"):
+    grounded_receipt = (
+        receipt.get("schema_version")
+        == "document_distillation_aggregate_receipt/targeted-grounded-v1"
+    )
+    expected_output_hash = (
+        canonical_hash({"items": artifact.get("items") or [], "receipts": entries})
+        if grounded_receipt
+        else canonical_hash(entries)
+    )
+    if expected_output_hash != manifest.get("distillation_output_hash"):
         raise DocumentDistillationError("distillation_output_hash_mismatch")
     for entry in entries:
+        if grounded_receipt:
+            _verify_audit(
+                {
+                    **entry,
+                    "task_name": entry.get("task_name")
+                    or DOCUMENT_DISTILLATION_EXTRACT_TASK,
+                },
+                run_dir.name,
+                str(entry["unit_id"]),
+            )
+            continue
         raw_path = run_dir / str(entry.get("raw_output_relpath") or "")
         receipt_path = run_dir / str(entry.get("receipt_relpath") or "")
         if not raw_path.is_file() or not receipt_path.is_file():
@@ -3762,10 +3794,16 @@ def execute_pipeline_sync(run_id: str) -> dict[str, Any]:
         return {"run_id": run_id, **result}
     except DocumentDistillationError as exc:
         with run_lock(run_dir):
+            failed_manifest = load_manifest(run_dir)
+            if exc.retryable and failed_manifest.get("run_kind") == "targeted_derivation":
+                _set_targeted_manifest_status(run_dir, failed_manifest, "partially_failed")
             write_state(run_dir, stage="failed" if exc.retryable else "blocked", status="failed" if exc.retryable else "blocked", error_code=exc.code, retryable=exc.retryable)
         raise
     except Exception:
         with run_lock(run_dir):
+            failed_manifest = load_manifest(run_dir)
+            if failed_manifest.get("run_kind") == "targeted_derivation":
+                _set_targeted_manifest_status(run_dir, failed_manifest, "partially_failed")
             write_state(run_dir, stage="failed", status="failed", error_code="internal_pipeline_error", retryable=True)
         raise
 

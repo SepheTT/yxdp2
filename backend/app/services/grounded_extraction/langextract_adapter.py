@@ -45,6 +45,18 @@ class PlatformLangExtractModel:
                 super().__init__()
                 self.receipts: list[dict[str, Any]] = []
                 self.model_calls = 0
+                self.source_unit_id: str | None = None
+
+            def set_source_unit(self, unit_id: str) -> None:
+                """Bind the source unit that owns the next provider call.
+
+                LangExtract invokes the registry model below the per-unit loop,
+                so the adapter must carry that unit identity into the persisted
+                LLM audit metadata before the call is made.  Adding it only to
+                the in-memory receipt afterwards cannot satisfy provenance
+                validation.
+                """
+                self.source_unit_id = str(unit_id)
 
             def infer(
                 self,
@@ -55,9 +67,12 @@ class PlatformLangExtractModel:
                 for prompt in batch_prompts:
                     if self.model_calls >= max_model_calls:
                         raise RuntimeError("grounded_extraction_model_call_budget_exceeded")
+                    call_source_context = dict(source_context)
+                    if self.source_unit_id:
+                        call_source_context["unit_id"] = self.source_unit_id
                     response, receipt = post_chat_completion_with_receipt(
                         task_name=task_name,
-                        source_context=source_context,
+                        source_context=call_source_context,
                         messages=[{"role": "user", "content": prompt}],
                         temperature=0.0,
                         max_tokens=3000,
@@ -74,7 +89,9 @@ class PlatformLangExtractModel:
                             "model_id": receipt.model_id,
                             "model_name": receipt.model_name,
                             "config_version": receipt.config_version,
+                            "task_name": getattr(receipt, "task_name", task_name),
                             "request_hash": receipt.request_hash,
+                            "unit_id": self.source_unit_id,
                         }
                     )
                     content = PlatformLangExtractModel._validate_envelope(assistant_content(response))

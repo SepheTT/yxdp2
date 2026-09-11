@@ -1242,6 +1242,14 @@ class ScopeDrivenDocumentDistillationPipelineTests(unittest.TestCase):
         self.assertTrue(result["review_ready"])
         self.assertTrue(repeated["review_ready"])
         extract_mock.assert_called_once()
+        self.assertEqual(
+            manifest["registry_snapshot"]["config_version"],
+            extract_mock.call_args.kwargs["source_context"]["config_version"],
+        )
+        self.assertIn(
+            "JSON object",
+            extract_mock.call_args.kwargs["prompt_description_override"],
+        )
         self.assertEqual("review_pending", pipeline.load_manifest(self.run_dir)["targeted_status"])
         items = pipeline.review_items_summary(self.run_dir)
         self.assertEqual(2, len(items))
@@ -1259,6 +1267,27 @@ class ScopeDrivenDocumentDistillationPipelineTests(unittest.TestCase):
         self.assertEqual("pending", detail.get("review_status", "pending"))
         unit_state = json.loads((self.run_dir / "targeted_unit_state.json").read_text())["units"]
         self.assertEqual({1}, {len(record["candidate_item_ids"]) for record in unit_state.values()})
+        decisions = [
+            {
+                "item_id": item["item_id"],
+                "action": "accept",
+                "expected_item_hash": pipeline._item_hash(item),
+                "expected_source_refs_hash": pipeline.canonical_hash(item["source_refs"]),
+                "pdf_spot_check_passed": True,
+                "evidence_support": "direct",
+            }
+            for item in aggregate_items
+        ]
+        pipeline.save_human_content_decisions(
+            self.run_dir,
+            decisions,
+            reviewer_id="human-reviewer",
+            expected_decisions_hash="",
+        )
+        with patch.object(pipeline, "_verify_audit", return_value=None):
+            quality = pipeline.validate_scope_run(self.run_dir)
+        self.assertTrue(quality["go_qualified"])
+        self.assertEqual("staging_ready", pipeline.load_state(self.run_dir)["stage"])
 
     def test_targeted_grounded_engine_checks_registry_snapshot_before_extraction(self):
         manifest = self._enable_targeted_run()
@@ -1281,6 +1310,40 @@ class ScopeDrivenDocumentDistillationPipelineTests(unittest.TestCase):
                     call_fn=lambda *_args, **_kwargs: self.fail("legacy transport must not run"),
                 )
         extract_mock.assert_not_called()
+
+    def test_targeted_internal_error_exposes_retryable_manifest_state(self):
+        manifest = self._enable_targeted_run()
+        pipeline._atomic_write_json(self.run_dir / "preflight.json", {})
+        current_source = {
+            "source_document_id": manifest.get("source_document_id"),
+            "source_run_id": manifest.get("source_run_id"),
+            "parse_run_id": manifest.get("source_parse_run_id"),
+            "document_ir_hash": manifest.get("source_document_ir_hash"),
+        }
+
+        with patch.object(
+            pipeline,
+            "resolve_run_dir",
+            return_value=self.run_dir,
+        ), patch(
+            "app.services.document_distillation_lifecycle_service.resolve_current_source_run",
+            return_value=current_source,
+        ), patch.object(
+            pipeline,
+            "run_distillation_sync",
+            side_effect=RuntimeError("provider rejected request"),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "provider rejected request"):
+                pipeline.execute_pipeline_sync(self.run_dir.name)
+
+        self.assertEqual(
+            "partially_failed",
+            pipeline.load_manifest(self.run_dir)["targeted_status"],
+        )
+        state = pipeline.load_state(self.run_dir)
+        self.assertEqual("failed", state["status"])
+        self.assertTrue(state["retryable"])
+        self.assertEqual("internal_pipeline_error", state["error_code"])
 
     def test_targeted_validation_repair_is_bounded_to_two_calls_and_reused(self):
         manifest = self._enable_targeted_run()

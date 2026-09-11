@@ -72,6 +72,7 @@ class AgentComposableQfoIntegrationTests(unittest.TestCase):
         self.assertNotIn("search_skill_kb", names)
         qfo = next(item for item in specs if item["name"] == "document_source_quote")
         self.assertIn("query_text", qfo["parameters"]["properties"])
+        self.assertEqual(30_000, qfo["timeout_ms"])
 
         dedicated = get_default_agent_tool_specs(
             include_web_search=False,

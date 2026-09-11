@@ -35,6 +35,38 @@ class GroundedExtractionError(RuntimeError):
     pass
 
 
+def _normalize_extraction_attributes(raw: Any) -> dict[str, str | list[str]]:
+    """Keep provider scalar types from invalidating an otherwise exact span.
+
+    LangExtract preserves JSON scalar types from the model.  The platform
+    contract intentionally stores display-safe strings, so an explicit number
+    such as ``42`` must be normalized at this adapter boundary instead of
+    causing Pydantic to discard the whole source unit.  Evidence eligibility
+    still comes solely from the verbatim extraction span.
+    """
+    if not isinstance(raw, dict):
+        return {}
+    normalized: dict[str, str | list[str]] = {}
+    for key, value in raw.items():
+        if value is None:
+            continue
+        name = str(key)
+        if isinstance(value, str):
+            normalized[name] = value
+            continue
+        if isinstance(value, list):
+            normalized[name] = [
+                item
+                if isinstance(item, str)
+                else json.dumps(item, ensure_ascii=False, sort_keys=True)
+                for item in value
+                if item is not None
+            ]
+            continue
+        normalized[name] = json.dumps(value, ensure_ascii=False, sort_keys=True)
+    return normalized
+
+
 def _examples() -> list[Any]:
     import langextract as lx
 
@@ -100,7 +132,9 @@ def _langextract_candidates(
             ExtractionCandidate(
                 fact_type=fact_type,
                 extraction_text=str(getattr(extraction, "extraction_text", "") or ""),
-                attributes=dict(getattr(extraction, "attributes", None) or {}),
+                attributes=_normalize_extraction_attributes(
+                    getattr(extraction, "attributes", None)
+                ),
                 alignment_status=str(alignment_value or "unaligned"),
                 char_start=getattr(interval, "start_pos", None),
                 char_end=getattr(interval, "end_pos", None),
@@ -199,6 +233,7 @@ def extract_grounded_fact_set(
         try:
             if selected_engine == "langextract":
                 receipt_start = len(getattr(model, "receipts", []) or [])
+                model.set_source_unit(unit.unit_id)
                 candidates = _langextract_candidates(
                     unit,
                     model=model,
