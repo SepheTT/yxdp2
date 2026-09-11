@@ -115,7 +115,8 @@ export function GroundedCitationMarkdown({
   return (
     <div className={className}>
       <ReactMarkdown
-        remarkPlugins={[remarkGfm, plugin]}
+        // Preserve literal ranges without changing the stored/cited content.
+        remarkPlugins={[[remarkGfm, { singleTilde: false }], plugin]}
         components={{
           pre({ children }) {
             const codeChild = React.Children.toArray(children).find(

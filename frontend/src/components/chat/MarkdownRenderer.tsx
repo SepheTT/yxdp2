@@ -24,7 +24,8 @@ export function MarkdownRenderer({
   return (
     <div className={className}>
       <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
+        // Single tildes are literal range separators; only ~~text~~ is deletion.
+        remarkPlugins={[[remarkGfm, { singleTilde: false }]]}
         components={{
           // Fenced code blocks are always <pre><code>. We intercept <pre>
           // to render CodeArtifact, which reliably distinguishes block vs inline.
