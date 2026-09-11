@@ -819,6 +819,34 @@ test("v10 active turn keeps one complete workset and hash-bound superseded recei
     assert.equal(encoded.includes("unit-a"), true);
     assert.equal(encoded.includes("unit-b"), true);
 });
+test("Host correction does not restart active-turn compaction or lose full evidence", () => {
+    for (const correction of ["[HOST_QFO_ACTION_BATCH_REJECTED_V1] one action",
+        "[HOST_PROTOCOL_FINALIZATION_V2] finish", "[HOST_REVIEW_TRUNCATED_V1] retry",
+        "[HOST_COMPLETION_PREFLIGHT_V1]\n{}"]) {
+        const prior = { contract_version: "default-agent-controlled-excerpt-tool/v19",
+            phase: "find", status: "matched", units: [{ unit_ref: "old", text: "原文".repeat(12000) }] };
+        const latest = { contract_version: prior.contract_version, phase: "read", status: "opened",
+            units: [{ unit_ref: "old", text: "原文".repeat(12000) }, { unit_ref: "new", text: "完整限定：不建议停药" }] };
+        const tool = (result, id) => ({ role: "toolResult", toolName: "document_source_quote",
+            toolCallId: id, content: [{ type: "text", text: JSON.stringify(result) }] });
+        const original = { context: { tools: [], messages: [
+                    { role: "user", content: "查资料" }, tool(prior, "a"), tool(prior, "b"), tool(prior, "c"),
+                    { role: "user", content: correction }, tool(latest, "d"),
+                ] } };
+        const saved = structuredClone(original);
+        const projected = compactActiveControlledToolHistory(original);
+        assert.ok(Buffer.byteLength(JSON.stringify(original)) > 192000);
+        assert.ok(Buffer.byteLength(JSON.stringify(projected)) < 192000);
+        assert.deepEqual(JSON.parse(projected.context.messages[5].content[0].text), latest);
+        assert.equal(projected.context.messages[4].content, correction);
+        assert.equal(JSON.parse(projected.context.messages[1].content[0].text).status, "superseded_in_model_view");
+        assert.deepEqual(original, saved);
+        assert.deepEqual(compactActiveControlledToolHistory(projected), projected);
+        // A real later user turn is still a real boundary.
+        original.context.messages[4].content = "另一个问题";
+        assert.deepEqual(compactActiveControlledToolHistory(original), original);
+    }
+});
 test("composable QFO compaction preserves interleaved Skill results and tools", () => {
     const tools = [{ name: "document_source_quote" }, { name: "run_skill" }, { name: "list_skills" }];
     const first = {

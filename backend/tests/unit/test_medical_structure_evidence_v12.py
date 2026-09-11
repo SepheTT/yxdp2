@@ -521,6 +521,29 @@ class MedicalStructureEvidenceV12Tests(unittest.TestCase):
         )
         self.assertEqual("budget_exhausted", exhausted["status"])
 
+    def test_multi_document_find_keeps_valid_matches_and_sums_structural_omissions(self) -> None:
+        result = _aggregate_find_results(
+            [
+                {
+                    "status": "unsupported_only",
+                    "matches": [],
+                    "structurally_unusable_unit_count": 3,
+                    "total_unit_matches": 3,
+                },
+                {
+                    "status": "matched",
+                    "matches": [{"open_ref": "open:valid"}],
+                    "structurally_unusable_unit_count": 1,
+                    "total_unit_matches": 2,
+                },
+            ]
+        )
+
+        self.assertEqual("matched", result["status"])
+        self.assertEqual([{"open_ref": "open:valid"}], result["matches"])
+        self.assertEqual(4, result["structurally_unusable_unit_count"])
+        self.assertEqual(5, result["total_unit_matches"])
+
 
 if __name__ == "__main__":
     unittest.main()

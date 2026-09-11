@@ -1922,6 +1922,8 @@ def _budgeted_result(
         pending_read_refs = _pending_public_read_refs(host_state, policy)
         if pending_read_refs:
             public_payload["read_refs"] = pending_read_refs
+        if policy.get("anchored_reading"):
+            public_payload = _share_navigation_previews(public_payload)
 
     maximum_completion_reserve_considered = 0
 
@@ -2222,6 +2224,56 @@ def _append_unique(
             output.append(dict(item))
             seen.add(identity)
     return output
+
+
+def _share_navigation_previews(public: dict[str, Any]) -> dict[str, Any]:
+    """Lossless navigation projection; evidence and Host descriptors are untouched.
+
+    An exact hit, its anchor window and the current Find match often repeat the
+    same preview. Keep it once, with an explicit reference from the other
+    navigation entries. All handles, locations, limits and permission facts
+    remain available. This is not evidence compression or relevance filtering.
+    Apply BEFORE budget measurement, so measurement and delivery use one object.
+    """
+    owners: dict[tuple[Any, ...], str] = {}
+    changed = False
+    projected = dict(public)
+    for field in ("read_refs", "matches"):
+        if not isinstance(public.get(field), list):
+            continue
+        rows = []
+        for original in public[field]:
+            if not isinstance(original, dict):
+                rows.append(original)
+                continue
+            row = dict(original)
+            preview = row.get("preview")
+            ref = row.get("read_ref")
+            # Version/scope identity remains in each opaque Host handle. Only
+            # identical DISPLAY bytes at an identical document location share
+            # storage here; no handle or source identity is merged.
+            if isinstance(preview, str) and preview and isinstance(ref, str) and ref:
+                key = (row.get("document_id"), row.get("document_title"),
+                       row.get("page_no"), str(row.get("locator")), preview,
+                       row.get("preview_truncated", False))
+                owner = owners.get(key)
+                if owner is None:
+                    if field == "read_refs":
+                        owners[key] = ref
+                else:
+                    row.pop("preview")
+                    row["preview_from_read_ref"] = owner
+                    changed = True
+            rows.append(row)
+        projected[field] = rows
+    if changed:
+        projected["navigation_projection"] = {
+            "schema_version": "shared-navigation-preview/v1",
+            "instruction": "preview_from_read_ref points to the identical preview in read_refs; "
+                           "all read handles retain their own scope and read_kind. "
+                           "Navigation previews are not complete or citable evidence.",
+        }
+    return projected
 
 
 def _pending_public_read_refs(
@@ -2577,6 +2629,10 @@ def _aggregate_find_results(results: list[dict[str, Any]]) -> dict[str, Any]:
         "has_more": any(bool(result.get("has_more")) for result in results),
         "unsupported_unit_count": sum(
             int(result.get("unsupported_unit_count") or 0) for result in results
+        ),
+        "structurally_unusable_unit_count": sum(
+            int(result.get("structurally_unusable_unit_count") or 0)
+            for result in results
         ),
         "filtered_nonmember_match_count": sum(
             int(result.get("filtered_nonmember_match_count") or 0)
@@ -3320,6 +3376,9 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                 "truncated": bool(found.get("truncated")),
                 "has_more": bool(found.get("has_more")),
                 "unsupported_unit_count": int(found.get("unsupported_unit_count") or 0),
+                "structurally_unusable_unit_count": int(
+                    found.get("structurally_unusable_unit_count") or 0
+                ),
                 "filtered_nonmember_match_count": int(
                     found.get("filtered_nonmember_match_count") or 0
                 ),

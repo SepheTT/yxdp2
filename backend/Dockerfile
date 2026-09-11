@@ -59,6 +59,14 @@ FROM python:3.11-slim
 
 ARG YXDP2_GIT_COMMIT=unknown
 
+# Runtime identity receipts intentionally bind pid, start time and cwd.  The
+# slim base image omits the read-only process tools used by that verifier.
+COPY --from=deps /etc/apt/sources.list.d/tuna.list /etc/apt/sources.list.d/tuna.list
+RUN rm -f /etc/apt/sources.list /etc/apt/sources.list.d/debian.sources && \
+    apt-get update && \
+    apt-get install -y --no-install-recommends procps lsof && \
+    rm -rf /var/lib/apt/lists/*
+
 ENV HF_HOME=/opt/medai/hf_cache \
     TRANSFORMERS_CACHE=/opt/medai/hf_cache/transformers \
     HF_HUB_DISABLE_TELEMETRY=1 \

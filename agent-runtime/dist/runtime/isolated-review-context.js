@@ -282,7 +282,10 @@ export function compactActiveControlledToolHistory(payload) {
     let latestUserIndex = -1;
     for (let index = context.messages.length - 1; index >= 0; index -= 1) {
         const message = record(context.messages[index], "agent_controlled_gateway_message_invalid");
-        if (message.role === "user") {
+        // Same boundary as stripCompletedComposableQfoHistory: a durable Host
+        // correction is a continuation of this turn, not a new user question.
+        // Otherwise all large receipts BEFORE the correction escape compaction.
+        if (message.role === "user" && !isComposableHostContinuation(message)) {
             latestUserIndex = index;
             break;
         }
@@ -337,6 +340,8 @@ export function compactActiveControlledToolHistory(payload) {
             }
             if (!["default-agent-controlled-excerpt-tool/v10", "default-agent-controlled-excerpt-tool/v11", "default-agent-controlled-excerpt-tool/v12", "default-agent-controlled-excerpt-tool/v13", "default-agent-controlled-excerpt-tool/v14", "default-agent-controlled-excerpt-tool/v15", "default-agent-controlled-excerpt-tool/v16", "default-agent-controlled-excerpt-tool/v17", "default-agent-controlled-excerpt-tool/v18", "default-agent-controlled-excerpt-tool/v19"]
                 .includes(String(parsed.contract_version)))
+                return item;
+            if (parsed.status === "superseded_in_model_view" && parsed.control === "history_compacted")
                 return item;
             const receipt = {
                 contract_version: parsed.contract_version,

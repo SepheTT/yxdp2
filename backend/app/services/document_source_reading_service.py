@@ -579,6 +579,7 @@ def find_bound_units(
     per_call_remaining = min(MAX_FIND_PREVIEW_BYTES, budget.remaining_bytes)
     matches: list[dict[str, Any]] = []
     unsupported_unit_count = 0
+    structurally_unusable_unit_count = 0
     filtered_nonmember_match_count = 0
     scope_hash = str(resolved.authorization_scope_hash)
     session_id = (
@@ -591,20 +592,33 @@ def find_bound_units(
     ):
         raise DocumentSourceReadingError("open_ref_authorization_invalid")
     allowed_types = supported_source_types or {"paragraph"}
-    for row in rows[:MAX_FIND_UNITS]:
+    window = rows[:MAX_FIND_UNITS]
+    preview_budget_exhausted = False
+    for row in window:
         if str(row.get("source_unit_type") or "unknown") not in allowed_types:
             # Find previews are navigation only. Withhold unsupported units but
             # keep scanning for independently valid paragraph/table matches.
             unsupported_unit_count += 1
             continue
-        unit = _candidate_from_row(
-            context=context,
-            exact=exact,
-            row=row,
-            unit_ref="",
-        )
-        if _medical_evidence_contract_v2(context):
-            _require_structural_identity(unit)
+        try:
+            unit = _candidate_from_row(
+                context=context,
+                exact=exact,
+                row=row,
+                unit_ref="",
+            )
+            if _medical_evidence_contract_v2(context):
+                _require_structural_identity(unit)
+        except DocumentSourceReadingError as exc:
+            # Find previews are navigation only.  A structurally incomplete
+            # table hit must not poison independently valid matches from the
+            # same document (or from the remaining documents in a KB scope).
+            # Keep the row unavailable for Open/publication and surface the
+            # omission explicitly; all other identity failures remain fatal.
+            if exc.code in {"table_row_context_missing", "table_row_context_invalid"}:
+                structurally_unusable_unit_count += 1
+                continue
+            raise
         text = str(unit.get("text") or "")
         # Literal SQL searches the immutable projection row.  A v2 table view
         # may intentionally remove a table-level note that is not linked to
@@ -616,6 +630,7 @@ def find_bound_units(
         preview, match_start, match_end, preview_truncated = _find_preview(text, literal)
         preview_size = _byte_len(preview)
         if preview_size > per_call_remaining or preview_size > budget.remaining_bytes:
+            preview_budget_exhausted = True
             break
         per_call_remaining = budget.consume(
             preview_size, per_call_remaining=per_call_remaining
@@ -640,14 +655,25 @@ def find_bound_units(
                 "_host_identity": payload,
             }
         )
-    withheld_count = unsupported_unit_count + filtered_nonmember_match_count
-    budget_exhausted = bool(rows and not matches and withheld_count < len(rows))
-    unsupported_only = bool(rows and not matches and unsupported_unit_count == len(rows))
+    withheld_count = (
+        unsupported_unit_count
+        + structurally_unusable_unit_count
+        + filtered_nonmember_match_count
+    )
+    # The extra fetched row is lookahead, not an attempted preview. Only a
+    # real preview that cannot fit can exhaust the byte budget. Classify
+    # withheld rows against the bounded window we actually examined.
+    budget_exhausted = preview_budget_exhausted and not matches
+    unsupported_only = bool(
+        rows
+        and not matches
+        and unsupported_unit_count + structurally_unusable_unit_count == len(window)
+    )
     filtered_only = bool(
         rows
         and not matches
         and filtered_nonmember_match_count > 0
-        and withheld_count == len(rows)
+        and withheld_count == len(window)
     )
     return {
         "contract_version": READING_CONTRACT_VERSION,
@@ -664,6 +690,7 @@ def find_bound_units(
         "literal_keyword": literal,
         "matches": matches,
         "unsupported_unit_count": unsupported_unit_count,
+        "structurally_unusable_unit_count": structurally_unusable_unit_count,
         "filtered_nonmember_match_count": filtered_nonmember_match_count,
         "returned_unit_count": len(matches),
         "total_unit_matches": total,

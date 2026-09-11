@@ -25,6 +25,20 @@ def _context() -> dict:
     }
 
 
+def _medical_context() -> dict:
+    return {
+        **_context(),
+        "medical_evidence_contract": {
+            "schema_version": "medical-document-evidence-contract/v2",
+            "supported_source_types": ["paragraph", "heading", "table_row"],
+            "table_context_schema_version": "document-table-row-context/v1",
+            "source_explicit_dosage": True,
+            "patient_specific_decisions": False,
+            "patient_applicability": "not_evaluated",
+        },
+    }
+
+
 def _scope(*, session_id: str = "session-1", parse: str = "parse-1", projection: str = "projection-1", denied: tuple[str, ...] = ()):
     exact = CanonicalDocumentScope(
         doc_id="doc-1",
@@ -413,6 +427,164 @@ class FindOpenFixedEvidenceTest(unittest.TestCase):
         self.assertEqual(1, result["unsupported_unit_count"])
         self.assertEqual(1, len(result["matches"]))
         self.assertIn("chunk-supported", result["matches"][0]["locator"])
+
+    def test_find_skips_structurally_unusable_table_and_keeps_supported_match(self) -> None:
+        unusable = _row(
+            chunk_id="chunk-unusable-table",
+            text="表格行：奥美拉唑",
+            source_unit_type="table_row",
+            total=2,
+        )
+        supported = _row(
+            chunk_id="chunk-supported-paragraph",
+            text="奥美拉唑可用于胃食管反流病。",
+            source_unit_type="paragraph",
+            total=2,
+        )
+
+        result = service.find_bound_units(
+            object(),
+            context=_medical_context(),
+            authorization_context=self.auth,
+            keyword="奥美拉唑",
+            budget=service.ReadingBudget(),
+            resolve_fn=_resolver,
+            fetch_fn=lambda *_args: [
+                copy.deepcopy(unusable),
+                copy.deepcopy(supported),
+            ],
+            supported_source_types={"paragraph", "heading", "table_row"},
+        )
+
+        self.assertEqual("matched", result["status"])
+        self.assertEqual(1, result["returned_unit_count"])
+        self.assertEqual(0, result["unsupported_unit_count"])
+        self.assertEqual(1, result["structurally_unusable_unit_count"])
+        self.assertIn("chunk-supported-paragraph", result["matches"][0]["locator"])
+
+    def test_find_reports_only_structurally_unusable_tables_without_raising(self) -> None:
+        unusable = _row(
+            chunk_id="chunk-unusable-table",
+            text="表格行：奥美拉唑",
+            source_unit_type="table_row",
+        )
+
+        result = service.find_bound_units(
+            object(),
+            context=_medical_context(),
+            authorization_context=self.auth,
+            keyword="奥美拉唑",
+            budget=service.ReadingBudget(),
+            resolve_fn=_resolver,
+            fetch_fn=lambda *_args: [copy.deepcopy(unusable)],
+            supported_source_types={"paragraph", "heading", "table_row"},
+        )
+
+        self.assertEqual("unsupported_only", result["status"])
+        self.assertEqual([], result["matches"])
+        self.assertEqual(1, result["structurally_unusable_unit_count"])
+
+    def test_find_lookahead_is_not_an_unprocessed_budget_failure(self) -> None:
+        for count in (8, 9):
+            for source_type in ("figure", "table_row"):
+                with self.subTest(count=count, source_type=source_type):
+                    rows = [
+                        _row(chunk_id=f"chunk-{i}", text="needle", total=count,
+                             source_unit_type=source_type)
+                        for i in range(count)
+                    ]
+                    budget = service.ReadingBudget()
+                    result = service.find_bound_units(
+                        object(), context=_medical_context(), authorization_context=self.auth,
+                        keyword="needle", budget=budget, resolve_fn=_resolver,
+                        fetch_fn=lambda *_args: copy.deepcopy(rows),
+                        supported_source_types={"paragraph", "heading", "table_row"},
+                    )
+                    self.assertEqual("unsupported_only", result["status"])
+                    self.assertEqual([], result["matches"])
+                    self.assertEqual(8, result["unsupported_unit_count"]
+                                     + result["structurally_unusable_unit_count"])
+                    self.assertEqual(0, budget.consumed_bytes)
+                    self.assertTrue(result["has_more"])
+                    self.assertFalse(result["continuation_available"])
+                    self.assertFalse(result["absence_inference_allowed"])
+
+    def test_find_filtered_window_with_lookahead_is_not_budget_exhaustion(self) -> None:
+        # Fixed navigation rows represent a raw match removed by the existing
+        # row-context materializer, not a claim about actual SQL retrieval.
+        rows = [_row(chunk_id=f"chunk-{i}", text="unrelated", total=9) for i in range(9)]
+        result = service.find_bound_units(
+            object(), context=_context(), authorization_context=self.auth,
+            keyword="needle", budget=service.ReadingBudget(), resolve_fn=_resolver,
+            fetch_fn=lambda *_args: copy.deepcopy(rows),
+        )
+        self.assertEqual("no_match", result["status"])
+        self.assertEqual(8, result["filtered_nonmember_match_count"])
+        self.assertEqual(0, result["consumed_bytes"])
+        self.assertTrue(result["has_more"])
+        self.assertFalse(result["absence_inference_allowed"])
+
+    def test_find_budget_failure_requires_a_preview_that_does_not_fit(self) -> None:
+        for include_first_match in (False, True):
+            with self.subTest(include_first_match=include_first_match):
+                rows = [_row(text="needle" + "x" * 30, total=2)]
+                if include_first_match:
+                    rows.insert(0, _row(chunk_id="first", text="needle", total=2))
+                budget = service.ReadingBudget(max_total_bytes=6)
+                result = service.find_bound_units(
+                    object(), context=_context(), authorization_context=self.auth,
+                    keyword="needle", budget=budget, resolve_fn=_resolver,
+                    fetch_fn=lambda *_args: copy.deepcopy(rows),
+                )
+                self.assertEqual("matched" if include_first_match else "budget_exhausted",
+                                 result["status"])
+                self.assertEqual(int(include_first_match), result["returned_unit_count"])
+                self.assertEqual(6 if include_first_match else 0, budget.consumed_bytes)
+                self.assertTrue(result["truncated"])
+
+    def test_find_full_valid_window_keeps_matches_and_withholds_lookahead(self) -> None:
+        rows = [_row(chunk_id=f"chunk-{i}", text="needle", total=9) for i in range(9)]
+        result = service.find_bound_units(
+            object(), context=_context(), authorization_context=self.auth,
+            keyword="needle", budget=service.ReadingBudget(), resolve_fn=_resolver,
+            fetch_fn=lambda *_args: copy.deepcopy(rows),
+        )
+        self.assertEqual("matched", result["status"])
+        self.assertEqual(8, result["returned_unit_count"])
+        self.assertEqual(48, result["consumed_bytes"])
+        self.assertTrue(result["has_more"])
+        self.assertTrue(all(not item["complete_unit"] for item in result["matches"]))
+
+    def test_find_structural_skip_does_not_mask_content_identity_error(self) -> None:
+        row = _row(text="needle", source_unit_type="table_row")
+        row["evidence_text_hash"] = "tampered"
+        with self.assertRaises(service.DocumentSourceReadingError) as caught:
+            service.find_bound_units(
+                object(), context=_medical_context(), authorization_context=self.auth,
+                keyword="needle", budget=service.ReadingBudget(), resolve_fn=_resolver,
+                fetch_fn=lambda *_args: [copy.deepcopy(row)],
+                supported_source_types={"paragraph", "heading", "table_row"},
+            )
+        self.assertNotIn(caught.exception.code,
+                         {"table_row_context_missing", "table_row_context_invalid"})
+
+    def test_find_lookahead_does_not_poison_mixed_supported_and_omitted_window(self) -> None:
+        rows = [_row(chunk_id=f"unusable-{i}", text="needle", total=9,
+                     source_unit_type="table_row") for i in range(7)]
+        rows += [_row(chunk_id="valid", text="needle", total=9),
+                 _row(chunk_id="lookahead", text="needle", total=9)]
+        result = service.find_bound_units(
+            object(), context=_medical_context(), authorization_context=self.auth,
+            keyword="needle", budget=service.ReadingBudget(), resolve_fn=_resolver,
+            fetch_fn=lambda *_args: copy.deepcopy(rows),
+            supported_source_types={"paragraph", "heading", "table_row"},
+        )
+        self.assertEqual("matched", result["status"])
+        self.assertEqual(7, result["structurally_unusable_unit_count"])
+        self.assertEqual(1, result["returned_unit_count"])
+        self.assertIn("paragraph-valid", result["matches"][0]["locator"])
+        self.assertTrue(result["has_more"])
+        self.assertFalse(result["absence_inference_allowed"])
 
     def test_query_type_is_recovered_from_authoritative_row_before_model(self) -> None:
         row = _row(
