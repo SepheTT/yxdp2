@@ -910,6 +910,27 @@ class TestSessionArtifactServiceHelpers(unittest.TestCase):
 
 
 class TestBuildSessionUiMessagesArtifactsDisabled(unittest.TestCase):
+    def test_final_message_child_refs_hydrate_from_same_session_rows(self):
+        from app.services import chat_service
+
+        raw = json.dumps({"artifact_metas": [
+            {"artifact_id": "child-file", "title": "untrusted copied title"},
+            {"artifact_id": "foreign-file"}, {"artifact_id": "child-file"},
+        ]})
+        core = [{"message_id": "final-1", "role": "assistant", "message_type": "text",
+                 "content": "能力执行已完成", "artifact_json": raw}]
+        durable = {"artifact_id": "child-file", "title": "result.xlsx", "content_type": "code",
+                   "source_type": "job_run", "editable": False, "current_version": 1}
+        with patch.object(chat_service, "get_session_messages_core", return_value=core), \
+             patch.object(chat_service, "fetch_all", return_value=[durable]) as fetch, \
+             patch("app.services.session_artifact_service.batch_lookup_metas_by_message_ids", return_value={}):
+            messages = chat_service.build_session_ui_messages(object(), "same-chat", artifacts_enabled=True)
+        self.assertIn("WHERE session_id=%s AND artifact_id=ANY(%s)", fetch.call_args.args[1])
+        self.assertEqual(fetch.call_args.args[2][0], "same-chat")
+        self.assertEqual([m["artifact_id"] for m in messages[0]["artifact_metas"]], ["child-file"])
+        self.assertEqual(messages[0]["artifact_metas"][0]["title"], "result.xlsx")
+        self.assertEqual(core[0]["artifact_json"], raw)
+
     """When artifacts_enabled=False, the service layer must NOT query session_artifacts."""
 
     def test_no_lookup_calls_when_disabled(self):

@@ -2540,8 +2540,37 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
         self.assertEqual(receipt["error_code"], "agent_tool_cancelled")
         self.assertEqual(receipt["business_refs"], ["child-run-cancelled"])
 
+    def test_composable_selection_qualifies_with_open_task_and_hydrates_once(self) -> None:
+        self._assert_selection_control_qualifies(composable=True)
+
     def test_run_skill_selection_control_qualifies_with_open_task_and_hydrates_once(self) -> None:
+        self._assert_selection_control_qualifies(composable=False)
+
+    def _assert_selection_control_qualifies(self, *, composable: bool) -> None:
         self._start_host()
+        if composable:
+            from app.services.agent_controlled_excerpt_contract_service import DOCTOR_TEST_CONTRACT_VERSION
+            # The original Phase 6 fixture predates durable causal entry order.
+            self.conn.execute("ALTER TABLE agent_entries ADD COLUMN seq BIGSERIAL")
+            self.conn.execute(
+                """INSERT INTO agent_entries(session_id,id,entry_type,payload)
+                   VALUES ('runtime-session-1','batch-selection-control','message','{}'::jsonb)"""
+            )
+            contract = {
+                "contract_version": DOCTOR_TEST_CONTRACT_VERSION,
+                "document_context": {}, "chat_session_id": "chat-1", "actor_user_id": "user-1",
+            }
+            frozen = dict(self.conn.execute(
+                "SELECT frozen_target_json FROM agent_host_runs WHERE runtime_run_id='runtime-run-1'"
+            ).fetchone()["frozen_target_json"])
+            frozen.update({
+                "chat_session_id": "chat-1", "composable_qfo_contract": contract,
+                "composable_qfo_contract_hash": canonical_sha256(contract),
+            })
+            self.conn.execute(
+                "UPDATE agent_host_runs SET frozen_target_json=%s::jsonb,frozen_target_hash=%s WHERE runtime_run_id='runtime-run-1'",
+                (json.dumps(frozen), canonical_sha256(frozen)),
+            )
         self._insert_model_audit()
         delivered_state = _capability_state()
         delivered_state.update({
@@ -2663,7 +2692,10 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
             now=self.now + timedelta(seconds=2),
             allow_default_agent=True,
         )
-        self.assertEqual(finalization["final_text"], candidate_text)
+        self.assertEqual(
+            finalization["final_text"],
+            "## 其他任务结果\n\n请选择一个能力继续。" if composable else candidate_text,
+        )
         self.assertNotIn("artifact_metas", finalization["artifact_projection_json"])
         self.assertNotIn(
             "document_grounded_answer", finalization["artifact_projection_json"]

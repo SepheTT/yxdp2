@@ -11196,7 +11196,7 @@ class TestEmptyResponseEnvelopeClassification(unittest.TestCase):
         self.assertEqual(result["output"], "最终结果")
         self.assertIn("llm_empty_envelope_recovery", result["warnings"])
         self.assertEqual(captured_kwargs[0]["max_tokens"], 1024)
-        self.assertEqual(captured_kwargs[1]["max_tokens"], 4096)
+        self.assertEqual(captured_kwargs[1]["max_tokens"], 8192)
 
         steps = [s for s in result["trace"]["steps"] if s.get("tool") == "llm_empty_envelope"]
         self.assertEqual(len(steps), 1)
@@ -11230,9 +11230,9 @@ class TestEmptyResponseEnvelopeClassification(unittest.TestCase):
         self.assertIsNone(error)
         self.assertEqual(result["output"], "最终结果")
         # The configured budget owns the normal call; the single classified
-        # recovery still gets the 4096 floor because the envelope proved the cause.
+        # recovery uses the existing 8192 cap because length exhaustion is proven.
         self.assertEqual(captured_kwargs[0]["max_tokens"], 1024)
-        self.assertEqual(captured_kwargs[1]["max_tokens"], 4096)
+        self.assertEqual(captured_kwargs[1]["max_tokens"], 8192)
         self.assertIn("llm_empty_envelope_recovery", result["warnings"])
 
     def test_reasoning_only_recovery_raises_an_explicitly_configured_budget(self):
@@ -11254,7 +11254,7 @@ class TestEmptyResponseEnvelopeClassification(unittest.TestCase):
         self.assertEqual(captured_kwargs[0]["max_tokens"], 1024)
         self.assertEqual(captured_kwargs[1]["max_tokens"], 4096)
 
-    def test_reasoning_truncation_doubles_an_already_large_budget(self):
+    def test_reasoning_truncation_uses_the_existing_recovery_cap(self):
         result, captured_kwargs, error = self._run(
             [
                 self._envelope(
@@ -11273,7 +11273,7 @@ class TestEmptyResponseEnvelopeClassification(unittest.TestCase):
         self.assertIsNone(error)
         self.assertEqual(result["output"], "最终结果")
         self.assertEqual(captured_kwargs[0]["max_tokens"], 4000)
-        self.assertEqual(captured_kwargs[1]["max_tokens"], 8000)
+        self.assertEqual(captured_kwargs[1]["max_tokens"], 8192)
 
     def test_sanitized_away_never_raises_an_explicitly_configured_budget(self):
         _result, captured_kwargs, error = self._run(
@@ -11484,7 +11484,7 @@ class TestEmptyResponseEnvelopeClassification(unittest.TestCase):
         self.assertEqual(result["output"], "完整的最终结果")
         self.assertNotIn("<<<PLAN>>>", result["output"])
         self.assertEqual(captured_kwargs[0]["max_tokens"], 1024)
-        self.assertEqual(captured_kwargs[1]["max_tokens"], 4096)
+        self.assertEqual(captured_kwargs[1]["max_tokens"], 8192)
 
         steps = [s for s in result["trace"]["steps"] if s.get("tool") == "llm_truncated_envelope"]
         self.assertEqual(len(steps), 1)
@@ -11515,7 +11515,7 @@ class TestEmptyResponseEnvelopeClassification(unittest.TestCase):
         self.assertIsNone(result)
         self.assertEqual(str(error), "llm_truncated_after_recovery:length")
         self.assertEqual(len(captured_kwargs), 2)
-        self.assertEqual(captured_kwargs[1]["max_tokens"], 4096)
+        self.assertEqual(captured_kwargs[1]["max_tokens"], 8192)
         self.assertNotIn(
             "<<<PLAN>>>",
             json.dumps(error.partial_trace["steps"], ensure_ascii=False, default=str),
@@ -11651,7 +11651,7 @@ class TestEmptyResponseEnvelopeClassification(unittest.TestCase):
     def test_unclosed_fence_takes_the_evidence_path_only_when_finish_reason_is_length(self):
         unclosed = '```python\nprint("partial work")'
 
-        # finish_reason=length → one evidence-backed recovery at the 4096 floor.
+        # finish_reason=length → one evidence-backed recovery at the existing 8192 cap.
         result, captured_kwargs, error = self._run(
             [
                 self._envelope(unclosed, finish_reason="length"),
@@ -11659,7 +11659,7 @@ class TestEmptyResponseEnvelopeClassification(unittest.TestCase):
             ]
         )
         self.assertIsNone(error)
-        self.assertEqual(captured_kwargs[1]["max_tokens"], 4096)
+        self.assertEqual(captured_kwargs[1]["max_tokens"], 8192)
         self.assertNotIn("incomplete_code_block_retry", result["warnings"])
         self.assertEqual(
             len([s for s in result["trace"]["steps"] if s.get("tool") == "llm_truncated_envelope"]),

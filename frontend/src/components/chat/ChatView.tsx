@@ -3039,6 +3039,25 @@ export const MessageBubble = React.memo(function MessageBubble({
     block.type === "tool" && block.invocation.toolName === "default_agent"
   )) as ChatToolBlock | undefined, [messageBlocks]);
   const isPiDefaultAgentTurn = !isUser && Boolean(piDefaultAgentBlock);
+  // Host finalization references child files at message level. They need not
+  // appear in candidate prose or the compact default_agent tool envelope.
+  const finalizedFiles = useMemo(() => {
+    if (isUser) return [];
+    const representedIds = new Set(messageBlocks.flatMap((block) => {
+      if (block.type === "artifact") return [block.meta?.artifact_id || block.artifactId];
+      if (block.type !== "tool") return [];
+      return (parseRunSkillResult(block.invocation.result)?.artifact_metas || []).map((meta) => meta.artifact_id);
+    }));
+    const seen = new Set<string>();
+    return ((message as unknown as MessageLike).artifact_metas || []).filter((meta) => {
+      if (
+        meta.source_type !== "job_run" || !meta.artifact_id
+        || representedIds.has(meta.artifact_id) || seen.has(meta.artifact_id)
+      ) return false;
+      seen.add(meta.artifact_id);
+      return true;
+    });
+  }, [isUser, message, messageBlocks]);
   const piActivity = piDefaultAgentBlock?.runProgress?.activity;
   const [selectedKnowledgeSourceRef, setSelectedKnowledgeSourceRef] = useState<string | null>(null);
   const [previewKnowledgeSourceRef, setPreviewKnowledgeSourceRef] = useState<string | null>(null);
@@ -3322,6 +3341,17 @@ export const MessageBubble = React.memo(function MessageBubble({
             )}
             {!isUser && !documentAnswerEnvelope && fallbackHiddenPinnedRunDownloads.length > 0 ? (
               <GeneratedFileDownloadStrip entries={fallbackHiddenPinnedRunDownloads} />
+            ) : null}
+            {finalizedFiles.length > 0 && onOpenSessionFiles ? (
+              <div className="mt-3 flex flex-wrap gap-2" data-finalized-capability-files="true">
+                {finalizedFiles.map((meta) => (
+                  <Button key={meta.artifact_id} variant="outline" size="sm" className="min-w-0 max-w-full" onClick={onOpenSessionFiles}>
+                    <FileText className="mr-1.5 h-3.5 w-3.5 shrink-0" />
+                    <span className="min-w-0 truncate">{meta.title || "生成文件"}</span>
+                    <span className="ml-2 text-muted-foreground">查看 / 下载</span>
+                  </Button>
+                ))}
+              </div>
             ) : null}
             {!isUser && !documentAnswerEnvelope && composableEvidenceActionsEnvelope ? (
               <ComposableEvidenceActions

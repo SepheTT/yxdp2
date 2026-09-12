@@ -662,6 +662,31 @@ async function main() {
     assert.equal(rendered.container.querySelector("a[href='https://example.invalid']"), null);
     cleanup();
   }
+  for (const isHistory of [false, true]) {
+    let openedFiles = 0;
+    const fileMeta = {
+      artifact_id: "art-child-result", title: "执行结果.xlsx", content_type: "code",
+      current_version: 1, editable: false, source_type: "job_run",
+    };
+    const rendered = render(
+      <MessageBubble
+        message={{
+          id: "finalized-with-child-file", role: "assistant",
+          content: "本轮未取得合格原文片段。", parts: [{ type: "text", text: "本轮未取得合格原文片段。" }],
+          artifact_metas: [fileMeta, fileMeta],
+        } as never}
+        artifactPanelState={{ isOpen: false }} sessionId="same-chat"
+        chatStatus="ready" isLatestAssistantMessage={!isHistory} isInitialHistoryMessage={isHistory}
+        onOpenSessionFiles={() => { openedFiles += 1; }}
+      />,
+    );
+    const buttons = screen.getAllByRole("button", { name: "执行结果.xlsx 查看 / 下载" });
+    assert.equal(buttons.length, 1);
+    fireEvent.click(buttons[0]);
+    assert.equal(openedFiles, 1);
+    assert.ok(rendered.container.textContent?.includes("本轮未取得合格原文片段。"));
+    cleanup();
+  }
   console.log("Pi Chat runtime DOM tests passed");
 }
 

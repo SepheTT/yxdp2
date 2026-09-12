@@ -18,6 +18,7 @@ from app.services.agent_default_finalizer_service import (
     finalize_default_agent_assistant,
     get_default_agent_finalization_context,
     _tool_rows,
+    capability_status_for_finalization,
 )
 from app.services.agent_model_gateway_service import (
     AgentModelGatewayError,
@@ -526,7 +527,7 @@ def controlled_no_tool_recovery(
         with get_conn() as conn:
             host = fetch_one(
                 conn,
-                """SELECT frozen_target_json,current_round,attempt_id,state
+                """SELECT frozen_target_json,current_round,attempt_id,state,capability_state_json
                      FROM agent_host_runs WHERE runtime_run_id=%s""",
                 (run_id,),
             )
@@ -538,18 +539,30 @@ def controlled_no_tool_recovery(
                 raise AgentAssistantFinalizationError(
                     "agent_finalizer_host_binding_invalid", status_code=409
                 )
+            rows = _tool_rows(conn, run_id, attempt_id)
+            capability_status = capability_status_for_finalization(
+                conn, rows=rows, run_id=run_id, attempt_id=attempt_id,
+                capability_executed=bool(
+                    (host.get("capability_state_json") or {}).get("capability_executed")
+                ),
+            )
+            selection_required = bool(
+                capability_status and capability_status.get("kind") == "selection_required"
+                and isinstance(host["frozen_target_json"].get("composable_qfo_contract"), dict)
+                and host["frozen_target_json"].get("controlled_publication_contract") is None
+            )
             return {
                 "schema_version": "agent-runtime.v1",
                 "run_id": run_id,
                 "attempt_id": attempt_id,
-                "controlled_no_tool_recovery": controlled_no_tool_recovery_context(
+                "controlled_no_tool_recovery": None if selection_required else controlled_no_tool_recovery_context(
                     conn,
                     run_id=run_id,
                     attempt_id=attempt_id,
                     frozen_target=dict(host["frozen_target_json"]),
                     current_round=int(host["current_round"]),
                     tool_rows=[
-                        row for row in _tool_rows(conn, run_id, attempt_id)
+                        row for row in rows
                         if row.get("tool_name") == "document_source_quote"
                     ],
                 ),
@@ -576,7 +589,7 @@ def composable_completion_preflight(
         with get_conn() as conn:
             host = fetch_one(
                 conn,
-                """SELECT frozen_target_json,current_round,attempt_id,state
+                """SELECT frozen_target_json,current_round,attempt_id,state,capability_state_json
                      FROM agent_host_runs WHERE runtime_run_id=%s""",
                 (run_id,),
             )
@@ -589,7 +602,21 @@ def composable_completion_preflight(
                 raise AgentAssistantFinalizationError(
                     "agent_finalizer_host_binding_invalid", status_code=409
                 )
-            context = composable_completion_preflight_context(
+            rows = _tool_rows(conn, run_id, attempt_id)
+            capability_status = capability_status_for_finalization(
+                conn, rows=rows, run_id=run_id, attempt_id=attempt_id,
+                capability_executed=bool(
+                    (host.get("capability_state_json") or {}).get("capability_executed")
+                ),
+            )
+            # The finalizer replaces any candidate with fixed Host selection
+            # text; no free-form prose is allowed through this control path.
+            selection_required = bool(
+                capability_status and capability_status.get("kind") == "selection_required"
+                and isinstance(host["frozen_target_json"].get("composable_qfo_contract"), dict)
+                and host["frozen_target_json"].get("controlled_publication_contract") is None
+            )
+            context = None if selection_required else composable_completion_preflight_context(
                 run_id=run_id,
                 attempt_id=attempt_id,
                 frozen_target=dict(host["frozen_target_json"]),
@@ -597,7 +624,7 @@ def composable_completion_preflight(
                 candidate_text_hash=str(body.get("candidate_text_hash") or ""),
                 current_round=int(host["current_round"]),
                 tool_rows=[
-                    row for row in _tool_rows(conn, run_id, attempt_id)
+                    row for row in rows
                     if row.get("tool_name") == "document_source_quote"
                 ],
             )

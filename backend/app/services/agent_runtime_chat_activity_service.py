@@ -266,6 +266,16 @@ def project_pi_chat_activity(
             else "正在生成并验证" if completion is None
             else "验证未通过"
         )
+        capability_status = (finalization.get("artifact_projection_json") or {}).get("capability_status")
+        if qualified and isinstance(capability_status, dict):
+            if capability_status.get("kind") == "capability_failed":
+                final_summary = "答复已校验；能力执行未完成"
+            elif capability_status.get("kind") == "selection_required":
+                final_summary = "等待选择能力"
+            elif capability_status.get("kind") == "capability_succeeded":
+                final_summary = "能力执行已完成；答复发布校验完成"
+            elif capability_status.get("kind") == "capability_partial_success":
+                final_summary = "部分能力执行已完成；其余执行未完成"
         final_action: dict[str, Any] = {
             "action_id": "finalization",
             "kind": "finalization",

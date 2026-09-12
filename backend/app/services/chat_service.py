@@ -356,6 +356,44 @@ def build_session_ui_messages(
             artifact_lookup["by_run"] = sas.batch_lookup_metas_by_run_ids(
                 conn, run_ids
             )
+        # A Default Agent final message owns validated child artifact references,
+        # not the child's source_run_id. Hydrate those references from this
+        # session's durable rows; never trust copied titles or cross-session IDs.
+        projected_ids_by_msg: dict[str, list[str]] = {}
+        for row in core_msgs:
+            if row.get("role") != "assistant" or not row.get("message_id"):
+                continue
+            raw = row.get("artifact_json")
+            try:
+                payload = json.loads(raw) if isinstance(raw, str) else raw
+            except (ValueError, TypeError):
+                continue
+            if not isinstance(payload, dict):
+                continue
+            metas = payload.get("artifact_metas")
+            if not isinstance(metas, list):
+                continue
+            ids = [
+                meta["artifact_id"] for meta in metas
+                if isinstance(meta, dict)
+                and isinstance(meta.get("artifact_id"), str) and meta["artifact_id"]
+            ]
+            if ids:
+                projected_ids_by_msg[row["message_id"]] = ids
+        if projected_ids_by_msg:
+            durable = fetch_all(
+                conn,
+                "SELECT * FROM session_artifacts WHERE session_id=%s AND artifact_id=ANY(%s)",
+                (session_id, list({aid for ids in projected_ids_by_msg.values() for aid in ids})),
+            )
+            by_id = {row["artifact_id"]: sas._artifact_row_to_meta(row) for row in durable}
+            for message_id, ids in projected_ids_by_msg.items():
+                existing = artifact_lookup["by_msg"].setdefault(message_id, [])
+                seen = {meta["artifact_id"] for meta in existing}
+                for aid in ids:
+                    if aid in by_id and aid not in seen:
+                        existing.append(by_id[aid])
+                        seen.add(aid)
         synthesized_total = sum(len(v) for v in artifact_lookup["by_msg"].values()) + sum(
             len(v) for v in artifact_lookup["by_run"].values()
         )

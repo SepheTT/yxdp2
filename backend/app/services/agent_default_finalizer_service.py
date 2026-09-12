@@ -504,6 +504,7 @@ def _compose_composable_final_text(
     registry: HostReceiptRegistry,
     kb_events: list[dict[str, Any]],
     candidate_preflight_approved: bool = False,
+    capability_status: dict[str, Any] | None = None,
 ) -> tuple[str, dict[str, Any] | None]:
     """Compose ordinary output beside immutable Host publications.
 
@@ -513,7 +514,12 @@ def _compose_composable_final_text(
     the candidate to independent non-source work or a short status.
     """
 
-    candidate = candidate_text.strip()
+    # A selection is Host control, not a model-authored factual answer. Never
+    # exempt the model candidate: replace it with the verified fixed status.
+    selection_required = bool(
+        capability_status and capability_status.get("kind") == "selection_required"
+    )
+    candidate = "" if selection_required else candidate_text.strip()
     ordinary: dict[str, Any] | None = None
     if (
         candidate
@@ -538,10 +544,109 @@ def _compose_composable_final_text(
                 "text_sha256": hashlib.sha256(ordinary_text.encode("utf-8")).hexdigest(),
                 "citation_audit_error_code": audited.error_code,
             }
+    if capability_status:
+        status_text = str(capability_status["text"])
+        ordinary_text = "\n\n".join(
+            text for text in [str((ordinary or {}).get("text") or ""), status_text] if text
+        )
+        ordinary = {
+            "kind": "ordinary_candidate",
+            "text": ordinary_text,
+            "text_sha256": hashlib.sha256(ordinary_text.encode("utf-8")).hexdigest(),
+            "citation_audit_error_code": (ordinary or {}).get("citation_audit_error_code"),
+        }
     return render_composable_response_text(
         ordinary_text=str((ordinary or {}).get("text") or ""),
         publications=publications,
     ), ordinary
+
+
+def capability_status_for_finalization(
+    conn,
+    *,
+    rows: list[dict[str, Any]],
+    run_id: str,
+    attempt_id: str,
+    capability_executed: bool,
+) -> dict[str, Any] | None:
+    """Derive display-only control/outcome from this attempt's durable effects.
+
+    This grants no trust to tool output prose, candidate prose, or medical
+    claims. A failed child is local work status, never a parent failure.
+    """
+    if any(
+        row.get("run_id") != run_id or row.get("attempt_id") != attempt_id
+        or not row.get("receipt_id")
+        for row in rows
+    ):
+        return None
+    controls = [
+        row for row in rows
+        if (row.get("result_json") or {}).get("control") == "request_user_selection"
+    ]
+    if len(controls) == 1 and not capability_executed:
+        child = fetch_one(
+            conn,
+            """SELECT EXISTS(SELECT 1 FROM general_runs
+                 WHERE COALESCE(options_json,'{}')::jsonb ->> 'parent_agent_run_id'=%s
+               ) AS child_exists""",
+            (run_id,),
+        )
+        row = controls[0]
+        if is_capability_selection_control(
+            tool_name=str(row.get("tool_name") or ""),
+            receipt_status=str(row.get("status") or ""),
+            effect_committed=row.get("effect_committed") is True,
+            termination_eligible=row.get("termination_eligible") is True,
+            result=dict(row.get("result_json") or {}),
+            business_refs=row.get("business_refs"),
+            artifact_refs=row.get("artifact_refs"),
+            capability_executed=capability_executed,
+            child_run_exists=bool((child or {}).get("child_exists", True)),
+        ):
+            return {"kind": "selection_required", "text": "请选择一个能力继续。"}
+    # Group by the actual child target so a successful retry resolves only its
+    # own earlier failures, not an unrelated capability's failure.
+    targets: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for row in rows:
+        if row.get("tool_name") != "run_skill":
+            continue
+        child = fetch_one(
+            conn,
+            """SELECT run_id,skill_id,skill_version_id,status FROM general_runs
+                WHERE COALESCE(options_json,'{}')::jsonb ->> 'parent_agent_run_id'=%s
+                  AND COALESCE(options_json,'{}')::jsonb ->> 'parent_agent_invocation_id'=%s""",
+            (run_id, str(row["invocation_id"])),
+        )
+        if child and (
+            (child.get("status") == "failed" and row.get("status") == "failed")
+            or (child.get("status") == "success" and row.get("status") == "succeeded")
+        ):
+            key = (str(child["skill_id"]), str(child["skill_version_id"]))
+            targets.setdefault(key, []).append(child)
+    failed = [
+        child for children in targets.values() if children[-1]["status"] == "failed"
+        for child in children if child["status"] == "failed"
+    ]
+    succeeded = [children[-1] for children in targets.values() if children[-1]["status"] == "success"]
+    if not failed and not succeeded:
+        return None
+    if succeeded:
+        return {
+            "kind": "capability_partial_success" if failed else "capability_succeeded",
+            "text": (
+                f"能力执行已完成（{len(succeeded)} 项）。"
+                + (f"另有能力执行未完成（失败 {len(failed)} 次）。" if failed else "")
+                + "执行状态不代表内容已通过医学证据审核。可以继续在当前对话中处理其他任务。"
+            ),
+            "successful_child_run_ids": [str(child["run_id"]) for child in succeeded],
+            "failed_child_run_ids": [str(child["run_id"]) for child in failed],
+        }
+    return {
+        "kind": "capability_failed",
+        "text": f"能力执行未完成（失败 {len(failed)} 次），未获得通过校验的交付结果。可以继续在当前对话中处理其他任务。",
+        "failed_child_run_ids": [str(child["run_id"]) for child in failed],
+    }
 
 
 def _collect_token_ids(value: Any) -> set[str]:
@@ -870,6 +975,14 @@ def finalize_default_agent_assistant(
         context = composable_qfo_contract.get("document_context")
         if not isinstance(context, dict):
             _fatal(conn, run_id, "agent_finalizer_composable_qfo_contract_invalid", now)
+        capability_status = capability_status_for_finalization(
+            conn, rows=rows, run_id=run_id, attempt_id=str(body["attempt_id"]),
+            capability_executed=bool(
+                (host.get("capability_state_json") or {}).get("capability_executed")
+            ),
+        )
+        if capability_status:
+            artifact_projection["capability_status"] = capability_status
         completion_rows = [
             row for row in composable_qfo_rows
             if str((row.get("result_json") or {}).get("terminal_reason") or "")
@@ -965,6 +1078,7 @@ def finalize_default_agent_assistant(
                 registry=registry,
                 kb_events=kb_events,
                 candidate_preflight_approved=candidate_preflight_approved,
+                capability_status=capability_status,
             )
             final_text = render_composable_response_text(
                 ordinary_text=str((ordinary_response or {}).get("text") or ""),
@@ -1004,6 +1118,7 @@ def finalize_default_agent_assistant(
                 registry=registry,
                 kb_events=kb_events,
                 candidate_preflight_approved=candidate_preflight_approved,
+                capability_status=capability_status,
             )
             source_task_results = [
                 row

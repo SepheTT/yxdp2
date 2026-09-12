@@ -1252,16 +1252,21 @@ def run_deep_agent(
                     execution_recovery_budget_pending = False
                 if envelope_budget_pending:
                     # The previous response proved its own budget was insufficient.
-                    # Raise this one recovery call to at least 4096 and double an
-                    # already-large budget, capped at 8192. This remains model-name
-                    # agnostic and changes no global setting.
+                    # A length stop can consume both reasoning and visible code
+                    # budget. Use the existing 8192 cap for this sole recovery;
+                    # 4096 was itself exhausted before a complete code block in
+                    # real runs. Do not add another retry or raise global limits.
                     recovery_budget = next_visible_output_recovery_budget(
                         requested_max_tokens=envelope.requested_max_tokens,
                         finish_reason=envelope.finish_reason,
                         raw_content_present=envelope.raw_content_present,
                         reasoning_present=envelope.reasoning_present,
                         tool_calls_present=envelope.tool_calls_present,
-                        floor=_EXECUTION_RECOVERY_MAX_TOKENS,
+                        floor=(
+                            _ENVELOPE_RECOVERY_MAX_TOKENS
+                            if envelope.truncated_by_budget
+                            else _EXECUTION_RECOVERY_MAX_TOKENS
+                        ),
                         cap=_ENVELOPE_RECOVERY_MAX_TOKENS,
                     )
                     effective_llm_kwargs["max_tokens"] = max(
@@ -1304,7 +1309,10 @@ def run_deep_agent(
                         continue
                     recovered = _schedule_envelope_recovery(
                         envelope,
-                        trigger="empty_response",
+                        trigger=(
+                            "truncated_response" if envelope.truncated_by_budget
+                            else "empty_response"
+                        ),
                     )
                     _record_envelope_incident(
                         envelope,
