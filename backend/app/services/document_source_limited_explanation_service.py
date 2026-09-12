@@ -332,6 +332,14 @@ Return only the compact review arguments: one verdict per segment and the exact 
 """
 
 
+ANSWER_SUPPORT_REVIEW_PROMPT = """# Answer support boundary
+Report answer_support separately from whether quoted passages are accurate:
+direct = the candidate answers the requested facts; partial = it answers some requested facts and clearly leaves others unestablished; none = it only describes reading scope, missing support, or unrelated facts; unknown = you cannot establish which applies.
+A source about another subject does not support this question merely because it describes the inspected document accurately. A statement that the question was not answered is not itself a substantive answer. For none, prefer Stop immediately: the Host emits a short no-support status, with no candidate prose or unrelated citations. A failed keyword Find does not prove absence across the document. Do not approve claims about absent or unread source text based solely on a local excerpt.
+If using Review, return answer_support and matching task_completeness: direct/complete, partial/partial, none/not_answered, unknown/unknown. All factual clauses of a partial answer must still be supported; do not use partial to publish unsupported claims. Do not repair or rewrite the candidate.
+"""
+
+
 def _review_execution_contract(*, context_schema: str, review_schema: str, recoverable: bool = False) -> dict[str, Any]:
     return {
         "schema_version": RECOVERABLE_REVIEW_EXECUTION_SCHEMA_VERSION if recoverable else REVIEW_EXECUTION_SCHEMA_VERSION,
@@ -499,7 +507,7 @@ def build_isolated_review_context(
         if include_read_workset
         else "default-agent-controlled-excerpt-tool/v6"
     )
-    if resolved_tool_contract in {"default-agent-controlled-excerpt-tool/v16", "default-agent-controlled-excerpt-tool/v17", "default-agent-controlled-excerpt-tool/v18", "default-agent-controlled-excerpt-tool/v19"} and segment_bound_refs is not False:
+    if resolved_tool_contract in {"default-agent-controlled-excerpt-tool/v16", "default-agent-controlled-excerpt-tool/v17", "default-agent-controlled-excerpt-tool/v18", "default-agent-controlled-excerpt-tool/v19", "default-agent-controlled-excerpt-tool/v20"} and segment_bound_refs is not False:
         # Express the *existing* Host support/diagnostic rule in the tool the
         # reviewer actually receives. Never repair an invalid verdict or expand
         # the frozen candidate's citations after review.
@@ -561,10 +569,24 @@ def build_isolated_review_context(
         } if include_execution_contract else {}),
         "revision_index": int(revision_index),
     }
+    if resolved_tool_contract == "default-agent-controlled-excerpt-tool/v20":
+        payload["system_prompt"] += "\n\n" + ANSWER_SUPPORT_REVIEW_PROMPT
+        review_contract["publication_requires"] = (
+            "support_assessment=complete, answer_support/task_completeness "
+            "direct/complete or partial/partial, applicability_boundary "
+            "within_source_scope or not_applicable, and every segment supported"
+        )
+        review_tool["parameters"]["properties"]["answer_support"] = {
+            "type": "string", "enum": ["direct", "partial", "none", "unknown"],
+        }
+        review_tool["parameters"]["allOf"] = [{
+            "if": {"properties": {"action": {"const": "review"}}},
+            "then": {"required": ["answer_support"]},
+        }]
     if any("evidence_recognition" in unit for unit in evidence_units):
         payload["system_prompt"] += "\n\n" + POLICY
     result = {**payload, "review_context_hash": _object_hash(payload)}
-    if resolved_tool_contract == "default-agent-controlled-excerpt-tool/v19":
+    if resolved_tool_contract in {"default-agent-controlled-excerpt-tool/v19", "default-agent-controlled-excerpt-tool/v20"}:
         return with_uniform_review_schema(with_evidence_model_view(result))
     return result
 
@@ -595,7 +617,7 @@ def _validated_review_context_binding(review_context: Any) -> tuple[str, str]:
                 or review_context.get("evidence_model_view_binding") != binding
                 or binding["authority_hash"] != review_context.get("evidence_hash")):
             raise ValueError("limited_explanation_model_view_binding_invalid")
-    elif review_context.get("tool_contract_version") == "default-agent-controlled-excerpt-tool/v19":
+    elif review_context.get("tool_contract_version") in {"default-agent-controlled-excerpt-tool/v19", "default-agent-controlled-excerpt-tool/v20"}:
         raise ValueError("limited_explanation_model_view_binding_missing")
     expected_review_schema = (
         WORKSET_REVIEW_SCHEMA_VERSION
@@ -717,8 +739,9 @@ def _validated_review(
     *,
     review_schema_version: str = REVIEW_SCHEMA_VERSION,
     workset_refs: set[str] | None = None,
+    answer_support_boundary: bool = False,
 ) -> dict[str, Any]:
-    if isinstance(review, dict) and set(review) == {
+    if not answer_support_boundary and isinstance(review, dict) and set(review) == {
         "candidate_hash", "coverage", "segment_reviews"
     }:
         if review.get("candidate_hash") != candidate.get("candidate_hash"):
@@ -735,11 +758,22 @@ def _validated_review(
             "segment_reviews": normalized,
             "medical_applicability_checked": False,
         }
-    if not isinstance(review, dict) or set(review) != {
+    expected_fields = {
         "candidate_hash", "evidence_hash", "support_assessment",
         "task_completeness", "applicability_boundary", "segment_reviews",
-    }:
+    }
+    if answer_support_boundary:
+        expected_fields.add("answer_support")
+    if not isinstance(review, dict) or set(review) != expected_fields:
         raise ValueError("limited_explanation_review_invalid")
+    if answer_support_boundary and (
+        not isinstance(review.get("answer_support"), str)
+        or review.get("answer_support") not in {"direct", "partial", "none", "unknown"}
+        or review.get("task_completeness") != {
+            "direct": "complete", "partial": "partial", "none": "not_answered", "unknown": "unknown",
+        }.get(review.get("answer_support"))
+    ):
+        raise ValueError("limited_explanation_answer_support_invalid")
     if review.get("candidate_hash") != candidate.get("candidate_hash"):
         raise ValueError("limited_explanation_review_invalid")
     evidence_hash = review.get("evidence_hash")
@@ -772,6 +806,8 @@ def _validated_review(
         "segment_reviews": normalized,
         "medical_applicability_checked": False,
     }
+    if answer_support_boundary:
+        payload["answer_support"] = review["answer_support"]
     return {**payload, "review_hash": _object_hash(payload)}
 
 
@@ -855,6 +891,7 @@ def validate_isolated_review_response(
             review,
             review_schema_version=str(execution["review_schema_version"]),
             workset_refs=workset_refs,
+            answer_support_boundary=review_context.get("tool_contract_version") == "default-agent-controlled-excerpt-tool/v20",
         )
     except ReviewUnboundSegmentRefsError:
         # A forged/stale evidence binding must not enter candidate recovery.
@@ -867,6 +904,8 @@ def validate_isolated_review_response(
 
 
 def review_allows_publication(review: dict[str, Any]) -> bool:
+    if "answer_support" in review and review["answer_support"] not in {"direct", "partial"}:
+        return False
     if review.get("reviewer_kind") == "same_route_structured_support_review":
         return bool(
             review.get("coverage") == "complete"
@@ -876,7 +915,7 @@ def review_allows_publication(review: dict[str, Any]) -> bool:
     return bool(
         review.get("source_integrity") == "host_revalidated"
         and review.get("support_assessment") == "complete"
-        and review.get("task_completeness") == "complete"
+        and review.get("task_completeness") == ("partial" if review.get("answer_support") == "partial" else "complete")
         and review.get("applicability_boundary")
         in {"within_source_scope", "not_applicable"}
         and review.get("segment_reviews")
@@ -1195,7 +1234,7 @@ def validate_limited_explanation_publication(
                 or review.get("reviewer_kind") != "isolated_same_route_semantic_review"
                 or review.get("source_integrity") != "host_revalidated"
                 or review.get("support_assessment") != "complete"
-                or review.get("task_completeness") != "complete"
+                or not review_allows_publication(review)
                 or review.get("applicability_boundary")
                 not in {"within_source_scope", "not_applicable"}
                 or review.get("medical_applicability_checked") is not False

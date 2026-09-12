@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { groupEvidenceForDisplay } from "./evidence-display-groups";
 import type { ControlledExcerptPublication } from "./document-grounded-chat";
 
@@ -29,3 +30,47 @@ assert.equal(groupEvidenceForDisplay(missing).length, 7);
 const paragraphs = { document: doc, excerpts: ["a", "b"].map((ref) => ({ ...row("", "paragraph1", ref), structural_ref: undefined, source_type: "paragraph" })) } as ControlledExcerptPublication;
 assert.equal(groupEvidenceForDisplay(paragraphs)[0].rows.length, 1);
 console.log("evidence display grouping: passed");
+
+const fixture = JSON.parse(readFileSync(new URL("../../../backend/tests/fixtures/chat_evidence_reading_lprd.json", import.meta.url), "utf8"));
+const realPublication = fixture.publication as ControlledExcerptPublication;
+const organized = groupEvidenceForDisplay(realPublication, [fixture.expected], fixture.message_id);
+assert.equal(organized.length, 4);
+assert.deepEqual(organized.map((g) => g.rows.length), [1, 2, 3, 3]);
+assert.equal(organized[2].rows[2].relation, "continuation");
+assert.equal(organized[3].rows[2].relation, "continuous");
+assert.equal(organized.flatMap((g) => g.rows.flatMap((r) => r.sourceRefs)).length, 9);
+const originalBytes = JSON.stringify(realPublication);
+for (const mutate of [
+  (d: any) => { d.message_id = "other-message"; },
+  (d: any) => { d.publication_hash = "other-publication"; },
+  (d: any) => { d.groups[0].items[0].source_ref = "injected-ref"; },
+  (d: any) => { d.groups[0].items[0].content_hash = "injected-hash"; },
+  (d: any) => { d.groups[0].document.parse_run_id = "other-parse"; },
+  (d: any) => { d.groups[0].label = "新增医学断言"; },
+  (d: any) => { d.groups[2].items[2].relation = "continuous"; },
+  (d: any) => { d.groups[2].items[2].fragment.fragment_index = 100; },
+  (d: any) => { d.groups[3].items[2].range[0] += 1; },
+  (d: any) => { d.groups[2].items[2].position[0] = 1; },
+  (d: any) => { d.groups[0].items = []; },
+  (d: any) => { d.groups[1].items.push(d.groups[0].items[0]); },
+]) {
+  const altered = structuredClone(fixture.expected);
+  mutate(altered);
+  assert.deepEqual(groupEvidenceForDisplay(realPublication, [altered], fixture.message_id), groupEvidenceForDisplay(realPublication));
+}
+assert.equal(JSON.stringify(realPublication), originalBytes);
+const partlyMissing = structuredClone(fixture.expected);
+partlyMissing.groups[0].kind = "fallback";
+partlyMissing.groups[0].items[0].position = null;
+assert.equal(groupEvidenceForDisplay(realPublication, [partlyMissing], fixture.message_id).length, 4);
+console.log("fixed-version evidence display: original replay and 12 injection/fallback guards passed");
+
+for (const [name, expectedRows] of [["tables", [4, 2]], ["independent", [4, 1]]] as const) {
+  const source = JSON.parse(readFileSync(new URL(`../../../backend/tests/fixtures/chat_evidence_reading_${name}.json`, import.meta.url), "utf8"));
+  const groups = groupEvidenceForDisplay(source.publication, [source.expected], source.message_id);
+  assert.equal(groups.length, 2);
+  assert.deepEqual(groups.map((g) => g.rows.length), expectedRows);
+  assert.equal(groups.flatMap((g) => g.rows.flatMap((r) => r.sourceRefs)).length, source.publication.excerpts.length);
+  if (name === "independent") assert.equal(groups[1].rows[0].excerpt.source_type, "paragraph");
+}
+console.log("independent-document prose and existing seven-ref table replay passed");

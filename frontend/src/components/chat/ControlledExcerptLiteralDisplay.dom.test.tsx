@@ -223,7 +223,7 @@ async function main() {
   );
   assert.equal(current.getByTestId("controlled-source-explanation-publication").getAttribute("data-template-version"), worksetExplanation.template_version);
   assert.equal(current.getByTestId("controlled-source-explanation-segment").textContent, explanationText);
-  assert.ok(current.getByText("技术详情"));
+  assert.ok(current.getByText("完整原文与逐条出处 · 技术详情"));
   cleanup();
 
   console.log("  ✓ controlled excerpt and limited explanation are literal in committed views");

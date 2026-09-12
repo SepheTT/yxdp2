@@ -48,6 +48,7 @@ DOCTOR_TEST_MODEL_INPUT_TOKEN_LIMIT = 48_000
 STATUS_PUBLISHED = "published"
 STATUS_NO_QUALIFIED_EXCERPT = "no_qualified_excerpt"
 STATUS_RETRIEVAL_FAILED = "retrieval_failed"
+STATUS_REVIEW_FAILED = "review_failed"
 STATUS_SOURCE_INVALID = "source_invalid"
 STATUS_SELECTION_INVALID = "selection_invalid"
 STATUS_EXPERIMENT_UNAVAILABLE = "experiment_unavailable"
@@ -58,6 +59,7 @@ _STATUS_TEXT = {
         "本轮未取得合格原文片段。该结果不表示所选资料证明相关事实不存在。"
     ),
     STATUS_RETRIEVAL_FAILED: "原文检索未完成，本轮未生成摘录。",
+    STATUS_REVIEW_FAILED: "本次回答未通过审核，未发布答案；这不表示资料中没有相关依据。",
     STATUS_SOURCE_INVALID: "资料身份或原文校验失败，本轮未生成摘录。",
     STATUS_SELECTION_INVALID: "原文选择结果未通过校验，本轮未生成摘录。",
     STATUS_EXPERIMENT_UNAVAILABLE: "原文摘录实验当前不可用，本轮未生成回答。",

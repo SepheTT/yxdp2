@@ -100,6 +100,27 @@ async function run() {
 
   console.log("DocumentGroundedAnswer component tests:");
 
+  await test("one reading projection serves composable, explanation and visible literal excerpts", () => {
+    const fixture = JSON.parse(readFileSync("../backend/tests/fixtures/chat_evidence_reading_lprd.json", "utf8"));
+    for (const mode of ["composable", "controlled_limited_source_explanation", "controlled_full_unit_excerpt"]) {
+      cleanup();
+      const publication = { ...fixture.publication, mode, status: "published", segments: [], body_markdown: "unchanged-original" };
+      const envelope = { messageId: fixture.message_id, evidenceDisplay: [fixture.expected], publications: [publication],
+        answer: { contract_version: "document-source-excerpt-answer/v1", answer_status: "answered", answer_text: "unchanged-original",
+          publication, knowledge_citations: [], raw_block_matches: [] } } as Envelope;
+      const view = render(mode === "composable" ? <ComposableEvidenceActions sessionId="s" envelope={envelope} />
+        : <DocumentGroundedAnswerCard sessionId="s" envelope={envelope} feedbackEnabled={false} />);
+      const groups = view.getAllByTestId("composable-evidence-group");
+      assert.equal(groups.length, 4);
+      assert.equal(view.container.querySelectorAll('[data-reading-relation="continuation"]').length, 1);
+      assert.equal(view.container.querySelectorAll('[data-reading-relation="continuous"]').length, 1);
+      assert.equal(view.queryByText(/非连续摘录/), null);
+      assert.equal(view.container.querySelectorAll("[data-source-refs]").length, 9);
+      if (mode === "controlled_full_unit_excerpt") assert.ok(groups.every((g) => g.hasAttribute("open")));
+      assert.equal(documentAnswerCopyText(envelope.answer), "unchanged-original");
+    }
+  });
+
   await test("reviewed formatting renders hierarchy without inventing or reordering content", () => {
     const text = "## 口服制剂\n\n**适用范围**保留限定。\n\n- 条目乙；保留例外\n- 条目甲\n\n### 操作步骤\n\n2. 第二步\n4. 第四步\n\n原段落第一行\n第二行";
     const view = render(<ReviewedAnswerText text={text} />);

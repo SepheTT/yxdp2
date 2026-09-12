@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState, useRef, useCallback, useMemo, useImperativeHandle, forwardRef } from "react";
 import { useRouter } from "next/navigation";
+import { saveEvidenceSearchDraft } from "@/lib/evidence-search-draft";
 import { useChat, type Message } from "@ai-sdk/react";
 import {
   Bot,
@@ -2433,6 +2434,19 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
                       />
                       {referenceAction ? (
                         <div className="ml-11 mt-2 space-y-1" data-testid="qfo-model-reference-action">
+                          {documentMode && assistantQuestion?.trim() ? (
+                            <Button variant="outline" size="sm" disabled={status !== "ready"}
+                              data-testid="search-other-documents"
+                              onClick={() => {
+                                try {
+                                  router.push(saveEvidenceSearchDraft(window.sessionStorage, crypto.randomUUID(), assistantQuestion));
+                                } catch {
+                                  toast.error("未能带入问题，请复制原问题后打开普通 Chat。");
+                                }
+                              }}>
+                              到普通 Chat 检索其他资料
+                            </Button>
+                          ) : null}
                           <Button variant="outline" size="sm" disabled={modelGeneralSubmitting || status !== "ready"}
                             onClick={() => void requestQfoModelReference(referenceAction.sourceMessageId)}>
                             {modelGeneralSubmitting ? "正在生成模型参考…" : "查看模型参考回答"}

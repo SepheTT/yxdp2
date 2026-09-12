@@ -44,6 +44,7 @@ COMPOSABLE_ANCHORED_READING_CONTRACT_VERSION = "default-agent-composable-anchore
 COMPOSABLE_REFERENCE_CONTRACT_VERSION = "default-agent-composable-reference-contract/v17"
 COMPOSABLE_REVIEW_RETURN_CONTRACT_VERSION = "default-agent-composable-review-return/v18"
 COMPOSABLE_MODEL_VIEW_CONTRACT_VERSION = "default-agent-composable-evidence-model-view/v19"
+COMPOSABLE_ANSWER_SUPPORT_CONTRACT_VERSION = "default-agent-composable-answer-support/v20"
 CONTROLLED_TOOL_NAME = "document_source_quote"
 LIMITED_CONTRACT_MODE = "controlled_document_evidence_delivery"
 LEGACY_MAX_MODEL_ROUNDS = 4
@@ -207,6 +208,8 @@ DOCTOR_TEST_SYSTEM_PROMPT = PRIOR_DOCTOR_TEST_SYSTEM_PROMPT.replace(
 
 COMPOSABLE_QFO_SYSTEM_PROMPT = """# Composable knowledge-base reading
 
+Separate an answer from a reading status. If none of the requested facts can be supported, use Stop: the Host displays the inspected scope and a short no-support result. Do not submit an Explain candidate consisting of missing-support statements, descriptions of unrelated source topics, or irrelevant quotations. If only some requested facts are supported, answer those facts concisely and identify each remaining gap once. Find with no matches is not proof of absence: consider synonyms and available reading actions before concluding this reading attempt. Never claim the entire document lacks content based only on a local keyword search.
+
 The ordinary Chat tool set may include document_source_quote. Use it whenever the answer must be grounded in the user's authorized knowledge base. It is a local evidence task inside the current parent turn, not a separate agent or a command to end the parent task.
 
 Write Explain candidates for a reader, not as a retrieval log. Lead with the direct, source-supported answer, then necessary conditions and distinctions. Omit document-development background and unrequested comparisons with other drugs or populations. Use short, natural paragraphs; do not force a preamble, headings or a conclusion on a simple answer. Preserve all material qualifiers, exceptions and conflicts. If the user asks for original text and attribution, include a short exact contiguous quotation with the supplied source locator in the candidate, not a paraphrase presented as a quotation. Quote only the relevant clause, retaining its necessary conditions; do not quote an entire list of unrelated indications when one clause answers the question. Full source units remain available separately.
@@ -235,6 +238,13 @@ When a local evidence publication exists, do not restate or rewrite its medical 
 
 def controlled_contract_policy(contract_version: Any) -> dict[str, Any]:
     version = str(contract_version or "")
+    if version == COMPOSABLE_ANSWER_SUPPORT_CONTRACT_VERSION:
+        return {
+            **controlled_contract_policy(COMPOSABLE_MODEL_VIEW_CONTRACT_VERSION),
+            "contract_version": version,
+            "tool_contract_version": "default-agent-controlled-excerpt-tool/v20",
+            "answer_support_boundary": True,
+        }
     if version == COMPOSABLE_MODEL_VIEW_CONTRACT_VERSION:
         return {
             **controlled_contract_policy(COMPOSABLE_REVIEW_RETURN_CONTRACT_VERSION),
@@ -1100,7 +1110,7 @@ def build_composable_qfo_contract(
         context[BINDING_KEY] = dict(pinned_document_context[BINDING_KEY])
         context["scope_kind"] = "fixed_document"
         context = bind_controlled_excerpt_publication(context)
-    version = COMPOSABLE_MODEL_VIEW_CONTRACT_VERSION
+    version = COMPOSABLE_ANSWER_SUPPORT_CONTRACT_VERSION
     return {
         "schema_version": CONTRACT_SCHEMA_VERSION,
         "contract_version": version,

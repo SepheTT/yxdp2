@@ -293,6 +293,10 @@ _composable_function["parameters"]["properties"]["query_text"] = {
     "description": "Query only: the exact current evidence sub-question; omit to use the user request.",
 }
 _composable_properties = _composable_function["parameters"]["properties"]
+_composable_properties["answer_support"] = {
+    "type": "string", "enum": ["direct", "partial", "none", "unknown"],
+    "description": "Review only: whether the candidate actually answers the current question, not merely describes the reading scope.",
+}
 _composable_properties["action"]["enum"].append("completion_review")
 _composable_properties["completion_token"] = {
     "type": "string",

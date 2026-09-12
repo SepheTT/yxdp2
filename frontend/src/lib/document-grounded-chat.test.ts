@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { toInitialMessages, type ApiChatMessage } from "./api";
 import {
   composableEvidenceActionsEnvelopeFromMessage,
   documentAnswerCopyText,
@@ -102,6 +103,15 @@ test("persisted controlled excerpt uses its exact committed message identity", (
   assert.equal(envelope?.messageId, "persisted-final-message");
   assert.deepEqual(envelope?.answer.publication, publication);
   assert.equal(envelope?.answer.answerability, "not_evaluated");
+  const evidenceDisplay = [{ schema_version: "chat-evidence-display/v1", message_id: "persisted-final-message",
+    publication_hash: publication.publication_hash, groups: [] }];
+  const message = { id: "persisted-final-message", role: "assistant", content: publication.body_markdown,
+    controlledExcerptMessageId: "persisted-final-message", controlledExcerptPublication: publication,
+    controlledExcerptPublications: [publication], evidenceDisplay } as unknown as ApiChatMessage;
+  for (const hydrated of [message, toInitialMessages([message])[0], toInitialMessages(JSON.parse(JSON.stringify([message])))[0]]) {
+    assert.deepEqual(documentAnswerEnvelopeFromMessage(hydrated)?.evidenceDisplay, evidenceDisplay);
+    assert.deepEqual(composableEvidenceActionsEnvelopeFromMessage(hydrated)?.evidenceDisplay, evidenceDisplay);
+  }
   assert.deepEqual(envelope?.answer.knowledge_citations, []);
 
   assert.equal(documentAnswerEnvelopeFromMessage({
@@ -295,6 +305,14 @@ test("workset review v3 publications hydrate exact single and multi-document ver
     controlledExcerptMessageId: "single-v4", controlledExcerptPublication: single,
   };
   assert.equal(documentAnswerEnvelopeFromMessage(singleMessage)?.answer.publication?.schema_version, single.schema_version);
+  for (const [answer_support, task_completeness] of [["direct", "complete"], ["partial", "partial"]]) {
+    const publication = { ...single, review: { ...single.review, answer_support, task_completeness } };
+    assert.ok(documentAnswerEnvelopeFromMessage({ ...singleMessage, controlledExcerptPublication: publication }));
+  }
+  for (const [answer_support, task_completeness] of [["none", "complete"], ["unknown", "unknown"], ["partial", "complete"], ["direct", "partial"]]) {
+    const publication = { ...single, review: { ...single.review, answer_support, task_completeness } };
+    assert.equal(documentAnswerEnvelopeFromMessage({ ...singleMessage, controlledExcerptPublication: publication }), null);
+  }
 
   const docB = document("b");
   const ownedA = excerpt("a", docA);

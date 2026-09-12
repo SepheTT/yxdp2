@@ -16,6 +16,7 @@ from app.services.agent_controlled_excerpt_contract_service import (
     COMPOSABLE_REFERENCE_CONTRACT_VERSION,
     COMPOSABLE_REVIEW_RETURN_CONTRACT_VERSION,
     COMPOSABLE_MODEL_VIEW_CONTRACT_VERSION,
+    COMPOSABLE_ANSWER_SUPPORT_CONTRACT_VERSION,
     COMPOSABLE_COMPLETION_LOOP_CONTRACT_VERSION,
     CONTRACT_VERSION,
     DOCTOR_TEST_CONTRACT_VERSION,
@@ -43,6 +44,7 @@ from app.services.document_source_quote_publication_service import (
     STATUS_EXPERIMENT_UNAVAILABLE,
     STATUS_BUDGET_EXHAUSTED,
     STATUS_NO_QUALIFIED_EXCERPT,
+    STATUS_REVIEW_FAILED,
     STATUS_RETRIEVAL_FAILED,
     STATUS_SELECTION_INVALID,
     STATUS_SOURCE_INVALID,
@@ -617,6 +619,7 @@ def _contract(
             COMPOSABLE_REFERENCE_CONTRACT_VERSION,
             COMPOSABLE_REVIEW_RETURN_CONTRACT_VERSION,
             COMPOSABLE_MODEL_VIEW_CONTRACT_VERSION,
+            COMPOSABLE_ANSWER_SUPPORT_CONTRACT_VERSION,
             CONTRACT_VERSION,
             PRIOR_DOCTOR_TEST_CONTRACT_VERSION,
             DOCTOR_TEST_CONTRACT_VERSION,
@@ -1227,6 +1230,7 @@ def _validate_args(
     evidence_gap_required: bool = False,
     structured_revision: bool = False,
     full_candidate_revision: bool = False,
+    answer_support_boundary: bool = False,
 ) -> tuple[
     str, str, list[str], str, list[dict[str, Any]], dict[str, Any], str,
     list[dict[str, Any]],
@@ -1254,6 +1258,8 @@ def _validate_args(
                 accepted.add("base_candidate_hash")
     elif continuable_reading:
         accepted.add("cursor_ref")
+    if answer_support_boundary:
+        accepted.add("answer_support")
     if not isinstance(args, dict) or set(args) - accepted:
         raise AgentControlledExcerptToolError("agent_controlled_tool_args_invalid")
     action = str(args.get("action") or "")
@@ -1301,6 +1307,8 @@ def _validate_args(
                 expected_keys = {"action", "base_candidate_hash", "segment_revisions"}
             if full_candidate_revision and action == "revise":
                 expected_keys = {"action", "base_candidate_hash", "explanation_segments"}
+        if answer_support_boundary and action == "review":
+            expected_keys = set(expected_keys or set()) | {"answer_support"}
         if expected_keys is None or set(args) != expected_keys:
             raise AgentControlledExcerptToolError(
                 "agent_controlled_tool_args_invalid",
@@ -1350,6 +1358,7 @@ def _validate_args(
         )
     review = {
         "candidate_hash": args.get("candidate_hash"),
+        **({"answer_support": args.get("answer_support")} if answer_support_boundary else {}),
         **(
             {
                 "evidence_hash": args.get("evidence_hash"),
@@ -2119,6 +2128,9 @@ def _fixed_terminal(
     model_input_budget_exhausted: bool = False,
 ) -> dict[str, Any]:
     resolved_policy = policy or controlled_contract_policy(LEGACY_CONTRACT_VERSION)
+    if (resolved_policy.get("answer_support_boundary") and phase == "review"
+            and publication_status == STATUS_NO_QUALIFIED_EXCERPT):
+        publication_status = STATUS_REVIEW_FAILED
     result = fixed_controlled_excerpt_result(
         context,
         status=publication_status,
@@ -2981,6 +2993,7 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
             evidence_gap_required=bool(policy.get("evidence_gap_required")),
             structured_revision=bool(policy.get("structured_revision")),
             full_candidate_revision=bool(policy.get("full_candidate_revision")),
+            answer_support_boundary=bool(policy.get("answer_support_boundary")),
         )
         model_input_bytes = _measured_model_input_bytes(
             conn, invocation, prior, policy
@@ -3871,6 +3884,14 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                 ):
                     checked_review = validate_isolated_review_response(
                         pending_review_context, review
+                    )
+                if checked_review is not None and checked_review.get("answer_support") == "none":
+                    # A valid unanswered review must not publish unrelated text.
+                    return _fixed_terminal(
+                        context=context, phase="stop",
+                        publication_status=STATUS_NO_QUALIFIED_EXCERPT,
+                        failure_kind="model_stopped", prior=prior, budget=budget,
+                        policy=policy, model_input_bytes=model_input_bytes,
                     )
                 publication_result = build_limited_explanation_result(
                     context=context,

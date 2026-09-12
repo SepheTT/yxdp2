@@ -381,6 +381,7 @@ def core_to_ui_messages(
     artifacts_enabled: bool = False,
     artifact_lookup: Optional[dict[str, dict[str, list[dict[str, Any]]]]] = None,
     document_feedback_lookup: Optional[dict[str, dict[str, Any]]] = None,
+    evidence_display_lookup: Optional[dict[str, list[dict[str, Any]]]] = None,
 ) -> list[dict[str, Any]]:
     """Convert CoreMessage DB rows to UiChatMessageResponse dicts.
 
@@ -568,8 +569,11 @@ def core_to_ui_messages(
             and ui_messages[-1]["role"] == row["role"]
             and document_answer is None
             and controlled_excerpt is None
+            and not controlled_excerpts
             and controlled_excerpt_unsupported is None
             and ui_messages[-1].get("documentGroundedAnswer") is None
+            and ui_messages[-1].get("controlledExcerptPublication") is None
+            and not ui_messages[-1].get("controlledExcerptPublications")
         ):
             # Merge into existing message
             ui_messages[-1]["parts"].append(text_part)
@@ -625,6 +629,20 @@ def core_to_ui_messages(
             if controlled_excerpt_unsupported is not None:
                 msg["controlledExcerptUnavailable"] = controlled_excerpt_unsupported
                 msg["controlledExcerptMessageId"] = row_msg_id
+            if (document_answer is not None or controlled_excerpt is not None or controlled_excerpts) and row_msg_id:
+                display = (evidence_display_lookup or {}).get(row_msg_id)
+                if display:
+                    publications = [*controlled_excerpts]
+                    if controlled_excerpt:
+                        publications.append(controlled_excerpt)
+                    if document_answer and isinstance(document_answer.get("publication"), dict):
+                        publications.append(document_answer["publication"])
+                    hashes = {p.get("publication_hash") for p in publications}
+                    bound = [item for item in display if isinstance(item, dict)
+                             and item.get("message_id") == row_msg_id
+                             and item.get("publication_hash") in hashes]
+                    if bound:
+                        msg["evidenceDisplay"] = bound
             ui_messages.append(msg)
 
     return ui_messages

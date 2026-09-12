@@ -41,6 +41,7 @@ import {
   type SkillItem,
 } from "@/lib/api";
 import { filterActivePublishedSkills } from "@/lib/skills";
+import { consumeEvidenceSearchDraft } from "@/lib/evidence-search-draft";
 
 type SubmissionPhase = "idle" | "creating" | "handoff_ready" | "navigating";
 
@@ -73,6 +74,14 @@ export function NewTaskComposer() {
   const [handoff, setHandoff] = useState<FirstTurnHandoff | null>(null);
   const [handoffError, setHandoffError] = useState<string | null>(null);
   const [input, setInput] = useState("");
+  useEffect(() => {
+    try {
+      const draft = consumeEvidenceSearchDraft(window.sessionStorage, searchParams.get("evidence_draft"));
+      if (draft) setInput((current) => current || draft);
+    } catch {
+      // A blocked browser store must not initiate a request or erase user text.
+    }
+  }, [searchParams]);
   const [models, setModels] = useState<ChatModel[]>([]);
   const [runtimeUnavailable, setRuntimeUnavailable] = useState<string | null>(null);
   const [skills, setSkills] = useState<SkillItem[]>([]);

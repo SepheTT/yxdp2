@@ -324,6 +324,7 @@ def build_session_ui_messages(
     limit: int = 200,
     artifacts_enabled: bool = False,
     document_feedback_user_id: str | None = None,
+    evidence_display_is_admin: bool = False,
 ) -> list[dict[str, Any]]:
     """Unified entry point for GET /sessions/{id} messages.
 
@@ -418,11 +419,20 @@ def build_session_ui_messages(
             reported_by=document_feedback_user_id,
         )
 
+    evidence_display_lookup = {}
+    if document_feedback_user_id:
+        from app.services.chat_evidence_display_service import build_evidence_display_lookup
+
+        evidence_display_lookup = build_evidence_display_lookup(
+            conn, core_msgs, session_id=session_id, user_id=document_feedback_user_id,
+            is_admin=evidence_display_is_admin,
+        )
     return core_to_ui_messages(
         core_msgs,
         artifacts_enabled=artifacts_enabled,
         artifact_lookup=artifact_lookup,
         document_feedback_lookup=document_feedback_lookup,
+        evidence_display_lookup=evidence_display_lookup,
     )
 
 

@@ -324,7 +324,8 @@ export type ControlledLimitedExplanationPublication = {
     evidence_hash: string;
     source_integrity: "host_revalidated";
     support_assessment: "complete";
-    task_completeness: "complete";
+    task_completeness: "complete" | "partial";
+    answer_support?: "direct" | "partial";
     applicability_boundary: "within_source_scope" | "not_applicable";
     segment_reviews: Array<{
       segment_id: string;
@@ -413,6 +414,7 @@ export type DocumentAnswerEnvelope = {
   answer: DocumentGroundedAnswer;
   feedback?: DocumentFeedbackState | null;
   publications?: ControlledExcerptPublication[];
+  evidenceDisplay?: unknown;
 };
 
 export type DocumentSourceDetail = {
@@ -533,7 +535,8 @@ export function isControlledExcerptPublication(
         || value.review.reviewer_kind !== "isolated_same_route_semantic_review"
         || value.review.source_integrity !== "host_revalidated"
         || value.review.support_assessment !== "complete"
-        || value.review.task_completeness !== "complete"
+        || (value.review.answer_support !== undefined && !["direct", "partial"].includes(String(value.review.answer_support)))
+        || value.review.task_completeness !== (value.review.answer_support === "partial" ? "partial" : "complete")
         || !["within_source_scope", "not_applicable"].includes(String(value.review.applicability_boundary))
         || !isNonEmptyString(value.review.evidence_hash)
         || !isNonEmptyString(value.review.review_hash)
@@ -688,6 +691,7 @@ export function documentAnswerEnvelopeFromMessage(message: unknown): DocumentAns
               : "generation_error";
     return {
       messageId: persistedMessageId,
+      evidenceDisplay: message.evidenceDisplay,
       answer: {
         contract_version: "document-source-excerpt-answer/v1",
         answer_status: answerStatus,
@@ -706,7 +710,7 @@ export function documentAnswerEnvelopeFromMessage(message: unknown): DocumentAns
   const feedback = isRecord(message.documentFeedback)
     ? message.documentFeedback as DocumentFeedbackState
     : null;
-  return { messageId: message.id, answer: withDocumentAnswerOrigin(answer), feedback };
+  return { messageId: message.id, answer: withDocumentAnswerOrigin(answer), feedback, evidenceDisplay: message.evidenceDisplay };
 }
 
 /** Build controls for a mixed ordinary/QFO message without replacing its body. */
@@ -733,6 +737,7 @@ export function composableEvidenceActionsEnvelopeFromMessage(
     messageId: persistedMessageId,
     feedback,
     publications: publications as ControlledExcerptPublication[],
+    evidenceDisplay: message.evidenceDisplay,
     answer: {
       contract_version: "document-source-excerpt-answer/v1",
       answer_status: "answered",

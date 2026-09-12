@@ -412,58 +412,59 @@ test("current reviewer rejects execution budget drift even when outer hash is re
     item.text = JSON.stringify(result);
     assert.throws(() => isolateControlledReviewRequest(original), /agent_review_execution_invalid/);
 });
-test("v19 isolates the complete Host model view without changing reviewer protocol or authority", () => {
-    const original = currentWorksetPayload("default-agent-controlled-excerpt-tool/v19");
-    const item = original.context.messages[2].content[0];
-    const result = JSON.parse(item.text);
-    const reviewer = result.reviewer_context;
-    reviewer.evidence_model_view = structuredClone(reviewer.evidence);
-    // Fixed evidence fixture. Python owns the deterministic semantic projection;
-    // Node verifies its Host-issued binding and consumes that very object.
-    for (const unit of reviewer.evidence_model_view.units)
-        delete unit.source_ref;
-    const mapping = reviewer.evidence.units.map((unit) => ({
-        unit_ref: unit.unit_ref, authority_unit_hash: `sha256:${canonicalSha256(unit)}`,
-    }));
-    reviewer.evidence_model_view_binding = {
-        schema_version: "complete-evidence-model-view/v2",
-        authority_hash: reviewer.evidence_hash,
-        model_view_hash: `sha256:${canonicalSha256(reviewer.evidence_model_view)}`,
-        ref_mapping_hash: `sha256:${canonicalSha256(mapping)}`,
-        ref_mapping: mapping,
-        global_policy_hash: null,
-        global_policy_location: null,
-        global_policy_utf8_bytes: 0,
-    };
-    const seal = () => {
-        reviewer.review_context_hash = `sha256:${canonicalSha256(Object.fromEntries(Object.entries(reviewer).filter(([key]) => key !== "review_context_hash")))}`;
-        item.text = JSON.stringify(result);
-    };
-    seal();
-    const projected = isolateControlledReviewRequest(original);
-    const body = JSON.parse(projected.context.messages[0].content);
-    assert.deepEqual(body.evidence, reviewer.evidence_model_view);
-    assert.equal(body.evidence.units.length, reviewer.evidence.units.length);
-    assert.deepEqual(body.evidence.units.map((u) => u.text), reviewer.evidence.units.map((u) => u.text));
-    assert.equal(body.evidence_hash, reviewer.evidence_hash);
-    assert.equal(body.evidence_model_view_binding.authority_hash, reviewer.evidence_hash);
-    assert.equal(body.evidence_model_view_binding.ref_mapping, undefined);
-    assert.deepEqual(projected.context.tools, [reviewer.review_tool]);
-    assert.equal(projected.context.systemPrompt, reviewer.system_prompt);
-    assert.equal(projected.options.maxTokens, 16384);
-    assert.equal(projected.options.parallelToolCalls, false);
-    reviewer.evidence_model_view_binding.schema_version = "complete-evidence-model-view/v1";
-    seal();
-    assert.throws(() => isolateControlledReviewRequest(original), /agent_review_model_view_version_unsupported/);
-    reviewer.evidence_model_view_binding.schema_version = "complete-evidence-model-view/v2";
-    reviewer.evidence_model_view.units[0].text = "altered after binding";
-    seal();
-    assert.throws(() => isolateControlledReviewRequest(original), /agent_review_model_view_binding_invalid/);
-    delete reviewer.evidence_model_view;
-    delete reviewer.evidence_model_view_binding;
-    seal();
-    assert.throws(() => isolateControlledReviewRequest(original), /agent_review_model_view_missing/);
-});
+for (const version of ["v19", "v20"])
+    test(`${version} isolates the complete Host model view without changing authority`, () => {
+        const original = currentWorksetPayload(`default-agent-controlled-excerpt-tool/${version}`);
+        const item = original.context.messages[2].content[0];
+        const result = JSON.parse(item.text);
+        const reviewer = result.reviewer_context;
+        reviewer.evidence_model_view = structuredClone(reviewer.evidence);
+        // Fixed evidence fixture. Python owns the deterministic semantic projection;
+        // Node verifies its Host-issued binding and consumes that very object.
+        for (const unit of reviewer.evidence_model_view.units)
+            delete unit.source_ref;
+        const mapping = reviewer.evidence.units.map((unit) => ({
+            unit_ref: unit.unit_ref, authority_unit_hash: `sha256:${canonicalSha256(unit)}`,
+        }));
+        reviewer.evidence_model_view_binding = {
+            schema_version: "complete-evidence-model-view/v2",
+            authority_hash: reviewer.evidence_hash,
+            model_view_hash: `sha256:${canonicalSha256(reviewer.evidence_model_view)}`,
+            ref_mapping_hash: `sha256:${canonicalSha256(mapping)}`,
+            ref_mapping: mapping,
+            global_policy_hash: null,
+            global_policy_location: null,
+            global_policy_utf8_bytes: 0,
+        };
+        const seal = () => {
+            reviewer.review_context_hash = `sha256:${canonicalSha256(Object.fromEntries(Object.entries(reviewer).filter(([key]) => key !== "review_context_hash")))}`;
+            item.text = JSON.stringify(result);
+        };
+        seal();
+        const projected = isolateControlledReviewRequest(original);
+        const body = JSON.parse(projected.context.messages[0].content);
+        assert.deepEqual(body.evidence, reviewer.evidence_model_view);
+        assert.equal(body.evidence.units.length, reviewer.evidence.units.length);
+        assert.deepEqual(body.evidence.units.map((u) => u.text), reviewer.evidence.units.map((u) => u.text));
+        assert.equal(body.evidence_hash, reviewer.evidence_hash);
+        assert.equal(body.evidence_model_view_binding.authority_hash, reviewer.evidence_hash);
+        assert.equal(body.evidence_model_view_binding.ref_mapping, undefined);
+        assert.deepEqual(projected.context.tools, [reviewer.review_tool]);
+        assert.equal(projected.context.systemPrompt, reviewer.system_prompt);
+        assert.equal(projected.options.maxTokens, 16384);
+        assert.equal(projected.options.parallelToolCalls, false);
+        reviewer.evidence_model_view_binding.schema_version = "complete-evidence-model-view/v1";
+        seal();
+        assert.throws(() => isolateControlledReviewRequest(original), /agent_review_model_view_version_unsupported/);
+        reviewer.evidence_model_view_binding.schema_version = "complete-evidence-model-view/v2";
+        reviewer.evidence_model_view.units[0].text = "altered after binding";
+        seal();
+        assert.throws(() => isolateControlledReviewRequest(original), /agent_review_model_view_binding_invalid/);
+        delete reviewer.evidence_model_view;
+        delete reviewer.evidence_model_view_binding;
+        seal();
+        assert.throws(() => isolateControlledReviewRequest(original), /agent_review_model_view_missing/);
+    });
 test("deduplicated review binds the single global policy without losing recognition status", () => {
     const make = () => {
         const original = currentWorksetPayload("default-agent-controlled-excerpt-tool/v19");
@@ -823,6 +824,42 @@ test("v17 Explain and full Revise refs use only delivered units; v16 shape stays
             if (action === "revise")
                 assert.equal(fields.base_candidate_hash.const, "sha256:current");
         }
+});
+test("v19 citation rejection reaches the generator unchanged and cannot expose Review or Select", () => {
+    const candidateHash = `sha256:${"a".repeat(64)}`;
+    const result = {
+        contract_version: "default-agent-controlled-excerpt-tool/v19", phase: "review_rejected",
+        status: "candidate_rejected_revision_available", terminal: false, allowed_actions: ["revise", "stop"],
+        units: [{ unit_ref: "unit:first", text: "完整第一项" }, { unit_ref: "unit:second", text: "完整第二项" }],
+        rejected_candidate: { candidate_hash: candidateHash },
+        revision_guidance: { base_candidate_hash: candidateHash, review: null, full_candidate_re_review_required: true,
+            review_protocol_error: { kind: "supported_refs_not_bound_to_segment", segments: [
+                    { segment_id: "segment-2", bound_evidence_refs: ["unit:second"],
+                        reviewer_evidence_refs: ["unit:second", "unit:first"], unbound_evidence_refs: ["unit:first"] },
+                ] } },
+    };
+    const prior = { ...result, phase: "explain", status: "candidate_frozen_for_review", allowed_actions: ["review", "stop"] };
+    const original = { context: { messages: [
+                { role: "user", content: "比较两项" },
+                { role: "toolResult", toolName: "document_source_quote", content: [{ type: "text", text: JSON.stringify(prior) }] },
+                { role: "toolResult", toolName: "document_source_quote", content: [{ type: "text", text: JSON.stringify(result) }] },
+            ], tools: [{ name: "document_source_quote", parameters: { type: "object", properties: {
+                            action: { type: "string", enum: ["explain", "select", "revise", "review", "stop"] },
+                            base_candidate_hash: { type: "string" },
+                            explanation_segments: { type: "array", maxItems: 6, items: { type: "object", properties: {
+                                        text: { type: "string", maxLength: 1200 },
+                                        evidence_refs: { type: "array", maxItems: 4, items: { type: "string" } },
+                                    } } },
+                        } } }] } };
+    const projected = projectControlledGeneratorRequest(compactActiveControlledToolHistory(original));
+    assert.deepEqual(JSON.parse(projected.context.messages.at(-1).content[0].text), result);
+    assert.equal(JSON.parse(projected.context.messages[1].content[0].text).status, "superseded_in_model_view");
+    const fields = projected.context.tools[0].parameters.properties;
+    assert.deepEqual(fields.action.enum, ["revise", "stop"]);
+    assert.equal(fields.base_candidate_hash.const, candidateHash);
+    assert.deepEqual(fields.explanation_segments.items.properties.evidence_refs.items.enum, ["unit:first", "unit:second"]);
+    assert.equal(fields.explanation_segments.maxItems, 6);
+    assert.equal(fields.explanation_segments.items.properties.evidence_refs.maxItems, 4);
 });
 test("persisted Host continuation stays in the same turn while an identical user message does not", () => {
     const messages = [

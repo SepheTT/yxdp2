@@ -478,8 +478,8 @@ test("current reviewer rejects execution budget drift even when outer hash is re
   );
 });
 
-test("v19 isolates the complete Host model view without changing reviewer protocol or authority", () => {
-  const original = currentWorksetPayload("default-agent-controlled-excerpt-tool/v19") as any;
+for (const version of ["v19", "v20"]) test(`${version} isolates the complete Host model view without changing authority`, () => {
+  const original = currentWorksetPayload(`default-agent-controlled-excerpt-tool/${version}`) as any;
   const item = original.context.messages[2].content[0];
   const result = JSON.parse(item.text);
   const reviewer = result.reviewer_context;

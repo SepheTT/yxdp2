@@ -93,12 +93,15 @@ def resolve_readable_doc_ids(
     *,
     user_id: str,
     is_admin: bool = False,
+    requested_doc_ids: list[str] | None = None,
 ) -> list[str]:
     """Return doc_ids the given user is allowed to read.
 
     Internally looks up user's department for kb_tier filtering.
     Callers don't need to pass department.
     """
+    if requested_doc_ids is not None and not requested_doc_ids:
+        return []
     department = None if is_admin else _lookup_user_department(conn, user_id)
 
     visibility_sql, params = _build_kb_tier_visibility(
@@ -109,6 +112,9 @@ def resolve_readable_doc_ids(
         "d.is_searchable = TRUE",
         visibility_sql,
     ]
+    if requested_doc_ids is not None:
+        clauses.append("d.doc_id = ANY(%s)")
+        params.append(list(dict.fromkeys(requested_doc_ids)))
 
     sql = (
         "SELECT d.doc_id FROM kb_documents d "

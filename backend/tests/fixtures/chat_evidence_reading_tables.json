@@ -1,0 +1,784 @@
+{
+  "message_id": "0222e63b-7e09-5b1b-99b2-6183410cd4b7",
+  "publication": {
+    "document": {
+      "document_id": "15bd0462-f2a9-4680-b202-0f9a90a2aa4e",
+      "parse_run_id": "prun_d5e305c703173ba33435b9a852a4c1ce",
+      "projection_id": "drp_1fcc144944baf78e265cc2a873e80cb0",
+      "document_title": "质子泵抑制剂审方规则专家共识.pdf",
+      "source_file_id": "d1456f52-45cf-48a9-b9d9-118b1620df5d",
+      "document_ir_hash": "sha256:81e78e7ff35d607c8d669990faa997146ee67f629d065fdd7224a1fd6ff4711f",
+      "source_file_sha256": "a1332706e9969436aaaf15c669e5bc55ea58e4948b4f8e754b8612fff5923521"
+    },
+    "excerpts": [
+      {
+        "text": "表题：表 5 奥美拉唑(口服制剂)的审方规则\n目标表格行：审核指标: 适应证；审核内容: (1)胃食管反流病;(2)消化性溃疡;(3)NSAIDs相关性溃疡;(4)卓-艾综合征;(5)幽门螺杆菌感染根除；超出规则的警示级别: 不推荐",
+        "locator": "table:dtable_0eb239294e98501c779100b8:row:drow_4c656509bb18bc3189ce26d9:window:1",
+        "page_no": 3,
+        "chunk_id": "kbc_20457fc86017d6f34ad7a0c7d348df87064a8e0a",
+        "unit_ref": "unit:23e1112a9881a6c9ce198c406de693f9",
+        "source_ref": "sha256:190d47f68d49bfcfce65549c39416f72c8aebeae98c7b3804be44b95a9185635",
+        "source_type": "table_row",
+        "content_hash": "sha256:3306582ce71e8ac4fbb8b6da5c9cd5db2ed8fcea2f7590e0e3846a6732377bcd",
+        "source_unit_id": "dsu_e5b8544d0d72cd7404240a96c499bd2d",
+        "structural_ref": {
+          "row_id": "drow_4c656509bb18bc3189ce26d9",
+          "page_no": 3,
+          "cell_ids": [
+            "dcell_bf2c9bc17c1463575c92d558",
+            "dcell_cedc387ac1acd34068ef0f25",
+            "dcell_4389a27271e1309220824e59",
+            "dcell_0874cef3cc401bbf716e1318"
+          ],
+          "table_id": "dtable_0eb239294e98501c779100b8",
+          "row_index": 2,
+          "unit_kind": "table_row",
+          "linearization_hash": "sha256:61cf9e37dbd22c34c1493b758da40c92b98b98b464253911605ed70a0ee92222",
+          "paired_structure_hash": "sha256:2b755bc6df1f37969167f333dce2e4ea6513e618b53dbff920b0d6a0366e8a32",
+          "paired_structure_kind": "html",
+          "table_context_binding": {
+            "display": {
+              "captions": [
+                "表 5 奥美拉唑(口服制剂)的审方规则"
+              ],
+              "target_row": {
+                "cells": [
+                  {
+                    "label": "审核指标",
+                    "value": "适应证"
+                  },
+                  {
+                    "label": "审核内容",
+                    "value": "(1)胃食管反流病;(2)消化性溃疡;(3)NSAIDs相关性溃疡;(4)卓-艾综合征;(5)幽门螺杆菌感染根除"
+                  },
+                  {
+                    "label": "超出规则的警示级别",
+                    "value": "不推荐"
+                  }
+                ],
+                "row_id": "drow_4c656509bb18bc3189ce26d9",
+                "relationship": "explicit_row_and_headers_only"
+              },
+              "context_rows": [],
+              "schema_version": "document-table-row-display/v1",
+              "linked_footnotes": [],
+              "whole_table_footnotes": []
+            },
+            "context_scope": "target_row",
+            "target_row_id": "drow_4c656509bb18bc3189ce26d9",
+            "schema_version": "document-table-row-context/v1",
+            "context_row_ids": [],
+            "header_cell_ids": [
+              "dcell_2a90d17bd850e23cf308f5be",
+              "dcell_557fb8d349c9462de96cfe6c",
+              "dcell_8dfa5475b6a2d70721d27e99",
+              "dcell_4047f6cc16593b7ffa52e71b"
+            ],
+            "relation_status": "explicit_row_and_headers_only",
+            "component_cell_ids": [
+              "dcell_2a90d17bd850e23cf308f5be",
+              "dcell_557fb8d349c9462de96cfe6c",
+              "dcell_8dfa5475b6a2d70721d27e99",
+              "dcell_4047f6cc16593b7ffa52e71b",
+              "dcell_bf2c9bc17c1463575c92d558",
+              "dcell_cedc387ac1acd34068ef0f25",
+              "dcell_4389a27271e1309220824e59",
+              "dcell_0874cef3cc401bbf716e1318"
+            ],
+            "rendered_text_hash": "sha256:3306582ce71e8ac4fbb8b6da5c9cd5db2ed8fcea2f7590e0e3846a6732377bcd",
+            "linked_footnote_indices": [],
+            "merged_inherited_cell_ids": [],
+            "whole_table_footnote_indices": []
+          },
+          "structure_hydration_status": "exact"
+        },
+        "context_completeness": "not_evaluated"
+      },
+      {
+        "text": "表题：表 5 奥美拉唑(口服制剂)的审方规则\n目标表格行：审核指标: 用法用量；审核类型: 成人；审核内容: (1)胃食管反流病:1对于诊断性治疗者,20mg,口服,每天2次,疗程1~2周;如服药后症状明显改善,则支持治疗与酸相关的胃食管反流病2对于初始治疗者,20mg,口服,每天1~2次,疗程至少8周;当用于合并食管裂孔疝的胃食管反流病以及重度(LA-C和LA-D级)食管炎a患者时,40mg,口服,每天2次,疗程至少8周3对于维持治疗者,其中非糜烂性反流病及轻度(LA-A和LA-B级)a食管炎患者,可按需治疗或隔日治疗(2d给药1次);症状复发或仍存在胃食管反流病的患者以及重度糜烂性食管炎或Barreet食管患者,按原剂量(20mg)或减半剂量(10mg)治疗,每天1次,需长期维持治疗(2)消化性溃疡:20mg,口服,每天1~2次,胃溃疡患者疗程6~8周,十二指肠溃疡患者疗程4~6周,存在高危因素和巨大溃疡者,建议适当延长疗程至12周(3)NSAIDs相关性溃疡:1用于NSAIDs相关性溃疡的预防时,对于曾有、特别是近期发生溃疡并发症或存在1个及以上危险因素a的患者,应给予奥美拉唑20mg,口服,每天1次;使用双联抗血小板治疗存在上消化道出血高风险的患者,联合使用奥美拉唑3~6个月,6个月后改为 $H_2$ 受体阻滞剂或间断服用2用于NSAIDs相关性溃疡的治疗时,20mg,口服,每天1次,疗程4~8周(4)卓-艾综合征:60mg,口服,每天1次;以后单日总剂量可根据病情调整为20~120mg,当单日总剂量超过80mg时需分2次服用,最大日剂量为120mg(5)幽门螺杆菌感染根除治疗:20mg,口服,每天2次,疗程14d",
+        "locator": "table:dtable_0eb239294e98501c779100b8:row:drow_fb9eeb747f687530c95a6f80:window:1",
+        "page_no": 3,
+        "chunk_id": "kbc_0aa095c0c7316646db7e03b575ea869c2acf09d2",
+        "unit_ref": "unit:75ce30dc1d4cda58381397bda8db18dd",
+        "source_ref": "sha256:6c9c13ea8b722f995734898f0a8d0d01e1c5888b56635f5314349d98ea1bc09d",
+        "source_type": "table_row",
+        "content_hash": "sha256:5894781bae23ba481d53e5e0a62b6370447a1fc437cedb86440c5fce4f769405",
+        "source_unit_id": "dsu_6681161d92b9cfea7ec92733e3811a35",
+        "structural_ref": {
+          "row_id": "drow_fb9eeb747f687530c95a6f80",
+          "page_no": 3,
+          "cell_ids": [
+            "dcell_00ae034bac2e4587ee347e5a",
+            "dcell_9e625f580807ed504803ccb1",
+            "dcell_fb709fe1f31f35bf4674e0a6",
+            "dcell_22acbe63f8524ca96650ae1f"
+          ],
+          "table_id": "dtable_0eb239294e98501c779100b8",
+          "row_index": 3,
+          "unit_kind": "table_row",
+          "linearization_hash": "sha256:019a4410a92383b661df2a5c0da53609008cad9677870ce50953da470aaf3bf8",
+          "paired_structure_hash": "sha256:2b755bc6df1f37969167f333dce2e4ea6513e618b53dbff920b0d6a0366e8a32",
+          "paired_structure_kind": "html",
+          "table_context_binding": {
+            "display": {
+              "captions": [
+                "表 5 奥美拉唑(口服制剂)的审方规则"
+              ],
+              "target_row": {
+                "cells": [
+                  {
+                    "label": "审核指标",
+                    "value": "用法用量"
+                  },
+                  {
+                    "label": "审核类型",
+                    "value": "成人"
+                  },
+                  {
+                    "label": "审核内容",
+                    "value": "(1)胃食管反流病:1对于诊断性治疗者,20mg,口服,每天2次,疗程1~2周;如服药后症状明显改善,则支持治疗与酸相关的胃食管反流病2对于初始治疗者,20mg,口服,每天1~2次,疗程至少8周;当用于合并食管裂孔疝的胃食管反流病以及重度(LA-C和LA-D级)食管炎a患者时,40mg,口服,每天2次,疗程至少8周3对于维持治疗者,其中非糜烂性反流病及轻度(LA-A和LA-B级)a食管炎患者,可按需治疗或隔日治疗(2d给药1次);症状复发或仍存在胃食管反流病的患者以及重度糜烂性食管炎或Barreet食管患者,按原剂量(20mg)或减半剂量(10mg)治疗,每天1次,需长期维持治疗(2)消化性溃疡:20mg,口服,每天1~2次,胃溃疡患者疗程6~8周,十二指肠溃疡患者疗程4~6周,存在高危因素和巨大溃疡者,建议适当延长疗程至12周(3)NSAIDs相关性溃疡:1用于NSAIDs相关性溃疡的预防时,对于曾有、特别是近期发生溃疡并发症或存在1个及以上危险因素a的患者,应给予奥美拉唑20mg,口服,每天1次;使用双联抗血小板治疗存在上消化道出血高风险的患者,联合使用奥美拉唑3~6个月,6个月后改为 $H_2$ 受体阻滞剂或间断服用2用于NSAIDs相关性溃疡的治疗时,20mg,口服,每天1次,疗程4~8周(4)卓-艾综合征:60mg,口服,每天1次;以后单日总剂量可根据病情调整为20~120mg,当单日总剂量超过80mg时需分2次服用,最大日剂量为120mg(5)幽门螺杆菌感染根除治疗:20mg,口服,每天2次,疗程14d"
+                  }
+                ],
+                "row_id": "drow_fb9eeb747f687530c95a6f80",
+                "relationship": "explicit_row_and_headers_only"
+              },
+              "context_rows": [],
+              "schema_version": "document-table-row-display/v1",
+              "linked_footnotes": [],
+              "whole_table_footnotes": []
+            },
+            "context_scope": "target_row",
+            "target_row_id": "drow_fb9eeb747f687530c95a6f80",
+            "schema_version": "document-table-row-context/v1",
+            "context_row_ids": [],
+            "header_cell_ids": [
+              "dcell_2a90d17bd850e23cf308f5be",
+              "dcell_557fb8d349c9462de96cfe6c",
+              "dcell_8dfa5475b6a2d70721d27e99",
+              "dcell_4047f6cc16593b7ffa52e71b"
+            ],
+            "relation_status": "explicit_row_and_headers_only",
+            "component_cell_ids": [
+              "dcell_2a90d17bd850e23cf308f5be",
+              "dcell_557fb8d349c9462de96cfe6c",
+              "dcell_8dfa5475b6a2d70721d27e99",
+              "dcell_4047f6cc16593b7ffa52e71b",
+              "dcell_00ae034bac2e4587ee347e5a",
+              "dcell_9e625f580807ed504803ccb1",
+              "dcell_fb709fe1f31f35bf4674e0a6",
+              "dcell_22acbe63f8524ca96650ae1f"
+            ],
+            "rendered_text_hash": "sha256:5894781bae23ba481d53e5e0a62b6370447a1fc437cedb86440c5fce4f769405",
+            "linked_footnote_indices": [],
+            "merged_inherited_cell_ids": [],
+            "whole_table_footnote_indices": []
+          },
+          "structure_hydration_status": "exact"
+        },
+        "context_completeness": "not_evaluated"
+      },
+      {
+        "text": "表题：表 5 奥美拉唑(口服制剂)的审方规则\n目标表格行：审核指标: 用法用量；审核类型: 成人；审核内容: (1)胃食管反流病:1对于诊断性治疗者,20mg,口服,每天2次,疗程1~2周;如服药后症状明显改善,则支持治疗与酸相关的胃食管反流病2对于初始治疗者,20mg,口服,每天1~2次,疗程至少8周;当用于合并食管裂孔疝的胃食管反流病以及重度(LA-C和LA-D级)食管炎a患者时,40mg,口服,每天2次,疗程至少8周3对于维持治疗者,其中非糜烂性反流病及轻度(LA-A和LA-B级)a食管炎患者,可按需治疗或隔日治疗(2d给药1次);症状复发或仍存在胃食管反流病的患者以及重度糜烂性食管炎或Barreet食管患者,按原剂量(20mg)或减半剂量(10mg)治疗,每天1次,需长期维持治疗(2)消化性溃疡:20mg,口服,每天1~2次,胃溃疡患者疗程6~8周,十二指肠溃疡患者疗程4~6周,存在高危因素和巨大溃疡者,建议适当延长疗程至12周(3)NSAIDs相关性溃疡:1用于NSAIDs相关性溃疡的预防时,对于曾有、特别是近期发生溃疡并发症或存在1个及以上危险因素a的患者,应给予奥美拉唑20mg,口服,每天1次;使用双联抗血小板治疗存在上消化道出血高风险的患者,联合使用奥美拉唑3~6个月,6个月后改为 $H_2$ 受体阻滞剂或间断服用2用于NSAIDs相关性溃疡的治疗时,20mg,口服,每天1次,疗程4~8周(4)卓-艾综合征:60mg,口服,每天1次;以后单日总剂量可根据病情调整为20~120mg,当单日总剂量超过80mg时需分2次服用,最大日剂量为120mg(5)幽门螺杆菌感染根除治疗:20mg,口服,每天2次,疗程14d",
+        "locator": "table:dtable_0eb239294e98501c779100b8:row:drow_fb9eeb747f687530c95a6f80:window:2",
+        "page_no": 3,
+        "chunk_id": "kbc_bc576f89885abd48f2c0cd1de1f51443256e402e",
+        "unit_ref": "unit:5f45ae9eba097d3a080435db1b9159f1",
+        "source_ref": "sha256:9c6d8933fc6512f3186b89d960103d31f26d6713a4975d4cf04181382397fb24",
+        "source_type": "table_row",
+        "content_hash": "sha256:5894781bae23ba481d53e5e0a62b6370447a1fc437cedb86440c5fce4f769405",
+        "source_unit_id": "dsu_6681161d92b9cfea7ec92733e3811a35",
+        "structural_ref": {
+          "row_id": "drow_fb9eeb747f687530c95a6f80",
+          "page_no": 3,
+          "cell_ids": [
+            "dcell_00ae034bac2e4587ee347e5a",
+            "dcell_9e625f580807ed504803ccb1",
+            "dcell_fb709fe1f31f35bf4674e0a6",
+            "dcell_22acbe63f8524ca96650ae1f"
+          ],
+          "table_id": "dtable_0eb239294e98501c779100b8",
+          "row_index": 3,
+          "unit_kind": "table_row",
+          "linearization_hash": "sha256:019a4410a92383b661df2a5c0da53609008cad9677870ce50953da470aaf3bf8",
+          "paired_structure_hash": "sha256:2b755bc6df1f37969167f333dce2e4ea6513e618b53dbff920b0d6a0366e8a32",
+          "paired_structure_kind": "html",
+          "table_context_binding": {
+            "display": {
+              "captions": [
+                "表 5 奥美拉唑(口服制剂)的审方规则"
+              ],
+              "target_row": {
+                "cells": [
+                  {
+                    "label": "审核指标",
+                    "value": "用法用量"
+                  },
+                  {
+                    "label": "审核类型",
+                    "value": "成人"
+                  },
+                  {
+                    "label": "审核内容",
+                    "value": "(1)胃食管反流病:1对于诊断性治疗者,20mg,口服,每天2次,疗程1~2周;如服药后症状明显改善,则支持治疗与酸相关的胃食管反流病2对于初始治疗者,20mg,口服,每天1~2次,疗程至少8周;当用于合并食管裂孔疝的胃食管反流病以及重度(LA-C和LA-D级)食管炎a患者时,40mg,口服,每天2次,疗程至少8周3对于维持治疗者,其中非糜烂性反流病及轻度(LA-A和LA-B级)a食管炎患者,可按需治疗或隔日治疗(2d给药1次);症状复发或仍存在胃食管反流病的患者以及重度糜烂性食管炎或Barreet食管患者,按原剂量(20mg)或减半剂量(10mg)治疗,每天1次,需长期维持治疗(2)消化性溃疡:20mg,口服,每天1~2次,胃溃疡患者疗程6~8周,十二指肠溃疡患者疗程4~6周,存在高危因素和巨大溃疡者,建议适当延长疗程至12周(3)NSAIDs相关性溃疡:1用于NSAIDs相关性溃疡的预防时,对于曾有、特别是近期发生溃疡并发症或存在1个及以上危险因素a的患者,应给予奥美拉唑20mg,口服,每天1次;使用双联抗血小板治疗存在上消化道出血高风险的患者,联合使用奥美拉唑3~6个月,6个月后改为 $H_2$ 受体阻滞剂或间断服用2用于NSAIDs相关性溃疡的治疗时,20mg,口服,每天1次,疗程4~8周(4)卓-艾综合征:60mg,口服,每天1次;以后单日总剂量可根据病情调整为20~120mg,当单日总剂量超过80mg时需分2次服用,最大日剂量为120mg(5)幽门螺杆菌感染根除治疗:20mg,口服,每天2次,疗程14d"
+                  }
+                ],
+                "row_id": "drow_fb9eeb747f687530c95a6f80",
+                "relationship": "explicit_row_and_headers_only"
+              },
+              "context_rows": [],
+              "schema_version": "document-table-row-display/v1",
+              "linked_footnotes": [],
+              "whole_table_footnotes": []
+            },
+            "context_scope": "target_row",
+            "target_row_id": "drow_fb9eeb747f687530c95a6f80",
+            "schema_version": "document-table-row-context/v1",
+            "context_row_ids": [],
+            "header_cell_ids": [
+              "dcell_2a90d17bd850e23cf308f5be",
+              "dcell_557fb8d349c9462de96cfe6c",
+              "dcell_8dfa5475b6a2d70721d27e99",
+              "dcell_4047f6cc16593b7ffa52e71b"
+            ],
+            "relation_status": "explicit_row_and_headers_only",
+            "component_cell_ids": [
+              "dcell_2a90d17bd850e23cf308f5be",
+              "dcell_557fb8d349c9462de96cfe6c",
+              "dcell_8dfa5475b6a2d70721d27e99",
+              "dcell_4047f6cc16593b7ffa52e71b",
+              "dcell_00ae034bac2e4587ee347e5a",
+              "dcell_9e625f580807ed504803ccb1",
+              "dcell_fb709fe1f31f35bf4674e0a6",
+              "dcell_22acbe63f8524ca96650ae1f"
+            ],
+            "rendered_text_hash": "sha256:5894781bae23ba481d53e5e0a62b6370447a1fc437cedb86440c5fce4f769405",
+            "linked_footnote_indices": [],
+            "merged_inherited_cell_ids": [],
+            "whole_table_footnote_indices": []
+          },
+          "structure_hydration_status": "exact"
+        },
+        "context_completeness": "not_evaluated"
+      },
+      {
+        "text": "表题：表 5 奥美拉唑(口服制剂)的审方规则\n目标表格行：审核指标: 禁忌；审核内容: (1)已知对奥美拉唑、其他苯并咪唑类化合物或本品中任一成分过敏者;(2)禁与奈非那韦、阿扎那韦、利匹韦林联用；超出规则的警示级别: 禁用",
+        "locator": "table:dtable_0eb239294e98501c779100b8:row:drow_2e6133c6cdd826c0d7b06f6f:window:1",
+        "page_no": 3,
+        "chunk_id": "kbc_0eef51ed5a02a2ad3cfbfdbe33da5b0996c96a92",
+        "unit_ref": "unit:ad30cf5e7c973e02a056f1cfb2fa5a96",
+        "source_ref": "sha256:ab643abeb2dba48f4f5d96a892676a8a20eae52420333dbb0bcc1aa984a81efa",
+        "source_type": "table_row",
+        "content_hash": "sha256:025d2243590b50ecba85a1690c5822575d9e0bf5ac94c1cf18bc68dfb3789d9a",
+        "source_unit_id": "dsu_26bc4b339afab335ffc770d1786cb961",
+        "structural_ref": {
+          "row_id": "drow_2e6133c6cdd826c0d7b06f6f",
+          "page_no": 3,
+          "cell_ids": [
+            "dcell_66f3295e63eb511870545405",
+            "dcell_e84dfc81b14d3fcb56cc3184",
+            "dcell_80a3de3dd697805643862ca0",
+            "dcell_cafd023e83b941be2691c79f"
+          ],
+          "table_id": "dtable_0eb239294e98501c779100b8",
+          "row_index": 12,
+          "unit_kind": "table_row",
+          "linearization_hash": "sha256:1003f6d48b6842179c3117ce329ce6b761a8085d0a66cdb812275f421b150f2c",
+          "paired_structure_hash": "sha256:2b755bc6df1f37969167f333dce2e4ea6513e618b53dbff920b0d6a0366e8a32",
+          "paired_structure_kind": "html",
+          "table_context_binding": {
+            "display": {
+              "captions": [
+                "表 5 奥美拉唑(口服制剂)的审方规则"
+              ],
+              "target_row": {
+                "cells": [
+                  {
+                    "label": "审核指标",
+                    "value": "禁忌"
+                  },
+                  {
+                    "label": "审核内容",
+                    "value": "(1)已知对奥美拉唑、其他苯并咪唑类化合物或本品中任一成分过敏者;(2)禁与奈非那韦、阿扎那韦、利匹韦林联用"
+                  },
+                  {
+                    "label": "超出规则的警示级别",
+                    "value": "禁用"
+                  }
+                ],
+                "row_id": "drow_2e6133c6cdd826c0d7b06f6f",
+                "relationship": "explicit_row_and_headers_only"
+              },
+              "context_rows": [],
+              "schema_version": "document-table-row-display/v1",
+              "linked_footnotes": [],
+              "whole_table_footnotes": []
+            },
+            "context_scope": "target_row",
+            "target_row_id": "drow_2e6133c6cdd826c0d7b06f6f",
+            "schema_version": "document-table-row-context/v1",
+            "context_row_ids": [],
+            "header_cell_ids": [
+              "dcell_2a90d17bd850e23cf308f5be",
+              "dcell_557fb8d349c9462de96cfe6c",
+              "dcell_8dfa5475b6a2d70721d27e99",
+              "dcell_4047f6cc16593b7ffa52e71b"
+            ],
+            "relation_status": "explicit_row_and_headers_only",
+            "component_cell_ids": [
+              "dcell_2a90d17bd850e23cf308f5be",
+              "dcell_557fb8d349c9462de96cfe6c",
+              "dcell_8dfa5475b6a2d70721d27e99",
+              "dcell_4047f6cc16593b7ffa52e71b",
+              "dcell_66f3295e63eb511870545405",
+              "dcell_e84dfc81b14d3fcb56cc3184",
+              "dcell_80a3de3dd697805643862ca0",
+              "dcell_cafd023e83b941be2691c79f"
+            ],
+            "rendered_text_hash": "sha256:025d2243590b50ecba85a1690c5822575d9e0bf5ac94c1cf18bc68dfb3789d9a",
+            "linked_footnote_indices": [],
+            "merged_inherited_cell_ids": [],
+            "whole_table_footnote_indices": []
+          },
+          "structure_hydration_status": "exact"
+        },
+        "context_completeness": "not_evaluated"
+      },
+      {
+        "text": "表题：表 5 奥美拉唑(口服制剂)的审方规则\n目标表格行：审核指标: 相互作用；审核内容: 同奥美拉唑注射剂(表4)",
+        "locator": "table:dtable_0eb239294e98501c779100b8:row:drow_dfb3cea53cf3a00b017ea5c5:window:1",
+        "page_no": 3,
+        "chunk_id": "kbc_73c6233c93a769e4301c503488651165e97ae70d",
+        "unit_ref": "unit:cca0d0619a959fab3f9abaad3484f935",
+        "source_ref": "sha256:4e291796441fffe22e5204e80d078917f07404ad0f7c9161034df94c8e93ae00",
+        "source_type": "table_row",
+        "content_hash": "sha256:2f7fd8321934a62fe7d925203f15d5da3715d1d59de85e9b05505314149ece88",
+        "source_unit_id": "dsu_b9220f54f22c80e36637fdff21de5b62",
+        "structural_ref": {
+          "row_id": "drow_dfb3cea53cf3a00b017ea5c5",
+          "page_no": 3,
+          "cell_ids": [
+            "dcell_c0683cb9c879f416b295bed2",
+            "dcell_4cc35b362d852b8d8062441c",
+            "dcell_ea7f31cecf1726b5d04ca9a2",
+            "dcell_cbe92bca28af93c08be8f64d"
+          ],
+          "table_id": "dtable_0eb239294e98501c779100b8",
+          "row_index": 13,
+          "unit_kind": "table_row",
+          "linearization_hash": "sha256:e903ad7f5c0ed630cab2b5e0dd709386465a11ae208fcf9a34f61b1da8493f43",
+          "paired_structure_hash": "sha256:2b755bc6df1f37969167f333dce2e4ea6513e618b53dbff920b0d6a0366e8a32",
+          "paired_structure_kind": "html",
+          "table_context_binding": {
+            "display": {
+              "captions": [
+                "表 5 奥美拉唑(口服制剂)的审方规则"
+              ],
+              "target_row": {
+                "cells": [
+                  {
+                    "label": "审核指标",
+                    "value": "相互作用"
+                  },
+                  {
+                    "label": "审核内容",
+                    "value": "同奥美拉唑注射剂(表4)"
+                  }
+                ],
+                "row_id": "drow_dfb3cea53cf3a00b017ea5c5",
+                "relationship": "explicit_row_and_headers_only"
+              },
+              "context_rows": [],
+              "schema_version": "document-table-row-display/v1",
+              "linked_footnotes": [],
+              "whole_table_footnotes": []
+            },
+            "context_scope": "target_row",
+            "target_row_id": "drow_dfb3cea53cf3a00b017ea5c5",
+            "schema_version": "document-table-row-context/v1",
+            "context_row_ids": [],
+            "header_cell_ids": [
+              "dcell_2a90d17bd850e23cf308f5be",
+              "dcell_557fb8d349c9462de96cfe6c",
+              "dcell_8dfa5475b6a2d70721d27e99",
+              "dcell_4047f6cc16593b7ffa52e71b"
+            ],
+            "relation_status": "explicit_row_and_headers_only",
+            "component_cell_ids": [
+              "dcell_2a90d17bd850e23cf308f5be",
+              "dcell_557fb8d349c9462de96cfe6c",
+              "dcell_8dfa5475b6a2d70721d27e99",
+              "dcell_4047f6cc16593b7ffa52e71b",
+              "dcell_c0683cb9c879f416b295bed2",
+              "dcell_4cc35b362d852b8d8062441c",
+              "dcell_ea7f31cecf1726b5d04ca9a2",
+              "dcell_cbe92bca28af93c08be8f64d"
+            ],
+            "rendered_text_hash": "sha256:2f7fd8321934a62fe7d925203f15d5da3715d1d59de85e9b05505314149ece88",
+            "linked_footnote_indices": [],
+            "merged_inherited_cell_ids": [],
+            "whole_table_footnote_indices": []
+          },
+          "structure_hydration_status": "exact"
+        },
+        "context_completeness": "not_evaluated"
+      },
+      {
+        "text": "表题：表 7 艾司奥美拉唑(口服制剂)的审方规则\n目标表格行：审核指标: 适应证；审核内容: (1)胃食管反流病:1反流性食管炎的治疗;2已经治愈的食管炎患者预防复发的长期治疗;3胃食管反流病的症状控制(2)与适当的抗菌疗法联合用于根除幽门螺杆菌:1愈合与幽门螺杆菌感染相关的十二指肠溃疡;2防止与幽门螺杆菌相关的消化性溃疡复发(3)需要持续NSAIDs治疗的患者:与NSAIDs相关的胃溃疡治疗；超出规则的警示级别: 不推荐",
+        "locator": "table:dtable_4084d13b8a05ccc04b37cb2f:row:drow_9f9f37c20871c31e6e0623cd:window:1",
+        "page_no": 5,
+        "chunk_id": "kbc_873838abed28c479b1ac1bf7fb40edc18b08bf9d",
+        "unit_ref": "unit:b5c33a5c3403ed79d3fa80ddc85f7cd2",
+        "source_ref": "sha256:73e220a1305bda6dd7c82241c7db7eb6e8b25353d05470c53979c351285a6c98",
+        "source_type": "table_row",
+        "content_hash": "sha256:e362f2c0643d3045bd104e4214918c1c6fa442a3c47238959665f6a823b0524c",
+        "source_unit_id": "dsu_b8f17508f8d2f9d7fcdeb17a4577559a",
+        "structural_ref": {
+          "row_id": "drow_9f9f37c20871c31e6e0623cd",
+          "page_no": 5,
+          "cell_ids": [
+            "dcell_2bf59b974c5e25e9a7897c52",
+            "dcell_1d20abb45daa73edaa0ac301",
+            "dcell_22d24ba033a5983491da78be",
+            "dcell_ae4e6dfc25d12b5879bda576"
+          ],
+          "table_id": "dtable_4084d13b8a05ccc04b37cb2f",
+          "row_index": 2,
+          "unit_kind": "table_row",
+          "linearization_hash": "sha256:6a6dcb3df7b91cc4aae9cb0ad9a119b468ab98a68de220c730849852e81c5c3d",
+          "paired_structure_hash": "sha256:ffe96bf01579ca95b151e4ac8813b447daa081e6cea9cdb9f397faa9e7cf1464",
+          "paired_structure_kind": "html",
+          "table_context_binding": {
+            "display": {
+              "captions": [
+                "表 7 艾司奥美拉唑(口服制剂)的审方规则"
+              ],
+              "target_row": {
+                "cells": [
+                  {
+                    "label": "审核指标",
+                    "value": "适应证"
+                  },
+                  {
+                    "label": "审核内容",
+                    "value": "(1)胃食管反流病:1反流性食管炎的治疗;2已经治愈的食管炎患者预防复发的长期治疗;3胃食管反流病的症状控制(2)与适当的抗菌疗法联合用于根除幽门螺杆菌:1愈合与幽门螺杆菌感染相关的十二指肠溃疡;2防止与幽门螺杆菌相关的消化性溃疡复发(3)需要持续NSAIDs治疗的患者:与NSAIDs相关的胃溃疡治疗"
+                  },
+                  {
+                    "label": "超出规则的警示级别",
+                    "value": "不推荐"
+                  }
+                ],
+                "row_id": "drow_9f9f37c20871c31e6e0623cd",
+                "relationship": "explicit_row_and_headers_only"
+              },
+              "context_rows": [],
+              "schema_version": "document-table-row-display/v1",
+              "linked_footnotes": [],
+              "whole_table_footnotes": []
+            },
+            "context_scope": "target_row",
+            "target_row_id": "drow_9f9f37c20871c31e6e0623cd",
+            "schema_version": "document-table-row-context/v1",
+            "context_row_ids": [],
+            "header_cell_ids": [
+              "dcell_12bbca7ed28dbbc18e5c5ce6",
+              "dcell_a986179c8fbb2113ea128386",
+              "dcell_a78dafceb7614d3d497a26a0",
+              "dcell_280235da96e3aa0b619cd462"
+            ],
+            "relation_status": "explicit_row_and_headers_only",
+            "component_cell_ids": [
+              "dcell_12bbca7ed28dbbc18e5c5ce6",
+              "dcell_a986179c8fbb2113ea128386",
+              "dcell_a78dafceb7614d3d497a26a0",
+              "dcell_280235da96e3aa0b619cd462",
+              "dcell_2bf59b974c5e25e9a7897c52",
+              "dcell_1d20abb45daa73edaa0ac301",
+              "dcell_22d24ba033a5983491da78be",
+              "dcell_ae4e6dfc25d12b5879bda576"
+            ],
+            "rendered_text_hash": "sha256:e362f2c0643d3045bd104e4214918c1c6fa442a3c47238959665f6a823b0524c",
+            "linked_footnote_indices": [],
+            "merged_inherited_cell_ids": [],
+            "whole_table_footnote_indices": []
+          },
+          "structure_hydration_status": "exact"
+        },
+        "context_completeness": "not_evaluated"
+      },
+      {
+        "text": "表题：表 7 艾司奥美拉唑(口服制剂)的审方规则\n目标表格行：审核指标: 用法用量；审核类型: 成人；审核内容: (1)胃食管反流病:1对于反流性食管炎患者的治疗,40mg,口服,每天1次,连服4周;对于食管炎未治愈或持续有症状的患者,建议再服药治疗4周2对于已经治愈的食管炎患者防止复发的长期维持治疗,20mg,口服,每天1次3对于胃食管反流病的症状控制,其中没有食管炎的患者20mg,口服,每天1次;如果用药4周症状未获控制,应作进一步的检查;一旦症状消除,随后的症状控制可采用按需治疗(20mg,口服,每天1次)。对于使用NSAIDs治疗伴有发生胃及十二指肠溃疡危险的患者,随后的症状控制不推荐采用按需治疗(2)与适当的抗菌疗法联合用于根除幽门螺杆菌:20mg,口服,每天2次,共14d(3)需持续使用NSAIDs治疗的患者,与NSAIDs相关的胃溃疡治疗:20mg,口服,每天1次,疗程4~8周；超出规则的警示级别: 不推荐",
+        "locator": "table:dtable_4084d13b8a05ccc04b37cb2f:row:drow_d7f3a236149a7195d94f85c4:window:1",
+        "page_no": 5,
+        "chunk_id": "kbc_cf836181deaa650c9746c0a613148264d6d545f6",
+        "unit_ref": "unit:3e8987608fc9f90d308dda52cfa61d09",
+        "source_ref": "sha256:5034b410465b56cc1a52018b8c0bd519ec75f9b29eb00633d004d05570d82cca",
+        "source_type": "table_row",
+        "content_hash": "sha256:71df244fc05df05c7a8252d3f02937ca461cd7b2e90e0d6f78b7d68396029421",
+        "source_unit_id": "dsu_ed75aa1bbe1070cd3d11b17f2d7dccaf",
+        "structural_ref": {
+          "row_id": "drow_d7f3a236149a7195d94f85c4",
+          "page_no": 5,
+          "cell_ids": [
+            "dcell_8136d10c400f97fc5ada4707",
+            "dcell_8704fa439040e97be1a0c023",
+            "dcell_adadb5b9000b91f3224fc50c",
+            "dcell_cef8de4fbe422da450727c5b"
+          ],
+          "table_id": "dtable_4084d13b8a05ccc04b37cb2f",
+          "row_index": 3,
+          "unit_kind": "table_row",
+          "linearization_hash": "sha256:36a71a12aa694a21d514768e12801698c868f9adb0b702efac880739d860c1e7",
+          "paired_structure_hash": "sha256:ffe96bf01579ca95b151e4ac8813b447daa081e6cea9cdb9f397faa9e7cf1464",
+          "paired_structure_kind": "html",
+          "table_context_binding": {
+            "display": {
+              "captions": [
+                "表 7 艾司奥美拉唑(口服制剂)的审方规则"
+              ],
+              "target_row": {
+                "cells": [
+                  {
+                    "label": "审核指标",
+                    "value": "用法用量"
+                  },
+                  {
+                    "label": "审核类型",
+                    "value": "成人"
+                  },
+                  {
+                    "label": "审核内容",
+                    "value": "(1)胃食管反流病:1对于反流性食管炎患者的治疗,40mg,口服,每天1次,连服4周;对于食管炎未治愈或持续有症状的患者,建议再服药治疗4周2对于已经治愈的食管炎患者防止复发的长期维持治疗,20mg,口服,每天1次3对于胃食管反流病的症状控制,其中没有食管炎的患者20mg,口服,每天1次;如果用药4周症状未获控制,应作进一步的检查;一旦症状消除,随后的症状控制可采用按需治疗(20mg,口服,每天1次)。对于使用NSAIDs治疗伴有发生胃及十二指肠溃疡危险的患者,随后的症状控制不推荐采用按需治疗(2)与适当的抗菌疗法联合用于根除幽门螺杆菌:20mg,口服,每天2次,共14d(3)需持续使用NSAIDs治疗的患者,与NSAIDs相关的胃溃疡治疗:20mg,口服,每天1次,疗程4~8周"
+                  },
+                  {
+                    "label": "超出规则的警示级别",
+                    "value": "不推荐"
+                  }
+                ],
+                "row_id": "drow_d7f3a236149a7195d94f85c4",
+                "relationship": "explicit_row_and_headers_only"
+              },
+              "context_rows": [],
+              "schema_version": "document-table-row-display/v1",
+              "linked_footnotes": [],
+              "whole_table_footnotes": []
+            },
+            "context_scope": "target_row",
+            "target_row_id": "drow_d7f3a236149a7195d94f85c4",
+            "schema_version": "document-table-row-context/v1",
+            "context_row_ids": [],
+            "header_cell_ids": [
+              "dcell_12bbca7ed28dbbc18e5c5ce6",
+              "dcell_a986179c8fbb2113ea128386",
+              "dcell_a78dafceb7614d3d497a26a0",
+              "dcell_280235da96e3aa0b619cd462"
+            ],
+            "relation_status": "explicit_row_and_headers_only",
+            "component_cell_ids": [
+              "dcell_12bbca7ed28dbbc18e5c5ce6",
+              "dcell_a986179c8fbb2113ea128386",
+              "dcell_a78dafceb7614d3d497a26a0",
+              "dcell_280235da96e3aa0b619cd462",
+              "dcell_8136d10c400f97fc5ada4707",
+              "dcell_8704fa439040e97be1a0c023",
+              "dcell_adadb5b9000b91f3224fc50c",
+              "dcell_cef8de4fbe422da450727c5b"
+            ],
+            "rendered_text_hash": "sha256:71df244fc05df05c7a8252d3f02937ca461cd7b2e90e0d6f78b7d68396029421",
+            "linked_footnote_indices": [],
+            "merged_inherited_cell_ids": [],
+            "whole_table_footnote_indices": []
+          },
+          "structure_hydration_status": "exact"
+        },
+        "context_completeness": "not_evaluated"
+      }
+    ],
+    "publication_hash": "sha256:adff9d5dd5e8fdf3696db092cda237672d5628d454115767a42f33557c83e654"
+  },
+  "expected": {
+    "schema_version": "chat-evidence-display/v1",
+    "message_id": "0222e63b-7e09-5b1b-99b2-6183410cd4b7",
+    "publication_hash": "sha256:adff9d5dd5e8fdf3696db092cda237672d5628d454115767a42f33557c83e654",
+    "groups": [
+      {
+        "key": "g0",
+        "label": "相关原文",
+        "document": {
+          "document_id": "15bd0462-f2a9-4680-b202-0f9a90a2aa4e",
+          "parse_run_id": "prun_d5e305c703173ba33435b9a852a4c1ce",
+          "projection_id": "drp_1fcc144944baf78e265cc2a873e80cb0",
+          "document_title": "质子泵抑制剂审方规则专家共识.pdf",
+          "source_file_id": "d1456f52-45cf-48a9-b9d9-118b1620df5d",
+          "document_ir_hash": "sha256:81e78e7ff35d607c8d669990faa997146ee67f629d065fdd7224a1fd6ff4711f",
+          "source_file_sha256": "a1332706e9969436aaaf15c669e5bc55ea58e4948b4f8e754b8612fff5923521"
+        },
+        "kind": "table",
+        "items": [
+          {
+            "source_ref": "sha256:190d47f68d49bfcfce65549c39416f72c8aebeae98c7b3804be44b95a9185635",
+            "content_hash": "sha256:3306582ce71e8ac4fbb8b6da5c9cd5db2ed8fcea2f7590e0e3846a6732377bcd",
+            "relation": "first",
+            "position": [
+              3,
+              3,
+              2,
+              1
+            ],
+            "range": [
+              0,
+              300
+            ],
+            "fragment": {
+              "fragment_index": null,
+              "fragment_count": null,
+              "source_item_parser_text_hash": null,
+              "source_item_id": null
+            }
+          },
+          {
+            "source_ref": "sha256:6c9c13ea8b722f995734898f0a8d0d01e1c5888b56635f5314349d98ea1bc09d",
+            "content_hash": "sha256:5894781bae23ba481d53e5e0a62b6370447a1fc437cedb86440c5fce4f769405",
+            "relation": "gap",
+            "position": [
+              3,
+              3,
+              3,
+              1
+            ],
+            "range": [
+              0,
+              270
+            ],
+            "fragment": {
+              "fragment_index": null,
+              "fragment_count": null,
+              "source_item_parser_text_hash": null,
+              "source_item_id": null
+            }
+          },
+          {
+            "source_ref": "sha256:9c6d8933fc6512f3186b89d960103d31f26d6713a4975d4cf04181382397fb24",
+            "content_hash": "sha256:5894781bae23ba481d53e5e0a62b6370447a1fc437cedb86440c5fce4f769405",
+            "relation": "continuous",
+            "position": [
+              3,
+              3,
+              3,
+              2
+            ],
+            "range": [
+              270,
+              633
+            ],
+            "fragment": {
+              "fragment_index": null,
+              "fragment_count": null,
+              "source_item_parser_text_hash": null,
+              "source_item_id": null
+            }
+          },
+          {
+            "source_ref": "sha256:ab643abeb2dba48f4f5d96a892676a8a20eae52420333dbb0bcc1aa984a81efa",
+            "content_hash": "sha256:025d2243590b50ecba85a1690c5822575d9e0bf5ac94c1cf18bc68dfb3789d9a",
+            "relation": "gap",
+            "position": [
+              3,
+              3,
+              12,
+              1
+            ],
+            "range": [
+              0,
+              296
+            ],
+            "fragment": {
+              "fragment_index": null,
+              "fragment_count": null,
+              "source_item_parser_text_hash": null,
+              "source_item_id": null
+            }
+          },
+          {
+            "source_ref": "sha256:4e291796441fffe22e5204e80d078917f07404ad0f7c9161034df94c8e93ae00",
+            "content_hash": "sha256:2f7fd8321934a62fe7d925203f15d5da3715d1d59de85e9b05505314149ece88",
+            "relation": "gap",
+            "position": [
+              3,
+              3,
+              13,
+              1
+            ],
+            "range": [
+              0,
+              242
+            ],
+            "fragment": {
+              "fragment_index": null,
+              "fragment_count": null,
+              "source_item_parser_text_hash": null,
+              "source_item_id": null
+            }
+          }
+        ]
+      },
+      {
+        "key": "g1",
+        "label": "相关原文",
+        "document": {
+          "document_id": "15bd0462-f2a9-4680-b202-0f9a90a2aa4e",
+          "parse_run_id": "prun_d5e305c703173ba33435b9a852a4c1ce",
+          "projection_id": "drp_1fcc144944baf78e265cc2a873e80cb0",
+          "document_title": "质子泵抑制剂审方规则专家共识.pdf",
+          "source_file_id": "d1456f52-45cf-48a9-b9d9-118b1620df5d",
+          "document_ir_hash": "sha256:81e78e7ff35d607c8d669990faa997146ee67f629d065fdd7224a1fd6ff4711f",
+          "source_file_sha256": "a1332706e9969436aaaf15c669e5bc55ea58e4948b4f8e754b8612fff5923521"
+        },
+        "kind": "table",
+        "items": [
+          {
+            "source_ref": "sha256:73e220a1305bda6dd7c82241c7db7eb6e8b25353d05470c53979c351285a6c98",
+            "content_hash": "sha256:e362f2c0643d3045bd104e4214918c1c6fa442a3c47238959665f6a823b0524c",
+            "relation": "first",
+            "position": [
+              5,
+              1,
+              2,
+              1
+            ],
+            "range": [
+              0,
+              211
+            ],
+            "fragment": {
+              "fragment_index": null,
+              "fragment_count": null,
+              "source_item_parser_text_hash": null,
+              "source_item_id": null
+            }
+          },
+          {
+            "source_ref": "sha256:5034b410465b56cc1a52018b8c0bd519ec75f9b29eb00633d004d05570d82cca",
+            "content_hash": "sha256:71df244fc05df05c7a8252d3f02937ca461cd7b2e90e0d6f78b7d68396029421",
+            "relation": "gap",
+            "position": [
+              5,
+              1,
+              3,
+              1
+            ],
+            "range": [
+              0,
+              414
+            ],
+            "fragment": {
+              "fragment_index": null,
+              "fragment_count": null,
+              "source_item_parser_text_hash": null,
+              "source_item_id": null
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

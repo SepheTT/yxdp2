@@ -7943,6 +7943,8 @@ export type ApiChatMessage = {
   controlledExcerptPublications?: import("@/lib/document-grounded-chat").ControlledExcerptPublication[];
   /** Persisted message row that owns controlledExcerptPublication. */
   controlledExcerptMessageId?: string;
+  /** Optional UI-only organization; never evidence or model context. */
+  evidenceDisplay?: unknown;
   /** Known controlled result whose exact contract version is unsupported. */
   controlledExcerptUnavailable?: {
     status: "unsupported_controlled_publication";

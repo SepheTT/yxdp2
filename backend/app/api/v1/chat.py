@@ -1877,6 +1877,7 @@ def api_get_session(session_id: str, current_user: CurrentUser = Depends(get_cur
             # Ordinary pi_v1 messages may contain committed composable QFO
             # publications even though the session itself is not document-bound.
             document_feedback_user_id=current_user.user_id,
+            evidence_display_is_admin=(current_user.role or "").lower() == "admin",
         )
         if session.get("runtime_kind") == "pi_v1" and session.get("user_id") == current_user.user_id:
             from app.services.chat_model_reference_service import attach_reference_actions

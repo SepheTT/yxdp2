@@ -1,0 +1,710 @@
+{
+  "message_id": "a24075ab-79ba-544f-9c89-bf96ff19c13e",
+  "publication": {
+    "excerpts": [
+      {
+        "text": "表题：续表16\n目标表格行（含原表合并单元的矩阵继承；未单独证明医学归属）：推荐意见: 药物选择及用法用量:奥美拉唑0.6~0.8mg/(kg·d),早餐前0.5~1h口服,每天1次,疗程2~4周(十二指肠溃疡疗程4~6周,胃溃疡疗程6~8周,对于存在高危因素和巨大溃疡者建议适当延长疗程)。慢性胃炎患儿应在胃黏膜存在糜烂表现时,使用PPIs常规剂量治疗[44-45,49,51]；推荐强度/证据质量: 指南推荐,不适用证据质量分级；序号: 6；临床应用: 用于儿童酸相关疾病",
+        "locator": "table:dtable_c4dd263a9b38bbc24c4d9efc:row:drow_53fada43d75c643d577a0b13:window:1",
+        "page_no": 9,
+        "chunk_id": "kbc_cfb6cd703d9d715689850f609ef2f18aa5468ad6",
+        "document": {
+          "document_id": "15bd0462-f2a9-4680-b202-0f9a90a2aa4e",
+          "parse_run_id": "prun_d5e305c703173ba33435b9a852a4c1ce",
+          "projection_id": "drp_1fcc144944baf78e265cc2a873e80cb0",
+          "document_title": "质子泵抑制剂审方规则专家共识.pdf",
+          "source_file_id": "d1456f52-45cf-48a9-b9d9-118b1620df5d",
+          "document_ir_hash": "sha256:81e78e7ff35d607c8d669990faa997146ee67f629d065fdd7224a1fd6ff4711f",
+          "source_file_sha256": "a1332706e9969436aaaf15c669e5bc55ea58e4948b4f8e754b8612fff5923521"
+        },
+        "unit_ref": "unit:b87d191b40b85d5d0d0c8ab5773b05be",
+        "source_ref": "sha256:6c3aeadc555f6f611d2071261f66e95c5caa027dec7fbfb9366f478685495ff8",
+        "source_type": "table_row",
+        "content_hash": "sha256:f9e656ad1098110fc6c22d6c9cde67b40bb92c7470204de9d63a91b911d3a171",
+        "source_unit_id": "dsu_9b2159b00c48dc13c2b6040029c847b1",
+        "structural_ref": {
+          "row_id": "drow_53fada43d75c643d577a0b13",
+          "page_no": 9,
+          "cell_ids": [
+            "dcell_2df89eabd012fdac8a7ad84d",
+            "dcell_1ebb7b4789786922648b64f6",
+            "dcell_4578ee45489cc3aacecb5018",
+            "dcell_0185bb62a41d385e873c28d0"
+          ],
+          "table_id": "dtable_c4dd263a9b38bbc24c4d9efc",
+          "row_index": 17,
+          "unit_kind": "table_row",
+          "linearization_hash": "sha256:f25bef7cb8e606164aed928e35214d67a6b1ff91f3f9fe0cd7df17bb6d839ffe",
+          "paired_structure_hash": "sha256:29d291d7dfa133c9155884eeb9e1b8a144d097e8a5d698f8e5e8879bace9bb34",
+          "paired_structure_kind": "html",
+          "table_context_binding": {
+            "display": {
+              "captions": [
+                "续表16"
+              ],
+              "target_row": {
+                "cells": [
+                  {
+                    "label": "推荐意见",
+                    "value": "药物选择及用法用量:奥美拉唑0.6~0.8mg/(kg·d),早餐前0.5~1h口服,每天1次,疗程2~4周(十二指肠溃疡疗程4~6周,胃溃疡疗程6~8周,对于存在高危因素和巨大溃疡者建议适当延长疗程)。慢性胃炎患儿应在胃黏膜存在糜烂表现时,使用PPIs常规剂量治疗[44-45,49,51]"
+                  },
+                  {
+                    "label": "推荐强度/证据质量",
+                    "value": "指南推荐,不适用证据质量分级"
+                  },
+                  {
+                    "label": "序号",
+                    "value": "6"
+                  },
+                  {
+                    "label": "临床应用",
+                    "value": "用于儿童酸相关疾病"
+                  }
+                ],
+                "row_id": "drow_53fada43d75c643d577a0b13",
+                "relationship": "matrix_inheritance_not_semantically_validated"
+              },
+              "context_rows": [],
+              "schema_version": "document-table-row-display/v1",
+              "linked_footnotes": [],
+              "whole_table_footnotes": []
+            },
+            "context_scope": "target_row",
+            "target_row_id": "drow_53fada43d75c643d577a0b13",
+            "schema_version": "document-table-row-context/v1",
+            "context_row_ids": [],
+            "header_cell_ids": [
+              "dcell_efd852be8c7f509ffa048dc4",
+              "dcell_d08c9a75a2adf5bfaff4fb6b",
+              "dcell_52bde3d25767c3ad36b3671f",
+              "dcell_0b26324f8defcfe560952b0a"
+            ],
+            "relation_status": "matrix_inheritance_not_semantically_validated",
+            "component_cell_ids": [
+              "dcell_efd852be8c7f509ffa048dc4",
+              "dcell_d08c9a75a2adf5bfaff4fb6b",
+              "dcell_52bde3d25767c3ad36b3671f",
+              "dcell_0b26324f8defcfe560952b0a",
+              "dcell_2df89eabd012fdac8a7ad84d",
+              "dcell_1ebb7b4789786922648b64f6",
+              "dcell_4578ee45489cc3aacecb5018",
+              "dcell_0185bb62a41d385e873c28d0"
+            ],
+            "rendered_text_hash": "sha256:f9e656ad1098110fc6c22d6c9cde67b40bb92c7470204de9d63a91b911d3a171",
+            "linked_footnote_indices": [],
+            "merged_inherited_cell_ids": [
+              "dcell_4578ee45489cc3aacecb5018",
+              "dcell_0185bb62a41d385e873c28d0"
+            ],
+            "whole_table_footnote_indices": []
+          },
+          "structure_hydration_status": "exact"
+        },
+        "context_completeness": "not_evaluated"
+      },
+      {
+        "text": "表题：续表16\n目标表格行（含原表合并单元的矩阵继承；未单独证明医学归属）：推荐意见: 药物选择及用法用量:奥美拉唑0.6~1.0mg/(kg·d),口服,每天2次,早晚餐前0.5~1h服用,疗程10~14d。低龄儿童可增加剂量至1.5~2.5mg/(kg·d)[44]；推荐强度/证据质量: 指南推荐,不适用证据质量分级；序号: 6；临床应用: 用于儿童酸相关疾病",
+        "locator": "table:dtable_c4dd263a9b38bbc24c4d9efc:row:drow_d075bda7512daf3c4e93e26d:window:1",
+        "page_no": 9,
+        "chunk_id": "kbc_c17d9b5d1b493b1bbacd6ae4b633fad063fcfacc",
+        "document": {
+          "document_id": "15bd0462-f2a9-4680-b202-0f9a90a2aa4e",
+          "parse_run_id": "prun_d5e305c703173ba33435b9a852a4c1ce",
+          "projection_id": "drp_1fcc144944baf78e265cc2a873e80cb0",
+          "document_title": "质子泵抑制剂审方规则专家共识.pdf",
+          "source_file_id": "d1456f52-45cf-48a9-b9d9-118b1620df5d",
+          "document_ir_hash": "sha256:81e78e7ff35d607c8d669990faa997146ee67f629d065fdd7224a1fd6ff4711f",
+          "source_file_sha256": "a1332706e9969436aaaf15c669e5bc55ea58e4948b4f8e754b8612fff5923521"
+        },
+        "unit_ref": "unit:6f1f461172244ae2a0adc3f33d602540",
+        "source_ref": "sha256:f882bb5aaf52c8a1ec89007aa23fbbcc6934fac8fc865ecc611479cc96fc24c9",
+        "source_type": "table_row",
+        "content_hash": "sha256:13d7ba59d7456a4803a74a216dfcf20166094a55f1c9c7dc921a3e7111bb158e",
+        "source_unit_id": "dsu_d6c29f9979b1112dcd1886cbe11efe6d",
+        "structural_ref": {
+          "row_id": "drow_d075bda7512daf3c4e93e26d",
+          "page_no": 9,
+          "cell_ids": [
+            "dcell_e411635473a4d2c5fa535d0f",
+            "dcell_ce7753db281c50f81fedd6e1",
+            "dcell_4578ee45489cc3aacecb5018",
+            "dcell_0185bb62a41d385e873c28d0"
+          ],
+          "table_id": "dtable_c4dd263a9b38bbc24c4d9efc",
+          "row_index": 13,
+          "unit_kind": "table_row",
+          "linearization_hash": "sha256:73c01d0947d874090be777f9f479b994fed7a76a8688a00dfbbd2d2e19f78a4d",
+          "paired_structure_hash": "sha256:29d291d7dfa133c9155884eeb9e1b8a144d097e8a5d698f8e5e8879bace9bb34",
+          "paired_structure_kind": "html",
+          "table_context_binding": {
+            "display": {
+              "captions": [
+                "续表16"
+              ],
+              "target_row": {
+                "cells": [
+                  {
+                    "label": "推荐意见",
+                    "value": "药物选择及用法用量:奥美拉唑0.6~1.0mg/(kg·d),口服,每天2次,早晚餐前0.5~1h服用,疗程10~14d。低龄儿童可增加剂量至1.5~2.5mg/(kg·d)[44]"
+                  },
+                  {
+                    "label": "推荐强度/证据质量",
+                    "value": "指南推荐,不适用证据质量分级"
+                  },
+                  {
+                    "label": "序号",
+                    "value": "6"
+                  },
+                  {
+                    "label": "临床应用",
+                    "value": "用于儿童酸相关疾病"
+                  }
+                ],
+                "row_id": "drow_d075bda7512daf3c4e93e26d",
+                "relationship": "matrix_inheritance_not_semantically_validated"
+              },
+              "context_rows": [],
+              "schema_version": "document-table-row-display/v1",
+              "linked_footnotes": [],
+              "whole_table_footnotes": []
+            },
+            "context_scope": "target_row",
+            "target_row_id": "drow_d075bda7512daf3c4e93e26d",
+            "schema_version": "document-table-row-context/v1",
+            "context_row_ids": [],
+            "header_cell_ids": [
+              "dcell_efd852be8c7f509ffa048dc4",
+              "dcell_d08c9a75a2adf5bfaff4fb6b",
+              "dcell_52bde3d25767c3ad36b3671f",
+              "dcell_0b26324f8defcfe560952b0a"
+            ],
+            "relation_status": "matrix_inheritance_not_semantically_validated",
+            "component_cell_ids": [
+              "dcell_efd852be8c7f509ffa048dc4",
+              "dcell_d08c9a75a2adf5bfaff4fb6b",
+              "dcell_52bde3d25767c3ad36b3671f",
+              "dcell_0b26324f8defcfe560952b0a",
+              "dcell_e411635473a4d2c5fa535d0f",
+              "dcell_ce7753db281c50f81fedd6e1",
+              "dcell_4578ee45489cc3aacecb5018",
+              "dcell_0185bb62a41d385e873c28d0"
+            ],
+            "rendered_text_hash": "sha256:13d7ba59d7456a4803a74a216dfcf20166094a55f1c9c7dc921a3e7111bb158e",
+            "linked_footnote_indices": [],
+            "merged_inherited_cell_ids": [
+              "dcell_4578ee45489cc3aacecb5018",
+              "dcell_0185bb62a41d385e873c28d0"
+            ],
+            "whole_table_footnote_indices": []
+          },
+          "structure_hydration_status": "exact"
+        },
+        "context_completeness": "not_evaluated"
+      },
+      {
+        "text": "表题：续表16\n目标表格行（含原表合并单元的矩阵继承；未单独证明医学归属）：推荐意见: 药物选择及用法用量:奥美拉唑0.6~1.0mg/(kg·d),餐前0.5~1h口服,每天1次,疗程10~14d[44,48-50]；推荐强度/证据质量: 指南推荐,不适用证据质量分级；序号: 6；临床应用: 用于儿童酸相关疾病",
+        "locator": "table:dtable_c4dd263a9b38bbc24c4d9efc:row:drow_102ac555264c6bd09fefbcb1:window:1",
+        "page_no": 9,
+        "chunk_id": "kbc_84cec735f04da832ebed90322ace43bdda77771e",
+        "document": {
+          "document_id": "15bd0462-f2a9-4680-b202-0f9a90a2aa4e",
+          "parse_run_id": "prun_d5e305c703173ba33435b9a852a4c1ce",
+          "projection_id": "drp_1fcc144944baf78e265cc2a873e80cb0",
+          "document_title": "质子泵抑制剂审方规则专家共识.pdf",
+          "source_file_id": "d1456f52-45cf-48a9-b9d9-118b1620df5d",
+          "document_ir_hash": "sha256:81e78e7ff35d607c8d669990faa997146ee67f629d065fdd7224a1fd6ff4711f",
+          "source_file_sha256": "a1332706e9969436aaaf15c669e5bc55ea58e4948b4f8e754b8612fff5923521"
+        },
+        "unit_ref": "unit:7d23345899f5ebe0690e33a4ff489023",
+        "source_ref": "sha256:7544e2ff111ec8d0db5c45a07ef50cc10b26f833ea41c14534ed8700ca0b0818",
+        "source_type": "table_row",
+        "content_hash": "sha256:29be918476e5076b0be706c452a47d8fd1382ca08716847d64e8d8457f87a18a",
+        "source_unit_id": "dsu_afe2032f18531382e55f48145abc42f8",
+        "structural_ref": {
+          "row_id": "drow_102ac555264c6bd09fefbcb1",
+          "page_no": 9,
+          "cell_ids": [
+            "dcell_5f0794bd9f43ab0d724ef844",
+            "dcell_0fab0352544a85872e3f9f9c",
+            "dcell_4578ee45489cc3aacecb5018",
+            "dcell_0185bb62a41d385e873c28d0"
+          ],
+          "table_id": "dtable_c4dd263a9b38bbc24c4d9efc",
+          "row_index": 15,
+          "unit_kind": "table_row",
+          "linearization_hash": "sha256:75b7b0123e0d2eb59399938be0b1b73f04b6f15e2fefb0b5d71711ea8c6e9efb",
+          "paired_structure_hash": "sha256:29d291d7dfa133c9155884eeb9e1b8a144d097e8a5d698f8e5e8879bace9bb34",
+          "paired_structure_kind": "html",
+          "table_context_binding": {
+            "display": {
+              "captions": [
+                "续表16"
+              ],
+              "target_row": {
+                "cells": [
+                  {
+                    "label": "推荐意见",
+                    "value": "药物选择及用法用量:奥美拉唑0.6~1.0mg/(kg·d),餐前0.5~1h口服,每天1次,疗程10~14d[44,48-50]"
+                  },
+                  {
+                    "label": "推荐强度/证据质量",
+                    "value": "指南推荐,不适用证据质量分级"
+                  },
+                  {
+                    "label": "序号",
+                    "value": "6"
+                  },
+                  {
+                    "label": "临床应用",
+                    "value": "用于儿童酸相关疾病"
+                  }
+                ],
+                "row_id": "drow_102ac555264c6bd09fefbcb1",
+                "relationship": "matrix_inheritance_not_semantically_validated"
+              },
+              "context_rows": [],
+              "schema_version": "document-table-row-display/v1",
+              "linked_footnotes": [],
+              "whole_table_footnotes": []
+            },
+            "context_scope": "target_row",
+            "target_row_id": "drow_102ac555264c6bd09fefbcb1",
+            "schema_version": "document-table-row-context/v1",
+            "context_row_ids": [],
+            "header_cell_ids": [
+              "dcell_efd852be8c7f509ffa048dc4",
+              "dcell_d08c9a75a2adf5bfaff4fb6b",
+              "dcell_52bde3d25767c3ad36b3671f",
+              "dcell_0b26324f8defcfe560952b0a"
+            ],
+            "relation_status": "matrix_inheritance_not_semantically_validated",
+            "component_cell_ids": [
+              "dcell_efd852be8c7f509ffa048dc4",
+              "dcell_d08c9a75a2adf5bfaff4fb6b",
+              "dcell_52bde3d25767c3ad36b3671f",
+              "dcell_0b26324f8defcfe560952b0a",
+              "dcell_5f0794bd9f43ab0d724ef844",
+              "dcell_0fab0352544a85872e3f9f9c",
+              "dcell_4578ee45489cc3aacecb5018",
+              "dcell_0185bb62a41d385e873c28d0"
+            ],
+            "rendered_text_hash": "sha256:29be918476e5076b0be706c452a47d8fd1382ca08716847d64e8d8457f87a18a",
+            "linked_footnote_indices": [],
+            "merged_inherited_cell_ids": [
+              "dcell_4578ee45489cc3aacecb5018",
+              "dcell_0185bb62a41d385e873c28d0"
+            ],
+            "whole_table_footnote_indices": []
+          },
+          "structure_hydration_status": "exact"
+        },
+        "context_completeness": "not_evaluated"
+      },
+      {
+        "text": "表题：续表16\n目标表格行（含原表合并单元的矩阵继承；未单独证明医学归属）：推荐意见: 药物选择及用法用量:奥美拉唑1~4mg/(kg·d),静脉滴注,每12h给药1次,最大剂量不超过40mg/d,连用3~5d[44-45,49,51]；推荐强度/证据质量: 指南推荐,不适用证据质量分级；序号: 6；临床应用: 用于儿童酸相关疾病",
+        "locator": "table:dtable_c4dd263a9b38bbc24c4d9efc:row:drow_a34c0676a13fd86fdc9c63b3:window:1",
+        "page_no": 9,
+        "chunk_id": "kbc_fbf73d7af589abaf69ced1a3b215d69b2a559cd7",
+        "document": {
+          "document_id": "15bd0462-f2a9-4680-b202-0f9a90a2aa4e",
+          "parse_run_id": "prun_d5e305c703173ba33435b9a852a4c1ce",
+          "projection_id": "drp_1fcc144944baf78e265cc2a873e80cb0",
+          "document_title": "质子泵抑制剂审方规则专家共识.pdf",
+          "source_file_id": "d1456f52-45cf-48a9-b9d9-118b1620df5d",
+          "document_ir_hash": "sha256:81e78e7ff35d607c8d669990faa997146ee67f629d065fdd7224a1fd6ff4711f",
+          "source_file_sha256": "a1332706e9969436aaaf15c669e5bc55ea58e4948b4f8e754b8612fff5923521"
+        },
+        "unit_ref": "unit:91ba12084bbcd65fcbd5b247dc01a23c",
+        "source_ref": "sha256:d5abff6eff38f1bf42cf0da528662584d712efd0a6f49f519262eaadf7805bea",
+        "source_type": "table_row",
+        "content_hash": "sha256:93e031383e8faeb00f827632d887d83af0ac4aadf57ba753eb388016c53df582",
+        "source_unit_id": "dsu_c512c045c7b6fbc85b3a12849c9b99d6",
+        "structural_ref": {
+          "row_id": "drow_a34c0676a13fd86fdc9c63b3",
+          "page_no": 9,
+          "cell_ids": [
+            "dcell_b4c164b17a246ba4ed22b8ff",
+            "dcell_65b652bdd528c74977978f70",
+            "dcell_4578ee45489cc3aacecb5018",
+            "dcell_0185bb62a41d385e873c28d0"
+          ],
+          "table_id": "dtable_c4dd263a9b38bbc24c4d9efc",
+          "row_index": 19,
+          "unit_kind": "table_row",
+          "linearization_hash": "sha256:7221159d733f0d1db07df38672e2f87853e99282354ef496aada65cb2931f9d5",
+          "paired_structure_hash": "sha256:29d291d7dfa133c9155884eeb9e1b8a144d097e8a5d698f8e5e8879bace9bb34",
+          "paired_structure_kind": "html",
+          "table_context_binding": {
+            "display": {
+              "captions": [
+                "续表16"
+              ],
+              "target_row": {
+                "cells": [
+                  {
+                    "label": "推荐意见",
+                    "value": "药物选择及用法用量:奥美拉唑1~4mg/(kg·d),静脉滴注,每12h给药1次,最大剂量不超过40mg/d,连用3~5d[44-45,49,51]"
+                  },
+                  {
+                    "label": "推荐强度/证据质量",
+                    "value": "指南推荐,不适用证据质量分级"
+                  },
+                  {
+                    "label": "序号",
+                    "value": "6"
+                  },
+                  {
+                    "label": "临床应用",
+                    "value": "用于儿童酸相关疾病"
+                  }
+                ],
+                "row_id": "drow_a34c0676a13fd86fdc9c63b3",
+                "relationship": "matrix_inheritance_not_semantically_validated"
+              },
+              "context_rows": [],
+              "schema_version": "document-table-row-display/v1",
+              "linked_footnotes": [],
+              "whole_table_footnotes": []
+            },
+            "context_scope": "target_row",
+            "target_row_id": "drow_a34c0676a13fd86fdc9c63b3",
+            "schema_version": "document-table-row-context/v1",
+            "context_row_ids": [],
+            "header_cell_ids": [
+              "dcell_efd852be8c7f509ffa048dc4",
+              "dcell_d08c9a75a2adf5bfaff4fb6b",
+              "dcell_52bde3d25767c3ad36b3671f",
+              "dcell_0b26324f8defcfe560952b0a"
+            ],
+            "relation_status": "matrix_inheritance_not_semantically_validated",
+            "component_cell_ids": [
+              "dcell_efd852be8c7f509ffa048dc4",
+              "dcell_d08c9a75a2adf5bfaff4fb6b",
+              "dcell_52bde3d25767c3ad36b3671f",
+              "dcell_0b26324f8defcfe560952b0a",
+              "dcell_b4c164b17a246ba4ed22b8ff",
+              "dcell_65b652bdd528c74977978f70",
+              "dcell_4578ee45489cc3aacecb5018",
+              "dcell_0185bb62a41d385e873c28d0"
+            ],
+            "rendered_text_hash": "sha256:93e031383e8faeb00f827632d887d83af0ac4aadf57ba753eb388016c53df582",
+            "linked_footnote_indices": [],
+            "merged_inherited_cell_ids": [
+              "dcell_4578ee45489cc3aacecb5018",
+              "dcell_0185bb62a41d385e873c28d0"
+            ],
+            "whole_table_footnote_indices": []
+          },
+          "structure_hydration_status": "exact"
+        },
+        "context_completeness": "not_evaluated"
+      },
+      {
+        "text": "【药学特性】PPIs 的国内说明书均未标明可用于儿童患者，PPIs 用于儿童患者属于超说明书用药。研究显示，PPIs 在用于改善 1 岁以下婴儿的 GERD 相关症状时疗效有限，且存在不良反应风险^{[109-112]}；而在治疗 1 岁以上儿童酸消化相关疾病时药效学与成人类似^{[113]}。FDA 药品标签中提示不同 PPIs 在不同年龄段的儿童中其适用性不同。根据 FDA 药品标签说明，艾司奥美拉唑和奥美拉唑可用于 1 个月～17 岁的人群，兰索拉唑和雷贝拉唑可用于 1 岁以上的儿童，而泮托拉唑仅用于 5 岁以上儿童，右兰索拉唑仅推荐用于 12 岁以上的儿童。",
+        "locator": "block:dblock_1a63a6fc60f512f163879e51:window:1",
+        "page_no": 8,
+        "chunk_id": "kbc_93d467c955896aa4a33fd770f7ae8cee18dada31",
+        "document": {
+          "document_id": "d308042b-b0b6-4489-a514-9ede39ad02a5",
+          "parse_run_id": "prun_100eb0a2b057cdf46617326bb0d8f61d",
+          "projection_id": "drp_1e4813103a9bb21948bfd5fe082b3e4b",
+          "document_title": "质子泵抑制剂优化应用专家共识.pdf",
+          "source_file_id": "56181551-a0b8-4b4a-a515-874c213c997f",
+          "document_ir_hash": "sha256:06d730f83583939ebe4969490c8ca3b0c6ccf1e8ebc7ea238b0fd81c620d5993",
+          "source_file_sha256": "e79a8bccfadbbdf1b964c01cdc326509225dccbf79035c38cc81668b00ae020a"
+        },
+        "unit_ref": "unit:ebb683d87297b8da323eefdccb9eabb0",
+        "source_ref": "sha256:4833ef4f33d030c6936cc987ecdd6a09d6f88f0562d540ca86e72c0bd745f394",
+        "source_type": "paragraph",
+        "content_hash": "sha256:f765f84e78a8ebc0653fc3a969a7bfe85e6ca6c7427a57f5e251171eca0d5162",
+        "source_unit_id": "dsu_d9de0711701c99914e2b7f34c6ce2783",
+        "context_completeness": "not_evaluated"
+      }
+    ],
+    "documents": [
+      {
+        "document_id": "15bd0462-f2a9-4680-b202-0f9a90a2aa4e",
+        "parse_run_id": "prun_d5e305c703173ba33435b9a852a4c1ce",
+        "projection_id": "drp_1fcc144944baf78e265cc2a873e80cb0",
+        "document_title": "质子泵抑制剂审方规则专家共识.pdf",
+        "source_file_id": "d1456f52-45cf-48a9-b9d9-118b1620df5d",
+        "document_ir_hash": "sha256:81e78e7ff35d607c8d669990faa997146ee67f629d065fdd7224a1fd6ff4711f",
+        "source_file_sha256": "a1332706e9969436aaaf15c669e5bc55ea58e4948b4f8e754b8612fff5923521"
+      },
+      {
+        "document_id": "3cb12236-3f1a-4ebe-9ff2-9e9882042574",
+        "parse_run_id": "prun_58276a38c5262a7f956440c4ef9a91de",
+        "projection_id": "drp_6da0948f421baaf5475a39fbd0b879f2",
+        "document_title": "儿童流感诊疗及预防指南(1).pdf",
+        "source_file_id": "4cd59db8-1ce1-4347-af08-3d48765ed21a",
+        "document_ir_hash": "sha256:a25703652786c1fdf76be95fd3086a29af55abe089c8add04050470d0267ac5c",
+        "source_file_sha256": "2075bd1bea56dd6add937fb344db0d8eb94e302759aff9c56c7fc8c29f358c42"
+      },
+      {
+        "document_id": "7140029a-c72c-43f3-b9cc-4964e4a62899",
+        "parse_run_id": "prun_ad2a6d376300b7a2d02d5fa0fa53c134",
+        "projection_id": "drp_d6fc38953c26f9bc09b7cf2603679f10",
+        "document_title": "国家基本药物目录（2026年版） - 副本_加水印.pdf",
+        "source_file_id": "ce1e3ed8-2c02-4051-873a-54491035aef8",
+        "document_ir_hash": "sha256:b4afb310bcc613888a6e7d453112fca875c3d01bd2c7c43e6ea01ea4139ff75d",
+        "source_file_sha256": "557b84d3a2e630b67e4e04449cd0c27b7c789295bc3d4f28543993f674c2a5a1"
+      },
+      {
+        "document_id": "d308042b-b0b6-4489-a514-9ede39ad02a5",
+        "parse_run_id": "prun_100eb0a2b057cdf46617326bb0d8f61d",
+        "projection_id": "drp_1e4813103a9bb21948bfd5fe082b3e4b",
+        "document_title": "质子泵抑制剂优化应用专家共识.pdf",
+        "source_file_id": "56181551-a0b8-4b4a-a515-874c213c997f",
+        "document_ir_hash": "sha256:06d730f83583939ebe4969490c8ca3b0c6ccf1e8ebc7ea238b0fd81c620d5993",
+        "source_file_sha256": "e79a8bccfadbbdf1b964c01cdc326509225dccbf79035c38cc81668b00ae020a"
+      },
+      {
+        "document_id": "e2efcb1c-d68f-41fd-b023-6877b6a78c67",
+        "parse_run_id": "prun_2f4749ee233820e64280a52d212929a8",
+        "projection_id": "drp_4391c7eed8591b8af783cf3631b8c874",
+        "document_title": "咽喉反流性疾病诊断与治疗专家共识.pdf",
+        "source_file_id": "d38c3e60-0c5a-4e33-ad08-e67341769b1c",
+        "document_ir_hash": "sha256:ecee2d22b3dd154f54a70697659379d63c0bc326d08729b6546e9cee2cdcf78a",
+        "source_file_sha256": "d4a8824e05c06085398c0c5b54304e267b9c1b44973421f36cfe7b33d2defa80"
+      }
+    ],
+    "publication_hash": "sha256:25937ef7894cb72d7ea89c33548295db732f5d8fb13a342d126e207b39f6c73e",
+    "evidence_status_by_source_ref": {
+      "sha256:6c3aeadc555f6f611d2071261f66e95c5caa027dec7fbfb9366f478685495ff8": {
+        "scope": {
+          "row_id": "drow_53fada43d75c643d577a0b13",
+          "cell_ids": [
+            "dcell_2df89eabd012fdac8a7ad84d",
+            "dcell_1ebb7b4789786922648b64f6",
+            "dcell_4578ee45489cc3aacecb5018",
+            "dcell_0185bb62a41d385e873c28d0"
+          ],
+          "table_id": "dtable_c4dd263a9b38bbc24c4d9efc",
+          "document_id": "15bd0462-f2a9-4680-b202-0f9a90a2aa4e",
+          "parse_run_id": "prun_d5e305c703173ba33435b9a852a4c1ce",
+          "projection_id": "drp_1fcc144944baf78e265cc2a873e80cb0"
+        },
+        "origin": "program_recognized",
+        "issue_codes": [],
+        "human_review": "unknown",
+        "matrix_status": "matrix_safe",
+        "empty_cell_ids": [],
+        "schema_version": "document-evidence-recognition/v1",
+        "review_receipts": [],
+        "structure_status": "structured"
+      },
+      "sha256:7544e2ff111ec8d0db5c45a07ef50cc10b26f833ea41c14534ed8700ca0b0818": {
+        "scope": {
+          "row_id": "drow_102ac555264c6bd09fefbcb1",
+          "cell_ids": [
+            "dcell_5f0794bd9f43ab0d724ef844",
+            "dcell_0fab0352544a85872e3f9f9c",
+            "dcell_4578ee45489cc3aacecb5018",
+            "dcell_0185bb62a41d385e873c28d0"
+          ],
+          "table_id": "dtable_c4dd263a9b38bbc24c4d9efc",
+          "document_id": "15bd0462-f2a9-4680-b202-0f9a90a2aa4e",
+          "parse_run_id": "prun_d5e305c703173ba33435b9a852a4c1ce",
+          "projection_id": "drp_1fcc144944baf78e265cc2a873e80cb0"
+        },
+        "origin": "program_recognized",
+        "issue_codes": [],
+        "human_review": "unknown",
+        "matrix_status": "matrix_safe",
+        "empty_cell_ids": [],
+        "schema_version": "document-evidence-recognition/v1",
+        "review_receipts": [],
+        "structure_status": "structured"
+      },
+      "sha256:d5abff6eff38f1bf42cf0da528662584d712efd0a6f49f519262eaadf7805bea": {
+        "scope": {
+          "row_id": "drow_a34c0676a13fd86fdc9c63b3",
+          "cell_ids": [
+            "dcell_b4c164b17a246ba4ed22b8ff",
+            "dcell_65b652bdd528c74977978f70",
+            "dcell_4578ee45489cc3aacecb5018",
+            "dcell_0185bb62a41d385e873c28d0"
+          ],
+          "table_id": "dtable_c4dd263a9b38bbc24c4d9efc",
+          "document_id": "15bd0462-f2a9-4680-b202-0f9a90a2aa4e",
+          "parse_run_id": "prun_d5e305c703173ba33435b9a852a4c1ce",
+          "projection_id": "drp_1fcc144944baf78e265cc2a873e80cb0"
+        },
+        "origin": "program_recognized",
+        "issue_codes": [],
+        "human_review": "unknown",
+        "matrix_status": "matrix_safe",
+        "empty_cell_ids": [],
+        "schema_version": "document-evidence-recognition/v1",
+        "review_receipts": [],
+        "structure_status": "structured"
+      },
+      "sha256:f882bb5aaf52c8a1ec89007aa23fbbcc6934fac8fc865ecc611479cc96fc24c9": {
+        "scope": {
+          "row_id": "drow_d075bda7512daf3c4e93e26d",
+          "cell_ids": [
+            "dcell_e411635473a4d2c5fa535d0f",
+            "dcell_ce7753db281c50f81fedd6e1",
+            "dcell_4578ee45489cc3aacecb5018",
+            "dcell_0185bb62a41d385e873c28d0"
+          ],
+          "table_id": "dtable_c4dd263a9b38bbc24c4d9efc",
+          "document_id": "15bd0462-f2a9-4680-b202-0f9a90a2aa4e",
+          "parse_run_id": "prun_d5e305c703173ba33435b9a852a4c1ce",
+          "projection_id": "drp_1fcc144944baf78e265cc2a873e80cb0"
+        },
+        "origin": "program_recognized",
+        "issue_codes": [],
+        "human_review": "unknown",
+        "matrix_status": "matrix_safe",
+        "empty_cell_ids": [],
+        "schema_version": "document-evidence-recognition/v1",
+        "review_receipts": [],
+        "structure_status": "structured"
+      }
+    }
+  },
+  "expected": {
+    "schema_version": "chat-evidence-display/v1",
+    "message_id": "a24075ab-79ba-544f-9c89-bf96ff19c13e",
+    "publication_hash": "sha256:25937ef7894cb72d7ea89c33548295db732f5d8fb13a342d126e207b39f6c73e",
+    "groups": [
+      {
+        "key": "g0",
+        "label": "相关原文",
+        "document": {
+          "document_id": "15bd0462-f2a9-4680-b202-0f9a90a2aa4e",
+          "parse_run_id": "prun_d5e305c703173ba33435b9a852a4c1ce",
+          "projection_id": "drp_1fcc144944baf78e265cc2a873e80cb0",
+          "document_title": "质子泵抑制剂审方规则专家共识.pdf",
+          "source_file_id": "d1456f52-45cf-48a9-b9d9-118b1620df5d",
+          "document_ir_hash": "sha256:81e78e7ff35d607c8d669990faa997146ee67f629d065fdd7224a1fd6ff4711f",
+          "source_file_sha256": "a1332706e9969436aaaf15c669e5bc55ea58e4948b4f8e754b8612fff5923521"
+        },
+        "kind": "table",
+        "items": [
+          {
+            "source_ref": "sha256:f882bb5aaf52c8a1ec89007aa23fbbcc6934fac8fc865ecc611479cc96fc24c9",
+            "content_hash": "sha256:13d7ba59d7456a4803a74a216dfcf20166094a55f1c9c7dc921a3e7111bb158e",
+            "relation": "first",
+            "position": [
+              9,
+              1,
+              13,
+              1
+            ],
+            "range": [
+              0,
+              157
+            ],
+            "fragment": {
+              "fragment_index": null,
+              "fragment_count": null,
+              "source_item_parser_text_hash": null,
+              "source_item_id": null
+            }
+          },
+          {
+            "source_ref": "sha256:7544e2ff111ec8d0db5c45a07ef50cc10b26f833ea41c14534ed8700ca0b0818",
+            "content_hash": "sha256:29be918476e5076b0be706c452a47d8fd1382ca08716847d64e8d8457f87a18a",
+            "relation": "gap",
+            "position": [
+              9,
+              1,
+              15,
+              1
+            ],
+            "range": [
+              0,
+              131
+            ],
+            "fragment": {
+              "fragment_index": null,
+              "fragment_count": null,
+              "source_item_parser_text_hash": null,
+              "source_item_id": null
+            }
+          },
+          {
+            "source_ref": "sha256:6c3aeadc555f6f611d2071261f66e95c5caa027dec7fbfb9366f478685495ff8",
+            "content_hash": "sha256:f9e656ad1098110fc6c22d6c9cde67b40bb92c7470204de9d63a91b911d3a171",
+            "relation": "gap",
+            "position": [
+              9,
+              1,
+              17,
+              1
+            ],
+            "range": [
+              0,
+              212
+            ],
+            "fragment": {
+              "fragment_index": null,
+              "fragment_count": null,
+              "source_item_parser_text_hash": null,
+              "source_item_id": null
+            }
+          },
+          {
+            "source_ref": "sha256:d5abff6eff38f1bf42cf0da528662584d712efd0a6f49f519262eaadf7805bea",
+            "content_hash": "sha256:93e031383e8faeb00f827632d887d83af0ac4aadf57ba753eb388016c53df582",
+            "relation": "gap",
+            "position": [
+              9,
+              1,
+              19,
+              1
+            ],
+            "range": [
+              0,
+              140
+            ],
+            "fragment": {
+              "fragment_index": null,
+              "fragment_count": null,
+              "source_item_parser_text_hash": null,
+              "source_item_id": null
+            }
+          }
+        ]
+      },
+      {
+        "key": "g1",
+        "label": "相关原文",
+        "document": {
+          "document_id": "d308042b-b0b6-4489-a514-9ede39ad02a5",
+          "parse_run_id": "prun_100eb0a2b057cdf46617326bb0d8f61d",
+          "projection_id": "drp_1e4813103a9bb21948bfd5fe082b3e4b",
+          "document_title": "质子泵抑制剂优化应用专家共识.pdf",
+          "source_file_id": "56181551-a0b8-4b4a-a515-874c213c997f",
+          "document_ir_hash": "sha256:06d730f83583939ebe4969490c8ca3b0c6ccf1e8ebc7ea238b0fd81c620d5993",
+          "source_file_sha256": "e79a8bccfadbbdf1b964c01cdc326509225dccbf79035c38cc81668b00ae020a"
+        },
+        "kind": "unit",
+        "items": [
+          {
+            "source_ref": "sha256:4833ef4f33d030c6936cc987ecdd6a09d6f88f0562d540ca86e72c0bd745f394",
+            "content_hash": "sha256:f765f84e78a8ebc0653fc3a969a7bfe85e6ca6c7427a57f5e251171eca0d5162",
+            "relation": "first",
+            "position": [
+              8,
+              3,
+              0,
+              1
+            ],
+            "range": [
+              0,
+              286
+            ],
+            "fragment": {
+              "fragment_index": 1,
+              "fragment_count": 1,
+              "source_item_parser_text_hash": null,
+              "source_item_id": "mineru_p8_i2"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}
