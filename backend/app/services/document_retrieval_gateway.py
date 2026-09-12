@@ -1681,6 +1681,8 @@ def _hydrate_structural_refs(conn: Any, candidates: list[dict[str, Any]]) -> Non
                     )
                 ):
                     candidate["table_context"] = table_context
+                    from app.services.document_evidence_status_service import table_snapshot
+                    candidate["evidence_recognition"] = table_snapshot(candidate, table, row, cells_by_id)
         source_identity = candidate.get("source_identity")
         if isinstance(source_identity, dict):
             source_identity["structural_ref"] = dict(structural_ref)

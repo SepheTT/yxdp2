@@ -872,6 +872,8 @@ def _raw_candidate_from_row(
     }
     if isinstance(row.get("table_context"), dict):
         candidate["table_context"] = dict(row["table_context"])
+    if _medical_evidence_contract_v2(context) and isinstance(row.get("evidence_recognition"), dict):
+        candidate["evidence_recognition"] = dict(row["evidence_recognition"])
     return candidate
 
 
@@ -1602,6 +1604,7 @@ def revalidate_selected_query_units(
             "child_identity",
             "source_identity",
             "source_type",
+            "evidence_recognition",
         )
         if any(original.get(field) != current.get(field) for field in compared_fields):
             raise DocumentSourceReadingError("query_selected_unit_changed")
@@ -1615,6 +1618,7 @@ def revalidate_publication_excerpts(
     context: dict[str, Any],
     authorization_context: Any,
     excerpts: list[dict[str, Any]],
+    evidence_status_by_source_ref: dict[str, Any] | None = None,
     resolve_fn: Callable[..., Any] | None = None,
     fetch_fn: Callable[..., list[dict[str, Any]]] | None = None,
 ) -> None:
@@ -1669,5 +1673,7 @@ def revalidate_publication_excerpts(
             or excerpt.get("content_hash") != current["evidence_text_hash"]
             or excerpt.get("source_type", "paragraph") != current["source_type"]
             or excerpt.get("structural_ref") != current.get("structural_ref")
+            or (evidence_status_by_source_ref is not None and excerpt.get("source_type") == "table_row"
+                and evidence_status_by_source_ref.get(excerpt.get("source_ref")) != current.get("evidence_recognition"))
         ):
             raise DocumentSourceReadingError("commit_source_unit_changed")

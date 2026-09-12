@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import React from "react";
 import { JSDOM } from "jsdom";
+import { readFileSync } from "node:fs";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://127.0.0.1/chat/session-1" });
 Object.defineProperty(globalThis, "window", { value: dom.window, configurable: true });
@@ -30,7 +31,9 @@ let failed = 0;
 
 async function run() {
   const { cleanup, fireEvent, render, waitFor } = await import("@testing-library/react");
-  const { ComposableEvidenceActions, DocumentGroundedAnswerCard } = await import("./DocumentGroundedAnswer");
+  const { ComposableEvidenceActions, DocumentGroundedAnswerCard, reviewedComposableAnswerBody } = await import("./DocumentGroundedAnswer");
+  const { ReviewedAnswerText } = await import("./ReviewedAnswerText");
+  const { documentAnswerCopyText } = await import("@/lib/document-grounded-chat");
   type Envelope = React.ComponentProps<typeof DocumentGroundedAnswerCard>["envelope"];
   const requests: Array<{ url: string; method: string; body: Record<string, unknown> | null }> = [];
 
@@ -96,6 +99,100 @@ async function run() {
   };
 
   console.log("DocumentGroundedAnswer component tests:");
+
+  await test("reviewed formatting renders hierarchy without inventing or reordering content", () => {
+    const text = "## 口服制剂\n\n**适用范围**保留限定。\n\n- 条目乙；保留例外\n- 条目甲\n\n### 操作步骤\n\n2. 第二步\n4. 第四步\n\n原段落第一行\n第二行";
+    const view = render(<ReviewedAnswerText text={text} />);
+    assert.ok(view.getByRole("heading", { level: 3, name: "口服制剂" }));
+    assert.ok(view.getByRole("heading", { level: 4, name: "操作步骤" }));
+    assert.equal(view.container.querySelector("strong")?.textContent, "适用范围");
+    assert.deepEqual([...view.container.querySelectorAll("li")].map((item) => item.textContent),
+      ["条目乙；保留例外", "条目甲", "第二步", "第四步"]);
+    assert.deepEqual([...view.container.querySelectorAll("ol li")].map((item) => item.getAttribute("value")), ["2", "4"]);
+    assert.ok(view.container.textContent?.includes("原段落第一行\n第二行"));
+  });
+
+  await test("unsupported markup and legacy inline numbering stay visible and inert", () => {
+    const text = '<script>alert(1)</script>\n![image](https://example.test/a)\n[label](javascript:bad)\n(1)甲；(2)乙\n\n```\n## 原文不是标题\n```';
+    const view = render(<ReviewedAnswerText text={text} />);
+    assert.equal(view.container.querySelector("script,img,a,h3,li"), null);
+    assert.ok(view.container.textContent?.includes("(1)甲；(2)乙"));
+    assert.ok(view.container.textContent?.includes("## 原文不是标题"));
+    assert.ok(view.container.textContent?.includes("[label](javascript:bad)"));
+  });
+
+  await test("formatted evidence segments preserve binding and exact copy text in both paths", () => {
+    const publication = JSON.parse(readFileSync("../backend/tests/fixtures/chat_program_recognition_publication.json", "utf8"));
+    const originalText = publication.segments[0].text;
+    const text = "## 资料结论\n\n- **程序识别**的资料条目。\n- 保留原文限定。";
+    publication.segments[0].text = text;
+    publication.body_markdown = publication.body_markdown.replace(originalText, text);
+    const envelope = { messageId: "m", publications: [publication], answer: { contract_version: "document-source-excerpt-answer/v1", answer_status: "answered",
+      answer_text: `## 资料结果\n\n${publication.body_markdown}`, answer_markdown: publication.body_markdown,
+      publication, knowledge_citations: [], raw_block_matches: [] } } as Envelope;
+    const frozen = JSON.stringify(envelope);
+    let view = render(<>{reviewedComposableAnswerBody(envelope)}</>);
+    assert.ok(view.getByRole("heading", { name: "资料结论" }));
+    assert.equal(view.container.querySelector("[data-evidence-source-refs]")?.getAttribute("data-evidence-source-refs"), JSON.stringify(publication.segments[0].evidence_source_refs));
+    assert.equal(documentAnswerCopyText(envelope.answer), envelope.answer.answer_text);
+    cleanup();
+    view = render(<DocumentGroundedAnswerCard sessionId="s" envelope={{ ...envelope, publications: undefined }} />);
+    assert.ok(view.getByRole("heading", { name: "资料结论" }));
+    assert.ok(view.getAllByText(/人工核验状态未确认/).length > 0);
+    assert.equal(JSON.stringify(envelope), frozen);
+  });
+
+  await test("recognition snapshots survive fixed and composable rendering without hiding limitations", () => {
+    const publication = JSON.parse(readFileSync("../backend/tests/fixtures/chat_program_recognition_publication.json", "utf8"));
+    const envelope = { messageId: "m", publications: [publication], answer: { contract_version: "document-source-excerpt-answer/v1", answer_status: "answered",
+      answer_text: `## 资料结果\n\n${publication.body_markdown}`, answer_markdown: publication.body_markdown,
+      publication, knowledge_citations: [], raw_block_matches: [] } } as Envelope;
+    let view = render(<>{reviewedComposableAnswerBody(envelope)}</>);
+    assert.ok(view.getByTestId("reviewed-composable-answer"));
+    assert.ok(view.getByText(/文献依据 · 程序识别/));
+    assert.ok(view.getByText(/结构待核验/));
+    cleanup();
+    view = render(<DocumentGroundedAnswerCard sessionId="s" envelope={{ ...envelope, publications: undefined }} />);
+    assert.ok(view.getByTestId("evidence-recognition"));
+    assert.ok(view.getByText(/table_structure_untrusted/));
+    assert.equal(view.queryByText("已人工核验"), null);
+  });
+
+  await test("same-table rows share a table and preserve every source alias", () => {
+    const excerpts = [1, 2, 2, 3, 4, 5, 6].map((row, i) => ({
+      source_ref: `ref-${i}`, source_unit_id: `row-${row}`, page_no: 3, locator: `locator-${i}`,
+      text: `完整原文 ${row}`, content_hash: `hash-${row}`, source_type: "table_row",
+      structural_ref: { unit_kind: "table_row", table_id: row > 4 ? "t7" : "t5", row_id: `row-${row}`,
+        paired_structure_hash: "table-hash", structure_hydration_status: "exact",
+        table_context_binding: { display: { schema_version: "document-table-row-display/v1", captions: [row > 4 ? "表7" : "表5"],
+          target_row: { cells: [{ label: "指标", value: `行 ${row}` }, { label: "内容", value: "原文内容" }] },
+          context_rows: [], linked_footnotes: ["保留本行注释"], whole_table_footnotes: [] } } },
+    }));
+    const publication = { document: { document_id: "doc", source_file_id: "file", source_file_sha256: "fh", parse_run_id: "parse", projection_id: "proj", document_ir_hash: "ir", document_title: "文件" },
+      excerpts, publication_hash: "publication", body_markdown: "source", mode: "controlled_full_unit_excerpt" };
+    const envelope = { ...approvedEnvelope, publications: [publication] } as unknown as Envelope;
+    const view = render(<ComposableEvidenceActions sessionId="s" envelope={envelope} />);
+    assert.equal(view.getAllByTestId("composable-evidence-group").length, 2);
+    assert.equal(view.getAllByTestId("grouped-evidence-table").length, 2);
+    assert.equal(view.getAllByTestId("composable-evidence-source").length, 6);
+    assert.equal(view.container.querySelectorAll("[data-source-ref]").length, 7);
+    assert.ok(view.getAllByText(/保留本行注释/).length > 0);
+  });
+
+  await test("readable answer preserves exact segments and cannot hide mixed or altered content", () => {
+    const text = "结论 <script>not executable</script>";
+    const body = `资料解释\n\n${text}\n\n固定状态：仅完成当前问题下的资料支持复核；未判断医学安全性或患者适用性。`;
+    const publication = { publication_hash: "p", segments: [{ segment_id: "s", text, evidence_source_refs: ["ref"] }], body_markdown: body };
+    const envelope = { ...approvedEnvelope, publications: [publication], answer: { ...approvedEnvelope.answer, answer_text: `## 资料结果\n\n${body}` } } as unknown as Envelope;
+    const view = render(<>{reviewedComposableAnswerBody(envelope)}</>);
+    assert.ok(view.getByText(text));
+    assert.equal(view.container.querySelector("script"), null);
+    assert.ok(view.getByText(/未判断医学安全性或患者适用性/));
+    assert.equal(reviewedComposableAnswerBody({ ...envelope, answer: { ...envelope.answer, answer_text: `其他任务结果\n${body}` } }), null);
+    const altered = structuredClone(envelope);
+    altered.publications![0].body_markdown += "额外的未识别内容";
+    assert.equal(reviewedComposableAnswerBody(altered), null);
+  });
 
   await test("reviewed conclusion and disclaimer share one compact header while evidence stays distinct", () => {
     const view = render(<DocumentGroundedAnswerCard sessionId="session-1" envelope={approvedEnvelope} />);
@@ -778,8 +875,8 @@ async function run() {
     const view = render(<ComposableEvidenceActions sessionId="session-1" envelope={envelope} />);
     assert.ok(view.getByText("资料依据"));
     assert.ok(view.getByText(/PPI临床资料\.pdf/));
-    assert.ok(view.getByText(/第 7 页/));
-    assert.ok(view.getByText("完整核验原文。"));
+    assert.equal(view.getAllByText(/第 7 页/).length, 2); // Group label and exact locator.
+    assert.equal(view.getAllByText("完整核验原文。").length, 2); // Preview and retained original.
     const link = view.getByRole("link", { name: "打开对应资料" });
     assert.equal(link.getAttribute("href")?.includes("file-1"), true);
   });

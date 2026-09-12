@@ -823,15 +823,42 @@ export function isolateControlledReviewRequest(payload) {
     const modelView = hasModelView ? record(review.evidence_model_view, "agent_review_model_view_invalid") : evidence;
     const viewBinding = hasModelView ? record(review.evidence_model_view_binding, "agent_review_model_view_binding_invalid") : undefined;
     if (viewBinding !== undefined) {
+        // One-way test-data cutover: do not reinterpret or repair old signed views.
+        if (viewBinding.schema_version !== "complete-evidence-model-view/v2") {
+            throw new Error("agent_review_model_view_version_unsupported");
+        }
         const expectedMapping = evidence.units.map((unit) => ({
             unit_ref: unit.unit_ref, authority_unit_hash: `sha256:${canonicalSha256(unit)}`,
         }));
-        if (viewBinding.schema_version !== "complete-evidence-model-view/v1" ||
-            viewBinding.authority_hash !== review.evidence_hash ||
+        if (viewBinding.authority_hash !== review.evidence_hash ||
             viewBinding.model_view_hash !== `sha256:${canonicalSha256(modelView)}` ||
             viewBinding.ref_mapping_hash !== `sha256:${canonicalSha256(expectedMapping)}` ||
             canonicalSha256(viewBinding.ref_mapping) !== canonicalSha256(expectedMapping)) {
             throw new Error("agent_review_model_view_binding_invalid");
+        }
+        const policyRequired = evidence.units.some((unit) => Object.hasOwn(unit, "structural_ref") && Object.hasOwn(unit, "evidence_recognition"));
+        if (!Array.isArray(modelView.units) || modelView.units.some((unit) => Object.hasOwn(record(unit, "agent_review_model_view_invalid"), "recognition_policy"))) {
+            throw new Error("agent_review_model_view_policy_invalid");
+        }
+        if (policyRequired) {
+            // Bind the exact suffix bytes, not a duplicated provider-specific prompt.
+            const system = string(review.system_prompt, "agent_review_system_prompt_invalid");
+            const bytes = Buffer.from(system, "utf8");
+            const size = viewBinding.global_policy_utf8_bytes;
+            if (!Number.isSafeInteger(size) || Number(size) <= 0 || Number(size) > bytes.length ||
+                viewBinding.global_policy_location !== "system_prompt_suffix") {
+                throw new Error("agent_review_model_view_policy_invalid");
+            }
+            const policy = bytes.subarray(bytes.length - Number(size)).toString("utf8");
+            if (Buffer.byteLength(policy, "utf8") !== size || !system.endsWith(`\n\n${policy}`) ||
+                system.split(policy).length !== 2 ||
+                viewBinding.global_policy_hash !== `sha256:${canonicalSha256(policy)}`) {
+                throw new Error("agent_review_model_view_policy_invalid");
+            }
+        }
+        else if (viewBinding.global_policy_hash !== null || viewBinding.global_policy_location !== null ||
+            viewBinding.global_policy_utf8_bytes !== 0) {
+            throw new Error("agent_review_model_view_policy_invalid");
         }
     }
     const sourceInput = {

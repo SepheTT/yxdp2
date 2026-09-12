@@ -70,6 +70,7 @@ import {
 } from "@/components/ui/dialog";
 import {
   getChatSession,
+  requestChatModelReference,
   toInitialMessages,
   CHAT_API_BASE,
   getUserId,
@@ -167,7 +168,7 @@ import {
   type SubmissionLock,
 } from "@/components/chat/first-turn";
 import { dispatchChatSessionListInvalidated } from "@/components/chat/chat-session-events";
-import { ComposableEvidenceActions, DocumentGroundedAnswerCard } from "@/components/chat/DocumentGroundedAnswer";
+import { ComposableEvidenceActions, DocumentGroundedAnswerCard, reviewedComposableAnswerBody } from "@/components/chat/DocumentGroundedAnswer";
 import {
   composableEvidenceActionsEnvelopeFromMessage,
   documentAnswerEnvelopeFromMessage,
@@ -1166,6 +1167,24 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
     });
   }, [append, beginActiveRequest, configuredRequestTransport, kbAnswerMode]);
 
+  const requestQfoModelReference = useCallback(async (sourceMessageId: string) => {
+    if (statusRef.current !== "ready" || modelGeneralSubmittingRef.current) return;
+    modelGeneralSubmittingRef.current = true;
+    setModelGeneralSubmitting(true);
+    try {
+      const result = await requestChatModelReference(sessionId, sourceMessageId);
+      const full = await getChatSession(sessionId);
+      if (statusRef.current === "ready") setMessages(toInitialMessages(full.messages) as unknown as Message[]);
+      if (result.state === "failed") toast.error("模型参考回答生成失败，未自动重试。");
+      if (result.state === "pending") toast.info("请求已登记或连接曾中断；不会重复生成，请刷新查看结果。");
+    } catch {
+      toast.error("无法取得模型参考回答。请刷新核对结果；不会自动重复生成。");
+    } finally {
+      modelGeneralSubmittingRef.current = false;
+      setModelGeneralSubmitting(false);
+    }
+  }, [sessionId, setMessages]);
+
   useEffect(() => {
     liveArtifactPreviewsRef.current = liveArtifactPreviews;
   }, [liveArtifactPreviews]);
@@ -1344,7 +1363,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
     () => new Set(referencedFiles.map((f) => f.file_id)),
     [referencedFiles]
   );
-  const canSubmit = !lifecycleBusy && !submitBlockedReason && !!(input.trim() || attachedFiles.some((f) => f.fileId) || referencedFiles.length > 0);
+  const canSubmit = !lifecycleBusy && !modelGeneralSubmitting && !submitBlockedReason && !!(input.trim() || attachedFiles.some((f) => f.fileId) || referencedFiles.length > 0);
   const hasUploadingFiles = attachedFiles.some((f) => f.uploading);
   // Block send while any file is still being parsed by KB worker
   const hasParsingFiles = attachedFiles.some((f) => f.fileId && !f.parseReady && !f.error);
@@ -1600,6 +1619,10 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
 
   const wrappedHandleSubmit = useCallback(
     (e: React.FormEvent) => {
+      if (modelGeneralSubmittingRef.current) {
+        e.preventDefault();
+        return;
+      }
       if (guardCapabilitySelectionSubmit(
         capabilitySelectionSubmittingRef.current,
         () => e.preventDefault(),
@@ -2356,10 +2379,12 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
                       ? chatKnowledgeSourceOwner(sessionId, boundKnowledgeGrounding.messageId)
                       : null;
                     const assistantQuestion = questionForAssistantAtIndex(messages, idx);
+                    const referenceAction = (message as unknown as import("@/lib/api").ApiChatMessage).modelReferenceAction;
                     const kbFastAnswer = kbFastAnswerFromMessage(message)
                       || liveKbFastAnswers[message.id]
                       || null;
                     return (
+                      <React.Fragment key={message.id}>
                       <MessageBubble
                         key={message.id}
                         message={message}
@@ -2406,6 +2431,16 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
                         }
                         kbAnswerActionDisabled={status === "submitted" || status === "streaming" || deepAnalysisLaunching}
                       />
+                      {referenceAction ? (
+                        <div className="ml-11 mt-2 space-y-1" data-testid="qfo-model-reference-action">
+                          <Button variant="outline" size="sm" disabled={modelGeneralSubmitting || status !== "ready"}
+                            onClick={() => void requestQfoModelReference(referenceAction.sourceMessageId)}>
+                            {modelGeneralSubmitting ? "正在生成模型参考…" : "查看模型参考回答"}
+                          </Button>
+                          <p className="text-xs text-muted-foreground">将单独回答原问题，未经知识库文献验证，不替代上方资料结论。</p>
+                        </div>
+                      ) : null}
+                      </React.Fragment>
                     );
                   })}
                 </div>
@@ -3333,7 +3368,9 @@ export const MessageBubble = React.memo(function MessageBubble({
               </div>
             ) : (
               <>
-                {renderedMessageBlocks}
+                {composableEvidenceActionsEnvelope
+                  ? reviewedComposableAnswerBody(composableEvidenceActionsEnvelope) ?? renderedMessageBlocks
+                  : renderedMessageBlocks}
                 {!isUser && !isPiDefaultAgentTurn ? (
                   <AnswerSourcesWithPreview grounding={knowledgeGrounding} owner={knowledgeSourceOwner} />
                 ) : null}

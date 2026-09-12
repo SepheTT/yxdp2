@@ -61,6 +61,7 @@ def _document_answer_from_artifact(value: Any) -> Optional[dict[str, Any]]:
     # can render but this adapter drops would make an answer disappear on
     # reload.
     if answer.get("answer_status") not in {
+        "model_general_answer",
         "answered",
         "partial",
         "needs_clarification",
@@ -119,6 +120,12 @@ def _controlled_excerpt_from_artifact(value: Any) -> Optional[dict[str, Any]]:
 
     publication = _controlled_excerpt_publication_payload(value)
     if publication is None:
+        return None
+    original_publication = publication
+    from app.services.document_evidence_status_service import validate_extension
+    try:
+        publication = validate_extension(publication)
+    except (ValueError, KeyError, TypeError):
         return None
     schema_version = str(publication.get("schema_version") or "")
     template_version = str(publication.get("template_version") or "")
@@ -205,7 +212,7 @@ def _controlled_excerpt_from_artifact(value: Any) -> Optional[dict[str, Any]]:
             return None
         if expected[2] is not None and review.get("schema_version") != expected[2]:
             return None
-    return dict(publication)
+    return dict(original_publication)
 
 
 def _controlled_excerpts_from_artifact(value: Any) -> list[dict[str, Any]]:
@@ -553,6 +560,8 @@ def core_to_ui_messages(
             and artifact_json_has_artifact(artifact_raw)
         )
         text_part = {"type": "text", "text": content}
+        runtime_ref = str(row.get("runtime_ref_id") or "")
+        reference_owner = row_msg_id if role == "assistant" and runtime_ref.startswith("run:") and runtime_ref.endswith(":final") else None
 
         if (
             ui_messages
@@ -565,6 +574,8 @@ def core_to_ui_messages(
             # Merge into existing message
             ui_messages[-1]["parts"].append(text_part)
             ui_messages[-1]["content"] += content
+            if reference_owner:
+                ui_messages[-1]["modelReferenceSourceMessageId"] = reference_owner
             if has_artifact:
                 ui_messages[-1]["hasArtifact"] = True
             # v5: row-level merge metas (existing ui_msg['id'] may differ from row_msg_id
@@ -586,6 +597,8 @@ def core_to_ui_messages(
                 "parts": [text_part],
                 "createdAt": row.get("created_at"),
             }
+            if reference_owner:
+                msg["modelReferenceSourceMessageId"] = reference_owner
             if has_artifact:
                 msg["hasArtifact"] = True
             if row_metas:

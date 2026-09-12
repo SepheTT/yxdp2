@@ -63,24 +63,45 @@ def build_document_model_general_answer(
     *,
     actor_user_id: str,
     source_user_message_id: str,
+    previous_questions: list[str] | None = None,
+    strict_route: bool = False,
+    chat_session_id: str | None = None,
 ) -> dict[str, Any]:
     """Generate a separately labelled, uncited model-knowledge answer."""
 
-    parsed, meta = get_llm_client().call_structured(
-        task_name=DOCUMENT_MODEL_GENERAL_TASK,
-        context={
-            "source_kind": "document_model_general",
-            "source_id": str(source_user_message_id or ""),
-            "question": str(question or "").strip(),
-        },
-        output_model=DocumentModelGeneralResult,
-        model_override=resolve_task_model(
-            DOCUMENT_MODEL_GENERAL_TASK,
-            fallback="qwen3.6-27b",
-        ),
-        deterministic=True,
-        response_json_schema=DocumentModelGeneralResult.model_json_schema(),
-    )
+    context = {
+        "source_kind": "document_model_general",
+        "source_id": str(source_user_message_id or ""),
+        "question": str(question or "").strip(),
+        "previous_user_questions": previous_questions or [],
+    }
+    if strict_route:
+        from app.core.database import get_conn
+        from app.services.llm_registry_service import resolve_provider_for_task
+
+        if not chat_session_id:
+            raise ValueError("model_reference_session_required")
+        source_context = {"source_kind": "chat_session", "source_id": chat_session_id, "user_id": actor_user_id}
+        with get_conn() as conn:
+            resolved = resolve_provider_for_task(conn, task_name=DOCUMENT_MODEL_GENERAL_TASK,
+                capability="chat", source_context=source_context)
+            conn.commit()
+        parsed, meta = get_llm_client().call_structured_exact(
+            task_name=DOCUMENT_MODEL_GENERAL_TASK, context=context,
+            output_model=DocumentModelGeneralResult, resolved=resolved, deterministic=True,
+            source_context=source_context)
+    else:
+        parsed, meta = get_llm_client().call_structured(
+            task_name=DOCUMENT_MODEL_GENERAL_TASK,
+            context=context,
+            output_model=DocumentModelGeneralResult,
+            model_override=resolve_task_model(
+                DOCUMENT_MODEL_GENERAL_TASK,
+                fallback="qwen3.6-27b",
+            ),
+            deterministic=True,
+            response_json_schema=DocumentModelGeneralResult.model_json_schema(),
+        )
     result = DocumentModelGeneralResult.model_validate(parsed)
     answer_text = result.answer_text.strip()
     if not answer_text:

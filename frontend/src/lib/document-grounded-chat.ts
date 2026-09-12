@@ -1,3 +1,5 @@
+import { recognitionCore } from "./evidence-recognition";
+
 export type DocumentFeedbackReaction = "up" | "down" | null;
 
 export type DocumentFeedbackState = {
@@ -177,8 +179,9 @@ export type DocumentRelatedEvidence = {
 };
 
 export type ControlledFullExcerptPublication = {
-  schema_version: "document-source-excerpt-publication/v2" | "document-source-excerpt-publication/v3" | "document-source-excerpt-publication/v4" | "document-source-excerpt-publication/v5" | "document-source-excerpt-publication/v6" | "document-source-excerpt-publication/v7";
-  template_version: "document-source-excerpt-literal-markdown/v2" | "document-source-excerpt-literal-markdown/v3" | "document-source-excerpt-literal-markdown/v4" | "document-source-excerpt-literal-markdown/v5" | "document-source-excerpt-literal-markdown/v6" | "document-source-excerpt-literal-markdown/v7";
+  evidence_status_by_source_ref?: Record<string, import("./evidence-recognition").EvidenceRecognition>;
+  schema_version: "document-source-excerpt-publication/v2" | "document-source-excerpt-publication/v3" | "document-source-excerpt-publication/v4" | "document-source-excerpt-publication/v5" | "document-source-excerpt-publication/v6" | "document-source-excerpt-publication/v7" | "document-source-excerpt-publication/v8" | "document-source-excerpt-publication/v9";
+  template_version: "document-source-excerpt-literal-markdown/v2" | "document-source-excerpt-literal-markdown/v3" | "document-source-excerpt-literal-markdown/v4" | "document-source-excerpt-literal-markdown/v5" | "document-source-excerpt-literal-markdown/v6" | "document-source-excerpt-literal-markdown/v7" | "document-source-excerpt-literal-markdown/v8" | "document-source-excerpt-literal-markdown/v9";
   mode: "controlled_full_unit_excerpt";
   status: string;
   body_markdown: string;
@@ -269,6 +272,7 @@ export type ControlledFullExcerptPublication = {
 };
 
 export type ControlledLimitedExplanationPublication = {
+  evidence_status_by_source_ref?: Record<string, import("./evidence-recognition").EvidenceRecognition>;
   schema_version:
     | "document-source-limited-explanation-publication/v1"
     | "document-source-limited-explanation-publication/v2"
@@ -278,13 +282,16 @@ export type ControlledLimitedExplanationPublication = {
     | "document-source-limited-explanation-publication/v6"
     | "document-source-limited-explanation-publication/v7"
     | "document-source-limited-explanation-publication/v8"
-    | "document-source-limited-explanation-publication/v9";
+    | "document-source-limited-explanation-publication/v9"
+    | "document-source-limited-explanation-publication/v10"
+    | "document-source-limited-explanation-publication/v11";
   template_version:
     | "document-source-limited-explanation-plain/v1"
     | "document-source-limited-explanation-plain/v2"
     | "document-source-limited-explanation-plain/v3"
     | "document-source-limited-explanation-plain/v4"
-    | "document-source-limited-explanation-plain/v5";
+    | "document-source-limited-explanation-plain/v5"
+    | "document-source-limited-explanation-plain/v6";
   mode: "controlled_limited_source_explanation";
   status: "published";
   body_markdown: string;
@@ -339,6 +346,7 @@ export type ControlledExcerptPublication =
   | ControlledLimitedExplanationPublication;
 
 export type DocumentGroundedAnswer = {
+  uncertainty_note?: string;
   answer_status:
     | "answered"
     | "partial"
@@ -446,6 +454,8 @@ function isNonEmptyString(value: unknown): value is string {
 export function isControlledExcerptPublication(
   value: unknown,
 ): value is ControlledExcerptPublication {
+  if (!isRecord(value)) return false;
+  value = recognitionCore(value);
   if (!isRecord(value)) return false;
   const legacyLimitedExplanation =
     value.schema_version === "document-source-limited-explanation-publication/v1"
@@ -738,9 +748,16 @@ export function composableEvidenceActionsEnvelopeFromMessage(
 }
 
 export function documentAnswerCopyText(answer: DocumentGroundedAnswer): string {
+  if (answer.answer_status === "model_general_answer" || answer.answer_origin === "model_general_knowledge") {
+    return `模型参考回答（未经知识库文献验证）\n\n${answer.answer_text || answer.answer_markdown || ""}${answer.uncertainty_note ? `\n\n${answer.uncertainty_note}` : ""}`;
+  }
   const failureText = documentAnswerFailureText(answer);
   if (failureText) return failureText;
   if (answer.answer_text) return answer.answer_text;
+  if (isControlledExcerptPublication(answer.publication)
+    && answer.answer_markdown === answer.publication.body_markdown) {
+    return answer.publication.body_markdown;
+  }
   if (answer.answer_status === "needs_clarification" && answer.clarifying_question) {
     return answer.clarifying_question;
   }

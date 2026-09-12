@@ -1878,6 +1878,10 @@ def api_get_session(session_id: str, current_user: CurrentUser = Depends(get_cur
             # publications even though the session itself is not document-bound.
             document_feedback_user_id=current_user.user_id,
         )
+        if session.get("runtime_kind") == "pi_v1" and session.get("user_id") == current_user.user_id:
+            from app.services.chat_model_reference_service import attach_reference_actions
+
+            attach_reference_actions(conn, session_id, ui_msgs)
         if session.get("runtime_kind") == "pi_v1":
             from app.services.agent_runtime_chat_adapter import session_progress
 
@@ -4076,6 +4080,20 @@ def _accept_specialized_user_message(
         if str(exc) == "client_message_id_conflict":
             raise HTTPException(409, "client_message_id_conflict") from exc
         raise
+
+
+@router.post("/sessions/{session_id}/messages/{source_message_id}/model-reference")
+def api_model_reference(session_id: str, source_message_id: str,
+                        current_user: CurrentUser = Depends(get_current_user)):
+    from app.services.chat_model_reference_service import create_model_reference, ModelReferenceError
+
+    try:
+        return create_model_reference(session_id=session_id, source_message_id=source_message_id,
+                                      user_id=current_user.user_id, is_admin=current_user.is_admin)
+    except ModelReferenceError as exc:
+        raise HTTPException(exc.status_code, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(409, "model_reference_source_unavailable") from exc
 
 
 def _validate_document_answer_mode(ingress_owner: str, mode: str) -> None:

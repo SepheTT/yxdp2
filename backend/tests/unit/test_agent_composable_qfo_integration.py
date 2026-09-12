@@ -28,6 +28,18 @@ from app.services.tool_runtime.orchestration_tools import _request_skill_selecti
 
 
 class AgentComposableQfoIntegrationTests(unittest.TestCase):
+    def test_table_question_prompt_separates_answer_from_audit_details(self):
+        prompt = composable_qfo_system_prompt("Base prompt")
+        for rule in (
+            'A reference to "Table 1" selects the evidence scope',
+            "Do not first repeat the raw row",
+            "Never expose internal table/row/cell IDs",
+            "If the user explicitly asks to quote, transcribe, compare cells",
+            "Do not invent a relationship merely to make a direct answer possible",
+            "never add a summary or polish after publication",
+        ):
+            self.assertIn(rule, prompt)
+
     def setUp(self) -> None:
         self.contract = {
             "schema_version": "default-agent-controlled-publication-contract/v1",
@@ -104,6 +116,21 @@ class AgentComposableQfoIntegrationTests(unittest.TestCase):
         self.assertIn("Composable knowledge-base reading", result)
         self.assertIn(COMPOSABLE_QFO_SYSTEM_PROMPT.strip(), result)
         self.assertIn("Web grounding policy", result)
+
+    def test_candidate_concision_rules_reach_assembled_prompt_without_post_review_polish(self) -> None:
+        # Prompt wiring only: this does not claim a live model obeys the rules.
+        result = composable_qfo_system_prompt("base")
+        for rule in (
+            "State each distinct evidence gap once, together with its inspected scope",
+            "Do not append the same negative after each quotation",
+            "If it only repeats the answer or limitation, omit it",
+            "Keep distinct gaps, drug identities, conditions, exceptions and conflicts separate",
+            "Do not list unrelated source topics or table contents",
+            "not another model call or another Query",
+            "never add a summary or polish after publication",
+        ):
+            with self.subTest(rule=rule):
+                self.assertIn(rule, result)
 
     def test_qfo_terminal_is_local_completion_in_ordinary_parent_turn(self) -> None:
         terminal = {
