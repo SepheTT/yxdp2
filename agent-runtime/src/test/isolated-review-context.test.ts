@@ -906,6 +906,43 @@ test("v17 Explain and full Revise refs use only delivered units; v16 shape stays
   }
 });
 
+test("v19 citation rejection reaches the generator unchanged and cannot expose Review or Select", () => {
+  const candidateHash = `sha256:${"a".repeat(64)}`;
+  const result = {
+    contract_version: "default-agent-controlled-excerpt-tool/v19", phase: "review_rejected",
+    status: "candidate_rejected_revision_available", terminal: false, allowed_actions: ["revise", "stop"],
+    units: [{ unit_ref: "unit:first", text: "完整第一项" }, { unit_ref: "unit:second", text: "完整第二项" }],
+    rejected_candidate: { candidate_hash: candidateHash },
+    revision_guidance: { base_candidate_hash: candidateHash, review: null, full_candidate_re_review_required: true,
+      review_protocol_error: { kind: "supported_refs_not_bound_to_segment", segments: [
+        { segment_id: "segment-2", bound_evidence_refs: ["unit:second"],
+          reviewer_evidence_refs: ["unit:second", "unit:first"], unbound_evidence_refs: ["unit:first"] },
+      ] } },
+  };
+  const prior = { ...result, phase: "explain", status: "candidate_frozen_for_review", allowed_actions: ["review", "stop"] };
+  const original = { context: { messages: [
+    { role: "user", content: "比较两项" },
+    { role: "toolResult", toolName: "document_source_quote", content: [{ type: "text", text: JSON.stringify(prior) }] },
+    { role: "toolResult", toolName: "document_source_quote", content: [{ type: "text", text: JSON.stringify(result) }] },
+  ], tools: [{ name: "document_source_quote", parameters: { type: "object", properties: {
+    action: { type: "string", enum: ["explain", "select", "revise", "review", "stop"] },
+    base_candidate_hash: { type: "string" },
+    explanation_segments: { type: "array", maxItems: 6, items: { type: "object", properties: {
+      text: { type: "string", maxLength: 1200 },
+      evidence_refs: { type: "array", maxItems: 4, items: { type: "string" } },
+    } } },
+  } } }] } };
+  const projected = projectControlledGeneratorRequest(compactActiveControlledToolHistory(original as JsonValue)) as any;
+  assert.deepEqual(JSON.parse(projected.context.messages.at(-1).content[0].text), result);
+  assert.equal(JSON.parse(projected.context.messages[1].content[0].text).status, "superseded_in_model_view");
+  const fields = projected.context.tools[0].parameters.properties;
+  assert.deepEqual(fields.action.enum, ["revise", "stop"]);
+  assert.equal(fields.base_candidate_hash.const, candidateHash);
+  assert.deepEqual(fields.explanation_segments.items.properties.evidence_refs.items.enum, ["unit:first", "unit:second"]);
+  assert.equal(fields.explanation_segments.maxItems, 6);
+  assert.equal(fields.explanation_segments.items.properties.evidence_refs.maxItems, 4);
+});
+
 test("persisted Host continuation stays in the same turn while an identical user message does not", () => {
   const messages = [
     { role: "user", content: "本轮问题", timestamp: 1 },
