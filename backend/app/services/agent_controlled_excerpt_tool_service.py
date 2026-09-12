@@ -56,6 +56,7 @@ from app.services.document_source_limited_explanation_service import (
     MAX_SEGMENT_CHARS,
     MAX_TOTAL_CHARS,
     CandidateUnissuedReferenceError,
+    ReviewUnboundSegmentRefsError,
     build_explanation_candidate,
     build_isolated_review_context,
     build_limited_explanation_result,
@@ -1919,6 +1920,8 @@ def _budgeted_result(
                 "base_candidate_hash": host_state["rejected_explanation"]["candidate_hash"],
                 "review": host_state.get("rejected_review"),
                 "full_candidate_re_review_required": True,
+                **({"review_protocol_error": host_state["rejected_review_diagnostic"]}
+                   if isinstance(host_state.get("rejected_review_diagnostic"), dict) else {}),
             }
     if not bool(policy.get("measured_terminal_input_budget")):
         return _result(
@@ -2224,6 +2227,11 @@ def _base_continuable_state(
         "rejected_review": (
             dict(previous["rejected_review"])
             if isinstance(previous.get("rejected_review"), dict)
+            else None
+        ),
+        "rejected_review_diagnostic": (
+            dict(previous["rejected_review_diagnostic"])
+            if isinstance(previous.get("rejected_review_diagnostic"), dict)
             else None
         ),
         "rejected_workset_hash": str(previous.get("rejected_workset_hash") or ""),
@@ -3743,6 +3751,7 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
             state["pending_review_context"] = reviewer_context
             state["rejected_explanation"] = None
             state["rejected_review"] = None
+            state["rejected_review_diagnostic"] = None
             state["rejected_workset_hash"] = ""
             state["revision_index"] = revision_index
             return _budgeted_result(
@@ -3882,12 +3891,22 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                     checked_review is not None
                     and not review_allows_publication(checked_review)
                 )
+                # v19 may return workset-wide refs in its uniform tool schema,
+                # but supported refs remain segment-bound. Return that precise
+                # protocol defect to the existing full-candidate revision loop;
+                # do not turn it into a semantic verdict or repair citations.
+                citation_binding_rejection = (
+                    policy.get("complete_evidence_model_view")
+                    and policy.get("full_candidate_revision")
+                    and isinstance(exc, ReviewUnboundSegmentRefsError)
+                )
                 if (
                     policy.get("single_revision")
                     and int(previous.get("revision_index") or 0) == 0
                     and (
                         not (policy.get("structured_revision") or policy.get("full_candidate_revision"))
                         or semantic_rejection
+                        or citation_binding_rejection
                     )
                 ):
                     state = _base_continuable_state(
@@ -3901,6 +3920,9 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                     state["rejected_explanation"] = dict(candidate)
                     state["rejected_review"] = (
                         dict(checked_review) if checked_review is not None else None
+                    )
+                    state["rejected_review_diagnostic"] = (
+                        dict(exc.diagnostic) if citation_binding_rejection else None
                     )
                     state["rejected_workset_hash"] = str(
                         _workset_progress(

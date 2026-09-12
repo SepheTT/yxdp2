@@ -60,6 +60,25 @@ MAX_TOTAL_CHARS = 4_000
 EVIDENCE_MODEL_VIEW_VERSION = "complete-evidence-model-view/v2"
 
 
+class ReviewUnboundSegmentRefsError(ValueError):
+    """A rejected reviewer action, never a semantic assessment of the candidate."""
+
+    def __init__(self, segments: list[dict[str, Any]]) -> None:
+        super().__init__("limited_explanation_review_invalid")
+        self.diagnostic = {
+            "kind": "supported_refs_not_bound_to_segment",
+            "segments": segments,
+            "instruction": (
+                "The review was not accepted: supported segments cited read evidence outside "
+                "their frozen bindings. This is a protocol error, not a finding that the source "
+                "lacks evidence or that the candidate is false. Re-check the indicated text against "
+                "the complete units; revise its bindings only if supported, or remove/rewrite the "
+                "unsupported assertions. Do not copy the reviewer's supported verdict as approval. "
+                "Submit the complete revised candidate for a fresh review; do not publish this candidate."
+            ),
+        }
+
+
 def _object_hash(value: Any) -> str:
     return "sha256:" + hashlib.sha256(
         json.dumps(
@@ -765,6 +784,7 @@ def _validated_segment_reviews(
     if len(rows) != len(expected):
         raise ValueError("limited_explanation_review_invalid")
     normalized: list[dict[str, Any]] = []
+    unbound_segments: list[dict[str, Any]] = []
     for index, raw in enumerate(rows):
         if not isinstance(raw, dict) or set(raw) != {"segment_id", "verdict", "evidence_refs"}:
             raise ValueError("limited_explanation_review_invalid")
@@ -774,18 +794,24 @@ def _validated_segment_reviews(
             raw.get("segment_id") != segment.get("segment_id")
             or raw.get("verdict") not in {"supported", "unsupported", "conflict", "unknown"}
             or not isinstance(refs, list)
+            or any(not isinstance(ref, str) or not ref for ref in refs)
             or len(refs) != len(set(refs))
             or any(
-                ref not in (
-                    segment.get("evidence_unit_refs", [])
-                    if raw.get("verdict") == "supported" or workset_refs is None
-                    else workset_refs
-                )
+                ref not in (segment.get("evidence_unit_refs", []) if workset_refs is None else workset_refs)
                 for ref in refs
             )
             or (raw.get("verdict") == "supported" and not refs)
         ):
             raise ValueError("limited_explanation_review_invalid")
+        if raw["verdict"] == "supported":
+            unbound_refs = [ref for ref in refs if ref not in segment.get("evidence_unit_refs", [])]
+            if unbound_refs:
+                unbound_segments.append({
+                    "segment_id": str(raw["segment_id"]),
+                    "bound_evidence_refs": list(segment.get("evidence_unit_refs", [])),
+                    "reviewer_evidence_refs": list(refs),
+                    "unbound_evidence_refs": unbound_refs,
+                })
         normalized.append(
             {
                 "segment_id": str(raw["segment_id"]),
@@ -799,6 +825,10 @@ def _validated_segment_reviews(
                 ),
             }
         )
+    # Classify only after EVERY row is structurally valid and every reference
+    # belongs to the read workset. Never hide a later malformed/unissued row.
+    if unbound_segments:
+        raise ReviewUnboundSegmentRefsError(unbound_segments)
     return normalized
 
 
@@ -819,12 +849,18 @@ def validate_isolated_review_response(
         and isinstance(evidence, dict)
         else None
     )
-    checked = _validated_review(
-        review_context["candidate"],
-        review,
-        review_schema_version=str(execution["review_schema_version"]),
-        workset_refs=workset_refs,
-    )
+    try:
+        checked = _validated_review(
+            review_context["candidate"],
+            review,
+            review_schema_version=str(execution["review_schema_version"]),
+            workset_refs=workset_refs,
+        )
+    except ReviewUnboundSegmentRefsError:
+        # A forged/stale evidence binding must not enter candidate recovery.
+        if review.get("evidence_hash") != review_context.get("evidence_hash"):
+            raise ValueError("limited_explanation_review_evidence_mismatch") from None
+        raise
     if checked.get("evidence_hash") != review_context.get("evidence_hash"):
         raise ValueError("limited_explanation_review_evidence_mismatch")
     return checked
