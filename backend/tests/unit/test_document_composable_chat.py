@@ -23,6 +23,17 @@ def context():
 
 
 class DocumentComposableTests(unittest.TestCase):
+    def test_fixed_document_writing_guidance_preserves_qualifiers_without_duplicate_summary(self):
+        # Guard against the fixed-document prompt contradicting QFO writing rules.
+        for rule in (
+            "State each\ndistinct evidence gap once",
+            "Omit a summary that adds no new supported distinction or synthesis",
+            "Preserve distinct conditions, exceptions and conflicts",
+            "locators remain in the reviewed answer",
+        ):
+            with self.subTest(rule=rule):
+                self.assertIn(rule, service.DOCUMENT_PROMPT)
+
     def test_scope_hash_survives_json_and_detects_each_identity_change(self):
         import json
         bound = context()

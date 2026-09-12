@@ -1,5 +1,7 @@
 """F: authoritative receipt/state boundary, no external model or live DB."""
 import copy
+import json
+from uuid import UUID
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 import unittest
@@ -30,6 +32,15 @@ class ComposableToolExecutionFailureTests(unittest.TestCase):
         with self.assertRaisesRegex(qfo.AgentControlledExcerptToolError, 'agent_controlled_tool_pending'):
             qfo._prior_results(object(), self.invocation, self.f.policy,
                               rows_override=[{'status': None, 'job_state': 'running'}])
+
+    def test_database_uuid_failure_is_json_safe_and_keeps_exact_identity(self):
+        self.invocation['invocation_id'] = UUID('01a09562-ee2e-71ca-ba8a-6c787dacda6b')
+        result = json.loads(json.dumps(self.failure()))
+        self.assertEqual(result['execution_failure']['invocation_id'], str(self.invocation['invocation_id']))
+        row = self.row(result)
+        self.assertTrue(qfo._is_failed_local_task(row, self.invocation, self.f.policy))
+        row['invocation_id'] = UUID('01a09562-ee2e-71ca-ba8a-6c787dacda6c')
+        self.assertFalse(qfo._is_failed_local_task(row, self.invocation, self.f.policy))
 
     def test_settled_timeout_allows_parent_round_but_never_reopens_qfo(self):
         result = self.failure()

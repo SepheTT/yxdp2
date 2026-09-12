@@ -850,7 +850,7 @@ def _is_failed_local_task(row: dict[str, Any], invocation: dict[str, Any], polic
     publication = (result.get("publication_result") or {}).get("publication") or {}
     return bool(
         isinstance(failure, dict)
-        and failure.get("invocation_id") == row.get("invocation_id")
+        and failure.get("invocation_id") == str(row.get("invocation_id") or "")
         and failure.get("run_id") == invocation.get("run_id")
         and failure.get("attempt_id") == invocation.get("attempt_id")
         and failure.get("error_code") == row.get("error_code")
@@ -887,7 +887,7 @@ def controlled_execution_failure_result(conn: Any, invocation: dict[str, Any], e
     result.update({
         "ok": False, "status": "failed", "error": error_code,
         "execution_failure": {
-            "invocation_id": invocation["invocation_id"], "run_id": invocation["run_id"],
+            "invocation_id": str(invocation["invocation_id"]), "run_id": invocation["run_id"],
             "attempt_id": invocation["attempt_id"], "error_code": error_code,
         },
     })
@@ -2594,6 +2594,7 @@ def _public_units(
             "text": item["text"],
             "document_id": item["doc_id"],
             "document_title": item.get("doc_title") or "",
+            **({"evidence_recognition": dict(item["evidence_recognition"])} if "evidence_recognition" in item else {}),
             **({"source_type": item.get("source_type")} if medical else {}),
             **(
                 {"structural_ref": dict(item["structural_ref"])}

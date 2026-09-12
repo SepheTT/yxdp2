@@ -593,6 +593,7 @@ test("persisted model-general answers keep their distinct origin", () => {
   });
   assert.equal(envelope?.answer.answer_origin, "model_general_knowledge");
   assert.deepEqual(envelope?.answer.knowledge_citations, []);
+  assert.ok(documentAnswerCopyText(envelope!.answer).startsWith("模型参考回答（未经知识库文献验证）"));
 });
 
 test("mixed ordinary and QFO messages keep their body while exposing evidence actions", () => {

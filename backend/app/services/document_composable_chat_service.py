@@ -36,6 +36,14 @@ substitute. Do not silently append unrelated units as if they answered the gap.
 A published local result is already a delivered source answer:
 do not restart Query to paraphrase or publish the same units again. Continue
 reading only for a distinct requested part not covered by that result.
+Keep the source answer concise but complete: answer and inspected scope first,
+then necessary conditions or requested quotations and locators. State each
+distinct evidence gap once; do not repeat it after every quote or in a closing
+summary. Omit a summary that adds no new supported distinction or synthesis.
+Preserve distinct conditions, exceptions and conflicts. Do not introduce another
+drug merely to fill an unanswered part, or list unrelated document topics to
+answer a source-attribution question. Requested original quotations and source
+locators remain in the reviewed answer, not only in collapsed sources.
 """
 
 

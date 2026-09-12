@@ -7933,6 +7933,8 @@ export type ApiChatMessage = {
   role: "user" | "assistant";
   content: string;
   hasArtifact?: boolean;
+  modelReferenceAction?: { sourceMessageId: string; kind: "partial" | "insufficient_support" };
+  modelReferenceSourceMessageId?: string;
   documentGroundedAnswer?: import("@/lib/document-grounded-chat").DocumentGroundedAnswer;
   documentFeedback?: import("@/lib/document-grounded-chat").DocumentFeedbackState;
   /** Exact Host-verified controlled excerpt restored from the committed row. */
@@ -8271,6 +8273,10 @@ export async function listChatSessions(
   );
   if (!resp.ok) throw new Error("Failed to list sessions");
   return resp.json();
+}
+
+export async function requestChatModelReference(sessionId: string, sourceMessageId: string): Promise<{ message_id: string; state: string }> {
+  return requestJson(`/chat/sessions/${encodeURIComponent(sessionId)}/messages/${encodeURIComponent(sourceMessageId)}/model-reference`, { method: "POST" });
 }
 
 export async function getChatSession(

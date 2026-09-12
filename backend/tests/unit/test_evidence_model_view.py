@@ -10,6 +10,66 @@ from backend.tests.unit.test_document_source_quote_publication_service import _b
 
 
 class EvidenceModelViewTests(unittest.TestCase):
+    def test_reviewer_deduplicates_only_exact_policy_and_keeps_generator_unchanged(self):
+        authority = self.authority()
+        authority["units"][0]["evidence_recognition"] = {"human_review": "unknown", "matrix_status": "untrusted"}
+        second = copy.deepcopy(authority["units"][0])
+        second.update(unit_ref="ref-3", document_ref="doc-B", usage="read_context")
+        authority["units"].append(second)
+        before = copy.deepcopy(authority)
+        prompt = "Review the complete evidence.\n\n" + service.POLICY
+        view, binding = service.evidence_model_view(authority, system_prompt=prompt)
+        for old, new in zip(authority["units"], view["units"]):
+            generated = service.model_evidence_unit_view(old)
+            self.assertEqual({k: v for k, v in generated.items() if k != "recognition_policy"}, new)
+            if "evidence_recognition" in old:
+                self.assertEqual(service.POLICY, generated["recognition_policy"])
+                self.assertEqual(old["evidence_recognition"], new["evidence_recognition"])
+        self.assertEqual(before, authority)
+        self.assertEqual("complete-evidence-model-view/v2", binding["schema_version"])
+        self.assertEqual(service._object_hash(service.POLICY), binding["global_policy_hash"])
+        self.assertEqual("system_prompt_suffix", binding["global_policy_location"])
+        self.assertEqual(len(service.POLICY.encode()), binding["global_policy_utf8_bytes"])
+        self.assertEqual(service._object_hash(authority), binding["authority_hash"])
+
+    def test_missing_conflicting_or_repeated_global_policy_is_not_deleted(self):
+        authority = self.authority()
+        authority["units"][0]["evidence_recognition"] = {"human_review": "unknown"}
+        for prompt in (None, 0, {}, "", "Review\n\n" + service.POLICY.replace("remains usable", "is unusable"),
+                       service.POLICY + "\n\n" + service.POLICY, "Review\n\n" + service.POLICY + " changed"):
+            with self.subTest(prompt=str(prompt)[:20]):
+                with self.assertRaisesRegex(ValueError, "model_view_policy_invalid"):
+                    service.evidence_model_view(authority, system_prompt=prompt)
+
+    def test_old_model_view_is_rejected_without_migration(self):
+        context = self.context("v19")
+        context["evidence_model_view_binding"]["schema_version"] = "complete-evidence-model-view/v1"
+        context["review_context_hash"] = service._object_hash({k: v for k, v in context.items() if k != "review_context_hash"})
+        before = copy.deepcopy(context)
+        with self.assertRaisesRegex(ValueError, "model_view_version_unsupported"):
+            service.project_isolated_review_model_request(context)
+        self.assertEqual(before, context)
+
+    def test_status_table_or_policy_binding_tampering_fails_even_with_new_hashes(self):
+        from backend.tests.unit.test_document_evidence_recognition import publish
+        _, _, original, _ = publish()
+        for field in ("text", "status", "table", "policy_hash", "policy_location", "policy_size", "policy_reintroduced"):
+            context = copy.deepcopy(original)
+            unit = context["evidence_model_view"]["units"][0]
+            binding = context["evidence_model_view_binding"]
+            if field == "text": unit["text"] += " changed"
+            elif field == "status": unit["evidence_recognition"]["human_review"] = "approved"
+            elif field == "table": unit["table_semantics"]["display"]["whole_table_footnotes"] = []
+            elif field == "policy_hash": binding["global_policy_hash"] = "sha256:" + "f" * 64
+            elif field == "policy_location": binding["global_policy_location"] = "user"
+            elif field == "policy_size": binding["global_policy_utf8_bytes"] -= 1
+            else: unit["recognition_policy"] = service.POLICY
+            binding["model_view_hash"] = service._object_hash(context["evidence_model_view"])
+            context["review_context_hash"] = service._object_hash({k: v for k, v in context.items() if k != "review_context_hash"})
+            with self.subTest(field=field):
+                with self.assertRaisesRegex(ValueError, "model_view_binding_invalid"):
+                    service.project_isolated_review_model_request(context)
+
     def authority(self):
         display = {"schema_version": "document-table-row-display/v1", "target_row": {
             "row_id": "row-x", "cells": [{"label": "限定", "value": "不建议停药；仅成人；剂型甲"}]},

@@ -1,0 +1,325 @@
+{
+  "schema_version": "document-source-limited-explanation-publication/v10",
+  "template_version": "document-source-limited-explanation-plain/v6",
+  "mode": "controlled_limited_source_explanation",
+  "status": "published",
+  "body_markdown": "资料解释\n\n程序识别的表格列出了口服奥美拉唑相关适应症；表头及行列关系尚未经人工核验。\n\n固定状态：仅完成当前问题下的资料支持复核；未判断医学安全性或患者适用性。\n\n文献依据 · 程序识别；人工核验状态未确认。\n表格引用 1：结构待核验；表头或行列关系以程序识别为准，不代表已人工确认。",
+  "rendered_body_hash": "sha256:27ca74b2dbd950068fa01e209f128faf23609f87b4681ce6604942047ac81fb0",
+  "document": {
+    "document_id": "d308042b-b0b6-4489-a514-9ede39ad02a5",
+    "document_title": "质子泵抑制剂优化应用专家共识.pdf",
+    "parse_run_id": "prun_100eb0a2b057cdf46617326bb0d8f61d",
+    "projection_id": "drp_1e4813103a9bb21948bfd5fe082b3e4b",
+    "source_file_id": "56181551-a0b8-4b4a-a515-874c213c997f",
+    "source_file_sha256": "e79a8bccfadbbdf1b964c01cdc326509225dccbf79035c38cc81668b00ae020a",
+    "document_ir_hash": "sha256:06d730f83583939ebe4969490c8ca3b0c6ccf1e8ebc7ea238b0fd81c620d5993"
+  },
+  "segments": [
+    {
+      "segment_id": "segment-1",
+      "text": "程序识别的表格列出了口服奥美拉唑相关适应症；表头及行列关系尚未经人工核验。",
+      "evidence_source_refs": [
+        "sha256:bddc1b9007def6f0a2b686c2c125ef21b15533ecfd6be30a0fb466cf2f97e90d"
+      ]
+    }
+  ],
+  "excerpts": [
+    {
+      "unit_ref": "unit:d015053138834da27706bfd04e4da308",
+      "source_ref": "sha256:bddc1b9007def6f0a2b686c2c125ef21b15533ecfd6be30a0fb466cf2f97e90d",
+      "chunk_id": "kbc_2a769d44df6db54adff4e21643fd8d1dd522cfda",
+      "source_unit_id": "dsu_109363f7916ed6be7bc95337e80901da",
+      "page_no": 2,
+      "locator": "table:dtable_06bb6296d80b9f6b4d2b2118:row:drow_b2884804a9be65eae4d99e1b:window:1",
+      "text": "表题：Tab 1 Indications of oral PPIs\n目标表格行：奥美拉唑；+；-；+；+；+；+；+；+；+\n整表原文限制（未自动判定为仅适用于目标行）：注(note):适应证均参考原研制剂说明书(all the indications were based on the instructions of the original formulations);^{a}H. pylori:幽门螺杆菌(Helicobacter pylori), GERD:胃食管反流病(gastroesophageal reflux disease), NASIDs:非甾体抗炎药(non-steroidal anti-inflammatory drugs);^{b}仅限于H. pylori感染相关的十二指肠溃疡的愈合治疗及预防H. pylori相关的消化性溃疡复发治疗(^{b}limited to H. pylori infection-related duodenal ulcer healing treatment and prevention of H. pylori-related peptic ulcer recurrence treatment);^{c}艾普拉唑说明书适应证仅含十二指肠溃疡(^{c}the indication for ilaprazole contains only duodenal ulcer)。",
+      "content_hash": "sha256:f85537bbd7461375ce0502bedbc26c05539e65e5838155d47c64bf7484fd0380",
+      "context_completeness": "not_evaluated",
+      "source_type": "table_row",
+      "structural_ref": {
+        "row_id": "drow_b2884804a9be65eae4d99e1b",
+        "page_no": 2,
+        "cell_ids": [
+          "dcell_725d98e98db81e2cbb34a660",
+          "dcell_b77d95b645b28a7f364829d4",
+          "dcell_2a6078832a7d9696388fba0f",
+          "dcell_2ec838046dfa654dac7173ec",
+          "dcell_d93abdd84118858079d82be9",
+          "dcell_1c4a2d810b9ee1dbccb93678",
+          "dcell_8196462e68799d64538758ef",
+          "dcell_57a377ea8fdb16f86c51e2e6",
+          "dcell_56f40c3334c29204823b899a",
+          "dcell_79596b7e1ec44a46d4fe404e"
+        ],
+        "table_id": "dtable_06bb6296d80b9f6b4d2b2118",
+        "row_index": 2,
+        "unit_kind": "table_row",
+        "linearization_hash": "sha256:ed6f7ed17d42b94f3436dd90449eb74949a818fe5221dcbe8c05d55cf3e6b6f7",
+        "paired_structure_hash": "sha256:4fc532c0de307a3357f075093547ee4d0aa63aa628e0525067cbd1add15d0172",
+        "paired_structure_kind": "html",
+        "table_context_binding": {
+          "display": {
+            "captions": [
+              "Tab 1 Indications of oral PPIs"
+            ],
+            "target_row": {
+              "cells": [
+                {
+                  "label": "",
+                  "value": "奥美拉唑"
+                },
+                {
+                  "label": "",
+                  "value": "+"
+                },
+                {
+                  "label": "",
+                  "value": "-"
+                },
+                {
+                  "label": "",
+                  "value": "+"
+                },
+                {
+                  "label": "",
+                  "value": "+"
+                },
+                {
+                  "label": "",
+                  "value": "+"
+                },
+                {
+                  "label": "",
+                  "value": "+"
+                },
+                {
+                  "label": "",
+                  "value": "+"
+                },
+                {
+                  "label": "",
+                  "value": "+"
+                },
+                {
+                  "label": "",
+                  "value": "+"
+                }
+              ],
+              "row_id": "drow_b2884804a9be65eae4d99e1b",
+              "relationship": "explicit_row_and_headers_only"
+            },
+            "context_rows": [],
+            "schema_version": "document-table-row-display/v1",
+            "linked_footnotes": [],
+            "whole_table_footnotes": [
+              "注(note):适应证均参考原研制剂说明书(all the indications were based on the instructions of the original formulations);^{a}H. pylori:幽门螺杆菌(Helicobacter pylori), GERD:胃食管反流病(gastroesophageal reflux disease), NASIDs:非甾体抗炎药(non-steroidal anti-inflammatory drugs);^{b}仅限于H. pylori感染相关的十二指肠溃疡的愈合治疗及预防H. pylori相关的消化性溃疡复发治疗(^{b}limited to H. pylori infection-related duodenal ulcer healing treatment and prevention of H. pylori-related peptic ulcer recurrence treatment);^{c}艾普拉唑说明书适应证仅含十二指肠溃疡(^{c}the indication for ilaprazole contains only duodenal ulcer)。"
+            ]
+          },
+          "context_scope": "target_row",
+          "target_row_id": "drow_b2884804a9be65eae4d99e1b",
+          "schema_version": "document-table-row-context/v1",
+          "context_row_ids": [],
+          "header_cell_ids": [],
+          "relation_status": "explicit_row_and_headers_only",
+          "component_cell_ids": [
+            "dcell_725d98e98db81e2cbb34a660",
+            "dcell_b77d95b645b28a7f364829d4",
+            "dcell_2a6078832a7d9696388fba0f",
+            "dcell_2ec838046dfa654dac7173ec",
+            "dcell_d93abdd84118858079d82be9",
+            "dcell_1c4a2d810b9ee1dbccb93678",
+            "dcell_8196462e68799d64538758ef",
+            "dcell_57a377ea8fdb16f86c51e2e6",
+            "dcell_56f40c3334c29204823b899a",
+            "dcell_79596b7e1ec44a46d4fe404e"
+          ],
+          "rendered_text_hash": "sha256:f85537bbd7461375ce0502bedbc26c05539e65e5838155d47c64bf7484fd0380",
+          "linked_footnote_indices": [],
+          "merged_inherited_cell_ids": [],
+          "whole_table_footnote_indices": [
+            1
+          ]
+        },
+        "structure_hydration_status": "exact"
+      }
+    }
+  ],
+  "sources": [
+    {
+      "source_ref": "sha256:bddc1b9007def6f0a2b686c2c125ef21b15533ecfd6be30a0fb466cf2f97e90d",
+      "document_id": "d308042b-b0b6-4489-a514-9ede39ad02a5",
+      "document_title": "质子泵抑制剂优化应用专家共识.pdf",
+      "parse_run_id": "prun_100eb0a2b057cdf46617326bb0d8f61d",
+      "projection_id": "drp_1e4813103a9bb21948bfd5fe082b3e4b",
+      "page_no": 2,
+      "locator": "table:dtable_06bb6296d80b9f6b4d2b2118:row:drow_b2884804a9be65eae4d99e1b:window:1",
+      "content_hash": "sha256:f85537bbd7461375ce0502bedbc26c05539e65e5838155d47c64bf7484fd0380",
+      "source_type": "table_row",
+      "structural_ref": {
+        "row_id": "drow_b2884804a9be65eae4d99e1b",
+        "page_no": 2,
+        "cell_ids": [
+          "dcell_725d98e98db81e2cbb34a660",
+          "dcell_b77d95b645b28a7f364829d4",
+          "dcell_2a6078832a7d9696388fba0f",
+          "dcell_2ec838046dfa654dac7173ec",
+          "dcell_d93abdd84118858079d82be9",
+          "dcell_1c4a2d810b9ee1dbccb93678",
+          "dcell_8196462e68799d64538758ef",
+          "dcell_57a377ea8fdb16f86c51e2e6",
+          "dcell_56f40c3334c29204823b899a",
+          "dcell_79596b7e1ec44a46d4fe404e"
+        ],
+        "table_id": "dtable_06bb6296d80b9f6b4d2b2118",
+        "row_index": 2,
+        "unit_kind": "table_row",
+        "linearization_hash": "sha256:ed6f7ed17d42b94f3436dd90449eb74949a818fe5221dcbe8c05d55cf3e6b6f7",
+        "paired_structure_hash": "sha256:4fc532c0de307a3357f075093547ee4d0aa63aa628e0525067cbd1add15d0172",
+        "paired_structure_kind": "html",
+        "table_context_binding": {
+          "display": {
+            "captions": [
+              "Tab 1 Indications of oral PPIs"
+            ],
+            "target_row": {
+              "cells": [
+                {
+                  "label": "",
+                  "value": "奥美拉唑"
+                },
+                {
+                  "label": "",
+                  "value": "+"
+                },
+                {
+                  "label": "",
+                  "value": "-"
+                },
+                {
+                  "label": "",
+                  "value": "+"
+                },
+                {
+                  "label": "",
+                  "value": "+"
+                },
+                {
+                  "label": "",
+                  "value": "+"
+                },
+                {
+                  "label": "",
+                  "value": "+"
+                },
+                {
+                  "label": "",
+                  "value": "+"
+                },
+                {
+                  "label": "",
+                  "value": "+"
+                },
+                {
+                  "label": "",
+                  "value": "+"
+                }
+              ],
+              "row_id": "drow_b2884804a9be65eae4d99e1b",
+              "relationship": "explicit_row_and_headers_only"
+            },
+            "context_rows": [],
+            "schema_version": "document-table-row-display/v1",
+            "linked_footnotes": [],
+            "whole_table_footnotes": [
+              "注(note):适应证均参考原研制剂说明书(all the indications were based on the instructions of the original formulations);^{a}H. pylori:幽门螺杆菌(Helicobacter pylori), GERD:胃食管反流病(gastroesophageal reflux disease), NASIDs:非甾体抗炎药(non-steroidal anti-inflammatory drugs);^{b}仅限于H. pylori感染相关的十二指肠溃疡的愈合治疗及预防H. pylori相关的消化性溃疡复发治疗(^{b}limited to H. pylori infection-related duodenal ulcer healing treatment and prevention of H. pylori-related peptic ulcer recurrence treatment);^{c}艾普拉唑说明书适应证仅含十二指肠溃疡(^{c}the indication for ilaprazole contains only duodenal ulcer)。"
+            ]
+          },
+          "context_scope": "target_row",
+          "target_row_id": "drow_b2884804a9be65eae4d99e1b",
+          "schema_version": "document-table-row-context/v1",
+          "context_row_ids": [],
+          "header_cell_ids": [],
+          "relation_status": "explicit_row_and_headers_only",
+          "component_cell_ids": [
+            "dcell_725d98e98db81e2cbb34a660",
+            "dcell_b77d95b645b28a7f364829d4",
+            "dcell_2a6078832a7d9696388fba0f",
+            "dcell_2ec838046dfa654dac7173ec",
+            "dcell_d93abdd84118858079d82be9",
+            "dcell_1c4a2d810b9ee1dbccb93678",
+            "dcell_8196462e68799d64538758ef",
+            "dcell_57a377ea8fdb16f86c51e2e6",
+            "dcell_56f40c3334c29204823b899a",
+            "dcell_79596b7e1ec44a46d4fe404e"
+          ],
+          "rendered_text_hash": "sha256:f85537bbd7461375ce0502bedbc26c05539e65e5838155d47c64bf7484fd0380",
+          "linked_footnote_indices": [],
+          "merged_inherited_cell_ids": [],
+          "whole_table_footnote_indices": [
+            1
+          ]
+        },
+        "structure_hydration_status": "exact"
+      }
+    }
+  ],
+  "review": {
+    "schema_version": "document-source-limited-explanation-review/v3",
+    "reviewer_kind": "isolated_same_route_semantic_review",
+    "candidate_hash": "sha256:71f296438bda962dfd530916b1b29186b49f50efe05438b1786d8b05f72679f2",
+    "evidence_hash": "sha256:41ac0e6d8d766084f6d470aa6a83ac749fb8034b2022e4bcbaa76ba76e23ea37",
+    "source_integrity": "host_revalidated",
+    "support_assessment": "complete",
+    "task_completeness": "complete",
+    "applicability_boundary": "within_source_scope",
+    "segment_reviews": [
+      {
+        "segment_id": "segment-1",
+        "verdict": "supported",
+        "evidence_unit_refs": [
+          "unit:d015053138834da27706bfd04e4da308"
+        ]
+      }
+    ],
+    "medical_applicability_checked": false,
+    "review_context_hash": "sha256:76be8988e9f0b038820c519b02e8f76104ec07b88d74d7d765285b8ba0ee81ee",
+    "review_hash": "sha256:e717e5dc67a1d2cb422ce70fcda9fd39dd3b3096ccf86d241b4a39dea88c2a36"
+  },
+  "medical_support": "not_evaluated",
+  "answer_completeness": "limited_source_scope_reviewed",
+  "patient_applicability": "not_evaluated",
+  "evidence_status_by_source_ref": {
+    "sha256:bddc1b9007def6f0a2b686c2c125ef21b15533ecfd6be30a0fb466cf2f97e90d": {
+      "schema_version": "document-evidence-recognition/v1",
+      "origin": "program_recognized",
+      "human_review": "unknown",
+      "scope": {
+        "document_id": "d308042b-b0b6-4489-a514-9ede39ad02a5",
+        "parse_run_id": "prun_100eb0a2b057cdf46617326bb0d8f61d",
+        "projection_id": "drp_1e4813103a9bb21948bfd5fe082b3e4b",
+        "table_id": "dtable_06bb6296d80b9f6b4d2b2118",
+        "row_id": "drow_b2884804a9be65eae4d99e1b",
+        "cell_ids": [
+          "dcell_725d98e98db81e2cbb34a660",
+          "dcell_b77d95b645b28a7f364829d4",
+          "dcell_2a6078832a7d9696388fba0f",
+          "dcell_2ec838046dfa654dac7173ec",
+          "dcell_d93abdd84118858079d82be9",
+          "dcell_1c4a2d810b9ee1dbccb93678",
+          "dcell_8196462e68799d64538758ef",
+          "dcell_57a377ea8fdb16f86c51e2e6",
+          "dcell_56f40c3334c29204823b899a",
+          "dcell_79596b7e1ec44a46d4fe404e"
+        ]
+      },
+      "structure_status": "needs_human_review",
+      "matrix_status": "untrusted",
+      "issue_codes": [
+        "header_binding_unconfirmed",
+        "table_structure_untrusted"
+      ],
+      "empty_cell_ids": [],
+      "review_receipts": []
+    }
+  },
+  "publication_hash": "sha256:d53ab150a0bf9baf97e580ffd2dd36fdc4826d481ca4a8f0043101e9d954ecf2"
+}

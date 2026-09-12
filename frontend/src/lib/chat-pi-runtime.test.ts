@@ -8,6 +8,7 @@ import {
   deleteChatSession,
   isResidualLegacyOrdinarySession,
   listChatModels,
+  requestChatModelReference,
 } from "./api";
 
 type Call = { url: string; init: RequestInit };
@@ -106,6 +107,13 @@ async function main() {
       },
     );
     assert.equal(calls[4]?.url.endsWith("/chat/models"), true);
+    assert.equal(responses.length, 0);
+    responses.push({ status: 200, body: { message_id: "reference", state: "complete" } });
+    const reference = await requestChatModelReference("session / one", "source / one");
+    assert.equal(reference.state, "complete");
+    assert.equal(calls[5]?.url.endsWith("/chat/sessions/session%20%2F%20one/messages/source%20%2F%20one/model-reference"), true);
+    assert.equal(calls[5]?.init.method, "POST");
+    assert.equal(calls[5]?.init.body, undefined); // The server reads the bound question.
     assert.equal(responses.length, 0);
     console.log("Pi Chat runtime API tests passed");
   } finally {

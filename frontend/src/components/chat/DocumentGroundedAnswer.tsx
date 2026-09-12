@@ -26,7 +26,10 @@ import {
   type DocumentSourceRef,
 } from "@/lib/document-grounded-chat";
 import { buildDocumentWorkbenchBackTarget } from "@/lib/document-distillation-workbench";
+import { groupEvidenceForDisplay, type EvidenceDisplayGroup } from "@/lib/evidence-display-groups";
+import { recognitionLabel, recognitionNote, type EvidenceRecognition } from "@/lib/evidence-recognition";
 import { cn } from "@/lib/utils";
+import { ReviewedAnswerText } from "./ReviewedAnswerText";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -399,6 +402,114 @@ function FeedbackBar({ sessionId, envelope, feedbackCaseHrefBase }: FeedbackBarP
   );
 }
 
+export function reviewedComposableAnswerBody(envelope: DocumentAnswerEnvelope): React.ReactNode | null {
+  const publications = envelope.publications || [];
+  if (!publications.length) return null;
+  const boundary = "固定状态：仅完成当前问题下的资料支持复核；未判断医学安全性或患者适用性。";
+  // Exact Host template only. Mixed task outputs and unknown versions retain
+  // their original renderer; never strip arbitrary strings from assistant text.
+  if (envelope.answer.answer_text !== `## 资料结果\n\n${publications.map((p) => p.body_markdown).join("\n\n")}`
+      || publications.some((p) => !("segments" in p)
+        || p.body_markdown !== `资料解释\n\n${p.segments.map((s) => s.text).join("\n\n")}\n\n${boundary}${recognitionNote(p.evidence_status_by_source_ref, p.excerpts)}`)) return null;
+  return (
+    <div className="space-y-5" data-testid="reviewed-composable-answer">
+      {publications.map((p) => "segments" in p ? (
+        <article key={p.publication_hash} data-publication-hash={p.publication_hash} className="min-w-0 space-y-5">
+          {p.segments.map((segment) => <div key={segment.segment_id}
+            data-evidence-source-refs={JSON.stringify(segment.evidence_source_refs)}
+            ><ReviewedAnswerText text={segment.text} /></div>)}
+          {p.evidence_status_by_source_ref ? <p className="border-l-2 border-border pl-3 whitespace-pre-wrap text-xs leading-6 text-muted-foreground">{recognitionNote(p.evidence_status_by_source_ref, p.excerpts).trim()}</p> : null}
+        </article>
+      ) : null)}
+      <p className="border-t border-faint pt-2 text-xs leading-5 text-muted-foreground">资料支持已复核；未判断医学安全性或患者适用性。</p>
+    </div>
+  );
+}
+
+function GroupedEvidence({ group }: { group: EvidenceDisplayGroup }) {
+  const { rows, document: owner } = group;
+  const displays = rows.map(({ excerpt }) => excerpt.structural_ref?.table_context_binding?.display);
+  const labels = [...new Set(displays.flatMap((display) => display?.target_row.cells.map((cell) => cell.label) || []))];
+  // Align only explicit, uniquely named fields. Missing fields stay missing;
+  // this must not fill down a population/type from a neighbouring source row.
+  const tabular = group.table && labels.length > 0 && displays.every((display) => display
+    && display.target_row.cells.length > 0 && display.target_row.cells.every((cell) => !!cell.label)
+    && new Set(display.target_row.cells.map((cell) => cell.label)).size === display.target_row.cells.length);
+  const captions = [...new Set(displays.flatMap((display) => display?.captions || []))];
+  const pages = [...new Set(rows.map(({ excerpt }) => excerpt.page_no))].sort((a, b) => a - b);
+  const sourceTarget = owner?.source_file_id
+    ? buildDocumentWorkbenchBackTarget({ entry: "library", libraryFileId: owner.source_file_id }) : null;
+  return (
+    <details className="border-l-2 border-primary/35 pl-3" data-testid="composable-evidence-group">
+      <summary className="cursor-pointer text-sm leading-6 text-muted-foreground">
+        <span className="font-medium text-foreground">{captions.join("；") || (group.table ? "原表相关内容" : "正文原文")}</span>
+        <span className="ml-2 text-xs">{owner?.document_title || "未命名文档"} · 第 {pages.join("、")} 页 · {rows.length} {group.table ? "行" : "段"}</span>
+      </summary>
+      {group.table ? rows.map(({ recognition, sourceRefs }, i) => (
+        <div key={sourceRefs.join(":")} className="mt-2 text-xs text-muted-foreground" data-testid="evidence-recognition">
+          第 {i + 1} 行：{recognitionLabel(recognition)}
+          {recognition && (recognition.issue_codes.length > 0 || recognition.matrix_status === "untrusted") ? (
+            <details><summary className="cursor-pointer">结构待核验</summary>
+              <p>表头或行列关系以程序识别为准，不代表已人工确认。</p>
+              <p>结构：{recognition.structure_status}；矩阵：{recognition.matrix_status}；问题码：{recognition.issue_codes.join("、") || "无"}</p>
+              {recognition.empty_cell_ids.length ? <p>存在空单元格，不能补齐符号或推断否定结论。</p> : null}
+            </details>
+          ) : null}
+        </div>
+      )) : null}
+      {tabular ? (
+        <div className="mt-3 overflow-x-auto rounded-md border border-border bg-card">
+          <table className="w-full text-left text-sm" data-testid="grouped-evidence-table">
+            <thead className="bg-surface-subtle"><tr>{labels!.map((label, i) => <th key={i} className="border-b border-border px-3 py-2 font-medium">{label || `原表第 ${i + 1} 列`}</th>)}</tr></thead>
+            <tbody>{rows.map(({ excerpt, sourceRefs }, i) => (
+              <tr key={sourceRefs.join(":")} data-testid="composable-evidence-source" data-source-refs={JSON.stringify(sourceRefs)} data-content-hash={excerpt.content_hash}>
+                {labels.map((label) => {
+                  const cell = displays[i]!.target_row.cells.find((item) => item.label === label);
+                  return <td key={label} className="min-w-28 whitespace-pre-wrap border-b border-faint px-3 py-2 align-top leading-6">{cell ? cell.value : <span title="该证据行未提供此字段" className="text-muted-foreground">—</span>}</td>;
+                })}
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      ) : rows.map(({ excerpt, sourceRefs }) => (
+        <div key={sourceRefs.join(":")} data-testid="composable-evidence-source" data-source-refs={JSON.stringify(sourceRefs)}>
+          <TableEvidenceDisplay excerpt={excerpt} />
+          {!excerpt.structural_ref?.table_context_binding?.display ? <pre className="mt-2 whitespace-pre-wrap break-words text-sm leading-6" data-content-hash={excerpt.content_hash}>{excerpt.text}</pre> : null}
+        </div>
+      ))}
+      {tabular ? [...new Set(displays.flatMap((display, i) => [
+        ...(display?.linked_footnotes || []).map((note) => `第 ${i + 1} 项证据行的表注：${note}`),
+        ...(display?.whole_table_footnotes || []).map((note) => `整表说明：${note}`),
+      ]))].map((note) => <p key={note} className="mt-2 whitespace-pre-wrap text-xs leading-5 text-muted-foreground">{note}</p>) : null}
+      {group.table ? <p className="mt-2 text-xs text-muted-foreground">仅展示已引用的原表行；合组不表示跨行关系或患者适用性已核验。各行表注及上下文见完整原文。</p> : null}
+      <details className="mt-3 text-xs text-muted-foreground">
+        <summary className="cursor-pointer font-medium text-primary">完整原文与逐条出处</summary>
+        {rows.map(({ excerpt, sourceRefs }) => (
+          <div key={sourceRefs.join(":")} className="mt-3 border-t border-faint pt-2">
+            <p>第 {excerpt.page_no} 页 · {excerpt.locator}</p>
+            <pre className="mt-1 whitespace-pre-wrap break-words leading-6" data-content-hash={excerpt.content_hash}>{excerpt.text}</pre>
+            {excerpt.structural_ref?.table_context_binding?.display?.context_rows.map((row) => (
+              <p key={row.row_id} className="mt-1 whitespace-pre-wrap">相邻原表行（关系待核）：{row.cells.map((cell) => `${cell.label}：${cell.value}`).join("；")}</p>
+            ))}
+            {sourceRefs.map((ref) => <p key={ref} className="mt-1 break-all" data-source-ref={ref}>来源标识：{ref}</p>)}
+          </div>
+        ))}
+      </details>
+      {sourceTarget ? <Link className="mt-2 inline-block text-xs font-medium text-primary hover:underline" href={sourceTarget}>打开对应资料</Link> : null}
+    </details>
+  );
+}
+
+function RecognitionStatus({ status }: { status?: EvidenceRecognition }) {
+  return <div className="mt-2 text-xs text-muted-foreground" data-testid="evidence-recognition">
+    <p>{recognitionLabel(status)}</p>
+    {status ? <details><summary className="cursor-pointer">识别状态与限制</summary>
+      <p>结构：{status.structure_status}；矩阵：{status.matrix_status}；问题码：{status.issue_codes.join("、") || "无"}</p>
+      {status.empty_cell_ids.length ? <p>存在空单元格，不能补齐符号或推断否定结论。</p> : null}
+    </details> : null}
+  </div>;
+}
+
 export function ComposableEvidenceActions({
   sessionId,
   envelope,
@@ -421,62 +532,7 @@ export function ComposableEvidenceActions({
               {publications.length > 1 ? `资料依据 ${publicationIndex + 1}` : "资料依据"}
             </p>
             <div className="mt-2 space-y-3">
-              {publication.excerpts.map((excerpt, excerptIndex) => {
-                const owner = excerpt.document || publication.document;
-                const sourceTarget = owner?.source_file_id
-                  ? buildDocumentWorkbenchBackTarget({
-                      entry: "library",
-                      libraryFileId: owner.source_file_id,
-                    })
-                  : null;
-                const page = excerpt.page_no === null || excerpt.page_no === undefined
-                  ? excerpt.locator
-                  : `第 ${excerpt.page_no} 页`;
-                return (
-                  <details
-                    key={`${publication.publication_hash}:${excerpt.source_ref}:${excerptIndex}`}
-                    className="border-l-2 border-primary/35 pl-3"
-                    open={publication.excerpts.length === 1}
-                    data-testid="composable-evidence-source"
-                    data-source-ref={excerpt.source_ref}
-                  >
-                    <summary className="cursor-pointer text-xs text-muted-foreground">
-                      <span className="font-medium text-foreground">
-                        {owner?.document_title || "未命名文档"}
-                      </span>
-                      {page ? ` · ${page}` : ""}
-                      {excerpt.source_type === "table_row"
-                        ? " · 表格行上下文"
-                        : excerpt.source_type === "heading"
-                          ? " · 标题式条款"
-                          : excerpt.source_type === "paragraph"
-                            ? " · 正文段落"
-                            : ""}
-                    </summary>
-                    <TableEvidenceDisplay excerpt={excerpt} />
-                    <pre
-                      className="mt-2 overflow-x-auto whitespace-pre-wrap break-words rounded-md border border-border bg-card p-3 text-[13px] leading-6 text-foreground"
-                      data-content-hash={excerpt.content_hash}
-                    >
-                      {excerpt.source_type === "table_row" && excerpt.structural_ref?.table_context_binding?.display
-                        ? `线性原文：\n${excerpt.text}`
-                        : excerpt.text}
-                    </pre>
-                    <div className="mt-2 flex flex-wrap items-center gap-3 text-xs">
-                      {sourceTarget ? (
-                        <Link className="font-medium text-primary hover:underline" href={sourceTarget}>
-                          打开对应资料
-                        </Link>
-                      ) : null}
-                      <details className="text-[11px] text-muted-foreground">
-                        <summary className="cursor-pointer font-medium text-primary">技术详情</summary>
-                        <p className="mt-1 break-all">位置：{excerpt.locator}</p>
-                        <p className="mt-1 break-all">来源标识：{excerpt.source_ref}</p>
-                      </details>
-                    </div>
-                  </details>
-                );
-              })}
+              {groupEvidenceForDisplay(publication).map((group) => <GroupedEvidence key={group.key} group={group} />)}
             </div>
           </section>
         ))}
@@ -642,18 +698,19 @@ export function DocumentGroundedAnswerCard({
             <span className="rounded-full bg-warning-bg px-2 py-1 text-warning-fg">待医生评价</span>
           </div>
           <p className="mt-2 text-sm leading-7 text-muted-foreground">当前回答仅核对资料支持范围，未判断患者个体适用性。</p>
-          <div className="mt-3 space-y-3">
+          <div className="mt-4 space-y-5">
             {controlledExplanation.segments.map((segment) => (
-              <p
+              <div
                 key={segment.segment_id}
-                className="whitespace-pre-wrap text-[15px] leading-7 text-foreground"
+                className="min-w-0"
                 data-testid="controlled-source-explanation-segment"
                 data-evidence-source-refs={segment.evidence_source_refs.join(",")}
               >
-                {segment.text}
-              </p>
+                <ReviewedAnswerText text={segment.text} />
+              </div>
             ))}
           </div>
+          {controlledExplanation.evidence_status_by_source_ref ? <p className="mt-3 whitespace-pre-wrap text-xs leading-5 text-muted-foreground">{recognitionNote(controlledExplanation.evidence_status_by_source_ref, controlledExplanation.excerpts).trim()}</p> : null}
           <details className="mt-4">
             <summary className="cursor-pointer text-sm font-medium text-primary">查看核验原文</summary>
             <div className="mt-3 space-y-4">
@@ -675,6 +732,7 @@ export function DocumentGroundedAnswerCard({
                     {sourceTarget ? <Link className="ml-2 font-medium text-primary hover:underline" href={sourceTarget}>返回资料</Link> : null}
                   </p>
                   <TableEvidenceDisplay excerpt={excerpt} />
+                  {excerpt.source_type === "table_row" ? <RecognitionStatus status={controlledExplanation.evidence_status_by_source_ref?.[excerpt.source_ref]} /> : null}
                   <pre
                     className="mt-2 overflow-x-auto whitespace-pre-wrap break-words rounded-md border border-border bg-surface-subtle p-3 text-[13px] leading-6 text-foreground"
                     data-content-hash={excerpt.content_hash}
@@ -737,6 +795,7 @@ export function DocumentGroundedAnswerCard({
                       {sourceTarget ? <Link className="ml-2 font-medium text-primary hover:underline" href={sourceTarget}>返回资料</Link> : null}
                     </p>
                     <TableEvidenceDisplay excerpt={excerpt} />
+                    {excerpt.source_type === "table_row" ? <RecognitionStatus status={controlledExcerpt.evidence_status_by_source_ref?.[excerpt.source_ref]} /> : null}
                     <pre
                       className="mt-2 overflow-x-auto whitespace-pre-wrap break-words rounded-md border border-border bg-surface-subtle p-3 text-[13px] leading-6 text-foreground"
                       data-content-hash={excerpt.content_hash}

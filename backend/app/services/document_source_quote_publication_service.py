@@ -384,6 +384,10 @@ def _validate_full_unit(
     }
     if len(controlled_scope_documents(context)) > 1:
         result["document"] = _document_identity(document_context)
+    if structured_medical and "evidence_recognition" in candidate:
+        from app.services.document_evidence_status_service import validate_snapshot
+        validate_snapshot(candidate["evidence_recognition"], result, _document_identity(document_context))
+        result["evidence_recognition"] = candidate["evidence_recognition"]
     return result
 
 
@@ -441,7 +445,8 @@ def _publication(
     documents = [_document_identity(item) for item in controlled_scope_documents(context)]
     multi = len(documents) > 1
     document = None if multi else documents[0]
-    safe_excerpts = list(excerpts or [])
+    safe_excerpts = [dict(item) for item in excerpts or []]
+    statuses = {item["source_ref"]: item.pop("evidence_recognition") for item in safe_excerpts if "evidence_recognition" in item}
     medical = _medical_evidence_contract(context) is not None
     structured_medical = _structured_medical(context)
     if status == STATUS_PUBLISHED:
@@ -495,7 +500,8 @@ def _publication(
         "answer_completeness": "not_evaluated",
         "patient_applicability": "not_evaluated",
     }
-    return {**payload, "publication_hash": _object_hash(payload)}
+    from app.services.document_evidence_status_service import extend_publication
+    return extend_publication({**payload, "publication_hash": _object_hash(payload)}, statuses)
 
 
 def _result(
@@ -1249,6 +1255,9 @@ def _validate_publication(
     *,
     context: dict[str, Any],
 ) -> None:
+    from app.services.document_evidence_status_service import validate_extension
+    if isinstance(publication, dict):
+        publication = validate_extension(publication)
     if (
         isinstance(publication, dict)
         and publication.get("schema_version")
@@ -1588,6 +1597,7 @@ def revalidate_controlled_excerpt_sources_for_commit(
         )
 
         excerpts = list(guarded["publication"]["excerpts"])
+        publication = guarded["publication"]
         document_contexts = controlled_scope_documents(context)
         contexts_by_id = {
             str(item.get("source_document_id") or ""): item
@@ -1625,6 +1635,8 @@ def revalidate_controlled_excerpt_sources_for_commit(
                     context=scoped_context,
                     authorization_context=authorization_context,
                     excerpts=owned,
+                    **({"evidence_status_by_source_ref": publication["evidence_status_by_source_ref"]}
+                       if "evidence_status_by_source_ref" in publication else {}),
                 )
         return guarded
     except DocumentSourceReadingError as exc:

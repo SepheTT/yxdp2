@@ -24,6 +24,114 @@ from backend.tests.unit.test_document_source_quote_publication_service import (
 
 
 class LimitedExplanationFixedEvidenceTests(unittest.TestCase):
+    def test_formatting_is_frozen_reviewed_and_published_without_rewriting(self):
+        _, units = self._candidate()
+        text = "## 登记地点\n\n- **八时至二十时**：东门内侧。\n- 二十时后：北门值班室。"
+        candidate = service.build_explanation_candidate(question="在哪里登记？", segments=[{
+            "text": text, "evidence_refs": ["unit-1", "unit-2"]}], read_units=units)
+        issued, review = self._review_v3(candidate, units)
+        self.assertEqual(text, issued["candidate"]["segments"][0]["text"])
+        result = service.build_limited_explanation_result(context=_bound_context(), candidate=candidate,
+            review=review, selected_candidates=units, candidate_count=2, reading_trace={}, review_context=issued)
+        publication = result["publication"]
+        service.validate_limited_explanation_publication(publication, context=_bound_context())
+        self.assertEqual(text, publication["segments"][0]["text"])
+        self.assertIn(text, publication["body_markdown"])
+        altered = copy.deepcopy(publication)
+        altered["segments"][0]["text"] = text.replace("## ", "### ", 1)
+        with self.assertRaises(ValueError):
+            service.validate_limited_explanation_publication(altered, context=_bound_context())
+
+    def test_supported_reference_permutations_publish_identically(self):
+        candidate, units = self._candidate()
+        results = []
+        for refs in (["unit-1", "unit-2"], ["unit-2", "unit-1"]):
+            issued, review = self._review_v3(candidate, units, evidence_refs=refs)
+            original = copy.deepcopy(review)
+            result = service.build_limited_explanation_result(
+                context=_bound_context(), candidate=candidate, review=review,
+                selected_candidates=units, candidate_count=2, reading_trace={},
+                review_context=issued,
+            )
+            service.validate_limited_explanation_publication(result["publication"], context=_bound_context())
+            self.assertEqual(original, review)
+            results.append(result)
+        self.assertEqual(results[0], results[1])
+        historical = copy.deepcopy(results[0]["publication"])
+        historical["review"]["segment_reviews"][0]["evidence_unit_refs"].reverse()
+        # Even with new hashes, replay keeps the strict original publication
+        # order contract; the repair is at creation, not a validator bypass.
+        historical["review"]["review_hash"] = service._object_hash({
+            k: v for k, v in historical["review"].items() if k != "review_hash"})
+        historical["publication_hash"] = service._object_hash({
+            k: v for k, v in historical.items() if k != "publication_hash"})
+        with self.assertRaises(ValueError):
+            service.validate_limited_explanation_publication(historical, context=_bound_context())
+
+    def test_reference_order_fix_does_not_add_or_duplicate_support(self):
+        candidate, units = self._candidate()
+        for refs in (["unit-1", "unit-1"], ["unit-1", "unread"]):
+            issued, review = self._review_v3(candidate, units, evidence_refs=refs)
+            with self.assertRaises(ValueError):
+                service.validate_isolated_review_response(issued, review)
+        issued, review = self._review_v3(candidate, units, evidence_refs=["unit-2"])
+        checked = service.validate_isolated_review_response(issued, review)
+        self.assertEqual(["unit-2"], checked["segment_reviews"][0]["evidence_unit_refs"])
+
+    def test_supported_subset_publishes_without_changing_frozen_inputs(self):
+        candidate, units = self._candidate()
+        for version in (1, 2, 3):
+            with self.subTest(review_version=version):
+                issued = None
+                if version == 1:
+                    review = self._review(candidate)
+                elif version == 2:
+                    review = self._review_v2(candidate, units)
+                else:
+                    issued, review = self._review_v3(candidate, units)
+                review["segment_reviews"][0]["evidence_refs"] = ["unit-2"]
+                frozen = copy.deepcopy((candidate, units, review, issued))
+                result = service.build_limited_explanation_result(
+                    context=_bound_context(), candidate=candidate, review=review,
+                    selected_candidates=units, candidate_count=2, reading_trace={}, review_context=issued)
+                self.assertEqual(frozen, (candidate, units, review, issued))
+                publication = result["publication"]
+                self.assertEqual("published", validate_controlled_excerpt_result_for_commit(
+                    result, context=_bound_context())["publication"]["status"])
+                self.assertEqual(["unit-2"], [item["unit_ref"] for item in publication["excerpts"]])
+                self.assertEqual(1, len(publication["sources"]))
+                self.assertEqual(1, result["retrieval_meta"]["selected_count"])
+                self.assertEqual(2, result["retrieval_meta"]["candidate_count"])
+                self.assertEqual(candidate["candidate_hash"], publication["review"]["candidate_hash"])
+                self.assertEqual(candidate["segments"][0]["text"], publication["segments"][0]["text"])
+                if version != 1:
+                    self.assertEqual(review["evidence_hash"], publication["review"]["evidence_hash"])
+
+    def test_subset_is_per_segment_even_when_another_segment_uses_the_ref(self):
+        units = [_candidate("unit-1", text="甲。"), _candidate("unit-2", text="乙。", page_no=3),
+                 _candidate("unit-3", text="补充。", page_no=4)]
+        candidate = service.build_explanation_candidate(question="甲乙", segments=[
+            {"text": "甲。", "evidence_refs": ["unit-1", "unit-2", "unit-3"]},
+            {"text": "乙。", "evidence_refs": ["unit-1", "unit-2", "unit-3"]}], read_units=units)
+        issued, review = self._review_v3(candidate, units)
+        review["segment_reviews"] = [
+            {"segment_id": "segment-1", "verdict": "supported", "evidence_refs": ["unit-1", "unit-2", "unit-3"]},
+            {"segment_id": "segment-2", "verdict": "supported", "evidence_refs": ["unit-2", "unit-1"]}]
+        result = service.build_limited_explanation_result(context=_bound_context(), candidate=candidate,
+            review=review, selected_candidates=units, candidate_count=3, reading_trace={}, review_context=issued)
+        publication = result["publication"]
+        service.validate_limited_explanation_publication(publication, context=_bound_context())
+        refs = {item["unit_ref"]: item["source_ref"] for item in publication["excerpts"]}
+        self.assertEqual([refs["unit-1"], refs["unit-2"]], publication["segments"][1]["evidence_source_refs"])
+        self.assertEqual(3, len(publication["excerpts"]))
+        # Reattaching an unconfirmed ref must still fail, even with a new hash.
+        altered = copy.deepcopy(publication)
+        altered["segments"][1]["evidence_source_refs"].append(refs["unit-3"])
+        altered["publication_hash"] = service._object_hash({
+            k: v for k, v in altered.items() if k != "publication_hash"})
+        with self.assertRaises(ValueError):
+            service.validate_limited_explanation_publication(altered, context=_bound_context())
+
     def test_v16_tool_schema_matches_host_per_segment_support_and_diagnostic_refs(self):
         from jsonschema import Draft202012Validator
         units = [_candidate("unit-1", text="条目甲。"), _candidate("unit-2", text="条目乙。", page_no=3),
