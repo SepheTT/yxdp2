@@ -242,6 +242,9 @@ async def stream_chat_completion_to_target(
     usage: dict[str, Any] = {}
     accumulators: dict[int, _ToolCallAccumulator] = {}
     terminal_error: BaseException | None = None
+    stream_error: BaseException | None = None
+    tool_parse_error: BaseException | None = None
+    reasoning_tokens: int | None = None
     audit_call_id: str | None = None
     shape = ({
         "schema_version": "decoded-stream-response-shape/v2",
@@ -257,6 +260,15 @@ async def stream_chat_completion_to_target(
     saw_done = False
 
     def finish_observation(error: BaseException | None) -> None:
+        # Keep provider termination separate from transport and tool parsing.
+        # This compact audit survives even when optional diagnostics are off.
+        generation_params["stream_outcome"] = {
+            "provider_finish_reason": finish_reason,
+            "saw_done": saw_done,
+            "stream_error_type": type(stream_error).__name__ if stream_error is not None else None,
+            "tool_parse_error_type": type(tool_parse_error).__name__ if tool_parse_error is not None else None,
+            "reasoning_tokens": reasoning_tokens,
+        }
         if shape is None:
             return
         shape.update({"provider_finish_reason": finish_reason, "saw_done": saw_done,
@@ -319,6 +331,11 @@ async def stream_chat_completion_to_target(
                         raise StreamProtocolError("agent_model_stream_malformed_json") from exc
                     if not isinstance(chunk, dict):
                         raise StreamProtocolError("agent_model_stream_chunk_not_object")
+                    raw_usage = chunk.get("usage")
+                    details = raw_usage.get("completion_tokens_details") if isinstance(raw_usage, dict) else None
+                    reported_reasoning = details.get("reasoning_tokens") if isinstance(details, dict) else None
+                    if type(reported_reasoning) is int and reported_reasoning >= 0:
+                        reasoning_tokens = reported_reasoning
                     if shape is not None:
                         shape["parsed_sse_chunks"] += 1
                         _observe_fields(shape, "chunk", chunk)
@@ -399,6 +416,7 @@ async def stream_chat_completion_to_target(
                 if not saw_done and finish_reason is None:
                     raise StreamProtocolError("agent_model_stream_missing_terminal")
     except (GeneratorExit, asyncio.CancelledError) as exc:
+        stream_error = exc
         finish_observation(exc)
         try:
             record_chat_completion_attempt(
@@ -424,6 +442,7 @@ async def stream_chat_completion_to_target(
         terminal_error = StreamProtocolError(f"context length exceeded:{finish_reason}")
     elif terminal_error is None and finish_reason not in {None, "stop", "tool_calls", "tool_use", "length"}:
         terminal_error = StreamProtocolError(f"agent_model_stream_finish_reason_unknown:{finish_reason}")
+    stream_error = terminal_error
 
     completed_tool_calls: list[dict[str, Any]] = []
     if terminal_error is None:
@@ -436,10 +455,19 @@ async def stream_chat_completion_to_target(
                     raise StreamProtocolError("agent_model_stream_tool_arguments_not_object")
                 completed_tool_calls.append({"id": accumulator.id, "name": accumulator.name, "args": arguments})
         except Exception as exc:
+            tool_parse_error = exc
             terminal_error = exc
 
+    # A partial JSON document is a consequence of provider length, not a
+    # replacement for it. Real stream errors still take precedence and both
+    # facts remain in the audit. Never complete a tool from a length response.
+    stop_reason, error_code = _stop_reason(
+        finish_reason, stream_error if finish_reason == "length" else terminal_error,
+    )
     elapsed_ms = int((time.monotonic() - started) * 1000)
     finish_observation(terminal_error)
+    if stop_reason == "length" and terminal_error is None:
+        terminal_error = StreamProtocolError("agent_model_output_truncated")
     audit_call_id = record_chat_completion_attempt(
         target,
         logical_call_id=call_id,
@@ -456,7 +484,6 @@ async def stream_chat_completion_to_target(
         for tool_call in completed_tool_calls:
             yield StreamEvent("tool_call_done", tool_call)
 
-    stop_reason, error_code = _stop_reason(finish_reason, terminal_error)
     if emit_terminal_receipt:
         if not audit_call_id:
             raise AuditWriteFailed("agent runtime model audit receipt missing")

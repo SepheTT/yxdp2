@@ -65,6 +65,7 @@ class AgentModelGatewayTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(1, len(events))
                 self.assertEqual("model.terminal", events[0]["event"])
                 self.assertEqual("length", events[0]["stop_reason"])
+                self.assertEqual("failed", events[0]["receipt"]["status"])
                 self.assertNotIn("response_shape", json.dumps(events))
                 self.assertNotIn("reasoning_content_utf8_bytes", json.dumps(events))
                 self.assertEqual(enabled, destination.exists())

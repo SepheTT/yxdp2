@@ -80,6 +80,88 @@ def _target() -> ChatCompletionTarget:
 
 
 class AgentModelStreamTests(unittest.IsolatedAsyncioTestCase):
+    async def test_length_retains_provider_cause_and_never_completes_tools(self) -> None:
+        for arguments in ('{"action":', '{"action":"stop"}'):
+            for capture in (False, True):
+                with self.subTest(arguments=arguments, capture=capture):
+                    _Client.response = _Response([
+                        'data: ' + json.dumps({'choices': [{'delta': {'tool_calls': [{
+                            'index': 0, 'id': 'c1', 'function': {'name': 'check', 'arguments': arguments},
+                        }]}, 'finish_reason': 'length'}], 'usage': {
+                            'completion_tokens': 16384, 'completion_tokens_details': {'reasoning_tokens': 16271},
+                        }}), 'data: [DONE]',
+                    ])
+                    with patch('app.llm.chat_stream.httpx.AsyncClient', _Client), patch(
+                        'app.llm.chat_stream.record_chat_completion_attempt', return_value='audit-length',
+                    ) as audit:
+                        events = [e async for e in stream_chat_completion_to_target(
+                            _target(), messages=[], emit_terminal_receipt=True, capture_response_shape=capture)]
+                    self.assertEqual('length', events[-1].data['stop_reason'])
+                    self.assertIsNone(events[-1].data['error_code'])
+                    self.assertNotIn('tool_call_done', [e.type for e in events])
+                    outcome = audit.call_args.kwargs['generation_params']['stream_outcome']
+                    self.assertEqual('length', outcome['provider_finish_reason'])
+                    self.assertIsNone(outcome['stream_error_type'])
+                    self.assertEqual('JSONDecodeError' if arguments.endswith(':') else None,
+                                     outcome['tool_parse_error_type'])
+                    self.assertEqual(16271, outcome['reasoning_tokens'])
+                    self.assertTrue(outcome['saw_done'])
+                    self.assertIsNotNone(audit.call_args.kwargs['error'])
+
+    async def test_length_does_not_hide_a_later_transport_failure(self) -> None:
+        class BrokenResponse(_Response):
+            async def aiter_lines(self):
+                yield 'data: {"choices":[{"delta":{},"finish_reason":"length"}]}'
+                raise httpx.ReadTimeout('connection failed after finish')
+        _Client.response = BrokenResponse([])
+        with patch('app.llm.chat_stream.httpx.AsyncClient', _Client), patch(
+            'app.llm.chat_stream.record_chat_completion_attempt', return_value='audit-transport',
+        ) as audit:
+            events = [e async for e in stream_chat_completion_to_target(
+                _target(), messages=[], emit_terminal_receipt=True)]
+        self.assertEqual('error', events[-1].data['stop_reason'])
+        outcome = audit.call_args.kwargs['generation_params']['stream_outcome']
+        self.assertEqual('length', outcome['provider_finish_reason'])
+        self.assertEqual('ReadTimeout', outcome['stream_error_type'])
+        self.assertIsNone(outcome['reasoning_tokens'], 'missing usage is not zero')
+        self.assertNotIn('tool_call_done', [e.type for e in events])
+
+    async def test_length_without_receipt_raises_instead_of_returning_a_tool(self) -> None:
+        _Client.response = _Response([
+            'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"check","arguments":"{}"}}]},"finish_reason":"length"}]}',
+            'data: [DONE]',
+        ])
+        completed = []
+        with patch('app.llm.chat_stream.httpx.AsyncClient', _Client), patch(
+            'app.llm.chat_stream.record_chat_completion_attempt', return_value='audit-length',
+        ):
+            with self.assertRaisesRegex(RuntimeError, 'agent_model_output_truncated'):
+                async for event in stream_chat_completion_to_target(_target(), messages=[]):
+                    if event.type == 'tool_call_done':
+                        completed.append(event)
+        self.assertEqual([], completed)
+
+    async def test_json_failure_and_missing_terminal_are_not_guessed_as_length(self) -> None:
+        for finish, done in [('tool_calls', True), (None, False)]:
+            with self.subTest(finish=finish):
+                _Client.response = _Response([
+                    'data: ' + json.dumps({'choices': [{'delta': {'tool_calls': [{
+                        'index': 0, 'id': 'c1', 'function': {'name': 'check', 'arguments': '{'},
+                    }]}, 'finish_reason': finish}], 'usage': {'completion_tokens': 16384}}),
+                    *(['data: [DONE]'] if done else []),
+                ])
+                with patch('app.llm.chat_stream.httpx.AsyncClient', _Client), patch(
+                    'app.llm.chat_stream.record_chat_completion_attempt', return_value='audit-error',
+                ) as audit:
+                    events = [e async for e in stream_chat_completion_to_target(
+                        _target(), messages=[], emit_terminal_receipt=True)]
+                self.assertEqual('error', events[-1].data['stop_reason'])
+                self.assertNotIn('tool_call_done', [e.type for e in events])
+                outcome = audit.call_args.kwargs['generation_params']['stream_outcome']
+                self.assertEqual(finish, outcome['provider_finish_reason'])
+                self.assertEqual(None if done else 'StreamProtocolError', outcome['stream_error_type'])
+                self.assertEqual('JSONDecodeError' if done else None, outcome['tool_parse_error_type'])
+
     async def test_absent_tool_argument_field_is_not_counted_as_a_chunk(self) -> None:
         _Client.response = _Response([
             'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"check"}}]}}]}',

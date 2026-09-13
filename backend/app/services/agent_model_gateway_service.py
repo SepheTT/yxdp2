@@ -484,7 +484,7 @@ async def stream_model(
                     "task_name": request["task_name"],
                     **_binding_payload(binding),
                     "retry_index": 0,
-                    "status": "cancelled" if data["stop_reason"] == "aborted" else ("failed" if data["stop_reason"] == "error" else "succeeded"),
+                    "status": "cancelled" if data["stop_reason"] == "aborted" else ("failed" if data["stop_reason"] in {"error", "length"} else "succeeded"),
                     "usage": _usage_payload(data["usage"]),
                     "elapsed_ms": int(data["elapsed_ms"]),
                     "created_at": _iso_now(),
