@@ -121,6 +121,25 @@ export function buildTerminalInputBudgetContext(options) {
         isolated_context_request_prefix_bytes: 0,
         isolated_context_request_suffix_bytes: 0,
     };
+    if (Array.isArray(payloadContext.messages) && payloadContext.messages.length === 1 &&
+        Array.isArray(payloadContext.tools) && payloadContext.tools.length === 1 &&
+        payloadContext.tools[0]?.name === "document_source_quote") {
+        const sourceMessage = payloadContext.messages[0];
+        if (sourceMessage.role === "user" && typeof sourceMessage.content === "string") {
+            let source;
+            try {
+                source = JSON.parse(sourceMessage.content);
+            }
+            catch { /* not an isolated request */ }
+            if (source?.schema_version === "host-bound-review-decisions/v2") {
+                if (typeof source.review_context_hash !== "string" || !/^sha256:[0-9a-f]{64}$/.test(source.review_context_hash)) {
+                    throw new Error("agent_review_dispatch_binding_invalid");
+                }
+                preimage.schema_version = "agent-terminal-input-budget/v2";
+                preimage.dispatched_review_context_hash = source.review_context_hash;
+            }
+        }
+    }
     const isolatedPayload = structuredClone(continuationPayload);
     const isolatedPlaceholder = `__yxdp_isolated_context_${options.invocationId}__`;
     isolatedPayload.context = isolatedPlaceholder;

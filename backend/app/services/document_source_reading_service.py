@@ -366,6 +366,11 @@ def prepare_query_read(
     budget: ReadingBudget,
     supported_source_types: set[str] | None = None,
     accepted_retrieval_statuses: set[str] | None = None,
+    conn: Any = None,
+    authorization_context: Any = None,
+    resolve_fn: Callable[..., Any] | None = None,
+    fetch_fn: Callable[..., Any] | None = None,
+    max_units: int = MAX_QUERY_UNITS,
 ) -> dict[str, Any]:
     """Validate Query provenance and expose bounded complete units/context."""
 
@@ -381,9 +386,15 @@ def prepare_query_read(
     visible: list[dict[str, Any]] = []
     omitted_for_bytes = 0
     omitted_for_type = 0
+    omitted_for_group = 0
     allowed_types = supported_source_types or {"paragraph"}
-    for raw_candidate in candidates[:MAX_QUERY_UNITS]:
+    max_units = max(0, min(MAX_QUERY_UNITS, max_units))
+    reader = _ReadingGroups(conn, context, authorization_context, resolve_fn=resolve_fn, fetch_fn=fetch_fn, max_members=MAX_QUERY_UNITS)
+    seen: set[str] = set()
+    for raw_candidate in candidates[:max_units]:
         candidate = _materialize_structured_source_context(context, raw_candidate)
+        if candidate.get("chunk_id") in seen:
+            continue
         if candidate.get("source_type") not in allowed_types:
             omitted_for_type += 1
             continue
@@ -391,14 +402,19 @@ def prepare_query_read(
         text = candidate.get("text")
         if not isinstance(text, str) or not text:
             raise DocumentSourceReadingError("query_candidate_invalid")
-        size = _byte_len(text)
+        package = reader.expand(candidate)
+        seen.update(unit.get("chunk_id") for unit in package)
+        if len(visible) + len(package) > max_units:
+            omitted_for_group += len(package)
+            continue
+        size = sum(_byte_len(unit["text"]) for unit in package)
         if size > per_call_remaining or size > budget.remaining_bytes:
             omitted_for_bytes += 1
             continue
         per_call_remaining = budget.consume(size, per_call_remaining=per_call_remaining)
-        visible.append(candidate)
-    omitted_for_limit = max(0, len(candidates) - MAX_QUERY_UNITS)
-    omitted_units = omitted_for_bytes + omitted_for_type + omitted_for_limit
+        visible.extend(package)
+    omitted_for_limit = max(0, len(candidates) - max_units)
+    omitted_units = omitted_for_bytes + omitted_for_type + omitted_for_limit + omitted_for_group
 
     navigation: list[dict[str, Any]] = []
     seen_parents: set[str] = set()
@@ -439,7 +455,8 @@ def prepare_query_read(
         "navigation_contexts": navigation,
         "omitted_complete_unit_count": omitted_units,
         "unsupported_unit_count": omitted_for_type,
-        "candidate_limit_truncated": bool(omitted_for_limit),
+        "candidate_limit_truncated": bool(omitted_for_limit or omitted_for_group),
+        "group_not_fully_read": bool(omitted_for_group or (reader.has_groups and omitted_for_bytes) or any(u.get("reading_status") == "group_not_fully_read" for u in visible)),
         "text_budget_exhausted": bool(omitted_for_bytes),
         "consumed_bytes": budget.consumed_bytes,
         "action_count": budget.action_count,
@@ -519,6 +536,11 @@ def prepare_small_document_query_read(
         if total_bytes > min(MAX_SMALL_DOCUMENT_BYTES, budget.remaining_bytes):
             return None
         units.append(unit)
+    reader = _ReadingGroups(conn, context, authorization_context, resolved=resolved, exact=exact, max_bytes=MAX_SMALL_DOCUMENT_BYTES)
+    units = reader.expand_all(units)
+    total_bytes = sum(_byte_len(unit["text"]) for unit in units)
+    if len(units) > MAX_SMALL_DOCUMENT_UNITS or total_bytes > min(MAX_SMALL_DOCUMENT_BYTES, budget.remaining_bytes):
+        return None
     budget.begin()
     remaining = min(MAX_SMALL_DOCUMENT_BYTES, budget.remaining_bytes)
     for unit in units:
@@ -797,6 +819,88 @@ def _candidate_from_row(
     )
 
 
+class _ReadingGroups:
+    """Request-local exact projection/IR membership; lazy for ordinary units."""
+
+    def __init__(self, conn, context, auth, *, resolved=None, exact=None, resolve_fn=None, fetch_fn=None,
+                 max_members=MAX_BROWSE_UNITS, max_bytes=MAX_BROWSE_BYTES):
+        self.conn, self.context, self.auth = conn, context, auth
+        self.resolved, self.exact = resolved, exact
+        self.resolve_fn, self.fetch_fn = resolve_fn, fetch_fn
+        self.projection = None
+        self.groups = {}
+        self.packages = {}
+        self.has_groups = False
+        self.max_members, self.max_bytes = max_members, max_bytes
+
+    def expand(self, unit):
+        group_id = unit.get("reading_group_id")
+        if not group_id:
+            return [unit]
+        self.has_groups = True
+        if self.resolved is None:
+            self.resolved, self.exact = _resolve_bound_canonical_scope(
+                self.conn, context=self.context, authorization_context=self.auth, resolve_fn=self.resolve_fn)
+        if self.projection is None:
+            from app.core.database import fetch_one
+            from app.services.document_ir_repository_service import load_document_ir_view
+            from app.services.document_retrieval_projection_repository_service import load_retrieval_projection
+            record = fetch_one(self.conn, "SELECT * FROM document_retrieval_projections WHERE projection_id=%s", (self.exact.active_projection_id,))
+            if (not record or record.get("source_document_id") != self.exact.doc_id
+                    or record.get("parse_run_id") != self.exact.active_parse_run_id):
+                raise DocumentSourceReadingError("reading_group_projection_identity_invalid")
+            ir = load_document_ir_view(self.conn, self.exact.active_parse_run_id)["document_ir"]
+            if (ir.get("source_file_sha256") != self.context.get("source_file_sha256")
+                    or ir.get("ir_hash") != self.context.get("document_ir_hash")):
+                raise DocumentSourceReadingError("reading_group_source_identity_invalid")
+            self.projection = load_retrieval_projection(record, document_ir=ir)
+            self.groups = {group["group_id"]: group for group in self.projection.get("reading_groups", [])}
+        group = self.groups.get(group_id)
+        if not group or unit.get("chunk_id") not in {m["chunk_id"] for m in group["members"]}:
+            raise DocumentSourceReadingError("reading_group_membership_invalid")
+        if (len(group["members"]) > self.max_members
+                or sum(_byte_len(c["evidence_text"]) for c in self.projection["chunks"]
+                       if (c.get("source_ref") or {}).get("reading_group_id") == group_id) > self.max_bytes):
+            # No extra database reads for a group this interface cannot deliver.
+            # The seed remains ordinary evidence, explicitly not a complete group.
+            return [{**unit, "reading_group": group, "reading_status": "group_not_fully_read"}]
+        if group_id not in self.packages:
+            ids = [m["chunk_id"] for m in group["members"]]
+            rows = _load_rows_by_chunk_ids(self.conn, resolved=self.resolved, exact=self.exact, chunk_ids=ids, fetch_fn=self.fetch_fn)
+            package = []
+            for member in group["members"]:
+                row = rows.get(member["chunk_id"])
+                if not row:
+                    raise DocumentSourceReadingError("reading_group_member_missing")
+                current = _candidate_from_row(context=self.context, exact=self.exact, row=row, unit_ref="")
+                if (current.get("reading_group_id") != group_id or current["source_type"] != "paragraph"
+                        or current["source_unit_id"] != member["source_unit_id"]
+                        or current["evidence_text_hash"] != member["text_hash"]
+                        or current.get("_chunk_order") != member["chunk_order"]
+                        or current["page_no"] != member["page_no"] or current["paragraph_id"] != member["locator"]):
+                    raise DocumentSourceReadingError("reading_group_member_changed")
+                current["reading_group"] = group
+                package.append(current)
+            self.packages[group_id] = package
+        package = [dict(member) for member in self.packages[group_id]]
+        current = next(m for m in package if m["chunk_id"] == unit["chunk_id"])
+        if any(current.get(k) != unit.get(k) for k in ("text", "page_no", "paragraph_id", "source_unit_id", "evidence_text_hash", "exact_evidence_scope")):
+            raise DocumentSourceReadingError("reading_group_seed_changed")
+        current["candidate_id"] = unit.get("candidate_id", "")
+        return package
+
+    def expand_all(self, units):
+        result, seen = [], set()
+        for unit in units:
+            if unit.get("chunk_id") in seen:
+                continue
+            for member in self.expand(unit):
+                if member.get("chunk_id") not in seen:
+                    seen.add(member.get("chunk_id"))
+                    result.append(member)
+        return result
+
+
 def _raw_candidate_from_row(
     *,
     context: dict[str, Any],
@@ -872,6 +976,26 @@ def _raw_candidate_from_row(
     }
     if isinstance(row.get("table_context"), dict):
         candidate["table_context"] = dict(row["table_context"])
+    source_ref = row.get("source_ref")
+    if source_ref is None:
+        source_ref = {}
+    if isinstance(source_ref, str):
+        try:
+            source_ref = json.loads(source_ref)
+        except (ValueError, TypeError) as exc:
+            raise DocumentSourceReadingError("open_source_ref_invalid") from exc
+    if not isinstance(source_ref, dict):
+        raise DocumentSourceReadingError("open_source_ref_invalid")
+    if source_ref.get("reading_group_id"):
+        candidate["reading_group_id"] = source_ref["reading_group_id"]
+        candidate["_chunk_order"] = row.get("chunk_order")
+    else:
+        receipt = source_ref.get("source_boundary_receipt") or {}
+        if not isinstance(receipt, dict):
+            raise DocumentSourceReadingError("open_source_ref_invalid")
+        if (receipt.get("repair_kind") in {"page_continuation", "column_and_page_split"}
+                and type(receipt.get("fragment_count")) is int and receipt["fragment_count"] > 1):
+            candidate["reading_status"] = "group_not_fully_read"
     if _medical_evidence_contract_v2(context) and isinstance(row.get("evidence_recognition"), dict):
         candidate["evidence_recognition"] = dict(row["evidence_recognition"])
     return candidate
@@ -1104,9 +1228,13 @@ def browse_anchor_window(
     remaining = min(MAX_BROWSE_BYTES, budget.remaining_bytes)
     delivered: list[tuple[int, dict[str, Any]]] = []
     blocked: dict[str, str] = {}
+    reader = _ReadingGroups(conn, context, authorization_context, resolved=resolved, exact=exact, fetch_fn=fetch_fn)
+    delivered_ids: set[str] = set()
 
     def add(row: dict[str, Any]) -> str | None:
         nonlocal remaining
+        if row["kb_chunk_id"] in delivered_ids:
+            return None
         unit = _candidate_from_row(context=context, exact=exact, row=row, unit_ref="")
         if unit["source_type"] not in allowed:
             return "unsupported_unit"
@@ -1116,13 +1244,21 @@ def browse_anchor_window(
             if str(exc) != "open_structural_identity_invalid":
                 raise
             return "structural_identity_invalid"
-        size = _byte_len(unit["text"])
+        package = [m for m in reader.expand(unit) if m["chunk_id"] not in delivered_ids]
+        if len(delivered) + len(package) > MAX_BROWSE_UNITS:
+            return "window_truncated"
+        size = sum(_byte_len(m["text"]) for m in package)
         if size > MAX_BROWSE_BYTES:
             return "oversized_unit"
         if size > remaining or size > budget.remaining_bytes:
             return "window_truncated"
         remaining = budget.consume(size, per_call_remaining=remaining)
-        delivered.append((row["chunk_order"], unit))
+        for member in package:
+            order = member.get("_chunk_order", row["chunk_order"])
+            if type(order) is not int or order < 0:
+                raise DocumentSourceReadingError("reading_group_order_invalid")
+            delivered.append((order, member))
+            delivered_ids.add(member["chunk_id"])
         return None
 
     if around:
@@ -1225,6 +1361,8 @@ def open_bound_units(
     ):
         raise DocumentSourceReadingError("open_ref_authorization_invalid")
     allowed_types = supported_source_types or {"paragraph"}
+    reader = _ReadingGroups(conn, context, authorization_context, resolved=resolved, exact=exact, fetch_fn=fetch_fn, max_members=MAX_OPEN_UNITS)
+    seen: set[str] = set()
     for ref, descriptor, chunk_id in zip(
         selected_open_refs, selected_descriptors, chunk_ids
     ):
@@ -1234,6 +1372,8 @@ def open_bound_units(
         _validate_open_descriptor(descriptor=descriptor, ref=ref, row=row, exact=exact,
             scope_hash=scope_hash, session_id=session_id,
             expected_issuer=issued_authorization_session_id or session_id)
+        if chunk_id in seen:
+            continue
         unit = _candidate_from_row(
             context=context,
             exact=exact,
@@ -1243,11 +1383,15 @@ def open_bound_units(
         if unit["source_type"] not in allowed_types:
             raise DocumentSourceReadingError("open_source_unit_type_unsupported")
         _require_structural_identity(unit)
-        size = _byte_len(unit["text"])
+        package = reader.expand(unit)
+        size = sum(_byte_len(m["text"]) for m in package)
+        if len(units) + len(package) > MAX_OPEN_UNITS:
+            raise DocumentSourceReadingError("group_not_fully_read:unit_budget")
         if size > per_call_remaining or size > budget.remaining_bytes:
             raise DocumentSourceReadingError("open_complete_unit_budget_exhausted")
         per_call_remaining = budget.consume(size, per_call_remaining=per_call_remaining)
-        units.append(unit)
+        units.extend(package)
+        seen.update(m["chunk_id"] for m in package)
     return {
         "contract_version": READING_CONTRACT_VERSION,
         "action": "open",
@@ -1344,7 +1488,11 @@ def browse_bound_units(
     last_order = after_order
     considered = rows[:MAX_BROWSE_UNITS]
     allowed_types = supported_source_types or {"paragraph"}
+    reader = _ReadingGroups(conn, context, authorization_context, resolved=resolved, exact=exact)
+    seen: set[str] = set()
     for row in considered:
+        if row["kb_chunk_id"] in seen:
+            continue
         unit = _candidate_from_row(
             context=context,
             exact=exact,
@@ -1356,7 +1504,11 @@ def browse_bound_units(
             blocked_kind = unit["source_type"]
             break
         _require_structural_identity(unit)
-        size = _byte_len(unit["text"])
+        package = reader.expand(unit)
+        if len(units) + len(package) > MAX_BROWSE_UNITS:
+            status = "window_truncated"
+            break
+        size = sum(_byte_len(m["text"]) for m in package)
         if size > MAX_BROWSE_BYTES:
             status = "oversized_unit"
             blocked_kind = "paragraph"
@@ -1367,8 +1519,9 @@ def browse_bound_units(
         per_call_remaining = budget.consume(
             size, per_call_remaining=per_call_remaining
         )
-        units.append(unit)
-        last_order = int(row["chunk_order"])
+        units.extend(package)
+        seen.update(m["chunk_id"] for m in package)
+        last_order = max(int(m.get("_chunk_order", row["chunk_order"])) for m in package)
 
     has_more = False
     next_cursor: dict[str, Any] | None = None
@@ -1577,6 +1730,7 @@ def revalidate_selected_query_units(
         fetch_fn=fetch_fn,
     )
     verified: list[dict[str, Any]] = []
+    reader = _ReadingGroups(conn, context, authorization_context, resolved=resolved, exact=exact, fetch_fn=fetch_fn)
     for original, chunk_id in zip(selected_candidates, chunk_ids):
         original = _materialize_structured_source_context(context, original)
         row = rows.get(chunk_id)
@@ -1588,6 +1742,10 @@ def revalidate_selected_query_units(
             row=row,
             unit_ref=str(original.get("candidate_id") or ""),
         )
+        if original.get("reading_group") is not None:
+            current = next(member for member in reader.expand(current) if member["chunk_id"] == chunk_id)
+            if original["reading_group"] != current.get("reading_group"):
+                raise DocumentSourceReadingError("reading_group_changed_after_delivery")
         compared_fields = (
             "candidate_id",
             "doc_id",
@@ -1605,6 +1763,7 @@ def revalidate_selected_query_units(
             "source_identity",
             "source_type",
             "evidence_recognition",
+            "reading_group_id",
         )
         if any(original.get(field) != current.get(field) for field in compared_fields):
             raise DocumentSourceReadingError("query_selected_unit_changed")

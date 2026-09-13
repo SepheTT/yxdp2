@@ -1107,6 +1107,12 @@ def projection_v3_identity_hash(
         parent_max_tokens=int(chunk_policy.get("parent_max_tokens") or 0),
         sentence_boundary_policy=str(chunk_policy.get("sentence_boundary_policy") or ""),
     )
+    reading_policy = chunk_policy.get("reading_group_policy")
+    if reading_policy is not None:
+        from app.services.document_reading_group_service import READING_GROUP_POLICY
+        if reading_policy != READING_GROUP_POLICY:
+            raise ProjectionV3Error("reading_group_policy_unsupported")
+        base_identity = canonical_hash({"base_projection_identity_hash": base_identity, "reading_group_policy": reading_policy})
     if not str(table_page_safety_hash or "").strip():
         return base_identity
     return canonical_hash(
@@ -1187,6 +1193,8 @@ def _projection_v3_hash_payload(projection: dict[str, Any]) -> dict[str, Any]:
         "excluded_units": projection.get("excluded_units") or [],
         "unit_coverage": projection.get("unit_coverage") or [],
     }
+    if "reading_groups" in projection:
+        payload["reading_groups"] = projection["reading_groups"]
     if projection.get("table_page_safety_hash"):
         payload["table_page_safety_hash"] = projection.get("table_page_safety_hash")
         payload["table_page_safety"] = (projection.get("stats") or {}).get(
@@ -1258,12 +1266,14 @@ def build_document_retrieval_projection_v3(
             table_page_safety,
         )
     embedding = normalize_embedding_identity(embedding_identity)
+    from app.services.document_reading_group_service import READING_GROUP_POLICY, build_reading_groups
     chunk_policy = {
         "tokenizer_version": DETERMINISTIC_UNICODE_TOKENIZER_VERSION,
         "child_max_tokens": int(child_max_tokens),
         "token_overlap": int(token_overlap),
         "parent_max_tokens": int(parent_max_tokens),
         "sentence_boundary_policy": "unicode_sentence_then_oversized_token_window/v1",
+        "reading_group_policy": READING_GROUP_POLICY,
     }
     identity_hash = projection_v3_identity_hash(
         document_ir_hash=ir_hash,
@@ -1889,6 +1899,11 @@ def build_document_retrieval_projection_v3(
         projection["table_page_safety_hash"] = safety_hash
         projection["stats"]["table_page_safety"] = table_page_safety
         projection["stats"]["table_page_safety_hash"] = safety_hash
+    projection["reading_groups"] = build_reading_groups(projection)
+    group_by_chunk = {m["chunk_id"]: g["group_id"] for g in projection["reading_groups"] for m in g["members"]}
+    for chunk in ordered:
+        if chunk["chunk_id"] in group_by_chunk:
+            chunk["source_ref"]["reading_group_id"] = group_by_chunk[chunk["chunk_id"]]
     projection["projection_hash"] = canonical_hash(_projection_v3_hash_payload(projection))
     return projection
 
@@ -2039,6 +2054,11 @@ def validate_document_retrieval_projection_v3(
         raise ProjectionV3Error("projection_identity_mismatch")
     if str(projection["projection_hash"]) != canonical_hash(_projection_v3_hash_payload(projection)):
         raise ProjectionV3Error("projection_hash_mismatch")
+    from app.services.document_reading_group_service import validate_reading_groups
+    try:
+        validate_reading_groups(projection, document_ir=document_ir)
+    except ValueError as exc:
+        raise ProjectionV3Error(str(exc)) from exc
 
     chunks = list(projection.get("chunks") or [])
     chunk_ids = [str(chunk.get("chunk_id") or "") for chunk in chunks]

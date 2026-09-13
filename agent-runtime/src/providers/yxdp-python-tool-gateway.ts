@@ -262,7 +262,7 @@ export function buildTerminalInputBudgetContext(options: {
   if (marker < 0 || marker !== serialized.lastIndexOf(encodedPlaceholder)) {
     throw new Error("agent_terminal_budget_template_placeholder_invalid");
   }
-  const preimage = {
+  const preimage: JsonRecord = {
     schema_version: "agent-terminal-input-budget/v1",
     current_model_payload_hash: canonicalSha256(payload),
     current_model_input_bytes: Buffer.byteLength(payloadJson, "utf8"),
@@ -273,7 +273,23 @@ export function buildTerminalInputBudgetContext(options: {
     ),
     isolated_context_request_prefix_bytes: 0,
     isolated_context_request_suffix_bytes: 0,
-  } satisfies JsonRecord;
+  };
+  if (Array.isArray(payloadContext.messages) && payloadContext.messages.length === 1 &&
+      Array.isArray(payloadContext.tools) && payloadContext.tools.length === 1 &&
+      (payloadContext.tools[0] as JsonRecord)?.name === "document_source_quote") {
+    const sourceMessage = payloadContext.messages[0] as JsonRecord;
+    if (sourceMessage.role === "user" && typeof sourceMessage.content === "string") {
+      let source: JsonRecord | undefined;
+      try { source = JSON.parse(sourceMessage.content) as JsonRecord; } catch { /* not an isolated request */ }
+      if (source?.schema_version === "host-bound-review-decisions/v2") {
+        if (typeof source.review_context_hash !== "string" || !/^sha256:[0-9a-f]{64}$/.test(source.review_context_hash)) {
+          throw new Error("agent_review_dispatch_binding_invalid");
+        }
+        preimage.schema_version = "agent-terminal-input-budget/v2";
+        preimage.dispatched_review_context_hash = source.review_context_hash;
+      }
+    }
+  }
   const isolatedPayload = structuredClone(continuationPayload) as JsonRecord;
   const isolatedPlaceholder = `__yxdp_isolated_context_${options.invocationId}__`;
   isolatedPayload.context = isolatedPlaceholder;

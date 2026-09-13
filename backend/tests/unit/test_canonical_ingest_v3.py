@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import copy
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -1342,6 +1343,53 @@ class TriGraphProjectionScopeTests(unittest.TestCase):
                 projection_write_token="pwt-1",
             )
         self.assertEqual(build.call_args.kwargs["projection_id"], "drp-1")
+
+
+class PinnedProjectionRepairIdentityTests(unittest.TestCase):
+    def fixture(self):
+        source = {"source_document_id": "doc", "source_file_id": "file", "source_file_sha256": "hash"}
+        receipt = contract.stage_receipt(stage=contract.STAGE_IR_PERSISTED, request_id="origin",
+            lease_owner_token="owner", lease_epoch=1, completed_at="2026-09-13T00:00:00Z",
+            inputs={"parse_run_id": "parse", "parse_fact_identity_hash": "historical-identity"},
+            outputs={"outcome": "built", "document_ir_hash": "ir-hash"})
+        return {"document": {"doc_id": "doc", "source_file_id": "file", "file_sha256": "hash"},
+            "claimed": {"target_parse_run_id": "parse"},
+            "target_row": {"parse_fact_identity_hash": "historical-identity", "origin_ingest_request_id": "origin",
+                "source_file_id": "file", "source_file_sha256": "hash", "parse_plan_hash": "plan", "parse_policy_snapshot_json": "{}"},
+            "loaded": {"source_document_id": "doc", "parse_run_id": "parse",
+                "manifest": {**source, "parse_run_id": "parse", "parse_plan_hash": "plan", "parse_policy_snapshot": {},
+                    "projection_write_token": receipt["projection_write_token"]},
+                "document_ir": {"source_id": "doc", "parse_run_id": "parse", "source_file_sha256": "hash", "ir_hash": "ir-hash"}},
+            "origin": {**source, "request_id": "origin", "stage_receipts_json": json.dumps({contract.STAGE_IR_PERSISTED: receipt})}}
+
+    def test_historical_parse_identity_is_replayed_not_recomputed_from_current_parser(self):
+        self.assertEqual(canonical._verified_projection_repair_identity(**self.fixture()), "historical-identity")
+
+    def test_pinned_repair_rejects_source_version_policy_and_requested_identity_drift(self):
+        paths = [("document", "file_sha256"), ("document", "doc_id"), ("target_row", "source_file_id"),
+                 ("target_row", "parse_fact_identity_hash"), ("target_row", "origin_ingest_request_id"),
+                 ("loaded", "parse_run_id"), ("loaded", "document_ir", "ir_hash"),
+                 ("loaded", "manifest", "parse_policy_snapshot"), ("loaded", "manifest", "projection_write_token"),
+                 ("claimed", "requested_parse_fact_identity_hash")]
+        for path in paths:
+            data = copy.deepcopy(self.fixture())
+            parent = data
+            for key in path[:-1]: parent = parent[key]
+            parent[path[-1]] = "changed"
+            with self.subTest(path=path), self.assertRaises(canonical.CanonicalIngestError):
+                canonical._verified_projection_repair_identity(**data)
+
+    def test_missing_or_corrupted_original_receipt_is_not_accepted(self):
+        data = self.fixture()
+        ledger = json.loads(data["origin"]["stage_receipts_json"])
+        receipt = ledger[contract.STAGE_IR_PERSISTED]
+        receipt["receipt_hash"] = "corrupt"
+        data["origin"]["stage_receipts_json"] = json.dumps(ledger)
+        with self.assertRaises(ValueError):
+            canonical._verified_projection_repair_identity(**data)
+        data["origin"]["stage_receipts_json"] = "{}"
+        with self.assertRaises(canonical.CanonicalIngestError):
+            canonical._verified_projection_repair_identity(**data)
 
 
 if __name__ == "__main__":

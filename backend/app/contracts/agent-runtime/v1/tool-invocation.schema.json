@@ -33,7 +33,8 @@
         "terminal_request_prefix_bytes", "terminal_request_suffix_bytes", "context_hash"
       ],
       "properties": {
-        "schema_version": { "const": "agent-terminal-input-budget/v1" },
+        "schema_version": { "enum": ["agent-terminal-input-budget/v1", "agent-terminal-input-budget/v2"] },
+        "dispatched_review_context_hash": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
         "current_model_payload_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
         "current_model_input_bytes": { "type": "integer", "minimum": 1, "maximum": 192000 },
         "terminal_request_prefix_bytes": { "type": "integer", "minimum": 1, "maximum": 262144 },
@@ -41,7 +42,15 @@
         "isolated_context_request_prefix_bytes": { "type": "integer", "minimum": 0, "maximum": 262144 },
         "isolated_context_request_suffix_bytes": { "type": "integer", "minimum": 0, "maximum": 262144 },
         "context_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
-      }
+      },
+      "allOf": [{
+        "if": { "properties": { "schema_version": { "const": "agent-terminal-input-budget/v2" } } },
+        "then": {
+          "properties": { "dispatched_review_context_hash": {}, "isolated_context_request_prefix_bytes": {}, "isolated_context_request_suffix_bytes": {} },
+          "required": ["dispatched_review_context_hash", "isolated_context_request_prefix_bytes", "isolated_context_request_suffix_bytes"]
+        },
+        "else": { "not": { "properties": { "dispatched_review_context_hash": {} }, "required": ["dispatched_review_context_hash"] } }
+      }]
     }
   }
 }

@@ -393,9 +393,17 @@ def _projection_content_signature(projection: dict[str, Any]) -> str:
         }
         for chunk in projection.get("chunks") or []
     }
+    reading_groups = {}
+    for group in projection.get("reading_groups") or []:
+        stable = {k: v for k, v in group.items() if k not in {"group_id", "projection_id", "members"}}
+        stable["members"] = [{k: v for k, v in member.items() if k != "chunk_id"} for member in group["members"]]
+        reading_groups[group["group_id"]] = canonical_hash(stable)
     chunks = []
     for chunk in projection.get("chunks") or []:
         parent = parents.get(str(chunk.get("semantic_parent_id") or ""), {})
+        source_ref = dict(chunk.get("source_ref") or {})
+        if "reading_group_id" in source_ref:
+            source_ref["reading_group_id"] = reading_groups[source_ref["reading_group_id"]]
         chunks.append(
             {
                 "chunk_order": int(chunk.get("chunk_order") or 0),
@@ -405,7 +413,7 @@ def _projection_content_signature(projection: dict[str, Any]) -> str:
                 "window_count": chunk.get("window_count"),
                 "evidence_text_hash": chunk.get("evidence_text_hash"),
                 "search_text_hash": chunk.get("search_text_hash"),
-                "source_ref": chunk.get("source_ref") or {},
+                "source_ref": source_ref,
                 "section_path_json": chunk.get("section_path_json") or [],
                 "structure_source_kind": chunk.get("structure_source_kind"),
                 "parent_structure_identity": parent.get("structure_identity"),
@@ -421,6 +429,7 @@ def _projection_content_signature(projection: dict[str, Any]) -> str:
             "document_ir_hash": projection.get("document_ir_hash"),
             "annotation_hash": projection.get("annotation_hash"),
             "projection_identity_hash": projection.get("projection_identity_hash"),
+            "reading_groups": list(reading_groups.values()),
             "chunks": chunks,
             "semantic_parents": [
                 {
@@ -612,6 +621,7 @@ def _resolve_v3_derived_layers(
     conn.commit()
 
     embedding_identity = _embedding_identity_from_settings()
+    from app.services.document_reading_group_service import READING_GROUP_POLICY
     projection_identity = projection_v3_identity_hash(
         document_ir_hash=ir_hash,
         annotation_hash=str(annotation["annotation_hash"]),
@@ -621,6 +631,7 @@ def _resolve_v3_derived_layers(
             "token_overlap": contract.OVERSIZED_SENTENCE_OVERLAP_TOKENS,
             "parent_max_tokens": contract.PARENT_TOKEN_CAP,
             "sentence_boundary_policy": "unicode_sentence_then_oversized_token_window/v1",
+            "reading_group_policy": READING_GROUP_POLICY,
         },
         lexical_analyzer_version=contract.LEXICAL_ANALYZER_VERSION,
         embedding_identity=embedding_identity,
@@ -2991,6 +3002,46 @@ def _run_v3_projection_flow(
         raise CanonicalIngestError(stage, contract.FAILURE_INDEX_FAILED, str(exc)[:500]) from exc
 
 
+def _verified_projection_repair_identity(
+    *, document: dict[str, Any], claimed: dict[str, Any], target_row: dict[str, Any],
+    loaded: dict[str, Any], origin: dict[str, Any] | None,
+) -> str:
+    """Verify a pinned historical parse without changing current parse policy.
+
+    The caller has already hash-verified the DB-pinned artifact generation and
+    checked that the target is the document's active, successful parse run.
+    Missing provenance is an error, never permission to guess an old version.
+    """
+    target = str(claimed.get("target_parse_run_id") or "")
+    identity = str(target_row.get("parse_fact_identity_hash") or "")
+    manifest, ir = loaded.get("manifest") or {}, loaded.get("document_ir") or {}
+    source = {"source_document_id": document.get("doc_id"),
+              "source_file_id": document.get("source_file_id"),
+              "source_file_sha256": document.get("file_sha256")}
+    requested = claimed.get("requested_parse_fact_identity_hash")
+    if (not identity or (requested and requested != identity) or not origin
+            or origin.get("request_id") != target_row.get("origin_ingest_request_id")
+            or any(not v or manifest.get(k) != v or origin.get(k) != v for k, v in source.items())
+            or any(target_row.get(k) != source[k] for k in ("source_file_id", "source_file_sha256"))
+            or loaded.get("source_document_id") != source["source_document_id"]
+            or ir.get("source_id") != source["source_document_id"]
+            or ir.get("source_file_sha256") != source["source_file_sha256"]
+            or any(value != target for value in (loaded.get("parse_run_id"), manifest.get("parse_run_id"), ir.get("parse_run_id")))
+            or manifest.get("parse_plan_hash") != target_row.get("parse_plan_hash")
+            or manifest.get("parse_policy_snapshot") != loads_json(target_row.get("parse_policy_snapshot_json"), {})):
+        raise CanonicalIngestError(contract.STAGE_REQUEST_CREATED, "projection_repair_parse_provenance_mismatch", target)
+    receipt = requests.load_stage_receipts(origin).get(contract.STAGE_IR_PERSISTED) or {}
+    inputs, outputs = receipt.get("inputs") or {}, receipt.get("outputs") or {}
+    if (inputs.get("parse_run_id") != target or inputs.get("parse_fact_identity_hash") != identity
+            or not ir.get("ir_hash") or outputs.get("document_ir_hash") != ir.get("ir_hash")
+            or receipt.get("projection_write_token") != manifest.get("projection_write_token")):
+        raise CanonicalIngestError(contract.STAGE_REQUEST_CREATED, "projection_repair_parse_receipt_mismatch", target)
+    contract.replay_stage_receipt(receipt, stage=contract.STAGE_IR_PERSISTED,
+        request_id=str(origin["request_id"]), lease_epoch=int(receipt.get("lease_epoch", -1)),
+        inputs=inputs, outputs=outputs)
+    return identity
+
+
 def _resolve_parse_run(
     conn: Any,
     *,
@@ -3260,22 +3311,28 @@ def _resolve_parse_run(
             )
         target_row = fetch_one(
             conn,
-            """SELECT parse_fact_identity_hash FROM document_parse_runs
+            """SELECT parse_fact_identity_hash,origin_ingest_request_id,source_file_id,
+                      source_file_sha256,parse_plan_hash,parse_policy_snapshot_json
+                 FROM document_parse_runs
                 WHERE parse_run_id = %s AND source_document_id = %s
                   AND parse_status IN ('success','partial')""",
             (target, doc_id),
         )
-        if (
-            not target_row
-            or str(target_row.get("parse_fact_identity_hash") or "")
-            != parse_fact_identity_hash
-        ):
+        if not target_row:
             raise CanonicalIngestError(
                 contract.STAGE_REQUEST_CREATED, "parse_fact_identity_mismatch", target
             )
         loaded = ir_repo.load_document_ir(conn, target)
-        _record_reused_layers(target, loaded["document_ir"])
-        return target, loaded, True, parse_fact_identity_hash
+        origin = fetch_one(conn, "SELECT * FROM document_ingest_requests WHERE request_id=%s",
+                           (target_row.get("origin_ingest_request_id"),))
+        # A pinned repair rebuilds projections, not parse facts. The historical
+        # identity is proved by its immutable IR and original ingest receipt;
+        # today's parser version/configuration must not rename those facts.
+        pinned_identity = _verified_projection_repair_identity(
+            document=document, claimed=claimed, target_row=target_row, loaded=loaded, origin=origin,
+        )
+        _record_reused_layers(target, loaded["document_ir"], effective_identity_hash=pinned_identity)
+        return target, loaded, True, pinned_identity
 
     if operation == contract.OPERATION_ENSURE:
         # A valid active manual repair is the served parse fact for this base

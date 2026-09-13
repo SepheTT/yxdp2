@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import { canonicalBytes, canonicalSha256 } from "../contracts.js";
 import { compactActiveControlledToolHistory, isolateComposableCompletionPreflightRequest, isolateControlledReviewRequest, projectControlledGeneratorRequest, stripCompletedComposableQfoHistory, stripCompletedControlledToolHistory, } from "../runtime/isolated-review-context.js";
 test("composable completion preflight sees exact candidate and only the verdict tool", () => {
@@ -411,6 +412,39 @@ test("current reviewer rejects execution budget drift even when outer hash is re
     reviewer.review_context_hash = `sha256:${canonicalSha256(unsigned)}`;
     item.text = JSON.stringify(result);
     assert.throws(() => isolateControlledReviewRequest(original), /agent_review_execution_invalid/);
+});
+test("v21 Python fixture reaches native review with exact joined spans and rejects rehashed corruption", () => {
+    const fixture = JSON.parse(readFileSync("src/test/fixtures/joined-reading-v21.json", "utf8"));
+    const original = currentWorksetPayload("default-agent-controlled-excerpt-tool/v21");
+    const item = original.context.messages[2].content[0];
+    const result = JSON.parse(item.text);
+    result.reviewer_context = structuredClone(fixture.reviewer_context);
+    const seal = () => {
+        const reviewer = result.reviewer_context;
+        reviewer.evidence_model_view_binding.model_view_hash = `sha256:${canonicalSha256(reviewer.evidence_model_view)}`;
+        reviewer.review_context_hash = `sha256:${canonicalSha256(Object.fromEntries(Object.entries(reviewer).filter(([key]) => key !== "review_context_hash")))}`;
+        item.text = JSON.stringify(result);
+    };
+    seal();
+    const transformed = isolateControlledReviewRequest(original);
+    const input = JSON.parse(transformed.context.messages[0].content);
+    assert.deepEqual(input.evidence, fixture.reviewer_context.evidence_model_view);
+    assert.equal(input.evidence.units.filter((u) => u.reading_unit).length, 1);
+    assert.equal(transformed.options.maxTokens, 16384);
+    const valid = structuredClone(result.reviewer_context);
+    for (const mutate of [
+        (r) => { r.evidence_model_view.units[0].reading_unit.text += "补写"; },
+        (r) => { r.evidence_model_view.units[1].text_location.char_start += 1; },
+        (r) => { r.evidence_model_view.units[0].reading_unit.source_spans[1].page_no += 1; },
+        (r) => { r.evidence_model_view.units.reverse(); },
+        (r) => { r.evidence_model_view.units[1].text = "duplicate"; },
+        (r) => { r.evidence_model_view.units[0].reading_unit.citable = true; },
+    ]) {
+        result.reviewer_context = structuredClone(valid);
+        mutate(result.reviewer_context);
+        seal();
+        assert.throws(() => isolateControlledReviewRequest(original), /agent_review_joined_view_replay_mismatch/);
+    }
 });
 for (const version of ["v19", "v20"])
     test(`${version} isolates the complete Host model view without changing authority`, () => {

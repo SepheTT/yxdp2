@@ -281,6 +281,10 @@ COMPOSABLE_QFO_EXECUTOR_SCHEMA: dict[str, Any] = deepcopy(
     CONTROLLED_UNIFIED_READ_EXECUTOR_SCHEMA
 )
 _composable_function = COMPOSABLE_QFO_EXECUTOR_SCHEMA["function"]
+_composable_function["parameters"]["properties"]["segment_verdicts"] = {
+    "type": "array", "minItems": 1, "maxItems": 6,
+    "items": {"type": "string", "enum": ["supported", "unsupported", "conflict", "unknown"]},
+}
 _composable_function["description"] = (
     "Read the current Host-authorized knowledge-base scope inside an ordinary Chat turn. "
     "Query starts or restarts one local evidence task; Find and Read continue it; Select, "

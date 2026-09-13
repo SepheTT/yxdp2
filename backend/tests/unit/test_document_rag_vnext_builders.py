@@ -1173,7 +1173,7 @@ class DocumentProjectionV3BuilderTests(unittest.TestCase):
         self.assertEqual(projection, replay)
         self.assertEqual(
             projection["projection_identity_hash"],
-            ingest_contract.retrieval_projection_identity_hash(
+            canonical_hash({"base_projection_identity_hash": ingest_contract.retrieval_projection_identity_hash(
                 document_ir_hash=ir["ir_hash"],
                 annotation_hash=annotation["annotation_hash"],
                 embedding_model="embed-local",
@@ -1182,7 +1182,7 @@ class DocumentProjectionV3BuilderTests(unittest.TestCase):
                 child_max_tokens=24,
                 token_overlap=4,
                 parent_max_tokens=96,
-            ),
+            ), "reading_group_policy": "verified-cross-page-reading/v1"}),
         )
         validate_document_retrieval_projection_v3(
             projection,

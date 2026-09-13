@@ -17,6 +17,8 @@ from app.services.agent_controlled_excerpt_contract_service import (
     COMPOSABLE_REVIEW_RETURN_CONTRACT_VERSION,
     COMPOSABLE_MODEL_VIEW_CONTRACT_VERSION,
     COMPOSABLE_ANSWER_SUPPORT_CONTRACT_VERSION,
+    COMPOSABLE_JOINED_READING_CONTRACT_VERSION,
+    COMPOSABLE_REVIEW_DECISIONS_CONTRACT_VERSION,
     COMPOSABLE_COMPLETION_LOOP_CONTRACT_VERSION,
     CONTRACT_VERSION,
     DOCTOR_TEST_CONTRACT_VERSION,
@@ -66,6 +68,7 @@ from app.services.document_source_limited_explanation_service import (
     model_evidence_unit_view,
     review_allows_publication,
     validate_isolated_review_response,
+    bind_review_decisions,
 )
 from app.services.document_source_reading_service import (
     MAX_QUERY_UNITS,
@@ -620,6 +623,8 @@ def _contract(
             COMPOSABLE_REVIEW_RETURN_CONTRACT_VERSION,
             COMPOSABLE_MODEL_VIEW_CONTRACT_VERSION,
             COMPOSABLE_ANSWER_SUPPORT_CONTRACT_VERSION,
+            COMPOSABLE_JOINED_READING_CONTRACT_VERSION,
+            COMPOSABLE_REVIEW_DECISIONS_CONTRACT_VERSION,
             CONTRACT_VERSION,
             PRIOR_DOCTOR_TEST_CONTRACT_VERSION,
             DOCTOR_TEST_CONTRACT_VERSION,
@@ -1454,9 +1459,12 @@ def _terminal_input_projection(
         "isolated_context_request_prefix_bytes",
         "isolated_context_request_suffix_bytes",
     }
+    dispatch_bound = value.get("schema_version") == "agent-terminal-input-budget/v2"
+    required = extended_required | {"dispatched_review_context_hash"} if dispatch_bound else extended_required
     if (
-        frozenset(value) not in {frozenset(base_required), frozenset(extended_required)}
-        or value.get("schema_version") != "agent-terminal-input-budget/v1"
+        frozenset(value) not in {frozenset(base_required), frozenset(required)}
+        or value.get("schema_version") not in {"agent-terminal-input-budget/v1", "agent-terminal-input-budget/v2"}
+        or dispatch_bound and not policy.get("host_bound_review_decisions")
         or canonical_sha256({key: value[key] for key in value if key != "context_hash"})
         != str(value.get("context_hash") or "")
     ):
@@ -1488,7 +1496,7 @@ def _terminal_input_projection(
             raise AgentControlledExcerptToolError(
                 "agent_controlled_terminal_input_projection_invalid", status_code=409
             )
-    if policy.get("isolated_reviewer_context") and set(value) != extended_required:
+    if policy.get("isolated_reviewer_context") and set(value) != required:
         raise AgentControlledExcerptToolError(
             "agent_controlled_terminal_input_projection_invalid", status_code=409
         )
@@ -2629,7 +2637,17 @@ def _public_units(
             visible["document_version"] = {key: authority[key] for key in (
                 "parse_run_id", "projection_id",
             ) if key in authority}
-        return [model_evidence_unit_view(unit) for unit in result]
+        visible_units = [model_evidence_unit_view(unit) for unit in result]
+        if (policy or {}).get("joined_reading_groups"):
+            from app.services.document_reading_group_service import joined_model_units
+            for visible, authority in zip(visible_units, units):
+                if authority.get("reading_status") == "group_not_fully_read":
+                    visible["reading_status"] = "group_not_fully_read"
+                if authority.get("reading_group"):
+                    visible["reading_group"] = authority["reading_group"]
+                    visible["reading_group_chunk_id"] = authority["chunk_id"]
+            return joined_model_units(visible_units)
+        return visible_units
     return result
 
 
@@ -2967,6 +2985,18 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
         )
     try:
         model_args = _model_args(invocation)
+        if policy.get("host_bound_review_decisions") and model_args.get("action") == "review":
+            # The model supplies decisions only. Identity comes from the
+            # trusted gateway's exact dispatched request and current Host round,
+            # not a model echo or whichever candidate happens to be latest.
+            projection = _terminal_input_projection(conn, invocation, policy)
+            pending = ((prior[-1].get("_host_state") or {}).get("pending_review_context") if prior else None)
+            try:
+                bound = bind_review_decisions(pending, {k: v for k, v in model_args.items() if k != "action"},
+                    dispatched_review_context_hash=projection.get("dispatched_review_context_hash", ""))
+            except ValueError as exc:
+                raise AgentControlledExcerptToolError(str(exc), status_code=409) from exc
+            model_args = {"action": "review", **bound}
         query_text = ""
         if _is_composable_qfo(invocation):
             query_text = str(model_args.pop("query_text", "") or "").strip()
@@ -3187,6 +3217,9 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                         budget=target_budget,
                         supported_source_types=_supported_source_types(policy),
                         accepted_retrieval_statuses=accepted_retrieval_statuses,
+                        conn=conn,
+                        authorization_context=auth,
+                        max_units=MAX_QUERY_UNITS - sum(len(item.get("citeable_units") or []) for item in reads),
                     )
                 if len(scope_contexts) > 1:
                     _merge_scoped_budget(budget, target_budget)
@@ -3214,6 +3247,7 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                 "text_budget_exhausted": any(
                     bool(item.get("text_budget_exhausted")) for item in reads
                 ),
+                "group_not_fully_read": any(bool(item.get("group_not_fully_read")) for item in reads),
                 "small_document_full_read": bool(reads)
                 and all(bool(item.get("small_document_full_read")) for item in reads),
             }
@@ -3315,6 +3349,7 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                     read.get("structurally_unusable_candidate_count") or 0
                 ),
                 "small_document_full_read": bool(read.get("small_document_full_read")),
+                "group_not_fully_read": bool(read.get("group_not_fully_read")),
             }
             if policy.get("workset_progress_v1"):
                 query_public["workset_progress"] = _workset_progress(
@@ -3845,6 +3880,7 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                         and isinstance(pending_review_context.get("review_contract"), dict)
                         and pending_review_context["review_contract"].get("tool_shape_version") in {
                             "segment-bound-review-tool/v1", "host-bound-uniform-review-tool/v2",
+                            "host-bound-review-decisions/v2",
                         }
                     ),
                 )

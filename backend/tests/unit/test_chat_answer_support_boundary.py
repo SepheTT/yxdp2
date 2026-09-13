@@ -7,8 +7,9 @@ from app.services.document_source_quote_publication_service import validate_cont
 
 
 class AnswerSupportBoundaryTests(unittest.TestCase):
+    contract_version = "default-agent-composable-answer-support/v20"
     def fixture(self):
-        f = fixtures.CandidateReferenceProtocolTests().fixture("default-agent-composable-answer-support/v20")
+        f = fixtures.CandidateReferenceProtocolTests().fixture(self.contract_version)
         candidate = f.step({"action": "explain", "explanation_segments": [
             {"text": "本次未取得问题的依据。已读材料只介绍另一个主题。", "evidence_refs": ["unit:first"]},
         ]})
@@ -87,6 +88,10 @@ class AnswerSupportBoundaryTests(unittest.TestCase):
         for invalid in ({}, [], None):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 _validated_review(frozen, {**args, "answer_support": invalid}, answer_support_boundary=True)
+
+
+class JoinedReadingAnswerSupportBoundaryTests(AnswerSupportBoundaryTests):
+    contract_version = "default-agent-composable-joined-reading/v21"
 
 
 if __name__ == "__main__":

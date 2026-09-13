@@ -104,6 +104,10 @@ def accept_async_tool(
     if not allow_async:
         raise AgentAsyncToolError("agent_default_async_tools_disabled", status_code=403)
     validate_contract("tool-invocation.schema.json", body)
+    # This namespace is written only from the authenticated Node envelope.
+    # A model argument must never become a persisted Host dispatch binding.
+    if _HOST_TERMINAL_INPUT_BUDGET_KEY in body["args"]:
+        raise AgentAsyncToolError("agent_tool_reserved_host_argument")
     frozen_specs = _frozen_tool_specs(
         conn, run_id=str(body["run_id"]), attempt_id=str(body["attempt_id"]),
     )

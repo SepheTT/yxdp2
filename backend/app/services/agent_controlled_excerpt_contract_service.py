@@ -45,6 +45,8 @@ COMPOSABLE_REFERENCE_CONTRACT_VERSION = "default-agent-composable-reference-cont
 COMPOSABLE_REVIEW_RETURN_CONTRACT_VERSION = "default-agent-composable-review-return/v18"
 COMPOSABLE_MODEL_VIEW_CONTRACT_VERSION = "default-agent-composable-evidence-model-view/v19"
 COMPOSABLE_ANSWER_SUPPORT_CONTRACT_VERSION = "default-agent-composable-answer-support/v20"
+COMPOSABLE_JOINED_READING_CONTRACT_VERSION = "default-agent-composable-joined-reading/v21"
+COMPOSABLE_REVIEW_DECISIONS_CONTRACT_VERSION = "default-agent-composable-review-decisions/v22"
 CONTROLLED_TOOL_NAME = "document_source_quote"
 LIMITED_CONTRACT_MODE = "controlled_document_evidence_delivery"
 LEGACY_MAX_MODEL_ROUNDS = 4
@@ -238,6 +240,20 @@ When a local evidence publication exists, do not restate or rewrite its medical 
 
 def controlled_contract_policy(contract_version: Any) -> dict[str, Any]:
     version = str(contract_version or "")
+    if version == COMPOSABLE_REVIEW_DECISIONS_CONTRACT_VERSION:
+        return {
+            **controlled_contract_policy(COMPOSABLE_JOINED_READING_CONTRACT_VERSION),
+            "contract_version": version,
+            "tool_contract_version": "default-agent-controlled-excerpt-tool/v22",
+            "host_bound_review_decisions": True,
+        }
+    if version == COMPOSABLE_JOINED_READING_CONTRACT_VERSION:
+        return {
+            **controlled_contract_policy(COMPOSABLE_ANSWER_SUPPORT_CONTRACT_VERSION),
+            "contract_version": version,
+            "tool_contract_version": "default-agent-controlled-excerpt-tool/v21",
+            "joined_reading_groups": True,
+        }
     if version == COMPOSABLE_ANSWER_SUPPORT_CONTRACT_VERSION:
         return {
             **controlled_contract_policy(COMPOSABLE_MODEL_VIEW_CONTRACT_VERSION),
@@ -978,6 +994,7 @@ def composable_qfo_runtime_available() -> bool:
 
 
 def composable_qfo_system_prompt(base_prompt: str) -> str:
+    from app.services.document_reading_group_service import READING_GROUP_MODEL_POLICY
     # The ordinary prompt retains the legacy search_skill_kb policy for
     # deployments where composable QFO is disabled.  In an enabled run the
     # Host removes that mutually incompatible section before appending the
@@ -996,7 +1013,7 @@ def composable_qfo_system_prompt(base_prompt: str) -> str:
                 "- Do not answer a failed or incomplete knowledge-base task from model memory.\n"
                 f"{end}{suffix}"
             )
-    return f"{base_prompt.rstrip()}\n\n{COMPOSABLE_QFO_SYSTEM_PROMPT.strip()}\n"
+    return f"{base_prompt.rstrip()}\n\n{COMPOSABLE_QFO_SYSTEM_PROMPT.strip()}\n\n{READING_GROUP_MODEL_POLICY}\n"
 
 
 def build_composable_qfo_contract(
@@ -1110,7 +1127,7 @@ def build_composable_qfo_contract(
         context[BINDING_KEY] = dict(pinned_document_context[BINDING_KEY])
         context["scope_kind"] = "fixed_document"
         context = bind_controlled_excerpt_publication(context)
-    version = COMPOSABLE_ANSWER_SUPPORT_CONTRACT_VERSION
+    version = COMPOSABLE_REVIEW_DECISIONS_CONTRACT_VERSION
     return {
         "schema_version": CONTRACT_SCHEMA_VERSION,
         "contract_version": version,
