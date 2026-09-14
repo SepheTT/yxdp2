@@ -34,7 +34,10 @@ def ensure_stack_ready() -> bool:
     return bool(pg_ok and qdrant_ok)
 
 
-def _merge_hybrid_hits(lexical_hits: list[dict], semantic_hits: list[dict], *, top_k: int) -> list[dict]:
+def _merge_hybrid_hits(
+    lexical_hits: list[dict], semantic_hits: list[dict], *, top_k: int,
+    rank_only_fusion: bool = False,
+) -> list[dict]:
     merged: dict[str, dict[str, Any]] = {}
 
     def _merge(items: list[dict], score_key: str, rrf_weight: float) -> None:
@@ -75,7 +78,13 @@ def _merge_hybrid_hits(lexical_hits: list[dict], semantic_hits: list[dict], *, t
         lexical = float(entry.get("_lexical_score", 0.0))
         semantic = float(entry.get("_semantic_score", 0.0))
         rrf = float(entry.get("_rrf", 0.0))
-        entry["retrieval_score"] = 0.55 * lexical + 0.35 * semantic + 0.10 * rrf
+        # Controlled KB Chat must remain useful without the optional reranker.
+        # Raw lexical and semantic scores have different scales: adding them
+        # can discard a channel's best hit before the reranker ever sees it.
+        # Reuse the existing reciprocal ranks; other callers keep their policy.
+        entry["retrieval_score"] = (
+            rrf if rank_only_fusion else 0.55 * lexical + 0.35 * semantic + 0.10 * rrf
+        )
         entry["_rrf_score"] = rrf
         ranked.append(entry)
 
@@ -468,6 +477,7 @@ def search_kb_hybrid(
     query_embedding_status: str | None = None,
     deadline_monotonic: float | None = None,
     semantic_enabled: bool = True,
+    rank_only_fusion: bool = False,
 ) -> list[dict[str, Any]]:
     requested_lifecycle_scopes = list(lifecycle_scopes or [])
     exact_lifecycle_scopes = list(
@@ -691,6 +701,7 @@ def search_kb_hybrid(
     ranked = _merge_hybrid_hits(
         lexical,
         semantic,
+        rank_only_fusion=rank_only_fusion,
         top_k=(
             candidate_limit
             if candidate_postprocessor is not None or defer_candidate_selection

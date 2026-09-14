@@ -747,6 +747,7 @@ def _gateway_kb_candidates(
     query_embedding_status: str | None = None,
     query_embedding_trace: dict[str, Any] | None = None,
     semantic_enabled: bool = True,
+    rank_only_fusion: bool = False,
 ) -> tuple[list[dict[str, Any]], RetrievedContextBundle | None]:
     doc_ids = list(
         dict.fromkeys(
@@ -785,6 +786,7 @@ def _gateway_kb_candidates(
         query_embedding_status=query_embedding_status,
         query_embedding_trace=query_embedding_trace,
         semantic_enabled=semantic_enabled,
+        **({"rank_only_fusion": True} if rank_only_fusion else {}),
     )
     return list(bundle.candidates), bundle
 
@@ -807,6 +809,7 @@ def retrieve_dual_layer_candidates(
     require_preloaded_reranker: bool = False,
     provider_recall_budget: int | None = None,
     candidate_pool_limit: int = SOURCE_CANDIDATE_POOL_LIMIT,
+    rank_only_fusion: bool = False,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     retrieval_started = time.monotonic()
     embedding_elapsed_ms = 0.0
@@ -849,6 +852,7 @@ def retrieve_dual_layer_candidates(
         query_embedding_status=query_embedding_status,
         query_embedding_trace=query_embedding_trace,
         semantic_enabled=semantic_enabled,
+        rank_only_fusion=rank_only_fusion,
     )
     gateway_elapsed_ms = round((time.monotonic() - gateway_started) * 1000, 1)
     approved_hits = [

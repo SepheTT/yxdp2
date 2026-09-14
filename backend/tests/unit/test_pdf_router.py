@@ -1279,7 +1279,7 @@ class TestSelectiveVlmOcrParser(unittest.TestCase):
 
         self.assertEqual(repaired.texts, ["旧第一页", "旧第二页"])
         self.assertEqual(repaired.structured_content["tables"], tables)
-        self.assertFalse(repaired.structured_content["pagination_trusted"])
+        self.assertNotIn("pagination_trusted", repaired.structured_content)
         event = repaired.structured_content["structured_repair_events"][0]
         self.assertFalse(event["success"])
         self.assertEqual(event["page_numbers"], [0, 1])

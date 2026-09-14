@@ -3114,6 +3114,10 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                 query=question,
                 scope={"ordinary_kb_doc_ids": doc_ids},
                 authorization_context=auth,
+                rank_only_fusion=(
+                    _is_composable_qfo(invocation)
+                    and retrieval_policy.get("strategy") == "existing_kb"
+                ),
                 **retrieval_kwargs,
             )
             diagnostics.update({key: meta.get(key) for key in (

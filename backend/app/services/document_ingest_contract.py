@@ -23,6 +23,10 @@ from app.services.document_distillation_scope import canonical_hash, canonical_j
 # every previously parsed document a different identity, so an `ensure` request
 # re-parses instead of reusing a stale projection.
 PARSER_CONTRACT_VERSION = "kb_parser/v12"
+# Full-page OCR now recognizes proven blank pages and isolates local table
+# failures. Keep other strategies' identities stable; explicit old versions
+# remain available when replaying an existing artifact's identity.
+FULL_PAGE_PARSER_CONTRACT_VERSION = "kb_parser/v13"
 DOCUMENT_IR_SCHEMA_VERSION = "document_ir/v3"
 # Compatibility parse-input identity keeps the historical v2 projection
 # constant. Canonical vNext uses the separate v3 constant below; do not point
@@ -219,11 +223,17 @@ def parse_input_identity_hash(
     source_file_sha256: str,
     effective_parse_strategy: str,
     parse_policy_snapshot: dict[str, Any] | None,
-    parser_backend_version: str = PARSER_CONTRACT_VERSION,
+    parser_backend_version: str | None = None,
     ir_schema_version: str = DOCUMENT_IR_SCHEMA_VERSION,
     projection_schema_version: str = RETRIEVAL_PROJECTION_SCHEMA_VERSION,
 ) -> str:
     """D2 identity: file bytes + resolved policy + every builder version."""
+    if parser_backend_version is None:
+        parser_backend_version = (
+            FULL_PAGE_PARSER_CONTRACT_VERSION
+            if effective_parse_strategy in {"mineru_table_first", "force_vlm_ocr"}
+            else PARSER_CONTRACT_VERSION
+        )
     return canonical_hash(
         {
             "source_file_sha256": str(source_file_sha256 or ""),
@@ -241,7 +251,7 @@ def parse_fact_identity_hash(
     source_file_sha256: str,
     effective_parse_strategy: str,
     parse_policy_snapshot: dict[str, Any] | None,
-    parser_contract_version: str = PARSER_CONTRACT_VERSION,
+    parser_contract_version: str | None = None,
     ir_schema_version: str = DOCUMENT_IR_SCHEMA_VERSION,
 ) -> str:
     """Identity of immutable parse facts only (vNext D3).
@@ -249,6 +259,12 @@ def parse_fact_identity_hash(
     Projection, tokenizer, lexical and embedding versions deliberately do not
     participate.  Rebuilding a derived projection must not force a PDF parse.
     """
+    if parser_contract_version is None:
+        parser_contract_version = (
+            FULL_PAGE_PARSER_CONTRACT_VERSION
+            if effective_parse_strategy in {"mineru_table_first", "force_vlm_ocr"}
+            else PARSER_CONTRACT_VERSION
+        )
     return canonical_hash(
         {
             "source_file_sha256": str(source_file_sha256 or ""),
