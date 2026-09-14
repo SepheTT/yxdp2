@@ -1,0 +1,51 @@
+{
+  "at": "2026-09-14T09:37:57.875367+00:00",
+  "chat_session_id": "04c86f2d-d5b5-47eb-8cc4-d42ccf1923f1",
+  "run_id": "agent_run_071f90eea2ba4138ad5277e66cf1333b97ee26c95bfec7ae",
+  "turn_state": "terminal",
+  "host_state": "terminal",
+  "question": "哪些质子泵抑制剂口服剂可用于GERD",
+  "round_count": 5,
+  "model_names": [
+    "deepseek-v4-flash"
+  ],
+  "actions": [
+    {
+      "invocation_id": "01a09f44-2c20-770d-a454-1226231c49c7",
+      "action": "query",
+      "receipt_status": "failed",
+      "result_status": "failed",
+      "error": "agent_controlled_input_measurement_unavailable",
+      "failure_kind": "agent_controlled_input_measurement_unavailable",
+      "publication_status": "retrieval_failed",
+      "unit_count": 0,
+      "next_input_bytes": null
+    },
+    {
+      "invocation_id": "01a09f44-773c-770d-a454-123aadf85128",
+      "action": "completion_review",
+      "receipt_status": "failed",
+      "result_status": "failed",
+      "error": "AgentControlledExcerptToolError",
+      "failure_kind": "AgentControlledExcerptToolError",
+      "publication_status": "retrieval_failed",
+      "unit_count": 0,
+      "next_input_bytes": null
+    },
+    {
+      "invocation_id": "01a09f44-91da-770d-a454-124e491dac40",
+      "action": "completion_review",
+      "receipt_status": "succeeded",
+      "result_status": "evidence_unavailable_after_completed_reading",
+      "error": null,
+      "failure_kind": null,
+      "publication_status": null,
+      "unit_count": 0,
+      "next_input_bytes": null
+    }
+  ],
+  "measurements": [],
+  "final_message": "## 资料结果\n\n原文检索未完成，本轮未生成摘录。",
+  "root_cause": "entry ID is stored in agent_entries.id, not in its payload JSON",
+  "fixed_after_run": true
+}

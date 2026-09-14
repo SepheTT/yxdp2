@@ -1,0 +1,180 @@
+[
+  {
+    "round": 1,
+    "response_json": {
+      "round": 1,
+      "run_id": "agent_run_3e61f85f156cb2b1767d3f37c80eb060a2f496f373b4655e",
+      "attempt_id": "01a09f4c-6c41-7636-a539-9a60bfe7e3b2",
+      "authorized": true,
+      "input_bytes": 39520,
+      "payload_hash": "15de111dd4941623b1917d97bf27c59bc4fbb56b02cc804db62613cb3ccc3b82",
+      "state_version": 1,
+      "schema_version": "agent-runtime.v1",
+      "cumulative_input_bytes": 39520
+    },
+    "created_at": "2026-09-14 17:43:01.168284+08:00"
+  },
+  {
+    "round": 2,
+    "response_json": {
+      "round": 2,
+      "run_id": "agent_run_3e61f85f156cb2b1767d3f37c80eb060a2f496f373b4655e",
+      "attempt_id": "01a09f4c-6c41-7636-a539-9a60bfe7e3b2",
+      "authorized": true,
+      "input_bytes": 63506,
+      "payload_hash": "cd5e1e3e8eef1cc1622bc81c836d3da88ca03725cee0dc12152ae6168073c396",
+      "state_version": 3,
+      "schema_version": "agent-runtime.v1",
+      "cumulative_input_bytes": 103026
+    },
+    "created_at": "2026-09-14 17:43:13.073015+08:00"
+  },
+  {
+    "round": 3,
+    "response_json": {
+      "round": 3,
+      "run_id": "agent_run_3e61f85f156cb2b1767d3f37c80eb060a2f496f373b4655e",
+      "attempt_id": "01a09f4c-6c41-7636-a539-9a60bfe7e3b2",
+      "authorized": true,
+      "input_bytes": 63925,
+      "payload_hash": "7ea50315f267dd34900b8b230897c2645f710a00e2537e96f471d1bf38b0e35c",
+      "state_version": 4,
+      "schema_version": "agent-runtime.v1",
+      "cumulative_input_bytes": 166951
+    },
+    "created_at": "2026-09-14 17:43:17.101983+08:00"
+  },
+  {
+    "round": 4,
+    "response_json": {
+      "round": 4,
+      "run_id": "agent_run_3e61f85f156cb2b1767d3f37c80eb060a2f496f373b4655e",
+      "attempt_id": "01a09f4c-6c41-7636-a539-9a60bfe7e3b2",
+      "authorized": true,
+      "input_bytes": 80542,
+      "payload_hash": "905fa9b5c5d43c9f437499f3aef03816d5b9524b54216b76ccfd52b086739932",
+      "state_version": 6,
+      "schema_version": "agent-runtime.v1",
+      "cumulative_input_bytes": 247493
+    },
+    "created_at": "2026-09-14 17:43:21.074218+08:00"
+  },
+  {
+    "round": 5,
+    "response_json": {
+      "round": 5,
+      "run_id": "agent_run_3e61f85f156cb2b1767d3f37c80eb060a2f496f373b4655e",
+      "attempt_id": "01a09f4c-6c41-7636-a539-9a60bfe7e3b2",
+      "authorized": true,
+      "input_bytes": 114947,
+      "payload_hash": "26dd015bb75623023ebb655cb7581b69eb0c70459a95b2c539b0f794ebdcb199",
+      "state_version": 8,
+      "schema_version": "agent-runtime.v1",
+      "cumulative_input_bytes": 362440
+    },
+    "created_at": "2026-09-14 17:43:28.789872+08:00"
+  },
+  {
+    "round": 6,
+    "response_json": {
+      "round": 6,
+      "run_id": "agent_run_3e61f85f156cb2b1767d3f37c80eb060a2f496f373b4655e",
+      "attempt_id": "01a09f4c-6c41-7636-a539-9a60bfe7e3b2",
+      "authorized": true,
+      "input_bytes": 145883,
+      "payload_hash": "55ba6dbf833cb1c1de54e677069b525c5668c30e8aa68f1f864f09ea151da3d1",
+      "state_version": 10,
+      "schema_version": "agent-runtime.v1",
+      "cumulative_input_bytes": 508323
+    },
+    "created_at": "2026-09-14 17:43:37.777335+08:00"
+  },
+  {
+    "round": 7,
+    "response_json": {
+      "round": 7,
+      "run_id": "agent_run_3e61f85f156cb2b1767d3f37c80eb060a2f496f373b4655e",
+      "attempt_id": "01a09f4c-6c41-7636-a539-9a60bfe7e3b2",
+      "authorized": true,
+      "input_bytes": 164729,
+      "payload_hash": "8fc2a84bfea08ce602900106e8ae5bd58024b468fc5bf9eb2ea71c12840eeba2",
+      "state_version": 12,
+      "schema_version": "agent-runtime.v1",
+      "cumulative_input_bytes": 673052
+    },
+    "created_at": "2026-09-14 17:44:13.721239+08:00"
+  },
+  {
+    "round": 8,
+    "response_json": {
+      "round": 8,
+      "run_id": "agent_run_3e61f85f156cb2b1767d3f37c80eb060a2f496f373b4655e",
+      "attempt_id": "01a09f4c-6c41-7636-a539-9a60bfe7e3b2",
+      "authorized": true,
+      "input_bytes": 184047,
+      "payload_hash": "0975ab78f62296945531712e87827f856982d16ab33fd94619418b4136049ea3",
+      "state_version": 14,
+      "schema_version": "agent-runtime.v1",
+      "cumulative_input_bytes": 857099
+    },
+    "created_at": "2026-09-14 17:44:57.919131+08:00"
+  },
+  {
+    "round": 9,
+    "response_json": {
+      "round": 9,
+      "run_id": "agent_run_3e61f85f156cb2b1767d3f37c80eb060a2f496f373b4655e",
+      "attempt_id": "01a09f4c-6c41-7636-a539-9a60bfe7e3b2",
+      "authorized": true,
+      "input_bytes": 63523,
+      "payload_hash": "564007e7377c069786af90c3e5c5dad2ccd96187148fca8cd35017db52c5f4c6",
+      "state_version": 16,
+      "schema_version": "agent-runtime.v1",
+      "cumulative_input_bytes": 920622
+    },
+    "created_at": "2026-09-14 17:45:36.038791+08:00"
+  },
+  {
+    "round": 10,
+    "response_json": {
+      "round": 10,
+      "run_id": "agent_run_3e61f85f156cb2b1767d3f37c80eb060a2f496f373b4655e",
+      "attempt_id": "01a09f4c-6c41-7636-a539-9a60bfe7e3b2",
+      "authorized": true,
+      "input_bytes": 159278,
+      "payload_hash": "4fd193322b625ac1018c44040af3ed9a7b63f1a34784f89927257f8480f12ef7",
+      "state_version": 18,
+      "schema_version": "agent-runtime.v1",
+      "cumulative_input_bytes": 1079900,
+      "composable_completion_preflight": {
+        "publications": [
+          {
+            "mode": "controlled_limited_source_explanation",
+            "body_markdown": "资料解释\n\n## 口服PPI中与GERD相关的适应证\n《质子泵抑制剂优化应用专家共识》中\"口服PPI适应证\"表按原研制剂说明书逐行标注各口服PPI的适应证，其中与GERD直接相关的两列是\"反流性食管炎\"和\"GERD症状控制\"。按该表所示（列标题与逐格标记的对应关系系程序识别、未经人工核对）：\n- 奥美拉唑、艾司奥美拉唑：这两列均标为有；\n- 兰索拉唑：\"反流性食管炎\"列标为有，\"GERD症状控制\"列标为无。\n\n雷贝拉唑与兰索拉唑的标记相同：\"反流性食管炎\"列标为有，\"GERD症状控制\"列标为无。\n\n艾普拉唑在\"反流性食管炎\"列也标为有，但该行与同一张表的表注\"艾普拉唑说明书适应证仅含十二指肠溃疡\"相互矛盾，因此不宜据此认定艾普拉唑可用于GERD。\n\n泮托拉唑行在9个适应证列中只识别到8个标记（其中有一处单元格空白），无法确定它在GERD相关两列的标记，因此在上述表中泮托拉唑能否用于GERD属于未确认，而不是被标记为无。\n\n## 另有专门GERD口服审方条目的两个制剂\n在《质子泵抑制剂审方规则专家共识》中，奥美拉唑（口服制剂）的成人用法用量以胃食管反流病为首项，分别给出诊断性治疗（20mg、每天2次、疗程1~2周）、初始治疗（20mg、每天1~2次、疗程至少8周；合并食管裂孔疝或重度LA-C/LA-D级食管炎时40mg、每天2次）和维持治疗（非糜烂性反流病及轻度LA-A/LA-B级食管炎可按需治疗或隔日给药，症状复发或持续、重度糜烂性食管炎及Barrett食管患者需长期维持）的规则。\n\n艾司奥美拉唑（口服制剂）的适应证同样以胃食管反流病为首项，包括反流性食管炎的治疗、已经治愈的食管炎患者预防复发的长期治疗以及胃食管反流病的症状控制，并在用法用量中按这三类情况单列剂量与疗程。\n\n固定状态：仅完成当前问题下的资料支持复核；未判断医学安全性或患者适用性。\n\n文献依据 · 程序识别；人工核验状态未确认。\n表格引用 1、2、3、4、5、6、7：结构待核验；表头或行列关系以程序识别为准，不代表已人工确认。\n表格引用 7、8、9：存在空单元格，不能据此补齐符号或推断否定结论。",
+            "publication_hash": "sha256:a775f260478cd9c934705d1c058b9fcefa0211699bd7ae157a5bd0477890c443"
+          }
+        ],
+        "candidate_text": "已按授权资料完成查阅并给出上述结果。如需针对某一具体制剂（例如兰索拉唑、雷贝拉唑、泮托拉唑口服制剂）继续核对，可再单独提问。",
+        "schema_version": "default-agent-composable-completion-preflight/v4",
+        "publications_hash": "d949eb44ef60374ca28abea89b9a1bf6450ba8c5a6772442e62ecfa92e72a876",
+        "candidate_text_hash": "3748e174b2c69ebb24c06e4311becc2aebfb5e47132baeebdf9c0a00d258ba47"
+      }
+    },
+    "created_at": "2026-09-14 17:46:13.939793+08:00"
+  },
+  {
+    "round": 11,
+    "response_json": {
+      "round": 11,
+      "run_id": "agent_run_3e61f85f156cb2b1767d3f37c80eb060a2f496f373b4655e",
+      "attempt_id": "01a09f4c-6c41-7636-a539-9a60bfe7e3b2",
+      "authorized": true,
+      "input_bytes": 6184,
+      "payload_hash": "0923496f3d19b6d8132b9860b5596d8184840c69513fe7d61ec4e89f1e735b1f",
+      "state_version": 19,
+      "schema_version": "agent-runtime.v1",
+      "cumulative_input_bytes": 1086084
+    },
+    "created_at": "2026-09-14 17:46:17.974735+08:00"
+  }
+]

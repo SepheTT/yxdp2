@@ -75,6 +75,7 @@ interface ToolGatewayOptions {
     };
     now?: () => number;
 }
+export declare function providerAssistantMessage(value: unknown): JsonRecord;
 export declare function buildTerminalInputBudgetContext(options: {
     modelPayload: JsonValue;
     continuationPayload?: JsonValue;
@@ -99,7 +100,10 @@ export declare class YxdpPythonToolGateway {
     prepareDefaultAgentModelRound(identity: {
         run_id: string;
         attempt_id: string;
-    }, modelPayload?: unknown, continuationPayload?: unknown): Promise<void>;
+    }, modelPayload?: unknown, continuationPayload?: unknown, measurementBasis?: {
+        payload: JsonValue;
+        generatorContractVersion: string | null;
+    }): Promise<void>;
     defaultAgentNoToolRecoveryPrompt(identity: {
         run_id: string;
         attempt_id: string;

@@ -38,6 +38,7 @@ from app.services.agent_controlled_excerpt_contract_service import (
     controlled_contract_policy,
 )
 from app.services.agent_runtime_contracts import canonical_sha256
+from app.services.agent_runtime_node_client import AgentRuntimeNodeClient, AgentRuntimeNodeError
 from app.services.agent_tool_result_projection_service import (
     normalize_public_tool_result_control,
 )
@@ -1455,6 +1456,12 @@ def _terminal_input_projection(
         "terminal_request_suffix_bytes",
         "context_hash",
     }
+    if "next_request_measurement" in value:
+        if value["next_request_measurement"] != "node-projected-request/v1":
+            raise AgentControlledExcerptToolError(
+                "agent_controlled_input_measurement_invalid", status_code=409
+            )
+        base_required.add("next_request_measurement")
     extended_required = base_required | {
         "isolated_context_request_prefix_bytes",
         "isolated_context_request_suffix_bytes",
@@ -1529,6 +1536,54 @@ def _terminal_input_projection(
                 "agent_controlled_terminal_input_projection_stale", status_code=409
             )
     return dict(value)
+
+
+def _measure_next_input(
+    invocation: dict[str, Any], result: dict[str, Any], projection: dict[str, Any],
+) -> dict[str, Any]:
+    """Ask the existing Node owner to measure its actual continuation projection.
+
+    This is a bounded read-only callback, never a retry or a model invocation.
+    Private Host state is not part of the model-visible tool result.
+    """
+    public = {key: value for key, value in result.items() if not key.startswith("_host_")}
+    identity = {
+        "schema_version": "agent-next-input-measurement/v1",
+        "run_id": str(invocation["run_id"]),
+        "attempt_id": str(invocation["attempt_id"]),
+        "invocation_id": str(invocation["invocation_id"]),
+        "current_model_payload_hash": projection["current_model_payload_hash"],
+        "public_result_hash": canonical_sha256(public),
+    }
+    client = None
+    try:
+        client = AgentRuntimeNodeClient(timeout_seconds=3.0)
+        receipt = client.measure_next_input(str(invocation["run_id"]), {
+            **{key: value for key, value in identity.items() if key != "run_id"},
+            "public_result": public,
+        })
+    except AgentRuntimeNodeError as exc:
+        raise AgentControlledExcerptToolError(
+            "agent_controlled_input_measurement_unavailable", status_code=503,
+            details={"node_error_code": exc.code},
+        ) from exc
+    finally:
+        if client is not None:
+            client.close()
+    if (
+        set(receipt) != set(identity) | {"input_bytes", "measured_template_hash"}
+        or any(receipt.get(key) != value for key, value in identity.items())
+        or not isinstance(receipt.get("input_bytes"), int)
+        or isinstance(receipt["input_bytes"], bool)
+        or receipt["input_bytes"] < 1
+        or not isinstance(receipt.get("measured_template_hash"), str)
+        or len(receipt["measured_template_hash"]) != 64
+        or any(c not in "0123456789abcdef" for c in receipt["measured_template_hash"])
+    ):
+        raise AgentControlledExcerptToolError(
+            "agent_controlled_input_measurement_invalid", status_code=409
+        )
+    return receipt
 
 
 def _next_model_input_bytes(
@@ -1973,9 +2028,10 @@ def _budgeted_result(
             public_payload = _share_navigation_previews(public_payload)
 
     maximum_completion_reserve_considered = 0
+    measurement_receipt: dict[str, Any] | None = None
 
     def measured(actions: list[str]) -> tuple[dict[str, Any], int, int]:
-        nonlocal maximum_completion_reserve_considered
+        nonlocal maximum_completion_reserve_considered, measurement_receipt
         visible = dict(public_payload)
         if policy.get("completion_loop"):
             if isinstance(visible.get("incomplete"), dict) and "continuation_available" in visible["incomplete"]:
@@ -2009,7 +2065,13 @@ def _budgeted_result(
         maximum_completion_reserve_considered = max(
             maximum_completion_reserve_considered, completion_reserve
         )
-        return result, _next_model_input_bytes(result, projection), completion_reserve
+        if projection.get("next_request_measurement") and not isinstance(result.get("reviewer_context"), dict):
+            measurement_receipt = _measure_next_input(invocation, result, projection)
+            next_bytes = int(measurement_receipt["input_bytes"])
+        else:
+            measurement_receipt = None
+            next_bytes = _next_model_input_bytes(result, projection)
+        return result, next_bytes, completion_reserve
 
     candidate, next_bytes, completion_reserve = measured(allowed_actions)
     read_actions = {"find", "open", "read"} & set(allowed_actions)
@@ -2099,6 +2161,10 @@ def _budgeted_result(
     # pre-budget action hints that were never measured or authorized.
     candidate["_host_state"] = host_state
     candidate["_host_state_hash"] = canonical_sha256(host_state)
+    if measurement_receipt is not None:
+        # Audit metadata is not part of the versioned budget state consumed
+        # by _prior_results before the next model round.
+        candidate["_host_next_input_measurement"] = measurement_receipt
     return candidate
 
 
@@ -4125,6 +4191,8 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
         )
     except AgentControlledExcerptToolError as exc:
         failure = exc.code
+        if failure.startswith("agent_controlled_input_measurement_"):
+            raise
         if (
             policy.get("recoverable_protocol_errors")
             and (failure in {
@@ -4191,11 +4259,22 @@ def _excerpt_adoption_identity(publication: Any) -> str | None:
     })
 
 
+def _execute_with_measurement_failure(conn: Any, invocation: dict[str, Any]) -> dict[str, Any]:
+    try:
+        return _execute_controlled_excerpt_tool(conn, invocation)
+    except AgentControlledExcerptToolError as exc:
+        if not exc.code.startswith("agent_controlled_input_measurement_"):
+            raise
+        # The executor records a failed/noncommitted receipt and uses its
+        # existing execution-failure terminal. Never masquerade as exhaustion.
+        return {"ok": False, "status": "failed", "error": exc.code}
+
+
 def execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> dict[str, Any]:
     """Execute the dedicated contract or one local ordinary-Chat QFO task."""
 
     if not _is_composable_qfo(invocation):
-        return _execute_controlled_excerpt_tool(conn, invocation)
+        return _execute_with_measurement_failure(conn, invocation)
     if str((invocation.get("args_json") or {}).get("action") or "") == "completion_review":
         return _execute_composable_completion_review(conn, invocation)
     frozen = dict(invocation.get("frozen_target_json") or {})
@@ -4210,7 +4289,7 @@ def execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> di
             "local_completion_reason": "authorized_scope_unavailable",
             "allowed_actions": ["query"],
         }
-    result = _execute_controlled_excerpt_tool(conn, invocation)
+    result = _execute_with_measurement_failure(conn, invocation)
     if result.get("terminal") is not True:
         return result
     policy = controlled_contract_policy((frozen.get("composable_qfo_contract") or {}).get("contract_version"))

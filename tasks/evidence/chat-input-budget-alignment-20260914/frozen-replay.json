@@ -1,0 +1,27 @@
+{
+  "source_run": "agent_run_9dcbc3b1dd2105056a3dabfb31a596c050932fc410a4a635",
+  "old_prediction_bytes": 226715,
+  "exact_prediction_bytes": 145653,
+  "limit_bytes": 192000,
+  "complete_units": 10,
+  "public_result_unchanged": true,
+  "actions": [
+    "explain",
+    "find",
+    "read",
+    "select",
+    "stop"
+  ],
+  "reviewer_reserve_bytes": 66603,
+  "measurement_calls": 1,
+  "measurement_receipt": {
+    "schema_version": "agent-next-input-measurement/v1",
+    "run_id": "agent_run_9dcbc3b1dd2105056a3dabfb31a596c050932fc410a4a635",
+    "attempt_id": "01a09ed3-3eda-70ea-9be6-6975758c6056",
+    "invocation_id": "01a09ed3-fcb5-70ea-9be6-69bda1778223",
+    "current_model_payload_hash": "51cbc127e23c8383e9cb4e3bab4ce07aaf0b161787c2fc3f21321264625808a0",
+    "public_result_hash": "d49cb72fa6d1e6c92b8555519bf2d744121f5e0d1ce4415d35b7ce35240649a8",
+    "input_bytes": 145653,
+    "measured_template_hash": "9dc62814a5c0499eebaf234affa6d87b5ba126aebffd2c740704ccc7db9242e1"
+  }
+}

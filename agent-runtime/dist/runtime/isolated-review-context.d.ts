@@ -1,4 +1,6 @@
 import type { JsonValue } from "@earendil-works/pi-agent-core";
+/** Shared by dispatch and the read-only next-input measurement endpoint. */
+export declare function projectControlledContinuation(payload: JsonValue, currentToolContractVersion?: string): JsonValue;
 /** Only this dispatched review needs an unprojected parent basis for return. */
 export declare function needsUnprojectedReviewReturnBudget(payload: JsonValue): boolean;
 /**

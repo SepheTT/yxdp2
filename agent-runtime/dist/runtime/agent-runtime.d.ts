@@ -64,6 +64,7 @@ export declare class AgentRuntimeService {
     close(): Promise<void>;
     private ensureSession;
     private initializeSession;
+    measureNextInput(runId: string, input: Record<string, unknown>): Promise<Record<string, unknown>>;
     private operationByRun;
     private nextLiveEvent;
     private queueDurableEvent;

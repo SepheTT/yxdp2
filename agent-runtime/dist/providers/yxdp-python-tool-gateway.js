@@ -52,7 +52,7 @@ function stringArray(value, code) {
 function isoWithMicroseconds(value) {
     return new Date(value).toISOString().replace(/(\.\d{3})Z$/, "$1000Z");
 }
-function providerAssistantMessage(value) {
+export function providerAssistantMessage(value) {
     const message = record(value, "agent_terminal_budget_assistant_invalid");
     if (message.role !== "assistant" || !Array.isArray(message.content)) {
         throw new Error("agent_terminal_budget_assistant_invalid");
@@ -379,7 +379,7 @@ export class YxdpPythonToolGateway {
     installTestBoundaryHook(hook) {
         this.testBoundaryHook = hook;
     }
-    async prepareDefaultAgentModelRound(identity, modelPayload, continuationPayload) {
+    async prepareDefaultAgentModelRound(identity, modelPayload, continuationPayload, measurementBasis) {
         this.requireDefaultAgentProfile();
         const hostResponse = await fetch(`${this.options.baseUrl}/internal/agent-runtime/v1/runs/${encodeURIComponent(identity.run_id)}/host/start`, {
             method: "POST",
@@ -427,7 +427,7 @@ export class YxdpPythonToolGateway {
             if (continuationJson === undefined)
                 throw new Error("agent_host_continuation_payload_invalid");
             await this.options.session.setCustomFact(`${MODEL_INPUT_BUDGET_FACT_PREFIX}${identity.run_id}`, {
-                schema_version: "agent-terminal-model-payload/v2",
+                schema_version: measurementBasis === undefined ? "agent-terminal-model-payload/v2" : "agent-terminal-model-payload/v3",
                 run_id: identity.run_id,
                 attempt_id: identity.attempt_id,
                 payload: modelPayload,
@@ -435,6 +435,10 @@ export class YxdpPythonToolGateway {
                 input_bytes: inputBytes,
                 continuation_payload: (continuationPayload === undefined ? modelPayload : continuationPayload),
                 continuation_payload_hash: canonicalSha256(continuationPayload === undefined ? modelPayload : continuationPayload),
+                ...(measurementBasis === undefined ? {} : {
+                    measurement_basis: measurementBasis,
+                    measurement_basis_hash: canonicalSha256(measurementBasis),
+                }),
             });
         }
     }
@@ -829,7 +833,7 @@ export class YxdpPythonToolGateway {
     async terminalInputBudgetContext(invocation, assistantEntryId, toolCallId, toolName, authorization) {
         const factValue = await this.options.session.getCustomFact(`${MODEL_INPUT_BUDGET_FACT_PREFIX}${authorization.runId}`);
         const fact = record(factValue, "agent_terminal_budget_model_payload_missing");
-        if (!["agent-terminal-model-payload/v1", "agent-terminal-model-payload/v2"].includes(String(fact.schema_version)) ||
+        if (!["agent-terminal-model-payload/v1", "agent-terminal-model-payload/v2", "agent-terminal-model-payload/v3"].includes(String(fact.schema_version)) ||
             fact.run_id !== authorization.runId ||
             fact.attempt_id !== authorization.attemptId)
             throw new Error("agent_terminal_budget_model_payload_identity_invalid");
@@ -841,10 +845,10 @@ export class YxdpPythonToolGateway {
         if (assistantEntry?.type !== "message" || assistantEntry.message.role !== "assistant") {
             throw new Error("agent_terminal_budget_assistant_entry_invalid");
         }
-        const continuationPayload = fact.schema_version === "agent-terminal-model-payload/v2"
+        const continuationPayload = fact.schema_version !== "agent-terminal-model-payload/v1"
             ? fact.continuation_payload
             : fact.payload;
-        if (fact.schema_version === "agent-terminal-model-payload/v2"
+        if (fact.schema_version !== "agent-terminal-model-payload/v1"
             && canonicalSha256(continuationPayload) !== fact.continuation_payload_hash)
             throw new Error("agent_terminal_budget_continuation_payload_hash_invalid");
         const projected = buildTerminalInputBudgetContext({
@@ -861,6 +865,17 @@ export class YxdpPythonToolGateway {
         if (projected.current_model_payload_hash !== fact.payload_hash ||
             projected.current_model_input_bytes !== fact.input_bytes)
             throw new Error("agent_terminal_budget_model_payload_projection_invalid");
+        const modelContext = record(payload.context, "agent_terminal_budget_model_context_invalid");
+        const completionPreflight = typeof modelContext.systemPrompt === "string"
+            && modelContext.systemPrompt.startsWith("You are the completion preflight for one ordinary Chat turn.");
+        if (fact.schema_version === "agent-terminal-model-payload/v3" && !completionPreflight) {
+            if (canonicalSha256(fact.measurement_basis) !== fact.measurement_basis_hash) {
+                throw new Error("agent_input_measurement_basis_invalid");
+            }
+            const { context_hash: _hash, ...context } = projected;
+            const exact = { ...context, next_request_measurement: "node-projected-request/v1" };
+            return { ...exact, context_hash: canonicalSha256(exact) };
+        }
         return projected;
     }
     async lookupReceipt(invocationId, identity) {

@@ -177,6 +177,11 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
       json(response, 200, await runtime.prepare(input, header(request, "x-agent-grant-expires-at")));
       return;
     }
+    const measurementMatch = /^\/internal\/v1\/runs\/([^/]+)\/measure-next-input$/.exec(url.pathname);
+    if (request.method === "POST" && measurementMatch?.[1] !== undefined) {
+      json(response, 200, await runtime.measureNextInput(decodeURIComponent(measurementMatch[1]), await body(request)));
+      return;
+    }
     const runMatch = /^\/internal\/v1\/runs\/([^/]+)$/.exec(url.pathname);
     if (request.method === "GET" && runMatch?.[1] !== undefined) {
       json(response, 200, await runtime.lookupRun(decodeURIComponent(runMatch[1])));

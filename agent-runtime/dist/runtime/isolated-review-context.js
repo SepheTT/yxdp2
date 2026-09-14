@@ -1,6 +1,10 @@
 import { createHash } from "node:crypto";
 import { canonicalBytes, canonicalSha256 } from "../contracts.js";
 import { validateJoinedReadingUnits } from "./joined-reading-view.js";
+/** Shared by dispatch and the read-only next-input measurement endpoint. */
+export function projectControlledContinuation(payload, currentToolContractVersion) {
+    return projectControlledGeneratorRequest(compactActiveControlledToolHistory(payload), currentToolContractVersion);
+}
 function record(value, code) {
     if (typeof value !== "object" || value === null || Array.isArray(value))
         throw new Error(code);

@@ -1,0 +1,40 @@
+{
+  "at": "2026-09-14T09:39:16.649098+00:00",
+  "chat_session_id": "94ded689-a5c2-4d30-9ac4-ff38b1da0b54",
+  "run_id": "agent_run_ba9f47d0b39dd537a9faa8751330cf81133c20d297ade361",
+  "turn_state": "terminal",
+  "host_state": "terminal",
+  "question": "哪些质子泵抑制剂口服剂可用于GERD",
+  "round_count": 1,
+  "model_names": [
+    "deepseek-v4-flash"
+  ],
+  "actions": [
+    {
+      "invocation_id": "01a09f48-77ad-72a1-bcdc-80ac027f98d4",
+      "action": "query",
+      "receipt_status": "succeeded",
+      "result_status": "ok",
+      "error": null,
+      "failure_kind": null,
+      "publication_status": null,
+      "unit_count": 5,
+      "next_input_bytes": 73440
+    }
+  ],
+  "measurements": [
+    {
+      "invocation_id": "01a09f48-77ad-72a1-bcdc-80ac027f98d4",
+      "action": "query",
+      "current_round": 1,
+      "next_round": null,
+      "measured_bytes": 73440,
+      "actual_next_bytes": null,
+      "byte_equal": null,
+      "public_result_hash_equal": true
+    }
+  ],
+  "final_message": "{\"contract_version\":\"pi_default_agent_terminal/v1\",\"run_id\":\"agent_run_ba9f47d0b39dd537a9faa8751330cf81133c20d297ade361\",\"status\":\"failed\",\"error_code\":\"assistant_error\"}",
+  "root_cause": "new audit field was inside the closed budget-state shape consumed by the next-round history validator",
+  "fixed_after_run": true
+}

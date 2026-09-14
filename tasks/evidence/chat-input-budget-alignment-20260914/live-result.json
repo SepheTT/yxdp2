@@ -1,0 +1,22 @@
+{
+  "chat_session_id": "e772d810-29d5-41ff-ae29-c06ae5804e09",
+  "run_id": "agent_run_e6246c8264ba33224048664609feb958ad42801a590c1045",
+  "question": "哪些质子泵抑制剂口服剂可用于GERD",
+  "result": "failed_before_measurement",
+  "failure_kind": "TypeError",
+  "root_cause": "psycopg invocation_id UUID was not normalized to string at the new HTTP boundary",
+  "fixed_after_run": true,
+  "post_fix_real_run": false,
+  "actions": [
+    {
+      "action": "query",
+      "invocation_id": "01a09f29-b1ec-772d-8c6f-819bf81c5c9f",
+      "receipt_status": "succeeded"
+    },
+    {
+      "action": "completion_review",
+      "invocation_id": "01a09f29-f32a-772d-8c6f-81ae35b7c0c3",
+      "receipt_status": "succeeded"
+    }
+  ]
+}

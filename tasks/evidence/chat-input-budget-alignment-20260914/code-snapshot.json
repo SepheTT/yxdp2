@@ -1,0 +1,22 @@
+{
+  "head": "137a41aa4c287279da8ac56f9139af4e35b560fa",
+  "source_sha256": {
+    "agent-runtime/src/runtime/controlled-input-measurement.ts": "fbb0da43351b0a6411ff940c153a95d1a778b0827f98c53e66e202b725f0176c",
+    "agent-runtime/src/runtime/isolated-review-context.ts": "9607249528d4bb2e6f69249bb0c3e436bf47a52ed20cecc0ec10d7cad2026824",
+    "agent-runtime/src/runtime/agent-runtime.ts": "aedf28bd9f47a9abd14112c6aa5b731cc79d3c58225bf5c230a1441b9f7e34d8",
+    "agent-runtime/src/providers/yxdp-python-tool-gateway.ts": "75ce716dd215db0d930b432b048fa6c0b5335b4ef11551ba0f7960fcc3f820f2",
+    "agent-runtime/src/server.ts": "e2eb9126de769bad5e5389dc9fa47594436e5c63aabbb49b7019682d566b8b23",
+    "backend/app/services/agent_controlled_excerpt_tool_service.py": "d50b0985160e37ebbc2bca09a7931f03258102b865e6f8d107c1d90a2119fdda",
+    "backend/app/services/agent_runtime_node_client.py": "3fd88a6b01581647b7f9264fc5256c957617d47e6885a638112fe03afec666e6",
+    "backend/app/contracts/agent-runtime/v1/tool-invocation.schema.json": "a31e5254f226e3471c8df97cb27716577316c02b38d70edc0d375ab0c209499d",
+    "agent-runtime/src/test/controlled-input-measurement.test.ts": "f8a287aeddf77df9c81c2a6d0315f1aa2cfeb51c1dc60674cd586ac350d92372",
+    "backend/tests/unit/test_agent_input_measurement.py": "d11bc0db78d30fc897675c1c2695c8ff279a91bd7625c189116d35b9e58178f4"
+  },
+  "node_dist_sha256": {
+    "agent-runtime/dist/runtime/controlled-input-measurement.js": "3e66b9c957daa0d4e51bc535a18f34d8d696205ac5d0d627168ca21910f8f0a1",
+    "agent-runtime/dist/runtime/agent-runtime.js": "7fc53aeca172b60a3d56f00395657cd83347eddfdd8f8c087b1b78aa1320c931",
+    "agent-runtime/dist/runtime/isolated-review-context.js": "24feccd1a8e92ea5261a921a901d7238a9abca8ef578812ffde32a4c48da9eb4",
+    "agent-runtime/dist/providers/yxdp-python-tool-gateway.js": "12c4a713f0735a084675d82b78f80d8c2087e6f68f723209f4b9d323d077ef22",
+    "agent-runtime/dist/server.js": "7a290cf0c249a74de0ffb174467872ea686ac2c406022ce92c36047e2836552f"
+  }
+}

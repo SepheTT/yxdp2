@@ -88,6 +88,15 @@ class AgentRuntimeNodeClient:
     def lookup_run(self, run_id: str) -> dict[str, Any]:
         return self._request("GET", f"/internal/v1/runs/{run_id}")
 
+    def measure_next_input(self, run_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        try:
+            return self._request(
+                "POST", f"/internal/v1/runs/{quote(run_id, safe='')}/measure-next-input",
+                json_body=body,
+            )
+        except httpx.TransportError as exc:
+            raise AgentRuntimeNodeError("agent_runtime_node_unreachable") from exc
+
     def events(self, run_id: str, *, after_seq: int = 0) -> dict[str, Any]:
         return self._request(
             "GET",

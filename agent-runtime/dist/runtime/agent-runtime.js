@@ -3,12 +3,13 @@ import { PostgresSessionRepository } from "../postgres/session-repo.js";
 import { quoteIdentifier } from "../postgres/migrations.js";
 import { canonicalDomainHash, canonicalSha256, validateContract } from "../contracts.js";
 import { createYxdpPythonGateway, } from "../providers/yxdp-python-gateway.js";
-import { YxdpPythonToolGateway } from "../providers/yxdp-python-tool-gateway.js";
+import { YxdpPythonToolGateway, MODEL_INPUT_BUDGET_FACT_PREFIX } from "../providers/yxdp-python-tool-gateway.js";
+import { measureControlledNextInput } from "./controlled-input-measurement.js";
 import { YxdpRunProjection } from "./event-projector.js";
 import { parseRuntimeProfile, runtimeProfilePolicy, } from "./runtime-profile.js";
 import { Phase2ManualDriveAdapter, persistedHostNoToolRecoveryMessage, } from "./manual-drive-adapter.js";
 import { DefaultAgentLocalTools } from "./default-agent-local-tools.js";
-import { compactActiveControlledToolHistory, isolateComposableCompletionPreflightRequest, isolateControlledReviewRequest, projectControlledGeneratorRequest, needsUnprojectedReviewReturnBudget, stripCompletedComposableQfoHistory, stripCompletedControlledToolHistory, } from "./isolated-review-context.js";
+import { isolateComposableCompletionPreflightRequest, isolateControlledReviewRequest, projectControlledContinuation, needsUnprojectedReviewReturnBudget, stripCompletedComposableQfoHistory, stripCompletedControlledToolHistory, } from "./isolated-review-context.js";
 function safeNumber(value) {
     const number = typeof value === "string" ? Number(value) : value;
     if (!Number.isSafeInteger(number) || number < 0)
@@ -575,7 +576,7 @@ export class AgentRuntimeService {
                     : executionProfile?.composableQfoEnabled === true
                         ? stripCompletedComposableQfoHistory(payload)
                         : payload;
-                const continuationPayload = projectControlledGeneratorRequest(compactActiveControlledToolHistory(activePayload), executionProfile?.composableQfoEnabled === true
+                const continuationPayload = projectControlledContinuation(activePayload, executionProfile?.composableQfoEnabled === true
                     ? "default-agent-controlled-excerpt-tool/v14"
                     : undefined);
                 const dispatchedPayload = isolateComposableCompletionPreflightRequest(isolateControlledReviewRequest(continuationPayload));
@@ -583,7 +584,11 @@ export class AgentRuntimeService {
                     run_id: current.runId,
                     attempt_id: current.attemptId,
                 }, dispatchedPayload, needsUnprojectedReviewReturnBudget(continuationPayload)
-                    ? activePayload : continuationPayload);
+                    ? activePayload : continuationPayload, {
+                    payload: activePayload,
+                    generatorContractVersion: executionProfile?.composableQfoEnabled === true
+                        ? "default-agent-controlled-excerpt-tool/v14" : null,
+                });
                 return dispatchedPayload;
             };
         const gateway = createYxdpPythonGateway({
@@ -672,6 +677,27 @@ export class AgentRuntimeService {
         };
         this.sessions.set(sessionId, runtime);
         return runtime;
+    }
+    async measureNextInput(runId, input) {
+        this.requireIdentity(runId, "agent_runtime_run_id");
+        const schema = quoteIdentifier(this.schema);
+        // One MVCC snapshot binds the model basis, pending call, and assistant.
+        // Do not acquire the session lease: the caller is its in-flight tool.
+        const result = await this.pool.query(`
+      SELECT op.session_id, op.run_id, op.attempt_id, op.terminal_outcome,
+             fact.value AS fact, state.value AS state, assistant.id AS assistant_id, assistant.payload AS assistant,
+             EXISTS (SELECT 1 FROM ${schema}.agent_entries done
+                     WHERE done.session_id=op.session_id AND done.id=$3) AS result_committed
+      FROM ${schema}.agent_operation_index op
+      JOIN ${schema}.agent_registers fact ON fact.session_id=op.session_id
+        AND fact.namespace='fact.custom' AND fact.register_key=$2
+      JOIN ${schema}.agent_registers state ON state.session_id=op.session_id
+        AND state.namespace='op.state' AND state.register_key=op.operation_id
+      JOIN ${schema}.agent_entries assistant ON assistant.session_id=op.session_id
+        AND assistant.id=state.value->'phase'->'batch'->>'assistantEntryId'
+      WHERE op.run_id=$1
+    `, [runId, `${MODEL_INPUT_BUDGET_FACT_PREFIX}${runId}`, input.invocation_id]);
+        return measureControlledNextInput(runId, input, result.rows[0]);
     }
     async operationByRun(runId) {
         this.requireIdentity(runId, "agent_runtime_run_id");

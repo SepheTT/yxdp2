@@ -7,6 +7,11 @@ import { validateJoinedReadingUnits } from "./joined-reading-view.js";
 
 type JsonRecord = Record<string, unknown>;
 
+/** Shared by dispatch and the read-only next-input measurement endpoint. */
+export function projectControlledContinuation(payload: JsonValue, currentToolContractVersion?: string): JsonValue {
+  return projectControlledGeneratorRequest(compactActiveControlledToolHistory(payload), currentToolContractVersion);
+}
+
 function record(value: unknown, code: string): JsonRecord {
   if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error(code);
   return value as JsonRecord;

@@ -34,6 +34,7 @@
       ],
       "properties": {
         "schema_version": { "enum": ["agent-terminal-input-budget/v1", "agent-terminal-input-budget/v2"] },
+        "next_request_measurement": { "const": "node-projected-request/v1" },
         "dispatched_review_context_hash": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
         "current_model_payload_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
         "current_model_input_bytes": { "type": "integer", "minimum": 1, "maximum": 192000 },

@@ -1,0 +1,197 @@
+{
+  "at": "2026-09-14T09:46:35.011146+00:00",
+  "chat_session_id": "89087f52-97be-45f2-94a8-d7b5ea209110",
+  "run_id": "agent_run_3e61f85f156cb2b1767d3f37c80eb060a2f496f373b4655e",
+  "turn_state": "terminal",
+  "host_state": "terminal",
+  "question": "哪些质子泵抑制剂口服剂可用于GERD",
+  "round_count": 11,
+  "model_names": [
+    "deepseek-v4-flash"
+  ],
+  "actions": [
+    {
+      "invocation_id": "01a09f4c-734d-7636-a539-9a6e78002599",
+      "action": "query",
+      "receipt_status": "succeeded",
+      "result_status": "ok",
+      "error": null,
+      "failure_kind": null,
+      "publication_status": null,
+      "unit_count": 5,
+      "next_input_bytes": 63506
+    },
+    {
+      "invocation_id": "01a09f4c-b631-7636-a539-9a83663d422b",
+      "action": "find",
+      "receipt_status": "succeeded",
+      "result_status": "matched",
+      "error": null,
+      "failure_kind": null,
+      "publication_status": null,
+      "unit_count": 5,
+      "next_input_bytes": 80542
+    },
+    {
+      "invocation_id": "01a09f4c-d44d-7636-a539-9a8d0382b9da",
+      "action": "find",
+      "receipt_status": "succeeded",
+      "result_status": "matched",
+      "error": null,
+      "failure_kind": null,
+      "publication_status": null,
+      "unit_count": 5,
+      "next_input_bytes": 114947
+    },
+    {
+      "invocation_id": "01a09f4c-f455-7636-a539-9a97fa06014a",
+      "action": "read",
+      "receipt_status": "succeeded",
+      "result_status": "window_blocked",
+      "error": null,
+      "failure_kind": null,
+      "publication_status": null,
+      "unit_count": 12,
+      "next_input_bytes": 145883
+    },
+    {
+      "invocation_id": "01a09f4d-8354-7636-a539-9aa1443f8542",
+      "action": "find",
+      "receipt_status": "succeeded",
+      "result_status": "matched",
+      "error": null,
+      "failure_kind": null,
+      "publication_status": null,
+      "unit_count": 12,
+      "next_input_bytes": 164729
+    },
+    {
+      "invocation_id": "01a09f4e-2bd7-7636-a539-9aaa413c3df5",
+      "action": "read",
+      "receipt_status": "succeeded",
+      "result_status": "window_blocked",
+      "error": null,
+      "failure_kind": null,
+      "publication_status": null,
+      "unit_count": 17,
+      "next_input_bytes": 184047
+    },
+    {
+      "invocation_id": "01a09f4e-c42e-7636-a539-9ab41aa21cac",
+      "action": "explain",
+      "receipt_status": "succeeded",
+      "result_status": "candidate_frozen_for_review",
+      "error": null,
+      "failure_kind": null,
+      "publication_status": null,
+      "unit_count": 17,
+      "next_input_bytes": 63523
+    },
+    {
+      "invocation_id": "01a09f4f-57e2-7636-a539-9abef5492e97",
+      "action": "review",
+      "receipt_status": "succeeded",
+      "result_status": "success",
+      "error": null,
+      "failure_kind": null,
+      "publication_status": "published",
+      "unit_count": 0,
+      "next_input_bytes": null
+    },
+    {
+      "invocation_id": "01a09f4f-7526-7636-a539-9ad23d06755a",
+      "action": "completion_review",
+      "receipt_status": "succeeded",
+      "result_status": "guarded_evidence_result_finalized_candidate_withheld",
+      "error": null,
+      "failure_kind": null,
+      "publication_status": null,
+      "unit_count": 0,
+      "next_input_bytes": null
+    }
+  ],
+  "measurements": [
+    {
+      "invocation_id": "01a09f4c-734d-7636-a539-9a6e78002599",
+      "action": "query",
+      "current_round": 1,
+      "next_round": 2,
+      "measured_bytes": 63506,
+      "actual_next_bytes": 63506,
+      "byte_equal": true,
+      "public_result_hash_equal": true
+    },
+    {
+      "invocation_id": "01a09f4c-b631-7636-a539-9a83663d422b",
+      "action": "find",
+      "current_round": 3,
+      "next_round": 4,
+      "measured_bytes": 80542,
+      "actual_next_bytes": 80542,
+      "byte_equal": true,
+      "public_result_hash_equal": true
+    },
+    {
+      "invocation_id": "01a09f4c-d44d-7636-a539-9a8d0382b9da",
+      "action": "find",
+      "current_round": 4,
+      "next_round": 5,
+      "measured_bytes": 114947,
+      "actual_next_bytes": 114947,
+      "byte_equal": true,
+      "public_result_hash_equal": true
+    },
+    {
+      "invocation_id": "01a09f4c-f455-7636-a539-9a97fa06014a",
+      "action": "read",
+      "current_round": 5,
+      "next_round": 6,
+      "measured_bytes": 145883,
+      "actual_next_bytes": 145883,
+      "byte_equal": true,
+      "public_result_hash_equal": true
+    },
+    {
+      "invocation_id": "01a09f4d-8354-7636-a539-9aa1443f8542",
+      "action": "find",
+      "current_round": 6,
+      "next_round": 7,
+      "measured_bytes": 164729,
+      "actual_next_bytes": 164729,
+      "byte_equal": true,
+      "public_result_hash_equal": true
+    },
+    {
+      "invocation_id": "01a09f4e-2bd7-7636-a539-9aaa413c3df5",
+      "action": "read",
+      "current_round": 7,
+      "next_round": 8,
+      "measured_bytes": 184047,
+      "actual_next_bytes": 184047,
+      "byte_equal": true,
+      "public_result_hash_equal": true
+    }
+  ],
+  "elapsed_s": 201.29,
+  "measured_request_count": 6,
+  "all_measured_bytes_equal_actual": true,
+  "all_public_result_hashes_equal": true,
+  "max_actual_input_bytes": 184047,
+  "max_complete_unit_count": 17,
+  "all_tool_receipts_succeeded": true,
+  "all_model_calls_succeeded": true,
+  "isolated_review": {
+    "measured_bytes": 63523,
+    "actual_bytes": 63523,
+    "byte_equal": true
+  },
+  "publication_status": "published",
+  "browser_verified": {
+    "status": "已完成",
+    "actual_actions": 9,
+    "displayed_elapsed": "3 分 20 秒",
+    "evidence_references_visible": true
+  },
+  "input_limit_bytes": 192000,
+  "final_message_sha256": "eb12d26c087fe5edffd2a82fee27d13c56acc413541aab83cc8b25984e7465fa"
+}
