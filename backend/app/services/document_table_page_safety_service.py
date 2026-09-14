@@ -17,6 +17,14 @@ TABLE_PAGE_SAFETY_CONTRACT = "table_page_safety/v1"
 TABLE_PAGE_SAFETY_MODE = "exclude_pages"
 WARNING_TABLE_PAGES_EXCLUDED = "table_pages_excluded"
 WARNING_SOURCE_SAFETY_INDETERMINATE = "document_source_safety_indeterminate"
+TABLE_PAGE_FAILURE_REASONS = {
+    "table_alignment_failed",
+    "structured_table_identity_mismatch",
+    "structured_table_matrix_empty",
+    "structured_table_content_mismatch",
+    "structured_table_candidate_missing",
+    "structured_table_page_alignment_unavailable",
+}
 
 
 class TablePageSafetyError(ValueError):
@@ -30,12 +38,13 @@ def build_table_page_safety_receipt(
     checked_cell_count: int,
     minimum_similarity: float | None,
     threshold: float,
+    reason_codes: list[str] | None = None,
 ) -> dict[str, Any]:
     receipt = {
         "contract_version": TABLE_PAGE_SAFETY_CONTRACT,
         "mode": TABLE_PAGE_SAFETY_MODE,
         "excluded_page_numbers": sorted(set(excluded_page_numbers)),
-        "reason_codes": ["table_alignment_failed"],
+        "reason_codes": sorted(set(reason_codes if reason_codes is not None else ["table_alignment_failed"])),
         "checked_page_numbers": sorted(set(checked_page_numbers)),
         "checked_cell_count": int(checked_cell_count),
         "minimum_similarity": minimum_similarity,
@@ -67,7 +76,12 @@ def validate_table_page_safety_receipt(receipt: Any) -> dict[str, Any]:
             raise TablePageSafetyError(code)
         if values != sorted(set(values)):
             raise TablePageSafetyError(code)
-    if receipt.get("reason_codes") != ["table_alignment_failed"]:
+    reasons = receipt.get("reason_codes")
+    if (
+        not isinstance(reasons, list) or not reasons
+        or any(not isinstance(reason, str) or reason not in TABLE_PAGE_FAILURE_REASONS for reason in reasons)
+        or reasons != sorted(set(reasons))
+    ):
         raise TablePageSafetyError("table_page_safety_reason_invalid")
     count = receipt.get("checked_cell_count")
     if isinstance(count, bool) or not isinstance(count, int) or count < 0:
@@ -85,6 +99,37 @@ def validate_table_page_safety_receipt(receipt: Any) -> dict[str, Any]:
     if supplied_hash != expected_hash:
         raise TablePageSafetyError("table_page_safety_hash_mismatch")
     return receipt
+
+
+def filter_parse_result_for_table_page_safety(parsed: Any) -> Any:
+    """Build an IR input without excluded page content; keep raw parse intact.
+
+    Empty or divergent table structures must be isolated before IR table
+    normalization/serialization, not only when projecting retrieval chunks.
+    The original ParseResult remains the persisted raw OCR artifact.
+    """
+    metadata = getattr(parsed, "metadata", None) or {}
+    receipt = metadata.get("table_page_safety")
+    if receipt is None:
+        return parsed
+    validate_table_page_safety_receipt(receipt)
+    excluded = set(receipt["excluded_page_numbers"])
+    filtered = deepcopy(parsed)
+    for page in filtered.pages:
+        if page["page_no"] in excluded:
+            page["text"] = ""
+            page["source"] = "table_page_excluded"
+    filtered.text = "\n\n".join(page["text"] for page in filtered.pages if page.get("text"))
+    structured = filtered.metadata["structured_content"]
+    for page in structured["pages"]:
+        if page["page_idx"] + 1 in excluded:
+            page["items"] = []
+    structured["tables"] = [table for table in structured["tables"] if table["page_idx"] + 1 not in excluded]
+    structured["table_count"] = len(structured["tables"])
+    structured["table_candidate_pages"] = [
+        idx for idx in structured.get("table_candidate_pages", []) if idx + 1 not in excluded
+    ]
+    return filtered
 
 
 def _positive_page(value: Any) -> int | None:

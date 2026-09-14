@@ -210,6 +210,11 @@ def _build_ir_bundle(
     from app.services.document_distillation_pipeline import build_source_packet
     from app.services.document_source_coverage_service import build_source_coverage_ledger
     from app.services.document_visual_structure_service import prepare_document_ir_visual_structures
+    from app.services.document_table_page_safety_service import filter_parse_result_for_table_page_safety
+
+    # Keep parsed unchanged for raw-artifact persistence. A malformed excluded
+    # table must never reach IR normalization or source packet construction.
+    ir_parsed = filter_parse_result_for_table_page_safety(parsed)
 
     manifest = {
         "schema_version": ir_repo.SOURCE_MANIFEST_SCHEMA,
@@ -224,22 +229,26 @@ def _build_ir_bundle(
         "parse_policy_snapshot": parse_policy_snapshot,
         "created_by": created_by,
     }
-    source_packet, ingestion_report = build_source_packet(manifest, parsed)
+    source_packet, ingestion_report = build_source_packet(manifest, ir_parsed)
     document_ir = ir_engine.build_document_ir(
         manifest=manifest,
         source_packet=source_packet,
-        parsed=parsed,
+        parsed=ir_parsed,
         source_path=source_path,
     )
     document_ir["parse_run_id"] = parse_run_id
-    document_ir, visual_structure_shadow = prepare_document_ir_visual_structures(
-        conn,
-        source_path=source_path,
-        source_document_id=str(document["doc_id"]),
-        document_ir=document_ir,
-        raw_ocr_payload=(getattr(parsed, "metadata", None) or {}).get("structured_content"),
-        progress_callback=visual_progress_callback,
-    )
+    visual_structure_shadow = None
+    if not (getattr(parsed, "metadata", None) or {}).get("table_page_safety"):
+        # Page-isolated projections already exclude visual structures. Do not
+        # rescan the PDF and attempt visual reconstruction of excluded pages.
+        document_ir, visual_structure_shadow = prepare_document_ir_visual_structures(
+            conn,
+            source_path=source_path,
+            source_document_id=str(document["doc_id"]),
+            document_ir=document_ir,
+            raw_ocr_payload=(getattr(ir_parsed, "metadata", None) or {}).get("structured_content"),
+            progress_callback=visual_progress_callback,
+        )
     coverage_ledger = build_source_coverage_ledger(document_ir)
     structural_packet, structure_map = scope_engine.build_structure_artifacts(
         ir_engine.build_scope_source_packet(document_ir)

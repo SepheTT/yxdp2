@@ -3,7 +3,7 @@
 The default public parser first reads every PDF page with PyMuPDF blocks mode
 and only sends pages with weak text layers to the OCR adapter layout_parsing
 endpoint.  Callers that need source accuracy over speed can set
-``force_all_pages=True`` so every page is sent through the OCR adapter.  Forced OCR
+``force_all_pages=True`` so every nonblank page is sent through the OCR adapter. Forced OCR
 still fails closed for skipped pages or broad OCR failure, but tolerates a
 single empty OCR page when the rest of the document parsed successfully.
 """
@@ -275,12 +275,17 @@ def parse_pdf_with_vlm(
     total_pages = len(doc)
     page_results: list[dict] = []
     ocr_needed: list[tuple[int, int]] = []
+    confirmed_blank_pages: list[int] = []
     skipped_pages = 0
 
     try:
         for idx in range(total_pages):
             page = doc[idx]
             raw = _extract_page_text(page)
+            if force_all_pages and _is_confirmed_blank_page(page, raw):
+                confirmed_blank_pages.append(idx)
+                page_results.append({"page_no": idx + 1, "text": "", "source": "confirmed_blank"})
+                continue
             stripped = raw.strip().replace("\n", "").replace(" ", "")
             needs_ocr = force_all_pages or (
                 len(stripped) < PAGE_TEXT_THRESHOLD and _needs_selective_ocr(page, raw)
@@ -304,7 +309,10 @@ def parse_pdf_with_vlm(
         ocr_ok = 0
         ocr_fail = 0
         structured_tables: list[dict[str, Any]] = []
-        structured_pages: list[dict[str, Any]] = []
+        structured_pages: list[dict[str, Any]] = [
+            {"page_idx": idx, "items": [], "page_idx_source": "physical_pdf_blank"}
+            for idx in confirmed_blank_pages
+        ]
         structured_quality_payloads: list[dict[str, Any]] = []
         if ocr_needed:
             s = get_settings()
@@ -468,6 +476,24 @@ def _page_has_vector_content(page: Any) -> bool:
     return isinstance(drawings, (list, tuple)) and bool(drawings)
 
 
+def _is_confirmed_blank_page(page: Any, raw_text: str) -> bool:
+    """Only exempt source-empty, rendered-white physical pages from forced OCR."""
+    if raw_text.strip():
+        return False
+    try:
+        import fitz
+
+        # Text extraction alone cannot distinguish a blank from a scanned page,
+        # faint drawing, annotation or failed extraction. Keep those in OCR.
+        if page.get_images() or page.get_drawings() or list(page.annots()):
+            return False
+        pixmap = page.get_pixmap(matrix=fitz.Matrix(1, 1), colorspace=fitz.csGRAY, alpha=False)
+        samples = pixmap.samples
+        return bool(samples) and min(samples) == 255
+    except Exception:
+        return False
+
+
 def _needs_selective_ocr(page: Any, raw_text: str) -> bool:
     """Choose OCR only for weak pages that can contain visual source content."""
     if _page_has_embedded_raster(page):
@@ -551,18 +577,9 @@ def _mark_structured_repair_failed(
     reason: str = "single_page_table_repair_failed",
 ) -> dict[str, Any]:
     failed = dict(structured_content)
-    reasons = {
-        str(value)
-        for value in (
-            failed.get("fallback_reasons")
-            if isinstance(failed.get("fallback_reasons"), list)
-            else [failed.get("fallback_reason")]
-        )
-        if value
-    }
-    reasons.add(reason)
-    failed["pagination_trusted"] = False
-    failed["fallback_reasons"] = sorted(reasons)
+    # Table repair failure says nothing about the provider's page mapping.
+    # Preserve its pagination verdict; the orchestrator validates and isolates
+    # locally attributable table failures independently.
     events = [
         dict(event)
         for event in failed.get("structured_repair_events") or []
@@ -743,13 +760,26 @@ def _repair_provider_structured_output(
                     suspect_item_count=int(contract["suspect_item_count"]),
                 ),
             )
-        single = _ocr_batch(
-            doc,
-            [page_indices[local_page_idx]],
-            original_path,
-            trace_context=trace_context,
-            allow_structured_repair=False,
-        )
+        try:
+            single = _ocr_batch(
+                doc,
+                [page_indices[local_page_idx]],
+                original_path,
+                trace_context=trace_context,
+                allow_structured_repair=False,
+            )
+        except Exception:
+            # The primary batch already supplied text and page identities.
+            # Failure of an optional table repair must not erase that batch.
+            return _OcrBatchOutput(
+                texts=texts,
+                structured_content=_mark_structured_repair_failed(
+                    annotated_structured_content,
+                    page_numbers=repair_pages,
+                    suspect_item_count=int(contract["suspect_item_count"]),
+                    reason="single_page_table_repair_request_failed",
+                ),
+            )
         single_structured = single.structured_content
         rewritten = (
             _rewrite_single_page_structured_content(

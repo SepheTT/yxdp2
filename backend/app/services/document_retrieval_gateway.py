@@ -2459,6 +2459,7 @@ def search(
     query_embedding_trace: dict[str, Any] | None = None,
     semantic_enabled: bool = True,
     prioritize_query_terms: bool = False,
+    rank_only_fusion: bool = False,
 ) -> RetrievedContextBundle:
     """Retrieve evidence children and optional parent context under one scope."""
     started = time.monotonic()
@@ -2582,6 +2583,7 @@ def search(
                     "query_vector_is_authoritative": authoritative_query_embedding,
                     "query_embedding_status": query_embedding_status,
                     "semantic_enabled": bool(semantic_enabled),
+                    **({"rank_only_fusion": True} if rank_only_fusion else {}),
                 }
                 if use_linearrag and (canonical_doc_ids or lifecycle_doc_ids):
                     linearrag_meta: dict[str, Any] = {}

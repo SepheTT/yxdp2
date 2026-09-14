@@ -72,7 +72,7 @@ def _structured_repair_failure_detail(
         if isinstance(page_no, int) and not isinstance(page_no, bool) and page_no >= 0
     }
     requested_page_numbers = sorted(set(page_numbers or []))
-    return {
+    detail = {
         "reason": str(reason),
         "page_numbers": requested_page_numbers or sorted(event_pages),
         "suspect_item_count": (
@@ -93,6 +93,18 @@ def _structured_repair_failure_detail(
             int(event.get("rotation_http_attempt_limit") or 0) for event in events
         ),
     }
+    pagination_reasons = structured_content.get("fallback_reasons")
+    if not isinstance(pagination_reasons, list):
+        pagination_reasons = [structured_content.get("fallback_reason")]
+    if any(pagination_reasons):
+        detail["pagination_failure_reasons"] = sorted({str(value) for value in pagination_reasons if value})
+    repair_reasons = {
+        str(event["reason"]) for event in events
+        if event.get("success") is False and event.get("reason")
+    }
+    if repair_reasons:
+        detail["table_repair_failure_reasons"] = sorted(repair_reasons)
+    return detail
 
 
 def _table_alignment_key(value: Any) -> str:
@@ -197,6 +209,25 @@ def _validate_mineru_table_page_contract(
     structured_content: dict[str, Any],
     allow_table_page_degradation: bool = False,
 ) -> dict[str, Any]:
+    excluded_pages: set[int] = set()
+    exclusion_reasons: set[str] = set()
+
+    def reject_or_exclude(code: str, pages: list[int], count: int) -> None:
+        # A missing/ambiguous page identity cannot be repaired by excluding a
+        # guessed page. Global page coverage is validated by execute_parse_plan.
+        known_pages = {
+            page["page_idx"] + 1 for page in structured_content.get("pages") or []
+            if isinstance(page, dict) and type(page.get("page_idx")) is int
+        }
+        if not allow_table_page_degradation or not pages or not set(pages).issubset(known_pages):
+            raise DocumentParseOrchestratorError(
+                code, _structured_repair_failure_detail(
+                    structured_content, reason=code, page_numbers=pages, suspect_item_count=count,
+                ),
+            )
+        excluded_pages.update(pages)
+        exclusion_reasons.add(code)
+
     page_table_identities: list[tuple[int, str]] = []
     top_level_table_identities: list[tuple[int, str]] = []
     page_table_items: dict[tuple[int, str], dict[str, Any]] = {}
@@ -251,25 +282,23 @@ def _validate_mineru_table_page_contract(
         if count > 1
     )
     if invalid_item_count or parity_delta or duplicate_identity_count:
-        pages = sorted({page_idx + 1 for page_idx, _item_id in parity_delta})
-        raise DocumentParseOrchestratorError(
-            "structured_table_identity_mismatch",
-            _structured_repair_failure_detail(
-                structured_content,
-                reason="structured_table_identity_mismatch",
-                page_numbers=pages,
-                suspect_item_count=(
-                    invalid_item_count
-                    + sum(parity_delta.values())
-                    + duplicate_identity_count
-                ),
-            ),
+        duplicate_pages = {
+            page_idx + 1
+            for identities in (page_table_identities, top_level_table_identities)
+            for (page_idx, _item_id), count in Counter(identities).items() if count > 1
+        }
+        pages = sorted({page_idx + 1 for page_idx, _item_id in parity_delta} | duplicate_pages)
+        reject_or_exclude(
+            "structured_table_identity_mismatch", [] if invalid_item_count else pages,
+            invalid_item_count + sum(parity_delta.values()) + duplicate_identity_count,
         )
 
     parsed_tables: list[tuple[dict[str, Any], list[dict[str, Any]]]] = []
     empty_table_identities: set[tuple[int, str]] = set()
     mismatched_table_identities: set[tuple[int, str]] = set()
     for identity in set(page_table_identities) & set(top_level_table_identities):
+        if identity[0] + 1 in excluded_pages:
+            continue
         page_item = page_table_items[identity]
         top_level_item = top_level_table_items[identity]
         page_cells = _table_item_cells(page_item)
@@ -283,27 +312,15 @@ def _validate_mineru_table_page_contract(
         parsed_tables.append((top_level_item, top_level_cells))
     if empty_table_identities:
         empty_page_numbers = sorted({page_idx + 1 for page_idx, _ in empty_table_identities})
-        raise DocumentParseOrchestratorError(
-            "structured_table_matrix_empty",
-            _structured_repair_failure_detail(
-                structured_content,
-                reason="structured_table_matrix_empty",
-                page_numbers=empty_page_numbers,
-                suspect_item_count=len(empty_table_identities),
-            ),
+        reject_or_exclude(
+            "structured_table_matrix_empty", empty_page_numbers, len(empty_table_identities),
         )
     if mismatched_table_identities:
         mismatched_page_numbers = sorted(
             {page_idx + 1 for page_idx, _ in mismatched_table_identities}
         )
-        raise DocumentParseOrchestratorError(
-            "structured_table_content_mismatch",
-            _structured_repair_failure_detail(
-                structured_content,
-                reason="structured_table_content_mismatch",
-                page_numbers=mismatched_page_numbers,
-                suspect_item_count=len(mismatched_table_identities),
-            ),
+        reject_or_exclude(
+            "structured_table_content_mismatch", mismatched_page_numbers, len(mismatched_table_identities),
         )
 
     candidate_page_numbers = _native_table_candidate_page_numbers(
@@ -329,14 +346,9 @@ def _validate_mineru_table_page_contract(
     }
     missing_candidate_page_numbers = candidate_page_numbers - declared_table_page_numbers
     if missing_candidate_page_numbers:
-        raise DocumentParseOrchestratorError(
+        reject_or_exclude(
             "structured_table_candidate_missing",
-            _structured_repair_failure_detail(
-                structured_content,
-                reason="structured_table_candidate_missing",
-                page_numbers=sorted(missing_candidate_page_numbers),
-                suspect_item_count=len(missing_candidate_page_numbers),
-            ),
+            sorted(missing_candidate_page_numbers), len(missing_candidate_page_numbers),
         )
 
     native = parse_pdf_fast(source_path)
@@ -345,17 +357,12 @@ def _validate_mineru_table_page_contract(
         for page in native.pages
         if int(page.get("page_no") or 0) > 0 and _table_alignment_key(page.get("text") or "")
     } if native.parse_status == "success" else {}
-    required_alignment_pages = candidate_page_numbers | declared_table_page_numbers
+    required_alignment_pages = (candidate_page_numbers | declared_table_page_numbers) - excluded_pages
     unavailable_alignment_pages = required_alignment_pages - set(native_by_page)
     if source_path.is_file() and unavailable_alignment_pages:
-        raise DocumentParseOrchestratorError(
+        reject_or_exclude(
             "structured_table_page_alignment_unavailable",
-            _structured_repair_failure_detail(
-                structured_content,
-                reason="structured_table_page_alignment_unavailable",
-                page_numbers=sorted(unavailable_alignment_pages),
-                suspect_item_count=len(unavailable_alignment_pages),
-            ),
+            sorted(unavailable_alignment_pages), len(unavailable_alignment_pages),
         )
     checked_cells = 0
     checked_pages: set[int] = set()
@@ -364,6 +371,8 @@ def _validate_mineru_table_page_contract(
     failed_cells = 0
     for table, cells in parsed_tables:
         page_no = int(table.get("page_idx") or 0) + 1
+        if page_no in excluded_pages:
+            continue
         native_page_key = native_by_page.get(page_no)
         if not native_page_key:
             continue
@@ -390,26 +399,21 @@ def _validate_mineru_table_page_contract(
             sorted(failed_pages),
             failed_cells,
         )
-        if allow_table_page_degradation:
-            from app.services.document_table_page_safety_service import (
-                build_table_page_safety_receipt,
-            )
+        reject_or_exclude("structured_table_page_alignment_failed", sorted(failed_pages), failed_cells)
+    if excluded_pages:
+        from app.services.document_table_page_safety_service import build_table_page_safety_receipt
 
-            return build_table_page_safety_receipt(
-                excluded_page_numbers=failed_pages,
-                checked_page_numbers=checked_pages,
-                checked_cell_count=checked_cells,
-                minimum_similarity=minimum_similarity if checked_cells else None,
-                threshold=_TABLE_PAGE_ALIGNMENT_THRESHOLD,
-            )
-        raise DocumentParseOrchestratorError(
-            "structured_table_page_alignment_failed",
-            _structured_repair_failure_detail(
-                structured_content,
-                reason="structured_table_page_alignment_failed",
-                page_numbers=sorted(failed_pages),
-                suspect_item_count=failed_cells,
-            ),
+        # Preserve the existing receipt code for alignment-only parses.
+        if "structured_table_page_alignment_failed" in exclusion_reasons:
+            exclusion_reasons.remove("structured_table_page_alignment_failed")
+            exclusion_reasons.add("table_alignment_failed")
+        return build_table_page_safety_receipt(
+            excluded_page_numbers=excluded_pages,
+            checked_page_numbers=checked_pages,
+            checked_cell_count=checked_cells,
+            minimum_similarity=minimum_similarity if checked_cells else None,
+            threshold=_TABLE_PAGE_ALIGNMENT_THRESHOLD,
+            reason_codes=sorted(exclusion_reasons),
         )
     return {
         "contract_version": "table_page_alignment/v1",
@@ -471,6 +475,10 @@ def build_parse_plan(
         "table_structure_requested": effective == "mineru_table_first",
         "fallback_policy": "fail_closed" if effective in {"force_vlm_ocr", "mineru_table_first"} else "no_external_auto_fallback",
     }
+    if effective in FULL_PAGE_STRUCTURED_STRATEGIES:
+        from app.services.document_ingest_contract import FULL_PAGE_PARSER_CONTRACT_VERSION
+
+        plan["parser_contract_version"] = FULL_PAGE_PARSER_CONTRACT_VERSION
     if source_path.suffix.lower() in {".txt", ".docx"}:
         # Bind the exact local parser contract into the parse fact identity. A
         # reparse after either fidelity rule changes cannot silently reuse a
@@ -626,9 +634,9 @@ def execute_parse_plan(
             or (strategy != "mineru_table_first" and not structured_table_items_backed)
             or len(parsed_page_index_list) != len(set(parsed_page_index_list))
             or set(parsed_page_index_list) != expected_page_indexes
-            or not parsed_text_page_indexes.issubset(structured_content_page_indexes)
         ):
             raise DocumentParseOrchestratorError(incomplete_error)
+        excluded_page_indexes: set[int] = set()
         if strategy == "mineru_table_first":
             table_receipt = _validate_mineru_table_page_contract(
                 source_path=source_path,
@@ -637,9 +645,14 @@ def execute_parse_plan(
             )
             if table_receipt.get("contract_version") == "table_page_safety/v1":
                 metadata["table_page_safety"] = table_receipt
+                excluded_page_indexes = {page_no - 1 for page_no in table_receipt["excluded_page_numbers"]}
             else:
                 metadata["table_page_alignment"] = table_receipt
             result.parse_sources = ["mineru_table_first"]
+        if not (parsed_text_page_indexes - excluded_page_indexes).issubset(structured_content_page_indexes):
+            raise DocumentParseOrchestratorError(incomplete_error)
+        if excluded_page_indexes and not (parsed_text_page_indexes - excluded_page_indexes):
+            raise DocumentParseOrchestratorError("document_no_usable_content", metadata["table_page_safety"])
     return result
 
 
