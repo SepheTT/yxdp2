@@ -499,9 +499,15 @@ export function projectControlledGeneratorRequest(payload, currentToolContractVe
             ? (active === undefined ? ["query"] : active.allowedActions)
                 .filter((name) => generatorActions.includes(name))
             : generatorActions;
-        const allowedFields = new Set(allowedActions.flatMap((name) => v15 && name === "revise"
-            ? ["base_candidate_hash", "explanation_segments", ...(deltaRevision ? ["segment_updates"] : [])]
-            : GENERATOR_FIELDS_BY_ACTION[name] ?? []));
+        const actionFieldVariants = allowedActions.flatMap((name) => {
+            const variants = v15 && name === "revise"
+                ? (deltaRevision
+                    ? [["explanation_segments"], ["segment_updates"]]
+                    : [["base_candidate_hash", "explanation_segments"]])
+                : [GENERATOR_FIELDS_BY_ACTION[name] ?? []];
+            return variants.map((fields) => ({ name, fields }));
+        });
+        const allowedFields = new Set(actionFieldVariants.flatMap(({ fields }) => fields));
         const projectedProperties = Object.fromEntries(Object.entries(properties)
             .filter(([key]) => !REVIEWER_ONLY_FIELDS.has(key))
             .filter(([key]) => key === "action" || !v14 || allowedFields.has(key))
@@ -571,12 +577,16 @@ export function projectControlledGeneratorRequest(payload, currentToolContractVe
             parameters: {
                 ...parameters,
                 properties: projectedProperties,
-                ...(deltaRevision && allowedActions.includes("revise") ? {
-                    allOf: [{ if: { properties: { action: { const: "revise" } }, required: ["action"] },
-                            then: { oneOf: [
-                                    { required: ["segment_updates"], not: { required: ["explanation_segments"] } },
-                                    { required: ["explanation_segments"], not: { required: ["segment_updates"] } },
-                                ] } }],
+                ...(v14 && actionFieldVariants.length > 0 ? {
+                    // Root properties retain types and issued-ref constraints; each branch
+                    // enforces the Host's exact action fields. A union alone would allow
+                    // e.g. Explain + evidence_gap whenever Find/Read is also available.
+                    oneOf: actionFieldVariants.map(({ name, fields }) => ({
+                        type: "object",
+                        properties: { action: { const: name }, ...Object.fromEntries(fields.map((field) => [field, {}])) },
+                        required: ["action", ...fields.filter((field) => field !== "query_text")],
+                        additionalProperties: false,
+                    })),
                 } : {}),
             },
         };
