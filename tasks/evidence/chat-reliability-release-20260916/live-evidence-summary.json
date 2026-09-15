@@ -1,0 +1,226 @@
+{
+  "evidence_kind": "historical_formal_chat_rechecked_not_rerun",
+  "session_id": "57f7e9e4-0d80-4739-95fd-46f7db5752b2",
+  "run_id": "agent_run_d001186c3935d0714493aa07715c7ad222e350f1f9098d94",
+  "source_record_sha256": "56eef3edb9c7b4730730b16867cb88e9d19a4adcb8c6c60968d7a5a0d9ad37ef",
+  "model_calls": 17,
+  "duration_seconds": 243.66,
+  "steps": [
+    {
+      "invocation_id": "01a0a58a-e3d0-7567-bdac-c1fc1aa032de",
+      "action": "query",
+      "phase": "query",
+      "status": "ok",
+      "keyword_discovery": null,
+      "discovered_document_ids": [
+        "d308042b-b0b6-4489-a514-9ede39ad02a5",
+        "15bd0462-f2a9-4680-b202-0f9a90a2aa4e"
+      ]
+    },
+    {
+      "invocation_id": "01a0a58b-242f-7567-bdac-c207463521aa",
+      "action": "find",
+      "phase": "find",
+      "status": "matched",
+      "keyword_discovery": {
+        "scope_changed": false,
+        "deadline_exceeded": false,
+        "scope_document_count": 5,
+        "matched_document_count": 1,
+        "eligible_document_count": 5,
+        "document_limit_truncated": false,
+        "inspected_document_count": 1
+      },
+      "discovered_document_ids": [
+        "d308042b-b0b6-4489-a514-9ede39ad02a5",
+        "15bd0462-f2a9-4680-b202-0f9a90a2aa4e"
+      ]
+    },
+    {
+      "invocation_id": "01a0a58b-53f7-7567-bdac-c211197228b7",
+      "action": "read",
+      "phase": "read",
+      "status": "opened",
+      "keyword_discovery": null,
+      "discovered_document_ids": [
+        "d308042b-b0b6-4489-a514-9ede39ad02a5",
+        "15bd0462-f2a9-4680-b202-0f9a90a2aa4e"
+      ]
+    },
+    {
+      "invocation_id": "01a0a58b-815d-7567-bdac-c21a83aa3a96",
+      "action": "find",
+      "phase": "find",
+      "status": "matched",
+      "keyword_discovery": {
+        "scope_changed": false,
+        "deadline_exceeded": false,
+        "scope_document_count": 5,
+        "matched_document_count": 1,
+        "eligible_document_count": 5,
+        "document_limit_truncated": false,
+        "inspected_document_count": 1
+      },
+      "discovered_document_ids": [
+        "d308042b-b0b6-4489-a514-9ede39ad02a5",
+        "15bd0462-f2a9-4680-b202-0f9a90a2aa4e"
+      ]
+    },
+    {
+      "invocation_id": "01a0a58b-c8e9-7567-bdac-c224cd3c91d8",
+      "action": "read",
+      "phase": "read",
+      "status": "opened",
+      "keyword_discovery": null,
+      "discovered_document_ids": [
+        "d308042b-b0b6-4489-a514-9ede39ad02a5",
+        "15bd0462-f2a9-4680-b202-0f9a90a2aa4e"
+      ]
+    },
+    {
+      "invocation_id": "01a0a58b-e9d6-7567-bdac-c22f2f875888",
+      "action": "find",
+      "phase": "find",
+      "status": "matched",
+      "keyword_discovery": {
+        "scope_changed": false,
+        "deadline_exceeded": false,
+        "scope_document_count": 5,
+        "matched_document_count": 1,
+        "eligible_document_count": 5,
+        "document_limit_truncated": false,
+        "inspected_document_count": 1
+      },
+      "discovered_document_ids": [
+        "d308042b-b0b6-4489-a514-9ede39ad02a5",
+        "15bd0462-f2a9-4680-b202-0f9a90a2aa4e"
+      ]
+    },
+    {
+      "invocation_id": "01a0a58c-1477-7567-bdac-c2391e9a499e",
+      "action": "read",
+      "phase": "read",
+      "status": "opened",
+      "keyword_discovery": null,
+      "discovered_document_ids": [
+        "d308042b-b0b6-4489-a514-9ede39ad02a5",
+        "15bd0462-f2a9-4680-b202-0f9a90a2aa4e"
+      ]
+    },
+    {
+      "invocation_id": "01a0a58c-978b-7567-bdac-c2439b9f8ce4",
+      "action": "find",
+      "phase": "find",
+      "status": "matched",
+      "keyword_discovery": {
+        "scope_changed": false,
+        "deadline_exceeded": false,
+        "scope_document_count": 5,
+        "matched_document_count": 1,
+        "eligible_document_count": 5,
+        "document_limit_truncated": false,
+        "inspected_document_count": 1
+      },
+      "discovered_document_ids": [
+        "d308042b-b0b6-4489-a514-9ede39ad02a5",
+        "15bd0462-f2a9-4680-b202-0f9a90a2aa4e"
+      ]
+    },
+    {
+      "invocation_id": "01a0a58c-c03d-7567-bdac-c24cec3d6a2e",
+      "action": "read",
+      "phase": "read",
+      "status": "opened",
+      "keyword_discovery": null,
+      "discovered_document_ids": [
+        "d308042b-b0b6-4489-a514-9ede39ad02a5",
+        "15bd0462-f2a9-4680-b202-0f9a90a2aa4e"
+      ]
+    },
+    {
+      "invocation_id": "01a0a58c-ed3d-7567-bdac-c25658d6fae7",
+      "action": "find",
+      "phase": "find",
+      "status": "matched",
+      "keyword_discovery": {
+        "scope_changed": false,
+        "deadline_exceeded": false,
+        "scope_document_count": 5,
+        "matched_document_count": 1,
+        "eligible_document_count": 5,
+        "document_limit_truncated": false,
+        "inspected_document_count": 1
+      },
+      "discovered_document_ids": [
+        "d308042b-b0b6-4489-a514-9ede39ad02a5",
+        "15bd0462-f2a9-4680-b202-0f9a90a2aa4e"
+      ]
+    },
+    {
+      "invocation_id": "01a0a58d-1e89-7567-bdac-c260b9ae3224",
+      "action": "read",
+      "phase": "read",
+      "status": "window_blocked",
+      "keyword_discovery": null,
+      "discovered_document_ids": [
+        "d308042b-b0b6-4489-a514-9ede39ad02a5",
+        "15bd0462-f2a9-4680-b202-0f9a90a2aa4e"
+      ]
+    },
+    {
+      "invocation_id": "01a0a58d-69a9-7567-bdac-c26ba753b236",
+      "action": "explain",
+      "phase": "explain",
+      "status": "candidate_frozen_for_review",
+      "keyword_discovery": null,
+      "discovered_document_ids": [
+        "d308042b-b0b6-4489-a514-9ede39ad02a5",
+        "15bd0462-f2a9-4680-b202-0f9a90a2aa4e"
+      ]
+    },
+    {
+      "invocation_id": "01a0a58d-98b7-7567-bdac-c274bb9dfacb",
+      "action": "review",
+      "phase": "review_rejected",
+      "status": "candidate_rejected_revision_available",
+      "keyword_discovery": null,
+      "discovered_document_ids": [
+        "d308042b-b0b6-4489-a514-9ede39ad02a5",
+        "15bd0462-f2a9-4680-b202-0f9a90a2aa4e"
+      ]
+    },
+    {
+      "invocation_id": "01a0a58e-19f5-7567-bdac-c27edb65d1e0",
+      "action": "revise",
+      "phase": "revise",
+      "status": "candidate_frozen_for_review",
+      "keyword_discovery": null,
+      "discovered_document_ids": [
+        "d308042b-b0b6-4489-a514-9ede39ad02a5",
+        "15bd0462-f2a9-4680-b202-0f9a90a2aa4e"
+      ]
+    },
+    {
+      "invocation_id": "01a0a58e-4dbd-7567-bdac-c2894de12bb9",
+      "action": "review",
+      "phase": "review",
+      "status": "success",
+      "keyword_discovery": null,
+      "discovered_document_ids": null
+    },
+    {
+      "invocation_id": "01a0a58e-7eb3-7567-bdac-c29c819027a4",
+      "action": "completion_review",
+      "phase": "completion_review",
+      "status": "guarded_evidence_result_finalized_candidate_withheld",
+      "keyword_discovery": null,
+      "discovered_document_ids": null
+    }
+  ],
+  "boundaries": [
+    "Five real Find calls exercised discovery across a five-document authorized scope.",
+    "The matched document was already present in this run Query hits; this run does not prove recovery of a Query-missed document.",
+    "Query-empty and Query-missed-document recovery are covered by native Host fixtures and real PostgreSQL temporary-table tests, separately from this formal Chat wiring evidence.",
+    "Historical live runs are not fresh current-commit model benchmarks or clinical quality certification."
+  ]
+}

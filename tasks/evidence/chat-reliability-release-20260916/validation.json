@@ -1,0 +1,65 @@
+{
+  "date": "2026-09-16",
+  "base_commit": "38481daa39cce41424723f6b25af3bdcf9a0796f",
+  "code_commit": "58bc2a43669a59a905b79dd79c4c771cbfa65c75",
+  "isolated_archive_with_approved_files_only": true,
+  "mock_models": true,
+  "new_external_model_calls": 0,
+  "python": {
+    "tests": 362,
+    "passed": 362,
+    "failed": 0,
+    "skipped": 0,
+    "modules": [
+      "backend.tests.unit.test_agent_composable_completion_loop",
+      "backend.tests.unit.test_agent_controlled_excerpt_native_service",
+      "backend.tests.unit.test_agent_input_measurement",
+      "backend.tests.unit.test_agent_input_measurement_gateway",
+      "backend.tests.unit.test_agent_model_gateway",
+      "backend.tests.unit.test_composable_review_citation_recovery",
+      "backend.tests.unit.test_document_find_navigation",
+      "backend.tests.unit.test_document_keyword_discovery",
+      "backend.tests.unit.test_document_retrieval_gateway",
+      "backend.tests.unit.test_document_source_anchored_reading",
+      "backend.tests.unit.test_document_source_json_review",
+      "backend.tests.unit.test_document_source_limited_explanation_service",
+      "backend.tests.unit.test_document_source_reading_service",
+      "backend.tests.unit.test_document_source_relation_guard",
+      "backend.tests.unit.test_limited_explanation_review_pair_contract",
+      "backend.tests.unit.test_llm_client_determinism",
+      "backend.tests.unit.test_llm_registry_runtime",
+      "backend.tests.unit.test_system_settings_qwen36_thinking"
+    ]
+  },
+  "independent_commit_checks": {
+    "thinking": {
+      "tests": 67,
+      "passed": 67
+    },
+    "measurement_deadline": {
+      "tests": 16,
+      "passed": 16
+    },
+    "note": "Subset/incremental checks overlap the full Python suite; do not sum as distinct tests."
+  },
+  "node": {
+    "initial_tests": 67,
+    "initial_passed": 66,
+    "initial_skipped": 1,
+    "separate_postgres_case_passed": 1,
+    "distinct_tests_passed": 67,
+    "failed": 0,
+    "node_version": "22.19.0"
+  },
+  "typescript_build_passed": true,
+  "git_diff_check_passed": true,
+  "compiled_dist_matches_source": true,
+  "initial_launcher_error": "The first Python launcher resolved the venv interpreter symlink to the base interpreter and failed imports; excluded from test success. Corrected invocation used the venv path; its 362 tests passed. No production change was needed.",
+  "log_sha256": {
+    "python-tests.txt": "8c12456e39edc7ce94aa8352c3a9db70db74c57511800d070ef67edcf0d9ec98",
+    "stage-1-tests.txt": "24e4a38d6e0956bfa22e48e416e91326e396518f1598cadc66e98442ea5a95c3",
+    "stage-2-tests.txt": "7e5975f525a0f7af712be53bdc2d93e5f589eb8a841fb12de30bdb36b4f8c246",
+    "node-tests.txt": "66fb6d0f8562e4e5540ad271a7bf990dcaac77d62d5e86478e542be35291dd41",
+    "node-pg-test.txt": "0fce08b712260b08cc395fc31d1ca951114345a82969394eb99b651692379daf"
+  }
+}
