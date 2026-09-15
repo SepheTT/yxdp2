@@ -1,6 +1,11 @@
 from __future__ import annotations
 
 import copy
+from datetime import datetime, timedelta, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import threading
+import time
 import unittest
 import uuid
 from unittest.mock import patch
@@ -70,6 +75,71 @@ class InputMeasurementTests(unittest.TestCase):
         self.assertTrue(result["terminal"])
         self.assertEqual("budget_exhausted", result["publication_result"]["publication"]["status"])
         self.assertEqual(2, factory.call_count)
+
+    def test_callback_uses_remaining_tool_deadline_and_never_renews_it(self):
+        now = datetime(2026, 9, 15, tzinfo=timezone.utc)
+        class Clock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return now
+        self.invocation["deadline_at"] = (now + timedelta(seconds=26)).isoformat()
+        with patch.object(svc, "datetime", Clock), patch.object(svc, "AgentInputMeasurementClient") as factory:
+            factory.return_value.measure_next_input.side_effect = self.receipt
+            self.budget(units=[])
+            factory.assert_called_once_with(timeout_seconds=26.0)
+        self.invocation["deadline_at"] = (now - timedelta(seconds=1)).isoformat()
+        with patch.object(svc, "datetime", Clock), patch.object(svc, "AgentInputMeasurementClient") as factory:
+            with self.assertRaisesRegex(svc.AgentControlledExcerptToolError, "deadline_expired"):
+                self.budget(units=[])
+            factory.assert_not_called()
+
+    def test_late_measurement_is_rejected_even_when_http_succeeds(self):
+        now = datetime(2026, 9, 15, tzinfo=timezone.utc)
+        times = iter([now, now + timedelta(seconds=2)])
+        class Clock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return next(times)
+        self.invocation["deadline_at"] = (now + timedelta(seconds=1)).isoformat()
+        with patch.object(svc, "datetime", Clock), patch.object(svc, "AgentInputMeasurementClient") as factory:
+            factory.return_value.measure_next_input.side_effect = self.receipt
+            with self.assertRaisesRegex(svc.AgentControlledExcerptToolError, "deadline_expired"):
+                self.budget(units=[])
+            factory.return_value.close.assert_called_once()
+
+    def test_delayed_gateway_response_within_tool_deadline_preserves_exact_receipt(self):
+        """Real HTTP delay reproduces backend wait exceeding the old 3s cap."""
+        calls = []
+        receipt = self.receipt
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(inner):
+                body = json.loads(inner.rfile.read(int(inner.headers["Content-Length"])))
+                calls.append(body)
+                time.sleep(3.3)
+                payload = json.dumps(receipt("run", body)).encode()
+                inner.send_response(200)
+                inner.send_header("Content-Type", "application/json")
+                inner.send_header("Content-Length", str(len(payload)))
+                inner.end_headers()
+                inner.wfile.write(payload)
+            def log_message(inner, *_args):
+                pass
+        with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                self.invocation["deadline_at"] = datetime.now(timezone.utc) + timedelta(seconds=30)
+                with patch("app.services.agent_input_measurement_client.get_settings", return_value=SimpleNamespace(
+                    agent_runtime_python_gateway_url=f"http://127.0.0.1:{server.server_port}",
+                    agent_runtime_python_service_token="p" * 32,
+                )):
+                    result = self.budget(units=[{"unit_ref": "unit:1", "text": "完整原文"}])
+                self.assertEqual(1, len(calls))
+                self.assertEqual(145_653, result["_host_next_input_measurement"]["input_bytes"])
+                self.assertEqual([{"unit_ref": "unit:1", "text": "完整原文"}], result["units"])
+            finally:
+                server.shutdown()
+                thread.join(timeout=2)
 
     def test_measured_result_roundtrips_through_next_round_history_validation(self):
         self.policy.update(cumulative_model_input_limit_enabled=True, max_cumulative_model_input_bytes=300_000)

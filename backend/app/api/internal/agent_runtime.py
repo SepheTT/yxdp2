@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hmac
 import json
+import logging
+import time
 from typing import Any, AsyncGenerator, Literal
 
 from fastapi import APIRouter, Body, Header, HTTPException
@@ -58,6 +60,7 @@ from app.services.agent_controlled_excerpt_tool_service import (
 )
 
 router = APIRouter(prefix="/internal/agent-runtime/v1", include_in_schema=False)
+logger = logging.getLogger(__name__)
 
 
 def _service_auth(authorization: str | None) -> None:
@@ -110,18 +113,28 @@ def measure_next_input(
     """Read-only relay to the Node owner; it validates the complete identity.
 
     No model call, tool execution, database write, fallback, or retry occurs.
-    The shorter inner timeout leaves room for the worker's three-second bound.
+    Node computation keeps its short inner timeout; the worker separately bounds
+    the whole relay by the accepted tool's remaining deadline.
     """
     _service_auth(authorization)
     client = None
+    started_at_ms = time.time_ns() // 1_000_000
+    started = time.monotonic()
+    status = 200
     try:
         client = AgentRuntimeNodeClient(timeout_seconds=2.0)
         return client.measure_next_input(run_id, body)
     except AgentRuntimeNodeError as exc:
+        status = exc.status_code or 503
         raise HTTPException(status_code=exc.status_code or 503, detail={"code": exc.code}) from exc
     finally:
         if client is not None:
             client.close()
+        logger.info(
+            "agent_input_measurement_relay run=%s invocation=%s started_at_ms=%d elapsed_ms=%d status=%d",
+            run_id, str(body.get("invocation_id") or "")[:128], started_at_ms,
+            round((time.monotonic() - started) * 1000), status,
+        )
 
 
 @router.get("/ready")

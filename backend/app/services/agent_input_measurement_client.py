@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 from urllib.parse import quote
+import time
 
 import httpx
 
@@ -15,9 +16,11 @@ from app.core.config import get_settings
 
 
 class AgentInputMeasurementError(RuntimeError):
-    def __init__(self, code: str) -> None:
+    def __init__(self, code: str, *, transport_kind: str | None = None, elapsed_ms: int | None = None) -> None:
         super().__init__(code)
         self.code = code
+        self.transport_kind = transport_kind
+        self.elapsed_ms = elapsed_ms
 
 
 class AgentInputMeasurementClient:
@@ -27,9 +30,18 @@ class AgentInputMeasurementClient:
         self.service_token = settings.agent_runtime_python_service_token
         if len(self.service_token) < 32:
             raise AgentInputMeasurementError("agent_input_measurement_service_token_invalid")
-        self._client = client or httpx.Client(timeout=timeout_seconds, trust_env=False)
+        self._client = client or httpx.Client(
+            timeout=httpx.Timeout(
+                timeout_seconds,
+                connect=min(timeout_seconds, 3.0),
+                write=min(timeout_seconds, 3.0),
+                pool=min(timeout_seconds, 3.0),
+            ),
+            trust_env=False,
+        )
 
     def measure_next_input(self, run_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        started = time.monotonic()
         try:
             response = self._client.post(
                 f"{self.base_url}/internal/agent-runtime/v1/runs/{quote(run_id, safe='')}/measure-next-input",
@@ -37,7 +49,11 @@ class AgentInputMeasurementClient:
                 json=body,
             )
         except httpx.TransportError as exc:
-            raise AgentInputMeasurementError("agent_input_measurement_gateway_unreachable") from exc
+            raise AgentInputMeasurementError(
+                "agent_input_measurement_gateway_unreachable",
+                transport_kind=type(exc).__name__,
+                elapsed_ms=round((time.monotonic() - started) * 1000),
+            ) from exc
         try:
             payload = response.json()
         except ValueError as exc:

@@ -103,8 +103,11 @@ class InputMeasurementGatewayTests(unittest.TestCase):
                 raise error("network failed")
             with httpx.Client(transport=httpx.MockTransport(fail)) as http:
                 client = client_module.AgentInputMeasurementClient(client=http)
-                with self.assertRaisesRegex(client_module.AgentInputMeasurementError, "gateway_unreachable"):
+                with self.assertRaisesRegex(client_module.AgentInputMeasurementError, "gateway_unreachable") as caught:
                     client.measure_next_input("run/id", self.body)
+                self.assertEqual(error.__name__, caught.exception.transport_kind)
+                self.assertIsInstance(caught.exception.elapsed_ms, int)
+                self.assertGreaterEqual(caught.exception.elapsed_ms, 0)
             self.assertEqual(len(calls), 1)
             self.assertEqual(calls[0].url.host, "backend")
             self.assertIn("run%2Fid", calls[0].url.raw_path.decode())

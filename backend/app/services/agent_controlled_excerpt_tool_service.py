@@ -1557,12 +1557,37 @@ def _terminal_input_projection(
     return dict(value)
 
 
+def _measurement_remaining_seconds(invocation: dict[str, Any]) -> float:
+    deadline = invocation.get("deadline_at")
+    if deadline is None:
+        # Older in-process callers have no async tool deadline.
+        return 3.0
+    try:
+        if isinstance(deadline, str):
+            deadline = datetime.fromisoformat(deadline.replace("Z", "+00:00"))
+        if not isinstance(deadline, datetime) or deadline.tzinfo is None:
+            raise ValueError("invalid deadline")
+        remaining = (deadline - datetime.now(timezone.utc)).total_seconds()
+    except (TypeError, ValueError) as exc:
+        raise AgentControlledExcerptToolError(
+            "agent_controlled_input_measurement_deadline_invalid", status_code=409,
+        ) from exc
+    if remaining <= 0:
+        raise AgentControlledExcerptToolError(
+            "agent_controlled_input_measurement_deadline_expired", status_code=409,
+        )
+    return remaining
+
+
 def _measure_next_input(
     invocation: dict[str, Any], result: dict[str, Any], projection: dict[str, Any],
 ) -> dict[str, Any]:
     """Ask the existing Node owner to measure its actual continuation projection.
 
-    This is a bounded read-only callback, never a retry or a model invocation.
+    This read-only callback shares the accepted tool's remaining deadline.
+    Backend scheduling/relay time is part of that budget; a separate three-second
+    outer limit can fail a valid read long before its thirty-second tool deadline.
+    It is never a retry or a model invocation.
     Private Host state is not part of the model-visible tool result.
     """
     public = {key: value for key, value in result.items() if not key.startswith("_host_")}
@@ -1576,19 +1601,28 @@ def _measure_next_input(
     }
     client = None
     try:
-        client = AgentInputMeasurementClient(timeout_seconds=3.0)
+        client = AgentInputMeasurementClient(
+            timeout_seconds=_measurement_remaining_seconds(invocation),
+        )
         receipt = client.measure_next_input(str(invocation["run_id"]), {
             **{key: value for key, value in identity.items() if key != "run_id"},
             "public_result": public,
         })
     except AgentInputMeasurementError as exc:
+        diagnostic = {"measurement_error_code": exc.code}
+        if exc.transport_kind is not None:
+            diagnostic["transport_kind"] = exc.transport_kind
+        if exc.elapsed_ms is not None:
+            diagnostic["elapsed_ms"] = exc.elapsed_ms
         raise AgentControlledExcerptToolError(
             "agent_controlled_input_measurement_unavailable", status_code=503,
-            details={"measurement_error_code": exc.code},
+            details=diagnostic,
         ) from exc
     finally:
         if client is not None:
             client.close()
+    # A late HTTP success cannot extend the authoritative tool deadline.
+    _measurement_remaining_seconds(invocation)
     if (
         set(receipt) != set(identity) | {"input_bytes", "measured_template_hash"}
         or any(receipt.get(key) != value for key, value in identity.items())
