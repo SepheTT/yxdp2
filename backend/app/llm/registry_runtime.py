@@ -283,6 +283,7 @@ def resolve_chat_completion_target(
                 qwen36_thinking_mode, qwen36_thinking_source = get_effective_qwen36_thinking_mode(
                     conn,
                     settings=settings,
+                    task_name=task_name,
                 )
                 qwen36_thinking_loaded = True
                 if registry_mode not in {"shadow", "true"}:
@@ -346,7 +347,9 @@ def resolve_chat_completion_target(
         api_key = resolved.api_key
 
     if not qwen36_thinking_loaded:
-        qwen36_thinking_mode, qwen36_thinking_source = get_effective_qwen36_thinking_mode(settings=settings)
+        qwen36_thinking_mode, qwen36_thinking_source = get_effective_qwen36_thinking_mode(
+            settings=settings, task_name=task_name,
+        )
 
     return ChatCompletionTarget(
         settings=settings,
@@ -402,6 +405,7 @@ def resolve_exact_chat_completion_target(
         qwen36_thinking_mode, qwen36_thinking_source = get_effective_qwen36_thinking_mode(
             conn,
             settings=settings,
+            task_name=task_name,
         )
         conn.commit()
     return ChatCompletionTarget(

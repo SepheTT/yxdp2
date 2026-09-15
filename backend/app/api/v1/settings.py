@@ -445,6 +445,7 @@ class LlmModelUpdate(BaseModel):
 
 class Qwen36ThinkingModeUpdate(BaseModel):
     mode: str
+    task_name: Optional[str] = None
 
 
 class WebSearchSettingsUpdate(BaseModel):
@@ -489,9 +490,11 @@ def api_set_qwen36_thinking_mode(
     conn=Depends(get_db),
     current_user: CurrentUser = Depends(require_role("admin")),
 ):
-    """Update Qwen3.6-only thinking mode. Admin only."""
+    """Update global or task-specific Qwen thinking mode. Admin only."""
     try:
-        set_qwen36_thinking_mode(conn, mode=body.mode, updated_by=current_user.user_id)
+        set_qwen36_thinking_mode(
+            conn, mode=body.mode, task_name=body.task_name, updated_by=current_user.user_id,
+        )
     except ValueError as e:
         return JSONResponse(status_code=422, content=fail(str(e), "invalid_qwen36_thinking_mode"))
     return ok(get_llm_model_info(conn))

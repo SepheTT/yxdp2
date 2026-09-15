@@ -31,10 +31,7 @@ _SAFE_PARSE_SOURCES = {
 }
 _SETTING_KEY_QWEN36_THINKING_MODE = "llm_qwen36_thinking_mode"
 _QWEN36_THINKING_CACHE_TTL_SECONDS = 30.0
-_qwen36_thinking_cache: dict[str, object] = {
-    "expires_at": 0.0,
-    "value": ("provider_default", "default"),
-}
+_qwen36_thinking_cache: dict[str, tuple[float, tuple[str, str]]] = {}
 
 
 def _normalize_pdf_strategy(raw: object, *, source: str) -> str | None:
@@ -74,8 +71,13 @@ def _env_qwen36_thinking_mode(settings=None) -> tuple[str, str]:
     return "provider_default", "default"
 
 
-def _uncached_qwen36_thinking_mode(conn, settings=None) -> tuple[str, str]:
+def _uncached_qwen36_thinking_mode(conn, settings=None, *, task_name: str = "") -> tuple[str, str]:
     raw = _read_setting(conn, _SETTING_KEY_QWEN36_THINKING_MODE)
+    task_modes = raw.get("task_modes", {}) if isinstance(raw, dict) else {}
+    if task_name and isinstance(task_modes, dict) and task_name in task_modes:
+        mode = _normalize_qwen36_thinking_mode(task_modes[task_name], source="system_settings_task")
+        if mode is not None:
+            return mode, "system_settings_task"
     mode = _normalize_qwen36_thinking_mode(raw, source="system_settings")
     if mode is not None:
         return mode, "system_settings"
@@ -83,7 +85,7 @@ def _uncached_qwen36_thinking_mode(conn, settings=None) -> tuple[str, str]:
 
 
 def invalidate_qwen36_thinking_mode_cache() -> None:
-    _qwen36_thinking_cache["expires_at"] = 0.0
+    _qwen36_thinking_cache.clear()
 
 
 def get_effective_qwen36_thinking_mode(
@@ -91,47 +93,67 @@ def get_effective_qwen36_thinking_mode(
     settings=None,
     *,
     force_refresh: bool = False,
+    task_name: str | None = None,
 ) -> tuple[str, str]:
-    """Return effective Qwen3.6 thinking mode and source with a short TTL cache."""
+    """Resolve the task override before the global Qwen thinking default."""
+    cache_key = str(task_name or "").strip()
     now = time.monotonic()
-    cached = _qwen36_thinking_cache.get("value")
-    expires_at = float(_qwen36_thinking_cache.get("expires_at") or 0.0)
-    if not force_refresh and isinstance(cached, tuple) and now < expires_at:
-        return str(cached[0]), str(cached[1])
+    cached = _qwen36_thinking_cache.get(cache_key)
+    if not force_refresh and cached is not None and now < cached[0]:
+        return cached[1]
 
     try:
         if conn is not None:
-            value = _uncached_qwen36_thinking_mode(conn, settings=settings)
+            value = _uncached_qwen36_thinking_mode(conn, settings=settings, task_name=cache_key)
         else:
             with get_conn() as managed_conn:
-                value = _uncached_qwen36_thinking_mode(managed_conn, settings=settings)
-        _qwen36_thinking_cache["value"] = value
-        _qwen36_thinking_cache["expires_at"] = now + _QWEN36_THINKING_CACHE_TTL_SECONDS
+                value = _uncached_qwen36_thinking_mode(managed_conn, settings=settings, task_name=cache_key)
+        _qwen36_thinking_cache[cache_key] = (now + _QWEN36_THINKING_CACHE_TTL_SECONDS, value)
         return value
     except Exception as exc:  # noqa: BLE001
         logger.warning("Failed to read Qwen3.6 thinking mode from system_settings: %s", exc)
         value = _env_qwen36_thinking_mode(settings)
-        _qwen36_thinking_cache["value"] = value
-        _qwen36_thinking_cache["expires_at"] = now + _QWEN36_THINKING_CACHE_TTL_SECONDS
+        _qwen36_thinking_cache[cache_key] = (now + _QWEN36_THINKING_CACHE_TTL_SECONDS, value)
         return value
 
 
 def get_qwen36_thinking_mode_info(conn) -> dict[str, object]:
     mode, source = get_effective_qwen36_thinking_mode(conn, force_refresh=True)
+    raw = _read_setting(conn, _SETTING_KEY_QWEN36_THINKING_MODE) or {}
+    task_modes = raw.get("task_modes", {}) if isinstance(raw, dict) else {}
     return {
         "mode": mode,
         "source": source,
         "allowed_modes": list(QWEN36_THINKING_MODES),
+        "task_modes": task_modes if isinstance(task_modes, dict) else {},
     }
 
 
-def set_qwen36_thinking_mode(conn, *, mode: str, updated_by: str) -> dict[str, object]:
+def set_qwen36_thinking_mode(
+    conn, *, mode: str, updated_by: str, task_name: str | None = None,
+) -> dict[str, object]:
     normalized = _normalize_qwen36_thinking_mode(mode, source="api")
     if normalized is None:
         raise ValueError(f"Invalid Qwen3.6 thinking mode: {mode}")
-    _write_setting(conn, _SETTING_KEY_QWEN36_THINKING_MODE, {"mode": normalized}, updated_by=updated_by)
+    task_name = str(task_name or "").strip()
+    if task_name and not fetch_one(
+        conn, "SELECT task_name FROM llm_task_routing WHERE task_name = %s AND capability = 'chat'",
+        (task_name,),
+    ):
+        raise ValueError(f"Unknown chat task route: {task_name}")
+    # Keep global and task updates from overwriting one another's settings.
+    fetch_one(conn, "SELECT setting_key FROM system_settings WHERE setting_key = %s FOR UPDATE",
+              (_SETTING_KEY_QWEN36_THINKING_MODE,))
+    raw = _read_setting(conn, _SETTING_KEY_QWEN36_THINKING_MODE)
+    value = dict(raw) if isinstance(raw, dict) else {}
+    if task_name:
+        task_modes = value.get("task_modes")
+        value["task_modes"] = {**(task_modes if isinstance(task_modes, dict) else {}), task_name: normalized}
+    else:
+        value["mode"] = normalized
+    _write_setting(conn, _SETTING_KEY_QWEN36_THINKING_MODE, value, updated_by=updated_by)
     invalidate_qwen36_thinking_mode_cache()
-    logger.info("Qwen3.6 thinking mode changed to '%s' by %s", normalized, updated_by)
+    logger.info("Qwen thinking mode changed to '%s' for %s by %s", normalized, task_name or "global", updated_by)
     return get_qwen36_thinking_mode_info(conn)
 
 
@@ -823,4 +845,5 @@ def get_llm_model_info(conn) -> dict:
         "qwen36_thinking_mode": qwen36_thinking["mode"],
         "qwen36_thinking_source": qwen36_thinking["source"],
         "qwen36_thinking_allowed_modes": qwen36_thinking["allowed_modes"],
+        "qwen36_thinking_task_modes": qwen36_thinking["task_modes"],
     }

@@ -106,6 +106,45 @@ def _settings() -> SimpleNamespace:
 
 
 class TestLLMClientDeterminism(unittest.TestCase):
+    def test_qwen38_structured_request_keeps_task_thinking_and_schema(self) -> None:
+        from app.llm.client import LLMClient
+
+        client = LLMClient.__new__(LLMClient)
+        client.settings = _settings()
+        client._http = _StructuredFakeHttp()
+        schema = {"type": "object", "required": ["ok"], "properties": {"ok": {"type": "boolean"}}}
+        with patch("app.llm.client.get_effective_qwen36_thinking_mode",
+                   return_value=("enabled", "system_settings_task")) as mode:
+            parsed, _, _ = client._remote_response(
+                task_name="extract_patient_facts", context={}, output_model=_SentinelModel,
+                response_json_schema=schema, system_prompt="system", task_prompt="task",
+                template_prompt="", allowed_tools=[], model_override="qwen3.8-27b",
+            )
+        mode.assert_called_once_with(settings=client.settings, task_name="extract_patient_facts")
+        self.assertEqual(parsed, {"ok": True})
+        self.assertIs(client._http.payload["enable_thinking"], True)
+        self.assertNotIn("chat_template_kwargs", client._http.payload)
+        self.assertEqual(client._http.payload["tools"][0]["function"]["parameters"], schema)
+
+    def test_qwen38_authoring_tool_round_honors_task_thinking(self) -> None:
+        from app.llm.client import LLMClient
+
+        client = LLMClient.__new__(LLMClient)
+        client.settings = _settings()
+        client._http = _StructuredFakeHttp()
+        resolved = SimpleNamespace(model_name="qwen3.8-27b", api_base="https://example.test/v1", api_key="test")
+        with patch("app.llm.client.assert_exact_resolved_provider", return_value=resolved), patch(
+            "app.llm.client.get_effective_qwen36_thinking_mode", return_value=("enabled", "system_settings_task"),
+        ) as mode, patch.object(client, "_record_attempt_audit") as audit:
+            result = client.chat_tools_exact(
+                task_name="general_capability_authoring_v1", resolved=resolved,
+                messages=[{"role": "user", "content": "submit"}], tools=[],
+            )
+        mode.assert_called_once_with(settings=client.settings, task_name="general_capability_authoring_v1")
+        self.assertIs(client._http.payload["enable_thinking"], True)
+        self.assertEqual(result["tool_calls"][0]["name"], "submit_structured_result")
+        self.assertEqual(audit.call_args.kwargs["generation_controls"]["qwen36_thinking_source"], "system_settings_task")
+
     def test_remote_payload_uses_deterministic_controls(self) -> None:
         from app.llm.client import LLMClient, _generation_controls
 

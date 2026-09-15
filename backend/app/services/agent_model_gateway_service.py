@@ -381,7 +381,9 @@ async def stream_model(
             raise AgentModelGatewayError("agent_runtime_model_unqualified")
         from app.services.system_settings_service import get_effective_qwen36_thinking_mode
 
-        thinking_mode, thinking_source = get_effective_qwen36_thinking_mode(conn)
+        thinking_mode, thinking_source = get_effective_qwen36_thinking_mode(
+            conn, task_name=str(request["task_name"]),
+        )
     settings = get_settings()
     target = ChatCompletionTarget(
         settings=settings,
