@@ -505,7 +505,8 @@ class FindOpenFixedEvidenceTest(unittest.TestCase):
                     self.assertEqual(8, result["unsupported_unit_count"]
                                      + result["structurally_unusable_unit_count"])
                     self.assertEqual(0, budget.consumed_bytes)
-                    self.assertTrue(result["has_more"])
+                    self.assertEqual(count > 8, result["has_more"])
+                    self.assertTrue(result["truncated"])  # Withheld units are still an evidence gap.
                     self.assertFalse(result["continuation_available"])
                     self.assertFalse(result["absence_inference_allowed"])
 

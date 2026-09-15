@@ -1,0 +1,38 @@
+{
+  "verdict": "READY",
+  "kind": "one live source-grounded reproduction, not clinical Gold or broad reliability certification",
+  "session_id": "90588f37-6569-4bc4-a73c-4aedf3ccf5cc",
+  "run_id": "agent_run_436413d430354c0e735cd27835c5ce9612557f18d7a177b3",
+  "elapsed_seconds": 112.97,
+  "tool_actions": 9,
+  "run_model_audit_calls": 10,
+  "valid_revisions": 1,
+  "checks": {
+    "six_items_exact": true,
+    "six_distinct_source_rows": true,
+    "same_expected_table": true,
+    "all_rows_GERD_positive": true,
+    "segment_refs_support_each_list_item": true,
+    "all_audited_calls_success": true,
+    "same_model": true,
+    "no_protocol_error": true,
+    "source_history_unchanged": true,
+    "tested_source_unchanged": true,
+    "completion_qualified": true,
+    "publication_matches_saved_answer": true
+  },
+  "answer_items": [
+    "奥美拉唑",
+    "兰索拉唑",
+    "泮托拉唑",
+    "雷贝拉唑",
+    "艾司奥美拉唑",
+    "艾普拉唑"
+  ],
+  "source_pages": [
+    2
+  ],
+  "table_title": "表1-1 不同质子泵抑制剂口服剂的适应证",
+  "browser_verified": true,
+  "capture_harness_note": "Initial final comparison included dynamic server_now. Corrected read-only comparison proved all other fields identical; no second model run."
+}

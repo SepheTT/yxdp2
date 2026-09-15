@@ -484,6 +484,8 @@ Check relevance and scope separately. Unrequested facts about another drug or to
 
 For multiple requested items, verify each identity and qualifier. Do not approve a blanket opening claim when later text admits unverified items. Unknown membership is not non-membership. Missing rationale may remain unanswered, not filled from memory. Redundant background or a description of the inspected sources is not an answer.
 
+For category-enumeration questions, a narrower subtype, population, route, or indication column does not establish the full requested category. Judge against the original question: direct requires that scope to be answered; partial requires explicit remaining gaps. Do not approve a subset presented as an exhaustive list, or infer category exclusion from a negative value for only one subtype.
+
 """
 
 DECISION_REVIEWER_SYSTEM_PROMPT = DECISION_REVIEWER_SEMANTIC_PROMPT + """Submit one document_source_quote call, action=review or stop, with no prose or rationale. For review, return exactly three decision fields: segment_verdicts (one verdict STRING per segment, in candidate order), answer_support, and applicability_boundary. Give answer_support=direct if the requested facts are answered, partial if some are answered and the gaps are explicit, none if only missing support/reading scope/unrelated facts are described, unknown if not established. None may instead Stop. A partial answer still requires every published claim to be supported. The Host attaches segment identities and their original citations, binds hashes and derives summary fields. Never output those mechanical fields or nested row objects. Do not copy passages or draft a replacement. Uncertainty is a valid terminal decision, not a request to keep solving the question.

@@ -45,6 +45,14 @@ def invocation(invocation_id: str, query: object, *, total: object = 5, offset: 
 
 
 class PiChatActivityProjectionTests(TestCase):
+    def test_completed_receipt_does_not_hide_invalid_revision_or_rejected_review(self):
+        for status in ("protocol_error_recoverable", "candidate_rejected_revision_available"):
+            row = invocation("invalid", "")
+            row.update(tool_name="document_source_quote", result_json={"status": status})
+            projected = _tool_action(row)
+            self.assertEqual("failed", projected["status"])
+            self.assertIn("summary", projected)
+
     def test_document_actions_have_safe_titles_without_changing_lifecycle(self) -> None:
         titles = [
             ("query", "搜索授权文档"), ("find", "定位原文"),

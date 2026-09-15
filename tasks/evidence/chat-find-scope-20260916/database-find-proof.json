@@ -1,0 +1,75 @@
+{
+  "kind": "current ACL and original frozen document triples, no model invocation",
+  "source_run": "agent_run_9821b1fa433a0a6c8a2d7a17521ecba4221ff5f53ac86ed9",
+  "question": "哪些质子泵抑制剂口服剂可用于GERD",
+  "seconds": 0.146,
+  "status": "matched",
+  "keyword_discovery": {
+    "scope_document_count": 6,
+    "eligible_document_count": 6,
+    "matched_document_count": 4,
+    "inspected_document_count": 4,
+    "scope_changed": false,
+    "document_limit_truncated": false,
+    "deadline_exceeded": false
+  },
+  "has_more": true,
+  "matches": [
+    {
+      "document_title": "质子泵抑制剂临床应用指导原则(2020年版).pdf",
+      "page": 2,
+      "preview": "表题：表1-1 不同质子泵抑制剂口服剂的适应证\n目标表格行：质子泵抑制剂\\适应证；GERD；消化性溃疡；NSAIDs相关性溃疡；卓-艾综合征；H.pylori感染根除**\n整表原文限制（未自动判定为仅适用于目标行）：备注: GERD胃食管反流病; NSAIDs非甾体抗炎药; *包括预防NSAIDs相关性溃疡; 参考信息来自原研药的药品说明书, **参考《第五次全国幽门螺杆菌感染处理共识报告》",
+      "evidence_role": "navigation_only",
+      "locator": "table:dtable_a92ca619f55dbe8046e30684:row:drow_5072256780816750906a43ef:window:1"
+    },
+    {
+      "document_title": "质子泵抑制剂临床应用指导原则(2020年版).pdf",
+      "page": 2,
+      "preview": "表题：表1-1 不同质子泵抑制剂口服剂的适应证\n目标表格行：质子泵抑制剂\\适应证: 奥美拉唑；GERD: +；消化性溃疡: +；NSAIDs相关性溃疡: $+^*$；卓-艾综合征: +；H.pylori感染根除**: +\n整表原文限制（未自动判定为仅适用于目标行）：备注: GERD胃食管反流病; NSAIDs非甾体抗炎药; *包括预防NSAIDs相关性溃疡; 参考信息来自原研药的药品说明书, **参考《第五次全国幽门螺杆菌感染处理共识报告》",
+      "evidence_role": "navigation_only",
+      "locator": "table:dtable_a92ca619f55dbe8046e30684:row:drow_ad242687872f55934e6e3cbb:window:1"
+    },
+    {
+      "document_title": "质子泵抑制剂优化应用专家共识.pdf",
+      "page": 8,
+      "preview": "【药学特性】PPIs 的国内说明书均未标明可用于儿童患者，PPIs 用于儿童患者属于超说明书用药。研究显示，PPIs 在用于改善 1 岁以下婴儿的 GERD 相关症状时疗效有限，且存在不良反应风险^{[109-112]}；而在治疗 1 岁以上儿童酸消化相关疾病时药效学与成人类似^{[113]}。FDA 药品标签中提示不同 PPIs 在不同年龄段的儿童中其适用性不同。根据 FDA 药品标签说明，艾司奥美拉唑和奥美拉唑可用于 1 个月～17 岁的人群，兰索拉唑和雷贝拉唑可用于 1 岁以上的儿童，而泮托拉唑仅用于 5",
+      "evidence_role": "navigation_only",
+      "locator": "block:dblock_1a63a6fc60f512f163879e51:window:1"
+    },
+    {
+      "document_title": "质子泵抑制剂优化应用专家共识.pdf",
+      "page": 2,
+      "preview": "disease, GERD)",
+      "evidence_role": "navigation_only",
+      "locator": "block:dblock_e962c57e4653d0bdf85c12c4:window:1"
+    },
+    {
+      "document_title": "质子泵抑制剂优化应用专家共识.pdf",
+      "page": 2,
+      "preview": "；+；-；-；-；-；-\n整表原文限制（未自动判定为仅适用于目标行）：注(note):适应证均参考原研制剂说明书(all the indications were based on the instructions of the original formulations);^{a}H. pylori:幽门螺杆菌(Helicobacter pylori), GERD:胃食管反流病(gastroesophageal reflux disease), NASIDs:非甾体抗炎药(non-steroidal anti-inflammatory drugs);^{b}仅限于H. pylori感染相关的十二指肠溃疡的愈合治疗及预防H. pylori相关的消化性溃疡复发治疗(^{b}limited to H. pylori inf",
+      "evidence_role": "navigation_only",
+      "locator": "table:dtable_06bb6296d80b9f6b4d2b2118:row:drow_d8f1a1e6c66ceb5b9a0699a0:window:1"
+    },
+    {
+      "document_title": "咽喉反流性疾病诊断与治疗专家共识.pdf",
+      "page": 10,
+      "preview": "饮食和生活习惯的改变常与药物治疗一起用于LPRD的治疗，日本的研究发现调整生活方式联合药物的综合治疗比单纯药物治疗对于LPRD的症状缓解更有效[174]。体质量指数(body mass index, BMI)增加与GERD症状发生风险呈正相关[175]。虽然有回顾性研究发现无合并GERD的LPRD患者中并无超重现象[176]，但近年一项多中心研究发现在肥胖患者中，合并GERD的LPRD患者症状、体征更严重，咽喉部酸反流事件也显著增加[177]。因此在LPRD的保守治疗中，对于肥胖者仍推荐减重[178]。鉴于LPRD和OSA间的互为因果关系，包括控制体重、侧卧睡眠在内的可改善睡",
+      "evidence_role": "navigation_only",
+      "locator": "block:dblock_ddc950769bacecc3d7fffc1a:window:1"
+    },
+    {
+      "document_title": "咽喉反流性疾病诊断与治疗专家共识.pdf",
+      "page": 13,
+      "preview": "内镜下射频消融术(radiofrequency treatment)在消化科用于治疗GERD,在短期内可改善烧心症状,食管酸暴露时间明显降低^{[95]},但用于治疗LPRD尚缺乏证据。",
+      "evidence_role": "navigation_only",
+      "locator": "block:dblock_51cf83f3c58f21075bedd4f2:window:2"
+    },
+    {
+      "document_title": "咽喉反流性疾病诊断与治疗专家共识.pdf",
+      "page": 4,
+      "preview": "低胃食管反流病（gastroesophageal reflux disease，\nGERD）患者喉鳞状细胞癌的标准化发病率和患病\n风险比，而且这种变化在随访10 年后更加明显\n［65］，\n但口咽动态pH（Dx‑pH）监测结果则显示喉癌患者\nRSI 和/或反流体征评分（reflux finding score，RFS）\n阳性率和Ryan 评分阳性率均显著低于声带息肉和\n声带白斑，提示LPR可能在喉部非肿瘤性疾病的发\n病机制中起更为重要作用\n［51］",
+      "evidence_role": "navigation_only",
+      "locator": "block:dblock_755f44c1f5f9241b5b782077:window:1"
+    }
+  ]
+}

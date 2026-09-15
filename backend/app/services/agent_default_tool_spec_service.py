@@ -208,7 +208,8 @@ _unified_properties["action"]["enum"] = [
 ]
 _unified_properties["literal_keyword"]["description"] = (
     "Find only: one literal keyword to locate source text in the frozen authorized scope, "
-    "including documents missed by Query. Matches are navigation previews; use Read for complete evidence."
+    "including documents missed by Query. When incomplete.find_continuation_available is true, repeat the "
+    "same keyword for the next unseen matches. Matches are navigation previews; use Read for complete evidence."
 )
 for _review_or_legacy_field in (
     "open_refs", "cursor_ref", "candidate_hash", "coverage", "evidence_hash",

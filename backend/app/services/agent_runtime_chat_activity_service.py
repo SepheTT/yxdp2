@@ -127,7 +127,13 @@ def _tool_action(row: dict[str, Any]) -> dict[str, Any]:
 
     receipt_status = str(row.get("receipt_status") or "")
     job_state = str(row.get("job_state") or "")
-    if tool_name == "search_skill_kb" and (
+    if tool_name == "document_source_quote" and result.get("status") == "protocol_error_recoverable":
+        status = "failed"
+        summary = "本次操作无效，需根据反馈调整"
+    elif tool_name == "document_source_quote" and result.get("status") == "candidate_rejected_revision_available":
+        status = "failed"
+        summary = "证据审核未通过，需修订答案"
+    elif tool_name == "search_skill_kb" and (
         result.get("ok") is False or str(result.get("retrieval_status") or "") == "failed"
     ):
         status = "failed"

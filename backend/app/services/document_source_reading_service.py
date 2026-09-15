@@ -611,6 +611,8 @@ def find_bound_units(
     authorization_binding_id: str | None = None,
     supported_source_types: set[str] | None = None,
     max_units: int = MAX_FIND_UNITS,
+    ranking_query: str = "",
+    exclude_chunk_ids: list[str] | None = None,
 ) -> dict[str, Any]:
     """Find text allowing layout whitespace; issue navigation, never evidence."""
 
@@ -640,6 +642,8 @@ def find_bound_units(
             exact_scope=exact,
             literal_keyword=literal,
             limit=unit_limit + 1,
+            ranking_query=ranking_query,
+            exclude_chunk_ids=exclude_chunk_ids,
         )
     else:
         rows = fetch_fn(conn, resolved, exact, literal, unit_limit + 1)
@@ -662,7 +666,9 @@ def find_bound_units(
     allowed_types = supported_source_types or {"paragraph"}
     window = rows[:unit_limit]
     preview_budget_exhausted = False
+    scanned_chunk_ids: list[str] = []
     for row in window:
+        scanned_chunk_ids.append(str(row["kb_chunk_id"]))
         if str(row.get("source_unit_type") or "unknown") not in allowed_types:
             # Find previews are navigation only. Withhold unsupported units but
             # keep scanning for independently valid paragraph/table matches.
@@ -699,6 +705,7 @@ def find_bound_units(
         preview, match_start, match_end, preview_truncated = _find_preview(text, literal)
         preview_size = _byte_len(preview)
         if preview_size > per_call_remaining or preview_size > budget.remaining_bytes:
+            scanned_chunk_ids.pop()  # Retry this undelivered row on the next page.
             preview_budget_exhausted = True
             break
         per_call_remaining = budget.consume(
@@ -765,10 +772,9 @@ def find_bound_units(
         "returned_unit_count": len(matches),
         "total_unit_matches": total,
         "truncated": len(matches) < total,
-        "has_more": len(matches) < total,
-        # The first experiment intentionally exposes no cursor/offset contract.
-        # has_more is an incompleteness signal, not a promise that another Find
-        # can be requested in this turn.
+        "has_more": len(scanned_chunk_ids) < total,
+        "_scanned_chunk_ids": scanned_chunk_ids,
+        # Only the Host may persist progress and authorize a subsequent page.
         "continuation_available": False,
         "absence_inference_allowed": False,
         "consumed_bytes": budget.consumed_bytes,

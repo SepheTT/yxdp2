@@ -139,8 +139,24 @@ class JsonReviewTests(unittest.TestCase):
         self.assertNotIn("reviewer_context", result)
         self.assertNotIn("publication_result", result)
         self.assertEqual("agent_controlled_revision_invalid", result["protocol_error"]["code"])
+        self.assertEqual("unchanged_candidate", result["protocol_error"]["details"]["reason"])
+        self.assertIn("identical", result["protocol_error"]["instruction"])
         self.assertEqual(candidate["candidate"], result["rejected_candidate"])
         self.assertTrue(result["_host_state"]["json_review_enabled"])
+        repeated = f.step({"action": "revise", "base_candidate_hash": candidate["candidate"]["candidate_hash"],
+            "explanation_segments": [{"text": "资料中的完整事实。", "evidence_refs": ["unit:first"]}]})
+        self.assertEqual("agent_controlled_revision_no_progress", repeated["publication_result"]["retrieval_meta"]["failure_kind"])
+        self.assertNotEqual("published", repeated["publication_result"]["publication"]["status"])
+
+    def test_changed_revision_after_no_progress_feedback_can_be_reviewed(self):
+        f, candidate = self.fixture()
+        f.step(carrier(decision(verdict="conflict")))
+        args = {"action": "revise", "base_candidate_hash": candidate["candidate"]["candidate_hash"],
+                "explanation_segments": [{"text": "资料中的完整事实。", "evidence_refs": ["unit:first"]}]}
+        f.step(args)
+        revised = f.step({**args, "explanation_segments": [{"text": "修订后的事实。", "evidence_refs": ["unit:first"]}]})
+        self.assertIn("reviewer_context", revised)
+        self.assertNotEqual(candidate["candidate"]["candidate_hash"], revised["candidate"]["candidate_hash"])
 
     def test_strict_raw_json_stop_and_no_native_downgrade(self):
         good = json.dumps(decision())

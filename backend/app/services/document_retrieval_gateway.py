@@ -1257,6 +1257,7 @@ def discover_canonical_documents_literal(
     exact_scopes: tuple[CanonicalDocumentScope, ...],
     literal_keyword: str,
     limit: int,
+    exclude_chunk_ids: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Find document identities in an authorized frozen scope; return no evidence."""
 
@@ -1282,6 +1283,7 @@ def discover_canonical_documents_literal(
                   (SELECT * FROM unnest(%s::text[],%s::text[],%s::text[]))
               AND (POSITION(%s IN COALESCE(c.evidence_text,c.chunk_text)) > 0
                    OR POSITION(%s IN TRANSLATE(COALESCE(c.evidence_text,c.chunk_text),%s,'')) > 0)
+              AND NOT (c.kb_chunk_id = ANY(%s::text[]))
             GROUP BY c.doc_id
             ORDER BY exact_match DESC,c.doc_id
             LIMIT %s""",
@@ -1290,7 +1292,7 @@ def discover_canonical_documents_literal(
             [item.doc_id for item in exact_scopes],
             [item.active_parse_run_id for item in exact_scopes],
             [item.active_projection_id for item in exact_scopes],
-            keyword, key, LAYOUT_WHITESPACE, max(1, min(int(limit), 64)),
+            keyword, key, LAYOUT_WHITESPACE, exclude_chunk_ids or [], max(1, min(int(limit), 64)),
         ),
     )
 
@@ -1302,6 +1304,8 @@ def find_canonical_children_literal(
     exact_scope: CanonicalDocumentScope,
     literal_keyword: str,
     limit: int,
+    ranking_query: str = "",
+    exclude_chunk_ids: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Locate literal/layout variants; preview hits never prove source support."""
 
@@ -1321,6 +1325,8 @@ def find_canonical_children_literal(
         literal_keyword=keyword,
         literal_limit=bounded_limit,
         literal_layout_whitespace=True,
+        literal_ranking_query=ranking_query,
+        literal_exclude_chunk_ids=exclude_chunk_ids,
     )
 
 
@@ -2940,6 +2946,8 @@ def fetch_evidence(
     literal_keyword: str | None = None,
     literal_limit: int = 0,
     literal_layout_whitespace: bool = False,
+    literal_ranking_query: str = "",
+    literal_exclude_chunk_ids: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Reload exact evidence text under one typed lifecycle identity."""
     canonical_unit_type_sql = """CASE
@@ -3013,6 +3021,17 @@ def fetch_evidence(
             match_params.extend([key, LAYOUT_WHITESPACE])
             order_sql = "(POSITION(%s IN COALESCE(c.evidence_text,c.chunk_text)) > 0) DESC,"
             order_params = [keyword]
+        if literal_ranking_query:
+            from app.services.document_ingest_contract import analyze_search_text
+
+            # Ranking only; literal membership, source bytes and scope remain exact.
+            # CJK bigrams and whole alphanumeric terms avoid domain-specific rules.
+            terms = list(dict.fromkeys(
+                term for term in analyze_search_text(literal_ranking_query).split()
+                if len(term) > 1
+            ))[:64]
+            order_sql += "(SELECT COUNT(*) FROM unnest(%s::text[]) term WHERE POSITION(term IN LOWER(COALESCE(c.search_text,c.evidence_text,c.chunk_text))) > 0) DESC,"
+            order_params.append(terms)
         rows = fetch_all(
             conn,
             f"""SELECT c.kb_chunk_id,c.doc_id,c.parse_run_id,c.projection_id,c.source_unit_id,
@@ -3024,6 +3043,7 @@ def fetch_evidence(
                  FROM kb_chunks c
                 WHERE c.doc_id=%s AND c.parse_run_id=%s AND c.projection_id=%s
                   AND {match_sql}
+                  AND NOT (c.kb_chunk_id = ANY(%s::text[]))
                 ORDER BY {order_sql} c.page_no,c.child_order_in_parent,c.kb_chunk_id
                 LIMIT %s""",
             (
@@ -3031,6 +3051,7 @@ def fetch_evidence(
                 exact_evidence_scope.active_parse_run_id,
                 exact_evidence_scope.active_projection_id,
                 *match_params,
+                literal_exclude_chunk_ids or [],
                 *order_params,
                 limit,
             ),

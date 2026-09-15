@@ -2155,6 +2155,8 @@ def _budgeted_result(
                 "State what the consulted file/version establishes; compare formulation/specification "
                 "only when requested or needed to distinguish the item. Numbering or column placement "
                 "is not itself evidence of absence. "
+                "For a category-enumeration question, cover the requested category, not only a narrower "
+                "subtype or table column. A subset may support a partial answer only with the missing scope explicit. "
                 + CANDIDATE_BINDING_GUIDANCE + " "
                 "Do not add unrequested chapter classifications, mechanisms, "
                 "benefits or extra items. Any necessary additional assertion must have its own support "
@@ -2170,6 +2172,8 @@ def _budgeted_result(
                 "document_start/next_window from the document start may be far from a Find hit; choose by location, not only title. "
                 "Each side may be blocked or incomplete; inspect blocked_directions and actual delivered units. "
                 "Only units actually returned in units are evidence. When all requested parts are supported, Explain the complete answer."
+                " Find ranks literal hits against the original question. When find_continuation_available is true, "
+                "repeat the same literal_keyword to get the next unseen matches; previews still require Read."
             )
         if host_state.get("reading_converged_after_no_progress"):
             public["reading_guidance"] = (
@@ -2495,6 +2499,7 @@ def _base_continuable_state(
         "opened_open_refs": list(previous.get("opened_open_refs") or []),
         "used_cursor_refs": list(previous.get("used_cursor_refs") or []),
         "reading_request_hashes": list(previous.get("reading_request_hashes") or []),
+        "find_progress": dict(previous.get("find_progress") or {}),
         "authorization_binding_id": str(
             previous.get("authorization_binding_id") or ""
         ),
@@ -2867,12 +2872,14 @@ def _mark_already_delivered_matches(
 def _record_read_request(
     state: dict[str, Any], *, action: str, keyword: str, refs: list[str], cursor_ref: str
 ) -> None:
+    progress = (state.get("find_progress") or {}).get(keyword, {}) if action == "find" else {}
     signature = canonical_sha256(
         {
             "action": action,
             "literal_keyword": keyword,
             "unit_refs": sorted(refs),
             "cursor_ref": cursor_ref,
+            **({"find_progress": progress["scanned_chunk_ids"]} if progress.get("has_more") else {}),
         }
     )
     prior = [str(value or "") for value in state.get("reading_request_hashes") or []]
@@ -2966,6 +2973,7 @@ def _aggregate_find_results(results: list[dict[str, Any]]) -> dict[str, Any]:
             else "no_match"
         ),
         "matches": matches,
+        "_scanned_chunk_ids": [chunk_id for result in results for chunk_id in result.get("_scanned_chunk_ids") or []],
         "truncated": any(bool(result.get("truncated")) for result in results),
         "has_more": any(bool(result.get("has_more")) for result in results),
         "unsupported_unit_count": sum(
@@ -2993,6 +3001,7 @@ def _find_knowledge_base_units(
     conn: Any, *, invocation: dict[str, Any], contexts: list[dict[str, Any]],
     authorization_context: AuthorizationContext, keyword: str, budget: ReadingBudget,
     binding_id: str | None, supported_source_types: set[str],
+    ranking_query: str = "", exclude_chunk_ids: list[str] | None = None,
 ) -> dict[str, Any]:
     """Discover beyond Query hits, sharing one SQL deadline and preview budget."""
     from app.services.document_retrieval_gateway import (
@@ -3035,6 +3044,7 @@ def _find_knowledge_base_units(
             documents = discover_canonical_documents_literal(
                 guarded, resolved_scope=resolved, exact_scopes=eligible,
                 literal_keyword=keyword, limit=MAX_FIND_UNITS,
+                exclude_chunk_ids=exclude_chunk_ids,
             )
         matched_count = int(documents[0]["total_document_matches"]) if documents else 0
         discovery["matched_document_count"] = matched_count
@@ -3053,6 +3063,7 @@ def _find_knowledge_base_units(
                     guarded, context=by_doc[doc_id], authorization_context=authorization_context,
                     keyword=keyword, budget=scoped, authorization_binding_id=binding_id,
                     supported_source_types=supported_source_types, max_units=unit_limit,
+                    ranking_query=ranking_query, exclude_chunk_ids=exclude_chunk_ids,
                 )
             for descriptor in found.get("matches") or []:
                 descriptor["_document_context"] = by_doc[doc_id]
@@ -3261,6 +3272,16 @@ def _recoverable_protocol_result(
     repeated_read = failure_kind == "agent_controlled_repeated_read_request"
     previous = dict(prior[-1].get("_host_state") or {}) if prior else {}
     prior_error = (prior[-1].get("protocol_error") or {}) if prior else {}
+    unchanged_revision = (failure_kind == "agent_controlled_revision_invalid"
+                          and (failure_details or {}).get("reason") == "unchanged_candidate")
+    if (unchanged_revision and prior_error.get("code") == failure_kind
+            and (prior_error.get("details") or {}) == failure_details):
+        return _fixed_terminal(
+            context=context, phase=str(previous.get("phase") or "revise"),
+            publication_status=STATUS_SELECTION_INVALID,
+            failure_kind="agent_controlled_revision_no_progress",
+            prior=prior, budget=budget, policy=policy, model_input_bytes=model_input_bytes,
+        )
     request_hash = (failure_details or {}).get("request_hash")
     repeated_after_feedback = bool(repeated_read and request_hash
             and prior_error.get("code") == failure_kind
@@ -3360,7 +3381,12 @@ def _recoverable_protocol_result(
                 "Do not resend the same request. If the requested evidence remains unavailable, "
                 "submit a supported partial answer with explicit gaps through Explain/Review, or Stop. "
                 "A failed lookup does not establish absence in the document."
-            )} if repeated_read else {}),
+            )} if repeated_read else {"instruction": (
+                "The revised candidate is identical to the rejected candidate. This did not submit a new review. "
+                "Use the rejected review's feedback to change the unsupported text or its bound evidence; "
+                "Find/Read may supply missing evidence. Do not resend the same candidate. If no supported "
+                "revision is possible, Stop. Repeating this unchanged revision ends this evidence attempt."
+            )} if unchanged_revision else {}),
         },
     )
 
@@ -3829,6 +3855,8 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                 _record_read_request(
                     state, action=action, keyword=keyword, refs=refs, cursor_ref=""
                 )
+            find_progress = (previous.get("find_progress") or {}).get(keyword, {}) if policy["continuable_reading"] else {}
+            excluded = list(find_progress.get("scanned_chunk_ids") or [])
             found_results: list[dict[str, Any]] = []
             find_contexts = scope_contexts
             if str(context.get("scope_kind") or "") == "knowledge_base" and len(scope_contexts) > 1:
@@ -3836,6 +3864,7 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                     conn, invocation=invocation, contexts=scope_contexts,
                     authorization_context=auth, keyword=keyword, budget=budget,
                     binding_id=binding_id, supported_source_types=_supported_source_types(policy),
+                    ranking_query=question, exclude_chunk_ids=excluded,
                 ))
                 find_contexts = []
             if len(find_contexts) > 1:
@@ -3850,6 +3879,8 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                     budget=target_budget,
                     authorization_binding_id=binding_id,
                     supported_source_types=_supported_source_types(policy),
+                    ranking_query=question,
+                    exclude_chunk_ids=excluded,
                 )
                 for descriptor in scoped_found.get("matches") or []:
                     descriptor["_document_context"] = document_context
@@ -3858,6 +3889,11 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                 found_results.append(scoped_found)
             found = _aggregate_find_results(found_results)
             if policy["continuable_reading"]:
+                if found.get("_scanned_chunk_ids"):
+                    state["find_progress"][keyword] = {
+                        "scanned_chunk_ids": list(dict.fromkeys([*excluded, *found["_scanned_chunk_ids"]])),
+                        "has_more": bool(found.get("has_more")),
+                    }
                 state["discovered_document_ids"] = list(dict.fromkeys([
                     *state.get("discovered_document_ids", []),
                     *(str(item["_document_context"]["source_document_id"]) for item in found["matches"]),
@@ -3914,6 +3950,9 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                 "total_unit_matches": int(found.get("total_unit_matches") or 0),
                 "continuation_available": bool(policy["continuable_reading"])
                 and bool({"find", "open", "read"} & set(allowed_actions)),
+                "find_continuation_available": bool(policy["continuable_reading"])
+                and bool(found.get("has_more")) and "find" in allowed_actions
+                and bool(found.get("_scanned_chunk_ids")),
                 "absence_inference_allowed": False,
             }
             find_public: dict[str, Any] = {}
@@ -4214,7 +4253,7 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                 )
                 if action == "revise" and policy.get("full_candidate_revision") and candidate["candidate_hash"] == previous["rejected_explanation"]["candidate_hash"]:
                     raise AgentControlledExcerptToolError(
-                        "agent_controlled_revision_invalid", details={"reason": "unchanged_candidate"}
+                        "agent_controlled_revision_invalid", details={"reason": "unchanged_candidate", "candidate_hash": candidate["candidate_hash"]}
                     )
                 reviewer_context = (
                     build_isolated_review_context(
@@ -4244,6 +4283,9 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                     "agent_controlled_candidate_ref_not_issued",
                     details={"invalid_refs": exc.invalid_refs},
                 ) from exc
+            except AgentControlledExcerptToolError:
+                # This is also a ValueError: retain the actionable Host details.
+                raise
             except ValueError as exc:
                 if is_delta_revision and str(exc) == "limited_explanation_candidate_invalid":
                     raise AgentControlledExcerptToolError(

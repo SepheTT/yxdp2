@@ -61,13 +61,55 @@ class KeywordDiscoveryTests(unittest.TestCase):
                 "doc_id": doc_id, "parse_run_id": scope.active_parse_run_id,
                 "projection_id": scope.active_projection_id}
 
-    def find(self, *, contexts=None, invocation=None):
+    def find(self, *, contexts=None, invocation=None, **kwargs):
         return tool._find_knowledge_base_units(
             object(), invocation=invocation or self.base.invocation,
             contexts=contexts or self.contexts[:2], authorization_context=self.auth,
             keyword="keyword", budget=self.budget, binding_id=self.binding,
             supported_source_types={"paragraph"},
+            **kwargs,
         )
+
+    def test_pages_recover_hits_beyond_per_document_and_document_quotas(self):
+        for document_count in (4, 10):
+            with self.subTest(document_count=document_count):
+                contexts = self.contexts[:document_count]
+                all_rows = {c["source_document_id"]: [self.row(c["source_document_id"], index=i)
+                            for i in range(3)] for c in contexts}
+                def discover(conn, **kw):
+                    docs = [d for d, rows in all_rows.items() if any(
+                        r["kb_chunk_id"] not in kw["exclude_chunk_ids"] for r in rows)]
+                    return [{"doc_id": d, "total_document_matches": len(docs)} for d in docs[:kw["limit"]]]
+                def fetch(conn, **kw):
+                    self.assertEqual("keyword portable devices", kw["ranking_query"])
+                    rows = [r for r in all_rows[kw["exact_scope"].doc_id] if r["kb_chunk_id"] not in kw["exclude_chunk_ids"]]
+                    return [{**r, "total_unit_matches": len(rows)} for r in rows[:kw["limit"]]]
+                seen, refs = [], []
+                with (patch(GATEWAY + "resolve_retrieval_scope", side_effect=self.resolve),
+                      patch(GATEWAY + "discover_canonical_documents_literal", side_effect=discover),
+                      patch(GATEWAY + "find_canonical_children_literal", side_effect=fetch)):
+                    for _ in range(7):
+                        self.budget = reading.ReadingBudget(max_total_bytes=24_000, max_actions=7)
+                        found = self.find(contexts=contexts, exclude_chunk_ids=seen, ranking_query="keyword portable devices")
+                        self.assertLessEqual(len(found["matches"]), 8)
+                        seen += found["_scanned_chunk_ids"]
+                        refs += [m["open_ref"] for m in found["matches"]]
+                        if not found["has_more"]:
+                            break
+                self.assertFalse(found["has_more"])
+                self.assertEqual(document_count * 3, len(set(seen)))
+                self.assertEqual(len(refs), len(set(refs)))
+
+    def test_host_progress_survives_intervening_reads_and_stops_exhausted_find(self):
+        state = {"reading_request_hashes": []}
+        request = dict(action="find", keyword="keyword", refs=[], cursor_ref="")
+        tool._record_read_request(state, **request)
+        state["find_progress"] = {"keyword": {"scanned_chunk_ids": ["chunk-1"], "has_more": True}}
+        next_state = tool._base_continuable_state([{"_host_state": state}], phase="read", budget=self.budget, model_input_bytes=0)
+        tool._record_read_request(next_state, **request)
+        next_state["find_progress"]["keyword"] = {"scanned_chunk_ids": ["chunk-1", "chunk-2"], "has_more": False}
+        with self.assertRaisesRegex(tool.AgentControlledExcerptToolError, "repeated_read_request"):
+            tool._record_read_request(next_state, **request)
 
     def test_new_document_uses_real_find_descriptor_and_revalidated_read(self):
         row = self.row("doc-2")
@@ -210,6 +252,46 @@ class KeywordDiscoveryTests(unittest.TestCase):
 
 
 class DiscoveryGatewayTests(unittest.TestCase):
+    def test_real_postgres_ranks_question_qualifiers_before_page_and_paginates_exact_scope(self):
+        from app.core.config import get_settings
+        try:
+            conn = psycopg.connect(get_settings().pg_dsn, connect_timeout=3, row_factory=dict_row)
+        except psycopg.OperationalError:
+            self.skipTest("local PostgreSQL unavailable")
+        f = KeywordDiscoveryTests()
+        f.setUp()
+        resolved = f.resolve(None, f.auth, gateway.RequestedScope(requested_doc_ids=("doc-1",)))
+        try:
+            conn.execute("CREATE TEMP TABLE kb_chunks AS SELECT * FROM public.kb_chunks WITH NO DATA")
+            for needle, question, distractor, target in (
+                ("offline", "portable devices offline", "stationary devices offline", "portable devices offline"),
+                ("离线", "哪些便携设备支持离线模式", "固定设备支持离线模式", "便携设备支持离线模式"),
+            ):
+                conn.execute("TRUNCATE pg_temp.kb_chunks")
+                for ident, doc, parse, projection, page, text in (
+                    ("first", "doc-1", "parse-1", "projection-1", 1, distractor),
+                    ("wanted", "doc-1", "parse-1", "projection-1", 9, target),
+                    ("foreign", "doc-2", "parse-2", "projection-2", 1, target),
+                    ("stale", "doc-1", "old-parse", "projection-1", 1, target),
+                ):
+                    conn.execute("INSERT INTO kb_chunks (kb_chunk_id,doc_id,parse_run_id,projection_id,page_no,evidence_text,search_text,evidence_text_hash) VALUES (%s,%s,%s,%s,%s,%s,%s,%s)",
+                                 (ident, doc, parse, projection, page, text, text, reading._text_hash(text)))
+                args = dict(resolved_scope=resolved, exact_scope=resolved.canonical_scopes[0], literal_keyword=needle, limit=1)
+                self.assertEqual("first", gateway.find_canonical_children_literal(conn, **args)[0]["kb_chunk_id"])
+                first = gateway.find_canonical_children_literal(conn, **args, ranking_query=question)
+                self.assertEqual(["wanted"], [r["kb_chunk_id"] for r in first])
+                self.assertEqual(target, first[0]["evidence_text"])
+                self.assertEqual(reading._text_hash(target), first[0]["evidence_text_hash"])
+                second = gateway.find_canonical_children_literal(conn, **args, ranking_query=question, exclude_chunk_ids=["wanted"])
+                self.assertEqual(["first"], [r["kb_chunk_id"] for r in second])
+                self.assertEqual(1, second[0]["total_unit_matches"])
+                exhausted = gateway.discover_canonical_documents_literal(conn, resolved_scope=resolved,
+                    exact_scopes=resolved.canonical_scopes, literal_keyword=needle, limit=8, exclude_chunk_ids=["wanted", "first"])
+                self.assertEqual([], exhausted)
+        finally:
+            conn.rollback()
+            conn.close()
+
     def test_unsealed_or_out_of_scope_triples_never_reach_sql(self):
         f = KeywordDiscoveryTests()
         f.setUp()
@@ -233,7 +315,7 @@ class DiscoveryGatewayTests(unittest.TestCase):
         # Connection-local synthetic table shadows kb_chunks. No product rows
         # are read or written, and all fixture DDL/data is rolled back.
         try:
-            conn.execute("CREATE TEMP TABLE kb_chunks (doc_id text,parse_run_id text,projection_id text,evidence_text text,chunk_text text)")
+            conn.execute("CREATE TEMP TABLE kb_chunks (doc_id text,parse_run_id text,projection_id text,evidence_text text,chunk_text text,kb_chunk_id text DEFAULT 'fixture')")
             rows = [
                 ("doc-1", "parse-1", "projection-1", "needle\n%_ condition", None),
                 ("doc-2", "parse-2", "projection-2", "needle%_ exact condition", None),
@@ -243,7 +325,7 @@ class DiscoveryGatewayTests(unittest.TestCase):
                 ("doc-1", "parse-1", "projection-1", "needleAB would only match a LIKE wildcard", None),
             ]
             with conn.cursor() as cursor:
-                cursor.executemany("INSERT INTO kb_chunks VALUES (%s,%s,%s,%s,%s)", rows)
+                cursor.executemany("INSERT INTO kb_chunks (doc_id,parse_run_id,projection_id,evidence_text,chunk_text) VALUES (%s,%s,%s,%s,%s)", rows)
             found = gateway.discover_canonical_documents_literal(conn, resolved_scope=resolved,
                 exact_scopes=resolved.canonical_scopes, literal_keyword="needle%_", limit=1)
             self.assertEqual(["doc-2"], [r["doc_id"] for r in found])
