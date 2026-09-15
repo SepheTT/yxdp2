@@ -12,6 +12,7 @@ import hashlib
 import json
 from typing import Any, Callable
 
+from app.retrieval.deadline import RetrievalDeadlineExceeded
 from app.services.document_find_text import find_source_span, layout_find_key
 
 
@@ -263,7 +264,7 @@ def _resolve_bound_canonical_scope(
         }
     try:
         resolved = resolve_fn(conn, authorization_context, requested_scope)
-    except DocumentSourceReadingError:
+    except (DocumentSourceReadingError, RetrievalDeadlineExceeded):
         raise
     except Exception as exc:
         raise DocumentSourceReadingError("reading_scope_resolution_failed") from exc
@@ -609,10 +610,12 @@ def find_bound_units(
     fetch_fn: Callable[..., list[dict[str, Any]]] | None = None,
     authorization_binding_id: str | None = None,
     supported_source_types: set[str] | None = None,
+    max_units: int = MAX_FIND_UNITS,
 ) -> dict[str, Any]:
     """Find text allowing layout whitespace; issue navigation, never evidence."""
 
     budget.begin()
+    unit_limit = max(1, min(int(max_units), MAX_FIND_UNITS))
     literal = str(keyword or "")
     if (
         not layout_find_key(literal)
@@ -636,10 +639,10 @@ def find_bound_units(
             resolved_scope=resolved,
             exact_scope=exact,
             literal_keyword=literal,
-            limit=MAX_FIND_UNITS + 1,
+            limit=unit_limit + 1,
         )
     else:
-        rows = fetch_fn(conn, resolved, exact, literal, MAX_FIND_UNITS + 1)
+        rows = fetch_fn(conn, resolved, exact, literal, unit_limit + 1)
     total = int(rows[0].get("total_unit_matches") or len(rows)) if rows else 0
     per_call_remaining = min(MAX_FIND_PREVIEW_BYTES, budget.remaining_bytes)
     matches: list[dict[str, Any]] = []
@@ -657,7 +660,7 @@ def find_bound_units(
     ):
         raise DocumentSourceReadingError("open_ref_authorization_invalid")
     allowed_types = supported_source_types or {"paragraph"}
-    window = rows[:MAX_FIND_UNITS]
+    window = rows[:unit_limit]
     preview_budget_exhausted = False
     for row in window:
         if str(row.get("source_unit_type") or "unknown") not in allowed_types:

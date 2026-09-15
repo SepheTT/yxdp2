@@ -261,14 +261,48 @@ def rebind_route(
     return row
 
 
+def _json_review_carrier_id(message: dict[str, Any]) -> str | None:
+    if message["role"] != "assistant":
+        return None
+    content = message["content"]
+    for item in content:
+        if (item.get("type") != "toolCall" or item.get("name") != "document_source_quote"
+                or "review_json" not in item.get("arguments", {})):
+            continue
+        args = item["arguments"]
+        if (len(content) != 1 or set(args) != {"action", "review_json"}
+                or args["action"] not in {"review", "stop"} or not isinstance(args["review_json"], str)
+                or not isinstance(item.get("id"), str) or not item["id"]):
+            raise AgentModelGatewayError("agent_json_review_carrier_invalid")
+        return item["id"]
+    return None
+
+
 def _openai_messages(context: dict[str, Any]) -> list[dict[str, Any]]:
     result: list[dict[str, Any]] = []
+    pending_review_id: str | None = None
     system_prompt = context.get("systemPrompt")
     if system_prompt:
         result.append({"role": "system", "content": system_prompt})
     for message in context.get("messages", []):
         role = message["role"]
         content = message["content"]
+        if pending_review_id is not None:
+            if (role != "toolResult" or message.get("toolCallId") != pending_review_id
+                    or message.get("toolName") != "document_source_quote"):
+                raise AgentModelGatewayError("agent_json_review_carrier_pair_invalid")
+            # The isolated reviewer emitted JSON, not a provider tool call.
+            # Its synthetic call exists only to dispatch Host validation in Pi.
+            # Return the Host's public receipt as external context; replaying
+            # the carrier would invent a thinking-mode tool continuation with
+            # no provider reasoning_content. Keep the durable audit untouched.
+            text = "".join(str(item.get("text") or "") for item in content)
+            result.append({"role": "user", "content": "[HOST_ISOLATED_JSON_REVIEW_RESULT]\n" + text})
+            pending_review_id = None
+            continue
+        pending_review_id = _json_review_carrier_id(message)
+        if pending_review_id is not None:
+            continue
         if role == "user":
             if isinstance(content, list):
                 content = "".join(str(item.get("text") or "") for item in content)
@@ -300,6 +334,8 @@ def _openai_messages(context: dict[str, Any]) -> list[dict[str, Any]]:
         if tool_calls:
             converted["tool_calls"] = tool_calls
         result.append(converted)
+    if pending_review_id is not None:
+        raise AgentModelGatewayError("agent_json_review_carrier_pair_invalid")
     return result
 
 

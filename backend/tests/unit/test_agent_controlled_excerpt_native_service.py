@@ -203,7 +203,7 @@ class NativeControlledExcerptFixedEvidenceTests(unittest.TestCase):
 
     @staticmethod
     def _settings():
-        return SimpleNamespace(document_source_quote_experiment_enabled=True)
+        return SimpleNamespace(document_source_quote_experiment_enabled=True, default_agent_json_review_enabled=False)
 
     def test_unenrolled_default_agent_keeps_original_tools(self) -> None:
         ordinary = get_default_agent_tool_specs(include_web_search=False)
@@ -1972,7 +1972,7 @@ class NativeControlledExcerptFixedEvidenceTests(unittest.TestCase):
         self.assertNotIn("open_refs", properties)
         self.assertNotIn("cursor_ref", properties)
 
-    def test_kb_scope_only_exposes_and_literal_finds_query_discovered_documents(self) -> None:
+    def test_kb_scope_query_exposes_only_hits_but_empty_query_keeps_find_available(self) -> None:
         second = bind_controlled_excerpt_publication(
             {
                 "context_type": "document_source_qa",
@@ -2049,7 +2049,7 @@ class NativeControlledExcerptFixedEvidenceTests(unittest.TestCase):
         ):
             empty = execute_controlled_excerpt_tool(object(), invocation)
         browse.assert_not_called()
-        self.assertEqual(["stop"], empty["allowed_actions"])
+        self.assertEqual(["find", "stop"], empty["allowed_actions"])
         self.assertNotIn("read_refs", empty)
 
     def test_multi_document_query_visibility_limit_is_turn_wide(self) -> None:

@@ -1250,6 +1250,51 @@ def resolve_retrieval_scope(
     )
 
 
+def discover_canonical_documents_literal(
+    conn: Any,
+    *,
+    resolved_scope: ResolvedRetrievalScope,
+    exact_scopes: tuple[CanonicalDocumentScope, ...],
+    literal_keyword: str,
+    limit: int,
+) -> list[dict[str, Any]]:
+    """Find document identities in an authorized frozen scope; return no evidence."""
+
+    if resolved_scope._seal is not _RESOLVED_SCOPE_SEAL or any(
+        item not in resolved_scope.canonical_scopes for item in exact_scopes
+    ):
+        raise DocumentRetrievalGatewayError("untrusted_resolved_scope")
+    keyword = str(literal_keyword or "")
+    key = layout_find_key(keyword)
+    if not key or "\x00" in keyword or len(keyword.encode("utf-8")) > 256:
+        raise DocumentRetrievalGatewayError("literal_keyword_invalid")
+    if not exact_scopes:
+        return []
+    # One bounded SQL pass across exact triples, rather than N document reads.
+    # Strict literal matches precede layout-whitespace matches, as in Find.
+    return fetch_all(
+        conn,
+        """SELECT c.doc_id,
+                  BOOL_OR(POSITION(%s IN COALESCE(c.evidence_text,c.chunk_text)) > 0) AS exact_match,
+                  COUNT(*) OVER() AS total_document_matches
+             FROM kb_chunks c
+            WHERE (c.doc_id,c.parse_run_id,c.projection_id) IN
+                  (SELECT * FROM unnest(%s::text[],%s::text[],%s::text[]))
+              AND (POSITION(%s IN COALESCE(c.evidence_text,c.chunk_text)) > 0
+                   OR POSITION(%s IN TRANSLATE(COALESCE(c.evidence_text,c.chunk_text),%s,'')) > 0)
+            GROUP BY c.doc_id
+            ORDER BY exact_match DESC,c.doc_id
+            LIMIT %s""",
+        (
+            keyword,
+            [item.doc_id for item in exact_scopes],
+            [item.active_parse_run_id for item in exact_scopes],
+            [item.active_projection_id for item in exact_scopes],
+            keyword, key, LAYOUT_WHITESPACE, max(1, min(int(limit), 64)),
+        ),
+    )
+
+
 def find_canonical_children_literal(
     conn: Any,
     *,

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import Ajv2020Module from "ajv/dist/2020.js";
 import { createAssistantMessageEventStream, createModels, createProvider, } from "@earendil-works/pi-ai";
 import { validateContract } from "../contracts.js";
+import { jsonReviewCarrier, jsonReviewSource, MAX_REVIEW_JSON_BYTES } from "../runtime/json-review.js";
 export const YXDP_GATEWAY_API = "yxdp-python-gateway-v1";
 export const YXDP_GATEWAY_PROVIDER = "yxdp-python-gateway";
 function emptyUsage() {
@@ -179,7 +180,9 @@ function recoveryReviewRequest(request) {
     }
 }
 function reviewErrorCode(request, code) {
-    if (!recoveryReviewRequest(request))
+    if (!recoveryReviewRequest(request) && !jsonReviewSource(request))
+        return code;
+    if (code === "agent_review_output_truncated" || code.startsWith("agent_review_incomplete:"))
         return code;
     return /^[a-z][a-z0-9_.:-]{2,120}$/.test(code)
         ? `agent_review_incomplete:${code}` : "agent_review_incomplete";
@@ -206,8 +209,10 @@ function completeReviewAction(request, message) {
 function consumeGatewayStream(model, response, request, signal) {
     const stream = createAssistantMessageEventStream();
     const partial = initialMessage(model);
+    const jsonSource = jsonReviewSource(request);
     stream.push({ type: "start", partial: { ...partial } });
     void (async () => {
+        let reviewJson = "";
         let textIndex;
         const toolIndices = new Map();
         const toolNames = new Map();
@@ -247,6 +252,14 @@ function consumeGatewayStream(model, response, request, signal) {
                     if (event.event === "model.delta") {
                         if (typeof event.text !== "string")
                             throw new Error("agent_runtime_gateway_text_invalid");
+                        if (jsonSource !== undefined) {
+                            reviewJson += event.text;
+                            if (Buffer.byteLength(reviewJson, "utf8") > MAX_REVIEW_JSON_BYTES) {
+                                await reader.cancel();
+                                throw new Error("agent_review_incomplete:json_size_limit");
+                            }
+                            continue;
+                        }
                         if (textIndex === undefined) {
                             textIndex = partial.content.length;
                             partial.content.push({ type: "text", text: "" });
@@ -259,6 +272,10 @@ function consumeGatewayStream(model, response, request, signal) {
                         stream.push({ type: "text_delta", contentIndex: textIndex, delta: event.text, partial: { ...partial } });
                     }
                     else if (event.event === "model.tool_call_start") {
+                        if (jsonSource !== undefined) {
+                            await reader.cancel();
+                            throw new Error("agent_review_incomplete:unexpected_tool_call");
+                        }
                         if (typeof event.id !== "string" || typeof event.name !== "string") {
                             throw new Error("agent_runtime_gateway_tool_start_invalid");
                         }
@@ -323,6 +340,8 @@ function consumeGatewayStream(model, response, request, signal) {
                         const record = receipt;
                         if (typeof record.audit_call_id !== "string")
                             throw new Error("agent_runtime_gateway_audit_id_invalid");
+                        partial.responseId = record.audit_call_id;
+                        partial.usage = usageFromReceipt(record);
                         if (textIndex !== undefined) {
                             const text = partial.content[textIndex];
                             if (text?.type === "text") {
@@ -342,7 +361,24 @@ function consumeGatewayStream(model, response, request, signal) {
                             ...(typeof event.error_code === "string" ? { errorMessage: event.error_code } : {}),
                             timestamp: Date.now(),
                         };
-                        if (stopReason === "length" && recoveryReviewRequest(request)) {
+                        if (jsonSource !== undefined) {
+                            if (stopReason === "aborted") {
+                                stream.push({ type: "error", reason: "aborted", error: responseError({ ...message, content: [] }, "aborted", "agent_review_incomplete:aborted") });
+                                return;
+                            }
+                            if (stopReason !== "stop" || record.status !== "succeeded") {
+                                throw new Error(stopReason === "length" ? "agent_review_output_truncated"
+                                    : "agent_review_incomplete:json_transport_incomplete");
+                            }
+                            const toolCall = { type: "toolCall", id: randomUUID(), name: "document_source_quote",
+                                arguments: jsonReviewCarrier(jsonSource, reviewJson) };
+                            message.content = [toolCall];
+                            message.stopReason = "toolUse";
+                            stream.push({ type: "toolcall_start", contentIndex: 0, partial: { ...message } });
+                            stream.push({ type: "toolcall_end", contentIndex: 0, toolCall, partial: { ...message } });
+                            stream.push({ type: "done", reason: "toolUse", message });
+                        }
+                        else if (stopReason === "length" && recoveryReviewRequest(request)) {
                             // v23 has no authorized truncation retry. Discard even complete-
                             // looking tool args; the original stop reason remains in audit.
                             stream.push({ type: "error", reason: "error", error: responseError({ ...message, content: [] }, "error", "agent_review_output_truncated") });
@@ -371,7 +407,7 @@ function consumeGatewayStream(model, response, request, signal) {
         catch (error) {
             const aborted = signal?.aborted === true || (error instanceof DOMException && error.name === "AbortError");
             const code = error instanceof Error ? error.message : String(error);
-            const message = responseError(recoveryReviewRequest(request) ? { ...partial, content: [] } : partial, aborted ? "aborted" : "error", aborted ? code : reviewErrorCode(request, code));
+            const message = responseError(recoveryReviewRequest(request) || jsonSource !== undefined ? { ...partial, content: [] } : partial, aborted ? "aborted" : "error", aborted ? code : reviewErrorCode(request, code));
             stream.push({ type: "error", reason: aborted ? "aborted" : "error", error: message });
         }
     })();

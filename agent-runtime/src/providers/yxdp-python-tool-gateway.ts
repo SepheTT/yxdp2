@@ -8,6 +8,7 @@ import type { RuntimeProfilePolicy } from "../runtime/runtime-profile.js";
 import type { ExecutionToolSpec } from "../runtime/agent-runtime.js";
 import type { GatewayAuthorization } from "./yxdp-python-gateway.js";
 import { dispatchedRevisionCandidateHash, projectReviewReturnBudgetTemplate } from "../runtime/isolated-review-context.js";
+import { jsonReviewSource } from "../runtime/json-review.js";
 
 export const TOOL_RECEIPT_FACT_PREFIX = "yxdp.tool-receipt/";
 export const COMPLETION_RECEIPT_FACT_PREFIX = "yxdp.completion/";
@@ -278,6 +279,11 @@ export function buildTerminalInputBudgetContext(options: {
   if (revisionCandidateHash !== undefined) {
     preimage.schema_version = "agent-terminal-input-budget/v3";
     preimage.dispatched_revision_candidate_hash = revisionCandidateHash;
+  }
+  const jsonSource = jsonReviewSource(payload);
+  if (jsonSource !== undefined) {
+    preimage.schema_version = "agent-terminal-input-budget/v2";
+    preimage.dispatched_review_context_hash = jsonSource.review_context_hash;
   }
   if (Array.isArray(payloadContext.messages) && payloadContext.messages.length === 1 &&
       Array.isArray(payloadContext.tools) && payloadContext.tools.length === 1 &&

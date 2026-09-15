@@ -1,0 +1,82 @@
+import Ajv2020Module from "ajv/dist/2020.js";
+import { canonicalSha256 } from "../contracts.js";
+export const JSON_REVIEW_VERSION = "document-source-json-review/v1";
+export const MAX_REVIEW_JSON_BYTES = 65_536;
+/** Only the isolated Host projection opts in; normal assistant text is untouched. */
+export function jsonReviewSource(request) {
+    const context = request?.context;
+    if (request?.task_name !== "default_agent_turn_v1" || !Array.isArray(context?.messages)
+        || context.messages.length !== 1 || !Array.isArray(context.tools) || context.tools.length !== 0
+        || !context.systemPrompt?.startsWith("# Frozen-answer evidence check\n")
+        || !context.systemPrompt.includes("# Review output contract\n"))
+        return undefined;
+    const message = context.messages[0];
+    if (message?.role !== "user" || typeof message.content !== "string")
+        return undefined;
+    let source;
+    try {
+        source = JSON.parse(message.content);
+    }
+    catch {
+        return undefined;
+    }
+    if (source?.schema_version !== JSON_REVIEW_VERSION)
+        return undefined;
+    if (!/^sha256:[0-9a-f]{64}$/.test(source.review_context_hash) || !source.response_schema) {
+        throw new Error("agent_review_json_context_invalid");
+    }
+    return source;
+}
+export function projectJsonReviewSource(review) {
+    const contract = review.json_review;
+    if (review.tool_contract_version !== "default-agent-controlled-excerpt-tool/v22"
+        || contract?.schema_version !== JSON_REVIEW_VERSION)
+        throw new Error("agent_review_json_context_invalid");
+    const view = structuredClone(contract.source_view);
+    const originalView = structuredClone(review.evidence_model_view);
+    if (!Array.isArray(view?.units) || view.units.length !== review.evidence.units.length) {
+        throw new Error("agent_review_json_sources_invalid");
+    }
+    for (const [index, unit] of view.units.entries()) {
+        const original = review.evidence.units[index];
+        if (!Array.isArray(unit.text_spans) || !unit.text_spans.length || unit.unit_ref !== original.unit_ref
+            || unit.text_spans.some((span, n) => typeof span.text !== "string"
+                || span.span_id !== `u${index + 1}s${n + 1}` || Object.keys(span).sort().join() !== "span_id,text")
+            || unit.text_spans.map((span) => span.text).join("") !== original.text) {
+            throw new Error("agent_review_json_sources_invalid");
+        }
+        delete unit.text_spans;
+        delete originalView.units[index].text;
+    }
+    if (canonicalSha256(view) !== canonicalSha256(originalView))
+        throw new Error("agent_review_json_sources_invalid");
+    return {
+        schema_version: JSON_REVIEW_VERSION,
+        review_context_hash: review.review_context_hash,
+        question: review.question,
+        candidate: Object.fromEntries(Object.entries(review.candidate).filter(([key]) => !["candidate_hash", "question_hash"].includes(key))),
+        evidence: contract.source_view,
+        response_schema: contract.response_schema,
+        ...(review.answer_contract === undefined ? {} : { answer_contract: review.answer_contract }),
+    };
+}
+export function jsonReviewCarrier(source, text) {
+    if (Buffer.byteLength(text, "utf8") > MAX_REVIEW_JSON_BYTES)
+        throw new Error("agent_review_incomplete:json_size_limit");
+    // A single complete JSON code block is a presentation envelope. Preserve
+    // the original text for Python; never extract from prose or repair content.
+    const wrapped = /^[ \t\r\n]*```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```[ \t\r\n]*$/.exec(text);
+    const args = JSON.parse(wrapped ? wrapped[1] : text);
+    const Ajv = Ajv2020Module;
+    if (!new Ajv({ strict: false }).compile(source.response_schema)(args)) {
+        throw new Error("agent_review_incomplete:json_schema_invalid");
+    }
+    const checked = args;
+    if (checked.action === "review" && checked.segment_checks.some((row, index) => row.segment_id !== undefined && row.segment_id !== source.candidate.segments[index].segment_id)) {
+        throw new Error("agent_review_incomplete:json_segment_identity_invalid");
+    }
+    // Preserve raw JSON for Python's strict duplicate-key decoding and source
+    // validation. This internal carrier cannot itself authorize publication.
+    return { action: args.action, review_json: text };
+}
+//# sourceMappingURL=json-review.js.map

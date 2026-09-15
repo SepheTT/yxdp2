@@ -24,6 +24,7 @@ import {
 
 import { validateContract } from "../contracts.js";
 import type { SyntheticModelId } from "../runtime/runtime-profile.js";
+import { jsonReviewCarrier, jsonReviewSource, MAX_REVIEW_JSON_BYTES } from "../runtime/json-review.js";
 
 export const YXDP_GATEWAY_API = "yxdp-python-gateway-v1";
 export const YXDP_GATEWAY_PROVIDER = "yxdp-python-gateway";
@@ -266,7 +267,8 @@ function recoveryReviewRequest(request: ModelGatewayRequest): boolean {
 }
 
 function reviewErrorCode(request: ModelGatewayRequest, code: string): string {
-  if (!recoveryReviewRequest(request)) return code;
+  if (!recoveryReviewRequest(request) && !jsonReviewSource(request)) return code;
+  if (code === "agent_review_output_truncated" || code.startsWith("agent_review_incomplete:")) return code;
   return /^[a-z][a-z0-9_.:-]{2,120}$/.test(code)
     ? `agent_review_incomplete:${code}` : "agent_review_incomplete";
 }
@@ -296,8 +298,10 @@ function consumeGatewayStream(
 ): AssistantMessageEventStream {
   const stream = createAssistantMessageEventStream();
   const partial = initialMessage(model);
+  const jsonSource = jsonReviewSource(request);
   stream.push({ type: "start", partial: { ...partial } });
   void (async () => {
+    let reviewJson = "";
     let textIndex: number | undefined;
     const toolIndices = new Map<string, number>();
     const toolNames = new Map<string, string>();
@@ -334,6 +338,14 @@ function consumeGatewayStream(
           }
           if (event.event === "model.delta") {
             if (typeof event.text !== "string") throw new Error("agent_runtime_gateway_text_invalid");
+            if (jsonSource !== undefined) {
+              reviewJson += event.text;
+              if (Buffer.byteLength(reviewJson, "utf8") > MAX_REVIEW_JSON_BYTES) {
+                await reader.cancel();
+                throw new Error("agent_review_incomplete:json_size_limit");
+              }
+              continue;
+            }
             if (textIndex === undefined) {
               textIndex = partial.content.length;
               partial.content.push({ type: "text", text: "" });
@@ -344,6 +356,10 @@ function consumeGatewayStream(
             content.text += event.text;
             stream.push({ type: "text_delta", contentIndex: textIndex, delta: event.text, partial: { ...partial } });
           } else if (event.event === "model.tool_call_start") {
+            if (jsonSource !== undefined) {
+              await reader.cancel();
+              throw new Error("agent_review_incomplete:unexpected_tool_call");
+            }
             if (typeof event.id !== "string" || typeof event.name !== "string") {
               throw new Error("agent_runtime_gateway_tool_start_invalid");
             }
@@ -401,6 +417,8 @@ function consumeGatewayStream(
             }
             const record = receipt as Record<string, unknown>;
             if (typeof record.audit_call_id !== "string") throw new Error("agent_runtime_gateway_audit_id_invalid");
+            partial.responseId = record.audit_call_id;
+            partial.usage = usageFromReceipt(record);
             if (textIndex !== undefined) {
               const text = partial.content[textIndex];
               if (text?.type === "text") {
@@ -420,7 +438,25 @@ function consumeGatewayStream(
               ...(typeof event.error_code === "string" ? { errorMessage: event.error_code } : {}),
               timestamp: Date.now(),
             };
-            if (stopReason === "length" && recoveryReviewRequest(request)) {
+            if (jsonSource !== undefined) {
+              if (stopReason === "aborted") {
+                stream.push({ type: "error", reason: "aborted", error: responseError(
+                  { ...message, content: [] }, "aborted", "agent_review_incomplete:aborted",
+                ) });
+                return;
+              }
+              if (stopReason !== "stop" || record.status !== "succeeded") {
+                throw new Error(stopReason === "length" ? "agent_review_output_truncated"
+                  : "agent_review_incomplete:json_transport_incomplete");
+              }
+              const toolCall: ToolCall = { type: "toolCall", id: randomUUID(), name: "document_source_quote",
+                arguments: jsonReviewCarrier(jsonSource, reviewJson) };
+              message.content = [toolCall];
+              message.stopReason = "toolUse";
+              stream.push({ type: "toolcall_start", contentIndex: 0, partial: { ...message } });
+              stream.push({ type: "toolcall_end", contentIndex: 0, toolCall, partial: { ...message } });
+              stream.push({ type: "done", reason: "toolUse", message });
+            } else if (stopReason === "length" && recoveryReviewRequest(request)) {
               // v23 has no authorized truncation retry. Discard even complete-
               // looking tool args; the original stop reason remains in audit.
               stream.push({ type: "error", reason: "error", error: responseError(
@@ -449,7 +485,7 @@ function consumeGatewayStream(
     } catch (error) {
       const aborted = signal?.aborted === true || (error instanceof DOMException && error.name === "AbortError");
       const code = error instanceof Error ? error.message : String(error);
-      const message = responseError(recoveryReviewRequest(request) ? { ...partial, content: [] } : partial,
+      const message = responseError(recoveryReviewRequest(request) || jsonSource !== undefined ? { ...partial, content: [] } : partial,
         aborted ? "aborted" : "error", aborted ? code : reviewErrorCode(request, code));
       stream.push({ type: "error", reason: aborted ? "aborted" : "error", error: message });
     }

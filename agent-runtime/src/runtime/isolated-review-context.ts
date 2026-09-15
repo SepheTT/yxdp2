@@ -4,6 +4,7 @@ import type { JsonValue } from "@earendil-works/pi-agent-core";
 
 import { canonicalBytes, canonicalSha256 } from "../contracts.js";
 import { validateJoinedReadingUnits } from "./joined-reading-view.js";
+import { projectJsonReviewSource } from "./json-review.js";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -350,6 +351,7 @@ export function compactActiveControlledToolHistory(payload: JsonValue): JsonValu
 }
 
 const REVIEWER_ONLY_FIELDS = new Set([
+  "review_json",
   "diagnostics",
   "candidate_hash",
   "evidence_hash",
@@ -948,7 +950,8 @@ export function isolateControlledReviewRequest(payload: JsonValue): JsonValue {
       throw new Error("agent_review_model_view_policy_invalid");
     }
   }
-  const sourceInput = ["default-agent-controlled-excerpt-tool/v22", "default-agent-controlled-excerpt-tool/v23"].includes(String(review.tool_contract_version)) ? {
+  const jsonReview = Object.hasOwn(review, "json_review");
+  const sourceInput = jsonReview ? projectJsonReviewSource(review) : ["default-agent-controlled-excerpt-tool/v22", "default-agent-controlled-excerpt-tool/v23"].includes(String(review.tool_contract_version)) ? {
     schema_version: review.tool_contract_version === "default-agent-controlled-excerpt-tool/v23"
       ? "host-bound-review-decisions/v3" : "host-bound-review-decisions/v2",
     review_context_hash: reviewContextHash,
@@ -980,15 +983,20 @@ export function isolateControlledReviewRequest(payload: JsonValue): JsonValue {
   const originalMessages = originalContext.messages as JsonRecord[];
   const retry = recoverable && originalMessages.some((message) => message.role === "user"
     && message.content === `[HOST_REVIEW_TRUNCATED_V1] ${reviewContextHash}`);
+  const reviewOptions: JsonRecord = {
+    ...record(request.options, "agent_review_gateway_options_invalid"),
+    ...(execution === undefined ? {} : {
+      maxTokens: Number(execution.max_output_tokens), temperature: Number(execution.temperature), parallelToolCalls: false,
+    }),
+  };
+  if (jsonReview) {
+    delete reviewOptions.parallelToolCalls;
+    delete reviewOptions.toolChoice;
+  }
   return {
     ...request,
     ...(execution === undefined ? {} : {
-      options: {
-        ...record(request.options, "agent_review_gateway_options_invalid"),
-        maxTokens: Number(execution.max_output_tokens),
-        temperature: Number(execution.temperature),
-        parallelToolCalls: false,
-      },
+      options: reviewOptions,
     }),
     context: {
       systemPrompt: string(review.system_prompt, "agent_review_system_prompt_invalid") + (retry
@@ -999,7 +1007,7 @@ export function isolateControlledReviewRequest(payload: JsonValue): JsonValue {
         content: canonicalBytes(sourceInput).toString("utf8"),
         timestamp: 0,
       }],
-      tools: [tool],
+      tools: jsonReview ? [] : [tool],
     },
   } as JsonValue;
 }

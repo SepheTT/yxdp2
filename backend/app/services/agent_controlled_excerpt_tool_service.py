@@ -40,6 +40,8 @@ from app.services.agent_controlled_excerpt_contract_service import (
     controlled_contract_policy,
 )
 from app.services.agent_runtime_contracts import canonical_sha256
+from app.services.document_source_json_review_service import bind_json_review, with_json_review
+from app.services.document_source_relation_guard import SourceChoiceRelationError
 from app.services.agent_input_measurement_client import AgentInputMeasurementClient, AgentInputMeasurementError
 from app.services.agent_tool_result_projection_service import (
     normalize_public_tool_result_control,
@@ -61,6 +63,7 @@ from app.services.document_source_quote_publication_service import (
 )
 from app.services.document_source_limited_explanation_service import (
     MAX_SEGMENTS,
+    CANDIDATE_BINDING_GUIDANCE,
     MAX_SEGMENT_CHARS,
     MAX_TOTAL_CHARS,
     CandidateUnissuedReferenceError,
@@ -78,6 +81,8 @@ from app.services.document_source_limited_explanation_service import (
     review_failure_diagnostics,
 )
 from app.services.document_source_reading_service import (
+    MAX_FIND_UNITS,
+    MAX_FIND_PREVIEW_BYTES,
     MAX_QUERY_UNITS,
     DocumentSourceReadingError,
     ReadingBudget,
@@ -1016,15 +1021,13 @@ def _state_actions(
             ):
                 allowed.add("explain")
         if can_read:
-            if (
-                str(state.get("scope_kind") or "") != "knowledge_base"
-                or bool(state.get("discovered_document_ids"))
-            ):
-                allowed.add("find")
+            allowed.add("find")
             if exact_open_available or cursor_available:
                 allowed.add(
                     "read" if resolved_policy.get("unified_read_ref") else "open"
                 )
+        if state.get("missing_required_source_pages") or state.get("requested_continuation_unread"):
+            allowed.difference_update({"select", "explain", "revise"})
         return allowed
     if phase == "query":
         return {"select", "find", "stop"}
@@ -1084,10 +1087,16 @@ def _allowed_actions_for_state(
         return actions
     if state.get("qfo_closed_for_parent_turn") is True:
         return set()
+    if state.get("reading_converged_after_no_progress") is True:
+        # Repeated navigation cannot invalidate already delivered evidence.
+        # Converge through the existing candidate/review path, with its normal
+        # source, completeness and budget checks; do not re-open this loop.
+        actions -= {"find", "read", "open"}
     counts = _completion_loop_budget(state, resolved)
     if isinstance(state.get("rejected_explanation"), dict):
         actions -= {"select", "explain"}
-        if int(state.get("revision_index") or 0) == 0:
+        if (int(state.get("revision_index") or 0) == 0
+                or state.get("citation_binding_revision_pending") is True):
             actions.add("revise")
     # tool / model (includes one reviewer length recovery) / reading cost.
     costs = {
@@ -2025,7 +2034,30 @@ def candidate_revision_guidance(host_state: dict[str, Any], policy: dict[str, An
                 "For an unresolved conflict or gap, preserve a supported partial answer with its limitation or Stop."
             ),
         })
+    if isinstance(host_state.get("rejected_host_check"), dict):
+        guidance["host_validation"] = host_state["rejected_host_check"]
+        guidance["instruction"] = (
+            "The Host detected a changed alternative connector in otherwise copied source wording. "
+            "The model review remains recorded separately and cannot waive this check. Compare the exact "
+            "candidate/source spans with the already delivered full originals. Preserve the source's choice "
+            "relation; do not turn alternatives into combined recommendations. Keep the other supported "
+            "facts and citations. Submit the COMPLETE corrected candidate through Revise with its base hash; "
+            "all segments require a fresh review. Do not reread available evidence or retry unchanged text."
+        )
     return guidance
+
+
+def _explicit_source_pages(question: str) -> list[int]:
+    """Only explicit, bounded page locators; never infer a clinical requirement."""
+    ranges = re.findall(r"第?\s*(\d+)\s*页(?:末|尾|首|开头|底部|顶部)?\s*(?:至|到|[-–—~～])\s*第?\s*(\d+)\s*页", question)
+    ranges += re.findall(r"第\s*(\d+)\s*(?:至|到|[-–—~～])\s*(\d+)\s*页", question)
+    if any(not 1 <= int(b) - int(a) + 1 <= MAX_FIND_UNITS for a, b in ranges):
+        return []  # A full-document/large-range task needs its existing bounded reading flow.
+    pages = {int(n) for n in re.findall(r"第\s*(\d+)\s*页", question) if int(n) > 0}
+    for a, b in ranges:
+        if int(a) > 0:
+            pages.update(range(int(a), int(b) + 1))
+    return sorted(pages) if len(pages) <= MAX_FIND_UNITS else []
 
 
 def _budgeted_result(
@@ -2043,6 +2075,41 @@ def _budgeted_result(
     **public: Any,
 ) -> dict[str, Any]:
     if policy.get("completion_loop"):
+        # A user-named page is a concrete reading requirement, independent of
+        # the model's semantic verdict. Only one document makes the locator
+        # unambiguous. Previews/Find matches never count as completed reading.
+        if len(_scope_contexts(context)) == 1:
+            frozen = invocation.get("frozen_target_json") or {}
+            pages = _explicit_source_pages(str(frozen.get("execution_request") or frozen.get("current_user_message") or ""))
+            read_pages = {unit.get("page_no") for unit in host_state.get("read_units") or []
+                          if isinstance(unit, dict) and type(unit.get("page_no")) is int}
+            host_state["missing_required_source_pages"] = sorted(set(pages) - read_pages)
+            continuation_requested = len(pages) > 1 and bool(re.search(r"连续|跨页|接续", str(frozen.get("execution_request") or frozen.get("current_user_message") or "")))
+            # Merely retrieving unrelated units from both pages does not read
+            # the requested continuation. Require the existing canonical
+            # ordered-window reader to have delivered the boundary in one read.
+            host_state["requested_continuation_unread"] = continuation_requested and not any(
+                set(pages).issubset(window) for window in host_state.get("read_window_pages") or []
+            )
+            if pages:
+                public["requested_page_reading"] = {
+                    "requested_pages": pages,
+                    "read_pages": sorted(set(pages) & read_pages),
+                    "missing_pages": host_state["missing_required_source_pages"],
+                    "continuous_window_required": continuation_requested,
+                    "continuous_window_read": continuation_requested and not host_state["requested_continuation_unread"],
+                    "scope": "at_least_one_complete_unit_per_requested_page_not_semantic_completeness",
+                    "instruction": (
+                        "The user explicitly named these source pages. Before Select/Explain/Revise, "
+                        "Find the unresolved condition using a short literal phrase, then Read the "
+                        "matching complete units and continuation. A preview does not count as reading. "
+                        "When continuous_window_required is true, isolated Query hits from both pages "
+                        "are insufficient: Find a distinctive condition near the boundary, then Read "
+                        "its window_read_ref (the surrounding canonical window), including the continuation. "
+                        "Page coverage does not prove answer support. If the pages cannot be read within "
+                        "the available scope/budget, Stop without claiming the answer is absent."
+                    ),
+                }
         current = invocation.get("host_current_round")
         if not isinstance(current, int) or isinstance(current, bool) or current < 1:
             raise AgentControlledExcerptToolError("agent_controlled_local_model_identity_invalid", status_code=409)
@@ -2069,11 +2136,13 @@ def _budgeted_result(
             "budget": _completion_loop_budget(host_state, policy),
             "instruction": (
                 "Keep this evidence task active until complete. Reuse delivered complete units. "
-                "After a rejected review, Find/Read may fill concrete gaps; Revise submits "
+                + ("Reading has ended after repeated no-progress; use the delivered units. Revise submits "
+                   if host_state.get("reading_converged_after_no_progress") else
+                   "After a rejected review, Find/Read may fill concrete gaps; Revise submits ")
                 + ("segment_updates OR the COMPLETE explanation_segments, bound by the Host to this dispatched candidate (maximum 6 segments, "
                    if policy.get("candidate_delta_revision") else
                    "base_candidate_hash plus the COMPLETE explanation_segments (maximum 6 segments, ") +
-                "4 refs per segment; group related requested items without omitting any). "
+                "4 refs per segment; split independently sourced items into separate segments when needed). "
                 "All revised segments are reviewed again. No select/explain bypass after rejection. "
                 "Stop or failure closes QFO for this parent turn, not ordinary Chat or Skill tools. "
                 "A reading limit or missing lookup does not establish absence in the source."
@@ -2085,8 +2154,9 @@ def _budgeted_result(
                 "and its supplied qualifiers, matching the item's own complete source row and refs. "
                 "State what the consulted file/version establishes; compare formulation/specification "
                 "only when requested or needed to distinguish the item. Numbering or column placement "
-                "is not itself evidence of absence. Group related items within the existing segments "
-                "without omitting any. Do not add unrequested chapter classifications, mechanisms, "
+                "is not itself evidence of absence. "
+                + CANDIDATE_BINDING_GUIDANCE + " "
+                "Do not add unrequested chapter classifications, mechanisms, "
                 "benefits or extra items. Any necessary additional assertion must have its own support "
                 "among that segment's bound refs; the reviewer cannot silently add citations. "
                 "Do not infer official currency or authority from a filename. Unestablished or differing "
@@ -2100,6 +2170,12 @@ def _budgeted_result(
                 "document_start/next_window from the document start may be far from a Find hit; choose by location, not only title. "
                 "Each side may be blocked or incomplete; inspect blocked_directions and actual delivered units. "
                 "Only units actually returned in units are evidence. When all requested parts are supported, Explain the complete answer."
+            )
+        if host_state.get("reading_converged_after_no_progress"):
+            public["reading_guidance"] = (
+                "Find/Read is closed after repeated no-progress. Delivered units remain available "
+                "for an evidence-bound candidate and the existing Review. State unresolved gaps; "
+                "do not infer absence from a failed lookup. Stop if no supported answer is possible."
             )
         if isinstance(host_state.get("rejected_explanation"), dict):
             public["rejected_candidate"] = host_state["rejected_explanation"]
@@ -2401,6 +2477,10 @@ def _base_continuable_state(
                 "local_start_parent_round", "parent_model_round",
                 "pending_review_start_parent_round", "qfo_closed_for_parent_turn",
                 "task_question", "source_availability",
+                "json_review_enabled",
+                "reading_converged_after_no_progress",
+                "rejected_host_check",
+                "read_window_pages",
             ) if key in previous
         },
         "phase": phase,
@@ -2448,6 +2528,8 @@ def _base_continuable_state(
            if "rejected_review_issues" in previous else {}),
         "rejected_workset_hash": str(previous.get("rejected_workset_hash") or ""),
         "revision_index": int(previous.get("revision_index") or 0),
+        **({"citation_binding_revision_pending": True}
+           if previous.get("citation_binding_revision_pending") is True else {}),
         "reading_budget": {
             "consumed_bytes": budget.consumed_bytes,
             "action_count": budget.action_count,
@@ -2907,6 +2989,91 @@ def _begin_scoped_action(budget: ReadingBudget) -> None:
     budget.begin()
 
 
+def _find_knowledge_base_units(
+    conn: Any, *, invocation: dict[str, Any], contexts: list[dict[str, Any]],
+    authorization_context: AuthorizationContext, keyword: str, budget: ReadingBudget,
+    binding_id: str | None, supported_source_types: set[str],
+) -> dict[str, Any]:
+    """Discover beyond Query hits, sharing one SQL deadline and preview budget."""
+    from app.services.document_retrieval_gateway import (
+        DEFAULT_RETRIEVAL_DEADLINE_SECONDS, RequestedScope, _DeadlineBudget,
+        _deadline_connection, _RetrievalDeadlineExceeded,
+        discover_canonical_documents_literal, resolve_retrieval_scope,
+    )
+    from app.services.document_version_scope_service import CanonicalDocumentScope
+
+    budget.begin()
+    started = time.monotonic()
+    deadline = started + DEFAULT_RETRIEVAL_DEADLINE_SECONDS
+    invocation_deadline = invocation.get("deadline_at")
+    if isinstance(invocation_deadline, str):
+        invocation_deadline = datetime.fromisoformat(invocation_deadline.replace("Z", "+00:00"))
+    if isinstance(invocation_deadline, datetime):
+        deadline = min(deadline, started + max(0.0, (invocation_deadline - datetime.now(timezone.utc)).total_seconds()))
+    clock = _DeadlineBudget(deadline)
+    guarded = _deadline_connection(conn, clock)
+    by_doc = {str(item["source_document_id"]): item for item in contexts}
+    results: list[dict[str, Any]] = []
+    discovery: dict[str, Any] = {
+        "scope_document_count": len(contexts), "eligible_document_count": 0,
+        "matched_document_count": None, "inspected_document_count": 0,
+        "scope_changed": False, "document_limit_truncated": False, "deadline_exceeded": False,
+    }
+    preview_bytes = min(budget.remaining_bytes, MAX_FIND_PREVIEW_BYTES)
+    remaining_units = MAX_FIND_UNITS
+    try:
+        with clock.in_stage("find_scope_acl"):
+            resolved = resolve_retrieval_scope(guarded, authorization_context, RequestedScope(requested_doc_ids=tuple(by_doc)))
+            current = set(resolved.canonical_scopes)
+            frozen = tuple(CanonicalDocumentScope(
+                doc_id=doc_id, active_parse_run_id=str(item["parse_run_id"]),
+                active_projection_id=str(item["retrieval_projection_id"]),
+            ) for doc_id, item in by_doc.items())
+            eligible = tuple(item for item in frozen if item in current)
+            discovery.update(eligible_document_count=len(eligible), scope_changed=len(eligible) != len(frozen))
+        with clock.in_stage("find_document_discovery"):
+            documents = discover_canonical_documents_literal(
+                guarded, resolved_scope=resolved, exact_scopes=eligible,
+                literal_keyword=keyword, limit=MAX_FIND_UNITS,
+            )
+        matched_count = int(documents[0]["total_document_matches"]) if documents else 0
+        discovery["matched_document_count"] = matched_count
+        for index, document in enumerate(documents):
+            if not preview_bytes or not remaining_units:
+                break
+            doc_id = str(document["doc_id"])
+            if doc_id not in {item.doc_id for item in eligible}:
+                raise DocumentSourceReadingError("reading_scope_escape")
+            # Reserve capacity for the other matching documents, so a common
+            # term in the first document cannot consume every returned ref.
+            unit_limit = max(1, remaining_units // (len(documents) - index))
+            scoped = ReadingBudget(max_total_bytes=preview_bytes, max_actions=1)
+            with clock.in_stage("find_document_previews"):
+                found = find_bound_units(
+                    guarded, context=by_doc[doc_id], authorization_context=authorization_context,
+                    keyword=keyword, budget=scoped, authorization_binding_id=binding_id,
+                    supported_source_types=supported_source_types, max_units=unit_limit,
+                )
+            for descriptor in found.get("matches") or []:
+                descriptor["_document_context"] = by_doc[doc_id]
+            _merge_scoped_budget(budget, scoped)
+            preview_bytes -= scoped.consumed_bytes
+            remaining_units -= len(found.get("matches") or [])
+            results.append(found)
+            discovery["inspected_document_count"] += 1
+        discovery["document_limit_truncated"] = matched_count > discovery["inspected_document_count"]
+    except _RetrievalDeadlineExceeded:
+        discovery["deadline_exceeded"] = True
+    found = _aggregate_find_results(results)
+    incomplete = any(discovery[key] for key in ("scope_changed", "document_limit_truncated", "deadline_exceeded"))
+    found["truncated"] = found["truncated"] or incomplete
+    found["has_more"] = found["has_more"] or incomplete
+    if discovery["deadline_exceeded"] and not found["matches"]:
+        found["status"] = "budget_exhausted"
+    found["keyword_discovery"] = discovery
+    return found
+
+
 def _scoped_budget(budget: ReadingBudget) -> ReadingBudget:
     return ReadingBudget(
         max_total_bytes=budget.remaining_bytes,
@@ -3092,14 +3259,23 @@ def _recoverable_protocol_result(
     failure_details: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     repeated_read = failure_kind == "agent_controlled_repeated_read_request"
+    previous = dict(prior[-1].get("_host_state") or {}) if prior else {}
     prior_error = (prior[-1].get("protocol_error") or {}) if prior else {}
     request_hash = (failure_details or {}).get("request_hash")
-    if (repeated_read and request_hash
+    repeated_after_feedback = bool(repeated_read and request_hash
             and prior_error.get("code") == failure_kind
-            and (prior_error.get("details") or {}).get("request_hash") == request_hash):
-        # The immediately preceding durable receipt already explained this
-        # identical error. Nothing was read or located between the attempts.
-        # Stop this evidence subtask, not all future/new reading requests.
+            and (prior_error.get("details") or {}).get("request_hash") == request_hash)
+    reading_after_convergence = (
+        previous.get("reading_converged_after_no_progress") is True
+        and (invocation.get("args_json") or {}).get("action") in {"find", "read", "open"}
+    )
+    converge_reading = (
+        repeated_after_feedback and policy.get("completion_loop")
+        and bool(previous.get("read_units")) and not reading_after_convergence
+    )
+    if reading_after_convergence or (repeated_after_feedback and not converge_reading):
+        # No evidence to review, or the model ignored the bounded convergence
+        # step as well. Keep the existing no-progress stop and all hard limits.
         return _fixed_terminal(
             context=context, phase=str((prior[-1].get("_host_state") or {}).get("phase") or "find"),
             publication_status=STATUS_RETRIEVAL_FAILED,
@@ -3144,11 +3320,6 @@ def _recoverable_protocol_result(
             policy=policy,
             model_input_bytes=model_input_bytes,
         )
-    previous = (
-        dict(prior[-1].get("_host_state") or {})
-        if prior and isinstance(prior[-1].get("_host_state"), dict)
-        else {}
-    )
     phase = str(previous.get("phase") or "startup")
     state = _base_continuable_state(
         prior,
@@ -3156,6 +3327,9 @@ def _recoverable_protocol_result(
         budget=budget,
         model_input_bytes=model_input_bytes,
     )
+    if converge_reading:
+        state["reading_converged_after_no_progress"] = True
+        failure_kind = "agent_controlled_reading_no_progress"
     allowed = sorted(_state_actions(phase, state, policy))
     return _budgeted_result(
         conn,
@@ -3175,6 +3349,12 @@ def _recoverable_protocol_result(
             "current_allowed_actions": allowed,
             **({"details": dict(failure_details)} if failure_details else {}),
             **({"instruction": (
+                "Reading has stopped because the same request repeated after feedback. "
+                "All delivered complete units remain available. Use Explain (or Revise "
+                "after a rejected candidate) to submit an evidence-bound answer for Review, "
+                "or Stop if these units cannot support an answer. State unresolved gaps; "
+                "stopping reading does not establish absence in the source. Do not Find/Read again."
+            )} if converge_reading else {"instruction": (
                 "This exact reading request already ran; repeating it cannot add evidence. "
                 "Change the keyword or use a still-unread Host-issued read_ref from read_refs. "
                 "Do not resend the same request. If the requested evidence remains unavailable, "
@@ -3221,7 +3401,16 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
             rejected = ((prior[-1].get("_host_state") or {}).get("rejected_explanation") if prior else None)
             model_args = bind_revision_candidate_identity(model_args, rejected,
                 dispatched_candidate_hash=projection.get("dispatched_revision_candidate_hash", ""))
-        if policy.get("host_bound_review_decisions") and model_args.get("action") == "review":
+        pending = ((prior[-1].get("_host_state") or {}).get("pending_review_context") if prior else None)
+        json_review_pending = isinstance(pending, dict) and "json_review" in pending
+        if json_review_pending and model_args.get("action") in {"review", "stop"}:
+            projection = _terminal_input_projection(conn, invocation, policy)
+            try:
+                model_args = bind_json_review(pending, model_args,
+                    dispatched_review_context_hash=projection.get("dispatched_review_context_hash", ""))
+            except ValueError as exc:
+                raise AgentControlledExcerptToolError(str(exc), status_code=409) from exc
+        elif policy.get("host_bound_review_decisions") and model_args.get("action") == "review":
             # The model supplies decisions only. Identity comes from the
             # trusted gateway's exact dispatched request and current Host round,
             # not a model echo or whichever candidate happens to be latest.
@@ -3642,19 +3831,13 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                 )
             found_results: list[dict[str, Any]] = []
             find_contexts = scope_contexts
-            if str(context.get("scope_kind") or "") == "knowledge_base":
-                discovered_document_ids = [
-                    str(value or "")
-                    for value in previous.get("discovered_document_ids") or []
-                    if str(value or "") in contexts_by_doc
-                ]
-                find_contexts = [
-                    contexts_by_doc[doc_id] for doc_id in discovered_document_ids
-                ]
-                if not find_contexts:
-                    raise AgentControlledExcerptToolError(
-                        "agent_controlled_find_scope_not_discovered", status_code=409
-                    )
+            if str(context.get("scope_kind") or "") == "knowledge_base" and len(scope_contexts) > 1:
+                found_results.append(_find_knowledge_base_units(
+                    conn, invocation=invocation, contexts=scope_contexts,
+                    authorization_context=auth, keyword=keyword, budget=budget,
+                    binding_id=binding_id, supported_source_types=_supported_source_types(policy),
+                ))
+                find_contexts = []
             if len(find_contexts) > 1:
                 _begin_scoped_action(budget)
             for document_context in find_contexts:
@@ -3675,6 +3858,10 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                 found_results.append(scoped_found)
             found = _aggregate_find_results(found_results)
             if policy["continuable_reading"]:
+                state["discovered_document_ids"] = list(dict.fromkeys([
+                    *state.get("discovered_document_ids", []),
+                    *(str(item["_document_context"]["source_document_id"]) for item in found["matches"]),
+                ]))
                 _mark_already_delivered_matches(
                     list(found.get("matches") or []),
                     list(state.get("read_units") or []),
@@ -3712,6 +3899,9 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                 }
             allowed_actions = sorted(_state_actions("find", state, policy))
             find_incomplete = {
+                **({key: found_results[0]["keyword_discovery"][key]
+                    for key in ("scope_changed", "document_limit_truncated", "deadline_exceeded")}
+                   if found_results and "keyword_discovery" in found_results[0] else {}),
                 "truncated": bool(found.get("truncated")),
                 "has_more": bool(found.get("has_more")),
                 "unsupported_unit_count": int(found.get("unsupported_unit_count") or 0),
@@ -3727,6 +3917,8 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                 "absence_inference_allowed": False,
             }
             find_public: dict[str, Any] = {}
+            if found_results and "keyword_discovery" in found_results[0]:
+                find_public["keyword_discovery"] = found_results[0]["keyword_discovery"]
             if policy.get("evidence_gap_required"):
                 find_public["requested_evidence_gap"] = evidence_gap
             if policy.get("workset_progress_v1"):
@@ -3895,6 +4087,10 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                 )
             units = list(opened.get("complete_units") or [])
             if policy["continuable_reading"]:
+                if opened.get("open_kind") in {"anchor_window", "before_window", "after_window", "sequential_window"}:
+                    pages = sorted({unit.get("page_no") for unit in units
+                                    if isinstance(unit, dict) and type(unit.get("page_no")) is int})
+                    state["read_window_pages"] = [*state.get("read_window_pages", []), pages]
                 previously_delivered = {
                     _delivered_unit_identity(item): str(item.get("candidate_id") or "")
                     for item in state.get("read_units") or []
@@ -3987,7 +4183,7 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
         if action in {"explain", "revise"}:
             previous = prior[-1]["_host_state"]
             read_units = list(previous.get("read_units") or [])
-            revision_index = 1 if action == "revise" else 0
+            revision_index = int(previous.get("revision_index") or 0) + 1 if action == "revise" else 0
             if action == "revise" and policy.get("full_candidate_revision"):
                 rejected = previous.get("rejected_explanation")
                 if (
@@ -4035,6 +4231,14 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                     if policy.get("isolated_reviewer_context")
                     else None
                 )
+                if reviewer_context is not None and reviewer_context["tool_contract_version"] == "default-agent-controlled-excerpt-tool/v22":
+                    # Freeze the transport for this candidate/revision chain.
+                    # Revalidation below uses this receipt, not a mutable flag.
+                    json_enabled = previous.get("json_review_enabled") if action == "revise" else None
+                    if json_enabled is None:
+                        json_enabled = bool(get_settings().default_agent_json_review_enabled)
+                    if json_enabled:
+                        reviewer_context = with_json_review(reviewer_context)
             except CandidateUnissuedReferenceError as exc:
                 raise AgentControlledExcerptToolError(
                     "agent_controlled_candidate_ref_not_issued",
@@ -4054,9 +4258,12 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
             )
             state["pending_explanation"] = candidate
             state["pending_review_context"] = reviewer_context
+            state["json_review_enabled"] = isinstance(reviewer_context, dict) and "json_review" in reviewer_context
             state["rejected_explanation"] = None
             state["rejected_review"] = None
             state["rejected_review_diagnostic"] = None
+            state.pop("citation_binding_revision_pending", None)
+            state.pop("rejected_host_check", None)
             state.pop("rejected_review_issues", None)
             state["rejected_workset_hash"] = ""
             state["revision_index"] = revision_index
@@ -4144,6 +4351,8 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                         }
                     ),
                 )
+                if isinstance(pending_review_context, dict) and "json_review" in pending_review_context:
+                    rebuilt_review_context = with_json_review(rebuilt_review_context)
                 if (
                     not isinstance(pending_review_context, dict)
                     or pending_review_context != rebuilt_review_context
@@ -4218,13 +4427,30 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                     and policy.get("full_candidate_revision")
                     and isinstance(exc, ReviewUnboundSegmentRefsError)
                 )
+                source_choice_rejection = isinstance(exc, SourceChoiceRelationError)
+                # Content revision and the first citation-binding defect are
+                # different failures. A semantic revision must not consume the
+                # only chance to correct a subsequently discovered binding.
+                # Prior durable diagnostics prevent a second binding recovery;
+                # the existing total tool/model budget still gates Revise.
+                first_binding_after_revision = (
+                    policy.get("completion_loop")
+                    and citation_binding_rejection
+                    and int(previous.get("revision_index") or 0) == 1
+                    and not any(
+                        ((item.get("_host_state") or {}).get("rejected_review_diagnostic") or {}).get("kind")
+                        == "supported_refs_not_bound_to_segment"
+                        for item in prior
+                    )
+                )
                 if (
                     policy.get("single_revision")
-                    and int(previous.get("revision_index") or 0) == 0
+                    and (int(previous.get("revision_index") or 0) == 0 or first_binding_after_revision)
                     and (
                         not (policy.get("structured_revision") or policy.get("full_candidate_revision"))
                         or semantic_rejection
                         or citation_binding_rejection
+                        or source_choice_rejection
                     )
                 ):
                     state = _base_continuable_state(
@@ -4235,6 +4461,7 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                     )
                     state["pending_explanation"] = None
                     state["pending_review_context"] = None
+                    state["json_review_enabled"] = "json_review" in (pending_review_context or {})
                     state["rejected_explanation"] = dict(candidate)
                     state["rejected_review"] = (
                         dict(checked_review) if checked_review is not None else None
@@ -4242,6 +4469,8 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                     state["rejected_review_diagnostic"] = (
                         dict(exc.diagnostic) if citation_binding_rejection else None
                     )
+                    if source_choice_rejection:
+                        state["rejected_host_check"] = dict(exc.diagnostic)
                     if policy.get("review_failure_diagnostics"):
                         state["rejected_review_issues"] = diagnostic_feedback
                     state["rejected_workset_hash"] = str(
@@ -4249,7 +4478,9 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                             before=[], after=verified_all
                         )["workset_hash"]
                     )
-                    state["revision_index"] = 0
+                    state["revision_index"] = int(previous.get("revision_index") or 0)
+                    if first_binding_after_revision:
+                        state["citation_binding_revision_pending"] = True
                     state["last_review_failure"] = str(exc)
                     revision_guidance = None
                     if checked_review is not None:

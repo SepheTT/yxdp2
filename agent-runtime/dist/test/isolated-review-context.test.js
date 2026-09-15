@@ -668,6 +668,28 @@ test("v14 generator sees only Host-current actions and action fields", () => {
     assert.deepEqual(Object.keys(properties).sort(), [
         "action", "evidence_gap", "explanation_segments", "literal_keyword", "read_ref", "select_refs",
     ]);
+    // The Host closes navigation after repeated no-progress, while keeping the
+    // complete workset for the existing candidate/review path. Compaction and
+    // action projection must use this latest receipt, not the old broad schema.
+    const converged = { ...result,
+        contract_version: "default-agent-controlled-excerpt-tool/v22",
+        status: "protocol_error_recoverable", allowed_actions: ["explain", "select", "stop"],
+        protocol_error: { code: "agent_controlled_reading_no_progress", retry_permitted: false },
+    };
+    const recovery = JSON.parse(JSON.stringify(original));
+    recovery.context.tools[0].parameters.properties.explanation_segments = {
+        type: "array", items: { type: "object", properties: {
+                text: { type: "string" }, evidence_refs: { type: "array", items: { type: "string" } },
+            } },
+    };
+    recovery.context.messages.push({ role: "toolResult", toolName: "document_source_quote",
+        content: [{ type: "text", text: JSON.stringify(converged) }], timestamp: 3 });
+    const projectedRecovery = projectControlledGeneratorRequest(compactActiveControlledToolHistory(recovery));
+    const recoveryProperties = projectedRecovery.context.tools[0].parameters.properties;
+    assert.deepEqual(recoveryProperties.action.enum, ["explain", "select", "stop"]);
+    assert.equal(recoveryProperties.literal_keyword, undefined);
+    assert.equal(recoveryProperties.read_ref, undefined);
+    assert.deepEqual(JSON.parse(projectedRecovery.context.messages.at(-1).content[0].text), converged);
     const startup = projectControlledGeneratorRequest({
         context: { systemPrompt: "v14", messages: [{ role: "user", content: "问题", timestamp: 1 }], tools: [tool] },
     }, "default-agent-controlled-excerpt-tool/v14");

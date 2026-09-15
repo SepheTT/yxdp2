@@ -206,6 +206,10 @@ _unified_properties = _unified_function["parameters"]["properties"]
 _unified_properties["action"]["enum"] = [
     "query", "find", "read", "select", "explain", "revise", "stop"
 ]
+_unified_properties["literal_keyword"]["description"] = (
+    "Find only: one literal keyword to locate source text in the frozen authorized scope, "
+    "including documents missed by Query. Matches are navigation previews; use Read for complete evidence."
+)
 for _review_or_legacy_field in (
     "open_refs", "cursor_ref", "candidate_hash", "coverage", "evidence_hash",
     "support_assessment", "task_completeness", "applicability_boundary",
@@ -289,6 +293,10 @@ _composable_function["parameters"]["properties"]["segment_verdicts"] = {
 # Python discards bad diagnostics without losing an otherwise valid rejection.
 # Old contracts still reject this field and generator projection excludes it.
 _composable_function["parameters"]["properties"]["diagnostics"] = {}
+_composable_function["parameters"]["properties"]["review_json"] = {
+    "type": "string", "maxLength": 65536,
+    "description": "Host-only carrier for a complete isolated JSON review; never a generator argument.",
+}
 _composable_function["parameters"]["properties"]["segment_updates"] = {
     "type": "array", "minItems": 1, "maxItems": 6,
     "description": (

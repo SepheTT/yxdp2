@@ -68,6 +68,72 @@ class ReviewCitationRecoveryTests(unittest.TestCase):
             "reviewer_evidence_refs": ["unit:second", "unit:first"],
             "unbound_evidence_refs": ["unit:first"],
         }], diagnostic["segments"])
+        self.assertNotIn("binding_capacity", diagnostic)
+
+    def test_over_capacity_review_requires_fact_split_and_fresh_review(self):
+        f = fixtures.CandidateReferenceProtocolTests().fixture(
+            "default-agent-composable-evidence-model-view/v19"
+        )
+        units = [f.first]
+        for number in range(2, 6):
+            unit = copy.deepcopy(f.second)
+            unit.update(candidate_id=f"unit:{number}", source_unit_id=f"unit-{number}",
+                        chunk_id=f"chunk-{number}", child_id=f"chunk-{number}")
+            unit["source_identity"]["source_unit_id"] = f"unit-{number}"
+            unit["child_identity"]["child_id"] = f"chunk-{number}"
+            units.append(unit)
+        f.prior[0]["_host_state"]["read_units"] = units
+        refs = [unit["candidate_id"] for unit in units]
+        candidate = f.step({"action": "explain", "explanation_segments": [
+            {"text": "五项分别有各自来源的事实。", "evidence_refs": refs[:4]},
+        ]})
+        frozen = copy.deepcopy(candidate)
+        args = self.review_args(candidate)
+        args["segment_reviews"] = [
+            {"segment_id": "segment-1", "verdict": "supported", "evidence_refs": refs},
+        ]
+        rejected = f.step(args)
+        self.assertEqual(frozen, candidate)
+        self.assertEqual(units, rejected["_host_state"]["read_units"])
+        self.assertEqual(candidate["candidate"], rejected["rejected_candidate"])
+        self.assertIsNone(rejected["revision_guidance"]["review"])
+        self.assertNotIn("publication_result", rejected)
+        capacity = rejected["revision_guidance"]["review_protocol_error"]["binding_capacity"]
+        self.assertEqual(4, capacity["max_refs_per_segment"])
+        self.assertEqual(6, capacity["max_segments"])
+        self.assertEqual([{"segment_id": "segment-1", "reviewer_selected_ref_count": 5}],
+                         capacity["segments"])
+        self.assertEqual("reviewer_source_selection_is_diagnostic_not_approval", capacity["authority"])
+        revised = f.step({
+            "action": "revise", "base_candidate_hash": candidate["candidate"]["candidate_hash"],
+            "explanation_segments": [
+                {"text": "前四项事实。", "evidence_refs": refs[:4]},
+                {"text": "第五项事实。", "evidence_refs": refs[4:]},
+            ],
+        })
+        self.assertEqual(["review", "stop"], revised["allowed_actions"])
+        self.assertNotIn("publication_result", revised)
+        self.assertNotEqual(candidate["candidate"]["candidate_hash"], revised["candidate"]["candidate_hash"])
+        self.assertEqual("published", f.review(revised, complete=True)["publication_result"]["publication"]["status"])
+
+    def test_candidate_reference_capacity_is_unchanged(self):
+        f, _ = self.fixture()
+        units = [f.first, f.second]
+        for number in range(3, 6):
+            unit = copy.deepcopy(f.second)
+            unit["candidate_id"] = f"unit:{number}"
+            units.append(unit)
+        refs = [unit["candidate_id"] for unit in units]
+        candidate = limited.build_explanation_candidate(
+            question="q", segments=[{"text": "四处引用。", "evidence_refs": refs[:4]}],
+            read_units=units, classify_unissued_refs=True,
+        )
+        self.assertEqual(refs[:4], candidate["cited_unit_refs"])
+        with self.assertRaises(ValueError):
+            limited.build_explanation_candidate(
+                question="q", segments=[{"text": "五处引用。", "evidence_refs": refs}],
+                read_units=units, classify_unissued_refs=True,
+            )
 
     def test_full_revision_requires_fresh_review_before_publication(self):
         f, candidate = self.fixture()
@@ -88,6 +154,70 @@ class ReviewCitationRecoveryTests(unittest.TestCase):
         args["explanation_segments"][1]["evidence_refs"] = ["unit:second"]
         revised = f.step(args)
         self.assert_closed(f.step(self.review_args(revised)))
+
+    def semantically_revised(self):
+        f, candidate = self.fixture()
+        args = self.review_args(candidate)
+        args.update(support_assessment="partial", task_completeness="partial")
+        args["segment_reviews"][1].update(verdict="unsupported", evidence_refs=["unit:second"])
+        rejected = f.step(args)
+        self.assertEqual("candidate_rejected_revision_available", rejected["status"])
+        self.assertIsNone(rejected["_host_state"]["rejected_review_diagnostic"])
+        revision = self.revise_args(candidate)
+        revision["explanation_segments"][1]["evidence_refs"] = ["unit:second"]
+        return f, f.step(revision)
+
+    def test_first_binding_defect_after_semantic_revision_gets_fresh_full_review(self):
+        f, revised = self.semantically_revised()
+        before = copy.deepcopy(revised)
+        rejected = f.step(self.review_args(revised))
+        self.assertEqual(before, revised)
+        self.assertEqual("candidate_rejected_revision_available", rejected["status"])
+        self.assertIn("revise", rejected["allowed_actions"])
+        self.assertNotIn("publication_result", rejected)
+        self.assertIsNone(rejected["revision_guidance"]["review"])
+        self.assertEqual(1, rejected["_host_state"]["revision_index"])
+        self.assertTrue(rejected["_host_state"]["citation_binding_revision_pending"])
+        self.assertEqual(before["_host_state"]["read_units"], rejected["_host_state"]["read_units"])
+        corrected = f.step(self.revise_args(revised))
+        self.assertEqual(2, corrected["reviewer_context"]["revision_index"])
+        self.assertNotIn("citation_binding_revision_pending", corrected["_host_state"])
+        self.assertEqual(["review", "stop"], corrected["allowed_actions"])
+        self.assertNotIn("publication_result", corrected)
+        self.assertEqual("published", f.review(corrected, complete=True)["publication_result"]["publication"]["status"])
+
+    def test_binding_correction_after_semantic_revision_still_stops_on_repeat(self):
+        f, revised = self.semantically_revised()
+        f.step(self.review_args(revised))
+        args = self.revise_args(revised)
+        args["explanation_segments"][1].update(text="仍缺引用的另一项事实。", evidence_refs=["unit:second"])
+        corrected = f.step(args)
+        self.assert_closed(f.step(self.review_args(corrected)))
+
+    def test_late_binding_correction_keeps_total_model_budget(self):
+        f, revised = self.semantically_revised()
+        rejected = f.step(self.review_args(revised), round_number=14)
+        self.assertEqual(["stop"], rejected["allowed_actions"])
+        self.assertNotIn("publication_result", rejected)
+
+    def test_late_binding_correction_preserves_pending_state_on_wrong_candidate(self):
+        f, revised = self.semantically_revised()
+        rejected = f.step(self.review_args(revised))
+        args = self.revise_args(revised)
+        args["base_candidate_hash"] = "sha256:" + "0" * 64
+        wrong = f.step(args)
+        self.assertEqual("protocol_error_recoverable", wrong["status"])
+        self.assertEqual(rejected["revision_guidance"], wrong["revision_guidance"])
+        self.assertTrue(wrong["_host_state"]["citation_binding_revision_pending"])
+        self.assertIn("revise", wrong["allowed_actions"])
+        self.assertNotIn("reviewer_context", wrong)
+
+    def test_second_semantic_rejection_does_not_get_binding_correction(self):
+        f, revised = self.semantically_revised()
+        args = self.review_args(revised)
+        args.update(support_assessment="partial", task_completeness="partial")
+        args["segment_reviews"][1].update(verdict="unsupported", evidence_refs=["unit:second"])
+        self.assert_closed(f.step(args))
 
     def test_source_drift_is_not_recoverable_citation_mismatch(self):
         f, candidate = self.fixture()

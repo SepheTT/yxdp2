@@ -438,7 +438,7 @@ export class Phase2ManualDriveAdapter<TContext extends object | undefined = obje
       this.harness.hooks.on(
         "after_response",
         async ({ runId, message }) => {
-          // The gateway classifies only Host-bound v23 reviews. Preserve its
+          // The gateway classifies Host-bound v23 and opt-in JSON reviews. Preserve its
           // code through the failed terminal; Pi otherwise uses assistant_error.
           if (message.stopReason === "error" && /^(agent_review_output_truncated|agent_review_incomplete(?::[a-z][a-z0-9_.:-]{2,120})?)$/.test(message.errorMessage ?? "")) {
             throw new Error(message.errorMessage);

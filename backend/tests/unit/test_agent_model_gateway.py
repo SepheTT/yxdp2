@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from contextlib import nullcontext
+from copy import deepcopy
 import json
 from pathlib import Path
 import tempfile
@@ -96,6 +97,68 @@ class AgentModelGatewayTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(["assistant", "tool", "assistant"], [row["role"] for row in messages])
         self.assertEqual(messages[0]["tool_calls"][0]["id"], messages[1]["tool_call_id"])
         self.assertEqual("完成", messages[2]["content"])
+
+    def test_json_review_carrier_returns_only_host_receipt_to_generator(self) -> None:
+        for action in ("review", "stop"):
+            for status in ("candidate_rejected_revision_available", "candidate_approved", "superseded_in_model_view"):
+                with self.subTest(action=action, status=status):
+                    receipt = json.dumps({"status": status, "allowed_actions": ["stop"]})
+                    context = {"messages": [
+                        {"role": "assistant", "content": [{"type": "toolCall", "id": "real-call",
+                         "name": "document_source_quote", "arguments": {"action": "explain"}}]},
+                        {"role": "toolResult", "toolCallId": "real-call",
+                         "content": [{"type": "text", "text": "frozen candidate"}]},
+                        {"role": "assistant", "content": [{"type": "toolCall", "id": "host-carrier",
+                         "name": "document_source_quote", "arguments": {"action": action, "review_json": "sealed reviewer data"}}]},
+                        {"role": "toolResult", "toolName": "document_source_quote", "toolCallId": "host-carrier",
+                         "content": [{"type": "text", "text": receipt}]},
+                    ]}
+                    before = deepcopy(context)
+                    messages = _openai_messages(context)
+                    self.assertEqual(["assistant", "tool", "user"], [m["role"] for m in messages])
+                    self.assertEqual("real-call", messages[0]["tool_calls"][0]["id"])
+                    self.assertEqual("real-call", messages[1]["tool_call_id"])
+                    self.assertEqual("[HOST_ISOLATED_JSON_REVIEW_RESULT]\n" + receipt, messages[2]["content"])
+                    self.assertNotIn("host-carrier", json.dumps(messages))
+                    self.assertNotIn("sealed reviewer data", json.dumps(messages))
+                    self.assertNotIn("reasoning_content", json.dumps(messages))
+                    self.assertEqual(before, context, "persisted audit and budget input must stay intact")
+
+    def test_json_review_carrier_requires_its_exact_host_result(self) -> None:
+        carrier = {"role": "assistant", "content": [{"type": "toolCall", "id": "host-carrier",
+                   "name": "document_source_quote", "arguments": {"action": "review", "review_json": "{}"}}]}
+        result = {"role": "toolResult", "toolName": "document_source_quote", "toolCallId": "host-carrier",
+                  "content": [{"type": "text", "text": "host decision"}]}
+        for tail in ([], [{**result, "toolCallId": "other"}], [{**result, "toolName": "other"}],
+                     [{"role": "user", "content": "not a receipt"}, result]):
+            with self.subTest(tail=tail):
+                with self.assertRaisesRegex(AgentModelGatewayError, "agent_json_review_carrier_pair_invalid"):
+                    _openai_messages({"messages": [carrier, *tail]})
+
+    def test_legacy_review_tool_call_keeps_provider_pair(self) -> None:
+        messages = _openai_messages({"messages": [
+            {"role": "assistant", "content": [{"type": "toolCall", "id": "real-review",
+             "name": "document_source_quote", "arguments": {"action": "review", "answer_support": "direct"}}]},
+            {"role": "toolResult", "toolCallId": "real-review", "content": [{"type": "text", "text": "checked"}]},
+        ]})
+        self.assertEqual(["assistant", "tool"], [m["role"] for m in messages])
+        self.assertEqual("real-review", messages[0]["tool_calls"][0]["id"])
+        self.assertEqual("real-review", messages[1]["tool_call_id"])
+
+    def test_malformed_or_mixed_json_review_carrier_fails_closed(self) -> None:
+        call = {"type": "toolCall", "id": "host-carrier", "name": "document_source_quote",
+                "arguments": {"action": "review", "review_json": "{}"}}
+        invalid_contents = [
+            [call, {"type": "text", "text": "extra text"}],
+            [{**call, "id": ""}],
+            [{**call, "arguments": {"action": "query", "review_json": "{}"}}],
+            [{**call, "arguments": {"action": "review", "review_json": {}}}],
+            [{**call, "arguments": {**call["arguments"], "unexpected": True}}],
+        ]
+        for content in invalid_contents:
+            with self.subTest(content=content):
+                with self.assertRaisesRegex(AgentModelGatewayError, "agent_json_review_carrier_invalid"):
+                    _openai_messages({"messages": [{"role": "assistant", "content": content}]})
 
     async def test_default_agent_uses_full_synthetic_output_budget_when_unspecified(self) -> None:
         request = _request()
