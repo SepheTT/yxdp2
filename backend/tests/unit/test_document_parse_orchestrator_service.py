@@ -724,6 +724,82 @@ class DocumentParseOrchestratorServiceTests(unittest.TestCase):
                 )
         self.assertNotEqual(orchestrator._table_alignment_key(r"$^{\#a}$"), "a")
 
+    def test_alignment_decodes_literal_text_groups_and_star_footnotes(self):
+        pairs = (
+            (r"$20 \text{ mg}^{\text{a}} \text{或} 40 \text{ mg}^{\text{b}}$", "20 mga或40 mgb"),
+            (r"$5 \text{ mg}^{\text{a}} \text{或} 10 \text{ mg}^{\text{b}}$", "5 mga或10 mgb"),
+            (r"$+^*$", "+*"),
+        )
+        for encoded, rendered in pairs:
+            with self.subTest(encoded=encoded):
+                self.assertEqual(
+                    orchestrator._table_alignment_key(encoded),
+                    orchestrator._table_alignment_key(rendered),
+                )
+        for changed in ("20 mg或40 mg", "200 mga或40 mgb", "20 mga或40 mcb"):
+            with self.subTest(changed=changed):
+                self.assertNotEqual(orchestrator._table_alignment_key(pairs[0][0]),
+                                    orchestrator._table_alignment_key(changed))
+        self.assertNotEqual(orchestrator._table_alignment_key(r"$+^*$"), "+")
+
+    def test_alignment_does_not_decode_unknown_or_malformed_text_groups(self):
+        for encoded, undecoded in (
+            (r"$\textual{20 mg}$", r"\textual"),
+            (r"$\text{20 mg$", r"\text"),
+            (r"$\text{\unknown{20 mg}}$", r"\unknown"),
+            (r"$\\text{20 mg}$", r"\\text"),
+        ):
+            with self.subTest(encoded=encoded):
+                self.assertIn(undecoded, orchestrator._table_alignment_key(encoded))
+
+    def test_ppi_table_display_encodings_do_not_exclude_correct_pages(self):
+        encoded = (
+            (2, r"$+^*$", "+*"),
+            (4, r"$20 \text{ mg}^{\text{a}} \text{或} 40 \text{ mg}^{\text{b}}$", "20 mga或40 mgb"),
+            (6, r"存在 $\geqslant 2$ 个危险因素", "存在≥2个危险因素"),
+        )
+        tables = [{"item_id": f"table-{page}", "type": "table", "page_idx": page - 1,
+                   "content": {"html": f"<table><tr><td>{text}</td></tr></table>"}}
+                  for page, text, _ in encoded]
+        structured = {"pages": [{"page_idx": t["page_idx"], "items": [t]} for t in tables],
+                      "tables": tables}
+        original_hash = orchestrator.canonical_hash(structured)
+        native = ParseResult(
+            text="\n".join(text for _, _, text in encoded),
+            pages=[{"page_no": page, "text": text, "source": "pymupdf"} for page, _, text in encoded],
+            total_pages=6, ocr_pages=0, parse_status="success", parse_sources=["pymupdf"],
+        )
+        with patch.object(orchestrator, "parse_pdf_fast", return_value=native), patch.object(
+            orchestrator, "_native_table_candidate_page_numbers", return_value={2, 4, 6}
+        ):
+            receipt = orchestrator._validate_mineru_table_page_contract(
+                source_path=Path("/tmp/nonexistent-ppi-source.pdf"), structured_content=structured,
+                allow_table_page_degradation=True,
+            )
+        self.assertEqual(receipt["contract_version"], "table_page_alignment/v1")
+        self.assertEqual(receipt["checked_page_numbers"], [2, 4, 6])
+        self.assertEqual(receipt["minimum_similarity"], 1.0)
+        self.assertEqual(receipt["threshold"], 0.90)
+        self.assertEqual(orchestrator.canonical_hash(structured), original_hash)
+
+    def test_decoded_table_content_on_wrong_page_still_fails_closed(self):
+        table = {"item_id": "table-1", "type": "table", "page_idx": 0,
+                 "content": {"html": r"<table><tr><td>$\text{20 mg}^{\text{a}}$</td></tr></table>"}}
+        native = ParseResult(
+            text="其他页正文", pages=[{"page_no": 1, "text": "其他页正文", "source": "pymupdf"}],
+            total_pages=1, ocr_pages=0, parse_status="success", parse_sources=["pymupdf"],
+        )
+        with patch.object(orchestrator, "parse_pdf_fast", return_value=native), patch.object(
+            orchestrator, "_native_table_candidate_page_numbers", return_value={1}
+        ):
+            receipt = orchestrator._validate_mineru_table_page_contract(
+                source_path=Path("/tmp/nonexistent-ppi-source.pdf"),
+                structured_content={"pages": [{"page_idx": 0, "items": [table]}], "tables": [table]},
+                allow_table_page_degradation=True,
+            )
+        self.assertEqual(receipt["excluded_page_numbers"], [1])
+        self.assertEqual(receipt["threshold"], 0.90)
+
     def test_alignment_failure_receipt_separates_failed_pages_from_retry_pages(self):
         detail = orchestrator._structured_repair_failure_detail(
             {

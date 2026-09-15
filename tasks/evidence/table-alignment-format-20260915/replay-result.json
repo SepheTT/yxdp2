@@ -1,0 +1,95 @@
+{
+  "baseline": "68f960c0",
+  "source_pdf_sha256": "fab9244578f6537ba9a63847dcd6bf7b5f9e3798af6e697ae11ba9f5a08702d5",
+  "raw_ocr_file_sha256": "eebcb5d441a73615ef5620e8f77dd820c5d0ca0e7dc9456a4ad2b966866915c0",
+  "before": {
+    "alignment": {
+      "contract_version": "table_page_safety/v1",
+      "mode": "exclude_pages",
+      "excluded_page_numbers": [
+        2,
+        4
+      ],
+      "reason_codes": [
+        "table_alignment_failed"
+      ],
+      "checked_page_numbers": [
+        2,
+        3,
+        4,
+        6,
+        7,
+        8,
+        9
+      ],
+      "checked_cell_count": 171,
+      "minimum_similarity": 0.24324324324324326,
+      "threshold": 0.9,
+      "receipt_hash": "sha256:6b846a9d00847f893c760ab385f183e3e29cc232ce714a500f116e3aaff3fb3b"
+    },
+    "excluded_pages": [
+      2,
+      4
+    ],
+    "chunks_per_page": {
+      "1": 15,
+      "3": 19,
+      "5": 23,
+      "6": 15,
+      "7": 12,
+      "8": 14,
+      "9": 14
+    },
+    "chunk_count": 112,
+    "checks": {
+      "table_3_1": false,
+      "six_ppi_rows": false,
+      "injection_paragraph": false,
+      "ulcer_duration_paragraph": true
+    },
+    "projection_valid": true
+  },
+  "after": {
+    "alignment": {
+      "contract_version": "table_page_alignment/v1",
+      "checked_page_numbers": [
+        2,
+        3,
+        4,
+        6,
+        7,
+        8,
+        9
+      ],
+      "checked_cell_count": 171,
+      "minimum_similarity": 0.9,
+      "threshold": 0.9,
+      "candidate_page_numbers": []
+    },
+    "excluded_pages": [],
+    "chunks_per_page": {
+      "1": 15,
+      "2": 31,
+      "3": 20,
+      "4": 26,
+      "5": 23,
+      "6": 15,
+      "7": 12,
+      "8": 14,
+      "9": 14
+    },
+    "chunk_count": 170,
+    "checks": {
+      "table_3_1": true,
+      "six_ppi_rows": true,
+      "injection_paragraph": true,
+      "ulcer_duration_paragraph": true
+    },
+    "projection_valid": true
+  },
+  "raw_ocr_unchanged": true,
+  "model_calls": 0,
+  "database_writes": 0,
+  "production_activation": false,
+  "scope": "saved OCR replay through parsing gates, IR, annotation and Projection v3; no visual enrichment"
+}

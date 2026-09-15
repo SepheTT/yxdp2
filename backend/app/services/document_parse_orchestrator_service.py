@@ -114,12 +114,17 @@ def _table_alignment_key(value: Any) -> str:
     text = text.replace(r"\#", "#")
     for command, symbol in _TABLE_PAGE_ALIGNMENT_LATEX_SYMBOLS.items():
         text = re.sub(re.escape(command) + r"(?![A-Za-z])", symbol, text)
+    # Literal \text groups are display wrappers. Decode only complete groups
+    # without nested syntax; retain their units, numbers and footnote letters.
+    # Unknown commands, escaped commands and malformed groups stay undecoded.
+    text = re.sub(r"(?<!\\)\\text\{([^{}\\]*)\}", r"\1", text)
     # MinerU uses TeX groups only to represent the rendered symbol stream.  We
     # flatten simple subscripts/superscripts (B_{12}, FeSO_4, 7H_2O) and math
     # delimiters, but leave unknown commands intact so the gate still fails
     # closed rather than erasing unproven parser text.
     text = re.sub(r"([_^])\{([^{}]+)\}", r"\2", text)
     text = re.sub(r"([_^])([A-Za-z0-9]+)", r"\2", text)
+    text = re.sub(r"(?<!\\)\^\*", "*", text)
     text = text.replace("$", "").replace("{", "").replace("}", "")
     return mineru_ir.coverage_text_key(text).translate(_TABLE_PAGE_ALIGNMENT_COLON_TRANSLATION)
 
