@@ -2670,7 +2670,8 @@ def _record_read_request(
     prior = [str(value or "") for value in state.get("reading_request_hashes") or []]
     if signature in set(prior):
         raise AgentControlledExcerptToolError(
-            "agent_controlled_repeated_read_request", status_code=409
+            "agent_controlled_repeated_read_request", status_code=409,
+            details={"request_hash": signature, "action": action},
         )
     state["reading_request_hashes"] = [*prior, signature]
 
@@ -2964,6 +2965,21 @@ def _recoverable_protocol_result(
     model_input_bytes: int,
     failure_details: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    repeated_read = failure_kind == "agent_controlled_repeated_read_request"
+    prior_error = (prior[-1].get("protocol_error") or {}) if prior else {}
+    request_hash = (failure_details or {}).get("request_hash")
+    if (repeated_read and request_hash
+            and prior_error.get("code") == failure_kind
+            and (prior_error.get("details") or {}).get("request_hash") == request_hash):
+        # The immediately preceding durable receipt already explained this
+        # identical error. Nothing was read or located between the attempts.
+        # Stop this evidence subtask, not all future/new reading requests.
+        return _fixed_terminal(
+            context=context, phase=str((prior[-1].get("_host_state") or {}).get("phase") or "find"),
+            publication_status=STATUS_RETRIEVAL_FAILED,
+            failure_kind="agent_controlled_reading_no_progress",
+            prior=prior, budget=budget, policy=policy, model_input_bytes=model_input_bytes,
+        )
     # The invalid call itself consumed one model round and one tool action.
     # Advertising a retry after either hard limit is reached leaves Pi with a
     # non-terminal receipt but no legal next model round, which ends the native
@@ -3029,9 +3045,16 @@ def _recoverable_protocol_result(
         protocol_error={
             "code": failure_kind,
             "side_effect_committed": False,
-            "retry_permitted": bool(allowed),
+            "retry_permitted": bool(allowed) and not repeated_read,
             "current_allowed_actions": allowed,
             **({"details": dict(failure_details)} if failure_details else {}),
+            **({"instruction": (
+                "This exact reading request already ran; repeating it cannot add evidence. "
+                "Change the keyword or use a still-unread Host-issued read_ref from read_refs. "
+                "Do not resend the same request. If the requested evidence remains unavailable, "
+                "submit a supported partial answer with explicit gaps through Explain/Review, or Stop. "
+                "A failed lookup does not establish absence in the document."
+            )} if repeated_read else {}),
         },
     )
 
@@ -3587,7 +3610,7 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                             {
                                 key: item.get(key)
                                 for key in (
-                                    "page_no", "locator", "match_start", "match_end",
+                                    "page_no", "locator", "match_start", "match_end", "match_kind",
                                     "preview", "preview_truncated",
                                 )
                             }

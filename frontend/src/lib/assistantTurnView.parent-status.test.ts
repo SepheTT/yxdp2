@@ -95,6 +95,21 @@ test("compact failed terminal arriving before activity refresh is not shown runn
   assert.equal(projected.summary, undefined);
 });
 
+for (const history of [false, true]) {
+  for (const code of ["agent_review_output_truncated", "agent_review_incomplete", "agent_review_incomplete:provider_stream_failed"]) {
+    test(`review failure is specific, unpublished and consistent; history=${history}, code=${code}`, () => {
+      const result = JSON.stringify({ contract_version: "pi_default_agent_terminal/v1", run_id: runId, status: "failed", error_code: code });
+      const projected = view(progress("failed"), message(result, "UNPUBLISHED MEDICAL CANDIDATE"), history);
+      assert.equal(projected.status, "failed");
+      assert.equal(projected.primaryContent.kind, "failure");
+      assert.equal(projected.bodies.length, 0);
+      assert.match(projected.summary || "", /尚未发布答案/);
+      assert.match(projected.summary || "", /不表示资料中没有相关依据/);
+      assert.doesNotMatch(projected.summary || "", /UNPUBLISHED/);
+    });
+  }
+}
+
 test("legacy no-activity and direct Skill contracts remain unchanged", () => {
   const legacy = progress("running"); delete legacy.activity;
   assert.equal(view(legacy).status, "failed");

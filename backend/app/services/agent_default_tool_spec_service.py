@@ -94,7 +94,7 @@ CONTROLLED_SELF_REVIEW_EXPLANATION_SCHEMA: dict[str, Any] = {
                 },
                 "literal_keyword": {
                     "type": "string", "maxLength": 200,
-                    "description": "Find only: one literal string to locate in the bound document.",
+                    "description": "Find only: one literal string to locate in the bound document. Layout whitespace differences are tolerated; other characters are not rewritten. Matches are navigation only: Read the issued handle before citing its original source.",
                 },
                 "open_refs": {
                     "type": "array", "maxItems": 4, "uniqueItems": True,
