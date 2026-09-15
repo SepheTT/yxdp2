@@ -818,6 +818,16 @@ def finalize_default_agent_assistant(
     authoritative_tool_refs = [str(row["receipt_id"]) for row in rows]
     if list(body["tool_receipt_refs"]) != authoritative_tool_refs:
         _fatal(conn, run_id, "agent_finalizer_tool_receipt_set_mismatch", now)
+    # A failed measurement is an execution failure, not evidence that the
+    # document lacks an answer. Even an approved completion review cannot turn
+    # its fixed retrieval-failed publication into a qualified success.
+    for row in rows:
+        result = row.get("result_json")
+        if row.get("tool_name") != "document_source_quote" or not isinstance(result, dict):
+            continue
+        error = str(result.get("error") or "")
+        if error.startswith("agent_controlled_input_measurement_"):
+            _fatal(conn, run_id, error, now)
     authoritative_model_refs, models_healthy = _model_refs(conn, run_id)
     if list(body["model_receipt_refs"]) != authoritative_model_refs or not authoritative_model_refs or not models_healthy:
         _fatal(conn, run_id, "agent_finalizer_model_receipt_set_invalid", now)

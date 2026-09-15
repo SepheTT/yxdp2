@@ -1,0 +1,9 @@
+{
+  "base_commit": "0e0378209dc808bfe0da5d2efee7515cce5fc179",
+  "baseline_regression_reproduced": true,
+  "baseline_finalization": {
+    "finalization_kind": "default_agent_composable_evidence_v2",
+    "final_text": "## 资料结果\n\n原文检索未完成，本轮未生成摘录。"
+  },
+  "fixed_test_passed": true
+}

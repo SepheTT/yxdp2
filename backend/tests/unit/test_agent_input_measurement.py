@@ -4,18 +4,22 @@ import copy
 import unittest
 import uuid
 from unittest.mock import patch
+from types import SimpleNamespace
 import httpx
 
 from app.services import agent_controlled_excerpt_tool_service as svc
 from app.services.agent_controlled_excerpt_contract_service import MEASURED_BOUNDED_CONTRACT_VERSION, controlled_contract_policy
 from app.services.agent_runtime_contracts import canonical_sha256
 from app.services.agent_runtime_node_client import AgentRuntimeNodeClient, AgentRuntimeNodeError
+from app.services.agent_input_measurement_client import AgentInputMeasurementClient, AgentInputMeasurementError
 from app.services.document_source_quote_publication_service import bind_controlled_excerpt_publication
 from app.services.document_source_reading_service import ReadingBudget
 
 
 class InputMeasurementTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch("app.services.agent_input_measurement_client.get_settings", return_value=SimpleNamespace(
+            agent_runtime_python_gateway_url="http://backend:8000", agent_runtime_python_service_token="p" * 32)))
         self.projection = {
             "schema_version": "agent-terminal-input-budget/v1",
             "current_model_payload_hash": "a" * 64, "current_model_input_bytes": 100,
@@ -46,7 +50,7 @@ class InputMeasurementTests(unittest.TestCase):
     def test_exact_measurement_preserves_result_and_accepts_boundary(self):
         units = [{"unit_ref": str(i), "text": "完整限定原文"} for i in range(10)]
         for size in (145_653, 192_000):
-            with self.subTest(size=size), patch.object(svc, "AgentRuntimeNodeClient") as factory:
+            with self.subTest(size=size), patch.object(svc, "AgentInputMeasurementClient") as factory:
                 client = factory.return_value
                 client.measure_next_input.side_effect = lambda run, body: self.receipt(run, body, size=size)
                 result = self.budget(units=units)
@@ -60,7 +64,7 @@ class InputMeasurementTests(unittest.TestCase):
                 client.close.assert_called_once()
 
     def test_true_overlimit_rejected_after_action_candidates(self):
-        with patch.object(svc, "AgentRuntimeNodeClient") as factory:
+        with patch.object(svc, "AgentInputMeasurementClient") as factory:
             factory.return_value.measure_next_input.side_effect = lambda run, body: self.receipt(run, body, size=192_001)
             result = self.budget(units=[])
         self.assertTrue(result["terminal"])
@@ -69,7 +73,7 @@ class InputMeasurementTests(unittest.TestCase):
 
     def test_measured_result_roundtrips_through_next_round_history_validation(self):
         self.policy.update(cumulative_model_input_limit_enabled=True, max_cumulative_model_input_bytes=300_000)
-        with patch.object(svc, "AgentRuntimeNodeClient") as factory:
+        with patch.object(svc, "AgentInputMeasurementClient") as factory:
             factory.return_value.measure_next_input.side_effect = self.receipt
             result = self.budget(units=[])
         self.assertIn("_host_next_input_measurement", result)
@@ -84,21 +88,22 @@ class InputMeasurementTests(unittest.TestCase):
         for field, wrong in [("run_id", "other"), ("attempt_id", "other"), ("invocation_id", "other"),
                              ("current_model_payload_hash", "b" * 64), ("public_result_hash", "b" * 64),
                              ("input_bytes", True), ("input_bytes", 0), ("measured_template_hash", "oops")]:
-            with self.subTest(field=field), patch.object(svc, "AgentRuntimeNodeClient") as factory:
+            with self.subTest(field=field), patch.object(svc, "AgentInputMeasurementClient") as factory:
                 factory.return_value.measure_next_input.side_effect = lambda run, body: {**self.receipt(run, body), field: wrong}
                 with self.assertRaisesRegex(svc.AgentControlledExcerptToolError, "input_measurement_invalid"):
                     self.budget(units=[])
                 factory.return_value.close.assert_called_once()
 
     def test_unavailable_never_falls_back_to_estimation_or_success(self):
-        with patch.object(svc, "AgentRuntimeNodeClient") as factory:
-            factory.return_value.measure_next_input.side_effect = AgentRuntimeNodeError("agent_runtime_node_unreachable")
+        with patch.object(svc, "AgentInputMeasurementClient") as factory:
+            factory.return_value.measure_next_input.side_effect = AgentInputMeasurementError("agent_runtime_node_unreachable")
             with self.assertRaisesRegex(svc.AgentControlledExcerptToolError, "input_measurement_unavailable") as raised:
                 self.budget(units=[])
             factory.return_value.close.assert_called_once()
         with patch.object(svc, "_execute_controlled_excerpt_tool", side_effect=raised.exception):
             result = svc._execute_with_measurement_failure(object(), self.invocation)
-        self.assertEqual({"ok": False, "status": "failed", "error": "agent_controlled_input_measurement_unavailable"}, result)
+        self.assertEqual({"ok": False, "status": "failed", "error": "agent_controlled_input_measurement_unavailable",
+                          "_host_input_measurement_error": {"measurement_error_code": "agent_runtime_node_unreachable"}}, result)
 
     def test_measurement_transport_failure_is_typed_without_retry(self):
         calls = []
@@ -120,12 +125,12 @@ class InputMeasurementTests(unittest.TestCase):
             self.assertEqual(str(self.invocation["invocation_id"]), body["invocation_id"])
             return httpx.Response(200, json=self.receipt("run", body))
         with httpx.Client(transport=httpx.MockTransport(respond)) as http:
-            client = AgentRuntimeNodeClient(base_url="http://127.0.0.1:8091", service_token="a" * 32, client=http)
-            with patch.object(svc, "AgentRuntimeNodeClient", return_value=client):
+            client = AgentInputMeasurementClient(client=http)
+            with patch.object(svc, "AgentInputMeasurementClient", return_value=client):
                 self.assertEqual(145_653, self.budget(units=[])["_host_state"]["terminal_input_budget"]["next_terminal_input_bytes"])
 
     def test_legacy_projection_and_isolated_reviewer_do_not_call_node(self):
-        with patch.object(svc, "AgentRuntimeNodeClient") as factory:
+        with patch.object(svc, "AgentInputMeasurementClient") as factory:
             with patch.object(svc, "_next_model_input_bytes", return_value=1000) as legacy:
                 self.budget(reviewer_context={"frozen": True})
                 legacy.assert_called_once()

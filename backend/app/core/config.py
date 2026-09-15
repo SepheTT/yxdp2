@@ -300,6 +300,7 @@ class Settings:
     # Pi-based Agent Runtime V1 internal control plane (disabled by default).
     agent_runtime_enabled: bool
     agent_runtime_node_url: str
+    agent_runtime_python_gateway_url: str
     agent_runtime_node_service_token: str
     agent_runtime_python_service_token: str
     agent_runtime_grant_derivation_key: str
@@ -927,6 +928,7 @@ def _get_settings_cached() -> Settings:
         ),
         agent_runtime_enabled=_parse_bool_env("AGENT_RUNTIME_ENABLED", False),
         agent_runtime_node_url=os.getenv("AGENT_RUNTIME_NODE_URL", "http://127.0.0.1:8091").strip(),
+        agent_runtime_python_gateway_url=os.getenv("AGENT_RUNTIME_PYTHON_GATEWAY_URL", "http://127.0.0.1:8000").strip(),
         agent_runtime_node_service_token=os.getenv("AGENT_RUNTIME_NODE_SERVICE_TOKEN", "").strip(),
         agent_runtime_python_service_token=os.getenv("AGENT_RUNTIME_PYTHON_SERVICE_TOKEN", "").strip(),
         agent_runtime_grant_derivation_key=os.getenv("AGENT_RUNTIME_GRANT_DERIVATION_KEY", "").strip(),
@@ -1041,6 +1043,11 @@ def _get_settings_cached() -> Settings:
         from urllib.parse import urlsplit
 
         parsed_runtime_url = urlsplit(s.agent_runtime_node_url)
+        gateway_url = urlsplit(s.agent_runtime_python_gateway_url)
+        if (gateway_url.scheme not in {"http", "https"} or not gateway_url.hostname
+                or gateway_url.username or gateway_url.password or gateway_url.query
+                or gateway_url.fragment or gateway_url.path not in {"", "/"}):
+            raise RuntimeError("AGENT_RUNTIME_PYTHON_GATEWAY_URL must be an HTTP service origin")
         if parsed_runtime_url.scheme not in {"http", "https"} or parsed_runtime_url.hostname not in {
             "127.0.0.1",
             "::1",

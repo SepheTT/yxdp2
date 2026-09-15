@@ -1,0 +1,9 @@
+{
+  "backend/app/api/internal/agent_runtime.py": "b446bbb3c5267605ae7f59ccb5775dcc3d8a274d3da7106705075c1a1e18e83c",
+  "backend/app/core/config.py": "00220da67c3f9de5485d5a78b0c0bb0eb6a420dceac1280ea09f88b69ecb1239",
+  "backend/app/services/agent_input_measurement_client.py": "c4313195a8c71e111ec3a887c1c8a5a7e21227e7828ff12737440fa6a816828e",
+  "backend/app/services/agent_controlled_excerpt_tool_service.py": "c14e2e36ce8a3b7ac4db3719d51f1185ad7b081f52e7000e34692d93404013b3",
+  "backend/app/services/agent_default_finalizer_service.py": "edbcbbd49b390da7b34a88a25c3b3099c76658e94a24b4dfbfaf2c5e031c4292",
+  "backend/app/services/agent_default_tool_executor_service.py": "3870f1d88d3cea4599ed692a4ccf42c2c1188699154f1adbac5164d4a6fd1b5c",
+  "docker-compose.prod.yml": "06074c505ace32139e64b185cb1305925704035d8c742c9f60e9f9a7d1e02a96"
+}

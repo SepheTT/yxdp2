@@ -27,6 +27,7 @@ from app.services.agent_model_gateway_service import (
     stream_model,
 )
 from app.services.agent_runtime_contracts import AgentRuntimeContractError
+from app.services.agent_runtime_node_client import AgentRuntimeNodeClient, AgentRuntimeNodeError
 from app.services.agent_runtime_async_tool_service import (
     ASYNC_TOOL_NAMES,
     AgentAsyncToolError,
@@ -98,6 +99,29 @@ def _grant_token(value: str | None) -> str:
 async def _sse(events: AsyncGenerator[dict[str, Any], None]) -> AsyncGenerator[bytes, None]:
     async for event in events:
         yield f"data: {json.dumps(event, ensure_ascii=False, separators=(',', ':'))}\n\n".encode("utf-8")
+
+
+@router.post("/runs/{run_id}/measure-next-input")
+def measure_next_input(
+    run_id: str,
+    body: dict[str, Any] = Body(...),
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    """Read-only relay to the Node owner; it validates the complete identity.
+
+    No model call, tool execution, database write, fallback, or retry occurs.
+    The shorter inner timeout leaves room for the worker's three-second bound.
+    """
+    _service_auth(authorization)
+    client = None
+    try:
+        client = AgentRuntimeNodeClient(timeout_seconds=2.0)
+        return client.measure_next_input(run_id, body)
+    except AgentRuntimeNodeError as exc:
+        raise HTTPException(status_code=exc.status_code or 503, detail={"code": exc.code}) from exc
+    finally:
+        if client is not None:
+            client.close()
 
 
 @router.get("/ready")

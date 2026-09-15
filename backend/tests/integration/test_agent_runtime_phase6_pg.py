@@ -2071,6 +2071,67 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
         ).fetchone()
         self.assertEqual(host["state"], "lifecycle_blocked")
 
+    def test_input_measurement_failure_cannot_be_qualified_by_completion_review(self) -> None:
+        self._start_host()
+        self._insert_model_audit()
+        from backend.tests.unit.test_agent_composable_completion_loop import ComposableCompletionLoopFixedTests
+        from app.services.agent_controlled_excerpt_tool_service import controlled_execution_failure_result
+        fixture = ComposableCompletionLoopFixedTests()
+        fixture.setUp()
+        contract = {**fixture.contract, "chat_session_id": "chat-1", "actor_user_id": "user-1"}
+        frozen = dict(self.conn.execute(
+            "SELECT frozen_target_json FROM agent_host_runs WHERE runtime_run_id='runtime-run-1'"
+        ).fetchone()["frozen_target_json"])
+        frozen.update({"composable_qfo_enabled": True, "composable_qfo_contract": contract,
+                       "composable_qfo_contract_hash": canonical_sha256(contract)})
+        self.conn.execute(
+            "UPDATE agent_host_runs SET frozen_target_json=%s::jsonb,frozen_target_hash=%s WHERE runtime_run_id='runtime-run-1'",
+            (json.dumps(frozen), canonical_sha256(frozen)),
+        )
+        self.conn.execute("ALTER TABLE agent_entries ADD COLUMN seq BIGSERIAL")
+        for identifier in ("00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002"):
+            self.conn.execute(
+                "INSERT INTO agent_entries(session_id,id,entry_type,payload) VALUES ('runtime-session-1',%s,'message','{}'::jsonb)",
+                ("batch:" + identifier,),
+            )
+        code = "agent_controlled_input_measurement_unavailable"
+        failed_result = controlled_execution_failure_result(self.conn, {
+            **fixture.invocation, "run_id": "runtime-run-1", "attempt_id": "attempt-1",
+            "invocation_id": "00000000-0000-4000-8000-000000000001", "resource_id": "chat-1",
+            "subject_user_id": "user-1", "frozen_target_json": frozen, "args_json": {"action": "query"},
+        }, code)
+        self.assertEqual(failed_result["publication_result"]["publication"]["status"], "retrieval_failed")
+        self._insert_tool_receipt(
+            invocation_id="00000000-0000-4000-8000-000000000001", receipt_id="measurement-failed",
+            tool_name="document_source_quote", receipt_status="failed", effect_committed=False,
+            result=failed_result,
+        )
+        self._insert_tool_receipt(
+            invocation_id="00000000-0000-4000-8000-000000000002", receipt_id="completion-approved",
+            tool_name="document_source_quote", termination_eligible=True,
+            result={"ok": True, "phase": "completion_review", "terminal": True,
+                    "status": "evidence_unavailable_after_completed_reading",
+                    "terminal_reason": "default_agent_composable_evidence_unavailable_v1"},
+        )
+        body = {"schema_version": "agent-runtime.v1", "request_id": "measurement-finalize",
+                "request_hash": "", "attempt_id": "attempt-1", "candidate_text": "",
+                "candidate_text_hash": hashlib.sha256(b"").hexdigest(),
+                "tool_receipt_refs": ["measurement-failed", "completion-approved"],
+                "model_receipt_refs": ["audit-1"]}
+        body["request_hash"] = canonical_domain_hash("assistant_finalization_request_hash", body)
+        with self.assertRaisesRegex(AgentAssistantFinalizationError, code):
+            finalize_default_agent_assistant(self.conn, run_id="runtime-run-1", body=body,
+                                             now=self.now, allow_default_agent=True)
+        self.assertEqual(self.conn.execute(
+            "SELECT count(*) AS n FROM assistant_finalization_receipts WHERE run_id='runtime-run-1'"
+        ).fetchone()["n"], 0)
+        self.assertEqual(self.conn.execute(
+            "SELECT count(*) AS n FROM completion_receipts WHERE run_id='runtime-run-1'"
+        ).fetchone()["n"], 0)
+        self.assertEqual(self.conn.execute(
+            "SELECT state FROM agent_host_runs WHERE runtime_run_id='runtime-run-1'"
+        ).fetchone()["state"], "lifecycle_blocked")
+
     def test_finalizer_is_unique_per_attempt_even_when_retry_changes_request_id(self) -> None:
         self._start_host()
         self._insert_model_audit()

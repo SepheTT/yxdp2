@@ -38,7 +38,7 @@ from app.services.agent_controlled_excerpt_contract_service import (
     controlled_contract_policy,
 )
 from app.services.agent_runtime_contracts import canonical_sha256
-from app.services.agent_runtime_node_client import AgentRuntimeNodeClient, AgentRuntimeNodeError
+from app.services.agent_input_measurement_client import AgentInputMeasurementClient, AgentInputMeasurementError
 from app.services.agent_tool_result_projection_service import (
     normalize_public_tool_result_control,
 )
@@ -1557,15 +1557,15 @@ def _measure_next_input(
     }
     client = None
     try:
-        client = AgentRuntimeNodeClient(timeout_seconds=3.0)
+        client = AgentInputMeasurementClient(timeout_seconds=3.0)
         receipt = client.measure_next_input(str(invocation["run_id"]), {
             **{key: value for key, value in identity.items() if key != "run_id"},
             "public_result": public,
         })
-    except AgentRuntimeNodeError as exc:
+    except AgentInputMeasurementError as exc:
         raise AgentControlledExcerptToolError(
             "agent_controlled_input_measurement_unavailable", status_code=503,
-            details={"node_error_code": exc.code},
+            details={"measurement_error_code": exc.code},
         ) from exc
     finally:
         if client is not None:
@@ -4267,7 +4267,8 @@ def _execute_with_measurement_failure(conn: Any, invocation: dict[str, Any]) -> 
             raise
         # The executor records a failed/noncommitted receipt and uses its
         # existing execution-failure terminal. Never masquerade as exhaustion.
-        return {"ok": False, "status": "failed", "error": exc.code}
+        return {"ok": False, "status": "failed", "error": exc.code,
+                "_host_input_measurement_error": dict(exc.details)}
 
 
 def execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> dict[str, Any]:

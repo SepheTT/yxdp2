@@ -1,0 +1,12 @@
+{
+  "schema_version": "input-measurement-topology-validation/v1",
+  "checks": {
+    "worker_direct_node_unreachable": true,
+    "relay_exact_receipt": true,
+    "input_bytes": 116773,
+    "identity_rejected": true,
+    "unauthenticated_rejected": true,
+    "stopped_node_is_typed_failure": true
+  },
+  "passed": true
+}

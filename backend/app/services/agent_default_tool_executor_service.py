@@ -628,6 +628,8 @@ def execute_agent_runtime_tool_job_sync(
         if not succeeded and not cancelled:
             local_failure = _controlled_failure(conn, current, str(result.get("error") or "agent_tool_failed"))
             if local_failure is not None:
+                if isinstance(result.get("_host_input_measurement_error"), dict):
+                    local_failure["_host_input_measurement_error"] = result["_host_input_measurement_error"]
                 result = local_failure
                 receipt_evidence_refs = []
         result["_host_execution"] = execution_timing
