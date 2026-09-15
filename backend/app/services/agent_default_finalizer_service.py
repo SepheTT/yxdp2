@@ -843,6 +843,14 @@ def finalize_default_agent_assistant(
         if str(row.get("tool_name") or "") == "document_source_quote"
         and isinstance(row.get("result_json"), dict)
     ]
+    # An incomplete check is a technical failure, not a qualified unavailable
+    # answer. Never manufacture a successful CompletionReceipt for its copy.
+    if any(
+        (row["result_json"].get("publication_result") or {}).get("publication", {}).get("status") == "review_incomplete"
+        and row["result_json"].get("contract_version") == "default-agent-controlled-excerpt-tool/v23"
+        for row in composable_qfo_rows
+    ):
+        _fatal(conn, run_id, "agent_review_incomplete", now)
     controlled_terminal = [
         row for row in rows
         if str((row.get("result_json") or {}).get("terminal_reason") or "")

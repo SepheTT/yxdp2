@@ -36,6 +36,8 @@ export declare function stripCompletedComposableQfoHistory(payload: JsonValue): 
  * hash-bound receipt. Older contracts are byte-for-byte unchanged.
  */
 export declare function compactActiveControlledToolHistory(payload: JsonValue): JsonValue;
+/** Bind revision identity to the actual dispatched Host workset, never model arguments. */
+export declare function dispatchedRevisionCandidateHash(payload: JsonValue): string | undefined;
 /**
  * The harness carries an executor-only superset so it can validate the sealed
  * reviewer response.  Never expose that superset to the generator.  This

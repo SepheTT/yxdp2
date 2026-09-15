@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import Ajv2020Module from "ajv/dist/2020.js";
 
 import {
   createAssistantMessageEventStream,
@@ -249,6 +250,44 @@ function responseError(message: AssistantMessage, reason: "error" | "aborted", e
   return { ...message, stopReason: reason, errorMessage, timestamp: Date.now() };
 }
 
+function recoveryReviewRequest(request: ModelGatewayRequest): boolean {
+  if (request.task_name !== "default_agent_turn_v1") return false;
+  const context = request.context as Record<string, unknown> | null;
+  if (!context || !Array.isArray(context.messages) || context.messages.length !== 1
+      || !Array.isArray(context.tools) || context.tools.length !== 1) return false;
+  const tool = context.tools[0] as Record<string, unknown>;
+  const message = context.messages[0] as Record<string, unknown>;
+  if (tool?.name !== "document_source_quote" || message?.role !== "user" || typeof message.content !== "string") return false;
+  try {
+    const source = JSON.parse(message.content);
+    return source?.schema_version === "host-bound-review-decisions/v3"
+      && /^sha256:[0-9a-f]{64}$/.test(source.review_context_hash);
+  } catch { return false; }
+}
+
+function reviewErrorCode(request: ModelGatewayRequest, code: string): string {
+  if (!recoveryReviewRequest(request)) return code;
+  return /^[a-z][a-z0-9_.:-]{2,120}$/.test(code)
+    ? `agent_review_incomplete:${code}` : "agent_review_incomplete";
+}
+
+function completeReviewAction(request: ModelGatewayRequest, message: AssistantMessage): boolean {
+  const tools = message.content.filter((item): item is ToolCall => item.type === "toolCall");
+  if (tools.length !== 1 || tools[0]!.name !== "document_source_quote") return false;
+  const args = tools[0]!.arguments;
+  if (args.action === "stop") return Object.keys(args).length === 1;
+  if (args.action !== "review") return false;
+  // Use the actual Host-issued request schema, not model/provider-specific
+  // parsing rules. Optional diagnostics are deliberately checked by Python.
+  const context = request.context as Record<string, JsonValue>;
+  const tool = (context.tools as Record<string, JsonValue>[])[0]!;
+  const schema = structuredClone(tool.parameters) as Record<string, any>;
+  delete schema.properties.diagnostics;
+  const main = Object.fromEntries(Object.entries(args).filter(([key]) => key !== "diagnostics"));
+  const Ajv = Ajv2020Module as unknown as typeof import("ajv/dist/2020.js").default;
+  return new Ajv({ strict: false }).compile(schema)(main) === true;
+}
+
 function consumeGatewayStream(
   model: Model<Api>,
   response: Response,
@@ -381,8 +420,22 @@ function consumeGatewayStream(
               ...(typeof event.error_code === "string" ? { errorMessage: event.error_code } : {}),
               timestamp: Date.now(),
             };
-            if (stopReason === "error" || stopReason === "aborted") {
+            if (stopReason === "length" && recoveryReviewRequest(request)) {
+              // v23 has no authorized truncation retry. Discard even complete-
+              // looking tool args; the original stop reason remains in audit.
+              stream.push({ type: "error", reason: "error", error: responseError(
+                { ...message, content: [] }, "error", "agent_review_output_truncated",
+              ) });
+            } else if (stopReason === "error" && recoveryReviewRequest(request)) {
+              stream.push({ type: "error", reason: "error", error: responseError(
+                { ...message, content: [] }, "error", reviewErrorCode(request, message.errorMessage ?? "provider_error"),
+              ) });
+            } else if (stopReason === "error" || stopReason === "aborted") {
               stream.push({ type: "error", reason: stopReason, error: message });
+            } else if (recoveryReviewRequest(request) && !completeReviewAction(request, message)) {
+              stream.push({ type: "error", reason: "error", error: responseError(
+                { ...message, content: [] }, "error", "agent_review_incomplete:invalid_main_response",
+              ) });
             } else {
               stream.push({ type: "done", reason: stopReason, message });
             }
@@ -395,7 +448,9 @@ function consumeGatewayStream(
       throw new Error("agent_runtime_gateway_terminal_missing");
     } catch (error) {
       const aborted = signal?.aborted === true || (error instanceof DOMException && error.name === "AbortError");
-      const message = responseError(partial, aborted ? "aborted" : "error", error instanceof Error ? error.message : String(error));
+      const code = error instanceof Error ? error.message : String(error);
+      const message = responseError(recoveryReviewRequest(request) ? { ...partial, content: [] } : partial,
+        aborted ? "aborted" : "error", aborted ? code : reviewErrorCode(request, code));
       stream.push({ type: "error", reason: aborted ? "aborted" : "error", error: message });
     }
   })();
@@ -457,12 +512,14 @@ export function createYxdpPythonGateway(options: GatewayProviderOptions): {
         options.parallelToolCalls,
       );
       const pending = createAssistantMessageEventStream();
+      let dispatchedRequest: ModelGatewayRequest | undefined;
       void Promise.resolve()
         .then(() => options.beforeRequest?.(cloneJson(request)))
         .then((prepared) => {
           const dispatched = prepared === undefined ? request : cloneJson(prepared) as unknown as ModelGatewayRequest;
           const validation = validateContract("model-gateway-request.schema.json", dispatched);
           if (!validation.valid) throw new Error(`agent_runtime_model_request_invalid:${validation.errors.join("|")}`);
+          dispatchedRequest = dispatched;
           return post(options, "/internal/agent-runtime/v1/model/stream", dispatched, streamOptions?.signal)
             .then((response) => ({ response, dispatched }));
         })
@@ -471,8 +528,11 @@ export function createYxdpPythonGateway(options: GatewayProviderOptions): {
           for await (const event of source) pending.push(event);
         })
         .catch((error: unknown) => {
-          const message = responseError(initialMessage(requestModel), "error", error instanceof Error ? error.message : String(error));
-          pending.push({ type: "error", reason: "error", error: message });
+          const code = error instanceof Error ? error.message : String(error);
+          const aborted = streamOptions?.signal?.aborted === true;
+          const message = responseError(initialMessage(requestModel), aborted ? "aborted" : "error",
+            !aborted && dispatchedRequest ? reviewErrorCode(dispatchedRequest, code) : code);
+          pending.push({ type: "error", reason: aborted ? "aborted" : "error", error: message });
         });
       return pending;
     },

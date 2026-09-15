@@ -1,4 +1,5 @@
 import type { RunProgressState } from "@/lib/run-progress";
+import { chatReviewFailureMessage } from "./chat-review-failure";
 import {
   resolveFeatureFlagFetchFailure,
   safeFeatureFlagDefaults,
@@ -8319,6 +8320,10 @@ export function chatRuntimeErrorMessage(error: unknown, fallback = "Agent Runtim
     ? [error.error_code, error.detail, error.message]
     : [error instanceof Error ? error.message : String(error ?? "")];
   const text = values.filter(Boolean).join(" ");
+  for (const value of values) {
+    const reviewFailure = chatReviewFailureMessage(value);
+    if (reviewFailure) return reviewFailure;
+  }
   if (text.includes("document_source_context_mismatch") || text.includes("document_composable_scope_drift")) {
     return "本会话绑定的资料版本已失效或发生变化。请从知识库重新点击“问原文”建立新会话；不会自动改用新版或其他资料。";
   }

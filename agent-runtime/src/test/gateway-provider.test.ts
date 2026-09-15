@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 
 import type { JsonValue, Model } from "@earendil-works/pi-ai";
 
@@ -51,6 +52,68 @@ function requestContext() {
   return {
     messages: [{ role: "user" as const, content: "hello", timestamp: 1_723_597_444_123 }],
   };
+}
+
+for (const failure of ["reasoning-only-length", "tool-length", "drop", "error", "http", "network", "malformed-tool", "missing-verdict"]) {
+  test(`v23 ${failure} is an incomplete review; no partial tools or transport retries`, async () => {
+    let calls = 0;
+    const fixture = JSON.parse(readFileSync("src/test/fixtures/host-review-v23.json", "utf8"));
+    const gateway = createYxdpPythonGateway({ baseUrl: "http://local.invalid", serviceToken,
+      modelId: "default_agent_turn_v1", authorization: () => authorization,
+      beforeRequest: async (request: JsonValue) => ({ ...(request as Record<string, JsonValue>), context: fixture.agent_context }),
+      fetch: async (_url, init) => {
+        calls++;
+        if (failure === "network") throw new TypeError("network failure");
+        if (failure === "http") return new Response("", { status: 502 });
+        const id = JSON.parse(String(init?.body)).logical_call_id;
+        const prefix = { schema_version: "agent-runtime.v1", logical_call_id: id };
+        const events: object[] = [];
+        if (failure === "tool-length" || failure === "malformed-tool" || failure === "missing-verdict") {
+          events.push({ ...prefix, event: "model.tool_call_start", id: "review", name: "document_source_quote" });
+          events.push({ ...prefix, event: "model.tool_call_delta", id: "review",
+            delta: failure === "malformed-tool" ? "{broken" : JSON.stringify({ action: "review" }) });
+          if (failure !== "malformed-tool") events.push({ ...prefix, event: "model.tool_call_done", id: "review",
+            name: "document_source_quote", args: { action: "review" } });
+        }
+        if (failure !== "drop") events.push({ ...prefix, event: "model.terminal", receipt: receipt(id, "default_agent_turn_v1"),
+          stop_reason: failure.includes("length") ? "length" : failure === "missing-verdict" ? "toolUse" : "error", error_code: "provider_stream_failed" });
+        return streamResponse(events);
+      },
+    });
+    const message = await gateway.models.completeSimple(gateway.model, requestContext());
+    assert.equal(calls, 1);
+    assert.equal(message.stopReason, "error");
+    assert.deepEqual(message.content, []);
+    assert.match(message.errorMessage ?? "", failure.includes("length")
+      ? /^agent_review_output_truncated$/ : /^agent_review_(incomplete|output_truncated)/);
+  });
+}
+
+for (const feedback of ["omitted", "valid", "malformed"]) {
+  test(`v23 complete main decision survives ${feedback} optional feedback`, async () => {
+    const fixture = JSON.parse(readFileSync("src/test/fixtures/host-review-v23.json", "utf8"));
+    const args = {
+      action: "review", answer_support: "direct", applicability_boundary: "within_source_scope",
+      segment_verdicts: fixture.reviewer_context.candidate.segments.map(() => "unsupported"),
+      ...(feedback === "omitted" ? {} : { diagnostics: feedback === "valid" ? [] : "not-an-array" }),
+    };
+    const gateway = createYxdpPythonGateway({ baseUrl: "http://local.invalid", serviceToken,
+      modelId: "default_agent_turn_v1", authorization: () => authorization,
+      beforeRequest: async (request: JsonValue) => ({ ...(request as Record<string, JsonValue>), context: fixture.agent_context }),
+      fetch: async (_url, init) => {
+        const id = JSON.parse(String(init?.body)).logical_call_id;
+        const prefix = { schema_version: "agent-runtime.v1", logical_call_id: id };
+        return streamResponse([
+          { ...prefix, event: "model.tool_call_start", id: "review", name: "document_source_quote" },
+          { ...prefix, event: "model.tool_call_done", id: "review", name: "document_source_quote", args },
+          { ...prefix, event: "model.terminal", receipt: receipt(id, "default_agent_turn_v1"), stop_reason: "toolUse", error_code: null },
+        ]);
+      },
+    });
+    const message = await gateway.models.completeSimple(gateway.model, requestContext());
+    assert.equal(message.stopReason, "toolUse", message.errorMessage);
+    assert.deepEqual(message.content[0]?.type === "toolCall" ? message.content[0].arguments : null, args);
+  });
 }
 
 test("custom provider exposes one synthetic identity and maps audit receipt to responseId", async () => {

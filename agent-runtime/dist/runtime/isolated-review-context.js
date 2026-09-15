@@ -50,7 +50,7 @@ function lastReviewerContext(payload) {
 }
 /** Only this dispatched review needs an unprojected parent basis for return. */
 export function needsUnprojectedReviewReturnBudget(payload) {
-    return ["default-agent-controlled-excerpt-tool/v18", "default-agent-controlled-excerpt-tool/v19", "default-agent-controlled-excerpt-tool/v20", "default-agent-controlled-excerpt-tool/v21", "default-agent-controlled-excerpt-tool/v22"].includes(String(lastReviewerContext(record(payload, "agent_review_budget_payload_invalid"))?.tool_contract_version));
+    return ["default-agent-controlled-excerpt-tool/v18", "default-agent-controlled-excerpt-tool/v19", "default-agent-controlled-excerpt-tool/v20", "default-agent-controlled-excerpt-tool/v21", "default-agent-controlled-excerpt-tool/v22", "default-agent-controlled-excerpt-tool/v23"].includes(String(lastReviewerContext(record(payload, "agent_review_budget_payload_invalid"))?.tool_contract_version));
 }
 /**
  * Host-only size template, never a receipt or a model input. The actual Python
@@ -312,7 +312,7 @@ export function compactActiveControlledToolHistory(payload) {
                 return false;
             try {
                 const parsed = JSON.parse(content.text);
-                return ["default-agent-controlled-excerpt-tool/v10", "default-agent-controlled-excerpt-tool/v11", "default-agent-controlled-excerpt-tool/v12", "default-agent-controlled-excerpt-tool/v13", "default-agent-controlled-excerpt-tool/v14", "default-agent-controlled-excerpt-tool/v15", "default-agent-controlled-excerpt-tool/v16", "default-agent-controlled-excerpt-tool/v17", "default-agent-controlled-excerpt-tool/v18", "default-agent-controlled-excerpt-tool/v19", "default-agent-controlled-excerpt-tool/v20", "default-agent-controlled-excerpt-tool/v21", "default-agent-controlled-excerpt-tool/v22"]
+                return ["default-agent-controlled-excerpt-tool/v10", "default-agent-controlled-excerpt-tool/v11", "default-agent-controlled-excerpt-tool/v12", "default-agent-controlled-excerpt-tool/v13", "default-agent-controlled-excerpt-tool/v14", "default-agent-controlled-excerpt-tool/v15", "default-agent-controlled-excerpt-tool/v16", "default-agent-controlled-excerpt-tool/v17", "default-agent-controlled-excerpt-tool/v18", "default-agent-controlled-excerpt-tool/v19", "default-agent-controlled-excerpt-tool/v20", "default-agent-controlled-excerpt-tool/v21", "default-agent-controlled-excerpt-tool/v22", "default-agent-controlled-excerpt-tool/v23"]
                     .includes(String(parsed.contract_version));
             }
             catch {
@@ -343,7 +343,7 @@ export function compactActiveControlledToolHistory(payload) {
             catch {
                 return item;
             }
-            if (!["default-agent-controlled-excerpt-tool/v10", "default-agent-controlled-excerpt-tool/v11", "default-agent-controlled-excerpt-tool/v12", "default-agent-controlled-excerpt-tool/v13", "default-agent-controlled-excerpt-tool/v14", "default-agent-controlled-excerpt-tool/v15", "default-agent-controlled-excerpt-tool/v16", "default-agent-controlled-excerpt-tool/v17", "default-agent-controlled-excerpt-tool/v18", "default-agent-controlled-excerpt-tool/v19", "default-agent-controlled-excerpt-tool/v20", "default-agent-controlled-excerpt-tool/v21", "default-agent-controlled-excerpt-tool/v22"]
+            if (!["default-agent-controlled-excerpt-tool/v10", "default-agent-controlled-excerpt-tool/v11", "default-agent-controlled-excerpt-tool/v12", "default-agent-controlled-excerpt-tool/v13", "default-agent-controlled-excerpt-tool/v14", "default-agent-controlled-excerpt-tool/v15", "default-agent-controlled-excerpt-tool/v16", "default-agent-controlled-excerpt-tool/v17", "default-agent-controlled-excerpt-tool/v18", "default-agent-controlled-excerpt-tool/v19", "default-agent-controlled-excerpt-tool/v20", "default-agent-controlled-excerpt-tool/v21", "default-agent-controlled-excerpt-tool/v22", "default-agent-controlled-excerpt-tool/v23"]
                 .includes(String(parsed.contract_version)))
                 return item;
             if (parsed.status === "superseded_in_model_view" && parsed.control === "history_compacted")
@@ -364,6 +364,7 @@ export function compactActiveControlledToolHistory(payload) {
     return { ...request, context: { ...context, messages } };
 }
 const REVIEWER_ONLY_FIELDS = new Set([
+    "diagnostics",
     "candidate_hash",
     "evidence_hash",
     "support_assessment",
@@ -385,7 +386,7 @@ const GENERATOR_FIELDS_BY_ACTION = {
     stop: [],
 };
 const V14_ONLY_GENERATOR_FIELDS = new Set([
-    "evidence_gap", "base_candidate_hash", "segment_revisions",
+    "evidence_gap", "base_candidate_hash", "segment_revisions", "segment_updates",
 ]);
 function activeControlledGeneratorState(request) {
     const context = record(request.context, "agent_controlled_gateway_context_invalid");
@@ -444,9 +445,24 @@ function activeControlledGeneratorState(request) {
             selectableRefs: [...new Set(selectableRefs)],
             ...(typeof guidance?.base_candidate_hash === "string"
                 ? { baseCandidateHash: guidance.base_candidate_hash } : {}),
+            ...(contractVersion === "default-agent-controlled-excerpt-tool/v23"
+                && guidance?.schema_version === "document-source-candidate-revision-guidance/v4"
+                && Array.isArray(guidance.segment_ids)
+                ? { revisionSegmentIds: guidance.segment_ids.filter((id) => typeof id === "string") } : {}),
         };
     }
     return undefined;
+}
+/** Bind revision identity to the actual dispatched Host workset, never model arguments. */
+export function dispatchedRevisionCandidateHash(payload) {
+    const active = activeControlledGeneratorState(record(payload, "agent_revision_dispatch_request_invalid"));
+    if (active?.contractVersion !== "default-agent-controlled-excerpt-tool/v23"
+        || !active.allowedActions.includes("revise") || !active.revisionSegmentIds?.length)
+        return undefined;
+    if (typeof active.baseCandidateHash !== "string" || !/^sha256:[0-9a-f]{64}$/.test(active.baseCandidateHash)) {
+        throw new Error("agent_revision_dispatch_binding_invalid");
+    }
+    return active.baseCandidateHash;
 }
 /**
  * The harness carries an executor-only superset so it can validate the sealed
@@ -460,7 +476,8 @@ export function projectControlledGeneratorRequest(payload, currentToolContractVe
     if (!Array.isArray(context.tools))
         throw new Error("agent_controlled_gateway_tools_invalid");
     const active = activeControlledGeneratorState(request);
-    const v17 = ["default-agent-controlled-excerpt-tool/v17", "default-agent-controlled-excerpt-tool/v18", "default-agent-controlled-excerpt-tool/v19", "default-agent-controlled-excerpt-tool/v20", "default-agent-controlled-excerpt-tool/v21", "default-agent-controlled-excerpt-tool/v22"].includes(active?.contractVersion ?? "");
+    const deltaRevision = (active?.revisionSegmentIds?.length ?? 0) > 0;
+    const v17 = ["default-agent-controlled-excerpt-tool/v17", "default-agent-controlled-excerpt-tool/v18", "default-agent-controlled-excerpt-tool/v19", "default-agent-controlled-excerpt-tool/v20", "default-agent-controlled-excerpt-tool/v21", "default-agent-controlled-excerpt-tool/v22", "default-agent-controlled-excerpt-tool/v23"].includes(active?.contractVersion ?? "");
     const v16 = v17 || active?.contractVersion === "default-agent-controlled-excerpt-tool/v16";
     const v15 = v16 || active?.contractVersion === "default-agent-controlled-excerpt-tool/v15";
     const v14 = v15 || active?.contractVersion === "default-agent-controlled-excerpt-tool/v14"
@@ -483,12 +500,13 @@ export function projectControlledGeneratorRequest(payload, currentToolContractVe
                 .filter((name) => generatorActions.includes(name))
             : generatorActions;
         const allowedFields = new Set(allowedActions.flatMap((name) => v15 && name === "revise"
-            ? ["base_candidate_hash", "explanation_segments"]
+            ? ["base_candidate_hash", "explanation_segments", ...(deltaRevision ? ["segment_updates"] : [])]
             : GENERATOR_FIELDS_BY_ACTION[name] ?? []));
         const projectedProperties = Object.fromEntries(Object.entries(properties)
             .filter(([key]) => !REVIEWER_ONLY_FIELDS.has(key))
             .filter(([key]) => key === "action" || !v14 || allowedFields.has(key))
             .filter(([key]) => v14 || !V14_ONLY_GENERATOR_FIELDS.has(key))
+            .filter(([key]) => !deltaRevision || key !== "base_candidate_hash")
             .map(([key, item]) => {
             if (key === "action")
                 return [key, {
@@ -508,13 +526,26 @@ export function projectControlledGeneratorRequest(payload, currentToolContractVe
             if (v14 && key === "base_candidate_hash" && active?.baseCandidateHash !== undefined) {
                 return [key, { ...record(item, "agent_controlled_gateway_base_candidate_hash_invalid"), const: active.baseCandidateHash }];
             }
+            if (key === "segment_updates" && deltaRevision && active !== undefined) {
+                const updates = record(item, "agent_controlled_gateway_updates_invalid");
+                const update = record(updates.items, "agent_controlled_gateway_update_invalid");
+                const fields = record(update.properties, "agent_controlled_gateway_update_fields_invalid");
+                const refs = record(fields.evidence_refs, "agent_controlled_gateway_update_refs_invalid");
+                return [key, { ...updates, maxItems: active.revisionSegmentIds.length,
+                        items: { ...update, properties: { ...fields,
+                                segment_id: { type: "string", enum: active.revisionSegmentIds },
+                                evidence_refs: { ...refs, items: { type: "string", enum: active.selectableRefs } },
+                            } }, }];
+            }
             if (v17 && key === "explanation_segments" && active !== undefined) {
                 const segments = record(item, "agent_controlled_gateway_segments_invalid");
                 const segment = record(segments.items, "agent_controlled_gateway_segment_invalid");
                 const fields = record(segment.properties, "agent_controlled_gateway_segment_fields_invalid");
                 const refs = record(fields.evidence_refs, "agent_controlled_gateway_segment_refs_invalid");
                 return [key, { ...segments,
-                        description: "The COMPLETE candidate, with exact refs copied from the delivered units enum. Unissued refs are protocol errors; the Host never guesses or repairs a ref. Revise requires the current base_candidate_hash; every segment is reviewed again.",
+                        description: "The COMPLETE candidate, with exact refs copied from the delivered units enum. Unissued refs are protocol errors; the Host never guesses or repairs a ref. " + (deltaRevision
+                            ? "The Host binds Revise to this dispatched candidate; do not return a base hash. Every segment is reviewed again."
+                            : "Revise requires the current base_candidate_hash; every segment is reviewed again."),
                         items: { ...segment, properties: { ...fields,
                                 evidence_refs: { ...refs, items: {
                                         ...record(refs.items, "agent_controlled_gateway_segment_ref_items_invalid"),
@@ -540,6 +571,13 @@ export function projectControlledGeneratorRequest(payload, currentToolContractVe
             parameters: {
                 ...parameters,
                 properties: projectedProperties,
+                ...(deltaRevision && allowedActions.includes("revise") ? {
+                    allOf: [{ if: { properties: { action: { const: "revise" } }, required: ["action"] },
+                            then: { oneOf: [
+                                    { required: ["segment_updates"], not: { required: ["explanation_segments"] } },
+                                    { required: ["explanation_segments"], not: { required: ["segment_updates"] } },
+                                ] } }],
+                } : {}),
             },
         };
     });
@@ -742,7 +780,7 @@ export function isolateControlledReviewRequest(payload) {
             "default-agent-controlled-excerpt-tool/v16",
             "default-agent-controlled-excerpt-tool/v17",
             "default-agent-controlled-excerpt-tool/v18",
-            "default-agent-controlled-excerpt-tool/v19", "default-agent-controlled-excerpt-tool/v20", "default-agent-controlled-excerpt-tool/v21", "default-agent-controlled-excerpt-tool/v22",
+            "default-agent-controlled-excerpt-tool/v19", "default-agent-controlled-excerpt-tool/v20", "default-agent-controlled-excerpt-tool/v21", "default-agent-controlled-excerpt-tool/v22", "default-agent-controlled-excerpt-tool/v23",
         ].includes(String(review.tool_contract_version)));
     if (!legacy && !priorWorkset && !workset)
         throw new Error("agent_review_context_version_invalid");
@@ -750,6 +788,20 @@ export function isolateControlledReviewRequest(payload) {
     const unsigned = Object.fromEntries(Object.entries(review).filter(([key]) => key !== "review_context_hash"));
     if (`sha256:${canonicalSha256(unsigned)}` !== reviewContextHash) {
         throw new Error("agent_review_context_hash_invalid");
+    }
+    let conversationRecord;
+    if (Object.hasOwn(review, "conversation_record")) {
+        conversationRecord = record(review.conversation_record, "agent_review_conversation_record_invalid");
+        const fields = ["schema_version", "message_id", "text", "text_sha256", "authority", "document_evidence"];
+        if (review.tool_contract_version !== "default-agent-controlled-excerpt-tool/v23"
+            || Object.keys(conversationRecord).length !== fields.length || !fields.every((key) => Object.hasOwn(conversationRecord, key))
+            || conversationRecord.schema_version !== "document-review-conversation-record/v1"
+            || conversationRecord.authority !== "prior_answer_content_only" || conversationRecord.document_evidence !== false
+            || typeof conversationRecord.message_id !== "string" || !conversationRecord.message_id.trim()
+            || typeof conversationRecord.text !== "string" || !conversationRecord.text.trim()
+            || conversationRecord.text_sha256 !== createHash("sha256").update(conversationRecord.text, "utf8").digest("hex")) {
+            throw new Error("agent_review_conversation_record_invalid");
+        }
     }
     const question = string(review.question, "agent_review_question_invalid");
     const candidate = record(review.candidate, "agent_review_candidate_invalid");
@@ -824,14 +876,14 @@ export function isolateControlledReviewRequest(payload) {
             throw new Error("agent_review_cited_set_invalid");
     }
     const hasModelView = Object.hasOwn(review, "evidence_model_view") || Object.hasOwn(review, "evidence_model_view_binding");
-    if (!hasModelView && ["default-agent-controlled-excerpt-tool/v19", "default-agent-controlled-excerpt-tool/v20", "default-agent-controlled-excerpt-tool/v21", "default-agent-controlled-excerpt-tool/v22"].includes(String(review.tool_contract_version))) {
+    if (!hasModelView && ["default-agent-controlled-excerpt-tool/v19", "default-agent-controlled-excerpt-tool/v20", "default-agent-controlled-excerpt-tool/v21", "default-agent-controlled-excerpt-tool/v22", "default-agent-controlled-excerpt-tool/v23"].includes(String(review.tool_contract_version))) {
         throw new Error("agent_review_model_view_missing");
     }
     const modelView = hasModelView ? record(review.evidence_model_view, "agent_review_model_view_invalid") : evidence;
     const viewBinding = hasModelView ? record(review.evidence_model_view_binding, "agent_review_model_view_binding_invalid") : undefined;
     if (viewBinding !== undefined) {
         // One-way test-data cutover: do not reinterpret or repair old signed views.
-        const joinedReading = ["default-agent-controlled-excerpt-tool/v21", "default-agent-controlled-excerpt-tool/v22"].includes(String(review.tool_contract_version));
+        const joinedReading = ["default-agent-controlled-excerpt-tool/v21", "default-agent-controlled-excerpt-tool/v22", "default-agent-controlled-excerpt-tool/v23"].includes(String(review.tool_contract_version));
         if (viewBinding.schema_version !== (joinedReading ? "complete-evidence-model-view/v3" : "complete-evidence-model-view/v2")) {
             throw new Error("agent_review_model_view_version_unsupported");
         }
@@ -871,12 +923,14 @@ export function isolateControlledReviewRequest(payload) {
             throw new Error("agent_review_model_view_policy_invalid");
         }
     }
-    const sourceInput = review.tool_contract_version === "default-agent-controlled-excerpt-tool/v22" ? {
-        schema_version: "host-bound-review-decisions/v2",
+    const sourceInput = ["default-agent-controlled-excerpt-tool/v22", "default-agent-controlled-excerpt-tool/v23"].includes(String(review.tool_contract_version)) ? {
+        schema_version: review.tool_contract_version === "default-agent-controlled-excerpt-tool/v23"
+            ? "host-bound-review-decisions/v3" : "host-bound-review-decisions/v2",
         review_context_hash: reviewContextHash,
         question,
         candidate: Object.fromEntries(Object.entries(candidate).filter(([key]) => !["candidate_hash", "question_hash"].includes(key))),
         evidence: modelView,
+        ...(conversationRecord === undefined ? {} : { conversation_record: conversationRecord }),
         ...(Object.hasOwn(review, "answer_contract")
             ? { answer_contract: record(review.answer_contract, "agent_review_answer_contract_invalid") } : {}),
     } : {

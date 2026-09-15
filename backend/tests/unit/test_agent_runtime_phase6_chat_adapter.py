@@ -32,6 +32,8 @@ class AgentRuntimePhase6ChatAdapterTests(unittest.TestCase):
             "",
             _runtime_terminal_error_code({"terminal_error_code": "unsafe error with secret=value"}),
         )
+        for code in ("agent_review_output_truncated", "agent_review_incomplete:invalid_main_response"):
+            self.assertEqual(code, _runtime_terminal_error_code({"terminal_error_code": code}))
 
     def test_failed_host_reconciliation_targets_exact_attempt(self) -> None:
         from app.services.agent_runtime_chat_adapter import _reconcile_failed_host_run
@@ -413,6 +415,13 @@ class AgentRuntimePhase6ChatAdapterTests(unittest.TestCase):
                 }},
                 0,
             ),
+            *(
+                ({"status": "failed", "final_text": "", "safe_result": {
+                    "contract_version": "pi_default_agent_terminal/v1",
+                    "run_id": "run-1", "status": "failed", "error_code": code,
+                }}, 0)
+                for code in ("agent_review_output_truncated", "agent_review_incomplete:invalid_main_response")
+            ),
             (
                 {
                     "status": "success",
@@ -452,6 +461,10 @@ class AgentRuntimePhase6ChatAdapterTests(unittest.TestCase):
                 ), patch(
                     "app.services.agent_runtime_chat_activity_service.project_pi_chat_activity",
                     return_value=None,
+                ), patch(
+                    "app.api.v1.chat.get_conn", return_value=self._conn_context()[1],
+                ), patch(
+                    "app.api.v1.chat._attach_capability_selection_events",
                 ):
                     chunks = asyncio.run(self._collect(_handle_pi_default_agent_turn(
                         turn_id="turn-1",
@@ -468,6 +481,8 @@ class AgentRuntimePhase6ChatAdapterTests(unittest.TestCase):
                 ]
                 self.assertEqual(len(grounding_chunks), 1 if projection["status"] == "success" else 0)
                 serialized_stream = "".join(chunks)
+                if str(projection["safe_result"].get("error_code") or "").startswith("agent_review_"):
+                    self.assertIn(projection["safe_result"]["error_code"], serialized_stream)
                 self.assertNotIn("final_message_ref", serialized_stream)
                 self.assertNotIn("finalization_receipt_id", serialized_stream)
                 self.assertNotIn("completion_receipt_id", serialized_stream)

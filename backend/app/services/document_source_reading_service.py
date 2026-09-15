@@ -12,6 +12,8 @@ import hashlib
 import json
 from typing import Any, Callable
 
+from app.services.document_find_text import find_source_span, layout_find_key
+
 
 READING_CONTRACT_VERSION = "document-source-reading/v1"
 BOUNDED_READING_CONTRACT_VERSION = "document-source-reading/v2"
@@ -565,14 +567,15 @@ def prepare_small_document_query_read(
 
 
 def _find_preview(text: str, keyword: str) -> tuple[str, int, int, bool]:
-    start = text.find(keyword)
-    if start < 0:
+    span = find_source_span(text, keyword)
+    if span is None:
         raise DocumentSourceReadingError("find_match_inconsistent")
+    start, end, _kind = span
     left = max(0, start - 180)
-    right = min(len(text), start + len(keyword) + 180)
+    right = min(len(text), end + 180)
     preview = text[left:right]
     preview, byte_truncated = _utf8_prefix(preview, PER_FIND_PREVIEW_BYTES)
-    return preview, start, start + len(keyword), bool(left or right < len(text) or byte_truncated)
+    return preview, start, end, bool(left or right < len(text) or byte_truncated)
 
 
 def _open_ref_payload(
@@ -607,12 +610,12 @@ def find_bound_units(
     authorization_binding_id: str | None = None,
     supported_source_types: set[str] | None = None,
 ) -> dict[str, Any]:
-    """Find literal text in the current bound projection; return previews only."""
+    """Find text allowing layout whitespace; issue navigation, never evidence."""
 
     budget.begin()
     literal = str(keyword or "")
     if (
-        not literal
+        not layout_find_key(literal)
         or "\x00" in literal
         or _byte_len(literal) > MAX_FIND_KEYWORD_BYTES
     ):
@@ -686,7 +689,8 @@ def find_bound_units(
         # may intentionally remove a table-level note that is not linked to
         # this row.  Such a raw hit remains an audit fact, but it must not be
         # exposed to the model as if the note applied to the row.
-        if literal not in text:
+        match_span = find_source_span(text, literal)
+        if match_span is None:
             filtered_nonmember_match_count += 1
             continue
         preview, match_start, match_end, preview_truncated = _find_preview(text, literal)
@@ -712,6 +716,7 @@ def find_bound_units(
                 "locator": str(row.get("paragraph_id") or ""),
                 "match_start": match_start,
                 "match_end": match_end,
+                "match_kind": match_span[2],
                 "preview": preview,
                 "preview_truncated": preview_truncated,
                 "_host_identity": payload,

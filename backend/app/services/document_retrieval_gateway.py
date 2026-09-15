@@ -35,6 +35,7 @@ from app.services.library_access_service import (
     resolve_readable_doc_ids_for_skill,
 )
 from app.services.document_ingest_contract import unicode_tokenizer_v1
+from app.services.document_find_text import LAYOUT_WHITESPACE, layout_find_key
 from app.services.document_ir_repository_service import DocumentIrRepositoryError, load_document_ir_view
 from app.services.document_retrieval_projection_service import build_table_row_context
 from app.services.agent_runtime_contracts import canonical_sha256
@@ -1257,7 +1258,7 @@ def find_canonical_children_literal(
     literal_keyword: str,
     limit: int,
 ) -> list[dict[str, Any]]:
-    """Locate current canonical children without upgrading previews to evidence."""
+    """Locate literal/layout variants; preview hits never prove source support."""
 
     if (
         resolved_scope._seal is not _RESOLVED_SCOPE_SEAL
@@ -1274,6 +1275,7 @@ def find_canonical_children_literal(
         exact_evidence_scope=exact_scope,
         literal_keyword=keyword,
         literal_limit=bounded_limit,
+        literal_layout_whitespace=True,
     )
 
 
@@ -2892,6 +2894,7 @@ def fetch_evidence(
     exact_evidence_scope: ExactEvidenceScope,
     literal_keyword: str | None = None,
     literal_limit: int = 0,
+    literal_layout_whitespace: bool = False,
 ) -> list[dict[str, Any]]:
     """Reload exact evidence text under one typed lifecycle identity."""
     canonical_unit_type_sql = """CASE
@@ -2951,6 +2954,20 @@ def fetch_evidence(
         if not keyword or "\x00" in keyword:
             raise DocumentRetrievalGatewayError("literal_keyword_invalid")
         limit = max(1, min(int(literal_limit), 64))
+        match_sql = "POSITION(%s IN COALESCE(c.evidence_text,c.chunk_text)) > 0"
+        match_params: list[Any] = [keyword]
+        order_sql = ""
+        order_params: list[Any] = []
+        if literal_layout_whitespace:
+            key = layout_find_key(keyword)
+            if not key:
+                raise DocumentRetrievalGatewayError("literal_keyword_invalid")
+            # Comparison only: SELECT still returns unmodified source text and
+            # its original hash. The reader returns original character offsets.
+            match_sql = f"({match_sql} OR POSITION(%s IN TRANSLATE(COALESCE(c.evidence_text,c.chunk_text),%s,'')) > 0)"
+            match_params.extend([key, LAYOUT_WHITESPACE])
+            order_sql = "(POSITION(%s IN COALESCE(c.evidence_text,c.chunk_text)) > 0) DESC,"
+            order_params = [keyword]
         rows = fetch_all(
             conn,
             f"""SELECT c.kb_chunk_id,c.doc_id,c.parse_run_id,c.projection_id,c.source_unit_id,
@@ -2961,14 +2978,15 @@ def fetch_evidence(
                       COUNT(*) OVER() AS total_unit_matches
                  FROM kb_chunks c
                 WHERE c.doc_id=%s AND c.parse_run_id=%s AND c.projection_id=%s
-                  AND POSITION(%s IN COALESCE(c.evidence_text,c.chunk_text)) > 0
-                ORDER BY c.page_no,c.child_order_in_parent,c.kb_chunk_id
+                  AND {match_sql}
+                ORDER BY {order_sql} c.page_no,c.child_order_in_parent,c.kb_chunk_id
                 LIMIT %s""",
             (
                 exact_evidence_scope.doc_id,
                 exact_evidence_scope.active_parse_run_id,
                 exact_evidence_scope.active_projection_id,
-                keyword,
+                *match_params,
+                *order_params,
                 limit,
             ),
         )

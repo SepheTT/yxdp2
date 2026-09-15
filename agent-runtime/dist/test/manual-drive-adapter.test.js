@@ -267,6 +267,51 @@ for (const repeated of [false, true])
             await repository.close();
         }
     });
+for (const code of ["agent_review_output_truncated", "agent_review_incomplete:invalid_main_response"]) {
+    test(`classified review failure closes one failed turn without recovery or completion: ${code}`, async () => {
+        const repository = new MemorySessionRepo();
+        const session = await repository.create({ id: `classified-${code}` });
+        const faux = fauxProvider();
+        faux.setResponses([fauxAssistantMessage([], { stopReason: "error", errorMessage: code })]);
+        const models = createModels();
+        models.setProvider(faux.provider);
+        let recovered = 0;
+        let finalized = 0;
+        const adapter = await Phase2ManualDriveAdapter.create({ session, models, model: faux.getModel(),
+            noToolTerminalRecovery: { resolveFollowUp: async () => { recovered++; return "must not retry"; } },
+            hostFinalizer: {
+                resolveReviewTruncation: async () => { recovered++; return "must not retry"; },
+                finalizeAssistant: async () => { finalized++; throw new Error("must not finalize"); },
+                persistedFinalization: async () => undefined,
+                verifyCompletion: async () => { throw new Error("must not qualify"); },
+                terminalMessage: () => { throw new Error("must not publish"); },
+            },
+        });
+        try {
+            const prepared = await adapter.prepare({ body: { run_id: "classified-review-run", session_id: session.metadata.id,
+                    initial_messages: [{ role: "user", content: "review the source", timestamp: 1 }],
+                    initial_grant_id: "review-grant", prepare_request_id: "classified-review-prepare" }, grantExpiresAt: GRANT_EXPIRES_AT });
+            await adapter.drivePrepared(prepared.operation_id).catch(() => undefined);
+            assert.equal(faux.state.callCount, 1);
+            assert.equal(recovered, 0);
+            assert.equal(finalized, 0);
+            const terminals = await session.findEntries({ type: "custom", customType: "yxdp.run-terminal.v1" });
+            assert.equal(terminals.length, 1);
+            const terminal = terminals[0];
+            if (terminal?.type !== "custom")
+                throw new Error("expected terminal");
+            const data = terminal.data;
+            assert.equal(data.terminal_outcome, "failed");
+            assert.equal(data.qualifying_completion_receipt_ref, null);
+            assert.equal(data.lane_last_result.error.code, code);
+            assert.equal((await session.findEntries({ type: "custom", customType: HOST_NO_TOOL_RECOVERY_CUSTOM_TYPE })).length, 0);
+        }
+        finally {
+            await adapter.close();
+            await repository.close();
+        }
+    });
+}
 test("length-truncated assistant output fails before host finalization or commit", async () => {
     const repository = new MemorySessionRepo();
     const session = await repository.create({ id: "session-phase6-length-truncated" });

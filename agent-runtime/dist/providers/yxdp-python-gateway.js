@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import Ajv2020Module from "ajv/dist/2020.js";
 import { createAssistantMessageEventStream, createModels, createProvider, } from "@earendil-works/pi-ai";
 import { validateContract } from "../contracts.js";
 export const YXDP_GATEWAY_API = "yxdp-python-gateway-v1";
@@ -157,6 +158,51 @@ function usageFromReceipt(receipt) {
 function responseError(message, reason, errorMessage) {
     return { ...message, stopReason: reason, errorMessage, timestamp: Date.now() };
 }
+function recoveryReviewRequest(request) {
+    if (request.task_name !== "default_agent_turn_v1")
+        return false;
+    const context = request.context;
+    if (!context || !Array.isArray(context.messages) || context.messages.length !== 1
+        || !Array.isArray(context.tools) || context.tools.length !== 1)
+        return false;
+    const tool = context.tools[0];
+    const message = context.messages[0];
+    if (tool?.name !== "document_source_quote" || message?.role !== "user" || typeof message.content !== "string")
+        return false;
+    try {
+        const source = JSON.parse(message.content);
+        return source?.schema_version === "host-bound-review-decisions/v3"
+            && /^sha256:[0-9a-f]{64}$/.test(source.review_context_hash);
+    }
+    catch {
+        return false;
+    }
+}
+function reviewErrorCode(request, code) {
+    if (!recoveryReviewRequest(request))
+        return code;
+    return /^[a-z][a-z0-9_.:-]{2,120}$/.test(code)
+        ? `agent_review_incomplete:${code}` : "agent_review_incomplete";
+}
+function completeReviewAction(request, message) {
+    const tools = message.content.filter((item) => item.type === "toolCall");
+    if (tools.length !== 1 || tools[0].name !== "document_source_quote")
+        return false;
+    const args = tools[0].arguments;
+    if (args.action === "stop")
+        return Object.keys(args).length === 1;
+    if (args.action !== "review")
+        return false;
+    // Use the actual Host-issued request schema, not model/provider-specific
+    // parsing rules. Optional diagnostics are deliberately checked by Python.
+    const context = request.context;
+    const tool = context.tools[0];
+    const schema = structuredClone(tool.parameters);
+    delete schema.properties.diagnostics;
+    const main = Object.fromEntries(Object.entries(args).filter(([key]) => key !== "diagnostics"));
+    const Ajv = Ajv2020Module;
+    return new Ajv({ strict: false }).compile(schema)(main) === true;
+}
 function consumeGatewayStream(model, response, request, signal) {
     const stream = createAssistantMessageEventStream();
     const partial = initialMessage(model);
@@ -296,8 +342,19 @@ function consumeGatewayStream(model, response, request, signal) {
                             ...(typeof event.error_code === "string" ? { errorMessage: event.error_code } : {}),
                             timestamp: Date.now(),
                         };
-                        if (stopReason === "error" || stopReason === "aborted") {
+                        if (stopReason === "length" && recoveryReviewRequest(request)) {
+                            // v23 has no authorized truncation retry. Discard even complete-
+                            // looking tool args; the original stop reason remains in audit.
+                            stream.push({ type: "error", reason: "error", error: responseError({ ...message, content: [] }, "error", "agent_review_output_truncated") });
+                        }
+                        else if (stopReason === "error" && recoveryReviewRequest(request)) {
+                            stream.push({ type: "error", reason: "error", error: responseError({ ...message, content: [] }, "error", reviewErrorCode(request, message.errorMessage ?? "provider_error")) });
+                        }
+                        else if (stopReason === "error" || stopReason === "aborted") {
                             stream.push({ type: "error", reason: stopReason, error: message });
+                        }
+                        else if (recoveryReviewRequest(request) && !completeReviewAction(request, message)) {
+                            stream.push({ type: "error", reason: "error", error: responseError({ ...message, content: [] }, "error", "agent_review_incomplete:invalid_main_response") });
                         }
                         else {
                             stream.push({ type: "done", reason: stopReason, message });
@@ -313,7 +370,8 @@ function consumeGatewayStream(model, response, request, signal) {
         }
         catch (error) {
             const aborted = signal?.aborted === true || (error instanceof DOMException && error.name === "AbortError");
-            const message = responseError(partial, aborted ? "aborted" : "error", error instanceof Error ? error.message : String(error));
+            const code = error instanceof Error ? error.message : String(error);
+            const message = responseError(recoveryReviewRequest(request) ? { ...partial, content: [] } : partial, aborted ? "aborted" : "error", aborted ? code : reviewErrorCode(request, code));
             stream.push({ type: "error", reason: aborted ? "aborted" : "error", error: message });
         }
     })();
@@ -358,6 +416,7 @@ export function createYxdpPythonGateway(options) {
             const authorization = requireAuthorization(options);
             const request = buildRequest(requestModel, context, streamOptions, authorization, options.modelId, options.parallelToolCalls);
             const pending = createAssistantMessageEventStream();
+            let dispatchedRequest;
             void Promise.resolve()
                 .then(() => options.beforeRequest?.(cloneJson(request)))
                 .then((prepared) => {
@@ -365,6 +424,7 @@ export function createYxdpPythonGateway(options) {
                 const validation = validateContract("model-gateway-request.schema.json", dispatched);
                 if (!validation.valid)
                     throw new Error(`agent_runtime_model_request_invalid:${validation.errors.join("|")}`);
+                dispatchedRequest = dispatched;
                 return post(options, "/internal/agent-runtime/v1/model/stream", dispatched, streamOptions?.signal)
                     .then((response) => ({ response, dispatched }));
             })
@@ -374,8 +434,10 @@ export function createYxdpPythonGateway(options) {
                     pending.push(event);
             })
                 .catch((error) => {
-                const message = responseError(initialMessage(requestModel), "error", error instanceof Error ? error.message : String(error));
-                pending.push({ type: "error", reason: "error", error: message });
+                const code = error instanceof Error ? error.message : String(error);
+                const aborted = streamOptions?.signal?.aborted === true;
+                const message = responseError(initialMessage(requestModel), aborted ? "aborted" : "error", !aborted && dispatchedRequest ? reviewErrorCode(dispatchedRequest, code) : code);
+                pending.push({ type: "error", reason: aborted ? "aborted" : "error", error: message });
             });
             return pending;
         },

@@ -1,4 +1,5 @@
 import type { ArtifactPanelData } from "@/components/chat/ArtifactPanel";
+import { chatReviewFailureMessage } from "./chat-review-failure";
 import {
   buildArtifactMetaPanelData,
   buildDefaultAgentProducerSelectedPanelData,
@@ -1565,6 +1566,9 @@ export function deriveAssistantTurnView(input: DeriveAssistantTurnViewInput): As
   const outputSummary = summarizeText(consumedTools.map((tool) => tool.formattedOutput).filter(Boolean).join("\n\n"));
   const hasArtifactGroup = resultUnits.length > 1;
   const hasArtifactResult = resultUnits.length > 0;
+  const reviewFailureSummary = consumedTools
+    .filter((tool) => tool.isDefaultAgentCompactEnvelope && cleanString(asRecord(tool.parsed).status) === "failed")
+    .map((tool) => chatReviewFailureMessage(asRecord(tool.parsed).error_code)).find(Boolean);
   const summary = hasArtifactGroup
     ? (summaryFromText || `已生成 ${resultUnits.length} 个结果，可在右侧查看。`)
     : hasArtifactResult
@@ -1684,7 +1688,7 @@ export function deriveAssistantTurnView(input: DeriveAssistantTurnViewInput): As
       sourceBlockIds: primarySourceBlockIds,
     },
     displayTitle,
-    summary,
+    summary: status === "failed" ? reviewFailureSummary || summary : summary,
     bodies,
     primaryPanel: primaryPanel || undefined,
     actions,
