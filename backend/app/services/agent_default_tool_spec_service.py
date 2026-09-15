@@ -285,6 +285,28 @@ _composable_function["parameters"]["properties"]["segment_verdicts"] = {
     "type": "array", "minItems": 1, "maxItems": 6,
     "items": {"type": "string", "enum": ["supported", "unsupported", "conflict", "unknown"]},
 }
+# Executor-only optional feedback: request-local v23 has the descriptive shape;
+# Python discards bad diagnostics without losing an otherwise valid rejection.
+# Old contracts still reject this field and generator projection excludes it.
+_composable_function["parameters"]["properties"]["diagnostics"] = {}
+_composable_function["parameters"]["properties"]["segment_updates"] = {
+    "type": "array", "minItems": 1, "maxItems": 6,
+    "description": (
+        "Revise only: replace text and/or the complete evidence_refs list of named current segments. "
+        "Omitted fields and segments stay byte-for-byte unchanged. Supply this OR complete explanation_segments, "
+        "never both. The Host rebuilds and reviews the entire candidate; this is not approval."
+    ),
+    "items": {
+        "type": "object", "additionalProperties": False, "required": ["segment_id"],
+        "anyOf": [{"required": ["text"]}, {"required": ["evidence_refs"]}],
+        "properties": {
+            "segment_id": {"type": "string", "pattern": "^segment-[1-6]$"},
+            "text": {"type": "string", "minLength": 1, "maxLength": 1200},
+            "evidence_refs": {"type": "array", "minItems": 1, "maxItems": 4, "uniqueItems": True,
+                              "items": {"type": "string", "minLength": 1}},
+        },
+    },
+}
 _composable_function["description"] = (
     "Read the current Host-authorized knowledge-base scope inside an ordinary Chat turn. "
     "Query starts or restarts one local evidence task; Find and Read continue it; Select, "

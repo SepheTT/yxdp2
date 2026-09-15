@@ -47,6 +47,7 @@ COMPOSABLE_MODEL_VIEW_CONTRACT_VERSION = "default-agent-composable-evidence-mode
 COMPOSABLE_ANSWER_SUPPORT_CONTRACT_VERSION = "default-agent-composable-answer-support/v20"
 COMPOSABLE_JOINED_READING_CONTRACT_VERSION = "default-agent-composable-joined-reading/v21"
 COMPOSABLE_REVIEW_DECISIONS_CONTRACT_VERSION = "default-agent-composable-review-decisions/v22"
+COMPOSABLE_REVIEW_RECOVERY_CONTRACT_VERSION = "default-agent-composable-review-recovery/v23"
 CONTROLLED_TOOL_NAME = "document_source_quote"
 LIMITED_CONTRACT_MODE = "controlled_document_evidence_delivery"
 LEGACY_MAX_MODEL_ROUNDS = 4
@@ -240,6 +241,14 @@ When a local evidence publication exists, do not restate or rewrite its medical 
 
 def controlled_contract_policy(contract_version: Any) -> dict[str, Any]:
     version = str(contract_version or "")
+    if version == COMPOSABLE_REVIEW_RECOVERY_CONTRACT_VERSION:
+        return {
+            **controlled_contract_policy(COMPOSABLE_REVIEW_DECISIONS_CONTRACT_VERSION),
+            "contract_version": version,
+            "tool_contract_version": "default-agent-controlled-excerpt-tool/v23",
+            "review_failure_diagnostics": True,
+            "candidate_delta_revision": True,
+        }
     if version == COMPOSABLE_REVIEW_DECISIONS_CONTRACT_VERSION:
         return {
             **controlled_contract_policy(COMPOSABLE_JOINED_READING_CONTRACT_VERSION),

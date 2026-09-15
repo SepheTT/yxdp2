@@ -33,9 +33,10 @@
         "terminal_request_prefix_bytes", "terminal_request_suffix_bytes", "context_hash"
       ],
       "properties": {
-        "schema_version": { "enum": ["agent-terminal-input-budget/v1", "agent-terminal-input-budget/v2"] },
+        "schema_version": { "enum": ["agent-terminal-input-budget/v1", "agent-terminal-input-budget/v2", "agent-terminal-input-budget/v3"] },
         "next_request_measurement": { "const": "node-projected-request/v1" },
         "dispatched_review_context_hash": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+        "dispatched_revision_candidate_hash": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
         "current_model_payload_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
         "current_model_input_bytes": { "type": "integer", "minimum": 1, "maximum": 192000 },
         "terminal_request_prefix_bytes": { "type": "integer", "minimum": 1, "maximum": 262144 },
@@ -51,6 +52,13 @@
           "required": ["dispatched_review_context_hash", "isolated_context_request_prefix_bytes", "isolated_context_request_suffix_bytes"]
         },
         "else": { "not": { "properties": { "dispatched_review_context_hash": {} }, "required": ["dispatched_review_context_hash"] } }
+      }, {
+        "if": { "properties": { "schema_version": { "const": "agent-terminal-input-budget/v3" } } },
+        "then": {
+          "properties": { "dispatched_revision_candidate_hash": {}, "isolated_context_request_prefix_bytes": {}, "isolated_context_request_suffix_bytes": {} },
+          "required": ["dispatched_revision_candidate_hash", "isolated_context_request_prefix_bytes", "isolated_context_request_suffix_bytes"]
+        },
+        "else": { "not": { "properties": { "dispatched_revision_candidate_hash": {} }, "required": ["dispatched_revision_candidate_hash"] } }
       }]
     }
   }

@@ -5,8 +5,8 @@ import { canonicalSha256, validateContract } from "../contracts.js";
 import { isolateControlledReviewRequest } from "../runtime/isolated-review-context.js";
 import { buildTerminalInputBudgetContext } from "../providers/yxdp-python-tool-gateway.js";
 
-function inputs() {
-  const fixture = JSON.parse(readFileSync("src/test/fixtures/host-review-v22.json", "utf8"));
+function inputs(version = "v22") {
+  const fixture = JSON.parse(readFileSync(`src/test/fixtures/host-review-${version}.json`, "utf8"));
   const continuation = { options: { maxTokens: 5000, temperature: 0.8 }, context: {
     systemPrompt: "parent", tools: [], messages: [{role: "toolResult", toolName: "document_source_quote",
       content: [{ type: "text", text: JSON.stringify({status: "candidate_frozen_for_review", reviewer_context: fixture.reviewer_context}) }], timestamp: 1}],
@@ -30,6 +30,18 @@ test("v22 native request equals Python including complete reading and source con
   for (const name of ["candidate_hash", "evidence_hash", "task_completeness"]) {
     assert.equal(dispatched.context.tools[0].parameters.properties[name], undefined);
   }
+});
+
+test("v23 native projection matches Python and binds feedback to the dispatched workset", () => {
+  const { fixture, dispatched, project } = inputs("v23");
+  assert.deepEqual(dispatched.context, fixture.agent_context);
+  assert.equal(dispatched.options.maxTokens, 16384);
+  const source = JSON.parse(dispatched.context.messages[0].content);
+  assert.equal(source.schema_version, "host-bound-review-decisions/v3");
+  assert.deepEqual(source.evidence, fixture.reviewer_context.evidence_model_view);
+  assert.equal(project().dispatched_review_context_hash, fixture.reviewer_context.review_context_hash);
+  assert.ok(dispatched.context.tools[0].parameters.properties.diagnostics);
+  assert.equal(fixture.reviewer_context.review_execution.max_attempts, 1);
 });
 
 test("dispatch binding comes only from the exact request, not model arguments or parent", () => {

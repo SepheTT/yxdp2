@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { Type } from "typebox";
 import { canonicalDomainHash, canonicalSha256, validateContract } from "../contracts.js";
-import { projectReviewReturnBudgetTemplate } from "../runtime/isolated-review-context.js";
+import { dispatchedRevisionCandidateHash, projectReviewReturnBudgetTemplate } from "../runtime/isolated-review-context.js";
 export const TOOL_RECEIPT_FACT_PREFIX = "yxdp.tool-receipt/";
 export const COMPLETION_RECEIPT_FACT_PREFIX = "yxdp.completion/";
 export const TOOL_ACCEPTANCE_FACT_PREFIX = "yxdp.tool-acceptance/";
@@ -121,6 +121,11 @@ export function buildTerminalInputBudgetContext(options) {
         isolated_context_request_prefix_bytes: 0,
         isolated_context_request_suffix_bytes: 0,
     };
+    const revisionCandidateHash = dispatchedRevisionCandidateHash(payload);
+    if (revisionCandidateHash !== undefined) {
+        preimage.schema_version = "agent-terminal-input-budget/v3";
+        preimage.dispatched_revision_candidate_hash = revisionCandidateHash;
+    }
     if (Array.isArray(payloadContext.messages) && payloadContext.messages.length === 1 &&
         Array.isArray(payloadContext.tools) && payloadContext.tools.length === 1 &&
         payloadContext.tools[0]?.name === "document_source_quote") {
@@ -131,7 +136,9 @@ export function buildTerminalInputBudgetContext(options) {
                 source = JSON.parse(sourceMessage.content);
             }
             catch { /* not an isolated request */ }
-            if (source?.schema_version === "host-bound-review-decisions/v2") {
+            if (["host-bound-review-decisions/v2", "host-bound-review-decisions/v3"].includes(String(source?.schema_version))) {
+                if (source === undefined)
+                    throw new Error("agent_review_dispatch_binding_invalid");
                 if (typeof source.review_context_hash !== "string" || !/^sha256:[0-9a-f]{64}$/.test(source.review_context_hash)) {
                     throw new Error("agent_review_dispatch_binding_invalid");
                 }
