@@ -197,8 +197,9 @@ class ReviewCitationRecoveryTests(unittest.TestCase):
     def test_late_binding_correction_keeps_total_model_budget(self):
         f, revised = self.semantically_revised()
         rejected = f.step(self.review_args(revised), round_number=14)
-        self.assertEqual(["stop"], rejected["allowed_actions"])
-        self.assertNotIn("publication_result", rejected)
+        self.assert_closed(rejected)
+        self.assertEqual("agent_controlled_completion_chain_budget_exhausted",
+                         rejected["publication_result"]["retrieval_meta"]["failure_kind"])
 
     def test_late_binding_correction_preserves_pending_state_on_wrong_candidate(self):
         f, revised = self.semantically_revised()
@@ -265,8 +266,7 @@ class ReviewCitationRecoveryTests(unittest.TestCase):
         f, candidate = self.fixture()
         result = f.step(self.review_args(candidate), round_number=14)
         self.assertNotIn("revise", result["allowed_actions"])
-        self.assertNotIn("publication_result", result)  # Stop remains affordable.
-        self.assertEqual(["stop"], result["allowed_actions"])
+        self.assert_closed(result)  # Host performs the only remaining safe action.
 
     def test_validator_rejects_mismatch_without_modifying_review(self):
         _, candidate = self.fixture()

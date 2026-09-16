@@ -11,6 +11,7 @@ from app.services import agent_controlled_excerpt_tool_service as service
 from app.services.agent_controlled_excerpt_contract_service import (
     COMPOSABLE_COMPLETION_LOOP_CONTRACT_VERSION as VERSION,
     DOCTOR_TEST_CONTRACT_VERSION,
+    COMPOSABLE_REVIEW_RECOVERY_CONTRACT_VERSION,
     controlled_contract_limits, controlled_contract_policy,
 )
 from app.services.agent_runtime_contracts import canonical_sha256
@@ -146,7 +147,7 @@ class ComposableCompletionLoopFixedTests(unittest.TestCase):
     def test_current_public_action_metadata_is_measured_after_budget_projection(self):
         _, rejected = self.rejected()
         state = copy.deepcopy(rejected["_host_state"])
-        state["tool_action_count"] = 15
+        state["tool_action_count"] = 14
         result = service._budgeted_result(
             object(), invocation={**self.invocation, "host_current_round": 4}, context=self.base.context,
             prior=self.prior, budget=ReadingBudget(max_total_bytes=48_000, max_actions=12),
@@ -155,9 +156,9 @@ class ComposableCompletionLoopFixedTests(unittest.TestCase):
             incomplete={"continuation_available": True},
             protocol_error={"current_allowed_actions": ["find", "read", "revise", "stop"]},
         )
-        self.assertEqual(["stop"], result["allowed_actions"])
+        self.assertEqual(["revise", "stop"], result["allowed_actions"])
         self.assertFalse(result["incomplete"]["continuation_available"])
-        self.assertEqual(["stop"], result["protocol_error"]["current_allowed_actions"])
+        self.assertEqual(["revise", "stop"], result["protocol_error"]["current_allowed_actions"])
         projection = service._terminal_input_projection(object(), self.invocation, self.policy)
         self.assertEqual(service._next_model_input_bytes(result, projection),
                          result["_host_state"]["terminal_input_budget"]["next_terminal_input_bytes"])
@@ -167,6 +168,39 @@ class ComposableCompletionLoopFixedTests(unittest.TestCase):
         for value in (None, True, -1, 2):
             with self.subTest(start=value), self.assertRaisesRegex(ValueError, "local_model_identity_invalid"):
                 service._completion_loop_budget({**state, "local_start_parent_round": value}, self.policy)
+
+    def test_automatic_stop_uses_current_rejection_instead_of_prior_pending_review(self):
+        candidate, rejected = self.rejected()
+        state = copy.deepcopy(rejected["_host_state"])
+        state["tool_action_count"] = 15
+        result = service._budgeted_result(
+            object(), invocation={**self.invocation, "host_current_round": 4}, context=self.base.context,
+            prior=[candidate], budget=ReadingBudget(max_total_bytes=48_000, max_actions=12),
+            policy=controlled_contract_policy(COMPOSABLE_REVIEW_RECOVERY_CONTRACT_VERSION),
+            phase="review_rejected", status="candidate_rejected_revision_available",
+            allowed_actions=["revise", "stop"], host_state=state,
+        )
+        self.assertTrue(result["terminal"])
+        self.assertEqual([], result["allowed_actions"])
+        self.assertEqual("review_failed", result["publication_result"]["publication"]["status"])
+
+    def test_input_projection_leaving_only_stop_also_closes_without_a_model(self):
+        _, rejected = self.rejected()
+        state = copy.deepcopy(rejected["_host_state"])
+        state["tool_action_count"] = 14
+        with patch(MODULE + "_maximum_reviewer_input_bytes", return_value=192_001):
+            result = service._budgeted_result(
+                object(), invocation={**self.invocation, "host_current_round": 4}, context=self.base.context,
+                prior=self.prior, budget=ReadingBudget(max_total_bytes=48_000, max_actions=12),
+                policy=self.policy, phase="review_rejected", status="candidate_rejected_revision_available",
+                allowed_actions=["revise", "stop"], host_state=state,
+            )
+        self.assertTrue(result["terminal"])
+        self.assertEqual([], result["allowed_actions"])
+        meta = result["publication_result"]["retrieval_meta"]
+        self.assertEqual("agent_controlled_terminal_input_budget_exhausted", meta["failure_kind"])
+        self.assertTrue(meta["reading_trace"]["model_input_budget_exhausted"])
+        self.assertEqual("no_qualified_excerpt", result["publication_result"]["publication"]["status"])
 
     def test_before_model_has_no_current_uuid_to_exclude_from_causal_receipts(self):
         with patch("app.services.agent_tool_causal_order_service.causally_ordered_tool_rows", return_value=[]) as read:

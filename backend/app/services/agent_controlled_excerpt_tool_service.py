@@ -2074,6 +2074,20 @@ def _budgeted_result(
     host_state: dict[str, Any],
     **public: Any,
 ) -> dict[str, Any]:
+    def stop_without_model(*, input_budget_exhausted: bool = False) -> dict[str, Any]:
+        # There is no decision left when only Stop fits. Close through the
+        # existing unpublished-result path without spending a model/tool call
+        # or exposing the rejected candidate as an answer.
+        return _fixed_terminal(
+            context=context, phase="stop", publication_status=STATUS_NO_QUALIFIED_EXCERPT,
+            failure_kind=("agent_controlled_terminal_input_budget_exhausted" if input_budget_exhausted
+                          else "agent_controlled_completion_chain_budget_exhausted"),
+            prior=prior, budget=budget, policy=policy,
+            current_host_state=host_state,
+            model_input_bytes=int(host_state.get("model_input_bytes") or 0),
+            model_input_budget_exhausted=input_budget_exhausted,
+        )
+
     if policy.get("completion_loop"):
         # A user-named page is a concrete reading requirement, independent of
         # the model's semantic verdict. Only one document makes the locator
@@ -2122,6 +2136,8 @@ def _budgeted_result(
         if phase in {"explain", "revise"}:
             host_state["pending_review_start_parent_round"] = current
         allowed_actions = sorted(_allowed_actions_for_state(phase, host_state, policy))
+        if allowed_actions == ["stop"]:
+            return stop_without_model()
         if not allowed_actions:
             return _fixed_terminal(
                 context=context, phase=phase, publication_status=STATUS_BUDGET_EXHAUSTED,
@@ -2307,6 +2323,8 @@ def _budgeted_result(
             model_input_bytes=cumulative,
             model_input_budget_exhausted=True,
         )
+    if policy.get("completion_loop") and selected_actions == ["stop"]:
+        return stop_without_model(input_budget_exhausted=True)
     full_chain_after = cumulative + next_bytes + completion_reserve
     terminal_budget = {
         "schema_version": (
@@ -2396,13 +2414,16 @@ def _fixed_terminal(
     policy: dict[str, Any] | None = None,
     model_input_bytes: int | None = None,
     model_input_budget_exhausted: bool = False,
+    current_host_state: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     resolved_policy = policy or controlled_contract_policy(LEGACY_CONTRACT_VERSION)
     if (resolved_policy.get("answer_support_boundary") and phase == "review"
             and publication_status == STATUS_NO_QUALIFIED_EXCERPT):
         publication_status = STATUS_REVIEW_FAILED
     if resolved_policy.get("review_failure_diagnostics"):
-        previous = (prior[-1].get("_host_state") or {}) if prior else {}
+        previous = current_host_state
+        if previous is None:
+            previous = (prior[-1].get("_host_state") or {}) if prior else {}
         if (isinstance(previous.get("pending_review_context"), dict)
                 and publication_status != STATUS_REVIEW_FAILED):
             publication_status = STATUS_REVIEW_INCOMPLETE

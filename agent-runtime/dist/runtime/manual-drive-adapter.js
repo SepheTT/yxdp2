@@ -588,6 +588,12 @@ export class Phase2ManualDriveAdapter {
         try {
             await this.harness.runToCompletion();
             result = await drive;
+            // Tools are frozen for this run. An invented tool cannot become
+            // available by waiting; persist its actual failure before finalization.
+            if (result.ok && result.value.kind === "waiting"
+                && result.value.reason === "missing_identities" && result.value.missing.tools.length > 0) {
+                throw new Error("agent_runtime_tool_unavailable");
+            }
         }
         catch (error) {
             await drive.catch(() => undefined);
@@ -596,6 +602,10 @@ export class Phase2ManualDriveAdapter {
             await this.finalizeRun(operationId);
             throw error;
         }
+        // Deferred/retry/yielded drives still own their operation and have no
+        // lane.lastResult yet. Leave them resumable instead of making a terminal.
+        if (!result.ok || result.value.kind !== "settled")
+            return result;
         await this.settleRunPromise(operationId);
         try {
             await this.finalizeRun(operationId);

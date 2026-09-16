@@ -134,6 +134,102 @@ test("manual-drive adapter persists run/grant carriers before any synthetic mode
         await repository.close();
     }
 });
+test("unknown web_search fails explicitly without finalizing a waiting run as completed", async () => {
+    const repository = new MemorySessionRepo();
+    const session = await repository.create({ id: "session-unknown-tool" });
+    const faux = fauxProvider();
+    faux.setResponses([fauxAssistantMessage([
+            fauxToolCall("web_search", { query: "source" }),
+        ], { stopReason: "toolUse" })]);
+    const models = createModels();
+    models.setProvider(faux.provider);
+    let executions = 0;
+    const adapter = await Phase2ManualDriveAdapter.create({
+        session, models, model: faux.getModel(),
+        tools: [{
+                name: "web_fetch", label: "Fetch", description: "Fetch a known URL",
+                parameters: Type.Object({ url: Type.String() }),
+                execute: async () => { executions++; throw new Error("must not execute"); },
+            }],
+    });
+    try {
+        const prepared = await adapter.prepare({
+            body: {
+                run_id: "run-unknown-tool", session_id: session.metadata.id,
+                initial_messages: [{ role: "user", content: "find source", timestamp: 1 }],
+                initial_grant_id: "grant-unknown-tool", prepare_request_id: "prepare-unknown-tool",
+            },
+            grantExpiresAt: GRANT_EXPIRES_AT,
+        });
+        await assert.rejects(adapter.drivePrepared(prepared.operation_id), /agent_runtime_tool_unavailable/);
+        assert.equal(faux.state.callCount, 1);
+        assert.equal(executions, 0);
+        const last = (await session.getRegister("lane.lastResult", "main"))?.value;
+        assert.equal(last?.outcome, "failed");
+        if (last?.outcome !== "failed")
+            throw new Error("expected failed result");
+        assert.equal(last.error.code, "agent_runtime_tool_unavailable");
+        const terminals = await session.findEntries({ type: "custom", customType: "yxdp.run-terminal.v1" });
+        assert.equal(terminals.length, 1);
+        const terminal = terminals[0];
+        if (terminal?.type !== "custom")
+            throw new Error("expected terminal entry");
+        assert.equal(terminal.data.terminal_outcome, "failed");
+        assert.equal(terminal.data.qualifying_completion_receipt_ref, null);
+        assert.equal((await session.getRegister("lane.state", "main"))?.value.currentOperationId, null);
+        assert.equal(await session.getRegister("op.state", prepared.operation_id), undefined);
+        assert.equal(await session.getRegister("op.meta", prepared.operation_id), undefined);
+        assert.equal(await session.getCustomFact("yxdp.run/run-unknown-tool"), undefined);
+    }
+    finally {
+        await adapter.close();
+        await repository.close();
+    }
+});
+test("deferred drive remains resumable without a terminal entry", async () => {
+    const repository = new MemorySessionRepo();
+    const session = await repository.create({ id: "session-deferred-drive" });
+    const faux = fauxProvider();
+    faux.setResponses([fauxAssistantMessage("completed after polling")]);
+    const models = createModels();
+    models.setProvider({
+        ...faux.provider,
+        streamSimple: (model, context, options) => faux.provider.streamSimple(model, context, { ...options, deferred: true }),
+    });
+    const adapter = await Phase2ManualDriveAdapter.create({
+        session, models, model: faux.getModel(),
+    });
+    try {
+        const prepared = await adapter.prepare({
+            body: {
+                run_id: "run-deferred", session_id: session.metadata.id,
+                initial_messages: [{ role: "user", content: "deferred request", timestamp: 1 }],
+                initial_grant_id: "grant-deferred", prepare_request_id: "prepare-deferred",
+            },
+            grantExpiresAt: GRANT_EXPIRES_AT,
+        });
+        const waiting = await adapter.drivePrepared(prepared.operation_id);
+        if (!waiting.ok)
+            throw waiting.error;
+        assert.equal(waiting.value.kind, "waiting");
+        if (waiting.value.kind !== "waiting")
+            throw new Error("expected waiting");
+        assert.equal(waiting.value.reason, "deferred");
+        assert.equal((await session.findEntries({ type: "custom", customType: "yxdp.run-terminal.v1" })).length, 0);
+        assert.equal((await session.getRegister("lane.state", "main"))?.value.currentOperationId, prepared.operation_id);
+        assert.ok(await session.getCustomFact("yxdp.run/run-deferred"));
+        const completed = await adapter.drivePrepared(prepared.operation_id, true);
+        if (!completed.ok)
+            throw completed.error;
+        assert.equal(completed.value.kind, "settled");
+        assert.equal(faux.state.callCount, 1);
+        assert.equal(faux.state.deferredFetchCount, 1);
+    }
+    finally {
+        await adapter.close();
+        await repository.close();
+    }
+});
 test("critical finalizer failure never commits the raw assistant candidate", async () => {
     const repository = new MemorySessionRepo();
     const session = await repository.create({ id: "session-phase6-finalizer-failure" });

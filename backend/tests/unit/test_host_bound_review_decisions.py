@@ -17,10 +17,11 @@ VERSION = "default-agent-composable-review-decisions/v22"
 
 
 class HostBoundReviewDecisionTests(unittest.TestCase):
-    def fixture(self):
+    def fixture(self, segments=1):
         f = fixtures.CandidateReferenceProtocolTests().fixture(VERSION)
         candidate = f.step({"action": "explain", "explanation_segments": [
-            {"text": "资料中的完整事实。", "evidence_refs": ["unit:first"]},
+            {"text": f"资料中的第{i + 1}项完整事实。", "evidence_refs": ["unit:first"]}
+            for i in range(segments)
         ]})
         ctx = candidate["reviewer_context"]
         projection = {**f.invocation["host_context"], "schema_version": "agent-terminal-input-budget/v2",
@@ -41,6 +42,41 @@ class HostBoundReviewDecisionTests(unittest.TestCase):
         self.assertEqual(candidate["candidate"]["candidate_hash"], publication["review"]["candidate_hash"])
         self.assertEqual(candidate["reviewer_context"]["evidence_hash"], publication["review"]["evidence_hash"])
         self.assertEqual("complete", publication["review"]["task_completeness"])
+
+    def test_frozen_round_31_rejection_closes_locally_without_another_stop_call(self):
+        # 2174ca0c / 818bd3b5: second local task starts at parent round 16.
+        # Review at 31 leaves one model/tool call and no reads. Reconstruct
+        # those counters with synthetic evidence, never replay a live model.
+        f, _, args = self.fixture(segments=3)
+        f.prior[1:1] = [{**copy.deepcopy(f.prior[0]), "phase": "read"} for _ in range(12)]
+        state = f.prior[-1]["_host_state"]
+        state.update(local_start_parent_round=16, parent_model_round=30,
+                     pending_review_start_parent_round=30, tool_action_count=14)
+        state["reading_budget"]["action_count"] = 12
+        f.prior[-1]["_host_state_hash"] = canonical_sha256(state)
+        result = f.step({**args, "answer_support": "partial", "segment_verdicts": ["supported", "supported", "unknown"]},
+                        round_number=31)
+        self.assertTrue(result.get("local_completion"), result)
+        self.assertFalse(result["terminal"])
+        self.assertEqual([], result["allowed_actions"])
+        self.assertTrue(result["_host_state"]["qfo_closed_for_parent_turn"])
+        self.assertEqual("no_qualified_excerpt", result["publication_result"]["publication"]["status"])
+        meta = result["publication_result"]["retrieval_meta"]
+        self.assertEqual("agent_controlled_completion_chain_budget_exhausted", meta["failure_kind"])
+        self.assertFalse(meta["reading_trace"]["model_input_budget_exhausted"])
+        self.assertNotIn("candidate", result)
+        # The closed local task must no longer block the parent finish path.
+        with patch.object(service, "_prior_results", return_value=f.prior):
+            service.assert_composable_local_model_round(
+                object(), run_id=f.invocation["run_id"], attempt_id=f.invocation["attempt_id"],
+                frozen_target=f.invocation["frozen_target_json"], next_round=33)
+
+    def test_rejection_with_revision_budget_still_requires_a_new_review(self):
+        f, _, args = self.fixture()
+        rejected = f.step({**args, "answer_support": "partial", "segment_verdicts": ["unknown"]})
+        self.assertIn("revise", rejected["allowed_actions"])
+        self.assertFalse(rejected.get("local_completion", False))
+        self.assertNotIn("publication_result", rejected)
 
     def test_wire_has_no_echo_fields_but_host_retains_authority(self):
         _, candidate, _ = self.fixture()
