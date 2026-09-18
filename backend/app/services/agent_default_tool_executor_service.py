@@ -364,6 +364,8 @@ def _dispatch(invocation: dict[str, Any]) -> tuple[dict[str, Any], SandboxDispat
     counters = runtime_counters_from_json(dict(invocation["runtime_counters_json"]))
     with get_conn() as conn:
         version_value = frozen.get("default_agent_version_metadata")
+        from app.services.agent_composable_parent_boundary_service import enforce
+        enforce(conn, invocation)
         if not isinstance(version_value, dict):
             raise AgentDefaultToolExecutionError(
                 "agent_default_policy_identity_invalid",

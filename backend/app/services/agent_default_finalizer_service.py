@@ -1103,6 +1103,10 @@ def finalize_default_agent_assistant(
                 publications=guarded_publications,
                 failed_local_qfo_count=failed_local_qfo_count,
             )
+            unfinished_status = next((str((r.get("result_json") or {}).get("parent_unfinished_status"))
+                for r in reversed(composable_qfo_rows) if (r.get("result_json") or {}).get("parent_unfinished_status")), "")
+            if unfinished_status:
+                final_text += "\n\n" + unfinished_status
             artifact_projection["controlled_excerpt_publication"] = dict(
                 guarded_publications[-1]
             )
@@ -1118,6 +1122,14 @@ def finalize_default_agent_assistant(
                 ],
                 "failed_local_qfo_count": failed_local_qfo_count,
             }
+            if (context.get("delivery_requirement") or {}).get("schema_version") == "composable-delivery-requirement/v1":
+                from app.services.agent_composable_delivery_service import combined_outcome, bound_delivery_verdict
+                requirement, coverage = bound_delivery_verdict(composable_qfo_rows,
+                    publications_hash=canonical_sha256(current_publications_snapshot), candidate_hash=candidate_hash)
+                artifact_projection["composable_response_parts"]["answer_outcome"] = combined_outcome(
+                    guarded_publications, requirement, failed_local_qfo_count, coverage)
+                if unfinished_status:
+                    artifact_projection["composable_response_parts"]["answer_outcome"] = "partial"
             evidence_refs = sorted({
                 str(source.get("source_ref") or "")
                 for publication in guarded_publications

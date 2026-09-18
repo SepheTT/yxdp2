@@ -13,11 +13,43 @@ export function validateJoinedReadingUnits(evidence: Row, view: Row): void {
     throw new Error("agent_review_joined_view_invalid");
   }
   const originals = evidence.units as Row[];
+  const presentation = evidence.evidence_presentation_version;
+  if (presentation !== undefined && !["document-evidence-presentation/v1", "document-evidence-presentation/v2"].includes(presentation)) {
+    throw new Error("agent_review_presentation_version_invalid");
+  }
+  if (presentation !== undefined) {
+    if (view.evidence_presentation_version !== presentation ||
+        !equal(view.section_context_policy, evidence.section_context_policy)) {
+      throw new Error("agent_review_presentation_binding_invalid");
+    }
+    const expectedCoverage = structuredClone(evidence.source_coverage);
+    const sources = expectedCoverage?.sources;
+    if (Array.isArray(sources) && sources.length > 1 &&
+        typeof sources[0]?.instruction === "string" && sources[0].instruction.length > 0 &&
+        sources.every((s: Row) => s.instruction === sources[0].instruction)) {
+      expectedCoverage.shared_source_instruction = sources[0].instruction;
+      sources.forEach((s: Row) => {
+        delete s.instruction;
+        s.instruction_ref = "source_coverage.shared_source_instruction";
+      });
+    }
+    if (expectedCoverage !== undefined && !equal(expectedCoverage, view.source_coverage)) {
+      throw new Error("agent_review_presentation_coverage_mismatch");
+    }
+  }
   const units: Row[] = originals.map((unit) => {
     const result: Row = {};
     for (const key of ["unit_ref", "document_ref", "document_id", "document_title", "document_version", "usage",
       "evidence_role", "page_no", "locator", "source_type", "text", "evidence_recognition", "reading_status"]) {
       if (Object.hasOwn(unit, key)) result[key] = structuredClone(unit[key]);
+    }
+    if (presentation === "document-evidence-presentation/v1" && Object.hasOwn(unit, "section_context")) {
+      const section = unit.section_context;
+      if (section?.role !== "organization_only_not_citable" || !Array.isArray(section.path) ||
+          section.path.some((value: unknown) => typeof value !== "string")) {
+        throw new Error("agent_review_section_context_invalid");
+      }
+      result.section_context = structuredClone(section);
     }
     if (unit.structural_ref !== undefined) {
       const binding = unit.structural_ref?.table_context_binding;

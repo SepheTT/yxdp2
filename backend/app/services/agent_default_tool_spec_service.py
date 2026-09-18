@@ -325,9 +325,18 @@ _composable_function["parameters"]["properties"]["query_text"] = {
     "type": "string",
     "minLength": 1,
     "maxLength": 1200,
-    "description": "Query only: the exact current evidence sub-question; omit to use the user request.",
+    "description": "Query only: current evidence search. Rephrasing retains the current task's budget. After a completed task, a separate task requires an exact disjoint complete clause from the original user request. Omit to use the full request; reuse read evidence without searching again.",
 }
 _composable_properties = _composable_function["parameters"]["properties"]
+_composable_properties["request_part"] = {
+    "type": "string", "minLength": 1, "maxLength": 1200,
+    "description": "v24 Query/Explain only: optional exact complete clause from the original user request identifying an independent requested deliverable. After local completion, only a previously unstarted disjoint clause can get its own bounded task. Use Explain with existing unit refs to reuse evidence without retrieval. Never invent or paraphrase this field.",
+}
+_composable_properties["segment_support_bases"] = {
+    "type":"array", "minItems":1, "maxItems":6,
+    "items":{"type":"string","enum":["source_text","bounded_read_result","whole_source_coverage"]},
+    "description":"v24 Review only: one source-coverage basis per candidate segment, in original order.",
+}
 _composable_properties["answer_support"] = {
     "type": "string", "enum": ["direct", "partial", "none", "unknown"],
     "description": "Review only: whether the candidate actually answers the current question, not merely describes the reading scope.",
@@ -351,6 +360,23 @@ _composable_properties["evidence_requirement"] = {
         "Completion review only: whether any user-visible candidate claim or requested "
         "subtask still depends on authorized source evidence not represented by a Host publication."
     ),
+}
+_composable_properties["delivery_coverage"] = {
+    "type": "string", "enum": ["complete", "partial", "undetermined"],
+    "description": "v24 completion review only: coverage of ALL requested deliverables by the exact bound publications plus allowed ordinary result. A direct local answer is not proof of whole-request completion.",
+}
+_composable_properties["boundary_decision"] = {
+    "type": "string", "enum": ["deliver", "continue", "uncertain"],
+    "description": "Versioned Host parent boundary only; never a generator argument.",
+}
+_composable_properties["continuation"] = {
+    "type": "object", "additionalProperties": False,
+    "required": ["kind", "request_quote", "required_result_refs"],
+    "properties": {
+        "kind": {"type": "string", "enum": ["none", "ordinary_text", "evidence", "skill"]},
+        "request_quote": {"type": "string"},
+        "required_result_refs": {"type": "array", "items": {"type": "string"}, "uniqueItems": True},
+    },
 }
 
 

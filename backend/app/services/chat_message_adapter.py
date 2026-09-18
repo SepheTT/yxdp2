@@ -623,6 +623,13 @@ def core_to_ui_messages(
                 msg["controlledExcerptMessageId"] = row_msg_id
             if controlled_excerpts:
                 msg["controlledExcerptPublications"] = controlled_excerpts
+                try:
+                    payload = json.loads(artifact_raw) if isinstance(artifact_raw, str) else artifact_raw
+                    outcome = (payload.get("composable_response_parts") or {}).get("answer_outcome") if isinstance(payload, dict) else None
+                except (ValueError, TypeError):
+                    outcome = None
+                if outcome in {"answered", "partial", "excerpt_only", "insufficient_evidence", "needs_clarification", "execution_failed"}:
+                    msg["evidenceAnswerOutcome"] = outcome
                 msg["controlledExcerptMessageId"] = row_msg_id
                 if row_msg_id in feedback_by_msg:
                     msg["documentFeedback"] = feedback_by_msg[row_msg_id]

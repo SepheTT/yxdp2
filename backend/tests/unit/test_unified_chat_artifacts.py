@@ -391,6 +391,7 @@ class TestCoreToUiMessagesInjection(unittest.TestCase):
             "composable_response_parts": {
                 "schema_version": "default-agent-composable-response/v1",
                 "ordinary": {"text": "会议邀请"},
+                "answer_outcome": "excerpt_only",
                 "publication_hashes": [item["publication_hash"] for item in publications],
             },
         }
@@ -403,6 +404,7 @@ class TestCoreToUiMessagesInjection(unittest.TestCase):
         restored = core_to_ui_messages([row], artifacts_enabled=True)[0]
         self.assertEqual(publications, restored["controlledExcerptPublications"])
         self.assertEqual("mixed-final", restored["controlledExcerptMessageId"])
+        self.assertEqual("excerpt_only", restored["evidenceAnswerOutcome"])
         self.assertNotIn("hasArtifact", restored)
         self.assertFalse(artifact_json_has_artifact(row["artifact_json"]))
 

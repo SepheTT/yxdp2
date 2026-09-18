@@ -33,8 +33,12 @@
         "terminal_request_prefix_bytes", "terminal_request_suffix_bytes", "context_hash"
       ],
       "properties": {
-        "schema_version": { "enum": ["agent-terminal-input-budget/v1", "agent-terminal-input-budget/v2", "agent-terminal-input-budget/v3"] },
+        "schema_version": { "enum": ["agent-terminal-input-budget/v1", "agent-terminal-input-budget/v2", "agent-terminal-input-budget/v3", "agent-terminal-input-budget/v4"] },
         "next_request_measurement": { "const": "node-projected-request/v1" },
+        "dispatched_parent_boundary_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "dispatched_parent_completion_token": { "type": "string", "minLength": 1 },
+        "dispatched_model_audit_call_id": { "type": "string", "minLength": 1 },
+        "dispatched_model_logical_call_id": { "type": "string", "minLength": 1 },
         "dispatched_review_context_hash": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
         "dispatched_revision_candidate_hash": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
         "current_model_payload_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
@@ -46,6 +50,13 @@
         "context_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
       },
       "allOf": [{
+        "if": { "properties": { "schema_version": { "const": "agent-terminal-input-budget/v4" } } },
+        "then": { "properties": { "dispatched_parent_boundary_hash": {}, "dispatched_parent_completion_token": {}, "dispatched_model_audit_call_id": {}, "dispatched_model_logical_call_id": {}, "isolated_context_request_prefix_bytes": {}, "isolated_context_request_suffix_bytes": {} }, "required": ["dispatched_parent_boundary_hash", "dispatched_parent_completion_token", "dispatched_model_audit_call_id", "dispatched_model_logical_call_id", "isolated_context_request_prefix_bytes", "isolated_context_request_suffix_bytes"] },
+        "else": { "not": { "anyOf": [
+          { "properties": { "dispatched_parent_boundary_hash": {} }, "required": ["dispatched_parent_boundary_hash"] }, { "properties": { "dispatched_parent_completion_token": {} }, "required": ["dispatched_parent_completion_token"] },
+          { "properties": { "dispatched_model_audit_call_id": {} }, "required": ["dispatched_model_audit_call_id"] }, { "properties": { "dispatched_model_logical_call_id": {} }, "required": ["dispatched_model_logical_call_id"] }
+        ] } }
+      }, {
         "if": { "properties": { "schema_version": { "const": "agent-terminal-input-budget/v2" } } },
         "then": {
           "properties": { "dispatched_review_context_hash": {}, "isolated_context_request_prefix_bytes": {}, "isolated_context_request_suffix_bytes": {} },

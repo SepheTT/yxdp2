@@ -178,7 +178,7 @@ def model_evidence_unit_view(unit: dict[str, Any]) -> dict[str, Any]:
     result = {key: copy.deepcopy(unit[key]) for key in (
         "unit_ref", "document_ref", "document_id", "document_title", "document_version",
         "usage", "evidence_role", "page_no", "locator", "source_type", "text", "evidence_recognition",
-        "reading_status",
+        "reading_status", "section_context",
     ) if key in unit}
     if not isinstance(result.get("text"), str) or not result.get("unit_ref"):
         raise ValueError("limited_explanation_model_view_invalid")
@@ -244,6 +244,12 @@ def evidence_model_view(
                 visible["reading_group"] = unit["reading_group"]
                 visible["reading_group_chunk_id"] = unit["reading_group_chunk_id"]
         view["units"] = joined_model_units(view["units"])
+    from app.services.document_evidence_presentation_service import enabled, compact_source_coverage
+    if enabled(authority):
+        view = compact_source_coverage(view)
+        if authority.get("evidence_presentation_version") == "document-evidence-presentation/v2":
+            for unit in view["units"]:
+                unit.pop("section_context", None)
     mapping = [{"unit_ref": unit["unit_ref"], "authority_unit_hash": _object_hash(unit)} for unit in units]
     binding = {"schema_version": JOINED_EVIDENCE_MODEL_VIEW_VERSION if joined_reading else EVIDENCE_MODEL_VIEW_VERSION,
                "authority_hash": _object_hash(authority), "model_view_hash": _object_hash(view),
@@ -509,6 +515,15 @@ def with_host_bound_review_decisions(review_context: dict[str, Any]) -> dict[str
         "if": {"properties": {"action": {"const": "review"}}},
         "then": {"required": ["answer_support", "applicability_boundary", "segment_verdicts"]},
     }]
+    coverage_bound = "source_coverage" in payload["evidence"]
+    if coverage_bound:
+        parameters["properties"]["segment_support_bases"] = {
+            "type":"array", "minItems":len(payload["candidate"]["segments"]),
+            "maxItems":len(payload["candidate"]["segments"]),
+            "items":{"type":"string","enum":["source_text","bounded_read_result","whole_source_coverage"]},
+            "description":"One basis per entire segment: explicit positive/negative source fact; bounded lack of support in this run; or document/KB-wide absence. Classify any absence clause, even inside an otherwise supported paragraph.",
+        }
+        parameters["allOf"][0]["then"]["required"].append("segment_support_bases")
     # Retain the source-specific policies and their exact bindings.
     from app.services.document_reading_group_service import READING_GROUP_MODEL_POLICY
     if payload["system_prompt"].startswith("# Independent medical-document support reviewer"):
@@ -525,6 +540,19 @@ def with_host_bound_review_decisions(review_context: dict[str, Any]) -> dict[str
             "refs, hashes, support_assessment or task_completeness. Stop returns only action=stop.")
         if recognition:
             payload["system_prompt"] += "\n\n" + POLICY
+    if payload["evidence"].get("evidence_presentation_version") == "document-evidence-presentation/v2":
+        from app.services.document_evidence_presentation_service import SEGMENT_REVIEW_POLICY
+        text = payload["system_prompt"]
+        recognition = text.endswith("\n\n" + POLICY)
+        if recognition: text = text[:-len("\n\n" + POLICY)]
+        payload["system_prompt"] = text + "\n\n" + SEGMENT_REVIEW_POLICY + ("\n\n" + POLICY if recognition else "")
+    if coverage_bound:
+        from app.services.agent_composable_delivery_service import SOURCE_COVERAGE_POLICY
+        text = payload["system_prompt"].replace("exactly three decision fields:","four decision fields (also segment_support_bases):")
+        text = text.replace("and segment_verdicts (one", "segment_support_bases, and segment_verdicts (one")
+        recognition = text.endswith("\n\n" + POLICY)
+        if recognition:text = text[:-len("\n\n" + POLICY)]
+        payload["system_prompt"] = text + "\n\n" + SOURCE_COVERAGE_POLICY + ("\n\n" + POLICY if recognition else "")
     return {**payload, "review_context_hash": _object_hash(payload)}
 
 
@@ -541,6 +569,9 @@ def bind_review_decisions(review_context: dict[str, Any], decisions: Any, *, dis
             or dispatched_review_context_hash != review_context["review_context_hash"]):
         raise ValueError("limited_explanation_review_dispatch_mismatch")
     fields = {"answer_support", "applicability_boundary", "segment_verdicts"}
+    coverage = review_context["evidence"].get("source_coverage")
+    if coverage is not None:
+        fields.add("segment_support_bases")
     if (not isinstance(decisions, dict) or not fields.issubset(decisions)
             or set(decisions) - fields - ({"diagnostics"} if recovery else set())):
         raise ValueError("limited_explanation_review_decisions_invalid")
@@ -553,6 +584,26 @@ def bind_review_decisions(review_context: dict[str, Any], decisions: Any, *, dis
     if (not isinstance(verdicts, list) or len(verdicts) != len(segments)
             or any(not isinstance(v, str) or v not in {"supported", "unsupported", "conflict", "unknown"} for v in verdicts)):
         raise ValueError("limited_explanation_review_decisions_invalid")
+    if coverage is not None:
+        bases = decisions.get("segment_support_bases")
+        if (not isinstance(bases,list) or len(bases)!=len(segments)
+                or any(not isinstance(b, str) or b not in {"source_text","bounded_read_result","whole_source_coverage"} for b in bases)):
+            raise ValueError("limited_explanation_review_decisions_invalid")
+        from app.services.agent_composable_delivery_service import bounded_read_result_text
+        # Match the *frozen* text against a Host-derived scope statement. Never
+        # turn a reviewer's label into authority over arbitrary absence prose,
+        # and never rewrite an already reviewed candidate into a safer one.
+        bounded_text = bounded_read_result_text(coverage)
+        has_substantive_support = any(b == "source_text" and v == "supported"
+                                      for b, v in zip(bases, verdicts))
+        verdicts = [
+            "unsupported" if (
+                basis == "whole_source_coverage" and coverage.get("whole_source_coverage_proven") is not True
+                or basis == "bounded_read_result" and (
+                    segment["text"] != bounded_text or not has_substantive_support)
+            ) else verdict
+            for segment, basis, verdict in zip(segments, bases, verdicts)
+        ]
     assessment = ("complete" if all(v == "supported" for v in verdicts) else "conflict" if "conflict" in verdicts
                   else "unknown" if all(v == "unknown" for v in verdicts)
                   else "unsupported" if all(v == "unsupported" for v in verdicts) else "partial")
@@ -670,6 +721,17 @@ def review_failure_diagnostics(review_context: dict[str, Any], decisions: dict[s
     return result
 
 
+def review_model_attempts(tool_contract_version: str) -> int:
+    """The attempts actually issued by the context builder, also used for capacity."""
+    return 2 if tool_contract_version in {
+        "default-agent-controlled-excerpt-tool/v14",
+        "default-agent-controlled-excerpt-tool/v15",
+        "default-agent-controlled-excerpt-tool/v16",
+        "default-agent-controlled-excerpt-tool/v17",
+        "default-agent-controlled-excerpt-tool/v18",
+    } else REVIEW_MAX_ATTEMPTS
+
+
 def _review_execution_contract(*, context_schema: str, review_schema: str, recoverable: bool = False) -> dict[str, Any]:
     return {
         "schema_version": RECOVERABLE_REVIEW_EXECUTION_SCHEMA_VERSION if recoverable else REVIEW_EXECUTION_SCHEMA_VERSION,
@@ -695,9 +757,16 @@ def build_isolated_review_context(
     tool_contract_version: str | None = None,
     segment_bound_refs: bool | None = None,
     conversation_record: dict[str, Any] | None = None,
+    source_coverage: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build the exact Host-issued context for a separate semantic review round."""
 
+    # v24 changes delivery/progress only; the independent review wire and
+    # predicates remain exactly v22, including its existing JSON projection.
+    from app.services.document_evidence_presentation_service import enabled, section_context, CONTEXT_KEY, VERSION, SECTION_POLICY, VERIFIED_TEXT_POLICY
+    presentation = enabled(context)
+    if tool_contract_version == "default-agent-controlled-excerpt-tool/v24":
+        tool_contract_version = DECISION_REVIEW_TOOL_VERSION
     if tool_contract_version == RECOVERY_REVIEW_TOOL_VERSION:
         result = with_review_failure_diagnostics(build_isolated_review_context(
             context=context, question=question, candidate=candidate, read_units=read_units,
@@ -740,6 +809,7 @@ def build_isolated_review_context(
                 "locator": checked["locator"],
                 "text": checked["text"],
                 "content_hash": checked["content_hash"],
+                **({"section_context": section_context(unit)} if presentation else {}),
                 **({"reading_status": "group_not_fully_read"}
                    if tool_contract_version in {"default-agent-controlled-excerpt-tool/v21", DECISION_REVIEW_TOOL_VERSION} and unit.get("reading_status") == "group_not_fully_read" else {}),
                 **({"reading_group": copy.deepcopy(unit["reading_group"]), "reading_group_chunk_id": unit["chunk_id"]}
@@ -770,7 +840,13 @@ def build_isolated_review_context(
             **({"document": documents[0]} if len(documents) == 1 else {"documents": documents}),
             "units": evidence_units,
         }
+    if presentation:
+        evidence_payload[CONTEXT_KEY] = context[CONTEXT_KEY]
+        evidence_payload["section_context_policy"] = SECTION_POLICY if context[CONTEXT_KEY] == VERSION else VERIFIED_TEXT_POLICY
     evidence_hash = _object_hash(evidence_payload)
+    if source_coverage is not None:
+        evidence_payload["source_coverage"] = copy.deepcopy(source_coverage)
+        evidence_hash = _object_hash(evidence_payload)
     review_contract = {
         "schema_version": (
             WORKSET_REVIEW_SCHEMA_VERSION if include_read_workset else REVIEW_SCHEMA_VERSION
@@ -904,13 +980,7 @@ def build_isolated_review_context(
             "review_execution": _review_execution_contract(
                 context_schema=context_schema,
                 review_schema=review_schema,
-                recoverable=resolved_tool_contract in {
-                    "default-agent-controlled-excerpt-tool/v14",
-                    "default-agent-controlled-excerpt-tool/v15",
-                    "default-agent-controlled-excerpt-tool/v16",
-                    "default-agent-controlled-excerpt-tool/v17",
-                    "default-agent-controlled-excerpt-tool/v18",
-                },
+                recoverable=review_model_attempts(resolved_tool_contract) == 2,
             ),
         } if include_execution_contract else {}),
         "revision_index": int(revision_index),

@@ -292,6 +292,20 @@ export function buildTerminalInputBudgetContext(options: {
     if (sourceMessage.role === "user" && typeof sourceMessage.content === "string") {
       let source: JsonRecord | undefined;
       try { source = JSON.parse(sourceMessage.content) as JsonRecord; } catch { /* not an isolated request */ }
+      if (source?.schema_version === "default-agent-composable-parent-boundary/v2") {
+        const assistant = record(options.assistantMessage, "agent_parent_dispatch_assistant_invalid");
+        if (payload.run_id !== source.run_id || payload.attempt_id !== source.attempt_id ||
+            typeof payload.logical_call_id !== "string" ||
+            typeof assistant.responseId !== "string" || !assistant.responseId ||
+            typeof source.completion_token !== "string" || !source.completion_token) {
+          throw new Error("agent_parent_dispatch_binding_invalid");
+        }
+        preimage.schema_version = "agent-terminal-input-budget/v4";
+        preimage.dispatched_parent_boundary_hash = canonicalSha256(source);
+        preimage.dispatched_parent_completion_token = source.completion_token;
+        preimage.dispatched_model_audit_call_id = assistant.responseId;
+        preimage.dispatched_model_logical_call_id = payload.logical_call_id;
+      }
       if (["host-bound-review-decisions/v2", "host-bound-review-decisions/v3"].includes(String(source?.schema_version))) {
         if (source === undefined) throw new Error("agent_review_dispatch_binding_invalid");
         if (typeof source.review_context_hash !== "string" || !/^sha256:[0-9a-f]{64}$/.test(source.review_context_hash)) {

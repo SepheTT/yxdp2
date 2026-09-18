@@ -196,7 +196,7 @@ class ReviewCitationRecoveryTests(unittest.TestCase):
 
     def test_late_binding_correction_keeps_total_model_budget(self):
         f, revised = self.semantically_revised()
-        rejected = f.step(self.review_args(revised), round_number=14)
+        rejected = f.step(self.review_args(revised), round_number=15)
         self.assert_closed(rejected)
         self.assertEqual("agent_controlled_completion_chain_budget_exhausted",
                          rejected["publication_result"]["retrieval_meta"]["failure_kind"])
@@ -264,7 +264,7 @@ class ReviewCitationRecoveryTests(unittest.TestCase):
 
     def test_exhausted_model_budget_does_not_offer_revision(self):
         f, candidate = self.fixture()
-        result = f.step(self.review_args(candidate), round_number=14)
+        result = f.step(self.review_args(candidate), round_number=15)
         self.assertNotIn("revise", result["allowed_actions"])
         self.assert_closed(result)  # Host performs the only remaining safe action.
 

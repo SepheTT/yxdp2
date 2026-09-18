@@ -76,11 +76,21 @@ def _contract(context: dict[str, Any]) -> dict[str, Any]:
              "required": ["answer_support", "applicability_boundary", "segment_checks"]},
         ],
     }
+    if "source_coverage" in context["evidence"]:
+        item = schema["properties"]["segment_checks"]["items"]
+        item["required"].append("support_basis")
+        item["properties"]["support_basis"] = {
+            "type": "string", "enum": ["source_text", "bounded_read_result", "whole_source_coverage"],
+            "description": "Classify the full claim, including any absence clause: explicit positive/negative source fact; this run's bounded lack of support; or exhaustive document/KB absence. Topic-related citations cannot prove exhaustive absence.",
+        }
     return {"schema_version": JSON_REVIEW_VERSION, "source_view": view, "response_schema": schema}
 
 
 def _prompt(context: dict[str, Any]) -> str:
     text = review.DECISION_REVIEWER_SEMANTIC_PROMPT + JSON_OUTPUT_POLICY
+    if "source_coverage" in context["evidence"]:
+        from app.services.agent_composable_delivery_service import SOURCE_COVERAGE_POLICY
+        text += "\n\n" + SOURCE_COVERAGE_POLICY
     if any("evidence_recognition" in unit for unit in context["evidence"]["units"]):
         text += "\n\n" + POLICY
     return text
@@ -151,9 +161,15 @@ def bind_json_review(context: dict[str, Any], args: Any, *, dispatched_review_co
     if any(row.get("segment_id", segment["segment_id"]) != segment["segment_id"]
            for row, segment in zip(action["segment_checks"], context["candidate"]["segments"])):
         raise ValueError("limited_explanation_json_segment_identity_invalid")
+    coverage = context["evidence"].get("source_coverage")
+    if coverage is not None and coverage.get("whole_source_coverage_proven") is not True:
+        for row in action["segment_checks"]:
+            if row["support_basis"] == "whole_source_coverage":
+                row["verdict"] = "unsupported"
     bound = review.bind_review_decisions(context, {
         "answer_support": action["answer_support"], "applicability_boundary": action["applicability_boundary"],
         "segment_verdicts": [row["verdict"] for row in action["segment_checks"]],
+        **({"segment_support_bases":[row["support_basis"] for row in action["segment_checks"]]} if coverage is not None else {}),
     }, dispatched_review_context_hash=dispatched_review_context_hash)
     _, mapping = source_positions(context)
     for row, selected in zip(bound["segment_reviews"], action["segment_checks"]):

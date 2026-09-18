@@ -574,6 +574,7 @@ def create_default_host_run_from_binding(
                 else None
             ),
             pinned_document_context=pinned_document,
+            user_request=frozen_target["execution_request"],
         )
         frozen_target["composable_qfo_enabled"] = True
         frozen_target["composable_parent_runtime_contract"] = (
@@ -581,6 +582,8 @@ def create_default_host_run_from_binding(
         )
         if composable_contract is not None:
             frozen_target["composable_qfo_contract"] = composable_contract
+            from app.services.agent_composable_parent_boundary_service import CURRENT_VERSION as PARENT_BOUNDARY_VERSION
+            frozen_target["composable_parent_boundary_version"] = PARENT_BOUNDARY_VERSION
             frozen_target["composable_qfo_contract_hash"] = canonical_sha256(
                 composable_contract
             )

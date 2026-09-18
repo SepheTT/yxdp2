@@ -350,6 +350,9 @@ export type DocumentGroundedAnswer = {
   uncertainty_note?: string;
   answer_status:
     | "answered"
+    | "excerpt_only"
+    | "insufficient_evidence"
+    | "execution_failed"
     | "partial"
     | "needs_clarification"
     | "evidence_conflict"
@@ -631,6 +634,9 @@ export function isDocumentGroundedAnswer(value: unknown): value is DocumentGroun
   if (
     status !== "covered_by_approved_knowledge"
     && status !== "answered"
+    && status !== "excerpt_only"
+    && status !== "insufficient_evidence"
+    && status !== "execution_failed"
     && status !== "partial"
     && status !== "needs_clarification"
     && status !== "evidence_conflict"
@@ -669,6 +675,29 @@ export function isDocumentAnswerDataPart(value: unknown): boolean {
   return documentAnswerEnvelopeFromDataPart(value) !== null;
 }
 
+export function controlledPublicationOutcome(publication: ControlledExcerptPublication): DocumentGroundedAnswer["answer_status"] {
+  if (publication.status === "clarification_required") return "needs_clarification";
+  if (publication.status === "published") {
+    const review = "review" in publication ? publication.review : undefined;
+    const support = review && "answer_support" in review ? review.answer_support : undefined;
+    return support === "direct" ? "answered" : support === "partial" ? "partial" : "excerpt_only";
+  }
+  return ["no_qualified_excerpt", "review_failed", "budget_exhausted", "completion_budget_exhausted"].includes(publication.status)
+    ? "insufficient_evidence" : "execution_failed";
+}
+
+export function controlledPublicationsOutcome(publications: ControlledExcerptPublication[], hostOutcome?: unknown): DocumentGroundedAnswer["answer_status"] {
+  const states = new Set(publications.map(controlledPublicationOutcome));
+  // A Host result can conservatively downgrade, never upgrade the source facts.
+  if (states.has("answered") || states.has("partial")) {
+    return states.size === 1 && states.has("answered") && (hostOutcome === undefined || hostOutcome === "answered") ? "answered" : "partial";
+  }
+  for (const status of ["needs_clarification", "execution_failed", "insufficient_evidence", "excerpt_only"] as const) {
+    if (states.has(status)) return status;
+  }
+  return "insufficient_evidence";
+}
+
 export function documentAnswerEnvelopeFromMessage(message: unknown): DocumentAnswerEnvelope | null {
   if (!isRecord(message) || typeof message.id !== "string") return null;
   const publication = message.controlledExcerptPublication;
@@ -679,16 +708,7 @@ export function documentAnswerEnvelopeFromMessage(message: unknown): DocumentAns
       || persistedMessageId !== message.id
       || message.content !== publication.body_markdown
     ) return null;
-    const answerStatus: DocumentGroundedAnswer["answer_status"] =
-      publication.status === "published"
-        ? "answered"
-        : publication.status === "no_qualified_excerpt"
-          ? "not_found_in_document"
-          : publication.status === "retrieval_failed"
-            ? "retrieval_error"
-            : publication.status === "experiment_unavailable"
-              ? "experiment_unavailable"
-              : "generation_error";
+    const answerStatus = controlledPublicationsOutcome([publication], message.evidenceAnswerOutcome);
     return {
       messageId: persistedMessageId,
       evidenceDisplay: message.evidenceDisplay,
@@ -740,7 +760,7 @@ export function composableEvidenceActionsEnvelopeFromMessage(
     evidenceDisplay: message.evidenceDisplay,
     answer: {
       contract_version: "document-source-excerpt-answer/v1",
-      answer_status: "answered",
+      answer_status: controlledPublicationsOutcome(publications as ControlledExcerptPublication[], message.evidenceAnswerOutcome),
       answerability: "not_evaluated",
       answer_origin: "document_evidence",
       answer_text: message.content,

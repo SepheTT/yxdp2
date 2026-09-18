@@ -11,9 +11,33 @@ import {
   isolateComposableCompletionPreflightRequest,
   isolateControlledReviewRequest,
   projectControlledGeneratorRequest,
+  projectControlledContinuation,
   stripCompletedComposableQfoHistory,
   stripCompletedControlledToolHistory,
 } from "../runtime/isolated-review-context.js";
+
+test("local result immediately projects a bounded parent decision and later zero-tool writing", () => {
+  const boundary = { schema_version: "default-agent-composable-parent-boundary/v1", completion_token: "signed-receipt", user_request: "资料问题并写通知" };
+  const message = (value: unknown) => ({ role: "toolResult", toolName: "document_source_quote", content: [{type:"text",text:JSON.stringify(value)}] });
+  const payload: any = { options: {maxTokens:16000}, context: {systemPrompt:"parent", messages:[
+    {role:"user",content:"资料问题并写通知"}, message({contract_version:"default-agent-controlled-excerpt-tool/v24",allowed_actions:[],parent_boundary:boundary})],
+    tools:[{name:"execute_command"},{name:"web_search"},{name:"run_skill"},{name:"document_source_quote",parameters:{type:"object",properties:{action:{type:"string",enum:["query","completion_review"]}}}}]}};
+  const pending = projectControlledContinuation(payload) as any;
+  assert.deepEqual(pending.context.tools.map((t:any)=>t.name),["document_source_quote"]);
+  assert.deepEqual(pending.context.tools[0].parameters.properties.action.enum,["completion_review"]);
+  assert.equal(JSON.parse(pending.context.messages[0].content).completion_token,"signed-receipt");
+  payload.context.messages.push(message({contract_version:"default-agent-controlled-excerpt-tool/v24",phase:"completion_review",allowed_actions:[],parent_decision:{decision:"continue",allowed_tools:[],continuation:{kind:"ordinary_text",request_quote:"写通知"}}}));
+  const writing=projectControlledContinuation(payload) as any;
+  assert.deepEqual(writing.context.tools,[]);
+  assert.match(writing.context.systemPrompt,/HOST_PARENT_CONTINUATION_V1/);
+});
+
+test("a parent boundary tool failure cannot trigger a review loop", () => {
+  const payload:any={options:{},context:{messages:[
+    {role:"toolResult",toolName:"document_source_quote",content:JSON.stringify({parent_boundary:{schema_version:"default-agent-composable-parent-boundary/v1"}})},
+    {role:"toolResult",toolName:"document_source_quote",isError:true,content:"Tool validation failed"}],tools:[]}};
+  assert.throws(()=>projectControlledContinuation(payload),/parent_boundary_tool_failure/);
+});
 
 test("composable completion preflight sees exact candidate and only the verdict tool", () => {
   const candidate = "奥美拉唑可用于某适应证。";
@@ -90,6 +114,46 @@ test("legacy completion preflight does not expose the v4-only publication verdic
     "not_required", "required", "uncertain",
   ]);
   assert.equal(String(projectedContext.systemPrompt).includes("choose publication_only"), false);
+});
+
+test("v24 completion review requires whole-request coverage without changing call options", () => {
+  const payload = completionPreflightPayload();
+  const context = payload.context as Record<string, unknown>;
+  const messages = context.messages as Array<Record<string, unknown>>;
+  const marker = "[HOST_COMPLETION_PREFLIGHT_V1]\n";
+  const preflight = JSON.parse(String(messages[0]!.content).slice(marker.length));
+  preflight.delivery_review = { schema_version: "composable-delivery-coverage/v1" };
+  messages[0]!.content = marker + JSON.stringify(preflight);
+  const projected = isolateComposableCompletionPreflightRequest(payload as JsonValue) as any;
+  const parameters = projected.context.tools[0].parameters;
+  assert.equal(parameters.required.includes("delivery_coverage"), true);
+  assert.deepEqual(parameters.properties.delivery_coverage.enum, ["complete", "partial", "undetermined"]);
+  assert.equal(projected.options.maxTokens, 16000);
+  assert.equal(projected.context.tools.length, 1);
+});
+
+test("v24 keeps a bound new-task entry after local exhaustion; older contracts cannot use it", () => {
+  const part = "请查第二份资料的限制。";
+  const payload = (version: string, actions: string[]) => ({context: {messages: [{
+    role: "toolResult", toolName: "document_source_quote", content: [{type: "text", text: JSON.stringify({
+      contract_version: `default-agent-controlled-excerpt-tool/${version}`, phase: "completed",
+      local_completion: true, allowed_actions: actions, next_task_actions: ["query"], next_request_parts: [part],
+    })}],
+  }], tools: [{name: "document_source_quote", parameters: {type: "object", properties: {
+    action: {type: "string", enum: ["query", "review", "stop"]}, query_text: {type: "string"},
+    request_part: {type: "string"}, delivery_coverage: {type: "string"}, segment_support_bases: {type: "array"},
+  }}}]}} as JsonValue);
+  const current = projectControlledGeneratorRequest(payload("v24", [])) as any;
+  const schema = current.context.tools[0].parameters;
+  assert.deepEqual(schema.properties.action.enum, ["query"]);
+  assert.equal(schema.oneOf[0].required.includes("request_part"), true);
+  assert.deepEqual(schema.oneOf[0].properties.request_part.enum, [part]);
+  assert.equal("delivery_coverage" in schema.properties, false);
+  assert.equal("segment_support_bases" in schema.properties, false);
+  const legacy = projectControlledGeneratorRequest(payload("v22", ["query"])) as any;
+  assert.equal("request_part" in legacy.context.tools[0].parameters.properties, false);
+  const continuing = projectControlledGeneratorRequest(payload("v24", ["query"])) as any;
+  assert.equal(continuing.context.tools[0].parameters.oneOf[0].required.includes("request_part"), false);
 });
 
 function completionPreflightPayload(): Record<string, unknown> {
@@ -1298,4 +1362,16 @@ test("v9 active turn remains byte-for-byte unchanged", () => {
     },
   } as JsonValue;
   assert.equal(compactActiveControlledToolHistory(original), original);
+});
+
+test("v2 parent asks only semantic fields and structured failed receipts cannot hide 47 identical failures", () => {
+  const message=(r:any)=>({role:"toolResult",toolName:"document_source_quote",content:[{type:"text",text:JSON.stringify(r)}]});
+  const p:any={options:{},context:{messages:[message({parent_boundary:{schema_version:"default-agent-composable-parent-boundary/v2",completion_token:"signed"}})],tools:[]}};
+  const view=projectControlledContinuation(p) as any;
+  assert.deepEqual(view.context.tools[0].parameters.required,["action","boundary_decision","continuation"]);
+  assert.equal(view.context.tools[0].parameters.properties.completion_token,undefined);
+  for(let i=0;i<47;i++) {
+    p.context.messages.push(message({phase:"completion_review",status:"failed",local_completion:true,error_code:"AgentControlledExcerptToolError"}));
+    assert.throws(()=>projectControlledContinuation(p),/parent_boundary_tool_failure/);
+  }
 });

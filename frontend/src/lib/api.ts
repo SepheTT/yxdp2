@@ -7941,6 +7941,7 @@ export type ApiChatMessage = {
   /** Exact Host-verified controlled excerpt restored from the committed row. */
   controlledExcerptPublication?: import("@/lib/document-grounded-chat").ControlledExcerptPublication;
   /** Every Host-verified local QFO publication owned by this one parent message. */
+  evidenceAnswerOutcome?: "answered" | "partial" | "excerpt_only" | "insufficient_evidence" | "needs_clarification" | "execution_failed";
   controlledExcerptPublications?: import("@/lib/document-grounded-chat").ControlledExcerptPublication[];
   /** Persisted message row that owns controlledExcerptPublication. */
   controlledExcerptMessageId?: string;

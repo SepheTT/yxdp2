@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { toInitialMessages, type ApiChatMessage } from "./api";
 import {
   composableEvidenceActionsEnvelopeFromMessage,
+  controlledPublicationOutcome, controlledPublicationsOutcome,
   documentAnswerCopyText,
   documentAnswerEnvelopeFromMessage,
   documentInteractionModeForContextType,
@@ -661,6 +662,19 @@ test("mixed ordinary and QFO messages keep their body while exposing evidence ac
     controlledExcerptPublication: publication,
     controlledExcerptPublications: [publication],
   }), null);
+});
+
+test("publication and multiple-publication statuses do not assert an answer or whole-source absence", () => {
+  const excerpt = { status: "published", mode: "controlled_full_unit_excerpt" } as any;
+  const direct = { status: "published", review: { answer_support: "direct" } } as any;
+  assert.equal(controlledPublicationOutcome(excerpt), "excerpt_only");
+  assert.equal(controlledPublicationOutcome({ status: "no_qualified_excerpt" } as any), "insufficient_evidence");
+  assert.equal(controlledPublicationsOutcome([excerpt, excerpt]), "excerpt_only");
+  assert.equal(controlledPublicationsOutcome([direct, { status: "retrieval_failed" } as any]), "partial");
+  assert.equal(controlledPublicationsOutcome([excerpt, { status: "no_qualified_excerpt" } as any]), "insufficient_evidence");
+  assert.equal(controlledPublicationsOutcome([direct], "partial"), "partial");
+  assert.equal(controlledPublicationsOutcome([excerpt], "answered"), "excerpt_only");
+  assert.equal(controlledPublicationsOutcome([{ status: "clarification_required" } as any]), "needs_clarification");
 });
 
 if (failed > 0) process.exit(1);

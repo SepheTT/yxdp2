@@ -273,6 +273,20 @@ function reviewErrorCode(request: ModelGatewayRequest, code: string): string {
     ? `agent_review_incomplete:${code}` : "agent_review_incomplete";
 }
 
+function parentDecisionRequest(request: ModelGatewayRequest): boolean {
+  const context = request.context as Record<string, unknown>;
+  return typeof context?.systemPrompt === "string" && context.systemPrompt.startsWith("[HOST_PARENT_BOUNDARY_V2]");
+}
+
+function completeParentDecision(request: ModelGatewayRequest, message: AssistantMessage): boolean {
+  const calls = message.content.filter((item): item is ToolCall => item.type === "toolCall");
+  if (calls.length !== 1 || calls[0]!.name !== "document_source_quote" ||
+      message.content.some(item => item.type === "text" && item.text.trim())) return false;
+  const context = request.context as Record<string, any>;
+  const Ajv = Ajv2020Module as unknown as typeof import("ajv/dist/2020.js").default;
+  return new Ajv({ strict: false }).compile(context.tools[0].parameters)(calls[0]!.arguments) === true;
+}
+
 function completeReviewAction(request: ModelGatewayRequest, message: AssistantMessage): boolean {
   const tools = message.content.filter((item): item is ToolCall => item.type === "toolCall");
   if (tools.length !== 1 || tools[0]!.name !== "document_source_quote") return false;
@@ -288,6 +302,20 @@ function completeReviewAction(request: ModelGatewayRequest, message: AssistantMe
   const main = Object.fromEntries(Object.entries(args).filter(([key]) => key !== "diagnostics"));
   const Ajv = Ajv2020Module as unknown as typeof import("ajv/dist/2020.js").default;
   return new Ajv({ strict: false }).compile(schema)(main) === true;
+}
+
+function hasUnofferedControlledAction(request: ModelGatewayRequest, message: AssistantMessage): boolean {
+  if (request.task_name !== "default_agent_turn_v1") return false;
+  const context = request.context as Record<string, JsonValue>;
+  if (String(context.systemPrompt || "").includes("[HOST_PARENT_")) {
+    const names = (Array.isArray(context.tools) ? context.tools : []).map(tool => (tool as Record<string, JsonValue>).name);
+    if (message.content.some(item => item.type === "toolCall" && !names.includes(item.name))) return true;
+  }
+  const offered = (Array.isArray(context.tools) ? context.tools : [])
+    .find((tool) => (tool as Record<string, JsonValue>).name === "document_source_quote") as
+      { parameters?: { properties?: { action?: { enum?: JsonValue[] } } } } | undefined;
+  return message.content.some((item) => item.type === "toolCall" && item.name === "document_source_quote"
+    && (offered === undefined || !offered.parameters?.properties?.action?.enum?.includes(item.arguments.action as JsonValue)));
 }
 
 function consumeGatewayStream(
@@ -438,6 +466,24 @@ function consumeGatewayStream(
               ...(typeof event.error_code === "string" ? { errorMessage: event.error_code } : {}),
               timestamp: Date.now(),
             };
+            // The installed executor schema is a superset. A provider can still
+            // return a tool/action removed from this exact Host-projected request.
+            // Reject it before the harness executes it; keep the provider receipt
+            // and do not mint another model recovery or a successful tool result.
+            if (jsonSource === undefined && stopReason === "toolUse" && hasUnofferedControlledAction(request, message)) {
+              stream.push({ type: "error", reason: "error", error: responseError(
+                { ...message, content: [] }, "error", "agent_controlled_action_not_offered",
+              ) });
+              return;
+            }
+            // A transport failure or cancellation is not a malformed parent choice.
+            if (parentDecisionRequest(request) && stopReason !== "error" && stopReason !== "aborted"
+                && (stopReason !== "toolUse" || !completeParentDecision(request, message))) {
+              stream.push({ type: "error", reason: "error", error: responseError(
+                { ...message, content: [] }, "error", "agent_parent_boundary_decision_invalid",
+              ) });
+              return;
+            }
             if (jsonSource !== undefined) {
               if (stopReason === "aborted") {
                 stream.push({ type: "error", reason: "aborted", error: responseError(

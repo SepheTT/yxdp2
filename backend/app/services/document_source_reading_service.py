@@ -237,6 +237,10 @@ def read_bound_projection_availability(
         'excluded_page_numbers': list(receipt['excluded_page_numbers']) if receipt else [],
         'reason_codes': list(receipt['reason_codes']) if receipt else [],
         'receipt_hash': receipt['receipt_hash'] if receipt else None,
+        'projected_unit_count': int(stats.get('chunk_count') or 0),
+        'excluded_unit_count': int(stats.get('excluded_unit_count') or 0),
+        'unresolved_projected_unit_count': int(stats.get('unresolved_chunk_count') or 0),
+        'whole_source_coverage_proven': False,
         'instruction': 'Excluded pages are absent from this fixed retrieval projection. Find/Read cannot recover them in this session. This is not proof of absence in the document; do not repeatedly search to bypass the exclusion. No excluded pages does not prove task completeness.',
     }
 
