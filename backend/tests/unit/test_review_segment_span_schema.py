@@ -20,6 +20,9 @@ class SegmentSpanSchemaTests(unittest.TestCase):
         segments=[{'text':'资料中的完整事实。','evidence_refs':['unit:first']}]
         if two:segments.append({'text':'另一个独立事实。','evidence_refs':['unit:second']})
         out=f.step({'action':'explain','explanation_segments':segments},extra_patches={'get_settings':SimpleNamespace(document_source_quote_experiment_enabled=True,default_agent_json_review_enabled=True)})
+        from backend.tests.unit.test_chat_review_recovery import bind_dispatch
+        bind_dispatch(f,out['reviewer_context'])
+        self.execution_fixture=f
         return out['reviewer_context']
 
     def response(self, ctx, spans, verdict='supported'):
@@ -75,3 +78,17 @@ class SegmentSpanSchemaTests(unittest.TestCase):
         bound=wire.bind_json_review(ctx,{'action':'review','review_json':json.dumps(action)},dispatched_review_context_hash=ctx['review_context_hash'])
         checked=review.validate_isolated_review_response(ctx,{k:v for k,v in bound.items() if k!='action'})
         self.assertFalse(review.review_allows_publication(checked))
+
+    def test_outside_support_is_rejected_by_host_without_losing_native_revision(self):
+        ctx=self.fixture()
+        action=self.response(ctx,['u2s1'])
+        self.assertFalse(Draft202012Validator(ctx['json_review']['response_schema']).is_valid(action))
+        raw=json.dumps(action)
+        bound=wire.bind_json_review(ctx,{'action':'review','review_json':raw},dispatched_review_context_hash=ctx['review_context_hash'])
+        with self.assertRaises(review.ReviewUnboundSegmentRefsError):
+            review.validate_isolated_review_response(ctx,{k:v for k,v in bound.items() if k!='action'})
+        result=self.execution_fixture.step({'action':'review','review_json':raw})
+        self.assertEqual('candidate_rejected_revision_available',result['status'])
+        self.assertEqual('supported_refs_not_bound_to_segment',result['revision_guidance']['review_protocol_error']['kind'])
+        self.assertNotIn('publication_result',result)
+        self.assertEqual(['unit:first'],result['rejected_candidate']['cited_unit_refs'])

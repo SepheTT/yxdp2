@@ -176,6 +176,19 @@ def json_review_body(raw: str) -> str:
     return wrapped.group(1) if wrapped else raw
 
 
+def _rejection_envelope_schema(schema: dict[str, Any]) -> dict[str, Any]:
+    """Decode only for Host rejection, not as permission to use outside support.
+
+    A provider can violate the advertised supported-span restriction. Retain
+    that raw response so the existing Host unbound-ref diagnostic/Revise path
+    runs. All other shape, position and issued-span checks remain mandatory.
+    """
+    result = copy.deepcopy(schema)
+    for item in result["properties"]["segment_checks"].get("prefixItems", []):
+        item["allOf"][0]["then"]["properties"]["source_span_ids"].pop("items", None)
+    return result
+
+
 def bind_json_review(context: dict[str, Any], args: Any, *, dispatched_review_context_hash: str) -> dict[str, Any]:
     """Decode original wire bytes again at the authority boundary, without repair."""
     review._validated_review_context_binding(context)
@@ -191,8 +204,11 @@ def bind_json_review(context: dict[str, Any], args: Any, *, dispatched_review_co
         action = json.loads(json_review_body(args["review_json"]), object_pairs_hook=_unique_object, parse_constant=reject_constant)
     except (ValueError, RecursionError) as exc:
         raise ValueError("limited_explanation_json_response_invalid") from exc
-    if (not Draft202012Validator(context["json_review"]["response_schema"]).is_valid(action)
-            or action["action"] != args["action"]):
+    schema = context["json_review"]["response_schema"]
+    valid = Draft202012Validator(schema).is_valid(action)
+    if not valid and context["json_review"]["schema_version"] == SEGMENT_BOUND_REVIEW_VERSION:
+        valid = Draft202012Validator(_rejection_envelope_schema(schema)).is_valid(action)
+    if not valid or action["action"] != args["action"]:
         raise ValueError("limited_explanation_json_response_invalid")
     if action["action"] == "stop":
         return action

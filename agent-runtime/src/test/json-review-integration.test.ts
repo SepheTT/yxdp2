@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import Ajv2020Module from "ajv/dist/2020.js";
 import { execFileSync } from "node:child_process";
 import test from "node:test";
 import { Type } from "typebox";
@@ -176,7 +177,13 @@ test("segment-bound dispatch retains diagnostic sources but prohibits supported 
  const outside=source.evidence.units.find((u:any)=>!refs.includes(u.unit_ref));
  assert.ok(outside);
  const action={action:"review",answer_support:"partial",applicability_boundary:"within_source_scope",segment_checks:[{verdict:"supported",support_basis:"source_text",source_span_ids:[outside.text_spans[0].span_id]}]};
- assert.throws(()=>jsonReviewCarrier(source,JSON.stringify(action)),/json_schema_invalid/);
+ const Ajv = Ajv2020Module as unknown as typeof import("ajv/dist/2020.js").default;
+ assert.equal(new Ajv({strict:false}).compile(source.response_schema)(action),false);
+ // Still carry the untouched violation to the Host; it must not become a
+ // terminal Node format error that suppresses native rejection/Revise.
+ assert.equal(jsonReviewCarrier(source,JSON.stringify(action)).review_json,JSON.stringify(action));
+ const forged=structuredClone(action);forged.segment_checks[0]!.source_span_ids=["not-issued"];
+ assert.throws(()=>jsonReviewCarrier(source,JSON.stringify(forged)),/json_schema_invalid/);
  for(const verdict of ["unsupported","unknown","conflict"]){
   action.segment_checks[0]!.verdict=verdict;
   assert.equal(jsonReviewCarrier(source,JSON.stringify(action)).action,"review");

@@ -70,9 +70,18 @@ export function jsonReviewCarrier(source: Record<string, any>, text: string): Re
   const wrapped = /^[ \t\r\n]*```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```[ \t\r\n]*$/.exec(text);
   const args = JSON.parse(wrapped ? wrapped[1]! : text);
   const Ajv = Ajv2020Module as unknown as typeof import("ajv/dist/2020.js").default;
-  if (!new Ajv({ strict: false }).compile(source.response_schema)(args)) {
-    throw new Error("agent_review_incomplete:json_schema_invalid");
+  let valid = new Ajv({ strict: false }).compile(source.response_schema)(args);
+  if (!valid && source.schema_version === SEGMENT_BOUND_REVIEW_VERSION) {
+    // Never authorize support here. Preserve only this known policy violation
+    // for Python's existing unbound-ref rejection and native revision path.
+    // The advertised schema stays strict; unknown spans/positions stay invalid.
+    const rejectionEnvelope = structuredClone(source.response_schema);
+    for (const item of rejectionEnvelope.properties.segment_checks.prefixItems ?? []) {
+      delete item.allOf[0].then.properties.source_span_ids.items;
+    }
+    valid = new Ajv({ strict: false }).compile(rejectionEnvelope)(args);
   }
+  if (!valid) throw new Error("agent_review_incomplete:json_schema_invalid");
   const checked = args as Record<string, any>;
   if (checked.action === "review" && checked.segment_checks.some((row: any, index: number) =>
     row.segment_id !== undefined && row.segment_id !== source.candidate.segments[index].segment_id)) {
