@@ -72,13 +72,44 @@ export function projectJsonReviewSource(review) {
         ...(review.answer_contract === undefined ? {} : { answer_contract: review.answer_contract }),
     };
 }
+/** Only strip presentation at the review boundary, never JSON content. */
+export function jsonReviewBody(text) {
+    const opening = /^[ \t\r\n]*```(?:json)?[ \t]*\r?\n/.exec(text);
+    if (!opening)
+        return text;
+    const closing = /\r?\n```[ \t\r\n]*$/.exec(text);
+    return text.slice(opening[0].length, closing ? closing.index : text.length);
+}
+/** JSON.parse checks the full grammar first; this pass rejects duplicate keys
+ * without reserializing or losing the original wire text sent to Python. */
+function strictReviewObject(body) {
+    const value = JSON.parse(body);
+    if (value === null || typeof value !== "object" || Array.isArray(value)) {
+        throw new Error("agent_review_incomplete:json_object_required");
+    }
+    const objects = [];
+    const tokens = /"(?:[^"\\]|\\[\s\S])*"|[{}\[\]]/g;
+    for (const token of body.matchAll(tokens)) {
+        if (token[0] === "{")
+            objects.push(new Set());
+        else if (token[0] === "[")
+            objects.push(null);
+        else if (token[0] === "}" || token[0] === "]")
+            objects.pop();
+        else if (/^[ \t\r\n]*:/.test(body.slice(token.index + token[0].length))) {
+            const keys = objects[objects.length - 1];
+            const key = JSON.parse(token[0]);
+            if (keys.has(key))
+                throw new Error("agent_review_incomplete:json_duplicate_key");
+            keys.add(key);
+        }
+    }
+    return value;
+}
 export function jsonReviewCarrier(source, text) {
     if (Buffer.byteLength(text, "utf8") > MAX_REVIEW_JSON_BYTES)
         throw new Error("agent_review_incomplete:json_size_limit");
-    // A single complete JSON code block is a presentation envelope. Preserve
-    // the original text for Python; never extract from prose or repair content.
-    const wrapped = /^[ \t\r\n]*```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```[ \t\r\n]*$/.exec(text);
-    const args = JSON.parse(wrapped ? wrapped[1] : text);
+    const args = strictReviewObject(jsonReviewBody(text));
     const Ajv = Ajv2020Module;
     let valid = new Ajv({ strict: false }).compile(source.response_schema)(args);
     if (!valid && source.schema_version === SEGMENT_BOUND_REVIEW_VERSION) {

@@ -160,7 +160,7 @@ class JsonReviewTests(unittest.TestCase):
 
     def test_strict_raw_json_stop_and_no_native_downgrade(self):
         good = json.dumps(decision())
-        bad = [good[:-1], "```json\n" + good, good + good,
+        bad = [good[:-1], "```json\n" + good[:-1], good + good,
             "说明：\n```json\n" + good + "\n```", "```json\n" + good + "\n```\n继续说明",
             "```python\n" + good + "\n```", "```json\n" + good + "\n```\n```json\n" + good + "\n```",
             good.replace('"direct"', 'NaN'), good.replace('"action": "review"', '"action":"stop","action":"review"'),
@@ -178,8 +178,28 @@ class JsonReviewTests(unittest.TestCase):
         f, _ = self.fixture()
         self.assertNotEqual("published", f.step(carrier({"action": "stop"}))["publication_result"]["publication"]["status"])
 
+    def test_shared_review_envelopes(self):
+        cases = json.loads((Path(__file__).resolve().parents[3] / "agent-runtime/src/test/fixtures/json-review-envelopes.json").read_text())
+        for item in cases:
+            with self.subTest(item["name"]):
+                f, candidate = self.fixture()
+                ctx = candidate["reviewer_context"]
+                args = {"action": "review", "review_json": item["text"]}
+                if item["valid"]:
+                    result = service.bind_json_review(ctx, args, dispatched_review_context_hash=ctx["review_context_hash"])
+                    self.assertEqual("review", result["action"])
+                    self.assertEqual(item["text"], args["review_json"])
+                else:
+                    with self.assertRaises(ValueError):
+                        service.bind_json_review(ctx, args, dispatched_review_context_hash=ctx["review_context_hash"])
+
+    def test_outer_slice_preserves_string_punctuation(self):
+        body = json.dumps({"text": "``` { } \" \\ \n```"})
+        for suffix in ("", "\n```\r\n"):
+            self.assertEqual(body, service.json_review_body("```json\n" + body + suffix))
+
     def test_complete_json_envelope_preserves_content_and_checks_optional_segment_identity(self):
-        for prefix, suffix in (("", ""), ("```json\n", "\n```"), (" \r\n```\r\n", "\r\n``` \r\n")):
+        for prefix, suffix in (("", ""), ("```json\n", ""), ("```json\n", "\n```"), (" \r\n```\r\n", "\r\n``` \r\n")):
             f, candidate = self.fixture()
             action = decision()
             action["segment_checks"][0]["segment_id"] = "segment-1"

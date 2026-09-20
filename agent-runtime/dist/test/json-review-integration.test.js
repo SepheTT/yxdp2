@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import Ajv2020Module from "ajv/dist/2020.js";
 import { execFileSync } from "node:child_process";
@@ -8,7 +9,7 @@ import { canonicalSha256 } from "../contracts.js";
 import { isolateControlledReviewRequest, projectControlledGeneratorRequest } from "../runtime/isolated-review-context.js";
 import { buildTerminalInputBudgetContext } from "../providers/yxdp-python-tool-gateway.js";
 import { createYxdpPythonGateway } from "../providers/yxdp-python-gateway.js";
-import { jsonReviewCarrier, jsonReviewSource } from "../runtime/json-review.js";
+import { jsonReviewBody, jsonReviewCarrier, jsonReviewSource } from "../runtime/json-review.js";
 const fixture = JSON.parse(execFileSync(process.env.YXDP_TEST_PYTHON ?? "../backend/.venv/bin/python", ["-c", `
 import json
 from app.services.document_source_json_review_service import with_json_review
@@ -59,7 +60,7 @@ test("a rehashed display cannot add or lose source text", () => {
 });
 const action = { action: "review", answer_support: "direct", applicability_boundary: "within_source_scope",
     segment_checks: [{ verdict: "supported", source_span_ids: ["u1s1", "u2s1"] }] };
-for (const scenario of ["pass", "stop", "reject", "length", "complete-length", "fence", "fence-with-id", "mixed-prose", "unfinished-fence", "missing", "unknown-span", "tool", "eof", "failed-receipt", "aborted"]) {
+for (const scenario of ["pass", "stop", "reject", "length", "complete-length", "fence", "fence-with-id", "mixed-prose", "unfinished-fence", "missing", "unknown-span", "tool", "eof", "failed-receipt", "aborted", "open-eof", "open-aborted", "open-length", "open-failed-receipt"]) {
     test(`JSON streaming ${scenario}: complete audited data only, no partial text or fallback`, async () => {
         let calls = 0;
         const raw = scenario === "stop" ? '{"action":"stop"}' : scenario === "missing" ? '{"action":"review"}'
@@ -69,7 +70,7 @@ for (const scenario of ["pass", "stop", "reject", "length", "complete-length", "
         const text = scenario === "fence" ? "```json\n" + raw + "\n```"
             : scenario === "fence-with-id" ? "```json\n" + JSON.stringify({ ...action, segment_checks: [{ ...action.segment_checks[0], segment_id: "segment-1" }] }) + "\n```"
                 : scenario === "mixed-prose" ? "Here is the result:\n```json\n" + raw + "\n```"
-                    : scenario === "unfinished-fence" ? "```json\n" + raw : raw;
+                    : (scenario === "unfinished-fence" || scenario.startsWith("open-")) ? "```json\n" + raw : raw;
         const gateway = createYxdpPythonGateway({ baseUrl: "http://local.invalid", serviceToken: "test-service-token-32-characters-minimum",
             modelId: "default_agent_turn_v1", authorization: () => ({ runId: "run", sessionId: "session", attemptId: "attempt", grantId: "grant", grantToken: "grant-token" }),
             beforeRequest: async (request) => ({ ...request, context: fixture.agent_context }),
@@ -79,14 +80,14 @@ for (const scenario of ["pass", "stop", "reject", "length", "complete-length", "
                 const prefix = { schema_version: "agent-runtime.v1", logical_call_id: id };
                 const receipt = { schema_version: "agent-runtime.v1", logical_call_id: id, audit_call_id: "audit-json", request_hash: "a".repeat(64),
                     provider_id: "provider", model_id: "model", model_name: "qualified-model", config_version: 1, task_name: "default_agent_turn_v1",
-                    route_binding_id: "route", route_binding_epoch: 1, retry_index: 0, status: scenario === "failed-receipt" ? "failed" : "succeeded",
+                    route_binding_id: "route", route_binding_epoch: 1, retry_index: 0, status: scenario.endsWith("failed-receipt") ? "failed" : "succeeded",
                     usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2, usage_unavailable: false }, elapsed_ms: 1, created_at: "2026-09-15T01:02:03.004000Z" };
                 const events = [...text].map(char => ({ ...prefix, event: "model.delta", text: char }));
                 if (scenario === "tool")
                     events.push({ ...prefix, event: "model.tool_call_start", id: "forged", name: "document_source_quote" });
-                if (scenario !== "eof")
+                if (!scenario.endsWith("eof"))
                     events.push({ ...prefix, event: "model.terminal", receipt,
-                        stop_reason: scenario.includes("length") ? "length" : scenario === "aborted" ? "aborted" : "stop", error_code: null });
+                        stop_reason: scenario.includes("length") ? "length" : scenario.endsWith("aborted") ? "aborted" : "stop", error_code: null });
                 return new Response(events.map(e => `data: ${JSON.stringify(e)}\n\n`).join(""), { headers: { "content-type": "text/event-stream" } });
             } });
         const stream = gateway.models.streamSimple(gateway.model, { messages: [{ role: "user", content: "parent", timestamp: 1 }] });
@@ -96,7 +97,7 @@ for (const scenario of ["pass", "stop", "reject", "length", "complete-length", "
         const message = await stream.result();
         assert.equal(calls, 1);
         assert.equal(events.some(e => e.type.startsWith("text_")), false);
-        if (["pass", "stop", "reject", "fence", "fence-with-id"].includes(scenario)) {
+        if (["pass", "stop", "reject", "fence", "fence-with-id", "unfinished-fence"].includes(scenario)) {
             assert.equal(message.stopReason, "toolUse", message.errorMessage);
             assert.equal(message.responseId, "audit-json");
             assert.equal(message.content.length, 1);
@@ -108,7 +109,7 @@ for (const scenario of ["pass", "stop", "reject", "length", "complete-length", "
             validateToolArguments({ ...fixture.executor, parameters: Type.Unsafe(fixture.executor.parameters) }, call);
         }
         else {
-            assert.equal(message.stopReason, scenario === "aborted" ? "aborted" : "error");
+            assert.equal(message.stopReason, scenario.endsWith("aborted") ? "aborted" : "error");
             assert.deepEqual(message.content, []);
             assert.match(message.errorMessage ?? "", /^agent_review_(incomplete|output_truncated)/);
             assert.equal(events.some(e => e.type.startsWith("toolcall_")), false);
@@ -190,5 +191,20 @@ test("segment-bound dispatch retains diagnostic sources but prohibits supported 
         action.segment_checks[0].verdict = verdict;
         assert.equal(jsonReviewCarrier(source, JSON.stringify(action)).action, "review");
     }
+});
+const envelopes = JSON.parse(readFileSync("src/test/fixtures/json-review-envelopes.json", "utf8"));
+for (const item of envelopes) {
+    test(`shared review envelope: ${item.name}`, () => {
+        const source = JSON.parse(inputs().dispatched.context.messages[0].content);
+        if (item.valid)
+            assert.equal(jsonReviewCarrier(source, item.text).review_json, item.text);
+        else
+            assert.throws(() => jsonReviewCarrier(source, item.text));
+    });
+}
+test("outer slicing preserves string punctuation and escapes verbatim", () => {
+    const body = JSON.stringify({ text: "``` { } \" \\ \n```" });
+    for (const suffix of ["", "\n```\r\n"])
+        assert.equal(jsonReviewBody("```json\n" + body + suffix), body);
 });
 //# sourceMappingURL=json-review-integration.test.js.map

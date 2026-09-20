@@ -166,14 +166,17 @@ def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 
 
 def json_review_body(raw: str) -> str:
-    """Accept a complete JSON value or one complete Markdown JSON envelope.
+    """Slice only a unique outer fence; strict JSON decoding still owns validity.
 
-    The envelope is presentation, not content repair. Never find an object in
-    surrounding prose, remove fields, close truncated JSON or join responses.
-    Both runtimes retain and audit the untouched provider text.
+    A missing closing fence is permitted only because the caller consumes the
+    entire remaining JSON object. No content is added, searched for or repaired.
+    The transport must already be complete; both runtimes audit original text.
     """
-    wrapped = re.fullmatch(r"[ \t\r\n]*```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```[ \t\r\n]*", raw)
-    return wrapped.group(1) if wrapped else raw
+    opening = re.match(r"[ \t\r\n]*```(?:json)?[ \t]*\r?\n", raw)
+    if not opening:
+        return raw
+    closing = re.search(r"\r?\n```[ \t\r\n]*\Z", raw)
+    return raw[opening.end():closing.start() if closing else len(raw)]
 
 
 def _rejection_envelope_schema(schema: dict[str, Any]) -> dict[str, Any]:
