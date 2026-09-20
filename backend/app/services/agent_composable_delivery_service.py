@@ -36,7 +36,7 @@ def bounded_read_result_text(coverage: dict[str, Any]) -> str:
     return scope + "尚未回答的部分仍未核实，不能据此断言全文没有相关内容。"
 
 
-def source_coverage(state: dict[str, Any]) -> dict[str, Any]:
+def source_coverage(state: dict[str, Any], *, delivery_requirement: dict[str, Any] | None = None) -> dict[str, Any]:
     """Derive review/generator coverage from this run's Host-issued receipts."""
     units = state.get("read_units") or []
     sources = []
@@ -50,6 +50,13 @@ def source_coverage(state: dict[str, Any]) -> dict[str, Any]:
             "availability_known": bool(sources), "whole_source_coverage_proven": False,
             "policy": SOURCE_COVERAGE_POLICY}
     coverage["bounded_read_result_text"] = bounded_read_result_text(coverage)
+    if (delivery_requirement or {}).get("bounded_status_policy") == "host-bounded-status/v1":
+        coverage["bounded_status_policy"] = "host-bounded-status/v1"
+        coverage["policy"] += "\nUnder host-bounded-status/v1, copy the exact bounded_read_result_text in its own segment with evidence_refs=[] when a requested part cannot be verified. This is Host reading status, not source evidence. Do not add an input-absence claim or professional claim to this text. Source facts still require their own nonempty source refs."
+    if (delivery_requirement or {}).get("bounded_status_policy") == "host-owned-notice/v2":
+        coverage["bounded_status_policy"] = "host-owned-notice/v2"
+        coverage["request_scope"] = dict(delivery_requirement or {})
+        coverage["policy"] = SOURCE_COVERAGE_POLICY.split("For bounded_read_result,")[0] + "\nHost freezes and appends its own scope notice. Output cited substantive answer segments; do not copy Host scope text. Independent uncited draft remarks are untrusted, retained for review of omissions/conflicts, and never directly published. They cannot supply input facts or repair cited claims. The complete original question remains the answering obligation."
     return coverage
 
 
@@ -95,20 +102,61 @@ def _title(value: str) -> str:
     return re.sub(r"\s+|[《》]", "", text)
 
 
+def _output_mode(question: str) -> str:
+    """Current user operations only; source restrictions never request extraction.
+
+    Source titles and quoted data are excluded. A positive interpretation task
+    wins over a quote task in a mixed request; negated operations do not opt in.
+    This is a narrow routing rule, not a classifier of answer completeness.
+    """
+    instructions = re.sub(r"《[^》]*》|[“\"][^”\"]*[”\"]|```[\s\S]*?```", "", question)
+    operations = r"概括|总结|归纳|解释|分析|比较|说明|综合|回答|摘录|引用|展示|提供|返回|给出|列出"
+    instructions = re.sub(
+        r"(?:不要|无需|不需要|不用|禁止|不必)(?:再|进行)?(?:" + operations + r")(?:原文|内容|解释)?",
+        "", instructions)
+    instructions = re.sub(r"\b(?:do not|don't|no)\s+(?:explain|summari[sz]e|quote|extract)\b", "", instructions, flags=re.I)
+    interpret = re.search(r"概括|总结|归纳|解释|分析|比较|说明|综合|回答|结论|为什么|如何|多少|哪些|怎样|怎么|是什么|\b(?:explain|summari[sz]e|compare)\b", instructions, re.I)
+    quote = re.search(r"逐字(?:引用|摘录)|(?:只要|仅需|只需|只|仅)(?:提供|返回|给出|给我|列出|摘录|引用|展示)(?:完整|相关)?原文|(?:只要|仅需|只需)(?:原文|摘录)|\bonly (?:quote|extract)\b", instructions, re.I)
+    return "excerpt" if quote and not interpret else "explanation"
+
+
 def freeze_delivery_requirement(question: str, documents: list[dict[str, Any]],
-                                history: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+                                history: list[dict[str, Any]] | None = None, *,
+                                selected_document_ids: list[str] | None = None) -> dict[str, Any]:
     text = str(question or "")
-    positive = re.sub(r"(?:不要|无需|不需要|不用)(?:解释|分析|说明)|no explanation", "", text, flags=re.I)
-    literal = bool(re.search(r"(?:只要|仅需|只需|只|仅)(?:提供|返回|给出|给我|要|列出|摘录|引用|展示)*[^。！？\n]{0,12}(?:原文|摘录)|\bonly (?:quote|extract)\b", positive, re.I))
-    mixed = bool(re.search(r"解释|分析|比较|说明|总结|归纳|综合|回答|结论|告诉|为什么|如何|多少|怎样|怎么|是什么|然后|同时|还要|explain|summari[sz]e|compare", positive, re.I))
+    output_mode = _output_mode(text)
+    # Qualification comes from the caller's explicit, already authorized scope.
+    # None keeps ordinary A title resolution; an explicit empty scope stays empty.
+    selected = set(selected_document_ids or [])
+    if selected_document_ids is not None:
+        documents = [doc for doc in documents if str(doc["source_document_id"]) in selected]
     by_title: dict[str, list[str]] = {}
     for doc in documents:
         by_title.setdefault(_title(str(doc.get("document_title") or "")), []).append(str(doc["source_document_id"]))
+
+    aliases: dict[str, list[str]] = {}
+    for doc in documents:
+        doc_id = str(doc["source_document_id"])
+        filename = unicodedata.normalize("NFKC", str(doc.get("document_title") or ""))
+        # Strip one upload counter only, never years or arbitrary parentheses.
+        # This is name compatibility, not proof of provenance or equivalent content.
+        match = re.fullmatch(r"(.+?)\s*\([1-9][0-9]{0,2}\)\.(?:pdf|docx?|md)", filename, re.I)
+        if doc_id in selected and match:
+            base = _title(match.group(1))
+            if not re.search(r"(?:卷|册|版|vol(?:ume)?|version)\s*$", base, re.I):
+                aliases.setdefault(base, []).append(doc_id)
+
+    def selected_reference(value: str) -> bool:
+        # An explicit set reference, not a singular antecedent or a title alias.
+        return bool(re.search(r"(?:所选|已选|已选择的|选中的)(?:资料|文档|文件)", value))
 
     def matches(value: str) -> tuple[list[str], bool]:
         named = re.findall(r"《([^》]+)》", value)
         # Explicit titles identify authorized documents exactly, never by prefix.
         titles = [_title(name) for name in named]
+        named_choices = [list(dict.fromkeys(by_title.get(title, []) + aliases.get(title, [])))
+                         if selected_document_ids is not None else by_title.get(title, [])
+                         for title in titles]
         normalized = _title(re.sub(r"《[^》]+》", "", value))
         occurrences = [(m.start(), m.end(), title) for title in by_title if title
                        for m in re.finditer(re.escape(title), normalized)]
@@ -117,15 +165,27 @@ def freeze_delivery_requirement(question: str, documents: list[dict[str, Any]],
                               for a, b, _ in occurrences)]
         # A named but unavailable parenthesized version is not its base edition.
         unavailable_version = any(normalized[end:].startswith("(") for _, end, _ in maximal)
-        titles += [title for _, end, title in maximal if not normalized[end:].startswith("(")]
+        unquoted = [title for _, end, title in maximal if not normalized[end:].startswith("(")]
+        titles += unquoted
         if (not titles and not re.search(r"(?:该|这份|这个|上述|前述)(?:共识|指南|文档|资料|文章)", value)
+                and not selected_reference(value)
                 and re.search(r"(?:根据|依据|参照|比较|对比)\s*[^，。！？\n]*(?:共识|指南|文档|资料|文章)", value)):
             return [], True
-        ids = [doc_id for title in titles for doc_id in by_title.get(title, [])]
-        ambiguous = unavailable_version or any(len(by_title.get(title, [])) != 1 for title in titles)
+        # Unquoted mentions keep A's longest independent-occurrence rule.
+        # Exact and alias identities compete only for each complete quoted title.
+        choices = named_choices + [by_title[title] for title in unquoted]
+        ids = [doc_id for values in choices for doc_id in values]
+        ambiguous = unavailable_version or any(len(values) != 1 for values in choices)
         return list(dict.fromkeys(ids)), ambiguous
 
     ids, unresolved = matches(text)
+    selected_scope_used = selected_reference(text)
+    if selected_scope_used:
+        # Explicit names still have to resolve. A selected set never rescues an
+        # unavailable named version or a conflicting second named document.
+        ids = list(dict.fromkeys(ids + [str(d["source_document_id"]) for d in documents
+                                        if str(d["source_document_id"]) in selected]))
+        unresolved = unresolved or not selected or not ids
     deictic = bool(re.search(r"(?:该|这份|这个|上述|前述)(?:共识|指南|文档|资料|文章)|\b(?:this|that) (?:document|guideline|consensus)\b", text, re.I))
     if not ids and not unresolved and deictic:
         for message in reversed(history or []):
@@ -148,7 +208,12 @@ def freeze_delivery_requirement(question: str, documents: list[dict[str, Any]],
             ids = [str(documents[0]["source_document_id"])]
         unresolved = unresolved or not ids
     return {"schema_version": "composable-delivery-requirement/v1",
-            "mode": "excerpt" if literal and not mixed else "explanation",
+            **({"title_resolution_policy": "selected-upload-copy-title/v1"}
+               if selected_document_ids is not None else {}),
+            **({"selected_scope_resolution_policy": "explicit-selected-document-set/v1"} if selected_scope_used else {}),
+            "output_operation_policy": "explicit-output-operation/v2",
+            "bounded_status_policy": "host-owned-notice/v2",
+            "mode": output_mode,
             "target_document_ids": ids, "needs_clarification": unresolved}
 
 
@@ -158,7 +223,7 @@ def publication_outcome(publication: dict[str, Any]) -> str:
         return "needs_clarification"
     if status == "published":
         support = (publication.get("review") or {}).get("answer_support")
-        return "answered" if support == "direct" else "partial" if support == "partial" else "excerpt_only"
+        return "answered" if support == "direct" else "partial" if support == "partial" else "insufficient_evidence" if (publication.get("host_status_binding") or publication.get("host_notice")) else "excerpt_only"
     if status in {"no_qualified_excerpt", "review_failed", "budget_exhausted", "completion_budget_exhausted"}:
         return "insufficient_evidence"
     return "execution_failed"

@@ -390,6 +390,15 @@ def accept_turn(
     if existing is not None:
         return existing
 
+    # Same session lock and acceptance transaction; replay returned above.
+    # Never overwrite a user title, including a concurrent rename.
+    if int(session.get("message_count") or 0) == 0:
+        from app.services.chat_service import derive_local_chat_title
+        execute(conn, """UPDATE chat_sessions SET title=%s,updated_at=%s
+            WHERE session_id=%s AND message_count=0
+              AND (title IS NULL OR BTRIM(title) IN ('', '新对话'))""",
+            (derive_local_chat_title(content), _utc(), chat_session_id))
+
     selection_origin: dict[str, Any] | None = None
     if selection_source_turn_id:
         selection_origin = _resolve_selection_origin(
@@ -418,6 +427,12 @@ def accept_turn(
             context["content_work_context"] = dict(origin_context["content_work_context"])
         if isinstance(selection_origin.get("content_source"), dict):
             context["selected_content_source"] = dict(selection_origin["content_source"])
+
+    from app.services.chat_source_continuation_policy import KEY, freeze
+    from app.core.config import get_settings
+    context[KEY] = freeze(get_settings().chat_source_continuation_enabled)
+    from app.services.source_read_lifecycle_service import KEY as READ_KEY, VERSION as READ_VERSION
+    context[READ_KEY] = READ_VERSION
 
     run_seed = f"{chat_session_id}\0{client_message_id}"
     runtime_run_id = "agent_run_" + hashlib.sha256(run_seed.encode("utf-8")).hexdigest()[:48]

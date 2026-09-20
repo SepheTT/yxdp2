@@ -7,17 +7,23 @@ import { canonicalSha256 } from "../contracts.js";
 import { isolateControlledReviewRequest, projectControlledGeneratorRequest } from "../runtime/isolated-review-context.js";
 import { buildTerminalInputBudgetContext } from "../providers/yxdp-python-tool-gateway.js";
 import { createYxdpPythonGateway } from "../providers/yxdp-python-gateway.js";
-import { jsonReviewCarrier } from "../runtime/json-review.js";
-const fixture = JSON.parse(execFileSync("../backend/.venv/bin/python", ["-c", `
+import { jsonReviewCarrier, jsonReviewSource } from "../runtime/json-review.js";
+const fixture = JSON.parse(execFileSync(process.env.YXDP_TEST_PYTHON ?? "../backend/.venv/bin/python", ["-c", `
 import json
 from app.services.document_source_json_review_service import with_json_review
 from app.services.document_source_limited_explanation_service import project_isolated_review_agent_context
 from app.services.agent_default_tool_spec_service import COMPOSABLE_QFO_EXECUTOR_SCHEMA
 old = json.load(open('src/test/fixtures/host-review-v22.json'))['reviewer_context']
 ctx = with_json_review(old)
-print(json.dumps({'reviewer_context': ctx, 'agent_context': project_isolated_review_agent_context(ctx),
+from backend.tests.unit.test_chat_delivery_fix import HostStatusTests
+_, host = HostStatusTests().fixture()
+host_ctx = host["reviewer_context"]
+from backend.tests.unit.test_host_owned_notice import HostNoticeTests
+_, notice, _ = HostNoticeTests().fixture(['untrusted data 99'])
+_, empty, _ = HostNoticeTests().fixture(['unknown'], True)
+print(json.dumps({'notice_context': notice['reviewer_context'], 'notice_agent_context': project_isolated_review_agent_context(notice['reviewer_context']), 'empty_context': empty['reviewer_context'], 'empty_agent_context': project_isolated_review_agent_context(empty['reviewer_context']), 'host_context': host_ctx, 'host_agent_context': project_isolated_review_agent_context(host_ctx), 'reviewer_context': ctx, 'agent_context': project_isolated_review_agent_context(ctx),
                  'executor': COMPOSABLE_QFO_EXECUTOR_SCHEMA['function']}))
-`], { encoding: "utf8", env: { ...process.env, PYTHONPATH: "../backend", PYTHONDONTWRITEBYTECODE: "1" } }));
+`], { encoding: "utf8", env: { ...process.env, PYTHONPATH: "../backend:..", PYTHONDONTWRITEBYTECODE: "1" } }));
 function inputs() {
     const continuation = { task_name: "default_agent_turn_v1", options: { maxTokens: 5000, temperature: 0.8, toolChoice: "required" }, context: {
             systemPrompt: "parent", tools: [fixture.executor], messages: [{ role: "toolResult", toolName: "document_source_quote",
@@ -125,5 +131,38 @@ test("optional segment IDs validate frozen order; extra fields and multiple JSON
             { ...action.segment_checks[0], segment_id: "segment-1" },
         ] };
     assert.throws(() => jsonReviewCarrier(source, JSON.stringify(swapped)), /json_segment_identity_invalid/);
+});
+test("Host status v2 crosses Python/Node projection and binds exact zero-span status", () => {
+    const { continuation } = inputs();
+    continuation.context.messages[0].content[0].text = JSON.stringify({ status: "candidate_frozen_for_review", reviewer_context: fixture.host_context });
+    const dispatched = isolateControlledReviewRequest(continuation);
+    assert.deepEqual(dispatched.context, fixture.host_agent_context);
+    const source = jsonReviewSource(dispatched);
+    assert.equal(source.schema_version, "document-source-json-review/host-status-v2");
+    const action = { action: "review", answer_support: "partial", applicability_boundary: "within_source_scope", segment_checks: [
+            { verdict: "supported", source_span_ids: ["u1s1"], support_basis: "source_text" },
+            { verdict: "supported", source_span_ids: [], support_basis: "bounded_read_result" }
+        ] };
+    assert.equal(jsonReviewCarrier(source, JSON.stringify(action)).action, "review");
+    action.segment_checks[0].source_span_ids = [];
+    assert.throws(() => jsonReviewCarrier(source, JSON.stringify(action)), /json_schema_invalid/);
+    const bad = structuredClone(fixture.host_context);
+    delete bad.evidence.source_coverage.bounded_status_policy;
+    continuation.context.messages[0].content[0].text = JSON.stringify({ status: "candidate_frozen_for_review", reviewer_context: bad });
+    assert.throws(() => isolateControlledReviewRequest(continuation));
+});
+test("Host-owned notice projection preserves untrusted draft without copy or span requirement", () => {
+    for (const key of ["notice", "empty"]) {
+        const { continuation } = inputs();
+        continuation.context.messages[0].content[0].text = JSON.stringify({ status: "candidate_frozen_for_review", reviewer_context: fixture[key + "_context"] });
+        const dispatched = isolateControlledReviewRequest(continuation);
+        assert.deepEqual(dispatched.context, fixture[key + "_agent_context"]);
+        const source = jsonReviewSource(dispatched);
+        assert.equal(source.schema_version, "document-source-json-review/host-notice-v3");
+        assert.ok(source.candidate.host_notice);
+        assert.ok(source.candidate.untrusted_draft_remarks.length);
+        const action = { action: "review", answer_support: key === "empty" ? "none" : "partial", applicability_boundary: "within_source_scope", segment_checks: key === "empty" ? [] : [{ verdict: "supported", source_span_ids: ["u1s1"], support_basis: "source_text" }] };
+        assert.equal(jsonReviewCarrier(source, JSON.stringify(action)).action, "review");
+    }
 });
 //# sourceMappingURL=json-review-integration.test.js.map

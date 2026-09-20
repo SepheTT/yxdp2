@@ -458,6 +458,8 @@ interface ActiveControlledGeneratorState {
   allowedActions: string[];
   readRefs: string[];
   selectableRefs: string[];
+  hostNotice?: boolean | undefined;
+  boundedStatusText?: string | undefined;
   baseCandidateHash?: string;
   revisionSegmentIds?: string[];
   nextTaskActions?: string[];
@@ -505,6 +507,11 @@ function activeControlledGeneratorState(request: JsonRecord): ActiveControlledGe
       ? result.revision_guidance as JsonRecord : undefined;
     return {
       contractVersion,
+      hostNotice: (result.source_coverage as JsonRecord | undefined)?.bounded_status_policy === "host-owned-notice/v2",
+      boundedStatusText: result.source_coverage && typeof result.source_coverage === "object"
+        && (result.source_coverage as JsonRecord).bounded_status_policy === "host-bounded-status/v1"
+        && typeof (result.source_coverage as JsonRecord).bounded_read_result_text === "string"
+        ? (result.source_coverage as JsonRecord).bounded_read_result_text as string : undefined,
       allowedActions,
       readRefs: [...new Set(readRefs)],
       selectableRefs: [...new Set(selectableRefs)],
@@ -627,8 +634,13 @@ export function projectControlledGeneratorRequest(
               : "The COMPLETE candidate, with exact refs copied from the delivered units enum. Unissued refs are protocol errors; the Host never guesses or repairs a ref. ") + (deltaRevision
               ? "The Host binds Revise to this dispatched candidate; do not return a base hash. Every segment is reviewed again."
               : "Revise requires the current base_candidate_hash; every segment is reviewed again."),
-            items: { ...segment, properties: { ...fields,
-              evidence_refs: { ...refs, items: {
+            items: active.hostNotice ? { ...segment, properties: { ...fields, evidence_refs: { ...refs, minItems: 0, items: { ...record(refs.items, "agent_controlled_gateway_segment_ref_items_invalid"), enum: active.selectableRefs } } } } : active.boundedStatusText ? { oneOf: [
+              { ...segment, properties: { ...fields, evidence_refs: { ...refs, minItems: 1, items: { type: "string", enum: active.selectableRefs } } } },
+              { type: "object", additionalProperties: false, required: ["text", "evidence_refs"], properties: {
+                text: { type: "string", const: active.boundedStatusText }, evidence_refs: { type: "array", maxItems: 0 }
+              } }
+            ] } : { ...segment, properties: { ...fields,
+              evidence_refs: { ...refs, ...(refs.minItems === 0 ? { minItems: 1 } : {}), items: {
                 ...record(refs.items, "agent_controlled_gateway_segment_ref_items_invalid"),
                 enum: active.selectableRefs,
               } },
@@ -955,11 +967,17 @@ export function isolateControlledReviewRequest(payload: JsonValue): JsonValue {
     const documents = evidence.documents;
     const units = evidence.units;
     const cited = evidence.candidate_cited_unit_refs;
+    const notice = candidate.host_notice as JsonRecord | undefined;
+    const noticeOnly = notice?.schema_version === "host-owned-notice/v2"
+      && (evidence.source_coverage as JsonRecord | undefined)?.bounded_status_policy === "host-owned-notice/v2"
+      && canonicalSha256(notice.coverage) === canonicalSha256(evidence.source_coverage)
+      && notice.coverage_hash === `sha256:${canonicalSha256(notice.coverage)}`
+      && Array.isArray(candidate.segments) && candidate.segments.length === 0;
     const coverage = record(evidence.workset_coverage, "agent_review_workset_coverage_invalid");
     if (
       !Array.isArray(documents) || documents.length === 0 ||
-      !Array.isArray(units) || units.length === 0 ||
-      !Array.isArray(cited) || cited.length === 0 ||
+      !Array.isArray(units) || (units.length === 0 && !noticeOnly) ||
+      !Array.isArray(cited) || (cited.length === 0 && !noticeOnly) ||
       coverage.scope !== "all_host_delivered_full_units" ||
       coverage.complete !== true || coverage.truncated !== false ||
       coverage.navigation_previews_included !== false ||

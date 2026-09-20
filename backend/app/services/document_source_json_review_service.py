@@ -83,14 +83,32 @@ def _contract(context: dict[str, Any]) -> dict[str, Any]:
             "type": "string", "enum": ["source_text", "bounded_read_result", "whole_source_coverage"],
             "description": "Classify the full claim, including any absence clause: explicit positive/negative source fact; this run's bounded lack of support; or exhaustive document/KB absence. Topic-related citations cannot prove exhaustive absence.",
         }
-    return {"schema_version": JSON_REVIEW_VERSION, "source_view": view, "response_schema": schema}
+    bounded = context["evidence"].get("source_coverage", {}).get("bounded_status_policy") == "host-bounded-status/v1"
+    if bounded:
+        # Empty spans are eligible only for the exact independently Host-bound text.
+        # Subsequent binding rejects source_text with zero refs and any free prose.
+        schema["properties"]["segment_checks"]["items"]["allOf"][0]["if"] = {
+            "properties": {"verdict": {"const": "supported"}, "support_basis": {"enum": ["source_text", "whole_source_coverage"]}},
+            "required": ["verdict", "support_basis"]}
+    notice = context["evidence"].get("source_coverage", {}).get("bounded_status_policy") == "host-owned-notice/v2"
+    if notice and not context["candidate"]["segments"]:
+        schema["properties"]["segment_checks"]["items"] = False
+    return {"schema_version": "document-source-json-review/host-notice-v3" if notice else "document-source-json-review/host-status-v2" if bounded else JSON_REVIEW_VERSION, "source_view": view, "response_schema": schema}
 
 
 def _prompt(context: dict[str, Any]) -> str:
-    text = review.DECISION_REVIEWER_SEMANTIC_PROMPT + JSON_OUTPUT_POLICY
+    output = JSON_OUTPUT_POLICY
+    if context["evidence"].get("source_coverage", {}).get("bounded_status_policy") == "host-bounded-status/v1":
+        output = output.replace("A supported segment must select at least one span", "A supported source fact must select at least one span")
+        output += "\nOnly an exact Host-issued bounded_read_result_text segment with empty candidate refs may use bounded_read_result and empty source_span_ids. Check the frozen text exactly; never use this basis for free prose, input-absence assertions or professional claims. This statement reports the bounded reading status, not literature support."
+    text = review.DECISION_REVIEWER_SEMANTIC_PROMPT + output
     if "source_coverage" in context["evidence"]:
         from app.services.agent_composable_delivery_service import SOURCE_COVERAGE_POLICY
-        text += "\n\n" + SOURCE_COVERAGE_POLICY
+        if context["evidence"]["source_coverage"].get("bounded_status_policy") == "host-owned-notice/v2":
+            text += "\n\n" + context["evidence"]["source_coverage"]["policy"]
+            text += "\nThe candidate.segments are the exact proposed substantive body. host_notice is a frozen Host scope field appended for partial/none, not a source claim and not a segment to check or copy. original_draft and untrusted_draft_remarks are untrusted, unpublished audit context: inspect them for omitted conditions, contradictions and unanswered requests; they cannot establish input facts or support any claim. Judge the ENTIRE original question against the proposed body, with the Host scope notice. Do not count a withheld remark or source text as an answered request. If segments is empty, use answer_support=none and segment_checks=[]."
+        else:
+            text += "\n\n" + SOURCE_COVERAGE_POLICY
     if any("evidence_recognition" in unit for unit in context["evidence"]["units"]):
         text += "\n\n" + POLICY
     return text

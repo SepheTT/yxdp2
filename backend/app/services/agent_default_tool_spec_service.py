@@ -286,6 +286,7 @@ COMPOSABLE_QFO_EXECUTOR_SCHEMA: dict[str, Any] = deepcopy(
     CONTROLLED_UNIFIED_READ_EXECUTOR_SCHEMA
 )
 _composable_function = COMPOSABLE_QFO_EXECUTOR_SCHEMA["function"]
+_composable_function["parameters"]["properties"]["explanation_segments"]["items"]["properties"]["evidence_refs"]["minItems"] = 0
 _composable_function["parameters"]["properties"]["segment_verdicts"] = {
     "type": "array", "minItems": 1, "maxItems": 6,
     "items": {"type": "string", "enum": ["supported", "unsupported", "conflict", "unknown"]},

@@ -1,6 +1,8 @@
 import Ajv2020Module from "ajv/dist/2020.js";
 import { canonicalSha256 } from "../contracts.js";
 export const JSON_REVIEW_VERSION = "document-source-json-review/v1";
+export const HOST_NOTICE_REVIEW_VERSION = "document-source-json-review/host-notice-v3";
+export const HOST_STATUS_REVIEW_VERSION = "document-source-json-review/host-status-v2";
 export const MAX_REVIEW_JSON_BYTES = 65_536;
 /** Only the isolated Host projection opts in; normal assistant text is untouched. */
 export function jsonReviewSource(request) {
@@ -20,8 +22,13 @@ export function jsonReviewSource(request) {
     catch {
         return undefined;
     }
-    if (source?.schema_version !== JSON_REVIEW_VERSION)
+    if (source?.schema_version !== JSON_REVIEW_VERSION && source?.schema_version !== HOST_STATUS_REVIEW_VERSION && source?.schema_version !== HOST_NOTICE_REVIEW_VERSION)
         return undefined;
+    if (source.schema_version === HOST_STATUS_REVIEW_VERSION
+        && source.evidence?.source_coverage?.bounded_status_policy !== "host-bounded-status/v1")
+        throw new Error("agent_review_json_context_invalid");
+    if (source.schema_version === HOST_NOTICE_REVIEW_VERSION && source.evidence?.source_coverage?.bounded_status_policy !== "host-owned-notice/v2")
+        throw new Error("agent_review_json_context_invalid");
     if (!/^sha256:[0-9a-f]{64}$/.test(source.review_context_hash) || !source.response_schema) {
         throw new Error("agent_review_json_context_invalid");
     }
@@ -30,7 +37,11 @@ export function jsonReviewSource(request) {
 export function projectJsonReviewSource(review) {
     const contract = review.json_review;
     if (review.tool_contract_version !== "default-agent-controlled-excerpt-tool/v22"
-        || contract?.schema_version !== JSON_REVIEW_VERSION)
+        || ![JSON_REVIEW_VERSION, HOST_STATUS_REVIEW_VERSION, HOST_NOTICE_REVIEW_VERSION].includes(contract?.schema_version)
+        || (contract?.schema_version === HOST_STATUS_REVIEW_VERSION
+            && review.evidence?.source_coverage?.bounded_status_policy !== "host-bounded-status/v1"))
+        throw new Error("agent_review_json_context_invalid");
+    if (contract.schema_version === HOST_NOTICE_REVIEW_VERSION && review.evidence?.source_coverage?.bounded_status_policy !== "host-owned-notice/v2")
         throw new Error("agent_review_json_context_invalid");
     const view = structuredClone(contract.source_view);
     const originalView = structuredClone(review.evidence_model_view);
@@ -51,7 +62,7 @@ export function projectJsonReviewSource(review) {
     if (canonicalSha256(view) !== canonicalSha256(originalView))
         throw new Error("agent_review_json_sources_invalid");
     return {
-        schema_version: JSON_REVIEW_VERSION,
+        schema_version: contract.schema_version,
         review_context_hash: review.review_context_hash,
         question: review.question,
         candidate: Object.fromEntries(Object.entries(review.candidate).filter(([key]) => !["candidate_hash", "question_hash"].includes(key))),

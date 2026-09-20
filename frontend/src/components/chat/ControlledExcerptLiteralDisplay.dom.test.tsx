@@ -226,6 +226,14 @@ async function main() {
   assert.ok(current.getByText("完整原文与逐条出处 · 技术详情"));
   cleanup();
 
+  const hostNotice = {schema_version: "host-owned-notice/v2" as const, text: "本次范围未核实部分不能断言不存在。", coverage_hash: `sha256:${"5".repeat(64)}`, coverage: {bounded_status_policy:"host-owned-notice/v2"}};
+  const noticeBody = "本次仅确认上述有来源支持的部分；原问题尚未全部得到确认。\n\n" + hostNotice.text;
+  const partial = {...worksetExplanation, host_notice:hostNotice, review:{...worksetExplanation.review, answer_support:"partial" as const, task_completeness:"partial" as const, host_notice:hostNotice}, body_markdown: `资料解释\n\n${explanationText}\n\n${noticeBody}\n\n固定状态：仅完成当前问题下的资料支持复核；未判断医学安全性或患者适用性。`};
+  const noticed = render(<DocumentGroundedAnswerCard sessionId="session-1" feedbackEnabled={false} envelope={{messageId:"notice-message",answer:{contract_version:"document-source-excerpt-answer/v1",answer_status:"partial",answerability:"not_evaluated",answer_text:"",answer_markdown:partial.body_markdown,knowledge_citations:[],raw_block_matches:[],publication:partial}}} />);
+  assert.equal(noticed.getByTestId("host-owned-notice").textContent,noticeBody);
+  assert.equal(noticed.getByTestId("controlled-source-explanation-segment").textContent,explanationText);
+  cleanup();
+
   console.log("  ✓ controlled excerpt and limited explanation are literal in committed views");
 }
 

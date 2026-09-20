@@ -1152,7 +1152,17 @@ def build_composable_qfo_contract(
     # The current message can already be persisted. It is not antecedent history.
     if history and history[-1].get("role") == "user" and history[-1].get("content") == user_request:
         history = history[:-1]
-    context["delivery_requirement"] = freeze_delivery_requirement(user_request, documents, history)
+    context["delivery_requirement"] = freeze_delivery_requirement(
+        user_request, documents, history,
+        selected_document_ids=sorted(requested_docs) if requested_docs else None,
+    )
+    # New requests alone bind the notice to the real request/session/history.
+    context["delivery_requirement"]["notice_request_binding"] = {
+        "chat_session_id": chat_session_id, "actor_user_id": actor_user_id,
+        "request_hash": canonical_sha256(user_request),
+        "history_hash": canonical_sha256(history),
+        "scope_hash": canonical_sha256(kb_scope),
+    }
     from app.services.document_evidence_presentation_service import CONTEXT_KEY, CURRENT_VERSION
     context[CONTEXT_KEY] = CURRENT_VERSION
     context = bind_controlled_excerpt_publication(context)

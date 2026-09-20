@@ -74,7 +74,7 @@ export function validateJoinedReadingUnits(evidence: Row, view: Row): void {
     if (group === undefined) return;
     const { group_id: groupId, ...unsigned } = group;
     const document = (evidence.documents as Row[]).find((d) => d.document_ref === original.document_ref);
-    if (group.schema_version !== "verified-cross-page-reading/v1" || group.citable !== false || group.complete !== true
+    if (!["verified-cross-page-reading/v1", "verified-cross-page-reading/v2"].includes(group.schema_version) || group.citable !== false || group.complete !== true
       || groupId !== hash(unsigned) || !Array.isArray(group.members) || group.members.length < 2 || !document
       || ["document_id", "parse_run_id", "projection_id", "document_ir_hash", "source_file_sha256"].some((key) => group[key] !== document[key])
       || !group.members.some((m: Row) => m.chunk_id === original.reading_group_chunk_id)) {

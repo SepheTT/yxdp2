@@ -587,6 +587,15 @@ def create_default_host_run_from_binding(
             frozen_target["composable_qfo_contract_hash"] = canonical_sha256(
                 composable_contract
             )
+    from app.services.chat_source_continuation_policy import KEY, selection
+    continuation_selection = selection(context)
+    if continuation_selection is not None:
+        frozen_target[KEY] = continuation_selection
+
+    from app.services.source_read_lifecycle_service import KEY as READ_KEY, selected as read_selected
+    if read_selected(context):
+        frozen_target[READ_KEY] = context[READ_KEY]
+
     structured = context.get("structured_skill_target")
     if isinstance(structured, dict):
         frozen_target["structured_skill_target"] = dict(structured)

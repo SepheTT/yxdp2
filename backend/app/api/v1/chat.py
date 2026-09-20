@@ -4540,14 +4540,8 @@ async def api_send_message(
             raise HTTPException(422, str(exc)) from exc
         finally:
             node.close()
-        if _should_auto_generate_default_agent_title(
-            message_count=int(session.get("message_count", 0) or 0),
-            content=req.content,
-            controlled_publication_contract=controlled_contract,
-        ):
-            from app.services.chat_service import auto_generate_title
-
-            asyncio.get_running_loop().run_in_executor(None, auto_generate_title, session_id, req.content)
+        # The first accepted pi_v1 turn owns its deterministic title in the
+        # acceptance transaction. Never schedule an asynchronous model title.
         return StreamingResponse(
             _handle_pi_default_agent_turn(
                 turn_id=str(turn["turn_id"]),

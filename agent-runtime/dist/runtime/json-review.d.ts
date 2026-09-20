@@ -1,4 +1,6 @@
 export declare const JSON_REVIEW_VERSION = "document-source-json-review/v1";
+export declare const HOST_NOTICE_REVIEW_VERSION = "document-source-json-review/host-notice-v3";
+export declare const HOST_STATUS_REVIEW_VERSION = "document-source-json-review/host-status-v2";
 export declare const MAX_REVIEW_JSON_BYTES = 65536;
 /** Only the isolated Host projection opts in; normal assistant text is untouched. */
 export declare function jsonReviewSource(request: any): Record<string, any> | undefined;

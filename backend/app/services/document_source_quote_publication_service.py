@@ -56,6 +56,7 @@ STATUS_EXPERIMENT_UNAVAILABLE = "experiment_unavailable"
 STATUS_BUDGET_EXHAUSTED = "budget_exhausted"
 
 _STATUS_TEXT = {
+    "answer_construction_failed": "本次回答构造未通过校验，尚未发布答案；这不表示资料身份或原文校验失败。",
     "clarification_required": "请明确要依据哪一份资料（提供文档名称或选择文档）；本轮尚未查证或给出医学结论。",
     "completion_budget_exhausted": "本轮剩余查证与核验预算不足，未能完成回答。这不表示资料中没有相关依据。",
     STATUS_NO_QUALIFIED_EXCERPT: (

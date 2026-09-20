@@ -1375,3 +1375,18 @@ test("v2 parent asks only semantic fields and structured failed receipts cannot 
     assert.throws(()=>projectControlledContinuation(p),/parent_boundary_tool_failure/);
   }
 });
+
+test("Host status alternative is exact and version scoped in shared dispatch projection", () => {
+  const item = {type:"object",required:["text","evidence_refs"],properties:{text:{type:"string",maxLength:1200},evidence_refs:{type:"array",minItems:0,maxItems:4,items:{type:"string"}}}};
+  for (const version of [undefined,"unknown","host-bounded-status/v1"]) {
+    const result:any={contract_version:"default-agent-controlled-excerpt-tool/v24",allowed_actions:["explain","stop"],units:[{unit_ref:"unit:a"}],source_coverage:{bounded_status_policy:version,bounded_read_result_text:"Host exact statement"}};
+    const input:any={options:{},context:{messages:[{role:"toolResult",toolName:"document_source_quote",content:JSON.stringify(result)}],tools:[{name:"document_source_quote",parameters:{type:"object",properties:{action:{type:"string",enum:["explain","review","stop"]},explanation_segments:{type:"array",items:item}}}}]}};
+    const output:any=projectControlledGeneratorRequest(input);const schema=output.context.tools[0].parameters.properties.explanation_segments.items;
+    if(version==="host-bounded-status/v1") {
+      assert.equal(schema.oneOf[0].properties.evidence_refs.minItems,1);
+      assert.equal(schema.oneOf[1].properties.text.const,"Host exact statement");
+      assert.equal(schema.oneOf[1].properties.evidence_refs.maxItems,0);
+    } else {assert.equal(schema.oneOf,undefined);assert.equal(schema.properties.evidence_refs.minItems,1);}
+    assert.equal(item.properties.evidence_refs.minItems,0);
+  }
+});

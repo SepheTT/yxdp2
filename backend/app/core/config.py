@@ -107,6 +107,7 @@ def _parse_json_mapping_env(raw: str | None, *, field_name: str) -> dict[str, st
 
 @dataclass(frozen=True)
 class Settings:
+    chat_source_continuation_enabled: bool
     app_name: str
     api_prefix: str
     repo_root: Path
@@ -621,6 +622,7 @@ def _get_settings_cached() -> Settings:
     )
 
     s = Settings(
+        chat_source_continuation_enabled=_parse_strict_bool_env("CHAT_SOURCE_CONTINUATION_ENABLED", False),
         app_name="MedAI OS",
         api_prefix="/api/v1",
         repo_root=repo_root,

@@ -171,7 +171,8 @@ def joined_model_units(units: list[dict[str, Any]]) -> list[dict[str, Any]]:
         if group is None:
             continue
         group_id = group.get("group_id")
-        if (group.get("schema_version") != READING_GROUP_POLICY or group.get("citable") is not False
+        from app.services.document_source_continuation_service import VERSION as CONTINUATION_VERSION
+        if (group.get("schema_version") not in {READING_GROUP_POLICY, CONTINUATION_VERSION} or group.get("citable") is not False
                 or group.get("complete") is not True
                 or group_id != canonical_hash({k: v for k, v in group.items() if k != "group_id"})):
             raise ValueError("reading_group_binding_invalid")

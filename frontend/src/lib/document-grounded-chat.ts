@@ -292,6 +292,7 @@ export type ControlledLimitedExplanationPublication = {
     | "document-source-limited-explanation-plain/v4"
     | "document-source-limited-explanation-plain/v5"
     | "document-source-limited-explanation-plain/v6";
+  host_notice?: { schema_version: "host-owned-notice/v2"; text: string; coverage_hash: string; coverage: Record<string, unknown> };
   mode: "controlled_limited_source_explanation";
   status: "published";
   body_markdown: string;
@@ -512,10 +513,15 @@ export function isControlledExcerptPublication(
     || !Array.isArray(value.sources)
   ) return false;
   if (limitedExplanation) {
+    const notice = isRecord(value.host_notice) && value.host_notice.schema_version === "host-owned-notice/v2"
+      && isNonEmptyString(value.host_notice.text) && isNonEmptyString(value.host_notice.coverage_hash)
+      && isRecord(value.host_notice.coverage) && value.host_notice.coverage.bounded_status_policy === "host-owned-notice/v2"
+      && isRecord(value.review) && JSON.stringify(value.review.host_notice) === JSON.stringify(value.host_notice);
+    if (value.host_notice !== undefined && !notice) return false;
     if (
       value.status !== "published"
       || !Array.isArray(value.segments)
-      || value.segments.length === 0
+      || (value.segments.length === 0 && !notice)
       || !isRecord(value.review)
       || value.review.medical_applicability_checked !== false
     ) return false;
@@ -538,8 +544,8 @@ export function isControlledExcerptPublication(
         || value.review.reviewer_kind !== "isolated_same_route_semantic_review"
         || value.review.source_integrity !== "host_revalidated"
         || value.review.support_assessment !== "complete"
-        || (value.review.answer_support !== undefined && !["direct", "partial"].includes(String(value.review.answer_support)))
-        || value.review.task_completeness !== (value.review.answer_support === "partial" ? "partial" : "complete")
+        || (value.review.answer_support !== undefined && !(notice ? ["direct", "partial", "none"] : ["direct", "partial"]).includes(String(value.review.answer_support)))
+        || value.review.task_completeness !== (notice && value.review.answer_support === "none" ? "not_answered" : value.review.answer_support === "partial" ? "partial" : "complete")
         || !["within_source_scope", "not_applicable"].includes(String(value.review.applicability_boundary))
         || !isNonEmptyString(value.review.evidence_hash)
         || !isNonEmptyString(value.review.review_hash)
@@ -823,4 +829,13 @@ export function documentAnswerFailureText(answer: DocumentGroundedAnswer): strin
     return "已检索到候选内容，但证据引用校验未通过。本次未生成可引用答案，请重试。";
   }
   return "本次回答生成或证据校验未完成，暂时不能提供可靠答案，请重试。";
+}
+
+/** Display only the Host-frozen field; never interpret uncited model prose. */
+export function controlledHostNoticeText(publication: ControlledExcerptPublication): string {
+  if (!("segments" in publication) || !publication.host_notice || publication.host_notice.schema_version !== "host-owned-notice/v2") return "";
+  const support = "answer_support" in publication.review ? publication.review.answer_support : undefined;
+  if (support === "direct") return "";
+  const label = support === "partial" ? "本次仅确认上述有来源支持的部分；原问题尚未全部得到确认。" : "本次没有可发布的实质答案；原问题尚不能确认。";
+  return "\n\n" + label + "\n\n" + publication.host_notice.text;
 }
