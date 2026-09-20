@@ -18,10 +18,12 @@ ctx = with_json_review(old)
 from backend.tests.unit.test_chat_delivery_fix import HostStatusTests
 _, host = HostStatusTests().fixture()
 host_ctx = host["reviewer_context"]
+from backend.tests.unit.test_review_segment_span_schema import SegmentSpanSchemaTests
+segment_ctx=SegmentSpanSchemaTests().fixture()
 from backend.tests.unit.test_host_owned_notice import HostNoticeTests
 _, notice, _ = HostNoticeTests().fixture(['untrusted data 99'])
 _, empty, _ = HostNoticeTests().fixture(['unknown'], True)
-print(json.dumps({'notice_context': notice['reviewer_context'], 'notice_agent_context': project_isolated_review_agent_context(notice['reviewer_context']), 'empty_context': empty['reviewer_context'], 'empty_agent_context': project_isolated_review_agent_context(empty['reviewer_context']), 'host_context': host_ctx, 'host_agent_context': project_isolated_review_agent_context(host_ctx), 'reviewer_context': ctx, 'agent_context': project_isolated_review_agent_context(ctx),
+print(json.dumps({'segment_context':segment_ctx,'segment_agent_context':project_isolated_review_agent_context(segment_ctx),'notice_context': notice['reviewer_context'], 'notice_agent_context': project_isolated_review_agent_context(notice['reviewer_context']), 'empty_context': empty['reviewer_context'], 'empty_agent_context': project_isolated_review_agent_context(empty['reviewer_context']), 'host_context': host_ctx, 'host_agent_context': project_isolated_review_agent_context(host_ctx), 'reviewer_context': ctx, 'agent_context': project_isolated_review_agent_context(ctx),
                  'executor': COMPOSABLE_QFO_EXECUTOR_SCHEMA['function']}))
 `], { encoding: "utf8", env: { ...process.env, PYTHONPATH: "../backend:..", PYTHONDONTWRITEBYTECODE: "1" } }));
 function inputs() {
@@ -158,10 +160,26 @@ test("Host-owned notice projection preserves untrusted draft without copy or spa
         const dispatched = isolateControlledReviewRequest(continuation);
         assert.deepEqual(dispatched.context, fixture[key + "_agent_context"]);
         const source = jsonReviewSource(dispatched);
-        assert.equal(source.schema_version, "document-source-json-review/host-notice-v3");
+        assert.equal(source.schema_version, "document-source-json-review/segment-bound-v4");
         assert.ok(source.candidate.host_notice);
         assert.ok(source.candidate.untrusted_draft_remarks.length);
         const action = { action: "review", answer_support: key === "empty" ? "none" : "partial", applicability_boundary: "within_source_scope", segment_checks: key === "empty" ? [] : [{ verdict: "supported", source_span_ids: ["u1s1"], support_basis: "source_text" }] };
+        assert.equal(jsonReviewCarrier(source, JSON.stringify(action)).action, "review");
+    }
+});
+test("segment-bound dispatch retains diagnostic sources but prohibits supported outside its frozen refs", () => {
+    const { continuation } = inputs();
+    continuation.context.messages[0].content[0].text = JSON.stringify({ status: "candidate_frozen_for_review", reviewer_context: fixture.segment_context });
+    const dispatched = isolateControlledReviewRequest(continuation);
+    assert.deepEqual(dispatched.context, fixture.segment_agent_context);
+    const source = jsonReviewSource(dispatched);
+    const refs = source.candidate.segments[0].evidence_unit_refs;
+    const outside = source.evidence.units.find((u) => !refs.includes(u.unit_ref));
+    assert.ok(outside);
+    const action = { action: "review", answer_support: "partial", applicability_boundary: "within_source_scope", segment_checks: [{ verdict: "supported", support_basis: "source_text", source_span_ids: [outside.text_spans[0].span_id] }] };
+    assert.throws(() => jsonReviewCarrier(source, JSON.stringify(action)), /json_schema_invalid/);
+    for (const verdict of ["unsupported", "unknown", "conflict"]) {
+        action.segment_checks[0].verdict = verdict;
         assert.equal(jsonReviewCarrier(source, JSON.stringify(action)).action, "review");
     }
 });

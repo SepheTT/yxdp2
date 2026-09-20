@@ -16,6 +16,7 @@ from app.services import document_source_limited_explanation_service as review
 from app.services.document_evidence_status_service import POLICY
 
 JSON_REVIEW_VERSION = "document-source-json-review/v1"
+SEGMENT_BOUND_REVIEW_VERSION = "document-source-json-review/segment-bound-v4"
 MAX_JSON_BYTES = 65_536
 JSON_OUTPUT_POLICY = """# Review output contract
 Return exactly one JSON object matching response_schema, preferably bare JSON. No tool calls, commentary, copied passages, hashes, or replacement answer. Use action=review with segment_checks in candidate segment order, answer_support and applicability_boundary; or return only {"action":"stop"} if you cannot perform the check. segment_id is optional; if present it must equal the corresponding frozen candidate segment_id, never introduce or reorder a segment.
@@ -43,7 +44,7 @@ def source_positions(context: dict[str, Any]) -> tuple[dict[str, list], dict[str
     return parts, mapping
 
 
-def _contract(context: dict[str, Any]) -> dict[str, Any]:
+def _contract(context: dict[str, Any], *, segment_bound: bool = False) -> dict[str, Any]:
     parts, mapping = source_positions(context)
     view = copy.deepcopy(context["evidence_model_view"])
     for unit in view["units"]:
@@ -93,6 +94,25 @@ def _contract(context: dict[str, Any]) -> dict[str, Any]:
     notice = context["evidence"].get("source_coverage", {}).get("bounded_status_policy") == "host-owned-notice/v2"
     if notice and not context["candidate"]["segments"]:
         schema["properties"]["segment_checks"]["items"] = False
+    if segment_bound:
+        if not notice:
+            raise ValueError("limited_explanation_json_version_unsupported")
+        # Position and support eligibility must agree with the existing Host
+        # validator. Keep every source visible for contradiction/unknown checks.
+        rows = schema["properties"]["segment_checks"]
+        if context["candidate"]["segments"]:
+            template = rows["items"]
+            rows["prefixItems"] = []
+            for segment in context["candidate"]["segments"]:
+                item = copy.deepcopy(template)
+                item["properties"]["segment_id"] = {"const": segment["segment_id"]}
+                allowed = [key for key, identity in mapping.items()
+                           if identity["unit_ref"] in segment["evidence_unit_refs"]]
+                item["allOf"][0]["then"]["properties"]["source_span_ids"].update(
+                    items={"type": "string", "enum": allowed} if allowed else False)
+                rows["prefixItems"].append(item)
+            rows["items"] = False
+        return {"schema_version": SEGMENT_BOUND_REVIEW_VERSION, "source_view": view, "response_schema": schema}
     return {"schema_version": "document-source-json-review/host-notice-v3" if notice else "document-source-json-review/host-status-v2" if bounded else JSON_REVIEW_VERSION, "source_view": view, "response_schema": schema}
 
 
@@ -118,7 +138,7 @@ def validate_json_review_contract(context: dict[str, Any]) -> None:
     # Called inside the existing context validator; no recursive validation.
     if (context.get("tool_contract_version") != review.DECISION_REVIEW_TOOL_VERSION
             or context.get("system_prompt") != _prompt(context)
-            or context.get("json_review") != _contract(context)):
+            or context.get("json_review") != _contract(context, segment_bound=context.get("json_review", {}).get("schema_version") == SEGMENT_BOUND_REVIEW_VERSION)):
         raise ValueError("limited_explanation_json_contract_invalid")
 
 
@@ -130,7 +150,7 @@ def with_json_review(context: dict[str, Any]) -> dict[str, Any]:
     payload["system_prompt"] = _prompt(payload)
     # Preserve exact source-recognition policy binding after prompt composition.
     payload = review.with_evidence_model_view(payload)
-    payload["json_review"] = _contract(payload)
+    payload["json_review"] = _contract(payload, segment_bound=payload["evidence"].get("source_coverage", {}).get("bounded_status_policy") == "host-owned-notice/v2")
     payload["review_context_hash"] = review._object_hash({k: v for k, v in payload.items() if k != "review_context_hash"})
     review._validated_review_context_binding(payload)
     return payload
