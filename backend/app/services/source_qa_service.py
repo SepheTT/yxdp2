@@ -1,0 +1,469 @@
+"""Durable, read-only Q&A on the normal Chat turn and worker infrastructure.
+
+The mode owns text delivery, never an old semantic Review/CompletionReceipt.
+Claim is committed before effects. An expired claimed turn is failed, never
+reclaimed for another paid attempt with unknown consumption.
+"""
+from __future__ import annotations
+
+import asyncio
+from datetime import datetime, timezone, timedelta
+import json
+import time
+import uuid
+
+from app.core.database import get_conn, fetch_one, fetch_all, execute
+from app.services.source_qa_contract import (VERSION, SYSTEM, digest, object_value,
+    freeze, validate_frozen, parse_answer)
+
+
+def now():
+    return datetime.now(timezone.utc)
+
+
+def is_source_turn(turn):
+    return "source_qa" in object_value(turn.get("dispatch_context_json"))
+
+
+def accept_context(conn, *, session, actor, is_admin, question, scope):
+    from app.services.agent_controlled_excerpt_contract_service import build_composable_qfo_contract
+    contract = build_composable_qfo_contract(conn, chat_session_id=session["session_id"],
+        actor_user_id=actor, is_admin=is_admin, kb_scope=scope, user_request=question,
+        selected_source_classes=True)
+    context = (contract or {}).get("document_context", {})
+    # This new mode explicitly freezes existing exact continuation semantics.
+    from app.services.document_source_continuation_service import VERSION as CONTINUATION_VERSION
+    from app.services.document_source_quote_publication_service import controlled_scope_documents
+    members = controlled_scope_documents(context) if context.get("documents") else []
+    context["documents"] = [{**d, "source_continuation_policy": CONTINUATION_VERSION}
+        for d in members]
+    history = fetch_all(conn, """SELECT role,content FROM chat_messages
+        WHERE session_id=%s AND message_type='text' AND role IN ('user','assistant')
+        ORDER BY seq DESC LIMIT 4""", (session["session_id"],))
+    history.reverse()
+    # Capacity boundary, never use prior assistant text as source authority.
+    history = [{"role": h["role"], "content": h["content"][:2000]} for h in history]
+    return freeze(question=question, actor=actor, session_id=session["session_id"],
+        context=context, history=history, scope=scope)
+
+
+def load_turn(turn_id):
+    with get_conn() as conn:
+        turn = fetch_one(conn, "SELECT * FROM chat_agent_turns WHERE turn_id=%s", (turn_id,))
+    if turn is None or not is_source_turn(turn):
+        raise ValueError("source_qa_turn_missing")
+    frozen = object_value(turn["dispatch_context_json"])["source_qa"]
+    validate_frozen(frozen)
+    return turn, frozen
+
+
+async def enqueue(turn_id):
+    from arq import create_pool
+    from app.services.sandbox_arq_utils import get_arq_redis_settings
+    pool = await create_pool(get_arq_redis_settings())
+    try:
+        await pool.enqueue_job("run_source_qa_job", turn_id, _job_id="source-qa:" + turn_id)
+    finally:
+        await pool.aclose()
+
+
+async def reconcile_source_qa_turns(ctx):
+    with get_conn() as conn:
+        rows = fetch_all(conn, """SELECT turn_id FROM chat_agent_turns
+            WHERE state IN ('accepted','running') AND dispatch_context_json ? 'source_qa'
+            ORDER BY created_at LIMIT 20""")
+    for row in rows:
+        await asyncio.to_thread(dispatch, row["turn_id"])
+    return {"checked": len(rows)}
+
+
+def dispatch(turn_id):
+    turn, frozen = load_turn(turn_id)
+    if turn["state"] == "accepted":
+        created = turn["created_at"]
+        if isinstance(created, str):
+            created = datetime.fromisoformat(created)
+        if (now() - created).total_seconds() >= frozen["deadline_seconds"]:
+            finish(turn_id, None, None, error="source_qa_queue_expired")
+        else:
+            asyncio.run(enqueue(turn_id))
+    elif turn["state"] == "running":
+        state = object_value(turn["dispatch_context_json"]).get("source_qa_execution", {})
+        if float(state.get("deadline_epoch") or 0) < time.time():
+            finish(turn_id, state.get("token"), None, error="source_qa_worker_expired_consumption_unknown")
+    return snapshot(turn_id)
+
+
+def snapshot(turn_id):
+    turn, frozen = load_turn(turn_id)
+    state = object_value(turn["dispatch_context_json"]).get("source_qa_execution", {})
+    result = state.get("result", {})
+    status = result.get("status", "running")
+    return {"status": status, "stage": state.get("stage", "retrieving"),
+        "run_id": turn.get("runtime_run_id") or object_value(turn["dispatch_context_json"])["runtime_run_id"],
+        "final_text": result.get("body", ""), "message_id": result.get("message_id"),
+        "mode": "source_qa", "semantic_review": "not_performed", "terminal": turn["state"] == "terminal",
+        "sourceQa": {"version": VERSION, "turn_id": turn_id, "sources": {
+            k: {"title": v.get("doc_title"), "page": v.get("page_no")}
+            for k,v in state.get("sources", {}).items() if k in result.get("source_ids", [])}}}
+
+
+async def stream_turn(turn_id, client_message_id, request):
+    from app.llm.data_stream_format import (format_tool_call, format_tool_result,
+        format_text_delta, format_finish, format_run_progress, format_keepalive, format_data_part)
+    tool_id = "default-agent:" + client_message_id
+    yield format_tool_call(tool_id, "default_agent", {"mode": "source_qa", "semantic_review": "not_performed"})
+    await asyncio.to_thread(dispatch, turn_id)
+    previous = None
+    while not await request.is_disconnected():
+        state = await asyncio.to_thread(snapshot, turn_id)
+        if state["terminal"]:
+            yield format_tool_result(tool_id, json.dumps(state, ensure_ascii=False))
+            yield format_text_delta(state["final_text"])
+            yield format_finish("stop" if state["status"] == "success" else "error")
+            return
+        if previous != state["stage"]:
+            previous = state["stage"]
+            yield format_run_progress(tool_id, state["run_id"], [{"seq": 1 if previous == "retrieving" else 2,
+                "event_type": "source_qa_progress", "status": "running",
+                "label": "检索资料中" if previous == "retrieving" else "生成回答中"}])
+        await asyncio.to_thread(dispatch, turn_id)
+        yield format_keepalive()
+        await asyncio.sleep(0.5)
+
+
+def checkpoint(turn_id, token, *, audit_only=False, **values):
+    with get_conn() as conn:
+        execute(conn, "SET LOCAL statement_timeout='1000ms'")
+        turn = fetch_one(conn, "SELECT * FROM chat_agent_turns WHERE turn_id=%s FOR UPDATE", (turn_id,))
+        context = object_value(turn["dispatch_context_json"])
+        validate_frozen(context["source_qa"])
+        state = context["source_qa_execution"]
+        if turn["state"] != "running" or state["token"] != token or (not audit_only and (state.get("cancelled") or time.time() >= state["deadline_epoch"])):
+            raise ValueError("source_qa_cancelled_or_expired")
+        if values:
+            state.update(values)
+            execute(conn, "UPDATE chat_agent_turns SET dispatch_context_json=%s::jsonb,last_heartbeat_at=%s,updated_at=%s WHERE turn_id=%s",
+                (json.dumps(context, ensure_ascii=False), now(), now(), turn_id))
+        conn.commit()
+        return state
+
+
+def cancel(turn_id):
+    with get_conn() as conn:
+        turn = fetch_one(conn, "SELECT * FROM chat_agent_turns WHERE turn_id=%s FOR UPDATE", (turn_id,))
+        context = object_value(turn["dispatch_context_json"])
+        state = context.setdefault("source_qa_execution", {})
+        if turn["state"] != "terminal":
+            state["cancelled"] = True
+            execute(conn, "UPDATE chat_agent_turns SET dispatch_context_json=%s::jsonb WHERE turn_id=%s",
+                (json.dumps(context), turn_id))
+            conn.commit()
+    return {"ok": True, "cancel_requested": True}
+
+
+def retrieve(frozen, query, budget, deadline, check_execution):
+    from app.services.agent_controlled_excerpt_tool_service import _controlled_retrieval_kwargs
+    from app.services.document_dual_layer_rag_service import retrieve_dual_layer_candidates
+    from app.services.document_retrieval_gateway import AuthorizationContext
+    from app.services.document_source_reading_service import (
+        revalidate_query_candidates_before_model, prepare_query_read, prepare_small_document_query_read)
+    check_execution()
+    context = frozen["context"]
+    documents = context.get("documents", [])
+    requirement = context.get("delivery_requirement", {})
+    targets = requirement.get("target_document_ids")
+    if targets:
+        documents = [d for d in documents if d["source_document_id"] in targets]
+    if not documents:
+        return [], {"status": "no_authorized_sources"}
+    auth = AuthorizationContext(kind="user_chat", actor_user_id=frozen["actor_user_id"], session_id=frozen["chat_session_id"])
+    with get_conn() as raw_conn:
+        from app.services.document_retrieval_gateway import _DeadlineBudget, _deadline_connection
+        conn = _deadline_connection(raw_conn, _DeadlineBudget(deadline))
+        from app.services.agent_controlled_excerpt_tool_service import _explicit_source_pages
+        pages = _explicit_source_pages(frozen["question"])
+        if pages and len(documents) == 1:
+            from app.services.document_source_reading_service import read_exact_source_pages
+            read = read_exact_source_pages(conn, context=documents[0], authorization_context=auth,
+                pages=pages, budget=budget, check_execution=check_execution, query=query)
+            return read["citeable_units"], {"reads": [{k:v for k,v in read.items() if k != "citeable_units"}],
+                "retrieval": {"status": "exact_location_no_embedding"}, "budget": vars(budget).copy()}
+        kwargs, policy = _controlled_retrieval_kwargs(query, context, deadline_monotonic=deadline)
+        candidates, meta = retrieve_dual_layer_candidates(conn, query=query,
+            scope={"ordinary_kb_doc_ids": [d["source_document_id"] for d in documents]},
+            authorization_context=auth, rank_only_fusion=policy.get("strategy") == "existing_kb", **kwargs)
+        if meta.get("retrieval_status") not in {"complete", "degraded"}:
+            raise ValueError("source_qa_retrieval_unavailable")
+        groups = {d["source_document_id"]: [c for c in candidates if c.get("doc_id") == d["source_document_id"]] for d in documents}
+        units, reads = [], []
+        # Round-robin admission prevents a single specified source taking all slots.
+        admitted = []
+        for index in range(5):
+            for doc in documents:
+                items = groups[doc["source_document_id"]]
+                if index < len(items) and len(admitted) < 5:
+                    admitted.append(items[index])
+        for doc in documents:
+            check_execution()
+            if budget.action_count >= budget.max_actions or not budget.remaining_bytes:
+                break
+            group = [c for c in admitted if c.get("doc_id") == doc["source_document_id"]]
+            if not group:
+                continue
+            common = dict(question=query, retrieval_meta=meta, context=doc, authorization_context=auth,
+                accepted_retrieval_statuses={"complete", "degraded"})
+            verified = revalidate_query_candidates_before_model(conn, candidates=group, **common)
+            read = prepare_small_document_query_read(conn, candidates=verified, budget=budget,
+                supported_source_types={"paragraph", "heading", "table_row"}, **common)
+            if read is None:
+                read = prepare_query_read(conn=conn, candidates=verified, budget=budget,
+                    supported_source_types={"paragraph", "heading", "table_row"}, **common)
+            check_execution()
+            units.extend(read["citeable_units"])
+            reads.append({k:v for k,v in read.items() if k not in {"citeable_units", "navigation_contexts"}})
+    return units, {"retrieval": meta, "reads": reads, "budget": vars(budget).copy()}
+
+
+def admit_units(frozen, sources, units):
+    """Issue per-request lookup refs only after the canonical reader succeeds.
+
+    A reader may return empty candidate_id before its caller issues the ref.
+    Identity dedup uses full source/version identity, never that empty field.
+    """
+    for original in units:
+        unit = dict(original)
+        identity = {k: unit[k] for k in ("doc_id", "parse_run_id", "projection_id",
+            "chunk_id", "source_unit_id", "evidence_text_hash", "source_identity")}
+        unit["candidate_id"] = "unit:" + digest({"frozen_hash": frozen["hash"], "identity": identity})[:32]
+        existing = next((v for v in sources.values() if v["candidate_id"] == unit["candidate_id"]), None)
+        if existing is not None:
+            if any(existing.get(k) != unit.get(k) for k in ("text", "source_identity", "structural_ref", "exact_evidence_scope")):
+                raise ValueError("source_qa_issued_identity_changed")
+            continue
+        sources["S" + str(len(sources)+1)] = unit
+
+
+def model_sources(sources):
+    from app.services.agent_controlled_excerpt_tool_service import _public_units
+    values = _public_units(list(sources.values()), {"medical_document_evidence": True,
+        "complete_evidence_model_view": True, "joined_reading_groups": True})
+    # Projection preserves exact source text/structure; aliases are not authority.
+    for key, unit in zip(sources, values):
+        unit["citation"] = key
+    return values
+
+
+def revalidate(conn, frozen, sources, *, deadline=None):
+    if deadline is not None:
+        from app.services.document_retrieval_gateway import _DeadlineBudget, _deadline_connection
+        conn = _deadline_connection(conn, _DeadlineBudget(deadline))
+    from app.services.document_retrieval_gateway import AuthorizationContext
+    from app.services.document_source_reading_service import revalidate_selected_query_units
+    auth = AuthorizationContext(kind="user_chat", actor_user_id=frozen["actor_user_id"], session_id=frozen["chat_session_id"])
+    for doc in frozen["context"].get("documents", []):
+        units = [u for u in sources.values() if u["doc_id"] == doc["source_document_id"]]
+        if units:
+            revalidate_selected_query_units(conn, context=doc, authorization_context=auth, selected_candidates=units)
+
+
+def table_answer(turn_id, token, frozen, request, sources, budget, deadline):
+    from app.services.document_table_result_service import read_table, initial_segments
+    from app.services.document_retrieval_gateway import AuthorizationContext
+    seed = sources[request["source"]]
+    doc = next(d for d in frozen["context"]["documents"] if d["source_document_id"] == seed["doc_id"])
+    selection = {k: request[k] for k in ("column", "equals", "output_column")}
+    selection["unit_ref"] = seed["candidate_id"]
+    with get_conn() as conn:
+        plan, units = read_table(conn, invocation={"deadline_at": now() + timedelta(seconds=max(0, deadline-time.monotonic()))},
+            context=doc, auth=AuthorizationContext(kind="user_chat", actor_user_id=frozen["actor_user_id"], session_id=frozen["chat_session_id"]),
+            seed=seed, selection=selection, budget=budget, binding_id=frozen["chat_session_id"],
+            check_execution=lambda: checkpoint(turn_id, token))
+    admit_units(frozen, sources, units)
+    by_chunk = {u["chunk_id"]: u for u in sources.values()}
+    units = [by_chunk[u["chunk_id"]] for u in units]
+    aliases = {v["candidate_id"]: k for k,v in sources.items()}
+    segments = initial_segments(plan, units)
+    body = "\n\n".join(s["text"] + " " + "".join("["+aliases[r]+"]" for r in s["evidence_refs"]) for s in segments)
+    body += "\n\n以上仅为该表在上述原值条件下的结果，不代表全文或实际应用范围穷尽。"
+    checkpoint(turn_id, token, sources=sources, table_result=plan, budget=vars(budget))
+    return {"kind": "answer", "body": body, "completeness": "answered",
+        "source_ids": list(dict.fromkeys(aliases[r] for s in segments for r in s["evidence_refs"]))}
+
+
+def finish(turn_id, token, answer, *, error=None):
+    from app.services.agent_runtime_chat_adapter import _insert_message
+    with get_conn() as conn:
+        turn = fetch_one(conn, "SELECT * FROM chat_agent_turns WHERE turn_id=%s FOR UPDATE", (turn_id,))
+        context = object_value(turn["dispatch_context_json"])
+        state = context.setdefault("source_qa_execution", {})
+        if turn["state"] == "terminal" or state.get("token") != token:
+            return
+        state.setdefault("token", str(uuid.uuid4()))
+        frozen = context["source_qa"]
+        validate_frozen(frozen)
+        if state.get("cancelled"):
+            answer, error = None, "source_qa_cancelled"
+        elif time.time() >= state.get("deadline_epoch", 0):
+            answer, error = None, error or "source_qa_deadline"
+        sources = state.get("sources", {})
+        if answer:
+            revalidate(conn, frozen, sources, deadline=time.monotonic()+max(0, state["deadline_epoch"]-time.time()))
+            if time.time() >= state.get("deadline_epoch", 0):
+                raise ValueError("source_qa_deadline")
+        # Lock the same session used by acceptance and message sequence allocation.
+        owner = fetch_one(conn, "SELECT * FROM chat_sessions WHERE session_id=%s FOR UPDATE", (turn["chat_session_id"],))
+        if not owner or owner["user_id"] != frozen["actor_user_id"] or owner.get("runtime_lifecycle_state") != "open":
+            # Record failure without adding content to a now differently owned
+            # or closed conversation. This is not a publishable text receipt.
+            state["result"] = {"status": "failed", "error": "source_qa_owner_changed", "body": "", "source_ids": []}
+            state["stage"] = "completed"
+            execute(conn, "UPDATE chat_agent_turns SET state='terminal',dispatch_context_json=%s::jsonb,error_code=%s,terminal_at=%s,updated_at=%s WHERE turn_id=%s",
+                (json.dumps(context), "source_qa_owner_changed", now(), now(), turn_id))
+            conn.commit()
+            return
+        message_id = str(uuid.uuid5(uuid.NAMESPACE_URL, "source-qa-result:" + turn_id))
+        body = answer["body"] if answer else ("本次资料问答已取消。" if error == "source_qa_cancelled" else "本次资料问答未完成，未发布未经完整接收或来源校验的答案。")
+        body = "**资料问答 · 未独立语义核验**\n\n" + body
+        result = {"version": VERSION, "mode": "source_qa", "semantic_review": "not_performed",
+            "status": "cancelled" if error == "source_qa_cancelled" else "failed" if error else "success",
+            "completeness": (answer or {}).get("completeness"), "body": body, "error": error,
+            "message_id": message_id, "source_ids": (answer or {}).get("source_ids", []),
+            "frozen_hash": frozen["hash"], "body_hash": digest(body),
+            "source_hash": digest(sources), "calls": state.get("calls", 0)}
+        # Text and local source mapping commit atomically. No Review claim is made.
+        artifact = {"source_qa": {**result, "turn_id": turn_id,
+            "sources": {k: {"title": v.get("doc_title"), "page": v.get("page_no"), "text": v["text"]}
+                for k,v in sources.items() if k in result["source_ids"]}}}
+        _insert_message(conn, message_id=str(uuid.uuid5(uuid.NAMESPACE_URL, "source-qa-terminal:" + turn_id)),
+            session_id=turn["chat_session_id"], role="assistant", message_type="tool_result", content=json.dumps(result, ensure_ascii=False),
+            tool_call_id="default-agent:" + turn["client_message_id"], tool_name="default_agent", tool_result_json=json.dumps(result, ensure_ascii=False),
+            runtime_ref_id="run:" + context["runtime_run_id"] + ":terminal")
+        _insert_message(conn, message_id=message_id, session_id=turn["chat_session_id"], role="assistant",
+            content=body, artifact_json=json.dumps(artifact, ensure_ascii=False),
+            runtime_session_id=turn["runtime_session_id"], runtime_ref_id="source-qa:" + turn_id)
+        state["result"] = result
+        state["stage"] = "completed"
+        execute(conn, "UPDATE chat_agent_turns SET state='terminal',state_version=state_version+1,dispatch_context_json=%s::jsonb,error_code=%s,terminal_at=%s,updated_at=%s WHERE turn_id=%s",
+            (json.dumps(context, ensure_ascii=False), error, now(), now(), turn_id))
+        conn.commit()
+
+
+async def run_source_qa_job(ctx, turn_id):
+    from app.services.document_source_reading_service import ReadingBudget
+    from app.llm.registry_runtime import resolve_chat_completion_target
+    from app.llm.chat_stream import stream_chat_completion_to_target
+    token = str(uuid.uuid4())
+    with get_conn() as conn:
+        turn = fetch_one(conn, "SELECT * FROM chat_agent_turns WHERE turn_id=%s FOR UPDATE", (turn_id,))
+        if not turn or not is_source_turn(turn) or turn["state"] != "accepted":
+            return {"claimed": False}
+        context = object_value(turn["dispatch_context_json"])
+        frozen = context["source_qa"]
+        validate_frozen(frozen)
+        cancelled = context.get("source_qa_execution", {}).get("cancelled", False)
+        context["source_qa_execution"] = {"token": token, "calls": 0, "stage": "retrieving",
+            "deadline_epoch": time.time() + frozen["deadline_seconds"], "cancelled": cancelled,
+            "consumption": "unknown_until_recorded"}
+        execute(conn, "UPDATE chat_agent_turns SET state='running',dispatch_context_json=%s::jsonb,updated_at=%s WHERE turn_id=%s",
+            (json.dumps(context), now(), turn_id))
+        conn.commit()
+    budget = ReadingBudget(max_total_bytes=frozen["max_read_bytes"], max_actions=3)
+    deadline = time.monotonic() + frozen["deadline_seconds"]
+    sources, traces, attempts = {}, [], []
+    try:
+        checkpoint(turn_id, token)
+        requirement = frozen["context"].get("delivery_requirement", {})
+        if requirement.get("needs_clarification"):
+            finish(turn_id, token, {"body": "当前指定的资料名称或版本与可用范围不能唯一对应，请明确选择所指资料。", "completeness": "insufficient", "source_ids": []})
+            return {"completed": True}
+        if not frozen["context"].get("documents"):
+            finish(turn_id, token, {"body": "本次没有可用的授权资料，无法给出有依据的资料回答。请选择可访问资料。", "completeness": "insufficient", "source_ids": []})
+            return {"completed": True}
+        query = frozen["question"]
+        # Previous USER text supplies only referential context, never factual evidence.
+        if frozen["history"]:
+            previous = next((h["content"] for h in reversed(frozen["history"]) if h["role"] == "user"), "")
+            query = previous + "\n" + query
+        units, trace = await asyncio.to_thread(retrieve, frozen, query, budget, deadline, lambda: checkpoint(turn_id, token))
+        traces.append(trace)
+        admit_units(frozen, sources, units)
+        checkpoint(turn_id, token, sources=sources, traces=traces, budget=vars(budget), stage="generating")
+        target = resolve_chat_completion_target(task_name="default_agent_turn_v1", source_context={
+            "source_kind": "chat_session", "source_id": frozen["chat_session_id"],
+            "session_id": frozen["chat_session_id"], "run_id": context["runtime_run_id"]})
+        if target.model_name.lower() != "qwen3.8-27b" or target.qwen36_thinking_mode not in {"off", "disabled"}:
+            raise ValueError("source_qa_model_route_mismatch")
+        route = {"model": target.model_name, "thinking": target.qwen36_thinking_mode,
+            "endpoint_hash": digest(target.api_base), "task": target.task_name,
+            "config_version": getattr(target.resolved, "config_version", None),
+            "provider_id": getattr(target.resolved, "provider_id", None)}
+        checkpoint(turn_id, token, model_route=route)
+        supplemented, corrected, feedback = False, False, None
+        for index in range(frozen["max_calls"]):
+            with get_conn() as conn:
+                revalidate(conn, frozen, sources, deadline=deadline)
+            payload = {"question": frozen["question"], "history_for_understanding_only": frozen["history"],
+                "sources": model_sources(sources), "can_lookup": not supplemented and index < 2,
+                "scope": "本次已读资料；未证明全文穷尽",
+                "reading_scope": [{"reads": t.get("reads", [])} for t in traces], "feedback": feedback}
+            messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
+            input_bytes = len(json.dumps(messages, ensure_ascii=False).encode())
+            if input_bytes > frozen["max_input_bytes"]:
+                raise ValueError("source_qa_input_capacity_exceeded")
+            checkpoint(turn_id, token, calls=index+1, input_bytes=input_bytes)  # reserve before outbound
+            raw, terminal = "", {}
+            last_check = 0.0
+            attempt = {"messages": messages, "raw": "", "terminal": {}, "input_bytes": input_bytes}
+            attempts.append(attempt)
+            started = time.monotonic()
+            try:
+                async with asyncio.timeout(max(0.01, deadline-time.monotonic())):
+                    async for event in stream_chat_completion_to_target(target, messages=messages,
+                        tools=None, temperature=0.1, max_tokens=4096,
+                        logical_call_id=f"source-qa:{turn_id}:{index}", emit_terminal_receipt=True):
+                        if time.monotonic() - last_check > 0.25:
+                            checkpoint(turn_id, token)
+                            last_check = time.monotonic()
+                        if event.type == "text":
+                            if not raw:
+                                attempt["first_content_seconds"] = time.monotonic()-started
+                            raw += str(event.data or "")
+                        elif event.type == "terminal_receipt":
+                            terminal = dict(event.data or {})
+            finally:
+                attempt.update(raw=raw, terminal=terminal, elapsed_seconds=time.monotonic()-started)
+                checkpoint(turn_id, token, audit_only=True, attempts=attempts)
+            if terminal.get("stop_reason") not in {"stop", "end_turn"} or terminal.get("error_code"):
+                raise ValueError("source_qa_transport_incomplete")
+            try:
+                answer = parse_answer(raw, sources, transport_complete=True)
+            except ValueError as exc:
+                if corrected or index == 2:
+                    raise
+                corrected = True
+                feedback = {"previous_output": raw, "mechanical_error": str(exc), "instruction": "仅纠正格式或未签发引用；不编造来源，不增加事实。"}
+                continue
+            if answer["kind"] == "lookup":
+                if supplemented or index == 2:
+                    raise ValueError("source_qa_supplement_limit")
+                supplemented = True
+                new_units, trace = await asyncio.to_thread(retrieve, frozen, answer["query"], budget, deadline, lambda: checkpoint(turn_id, token))
+                traces.append(trace)
+                admit_units(frozen, sources, new_units)
+                checkpoint(turn_id, token, sources=sources, traces=traces, budget=vars(budget))
+                feedback = {"instruction": "补查已结束；用现有证据回答并明确剩余缺口，不再请求补查。"}
+                continue
+            if answer["kind"] == "table":
+                answer = await asyncio.to_thread(table_answer, turn_id, token, frozen, answer, sources, budget, deadline)
+            finish(turn_id, token, answer)
+            return {"completed": True}
+        raise ValueError("source_qa_call_limit")
+    except Exception as exc:
+        # Fail closed; never give the accepted turn to a new worker for free retry.
+        try:
+            checkpoint(turn_id, token, audit_only=True, attempts=attempts, sources=sources, traces=traces, budget=vars(budget))
+        except ValueError:
+            pass
+        finish(turn_id, token, None, error=type(exc).__name__ + ":" + str(exc)[:160])
+        return {"completed": False, "error": type(exc).__name__}

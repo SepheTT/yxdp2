@@ -83,7 +83,8 @@ def table_plan(ir, projection, table_id, selection):
             'document_ir_hash':ir['ir_hash'],'projection_hash':projection['projection_hash']}
 
 
-def read_table(conn, *, invocation, context, auth, seed, selection, budget, binding_id):
+def read_table(conn, *, invocation, context, auth, seed, selection, budget, binding_id,
+               check_execution=None):
     from app.core.database import fetch_one
     from app.services.document_ir_repository_service import load_document_ir_view
     from app.services.document_retrieval_projection_repository_service import load_retrieval_projection
@@ -94,6 +95,10 @@ def read_table(conn, *, invocation, context, auth, seed, selection, budget, bind
     guarded=_deadline_connection(conn,clock)
     def check():
         clock.check('table_result_cancel')
+        if check_execution is not None:
+            # New read-only Q&A owns a Chat-turn execution, not a fake domain job.
+            check_execution()
+            return
         row=fetch_one(guarded,"""SELECT job.cancel_requested_at,host.state
             FROM domain_tool_jobs job JOIN domain_tool_invocations inv USING(invocation_id)
             JOIN agent_host_runs host ON host.runtime_run_id=inv.run_id

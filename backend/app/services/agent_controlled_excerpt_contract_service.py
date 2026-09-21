@@ -1042,6 +1042,7 @@ def build_composable_qfo_contract(
     kb_scope: dict[str, Any] | None,
     pinned_document_context: dict[str, Any] | None = None,
     user_request: str = "",
+    selected_source_classes: bool = False,
 ) -> dict[str, Any] | None:
     """Freeze current readable canonical KB members for one ordinary Agent run.
 
@@ -1155,6 +1156,7 @@ def build_composable_qfo_contract(
     context["delivery_requirement"] = freeze_delivery_requirement(
         user_request, documents, history,
         selected_document_ids=sorted(requested_docs) if requested_docs else None,
+        selected_source_classes=selected_source_classes,
     )
     # New requests alone bind the notice to the real request/session/history.
     context["delivery_requirement"]["notice_request_binding"] = {

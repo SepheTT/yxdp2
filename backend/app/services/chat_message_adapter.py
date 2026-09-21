@@ -537,6 +537,22 @@ def core_to_ui_messages(
             else None
         )
         kb_fast_answer = _kb_fast_answer_from_artifact(artifact_raw) if role == "assistant" else None
+        source_qa = None
+        answer_mode = None
+        if role == "assistant" and artifact_raw:
+            try:
+                a = json.loads(artifact_raw) if isinstance(artifact_raw, str) else artifact_raw
+                answer_mode = a.get("answer_mode") if isinstance(a, dict) else None
+                v = a.get("source_qa") if isinstance(a, dict) else None
+                if isinstance(v, dict) and v.get("version") == "source-qa/v1":
+                    # Historical metadata is not a bypass around the live ACL
+                    # check in the source-expansion endpoint.
+                    source_qa = {key: v.get(key) for key in (
+                        "version", "turn_id", "status", "completeness", "semantic_review")}
+                    source_qa["sources"] = {key: {"title": item.get("title"), "page": item.get("page")}
+                        for key, item in (v.get("sources") or {}).items() if isinstance(item, dict)}
+            except (ValueError, TypeError):
+                pass
         knowledge_grounding = None
         if role == "assistant" and artifact_raw:
             from app.services.chat_artifact_service import extract_knowledge_grounding
@@ -567,6 +583,8 @@ def core_to_ui_messages(
         if (
             ui_messages
             and ui_messages[-1]["role"] == row["role"]
+            and source_qa is None
+            and not ui_messages[-1].get("sourceQa")
             and document_answer is None
             and controlled_excerpt is None
             and not controlled_excerpts
@@ -612,6 +630,10 @@ def core_to_ui_messages(
                 # msg['id'] falls back to a generated uuid when the row has no
                 # message_id — that names no row, so carry the row's own id.
                 msg["knowledgeGroundingMessageId"] = row_msg_id
+            if source_qa is not None:
+                msg["sourceQa"] = source_qa
+            if answer_mode == "enhanced":
+                msg["answerMode"] = answer_mode
             if kb_fast_answer is not None:
                 msg["kbFastAnswer"] = kb_fast_answer
             if document_answer is not None:

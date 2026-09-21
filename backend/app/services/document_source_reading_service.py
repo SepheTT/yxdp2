@@ -1888,3 +1888,68 @@ def revalidate_publication_excerpts(
                 and evidence_status_by_source_ref.get(excerpt.get("source_ref")) != current.get("evidence_recognition"))
         ):
             raise DocumentSourceReadingError("commit_source_unit_changed")
+
+
+def read_exact_source_pages(conn, *, context, authorization_context, pages, budget,
+                            check_execution, query=""):
+    """Bounded complete units on explicit pages, through the canonical loader.
+
+    The returned completeness concerns only admitted page members, never answer
+    support. Incomplete pages remain explicitly incomplete; no evidence prefix
+    is cut to fit capacity. Other readers and old frozen policies are unchanged.
+    """
+    if not pages or any(type(p) is not int or p < 1 for p in pages):
+        raise DocumentSourceReadingError("source_pages_invalid")
+    check_execution()
+    budget.begin()
+    resolved, exact = _resolve_bound_canonical_scope(conn, context=context,
+        authorization_context=authorization_context)
+    from app.core.database import fetch_one
+    from app.services.document_ir_repository_service import load_document_ir_view
+    from app.services.document_retrieval_projection_repository_service import load_retrieval_projection
+    record = fetch_one(conn, "SELECT * FROM document_retrieval_projections WHERE projection_id=%s", (exact.active_projection_id,))
+    if not record or record["source_document_id"] != exact.doc_id or record["parse_run_id"] != exact.active_parse_run_id:
+        raise DocumentSourceReadingError("source_pages_identity_invalid")
+    ir = load_document_ir_view(conn, exact.active_parse_run_id)["document_ir"]
+    if ir.get("ir_hash") != context.get("document_ir_hash") or ir.get("source_file_sha256") != context.get("source_file_sha256"):
+        raise DocumentSourceReadingError("source_pages_identity_invalid")
+    projection = load_retrieval_projection(record, document_ir=ir)
+    members = [c for c in projection["chunks"] if c.get("page_no") in pages and c.get("retrieval_tier") == "canonical"]
+    from app.services.document_ingest_contract import analyze_search_text
+    terms = list(dict.fromkeys(t for t in analyze_search_text(query).split() if len(t) > 1))[:64]
+    # Same deterministic terms as existing literal navigation; scoped only to
+    # explicitly named pages. Projection text here is navigation, not delivery.
+    members.sort(key=lambda c: (-sum(t in analyze_search_text(c.get("evidence_text", "")).split()
+        for t in terms), c["chunk_order"]))
+    # Resolve only the bounded page window, not every document row.
+    ids = [c["chunk_id"] for c in members[:MAX_BROWSE_UNITS]]
+    rows = _load_rows_by_chunk_ids(conn, resolved=resolved, exact=exact, chunk_ids=ids, fetch_fn=None) if ids else {}
+    reader = _ReadingGroups(conn, context, authorization_context, resolved=resolved, exact=exact,
+        max_members=MAX_BROWSE_UNITS, supported_source_types={"paragraph", "heading", "table_row"})
+    units, seen = [], set()
+    remaining = min(MAX_BROWSE_BYTES, budget.remaining_bytes)
+    for chunk_id in ids:
+        check_execution()
+        if chunk_id in seen:
+            continue
+        if chunk_id not in rows:
+            raise DocumentSourceReadingError("source_pages_member_missing")
+        unit = _candidate_from_row(context=context, exact=exact, row=rows[chunk_id], unit_ref="")
+        _require_structural_identity(unit)
+        if unit["source_type"] not in {"paragraph", "heading", "table_row"}:
+            continue
+        package = [u for u in reader.expand(unit) if u["chunk_id"] not in seen]
+        size = sum(_byte_len(u["text"]) for u in package)
+        if len(units)+len(package) > MAX_BROWSE_UNITS or size > remaining:
+            break
+        remaining = budget.consume(size, per_call_remaining=remaining)
+        units.extend(package)
+        seen.update(u["chunk_id"] for u in package)
+    check_execution()
+    missing = [p for p in pages if not any(c["page_no"] == p for c in members)]
+    complete = not missing and all(c["chunk_id"] in seen for c in members)
+    return {"citeable_units": units, "action": "exact_pages", "requested_pages": pages,
+        "status": "complete_page_members" if complete else "partial_page_members",
+        "missing_pages": missing, "omitted_complete_unit_count": len([c for c in members if c["chunk_id"] not in seen]),
+        "group_not_fully_read": any(u.get("reading_status") == "group_not_fully_read" for u in units),
+        "absence_inference_allowed": False, "consumed_bytes": budget.consumed_bytes, "action_count": budget.action_count}

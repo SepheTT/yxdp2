@@ -21,6 +21,7 @@ import {
   SlidersHorizontal,
   UserRound,
 } from "lucide-react";
+import { SourceQaSources, isSourceQaInvocation } from "@/components/chat/SourceQaSources";
 import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
 import { CodeArtifact } from "@/components/chat/CodeArtifact";
 import { ArtifactPanel } from "@/components/chat/ArtifactPanel";
@@ -655,6 +656,10 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
         ? initialSubmission?.answerMode === "evidence_first" ? "evidence_first" : "fast_answer"
         : initialSubmission?.answerMode ?? initialKbAnswerMode(kbFastAnswerEnabled, session.session_type),
   );
+  const [sourceQaMode, setSourceQaMode] = useState<"source_qa" | "enhanced">(() => {
+    try { return session.source_qa_preferences?.default === "source-qa/v1" ? "source_qa" : "enhanced"; }
+    catch { return "enhanced"; }
+  });
   const [kbFastProgress, setKbAnswerProgress] = useState<KbAnswerProgress | null>(null);
   const [controlledOutputMode, setControlledOutputMode] = useState<"excerpt" | "explanation">(
     process.env.NEXT_PUBLIC_MEDICAL_KB_DOCTOR_TEST_ENABLED === "true"
@@ -1002,6 +1007,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
       }
       const body: Record<string, unknown> = {
         content: lastMsg?.content ?? "",
+        ...(!documentMode && session.source_qa_enabled && session.session_type === "chat" ? { source_qa_mode: sourceQaMode } : {}),
         client_message_id: lastMsg?.id,
         ...(controlledEvidence ? { controlled_output_mode: controlledOutputMode } : {}),
       };
@@ -1040,6 +1046,9 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
       const requestedDocumentMode = documentAnswerModeForCurrentRequest(requestBody);
       if (requestedDocumentMode) {
         body.document_answer_mode = requestedDocumentMode;
+      }
+      if (requestedSkillId || uploadedIds.length || session.default_skill_id || controlledEvidence) {
+        delete body.source_qa_mode;
       }
       return body;
     },
@@ -2507,6 +2516,16 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
             </div>
           </div>
 
+          {!documentMode && session.source_qa_enabled && session.session_type === "chat" && !readOnly && !session.default_skill_id ? (
+            <div className="border-t px-4 py-2 text-sm flex items-center gap-3">
+              <label htmlFor="source-qa-mode">资料回答模式</label>
+              <select id="source-qa-mode" value={sourceQaMode} disabled={status === "submitted" || status === "streaming"}
+                onChange={(e) => setSourceQaMode(e.target.value as "source_qa" | "enhanced")}>
+                <option value="source_qa">资料问答</option><option value="enhanced">增强核验</option>
+              </select>
+              <span className="text-xs text-muted-foreground">{sourceQaMode === "source_qa" ? "未独立语义核验；仅交付文本，不执行操作" : "额外模型检查，不代表人工或临床认证"}</span>
+            </div>
+          ) : null}
           {controlledEvidence && !readOnly ? (
             <div className="border-t border-faint bg-surface px-4 py-2">
               <div className="mx-auto flex max-w-3xl items-center gap-2 text-xs" data-testid="controlled-output-mode-selector">
@@ -3057,6 +3076,11 @@ export const MessageBubble = React.memo(function MessageBubble({
   kbAnswerActionDisabled?: boolean;
 }) {
   const isUser = message.role === "user";
+  const sourceQa = (message as any).sourceQa || (message.parts || []).map((p: any) => {
+    let r = p.toolInvocation?.result;
+    if (typeof r === "string") { try { r = JSON.parse(r); } catch { return null; } }
+    return r?.sourceQa;
+  }).find(Boolean);
   const localCreatedAtRef = useRef<Date>(new Date());
   const messageCreatedAt = normalizeMessageCreatedAt((message as unknown as { createdAt?: unknown }).createdAt)
     || localCreatedAtRef.current;
@@ -3087,7 +3111,8 @@ export const MessageBubble = React.memo(function MessageBubble({
   const piDefaultAgentBlock = useMemo(() => messageBlocks.find((block) => (
     block.type === "tool" && block.invocation.toolName === "default_agent"
   )) as ChatToolBlock | undefined, [messageBlocks]);
-  const isPiDefaultAgentTurn = !isUser && Boolean(piDefaultAgentBlock);
+  const isSourceQaTurn = Boolean(sourceQa) || Boolean(piDefaultAgentBlock && isSourceQaInvocation(piDefaultAgentBlock.invocation));
+  const isPiDefaultAgentTurn = !isUser && Boolean(piDefaultAgentBlock) && !isSourceQaTurn;
   // Host finalization references child files at message level. They need not
   // appear in candidate prose or the compact default_agent tool envelope.
   const finalizedFiles = useMemo(() => {
@@ -3216,7 +3241,7 @@ export const MessageBubble = React.memo(function MessageBubble({
     return undefined;
   })();
 
-  const turnCardNode = !isUser && !documentAnswerEnvelope && turnView.kind !== "plain" ? (
+  const turnCardNode = !isUser && !isSourceQaTurn && !documentAnswerEnvelope && turnView.kind !== "plain" ? (
     <AssistantTurnCard
       key={`${message.id}:assistant-turn`}
       view={turnView}
@@ -3358,6 +3383,8 @@ export const MessageBubble = React.memo(function MessageBubble({
       >
         <div className={cn(isPiDefaultAgentTurn && "grid min-w-0 gap-5 xl:grid-cols-[minmax(0,1fr)_340px]")}>
           <div className="min-w-0">
+            {!isUser && (message as any).answerMode === "enhanced" && <p className="text-xs text-muted-foreground">增强核验模式 · 模型检查不代表人工或临床认证</p>}
+            {!isUser && sourceQa && <SourceQaSources value={sourceQa} sessionId={sessionId} />}
             {!isUser && documentAnswerEnvelope ? (
               <div
                 data-assistant-primary-surface="true"
@@ -3804,6 +3831,11 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
     }
   }, [inv.state, inv.toolName, inv.toolCallId, parsedResult, onOpenArtifact, autoOpenedRef, hydratedRef]);
 
+  if (inv.toolName === "default_agent" && isSourceQaInvocation(inv)) {
+    return <p className="text-sm text-muted-foreground" role="status" data-testid="source-qa-progress">
+      {isComplete ? "本次资料问答处理已结束" : (runProgress?.events.filter(event => event.event_type === "source_qa_progress").slice(-1)[0]?.label || "检索资料中")}
+    </p>;
+  }
   if (inv.toolName === "default_agent") {
     return (
       <AgentActivityCard

@@ -122,7 +122,8 @@ def _output_mode(question: str) -> str:
 
 def freeze_delivery_requirement(question: str, documents: list[dict[str, Any]],
                                 history: list[dict[str, Any]] | None = None, *,
-                                selected_document_ids: list[str] | None = None) -> dict[str, Any]:
+                                selected_document_ids: list[str] | None = None,
+                                selected_source_classes: bool = False) -> dict[str, Any]:
     text = str(question or "")
     output_mode = _output_mode(text)
     # Qualification comes from the caller's explicit, already authorized scope.
@@ -148,7 +149,9 @@ def freeze_delivery_requirement(question: str, documents: list[dict[str, Any]],
 
     def selected_reference(value: str) -> bool:
         # An explicit set reference, not a singular antecedent or a title alias.
-        return bool(re.search(r"(?:所选|已选|已选择的|选中的)(?:资料|文档|文件)", value))
+        nouns = r"(?:资料|文档|文件|共识|指南|文章)" if selected_source_classes else r"(?:资料|文档|文件)"
+        modifier = r"(?:的)?(?:([一二两三四五六七八九十0-9]+)(?:份|篇|个|部))?" if selected_source_classes else ""
+        return bool(re.search(r"(?:所选|已选|已选择的|选中的)" + modifier + nouns, value))
 
     def matches(value: str) -> tuple[list[str], bool]:
         named = re.findall(r"《([^》]+)》", value)
@@ -186,6 +189,12 @@ def freeze_delivery_requirement(question: str, documents: list[dict[str, Any]],
         ids = list(dict.fromkeys(ids + [str(d["source_document_id"]) for d in documents
                                         if str(d["source_document_id"]) in selected]))
         unresolved = unresolved or not selected or not ids
+        if selected_source_classes:
+            counts = re.findall(r"(?:所选|已选|已选择的|选中的)(?:的)?([一二两三四五六七八九十0-9]+)(?:份|篇|个|部)(?:资料|文档|文件|共识|指南|文章)", text)
+            chinese = dict(zip("一二三四五六七八九十", range(1, 11)), 两=2)
+            for count in counts:
+                expected = int(count) if count.isascii() and count.isdigit() else chinese.get(count)
+                unresolved = unresolved or expected != len({d["source_document_id"] for d in documents if d["source_document_id"] in selected})
     deictic = bool(re.search(r"(?:该|这份|这个|上述|前述)(?:共识|指南|文档|资料|文章)|\b(?:this|that) (?:document|guideline|consensus)\b", text, re.I))
     if not ids and not unresolved and deictic:
         for message in reversed(history or []):
@@ -210,7 +219,7 @@ def freeze_delivery_requirement(question: str, documents: list[dict[str, Any]],
     return {"schema_version": "composable-delivery-requirement/v1",
             **({"title_resolution_policy": "selected-upload-copy-title/v1"}
                if selected_document_ids is not None else {}),
-            **({"selected_scope_resolution_policy": "explicit-selected-document-set/v1"} if selected_scope_used else {}),
+            **({"selected_scope_resolution_policy": "explicit-selected-document-set/v3" if selected_source_classes else "explicit-selected-document-set/v1"} if selected_scope_used else {}),
             "output_operation_policy": "explicit-output-operation/v2",
             "bounded_status_policy": "host-owned-notice/v2",
             "mode": output_mode,

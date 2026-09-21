@@ -244,7 +244,7 @@ def get_session(conn, session_id: str) -> Optional[dict[str, Any]]:
                cs.message_count, cs.last_message_at, cs.metrics_json,
                cs.runtime_kind,cs.runtime_lifecycle_state,cs.runtime_assigned_at::text AS runtime_assigned_at,
                cs.session_type, cs.pinned_skill_id, cs.pinned_inputs_json,
-               cs.document_context_json,
+               cs.document_context_json, cs.source_qa_preferences,
                cs.controlled_publication_contract_json,
                cs.controlled_publication_contract_hash,
                cs.controlled_publication_enrolled_at::text AS controlled_publication_enrolled_at,

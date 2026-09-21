@@ -7906,6 +7906,8 @@ export type ArtifactMeta = {
 };
 
 export type ChatSession = {
+  source_qa_enabled?: boolean;
+  source_qa_preferences?: { default?: string } | null;
   session_id: string;
   title: string;
   user_id: string;

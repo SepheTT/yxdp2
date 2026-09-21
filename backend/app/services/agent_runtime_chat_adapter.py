@@ -499,7 +499,7 @@ def accept_turn(
         tool_call_id=f"default-agent:{client_message_id}",
         tool_name="default_agent",
         tool_args_json=json.dumps(
-            {"mode": "default_agent_chat", "client_message_id": client_message_id},
+            {"mode": dispatch_context.get("answer_mode", "default_agent_chat"), "client_message_id": client_message_id},
             ensure_ascii=False,
             separators=(",", ":"),
         ),
@@ -661,6 +661,9 @@ def dispatch_turn(*, turn_id: str, node: AgentRuntimeNodeClient) -> dict[str, An
         turn = fetch_one(conn, "SELECT * FROM chat_agent_turns WHERE turn_id=%s", (turn_id,))
         if turn is None:
             raise AgentChatAdapterError("agent_chat_turn_not_found", status_code=404)
+        from app.services.source_qa_service import is_source_turn, dispatch as dispatch_source_qa
+        if is_source_turn(turn):
+            return {"binding": turn, "source_qa": dispatch_source_qa(turn_id)}
         context = _turn_context(turn)
         runtime_run_id = str(context.get("runtime_run_id") or "")
         if not runtime_run_id:
@@ -1079,7 +1082,9 @@ def project_terminal_turn(*, turn_id: str, lookup: dict[str, Any], node: AgentRu
         )
         final_message_id: str | None = None
         if qualified:
-            artifact = finalization.get("artifact_projection_json") or {}
+            artifact = dict(finalization.get("artifact_projection_json") or {})
+            if _turn_context(locked).get("answer_mode") == "enhanced":
+                artifact["answer_mode"] = "enhanced"
             final_message_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"chat-final:{runtime_run_id}"))
             _insert_message(
                 conn,
@@ -1142,6 +1147,10 @@ def reconcile_session(*, chat_session_id: str, node: AgentRuntimeNodeClient | No
                 (chat_session_id,),
             )
         for turn in turns:
+            from app.services.source_qa_service import is_source_turn, dispatch as dispatch_source_qa
+            if is_source_turn(turn):
+                dispatch_source_qa(str(turn["turn_id"]))
+                continue
             try:
                 if not turn.get("runtime_run_id"):
                     dispatched = dispatch_turn(turn_id=str(turn["turn_id"]), node=client)
@@ -1205,6 +1214,12 @@ def session_progress(
         )
         result: dict[str, dict[str, Any]] = {}
         for turn in turns:
+            from app.services.source_qa_service import is_source_turn, snapshot
+            if is_source_turn(turn):
+                qa = snapshot(str(turn["turn_id"]))
+                result[f"default-agent:{turn['client_message_id']}"] = {
+                    "runId": qa["run_id"], "status": qa["status"], "events": [], "sourceQa": qa}
+                continue
             run_id = str(turn.get("runtime_run_id") or _turn_context(turn).get("runtime_run_id") or "")
             if not run_id:
                 continue
@@ -1283,11 +1298,14 @@ def cancel_turn(*, runtime_run_id: str, subject_user_id: str, node: AgentRuntime
             conn,
             """SELECT turn.* FROM chat_agent_turns turn
                  JOIN chat_sessions session ON session.session_id=turn.chat_session_id
-                WHERE turn.runtime_run_id=%s AND session.user_id=%s""",
-            (runtime_run_id, subject_user_id),
+                WHERE (turn.runtime_run_id=%s OR (turn.dispatch_context_json ? 'source_qa' AND turn.dispatch_context_json->>'runtime_run_id'=%s)) AND session.user_id=%s""",
+            (runtime_run_id, runtime_run_id, subject_user_id),
         )
     if turn is None:
         raise AgentChatAdapterError("agent_chat_turn_not_found", status_code=404)
+    from app.services.source_qa_service import is_source_turn, cancel
+    if is_source_turn(turn):
+        return {**cancel(str(turn["turn_id"])), "run_id": runtime_run_id}
     response = node.cancel_run(runtime_run_id)
     lookup = node.lookup_run(runtime_run_id)
     if lookup.get("engine_state") == "terminal":

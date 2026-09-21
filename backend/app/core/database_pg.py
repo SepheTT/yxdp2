@@ -3638,6 +3638,7 @@ chat_sessions = Table(
     Column("runtime_kind", String, nullable=False, server_default="legacy"),
     Column("runtime_lifecycle_state", String, nullable=False, server_default="open"),
     Column("runtime_assigned_at", DateTime(timezone=True)),
+    Column("source_qa_preferences", JSONB),
     Column("controlled_publication_contract_json", JSONB),
     Column("controlled_publication_contract_hash", String),
     Column("controlled_publication_enrolled_at", DateTime(timezone=True)),
@@ -3845,7 +3846,7 @@ chat_agent_turns = Table(
         name="ck_chat_agent_turn_state",
     ),
     CheckConstraint(
-        "state IN ('accepted','provisioning') OR (runtime_session_id IS NOT NULL AND runtime_run_id IS NOT NULL)",
+        "state IN ('accepted','provisioning') OR (runtime_session_id IS NOT NULL AND runtime_run_id IS NOT NULL) OR (runtime_session_id IS NOT NULL AND runtime_run_id IS NULL AND COALESCE(dispatch_context_json->'source_qa'->>'version' = 'source-qa/v1' AND dispatch_context_json->'source_qa'->>'allowed_effect' = 'read_text' AND dispatch_context_json->'source_qa'->>'chat_session_id' = chat_session_id AND length(dispatch_context_json->'source_qa'->>'hash') = 64 AND (dispatch_context_json->'source_qa_execution'->>'token') ~ '^[0-9a-f-]{36}$', false))",
         name="ck_chat_agent_turn_runtime_identity",
     ),
     CheckConstraint("state <> 'terminal' OR terminal_at IS NOT NULL", name="ck_chat_agent_turn_terminal_at"),
@@ -4201,6 +4202,7 @@ def init_pg_tables() -> None:
                  );
              END IF;
            END $$""",
+        "ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS source_qa_preferences JSONB",
         "ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS runtime_kind TEXT NOT NULL DEFAULT 'legacy'",
         "ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS runtime_lifecycle_state TEXT NOT NULL DEFAULT 'open'",
         "ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS runtime_assigned_at TIMESTAMPTZ",
@@ -4213,6 +4215,8 @@ def init_pg_tables() -> None:
         "ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS runtime_cursor_epoch BIGINT",
         "ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS runtime_event_seq BIGINT",
         "ALTER TABLE chat_agent_turns ADD COLUMN IF NOT EXISTS dispatch_context_json JSONB NOT NULL DEFAULT '{}'::jsonb",
+        "ALTER TABLE chat_agent_turns DROP CONSTRAINT IF EXISTS ck_chat_agent_turn_runtime_identity",
+        "ALTER TABLE chat_agent_turns ADD CONSTRAINT ck_chat_agent_turn_runtime_identity CHECK (state IN ('accepted','provisioning') OR (runtime_session_id IS NOT NULL AND runtime_run_id IS NOT NULL) OR (runtime_session_id IS NOT NULL AND runtime_run_id IS NULL AND COALESCE(dispatch_context_json->'source_qa'->>'version' = 'source-qa/v1' AND dispatch_context_json->'source_qa'->>'allowed_effect' = 'read_text' AND dispatch_context_json->'source_qa'->>'chat_session_id' = chat_session_id AND length(dispatch_context_json->'source_qa'->>'hash') = 64 AND (dispatch_context_json->'source_qa_execution'->>'token') ~ '^[0-9a-f-]{36}$', false)))",
         """DO $$ BEGIN
              IF NOT EXISTS (
                SELECT 1 FROM pg_constraint

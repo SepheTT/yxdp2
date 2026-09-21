@@ -36,6 +36,7 @@ class UpdateSessionRequest(BaseModel):
 
 
 class SendMessageRequest(BaseModel):
+    source_qa_mode: Optional[Literal["source_qa", "enhanced"]] = None
     content: str
     client_message_id: Optional[str] = None
     controlled_output_mode: Optional[Literal["excerpt", "explanation"]] = None
@@ -154,6 +155,7 @@ class ChatSessionResponse(BaseModel):
     default_skill_id: Optional[str] = None
     default_skill_name: Optional[str] = None
     default_skill_status: Optional[Literal["active", "unavailable"]] = None
+    source_qa_preferences: Optional[Dict[str, Any]] = None
     document_context_json: Optional[str] = None
     runtime_kind: Literal["legacy", "pi_v1"] = "legacy"
     runtime_lifecycle_state: Literal[

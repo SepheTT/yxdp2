@@ -1,0 +1,74 @@
+import assert from "node:assert/strict";
+import React from "react";
+import { JSDOM } from "jsdom";
+
+
+const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://127.0.0.1/" });
+Object.defineProperty(globalThis, "window", { value: dom.window, configurable: true });
+Object.defineProperty(globalThis, "document", { value: dom.window.document, configurable: true });
+Object.defineProperty(globalThis, "navigator", { value: dom.window.navigator, configurable: true });
+Object.defineProperty(globalThis, "localStorage", { value: dom.window.localStorage, configurable: true });
+for (const name of [
+  "HTMLElement", "Element", "Node", "NodeFilter", "Event", "CustomEvent", "MutationObserver",
+  "DOMRect", "HTMLTextAreaElement", "HTMLInputElement",
+]) {
+  Object.defineProperty(globalThis, name, {
+    value: (dom.window as unknown as Record<string, unknown>)[name],
+    configurable: true,
+  });
+}
+Object.defineProperty(globalThis, "getComputedStyle", {
+  value: dom.window.getComputedStyle.bind(dom.window),
+  configurable: true,
+});
+Object.defineProperty(globalThis, "requestAnimationFrame", {
+  value: (callback: FrameRequestCallback) => window.setTimeout(() => callback(Date.now()), 0),
+  configurable: true,
+});
+Object.defineProperty(globalThis, "cancelAnimationFrame", {
+  value: (handle: number) => window.clearTimeout(handle),
+  configurable: true,
+});
+Object.defineProperty(globalThis, "ResizeObserver", {
+  value: class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  },
+  configurable: true,
+});
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+Object.defineProperty(globalThis, "React", { value: React, configurable: true });
+
+
+async function main() {
+  const {cleanup, render, screen, fireEvent, waitFor} = await import("@testing-library/react");
+  const {MessageBubble} = await import("./ChatView");
+  const {AuthProvider} = await import("@/lib/auth-context");
+  const {AppRouterContext} = await import("next/dist/shared/lib/app-router-context.shared-runtime");
+  const router={back() {}, forward() {}, push() {}, replace() {}, refresh() {}, async prefetch() {}};
+  const renderMessage=(element: React.ReactElement)=>render(<AppRouterContext.Provider value={router as never}><AuthProvider>{element}</AuthProvider></AppRouterContext.Provider>);
+  globalThis.fetch=async()=>{throw new Error("offline test");};
+  const {SourceQaSources, isSourceQaInvocation} = await import("./SourceQaSources");
+  assert.equal(isSourceQaInvocation({args:{mode:"source_qa"}}),true);
+  assert.equal(isSourceQaInvocation({result:JSON.stringify({mode:"source_qa"})}),true);
+  assert.equal(isSourceQaInvocation({args:{mode:"enhanced"},result:"{}"}),false);
+  assert.equal(isSourceQaInvocation({args:"bad",result:"bad"}),false);
+  const message={id:"m",role:"assistant",content:"",parts:[{type:"tool-invocation",toolInvocation:{toolCallId:"t",toolName:"default_agent",args:{mode:"source_qa"},state:"result",result:JSON.stringify({mode:"source_qa",status:"success"})}}]};
+  renderMessage(<MessageBubble message={message as never} sessionId="s" artifactPanelState={{isOpen:false}} />);
+  assert.ok(screen.getByTestId("source-qa-progress").textContent?.includes("已结束"));
+  assert.equal(screen.queryByText("已提交，正在开始"),null);
+  cleanup();
+  const pending={...message,parts:[{...message.parts[0],toolInvocation:{...message.parts[0].toolInvocation,state:"call",result:undefined}}]};
+  renderMessage(<MessageBubble message={pending as never} sessionId="s" artifactPanelState={{isOpen:false}} isStreaming runProgressByToolCall={{t:{runId:"r",events:[{seq:2,event_type:"source_qa_progress",status:"running",label:"生成回答中"}]}}} />);
+  assert.equal(screen.getByTestId("source-qa-progress").textContent,"生成回答中");
+  assert.equal(screen.queryByText("已提交，正在开始"),null);
+  cleanup();
+  globalThis.fetch=async()=>{throw new Error("offline test");};
+  render(<SourceQaSources sessionId="s" value={{version:"source-qa/v1",turn_id:"t",sources:{S1:{title:"fixture",page:1}}}} />);
+  fireEvent.click(screen.getByRole("button"));
+  await waitFor(()=>assert.ok(screen.getByText("来源加载失败，请稍后重试。")));
+  cleanup();
+  console.log("source QA state and source-error UI tests passed");
+}
+main().catch(error=>{console.error(error);process.exitCode=1;});
