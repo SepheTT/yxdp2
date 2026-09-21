@@ -822,6 +822,7 @@ def build_isolated_review_context(
     segment_bound_refs: bool | None = None,
     conversation_record: dict[str, Any] | None = None,
     source_coverage: dict[str, Any] | None = None,
+    table_selection_context: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build the exact Host-issued context for a separate semantic review round."""
 
@@ -1036,6 +1037,7 @@ def build_isolated_review_context(
         **({"answer_contract": dict(context["medical_evidence_contract"])} if medical else {}),
         "question": question,
         "question_hash": _text_hash(question),
+        **({"table_selection_context": copy.deepcopy(table_selection_context)} if table_selection_context is not None else {}),
         "candidate": candidate,
         "candidate_hash": candidate["candidate_hash"],
         "evidence": evidence_payload,

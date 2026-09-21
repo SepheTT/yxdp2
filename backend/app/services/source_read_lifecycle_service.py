@@ -23,7 +23,9 @@ def selected(frozen):
 def protected(row):
     return (selected(row.get("frozen_target_json") or {})
             and row.get("tool_name") == "document_source_quote"
-            and (row.get("args_json") or {}).get("action") in {"query", "find", "read"})
+            and ((row.get("args_json") or {}).get("action") in {"query", "find", "read"}
+                 or ((row.get("args_json") or {}).get("action") == "explain"
+                     and "table_filter" in (row.get("args_json") or {}))))
 
 
 def identity(row):

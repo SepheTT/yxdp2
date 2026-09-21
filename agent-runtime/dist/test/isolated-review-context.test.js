@@ -1295,4 +1295,55 @@ test("Host status alternative is exact and version scoped in shared dispatch pro
         assert.equal(item.properties.evidence_refs.minItems, 0);
     }
 });
+test("table filtering is a new frozen Explain variant, never a legacy or Revise argument", () => {
+    const properties = {
+        action: { type: "string", enum: ["query", "explain", "revise", "review", "stop"] },
+        table_filter: { type: "object", properties: { unit_ref: { type: "string" }, column: { type: "string" }, equals: { type: "string" }, output_column: { type: "string" } } },
+        explanation_segments: { type: "array", items: { type: "object", properties: { text: { type: "string" }, evidence_refs: { type: "array", items: { type: "string" } } } } },
+        base_candidate_hash: { type: "string" }, request_part: { type: "string" },
+    };
+    for (const enabled of [false, true]) {
+        const result = { contract_version: "default-agent-controlled-excerpt-tool/v24", allowed_actions: ["explain", "stop"],
+            ...(enabled ? { table_result_policy: "single-table-literal-result/v1" } : {}),
+            units: [{ unit_ref: "unit:row", text: "All original source text including contrary conditions." }] };
+        const payload = { context: { systemPrompt: "unchanged", messages: [{ role: "user", content: "complete original question" },
+                    { role: "toolResult", toolName: "document_source_quote", content: [{ type: "text", text: JSON.stringify(result) }] }],
+                tools: [{ name: "document_source_quote", parameters: { type: "object", properties } }] } };
+        const projected = projectControlledGeneratorRequest(payload);
+        const params = projected.context.tools[0].parameters;
+        assert.equal("table_filter" in params.properties, enabled);
+        assert.deepEqual(projected.context.messages, payload.context.messages);
+        if (enabled)
+            assert.deepEqual(params.properties.table_filter.properties.unit_ref.enum, ["unit:row"]);
+    }
+});
+test("pending table route excludes free body and preserves real exit plus exact selection", () => {
+    const result = { contract_version: "default-agent-controlled-excerpt-tool/v24", allowed_actions: ["explain"], table_result_policy: "single-table-literal-result/v1",
+        table_route: { status: "pending", anchor_refs: ["unit:one"], column: "状态", output_column: "设备", observed_values: ["是"] }, units: [{ unit_ref: "unit:one", text: "raw evidence" }] };
+    const properties = { action: { type: "string", enum: ["explain", "review", "stop"] }, table_filter: { type: "object", properties: {} }, table_route_exit: { type: "object" }, explanation_segments: { type: "array" } };
+    const payload = { context: { messages: [{ role: "toolResult", toolName: "document_source_quote", content: JSON.stringify(result) }], tools: [{ name: "document_source_quote", parameters: { type: "object", properties } }] } };
+    const projected = projectControlledGeneratorRequest(payload);
+    const p = projected.context.tools[0].parameters;
+    assert.equal(p.properties.explanation_segments, undefined);
+    assert.ok(p.properties.table_route_exit);
+    assert.equal(p.properties.table_filter.properties.column.const, "状态");
+    assert.deepEqual(p.properties.table_filter.properties.equals.enum, ["是"]);
+    assert.deepEqual(projected.context.messages, payload.context.messages);
+});
+test("exited controlled route resumes free body without reopening planning; legacy unchanged", () => {
+    for (const status of ["exited", "ineligible"]) {
+        const r = { contract_version: "default-agent-controlled-excerpt-tool/v24", allowed_actions: ["explain", "find", "stop"], table_result_policy: "single-table-literal-result/v1", table_routing_policy: "controlled-single-table-routing/v1", table_route: { status }, units: [] };
+        const properties = {
+            action: { type: "string", enum: ["explain", "find", "review", "stop"] },
+            table_filter: { type: "object" }, table_route_exit: { type: "object" },
+            explanation_segments: { type: "array", items: { type: "object", properties: { evidence_refs: { type: "array", items: { type: "string" } } } } },
+        };
+        const p = { context: { messages: [{ role: "toolResult", toolName: "document_source_quote", content: JSON.stringify(r) }],
+                tools: [{ name: "document_source_quote", parameters: { type: "object", properties } }] } };
+        const s = projectControlledGeneratorRequest(p).context.tools[0].parameters;
+        assert.ok(s.properties.explanation_segments);
+        assert.equal(s.properties.table_filter, undefined);
+        assert.equal(s.properties.table_route_exit, undefined);
+    }
+});
 //# sourceMappingURL=isolated-review-context.test.js.map

@@ -1246,6 +1246,8 @@ def _allowed_actions_for_state(
         if (int(state.get("revision_index") or 0) == 0
                 or state.get("citation_binding_revision_pending") is True):
             actions.add("revise")
+    if (state.get("table_route") or {}).get("status") == "pending":
+        actions &= {"explain"}
     costs = _completion_action_costs(state, resolved)
     return {
         action for action in actions
@@ -1400,6 +1402,8 @@ def _validate_args(
     candidate_delta_revision: bool = False,
     answer_support_boundary: bool = False,
     host_notice: bool = False,
+    table_result: bool = False,
+    table_routing: bool = False,
 ) -> tuple[
     str, str, list[str], str, list[dict[str, Any]], dict[str, Any], str,
     list[dict[str, Any]],
@@ -1429,6 +1433,10 @@ def _validate_args(
                 accepted.add("segment_updates")
     elif continuable_reading:
         accepted.add("cursor_ref")
+    if table_routing:
+        accepted.add("table_route_exit")
+    if table_result:
+        accepted.add("table_filter")
     if answer_support_boundary:
         accepted.add("answer_support")
     if not isinstance(args, dict) or set(args) - accepted:
@@ -1481,6 +1489,20 @@ def _validate_args(
                                  "segment_updates" if candidate_delta_revision and "segment_updates" in args else "explanation_segments"}
         if answer_support_boundary and action == "review":
             expected_keys = set(expected_keys or set()) | {"answer_support"}
+        if table_result and action == "explain" and "table_filter" in args:
+            expected_keys = {"action", "table_filter"}
+            try:
+                from app.services.document_table_result_service import validate_selection
+                validate_selection(args["table_filter"])
+            except ValueError as exc:
+                raise AgentControlledExcerptToolError("agent_controlled_tool_args_invalid") from exc
+        if table_routing and action == "explain" and "table_route_exit" in args:
+            expected_keys = {"action", "table_route_exit"}
+            exit_value = args["table_route_exit"]
+            if (not isinstance(exit_value, dict) or set(exit_value) != {"reason", "detail"}
+                    or exit_value["reason"] not in {"not_applicable", "needs_clarification"}
+                    or not isinstance(exit_value["detail"], str) or not 1 <= len(exit_value["detail"]) <= 400):
+                raise AgentControlledExcerptToolError("table_route_exit_invalid")
         if expected_keys is None or set(args) != expected_keys:
             raise AgentControlledExcerptToolError(
                 "agent_controlled_tool_args_invalid",
@@ -1507,7 +1529,7 @@ def _validate_args(
     is_delta = action == "revise" and candidate_delta_revision and "segment_updates" in args
     if is_delta and (not isinstance(args["segment_updates"], list) or not 1 <= len(args["segment_updates"]) <= MAX_SEGMENTS):
         raise AgentControlledExcerptToolError("agent_controlled_revision_invalid", details={"path": "segment_updates"})
-    if (action == "explain" or action == "revise" and full_candidate_revision and not is_delta) and (
+    if (action == "explain" and "table_filter" not in args and "table_route_exit" not in args or action == "revise" and full_candidate_revision and not is_delta) and (
         not isinstance(segments, list) or not 1 <= len(segments) <= MAX_SEGMENTS
     ):
         raise AgentControlledExcerptToolError(
@@ -1565,7 +1587,7 @@ def _validate_args(
         "read": unified_read_ref and bool(cursor_ref) and not keyword and not refs
         and (not evidence_gap_required or 0 < len(evidence_gap) <= 400),
         "select": bool(refs) and not keyword and not cursor_ref,
-        "explain": limited_explanation and bool(segments) and not keyword and not refs and not cursor_ref,
+        "explain": limited_explanation and (bool(segments) or table_result and "table_filter" in args or table_routing and "table_route_exit" in args) and not keyword and not refs and not cursor_ref,
         "revise": isolated_reviewer_context
         and (
             is_delta and not segments and not revisions
@@ -2226,6 +2248,8 @@ def _budgeted_result(
 ) -> dict[str, Any]:
     from app.services.source_read_lifecycle_service import read_complete
     read_complete()
+    if context.get("table_result_policy") == "single-table-literal-result/v1":
+        public["table_result_policy"] = context["table_result_policy"]
 
     def stop_without_model(*, input_budget_exhausted: bool = False) -> dict[str, Any]:
         # There is no decision left when only Stop fits. Close through the
@@ -2389,6 +2413,19 @@ def _budgeted_result(
                     "Use the exact earlier final answer only to check what was said or omitted. "
                     "It is not medical evidence. Verify reviewer opinions against both the record "
                     "and the current original sources before revising; keep the requested answer complete.")
+    from app.services.document_table_routing_service import KEY as ROUTE_KEY, VERSION as ROUTE_VERSION, eligibility
+    if context.get(ROUTE_KEY) == ROUTE_VERSION:
+        public[ROUTE_KEY] = ROUTE_VERSION
+        route = host_state.get("table_route") or {}
+        if (phase in {"query", "find", "read"} and "explain" in allowed_actions
+                and route.get("status") not in {"pending", "exited", "executed"}):
+            route = eligibility(conn, invocation=invocation, context=context, state=host_state,
+                budget=budget, auth=_authorization(invocation), contexts=_scope_contexts(context))
+            host_state["table_route"] = route
+        if route:
+            public["table_route"] = route
+        if route.get("status") == "pending":
+            allowed_actions = ["explain"]
     if not bool(policy.get("measured_terminal_input_budget")):
         return _result(
             phase=phase,
@@ -2727,7 +2764,7 @@ def _base_continuable_state(
                 "reading_converged_after_no_progress",
                 "reading_closed_for_input_budget",
                 "rejected_host_check",
-                "read_window_pages",
+                "read_window_pages", "table_result", "table_route",
             ) if key in previous
         },
         "phase": phase,
@@ -3797,6 +3834,16 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                 raise AgentControlledExcerptToolError(
                     "agent_controlled_tool_args_invalid"
                 )
+        route = prior[-1]["_host_state"].get("table_route", {}) if prior else {}
+        routing_enabled = context.get("table_routing_policy") == "controlled-single-table-routing/v1"
+        if routing_enabled and route.get("status") == "pending":
+            if model_args.get("action") != "explain" or ("table_filter" in model_args) == ("table_route_exit" in model_args) or "explanation_segments" in model_args:
+                raise AgentControlledExcerptToolError("table_route_stage_shape_invalid")
+            if "table_filter" in model_args:
+                from app.services.document_table_routing_service import validate_plan
+                validate_plan(route, model_args["table_filter"])
+        elif "table_route_exit" in model_args or routing_enabled and "table_filter" in model_args:
+            raise AgentControlledExcerptToolError("table_route_not_pending")
         (
             action, keyword, refs, cursor_ref, explanation_segments, review,
             evidence_gap, segment_revisions,
@@ -3818,6 +3865,8 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
             candidate_delta_revision=bool(policy.get("candidate_delta_revision")),
             answer_support_boundary=bool(policy.get("answer_support_boundary")),
             host_notice=(context.get("delivery_requirement") or {}).get("bounded_status_policy") == "host-owned-notice/v2",
+            table_result=context.get("table_result_policy") == "single-table-literal-result/v1",
+            table_routing=routing_enabled and route.get("status") == "pending",
         )
         model_input_bytes = _measured_model_input_bytes(
             conn, invocation, prior, policy
@@ -3898,6 +3947,13 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
     contexts_by_doc = _context_by_doc_id(context)
     doc_ids = list(contexts_by_doc)
     try:
+        if action == "explain" and "table_route_exit" in model_args:
+            state = _base_continuable_state(prior, phase=prior[-1]["_host_state"]["phase"], budget=budget, model_input_bytes=model_input_bytes)
+            state["table_route"] = {**route, "status": "exited", "exit": dict(model_args["table_route_exit"])}
+            return _budgeted_result(conn, invocation=invocation, context=context, prior=prior,
+                budget=budget, policy=policy, phase=state["phase"], status="table_route_exited",
+                allowed_actions=[], host_state=state,
+                table_route_exit={**model_args["table_route_exit"], "next": "Resume ordinary source Q&A; ask a necessary clarification only for genuine ambiguity. This is not Stop or evidence of absence."})
         if action == "query":
             from app.services.document_dual_layer_rag_service import (
                 retrieve_dual_layer_candidates,
@@ -4589,6 +4645,29 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
         if action in {"explain", "revise"}:
             previous = prior[-1]["_host_state"]
             read_units = list(previous.get("read_units") or [])
+            table_result = None
+            if action == "explain" and "table_filter" in model_args:
+                from app.services.document_table_result_service import read_table, initial_segments
+                selection = model_args["table_filter"]
+                seeds = [u for u in read_units if u.get("candidate_id") == selection["unit_ref"]]
+                if len(seeds) != 1 or previous.get("reading_closed_for_input_budget"):
+                    raise DocumentSourceReadingError("table_result_seed_unavailable")
+                seed = seeds[0]
+                selected_context = contexts_by_doc.get(seed["doc_id"])
+                if selected_context is None:
+                    raise DocumentSourceReadingError("table_result_scope_invalid")
+                table_result, table_units = read_table(conn, invocation=invocation,
+                    context=selected_context, auth=auth, seed=seed, selection=selection,
+                    budget=budget, binding_id=str(previous.get("authorization_binding_id") or ""))
+                issued = {_delivered_unit_identity(u): u["candidate_id"] for u in read_units}
+                for unit in table_units:
+                    unit["candidate_id"] = issued.get(_delivered_unit_identity(unit)) or _issue_ref(invocation, unit)
+                explanation_segments = initial_segments(table_result, table_units)
+                read_units = _append_unique(read_units, table_units, key="candidate_id")
+                previous = {**previous, "read_units": read_units,
+                    "reading_budget": {"action_count":budget.action_count,"consumed_bytes":budget.consumed_bytes}}
+                table_result = {k:v for k,v in table_result.items() if k != "chunks"}
+                table_result["row_refs"] = [{"row_id":u["structural_ref"]["row_id"],"unit_ref":u["candidate_id"]} for u in table_units]
             revision_index = int(previous.get("revision_index") or 0) + 1 if action == "revise" else 0
             if action == "revise" and policy.get("full_candidate_revision"):
                 rejected = previous.get("rejected_explanation")
@@ -4635,6 +4714,7 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                         tool_contract_version=str(policy["tool_contract_version"]),
                         conversation_record=_frozen_conversation_record(invocation, policy),
                         source_coverage=source_coverage(previous, delivery_requirement=context.get("delivery_requirement")) if policy.get("delivery_obligation") else None,
+                        table_selection_context=(table_result or previous.get("table_result")) if context.get("table_routing_policy") == "controlled-single-table-routing/v1" else None,
                     )
                     if policy.get("isolated_reviewer_context")
                     else None
@@ -4667,6 +4747,12 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                 budget=budget,
                 model_input_bytes=model_input_bytes,
             )
+            if table_result is not None:
+                state["read_units"] = read_units
+                state["candidate_count"] = len(read_units)
+                state["table_result"] = table_result
+                if route.get("status") == "pending":
+                    state["table_route"] = {**route, "status": "executed", "selection": dict(model_args["table_filter"])}
             state["pending_explanation"] = candidate
             state["pending_review_context"] = reviewer_context
             state["json_review_enabled"] = isinstance(reviewer_context, dict) and "json_review" in reviewer_context
@@ -4690,6 +4776,7 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                 allowed_actions=["review", "stop"],
                 host_state=state,
                 candidate=candidate,
+                **({"table_result": table_result, "units": _public_units(read_units, policy)} if table_result is not None else {}),
                 **(
                     {"reviewer_context": reviewer_context}
                     if reviewer_context is not None
@@ -4751,6 +4838,7 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                     tool_contract_version=str(policy["tool_contract_version"]),
                     conversation_record=_frozen_conversation_record(invocation, policy),
                     source_coverage=source_coverage(previous, delivery_requirement=context.get("delivery_requirement")) if policy.get("delivery_obligation") else None,
+                    table_selection_context=previous.get("table_result") if context.get("table_routing_policy") == "controlled-single-table-routing/v1" else None,
                     # Rebuild the Host-issued shape, including pre-shape v16
                     # receipts. Model action fields never choose this flag.
                     segment_bound_refs=(

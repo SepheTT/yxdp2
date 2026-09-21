@@ -1,0 +1,170 @@
+"""One exact table, one literal equality, one initial candidate. No semantic approval."""
+from __future__ import annotations
+
+from collections import Counter
+from datetime import datetime, timezone
+import time
+
+from app.services.document_source_reading_service import (
+    DocumentSourceReadingError, _resolve_bound_canonical_scope, _load_rows_by_chunk_ids,
+    _open_ref_payload, _hash_payload, open_bound_units, MAX_OPEN_UNITS,
+)
+
+VERSION = "single-table-literal-result/v1"
+KEY = "table_result_policy"
+
+
+def validate_selection(value):
+    if (not isinstance(value, dict) or set(value) != {"unit_ref", "column", "equals", "output_column"}
+            or any(not isinstance(v, str) or not v or len(v) > 256 for v in value.values())):
+        raise DocumentSourceReadingError("table_result_selection_invalid")
+    return dict(value)
+
+
+def table_plan(ir, projection, table_id, selection):
+    """Called only on loader-validated same-generation IR/projection. Fail closed on complex matrices."""
+    validate_selection(selection)
+    tables = [t for t in ir['tables'] if t['table_id'] == table_id]
+    if len(tables) != 1:
+        raise DocumentSourceReadingError('table_result_table_missing')
+    t = tables[0]
+    rows = [r for r in ir['table_rows'] if r['table_id'] == table_id]
+    ids = t['row_ids']
+    if (t.get('matrix_status') != 'matrix_safe' or len(ids) != t['row_count']
+            or len(set(ids)) != len(ids) or Counter(r['row_id'] for r in rows) != Counter(ids)
+            or sorted(r['row_index'] for r in rows) != list(range(1,t['row_count']+1))):
+        raise DocumentSourceReadingError('table_result_members_incomplete')
+    headers = [r for r in rows if r['is_header']]
+    if len(headers) != 1 or t['header_rows_json'] != [headers[0]['row_index']]:
+        raise DocumentSourceReadingError('table_result_complex_header')
+    slots = t['slot_map']
+    positions = [(s['row_index'],s['column_index']) for s in slots]
+    expected = {(r,c) for r in range(1,t['row_count']+1) for c in range(1,t['column_count']+1)}
+    if (set(positions) != expected or len(positions) != len(expected)
+            or any(s['table_id'] != table_id or s['slot_kind'] != 'origin'
+                   or s['rowspan'] != 1 or s['colspan'] != 1
+                   or s['cell_value_state'] not in {'source_value','source_blank'} for s in slots)):
+        raise DocumentSourceReadingError('table_result_matrix_unsupported')
+    cells = {c['cell_id']:c for c in ir['table_cells'] if c['table_id'] == table_id}
+    if len(cells) != len(slots) or any(s['cell_id'] not in cells or cells[s['cell_id']]['text'] != s['text'] for s in slots):
+        raise DocumentSourceReadingError('table_result_cell_binding_invalid')
+    header = {s['column_index']:s['text'] for s in slots if s['row_index']==headers[0]['row_index']}
+    def column(label):
+        matches=[i for i,text in header.items() if text==label]
+        if len(matches)!=1:raise DocumentSourceReadingError('table_result_column_not_unique')
+        return matches[0]
+    selected_col, output_col = column(selection['column']),column(selection['output_column'])
+    by_pos={(s['row_index'],s['column_index']):s for s in slots}
+    chunks=[c for c in projection['chunks'] if c.get('source_ref',{}).get('table_id')==table_id
+            and c['source_ref'].get('unit_kind')=='table_row']
+    by_row={}
+    for c in chunks:by_row.setdefault(c['source_ref'].get('row_id'),[]).append(c)
+    if set(by_row)!=set(ids) or any(len(v)!=1 for v in by_row.values()):
+        raise DocumentSourceReadingError('table_result_projection_members_incomplete')
+    for c in chunks:
+        ref=c['source_ref']
+        if (ref.get('window_count')!=1 or ref.get('window_index')!=1
+                or c['parse_run_id']!=ir['parse_run_id'] or c['projection_id']!=projection['projection_id']):
+            raise DocumentSourceReadingError('table_result_projection_scope_invalid')
+    matched=[]
+    for row in sorted(rows,key=lambda r:r['row_index']):
+        if row['is_header']:continue
+        cell=by_pos[row['row_index'],selected_col]; label=by_pos[row['row_index'],output_col]
+        # Blanks remain unknown/raw blank; they are never treated as a negative mark.
+        if cell['cell_value_state']=='source_value' and cell['text']==selection['equals']:
+            if label['cell_value_state']!='source_value' or not label['text']:
+                raise DocumentSourceReadingError('table_result_output_value_missing')
+            matched.append({'row_id':row['row_id'],'label':label['text'],'value':cell['text'],
+                            'chunk_id':by_row[row['row_id']][0]['chunk_id']})
+    return {'schema_version':VERSION,'table_id':table_id,'selection':dict(selection),
+            'headers':{str(k):v for k,v in header.items()},'captions':t['caption'],'footnotes':t['footnote'],
+            'row_ids':list(ids),'chunks':[by_row[r][0] for r in ids], 'matches':matched,
+            'parse_run_id':ir['parse_run_id'],'projection_id':projection['projection_id'],
+            'document_ir_hash':ir['ir_hash'],'projection_hash':projection['projection_hash']}
+
+
+def read_table(conn, *, invocation, context, auth, seed, selection, budget, binding_id):
+    from app.core.database import fetch_one
+    from app.services.document_ir_repository_service import load_document_ir_view
+    from app.services.document_retrieval_projection_repository_service import load_retrieval_projection
+    from app.services.document_retrieval_gateway import _DeadlineBudget, _deadline_connection
+    deadline=invocation['deadline_at']
+    if isinstance(deadline,str):deadline=datetime.fromisoformat(deadline.replace('Z','+00:00'))
+    clock=_DeadlineBudget(time.monotonic()+max(0,(deadline-datetime.now(timezone.utc)).total_seconds()))
+    guarded=_deadline_connection(conn,clock)
+    def check():
+        clock.check('table_result_cancel')
+        row=fetch_one(guarded,"""SELECT job.cancel_requested_at,host.state
+            FROM domain_tool_jobs job JOIN domain_tool_invocations inv USING(invocation_id)
+            JOIN agent_host_runs host ON host.runtime_run_id=inv.run_id
+            WHERE job.invocation_id=%s""", (invocation['invocation_id'],))
+        if not row or row['cancel_requested_at'] is not None or row['state'] != 'active':
+            raise DocumentSourceReadingError('table_result_cancelled')
+    check()
+    resolved,exact=_resolve_bound_canonical_scope(guarded,context=context,authorization_context=auth)
+    if (seed.get('source_type')!='table_row' or seed.get('exact_evidence_scope') != {
+            'doc_id':exact.doc_id,'active_parse_run_id':exact.active_parse_run_id,
+            'active_projection_id':exact.active_projection_id,'retrieval_tier':exact.retrieval_tier}):
+        raise DocumentSourceReadingError('table_result_seed_scope_invalid')
+    ir=load_document_ir_view(guarded,exact.active_parse_run_id)['document_ir']
+    if ir['ir_hash']!=context['document_ir_hash'] or ir['source_file_sha256']!=context['source_file_sha256']:
+        raise DocumentSourceReadingError('table_result_ir_identity_invalid')
+    record=fetch_one(guarded,'SELECT * FROM document_retrieval_projections WHERE projection_id=%s',(exact.active_projection_id,))
+    if not record or record['source_document_id']!=exact.doc_id or record['parse_run_id']!=exact.active_parse_run_id:
+        raise DocumentSourceReadingError('table_result_projection_identity_invalid')
+    projection=load_retrieval_projection(record,document_ir=ir)
+    table_id=(seed.get('structural_ref') or {}).get('table_id')
+    plan=table_plan(ir,projection,table_id,selection)
+    if seed['chunk_id'] not in {c['chunk_id'] for c in plan['chunks']}:
+        raise DocumentSourceReadingError('table_result_seed_not_member')
+    units=[]
+    for offset in range(0,len(plan['chunks']),MAX_OPEN_UNITS):
+        check()
+        batch=plan['chunks'][offset:offset+MAX_OPEN_UNITS]
+        descriptors=[]
+        for c in batch:
+            # Navigation is issued from the exact validated projection; Open below
+            # independently reloads the live authorized row and checks this binding.
+            row={**c,'kb_chunk_id':c['chunk_id']}
+            payload=_open_ref_payload(exact_scope=exact,scope_hash=resolved.authorization_scope_hash,session_id=binding_id,row=row)
+            descriptors.append({'open_ref':_hash_payload(payload),'_host_identity':payload})
+        opened=open_bound_units(guarded,context=context,authorization_context=auth,descriptors=descriptors,
+            selected_open_refs=[d['open_ref'] for d in descriptors],budget=budget,
+            issued_authorization_session_id=binding_id,authorization_binding_id=binding_id,
+            supported_source_types={'table_row'})
+        units.extend(opened['complete_units'])
+    check()
+    if Counter(u['chunk_id'] for u in units)!=Counter(c['chunk_id'] for c in plan['chunks']):
+        raise DocumentSourceReadingError('table_result_delivery_incomplete')
+    # Full read, not presence in the IR, is what qualifies this result.
+    plan['complete']=True
+    return plan,units
+
+
+def initial_segments(plan, units):
+    """Create text and refs together. Existing candidate validator remains authoritative."""
+    if plan.get('complete') is not True:
+        raise DocumentSourceReadingError('table_result_delivery_incomplete')
+    by_chunk={u['chunk_id']:u for u in units}
+    if len(by_chunk)!=len(units) or set(by_chunk)!= {c['chunk_id'] for c in plan['chunks']}:
+        raise DocumentSourceReadingError('table_result_delivery_incomplete')
+    selection=plan['selection'];matches=plan['matches'];segments=[]
+    caption='；'.join(plan['captions'])
+    for start in range(0,len(matches),4):
+        batch=matches[start:start+4]
+        segments.append({'text':f'《{caption}》中，“{selection["column"]}”列原值为“{selection["equals"]}”的条目：'+
+                         '、'.join(m['label'] for m in batch)+'。',
+                         'evidence_refs':[by_chunk[m['chunk_id']]['candidate_id'] for m in batch]})
+    if not matches:
+        # No evidence-free universal absence statement and no fabricated row reference.
+        raise DocumentSourceReadingError('table_result_empty_requires_normal_answer')
+    notes='；'.join(plan['footnotes'])
+    if notes:
+        # Every structured row must really carry these whole-table notes in its verified view.
+        first=by_chunk[matches[0]['chunk_id']]
+        if any(note not in first['text'] for note in plan['footnotes']):
+            raise DocumentSourceReadingError('table_result_footnote_binding_missing')
+        segments.append({'text':'原表备注：'+notes,'evidence_refs':[first['candidate_id']]})
+    if len(segments)>6:
+        raise DocumentSourceReadingError('table_result_candidate_capacity_exceeded')
+    return segments

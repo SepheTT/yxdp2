@@ -286,6 +286,23 @@ COMPOSABLE_QFO_EXECUTOR_SCHEMA: dict[str, Any] = deepcopy(
     CONTROLLED_UNIFIED_READ_EXECUTOR_SCHEMA
 )
 _composable_function = COMPOSABLE_QFO_EXECUTOR_SCHEMA["function"]
+_composable_function["parameters"]["properties"]["table_route_exit"] = {
+    "type": "object", "additionalProperties": False, "required": ["reason", "detail"],
+    "properties": {"reason": {"type":"string", "enum":["not_applicable", "needs_clarification"]},
+                   "detail": {"type":"string", "minLength":1, "maxLength":400}},
+    "description": "Exit the Host table-plan stage when the operation cannot faithfully answer the question. Ordinary Q&A resumes; this is not Stop. Describe the concrete mismatch or ambiguity, never invent a filtering value."}
+_composable_function["parameters"]["properties"]["table_filter"] = {
+    "type": "object", "additionalProperties": False,
+    "required": ["unit_ref", "column", "equals", "output_column"],
+    "description": "Explain alternative to explanation_segments for a single already located table: the Host reads its complete bounded rows, filters one exact raw column value, and constructs the INITIAL list with each row's own citations for normal Review. Do not supply rewritten list prose. Use only when this operation answers the user's question; complex interpretation stays on the normal path.",
+    "properties": {k: {"type": "string", "minLength": 1, "maxLength": 256, "description": d}
+                   for k,d in {
+                       "unit_ref": "Issued complete table-row unit identifying the exact table/version.",
+                       "column": "Exact source column header, not a synonym.",
+                       "equals": "Exact nonempty raw cell value; blank is not a negative.",
+                       "output_column": "Exact source column header containing the requested item names."
+                   }.items()},
+}
 _composable_function["parameters"]["properties"]["explanation_segments"]["items"]["properties"]["evidence_refs"]["minItems"] = 0
 _composable_function["parameters"]["properties"]["segment_verdicts"] = {
     "type": "array", "minItems": 1, "maxItems": 6,

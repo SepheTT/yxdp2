@@ -1165,6 +1165,10 @@ def build_composable_qfo_contract(
     }
     from app.services.document_evidence_presentation_service import CONTEXT_KEY, CURRENT_VERSION
     context[CONTEXT_KEY] = CURRENT_VERSION
+    from app.services.document_table_result_service import KEY as TABLE_KEY, VERSION as TABLE_VERSION
+    context[TABLE_KEY] = TABLE_VERSION
+    from app.services.document_table_routing_service import KEY as ROUTE_KEY, VERSION as ROUTE_VERSION
+    context[ROUTE_KEY] = ROUTE_VERSION
     context = bind_controlled_excerpt_publication(context)
     version = COMPOSABLE_DELIVERY_CONTRACT_VERSION
     return {

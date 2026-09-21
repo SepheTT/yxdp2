@@ -528,6 +528,8 @@ function activeControlledGeneratorState(request) {
             ? result.revision_guidance : undefined;
         return {
             contractVersion,
+            tableResult: result.table_result_policy === "single-table-literal-result/v1" && (result.table_routing_policy !== "controlled-single-table-routing/v1" || result.table_route?.status === "pending"),
+            ...(typeof result.table_route === "object" && result.table_route !== null && result.table_route.status === "pending" ? { tableRoute: result.table_route } : {}),
             hostNotice: result.source_coverage?.bounded_status_policy === "host-owned-notice/v2",
             boundedStatusText: result.source_coverage && typeof result.source_coverage === "object"
                 && result.source_coverage.bounded_status_policy === "host-bounded-status/v1"
@@ -603,7 +605,11 @@ export function projectControlledGeneratorRequest(payload, currentToolContractVe
                 ? (deltaRevision
                     ? [["explanation_segments"], ["segment_updates"]]
                     : [["base_candidate_hash", "explanation_segments"]])
-                : [GENERATOR_FIELDS_BY_ACTION[name] ?? []];
+                : name === "explain" && active?.tableRoute
+                    ? [["table_filter"], ["table_route_exit"]]
+                    : name === "explain" && active?.tableResult
+                        ? [["explanation_segments", "request_part"], ["table_filter", "request_part"]]
+                        : [GENERATOR_FIELDS_BY_ACTION[name] ?? []];
             return variants.map((fields) => ({ name, fields: fields.filter((field) => field !== "request_part" || v24) }));
         });
         const allowedFields = new Set(actionFieldVariants.flatMap(({ fields }) => fields));
@@ -642,6 +648,18 @@ export function projectControlledGeneratorRequest(payload, currentToolContractVe
                                 segment_id: { type: "string", enum: active.revisionSegmentIds },
                                 evidence_refs: { ...refs, items: { type: "string", enum: active.selectableRefs } },
                             } }, }];
+            }
+            if (key === "table_filter" && active?.tableResult) {
+                const filter = record(item, "agent_table_filter_schema_invalid");
+                const fields = record(filter.properties, "agent_table_filter_fields_invalid");
+                return [key, { ...filter, properties: { ...fields,
+                            unit_ref: { type: "string", enum: active.tableRoute ? active.tableRoute.anchor_refs : active.selectableRefs },
+                            ...(active.tableRoute ? {
+                                column: { type: "string", const: active.tableRoute.column },
+                                output_column: { type: "string", const: active.tableRoute.output_column },
+                                equals: { type: "string", enum: active.tableRoute.observed_values },
+                            } : {}),
+                        } }];
             }
             if (v17 && key === "explanation_segments" && active !== undefined) {
                 const segments = record(item, "agent_controlled_gateway_segments_invalid");
@@ -1083,6 +1101,8 @@ export function isolateControlledReviewRequest(payload) {
             ? { answer_contract: record(review.answer_contract, "agent_review_answer_contract_invalid") }
             : {}),
     };
+    if (Object.hasOwn(review, "table_selection_context"))
+        sourceInput.table_selection_context = review.table_selection_context;
     const originalContext = record(request.context, "agent_review_gateway_context_invalid");
     const originalMessages = originalContext.messages;
     const retry = recoverable && originalMessages.some((message) => message.role === "user"
