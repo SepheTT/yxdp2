@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from app.services.source_qa_contract import enabled_for_user as source_qa_enabled_for_user
+
 import asyncio
 import hashlib
 import json
@@ -1340,7 +1342,7 @@ def api_create_session(req: CreateSessionRequest, current_user: CurrentUser = De
             runtime_kind=runtime_kind,
             session_type="chat",
         )
-        if get_settings().source_qa_enabled and get_settings().source_qa_default_enabled and not req.default_skill_id:
+        if source_qa_enabled_for_user(get_settings(), current_user.user_id) and get_settings().source_qa_default_enabled and not req.default_skill_id:
             preferences = {"default": "source-qa/v2"}
             execute(conn, "UPDATE chat_sessions SET source_qa_preferences=%s::jsonb WHERE session_id=%s",
                 (json.dumps(preferences), session["session_id"]))
@@ -1915,7 +1917,7 @@ def api_get_session(session_id: str, current_user: CurrentUser = Depends(get_cur
         **session_payload,
         "messages": ui_msgs,
         "artifactsEnabled": artifacts_on,
-        "source_qa_enabled": s.source_qa_enabled,
+        "source_qa_enabled": source_qa_enabled_for_user(s, current_user.user_id),
         "runProgressByToolCall": run_progress,
         "server_now": datetime.now(timezone.utc).isoformat(),
     }
@@ -4561,7 +4563,7 @@ async def api_send_message(
                     from app.services.source_qa_contract import resolve_mode
                     from app.services.source_qa_service import accept_context
                     qa_mode = resolve_mode(session, req.source_qa_mode,
-                        enabled=get_settings().source_qa_enabled,
+                        enabled=source_qa_enabled_for_user(get_settings(), user_id),
                         has_task=bool(session.get("default_skill_id") or structured_target or runtime_upload_ids or req.selection_source_turn_id
                             or controlled_contract or pinned_document_context))
                     dispatch_context["answer_mode"] = qa_mode
@@ -4730,8 +4732,8 @@ def api_list_models(
     try:
         with get_conn() as conn:
             return {**model_catalog(conn, user_id=current_user.user_id, session_id=session_id),
-                "source_qa_enabled": get_settings().source_qa_enabled,
-                "source_qa_default_enabled": get_settings().source_qa_default_enabled}
+                "source_qa_enabled": source_qa_enabled_for_user(get_settings(), current_user.user_id),
+                "source_qa_default_enabled": source_qa_enabled_for_user(get_settings(), current_user.user_id) and get_settings().source_qa_default_enabled}
     except AgentChatAdapterError as exc:
         raise HTTPException(exc.status_code, exc.code) from exc
 

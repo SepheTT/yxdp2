@@ -15,6 +15,8 @@ import uuid
 from app.core.database import get_conn, fetch_one, fetch_all, execute
 from app.services.source_qa_contract import (VERSION, LEGACY_VERSION, generation_system, digest, object_value,
     freeze, validate_frozen, parse_answer, display_result)
+from app.services.source_qa_retrieval_policy import (VERSION as RETRIEVAL_POLICY,
+    admit_objects, lookup_capacity, query_key)
 
 
 def now():
@@ -164,7 +166,7 @@ def cancel(turn_id):
     return {"ok": True, "cancel_requested": True}
 
 
-def prepare_tables(conn, *, frozen, doc, auth, verified, budget, deadline, check_execution, previously_read=()):
+def prepare_tables(conn, *, frozen, doc, auth, verified, budget, deadline, check_execution, previously_read=(), reserve_read_actions=0):
     """Expand only verified retrieved table identities, within the shared budget."""
     from app.services.document_table_result_service import read_table
     from app.services.document_source_reading_service import DocumentSourceReadingError
@@ -187,7 +189,7 @@ def prepare_tables(conn, *, frozen, doc, auth, verified, budget, deadline, check
                 invocation={"deadline_at": now() + timedelta(seconds=max(0, deadline-time.monotonic()))},
                 context=doc, auth=auth, seed=seed, selection=None, budget=budget,
                 binding_id=frozen["chat_session_id"], check_execution=check_execution, allow_partial=True,
-                previously_read=previously_read)
+                previously_read=previously_read, reserve_read_actions=reserve_read_actions)
         except DocumentSourceReadingError as exc:
             if str(exc) not in unsupported:
                 raise
@@ -234,7 +236,8 @@ def retrieve(frozen, query, budget, deadline, check_execution, previously_read=(
         kwargs, policy = _controlled_retrieval_kwargs(query, context, deadline_monotonic=deadline)
         candidates, meta = retrieve_dual_layer_candidates(conn, query=query,
             scope={"ordinary_kb_doc_ids": [d["source_document_id"] for d in documents]},
-            authorization_context=auth, rank_only_fusion=policy.get("strategy") == "existing_kb", **kwargs)
+            authorization_context=auth, rank_only_fusion=policy.get("strategy") == "existing_kb",
+            **({"ranking_policy": RETRIEVAL_POLICY} if frozen.get("retrieval_policy") == RETRIEVAL_POLICY else {}), **kwargs)
         if meta.get("retrieval_status") not in {"complete", "degraded"}:
             raise ValueError("source_qa_retrieval_unavailable")
         groups = {d["source_document_id"]: [c for c in candidates if c.get("doc_id") == d["source_document_id"]] for d in documents}
@@ -246,6 +249,13 @@ def retrieve(frozen, query, budget, deadline, check_execution, previously_read=(
                 items = groups[doc["source_document_id"]]
                 if index < len(items) and len(admitted) < 5:
                     admitted.append(items[index])
+        new_reading = frozen.get("retrieval_policy") == RETRIEVAL_POLICY
+        if new_reading:
+            admitted = admit_objects(candidates, documents)
+        meta["admitted_candidates"] = [{k: c.get(k) for k in (
+            "candidate_id", "chunk_id", "doc_id", "parse_run_id", "projection_id",
+            "source_type", "structural_ref", "retrieval_scores", "_rerank_score")} for c in admitted]
+        expansion = None
         for doc in documents:
             check_execution()
             if budget.action_count >= budget.max_actions or not budget.remaining_bytes:
@@ -256,7 +266,7 @@ def retrieve(frozen, query, budget, deadline, check_execution, previously_read=(
             common = dict(question=query, retrieval_meta=meta, context=doc, authorization_context=auth,
                 accepted_retrieval_statuses={"complete", "degraded"})
             verified = revalidate_query_candidates_before_model(conn, candidates=group, **common)
-            if frozen["version"] == VERSION:
+            if frozen["version"] == VERSION and not new_reading:
                 table_units, table_states, verified = prepare_tables(conn, frozen=frozen,
                     doc=doc, auth=auth, verified=verified, budget=budget, deadline=deadline,
                     check_execution=check_execution, previously_read=previously_read)
@@ -264,6 +274,12 @@ def retrieve(frozen, query, budget, deadline, check_execution, previously_read=(
                 reads.extend(table_states)
                 if not verified or budget.action_count >= budget.max_actions or not budget.remaining_bytes:
                     continue
+            # Deliver ranked distinct object anchors before optional full expansion.
+            # All documents get this bounded opportunity before any table can spend
+            # the remaining Opens. Only the highest admitted object can auto-expand.
+            if new_reading and verified and admitted and verified[0].get("candidate_id") == admitted[0].get("candidate_id"):
+                if verified[0].get("source_type") == "table_row":
+                    expansion = (doc, verified[0])
             read = prepare_small_document_query_read(conn, candidates=verified, budget=budget,
                 supported_source_types={"paragraph", "heading", "table_row"}, **common)
             if read is None:
@@ -272,6 +288,19 @@ def retrieve(frozen, query, budget, deadline, check_execution, previously_read=(
             check_execution()
             units.extend(read["citeable_units"])
             reads.append({k:v for k,v in read.items() if k not in {"citeable_units", "navigation_contexts"}})
+        if expansion and budget.action_count < budget.max_actions and budget.remaining_bytes:
+            doc, seed = expansion
+            # Actual delivery, not a hit in storage, grants reuse. read_table
+            # independently revalidates all identities and charges each new Open.
+            known = {}
+            for u in [*previously_read, *units]:
+                known[(u["doc_id"], u["parse_run_id"], u["projection_id"], u["chunk_id"])] = u
+            table_units, table_states, _ = prepare_tables(conn, frozen=frozen, doc=doc,
+                auth=auth, verified=[seed], budget=budget, deadline=deadline,
+                check_execution=check_execution, previously_read=list(known.values()),
+                reserve_read_actions=1 if meta.get("ranking_degraded") else 0)
+            units.extend(table_units)
+            reads.extend(table_states)
     return units, {"retrieval": meta, "reads": reads, "budget": vars(budget).copy()}
 
 
@@ -497,11 +526,17 @@ async def run_source_qa_job(ctx, turn_id):
             "provider_id": getattr(target.resolved, "provider_id", None)}
         checkpoint(turn_id, token, model_route=route)
         supplemented, corrected, feedback = False, False, None
+        attempted_queries = {query_key(query)}
         for index in range(frozen["max_calls"]):
             with get_conn() as conn:
                 revalidate(conn, frozen, sources, deadline=deadline)
+            can_lookup = not supplemented and index < 2
+            lookup_reason = None
+            if frozen.get("retrieval_policy") == RETRIEVAL_POLICY:
+                can_lookup, lookup_reason = lookup_capacity(budget, deadline,
+                    supplemented=supplemented, call_index=index)
             payload = {"question": frozen["question"], "history_for_understanding_only": frozen["history"],
-                "sources": model_sources(sources, frozen["version"]), "can_lookup": not supplemented and index < 2,
+                "sources": model_sources(sources, frozen["version"]), "can_lookup": can_lookup,
                 "scope": "本次已读资料；未证明全文穷尽",
                 "reading_scope": [{"reads": t.get("reads", [])} for t in traces], "feedback": feedback}
             messages = [{"role": "system", "content": generation_system(frozen["version"], frozen.get("operation_notice_policy"))}, {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
@@ -542,6 +577,19 @@ async def run_source_qa_job(ctx, turn_id):
                 feedback = {"previous_output": raw, "mechanical_error": str(exc), "instruction": "仅纠正格式或未签发引用；不编造来源，不增加事实。"}
                 continue
             if answer["kind"] == "lookup":
+                if frozen.get("retrieval_policy") == RETRIEVAL_POLICY:
+                    available, reason = lookup_capacity(budget, deadline,
+                        supplemented=supplemented, call_index=index)
+                    if not available or query_key(answer["query"]) in attempted_queries:
+                        traces.append({"lookup_not_executed": reason or "same_query_already_retrieved",
+                            "budget": vars(budget).copy()})
+                        supplemented = True
+                        feedback = "本次已无可执行的补查。请仅用已提供的来源回答能确认的部分，并明确具体缺口；不要再次请求补查。"
+                        checkpoint(turn_id, token, traces=traces)
+                        if index < frozen["max_calls"] - 1:
+                            continue
+                        raise ValueError("source_qa_lookup_unavailable")
+                    attempted_queries.add(query_key(answer["query"]))
                 if supplemented or index == 2:
                     raise ValueError("source_qa_supplement_limit")
                 supplemented = True

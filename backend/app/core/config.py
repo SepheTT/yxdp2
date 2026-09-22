@@ -107,6 +107,7 @@ def _parse_json_mapping_env(raw: str | None, *, field_name: str) -> dict[str, st
 
 @dataclass(frozen=True)
 class Settings:
+    source_qa_allowed_user_ids: tuple[str, ...]
     source_qa_enabled: bool
     source_qa_default_enabled: bool
     chat_source_continuation_enabled: bool
@@ -624,6 +625,7 @@ def _get_settings_cached() -> Settings:
     )
 
     s = Settings(
+        source_qa_allowed_user_ids=_parse_csv_env("SOURCE_QA_ALLOWED_USER_IDS"),
         source_qa_enabled=_parse_strict_bool_env("SOURCE_QA_ENABLED", False),
         source_qa_default_enabled=_parse_strict_bool_env("SOURCE_QA_DEFAULT_ENABLED", False),
         chat_source_continuation_enabled=_parse_strict_bool_env("CHAT_SOURCE_CONTINUATION_ENABLED", False),

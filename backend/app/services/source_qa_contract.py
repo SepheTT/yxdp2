@@ -10,6 +10,8 @@ LEGACY_VERSION = "source-qa/v1"
 VERSION = "source-qa/v2"
 SUPPORTED_VERSIONS = {LEGACY_VERSION, VERSION}
 OPERATION_NOTICE_POLICY = "source-qa-text-operations/v1"
+from app.services.source_qa_retrieval_policy import VERSION as RETRIEVAL_POLICY
+
 MODES = {"source_qa", "enhanced"}
 MAX_CALLS = 3
 MAX_BYTES = 24000
@@ -25,6 +27,14 @@ def object_value(raw: Any) -> dict:
     if isinstance(raw, dict):
         return raw
     return json.loads(raw or "{}")
+
+
+def enabled_for_user(settings, user_id):
+    # Opt-in evaluation is an intersection, never a grant of document access.
+    # Empty/missing allowlist is closed; existing frozen turns/history keep their
+    # original owner and ACL checks independently of new-request availability.
+    return bool(settings.source_qa_enabled and str(user_id) in
+                getattr(settings, "source_qa_allowed_user_ids", ()))
 
 
 def resolve_mode(session: dict, requested: str | None, *, enabled: bool,
@@ -52,14 +62,15 @@ def freeze(*, question: str, actor: str, session_id: str, context: dict,
         "history": history, "scope": scope, "allowed_effect": "read_text",
         "max_calls": MAX_CALLS, "max_supplements": 1, "max_corrections": 1,
         "max_read_bytes": MAX_BYTES, "max_input_bytes": 96000, "deadline_seconds": DEADLINE_SECONDS,
-        "semantic_review": "not_performed", "operation_notice_policy": OPERATION_NOTICE_POLICY}
+        "semantic_review": "not_performed", "operation_notice_policy": OPERATION_NOTICE_POLICY,
+        "retrieval_policy": RETRIEVAL_POLICY}
     return {**value, "hash": digest(value)}
 
 
 def validate_frozen(value: dict) -> None:
     copy = dict(value)
     expected = copy.pop("hash", None)
-    if expected != digest(copy) or copy.get("version") not in SUPPORTED_VERSIONS or copy.get("allowed_effect") != "read_text" or copy.get("operation_notice_policy") not in {None, OPERATION_NOTICE_POLICY}:
+    if expected != digest(copy) or copy.get("version") not in SUPPORTED_VERSIONS or copy.get("allowed_effect") != "read_text" or copy.get("operation_notice_policy") not in {None, OPERATION_NOTICE_POLICY} or copy.get("retrieval_policy") not in {None, RETRIEVAL_POLICY}:
         raise ValueError("source_qa_frozen_mismatch")
 
 
@@ -161,6 +172,7 @@ def display_result(*, version, turn_id, result, sources, stage=None, terminal=Tr
                 gaps.append({"kind": "table_incomplete", "table_id": read["table_id"],
                     "delivered_rows": read.get("delivered_rows"), "expected_rows": read.get("expected_rows"),
                     "reason": read.get("reason")})
+    retrieval_degraded = any(t.get("retrieval", {}).get("ranking_degraded") is True for t in traces)
     operation_notice = None
     # Only this durable read_text owner's terminal result may carry a Host notice.
     # Never derive capability or execution assertions from generated prose/sources.
@@ -176,7 +188,8 @@ def display_result(*, version, turn_id, result, sources, stage=None, terminal=Tr
         "completeness": result.get("completeness"), "semantic_review": "not_performed",
         "display": {"mode": "source_qa", "execution": execution,
             "answer_scope": {"model": result.get("completeness"), "host_gaps": gaps},
-            "verification": "not_performed", **({"operation_notice": operation_notice} if operation_notice else {})},
+            "verification": "not_performed", **({"retrieval_notice": {"origin": "host",
+                "kind": "ranking_degraded", "text": "检索排序服务降级，本次结果可能不完整"}} if retrieval_degraded else {}), **({"operation_notice": operation_notice} if operation_notice else {})},
         "question": question, "scope": scope,
         "sources": {k: {"title": v.get("doc_title") or v.get("title"),
                         "page": v.get("page_no") if "page_no" in v else v.get("page"),

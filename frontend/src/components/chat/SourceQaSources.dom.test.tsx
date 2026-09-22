@@ -54,6 +54,13 @@ async function main() {
   assert.equal(isSourceQaInvocation({result:JSON.stringify({mode:"source_qa"})}),true);
   assert.equal(isSourceQaInvocation({args:{mode:"enhanced"},result:"{}"}),false);
   assert.equal(isSourceQaInvocation({args:"bad",result:"bad"}),false);
+  const degraded={version:"source-qa/v2",turn_id:"t",status:"success",completeness:"answered",sources:{},display:{retrieval_notice:{origin:"host",kind:"ranking_degraded",text:"检索排序服务降级，本次结果可能不完整"}}};
+  render(<SourceQaSources value={degraded} sessionId="s" body="原回答" />);
+  assert.equal(screen.getByLabelText("检索状态").textContent,"检索排序服务降级，本次结果可能不完整");
+  assert.equal(screen.queryByText("当前依据不足；请结合正文中的缺口补充资料。"),null);
+  cleanup();
+  render(<SourceQaSources value={{...degraded,display:{}}} sessionId="s" body="原回答" />);
+  assert.equal(screen.queryByLabelText("检索状态"),null); cleanup();
   const message={id:"m",role:"assistant",content:"",parts:[{type:"tool-invocation",toolInvocation:{toolCallId:"t",toolName:"default_agent",args:{mode:"source_qa"},state:"result",result:JSON.stringify({mode:"source_qa",status:"success"})}}]};
   renderMessage(<MessageBubble message={message as never} sessionId="s" artifactPanelState={{isOpen:false}} />);
   assert.ok(screen.getByTestId("source-qa-progress").textContent?.includes("已生成"));

@@ -85,7 +85,7 @@ def table_plan(ir, projection, table_id, selection):
 
 
 def read_table(conn, *, invocation, context, auth, seed, selection, budget, binding_id,
-               check_execution=None, allow_partial=False, previously_read=()):
+               check_execution=None, allow_partial=False, previously_read=(), reserve_read_actions=0):
     from app.core.database import fetch_one
     from app.services.document_ir_repository_service import load_document_ir_view
     from app.services.document_retrieval_projection_repository_service import load_retrieval_projection
@@ -139,7 +139,16 @@ def read_table(conn, *, invocation, context, auth, seed, selection, budget, bind
                 selected_candidates=units)
     delivered = {u['chunk_id'] for u in units}
     pending = [c for c in plan['chunks'] if c['chunk_id'] not in delivered]
+    if reserve_read_actions not in (0, 1) or (reserve_read_actions and not allow_partial):
+        raise DocumentSourceReadingError('table_result_reserve_invalid')
+    required_opens = (len(pending) + MAX_OPEN_UNITS - 1) // MAX_OPEN_UNITS
+    defer_expansion = bool(reserve_read_actions and required_opens >
+        max(0, budget.max_actions - budget.action_count - reserve_read_actions))
+    if defer_expansion:
+        plan['incomplete_reason'] = 'reading_actions_reserved_for_lookup'
     for offset in range(0,len(pending),MAX_OPEN_UNITS):
+        if defer_expansion:
+            break
         check()
         batch=pending[offset:offset+MAX_OPEN_UNITS]
         if allow_partial and (budget.action_count >= budget.max_actions or not budget.remaining_bytes):
