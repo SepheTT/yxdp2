@@ -4,10 +4,12 @@ import math
 import time
 
 VERSION = "source-qa-retrieval/v1"
-COMBINED_POLICY = "source-qa-common-reserves-probe-reuse/v1"
+LEGACY_COMBINED_POLICY = "source-qa-common-reserves-probe-reuse/v1"
+COMBINED_POLICY = "source-qa-qualified-reserves-probe-reuse/v2"
+COMBINED_POLICIES = {LEGACY_COMBINED_POLICY, COMBINED_POLICY}
 
 
-def select_ranking(candidates, ranked, *, limit, reason=None, query=None, common_reserves=False, audit=None):
+def select_ranking(candidates, ranked, *, limit, reason=None, query=None, common_reserves=False, audit=None, qualified_reserves=False):
     """Ranking is optional; identities/content always come from the verified pool.
 
     Incomplete cross-encoder output is discarded as one unit. Its score scale
@@ -49,7 +51,7 @@ def select_ranking(candidates, ranked, *, limit, reason=None, query=None, common
             basis = "gateway_base_common_reserves"
         if audit is not None:
             audit["raw_ranking"] = [{"candidate_id": c["candidate_id"], "score": c.get("_rerank_score")} for c in valid] if full else []
-        selected = rank_validated_candidates(query, view, limit, exact_identity=True, selection_audit=audit)
+        selected = rank_validated_candidates(query, view, limit, exact_identity=True, selection_audit=audit, qualified_reserves=qualified_reserves)
         result = []
         for c in selected:
             item = dict(by_id[c["candidate_id"]])

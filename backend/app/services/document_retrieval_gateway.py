@@ -2269,6 +2269,7 @@ def _select_validated_candidates(
     candidates: list[dict[str, Any]],
     limit: int,
     *, exact_identity: bool = False, selection_audit: dict | None = None,
+    qualified_reserves: bool = False,
 ) -> list[dict[str, Any]]:
     """Converge only validated direct evidence to the v3 receipt budget."""
 
@@ -2287,6 +2288,24 @@ def _select_validated_candidates(
     query_facets = tuple(select_lexical_query_facets(query))
     dimension_facets = tuple(select_lexical_dimension_facets(query))
     entity_facets = tuple(select_lexical_entity_facets(query))
+    def reserve_eligible(candidate: dict[str, Any]) -> bool:
+        if not qualified_reserves:
+            return True
+        # Facets are literal hints, not an entity recognizer. Absence of a
+        # checkable object match grants no extra priority; rank_fill still uses
+        # every legal candidate. Validated table evidence_text already includes
+        # its same-version header/title context; never inherit a sibling row.
+        if entity_facets:
+            return _candidate_query_signal(entity_facets, candidate)[0] > 0
+        # A complete literal query occurrence is checkable without guessing
+        # Chinese noun boundaries. This is not numeric-token overlap.
+        literal = unicodedata.normalize("NFKC", query).casefold().strip()
+        if len(literal) >= 4 and _candidate_query_signal((literal,), candidate)[0] > 0:
+            return True
+        normalized_title = _normalize_source_title(candidate.get("doc_title"))
+        return bool(len(normalized_title) >= 4 and
+                    normalized_title in _normalize_source_title(query))
+
     selected: list[dict[str, Any]] = []
     selected_ids: set = set()
     stage = "exact_clause_anchor"
@@ -2315,6 +2334,8 @@ def _select_validated_candidates(
     normalized_query = _normalize_source_title(query)
     named_groups: dict[str, list[dict[str, Any]]] = {}
     for candidate in regular:
+        if not reserve_eligible(candidate):
+            continue
         normalized_title = _normalize_source_title(candidate.get("doc_title"))
         if (
             len(normalized_title) >= 4
@@ -2357,7 +2378,7 @@ def _select_validated_candidates(
         matching = [
             candidate
             for candidate in regular
-            if _candidate_query_signal((dimension,), candidate)[0] > 0
+            if reserve_eligible(candidate) and _candidate_query_signal((dimension,), candidate)[0] > 0
         ]
         if not matching:
             continue
@@ -2387,7 +2408,7 @@ def _select_validated_candidates(
             identity = (*identity, candidate.get("parse_run_id") or scope.get("active_parse_run_id"),
                         candidate.get("projection_id") or scope.get("active_projection_id"))
         signal = _candidate_query_signal(query_facets, candidate)
-        if identity is None or signal[0] <= 0:
+        if identity is None or signal[0] <= 0 or not reserve_eligible(candidate):
             continue
         current = structural_by_group.get(identity)
         if current is None or (
@@ -2416,7 +2437,7 @@ def _select_validated_candidates(
     for candidate in regular:
         doc_id = str(candidate.get("doc_id") or "")
         signal = _candidate_query_signal(query_facets, candidate)
-        if not doc_id or doc_id in represented_docs or signal[0] <= 0:
+        if not doc_id or doc_id in represented_docs or signal[0] <= 0 or not reserve_eligible(candidate):
             continue
         current = diversity_by_doc.get(doc_id)
         if current is None or (
@@ -2449,8 +2470,9 @@ def rank_validated_candidates(
     candidates: list[dict[str, Any]],
     limit: int,
     *, exact_identity: bool = False, selection_audit: dict | None = None,
+    qualified_reserves: bool = False,
 ) -> list[dict[str, Any]]:
-    return _select_validated_candidates(query, candidates, limit, exact_identity=exact_identity, selection_audit=selection_audit)
+    return _select_validated_candidates(query, candidates, limit, exact_identity=exact_identity, selection_audit=selection_audit, qualified_reserves=qualified_reserves)
 
 
 # Backward-compatible private alias for the existing Gateway call sites and

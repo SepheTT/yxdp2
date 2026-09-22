@@ -817,10 +817,10 @@ def retrieve_dual_layer_candidates(
     ranking_execution: dict | None = None,
     ranking_policy: str | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    from app.services.source_qa_retrieval_policy import VERSION as QA_RANKING, select_ranking, COMBINED_POLICY
+    from app.services.source_qa_retrieval_policy import VERSION as QA_RANKING, select_ranking, COMBINED_POLICY, COMBINED_POLICIES
     if ranking_policy not in {None, QA_RANKING}:
         raise ValueError("source_qa_ranking_policy_invalid")
-    if ranking_execution is not None and (ranking_execution != {"version": COMBINED_POLICY, "reuse_probe": True} or ranking_policy != QA_RANKING or not preserve_query_reserves):
+    if ranking_execution is not None and (ranking_execution not in [{"version": v, "reuse_probe": True} for v in COMBINED_POLICIES] or ranking_policy != QA_RANKING or not preserve_query_reserves):
         raise ValueError("source_qa_ranking_execution_invalid")
     common_reserves = ranking_execution is not None
     selection_audit = {} if common_reserves else None
@@ -952,7 +952,7 @@ def retrieve_dual_layer_candidates(
     if ranking_policy == QA_RANKING:
         raw_reranked, reranker_skipped_reason, ranking_basis = select_ranking(
             rerank_candidates, raw_reranked, limit=max(1, int(top_k)), reason=reranker_skipped_reason,
-            **({"query": query} if preserve_query_reserves else {}), common_reserves=common_reserves, audit=selection_audit)
+            **({"query": query} if preserve_query_reserves else {}), common_reserves=common_reserves, audit=selection_audit, qualified_reserves=bool(ranking_execution and ranking_execution["version"] == COMBINED_POLICY))
     if raw_reranked is None:
         raw_reranked = rerank_candidates[: max(1, int(top_k))]
     reranker_input_count = (
