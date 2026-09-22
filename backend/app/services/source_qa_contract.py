@@ -9,6 +9,7 @@ from typing import Any
 LEGACY_VERSION = "source-qa/v1"
 VERSION = "source-qa/v2"
 SUPPORTED_VERSIONS = {LEGACY_VERSION, VERSION}
+OPERATION_NOTICE_POLICY = "source-qa-text-operations/v1"
 MODES = {"source_qa", "enhanced"}
 MAX_CALLS = 3
 MAX_BYTES = 24000
@@ -51,14 +52,14 @@ def freeze(*, question: str, actor: str, session_id: str, context: dict,
         "history": history, "scope": scope, "allowed_effect": "read_text",
         "max_calls": MAX_CALLS, "max_supplements": 1, "max_corrections": 1,
         "max_read_bytes": MAX_BYTES, "max_input_bytes": 96000, "deadline_seconds": DEADLINE_SECONDS,
-        "semantic_review": "not_performed"}
+        "semantic_review": "not_performed", "operation_notice_policy": OPERATION_NOTICE_POLICY}
     return {**value, "hash": digest(value)}
 
 
 def validate_frozen(value: dict) -> None:
     copy = dict(value)
     expected = copy.pop("hash", None)
-    if expected != digest(copy) or copy.get("version") not in SUPPORTED_VERSIONS or copy.get("allowed_effect") != "read_text":
+    if expected != digest(copy) or copy.get("version") not in SUPPORTED_VERSIONS or copy.get("allowed_effect") != "read_text" or copy.get("operation_notice_policy") not in {None, OPERATION_NOTICE_POLICY}:
         raise ValueError("source_qa_frozen_mismatch")
 
 
@@ -120,16 +121,25 @@ SYSTEM = """你在只读的资料问答模式中，依据本次实际读取的�
 SYSTEM += "\n明确单表的原值相等筛选/枚举可返回{\"kind\":\"table\",\"source\":\"S1\",\"column\":\"原列名\",\"equals\":\"原单元格值\",\"output_column\":\"原输出列名\"}。只能选择已读table_row所属表及原字段，不能把文本表伪装成结构表。程序将完整读取此表后构造条目与行引用，不由你重写名单；复杂比较仍正常回答。"
 
 
-def generation_system(version):
+def generation_system(version, operation_notice_policy=None):
+    if operation_notice_policy not in {None, OPERATION_NOTICE_POLICY}:
+        raise ValueError("source_qa_frozen_mismatch")
     if version == LEGACY_VERSION:
+        if operation_notice_policy is not None:
+            raise ValueError("source_qa_frozen_mismatch")
         return SYSTEM
     if version != VERSION:
         raise ValueError("source_qa_frozen_mismatch")
-    return SYSTEM + "\n每个S编号仅支持该编号text中的确切原文；连续组只表示阅读关系，不扩大单个编号的引用范围。表格读取范围见reading_scope，未读全的表不能作为完整枚举。"
+    system = SYSTEM
+    if operation_notice_policy == OPERATION_NOTICE_POLICY:
+        system = system.replace(
+            "本模式不能执行Skill、文件生成、临床个体决策或外部操作；请求包含这些义务时明确说明未执行，并提示切换现有任务入口，不得声称已完成。",
+            "回答完整问题中可由资料支持的内容；允许拟写申请或邮件草稿，草稿须标明为草稿，缺少的收件人等信息不得编造。系统能力、操作执行状态和任务入口由Host界面单独说明，不写进资料正文，也不为这些说明引用文献。不得声称已发送、创建任务或执行其他外部操作；不得把草稿建议说成文献规定。文献自身的限制或禁止条款仍是来源事实，正常回答并引用；不替具体患者作临床决策。")
+    return system + "\n每个S编号仅支持该编号text中的确切原文；连续组只表示阅读关系，不扩大单个编号的引用范围。表格读取范围见reading_scope，未读全的表不能作为完整枚举。"
 
 
 def display_result(*, version, turn_id, result, sources, stage=None, terminal=True,
-                   question=None, scope=None, traces=()):
+                   question=None, scope=None, traces=(), frozen=None):
     """Public presentation only. Never expose stored evidence without live ACL.
 
     Execution and structural facts are Host-owned; completeness is explicitly
@@ -151,11 +161,22 @@ def display_result(*, version, turn_id, result, sources, stage=None, terminal=Tr
                 gaps.append({"kind": "table_incomplete", "table_id": read["table_id"],
                     "delivered_rows": read.get("delivered_rows"), "expected_rows": read.get("expected_rows"),
                     "reason": read.get("reason")})
+    operation_notice = None
+    # Only this durable read_text owner's terminal result may carry a Host notice.
+    # Never derive capability or execution assertions from generated prose/sources.
+    if frozen and frozen.get("operation_notice_policy") == OPERATION_NOTICE_POLICY:
+        validate_frozen(frozen)
+        if frozen["version"] != version:
+            raise ValueError("source_qa_frozen_mismatch")
+        if terminal and status in {"success", "cancelled", "failed"}:
+            operation_notice = {"origin": "host", "turn_id": turn_id,
+                "allowed_effect": "read_text", "external_operations": "not_executed",
+                "text": "本次仅生成文本，未执行外部操作。" if status == "success" else "本次资料问答未执行外部操作。"}
     return {"version": version, "turn_id": turn_id, "status": status,
         "completeness": result.get("completeness"), "semantic_review": "not_performed",
         "display": {"mode": "source_qa", "execution": execution,
             "answer_scope": {"model": result.get("completeness"), "host_gaps": gaps},
-            "verification": "not_performed"},
+            "verification": "not_performed", **({"operation_notice": operation_notice} if operation_notice else {})},
         "question": question, "scope": scope,
         "sources": {k: {"title": v.get("doc_title") or v.get("title"),
                         "page": v.get("page_no") if "page_no" in v else v.get("page"),

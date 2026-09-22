@@ -89,6 +89,13 @@ async function main() {
   assert.equal(sent,1); // prefilling does not dispatch a hidden model request
   window.removeEventListener("source-qa-enhance",listener);
   cleanup();
+  const host={origin:"host",turn_id:"t",allowed_effect:"read_text",external_operations:"not_executed",text:"本次仅生成文本，未执行外部操作。"};
+  render(<SourceQaSources sessionId="s" value={{...value,display:{operation_notice:host}}} body="涉密档案不提供复印[S1]" />);
+  assert.equal(screen.getByLabelText("本次操作状态").textContent,"操作状态 · 本次仅生成文本，未执行外部操作。");
+  assert.equal(screen.getByLabelText("本次操作状态").querySelectorAll("button,a").length,0);
+  assert.ok(screen.getByRole("button",{name:"查看来源S1"}));cleanup();
+  render(<SourceQaSources sessionId="s" value={{...value,display:{operation_notice:{...host,origin:"model"}}}} body="草稿正文[S1]" />);
+  assert.equal(screen.queryByLabelText("本次操作状态"),null);cleanup();
   console.log("source QA state, AST citations, live-source rendering and explicit enhancement-prefill tests passed");
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});

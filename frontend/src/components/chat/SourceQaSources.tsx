@@ -77,6 +77,10 @@ export function SourceQaSources({ value, sessionId, body }: {value: any; session
         },
       }}>{answer}</ReactMarkdown>
     </div>
+    {display?.operation_notice?.origin === "host" && display.operation_notice.turn_id === value.turn_id &&
+      <aside className="mt-3 border-l-2 pl-3 text-xs text-muted-foreground" aria-label="本次操作状态">
+        <span className="font-medium">操作状态 · </span>{display.operation_notice.text}
+      </aside>}
     {value.completeness === "partial" && <p className="mt-3 text-sm text-muted-foreground">这是部分回答；尚不能确认的内容见正文说明。</p>}
     {value.completeness === "insufficient" && <p className="mt-3 text-sm text-muted-foreground">当前依据不足；请结合正文中的缺口补充资料。</p>}
     {(display?.answer_scope?.host_gaps || []).map((gap: any, i: number) => <p key={i} className="mt-2 text-sm text-muted-foreground">本回答引用的表格尚未读全{gap.expected_rows != null ? `（已读取${gap.delivered_rows ?? 0}/${gap.expected_rows}行，含表头）` : "（结构成员无法确认完整）"}，相关条目不能视为完整名单。</p>)}

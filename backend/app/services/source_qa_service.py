@@ -106,7 +106,7 @@ def snapshot(turn_id):
         "sourceQa": display_result(version=frozen["version"], turn_id=turn_id,
             result=result, sources=state.get("sources", {}), stage=state.get("stage"),
             terminal=turn["state"] == "terminal", question=frozen["question"], scope=frozen["scope"],
-            traces=state.get("traces", []))}
+            traces=state.get("traces", []), frozen=frozen)}
 
 
 
@@ -430,7 +430,7 @@ def finish(turn_id, token, answer, *, error=None):
         # Text and local source mapping commit atomically. No Review claim is made.
         public = display_result(version=frozen["version"], turn_id=turn_id,
             result=result, sources=sources, question=frozen["question"], scope=frozen["scope"],
-            traces=state.get("traces", []))
+            traces=state.get("traces", []), frozen=frozen)
         artifact = {"source_qa": {**result, **public}}
         _insert_message(conn, message_id=str(uuid.uuid5(uuid.NAMESPACE_URL, "source-qa-terminal:" + turn_id)),
             session_id=turn["chat_session_id"], role="assistant", message_type="tool_result", content=json.dumps(result, ensure_ascii=False),
@@ -504,7 +504,7 @@ async def run_source_qa_job(ctx, turn_id):
                 "sources": model_sources(sources, frozen["version"]), "can_lookup": not supplemented and index < 2,
                 "scope": "本次已读资料；未证明全文穷尽",
                 "reading_scope": [{"reads": t.get("reads", [])} for t in traces], "feedback": feedback}
-            messages = [{"role": "system", "content": generation_system(frozen["version"])}, {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
+            messages = [{"role": "system", "content": generation_system(frozen["version"], frozen.get("operation_notice_policy"))}, {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
             input_bytes = len(json.dumps(messages, ensure_ascii=False).encode())
             if input_bytes > frozen["max_input_bytes"]:
                 raise ValueError("source_qa_input_capacity_exceeded")
