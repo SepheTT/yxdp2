@@ -86,6 +86,22 @@ def _valid_total(value: Any) -> int | None:
     return value
 
 
+_REVISION_FAILURE_TEXT = "回答未通过来源支持核验，后续修订未形成有效的新候选，本轮未发布答案。"
+
+
+def _revision_failure(result: dict[str, Any]) -> bool:
+    # Only Host-persisted terminal metadata qualifies. Never infer a cause from
+    # model text, an intermediate protocol error, or selection_invalid alone.
+    publication_result = result.get("publication_result")
+    if not isinstance(publication_result, dict):
+        return False
+    publication = publication_result.get("publication")
+    meta = publication_result.get("retrieval_meta")
+    return (isinstance(publication, dict) and publication.get("status") == "selection_invalid"
+            and isinstance(meta, dict)
+            and meta.get("failure_kind") == "agent_controlled_revision_no_progress")
+
+
 def _tool_action(row: dict[str, Any]) -> dict[str, Any]:
     tool_name = str(row.get("tool_name") or "")
     args = row.get("args_json") if isinstance(row.get("args_json"), dict) else {}
@@ -127,7 +143,10 @@ def _tool_action(row: dict[str, Any]) -> dict[str, Any]:
 
     receipt_status = str(row.get("receipt_status") or "")
     job_state = str(row.get("job_state") or "")
-    if tool_name == "document_source_quote" and (
+    if tool_name == "document_source_quote" and _revision_failure(result):
+        status = "failed"
+        summary = _REVISION_FAILURE_TEXT
+    elif tool_name == "document_source_quote" and (
         isinstance(result.get("execution_failure"), dict)
         or (result.get("publication_result") or {}).get("retrieval_meta", {}).get("failure_kind")
         == "agent_controlled_local_model_identity_invalid"
@@ -278,7 +297,13 @@ def project_pi_chat_activity(
     if finalization is not None:
         final_status = status
         final_summary = (
-            "资料处理执行失败，未取得可发布答案" if answer_failed
+            (_REVISION_FAILURE_TEXT if any(
+                row.get("tool_name") == "document_source_quote"
+                and _revision_failure(row.get("result_json") or {})
+                and ((row.get("result_json") or {}).get("publication_result", {}).get("publication", {}).get("publication_hash")
+                     in (projection.get("composable_response_parts") or {}).get("publication_hashes", []))
+                for row in rows)
+             else "资料处理执行失败，未取得可发布答案") if answer_failed
             else f"采用 {adopted_documents} 份文献 · 来源与发布校验完成"
             if qualified and adopted_documents > 0
             else "执行与发布校验完成" if qualified

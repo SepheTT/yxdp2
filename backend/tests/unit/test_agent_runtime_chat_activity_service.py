@@ -45,6 +45,30 @@ def invocation(invocation_id: str, query: object, *, total: object = 5, offset: 
 
 
 class PiChatActivityProjectionTests(TestCase):
+    def test_terminal_revision_failure_explains_cause_without_changing_completion(self):
+        for kind, pub_status, specific in [
+            ("agent_controlled_revision_no_progress", "selection_invalid", True),
+            ("agent_controlled_revision_no_progress", "published", False),
+            ("source_version_changed", "selection_invalid", False),
+            (None, "selection_invalid", False),
+        ]:
+            with self.subTest(kind=kind, status=pub_status):
+                row = invocation("revision", "")
+                row.update(tool_name="document_source_quote", args_json={"action": "revise"},
+                    result_json={"publication_result": {"publication": {"status": pub_status, "publication_hash": "bound-publication"},
+                        "retrieval_meta": {"failure_kind": kind}}})
+                final = {"created_at": NOW, "artifact_projection_json": {
+                    "composable_response_parts": {"answer_outcome": "execution_failed", "publication_hashes": ["bound-publication"]}}}
+                original = json.dumps(row, default=str, sort_keys=True)
+                with patch("app.services.agent_runtime_chat_activity_service.fetch_one",
+                    side_effect=[host(state="terminal"), final, {"qualified": True, "created_at": NOW}]), patch(
+                    "app.services.agent_runtime_chat_activity_service.fetch_all", return_value=[row]):
+                    result = project_pi_chat_activity(MagicMock(), run_id="run-1")
+                self.assertEqual(specific, "修订未形成有效" in result["actions"][-1]["summary"])
+                self.assertEqual("failed", result["run_status"])
+                self.assertEqual("passed", result["summary"]["verification"])
+                self.assertEqual(original, json.dumps(row, default=str, sort_keys=True))
+
     def test_legacy_internal_failure_is_not_a_successful_source_search(self):
         row = invocation("bad-history", "")
         row.update(tool_name="document_source_quote", args_json={"action": "query"},
