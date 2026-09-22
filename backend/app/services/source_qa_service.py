@@ -244,6 +244,7 @@ def retrieve(frozen, query, budget, deadline, check_execution, previously_read=(
         candidates, meta = retrieve_dual_layer_candidates(conn, query=query,
             scope={"ordinary_kb_doc_ids": [d["source_document_id"] for d in documents]},
             authorization_context=auth, rank_only_fusion=policy.get("strategy") == "existing_kb",
+            ranking_execution=frozen.get("ranking_execution"),
             **({"preserve_query_reserves": True} if frozen.get("evidence_policy") == EVIDENCE_POLICY else {}),
             **({"prioritize_query_terms": True} if frozen.get("evidence_policy") in SUPPORTED_EVIDENCE_POLICIES else {}),
             **({"ranking_policy": RETRIEVAL_POLICY} if frozen.get("retrieval_policy") == RETRIEVAL_POLICY else {}), **kwargs)
@@ -332,6 +333,10 @@ def retrieve(frozen, query, budget, deadline, check_execution, previously_read=(
             units.extend(table_units)
             reads.extend(table_states)
             progress(label="表格范围读取结果", detail=("仍有未完整读取的结构范围；不代表完整结果。" if any(t.get("complete") is False for t in table_states) else "已记录本次表格读取范围。") + source_summary(table_units), elapsed_ms=(time.monotonic()-read_started)*1000)
+    if frozen.get("ranking_execution"):
+        delivered = {(u.get("doc_id"), u.get("chunk_id")) for u in units}
+        meta["unread_admitted"] = [{"candidate_id": c["candidate_id"], "reason": "not_delivered_within_reading_budget_or_structure"}
+            for c in admitted if (c.get("doc_id"), c.get("chunk_id")) not in delivered]
     return units, {"retrieval": meta, "reads": reads, "budget": vars(budget).copy()}
 
 

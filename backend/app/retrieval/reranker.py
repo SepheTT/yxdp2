@@ -97,10 +97,6 @@ def _get_reranker():
     try:
         from FlagEmbedding import FlagReranker
 
-        if bool(getattr(settings, "reranker_reuse_probe_enabled", False)):
-            from app.retrieval.reranker_probe_reuse import ProbeReuseReranker
-
-            FlagReranker = ProbeReuseReranker
         _reranker = FlagReranker(
             model_name,
             use_fp16=use_fp16,
@@ -227,6 +223,7 @@ def rerank(
     top_k: int = 10,
     text_key: str = "text",
     score_key: str = "_rerank_score",
+    reuse_probe: bool = False,
 ) -> list[dict[str, Any]]:
     """Re-rank documents using BGE cross-encoder.
 
@@ -265,7 +262,11 @@ def rerank(
         return documents[:top_k]
 
     try:
-        scores = reranker.compute_score(pairs, normalize=True)
+        if reuse_probe:
+            from app.retrieval.reranker_probe_reuse import score_existing
+            scores = score_existing(reranker, pairs, normalize=True)
+        else:
+            scores = reranker.compute_score(pairs, normalize=True)
         # compute_score returns a single float if only one pair
         if isinstance(scores, (int, float)):
             scores = [scores]

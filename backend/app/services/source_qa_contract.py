@@ -12,7 +12,7 @@ SUPPORTED_VERSIONS = {LEGACY_VERSION, VERSION}
 EVIDENCE_POLICY = "source-qa-evidence-boundary/v2"
 SUPPORTED_EVIDENCE_POLICIES = {"source-qa-evidence-boundary/v1", EVIDENCE_POLICY}
 OPERATION_NOTICE_POLICY = "source-qa-text-operations/v1"
-from app.services.source_qa_retrieval_policy import VERSION as RETRIEVAL_POLICY
+from app.services.source_qa_retrieval_policy import VERSION as RETRIEVAL_POLICY, COMBINED_POLICY
 
 MODES = {"source_qa", "enhanced"}
 MAX_CALLS = 3
@@ -66,10 +66,15 @@ def freeze(*, question: str, actor: str, session_id: str, context: dict,
         "max_read_bytes": MAX_BYTES, "max_input_bytes": 96000, "deadline_seconds": DEADLINE_SECONDS,
         "semantic_review": "not_performed", "operation_notice_policy": OPERATION_NOTICE_POLICY,
         "retrieval_policy": RETRIEVAL_POLICY, "evidence_policy": EVIDENCE_POLICY}
+    from app.core.config import get_settings
+    if getattr(get_settings(), "reranker_reuse_probe_enabled", False):
+        value["ranking_execution"] = {"version": COMBINED_POLICY, "reuse_probe": True}
     return {**value, "hash": digest(value)}
 
 
 def validate_frozen(value: dict) -> None:
+    if value.get("ranking_execution") is not None and (value["ranking_execution"] != {"version": COMBINED_POLICY, "reuse_probe": True} or value.get("retrieval_policy") != RETRIEVAL_POLICY or value.get("evidence_policy") != EVIDENCE_POLICY):
+        raise ValueError("source_qa_ranking_execution_invalid")
     copy = dict(value)
     expected = copy.pop("hash", None)
     if expected != digest(copy) or copy.get("version") not in SUPPORTED_VERSIONS or copy.get("allowed_effect") != "read_text" or copy.get("operation_notice_policy") not in {None, OPERATION_NOTICE_POLICY} or copy.get("retrieval_policy") not in {None, RETRIEVAL_POLICY} or copy.get("evidence_policy") not in {None, *SUPPORTED_EVIDENCE_POLICIES}:

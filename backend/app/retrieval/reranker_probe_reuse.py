@@ -180,3 +180,15 @@ class ProbeReuseReranker(BaseReranker):
             all_scores = [sigmoid(score) for score in all_scores]
 
         return all_scores
+
+
+def score_existing(reranker, pairs, **kwargs):
+    """Request-local method choice; one existing model, no class/environment mutation."""
+    assert_probe_reuse_compatible()
+    if type(reranker) is not BaseReranker or reranker.target_devices != ["mps"] or reranker.use_fp16:
+        raise RuntimeError("reranker_probe_reuse_unverified_runtime")
+    if isinstance(pairs[0], str):
+        pairs = [pairs]
+    detailed = reranker.get_detailed_inputs(pairs)
+    return ProbeReuseReranker.compute_score_single_gpu(
+        reranker, detailed, device=reranker.target_devices[0], **kwargs)

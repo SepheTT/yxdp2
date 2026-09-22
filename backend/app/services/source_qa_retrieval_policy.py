@@ -4,9 +4,10 @@ import math
 import time
 
 VERSION = "source-qa-retrieval/v1"
+COMBINED_POLICY = "source-qa-common-reserves-probe-reuse/v1"
 
 
-def select_ranking(candidates, ranked, *, limit, reason=None, query=None):
+def select_ranking(candidates, ranked, *, limit, reason=None, query=None, common_reserves=False, audit=None):
     """Ranking is optional; identities/content always come from the verified pool.
 
     Incomplete cross-encoder output is discarded as one unit. Its score scale
@@ -25,10 +26,37 @@ def select_ranking(candidates, ranked, *, limit, reason=None, query=None):
         if any(item.get(k) != v for k, v in original.items() if k != "_rerank_score"):
             raise ValueError("source_qa_ranking_content_changed")
         valid.append(item)
-    complete = len(valid) == min(limit, len(candidates)) and all(
+    complete = len(valid) == (len(candidates) if common_reserves else min(limit, len(candidates))) and all(
         isinstance(v.get("_rerank_score"), (int, float))
         and not isinstance(v.get("_rerank_score"), bool)
         and math.isfinite(v["_rerank_score"]) for v in valid)
+    if common_reserves:
+        if query is None:
+            raise ValueError("source_qa_common_reserves_query_required")
+        # Validate the entire pool before the irreversible cutoff; never mix scores.
+        from app.services.document_retrieval_gateway import rank_validated_candidates
+        full = reason is None and complete and len(valid) == len(candidates)
+        if full:
+            view = [dict(c) for c in valid]
+            basis = "complete_cross_encoder_common_reserves"
+        else:
+            reason = reason or "incomplete_or_unavailable"
+            for c in candidates:
+                score = c.get("retrieval_scores", {}).get("hybrid")
+                if not isinstance(score, (int, float)) or isinstance(score, bool) or not math.isfinite(score):
+                    raise ValueError("source_qa_base_ranking_missing")
+            view = [{**c, "retrieval_score": c["retrieval_scores"]["hybrid"]} for c in candidates]
+            basis = "gateway_base_common_reserves"
+        if audit is not None:
+            audit["raw_ranking"] = [{"candidate_id": c["candidate_id"], "score": c.get("_rerank_score")} for c in valid] if full else []
+        selected = rank_validated_candidates(query, view, limit, exact_identity=True, selection_audit=audit)
+        result = []
+        for c in selected:
+            item = dict(by_id[c["candidate_id"]])
+            if full:
+                item["_rerank_score"] = c["_rerank_score"]
+            result.append(item)
+        return result, reason, basis
     if reason is None and complete:
         return valid, None, "complete_cross_encoder"
     reason = reason or "incomplete_or_unavailable"

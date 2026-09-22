@@ -814,11 +814,16 @@ def retrieve_dual_layer_candidates(
     rank_only_fusion: bool = False,
     prioritize_query_terms: bool = False,
     preserve_query_reserves: bool = False,
+    ranking_execution: dict | None = None,
     ranking_policy: str | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    from app.services.source_qa_retrieval_policy import VERSION as QA_RANKING, select_ranking
+    from app.services.source_qa_retrieval_policy import VERSION as QA_RANKING, select_ranking, COMBINED_POLICY
     if ranking_policy not in {None, QA_RANKING}:
         raise ValueError("source_qa_ranking_policy_invalid")
+    if ranking_execution is not None and (ranking_execution != {"version": COMBINED_POLICY, "reuse_probe": True} or ranking_policy != QA_RANKING or not preserve_query_reserves):
+        raise ValueError("source_qa_ranking_execution_invalid")
+    common_reserves = ranking_execution is not None
+    selection_audit = {} if common_reserves else None
     retrieval_started = time.monotonic()
     embedding_elapsed_ms = 0.0
     if prepare_query_embedding and query_embedding_status is None:
@@ -927,6 +932,8 @@ def retrieve_dual_layer_candidates(
         reranker_skipped_reason = "deadline_exhausted"
     reranker_started = time.monotonic()
     rank_kwargs = {"top_k": max(1, int(top_k)), "text_key": "_rerank_text", "score_key": "_rerank_score"}
+    if common_reserves:
+        rank_kwargs.update(top_k=len(rerank_candidates), reuse_probe=True)
     raw_reranked = None
     try:
         if reranker_skipped_reason is None:
@@ -945,7 +952,7 @@ def retrieve_dual_layer_candidates(
     if ranking_policy == QA_RANKING:
         raw_reranked, reranker_skipped_reason, ranking_basis = select_ranking(
             rerank_candidates, raw_reranked, limit=max(1, int(top_k)), reason=reranker_skipped_reason,
-            **({"query": query} if preserve_query_reserves else {}))
+            **({"query": query} if preserve_query_reserves else {}), common_reserves=common_reserves, audit=selection_audit)
     if raw_reranked is None:
         raw_reranked = rerank_candidates[: max(1, int(top_k))]
     reranker_input_count = (
@@ -1030,7 +1037,7 @@ def retrieve_dual_layer_candidates(
         # Changing this status without changing its signed receipt made a cold
         # reranker turn valid source identities into query_receipt_status_invalid.
         "ranking_degraded": bool(reranker_skipped_reason) if ranking_policy else reranker_skipped_reason in {"not_ready", "deadline_exhausted", "busy"},
-        **({"ranking_policy": ranking_policy, "ranking_basis": ranking_basis} if ranking_policy else {}),
+        **({"ranking_policy": ranking_policy, "ranking_basis": ranking_basis, "ranking_execution": ranking_execution, "selection_audit": selection_audit} if ranking_policy else {}),
         "deadline_exceeded": bool(retrieval_receipt.get("deadline_exceeded")),
         "deadline_stage": retrieval_receipt.get("deadline_stage"),
         "reranker_applied": reranker_applied,

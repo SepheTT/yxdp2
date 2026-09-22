@@ -113,8 +113,8 @@ class ProbeReuseTests(unittest.TestCase):
         for enabled in [False, True]:
             with self.subTest(enabled=enabled), patch.object(runtime, '_reranker', None), patch.object(runtime, '_reranker_load_failed', False), patch.object(runtime, 'get_settings', return_value=SimpleNamespace(reranker_model_name='same', reranker_use_fp16=False, reranker_reuse_probe_enabled=enabled)), patch('FlagEmbedding.FlagReranker') as old, patch.object(adapter, 'ProbeReuseReranker') as new:
                 runtime._get_reranker()
-                (new if enabled else old).assert_called_once_with('same', use_fp16=False)
-                (old if enabled else new).assert_not_called()
+                old.assert_called_once_with('same', use_fp16=False)
+                new.assert_not_called()
 
     def test_config_default_is_disabled(self):
         from app.core import config

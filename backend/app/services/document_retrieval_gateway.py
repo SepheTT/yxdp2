@@ -2268,6 +2268,7 @@ def _select_validated_candidates(
     query: str,
     candidates: list[dict[str, Any]],
     limit: int,
+    *, exact_identity: bool = False, selection_audit: dict | None = None,
 ) -> list[dict[str, Any]]:
     """Converge only validated direct evidence to the v3 receipt budget."""
 
@@ -2287,18 +2288,30 @@ def _select_validated_candidates(
     dimension_facets = tuple(select_lexical_dimension_facets(query))
     entity_facets = tuple(select_lexical_entity_facets(query))
     selected: list[dict[str, Any]] = []
-    selected_ids: set[str] = set()
+    selected_ids: set = set()
+    stage = "exact_clause_anchor"
+    if selection_audit is not None:
+        selection_audit["reserves"] = []
+        selection_audit["final_ids"] = []
 
     def add(candidate: dict[str, Any]) -> None:
         child_id = str(candidate.get("child_id") or candidate.get("chunk_id") or "")
-        if not child_id or child_id in selected_ids or len(selected) >= maximum:
+        scope = candidate.get("exact_evidence_scope") or {}
+        identity = (candidate.get("doc_id"), candidate.get("parse_run_id") or scope.get("active_parse_run_id"),
+                    candidate.get("projection_id") or scope.get("active_projection_id"), child_id) if exact_identity else child_id
+        if not child_id or identity in selected_ids or len(selected) >= maximum:
             return
-        selected_ids.add(child_id)
+        selected_ids.add(identity)
         selected.append(candidate)
+        if selection_audit is not None:
+            selection_audit["final_ids"].append(candidate["candidate_id"])
+            if stage != "rank_fill":
+                selection_audit["reserves"].append({"candidate_id": candidate["candidate_id"], "reason": stage})
 
     for candidate in anchors:
         add(candidate)
 
+    stage = "named_source"
     normalized_query = _normalize_source_title(query)
     named_groups: dict[str, list[dict[str, Any]]] = {}
     for candidate in regular:
@@ -2307,7 +2320,7 @@ def _select_validated_candidates(
             len(normalized_title) >= 4
             and normalized_title in normalized_query
         ):
-            named_groups.setdefault(normalized_title, []).append(candidate)
+            named_groups.setdefault((normalized_title, candidate.get("doc_id")) if exact_identity else normalized_title, []).append(candidate)
 
     named_reserves: list[dict[str, Any]] = []
     for normalized_title, grouped in named_groups.items():
@@ -2339,6 +2352,7 @@ def _select_validated_candidates(
     for candidate in sorted(named_reserves, key=_candidate_score_order):
         add(candidate)
 
+    stage = "query_dimension"
     for dimension in dimension_facets:
         matching = [
             candidate
@@ -2364,9 +2378,14 @@ def _select_validated_candidates(
             )
         )
 
+    stage = "structural_query_signal"
     structural_by_group: dict[tuple[str, ...], dict[str, Any]] = {}
     for candidate in regular:
         identity = _structural_group_identity(candidate)
+        if identity is not None and exact_identity:
+            scope = candidate.get("exact_evidence_scope") or {}
+            identity = (*identity, candidate.get("parse_run_id") or scope.get("active_parse_run_id"),
+                        candidate.get("projection_id") or scope.get("active_projection_id"))
         signal = _candidate_query_signal(query_facets, candidate)
         if identity is None or signal[0] <= 0:
             continue
@@ -2389,6 +2408,7 @@ def _select_validated_candidates(
     for candidate in structural_reserves:
         add(candidate)
 
+    stage = "document_query_diversity"
     represented_docs = {
         str(candidate.get("doc_id") or "") for candidate in selected
     }
@@ -2418,6 +2438,7 @@ def _select_validated_candidates(
     for candidate in diversity_reserves:
         add(candidate)
 
+    stage = "rank_fill"
     for candidate in regular:
         add(candidate)
     return selected
@@ -2427,8 +2448,9 @@ def rank_validated_candidates(
     query: str,
     candidates: list[dict[str, Any]],
     limit: int,
+    *, exact_identity: bool = False, selection_audit: dict | None = None,
 ) -> list[dict[str, Any]]:
-    return _select_validated_candidates(query, candidates, limit)
+    return _select_validated_candidates(query, candidates, limit, exact_identity=exact_identity, selection_audit=selection_audit)
 
 
 # Backward-compatible private alias for the existing Gateway call sites and
