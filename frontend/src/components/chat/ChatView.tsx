@@ -152,7 +152,6 @@ import {
   type RunProgressState,
   normalizeRunProgressByToolCall,
 } from "@/lib/run-progress";
-import { isSafeToCompactDefaultAgentActivity } from "@/lib/default-agent-activity";
 import { useAuth } from "@/lib/auth-context";
 import { useSavedArtifacts } from "@/components/chat/useSavedArtifacts";
 import {
@@ -347,11 +346,10 @@ export function PendingChatTurnStatus({
   const toolCallId = `default-agent:${activeUserMessage.id}`;
   return (
     <div
-      className="mt-6 grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px]"
+      className="mt-6 min-w-0"
       data-testid="pi-provisional-turn"
       data-tool-call-id={toolCallId}
     >
-      <div className="hidden xl:block" aria-hidden="true" />
       <PiChatExecutionRail
         activity={runProgressByToolCall[toolCallId]?.activity}
         pendingKind={requestUsesDirectEndpoint ? "kb_fast_answer" : undefined}
@@ -3375,7 +3373,7 @@ export const MessageBubble = React.memo(function MessageBubble({
     >
       <div className={cn(
         "flex gap-3",
-        isPiDefaultAgentTurn ? "w-full max-w-[min(100%,80rem)]" : "max-w-[min(100%,48rem)]",
+        (isPiDefaultAgentTurn || isSourceQaTurn) ? "w-full max-w-[min(100%,80rem)]" : "max-w-[min(100%,48rem)]",
         isUser ? "flex-row-reverse" : "flex-row",
       )}>
         <Avatar className={cn("mt-1 size-8 shadow-sm", isUser ? "bg-surface-subtle" : "bg-transparent")}>
@@ -3384,7 +3382,7 @@ export const MessageBubble = React.memo(function MessageBubble({
           </AvatarFallback>
         </Avatar>
 
-        <div className={cn("min-w-0", isPiDefaultAgentTurn && "flex-1", isUser ? "items-end text-right" : "items-start text-left")}>
+        <div className={cn("min-w-0", !isUser && "flex-1", isUser ? "items-end text-right" : "items-start text-left")}>
           {!isUser && isStreaming && !suppressStreamingBadge && !turnCardNode ? (
             <div className={cn("mb-2 flex items-center gap-2", "justify-start")}>
               <Badge variant="info">生成中</Badge>
@@ -3399,7 +3397,16 @@ export const MessageBubble = React.memo(function MessageBubble({
                 : "px-1 py-1",
             )}
       >
-        <div className={cn(isPiDefaultAgentTurn && "grid min-w-0 gap-5 xl:grid-cols-[minmax(0,1fr)_340px]")}>
+        <div className="min-w-0">
+          {isPiDefaultAgentTurn ? (
+            <PiChatExecutionRail
+              activity={piActivity}
+              grounding={knowledgeGrounding}
+              selectedRef={selectedKnowledgeSourceRef}
+              onSelectRef={setSelectedKnowledgeSourceRef}
+              onOpenOriginal={knowledgeSourceOwner ? setPreviewKnowledgeSourceRef : undefined}
+            />
+          ) : null}
           <div className="min-w-0">
             {!isUser && ((message as any).answerMode === "enhanced" || answerDisplay?.mode === "enhanced") && <p className="text-xs text-muted-foreground">增强核验 · {answerDisplay?.verification === "performed" ? "已执行额外模型核查" : answerDisplay?.verification === "incomplete" ? "核查未完成" : "核查状态未知"}</p>}
             {!isUser && sourceQa ? <SourceQaSources value={sourceQa} sessionId={sessionId} body={message.content || ""} /> : !isUser && documentAnswerEnvelope ? (
@@ -3468,15 +3475,6 @@ export const MessageBubble = React.memo(function MessageBubble({
               />
             ) : null}
           </div>
-          {isPiDefaultAgentTurn ? (
-            <PiChatExecutionRail
-              activity={piActivity}
-              grounding={knowledgeGrounding}
-              selectedRef={selectedKnowledgeSourceRef}
-              onSelectRef={setSelectedKnowledgeSourceRef}
-              onOpenOriginal={knowledgeSourceOwner ? setPreviewKnowledgeSourceRef : undefined}
-            />
-          ) : null}
         </div>
       </div>
 
@@ -3686,14 +3684,6 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
 
   // Parse result to check if it's structured data
   const parsedResult = useMemo(() => parseRunSkillResult(inv.result), [inv.result]);
-  const shouldCompactDefaultAgentActivity = inv.toolName === "default_agent"
-    && defaultAgentActivityCompact
-    && isSafeToCompactDefaultAgentActivity({
-      runProgress,
-      parsedResult,
-      isComplete,
-    });
-
   const storedHtmlArtifact = isStoredHtmlArtifact(parsedResult?.inline_artifact)
     ? parsedResult.inline_artifact
     : null;
@@ -3851,9 +3841,10 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
   if (inv.toolName === "default_agent" && isSourceQaInvocation(inv)) {
     let sourceResult: any = inv.result;
     if (typeof sourceResult === "string") {try {sourceResult = JSON.parse(sourceResult);} catch {sourceResult = null;}}
-    return <p className="text-sm text-muted-foreground" role="status" data-testid="source-qa-progress">
-      {isComplete ? (sourceResult?.status === "cancelled" ? "本次资料问答已取消" : sourceResult?.status === "success" ? "回答已生成" : "本次资料问答未完成") : (runProgress?.events.filter(event => event.event_type === "source_qa_progress").slice(-1)[0]?.label || "检索资料中")}
-    </p>;
+    return <AgentActivityCard mode="source_qa" toolCallId={inv.toolCallId} isComplete={isComplete}
+      runProgress={{runId: runProgress?.runId || sourceResult?.run_id || inv.toolCallId,
+        events: runProgress?.events?.length ? runProgress.events : sourceResult?.events || [],
+        status: sourceResult?.status || runProgress?.status || "running"}} />;
   }
   if (inv.toolName === "default_agent") {
     return (
@@ -3862,7 +3853,6 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
         isComplete={isComplete}
         toolCallId={inv.toolCallId}
         actionSlot={defaultAgentResultPromoted ? null : capabilitySelectionActionSlot || defaultAgentActionSlot}
-        compactCompleted={shouldCompactDefaultAgentActivity && !capabilitySelection}
         onRetryDelivery={(childRunId) => retryChildArtifactDelivery(sessionId, childRunId)
           .then((result) => {
             toast.success(result.already_delivered ? "文件已在当前会话中" : "文件交付已恢复");

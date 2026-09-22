@@ -80,6 +80,7 @@ export type AgentActivityNotice = {
 
 export type AgentActivityStep = {
   seq: number;
+  durationMs?: number;
   title: string;
   summary?: string;
   status: string;
@@ -478,10 +479,10 @@ function buildSteps(events: RunProgressEvent[]): AgentActivityStep[] {
       seq: event.seq,
       title: displayTitle(event),
       summary: displaySummary(event) || undefined,
+      durationMs: typeof event.payload?.elapsed_ms === "number" && Number.isFinite(event.payload.elapsed_ms) && event.payload.elapsed_ms >= 0 ? event.payload.elapsed_ms : undefined,
       status: event.status,
     }))
-    .filter((step) => step.title && step.title !== "正在处理")
-    .slice(-6);
+    .filter((step) => step.title && step.title !== "正在处理");
 }
 
 function chooseSubtitle(params: {
@@ -518,9 +519,10 @@ function chooseSubtitle(params: {
 
 export function buildAgentActivityView(
   runProgress?: RunProgressState | null,
-  options: { isComplete?: boolean } = {},
+  options: { isComplete?: boolean; mode?: "source_qa" } = {},
 ): AgentActivityView {
   const events = runProgress?.events ?? [];
+  const sourceQa = options.mode === "source_qa";
   const { tasks, counts } = buildTasks(events);
   const discovery = buildDiscovery(events);
   const selection = buildSelection(events);
@@ -537,7 +539,7 @@ export function buildAgentActivityView(
   const incidents = buildProtocolIncidentLedger({ events });
   const notices = status === "success" ? [] : buildNotices(events, incidents, discovery);
   const awaitingUserSelection = status === "success" && Boolean(selection);
-  const compact = status === "success" && !awaitingUserSelection && tasks.length === 0 && !discovery && !selection && skillCalls.length === 0 && notices.length === 0;
+  const compact = !sourceQa && status === "success" && !awaitingUserSelection && tasks.length === 0 && !discovery && !selection && skillCalls.length === 0 && notices.length === 0;
   const title = awaitingUserSelection
     ? "等待选择能力"
     : status === "running"
@@ -562,8 +564,8 @@ export function buildAgentActivityView(
   return {
     status,
     awaitingUserSelection,
-    title,
-    subtitle,
+    title: sourceQa ? "资料问答执行过程" : title,
+    subtitle: sourceQa ? (status === "running" ? latestStep?.title || "等待处理" : "执行记录 · 未独立模型核查") : subtitle,
     badgeLabel: awaitingUserSelection ? "等待选择" : RUN_STATUS_LABELS[status],
     compact,
     tasks,

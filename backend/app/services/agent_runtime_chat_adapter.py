@@ -1229,7 +1229,7 @@ def session_progress(
             if is_source_turn(turn):
                 qa = snapshot(str(turn["turn_id"]))
                 result[f"default-agent:{turn['client_message_id']}"] = {
-                    "runId": qa["run_id"], "status": qa["status"], "events": [], "sourceQa": qa}
+                    "runId": qa["run_id"], "status": qa["status"], "events": qa["events"], "sourceQa": qa}
                 continue
             run_id = str(turn.get("runtime_run_id") or _turn_context(turn).get("runtime_run_id") or "")
             if not run_id:

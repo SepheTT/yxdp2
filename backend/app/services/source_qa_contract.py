@@ -9,6 +9,8 @@ from typing import Any
 LEGACY_VERSION = "source-qa/v1"
 VERSION = "source-qa/v2"
 SUPPORTED_VERSIONS = {LEGACY_VERSION, VERSION}
+EVIDENCE_POLICY = "source-qa-evidence-boundary/v2"
+SUPPORTED_EVIDENCE_POLICIES = {"source-qa-evidence-boundary/v1", EVIDENCE_POLICY}
 OPERATION_NOTICE_POLICY = "source-qa-text-operations/v1"
 from app.services.source_qa_retrieval_policy import VERSION as RETRIEVAL_POLICY
 
@@ -63,14 +65,14 @@ def freeze(*, question: str, actor: str, session_id: str, context: dict,
         "max_calls": MAX_CALLS, "max_supplements": 1, "max_corrections": 1,
         "max_read_bytes": MAX_BYTES, "max_input_bytes": 96000, "deadline_seconds": DEADLINE_SECONDS,
         "semantic_review": "not_performed", "operation_notice_policy": OPERATION_NOTICE_POLICY,
-        "retrieval_policy": RETRIEVAL_POLICY}
+        "retrieval_policy": RETRIEVAL_POLICY, "evidence_policy": EVIDENCE_POLICY}
     return {**value, "hash": digest(value)}
 
 
 def validate_frozen(value: dict) -> None:
     copy = dict(value)
     expected = copy.pop("hash", None)
-    if expected != digest(copy) or copy.get("version") not in SUPPORTED_VERSIONS or copy.get("allowed_effect") != "read_text" or copy.get("operation_notice_policy") not in {None, OPERATION_NOTICE_POLICY} or copy.get("retrieval_policy") not in {None, RETRIEVAL_POLICY}:
+    if expected != digest(copy) or copy.get("version") not in SUPPORTED_VERSIONS or copy.get("allowed_effect") != "read_text" or copy.get("operation_notice_policy") not in {None, OPERATION_NOTICE_POLICY} or copy.get("retrieval_policy") not in {None, RETRIEVAL_POLICY} or copy.get("evidence_policy") not in {None, *SUPPORTED_EVIDENCE_POLICIES}:
         raise ValueError("source_qa_frozen_mismatch")
 
 
@@ -132,11 +134,13 @@ SYSTEM = """你在只读的资料问答模式中，依据本次实际读取的�
 SYSTEM += "\n明确单表的原值相等筛选/枚举可返回{\"kind\":\"table\",\"source\":\"S1\",\"column\":\"原列名\",\"equals\":\"原单元格值\",\"output_column\":\"原输出列名\"}。只能选择已读table_row所属表及原字段，不能把文本表伪装成结构表。程序将完整读取此表后构造条目与行引用，不由你重写名单；复杂比较仍正常回答。"
 
 
-def generation_system(version, operation_notice_policy=None):
+def generation_system(version, operation_notice_policy=None, evidence_policy=None):
+    if evidence_policy not in {None, *SUPPORTED_EVIDENCE_POLICIES}:
+        raise ValueError("source_qa_frozen_mismatch")
     if operation_notice_policy not in {None, OPERATION_NOTICE_POLICY}:
         raise ValueError("source_qa_frozen_mismatch")
     if version == LEGACY_VERSION:
-        if operation_notice_policy is not None:
+        if operation_notice_policy is not None or evidence_policy is not None:
             raise ValueError("source_qa_frozen_mismatch")
         return SYSTEM
     if version != VERSION:
@@ -146,7 +150,12 @@ def generation_system(version, operation_notice_policy=None):
         system = system.replace(
             "本模式不能执行Skill、文件生成、临床个体决策或外部操作；请求包含这些义务时明确说明未执行，并提示切换现有任务入口，不得声称已完成。",
             "回答完整问题中可由资料支持的内容；允许拟写申请或邮件草稿，草稿须标明为草稿，缺少的收件人等信息不得编造。系统能力、操作执行状态和任务入口由Host界面单独说明，不写进资料正文，也不为这些说明引用文献。不得声称已发送、创建任务或执行其他外部操作；不得把草稿建议说成文献规定。文献自身的限制或禁止条款仍是来源事实，正常回答并引用；不替具体患者作临床决策。")
-    return system + "\n每个S编号仅支持该编号text中的确切原文；连续组只表示阅读关系，不扩大单个编号的引用范围。表格读取范围见reading_scope，未读全的表不能作为完整枚举。"
+    system = system + "\n每个S编号仅支持该编号text中的确切原文；连续组只表示阅读关系，不扩大单个编号的引用范围。表格读取范围见reading_scope，未读全的表不能作为完整枚举。"
+    if evidence_policy in SUPPORTED_EVIDENCE_POLICIES:
+        system += "\n证据边界：引用真实不等于支持整段。每项实质性断言的对象、条件和操作方法都须有本次原文依据；不得用一条只支持数值的引用覆盖额外的做法或适用性推断。"
+        system += "\n区分原文事实、一般逻辑与尚未证实的事项。对于‘能否由A推出B’，可以解释为什么不能推出，但不得据此编写实现B的操作方法。原文只有剂量、规格或效果时，不推导拆分、配制、替换或执行步骤；没有方法依据就明确尚不能确认具体方法，‘遵循说明书/专业人员指导’不能使无依据的方法成立。"
+        system += "\n若问题明确要求操作方法，只给原文确有支持且保留条件的部分，其余说明缺口。未要求的解释性扩展没有依据就省略；资料中明确给出的方法和专业限制仍可正常归纳并引用。不要用无关引用装饰‘本次未读到’的检索状态。"
+    return system
 
 
 def display_result(*, version, turn_id, result, sources, stage=None, terminal=True,

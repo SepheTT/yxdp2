@@ -748,6 +748,7 @@ def _gateway_kb_candidates(
     query_embedding_trace: dict[str, Any] | None = None,
     semantic_enabled: bool = True,
     rank_only_fusion: bool = False,
+    prioritize_query_terms: bool = False,
 ) -> tuple[list[dict[str, Any]], RetrievedContextBundle | None]:
     doc_ids = list(
         dict.fromkeys(
@@ -787,6 +788,7 @@ def _gateway_kb_candidates(
         query_embedding_trace=query_embedding_trace,
         semantic_enabled=semantic_enabled,
         **({"rank_only_fusion": True} if rank_only_fusion else {}),
+        **({"prioritize_query_terms": True} if prioritize_query_terms else {}),
     )
     return list(bundle.candidates), bundle
 
@@ -810,6 +812,8 @@ def retrieve_dual_layer_candidates(
     provider_recall_budget: int | None = None,
     candidate_pool_limit: int = SOURCE_CANDIDATE_POOL_LIMIT,
     rank_only_fusion: bool = False,
+    prioritize_query_terms: bool = False,
+    preserve_query_reserves: bool = False,
     ranking_policy: str | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     from app.services.source_qa_retrieval_policy import VERSION as QA_RANKING, select_ranking
@@ -857,6 +861,7 @@ def retrieve_dual_layer_candidates(
         query_embedding_trace=query_embedding_trace,
         semantic_enabled=semantic_enabled,
         rank_only_fusion=rank_only_fusion,
+        **({"prioritize_query_terms": True} if prioritize_query_terms else {}),
     )
     gateway_elapsed_ms = round((time.monotonic() - gateway_started) * 1000, 1)
     approved_hits = [
@@ -939,7 +944,8 @@ def retrieve_dual_layer_candidates(
     ranking_basis = None
     if ranking_policy == QA_RANKING:
         raw_reranked, reranker_skipped_reason, ranking_basis = select_ranking(
-            rerank_candidates, raw_reranked, limit=max(1, int(top_k)), reason=reranker_skipped_reason)
+            rerank_candidates, raw_reranked, limit=max(1, int(top_k)), reason=reranker_skipped_reason,
+            **({"query": query} if preserve_query_reserves else {}))
     if raw_reranked is None:
         raw_reranked = rerank_candidates[: max(1, int(top_k))]
     reranker_input_count = (

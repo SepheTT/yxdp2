@@ -63,12 +63,12 @@ async function main() {
   assert.equal(screen.queryByLabelText("检索状态"),null); cleanup();
   const message={id:"m",role:"assistant",content:"",parts:[{type:"tool-invocation",toolInvocation:{toolCallId:"t",toolName:"default_agent",args:{mode:"source_qa"},state:"result",result:JSON.stringify({mode:"source_qa",status:"success"})}}]};
   renderMessage(<MessageBubble message={message as never} sessionId="s" artifactPanelState={{isOpen:false}} />);
-  assert.ok(screen.getByTestId("source-qa-progress").textContent?.includes("已生成"));
+  assert.ok(screen.getByTestId("source-qa-progress").textContent?.includes("执行过程"));
   assert.equal(screen.queryByText("已提交，正在开始"),null);
   cleanup();
   const pending={...message,parts:[{...message.parts[0],toolInvocation:{...message.parts[0].toolInvocation,state:"call",result:undefined}}]};
   renderMessage(<MessageBubble message={pending as never} sessionId="s" artifactPanelState={{isOpen:false}} isStreaming runProgressByToolCall={{t:{runId:"r",events:[{seq:2,event_type:"source_qa_progress",status:"running",label:"生成回答中"}]}}} />);
-  assert.equal(screen.getByTestId("source-qa-progress").textContent,"生成回答中");
+  assert.ok(screen.getByTestId("source-qa-progress").textContent?.includes("生成回答中"));
   assert.equal(screen.queryByText("已提交，正在开始"),null);
   cleanup();
   globalThis.fetch=async()=>{throw new Error("offline test");};

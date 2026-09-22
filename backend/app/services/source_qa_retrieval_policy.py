@@ -6,7 +6,7 @@ import time
 VERSION = "source-qa-retrieval/v1"
 
 
-def select_ranking(candidates, ranked, *, limit, reason=None):
+def select_ranking(candidates, ranked, *, limit, reason=None, query=None):
     """Ranking is optional; identities/content always come from the verified pool.
 
     Incomplete cross-encoder output is discarded as one unit. Its score scale
@@ -37,6 +37,14 @@ def select_ranking(candidates, ranked, *, limit, reason=None):
         score = item.get("retrieval_scores", {}).get("hybrid")
         if not isinstance(score, (int, float)) or not math.isfinite(score):
             raise ValueError("source_qa_base_ranking_missing")
+    if query is not None:
+        # Reuse the Gateway's validated literal/structural reserves before the
+        # bounded cutoff. Whole-table duplicates must not erase query facets.
+        # The returned objects remain the original verified pool, not new evidence.
+        from app.services.document_retrieval_gateway import rank_validated_candidates
+        ranking_view = [{**c, "retrieval_score": c["retrieval_scores"]["hybrid"]} for c in candidates]
+        ordered = rank_validated_candidates(query, ranking_view, limit)
+        return [dict(by_id[c["candidate_id"]]) for c in ordered], reason, "gateway_validated_query_reserves"
     ordered = sorted(candidates, key=lambda c: (
         not bool(c.get("exact_clause_anchor")),
         -c["retrieval_scores"]["hybrid"], c["candidate_id"]))
@@ -53,7 +61,7 @@ def object_key(unit):
     return (*identity, "unit", unit.get("candidate_id") or unit.get("chunk_id"))
 
 
-def admit_objects(candidates, documents, limit=5):
+def admit_objects(candidates, documents, limit=5, *, rank_documents=False):
     """First ranked representative per same-version table; fair document slots."""
     groups = {d["source_document_id"]: [] for d in documents}
     seen = set()
@@ -65,6 +73,13 @@ def admit_objects(candidates, documents, limit=5):
             continue
         seen.add(key)
         groups[c["doc_id"]].append(c)
+    if rank_documents:
+        # Preserve accepted retrieval order for each document's first opportunity.
+        # Identity order is not relevance; one table still occupies only one slot.
+        first_rank = {}
+        for index, c in enumerate(candidates):
+            first_rank.setdefault(c.get("doc_id"), index)
+        documents = sorted(documents, key=lambda d: first_rank.get(d["source_document_id"], len(candidates)))
     admitted = []
     for index in range(limit):
         for doc in documents:

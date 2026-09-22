@@ -13,11 +13,12 @@ import time
 import uuid
 
 from app.core.database import get_conn, fetch_one, fetch_all, execute
-from app.services.source_qa_contract import (VERSION, LEGACY_VERSION, generation_system, digest, object_value,
+from app.services.source_qa_contract import (VERSION, LEGACY_VERSION, EVIDENCE_POLICY, SUPPORTED_EVIDENCE_POLICIES, generation_system, digest, object_value,
     freeze, validate_frozen, parse_answer, display_result)
 from app.services.source_qa_retrieval_policy import (VERSION as RETRIEVAL_POLICY,
     admit_objects, lookup_capacity, query_key)
 
+from app.services.source_qa_progress import append_event, events_for_state, source_summary
 
 def now():
     return datetime.now(timezone.utc)
@@ -105,6 +106,7 @@ def snapshot(turn_id):
         "run_id": turn.get("runtime_run_id") or object_value(turn["dispatch_context_json"])["runtime_run_id"],
         "final_text": result.get("body", ""), "message_id": result.get("message_id"),
         "mode": "source_qa", "semantic_review": "not_performed", "terminal": turn["state"] == "terminal",
+        "events": events_for_state(state, terminal=turn["state"] == "terminal"),
         "sourceQa": display_result(version=frozen["version"], turn_id=turn_id,
             result=result, sources=state.get("sources", {}), stage=state.get("stage"),
             terminal=turn["state"] == "terminal", question=frozen["question"], scope=frozen["scope"],
@@ -118,25 +120,24 @@ async def stream_turn(turn_id, client_message_id, request):
     tool_id = "default-agent:" + client_message_id
     yield format_tool_call(tool_id, "default_agent", {"mode": "source_qa", "semantic_review": "not_performed"})
     await asyncio.to_thread(dispatch, turn_id)
-    previous = None
+    previous_seq = 0
     while not await request.is_disconnected():
         state = await asyncio.to_thread(snapshot, turn_id)
+        pending = [event for event in state["events"] if event["seq"] > previous_seq]
+        if pending:
+            yield format_run_progress(tool_id, state["run_id"], pending)
+            previous_seq = pending[-1]["seq"]
         if state["terminal"]:
             yield format_tool_result(tool_id, json.dumps(state, ensure_ascii=False))
             yield format_text_delta(state["final_text"])
             yield format_finish("stop" if state["status"] == "success" else "error")
             return
-        if previous != state["stage"]:
-            previous = state["stage"]
-            yield format_run_progress(tool_id, state["run_id"], [{"seq": 1 if previous == "retrieving" else 2,
-                "event_type": "source_qa_progress", "status": "running",
-                "label": {"retrieving": "检索资料中", "supplementing": "补充读取中", "generating": "生成回答中"}.get(previous, "处理中")}])
         await asyncio.to_thread(dispatch, turn_id)
         yield format_keepalive()
         await asyncio.sleep(0.5)
 
 
-def checkpoint(turn_id, token, *, audit_only=False, **values):
+def checkpoint(turn_id, token, *, audit_only=False, progress=None, **values):
     with get_conn() as conn:
         execute(conn, "SET LOCAL statement_timeout='1000ms'")
         turn = fetch_one(conn, "SELECT * FROM chat_agent_turns WHERE turn_id=%s FOR UPDATE", (turn_id,))
@@ -145,8 +146,10 @@ def checkpoint(turn_id, token, *, audit_only=False, **values):
         state = context["source_qa_execution"]
         if turn["state"] != "running" or state["token"] != token or (not audit_only and (state.get("cancelled") or time.time() >= state["deadline_epoch"])):
             raise ValueError("source_qa_cancelled_or_expired")
-        if values:
+        if values or progress:
             state.update(values)
+            if progress:
+                append_event(state, **progress)
             execute(conn, "UPDATE chat_agent_turns SET dispatch_context_json=%s::jsonb,last_heartbeat_at=%s,updated_at=%s WHERE turn_id=%s",
                 (json.dumps(context, ensure_ascii=False), now(), now(), turn_id))
         conn.commit()
@@ -206,12 +209,14 @@ def prepare_tables(conn, *, frozen, doc, auth, verified, budget, deadline, check
     return units, states, remaining
 
 
-def retrieve(frozen, query, budget, deadline, check_execution, previously_read=()):
+def retrieve(frozen, query, budget, deadline, check_execution, previously_read=(), progress=None):
     from app.services.agent_controlled_excerpt_tool_service import _controlled_retrieval_kwargs
     from app.services.document_dual_layer_rag_service import retrieve_dual_layer_candidates
     from app.services.document_retrieval_gateway import AuthorizationContext
     from app.services.document_source_reading_service import (
         revalidate_query_candidates_before_model, prepare_query_read, prepare_small_document_query_read)
+    progress = progress or (lambda **event: None)
+    read_started = time.monotonic()
     check_execution()
     context = frozen["context"]
     documents = context.get("documents", [])
@@ -229,17 +234,24 @@ def retrieve(frozen, query, budget, deadline, check_execution, previously_read=(
         pages = _explicit_source_pages(frozen["question"])
         if pages and len(documents) == 1:
             from app.services.document_source_reading_service import read_exact_source_pages
+            progress(label="按指定位置读取资料")
             read = read_exact_source_pages(conn, context=documents[0], authorization_context=auth,
                 pages=pages, budget=budget, check_execution=check_execution, query=query)
+            progress(label="指定位置读取完成", detail=source_summary(read["citeable_units"]), elapsed_ms=(time.monotonic()-read_started)*1000)
             return read["citeable_units"], {"reads": [{k:v for k,v in read.items() if k != "citeable_units"}],
                 "retrieval": {"status": "exact_location_no_embedding"}, "budget": vars(budget).copy()}
         kwargs, policy = _controlled_retrieval_kwargs(query, context, deadline_monotonic=deadline)
         candidates, meta = retrieve_dual_layer_candidates(conn, query=query,
             scope={"ordinary_kb_doc_ids": [d["source_document_id"] for d in documents]},
             authorization_context=auth, rank_only_fusion=policy.get("strategy") == "existing_kb",
+            **({"preserve_query_reserves": True} if frozen.get("evidence_policy") == EVIDENCE_POLICY else {}),
+            **({"prioritize_query_terms": True} if frozen.get("evidence_policy") in SUPPORTED_EVIDENCE_POLICIES else {}),
             **({"ranking_policy": RETRIEVAL_POLICY} if frozen.get("retrieval_policy") == RETRIEVAL_POLICY else {}), **kwargs)
         if meta.get("retrieval_status") not in {"complete", "degraded"}:
             raise ValueError("source_qa_retrieval_unavailable")
+        progress(label="检索完成", detail=f"取得 {len(candidates)} 个候选定位；尚不等于已读来源。", elapsed_ms=(time.monotonic()-read_started)*1000)
+        if meta.get("ranking_degraded"):
+            progress(label="检索排序服务降级", detail="使用已有基础检索排序；结果可能不完整。")
         groups = {d["source_document_id"]: [c for c in candidates if c.get("doc_id") == d["source_document_id"]] for d in documents}
         units, reads = [], []
         # Round-robin admission prevents a single specified source taking all slots.
@@ -251,11 +263,24 @@ def retrieve(frozen, query, budget, deadline, check_execution, previously_read=(
                     admitted.append(items[index])
         new_reading = frozen.get("retrieval_policy") == RETRIEVAL_POLICY
         if new_reading:
-            admitted = admit_objects(candidates, documents)
+            admitted = admit_objects(candidates, documents,
+                rank_documents=frozen.get("evidence_policy") in SUPPORTED_EVIDENCE_POLICIES)
+        if frozen.get("evidence_policy") in SUPPORTED_EVIDENCE_POLICIES:
+            first_rank = {}
+            for index, candidate in enumerate(admitted):
+                first_rank.setdefault(candidate["doc_id"], index)
+            documents = sorted(documents, key=lambda d: first_rank.get(d["source_document_id"], len(admitted)))
         meta["admitted_candidates"] = [{k: c.get(k) for k in (
             "candidate_id", "chunk_id", "doc_id", "parse_run_id", "projection_id",
             "source_type", "structural_ref", "retrieval_scores", "_rerank_score")} for c in admitted]
         expansion = None
+        eager_table = True
+        if frozen.get("evidence_policy") == EVIDENCE_POLICY:
+            # An individual fact may need one row, not its entire table. Only
+            # the existing bounded enumeration forms retain eager expansion;
+            # all other questions can still request the normal explicit table read.
+            from app.services.document_table_routing_service import enumeration
+            eager_table = enumeration(frozen["question"]) is not None
         for doc in documents:
             check_execution()
             if budget.action_count >= budget.max_actions or not budget.remaining_bytes:
@@ -263,6 +288,8 @@ def retrieve(frozen, query, budget, deadline, check_execution, previously_read=(
             group = [c for c in admitted if c.get("doc_id") == doc["source_document_id"]]
             if not group:
                 continue
+            read_started = time.monotonic()
+            progress(label="读取资料中", detail=str(doc.get("source_document_title") or doc.get("doc_title") or "读取已授权候选"))
             common = dict(question=query, retrieval_meta=meta, context=doc, authorization_context=auth,
                 accepted_retrieval_statuses={"complete", "degraded"})
             verified = revalidate_query_candidates_before_model(conn, candidates=group, **common)
@@ -277,7 +304,7 @@ def retrieve(frozen, query, budget, deadline, check_execution, previously_read=(
             # Deliver ranked distinct object anchors before optional full expansion.
             # All documents get this bounded opportunity before any table can spend
             # the remaining Opens. Only the highest admitted object can auto-expand.
-            if new_reading and verified and admitted and verified[0].get("candidate_id") == admitted[0].get("candidate_id"):
+            if new_reading and eager_table and verified and admitted and verified[0].get("candidate_id") == admitted[0].get("candidate_id"):
                 if verified[0].get("source_type") == "table_row":
                     expansion = (doc, verified[0])
             read = prepare_small_document_query_read(conn, candidates=verified, budget=budget,
@@ -288,6 +315,7 @@ def retrieve(frozen, query, budget, deadline, check_execution, previously_read=(
             check_execution()
             units.extend(read["citeable_units"])
             reads.append({k:v for k,v in read.items() if k not in {"citeable_units", "navigation_contexts"}})
+            progress(label="资料读取完成", detail=f"本次交付 {len(read['citeable_units'])} 个来源单元；累计读取 {budget.consumed_bytes} 字节。" + source_summary(read["citeable_units"]), elapsed_ms=(time.monotonic()-read_started)*1000)
         if expansion and budget.action_count < budget.max_actions and budget.remaining_bytes:
             doc, seed = expansion
             # Actual delivery, not a hit in storage, grants reuse. read_table
@@ -295,12 +323,15 @@ def retrieve(frozen, query, budget, deadline, check_execution, previously_read=(
             known = {}
             for u in [*previously_read, *units]:
                 known[(u["doc_id"], u["parse_run_id"], u["projection_id"], u["chunk_id"])] = u
+            read_started = time.monotonic()
+            progress(label="核对并读取表格完整范围")
             table_units, table_states, _ = prepare_tables(conn, frozen=frozen, doc=doc,
                 auth=auth, verified=[seed], budget=budget, deadline=deadline,
                 check_execution=check_execution, previously_read=list(known.values()),
                 reserve_read_actions=1 if meta.get("ranking_degraded") else 0)
             units.extend(table_units)
             reads.extend(table_states)
+            progress(label="表格范围读取结果", detail=("仍有未完整读取的结构范围；不代表完整结果。" if any(t.get("complete") is False for t in table_states) else "已记录本次表格读取范围。") + source_summary(table_units), elapsed_ms=(time.monotonic()-read_started)*1000)
     return units, {"retrieval": meta, "reads": reads, "budget": vars(budget).copy()}
 
 
@@ -442,6 +473,7 @@ def finish(turn_id, token, answer, *, error=None):
             # or closed conversation. This is not a publishable text receipt.
             state["result"] = {"status": "failed", "error": "source_qa_owner_changed", "body": "", "source_ids": []}
             state["stage"] = "completed"
+            append_event(state, "本次未完成", detail="会话状态已变化，未发布结果。", terminal="failed")
             execute(conn, "UPDATE chat_agent_turns SET state='terminal',dispatch_context_json=%s::jsonb,error_code=%s,terminal_at=%s,updated_at=%s WHERE turn_id=%s",
                 (json.dumps(context), "source_qa_owner_changed", now(), now(), turn_id))
             conn.commit()
@@ -456,6 +488,8 @@ def finish(turn_id, token, answer, *, error=None):
             "message_id": message_id, "source_ids": (answer or {}).get("source_ids", []),
             "frozen_hash": frozen["hash"], "body_hash": digest(body),
             "source_hash": digest(sources), "calls": state.get("calls", 0)}
+        append_event(state, {"success":"回答已生成", "cancelled":"已取消"}.get(result["status"], "本次未完成"),
+            detail="资料问答未执行独立模型核查。", terminal=result["status"])
         # Text and local source mapping commit atomically. No Review claim is made.
         public = display_result(version=frozen["version"], turn_id=turn_id,
             result=result, sources=sources, question=frozen["question"], scope=frozen["scope"],
@@ -491,12 +525,15 @@ async def run_source_qa_job(ctx, turn_id):
         context["source_qa_execution"] = {"token": token, "calls": 0, "stage": "retrieving",
             "deadline_epoch": time.time() + frozen["deadline_seconds"], "cancelled": cancelled,
             "consumption": "unknown_until_recorded"}
+        append_event(context["source_qa_execution"], "开始检索资料", detail="仅展示实际执行记录；本模式无独立模型核查。")
         execute(conn, "UPDATE chat_agent_turns SET state='running',dispatch_context_json=%s::jsonb,updated_at=%s WHERE turn_id=%s",
             (json.dumps(context), now(), turn_id))
         conn.commit()
     budget = ReadingBudget(max_total_bytes=frozen["max_read_bytes"], max_actions=3)
     deadline = time.monotonic() + frozen["deadline_seconds"]
     sources, traces, attempts = {}, [], []
+    def progress(**event):
+        checkpoint(turn_id, token, progress=event)
     try:
         checkpoint(turn_id, token)
         requirement = frozen["context"].get("delivery_requirement", {})
@@ -511,7 +548,7 @@ async def run_source_qa_job(ctx, turn_id):
         if frozen["history"]:
             previous = next((h["content"] for h in reversed(frozen["history"]) if h["role"] == "user"), "")
             query = previous + "\n" + query
-        units, trace = await asyncio.to_thread(retrieve, frozen, query, budget, deadline, lambda: checkpoint(turn_id, token))
+        units, trace = await asyncio.to_thread(retrieve, frozen, query, budget, deadline, lambda: checkpoint(turn_id, token), progress=progress)
         traces.append(trace)
         admit_units(frozen, sources, units)
         checkpoint(turn_id, token, sources=sources, traces=traces, budget=vars(budget), stage="generating")
@@ -539,11 +576,11 @@ async def run_source_qa_job(ctx, turn_id):
                 "sources": model_sources(sources, frozen["version"]), "can_lookup": can_lookup,
                 "scope": "本次已读资料；未证明全文穷尽",
                 "reading_scope": [{"reads": t.get("reads", [])} for t in traces], "feedback": feedback}
-            messages = [{"role": "system", "content": generation_system(frozen["version"], frozen.get("operation_notice_policy"))}, {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
+            messages = [{"role": "system", "content": generation_system(frozen["version"], frozen.get("operation_notice_policy"), frozen.get("evidence_policy"))}, {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
             input_bytes = len(json.dumps(messages, ensure_ascii=False).encode())
             if input_bytes > frozen["max_input_bytes"]:
                 raise ValueError("source_qa_input_capacity_exceeded")
-            checkpoint(turn_id, token, calls=index+1, input_bytes=input_bytes)  # reserve before outbound
+            checkpoint(turn_id, token, calls=index+1, input_bytes=input_bytes, progress={"label": "生成回答中", "detail": f"第 {index+1} 次生成调用；使用本次已读取资料。"})  # reserve before outbound
             raw, terminal = "", {}
             last_check = 0.0
             attempt = {"messages": messages, "raw": "", "terminal": {}, "input_bytes": input_bytes}
@@ -565,7 +602,7 @@ async def run_source_qa_job(ctx, turn_id):
                             terminal = dict(event.data or {})
             finally:
                 attempt.update(raw=raw, terminal=terminal, elapsed_seconds=time.monotonic()-started)
-                checkpoint(turn_id, token, audit_only=True, attempts=attempts)
+                checkpoint(turn_id, token, audit_only=True, attempts=attempts, progress={"label": "生成调用结束", "detail": "完整接收" if terminal.get("stop_reason") in {"stop", "end_turn"} and not terminal.get("error_code") else "响应未完整接收", "elapsed_ms": (time.monotonic()-started)*1000})
             if terminal.get("stop_reason") not in {"stop", "end_turn"} or terminal.get("error_code"):
                 raise ValueError("source_qa_transport_incomplete")
             try:
@@ -574,6 +611,7 @@ async def run_source_qa_job(ctx, turn_id):
                 if corrected or index == 2:
                     raise
                 corrected = True
+                progress(label="执行既有格式纠正", detail="响应未通过格式或已签发引用检查；尚未发布。")
                 feedback = {"previous_output": raw, "mechanical_error": str(exc), "instruction": "仅纠正格式或未签发引用；不编造来源，不增加事实。"}
                 continue
             if answer["kind"] == "lookup":
@@ -585,7 +623,7 @@ async def run_source_qa_job(ctx, turn_id):
                             "budget": vars(budget).copy()})
                         supplemented = True
                         feedback = "本次已无可执行的补查。请仅用已提供的来源回答能确认的部分，并明确具体缺口；不要再次请求补查。"
-                        checkpoint(turn_id, token, traces=traces)
+                        checkpoint(turn_id, token, traces=traces, progress={"label":"未执行补查", "detail":"读取条件不足或同一查询已执行，继续依据已有资料回答。"})
                         if index < frozen["max_calls"] - 1:
                             continue
                         raise ValueError("source_qa_lookup_unavailable")
@@ -593,15 +631,17 @@ async def run_source_qa_job(ctx, turn_id):
                 if supplemented or index == 2:
                     raise ValueError("source_qa_supplement_limit")
                 supplemented = True
-                checkpoint(turn_id, token, stage="supplementing")
-                new_units, trace = await asyncio.to_thread(retrieve, frozen, answer["query"], budget, deadline, lambda: checkpoint(turn_id, token), list(sources.values()))
+                checkpoint(turn_id, token, stage="supplementing", progress={"label":"开始补充检索与读取"})
+                new_units, trace = await asyncio.to_thread(retrieve, frozen, answer["query"], budget, deadline, lambda: checkpoint(turn_id, token), list(sources.values()), progress=progress)
                 traces.append(trace)
                 admit_units(frozen, sources, new_units)
                 checkpoint(turn_id, token, sources=sources, traces=traces, budget=vars(budget), stage="generating")
                 feedback = {"instruction": "补查已结束；用现有证据回答并明确剩余缺口，不再请求补查。"}
                 continue
             if answer["kind"] == "table":
+                progress(label="读取并构造表格筛选结果")
                 answer = await asyncio.to_thread(table_answer, turn_id, token, frozen, answer, sources, budget, deadline)
+            progress(label="校验来源与准备发布", detail="执行来源身份和绑定检查，不代表独立语义审核。")
             finish(turn_id, token, answer)
             return {"completed": True}
         raise ValueError("source_qa_call_limit")

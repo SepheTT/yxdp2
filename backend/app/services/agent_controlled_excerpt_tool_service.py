@@ -884,7 +884,12 @@ def _prior_results(
                 raise AgentControlledExcerptToolError(
                     "agent_controlled_tool_history_invalid", status_code=409
                 )
-        if result.get("phase") == "completion_review" and "parent_decision" in result:
+        if result.get("phase") == "completion_review":
+            # Both the evidence-requirement preflight and the parent boundary
+            # belong to parent completion, not the local reading state machine.
+            # Validate their receipts above, but never use them as a reading
+            # task's start, budget, workset, or local_task_start_index entry.
+            # Parent model usage remains in the Host round ledger.
             continue
         results.append(dict(result))
     if _is_composable_qfo(invocation):
@@ -3883,6 +3888,12 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                 "agent_controlled_terminal_input_reserve_exhausted", status_code=409
             )
     except AgentControlledExcerptToolError as exc:
+        if exc.code == "agent_controlled_local_model_identity_invalid":
+            # A broken Host round binding is not a model selection verdict.
+            # Let the executor persist its existing failed/noncommitted local
+            # result, including any consumed reading budget; do not mint a
+            # successful selection_invalid publication for an internal error.
+            return {"ok": False, "status": "failed", "error": exc.code}
         if task_restart_prior is not None:
             # Invalid arguments cannot persist a fresh local budget. Keep the
             # existing receipt state until a valid new-task action is admitted.
