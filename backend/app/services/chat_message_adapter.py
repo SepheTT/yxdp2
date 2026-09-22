@@ -539,17 +539,19 @@ def core_to_ui_messages(
         kb_fast_answer = _kb_fast_answer_from_artifact(artifact_raw) if role == "assistant" else None
         source_qa = None
         answer_mode = None
+        answer_display = None
         if role == "assistant" and artifact_raw:
             try:
                 a = json.loads(artifact_raw) if isinstance(artifact_raw, str) else artifact_raw
                 answer_mode = a.get("answer_mode") if isinstance(a, dict) else None
+                answer_display = a.get("answer_display") if isinstance(a, dict) else None
                 v = a.get("source_qa") if isinstance(a, dict) else None
-                if isinstance(v, dict) and v.get("version") == "source-qa/v1":
+                if isinstance(v, dict) and v.get("version") in {"source-qa/v1", "source-qa/v2"}:
                     # Historical metadata is not a bypass around the live ACL
                     # check in the source-expansion endpoint.
                     source_qa = {key: v.get(key) for key in (
-                        "version", "turn_id", "status", "completeness", "semantic_review")}
-                    source_qa["sources"] = {key: {"title": item.get("title"), "page": item.get("page")}
+                        "version", "turn_id", "status", "completeness", "semantic_review", "display", "question", "scope")}
+                    source_qa["sources"] = {key: {"title": item.get("title"), "page": item.get("page"), "locator": item.get("locator")}
                         for key, item in (v.get("sources") or {}).items() if isinstance(item, dict)}
             except (ValueError, TypeError):
                 pass
@@ -634,6 +636,7 @@ def core_to_ui_messages(
                 msg["sourceQa"] = source_qa
             if answer_mode == "enhanced":
                 msg["answerMode"] = answer_mode
+                msg["answerDisplay"] = answer_display
             if kb_fast_answer is not None:
                 msg["kbFastAnswer"] = kb_fast_answer
             if document_answer is not None:

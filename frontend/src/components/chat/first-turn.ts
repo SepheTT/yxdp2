@@ -13,6 +13,7 @@ export type PendingFirstTurnFile = {
 };
 
 export type PendingFirstTurn = {
+  sourceQaMode?: "source_qa" | "enhanced";
   contractVersion?: typeof PENDING_FIRST_TURN_CONTRACT_VERSION;
   submissionId: string;
   content: string;
@@ -122,6 +123,7 @@ export function parsePendingFirstTurn(value: string | null): PendingFirstTurn | 
       || !parsed.files.every(isPendingFile)
       || !Array.isArray(parsed.referencedFiles)
       || !parsed.referencedFiles.every(isPendingFile)
+      || (parsed.sourceQaMode !== undefined && !["source_qa", "enhanced"].includes(String(parsed.sourceQaMode)))
       || (parsed.answerMode !== undefined && !isKbAnswerMode(parsed.answerMode))
       || (parsed.requestedSkillId !== undefined && typeof parsed.requestedSkillId !== "string")
       || (parsed.requestedSkillVersionId !== undefined
@@ -148,6 +150,7 @@ export function parsePendingFirstTurn(value: string | null): PendingFirstTurn | 
       : undefined;
     return {
       ...(contractVersion ? { contractVersion } : {}),
+      ...(parsed.sourceQaMode ? {sourceQaMode: parsed.sourceQaMode as "source_qa" | "enhanced"} : {}),
       submissionId: parsed.submissionId,
       content: parsed.content,
       ...(isKbAnswerMode(parsed.answerMode) ? { answerMode: parsed.answerMode } : {}),
@@ -211,6 +214,7 @@ export function pendingFirstTurnRequestBody(pending: PendingFirstTurn): SendChat
   const body: SendChatMessageBody = {
     content: pending.content,
     client_message_id: pending.submissionId,
+    ...(pending.sourceQaMode ? {source_qa_mode: pending.requestedSkillId || pending.files.length ? "enhanced" as const : pending.sourceQaMode} : {}),
   };
   const fileIds = pending.files.map((file) => file.fileId);
   const uploaded = new Set(fileIds);

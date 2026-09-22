@@ -21,6 +21,7 @@ import {
   SlidersHorizontal,
   UserRound,
 } from "lucide-react";
+import { SourceQaModeControl } from "@/components/chat/SourceQaModeControl";
 import { SourceQaSources, isSourceQaInvocation } from "@/components/chat/SourceQaSources";
 import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
 import { CodeArtifact } from "@/components/chat/CodeArtifact";
@@ -657,9 +658,12 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
         : initialSubmission?.answerMode ?? initialKbAnswerMode(kbFastAnswerEnabled, session.session_type),
   );
   const [sourceQaMode, setSourceQaMode] = useState<"source_qa" | "enhanced">(() => {
-    try { return session.source_qa_preferences?.default === "source-qa/v1" ? "source_qa" : "enhanced"; }
+    try { if (initialSubmission?.sourceQaMode) return initialSubmission.sourceQaMode; return ["source-qa/v1", "source-qa/v2"].includes(session.source_qa_preferences?.default || "") ? "source_qa" : "enhanced"; }
     catch { return "enhanced"; }
   });
+  useEffect(() => {
+    setSourceQaMode(initialSubmission?.sourceQaMode || (["source-qa/v1", "source-qa/v2"].includes(session.source_qa_preferences?.default || "") ? "source_qa" : "enhanced"));
+  }, [sessionId, session.source_qa_preferences?.default]);
   const [kbFastProgress, setKbAnswerProgress] = useState<KbAnswerProgress | null>(null);
   const [controlledOutputMode, setControlledOutputMode] = useState<"excerpt" | "explanation">(
     process.env.NEXT_PUBLIC_MEDICAL_KB_DOCTOR_TEST_ENABLED === "true"
@@ -1048,7 +1052,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
         body.document_answer_mode = requestedDocumentMode;
       }
       if (requestedSkillId || uploadedIds.length || session.default_skill_id || controlledEvidence) {
-        delete body.source_qa_mode;
+        if (body.source_qa_mode !== undefined) body.source_qa_mode = "enhanced";
       }
       return body;
     },
@@ -1115,6 +1119,21 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
     initialDraftAppliedRef.current = true;
     setInput(initialDraft);
   }, [initialDraft, setInput]);
+
+  useEffect(() => {
+    const enhance = (event: Event) => {
+      const detail = (event as CustomEvent).detail;
+      if (detail?.sessionId !== sessionId || status === "submitted" || status === "streaming" || readOnly) return;
+      if (typeof detail.question !== "string" || !detail.scope) return;
+      setSourceQaMode("enhanced");
+      setActiveKbScope({selectedDocumentIds: stableUniqueScopeIds(detail.scope.doc_ids || []), selectedCollectionIds: stableUniqueScopeIds(detail.scope.collection_ids || [])});
+      setInput(detail.question);
+      requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>("textarea")?.focus());
+    };
+    window.addEventListener("source-qa-enhance", enhance);
+    return () => window.removeEventListener("source-qa-enhance", enhance);
+  }, [sessionId, status, readOnly, setInput]);
+
 
   // Track chat status via ref to avoid stale closure in polling
   const statusRef = useRef(status);
@@ -2516,15 +2535,9 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
             </div>
           </div>
 
-          {!documentMode && session.source_qa_enabled && session.session_type === "chat" && !readOnly && !session.default_skill_id ? (
-            <div className="border-t px-4 py-2 text-sm flex items-center gap-3">
-              <label htmlFor="source-qa-mode">资料回答模式</label>
-              <select id="source-qa-mode" value={sourceQaMode} disabled={status === "submitted" || status === "streaming"}
-                onChange={(e) => setSourceQaMode(e.target.value as "source_qa" | "enhanced")}>
-                <option value="source_qa">资料问答</option><option value="enhanced">增强核验</option>
-              </select>
-              <span className="text-xs text-muted-foreground">{sourceQaMode === "source_qa" ? "未独立语义核验；仅交付文本，不执行操作" : "额外模型检查，不代表人工或临床认证"}</span>
-            </div>
+          {!documentMode && session.source_qa_enabled && session.session_type === "chat" && !readOnly ? (
+            <SourceQaModeControl mode={sourceQaMode} onChange={setSourceQaMode} disabled={status === "submitted" || status === "streaming"}
+              taskReason={session.default_skill_id || controlledEvidence || attachedFiles.some(f => f.fileId && !f.error) ? "已选择专用能力或附加文件，需要任务处理" : undefined} />
           ) : null}
           {controlledEvidence && !readOnly ? (
             <div className="border-t border-faint bg-surface px-4 py-2">
@@ -3081,6 +3094,11 @@ export const MessageBubble = React.memo(function MessageBubble({
     if (typeof r === "string") { try { r = JSON.parse(r); } catch { return null; } }
     return r?.sourceQa;
   }).find(Boolean);
+  const answerDisplay = (message as any).answerDisplay || (message.parts || []).map((p: any) => {
+    let r = p.toolInvocation?.result;
+    if (typeof r === "string") { try { r = JSON.parse(r); } catch { return null; } }
+    return r?.answer_display;
+  }).find(Boolean);
   const localCreatedAtRef = useRef<Date>(new Date());
   const messageCreatedAt = normalizeMessageCreatedAt((message as unknown as { createdAt?: unknown }).createdAt)
     || localCreatedAtRef.current;
@@ -3383,9 +3401,8 @@ export const MessageBubble = React.memo(function MessageBubble({
       >
         <div className={cn(isPiDefaultAgentTurn && "grid min-w-0 gap-5 xl:grid-cols-[minmax(0,1fr)_340px]")}>
           <div className="min-w-0">
-            {!isUser && (message as any).answerMode === "enhanced" && <p className="text-xs text-muted-foreground">增强核验模式 · 模型检查不代表人工或临床认证</p>}
-            {!isUser && sourceQa && <SourceQaSources value={sourceQa} sessionId={sessionId} />}
-            {!isUser && documentAnswerEnvelope ? (
+            {!isUser && ((message as any).answerMode === "enhanced" || answerDisplay?.mode === "enhanced") && <p className="text-xs text-muted-foreground">增强核验 · {answerDisplay?.verification === "performed" ? "已执行额外模型核查" : answerDisplay?.verification === "incomplete" ? "核查未完成" : "核查状态未知"}</p>}
+            {!isUser && sourceQa ? <SourceQaSources value={sourceQa} sessionId={sessionId} body={message.content || ""} /> : !isUser && documentAnswerEnvelope ? (
               <div
                 data-assistant-primary-surface="true"
                 data-assistant-primary-kind="grounded_answer"
@@ -3832,8 +3849,10 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
   }, [inv.state, inv.toolName, inv.toolCallId, parsedResult, onOpenArtifact, autoOpenedRef, hydratedRef]);
 
   if (inv.toolName === "default_agent" && isSourceQaInvocation(inv)) {
+    let sourceResult: any = inv.result;
+    if (typeof sourceResult === "string") {try {sourceResult = JSON.parse(sourceResult);} catch {sourceResult = null;}}
     return <p className="text-sm text-muted-foreground" role="status" data-testid="source-qa-progress">
-      {isComplete ? "本次资料问答处理已结束" : (runProgress?.events.filter(event => event.event_type === "source_qa_progress").slice(-1)[0]?.label || "检索资料中")}
+      {isComplete ? (sourceResult?.status === "cancelled" ? "本次资料问答已取消" : sourceResult?.status === "success" ? "回答已生成" : "本次资料问答未完成") : (runProgress?.events.filter(event => event.event_type === "source_qa_progress").slice(-1)[0]?.label || "检索资料中")}
     </p>;
   }
   if (inv.toolName === "default_agent") {

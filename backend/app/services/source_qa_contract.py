@@ -6,7 +6,9 @@ import json
 import re
 from typing import Any
 
-VERSION = "source-qa/v1"
+LEGACY_VERSION = "source-qa/v1"
+VERSION = "source-qa/v2"
+SUPPORTED_VERSIONS = {LEGACY_VERSION, VERSION}
 MODES = {"source_qa", "enhanced"}
 MAX_CALLS = 3
 MAX_BYTES = 24000
@@ -34,7 +36,7 @@ def resolve_mode(session: dict, requested: str | None, *, enabled: bool,
             raise ValueError("source_qa_requires_text_only_request")
         return "enhanced"
     saved = object_value(session.get("source_qa_preferences")).get("default")
-    mode = requested or ("source_qa" if saved == VERSION else "enhanced")
+    mode = requested or ("source_qa" if saved in SUPPORTED_VERSIONS else "enhanced")
     if mode == "source_qa" and not enabled:
         if requested:
             raise ValueError("source_qa_disabled")
@@ -56,7 +58,7 @@ def freeze(*, question: str, actor: str, session_id: str, context: dict,
 def validate_frozen(value: dict) -> None:
     copy = dict(value)
     expected = copy.pop("hash", None)
-    if expected != digest(copy) or copy.get("version") != VERSION or copy.get("allowed_effect") != "read_text":
+    if expected != digest(copy) or copy.get("version") not in SUPPORTED_VERSIONS or copy.get("allowed_effect") != "read_text":
         raise ValueError("source_qa_frozen_mismatch")
 
 
@@ -116,3 +118,46 @@ SYSTEM = """你在只读的资料问答模式中，依据本次实际读取的�
 不使用其他链接作为引用。你没有独立审核权限；回答不等于已通过语义审核。"""
 
 SYSTEM += "\n明确单表的原值相等筛选/枚举可返回{\"kind\":\"table\",\"source\":\"S1\",\"column\":\"原列名\",\"equals\":\"原单元格值\",\"output_column\":\"原输出列名\"}。只能选择已读table_row所属表及原字段，不能把文本表伪装成结构表。程序将完整读取此表后构造条目与行引用，不由你重写名单；复杂比较仍正常回答。"
+
+
+def generation_system(version):
+    if version == LEGACY_VERSION:
+        return SYSTEM
+    if version != VERSION:
+        raise ValueError("source_qa_frozen_mismatch")
+    return SYSTEM + "\n每个S编号仅支持该编号text中的确切原文；连续组只表示阅读关系，不扩大单个编号的引用范围。表格读取范围见reading_scope，未读全的表不能作为完整枚举。"
+
+
+def display_result(*, version, turn_id, result, sources, stage=None, terminal=True,
+                   question=None, scope=None, traces=()):
+    """Public presentation only. Never expose stored evidence without live ACL.
+
+    Execution and structural facts are Host-owned; completeness is explicitly
+    model-declared. Ordinary Q&A never claims independent semantic verification.
+    """
+    status = result.get("status")
+    execution = ("generated" if status == "success" else "cancelled" if status == "cancelled"
+                 else "incomplete") if terminal else stage or "retrieving"
+    used = set(result.get("source_ids", ()))
+    relevant = {(v.get("doc_id"), v.get("parse_run_id"), v.get("projection_id"),
+                 (v.get("structural_ref") or {}).get("table_id"))
+                for k, v in sources.items() if k in used}
+    gaps = []
+    for trace in traces:
+        for read in trace.get("reads", []):
+            key = (read.get("document_id"), read.get("parse_run_id"),
+                   read.get("projection_id"), read.get("table_id"))
+            if read.get("kind") == "table" and read.get("complete") is False and key in relevant:
+                gaps.append({"kind": "table_incomplete", "table_id": read["table_id"],
+                    "delivered_rows": read.get("delivered_rows"), "expected_rows": read.get("expected_rows"),
+                    "reason": read.get("reason")})
+    return {"version": version, "turn_id": turn_id, "status": status,
+        "completeness": result.get("completeness"), "semantic_review": "not_performed",
+        "display": {"mode": "source_qa", "execution": execution,
+            "answer_scope": {"model": result.get("completeness"), "host_gaps": gaps},
+            "verification": "not_performed"},
+        "question": question, "scope": scope,
+        "sources": {k: {"title": v.get("doc_title") or v.get("title"),
+                        "page": v.get("page_no") if "page_no" in v else v.get("page"),
+                        "locator": v.get("paragraph_id") or v.get("locator")}
+                    for k, v in sources.items() if k in used}}

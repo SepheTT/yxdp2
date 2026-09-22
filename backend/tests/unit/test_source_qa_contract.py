@@ -137,5 +137,5 @@ class SourceQaHistoryTests(unittest.TestCase):
         row={'message_id':'m','role':'assistant','message_type':'text','content':'未独立语义核验：事实[S1]','artifact_json':json.dumps({'source_qa':{'version':VERSION,'turn_id':'t','semantic_review':'not_performed','sources':{'S1':{'title':'title','page':1,'text':'private original excerpt'}}}})}
         view=core_to_ui_messages([row])[0]
         self.assertEqual(view['content'],row['content'])
-        self.assertEqual(view['sourceQa']['sources'],{'S1':{'title':'title','page':1}})
+        self.assertEqual(view['sourceQa']['sources'],{'S1':{'title':'title','page':1,'locator':None}})
         self.assertNotIn('private original excerpt',json.dumps(view))

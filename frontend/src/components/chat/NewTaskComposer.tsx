@@ -14,6 +14,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { ClipboardList, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
+import { SourceQaModeControl } from "@/components/chat/SourceQaModeControl";
 import { ChatInputArea, type AttachedFile } from "@/components/chat/ChatInputArea";
 import { ReferencedFilePicker } from "@/components/chat/ReferencedFilePicker";
 import type { ReferencedFile } from "@/components/chat/ReferencedFileChips";
@@ -82,6 +83,8 @@ export function NewTaskComposer() {
       // A blocked browser store must not initiate a request or erase user text.
     }
   }, [searchParams]);
+  const [sourceQaEnabled, setSourceQaEnabled] = useState(false);
+  const [sourceQaMode, setSourceQaMode] = useState<"source_qa" | "enhanced">("enhanced");
   const [models, setModels] = useState<ChatModel[]>([]);
   const [runtimeUnavailable, setRuntimeUnavailable] = useState<string | null>(null);
   const [skills, setSkills] = useState<SkillItem[]>([]);
@@ -106,6 +109,8 @@ export function NewTaskComposer() {
     ]).then(([modelResult, skillList]) => {
       if (cancelled) return;
       setRuntimeUnavailable(modelResult.error);
+      setSourceQaEnabled(Boolean(modelResult.catalog?.source_qa_enabled));
+      setSourceQaMode(modelResult.catalog?.source_qa_default_enabled ? "source_qa" : "enhanced");
       const modelList = modelResult.catalog?.models ?? [];
       setModels(modelList);
       setSelectedModelId(
@@ -210,6 +215,7 @@ export function NewTaskComposer() {
       submissionId: newSubmissionId(),
       content: input,
       answerMode,
+      ...(sourceQaEnabled ? {sourceQaMode: requestedSkillId || readyFiles.length ? "enhanced" as const : sourceQaMode} : {}),
       selectedDocumentIds,
       selectedCollectionIds: [],
       requestedSkillId,
@@ -260,7 +266,7 @@ export function NewTaskComposer() {
     referencedFiles,
     requestedSkillId,
     requestedSkillVersionId,
-    selectedModelId,
+    selectedModelId, sourceQaEnabled, sourceQaMode,
   ]);
 
   const handleFileSelect = useCallback(async (event: ChangeEvent<HTMLInputElement>) => {
@@ -384,6 +390,8 @@ export function NewTaskComposer() {
           </div>
         </div>
 
+        {sourceQaEnabled && <SourceQaModeControl mode={sourceQaMode} onChange={setSourceQaMode} disabled={phase !== "idle"}
+          taskReason={requestedSkillId || attachedFiles.length ? "已选择专用能力或附加文件，需要任务处理" : undefined} />}
         <ChatInputArea
           input={input}
           onInputChange={(event) => {

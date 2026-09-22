@@ -56,7 +56,7 @@ async function main() {
   assert.equal(isSourceQaInvocation({args:"bad",result:"bad"}),false);
   const message={id:"m",role:"assistant",content:"",parts:[{type:"tool-invocation",toolInvocation:{toolCallId:"t",toolName:"default_agent",args:{mode:"source_qa"},state:"result",result:JSON.stringify({mode:"source_qa",status:"success"})}}]};
   renderMessage(<MessageBubble message={message as never} sessionId="s" artifactPanelState={{isOpen:false}} />);
-  assert.ok(screen.getByTestId("source-qa-progress").textContent?.includes("已结束"));
+  assert.ok(screen.getByTestId("source-qa-progress").textContent?.includes("已生成"));
   assert.equal(screen.queryByText("已提交，正在开始"),null);
   cleanup();
   const pending={...message,parts:[{...message.parts[0],toolInvocation:{...message.parts[0].toolInvocation,state:"call",result:undefined}}]};
@@ -65,10 +65,30 @@ async function main() {
   assert.equal(screen.queryByText("已提交，正在开始"),null);
   cleanup();
   globalThis.fetch=async()=>{throw new Error("offline test");};
-  render(<SourceQaSources sessionId="s" value={{version:"source-qa/v1",turn_id:"t",sources:{S1:{title:"fixture",page:1}}}} />);
-  fireEvent.click(screen.getByRole("button"));
-  await waitFor(()=>assert.ok(screen.getByText("来源加载失败，请稍后重试。")));
+  render(<SourceQaSources body="事实[S1]" sessionId="s" value={{version:"source-qa/v1",turn_id:"t",sources:{S1:{title:"fixture",page:1}}}} />);
+  fireEvent.click(screen.getByRole("button", {name:"查看来源S1"}));
+  await waitFor(()=>assert.ok(screen.getByText("网络连接失败，请检查连接后重试。")));
   cleanup();
-  console.log("source QA state and source-error UI tests passed");
+  let sent = 0;
+  globalThis.fetch = async () => {sent++; return new Response(JSON.stringify({title:"原文",locator:"段落三",text:"精确原文\n后续条件"}), {status:200});};
+  const value={version:"source-qa/v2",turn_id:"t",status:"success",completeness:"partial",question:"原问题",scope:{doc_ids:["d"]},sources:{S1:{title:"原文",locator:"段落三"}}};
+  render(<SourceQaSources sessionId="s" value={value} body={'正文[S1] `代码[S1]` [链接[S1]](https://example.com)\n\n```txt\n[S1]\n```\n\n未签发[S99]'} />);
+  assert.equal(screen.getAllByRole("button",{name:"查看来源S1"}).length,1);
+  assert.equal(document.querySelectorAll("code button").length,0);
+  assert.equal(document.querySelectorAll("a button").length,0);
+  assert.equal(screen.queryByRole("button",{name:"查看来源S99"}),null);
+  assert.ok(!document.body.textContent?.includes("undefined"));
+  fireEvent.click(screen.getByRole("button",{name:"查看来源S1"}));
+  await waitFor(()=>assert.ok(screen.getByText(/精确原文/)));
+  assert.equal(sent,1);
+  let enhanced: any;
+  const listener=(event: Event)=>{enhanced=(event as CustomEvent).detail;};
+  window.addEventListener("source-qa-enhance",listener);
+  fireEvent.click(screen.getByRole("button",{name:"用增强核验重新回答"}));
+  assert.deepEqual(enhanced,{sessionId:"s",question:"原问题",scope:{doc_ids:["d"]}});
+  assert.equal(sent,1); // prefilling does not dispatch a hidden model request
+  window.removeEventListener("source-qa-enhance",listener);
+  cleanup();
+  console.log("source QA state, AST citations, live-source rendering and explicit enhancement-prefill tests passed");
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});

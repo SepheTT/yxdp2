@@ -23,7 +23,8 @@ def validate_selection(value):
 
 def table_plan(ir, projection, table_id, selection):
     """Called only on loader-validated same-generation IR/projection. Fail closed on complex matrices."""
-    validate_selection(selection)
+    if selection is not None:
+        validate_selection(selection)
     tables = [t for t in ir['tables'] if t['table_id'] == table_id]
     if len(tables) != 1:
         raise DocumentSourceReadingError('table_result_table_missing')
@@ -53,7 +54,7 @@ def table_plan(ir, projection, table_id, selection):
         matches=[i for i,text in header.items() if text==label]
         if len(matches)!=1:raise DocumentSourceReadingError('table_result_column_not_unique')
         return matches[0]
-    selected_col, output_col = column(selection['column']),column(selection['output_column'])
+    selected_col, output_col = (column(selection['column']), column(selection['output_column'])) if selection is not None else (None, None)
     by_pos={(s['row_index'],s['column_index']):s for s in slots}
     chunks=[c for c in projection['chunks'] if c.get('source_ref',{}).get('table_id')==table_id
             and c['source_ref'].get('unit_kind')=='table_row']
@@ -68,7 +69,7 @@ def table_plan(ir, projection, table_id, selection):
             raise DocumentSourceReadingError('table_result_projection_scope_invalid')
     matched=[]
     for row in sorted(rows,key=lambda r:r['row_index']):
-        if row['is_header']:continue
+        if row['is_header'] or selection is None:continue
         cell=by_pos[row['row_index'],selected_col]; label=by_pos[row['row_index'],output_col]
         # Blanks remain unknown/raw blank; they are never treated as a negative mark.
         if cell['cell_value_state']=='source_value' and cell['text']==selection['equals']:
@@ -76,7 +77,7 @@ def table_plan(ir, projection, table_id, selection):
                 raise DocumentSourceReadingError('table_result_output_value_missing')
             matched.append({'row_id':row['row_id'],'label':label['text'],'value':cell['text'],
                             'chunk_id':by_row[row['row_id']][0]['chunk_id']})
-    return {'schema_version':VERSION,'table_id':table_id,'selection':dict(selection),
+    return {'schema_version':VERSION,'table_id':table_id,'selection':dict(selection) if selection is not None else None,
             'headers':{str(k):v for k,v in header.items()},'captions':t['caption'],'footnotes':t['footnote'],
             'row_ids':list(ids),'chunks':[by_row[r][0] for r in ids], 'matches':matched,
             'parse_run_id':ir['parse_run_id'],'projection_id':projection['projection_id'],
@@ -84,7 +85,7 @@ def table_plan(ir, projection, table_id, selection):
 
 
 def read_table(conn, *, invocation, context, auth, seed, selection, budget, binding_id,
-               check_execution=None):
+               check_execution=None, allow_partial=False, previously_read=()):
     from app.core.database import fetch_one
     from app.services.document_ir_repository_service import load_document_ir_view
     from app.services.document_retrieval_projection_repository_service import load_retrieval_projection
@@ -123,9 +124,26 @@ def read_table(conn, *, invocation, context, auth, seed, selection, budget, bind
     if seed['chunk_id'] not in {c['chunk_id'] for c in plan['chunks']}:
         raise DocumentSourceReadingError('table_result_seed_not_member')
     units=[]
-    for offset in range(0,len(plan['chunks']),MAX_OPEN_UNITS):
+    # Reuse only exact already-delivered units, after the same live identity/ACL
+    # revalidation. No text-based dedup and no free re-read of an unknown attempt.
+    if previously_read:
+        from app.services.document_source_reading_service import revalidate_selected_query_units
+        members = {c['chunk_id'] for c in plan['chunks']}
+        units = [u for u in previously_read if u.get('doc_id') == exact.doc_id
+            and u.get('parse_run_id') == exact.active_parse_run_id
+            and u.get('projection_id') == exact.active_projection_id and u.get('chunk_id') in members]
+        if len({u['chunk_id'] for u in units}) != len(units):
+            raise DocumentSourceReadingError('table_result_duplicate_delivery')
+        if units:
+            revalidate_selected_query_units(guarded, context=context, authorization_context=auth,
+                selected_candidates=units)
+    delivered = {u['chunk_id'] for u in units}
+    pending = [c for c in plan['chunks'] if c['chunk_id'] not in delivered]
+    for offset in range(0,len(pending),MAX_OPEN_UNITS):
         check()
-        batch=plan['chunks'][offset:offset+MAX_OPEN_UNITS]
+        batch=pending[offset:offset+MAX_OPEN_UNITS]
+        if allow_partial and (budget.action_count >= budget.max_actions or not budget.remaining_bytes):
+            break
         descriptors=[]
         for c in batch:
             # Navigation is issued from the exact validated projection; Open below
@@ -133,16 +151,30 @@ def read_table(conn, *, invocation, context, auth, seed, selection, budget, bind
             row={**c,'kb_chunk_id':c['chunk_id']}
             payload=_open_ref_payload(exact_scope=exact,scope_hash=resolved.authorization_scope_hash,session_id=binding_id,row=row)
             descriptors.append({'open_ref':_hash_payload(payload),'_host_identity':payload})
-        opened=open_bound_units(guarded,context=context,authorization_context=auth,descriptors=descriptors,
-            selected_open_refs=[d['open_ref'] for d in descriptors],budget=budget,
-            issued_authorization_session_id=binding_id,authorization_binding_id=binding_id,
-            supported_source_types={'table_row'})
-        units.extend(opened['complete_units'])
+        try:
+            opened=open_bound_units(guarded,context=context,authorization_context=auth,descriptors=descriptors,
+                selected_open_refs=[d['open_ref'] for d in descriptors],budget=budget,
+                issued_authorization_session_id=binding_id,authorization_binding_id=binding_id,
+                supported_source_types={'table_row'})
+            units.extend(opened['complete_units'])
+        except DocumentSourceReadingError as exc:
+            # Preserve charged actions/bytes and only prior successfully returned
+            # batches. Other failures (ACL/hash/version/cancel) still abort.
+            if not allow_partial or str(exc) not in {
+                    'reading_action_budget_exhausted', 'reading_text_budget_exhausted',
+                    'open_complete_unit_budget_exhausted'}:
+                raise
+            plan['incomplete_reason'] = str(exc)
+            break
     check()
-    if Counter(u['chunk_id'] for u in units)!=Counter(c['chunk_id'] for c in plan['chunks']):
-        raise DocumentSourceReadingError('table_result_delivery_incomplete')
-    # Full read, not presence in the IR, is what qualifies this result.
-    plan['complete']=True
+    plan['complete'] = Counter(u['chunk_id'] for u in units)==Counter(c['chunk_id'] for c in plan['chunks'])
+    if not plan['complete']:
+        if not allow_partial:
+            raise DocumentSourceReadingError('table_result_delivery_incomplete')
+        plan.setdefault('incomplete_reason', 'reading_capacity_exhausted')
+    by_chunk = {u['chunk_id']: u for u in units}
+    units = [by_chunk[c['chunk_id']] for c in plan['chunks'] if c['chunk_id'] in by_chunk]
+    plan['delivered_chunk_ids'] = [u['chunk_id'] for u in units]
     return plan,units
 
 

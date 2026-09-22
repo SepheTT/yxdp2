@@ -1060,6 +1060,16 @@ def project_terminal_turn(*, turn_id: str, lookup: dict[str, Any], node: AgentRu
             attempt_id=attempt_id,
             terminal_status=terminal_status,
         )
+        if _turn_context(locked).get("answer_mode") == "enhanced":
+            projected = finalization.get("artifact_projection_json") or {}
+            publications = [projected.get("controlled_excerpt_publication")]
+            publications += list(projected.get("composable_evidence_publications") or [])
+            actually_reviewed = any(isinstance(pub, dict) and isinstance(pub.get("review"), dict)
+                and pub["review"].get("reviewer_kind") == "isolated_same_route_semantic_review"
+                and pub["review"].get("review_hash") and pub["review"].get("candidate_hash") for pub in publications)
+            safe_result["answer_display"] = {"mode": "enhanced",
+                "execution": "generated" if qualified else "cancelled" if terminal_status == "cancelled" else "incomplete",
+                "verification": "performed" if actually_reviewed else "unknown" if qualified else "incomplete"}
         result_json = json.dumps(safe_result, ensure_ascii=False, separators=(",", ":"))
         # The compact terminal receipt owns the only publishable assistant
         # text.  Persist it before that text so history has the same
@@ -1085,6 +1095,7 @@ def project_terminal_turn(*, turn_id: str, lookup: dict[str, Any], node: AgentRu
             artifact = dict(finalization.get("artifact_projection_json") or {})
             if _turn_context(locked).get("answer_mode") == "enhanced":
                 artifact["answer_mode"] = "enhanced"
+                artifact["answer_display"] = safe_result.get("answer_display")
             final_message_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"chat-final:{runtime_run_id}"))
             _insert_message(
                 conn,

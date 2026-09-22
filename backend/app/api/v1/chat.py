@@ -1341,7 +1341,7 @@ def api_create_session(req: CreateSessionRequest, current_user: CurrentUser = De
             session_type="chat",
         )
         if get_settings().source_qa_enabled and get_settings().source_qa_default_enabled and not req.default_skill_id:
-            preferences = {"default": "source-qa/v1"}
+            preferences = {"default": "source-qa/v2"}
             execute(conn, "UPDATE chat_sessions SET source_qa_preferences=%s::jsonb WHERE session_id=%s",
                 (json.dumps(preferences), session["session_id"]))
             conn.commit()
@@ -4137,8 +4137,12 @@ def api_source_qa_source(session_id: str, turn_id: str, source_id: str,
         try:
             revalidate(conn, frozen, {source_id: source})
         except ValueError as exc:
+            if str(exc) == "reading_permission_denied":
+                raise HTTPException(403, "source_qa_source_permission_changed") from exc
+            if str(exc) == "reading_source_unavailable":
+                raise HTTPException(404, "source_qa_source_unavailable") from exc
             raise HTTPException(409, "source_qa_source_changed") from exc
-        return {"text": source["text"], "title": source.get("doc_title"), "page": source.get("page_no")}
+        return {"text": source["text"], "title": source.get("doc_title"), "page": source.get("page_no"), "locator": source.get("paragraph_id")}
 
 
 @router.post("/sessions/{session_id}/fast-answer")
@@ -4581,7 +4585,7 @@ async def api_send_message(
                     )
                     if req.source_qa_mode is not None and not turn.get("deduplicated"):
                         execute(conn, "UPDATE chat_sessions SET source_qa_preferences=%s::jsonb WHERE session_id=%s",
-                            (json.dumps({"default": "source-qa/v1" if qa_mode == "source_qa" else "enhanced"}), session_id))
+                            (json.dumps({"default": "source-qa/v2" if qa_mode == "source_qa" else "enhanced"}), session_id))
                     conn.commit()
         except AgentChatAdapterError as exc:
             node.close()
@@ -4725,7 +4729,9 @@ def api_list_models(
 
     try:
         with get_conn() as conn:
-            return model_catalog(conn, user_id=current_user.user_id, session_id=session_id)
+            return {**model_catalog(conn, user_id=current_user.user_id, session_id=session_id),
+                "source_qa_enabled": get_settings().source_qa_enabled,
+                "source_qa_default_enabled": get_settings().source_qa_default_enabled}
     except AgentChatAdapterError as exc:
         raise HTTPException(exc.status_code, exc.code) from exc
 

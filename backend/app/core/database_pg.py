@@ -3846,7 +3846,7 @@ chat_agent_turns = Table(
         name="ck_chat_agent_turn_state",
     ),
     CheckConstraint(
-        "state IN ('accepted','provisioning') OR (runtime_session_id IS NOT NULL AND runtime_run_id IS NOT NULL) OR (runtime_session_id IS NOT NULL AND runtime_run_id IS NULL AND COALESCE(dispatch_context_json->'source_qa'->>'version' = 'source-qa/v1' AND dispatch_context_json->'source_qa'->>'allowed_effect' = 'read_text' AND dispatch_context_json->'source_qa'->>'chat_session_id' = chat_session_id AND length(dispatch_context_json->'source_qa'->>'hash') = 64 AND (dispatch_context_json->'source_qa_execution'->>'token') ~ '^[0-9a-f-]{36}$', false))",
+        "state IN ('accepted','provisioning') OR (runtime_session_id IS NOT NULL AND runtime_run_id IS NOT NULL) OR (runtime_session_id IS NOT NULL AND runtime_run_id IS NULL AND COALESCE(dispatch_context_json->'source_qa'->>'version' IN ('source-qa/v1','source-qa/v2') AND dispatch_context_json->'source_qa'->>'allowed_effect' = 'read_text' AND dispatch_context_json->'source_qa'->>'chat_session_id' = chat_session_id AND length(dispatch_context_json->'source_qa'->>'hash') = 64 AND (dispatch_context_json->'source_qa_execution'->>'token') ~ '^[0-9a-f-]{36}$', false))",
         name="ck_chat_agent_turn_runtime_identity",
     ),
     CheckConstraint("state <> 'terminal' OR terminal_at IS NOT NULL", name="ck_chat_agent_turn_terminal_at"),
@@ -4216,7 +4216,7 @@ def init_pg_tables() -> None:
         "ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS runtime_event_seq BIGINT",
         "ALTER TABLE chat_agent_turns ADD COLUMN IF NOT EXISTS dispatch_context_json JSONB NOT NULL DEFAULT '{}'::jsonb",
         "ALTER TABLE chat_agent_turns DROP CONSTRAINT IF EXISTS ck_chat_agent_turn_runtime_identity",
-        "ALTER TABLE chat_agent_turns ADD CONSTRAINT ck_chat_agent_turn_runtime_identity CHECK (state IN ('accepted','provisioning') OR (runtime_session_id IS NOT NULL AND runtime_run_id IS NOT NULL) OR (runtime_session_id IS NOT NULL AND runtime_run_id IS NULL AND COALESCE(dispatch_context_json->'source_qa'->>'version' = 'source-qa/v1' AND dispatch_context_json->'source_qa'->>'allowed_effect' = 'read_text' AND dispatch_context_json->'source_qa'->>'chat_session_id' = chat_session_id AND length(dispatch_context_json->'source_qa'->>'hash') = 64 AND (dispatch_context_json->'source_qa_execution'->>'token') ~ '^[0-9a-f-]{36}$', false)))",
+        "ALTER TABLE chat_agent_turns ADD CONSTRAINT ck_chat_agent_turn_runtime_identity CHECK (state IN ('accepted','provisioning') OR (runtime_session_id IS NOT NULL AND runtime_run_id IS NOT NULL) OR (runtime_session_id IS NOT NULL AND runtime_run_id IS NULL AND COALESCE(dispatch_context_json->'source_qa'->>'version' IN ('source-qa/v1','source-qa/v2') AND dispatch_context_json->'source_qa'->>'allowed_effect' = 'read_text' AND dispatch_context_json->'source_qa'->>'chat_session_id' = chat_session_id AND length(dispatch_context_json->'source_qa'->>'hash') = 64 AND (dispatch_context_json->'source_qa_execution'->>'token') ~ '^[0-9a-f-]{36}$', false)))",
         """DO $$ BEGIN
              IF NOT EXISTS (
                SELECT 1 FROM pg_constraint

@@ -13,8 +13,8 @@ import time
 import uuid
 
 from app.core.database import get_conn, fetch_one, fetch_all, execute
-from app.services.source_qa_contract import (VERSION, SYSTEM, digest, object_value,
-    freeze, validate_frozen, parse_answer)
+from app.services.source_qa_contract import (VERSION, LEGACY_VERSION, generation_system, digest, object_value,
+    freeze, validate_frozen, parse_answer, display_result)
 
 
 def now():
@@ -103,9 +103,11 @@ def snapshot(turn_id):
         "run_id": turn.get("runtime_run_id") or object_value(turn["dispatch_context_json"])["runtime_run_id"],
         "final_text": result.get("body", ""), "message_id": result.get("message_id"),
         "mode": "source_qa", "semantic_review": "not_performed", "terminal": turn["state"] == "terminal",
-        "sourceQa": {"version": VERSION, "turn_id": turn_id, "sources": {
-            k: {"title": v.get("doc_title"), "page": v.get("page_no")}
-            for k,v in state.get("sources", {}).items() if k in result.get("source_ids", [])}}}
+        "sourceQa": display_result(version=frozen["version"], turn_id=turn_id,
+            result=result, sources=state.get("sources", {}), stage=state.get("stage"),
+            terminal=turn["state"] == "terminal", question=frozen["question"], scope=frozen["scope"],
+            traces=state.get("traces", []))}
+
 
 
 async def stream_turn(turn_id, client_message_id, request):
@@ -126,7 +128,7 @@ async def stream_turn(turn_id, client_message_id, request):
             previous = state["stage"]
             yield format_run_progress(tool_id, state["run_id"], [{"seq": 1 if previous == "retrieving" else 2,
                 "event_type": "source_qa_progress", "status": "running",
-                "label": "检索资料中" if previous == "retrieving" else "生成回答中"}])
+                "label": {"retrieving": "检索资料中", "supplementing": "补充读取中", "generating": "生成回答中"}.get(previous, "处理中")}])
         await asyncio.to_thread(dispatch, turn_id)
         yield format_keepalive()
         await asyncio.sleep(0.5)
@@ -162,7 +164,47 @@ def cancel(turn_id):
     return {"ok": True, "cancel_requested": True}
 
 
-def retrieve(frozen, query, budget, deadline, check_execution):
+def prepare_tables(conn, *, frozen, doc, auth, verified, budget, deadline, check_execution, previously_read=()):
+    """Expand only verified retrieved table identities, within the shared budget."""
+    from app.services.document_table_result_service import read_table
+    from app.services.document_source_reading_service import DocumentSourceReadingError
+    units, states, handled = [], [], set()
+    seen = set()
+    unsupported = {"table_result_table_missing", "table_result_members_incomplete",
+        "table_result_complex_header", "table_result_matrix_unsupported",
+        "table_result_cell_binding_invalid", "table_result_projection_members_incomplete",
+        "table_result_projection_scope_invalid"}
+    for seed in verified:
+        table_id = (seed.get("structural_ref") or {}).get("table_id")
+        if seed.get("source_type") != "table_row" or not table_id or table_id in seen:
+            continue
+        seen.add(table_id)
+        check_execution()
+        identity = {"document_id": doc["source_document_id"], "table_id": table_id,
+            "parse_run_id": seed["parse_run_id"], "projection_id": seed["projection_id"]}
+        try:
+            plan, opened = read_table(conn,
+                invocation={"deadline_at": now() + timedelta(seconds=max(0, deadline-time.monotonic()))},
+                context=doc, auth=auth, seed=seed, selection=None, budget=budget,
+                binding_id=frozen["chat_session_id"], check_execution=check_execution, allow_partial=True,
+                previously_read=previously_read)
+        except DocumentSourceReadingError as exc:
+            if str(exc) not in unsupported:
+                raise
+            states.append({**identity, "kind": "table", "complete": False,
+                "reason": str(exc), "scope": "结构不足；检索命中不代表完整表格"})
+            continue
+        handled.add(table_id)
+        units.extend(opened)
+        states.append({**identity, "kind": "table", "complete": plan["complete"],
+            "expected_rows": len(plan["row_ids"]), "delivered_rows": len(opened),
+            "delivered_chunk_ids": plan["delivered_chunk_ids"],
+            "reason": plan.get("incomplete_reason"), "scope": "仅该同版表格，不代表全文"})
+    remaining = [v for v in verified if (v.get("structural_ref") or {}).get("table_id") not in handled]
+    return units, states, remaining
+
+
+def retrieve(frozen, query, budget, deadline, check_execution, previously_read=()):
     from app.services.agent_controlled_excerpt_tool_service import _controlled_retrieval_kwargs
     from app.services.document_dual_layer_rag_service import retrieve_dual_layer_candidates
     from app.services.document_retrieval_gateway import AuthorizationContext
@@ -214,6 +256,14 @@ def retrieve(frozen, query, budget, deadline, check_execution):
             common = dict(question=query, retrieval_meta=meta, context=doc, authorization_context=auth,
                 accepted_retrieval_statuses={"complete", "degraded"})
             verified = revalidate_query_candidates_before_model(conn, candidates=group, **common)
+            if frozen["version"] == VERSION:
+                table_units, table_states, verified = prepare_tables(conn, frozen=frozen,
+                    doc=doc, auth=auth, verified=verified, budget=budget, deadline=deadline,
+                    check_execution=check_execution, previously_read=previously_read)
+                units.extend(table_units)
+                reads.extend(table_states)
+                if not verified or budget.action_count >= budget.max_actions or not budget.remaining_bytes:
+                    continue
             read = prepare_small_document_query_read(conn, candidates=verified, budget=budget,
                 supported_source_types={"paragraph", "heading", "table_row"}, **common)
             if read is None:
@@ -244,14 +294,58 @@ def admit_units(frozen, sources, units):
         sources["S" + str(len(sources)+1)] = unit
 
 
-def model_sources(sources):
+def model_sources(sources, version=LEGACY_VERSION):
     from app.services.agent_controlled_excerpt_tool_service import _public_units
+    if version == LEGACY_VERSION:
+        values = _public_units(list(sources.values()), {"medical_document_evidence": True,
+            "complete_evidence_model_view": True, "joined_reading_groups": True})
+        for key, unit in zip(sources, values):
+            unit["citation"] = key
+        return values
+    if version != VERSION:
+        raise ValueError("source_qa_frozen_mismatch")
     values = _public_units(list(sources.values()), {"medical_document_evidence": True,
-        "complete_evidence_model_view": True, "joined_reading_groups": True})
-    # Projection preserves exact source text/structure; aliases are not authority.
-    for key, unit in zip(sources, values):
-        unit["citation"] = key
-    return values
+        "complete_evidence_model_view": True, "joined_reading_groups": False})
+    identities = {u["candidate_id"]: (key, u) for key, u in sources.items()}
+    if len(identities) != len(sources):
+        raise ValueError("source_qa_duplicate_source_identity")
+    seen = set()
+    for visible in values:
+        ref = visible.get("unit_ref")
+        if ref not in identities or ref in seen:
+            raise ValueError("source_qa_projection_identity_mismatch")
+        seen.add(ref)
+        key, authority = identities[ref]
+        # Text comes from the already verified independent unit, never re-sliced
+        # from joined display text. Public and expanded citation have one scope.
+        visible["citation"] = key
+        visible["text"] = authority["text"]
+        if authority.get("reading_status"):
+            visible["reading_status"] = authority["reading_status"]
+        group = authority.get("reading_group")
+        if group:
+            # Relationship only, not a second citation or joined-text authority.
+            visible["reading_group"] = {k: group[k] for k in (
+                "schema_version", "group_id", "document_id", "parse_run_id", "projection_id",
+                "complete", "recognition_status", "human_review_status") if k in group}
+            visible["reading_group"]["citable"] = False
+            members = []
+            for member in group.get("members", []):
+                matches = [sid for sid, u in sources.items()
+                    if u.get("doc_id") == authority.get("doc_id")
+                    and u.get("parse_run_id") == authority.get("parse_run_id")
+                    and u.get("projection_id") == authority.get("projection_id")
+                    and u.get("chunk_id") == member.get("chunk_id")]
+                if len(matches) > 1:
+                    raise ValueError("source_qa_group_member_ambiguous")
+                members.append({**{k: member[k] for k in ("locator", "page_no", "chunk_order", "char_start", "char_end") if k in member},
+                    "citation": matches[0] if matches else None, "delivered": bool(matches)})
+            visible["reading_group"]["members"] = members
+            visible["reading_group"]["all_members_delivered"] = bool(members) and all(m["delivered"] for m in members)
+    if seen != set(identities):
+        raise ValueError("source_qa_projection_identity_mismatch")
+    by_ref = {v["unit_ref"]: v for v in values}
+    return [by_ref[u["candidate_id"]] for u in sources.values()]
 
 
 def revalidate(conn, frozen, sources, *, deadline=None):
@@ -278,7 +372,8 @@ def table_answer(turn_id, token, frozen, request, sources, budget, deadline):
         plan, units = read_table(conn, invocation={"deadline_at": now() + timedelta(seconds=max(0, deadline-time.monotonic()))},
             context=doc, auth=AuthorizationContext(kind="user_chat", actor_user_id=frozen["actor_user_id"], session_id=frozen["chat_session_id"]),
             seed=seed, selection=selection, budget=budget, binding_id=frozen["chat_session_id"],
-            check_execution=lambda: checkpoint(turn_id, token))
+            check_execution=lambda: checkpoint(turn_id, token),
+            previously_read=list(sources.values()) if frozen["version"] == VERSION else ())
     admit_units(frozen, sources, units)
     by_chunk = {u["chunk_id"]: u for u in sources.values()}
     units = [by_chunk[u["chunk_id"]] for u in units]
@@ -324,17 +419,19 @@ def finish(turn_id, token, answer, *, error=None):
             return
         message_id = str(uuid.uuid5(uuid.NAMESPACE_URL, "source-qa-result:" + turn_id))
         body = answer["body"] if answer else ("本次资料问答已取消。" if error == "source_qa_cancelled" else "本次资料问答未完成，未发布未经完整接收或来源校验的答案。")
-        body = "**资料问答 · 未独立语义核验**\n\n" + body
-        result = {"version": VERSION, "mode": "source_qa", "semantic_review": "not_performed",
+        if frozen["version"] == LEGACY_VERSION:
+            body = "**资料问答 · 未独立语义核验**\n\n" + body
+        result = {"version": frozen["version"], "mode": "source_qa", "semantic_review": "not_performed",
             "status": "cancelled" if error == "source_qa_cancelled" else "failed" if error else "success",
             "completeness": (answer or {}).get("completeness"), "body": body, "error": error,
             "message_id": message_id, "source_ids": (answer or {}).get("source_ids", []),
             "frozen_hash": frozen["hash"], "body_hash": digest(body),
             "source_hash": digest(sources), "calls": state.get("calls", 0)}
         # Text and local source mapping commit atomically. No Review claim is made.
-        artifact = {"source_qa": {**result, "turn_id": turn_id,
-            "sources": {k: {"title": v.get("doc_title"), "page": v.get("page_no"), "text": v["text"]}
-                for k,v in sources.items() if k in result["source_ids"]}}}
+        public = display_result(version=frozen["version"], turn_id=turn_id,
+            result=result, sources=sources, question=frozen["question"], scope=frozen["scope"],
+            traces=state.get("traces", []))
+        artifact = {"source_qa": {**result, **public}}
         _insert_message(conn, message_id=str(uuid.uuid5(uuid.NAMESPACE_URL, "source-qa-terminal:" + turn_id)),
             session_id=turn["chat_session_id"], role="assistant", message_type="tool_result", content=json.dumps(result, ensure_ascii=False),
             tool_call_id="default-agent:" + turn["client_message_id"], tool_name="default_agent", tool_result_json=json.dumps(result, ensure_ascii=False),
@@ -404,10 +501,10 @@ async def run_source_qa_job(ctx, turn_id):
             with get_conn() as conn:
                 revalidate(conn, frozen, sources, deadline=deadline)
             payload = {"question": frozen["question"], "history_for_understanding_only": frozen["history"],
-                "sources": model_sources(sources), "can_lookup": not supplemented and index < 2,
+                "sources": model_sources(sources, frozen["version"]), "can_lookup": not supplemented and index < 2,
                 "scope": "本次已读资料；未证明全文穷尽",
                 "reading_scope": [{"reads": t.get("reads", [])} for t in traces], "feedback": feedback}
-            messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
+            messages = [{"role": "system", "content": generation_system(frozen["version"])}, {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
             input_bytes = len(json.dumps(messages, ensure_ascii=False).encode())
             if input_bytes > frozen["max_input_bytes"]:
                 raise ValueError("source_qa_input_capacity_exceeded")
@@ -448,10 +545,11 @@ async def run_source_qa_job(ctx, turn_id):
                 if supplemented or index == 2:
                     raise ValueError("source_qa_supplement_limit")
                 supplemented = True
-                new_units, trace = await asyncio.to_thread(retrieve, frozen, answer["query"], budget, deadline, lambda: checkpoint(turn_id, token))
+                checkpoint(turn_id, token, stage="supplementing")
+                new_units, trace = await asyncio.to_thread(retrieve, frozen, answer["query"], budget, deadline, lambda: checkpoint(turn_id, token), list(sources.values()))
                 traces.append(trace)
                 admit_units(frozen, sources, new_units)
-                checkpoint(turn_id, token, sources=sources, traces=traces, budget=vars(budget))
+                checkpoint(turn_id, token, sources=sources, traces=traces, budget=vars(budget), stage="generating")
                 feedback = {"instruction": "补查已结束；用现有证据回答并明确剩余缺口，不再请求补查。"}
                 continue
             if answer["kind"] == "table":

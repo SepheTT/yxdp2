@@ -8008,6 +8008,7 @@ export type ChatSessionDetail = ChatSession & {
 
 /** Body for POST /chat/sessions/:id/messages */
 export type SendChatMessageBody = {
+  source_qa_mode?: "source_qa" | "enhanced";
   content: string;
   client_message_id?: string;
   controlled_output_mode?: "excerpt" | "explanation";
@@ -8302,6 +8303,8 @@ export type ChatModel = {
 };
 
 export type ChatModelCatalog = {
+  source_qa_enabled?: boolean;
+  source_qa_default_enabled?: boolean;
   runtime_kind: "legacy" | "pi_v1";
   selection_locked: boolean;
   models: ChatModel[];
