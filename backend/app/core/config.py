@@ -187,6 +187,7 @@ class Settings:
     reranker_enabled: bool
     reranker_model_name: str
     reranker_use_fp16: bool
+    reranker_reuse_probe_enabled: bool
     evidence_rerank_strategy: str
     evidence_rerank_top_k: int
     evidence_rerank_llm_fallback_enabled: bool
@@ -783,6 +784,7 @@ def _get_settings_cached() -> Settings:
         reranker_enabled=os.getenv("RERANKER_ENABLED", "true").lower() in {"1", "true", "yes", "on"},
         reranker_model_name=os.getenv("RERANKER_MODEL_NAME", "BAAI/bge-reranker-v2-m3").strip(),
         reranker_use_fp16=os.getenv("RERANKER_USE_FP16", "false").lower() in {"1", "true", "yes", "on"},
+        reranker_reuse_probe_enabled=os.getenv("RERANKER_REUSE_PROBE_ENABLED", "false").lower() in {"1", "true", "yes", "on"},
         evidence_rerank_strategy=evidence_rerank_strategy,
         evidence_rerank_top_k=int(os.getenv("EVIDENCE_RERANK_TOP_K", "8")),
         evidence_rerank_llm_fallback_enabled=os.getenv(

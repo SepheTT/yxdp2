@@ -97,6 +97,10 @@ def _get_reranker():
     try:
         from FlagEmbedding import FlagReranker
 
+        if bool(getattr(settings, "reranker_reuse_probe_enabled", False)):
+            from app.retrieval.reranker_probe_reuse import ProbeReuseReranker
+
+            FlagReranker = ProbeReuseReranker
         _reranker = FlagReranker(
             model_name,
             use_fp16=use_fp16,
