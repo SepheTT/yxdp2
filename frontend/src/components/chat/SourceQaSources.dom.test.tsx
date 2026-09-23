@@ -103,6 +103,14 @@ async function main() {
   assert.ok(screen.getByRole("button",{name:"查看来源S1"}));cleanup();
   render(<SourceQaSources sessionId="s" value={{...value,display:{operation_notice:{...host,origin:"model"}}}} body="草稿正文[S1]" />);
   assert.equal(screen.queryByLabelText("本次操作状态"),null);cleanup();
+  const rangedBody = '体重区间“>23~40 kg”、年龄范围“9~11月龄”[S1]；~~旧文字~~。';
+  const rangedView = render(<SourceQaSources sessionId="s" value={value} body={rangedBody} />);
+  const rangedResult = rangedView.getByTestId("source-qa-result");
+  assert.equal(rangedResult.querySelector(".prose p")?.textContent, rangedBody.replace("~~旧文字~~", "旧文字"));
+  assert.equal(rangedResult.querySelectorAll("del").length, 1);
+  assert.equal(rangedResult.querySelector("del")?.textContent, "旧文字");
+  assert.equal(screen.getByRole("button",{name:"查看来源S1"}).textContent, "[S1]");
+  cleanup();
   console.log("source QA state, AST citations, live-source rendering and explicit enhancement-prefill tests passed");
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});

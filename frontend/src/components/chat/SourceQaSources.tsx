@@ -70,7 +70,7 @@ export function SourceQaSources({ value, sessionId, body }: {value: any; session
   return <section className="min-w-0 my-2" data-testid="source-qa-result">
     <p className="mb-3 text-xs text-muted-foreground">资料问答 · {label[execution] || "状态未知"} · 未独立模型核查</p>
     <div className="prose prose-sm max-w-none break-words dark:prose-invert [&_pre]:overflow-x-auto">
-      <ReactMarkdown remarkPlugins={[remarkGfm, sourceCitationPlugin(new Set(Object.keys(sources)))]} components={{
+      <ReactMarkdown remarkPlugins={[[remarkGfm, { singleTilde: false }], sourceCitationPlugin(new Set(Object.keys(sources)))]} components={{
         button: ({node, ...props}: any) => {
           const id = node?.properties?.["data-source-id"] || node?.properties?.dataSourceId;
           return <button type="button" className="mx-0.5 rounded px-1 text-primary underline underline-offset-2 focus-visible:outline focus-visible:outline-2" aria-label={`查看来源${id}`} onClick={() => open(String(id))}>{props.children}</button>;
