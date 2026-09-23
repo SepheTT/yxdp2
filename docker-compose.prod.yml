@@ -135,6 +135,11 @@ x-backend-env: &backend-env
   FEATURE_CHAT: ${FEATURE_CHAT:-false}
   FEATURE_CHAT_ARTIFACTS: ${FEATURE_CHAT_ARTIFACTS:-true}
   FEATURE_DEFAULT_AGENT_CHAT: ${FEATURE_DEFAULT_AGENT_CHAT:-true}
+  # Source Q&A is opt-in and account-scoped. Empty allowlist keeps the entry
+  # unavailable unless the deployment explicitly enables and scopes it.
+  SOURCE_QA_ENABLED: ${SOURCE_QA_ENABLED:-false}
+  SOURCE_QA_DEFAULT_ENABLED: ${SOURCE_QA_DEFAULT_ENABLED:-true}
+  SOURCE_QA_ALLOWED_USER_IDS: ${SOURCE_QA_ALLOWED_USER_IDS:-}
   AGENT_RUNTIME_ENABLED: ${AGENT_RUNTIME_ENABLED:-false}
   AGENT_RUNTIME_NODE_URL: http://127.0.0.1:8091
   # Workers have their own loopback; backend alone can reach the Node sidecar.
