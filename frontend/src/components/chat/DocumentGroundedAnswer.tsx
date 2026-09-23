@@ -15,6 +15,7 @@ import {
 import { toast } from "sonner";
 import { downloadControlledPublication, getDocumentChatSource, setDocumentChatFeedback } from "@/lib/api";
 import {
+  controlledHostNoticeText,
   DOCUMENT_FEEDBACK_ISSUES,
   documentAnswerCopyText,
   documentAnswerFailureText,
@@ -410,7 +411,7 @@ export function reviewedComposableAnswerBody(envelope: DocumentAnswerEnvelope): 
   // their original renderer; never strip arbitrary strings from assistant text.
   if (envelope.answer.answer_text !== `## 资料结果\n\n${publications.map((p) => p.body_markdown).join("\n\n")}`
       || publications.some((p) => !("segments" in p)
-        || p.body_markdown !== `资料解释\n\n${p.segments.map((s) => s.text).join("\n\n")}\n\n${boundary}${recognitionNote(p.evidence_status_by_source_ref, p.excerpts)}`)) return null;
+        || p.body_markdown !== `资料解释\n\n${p.segments.map((s) => s.text).join("\n\n")}${controlledHostNoticeText(p)}\n\n${boundary}${recognitionNote(p.evidence_status_by_source_ref, p.excerpts)}`)) return null;
   return (
     <div className="space-y-5" data-testid="reviewed-composable-answer">
       {publications.map((p) => "segments" in p ? (
@@ -418,6 +419,7 @@ export function reviewedComposableAnswerBody(envelope: DocumentAnswerEnvelope): 
           {p.segments.map((segment) => <div key={segment.segment_id}
             data-evidence-source-refs={JSON.stringify(segment.evidence_source_refs)}
             ><ReviewedAnswerText text={segment.text} /></div>)}
+          {controlledHostNoticeText(p) ? <p data-testid="host-owned-notice" className="whitespace-pre-wrap text-sm leading-7">{controlledHostNoticeText(p).trim()}</p> : null}
           {p.evidence_status_by_source_ref ? <p className="border-l-2 border-border pl-3 whitespace-pre-wrap text-xs leading-6 text-muted-foreground">{recognitionNote(p.evidence_status_by_source_ref, p.excerpts).trim()}</p> : null}
         </article>
       ) : null)}
@@ -718,6 +720,7 @@ export function DocumentGroundedAnswerCard({
               </div>
             ))}
           </div>
+          {controlledHostNoticeText(controlledExplanation) ? <p data-testid="host-owned-notice" className="mt-3 whitespace-pre-wrap text-sm leading-7">{controlledHostNoticeText(controlledExplanation).trim()}</p> : null}
           {controlledExplanation.evidence_status_by_source_ref ? <p className="mt-3 whitespace-pre-wrap text-xs leading-5 text-muted-foreground">{recognitionNote(controlledExplanation.evidence_status_by_source_ref, controlledExplanation.excerpts).trim()}</p> : null}
           <details className="mt-4">
             <summary className="cursor-pointer text-sm font-medium text-primary">查看核验原文</summary>

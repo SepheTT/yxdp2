@@ -107,6 +107,10 @@ def _parse_json_mapping_env(raw: str | None, *, field_name: str) -> dict[str, st
 
 @dataclass(frozen=True)
 class Settings:
+    source_qa_allowed_user_ids: tuple[str, ...]
+    source_qa_enabled: bool
+    source_qa_default_enabled: bool
+    chat_source_continuation_enabled: bool
     app_name: str
     api_prefix: str
     repo_root: Path
@@ -183,6 +187,7 @@ class Settings:
     reranker_enabled: bool
     reranker_model_name: str
     reranker_use_fp16: bool
+    reranker_reuse_probe_enabled: bool
     evidence_rerank_strategy: str
     evidence_rerank_top_k: int
     evidence_rerank_llm_fallback_enabled: bool
@@ -621,6 +626,12 @@ def _get_settings_cached() -> Settings:
     )
 
     s = Settings(
+        source_qa_allowed_user_ids=_parse_csv_env("SOURCE_QA_ALLOWED_USER_IDS"),
+        source_qa_enabled=_parse_strict_bool_env("SOURCE_QA_ENABLED", False),
+        # Source QA is the preferred new-chat default only where the separate access gate allows it.
+        # An explicit environment value continues to override this default.
+        source_qa_default_enabled=_parse_strict_bool_env("SOURCE_QA_DEFAULT_ENABLED", True),
+        chat_source_continuation_enabled=_parse_strict_bool_env("CHAT_SOURCE_CONTINUATION_ENABLED", False),
         app_name="MedAI OS",
         api_prefix="/api/v1",
         repo_root=repo_root,
@@ -775,6 +786,7 @@ def _get_settings_cached() -> Settings:
         reranker_enabled=os.getenv("RERANKER_ENABLED", "true").lower() in {"1", "true", "yes", "on"},
         reranker_model_name=os.getenv("RERANKER_MODEL_NAME", "BAAI/bge-reranker-v2-m3").strip(),
         reranker_use_fp16=os.getenv("RERANKER_USE_FP16", "false").lower() in {"1", "true", "yes", "on"},
+        reranker_reuse_probe_enabled=os.getenv("RERANKER_REUSE_PROBE_ENABLED", "false").lower() in {"1", "true", "yes", "on"},
         evidence_rerank_strategy=evidence_rerank_strategy,
         evidence_rerank_top_k=int(os.getenv("EVIDENCE_RERANK_TOP_K", "8")),
         evidence_rerank_llm_fallback_enabled=os.getenv(

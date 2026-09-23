@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 from typing import Any, Callable
 
+from app.services import source_read_lifecycle_service as source_lifecycle
 from app.core.config import get_settings
 from app.core.database import fetch_all, fetch_one, get_conn
 from app.services.agent_runtime_contracts import canonical_sha256, validate_contract
@@ -178,6 +179,10 @@ def expire_safe_read_tool(conn, *, invocation_id: str, now: datetime | None = No
             or str(row["attempt_id"]) != str(row["host_attempt_id"])
             or row.get("state") not in {"accepted", "running"}):
         return None
+    if source_lifecycle.protected(row) and row.get("started_at") is not None:
+        _suspend_job_and_block_host(conn, row=row, invocation_id=invocation_id,
+                                    error_code=source_lifecycle.UNKNOWN, now=current)
+        return None
     return _discard_invalid_snapshot(
         conn, row=row, invocation_id=invocation_id, error_code="agent_tool_deadline_expired",
         execution_timing={"deadline_overrun_ms": _elapsed_ms(_utc(row["deadline_at"]), current)},
@@ -230,6 +235,10 @@ def claim_agent_runtime_tool_job(
         return None
     if row["state"] == "running" and row.get("lease_expires_at") and _utc(row["lease_expires_at"]) > _utc(now):
         return None
+    if source_lifecycle.protected(row) and row.get("started_at") is not None:
+        _suspend_job_and_block_host(conn, row=row, invocation_id=invocation_id,
+                                    error_code=source_lifecycle.UNKNOWN, now=now)
+        return None
     if str(row.get("tool_name") or "") == "run_skill" and row.get("started_at") is not None:
         child = fetch_one(
             conn,
@@ -280,6 +289,9 @@ def claim_agent_runtime_tool_job(
              WHERE invocation_id=%s RETURNING invocation_id""",
         (worker_id, current + timedelta(seconds=effective_lease_seconds), current, current, invocation_id),
     )
+    if claimed is not None and source_lifecycle.protected(row):
+        return {**row, "started_at": row.get("started_at") or current,
+                "lease_owner_id": worker_id, "state": "running"}
     return row if claimed is not None else None
 
 
@@ -364,6 +376,8 @@ def _dispatch(invocation: dict[str, Any]) -> tuple[dict[str, Any], SandboxDispat
     counters = runtime_counters_from_json(dict(invocation["runtime_counters_json"]))
     with get_conn() as conn:
         version_value = frozen.get("default_agent_version_metadata")
+        from app.services.agent_composable_parent_boundary_service import enforce
+        enforce(conn, invocation)
         if not isinstance(version_value, dict):
             raise AgentDefaultToolExecutionError(
                 "agent_default_policy_identity_invalid",
@@ -541,6 +555,8 @@ def execute_agent_runtime_tool_job_sync(
         conn.commit()
     if claimed is None:
         return {"invocation_id": invocation_id, "claimed": False}
+    if source_lifecycle.protected(claimed):
+        claimed["_host_source_read_tracker"] = source_lifecycle.Consumption(claimed, worker_id)
     dispatch_started_at = _utc(now)
     dispatched = _utc(claimed["deadline_at"]) > dispatch_started_at
     if not dispatched:
@@ -553,6 +569,11 @@ def execute_agent_runtime_tool_job_sync(
         except Exception as exc:  # noqa: BLE001
             payload, dispatch_ctx = ({"ok": False, "error": type(exc).__name__}, None)
             dispatch_raised = True
+    tracker = source_lifecycle.carrier(claimed)
+    if tracker is not None and tracker.snapshot()["status"] == "partial_unknown":
+        # A structured tool return may hide a caught reading exception. It
+        # cannot authorize success or a renewed budget for unknown work.
+        payload = {"ok": False, "error": "agent_source_read_consumption_partial_unknown"}
     normalized_result = _normalize_result(str(claimed["tool_name"]), payload)
     failed_statuses = {"error", "failed", "blocked", "cancelled"}
     normalized_status = str(normalized_result.get("status") or "").lower()
@@ -592,6 +613,19 @@ def execute_agent_runtime_tool_job_sync(
             )
             conn.commit()
             return {"invocation_id": invocation_id, "claimed": False, "result_discarded": True}
+        tracker = source_lifecycle.carrier(claimed)
+        if tracker is not None:
+            if not tracker.matches(current, worker_id):
+                _suspend_job_and_block_host(conn, row=current, invocation_id=invocation_id,
+                                            error_code="agent_source_read_execution_identity_changed", now=completed_at)
+                conn.commit()
+                return {"invocation_id": invocation_id, "claimed": False, "result_discarded": True}
+            current["_host_source_read_tracker"] = tracker
+            if current.get("state") == "suspended_manual" and current.get("error_code") == source_lifecycle.UNKNOWN:
+                discarded = _discard_invalid_snapshot(conn, row=current, invocation_id=invocation_id,
+                    error_code=source_lifecycle.UNKNOWN, execution_timing=execution_timing, completed_at=completed_at)
+                conn.commit()
+                return discarded
         if current.get("state") == "suspended_manual" or (
             current.get("state") == "running"
             and str(current.get("lease_owner_id") or "") != worker_id
@@ -604,7 +638,9 @@ def execute_agent_runtime_tool_job_sync(
             != int(claimed.get("host_current_round") or 0)
         )
         late_error_code = (
-            "agent_tool_deadline_expired_after_dispatch"
+            "agent_tool_cancelled_after_dispatch"
+            if tracker is not None and current.get("cancel_requested_at") is not None
+            else "agent_tool_deadline_expired_after_dispatch"
             if dispatched and completed_at >= _utc(current["deadline_at"])
             else "agent_host_tool_snapshot_stale"
             if snapshot_stale
@@ -632,6 +668,8 @@ def execute_agent_runtime_tool_job_sync(
                     local_failure["_host_input_measurement_error"] = result["_host_input_measurement_error"]
                 result = local_failure
                 receipt_evidence_refs = []
+        if tracker is not None:
+            result["_host_source_read_consumption"] = tracker.snapshot()
         result["_host_execution"] = execution_timing
         if dispatch_ctx is not None:
             try:

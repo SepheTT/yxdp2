@@ -21,6 +21,68 @@ MODULE = "app.services.agent_controlled_excerpt_tool_service."
 
 
 class ComposableCompletionLoopFixedTests(unittest.TestCase):
+    def _preflight_row(self, *, parent=False):
+        state = {"phase": "completion_review", "evidence_requirement": "required"}
+        result = {"contract_version": self.policy["tool_contract_version"],
+                  "phase": "completion_review", "local_completion": True,
+                  "status": "evidence_required", "_host_state": state,
+                  "_host_state_hash": canonical_sha256(state)}
+        if parent:
+            result["parent_decision"] = "continue"
+        return {"status": "succeeded", "effect_committed": True, "result_json": result}
+
+    def test_both_completion_reviews_are_not_reading_history(self):
+        policy = {**self.policy, "delivery_obligation": True}
+        for parent in (False, True):
+            with self.subTest(parent=parent):
+                prior = service._prior_results(object(), self.invocation, policy,
+                                               rows_override=[self._preflight_row(parent=parent)])
+                self.assertEqual([], prior)
+                self.assertEqual({"query"}, service._expected_actions(prior, policy, current_round=2))
+                state = copy.deepcopy(self.base._query_result()["_host_state"])
+                result = service._budgeted_result(object(), invocation={**self.invocation, "host_current_round": 3},
+                    context=self.base.context, prior=prior, budget=ReadingBudget(48_000, 12, action_count=1),
+                    policy=policy, phase="query", status="empty", allowed_actions=[], host_state=state)
+                self.assertEqual(2, result["_host_state"]["local_start_parent_round"])
+                self.assertEqual(3, result["_host_state"]["parent_model_round"])
+                self.assertEqual(1, result["_host_state"]["reading_budget"]["action_count"])
+
+    def test_completion_review_does_not_reset_existing_reading_or_all_task_indices(self):
+        reading = {"status": "succeeded", "effect_committed": True, "result_json": self.prior[0]}
+        for all_tasks in (False, True):
+            prior = service._prior_results(object(), self.invocation,
+                {**self.policy, "delivery_obligation": True},
+                rows_override=[self._preflight_row(), reading, self._preflight_row(parent=True)], all_tasks=all_tasks)
+            self.assertEqual(self.prior, prior)
+            self.assertEqual(0, prior[-1]["_host_state"]["local_start_parent_round"])
+
+    def test_completion_review_still_requires_committed_valid_history(self):
+        for kind in ("hash", "failed", "uncommitted", "version"):
+            row = self._preflight_row()
+            if kind == "hash": row["result_json"]["_host_state_hash"] = "wrong"
+            if kind == "failed": row["status"] = "failed"
+            if kind == "uncommitted": row["effect_committed"] = False
+            if kind == "version": row["result_json"]["contract_version"] = "unknown"
+            with self.subTest(kind=kind), self.assertRaisesRegex(ValueError, "history_invalid"):
+                service._prior_results(object(), self.invocation, self.policy, rows_override=[row])
+
+    def test_invalid_local_round_is_execution_failure_not_selection_invalid(self):
+        prior = copy.deepcopy(self.prior)
+        prior[0]["_host_state"].pop("local_start_parent_round")
+        prior[0]["_host_state_hash"] = canonical_sha256(prior[0]["_host_state"])
+        with patch(MODULE + "_prior_results", return_value=prior):
+            result = service.execute_controlled_excerpt_tool(object(),
+                {**self.invocation, "host_current_round": 3, "args_json": {"action": "query"}})
+            failure = service.controlled_execution_failure_result(object(), self.invocation,
+                "agent_controlled_local_model_identity_invalid")
+        self.assertFalse(result["ok"])
+        self.assertEqual("failed", result["status"])
+        self.assertEqual("agent_controlled_local_model_identity_invalid", result["error"])
+        self.assertNotIn("原文选择结果未通过校验", str(result))
+        self.assertEqual(prior[0]["_host_state"]["reading_budget"], failure["_host_state"]["reading_budget"])
+        self.assertFalse(failure["ok"])
+        self.assertEqual("failed", failure["status"])
+
     def setUp(self):
         base = fixtures.NativeControlledExcerptFixedEvidenceTests()
         base.setUp()

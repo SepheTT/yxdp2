@@ -923,6 +923,9 @@ async def run_agent_runtime_tool_job(ctx: dict[str, Any], invocation_id: str) ->
     return await execute_agent_runtime_tool_job(ctx, invocation_id)
 
 
+from app.services.source_qa_service import run_source_qa_job, reconcile_source_qa_turns
+
+
 class WorkerSettings:
     """ARQ worker configuration — review workflow + legacy KB drain.
 
@@ -933,6 +936,7 @@ class WorkerSettings:
     """
 
     functions = [
+        run_source_qa_job,
         run_review_workflow,
         index_kb_document,
         run_llm_capability_health,
@@ -941,6 +945,7 @@ class WorkerSettings:
         run_agent_runtime_tool_job,
     ]
     cron_jobs = [
+        cron(reconcile_source_qa_turns, second={0, 15, 30, 45}, unique=True),
         cron(run_llm_capability_health, hour=2, minute=15),
         cron(purge_llm_call_audit_retention_job, hour=3, minute=5),
         cron(

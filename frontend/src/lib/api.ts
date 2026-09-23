@@ -7906,6 +7906,8 @@ export type ArtifactMeta = {
 };
 
 export type ChatSession = {
+  source_qa_enabled?: boolean;
+  source_qa_preferences?: { default?: string } | null;
   session_id: string;
   title: string;
   user_id: string;
@@ -7941,6 +7943,7 @@ export type ApiChatMessage = {
   /** Exact Host-verified controlled excerpt restored from the committed row. */
   controlledExcerptPublication?: import("@/lib/document-grounded-chat").ControlledExcerptPublication;
   /** Every Host-verified local QFO publication owned by this one parent message. */
+  evidenceAnswerOutcome?: "answered" | "partial" | "excerpt_only" | "insufficient_evidence" | "needs_clarification" | "execution_failed";
   controlledExcerptPublications?: import("@/lib/document-grounded-chat").ControlledExcerptPublication[];
   /** Persisted message row that owns controlledExcerptPublication. */
   controlledExcerptMessageId?: string;
@@ -8005,6 +8008,7 @@ export type ChatSessionDetail = ChatSession & {
 
 /** Body for POST /chat/sessions/:id/messages */
 export type SendChatMessageBody = {
+  source_qa_mode?: "source_qa" | "enhanced";
   content: string;
   client_message_id?: string;
   controlled_output_mode?: "excerpt" | "explanation";
@@ -8299,6 +8303,8 @@ export type ChatModel = {
 };
 
 export type ChatModelCatalog = {
+  source_qa_enabled?: boolean;
+  source_qa_default_enabled?: boolean;
   runtime_kind: "legacy" | "pi_v1";
   selection_locked: boolean;
   models: ChatModel[];

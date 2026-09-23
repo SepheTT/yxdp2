@@ -18,7 +18,7 @@ const fields = {
 const actions = ["query", "find", "read", "select", "explain", "revise", "stop"];
 type Case = { version: string; args: Record<string, unknown>; expected: boolean };
 const cases: Case[] = [];
-for (const version of ["v14", "v15", "v22", "v23"]) {
+for (const version of ["v14", "v15", "v22", "v23", "v24"]) {
   const valid: Record<string, unknown>[] = [
     { action: "query" },
     { action: "find", literal_keyword: fields.literal_keyword, evidence_gap: fields.evidence_gap },
@@ -64,6 +64,7 @@ versions = {
     "v15": "default-agent-composable-evidence-completion/v15",
     "v22": "default-agent-composable-review-decisions/v22",
     "v23": "default-agent-composable-review-recovery/v23",
+    "v24": "default-agent-composable-delivery/v24",
 }
 data = json.load(sys.stdin)
 rejected = {"candidate_hash": data["baseHash"], "segments": [{"segment_id": "segment-1"}]}
@@ -103,7 +104,7 @@ def host_accepts(case):
 
 print(json.dumps({
     "tools": {"v14": CONTROLLED_UNIFIED_READ_EXECUTOR_SCHEMA["function"],
-              **{v: COMPOSABLE_QFO_EXECUTOR_SCHEMA["function"] for v in ("v15", "v22", "v23")}},
+              **{v: COMPOSABLE_QFO_EXECUTOR_SCHEMA["function"] for v in ("v15", "v22", "v23", "v24")}},
     "guidance": service.candidate_revision_guidance({"rejected_explanation": rejected},
         controlled_contract_policy(versions["v23"])),
     "accepted": [host_accepts(case) for case in data["cases"]],
@@ -127,6 +128,24 @@ function modelTool(version = "v22", allowedActions = actions) {
   return (projectControlledGeneratorRequest(request(version, allowedActions)) as any).context.tools[0];
 }
 
+test("candidate arrays remain typed at wire and Pi execution boundaries", () => {
+  const projected = modelTool("v24", ["explain", "find", "read", "stop"]);
+  const installed = fixture.tools.v24;
+  const valid = { action: "explain", explanation_segments: segments };
+  for (const descriptor of [projected, installed]) {
+    const call = (args: Record<string, unknown>) => validateToolArguments(
+      { ...descriptor, parameters: Type.Unsafe(descriptor.parameters) },
+      { type: "toolCall", id: "candidate", name: descriptor.name, arguments: args },
+    );
+    assert.deepEqual(call(valid), valid);
+    for (const invalid of [JSON.stringify(segments), ["text"], [{ text: "text", evidence_refs: "unit:first" }]]) {
+      assert.throws(() => call({ ...valid, explanation_segments: invalid }));
+    }
+  }
+  const check = new Ajv({ strict: false }).compile(projected.parameters);
+  assert.equal(check({ ...valid, explanation_segments: [{ text: "text", evidence_refs: ["unit:unissued"] }] }), false);
+});
+
 test("Explain rejects the evidence_gap field shared with Find/Read in the same request", () => {
   const tool = modelTool("v22", ["explain", "find", "read", "select", "stop"]);
   const check = new Ajv({ strict: false }).compile(tool.parameters);
@@ -136,7 +155,7 @@ test("Explain rejects the evidence_gap field shared with Find/Read in the same r
 });
 
 test("action field combinations agree with Python execution for v14/v15/v22/v23", () => {
-  const tools = Object.fromEntries(["v14", "v15", "v22", "v23"].map(version => [version, modelTool(version)]));
+  const tools = Object.fromEntries(["v14", "v15", "v22", "v23", "v24"].map(version => [version, modelTool(version)]));
   const checks = Object.fromEntries(Object.entries(tools).map(([version, tool]) =>
     [version, new Ajv({ strict: false }).compile(tool.parameters)]));
   cases.forEach((item, index) => {

@@ -178,7 +178,7 @@ def model_evidence_unit_view(unit: dict[str, Any]) -> dict[str, Any]:
     result = {key: copy.deepcopy(unit[key]) for key in (
         "unit_ref", "document_ref", "document_id", "document_title", "document_version",
         "usage", "evidence_role", "page_no", "locator", "source_type", "text", "evidence_recognition",
-        "reading_status",
+        "reading_status", "section_context",
     ) if key in unit}
     if not isinstance(result.get("text"), str) or not result.get("unit_ref"):
         raise ValueError("limited_explanation_model_view_invalid")
@@ -244,6 +244,12 @@ def evidence_model_view(
                 visible["reading_group"] = unit["reading_group"]
                 visible["reading_group_chunk_id"] = unit["reading_group_chunk_id"]
         view["units"] = joined_model_units(view["units"])
+    from app.services.document_evidence_presentation_service import enabled, compact_source_coverage
+    if enabled(authority):
+        view = compact_source_coverage(view)
+        if authority.get("evidence_presentation_version") == "document-evidence-presentation/v2":
+            for unit in view["units"]:
+                unit.pop("section_context", None)
     mapping = [{"unit_ref": unit["unit_ref"], "authority_unit_hash": _object_hash(unit)} for unit in units]
     binding = {"schema_version": JOINED_EVIDENCE_MODEL_VIEW_VERSION if joined_reading else EVIDENCE_MODEL_VIEW_VERSION,
                "authority_hash": _object_hash(authority), "model_view_hash": _object_hash(view),
@@ -329,12 +335,57 @@ class CandidateUnissuedReferenceError(ValueError):
         self.invalid_refs = invalid_refs
 
 
+def _host_status_binding(candidate: dict[str, Any], coverage: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    binding = candidate.get("host_status_binding")
+    if binding is None:
+        return None
+    from app.services.agent_composable_delivery_service import bounded_read_result_text
+    if (not isinstance(binding, dict) or set(binding) != {"coverage", "coverage_hash"}
+            or not isinstance(binding.get("coverage"), dict)
+            or binding["coverage"].get("bounded_status_policy") != "host-bounded-status/v1"
+            or binding["coverage_hash"] != _object_hash(binding["coverage"])
+            or coverage is not None and binding["coverage"] != coverage):
+        raise ValueError("limited_explanation_host_status_invalid")
+    exact = bounded_read_result_text(binding["coverage"])
+    for segment in candidate["segments"]:
+        if not segment["evidence_unit_refs"] and segment["text"] != exact:
+            raise ValueError("limited_explanation_host_status_invalid")
+    return binding
+
+
+def _host_notice(candidate: dict[str, Any], coverage: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    notice = candidate.get("host_notice")
+    if notice is None:
+        return None
+    from app.services.agent_composable_delivery_service import bounded_read_result_text
+    if (not isinstance(notice, dict) or set(notice) != {"schema_version", "coverage", "coverage_hash", "text"}
+            or notice.get("schema_version") != "host-owned-notice/v2"
+            or not isinstance(notice.get("coverage"), dict)
+            or notice["coverage"].get("bounded_status_policy") != "host-owned-notice/v2"
+            or notice.get("coverage_hash") != _object_hash(notice["coverage"])
+            or notice.get("text") != bounded_read_result_text(notice["coverage"])
+            or coverage is not None and notice["coverage"] != coverage):
+        raise ValueError("limited_explanation_host_notice_invalid")
+    return notice
+
+
+def _notice_body(notice: dict[str, Any] | None, support: str) -> str:
+    if not notice:
+        return ""
+    # Frozen scope text is always Host-owned; no model prose enters this field.
+    if support == "direct":
+        return ""
+    label = "本次仅确认上述有来源支持的部分；原问题尚未全部得到确认。" if support == "partial" else "本次没有可发布的实质答案；原问题尚不能确认。"
+    return "\n\n" + label + "\n\n" + notice["text"]
+
+
 def build_explanation_candidate(
     *,
     question: str,
     segments: Any,
     read_units: list[dict[str, Any]],
     classify_unissued_refs: bool = False,
+    source_coverage: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     if not isinstance(segments, list) or not 1 <= len(segments) <= MAX_SEGMENTS:
         raise ValueError("limited_explanation_candidate_invalid")
@@ -343,6 +394,11 @@ def build_explanation_candidate(
         for unit in read_units
         if isinstance(unit, dict) and str(unit.get("candidate_id") or "")
     }
+    from app.services.agent_composable_delivery_service import bounded_read_result_text
+    notice_enabled = (source_coverage or {}).get("bounded_status_policy") == "host-owned-notice/v2"
+    draft_remarks = []
+    status_enabled = (source_coverage or {}).get("bounded_status_policy") == "host-bounded-status/v1"
+    exact_status = bounded_read_result_text(source_coverage) if status_enabled else None
     normalized: list[dict[str, Any]] = []
     total_chars = 0
     cited: list[str] = []
@@ -357,7 +413,7 @@ def build_explanation_candidate(
             or not text.strip()
             or len(text) > MAX_SEGMENT_CHARS
             or not isinstance(refs, list)
-            or not 1 <= len(refs) <= MAX_EVIDENCE_REFS_PER_SEGMENT
+            or not (0 if notice_enabled or status_enabled and text == exact_status else 1) <= len(refs) <= MAX_EVIDENCE_REFS_PER_SEGMENT
             or any(not isinstance(ref, str) or not ref for ref in refs)
             or len(refs) != len(set(refs))
             or (not classify_unissued_refs and any(ref not in by_ref for ref in refs))
@@ -371,9 +427,12 @@ def build_explanation_candidate(
                 unissued.append(ref)
             if ref not in cited:
                 cited.append(ref)
+        if notice_enabled and not refs:
+            draft_remarks.append({"original_segment_index": index, "text": text, "evidence_refs": [], "publication_status": "withheld_untrusted_draft"})
+            continue
         normalized.append(
             {
-                "segment_id": f"segment-{index + 1}",
+                "segment_id": f"segment-{len(normalized) + 1}",
                 "text": text,
                 "evidence_unit_refs": list(refs),
             }
@@ -387,6 +446,11 @@ def build_explanation_candidate(
         "question_hash": _text_hash(question),
         "segments": normalized,
         "cited_unit_refs": cited,
+        **({"host_notice": {"schema_version": "host-owned-notice/v2", "coverage": copy.deepcopy(source_coverage), "coverage_hash": _object_hash(source_coverage), "text": bounded_read_result_text(source_coverage)},
+            "untrusted_draft_remarks": draft_remarks,
+            "original_draft": copy.deepcopy(segments)} if notice_enabled else {}),
+        **({"host_status_binding": {"coverage": copy.deepcopy(source_coverage), "coverage_hash": _object_hash(source_coverage)}}
+           if not notice_enabled and any(not row["evidence_unit_refs"] for row in normalized) else {}),
     }
     return {**payload, "candidate_hash": _object_hash(payload)}
 
@@ -509,6 +573,15 @@ def with_host_bound_review_decisions(review_context: dict[str, Any]) -> dict[str
         "if": {"properties": {"action": {"const": "review"}}},
         "then": {"required": ["answer_support", "applicability_boundary", "segment_verdicts"]},
     }]
+    coverage_bound = "source_coverage" in payload["evidence"]
+    if coverage_bound:
+        parameters["properties"]["segment_support_bases"] = {
+            "type":"array", "minItems":len(payload["candidate"]["segments"]),
+            "maxItems":len(payload["candidate"]["segments"]),
+            "items":{"type":"string","enum":["source_text","bounded_read_result","whole_source_coverage"]},
+            "description":"One basis per entire segment: explicit positive/negative source fact; bounded lack of support in this run; or document/KB-wide absence. Classify any absence clause, even inside an otherwise supported paragraph.",
+        }
+        parameters["allOf"][0]["then"]["required"].append("segment_support_bases")
     # Retain the source-specific policies and their exact bindings.
     from app.services.document_reading_group_service import READING_GROUP_MODEL_POLICY
     if payload["system_prompt"].startswith("# Independent medical-document support reviewer"):
@@ -525,6 +598,19 @@ def with_host_bound_review_decisions(review_context: dict[str, Any]) -> dict[str
             "refs, hashes, support_assessment or task_completeness. Stop returns only action=stop.")
         if recognition:
             payload["system_prompt"] += "\n\n" + POLICY
+    if payload["evidence"].get("evidence_presentation_version") == "document-evidence-presentation/v2":
+        from app.services.document_evidence_presentation_service import SEGMENT_REVIEW_POLICY
+        text = payload["system_prompt"]
+        recognition = text.endswith("\n\n" + POLICY)
+        if recognition: text = text[:-len("\n\n" + POLICY)]
+        payload["system_prompt"] = text + "\n\n" + SEGMENT_REVIEW_POLICY + ("\n\n" + POLICY if recognition else "")
+    if coverage_bound:
+        from app.services.agent_composable_delivery_service import SOURCE_COVERAGE_POLICY
+        text = payload["system_prompt"].replace("exactly three decision fields:","four decision fields (also segment_support_bases):")
+        text = text.replace("and segment_verdicts (one", "segment_support_bases, and segment_verdicts (one")
+        recognition = text.endswith("\n\n" + POLICY)
+        if recognition:text = text[:-len("\n\n" + POLICY)]
+        payload["system_prompt"] = text + "\n\n" + SOURCE_COVERAGE_POLICY + ("\n\n" + POLICY if recognition else "")
     return {**payload, "review_context_hash": _object_hash(payload)}
 
 
@@ -541,6 +627,9 @@ def bind_review_decisions(review_context: dict[str, Any], decisions: Any, *, dis
             or dispatched_review_context_hash != review_context["review_context_hash"]):
         raise ValueError("limited_explanation_review_dispatch_mismatch")
     fields = {"answer_support", "applicability_boundary", "segment_verdicts"}
+    coverage = review_context["evidence"].get("source_coverage")
+    if coverage is not None:
+        fields.add("segment_support_bases")
     if (not isinstance(decisions, dict) or not fields.issubset(decisions)
             or set(decisions) - fields - ({"diagnostics"} if recovery else set())):
         raise ValueError("limited_explanation_review_decisions_invalid")
@@ -553,6 +642,32 @@ def bind_review_decisions(review_context: dict[str, Any], decisions: Any, *, dis
     if (not isinstance(verdicts, list) or len(verdicts) != len(segments)
             or any(not isinstance(v, str) or v not in {"supported", "unsupported", "conflict", "unknown"} for v in verdicts)):
         raise ValueError("limited_explanation_review_decisions_invalid")
+    if coverage is not None:
+        bases = decisions.get("segment_support_bases")
+        if (not isinstance(bases,list) or len(bases)!=len(segments)
+                or any(not isinstance(b, str) or b not in {"source_text","bounded_read_result","whole_source_coverage"} for b in bases)):
+            raise ValueError("limited_explanation_review_decisions_invalid")
+        from app.services.agent_composable_delivery_service import bounded_read_result_text
+        # Match the *frozen* text against a Host-derived scope statement. Never
+        # turn a reviewer's label into authority over arbitrary absence prose,
+        # and never rewrite an already reviewed candidate into a safer one.
+        status_binding = _host_status_binding(review_context["candidate"], coverage)
+        bounded_text = bounded_read_result_text(coverage)
+        has_substantive_support = any(b == "source_text" and v == "supported"
+                                      for b, v in zip(bases, verdicts))
+        verdicts = [
+            "unsupported" if (
+                basis == "source_text" and not segment["evidence_unit_refs"]
+                or basis == "whole_source_coverage" and coverage.get("whole_source_coverage_proven") is not True
+                or basis == "bounded_read_result" and (
+                    segment["text"] != bounded_text or (not status_binding and not has_substantive_support))
+            ) else verdict
+            for segment, basis, verdict in zip(segments, bases, verdicts)
+        ]
+    if _host_notice(review_context["candidate"], coverage) and not segments and support != "none":
+        raise ValueError("limited_explanation_host_notice_answer_support_invalid")
+    if coverage is not None and status_binding and not has_substantive_support and support in {"direct", "partial"}:
+        raise ValueError("limited_explanation_host_status_answer_support_invalid")
     assessment = ("complete" if all(v == "supported" for v in verdicts) else "conflict" if "conflict" in verdicts
                   else "unknown" if all(v == "unknown" for v in verdicts)
                   else "unsupported" if all(v == "unsupported" for v in verdicts) else "partial")
@@ -670,6 +785,17 @@ def review_failure_diagnostics(review_context: dict[str, Any], decisions: dict[s
     return result
 
 
+def review_model_attempts(tool_contract_version: str) -> int:
+    """The attempts actually issued by the context builder, also used for capacity."""
+    return 2 if tool_contract_version in {
+        "default-agent-controlled-excerpt-tool/v14",
+        "default-agent-controlled-excerpt-tool/v15",
+        "default-agent-controlled-excerpt-tool/v16",
+        "default-agent-controlled-excerpt-tool/v17",
+        "default-agent-controlled-excerpt-tool/v18",
+    } else REVIEW_MAX_ATTEMPTS
+
+
 def _review_execution_contract(*, context_schema: str, review_schema: str, recoverable: bool = False) -> dict[str, Any]:
     return {
         "schema_version": RECOVERABLE_REVIEW_EXECUTION_SCHEMA_VERSION if recoverable else REVIEW_EXECUTION_SCHEMA_VERSION,
@@ -695,9 +821,17 @@ def build_isolated_review_context(
     tool_contract_version: str | None = None,
     segment_bound_refs: bool | None = None,
     conversation_record: dict[str, Any] | None = None,
+    source_coverage: dict[str, Any] | None = None,
+    table_selection_context: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build the exact Host-issued context for a separate semantic review round."""
 
+    # v24 changes delivery/progress only; the independent review wire and
+    # predicates remain exactly v22, including its existing JSON projection.
+    from app.services.document_evidence_presentation_service import enabled, section_context, CONTEXT_KEY, VERSION, SECTION_POLICY, VERIFIED_TEXT_POLICY
+    presentation = enabled(context)
+    if tool_contract_version == "default-agent-controlled-excerpt-tool/v24":
+        tool_contract_version = DECISION_REVIEW_TOOL_VERSION
     if tool_contract_version == RECOVERY_REVIEW_TOOL_VERSION:
         result = with_review_failure_diagnostics(build_isolated_review_context(
             context=context, question=question, candidate=candidate, read_units=read_units,
@@ -715,7 +849,9 @@ def build_isolated_review_context(
         if isinstance(unit, dict) and str(unit.get("candidate_id") or "")
     }
     cited_refs = list(candidate.get("cited_unit_refs") or [])
-    if not cited_refs or any(ref not in by_ref for ref in cited_refs):
+    status_binding = _host_status_binding(candidate, source_coverage)
+    notice = _host_notice(candidate, source_coverage)
+    if (not cited_refs and not status_binding and not notice) or any(ref not in by_ref for ref in cited_refs):
         raise ValueError("limited_explanation_sources_invalid")
     unit_refs = list(by_ref) if include_read_workset else cited_refs
     documents = [_document_identity(item) for item in controlled_scope_documents(context)]
@@ -740,6 +876,7 @@ def build_isolated_review_context(
                 "locator": checked["locator"],
                 "text": checked["text"],
                 "content_hash": checked["content_hash"],
+                **({"section_context": section_context(unit)} if presentation else {}),
                 **({"reading_status": "group_not_fully_read"}
                    if tool_contract_version in {"default-agent-controlled-excerpt-tool/v21", DECISION_REVIEW_TOOL_VERSION} and unit.get("reading_status") == "group_not_fully_read" else {}),
                 **({"reading_group": copy.deepcopy(unit["reading_group"]), "reading_group_chunk_id": unit["chunk_id"]}
@@ -770,7 +907,13 @@ def build_isolated_review_context(
             **({"document": documents[0]} if len(documents) == 1 else {"documents": documents}),
             "units": evidence_units,
         }
+    if presentation:
+        evidence_payload[CONTEXT_KEY] = context[CONTEXT_KEY]
+        evidence_payload["section_context_policy"] = SECTION_POLICY if context[CONTEXT_KEY] == VERSION else VERIFIED_TEXT_POLICY
     evidence_hash = _object_hash(evidence_payload)
+    if source_coverage is not None:
+        evidence_payload["source_coverage"] = copy.deepcopy(source_coverage)
+        evidence_hash = _object_hash(evidence_payload)
     review_contract = {
         "schema_version": (
             WORKSET_REVIEW_SCHEMA_VERSION if include_read_workset else REVIEW_SCHEMA_VERSION
@@ -894,6 +1037,7 @@ def build_isolated_review_context(
         **({"answer_contract": dict(context["medical_evidence_contract"])} if medical else {}),
         "question": question,
         "question_hash": _text_hash(question),
+        **({"table_selection_context": copy.deepcopy(table_selection_context)} if table_selection_context is not None else {}),
         "candidate": candidate,
         "candidate_hash": candidate["candidate_hash"],
         "evidence": evidence_payload,
@@ -904,13 +1048,7 @@ def build_isolated_review_context(
             "review_execution": _review_execution_contract(
                 context_schema=context_schema,
                 review_schema=review_schema,
-                recoverable=resolved_tool_contract in {
-                    "default-agent-controlled-excerpt-tool/v14",
-                    "default-agent-controlled-excerpt-tool/v15",
-                    "default-agent-controlled-excerpt-tool/v16",
-                    "default-agent-controlled-excerpt-tool/v17",
-                    "default-agent-controlled-excerpt-tool/v18",
-                },
+                recoverable=review_model_attempts(resolved_tool_contract) == 2,
             ),
         } if include_execution_contract else {}),
         "revision_index": int(revision_index),
@@ -976,6 +1114,8 @@ def _validated_review_context_binding(review_context: Any) -> tuple[str, str]:
             raise ValueError("limited_explanation_model_view_binding_invalid")
     elif review_context.get("tool_contract_version") in {"default-agent-controlled-excerpt-tool/v19", "default-agent-controlled-excerpt-tool/v20", "default-agent-controlled-excerpt-tool/v21", *DECISION_REVIEW_TOOL_VERSIONS}:
         raise ValueError("limited_explanation_model_view_binding_missing")
+    _host_status_binding(review_context["candidate"], review_context["evidence"].get("source_coverage"))
+    _host_notice(review_context["candidate"], review_context["evidence"].get("source_coverage"))
     if "json_review" in review_context:
         from app.services.document_source_json_review_service import validate_json_review_contract
         validate_json_review_contract(review_context)
@@ -1187,6 +1327,10 @@ def _validated_review(
         "segment_reviews": normalized,
         "medical_applicability_checked": False,
     }
+    if candidate.get("host_notice"):
+        payload["host_notice"] = copy.deepcopy(_host_notice(candidate))
+    if candidate.get("host_status_binding"):
+        payload["host_status_binding"] = copy.deepcopy(_host_status_binding(candidate))
     if answer_support_boundary:
         payload["answer_support"] = review["answer_support"]
     return {**payload, "review_hash": _object_hash(payload)}
@@ -1197,6 +1341,7 @@ def _validated_segment_reviews(
 ) -> list[dict[str, Any]]:
     if not isinstance(rows, list):
         raise ValueError("limited_explanation_review_invalid")
+    status_binding = _host_status_binding(candidate)
     expected = candidate.get("segments") or []
     if len(rows) != len(expected):
         raise ValueError("limited_explanation_review_invalid")
@@ -1217,7 +1362,7 @@ def _validated_segment_reviews(
                 ref not in (segment.get("evidence_unit_refs", []) if workset_refs is None else workset_refs)
                 for ref in refs
             )
-            or (raw.get("verdict") == "supported" and not refs)
+            or (raw.get("verdict") == "supported" and not refs and not (status_binding and not segment["evidence_unit_refs"]))
         ):
             raise ValueError("limited_explanation_review_invalid")
         if raw["verdict"] == "supported":
@@ -1285,7 +1430,7 @@ def validate_isolated_review_response(
 
 
 def review_allows_publication(review: dict[str, Any]) -> bool:
-    if "answer_support" in review and review["answer_support"] not in {"direct", "partial"}:
+    if "answer_support" in review and review["answer_support"] not in ({"direct", "partial", "none"} if (review.get("host_status_binding") or review.get("host_notice")) else {"direct", "partial"}):
         return False
     if review.get("reviewer_kind") == "same_route_structured_support_review":
         return bool(
@@ -1296,10 +1441,10 @@ def review_allows_publication(review: dict[str, Any]) -> bool:
     return bool(
         review.get("source_integrity") == "host_revalidated"
         and review.get("support_assessment") == "complete"
-        and review.get("task_completeness") == ("partial" if review.get("answer_support") == "partial" else "complete")
+        and review.get("task_completeness") == ("not_answered" if review.get("answer_support") == "none" and (review.get("host_status_binding") or review.get("host_notice")) else "partial" if review.get("answer_support") == "partial" else "complete")
         and review.get("applicability_boundary")
         in {"within_source_scope", "not_applicable"}
-        and review.get("segment_reviews")
+        and (review.get("segment_reviews") or review.get("host_notice") and review.get("answer_support") == "none")
         and all(row.get("verdict") == "supported" for row in review["segment_reviews"])
     )
 
@@ -1415,6 +1560,7 @@ def build_limited_explanation_result(
     statuses = {excerpt["source_ref"]: statuses[excerpt["source_ref"]]
                 for excerpt in excerpts if excerpt["source_ref"] in statuses}
     body = "资料解释\n\n" + "\n\n".join(segment["text"] for segment in public_segments)
+    body += _notice_body(_host_notice(candidate), checked_review.get("answer_support", "unknown"))
     body += (
         "\n\n固定状态：仅完成当前问题下的资料支持复核；"
         "未判断医学安全性或患者适用性。"
@@ -1459,6 +1605,8 @@ def build_limited_explanation_result(
         "body_markdown": body,
         "rendered_body_hash": _text_hash(body),
         **({"documents": documents} if multi else {"document": document}),
+        **({"host_status_binding": copy.deepcopy(_host_status_binding(candidate))} if candidate.get("host_status_binding") else {}),
+        **({"host_notice": copy.deepcopy(_host_notice(candidate))} if candidate.get("host_notice") else {}),
         "segments": public_segments,
         "excerpts": excerpts,
         "sources": _source_rows(document, excerpts),
@@ -1513,6 +1661,10 @@ def validate_limited_explanation_publication(
         "excerpts", "sources", "review", "medical_support",
         "answer_completeness", "patient_applicability", "publication_hash",
     }
+    if "host_notice" in publication:
+        expected_keys.add("host_notice")
+    if "host_status_binding" in publication:
+        expected_keys.add("host_status_binding")
     if set(publication) != expected_keys:
         raise ValueError("limited_explanation_publication_invalid")
     payload = {key: value for key, value in publication.items() if key != "publication_hash"}
@@ -1564,12 +1716,25 @@ def validate_limited_explanation_publication(
     segments = publication.get("segments")
     if not isinstance(excerpts, list) or not isinstance(sources, list) or len(excerpts) != len(sources):
         raise ValueError("limited_explanation_publication_invalid")
-    _validate_publication(
-        _publication(context=context, status=STATUS_PUBLISHED, excerpts=excerpts),
-        context=context,
-    )
+    notice = _host_notice(publication)
+    if notice:
+        req = context.get("delivery_requirement") or {}
+        if req.get("bounded_status_policy") != "host-owned-notice/v2" or notice["coverage"].get("request_scope") != req or notice != (publication.get("review") or {}).get("host_notice"):
+            raise ValueError("limited_explanation_host_notice_scope_invalid")
+    status_binding = publication.get("host_status_binding")
+    if status_binding is not None:
+        if (context.get("delivery_requirement") or {}).get("bounded_status_policy") != "host-bounded-status/v1":
+            raise ValueError("limited_explanation_host_status_version_invalid")
+        _host_status_binding({"host_status_binding": status_binding, "segments": [
+            {"text": row["text"], "evidence_unit_refs": row["evidence_source_refs"]} for row in segments]})
+        if status_binding != (publication.get("review") or {}).get("host_status_binding"):
+            raise ValueError("limited_explanation_host_status_invalid")
+    if excerpts or not (status_binding or notice):
+        _validate_publication(
+            _publication(context=context, status=STATUS_PUBLISHED, excerpts=excerpts), context=context)
+
     expected_sources = _source_rows(publication.get("document"), excerpts)
-    if sources != expected_sources or not isinstance(segments, list) or not segments:
+    if sources != expected_sources or not isinstance(segments, list) or (not segments and not notice):
         raise ValueError("limited_explanation_publication_invalid")
     source_refs = {str(item["source_ref"]) for item in sources}
     for index, segment in enumerate(segments):
@@ -1580,7 +1745,7 @@ def validate_limited_explanation_publication(
             or not isinstance(segment.get("text"), str)
             or not str(segment.get("text") or "").strip()
             or not isinstance(segment.get("evidence_source_refs"), list)
-            or not segment["evidence_source_refs"]
+            or (not segment["evidence_source_refs"] and not status_binding)
             or any(ref not in source_refs for ref in segment["evidence_source_refs"])
         ):
             raise ValueError("limited_explanation_publication_invalid")
@@ -1660,6 +1825,7 @@ def validate_limited_explanation_publication(
         ):
             raise ValueError("limited_explanation_publication_invalid")
     expected_body = "资料解释\n\n" + "\n\n".join(segment["text"] for segment in segments)
+    expected_body += _notice_body(notice, review.get("answer_support", "unknown"))
     expected_body += "\n\n固定状态：仅完成当前问题下的资料支持复核；未判断医学安全性或患者适用性。"
     if publication.get("body_markdown") != expected_body:
         raise ValueError("limited_explanation_publication_invalid")

@@ -80,6 +80,39 @@ def _target() -> ChatCompletionTarget:
 
 
 class AgentModelStreamTests(unittest.IsolatedAsyncioTestCase):
+    async def test_timeout_before_headers_and_midstream_have_distinct_audit_stages(self) -> None:
+        class BeforeHeaders(_Response):
+            async def __aenter__(self):
+                raise httpx.ReadTimeout("headers unavailable")
+
+        class DuringStream(_Response):
+            headers = {"x-request-id": "provider-request-1"}
+
+            async def aiter_lines(self):
+                yield 'data: {"choices":[{"delta":{"content":"a"}}]}'
+                raise httpx.ReadTimeout("stream interrupted")
+
+        for response, expected, chunks in [(BeforeHeaders([]), "before_response_headers", 0),
+                                            (DuringStream([]), "streaming", 1)]:
+            _Client.response = response
+            with patch('app.llm.chat_stream.httpx.AsyncClient', _Client), patch(
+                'app.llm.chat_stream.record_chat_completion_attempt', return_value='audit-stage',
+            ) as audit:
+                events = [e async for e in stream_chat_completion_to_target(
+                    _target(), messages=[], emit_terminal_receipt=True)]
+            self.assertEqual("error", events[-1].data["stop_reason"])
+            outcome = audit.call_args.kwargs['generation_params']['stream_outcome']
+            self.assertEqual(expected, outcome["transport_stage"])
+            self.assertEqual(chunks, outcome["data_chunks"])
+            self.assertEqual("ReadTimeout", outcome["stream_error_type"])
+            self.assertEqual(1, audit.call_count, "no retry added")
+            self.assertNotIn("stub-key", json.dumps(outcome))
+            if chunks:
+                self.assertEqual("provider-request-1", outcome["upstream_request_id"])
+            else:
+                self.assertIsNone(outcome["response_headers_ms"])
+                self.assertIsNone(outcome["first_data_ms"])
+
     async def test_length_retains_provider_cause_and_never_completes_tools(self) -> None:
         for arguments in ('{"action":', '{"action":"stop"}'):
             for capture in (False, True):
@@ -393,3 +426,26 @@ class AgentModelStreamTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class IncompleteExplainRegression(unittest.IsolatedAsyncioTestCase):
+    async def test_observed_46_byte_prefix_cannot_become_an_executable_tool(self):
+        # Synthetic segmentation of the observed aggregate, NOT a replay of
+        # unavailable original network frames. Exercise ordinary index merging.
+        prefix='{"action": "explain", "explanation_segments": '
+        self.assertEqual(46,len(prefix.encode()))
+        pieces=[prefix[:5],prefix[5:13],prefix[13:20],prefix[20:35],prefix[35:]]
+        frames=[]
+        for i,part in enumerate(pieces):
+            call={'index':0,'function':{'arguments':part}}
+            if i==0:call.update(id='observed-call',function={'name':'document_source_quote','arguments':part})
+            frames.append('data: '+json.dumps({'choices':[{'delta':{'tool_calls':[call]},'finish_reason':None}]}))
+        _Client.response=_Response([*frames,'data: [DONE]'])
+        with patch('app.llm.chat_stream.httpx.AsyncClient',_Client),patch(
+            'app.llm.chat_stream.record_chat_completion_attempt',return_value='offline-incomplete'):
+            events=[e async for e in stream_chat_completion_to_target(_target(),messages=[],emit_terminal_receipt=True,capture_response_shape=True)]
+        self.assertNotIn('tool_call_done',[e.type for e in events])
+        final=events[-1].data
+        self.assertEqual('error',final['stop_reason'])
+        self.assertEqual(prefix,final['response_shape']['standard_tool_calls'][0]['arguments'])
+        self.assertEqual(46,final['response_shape']['tool_arguments_utf8_bytes'])
+        self.assertTrue(final['response_shape']['saw_done'])

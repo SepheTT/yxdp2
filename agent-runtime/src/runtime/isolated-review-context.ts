@@ -10,7 +10,78 @@ type JsonRecord = Record<string, unknown>;
 
 /** Shared by dispatch and the read-only next-input measurement endpoint. */
 export function projectControlledContinuation(payload: JsonValue, currentToolContractVersion?: string): JsonValue {
-  return projectControlledGeneratorRequest(compactActiveControlledToolHistory(payload), currentToolContractVersion);
+  // Both dispatch and input measurement use this exact parent projection.
+  const projected = projectControlledGeneratorRequest(compactActiveControlledToolHistory(payload), currentToolContractVersion);
+  return projectComposableParentBoundary(projected, payload);
+}
+
+function projectComposableParentBoundary(payload: JsonValue, original: JsonValue): JsonValue {
+  const request = record(payload, "agent_parent_boundary_request_invalid");
+  if (activeCompletionPreflight(request) !== undefined) return payload;
+  const context = record(request.context, "agent_parent_boundary_context_invalid");
+  if (!Array.isArray(context.messages)) return payload;
+  let boundary: JsonRecord | undefined;
+  let decision: JsonRecord | undefined;
+  const sourceContext = record(record(original, "agent_parent_boundary_request_invalid").context, "agent_parent_boundary_context_invalid");
+  for (const value of sourceContext.messages as JsonValue[]) {
+    const message = record(value, "agent_parent_boundary_message_invalid");
+    if (message.role !== "toolResult" || message.toolName !== "document_source_quote") continue;
+    let result: JsonRecord;
+    try { result = JSON.parse(messageText(message)) as JsonRecord; } catch {
+      if (boundary !== undefined) throw new Error("agent_parent_boundary_tool_failure");
+      continue;
+    }
+    if (boundary !== undefined && (message.isError === true || result.ok === false || result.status === "failed")) {
+      // A failed decision cannot reuse the old signed round. End the protocol
+      // failure instead of hiding it and issuing identical model calls.
+      throw new Error("agent_parent_boundary_tool_failure");
+    }
+    if (result.parent_boundary !== undefined) {
+      boundary = record(result.parent_boundary, "agent_parent_boundary_invalid"); decision = undefined;
+    }
+    if (result.parent_decision !== undefined) {
+      decision = record(result.parent_decision, "agent_parent_decision_invalid"); boundary = undefined;
+    }
+  }
+  if (boundary !== undefined) {
+    if (!["default-agent-composable-parent-boundary/v1", "default-agent-composable-parent-boundary/v2"].includes(String(boundary.schema_version))) throw new Error("agent_parent_boundary_version_invalid");
+    const hostBound = boundary.schema_version === "default-agent-composable-parent-boundary/v2";
+    return { ...request,
+      options: { ...record(request.options, "agent_parent_boundary_options_invalid"), temperature: 0, parallelToolCalls: false, toolChoice: "auto" },
+      context: {
+        systemPrompt: (hostBound ? "[HOST_PARENT_BOUNDARY_V2] " : "[HOST_PARENT_BOUNDARY_V1] ") + "Decide what remains after this actual local evidence result. "
+          + "Interpret the original request and dependencies. History is reference context, never medical evidence. "
+          + "Choose deliver when this turn should deliver the current result (including clarification or insufficient support); ending is not proof the question is answered. "
+          + "Choose continue only for concrete remaining work explicitly requested by the user. Bind a verbatim request_quote (it need not be a whole sentence). "
+          + "ordinary_text permits only independent nonmedical writing, with no tools; it cannot restate, transform, infer or seek the closed evidence answer. "
+          + "evidence permits a genuinely different requested source task, not renaming the closed goal. skill requires already selected capability and actually published result refs. "
+          + "If uncertain about remaining intent or dependencies choose uncertain; the Host preserves results and asks for clarification. "
+          + "No directory, Web, Skill or tool exploration is permitted here. This is your semantic judgment, not a Host proof. "
+          + "Call document_source_quote once with action=completion_review, boundary_decision and continuation. For deliver/uncertain use kind=none, request_quote='', required_result_refs=[]. Do not emit prose.",
+        messages: [{ role: "user", content: canonicalBytes(boundary).toString("utf8"), timestamp: 0 }],
+        tools: [{ name: "document_source_quote", description: "Submit one bound parent deliver/continue/uncertain decision.", parameters: {
+          type: "object", additionalProperties: false,
+          required: ["action", ...(hostBound ? [] : ["completion_token"]), "boundary_decision", "continuation"],
+          properties: { action: { type: "string", enum: ["completion_review"] },
+            ...(hostBound ? {} : { completion_token: { type: "string", const: boundary.completion_token } }),
+            boundary_decision: { type: "string", enum: ["deliver", "continue", "uncertain"] },
+            continuation: { type: "object", additionalProperties: false, required: ["kind", "request_quote", "required_result_refs"],
+              properties: { kind: { type: "string", enum: ["none", "ordinary_text", "evidence", "skill"] },
+                request_quote: { type: "string" }, required_result_refs: { type: "array", items: { type: "string" }, uniqueItems: true } } },
+          },
+        } }],
+      },
+    } as JsonValue;
+  }
+  if (decision === undefined) return payload;
+  if (decision.decision !== "continue") throw new Error("agent_parent_boundary_already_terminal");
+  const allowed = decision.allowed_tools as string[];
+  return { ...request, context: { ...context,
+    systemPrompt: String(context.systemPrompt || "") + "\n[HOST_PARENT_CONTINUATION_V1]\n"
+      + "Only perform the bound remaining work below. Preserve prior Host publications; do not invent source facts or repeat closed evidence tasks. "
+      + "For ordinary_text output only the requested independent writing; the normal completion preflight will validate it. " + canonicalBytes(decision).toString("utf8"),
+    tools: (Array.isArray(context.tools) ? context.tools : []).filter(value => allowed.includes(String(record(value, "agent_parent_tool_invalid").name))),
+  } } as JsonValue;
 }
 
 function record(value: unknown, code: string): JsonRecord {
@@ -54,7 +125,7 @@ function lastReviewerContext(payload: JsonRecord): JsonRecord | undefined {
 
 /** Only this dispatched review needs an unprojected parent basis for return. */
 export function needsUnprojectedReviewReturnBudget(payload: JsonValue): boolean {
-  return ["default-agent-controlled-excerpt-tool/v18", "default-agent-controlled-excerpt-tool/v19", "default-agent-controlled-excerpt-tool/v20", "default-agent-controlled-excerpt-tool/v21", "default-agent-controlled-excerpt-tool/v22", "default-agent-controlled-excerpt-tool/v23"].includes(
+  return ["default-agent-controlled-excerpt-tool/v18", "default-agent-controlled-excerpt-tool/v19", "default-agent-controlled-excerpt-tool/v20", "default-agent-controlled-excerpt-tool/v21", "default-agent-controlled-excerpt-tool/v22", "default-agent-controlled-excerpt-tool/v23", "default-agent-controlled-excerpt-tool/v24"].includes(
     String(lastReviewerContext(record(payload, "agent_review_budget_payload_invalid"))?.tool_contract_version));
 }
 
@@ -307,7 +378,7 @@ export function compactActiveControlledToolHistory(payload: JsonValue): JsonValu
       if (content.type !== "text" || typeof content.text !== "string") return false;
       try {
         const parsed = JSON.parse(content.text) as JsonRecord;
-        return ["default-agent-controlled-excerpt-tool/v10", "default-agent-controlled-excerpt-tool/v11", "default-agent-controlled-excerpt-tool/v12", "default-agent-controlled-excerpt-tool/v13", "default-agent-controlled-excerpt-tool/v14", "default-agent-controlled-excerpt-tool/v15", "default-agent-controlled-excerpt-tool/v16", "default-agent-controlled-excerpt-tool/v17", "default-agent-controlled-excerpt-tool/v18", "default-agent-controlled-excerpt-tool/v19", "default-agent-controlled-excerpt-tool/v20", "default-agent-controlled-excerpt-tool/v21", "default-agent-controlled-excerpt-tool/v22", "default-agent-controlled-excerpt-tool/v23"]
+        return ["default-agent-controlled-excerpt-tool/v10", "default-agent-controlled-excerpt-tool/v11", "default-agent-controlled-excerpt-tool/v12", "default-agent-controlled-excerpt-tool/v13", "default-agent-controlled-excerpt-tool/v14", "default-agent-controlled-excerpt-tool/v15", "default-agent-controlled-excerpt-tool/v16", "default-agent-controlled-excerpt-tool/v17", "default-agent-controlled-excerpt-tool/v18", "default-agent-controlled-excerpt-tool/v19", "default-agent-controlled-excerpt-tool/v20", "default-agent-controlled-excerpt-tool/v21", "default-agent-controlled-excerpt-tool/v22", "default-agent-controlled-excerpt-tool/v23", "default-agent-controlled-excerpt-tool/v24"]
           .includes(String(parsed.contract_version));
       } catch {
         return false;
@@ -331,7 +402,7 @@ export function compactActiveControlledToolHistory(payload: JsonValue): JsonValu
       } catch {
         return item;
       }
-      if (!["default-agent-controlled-excerpt-tool/v10", "default-agent-controlled-excerpt-tool/v11", "default-agent-controlled-excerpt-tool/v12", "default-agent-controlled-excerpt-tool/v13", "default-agent-controlled-excerpt-tool/v14", "default-agent-controlled-excerpt-tool/v15", "default-agent-controlled-excerpt-tool/v16", "default-agent-controlled-excerpt-tool/v17", "default-agent-controlled-excerpt-tool/v18", "default-agent-controlled-excerpt-tool/v19", "default-agent-controlled-excerpt-tool/v20", "default-agent-controlled-excerpt-tool/v21", "default-agent-controlled-excerpt-tool/v22", "default-agent-controlled-excerpt-tool/v23"]
+      if (!["default-agent-controlled-excerpt-tool/v10", "default-agent-controlled-excerpt-tool/v11", "default-agent-controlled-excerpt-tool/v12", "default-agent-controlled-excerpt-tool/v13", "default-agent-controlled-excerpt-tool/v14", "default-agent-controlled-excerpt-tool/v15", "default-agent-controlled-excerpt-tool/v16", "default-agent-controlled-excerpt-tool/v17", "default-agent-controlled-excerpt-tool/v18", "default-agent-controlled-excerpt-tool/v19", "default-agent-controlled-excerpt-tool/v20", "default-agent-controlled-excerpt-tool/v21", "default-agent-controlled-excerpt-tool/v22", "default-agent-controlled-excerpt-tool/v23", "default-agent-controlled-excerpt-tool/v24"]
         .includes(String(parsed.contract_version))) return item;
       if (parsed.status === "superseded_in_model_view" && parsed.control === "history_compacted") return item;
       const receipt = {
@@ -351,6 +422,8 @@ export function compactActiveControlledToolHistory(payload: JsonValue): JsonValu
 }
 
 const REVIEWER_ONLY_FIELDS = new Set([
+  "boundary_decision",
+  "continuation",
   "review_json",
   "diagnostics",
   "candidate_hash",
@@ -361,16 +434,18 @@ const REVIEWER_ONLY_FIELDS = new Set([
   "applicability_boundary",
   "segment_reviews",
   "segment_verdicts",
+  "segment_support_bases",
   "completion_token",
   "evidence_requirement",
+  "delivery_coverage",
 ]);
 
 const GENERATOR_FIELDS_BY_ACTION: Readonly<Record<string, readonly string[]>> = {
-  query: ["query_text"],
+  query: ["query_text", "request_part"],
   find: ["literal_keyword", "evidence_gap"],
   read: ["read_ref", "evidence_gap"],
   select: ["select_refs"],
-  explain: ["explanation_segments"],
+  explain: ["explanation_segments", "request_part"],
   revise: ["base_candidate_hash", "segment_revisions"],
   stop: [],
 };
@@ -383,8 +458,14 @@ interface ActiveControlledGeneratorState {
   allowedActions: string[];
   readRefs: string[];
   selectableRefs: string[];
+  hostNotice?: boolean | undefined;
+  tableResult?: boolean | undefined;
+  tableRoute?: JsonRecord;
+  boundedStatusText?: string | undefined;
   baseCandidateHash?: string;
   revisionSegmentIds?: string[];
+  nextTaskActions?: string[];
+  nextRequestParts?: string[];
 }
 
 function activeControlledGeneratorState(request: JsonRecord): ActiveControlledGeneratorState | undefined {
@@ -428,9 +509,21 @@ function activeControlledGeneratorState(request: JsonRecord): ActiveControlledGe
       ? result.revision_guidance as JsonRecord : undefined;
     return {
       contractVersion,
+      tableResult: result.table_result_policy === "single-table-literal-result/v1" && (result.table_routing_policy !== "controlled-single-table-routing/v1" || (result.table_route as JsonRecord | undefined)?.status === "pending"),
+      ...(typeof result.table_route === "object" && result.table_route !== null && (result.table_route as JsonRecord).status === "pending" ? { tableRoute: result.table_route as JsonRecord } : {}),
+      hostNotice: (result.source_coverage as JsonRecord | undefined)?.bounded_status_policy === "host-owned-notice/v2",
+      boundedStatusText: result.source_coverage && typeof result.source_coverage === "object"
+        && (result.source_coverage as JsonRecord).bounded_status_policy === "host-bounded-status/v1"
+        && typeof (result.source_coverage as JsonRecord).bounded_read_result_text === "string"
+        ? (result.source_coverage as JsonRecord).bounded_read_result_text as string : undefined,
       allowedActions,
       readRefs: [...new Set(readRefs)],
       selectableRefs: [...new Set(selectableRefs)],
+      ...(contractVersion === "default-agent-controlled-excerpt-tool/v24" && result.local_completion === true
+        ? { nextTaskActions: Array.isArray(result.next_task_actions)
+              ? result.next_task_actions.filter((v): v is string => v === "query" || v === "explain") : [],
+            nextRequestParts: Array.isArray(result.next_request_parts)
+              ? result.next_request_parts.filter((v): v is string => typeof v === "string") : [] } : {}),
       ...(typeof guidance?.base_candidate_hash === "string"
         ? { baseCandidateHash: guidance.base_candidate_hash } : {}),
       ...(contractVersion === "default-agent-controlled-excerpt-tool/v23"
@@ -467,8 +560,9 @@ export function projectControlledGeneratorRequest(
   const context = record(request.context, "agent_controlled_gateway_context_invalid");
   if (!Array.isArray(context.tools)) throw new Error("agent_controlled_gateway_tools_invalid");
   const active = activeControlledGeneratorState(request);
+  const v24 = (active?.contractVersion ?? currentToolContractVersion) === "default-agent-controlled-excerpt-tool/v24";
   const deltaRevision = (active?.revisionSegmentIds?.length ?? 0) > 0;
-  const v17 = ["default-agent-controlled-excerpt-tool/v17", "default-agent-controlled-excerpt-tool/v18", "default-agent-controlled-excerpt-tool/v19", "default-agent-controlled-excerpt-tool/v20", "default-agent-controlled-excerpt-tool/v21", "default-agent-controlled-excerpt-tool/v22", "default-agent-controlled-excerpt-tool/v23"].includes(active?.contractVersion ?? "");
+  const v17 = ["default-agent-controlled-excerpt-tool/v17", "default-agent-controlled-excerpt-tool/v18", "default-agent-controlled-excerpt-tool/v19", "default-agent-controlled-excerpt-tool/v20", "default-agent-controlled-excerpt-tool/v21", "default-agent-controlled-excerpt-tool/v22", "default-agent-controlled-excerpt-tool/v23", "default-agent-controlled-excerpt-tool/v24"].includes(active?.contractVersion ?? "");
   const v16 = v17 || active?.contractVersion === "default-agent-controlled-excerpt-tool/v16";
   const v15 = v16 || active?.contractVersion === "default-agent-controlled-excerpt-tool/v15";
   const v14 = v15 || active?.contractVersion === "default-agent-controlled-excerpt-tool/v14"
@@ -485,7 +579,7 @@ export function projectControlledGeneratorRequest(
     changed = true;
     const generatorActions = actionEnum.filter((name) => name !== "review" && name !== "completion_review");
     const allowedActions = v14
-      ? (active === undefined ? ["query"] : active.allowedActions)
+      ? (active === undefined ? ["query"] : [...new Set([...active.allowedActions, ...(active.nextTaskActions ?? [])])])
         .filter((name) => generatorActions.includes(name))
       : generatorActions;
     const actionFieldVariants = allowedActions.flatMap((name) => {
@@ -493,12 +587,17 @@ export function projectControlledGeneratorRequest(
         ? (deltaRevision
           ? [["explanation_segments"], ["segment_updates"]]
           : [["base_candidate_hash", "explanation_segments"]])
-        : [GENERATOR_FIELDS_BY_ACTION[name] ?? []];
-      return variants.map((fields) => ({ name, fields }));
+        : name === "explain" && active?.tableRoute
+          ? [["table_filter"], ["table_route_exit"]]
+          : name === "explain" && active?.tableResult
+          ? [["explanation_segments", "request_part"], ["table_filter", "request_part"]]
+          : [GENERATOR_FIELDS_BY_ACTION[name] ?? []];
+      return variants.map((fields) => ({ name, fields: fields.filter((field) => field !== "request_part" || v24) }));
     });
     const allowedFields = new Set(actionFieldVariants.flatMap(({ fields }) => fields));
     const projectedProperties = Object.fromEntries(Object.entries(properties)
       .filter(([key]) => !REVIEWER_ONLY_FIELDS.has(key))
+      .filter(([key]) => key !== "request_part" || v24)
       .filter(([key]) => key === "action" || !v14 || allowedFields.has(key))
       .filter(([key]) => v14 || !V14_ONLY_GENERATOR_FIELDS.has(key))
       .filter(([key]) => !deltaRevision || key !== "base_candidate_hash")
@@ -532,17 +631,36 @@ export function projectControlledGeneratorRequest(
             } },
           }];
         }
+        if (key === "table_filter" && active?.tableResult) {
+          const filter = record(item, "agent_table_filter_schema_invalid");
+          const fields = record(filter.properties, "agent_table_filter_fields_invalid");
+          return [key, { ...filter, properties: { ...fields,
+            unit_ref: { type: "string", enum: active.tableRoute ? active.tableRoute.anchor_refs : active.selectableRefs },
+            ...(active.tableRoute ? {
+              column: { type: "string", const: active.tableRoute.column },
+              output_column: { type: "string", const: active.tableRoute.output_column },
+              equals: { type: "string", enum: active.tableRoute.observed_values },
+            } : {}),
+          } }];
+        }
         if (v17 && key === "explanation_segments" && active !== undefined) {
           const segments = record(item, "agent_controlled_gateway_segments_invalid");
           const segment = record(segments.items, "agent_controlled_gateway_segment_invalid");
           const fields = record(segment.properties, "agent_controlled_gateway_segment_fields_invalid");
           const refs = record(fields.evidence_refs, "agent_controlled_gateway_segment_refs_invalid");
           return [key, { ...segments,
-            description: "The COMPLETE candidate, with exact refs copied from the delivered units enum. Unissued refs are protocol errors; the Host never guesses or repairs a ref. " + (deltaRevision
+            description: (v24
+              ? "The COMPLETE candidate as an array, with exact refs copied from the delivered units enum. Lead with the requested facts at the specificity supported by the bound sources; retain material conditions. User-supplied case facts are context, not evidence for added diagnosis, severity, efficacy or patient applicability claims. Each retained claim must be supported by that segment's own refs. A partial answer is valid: state unresolved scope using the Host bounded_read_result_text separately, without inventing a more specific value or source-wide absence. Unissued refs are protocol errors; the Host never guesses or repairs a ref. "
+              : "The COMPLETE candidate, with exact refs copied from the delivered units enum. Unissued refs are protocol errors; the Host never guesses or repairs a ref. ") + (deltaRevision
               ? "The Host binds Revise to this dispatched candidate; do not return a base hash. Every segment is reviewed again."
               : "Revise requires the current base_candidate_hash; every segment is reviewed again."),
-            items: { ...segment, properties: { ...fields,
-              evidence_refs: { ...refs, items: {
+            items: active.hostNotice ? { ...segment, properties: { ...fields, evidence_refs: { ...refs, minItems: 0, items: { ...record(refs.items, "agent_controlled_gateway_segment_ref_items_invalid"), enum: active.selectableRefs } } } } : active.boundedStatusText ? { oneOf: [
+              { ...segment, properties: { ...fields, evidence_refs: { ...refs, minItems: 1, items: { type: "string", enum: active.selectableRefs } } } },
+              { type: "object", additionalProperties: false, required: ["text", "evidence_refs"], properties: {
+                text: { type: "string", const: active.boundedStatusText }, evidence_refs: { type: "array", maxItems: 0 }
+              } }
+            ] } : { ...segment, properties: { ...fields,
+              evidence_refs: { ...refs, ...(refs.minItems === 0 ? { minItems: 1 } : {}), items: {
                 ...record(refs.items, "agent_controlled_gateway_segment_ref_items_invalid"),
                 enum: active.selectableRefs,
               } },
@@ -557,7 +675,9 @@ export function projectControlledGeneratorRequest(
       }));
     return {
       ...tool,
-      description: v16
+      description: v24
+        ? "Submit one Host-allowed QFO action. Read accepts an issued read_ref. Use read_kind/page/locator: exact_unit is one hit; anchor_window includes nearby full units, previous_window/next_window continue at that location. Find.window_read_ref selects the anchor window. Choose Explain when delivered evidence supports the requested facts at the source's specificity, even if finer detail remains unresolved. Find/Read must address a concrete unresolved requested fact or necessary source condition; do not keep searching for optional detail. Preserve necessary cross-page or second-source reading. New navigation is not new evidence. Submit supported partial answers with accurate bounded gaps through the same Review."
+        : v16
         ? "Submit one Host-allowed QFO action. Read accepts an issued read_ref. Use read_kind/page/locator: exact_unit is one hit; anchor_window includes nearby full units, previous_window/next_window continue at that location. Find.window_read_ref selects the anchor window. Read only for a concrete evidence_gap; once all requested parts are supported, Explain the complete answer."
         : v14
         ? "Submit exactly one Host-allowed QFO action. Reading requires a concrete evidence_gap; answer preparation uses only delivered complete units."
@@ -571,8 +691,11 @@ export function projectControlledGeneratorRequest(
           // e.g. Explain + evidence_gap whenever Find/Read is also available.
           oneOf: actionFieldVariants.map(({ name, fields }) => ({
             type: "object",
-            properties: { action: { const: name }, ...Object.fromEntries(fields.map((field) => [field, {}])) },
-            required: ["action", ...fields.filter((field) => field !== "query_text")],
+            properties: { action: { const: name }, ...Object.fromEntries(fields.map((field) => [field,
+              field === "request_part" && active?.nextTaskActions?.includes(name) && !active.allowedActions.includes(name)
+                ? { enum: active.nextRequestParts } : {}])) },
+            required: ["action", ...fields.filter((field) => field !== "query_text" && (field !== "request_part"
+              || (active?.nextTaskActions?.includes(name) && !active.allowedActions.includes(name))))],
             additionalProperties: false,
           })),
         } : {}),
@@ -583,7 +706,7 @@ export function projectControlledGeneratorRequest(
   return {
     ...request,
     context: { ...context, tools: tools.filter((tool) => !(
-      v15 && active?.allowedActions.length === 0 && tool.name === "document_source_quote"
+      v15 && active?.allowedActions.length === 0 && !active.nextTaskActions?.length && tool.name === "document_source_quote"
     )) },
   } as JsonValue;
 }
@@ -684,6 +807,7 @@ export function isolateComposableCompletionPreflightRequest(payload: JsonValue):
   const preflight = active.preflight;
   const publicationOnlyEnabled = preflight.schema_version
     === "default-agent-composable-completion-preflight/v4";
+  const deliveryReview = preflight.delivery_review !== undefined;
   if (typeof preflight.candidate_text !== "string") {
     throw new Error("agent_completion_preflight_candidate_invalid");
   }
@@ -711,7 +835,7 @@ export function isolateComposableCompletionPreflightRequest(payload: JsonValue):
     parameters: {
       type: "object",
       additionalProperties: false,
-      required: ["action", "completion_token", "evidence_requirement"],
+      required: ["action", "completion_token", "evidence_requirement", ...(deliveryReview ? ["delivery_coverage"] : [])],
       properties: {
         action: { type: "string", enum: ["completion_review"] },
         completion_token: { type: "string", const: completionToken },
@@ -721,6 +845,10 @@ export function isolateComposableCompletionPreflightRequest(payload: JsonValue):
             ? ["not_required", "publication_only", "required", "uncertain"]
             : ["not_required", "required", "uncertain"],
         },
+        ...(deliveryReview ? { delivery_coverage: {
+          type: "string", enum: ["complete", "partial", "undetermined"],
+          description: "Coverage of every requested deliverable by the bound publications and allowed ordinary candidate. Acknowledging an unanswered part is partial. Evaluate the exact content; never use publication count or a local direct verdict as a shortcut.",
+        } } : {}),
       },
     },
   };
@@ -859,11 +987,17 @@ export function isolateControlledReviewRequest(payload: JsonValue): JsonValue {
     const documents = evidence.documents;
     const units = evidence.units;
     const cited = evidence.candidate_cited_unit_refs;
+    const notice = candidate.host_notice as JsonRecord | undefined;
+    const noticeOnly = notice?.schema_version === "host-owned-notice/v2"
+      && (evidence.source_coverage as JsonRecord | undefined)?.bounded_status_policy === "host-owned-notice/v2"
+      && canonicalSha256(notice.coverage) === canonicalSha256(evidence.source_coverage)
+      && notice.coverage_hash === `sha256:${canonicalSha256(notice.coverage)}`
+      && Array.isArray(candidate.segments) && candidate.segments.length === 0;
     const coverage = record(evidence.workset_coverage, "agent_review_workset_coverage_invalid");
     if (
       !Array.isArray(documents) || documents.length === 0 ||
-      !Array.isArray(units) || units.length === 0 ||
-      !Array.isArray(cited) || cited.length === 0 ||
+      !Array.isArray(units) || (units.length === 0 && !noticeOnly) ||
+      !Array.isArray(cited) || (cited.length === 0 && !noticeOnly) ||
       coverage.scope !== "all_host_delivered_full_units" ||
       coverage.complete !== true || coverage.truncated !== false ||
       coverage.navigation_previews_included !== false ||
@@ -903,14 +1037,14 @@ export function isolateControlledReviewRequest(payload: JsonValue): JsonValue {
     ) throw new Error("agent_review_cited_set_invalid");
   }
   const hasModelView = Object.hasOwn(review, "evidence_model_view") || Object.hasOwn(review, "evidence_model_view_binding");
-  if (!hasModelView && ["default-agent-controlled-excerpt-tool/v19", "default-agent-controlled-excerpt-tool/v20", "default-agent-controlled-excerpt-tool/v21", "default-agent-controlled-excerpt-tool/v22", "default-agent-controlled-excerpt-tool/v23"].includes(String(review.tool_contract_version))) {
+  if (!hasModelView && ["default-agent-controlled-excerpt-tool/v19", "default-agent-controlled-excerpt-tool/v20", "default-agent-controlled-excerpt-tool/v21", "default-agent-controlled-excerpt-tool/v22", "default-agent-controlled-excerpt-tool/v23", "default-agent-controlled-excerpt-tool/v24"].includes(String(review.tool_contract_version))) {
     throw new Error("agent_review_model_view_missing");
   }
   const modelView = hasModelView ? record(review.evidence_model_view, "agent_review_model_view_invalid") : evidence;
   const viewBinding = hasModelView ? record(review.evidence_model_view_binding, "agent_review_model_view_binding_invalid") : undefined;
   if (viewBinding !== undefined) {
     // One-way test-data cutover: do not reinterpret or repair old signed views.
-    const joinedReading = ["default-agent-controlled-excerpt-tool/v21", "default-agent-controlled-excerpt-tool/v22", "default-agent-controlled-excerpt-tool/v23"].includes(String(review.tool_contract_version));
+    const joinedReading = ["default-agent-controlled-excerpt-tool/v21", "default-agent-controlled-excerpt-tool/v22", "default-agent-controlled-excerpt-tool/v23", "default-agent-controlled-excerpt-tool/v24"].includes(String(review.tool_contract_version));
     if (viewBinding.schema_version !== (joinedReading ? "complete-evidence-model-view/v3" : "complete-evidence-model-view/v2")) {
       throw new Error("agent_review_model_view_version_unsupported");
     }
@@ -951,7 +1085,7 @@ export function isolateControlledReviewRequest(payload: JsonValue): JsonValue {
     }
   }
   const jsonReview = Object.hasOwn(review, "json_review");
-  const sourceInput = jsonReview ? projectJsonReviewSource(review) : ["default-agent-controlled-excerpt-tool/v22", "default-agent-controlled-excerpt-tool/v23"].includes(String(review.tool_contract_version)) ? {
+  const sourceInput = jsonReview ? projectJsonReviewSource(review) : ["default-agent-controlled-excerpt-tool/v22", "default-agent-controlled-excerpt-tool/v23", "default-agent-controlled-excerpt-tool/v24"].includes(String(review.tool_contract_version)) ? {
     schema_version: review.tool_contract_version === "default-agent-controlled-excerpt-tool/v23"
       ? "host-bound-review-decisions/v3" : "host-bound-review-decisions/v2",
     review_context_hash: reviewContextHash,
@@ -979,6 +1113,7 @@ export function isolateControlledReviewRequest(payload: JsonValue): JsonValue {
       ? { answer_contract: record(review.answer_contract, "agent_review_answer_contract_invalid") }
       : {}),
   };
+  if (Object.hasOwn(review, "table_selection_context")) sourceInput.table_selection_context = review.table_selection_context;
   const originalContext = record(request.context, "agent_review_gateway_context_invalid");
   const originalMessages = originalContext.messages as JsonRecord[];
   const retry = recoverable && originalMessages.some((message) => message.role === "user"

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from app.services.source_qa_contract import enabled_for_user as source_qa_enabled_for_user
+
 import asyncio
 import hashlib
 import json
@@ -1340,6 +1342,12 @@ def api_create_session(req: CreateSessionRequest, current_user: CurrentUser = De
             runtime_kind=runtime_kind,
             session_type="chat",
         )
+        if source_qa_enabled_for_user(get_settings(), current_user.user_id) and get_settings().source_qa_default_enabled and not req.default_skill_id:
+            preferences = {"default": "source-qa/v2"}
+            execute(conn, "UPDATE chat_sessions SET source_qa_preferences=%s::jsonb WHERE session_id=%s",
+                (json.dumps(preferences), session["session_id"]))
+            conn.commit()
+            session["source_qa_preferences"] = preferences
         # Refetch so default_skill_name comes from the JOIN in get_session()
         if req.default_skill_id:
             session = get_session(conn, session["session_id"])
@@ -1909,6 +1917,7 @@ def api_get_session(session_id: str, current_user: CurrentUser = Depends(get_cur
         **session_payload,
         "messages": ui_msgs,
         "artifactsEnabled": artifacts_on,
+        "source_qa_enabled": source_qa_enabled_for_user(s, current_user.user_id),
         "runProgressByToolCall": run_progress,
         "server_now": datetime.now(timezone.utc).isoformat(),
     }
@@ -3832,6 +3841,14 @@ async def _handle_pi_default_agent_turn(
     from app.services.agent_runtime_node_client import AgentRuntimeNodeClient
     from app.services.agent_runtime_chat_activity_service import project_pi_chat_activity
 
+    from app.services.source_qa_service import is_source_turn, stream_turn
+    with get_conn() as conn:
+        qa_turn = fetch_one(conn, "SELECT * FROM chat_agent_turns WHERE turn_id=%s", (turn_id,))
+    if qa_turn and is_source_turn(qa_turn):
+        async for part in stream_turn(turn_id, client_message_id, request):
+            yield part
+        return
+
     tool_call_id = f"default-agent:{client_message_id}"
     node = AgentRuntimeNodeClient()
     last_event_seq = 0
@@ -4105,6 +4122,31 @@ def _validate_document_answer_mode(ingress_owner: str, mode: str) -> None:
         )
 
 
+@router.get("/sessions/{session_id}/source-qa/{turn_id}/sources/{source_id}")
+def api_source_qa_source(session_id: str, turn_id: str, source_id: str,
+                         current_user: CurrentUser = Depends(get_current_user)):
+    from app.services.source_qa_service import load_turn, revalidate
+    from app.services.source_qa_contract import object_value
+    with get_conn() as conn:
+        _require_session_owner(conn, session_id, current_user.user_id)
+        turn, frozen = load_turn(turn_id)
+        if turn["chat_session_id"] != session_id or frozen["actor_user_id"] != current_user.user_id:
+            raise HTTPException(404, "source_qa_source_missing")
+        state = object_value(turn["dispatch_context_json"]).get("source_qa_execution", {})
+        if source_id not in state.get("result", {}).get("source_ids", []):
+            raise HTTPException(404, "source_qa_source_missing")
+        source = state["sources"][source_id]
+        try:
+            revalidate(conn, frozen, {source_id: source})
+        except ValueError as exc:
+            if str(exc) == "reading_permission_denied":
+                raise HTTPException(403, "source_qa_source_permission_changed") from exc
+            if str(exc) == "reading_source_unavailable":
+                raise HTTPException(404, "source_qa_source_unavailable") from exc
+            raise HTTPException(409, "source_qa_source_changed") from exc
+        return {"text": source["text"], "title": source.get("doc_title"), "page": source.get("page_no"), "locator": source.get("paragraph_id")}
+
+
 @router.post("/sessions/{session_id}/fast-answer")
 async def api_fast_answer(
     session_id: str,
@@ -4273,6 +4315,8 @@ async def api_send_message(
                 req.requested_skill_version_id or ""
             ).strip(),
         }
+        if req.source_qa_mode is not None:
+            request_identity["source_qa_mode"] = req.source_qa_mode
         if req.selection_source_turn_id:
             request_identity["selection_source_turn_id"] = str(
                 req.selection_source_turn_id
@@ -4516,6 +4560,16 @@ async def api_send_message(
                         original_request=req.content,
                     )
                     dispatch_context["execution_request"] = req.content
+                    from app.services.source_qa_contract import resolve_mode
+                    from app.services.source_qa_service import accept_context
+                    qa_mode = resolve_mode(session, req.source_qa_mode,
+                        enabled=source_qa_enabled_for_user(get_settings(), user_id),
+                        has_task=bool(session.get("default_skill_id") or structured_target or runtime_upload_ids or req.selection_source_turn_id
+                            or controlled_contract or pinned_document_context))
+                    dispatch_context["answer_mode"] = qa_mode
+                    if qa_mode == "source_qa":
+                        dispatch_context["source_qa"] = accept_context(conn, session=session,
+                            actor=user_id, is_admin=_user_role == "admin", question=req.content, scope=kb_scope)
                     turn = accept_turn(
                         conn,
                         chat_session_id=session_id,
@@ -4531,6 +4585,9 @@ async def api_send_message(
                             req.requested_skill_version_id or ""
                         ).strip() or None,
                     )
+                    if req.source_qa_mode is not None and not turn.get("deduplicated"):
+                        execute(conn, "UPDATE chat_sessions SET source_qa_preferences=%s::jsonb WHERE session_id=%s",
+                            (json.dumps({"default": "source-qa/v2" if qa_mode == "source_qa" else "enhanced"}), session_id))
                     conn.commit()
         except AgentChatAdapterError as exc:
             node.close()
@@ -4540,14 +4597,8 @@ async def api_send_message(
             raise HTTPException(422, str(exc)) from exc
         finally:
             node.close()
-        if _should_auto_generate_default_agent_title(
-            message_count=int(session.get("message_count", 0) or 0),
-            content=req.content,
-            controlled_publication_contract=controlled_contract,
-        ):
-            from app.services.chat_service import auto_generate_title
-
-            asyncio.get_running_loop().run_in_executor(None, auto_generate_title, session_id, req.content)
+        # The first accepted pi_v1 turn owns its deterministic title in the
+        # acceptance transaction. Never schedule an asynchronous model title.
         return StreamingResponse(
             _handle_pi_default_agent_turn(
                 turn_id=str(turn["turn_id"]),
@@ -4680,7 +4731,9 @@ def api_list_models(
 
     try:
         with get_conn() as conn:
-            return model_catalog(conn, user_id=current_user.user_id, session_id=session_id)
+            return {**model_catalog(conn, user_id=current_user.user_id, session_id=session_id),
+                "source_qa_enabled": source_qa_enabled_for_user(get_settings(), current_user.user_id),
+                "source_qa_default_enabled": source_qa_enabled_for_user(get_settings(), current_user.user_id) and get_settings().source_qa_default_enabled}
     except AgentChatAdapterError as exc:
         raise HTTPException(exc.status_code, exc.code) from exc
 
@@ -4860,8 +4913,8 @@ def api_cancel_chat_run(
         conn,
         """SELECT turn.runtime_run_id FROM chat_agent_turns turn
              JOIN chat_sessions session ON session.session_id=turn.chat_session_id
-            WHERE turn.runtime_run_id=%s AND session.user_id=%s""",
-        (run_id, user_id),
+            WHERE (turn.runtime_run_id=%s OR (turn.dispatch_context_json ? 'source_qa' AND turn.dispatch_context_json->>'runtime_run_id'=%s)) AND session.user_id=%s""",
+        (run_id, run_id, user_id),
     )
     if pi_turn is not None:
         from app.services.agent_runtime_chat_adapter import AgentChatAdapterError, cancel_turn

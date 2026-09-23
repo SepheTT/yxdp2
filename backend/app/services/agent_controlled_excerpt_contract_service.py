@@ -48,6 +48,7 @@ COMPOSABLE_ANSWER_SUPPORT_CONTRACT_VERSION = "default-agent-composable-answer-su
 COMPOSABLE_JOINED_READING_CONTRACT_VERSION = "default-agent-composable-joined-reading/v21"
 COMPOSABLE_REVIEW_DECISIONS_CONTRACT_VERSION = "default-agent-composable-review-decisions/v22"
 COMPOSABLE_REVIEW_RECOVERY_CONTRACT_VERSION = "default-agent-composable-review-recovery/v23"
+COMPOSABLE_DELIVERY_CONTRACT_VERSION = "default-agent-composable-delivery/v24"
 CONTROLLED_TOOL_NAME = "document_source_quote"
 LIMITED_CONTRACT_MODE = "controlled_document_evidence_delivery"
 LEGACY_MAX_MODEL_ROUNDS = 4
@@ -241,6 +242,13 @@ When a local evidence publication exists, do not restate or rewrite its medical 
 
 def controlled_contract_policy(contract_version: Any) -> dict[str, Any]:
     version = str(contract_version or "")
+    if version == COMPOSABLE_DELIVERY_CONTRACT_VERSION:
+        return {
+            **controlled_contract_policy(COMPOSABLE_REVIEW_DECISIONS_CONTRACT_VERSION),
+            "contract_version": version,
+            "tool_contract_version": "default-agent-controlled-excerpt-tool/v24",
+            "delivery_obligation": True,
+        }
     if version == COMPOSABLE_REVIEW_RECOVERY_CONTRACT_VERSION:
         return {
             **controlled_contract_policy(COMPOSABLE_REVIEW_DECISIONS_CONTRACT_VERSION),
@@ -1033,6 +1041,8 @@ def build_composable_qfo_contract(
     is_admin: bool,
     kb_scope: dict[str, Any] | None,
     pinned_document_context: dict[str, Any] | None = None,
+    user_request: str = "",
+    selected_source_classes: bool = False,
 ) -> dict[str, Any] | None:
     """Freeze current readable canonical KB members for one ordinary Agent run.
 
@@ -1136,7 +1146,33 @@ def build_composable_qfo_contract(
         context[BINDING_KEY] = dict(pinned_document_context[BINDING_KEY])
         context["scope_kind"] = "fixed_document"
         context = bind_controlled_excerpt_publication(context)
-    version = COMPOSABLE_REVIEW_DECISIONS_CONTRACT_VERSION
+    from app.services.agent_composable_delivery_service import freeze_delivery_requirement
+    history = fetch_all(conn,
+        "SELECT role,content FROM chat_messages WHERE session_id=%s AND role IN ('user','assistant') AND message_type='text' ORDER BY seq",
+        (chat_session_id,)) if user_request else []
+    # The current message can already be persisted. It is not antecedent history.
+    if history and history[-1].get("role") == "user" and history[-1].get("content") == user_request:
+        history = history[:-1]
+    context["delivery_requirement"] = freeze_delivery_requirement(
+        user_request, documents, history,
+        selected_document_ids=sorted(requested_docs) if requested_docs else None,
+        selected_source_classes=selected_source_classes,
+    )
+    # New requests alone bind the notice to the real request/session/history.
+    context["delivery_requirement"]["notice_request_binding"] = {
+        "chat_session_id": chat_session_id, "actor_user_id": actor_user_id,
+        "request_hash": canonical_sha256(user_request),
+        "history_hash": canonical_sha256(history),
+        "scope_hash": canonical_sha256(kb_scope),
+    }
+    from app.services.document_evidence_presentation_service import CONTEXT_KEY, CURRENT_VERSION
+    context[CONTEXT_KEY] = CURRENT_VERSION
+    from app.services.document_table_result_service import KEY as TABLE_KEY, VERSION as TABLE_VERSION
+    context[TABLE_KEY] = TABLE_VERSION
+    from app.services.document_table_routing_service import KEY as ROUTE_KEY, VERSION as ROUTE_VERSION
+    context[ROUTE_KEY] = ROUTE_VERSION
+    context = bind_controlled_excerpt_publication(context)
+    version = COMPOSABLE_DELIVERY_CONTRACT_VERSION
     return {
         "schema_version": CONTRACT_SCHEMA_VERSION,
         "contract_version": version,

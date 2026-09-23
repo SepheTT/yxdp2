@@ -237,6 +237,10 @@ def read_bound_projection_availability(
         'excluded_page_numbers': list(receipt['excluded_page_numbers']) if receipt else [],
         'reason_codes': list(receipt['reason_codes']) if receipt else [],
         'receipt_hash': receipt['receipt_hash'] if receipt else None,
+        'projected_unit_count': int(stats.get('chunk_count') or 0),
+        'excluded_unit_count': int(stats.get('excluded_unit_count') or 0),
+        'unresolved_projected_unit_count': int(stats.get('unresolved_chunk_count') or 0),
+        'whole_source_coverage_proven': False,
         'instruction': 'Excluded pages are absent from this fixed retrieval projection. Find/Read cannot recover them in this session. This is not proof of absence in the document; do not repeatedly search to bypass the exclusion. No excluded pages does not prove task completeness.',
     }
 
@@ -392,7 +396,8 @@ def prepare_query_read(
     omitted_for_group = 0
     allowed_types = supported_source_types or {"paragraph"}
     max_units = max(0, min(MAX_QUERY_UNITS, max_units))
-    reader = _ReadingGroups(conn, context, authorization_context, resolve_fn=resolve_fn, fetch_fn=fetch_fn, max_members=MAX_QUERY_UNITS)
+    reader = _ReadingGroups(conn, context, authorization_context, resolve_fn=resolve_fn, fetch_fn=fetch_fn, max_members=MAX_QUERY_UNITS,
+                            supported_source_types=allowed_types)
     seen: set[str] = set()
     for raw_candidate in candidates[:max_units]:
         candidate = _materialize_structured_source_context(context, raw_candidate)
@@ -539,7 +544,8 @@ def prepare_small_document_query_read(
         if total_bytes > min(MAX_SMALL_DOCUMENT_BYTES, budget.remaining_bytes):
             return None
         units.append(unit)
-    reader = _ReadingGroups(conn, context, authorization_context, resolved=resolved, exact=exact, max_bytes=MAX_SMALL_DOCUMENT_BYTES)
+    reader = _ReadingGroups(conn, context, authorization_context, resolved=resolved, exact=exact, max_bytes=MAX_SMALL_DOCUMENT_BYTES,
+                            supported_source_types=allowed_types)
     units = reader.expand_all(units)
     total_bytes = sum(_byte_len(unit["text"]) for unit in units)
     if len(units) > MAX_SMALL_DOCUMENT_UNITS or total_bytes > min(MAX_SMALL_DOCUMENT_BYTES, budget.remaining_bytes):
@@ -837,21 +843,23 @@ class _ReadingGroups:
     """Request-local exact projection/IR membership; lazy for ordinary units."""
 
     def __init__(self, conn, context, auth, *, resolved=None, exact=None, resolve_fn=None, fetch_fn=None,
-                 max_members=MAX_BROWSE_UNITS, max_bytes=MAX_BROWSE_BYTES):
+                 max_members=MAX_BROWSE_UNITS, max_bytes=MAX_BROWSE_BYTES, supported_source_types=None):
         self.conn, self.context, self.auth = conn, context, auth
         self.resolved, self.exact = resolved, exact
         self.resolve_fn, self.fetch_fn = resolve_fn, fetch_fn
         self.projection = None
         self.groups = {}
+        self.continuation_by_chunk = {}
         self.packages = {}
         self.has_groups = False
         self.max_members, self.max_bytes = max_members, max_bytes
+        self.supported_source_types = supported_source_types
 
     def expand(self, unit):
         group_id = unit.get("reading_group_id")
-        if not group_id:
+        continuation = bool(unit.get("_source_continuation_candidate"))
+        if not group_id and not continuation:
             return [unit]
-        self.has_groups = True
         if self.resolved is None:
             self.resolved, self.exact = _resolve_bound_canonical_scope(
                 self.conn, context=self.context, authorization_context=self.auth, resolve_fn=self.resolve_fn)
@@ -869,12 +877,26 @@ class _ReadingGroups:
                 raise DocumentSourceReadingError("reading_group_source_identity_invalid")
             self.projection = load_retrieval_projection(record, document_ir=ir)
             self.groups = {group["group_id"]: group for group in self.projection.get("reading_groups", [])}
+            from app.services.document_source_continuation_service import build_source_continuations, VERSION as CONTINUATION_VERSION
+            if self.context.get("source_continuation_policy") == CONTINUATION_VERSION:
+                for group in build_source_continuations(self.projection, ir):
+                    self.groups[group["group_id"]] = group
+                    for member in group["members"]:
+                        self.continuation_by_chunk[member["chunk_id"]] = group["group_id"]
+        if not group_id:
+            group_id = self.continuation_by_chunk.get(unit["chunk_id"])
+            if not group_id:
+                return [unit]
+        self.has_groups = True
         group = self.groups.get(group_id)
         if not group or unit.get("chunk_id") not in {m["chunk_id"] for m in group["members"]}:
             raise DocumentSourceReadingError("reading_group_membership_invalid")
-        if (len(group["members"]) > self.max_members
+        member_ids = {m["chunk_id"] for m in group["members"]}
+        if ((group.get("schema_version") == "verified-cross-page-reading/v2" and self.supported_source_types is not None and any(
+                    m.get("source_type", "paragraph") not in self.supported_source_types for m in group["members"]))
+                or len(group["members"]) > self.max_members
                 or sum(_byte_len(c["evidence_text"]) for c in self.projection["chunks"]
-                       if (c.get("source_ref") or {}).get("reading_group_id") == group_id) > self.max_bytes):
+                       if c["chunk_id"] in member_ids) > self.max_bytes):
             # No extra database reads for a group this interface cannot deliver.
             # The seed remains ordinary evidence, explicitly not a complete group.
             return [{**unit, "reading_group": group, "reading_status": "group_not_fully_read"}]
@@ -887,13 +909,23 @@ class _ReadingGroups:
                 if not row:
                     raise DocumentSourceReadingError("reading_group_member_missing")
                 current = _candidate_from_row(context=self.context, exact=self.exact, row=row, unit_ref="")
-                if (current.get("reading_group_id") != group_id or current["source_type"] != "paragraph"
+                derived_member = self.continuation_by_chunk.get(member["chunk_id"]) == group_id
+                if derived_member:
+                    from app.services.document_distillation_scope import canonical_hash
+                    raw_ref = row.get("source_ref") or {}
+                    if isinstance(raw_ref, str):
+                        raw_ref = json.loads(raw_ref)
+                    if canonical_hash(raw_ref) != member["source_ref_hash"]:
+                        raise DocumentSourceReadingError("reading_group_member_changed")
+                if ((not derived_member and current.get("reading_group_id") != group_id)
+                        or current["source_type"] != member.get("source_type", "paragraph")
                         or current["source_unit_id"] != member["source_unit_id"]
                         or current["evidence_text_hash"] != member["text_hash"]
                         or current.get("_chunk_order") != member["chunk_order"]
                         or current["page_no"] != member["page_no"] or current["paragraph_id"] != member["locator"]):
                     raise DocumentSourceReadingError("reading_group_member_changed")
                 current["reading_group"] = group
+                current.pop("reading_status", None)
                 package.append(current)
             self.packages[group_id] = package
         package = [dict(member) for member in self.packages[group_id]]
@@ -1010,6 +1042,10 @@ def _raw_candidate_from_row(
         if (receipt.get("repair_kind") in {"page_continuation", "column_and_page_split"}
                 and type(receipt.get("fragment_count")) is int and receipt["fragment_count"] > 1):
             candidate["reading_status"] = "group_not_fully_read"
+            from app.services.document_source_continuation_service import VERSION as CONTINUATION_VERSION
+            if context.get("source_continuation_policy") == CONTINUATION_VERSION:
+                candidate["_source_continuation_candidate"] = True
+                candidate["_chunk_order"] = row.get("chunk_order")
     if _medical_evidence_contract_v2(context) and isinstance(row.get("evidence_recognition"), dict):
         candidate["evidence_recognition"] = dict(row["evidence_recognition"])
     return candidate
@@ -1242,7 +1278,8 @@ def browse_anchor_window(
     remaining = min(MAX_BROWSE_BYTES, budget.remaining_bytes)
     delivered: list[tuple[int, dict[str, Any]]] = []
     blocked: dict[str, str] = {}
-    reader = _ReadingGroups(conn, context, authorization_context, resolved=resolved, exact=exact, fetch_fn=fetch_fn)
+    reader = _ReadingGroups(conn, context, authorization_context, resolved=resolved, exact=exact, fetch_fn=fetch_fn,
+                            supported_source_types=allowed)
     delivered_ids: set[str] = set()
 
     def add(row: dict[str, Any]) -> str | None:
@@ -1375,7 +1412,8 @@ def open_bound_units(
     ):
         raise DocumentSourceReadingError("open_ref_authorization_invalid")
     allowed_types = supported_source_types or {"paragraph"}
-    reader = _ReadingGroups(conn, context, authorization_context, resolved=resolved, exact=exact, fetch_fn=fetch_fn, max_members=MAX_OPEN_UNITS)
+    reader = _ReadingGroups(conn, context, authorization_context, resolved=resolved, exact=exact, fetch_fn=fetch_fn, max_members=MAX_OPEN_UNITS,
+                            supported_source_types=allowed_types)
     seen: set[str] = set()
     for ref, descriptor, chunk_id in zip(
         selected_open_refs, selected_descriptors, chunk_ids
@@ -1502,7 +1540,7 @@ def browse_bound_units(
     last_order = after_order
     considered = rows[:MAX_BROWSE_UNITS]
     allowed_types = supported_source_types or {"paragraph"}
-    reader = _ReadingGroups(conn, context, authorization_context, resolved=resolved, exact=exact)
+    reader = _ReadingGroups(conn, context, authorization_context, resolved=resolved, exact=exact, supported_source_types=allowed_types)
     seen: set[str] = set()
     for row in considered:
         if row["kb_chunk_id"] in seen:
@@ -1850,3 +1888,68 @@ def revalidate_publication_excerpts(
                 and evidence_status_by_source_ref.get(excerpt.get("source_ref")) != current.get("evidence_recognition"))
         ):
             raise DocumentSourceReadingError("commit_source_unit_changed")
+
+
+def read_exact_source_pages(conn, *, context, authorization_context, pages, budget,
+                            check_execution, query=""):
+    """Bounded complete units on explicit pages, through the canonical loader.
+
+    The returned completeness concerns only admitted page members, never answer
+    support. Incomplete pages remain explicitly incomplete; no evidence prefix
+    is cut to fit capacity. Other readers and old frozen policies are unchanged.
+    """
+    if not pages or any(type(p) is not int or p < 1 for p in pages):
+        raise DocumentSourceReadingError("source_pages_invalid")
+    check_execution()
+    budget.begin()
+    resolved, exact = _resolve_bound_canonical_scope(conn, context=context,
+        authorization_context=authorization_context)
+    from app.core.database import fetch_one
+    from app.services.document_ir_repository_service import load_document_ir_view
+    from app.services.document_retrieval_projection_repository_service import load_retrieval_projection
+    record = fetch_one(conn, "SELECT * FROM document_retrieval_projections WHERE projection_id=%s", (exact.active_projection_id,))
+    if not record or record["source_document_id"] != exact.doc_id or record["parse_run_id"] != exact.active_parse_run_id:
+        raise DocumentSourceReadingError("source_pages_identity_invalid")
+    ir = load_document_ir_view(conn, exact.active_parse_run_id)["document_ir"]
+    if ir.get("ir_hash") != context.get("document_ir_hash") or ir.get("source_file_sha256") != context.get("source_file_sha256"):
+        raise DocumentSourceReadingError("source_pages_identity_invalid")
+    projection = load_retrieval_projection(record, document_ir=ir)
+    members = [c for c in projection["chunks"] if c.get("page_no") in pages and c.get("retrieval_tier") == "canonical"]
+    from app.services.document_ingest_contract import analyze_search_text
+    terms = list(dict.fromkeys(t for t in analyze_search_text(query).split() if len(t) > 1))[:64]
+    # Same deterministic terms as existing literal navigation; scoped only to
+    # explicitly named pages. Projection text here is navigation, not delivery.
+    members.sort(key=lambda c: (-sum(t in analyze_search_text(c.get("evidence_text", "")).split()
+        for t in terms), c["chunk_order"]))
+    # Resolve only the bounded page window, not every document row.
+    ids = [c["chunk_id"] for c in members[:MAX_BROWSE_UNITS]]
+    rows = _load_rows_by_chunk_ids(conn, resolved=resolved, exact=exact, chunk_ids=ids, fetch_fn=None) if ids else {}
+    reader = _ReadingGroups(conn, context, authorization_context, resolved=resolved, exact=exact,
+        max_members=MAX_BROWSE_UNITS, supported_source_types={"paragraph", "heading", "table_row"})
+    units, seen = [], set()
+    remaining = min(MAX_BROWSE_BYTES, budget.remaining_bytes)
+    for chunk_id in ids:
+        check_execution()
+        if chunk_id in seen:
+            continue
+        if chunk_id not in rows:
+            raise DocumentSourceReadingError("source_pages_member_missing")
+        unit = _candidate_from_row(context=context, exact=exact, row=rows[chunk_id], unit_ref="")
+        _require_structural_identity(unit)
+        if unit["source_type"] not in {"paragraph", "heading", "table_row"}:
+            continue
+        package = [u for u in reader.expand(unit) if u["chunk_id"] not in seen]
+        size = sum(_byte_len(u["text"]) for u in package)
+        if len(units)+len(package) > MAX_BROWSE_UNITS or size > remaining:
+            break
+        remaining = budget.consume(size, per_call_remaining=remaining)
+        units.extend(package)
+        seen.update(u["chunk_id"] for u in package)
+    check_execution()
+    missing = [p for p in pages if not any(c["page_no"] == p for c in members)]
+    complete = not missing and all(c["chunk_id"] in seen for c in members)
+    return {"citeable_units": units, "action": "exact_pages", "requested_pages": pages,
+        "status": "complete_page_members" if complete else "partial_page_members",
+        "missing_pages": missing, "omitted_complete_unit_count": len([c for c in members if c["chunk_id"] not in seen]),
+        "group_not_fully_read": any(u.get("reading_status") == "group_not_fully_read" for u in units),
+        "absence_inference_allowed": False, "consumed_bytes": budget.consumed_bytes, "action_count": budget.action_count}

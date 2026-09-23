@@ -1,0 +1,2480 @@
+{
+  "ir": {
+    "ir_hash": "sha256:b329dfce13e849544ba9248290bf2a997bc7773a51068ed341aca52a55cfb439",
+    "parse_run_id": "prun_96806271be15d7fd2a5eff331bbef57f",
+    "tables": [
+      {
+        "bbox": [
+          102.0,
+          470.0,
+          878.0,
+          620.0
+        ],
+        "caption": [
+          "表1-1 不同质子泵抑制剂口服剂的适应证"
+        ],
+        "column_count": 6,
+        "footnote": [
+          "备注: GERD胃食管反流病; NSAIDs非甾体抗炎药; *包括预防NSAIDs相关性溃疡; 参考信息来自原研药的药品说明书, **参考《第五次全国幽门螺杆菌感染处理共识报告》"
+        ],
+        "fragment_bboxes": [
+          [
+            102.0,
+            470.0,
+            878.0,
+            620.0
+          ]
+        ],
+        "header_rows_json": [
+          1
+        ],
+        "html_hashes": [
+          "sha256:d58ef2d25fd5d1bf0144fd3e80ca7d0d61f4335586563c35ee60d851c91c854a"
+        ],
+        "image_sources": [],
+        "matrix_source_version": "v3",
+        "matrix_status": "matrix_safe",
+        "order_index": 1,
+        "page_no": 2,
+        "page_numbers": [
+          2
+        ],
+        "page_order_index": 10,
+        "page_order_index_by_page": {
+          "2": 10
+        },
+        "page_order_source": "pdf_reading_regions/v6",
+        "parser": "mineru_structured_content",
+        "raw_artifact_hash": "",
+        "row_count": 7,
+        "row_ids": [
+          "drow_5072256780816750906a43ef",
+          "drow_ad242687872f55934e6e3cbb",
+          "drow_7bb69f9f189cb65e21e8520b",
+          "drow_c0add7589c8ed43f3a53fc3e",
+          "drow_a16c3234696a3e17c329ad34",
+          "drow_3fca16e19ca931732a997b5a",
+          "drow_200923c341703d21518f3010"
+        ],
+        "slot_map": [
+          {
+            "cell_id": "dcell_9079fae45eaa0d4cd7cb3a05",
+            "cell_value_state": "source_value",
+            "colspan": 1,
+            "column_index": 1,
+            "header_path_json": [],
+            "origin_cell_id": "dcell_9079fae45eaa0d4cd7cb3a05",
+            "row_index": 1,
+            "rowspan": 1,
+            "slot_id": "tslot_0f1c4283c7c6d120d8c32a75",
+            "slot_kind": "origin",
+            "table_id": "dtable_a92ca619f55dbe8046e30684",
+            "text": "质子泵抑制剂\\适应证"
+          },
+          {
+            "cell_id": "dcell_0113fee3f0f89a81a5984603",
+            "cell_value_state": "source_value",
+            "colspan": 1,
+            "column_index": 2,
+            "header_path_json": [],
+            "origin_cell_id": "dcell_0113fee3f0f89a81a5984603",
+            "row_index": 1,
+            "rowspan": 1,
+            "slot_id": "tslot_2280a2375fd0acecdc1fa93d",
+            "slot_kind": "origin",
+            "table_id": "dtable_a92ca619f55dbe8046e30684",
+            "text": "GERD"
+          },
+          {
+            "cell_id": "dcell_2a721211fda0da023794b587",
+            "cell_value_state": "source_value",
+            "colspan": 1,
+            "column_index": 3,
+            "header_path_json": [],
+            "origin_cell_id": "dcell_2a721211fda0da023794b587",
+            "row_index": 1,
+            "rowspan": 1,
+            "slot_id": "tslot_b5499be7e1a3496567f1361e",
+            "slot_kind": "origin",
+            "table_id": "dtable_a92ca619f55dbe8046e30684",
+            "text": "消化性溃疡"
+          },
+          {
+            "cell_id": "dcell_076c5c5bc2d09d7da98ee144",
+            "cell_value_state": "source_value",
+            "colspan": 1,
+            "column_index": 4,
+            "header_path_json": [],
+            "origin_cell_id": "dcell_076c5c5bc2d09d7da98ee144",
+            "row_index": 1,
+            "rowspan": 1,
+            "slot_id": "tslot_277a763c0bc77fab160677e1",
+            "slot_kind": "origin",
+            "table_id": "dtable_a92ca619f55dbe8046e30684",
+            "text": "NSAIDs相关性溃疡"
+          },
+          {
+            "cell_id": "dcell_e62a9501748ffbac466126c7",
+            "cell_value_state": "source_value",
+            "colspan": 1,
+            "column_index": 5,
+            "header_path_json": [],
+            "origin_cell_id": "dcell_e62a9501748ffbac466126c7",
+            "row_index": 1,
+            "rowspan": 1,
+            "slot_id": "tslot_0d0e7bb7627447b01da39f16",
+            "slot_kind": "origin",
+            "table_id": "dtable_a92ca619f55dbe8046e30684",
+            "text": "卓-艾综合征"
+          },
+          {
+            "cell_id": "dcell_7c5d556377e3168b07371e4e",
+            "cell_value_state": "source_value",
+            "colspan": 1,
+            "column_index": 6,
+            "header_path_json": [],
+            "origin_cell_id": "dcell_7c5d556377e3168b07371e4e",
+            "row_index": 1,
+            "rowspan": 1,
+            "slot_id": "tslot_7815d9a473bd7bb1a33b1374",
+            "slot_kind": "origin",
+            "table_id": "dtable_a92ca619f55dbe8046e30684",
+            "text": "H.pylori感染根除**"
+          },
+          {
+            "cell_id": "dcell_c2c839af5cff70c621260290",
+            "cell_value_state": "source_value",
+            "colspan": 1,
+            "column_index": 1,
+            "header_path_json": [
+              {
+                "axis": "column",
+                "cell_id": "dcell_9079fae45eaa0d4cd7cb3a05",
+                "column_index": 1,
+                "row_index": 1,
+                "text": "质子泵抑制剂\\适应证"
+              }
+            ],
+            "origin_cell_id": "dcell_c2c839af5cff70c621260290",
+            "row_index": 2,
+            "rowspan": 1,
+            "slot_id": "tslot_373d2bad82e7fba549808703",
+            "slot_kind": "origin",
+            "table_id": "dtable_a92ca619f55dbe8046e30684",
+            "text": "奥美拉唑"
+          },
+          {
+            "cell_id": "dcell_14ab5f48d9b5a4d5709e7b9a",
+            "cell_value_state": "source_value",
+            "colspan": 1,
+            "column_index": 2,
+            "header_path_json": [
+              {
+                "axis": "column",
+                "cell_id": "dcell_0113fee3f0f89a81a5984603",
+                "column_index": 2,
+                "row_index": 1,
+                "text": "GERD"
+              }
+            ],
+            "origin_cell_id": "dcell_14ab5f48d9b5a4d5709e7b9a",
+            "row_index": 2,
+            "rowspan": 1,
+            "slot_id": "tslot_e11ee25f7f5b9ed81f7985ff",
+            "slot_kind": "origin",
+            "table_id": "dtable_a92ca619f55dbe8046e30684",
+            "text": "+"
+          },
+          {
+            "cell_id": "dcell_66d363c30845375d42ada21d",
+            "cell_value_state": "source_value",
+            "colspan": 1,
+            "column_index": 3,
+            "header_path_json": [
+              {
+                "axis": "column",
+                "cell_id": "dcell_2a721211fda0da023794b587",
+                "column_index": 3,
+                "row_index": 1,
+                "text": "消化性溃疡"
+              }
+            ],
+            "origin_cell_id": "dcell_66d363c30845375d42ada21d",
+            "row_index": 2,
+            "rowspan": 1,
+            "slot_id": "tslot_508111018cdd3fc3b9e22fc6",
+            "slot_kind": "origin",
+            "table_id": "dtable_a92ca619f55dbe8046e30684",
+            "text": "+"
+          },
+          {
+            "cell_id": "dcell_076d8ac9a8c5dd34434c74f9",
+            "cell_value_state": "source_value",
+            "colspan": 1,
+            "column_index": 4,
+            "header_path_json": [
+              {
+                "axis": "column",
+                "cell_id": "dcell_076c5c5bc2d09d7da98ee144",
+                "column_index": 4,
+                "row_index": 1,
+                "text": "NSAIDs相关性溃疡"
+              }
+            ],
+            "origin_cell_id": "dcell_076d8ac9a8c5dd34434c74f9",
+            "row_index": 2,
+            "rowspan": 1,
+            "slot_id": "tslot_2a4258301c67f1a6db9ac3c2",
+            "slot_kind": "origin",
+            "table_id": "dtable_a92ca619f55dbe8046e30684",
+            "text": "$+^*$"
+          },
+          {
+            "cell_id": "dcell_a190f2824dc98731c45e5322",
+            "cell_value_state": "source_value",
+            "colspan": 1,
+            "column_index": 5,
+            "header_path_json": [
+              {
+                "axis": "column",
+                "cell_id": "dcell_e62a9501748ffbac466126c7",
+                "column_index": 5,
+                "row_index": 1,
+                "text": "卓-艾综合征"
+              }
+            ],
+            "origin_cell_id": "dcell_a190f2824dc98731c45e5322",
+            "row_index": 2,
+            "rowspan": 1,
+            "slot_id": "tslot_0bddc20752b9e3154456614a",
+            "slot_kind": "origin",
+            "table_id": "dtable_a92ca619f55dbe8046e30684",
+            "text": "+"
+          },
+          {
+            "cell_id": "dcell_40d2b0cd63ab206517558d25",
+            "cell_value_state": "source_value",
+            "colspan": 1,
+            "column_index": 6,
+            "header_path_json": [
+              {
+                "axis": "column",
+                "cell_id": "dcell_7c5d556377e3168b07371e4e",
+                "column_index": 6,
+                "row_index": 1,
+                "text": "H.pylori感染根除**"
+              }
+            ],
+            "origin_cell_id": "dcell_40d2b0cd63ab206517558d25",
+            "row_index": 2,
+            "rowspan": 1,
+            "slot_id": "tslot_2d2a20b42bc9a724c8f1367f",
+            "slot_kind": "origin",
+            "table_id": "dtable_a92ca619f55dbe8046e30684",
+            "text": "+"
+          },
+          {
+            "cell_id": "dcell_21d0866b2752dc100038e250",
+            "cell_value_state": "source_value",
+            "colspan": 1,
+            "column_index": 1,
+            "header_path_json": [
+              {
+                "axis": "column",
+                "cell_id": "dcell_9079fae45eaa0d4cd7cb3a05",
+                "column_index": 1,
+                "row_index": 1,
+                "text": "质子泵抑制剂\\适应证"
+              }
+            ],
+            "origin_cell_id": "dcell_21d0866b2752dc100038e250",
+            "row_index": 3,
+            "rowspan": 1,
+            "slot_id": "tslot_8fa5f8f2cfb1f63fc6be2b2e",
+            "slot_kind": "origin",
+            "table_id": "dtable_a92ca619f55dbe8046e30684",
+            "text": "兰索拉唑"
+          },
+          {
+            "cell_id": "dcell_375808bba0871c43500a1dea",
+            "cell_value_state": "source_value",
+            "colspan": 1,
+            "column_index": 2,
+            "header_path_json": [
+              {
+                "axis": "column",
+                "cell_id": "dcell_0113fee3f0f89a81a5984603",
+                "column_index": 2,
+                "row_index": 1,
+                "text": "GERD"
+              }
+            ],
+            "origin_cell_id": "dcell_375808bba0871c43500a1dea",
+            "row_index": 3,
+            "rowspan": 1,
+            "slot_id": "tslot_3c36e301fd48208f04f4769b",
+            "slot_kind": "origin",
+            "table_id": "dtable_a92ca619f55dbe8046e30684",
+            "text": "+"
+          },
+          {
+            "cell_id": "dcell_ab68a62e76f3f9714f7b42e5",
+            "cell_value_state": "source_value",
+            "colspan": 1,
+            "column_index": 3,
+            "header_path_json": [
+              {
+                "axis": "column",
+                "cell_id": "dcell_2a721211fda0da023794b587",
+                "column_index": 3,
+                "row_index": 1,
+                "text": "消化性溃疡"
+              }
+            ],
+            "origin_cell_id": "dcell_ab68a62e76f3f9714f7b42e5",
+            "row_index": 3,
+            "rowspan": 1,
+            "slot_id": "tslot_5b5b007d4ea3bac4d8581791",
+            "slot_kind": "origin",
+            "table_id": "dtable_a92ca619f55dbe8046e30684",
+            "text": "+"
+          },
+          {
+            "cell_id": "dcell_ca6997bd7f9f69eeecbb2340",
+            "cell_value_state": "source_blank",
+            "colspan": 1,
+            "column_index": 4,
+            "header_path_json": [
+              {
+                "axis": "column",
+                "cell_id": "dcell_076c5c5bc2d09d7da98ee144",
+                "column_index": 4,
+                "row_index": 1,
+                "text": "NSAIDs相关性溃疡"
+              }
+            ],
+            "origin_cell_id": "dcell_ca6997bd7f9f69eeecbb2340",
+            "row_index": 3,
+            "rowspan": 1,
+            "slot_id": "tslot_e73f9d760fa851a675bd1726",
+            "slot_kind": "origin",
+            "table_id": "dtable_a92ca619f55dbe8046e30684",
+            "text": ""
+          },
+          {
+            "cell_id": "dcell_fa297e6402610103cf7d05d4",
+            "cell_value_state": "source_value",
+            "colspan": 1,
+            "column_index": 5,
+            "header_path_json": [
+              {
+                "axis": "column",
+                "cell_id": "dcell_e62a9501748ffbac466126c7",
+                "column_index": 5,
+                "row_index": 1,
+                "text": "卓-艾综合征"
+              }
+            ],
+            "origin_cell_id": "dcell_fa297e6402610103cf7d05d4",
+            "row_index": 3,
+            "rowspan": 1,
+            "slot_id": "tslot_7dd1b33622252fb3d295b881",
+            "slot_kind": "origin",
+            "table_id": "dtable_a92ca619f55dbe8046e30684",
+            "text": "+"
+          },
+          {
+            "cell_id": "dcell_50b3c6c9aad033de21229176",
+            "cell_value_state": "source_value",
+            "colspan": 1,
+            "column_index": 6,
+            "header_path_json": [
+              {
+                "axis": "column",
+                "cell_id": "dcell_7c5d556377e3168b07371e4e",
+                "column_index": 6,
+                "row_index": 1,
+                "text": "H.pylori感染根除**"
+              }
+            ],
+            "origin_cell_id": "dcell_50b3c6c9aad033de21229176",
+            "row_index": 3,
+            "rowspan": 1,
+            "slot_id": "tslot_4f9e38c02ef7ac6f4ca06634",
+            "slot_kind": "origin",
+            "table_id": "dtable_a92ca619f55dbe8046e30684",
+            "text": "+"
+          },
+          {
+            "cell_id": "dcell_29e1a3dcfad78065c9f7d0ec",
+            "cell_value_state": "source_value",
+            "colspan": 1,
+            "column_index": 1,
+            "header_path_json": [
+              {
+                "axis": "column",
+                "cell_id": "dcell_9079fae45eaa0d4cd7cb3a05",
+                "column_index": 1,
+                "row_index": 1,
+                "text": "质子泵抑制剂\\适应证"
+              }
+            ],
+            "origin_cell_id": "dcell_29e1a3dcfad78065c9f7d0ec",
+            "row_index": 4,
+            "rowspan": 1,
+            "slot_id": "tslot_e9009f1df611ded879d4805f",
+            "slot_kind": "origin",
+            "table_id": "dtable_a92ca619f55dbe8046e30684",
+            "text": "泮托拉唑"
+          },
+          {
+            "cell_id": "dcell_f600839a083745af8c8b7e37",
+            "cell_value_state": "source_value",
+            "colspan": 1,
+            "column_index": 2,
+            "header_path_json": [
+              {
+                "axis": "column",
+                "cell_id": "dcell_0113fee3f0f89a81a5984603",
+                "column_index": 2,
+                "row_index": 1,
+                "text": "GERD"
+              }
+            ],
+            "origin_cell_id": "dcell_f600839a083745af8c8b7e37",
+            "row_index": 4,
+            "rowspan": 1,
+            "slot_id": "tslot_01d786ab44b9ebd7a900dd04",
+            "slot_kind": "origin",
+            "table_id": "dtable_a92ca619f55dbe8046e30684",
+            "text": "+"
+          },
+          {
+            "cell_id": "dcell_c7b46aed7dae28edd8751775",
+            "cell_value_state": "source_value",
+            "colspan": 1,
+            "column_index": 3,
+            "header_path_json": [
+              {
+                "axis": "column",
+                "cell_id": "dcell_2a721211fda0da023794b587",
+                "column_index": 3,
+                "row_index": 1,
+                "text": "消化性溃疡"
+              }
+            ],
+            "origin_cell_id": "dcell_c7b46aed7dae28edd8751775",
+            "row_index": 4,
+            "rowspan": 1,
+            "slot_id": "tslot_6a5a0e2e2ad999c3f9b3d913",
+            "slot_kind": "origin",
+            "table_id": "dtable_a92ca619f55dbe8046e30684",
+            "text": "+"
+          },
+          {
+            "cell_id": "dcell_43aea2cc669a4fad5f66195e",
+            "cell_value_state": "source_blank",
+            "colspan": 1,
+            "column_index": 4,
+            "header_path_json": [
+              {
+                "axis": "column",
+                "cell_id": "dcell_076c5c5bc2d09d7da98ee144",
+                "column_index": 4,
+                "row_index": 1,
+                "text": "NSAIDs相关性溃疡"
+              }
+            ],
+            "origin_cell_id": "dcell_43aea2cc669a4fad5f66195e",
+            "row_index": 4,
+            "rowspan": 1,
+            "slot_id": "tslot_f796a04d3be61e1eb3247425",
+            "slot_kind": "origin",
+            "table_id": "dtable_a92ca619f55dbe8046e30684",
+            "text": ""
+          },
+          {
+            "cell_id": "dcell_e97a814dfa8de96d825b91db",
+            "cell_value_state": "source_blank",
+            "colspan": 1,
+            "column_index": 5,
+            "header_path_json": [
+              {
+                "axis": "column",
+                "cell_id": "dcell_e62a9501748ffbac466126c7",
+                "column_index": 5,
+                "row_index": 1,
+                "text": "卓-艾综合征"
+              }
+            ],
+            "origin_cell_id": "dcell_e97a814dfa8de96d825b91db",
+            "row_index": 4,
+            "rowspan": 1,
+            "slot_id": "tslot_0518fa3d44dcb211dd50f01b",
+            "slot_kind": "origin",
+            "table_id": "dtable_a92ca619f55dbe8046e30684",
+            "text": ""
+          },
+          {
+            "cell_id": "dcell_59ab383c439a22cc06f49f3d",
+            "cell_value_state": "source_value",
+            "colspan": 1,
+            "column_index": 6,
+            "header_path_json": [
+              {
+                "axis": "column",
+                "cell_id": "dcell_7c5d556377e3168b07371e4e",
+                "column_index": 6,
+                "row_index": 1,
+                "text": "H.pylori感染根除**"
+              }
+            ],
+            "origin_cell_id": "dcell_59ab383c439a22cc06f49f3d",
+            "row_index": 4,
+            "rowspan": 1,
+            "slot_id": "tslot_f31e09fb200091b265ae3bba",
+            "slot_kind": "origin",
+            "table_id": "dtable_a92ca619f55dbe8046e30684",
+            "text": "+"
+          },
+          {
+            "cell_id": "dcell_d139af570bf5cee947b25c55",
+            "cell_value_state": "source_value",
+            "colspan": 1,
+            "column_index": 1,
+            "header_path_json": [
+              {
+                "axis": "column",
+                "cell_id": "dcell_9079fae45eaa0d4cd7cb3a05",
+                "column_index": 1,
+                "row_index": 1,
+                "text": "质子泵抑制剂\\适应证"
+              }
+            ],
+            "origin_cell_id": "dcell_d139af570bf5cee947b25c55",
+            "row_index": 5,
+            "rowspan": 1,
+            "slot_id": "tslot_2bc9263f0d082061e80938b7",
+            "slot_kind": "origin",
+            "table_id": "dtable_a92ca619f55dbe8046e30684",
+            "text": "雷贝拉唑"
+          },
+          {
+            "cell_id": "dcell_d36d67a9126a9e473cd1053e",
+            "cell_value_state": "source_value",
+            "colspan": 1,
+            "column_index": 2,
+            "header_path_json": [
+              {
+                "axis": "column",
+                "cell_id": "dcell_0113fee3f0f89a81a5984603",
+                "column_index": 2,
+                "row_index": 1,
+                "text": "GERD"
+              }
+            ],
+            "origin_cell_id": "dcell_d36d67a9126a9e473cd1053e",
+            "row_index": 5,
+            "rowspan": 1,
+            "slot_id": "tslot_4826a8d8a8b5c4cd1710572f",
+            "slot_kind": "origin",
+            "table_id": "dtable_a92ca619f55dbe8046e30684",
+            "text": "+"
+          },
+          {
+            "cell_id": "dcell_95be65febb138ac19cc858b0",
+            "cell_value_state": "source_value",
+            "colspan": 1,
+            "column_index": 3,
+            "header_path_json": [
+              {
+                "axis": "column",
+                "cell_id": "dcell_2a721211fda0da023794b587",
+                "column_index": 3,
+                "row_index": 1,
+                "text": "消化性溃疡"
+              }
+            ],
+            "origin_cell_id": "dcell_95be65febb138ac19cc858b0",
+            "row_index": 5,
+            "rowspan": 1,
+            "slot_id": "tslot_fa85b8300565241ab026c950",
+            "slot_kind": "origin",
+            "table_id": "dtable_a92ca619f55dbe8046e30684",
+            "text": "+"
+          },
+          {
+            "cell_id": "dcell_4239356cf93ce135d79186a4",
+            "cell_value_state": "source_blank",
+            "colspan": 1,
+            "column_index": 4,
+            "header_path_json": [
+              {
+                "axis": "column",
+                "cell_id": "dcell_076c5c5bc2d09d7da98ee144",
+                "column_index": 4,
+                "row_index": 1,
+                "text": "NSAIDs相关性溃疡"
+              }
+            ],
+            "origin_cell_id": "dcell_4239356cf93ce135d79186a4",
+            "row_index": 5,
+            "rowspan": 1,
+            "slot_id": "tslot_d21dbb957f1ff89d6da657da",
+            "slot_kind": "origin",
+            "table_id": "dtable_a92ca619f55dbe8046e30684",
+            "text": ""
+          },
+          {
+            "cell_id": "dcell_a9333a4c19f8c91366391d3f",
+            "cell_value_state": "source_value",
+            "colspan": 1,
+            "column_index": 5,
+            "header_path_json": [
+              {
+                "axis": "column",
+                "cell_id": "dcell_e62a9501748ffbac466126c7",
+                "column_index": 5,
+                "row_index": 1,
+                "text": "卓-艾综合征"
+              }
+            ],
+            "origin_cell_id": "dcell_a9333a4c19f8c91366391d3f",
+            "row_index": 5,
+            "rowspan": 1,
+            "slot_id": "tslot_6308681864e88049898636b4",
+            "slot_kind": "origin",
+            "table_id": "dtable_a92ca619f55dbe8046e30684",
+            "text": "+"
+          },
+          {
+            "cell_id": "dcell_07511a0f73e358e1714f8d01",
+            "cell_value_state": "source_value",
+            "colspan": 1,
+            "column_index": 6,
+            "header_path_json": [
+              {
+                "axis": "column",
+                "cell_id": "dcell_7c5d556377e3168b07371e4e",
+                "column_index": 6,
+                "row_index": 1,
+                "text": "H.pylori感染根除**"
+              }
+            ],
+            "origin_cell_id": "dcell_07511a0f73e358e1714f8d01",
+            "row_index": 5,
+            "rowspan": 1,
+            "slot_id": "tslot_71ff8eb6ec8e9de8b0240bf3",
+            "slot_kind": "origin",
+            "table_id": "dtable_a92ca619f55dbe8046e30684",
+            "text": "+"
+          },
+          {
+            "cell_id": "dcell_ebfa34ac85d8447a2350d317",
+            "cell_value_state": "source_value",
+            "colspan": 1,
+            "column_index": 1,
+            "header_path_json": [
+              {
+                "axis": "column",
+                "cell_id": "dcell_9079fae45eaa0d4cd7cb3a05",
+                "column_index": 1,
+                "row_index": 1,
+                "text": "质子泵抑制剂\\适应证"
+              }
+            ],
+            "origin_cell_id": "dcell_ebfa34ac85d8447a2350d317",
+            "row_index": 6,
+            "rowspan": 1,
+            "slot_id": "tslot_d099570208ccf264b66303a0",
+            "slot_kind": "origin",
+            "table_id": "dtable_a92ca619f55dbe8046e30684",
+            "text": "艾司奥美拉唑"
+          },
+          {
+            "cell_id": "dcell_198917f99f31ab55fa352308",
+            "cell_value_state": "source_value",
+            "colspan": 1,
+            "column_index": 2,
+            "header_path_json": [
+              {
+                "axis": "column",
+                "cell_id": "dcell_0113fee3f0f89a81a5984603",
+                "column_index": 2,
+                "row_index": 1,
+                "text": "GERD"
+              }
+            ],
+            "origin_cell_id": "dcell_198917f99f31ab55fa352308",
+            "row_index": 6,
+            "rowspan": 1,
+            "slot_id": "tslot_2398f0a0968b68db69832130",
+            "slot_kind": "origin",
+            "table_id": "dtable_a92ca619f55dbe8046e30684",
+            "text": "+"
+          },
+          {
+            "cell_id": "dcell_c612649d1e4b18fd659799f1",
+            "cell_value_state": "source_blank",
+            "colspan": 1,
+            "column_index": 3,
+            "header_path_json": [
+              {
+                "axis": "column",
+                "cell_id": "dcell_2a721211fda0da023794b587",
+                "column_index": 3,
+                "row_index": 1,
+                "text": "消化性溃疡"
+              }
+            ],
+            "origin_cell_id": "dcell_c612649d1e4b18fd659799f1",
+            "row_index": 6,
+            "rowspan": 1,
+            "slot_id": "tslot_bf581d2b64a7d9edcf3c66f1",
+            "slot_kind": "origin",
+            "table_id": "dtable_a92ca619f55dbe8046e30684",
+            "text": ""
+          },
+          {
+            "cell_id": "dcell_da3fe4140baf3d83797f34c0",
+            "cell_value_state": "source_value",
+            "colspan": 1,
+            "column_index": 4,
+            "header_path_json": [
+              {
+                "axis": "column",
+                "cell_id": "dcell_076c5c5bc2d09d7da98ee144",
+                "column_index": 4,
+                "row_index": 1,
+                "text": "NSAIDs相关性溃疡"
+              }
+            ],
+            "origin_cell_id": "dcell_da3fe4140baf3d83797f34c0",
+            "row_index": 6,
+            "rowspan": 1,
+            "slot_id": "tslot_ee98d478aed376f47659ee72",
+            "slot_kind": "origin",
+            "table_id": "dtable_a92ca619f55dbe8046e30684",
+            "text": "+"
+          },
+          {
+            "cell_id": "dcell_3803431fde56aa4fd8731921",
+            "cell_value_state": "source_blank",
+            "colspan": 1,
+            "column_index": 5,
+            "header_path_json": [
+              {
+                "axis": "column",
+                "cell_id": "dcell_e62a9501748ffbac466126c7",
+                "column_index": 5,
+                "row_index": 1,
+                "text": "卓-艾综合征"
+              }
+            ],
+            "origin_cell_id": "dcell_3803431fde56aa4fd8731921",
+            "row_index": 6,
+            "rowspan": 1,
+            "slot_id": "tslot_a22cb37fb695ca8302890a3b",
+            "slot_kind": "origin",
+            "table_id": "dtable_a92ca619f55dbe8046e30684",
+            "text": ""
+          },
+          {
+            "cell_id": "dcell_7ee43dd1392a58d32e5be1cf",
+            "cell_value_state": "source_value",
+            "colspan": 1,
+            "column_index": 6,
+            "header_path_json": [
+              {
+                "axis": "column",
+                "cell_id": "dcell_7c5d556377e3168b07371e4e",
+                "column_index": 6,
+                "row_index": 1,
+                "text": "H.pylori感染根除**"
+              }
+            ],
+            "origin_cell_id": "dcell_7ee43dd1392a58d32e5be1cf",
+            "row_index": 6,
+            "rowspan": 1,
+            "slot_id": "tslot_ace85e45f22cd3001ea467e7",
+            "slot_kind": "origin",
+            "table_id": "dtable_a92ca619f55dbe8046e30684",
+            "text": "+"
+          },
+          {
+            "cell_id": "dcell_810db5b22c1b261f615118c2",
+            "cell_value_state": "source_value",
+            "colspan": 1,
+            "column_index": 1,
+            "header_path_json": [
+              {
+                "axis": "column",
+                "cell_id": "dcell_9079fae45eaa0d4cd7cb3a05",
+                "column_index": 1,
+                "row_index": 1,
+                "text": "质子泵抑制剂\\适应证"
+              }
+            ],
+            "origin_cell_id": "dcell_810db5b22c1b261f615118c2",
+            "row_index": 7,
+            "rowspan": 1,
+            "slot_id": "tslot_06037878d7030bb9f62cbd4e",
+            "slot_kind": "origin",
+            "table_id": "dtable_a92ca619f55dbe8046e30684",
+            "text": "艾普拉唑"
+          },
+          {
+            "cell_id": "dcell_20edf4156c597909c5934b63",
+            "cell_value_state": "source_value",
+            "colspan": 1,
+            "column_index": 2,
+            "header_path_json": [
+              {
+                "axis": "column",
+                "cell_id": "dcell_0113fee3f0f89a81a5984603",
+                "column_index": 2,
+                "row_index": 1,
+                "text": "GERD"
+              }
+            ],
+            "origin_cell_id": "dcell_20edf4156c597909c5934b63",
+            "row_index": 7,
+            "rowspan": 1,
+            "slot_id": "tslot_1f4a15ead12de6d8d304d890",
+            "slot_kind": "origin",
+            "table_id": "dtable_a92ca619f55dbe8046e30684",
+            "text": "+"
+          },
+          {
+            "cell_id": "dcell_c182236c3f71f868ecb9b930",
+            "cell_value_state": "source_value",
+            "colspan": 1,
+            "column_index": 3,
+            "header_path_json": [
+              {
+                "axis": "column",
+                "cell_id": "dcell_2a721211fda0da023794b587",
+                "column_index": 3,
+                "row_index": 1,
+                "text": "消化性溃疡"
+              }
+            ],
+            "origin_cell_id": "dcell_c182236c3f71f868ecb9b930",
+            "row_index": 7,
+            "rowspan": 1,
+            "slot_id": "tslot_496d7068b10c23d77fbd8104",
+            "slot_kind": "origin",
+            "table_id": "dtable_a92ca619f55dbe8046e30684",
+            "text": "+"
+          },
+          {
+            "cell_id": "dcell_51551ed9f052ec03bfce5abe",
+            "cell_value_state": "source_blank",
+            "colspan": 1,
+            "column_index": 4,
+            "header_path_json": [
+              {
+                "axis": "column",
+                "cell_id": "dcell_076c5c5bc2d09d7da98ee144",
+                "column_index": 4,
+                "row_index": 1,
+                "text": "NSAIDs相关性溃疡"
+              }
+            ],
+            "origin_cell_id": "dcell_51551ed9f052ec03bfce5abe",
+            "row_index": 7,
+            "rowspan": 1,
+            "slot_id": "tslot_2684585554063bf7b07c3ebf",
+            "slot_kind": "origin",
+            "table_id": "dtable_a92ca619f55dbe8046e30684",
+            "text": ""
+          },
+          {
+            "cell_id": "dcell_2aea1bca0ead450e8f323ef7",
+            "cell_value_state": "source_blank",
+            "colspan": 1,
+            "column_index": 5,
+            "header_path_json": [
+              {
+                "axis": "column",
+                "cell_id": "dcell_e62a9501748ffbac466126c7",
+                "column_index": 5,
+                "row_index": 1,
+                "text": "卓-艾综合征"
+              }
+            ],
+            "origin_cell_id": "dcell_2aea1bca0ead450e8f323ef7",
+            "row_index": 7,
+            "rowspan": 1,
+            "slot_id": "tslot_7e0ff19c31ef0599a1a08dda",
+            "slot_kind": "origin",
+            "table_id": "dtable_a92ca619f55dbe8046e30684",
+            "text": ""
+          },
+          {
+            "cell_id": "dcell_22bbc72d887210252ba72685",
+            "cell_value_state": "source_value",
+            "colspan": 1,
+            "column_index": 6,
+            "header_path_json": [
+              {
+                "axis": "column",
+                "cell_id": "dcell_7c5d556377e3168b07371e4e",
+                "column_index": 6,
+                "row_index": 1,
+                "text": "H.pylori感染根除**"
+              }
+            ],
+            "origin_cell_id": "dcell_22bbc72d887210252ba72685",
+            "row_index": 7,
+            "rowspan": 1,
+            "slot_id": "tslot_4ae5ee66a2e16fa230514656",
+            "slot_kind": "origin",
+            "table_id": "dtable_a92ca619f55dbe8046e30684",
+            "text": "+"
+          }
+        ],
+        "slot_map_hash": "sha256:5a3f15c766185f443b388bb4bc86f86c8b39c03b8aa55ac624938c5b7f87d1d7",
+        "slot_map_unknown_reasons": [],
+        "source_block_ids": [],
+        "source_fragment_ids": [
+          "dtable_fragment_9496703bf47b2d7a8893ebc5"
+        ],
+        "source_item_ids": [
+          "mineru_p2_i10"
+        ],
+        "structure_html": "<table>\n  <caption>表1-1 不同质子泵抑制剂口服剂的适应证</caption>\n  <tr>\n    <th>质子泵抑制剂\\适应证</th>\n    <th>GERD</th>\n    <th>消化性溃疡</th>\n    <th>NSAIDs相关性溃疡</th>\n    <th>卓-艾综合征</th>\n    <th>H.pylori感染根除**</th>\n  </tr>\n  <tr>\n    <td>奥美拉唑</td>\n    <td>+</td>\n    <td>+</td>\n    <td>$+^*$</td>\n    <td>+</td>\n    <td>+</td>\n  </tr>\n  <tr>\n    <td>兰索拉唑</td>\n    <td>+</td>\n    <td>+</td>\n    <td></td>\n    <td>+</td>\n    <td>+</td>\n  </tr>\n  <tr>\n    <td>泮托拉唑</td>\n    <td>+</td>\n    <td>+</td>\n    <td></td>\n    <td></td>\n    <td>+</td>\n  </tr>\n  <tr>\n    <td>雷贝拉唑</td>\n    <td>+</td>\n    <td>+</td>\n    <td></td>\n    <td>+</td>\n    <td>+</td>\n  </tr>\n  <tr>\n    <td>艾司奥美拉唑</td>\n    <td>+</td>\n    <td></td>\n    <td>+</td>\n    <td></td>\n    <td>+</td>\n  </tr>\n  <tr>\n    <td>艾普拉唑</td>\n    <td>+</td>\n    <td>+</td>\n    <td></td>\n    <td></td>\n    <td>+</td>\n  </tr>\n  <tfoot>\n    <tr><td colspan=\"6\">备注: GERD胃食管反流病; NSAIDs非甾体抗炎药; *包括预防NSAIDs相关性溃疡; 参考信息来自原研药的药品说明书, **参考《第五次全国幽门螺杆菌感染处理共识报告》</td></tr>\n  </tfoot>\n</table>",
+        "structure_html_hash": "sha256:2bbd866ca1be044cc5c31f1227bfa77330014689de10649e47e8356eb036dc74",
+        "structure_status": "structured",
+        "table_asset_hash": "sha256:2613da0f628d838cb58ce92af580099411870aa5211d931bf5094af3029c43b4",
+        "table_id": "dtable_a92ca619f55dbe8046e30684",
+        "text_hashes": [
+          "sha256:ca02637c4cda5e743fe72a3a6b42403c76c52c5e9615a841abb0dbce46e61171"
+        ],
+        "unit_kind": "table"
+      }
+    ],
+    "table_rows": [
+      {
+        "cell_ids": [
+          "dcell_9079fae45eaa0d4cd7cb3a05",
+          "dcell_0113fee3f0f89a81a5984603",
+          "dcell_2a721211fda0da023794b587",
+          "dcell_076c5c5bc2d09d7da98ee144",
+          "dcell_e62a9501748ffbac466126c7",
+          "dcell_7c5d556377e3168b07371e4e"
+        ],
+        "is_header": true,
+        "locator": "table:dtable_a92ca619f55dbe8046e30684;row:1",
+        "page_no": 2,
+        "page_order_index": 10,
+        "row_id": "drow_5072256780816750906a43ef",
+        "row_index": 1,
+        "table_id": "dtable_a92ca619f55dbe8046e30684",
+        "text": "质子泵抑制剂\\适应证 | GERD | 消化性溃疡 | NSAIDs相关性溃疡 | 卓-艾综合征 | H.pylori感染根除**",
+        "text_hash": "sha256:e389096f9cde6bb330c0dec3f65b2d452aa44fff3cd57123cca5cb314320fd3b",
+        "unit_kind": "table_row"
+      },
+      {
+        "cell_ids": [
+          "dcell_c2c839af5cff70c621260290",
+          "dcell_14ab5f48d9b5a4d5709e7b9a",
+          "dcell_66d363c30845375d42ada21d",
+          "dcell_076d8ac9a8c5dd34434c74f9",
+          "dcell_a190f2824dc98731c45e5322",
+          "dcell_40d2b0cd63ab206517558d25"
+        ],
+        "is_header": false,
+        "locator": "table:dtable_a92ca619f55dbe8046e30684;row:2",
+        "page_no": 2,
+        "page_order_index": 10,
+        "row_id": "drow_ad242687872f55934e6e3cbb",
+        "row_index": 2,
+        "table_id": "dtable_a92ca619f55dbe8046e30684",
+        "text": "奥美拉唑 | + | + | $+^*$ | + | +",
+        "text_hash": "sha256:097879323f895929e9ce2147d088c89b997f42549cf84f6e4ff163cdad1c4375",
+        "unit_kind": "table_row"
+      },
+      {
+        "cell_ids": [
+          "dcell_21d0866b2752dc100038e250",
+          "dcell_375808bba0871c43500a1dea",
+          "dcell_ab68a62e76f3f9714f7b42e5",
+          "dcell_ca6997bd7f9f69eeecbb2340",
+          "dcell_fa297e6402610103cf7d05d4",
+          "dcell_50b3c6c9aad033de21229176"
+        ],
+        "is_header": false,
+        "locator": "table:dtable_a92ca619f55dbe8046e30684;row:3",
+        "page_no": 2,
+        "page_order_index": 10,
+        "row_id": "drow_7bb69f9f189cb65e21e8520b",
+        "row_index": 3,
+        "table_id": "dtable_a92ca619f55dbe8046e30684",
+        "text": "兰索拉唑 | + | + |  | + | +",
+        "text_hash": "sha256:9fe8de4255bf47a858ac0b084323f45baa244091d529ba4917abd41af91518cf",
+        "unit_kind": "table_row"
+      },
+      {
+        "cell_ids": [
+          "dcell_29e1a3dcfad78065c9f7d0ec",
+          "dcell_f600839a083745af8c8b7e37",
+          "dcell_c7b46aed7dae28edd8751775",
+          "dcell_43aea2cc669a4fad5f66195e",
+          "dcell_e97a814dfa8de96d825b91db",
+          "dcell_59ab383c439a22cc06f49f3d"
+        ],
+        "is_header": false,
+        "locator": "table:dtable_a92ca619f55dbe8046e30684;row:4",
+        "page_no": 2,
+        "page_order_index": 10,
+        "row_id": "drow_c0add7589c8ed43f3a53fc3e",
+        "row_index": 4,
+        "table_id": "dtable_a92ca619f55dbe8046e30684",
+        "text": "泮托拉唑 | + | + |  |  | +",
+        "text_hash": "sha256:e7ceda173f483fd7cdaadd165490268c537f5f7dce00801fed3cae72e5ca2fcc",
+        "unit_kind": "table_row"
+      },
+      {
+        "cell_ids": [
+          "dcell_d139af570bf5cee947b25c55",
+          "dcell_d36d67a9126a9e473cd1053e",
+          "dcell_95be65febb138ac19cc858b0",
+          "dcell_4239356cf93ce135d79186a4",
+          "dcell_a9333a4c19f8c91366391d3f",
+          "dcell_07511a0f73e358e1714f8d01"
+        ],
+        "is_header": false,
+        "locator": "table:dtable_a92ca619f55dbe8046e30684;row:5",
+        "page_no": 2,
+        "page_order_index": 10,
+        "row_id": "drow_a16c3234696a3e17c329ad34",
+        "row_index": 5,
+        "table_id": "dtable_a92ca619f55dbe8046e30684",
+        "text": "雷贝拉唑 | + | + |  | + | +",
+        "text_hash": "sha256:e69c8ab0d7be9d683b35d925891dbdd19ec62b3e4eb083311c5332c43231435d",
+        "unit_kind": "table_row"
+      },
+      {
+        "cell_ids": [
+          "dcell_ebfa34ac85d8447a2350d317",
+          "dcell_198917f99f31ab55fa352308",
+          "dcell_c612649d1e4b18fd659799f1",
+          "dcell_da3fe4140baf3d83797f34c0",
+          "dcell_3803431fde56aa4fd8731921",
+          "dcell_7ee43dd1392a58d32e5be1cf"
+        ],
+        "is_header": false,
+        "locator": "table:dtable_a92ca619f55dbe8046e30684;row:6",
+        "page_no": 2,
+        "page_order_index": 10,
+        "row_id": "drow_3fca16e19ca931732a997b5a",
+        "row_index": 6,
+        "table_id": "dtable_a92ca619f55dbe8046e30684",
+        "text": "艾司奥美拉唑 | + |  | + |  | +",
+        "text_hash": "sha256:9778389fe619bc0fea8dc47ebdb588e24c4f4d53213c4b6e1bf1e68890bacd8d",
+        "unit_kind": "table_row"
+      },
+      {
+        "cell_ids": [
+          "dcell_810db5b22c1b261f615118c2",
+          "dcell_20edf4156c597909c5934b63",
+          "dcell_c182236c3f71f868ecb9b930",
+          "dcell_51551ed9f052ec03bfce5abe",
+          "dcell_2aea1bca0ead450e8f323ef7",
+          "dcell_22bbc72d887210252ba72685"
+        ],
+        "is_header": false,
+        "locator": "table:dtable_a92ca619f55dbe8046e30684;row:7",
+        "page_no": 2,
+        "page_order_index": 10,
+        "row_id": "drow_200923c341703d21518f3010",
+        "row_index": 7,
+        "table_id": "dtable_a92ca619f55dbe8046e30684",
+        "text": "艾普拉唑 | + | + |  |  | +",
+        "text_hash": "sha256:ed6aae545f97d2e939632de596cd0f1bd84f7e12340f69bbfd797063b3b12dbf",
+        "unit_kind": "table_row"
+      }
+    ],
+    "table_cells": [
+      {
+        "bbox": null,
+        "cell_id": "dcell_9079fae45eaa0d4cd7cb3a05",
+        "cell_value_state": "source_value",
+        "colspan": 1,
+        "column_index": 1,
+        "header_path_json": [],
+        "is_header": true,
+        "locator": "page:2;table:dtable_a92ca619f55dbe8046e30684;row:1;column:1;bbox:102.0,470.0,878.0,620.0",
+        "page_no": 2,
+        "row_id": "drow_5072256780816750906a43ef",
+        "row_index": 1,
+        "rowspan": 1,
+        "source": "mineru_html",
+        "table_id": "dtable_a92ca619f55dbe8046e30684",
+        "text": "质子泵抑制剂\\适应证",
+        "text_hash": "sha256:f3bc1a7fb27fe29d6b6ba92853b6166e7eca79b6bcff5a006c909c46a921803f"
+      },
+      {
+        "bbox": null,
+        "cell_id": "dcell_0113fee3f0f89a81a5984603",
+        "cell_value_state": "source_value",
+        "colspan": 1,
+        "column_index": 2,
+        "header_path_json": [],
+        "is_header": true,
+        "locator": "page:2;table:dtable_a92ca619f55dbe8046e30684;row:1;column:2;bbox:102.0,470.0,878.0,620.0",
+        "page_no": 2,
+        "row_id": "drow_5072256780816750906a43ef",
+        "row_index": 1,
+        "rowspan": 1,
+        "source": "mineru_html",
+        "table_id": "dtable_a92ca619f55dbe8046e30684",
+        "text": "GERD",
+        "text_hash": "sha256:e3930abf7a3b50e7a6f514cdf06619fa0c0f4e223ba0b134a0b01033321a41d7"
+      },
+      {
+        "bbox": null,
+        "cell_id": "dcell_2a721211fda0da023794b587",
+        "cell_value_state": "source_value",
+        "colspan": 1,
+        "column_index": 3,
+        "header_path_json": [],
+        "is_header": true,
+        "locator": "page:2;table:dtable_a92ca619f55dbe8046e30684;row:1;column:3;bbox:102.0,470.0,878.0,620.0",
+        "page_no": 2,
+        "row_id": "drow_5072256780816750906a43ef",
+        "row_index": 1,
+        "rowspan": 1,
+        "source": "mineru_html",
+        "table_id": "dtable_a92ca619f55dbe8046e30684",
+        "text": "消化性溃疡",
+        "text_hash": "sha256:9e36098c6f7ef598b92321c00234ef047daf617270fdf86209b0418b13fe6de0"
+      },
+      {
+        "bbox": null,
+        "cell_id": "dcell_076c5c5bc2d09d7da98ee144",
+        "cell_value_state": "source_value",
+        "colspan": 1,
+        "column_index": 4,
+        "header_path_json": [],
+        "is_header": true,
+        "locator": "page:2;table:dtable_a92ca619f55dbe8046e30684;row:1;column:4;bbox:102.0,470.0,878.0,620.0",
+        "page_no": 2,
+        "row_id": "drow_5072256780816750906a43ef",
+        "row_index": 1,
+        "rowspan": 1,
+        "source": "mineru_html",
+        "table_id": "dtable_a92ca619f55dbe8046e30684",
+        "text": "NSAIDs相关性溃疡",
+        "text_hash": "sha256:967e692c85dbd751f83b919e79a1b1a1a65f44dfe0e29ee72f2d129b2f31b7c9"
+      },
+      {
+        "bbox": null,
+        "cell_id": "dcell_e62a9501748ffbac466126c7",
+        "cell_value_state": "source_value",
+        "colspan": 1,
+        "column_index": 5,
+        "header_path_json": [],
+        "is_header": true,
+        "locator": "page:2;table:dtable_a92ca619f55dbe8046e30684;row:1;column:5;bbox:102.0,470.0,878.0,620.0",
+        "page_no": 2,
+        "row_id": "drow_5072256780816750906a43ef",
+        "row_index": 1,
+        "rowspan": 1,
+        "source": "mineru_html",
+        "table_id": "dtable_a92ca619f55dbe8046e30684",
+        "text": "卓-艾综合征",
+        "text_hash": "sha256:2619f824e1dd064d05f439d8c9c3a06e54c11a7f12c251f832fd0421aa33bfc7"
+      },
+      {
+        "bbox": null,
+        "cell_id": "dcell_7c5d556377e3168b07371e4e",
+        "cell_value_state": "source_value",
+        "colspan": 1,
+        "column_index": 6,
+        "header_path_json": [],
+        "is_header": true,
+        "locator": "page:2;table:dtable_a92ca619f55dbe8046e30684;row:1;column:6;bbox:102.0,470.0,878.0,620.0",
+        "page_no": 2,
+        "row_id": "drow_5072256780816750906a43ef",
+        "row_index": 1,
+        "rowspan": 1,
+        "source": "mineru_html",
+        "table_id": "dtable_a92ca619f55dbe8046e30684",
+        "text": "H.pylori感染根除**",
+        "text_hash": "sha256:c7dd872783f72a5da24c61a2c2eb894ecb80889d90913a05334e7642e4c53a5a"
+      },
+      {
+        "bbox": null,
+        "cell_id": "dcell_c2c839af5cff70c621260290",
+        "cell_value_state": "source_value",
+        "colspan": 1,
+        "column_index": 1,
+        "header_path_json": [
+          {
+            "axis": "column",
+            "cell_id": "dcell_9079fae45eaa0d4cd7cb3a05",
+            "column_index": 1,
+            "row_index": 1,
+            "text": "质子泵抑制剂\\适应证"
+          }
+        ],
+        "is_header": false,
+        "locator": "page:2;table:dtable_a92ca619f55dbe8046e30684;row:2;column:1;bbox:102.0,470.0,878.0,620.0",
+        "page_no": 2,
+        "row_id": "drow_ad242687872f55934e6e3cbb",
+        "row_index": 2,
+        "rowspan": 1,
+        "source": "mineru_html",
+        "table_id": "dtable_a92ca619f55dbe8046e30684",
+        "text": "奥美拉唑",
+        "text_hash": "sha256:f2b7b42257debf59168ab81b3790de9f94f18a81eeb6563f3f7071e642b0e174"
+      },
+      {
+        "bbox": null,
+        "cell_id": "dcell_14ab5f48d9b5a4d5709e7b9a",
+        "cell_value_state": "source_value",
+        "colspan": 1,
+        "column_index": 2,
+        "header_path_json": [
+          {
+            "axis": "column",
+            "cell_id": "dcell_0113fee3f0f89a81a5984603",
+            "column_index": 2,
+            "row_index": 1,
+            "text": "GERD"
+          }
+        ],
+        "is_header": false,
+        "locator": "page:2;table:dtable_a92ca619f55dbe8046e30684;row:2;column:2;bbox:102.0,470.0,878.0,620.0",
+        "page_no": 2,
+        "row_id": "drow_ad242687872f55934e6e3cbb",
+        "row_index": 2,
+        "rowspan": 1,
+        "source": "mineru_html",
+        "table_id": "dtable_a92ca619f55dbe8046e30684",
+        "text": "+",
+        "text_hash": "sha256:a318c24216defe206feeb73ef5be00033fa9c4a74d0b967f6532a26ca5906d3b"
+      },
+      {
+        "bbox": null,
+        "cell_id": "dcell_66d363c30845375d42ada21d",
+        "cell_value_state": "source_value",
+        "colspan": 1,
+        "column_index": 3,
+        "header_path_json": [
+          {
+            "axis": "column",
+            "cell_id": "dcell_2a721211fda0da023794b587",
+            "column_index": 3,
+            "row_index": 1,
+            "text": "消化性溃疡"
+          }
+        ],
+        "is_header": false,
+        "locator": "page:2;table:dtable_a92ca619f55dbe8046e30684;row:2;column:3;bbox:102.0,470.0,878.0,620.0",
+        "page_no": 2,
+        "row_id": "drow_ad242687872f55934e6e3cbb",
+        "row_index": 2,
+        "rowspan": 1,
+        "source": "mineru_html",
+        "table_id": "dtable_a92ca619f55dbe8046e30684",
+        "text": "+",
+        "text_hash": "sha256:a318c24216defe206feeb73ef5be00033fa9c4a74d0b967f6532a26ca5906d3b"
+      },
+      {
+        "bbox": null,
+        "cell_id": "dcell_076d8ac9a8c5dd34434c74f9",
+        "cell_value_state": "source_value",
+        "colspan": 1,
+        "column_index": 4,
+        "header_path_json": [
+          {
+            "axis": "column",
+            "cell_id": "dcell_076c5c5bc2d09d7da98ee144",
+            "column_index": 4,
+            "row_index": 1,
+            "text": "NSAIDs相关性溃疡"
+          }
+        ],
+        "is_header": false,
+        "locator": "page:2;table:dtable_a92ca619f55dbe8046e30684;row:2;column:4;bbox:102.0,470.0,878.0,620.0",
+        "page_no": 2,
+        "row_id": "drow_ad242687872f55934e6e3cbb",
+        "row_index": 2,
+        "rowspan": 1,
+        "source": "mineru_html",
+        "table_id": "dtable_a92ca619f55dbe8046e30684",
+        "text": "$+^*$",
+        "text_hash": "sha256:4a2e17adf252fceb470fd3ccabd5d5652051c71910d26e355ed1b941cb6f35c5"
+      },
+      {
+        "bbox": null,
+        "cell_id": "dcell_a190f2824dc98731c45e5322",
+        "cell_value_state": "source_value",
+        "colspan": 1,
+        "column_index": 5,
+        "header_path_json": [
+          {
+            "axis": "column",
+            "cell_id": "dcell_e62a9501748ffbac466126c7",
+            "column_index": 5,
+            "row_index": 1,
+            "text": "卓-艾综合征"
+          }
+        ],
+        "is_header": false,
+        "locator": "page:2;table:dtable_a92ca619f55dbe8046e30684;row:2;column:5;bbox:102.0,470.0,878.0,620.0",
+        "page_no": 2,
+        "row_id": "drow_ad242687872f55934e6e3cbb",
+        "row_index": 2,
+        "rowspan": 1,
+        "source": "mineru_html",
+        "table_id": "dtable_a92ca619f55dbe8046e30684",
+        "text": "+",
+        "text_hash": "sha256:a318c24216defe206feeb73ef5be00033fa9c4a74d0b967f6532a26ca5906d3b"
+      },
+      {
+        "bbox": null,
+        "cell_id": "dcell_40d2b0cd63ab206517558d25",
+        "cell_value_state": "source_value",
+        "colspan": 1,
+        "column_index": 6,
+        "header_path_json": [
+          {
+            "axis": "column",
+            "cell_id": "dcell_7c5d556377e3168b07371e4e",
+            "column_index": 6,
+            "row_index": 1,
+            "text": "H.pylori感染根除**"
+          }
+        ],
+        "is_header": false,
+        "locator": "page:2;table:dtable_a92ca619f55dbe8046e30684;row:2;column:6;bbox:102.0,470.0,878.0,620.0",
+        "page_no": 2,
+        "row_id": "drow_ad242687872f55934e6e3cbb",
+        "row_index": 2,
+        "rowspan": 1,
+        "source": "mineru_html",
+        "table_id": "dtable_a92ca619f55dbe8046e30684",
+        "text": "+",
+        "text_hash": "sha256:a318c24216defe206feeb73ef5be00033fa9c4a74d0b967f6532a26ca5906d3b"
+      },
+      {
+        "bbox": null,
+        "cell_id": "dcell_21d0866b2752dc100038e250",
+        "cell_value_state": "source_value",
+        "colspan": 1,
+        "column_index": 1,
+        "header_path_json": [
+          {
+            "axis": "column",
+            "cell_id": "dcell_9079fae45eaa0d4cd7cb3a05",
+            "column_index": 1,
+            "row_index": 1,
+            "text": "质子泵抑制剂\\适应证"
+          }
+        ],
+        "is_header": false,
+        "locator": "page:2;table:dtable_a92ca619f55dbe8046e30684;row:3;column:1;bbox:102.0,470.0,878.0,620.0",
+        "page_no": 2,
+        "row_id": "drow_7bb69f9f189cb65e21e8520b",
+        "row_index": 3,
+        "rowspan": 1,
+        "source": "mineru_html",
+        "table_id": "dtable_a92ca619f55dbe8046e30684",
+        "text": "兰索拉唑",
+        "text_hash": "sha256:d1a6a2e5c78d05fccc281dda0568b41d96d01e22550d51743132ba3697df5f93"
+      },
+      {
+        "bbox": null,
+        "cell_id": "dcell_375808bba0871c43500a1dea",
+        "cell_value_state": "source_value",
+        "colspan": 1,
+        "column_index": 2,
+        "header_path_json": [
+          {
+            "axis": "column",
+            "cell_id": "dcell_0113fee3f0f89a81a5984603",
+            "column_index": 2,
+            "row_index": 1,
+            "text": "GERD"
+          }
+        ],
+        "is_header": false,
+        "locator": "page:2;table:dtable_a92ca619f55dbe8046e30684;row:3;column:2;bbox:102.0,470.0,878.0,620.0",
+        "page_no": 2,
+        "row_id": "drow_7bb69f9f189cb65e21e8520b",
+        "row_index": 3,
+        "rowspan": 1,
+        "source": "mineru_html",
+        "table_id": "dtable_a92ca619f55dbe8046e30684",
+        "text": "+",
+        "text_hash": "sha256:a318c24216defe206feeb73ef5be00033fa9c4a74d0b967f6532a26ca5906d3b"
+      },
+      {
+        "bbox": null,
+        "cell_id": "dcell_ab68a62e76f3f9714f7b42e5",
+        "cell_value_state": "source_value",
+        "colspan": 1,
+        "column_index": 3,
+        "header_path_json": [
+          {
+            "axis": "column",
+            "cell_id": "dcell_2a721211fda0da023794b587",
+            "column_index": 3,
+            "row_index": 1,
+            "text": "消化性溃疡"
+          }
+        ],
+        "is_header": false,
+        "locator": "page:2;table:dtable_a92ca619f55dbe8046e30684;row:3;column:3;bbox:102.0,470.0,878.0,620.0",
+        "page_no": 2,
+        "row_id": "drow_7bb69f9f189cb65e21e8520b",
+        "row_index": 3,
+        "rowspan": 1,
+        "source": "mineru_html",
+        "table_id": "dtable_a92ca619f55dbe8046e30684",
+        "text": "+",
+        "text_hash": "sha256:a318c24216defe206feeb73ef5be00033fa9c4a74d0b967f6532a26ca5906d3b"
+      },
+      {
+        "bbox": null,
+        "cell_id": "dcell_ca6997bd7f9f69eeecbb2340",
+        "cell_value_state": "source_blank",
+        "colspan": 1,
+        "column_index": 4,
+        "header_path_json": [
+          {
+            "axis": "column",
+            "cell_id": "dcell_076c5c5bc2d09d7da98ee144",
+            "column_index": 4,
+            "row_index": 1,
+            "text": "NSAIDs相关性溃疡"
+          }
+        ],
+        "is_header": false,
+        "locator": "page:2;table:dtable_a92ca619f55dbe8046e30684;row:3;column:4;bbox:102.0,470.0,878.0,620.0",
+        "page_no": 2,
+        "row_id": "drow_7bb69f9f189cb65e21e8520b",
+        "row_index": 3,
+        "rowspan": 1,
+        "source": "mineru_html",
+        "table_id": "dtable_a92ca619f55dbe8046e30684",
+        "text": "",
+        "text_hash": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "bbox": null,
+        "cell_id": "dcell_fa297e6402610103cf7d05d4",
+        "cell_value_state": "source_value",
+        "colspan": 1,
+        "column_index": 5,
+        "header_path_json": [
+          {
+            "axis": "column",
+            "cell_id": "dcell_e62a9501748ffbac466126c7",
+            "column_index": 5,
+            "row_index": 1,
+            "text": "卓-艾综合征"
+          }
+        ],
+        "is_header": false,
+        "locator": "page:2;table:dtable_a92ca619f55dbe8046e30684;row:3;column:5;bbox:102.0,470.0,878.0,620.0",
+        "page_no": 2,
+        "row_id": "drow_7bb69f9f189cb65e21e8520b",
+        "row_index": 3,
+        "rowspan": 1,
+        "source": "mineru_html",
+        "table_id": "dtable_a92ca619f55dbe8046e30684",
+        "text": "+",
+        "text_hash": "sha256:a318c24216defe206feeb73ef5be00033fa9c4a74d0b967f6532a26ca5906d3b"
+      },
+      {
+        "bbox": null,
+        "cell_id": "dcell_50b3c6c9aad033de21229176",
+        "cell_value_state": "source_value",
+        "colspan": 1,
+        "column_index": 6,
+        "header_path_json": [
+          {
+            "axis": "column",
+            "cell_id": "dcell_7c5d556377e3168b07371e4e",
+            "column_index": 6,
+            "row_index": 1,
+            "text": "H.pylori感染根除**"
+          }
+        ],
+        "is_header": false,
+        "locator": "page:2;table:dtable_a92ca619f55dbe8046e30684;row:3;column:6;bbox:102.0,470.0,878.0,620.0",
+        "page_no": 2,
+        "row_id": "drow_7bb69f9f189cb65e21e8520b",
+        "row_index": 3,
+        "rowspan": 1,
+        "source": "mineru_html",
+        "table_id": "dtable_a92ca619f55dbe8046e30684",
+        "text": "+",
+        "text_hash": "sha256:a318c24216defe206feeb73ef5be00033fa9c4a74d0b967f6532a26ca5906d3b"
+      },
+      {
+        "bbox": null,
+        "cell_id": "dcell_29e1a3dcfad78065c9f7d0ec",
+        "cell_value_state": "source_value",
+        "colspan": 1,
+        "column_index": 1,
+        "header_path_json": [
+          {
+            "axis": "column",
+            "cell_id": "dcell_9079fae45eaa0d4cd7cb3a05",
+            "column_index": 1,
+            "row_index": 1,
+            "text": "质子泵抑制剂\\适应证"
+          }
+        ],
+        "is_header": false,
+        "locator": "page:2;table:dtable_a92ca619f55dbe8046e30684;row:4;column:1;bbox:102.0,470.0,878.0,620.0",
+        "page_no": 2,
+        "row_id": "drow_c0add7589c8ed43f3a53fc3e",
+        "row_index": 4,
+        "rowspan": 1,
+        "source": "mineru_html",
+        "table_id": "dtable_a92ca619f55dbe8046e30684",
+        "text": "泮托拉唑",
+        "text_hash": "sha256:84190eb80bdaff9c037495db808c59b9c63c005d527426a43c4d01b02aa01511"
+      },
+      {
+        "bbox": null,
+        "cell_id": "dcell_f600839a083745af8c8b7e37",
+        "cell_value_state": "source_value",
+        "colspan": 1,
+        "column_index": 2,
+        "header_path_json": [
+          {
+            "axis": "column",
+            "cell_id": "dcell_0113fee3f0f89a81a5984603",
+            "column_index": 2,
+            "row_index": 1,
+            "text": "GERD"
+          }
+        ],
+        "is_header": false,
+        "locator": "page:2;table:dtable_a92ca619f55dbe8046e30684;row:4;column:2;bbox:102.0,470.0,878.0,620.0",
+        "page_no": 2,
+        "row_id": "drow_c0add7589c8ed43f3a53fc3e",
+        "row_index": 4,
+        "rowspan": 1,
+        "source": "mineru_html",
+        "table_id": "dtable_a92ca619f55dbe8046e30684",
+        "text": "+",
+        "text_hash": "sha256:a318c24216defe206feeb73ef5be00033fa9c4a74d0b967f6532a26ca5906d3b"
+      },
+      {
+        "bbox": null,
+        "cell_id": "dcell_c7b46aed7dae28edd8751775",
+        "cell_value_state": "source_value",
+        "colspan": 1,
+        "column_index": 3,
+        "header_path_json": [
+          {
+            "axis": "column",
+            "cell_id": "dcell_2a721211fda0da023794b587",
+            "column_index": 3,
+            "row_index": 1,
+            "text": "消化性溃疡"
+          }
+        ],
+        "is_header": false,
+        "locator": "page:2;table:dtable_a92ca619f55dbe8046e30684;row:4;column:3;bbox:102.0,470.0,878.0,620.0",
+        "page_no": 2,
+        "row_id": "drow_c0add7589c8ed43f3a53fc3e",
+        "row_index": 4,
+        "rowspan": 1,
+        "source": "mineru_html",
+        "table_id": "dtable_a92ca619f55dbe8046e30684",
+        "text": "+",
+        "text_hash": "sha256:a318c24216defe206feeb73ef5be00033fa9c4a74d0b967f6532a26ca5906d3b"
+      },
+      {
+        "bbox": null,
+        "cell_id": "dcell_43aea2cc669a4fad5f66195e",
+        "cell_value_state": "source_blank",
+        "colspan": 1,
+        "column_index": 4,
+        "header_path_json": [
+          {
+            "axis": "column",
+            "cell_id": "dcell_076c5c5bc2d09d7da98ee144",
+            "column_index": 4,
+            "row_index": 1,
+            "text": "NSAIDs相关性溃疡"
+          }
+        ],
+        "is_header": false,
+        "locator": "page:2;table:dtable_a92ca619f55dbe8046e30684;row:4;column:4;bbox:102.0,470.0,878.0,620.0",
+        "page_no": 2,
+        "row_id": "drow_c0add7589c8ed43f3a53fc3e",
+        "row_index": 4,
+        "rowspan": 1,
+        "source": "mineru_html",
+        "table_id": "dtable_a92ca619f55dbe8046e30684",
+        "text": "",
+        "text_hash": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "bbox": null,
+        "cell_id": "dcell_e97a814dfa8de96d825b91db",
+        "cell_value_state": "source_blank",
+        "colspan": 1,
+        "column_index": 5,
+        "header_path_json": [
+          {
+            "axis": "column",
+            "cell_id": "dcell_e62a9501748ffbac466126c7",
+            "column_index": 5,
+            "row_index": 1,
+            "text": "卓-艾综合征"
+          }
+        ],
+        "is_header": false,
+        "locator": "page:2;table:dtable_a92ca619f55dbe8046e30684;row:4;column:5;bbox:102.0,470.0,878.0,620.0",
+        "page_no": 2,
+        "row_id": "drow_c0add7589c8ed43f3a53fc3e",
+        "row_index": 4,
+        "rowspan": 1,
+        "source": "mineru_html",
+        "table_id": "dtable_a92ca619f55dbe8046e30684",
+        "text": "",
+        "text_hash": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "bbox": null,
+        "cell_id": "dcell_59ab383c439a22cc06f49f3d",
+        "cell_value_state": "source_value",
+        "colspan": 1,
+        "column_index": 6,
+        "header_path_json": [
+          {
+            "axis": "column",
+            "cell_id": "dcell_7c5d556377e3168b07371e4e",
+            "column_index": 6,
+            "row_index": 1,
+            "text": "H.pylori感染根除**"
+          }
+        ],
+        "is_header": false,
+        "locator": "page:2;table:dtable_a92ca619f55dbe8046e30684;row:4;column:6;bbox:102.0,470.0,878.0,620.0",
+        "page_no": 2,
+        "row_id": "drow_c0add7589c8ed43f3a53fc3e",
+        "row_index": 4,
+        "rowspan": 1,
+        "source": "mineru_html",
+        "table_id": "dtable_a92ca619f55dbe8046e30684",
+        "text": "+",
+        "text_hash": "sha256:a318c24216defe206feeb73ef5be00033fa9c4a74d0b967f6532a26ca5906d3b"
+      },
+      {
+        "bbox": null,
+        "cell_id": "dcell_d139af570bf5cee947b25c55",
+        "cell_value_state": "source_value",
+        "colspan": 1,
+        "column_index": 1,
+        "header_path_json": [
+          {
+            "axis": "column",
+            "cell_id": "dcell_9079fae45eaa0d4cd7cb3a05",
+            "column_index": 1,
+            "row_index": 1,
+            "text": "质子泵抑制剂\\适应证"
+          }
+        ],
+        "is_header": false,
+        "locator": "page:2;table:dtable_a92ca619f55dbe8046e30684;row:5;column:1;bbox:102.0,470.0,878.0,620.0",
+        "page_no": 2,
+        "row_id": "drow_a16c3234696a3e17c329ad34",
+        "row_index": 5,
+        "rowspan": 1,
+        "source": "mineru_html",
+        "table_id": "dtable_a92ca619f55dbe8046e30684",
+        "text": "雷贝拉唑",
+        "text_hash": "sha256:1fe79b4cb750bfc02bd7a68f1cda6e7c701443bfacf81292ebd40cd778c584b4"
+      },
+      {
+        "bbox": null,
+        "cell_id": "dcell_d36d67a9126a9e473cd1053e",
+        "cell_value_state": "source_value",
+        "colspan": 1,
+        "column_index": 2,
+        "header_path_json": [
+          {
+            "axis": "column",
+            "cell_id": "dcell_0113fee3f0f89a81a5984603",
+            "column_index": 2,
+            "row_index": 1,
+            "text": "GERD"
+          }
+        ],
+        "is_header": false,
+        "locator": "page:2;table:dtable_a92ca619f55dbe8046e30684;row:5;column:2;bbox:102.0,470.0,878.0,620.0",
+        "page_no": 2,
+        "row_id": "drow_a16c3234696a3e17c329ad34",
+        "row_index": 5,
+        "rowspan": 1,
+        "source": "mineru_html",
+        "table_id": "dtable_a92ca619f55dbe8046e30684",
+        "text": "+",
+        "text_hash": "sha256:a318c24216defe206feeb73ef5be00033fa9c4a74d0b967f6532a26ca5906d3b"
+      },
+      {
+        "bbox": null,
+        "cell_id": "dcell_95be65febb138ac19cc858b0",
+        "cell_value_state": "source_value",
+        "colspan": 1,
+        "column_index": 3,
+        "header_path_json": [
+          {
+            "axis": "column",
+            "cell_id": "dcell_2a721211fda0da023794b587",
+            "column_index": 3,
+            "row_index": 1,
+            "text": "消化性溃疡"
+          }
+        ],
+        "is_header": false,
+        "locator": "page:2;table:dtable_a92ca619f55dbe8046e30684;row:5;column:3;bbox:102.0,470.0,878.0,620.0",
+        "page_no": 2,
+        "row_id": "drow_a16c3234696a3e17c329ad34",
+        "row_index": 5,
+        "rowspan": 1,
+        "source": "mineru_html",
+        "table_id": "dtable_a92ca619f55dbe8046e30684",
+        "text": "+",
+        "text_hash": "sha256:a318c24216defe206feeb73ef5be00033fa9c4a74d0b967f6532a26ca5906d3b"
+      },
+      {
+        "bbox": null,
+        "cell_id": "dcell_4239356cf93ce135d79186a4",
+        "cell_value_state": "source_blank",
+        "colspan": 1,
+        "column_index": 4,
+        "header_path_json": [
+          {
+            "axis": "column",
+            "cell_id": "dcell_076c5c5bc2d09d7da98ee144",
+            "column_index": 4,
+            "row_index": 1,
+            "text": "NSAIDs相关性溃疡"
+          }
+        ],
+        "is_header": false,
+        "locator": "page:2;table:dtable_a92ca619f55dbe8046e30684;row:5;column:4;bbox:102.0,470.0,878.0,620.0",
+        "page_no": 2,
+        "row_id": "drow_a16c3234696a3e17c329ad34",
+        "row_index": 5,
+        "rowspan": 1,
+        "source": "mineru_html",
+        "table_id": "dtable_a92ca619f55dbe8046e30684",
+        "text": "",
+        "text_hash": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "bbox": null,
+        "cell_id": "dcell_a9333a4c19f8c91366391d3f",
+        "cell_value_state": "source_value",
+        "colspan": 1,
+        "column_index": 5,
+        "header_path_json": [
+          {
+            "axis": "column",
+            "cell_id": "dcell_e62a9501748ffbac466126c7",
+            "column_index": 5,
+            "row_index": 1,
+            "text": "卓-艾综合征"
+          }
+        ],
+        "is_header": false,
+        "locator": "page:2;table:dtable_a92ca619f55dbe8046e30684;row:5;column:5;bbox:102.0,470.0,878.0,620.0",
+        "page_no": 2,
+        "row_id": "drow_a16c3234696a3e17c329ad34",
+        "row_index": 5,
+        "rowspan": 1,
+        "source": "mineru_html",
+        "table_id": "dtable_a92ca619f55dbe8046e30684",
+        "text": "+",
+        "text_hash": "sha256:a318c24216defe206feeb73ef5be00033fa9c4a74d0b967f6532a26ca5906d3b"
+      },
+      {
+        "bbox": null,
+        "cell_id": "dcell_07511a0f73e358e1714f8d01",
+        "cell_value_state": "source_value",
+        "colspan": 1,
+        "column_index": 6,
+        "header_path_json": [
+          {
+            "axis": "column",
+            "cell_id": "dcell_7c5d556377e3168b07371e4e",
+            "column_index": 6,
+            "row_index": 1,
+            "text": "H.pylori感染根除**"
+          }
+        ],
+        "is_header": false,
+        "locator": "page:2;table:dtable_a92ca619f55dbe8046e30684;row:5;column:6;bbox:102.0,470.0,878.0,620.0",
+        "page_no": 2,
+        "row_id": "drow_a16c3234696a3e17c329ad34",
+        "row_index": 5,
+        "rowspan": 1,
+        "source": "mineru_html",
+        "table_id": "dtable_a92ca619f55dbe8046e30684",
+        "text": "+",
+        "text_hash": "sha256:a318c24216defe206feeb73ef5be00033fa9c4a74d0b967f6532a26ca5906d3b"
+      },
+      {
+        "bbox": null,
+        "cell_id": "dcell_ebfa34ac85d8447a2350d317",
+        "cell_value_state": "source_value",
+        "colspan": 1,
+        "column_index": 1,
+        "header_path_json": [
+          {
+            "axis": "column",
+            "cell_id": "dcell_9079fae45eaa0d4cd7cb3a05",
+            "column_index": 1,
+            "row_index": 1,
+            "text": "质子泵抑制剂\\适应证"
+          }
+        ],
+        "is_header": false,
+        "locator": "page:2;table:dtable_a92ca619f55dbe8046e30684;row:6;column:1;bbox:102.0,470.0,878.0,620.0",
+        "page_no": 2,
+        "row_id": "drow_3fca16e19ca931732a997b5a",
+        "row_index": 6,
+        "rowspan": 1,
+        "source": "mineru_html",
+        "table_id": "dtable_a92ca619f55dbe8046e30684",
+        "text": "艾司奥美拉唑",
+        "text_hash": "sha256:82e292f184d91ec7f38ffba949746fdc1d8719c1cfc37a467c05aafa190f5e70"
+      },
+      {
+        "bbox": null,
+        "cell_id": "dcell_198917f99f31ab55fa352308",
+        "cell_value_state": "source_value",
+        "colspan": 1,
+        "column_index": 2,
+        "header_path_json": [
+          {
+            "axis": "column",
+            "cell_id": "dcell_0113fee3f0f89a81a5984603",
+            "column_index": 2,
+            "row_index": 1,
+            "text": "GERD"
+          }
+        ],
+        "is_header": false,
+        "locator": "page:2;table:dtable_a92ca619f55dbe8046e30684;row:6;column:2;bbox:102.0,470.0,878.0,620.0",
+        "page_no": 2,
+        "row_id": "drow_3fca16e19ca931732a997b5a",
+        "row_index": 6,
+        "rowspan": 1,
+        "source": "mineru_html",
+        "table_id": "dtable_a92ca619f55dbe8046e30684",
+        "text": "+",
+        "text_hash": "sha256:a318c24216defe206feeb73ef5be00033fa9c4a74d0b967f6532a26ca5906d3b"
+      },
+      {
+        "bbox": null,
+        "cell_id": "dcell_c612649d1e4b18fd659799f1",
+        "cell_value_state": "source_blank",
+        "colspan": 1,
+        "column_index": 3,
+        "header_path_json": [
+          {
+            "axis": "column",
+            "cell_id": "dcell_2a721211fda0da023794b587",
+            "column_index": 3,
+            "row_index": 1,
+            "text": "消化性溃疡"
+          }
+        ],
+        "is_header": false,
+        "locator": "page:2;table:dtable_a92ca619f55dbe8046e30684;row:6;column:3;bbox:102.0,470.0,878.0,620.0",
+        "page_no": 2,
+        "row_id": "drow_3fca16e19ca931732a997b5a",
+        "row_index": 6,
+        "rowspan": 1,
+        "source": "mineru_html",
+        "table_id": "dtable_a92ca619f55dbe8046e30684",
+        "text": "",
+        "text_hash": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "bbox": null,
+        "cell_id": "dcell_da3fe4140baf3d83797f34c0",
+        "cell_value_state": "source_value",
+        "colspan": 1,
+        "column_index": 4,
+        "header_path_json": [
+          {
+            "axis": "column",
+            "cell_id": "dcell_076c5c5bc2d09d7da98ee144",
+            "column_index": 4,
+            "row_index": 1,
+            "text": "NSAIDs相关性溃疡"
+          }
+        ],
+        "is_header": false,
+        "locator": "page:2;table:dtable_a92ca619f55dbe8046e30684;row:6;column:4;bbox:102.0,470.0,878.0,620.0",
+        "page_no": 2,
+        "row_id": "drow_3fca16e19ca931732a997b5a",
+        "row_index": 6,
+        "rowspan": 1,
+        "source": "mineru_html",
+        "table_id": "dtable_a92ca619f55dbe8046e30684",
+        "text": "+",
+        "text_hash": "sha256:a318c24216defe206feeb73ef5be00033fa9c4a74d0b967f6532a26ca5906d3b"
+      },
+      {
+        "bbox": null,
+        "cell_id": "dcell_3803431fde56aa4fd8731921",
+        "cell_value_state": "source_blank",
+        "colspan": 1,
+        "column_index": 5,
+        "header_path_json": [
+          {
+            "axis": "column",
+            "cell_id": "dcell_e62a9501748ffbac466126c7",
+            "column_index": 5,
+            "row_index": 1,
+            "text": "卓-艾综合征"
+          }
+        ],
+        "is_header": false,
+        "locator": "page:2;table:dtable_a92ca619f55dbe8046e30684;row:6;column:5;bbox:102.0,470.0,878.0,620.0",
+        "page_no": 2,
+        "row_id": "drow_3fca16e19ca931732a997b5a",
+        "row_index": 6,
+        "rowspan": 1,
+        "source": "mineru_html",
+        "table_id": "dtable_a92ca619f55dbe8046e30684",
+        "text": "",
+        "text_hash": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "bbox": null,
+        "cell_id": "dcell_7ee43dd1392a58d32e5be1cf",
+        "cell_value_state": "source_value",
+        "colspan": 1,
+        "column_index": 6,
+        "header_path_json": [
+          {
+            "axis": "column",
+            "cell_id": "dcell_7c5d556377e3168b07371e4e",
+            "column_index": 6,
+            "row_index": 1,
+            "text": "H.pylori感染根除**"
+          }
+        ],
+        "is_header": false,
+        "locator": "page:2;table:dtable_a92ca619f55dbe8046e30684;row:6;column:6;bbox:102.0,470.0,878.0,620.0",
+        "page_no": 2,
+        "row_id": "drow_3fca16e19ca931732a997b5a",
+        "row_index": 6,
+        "rowspan": 1,
+        "source": "mineru_html",
+        "table_id": "dtable_a92ca619f55dbe8046e30684",
+        "text": "+",
+        "text_hash": "sha256:a318c24216defe206feeb73ef5be00033fa9c4a74d0b967f6532a26ca5906d3b"
+      },
+      {
+        "bbox": null,
+        "cell_id": "dcell_810db5b22c1b261f615118c2",
+        "cell_value_state": "source_value",
+        "colspan": 1,
+        "column_index": 1,
+        "header_path_json": [
+          {
+            "axis": "column",
+            "cell_id": "dcell_9079fae45eaa0d4cd7cb3a05",
+            "column_index": 1,
+            "row_index": 1,
+            "text": "质子泵抑制剂\\适应证"
+          }
+        ],
+        "is_header": false,
+        "locator": "page:2;table:dtable_a92ca619f55dbe8046e30684;row:7;column:1;bbox:102.0,470.0,878.0,620.0",
+        "page_no": 2,
+        "row_id": "drow_200923c341703d21518f3010",
+        "row_index": 7,
+        "rowspan": 1,
+        "source": "mineru_html",
+        "table_id": "dtable_a92ca619f55dbe8046e30684",
+        "text": "艾普拉唑",
+        "text_hash": "sha256:0794be5ec752c0ecac4f052a3efe679252119f53a17be2c2de77527c7e190c3e"
+      },
+      {
+        "bbox": null,
+        "cell_id": "dcell_20edf4156c597909c5934b63",
+        "cell_value_state": "source_value",
+        "colspan": 1,
+        "column_index": 2,
+        "header_path_json": [
+          {
+            "axis": "column",
+            "cell_id": "dcell_0113fee3f0f89a81a5984603",
+            "column_index": 2,
+            "row_index": 1,
+            "text": "GERD"
+          }
+        ],
+        "is_header": false,
+        "locator": "page:2;table:dtable_a92ca619f55dbe8046e30684;row:7;column:2;bbox:102.0,470.0,878.0,620.0",
+        "page_no": 2,
+        "row_id": "drow_200923c341703d21518f3010",
+        "row_index": 7,
+        "rowspan": 1,
+        "source": "mineru_html",
+        "table_id": "dtable_a92ca619f55dbe8046e30684",
+        "text": "+",
+        "text_hash": "sha256:a318c24216defe206feeb73ef5be00033fa9c4a74d0b967f6532a26ca5906d3b"
+      },
+      {
+        "bbox": null,
+        "cell_id": "dcell_c182236c3f71f868ecb9b930",
+        "cell_value_state": "source_value",
+        "colspan": 1,
+        "column_index": 3,
+        "header_path_json": [
+          {
+            "axis": "column",
+            "cell_id": "dcell_2a721211fda0da023794b587",
+            "column_index": 3,
+            "row_index": 1,
+            "text": "消化性溃疡"
+          }
+        ],
+        "is_header": false,
+        "locator": "page:2;table:dtable_a92ca619f55dbe8046e30684;row:7;column:3;bbox:102.0,470.0,878.0,620.0",
+        "page_no": 2,
+        "row_id": "drow_200923c341703d21518f3010",
+        "row_index": 7,
+        "rowspan": 1,
+        "source": "mineru_html",
+        "table_id": "dtable_a92ca619f55dbe8046e30684",
+        "text": "+",
+        "text_hash": "sha256:a318c24216defe206feeb73ef5be00033fa9c4a74d0b967f6532a26ca5906d3b"
+      },
+      {
+        "bbox": null,
+        "cell_id": "dcell_51551ed9f052ec03bfce5abe",
+        "cell_value_state": "source_blank",
+        "colspan": 1,
+        "column_index": 4,
+        "header_path_json": [
+          {
+            "axis": "column",
+            "cell_id": "dcell_076c5c5bc2d09d7da98ee144",
+            "column_index": 4,
+            "row_index": 1,
+            "text": "NSAIDs相关性溃疡"
+          }
+        ],
+        "is_header": false,
+        "locator": "page:2;table:dtable_a92ca619f55dbe8046e30684;row:7;column:4;bbox:102.0,470.0,878.0,620.0",
+        "page_no": 2,
+        "row_id": "drow_200923c341703d21518f3010",
+        "row_index": 7,
+        "rowspan": 1,
+        "source": "mineru_html",
+        "table_id": "dtable_a92ca619f55dbe8046e30684",
+        "text": "",
+        "text_hash": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "bbox": null,
+        "cell_id": "dcell_2aea1bca0ead450e8f323ef7",
+        "cell_value_state": "source_blank",
+        "colspan": 1,
+        "column_index": 5,
+        "header_path_json": [
+          {
+            "axis": "column",
+            "cell_id": "dcell_e62a9501748ffbac466126c7",
+            "column_index": 5,
+            "row_index": 1,
+            "text": "卓-艾综合征"
+          }
+        ],
+        "is_header": false,
+        "locator": "page:2;table:dtable_a92ca619f55dbe8046e30684;row:7;column:5;bbox:102.0,470.0,878.0,620.0",
+        "page_no": 2,
+        "row_id": "drow_200923c341703d21518f3010",
+        "row_index": 7,
+        "rowspan": 1,
+        "source": "mineru_html",
+        "table_id": "dtable_a92ca619f55dbe8046e30684",
+        "text": "",
+        "text_hash": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "bbox": null,
+        "cell_id": "dcell_22bbc72d887210252ba72685",
+        "cell_value_state": "source_value",
+        "colspan": 1,
+        "column_index": 6,
+        "header_path_json": [
+          {
+            "axis": "column",
+            "cell_id": "dcell_7c5d556377e3168b07371e4e",
+            "column_index": 6,
+            "row_index": 1,
+            "text": "H.pylori感染根除**"
+          }
+        ],
+        "is_header": false,
+        "locator": "page:2;table:dtable_a92ca619f55dbe8046e30684;row:7;column:6;bbox:102.0,470.0,878.0,620.0",
+        "page_no": 2,
+        "row_id": "drow_200923c341703d21518f3010",
+        "row_index": 7,
+        "rowspan": 1,
+        "source": "mineru_html",
+        "table_id": "dtable_a92ca619f55dbe8046e30684",
+        "text": "+",
+        "text_hash": "sha256:a318c24216defe206feeb73ef5be00033fa9c4a74d0b967f6532a26ca5906d3b"
+      }
+    ]
+  },
+  "projection": {
+    "projection_id": "drp_99242693c9ab9a9127ad14813ed5d0a6",
+    "projection_hash": "sha256:8cec1d9ea78b5914ec6fda93d1fed73cdf139a48fd644bbefa278189122db17a",
+    "chunks": [
+      {
+        "chunk_id": "kbc_0a44cfa1f5ab557e78171d635127b1551df1a1cb",
+        "evidence_text": "表题：表1-1 不同质子泵抑制剂口服剂的适应证",
+        "evidence_text_hash": "sha256:ff4d12265bad66edb187290d9ebbddc0cebf11bfcfceedffcc42ff6700e5bb53",
+        "parse_run_id": "prun_96806271be15d7fd2a5eff331bbef57f",
+        "projection_id": "drp_99242693c9ab9a9127ad14813ed5d0a6",
+        "source_ref": {
+          "caption_index": 1,
+          "char_end": 23,
+          "char_start": 0,
+          "page_no": 2,
+          "page_order_index": 10,
+          "paired_structure_hash": "sha256:2bbd866ca1be044cc5c31f1227bfa77330014689de10649e47e8356eb036dc74",
+          "paired_structure_kind": "html",
+          "retrieval_representation": "natural_language_source",
+          "serialized_evidence_kind": "table_caption/v1",
+          "source_unit_id": "dsu_b6127d74b9759aabfcd3bce7d467968e",
+          "table_id": "dtable_a92ca619f55dbe8046e30684",
+          "unit_kind": "table_caption",
+          "window_count": 1,
+          "window_index": 1
+        },
+        "source_unit_id": "dsu_b6127d74b9759aabfcd3bce7d467968e"
+      },
+      {
+        "chunk_id": "kbc_aa8def3e85969e223f145c97f2855327d9af1332",
+        "evidence_text": "表题：表1-1 不同质子泵抑制剂口服剂的适应证\n表格行：质子泵抑制剂\\适应证；GERD；消化性溃疡；NSAIDs相关性溃疡；卓-艾综合征；H.pylori感染根除**",
+        "evidence_text_hash": "sha256:206e717613893872853c5a73a7f54f2e1eded80eb3f0d17ca02eb8ac9abd3134",
+        "parse_run_id": "prun_96806271be15d7fd2a5eff331bbef57f",
+        "projection_id": "drp_99242693c9ab9a9127ad14813ed5d0a6",
+        "source_ref": {
+          "bbox": [
+            102.0,
+            470.0,
+            878.0,
+            620.0
+          ],
+          "cell_ids": [
+            "dcell_9079fae45eaa0d4cd7cb3a05",
+            "dcell_0113fee3f0f89a81a5984603",
+            "dcell_2a721211fda0da023794b587",
+            "dcell_076c5c5bc2d09d7da98ee144",
+            "dcell_e62a9501748ffbac466126c7",
+            "dcell_7c5d556377e3168b07371e4e"
+          ],
+          "char_end": 83,
+          "char_start": 0,
+          "linearization_hash": "sha256:9d4a25c439b86780d500624ddc076d0c54881b89a4fdc1a73c84f72e4ca30de5",
+          "page_no": 2,
+          "page_order_index": 10,
+          "paired_structure_hash": "sha256:2bbd866ca1be044cc5c31f1227bfa77330014689de10649e47e8356eb036dc74",
+          "paired_structure_kind": "html",
+          "retrieval_representation": "natural_language_linearization",
+          "row_id": "drow_5072256780816750906a43ef",
+          "row_index": 1,
+          "serialized_evidence_kind": "table_row/v1",
+          "source_unit_id": "dsu_d3191c521d025eeaa92cc947dedc41d6",
+          "table_id": "dtable_a92ca619f55dbe8046e30684",
+          "unit_kind": "table_row",
+          "window_count": 1,
+          "window_index": 1
+        },
+        "source_unit_id": "dsu_d3191c521d025eeaa92cc947dedc41d6"
+      },
+      {
+        "chunk_id": "kbc_9fbef3a7c71e159b487fe06c2e77373a8a2f0686",
+        "evidence_text": "表题：表1-1 不同质子泵抑制剂口服剂的适应证\n表格行：质子泵抑制剂\\适应证: 奥美拉唑；GERD: +；消化性溃疡: +；NSAIDs相关性溃疡: $+^*$；卓-艾综合征: +；H.pylori感染根除**: +",
+        "evidence_text_hash": "sha256:1886b65c4b8049b44eec1501252e552a550f0d64287cdca09335d8e744a6245a",
+        "parse_run_id": "prun_96806271be15d7fd2a5eff331bbef57f",
+        "projection_id": "drp_99242693c9ab9a9127ad14813ed5d0a6",
+        "source_ref": {
+          "bbox": [
+            102.0,
+            470.0,
+            878.0,
+            620.0
+          ],
+          "cell_ids": [
+            "dcell_c2c839af5cff70c621260290",
+            "dcell_14ab5f48d9b5a4d5709e7b9a",
+            "dcell_66d363c30845375d42ada21d",
+            "dcell_076d8ac9a8c5dd34434c74f9",
+            "dcell_a190f2824dc98731c45e5322",
+            "dcell_40d2b0cd63ab206517558d25"
+          ],
+          "char_end": 108,
+          "char_start": 0,
+          "linearization_hash": "sha256:3ffcd656ff717febf64afaec3063bb1138f951d16a73665b1680c507cbaa6952",
+          "page_no": 2,
+          "page_order_index": 10,
+          "paired_structure_hash": "sha256:2bbd866ca1be044cc5c31f1227bfa77330014689de10649e47e8356eb036dc74",
+          "paired_structure_kind": "html",
+          "retrieval_representation": "natural_language_linearization",
+          "row_id": "drow_ad242687872f55934e6e3cbb",
+          "row_index": 2,
+          "serialized_evidence_kind": "table_row/v1",
+          "source_unit_id": "dsu_c42e5df1ce222c3585c84c651858e847",
+          "table_id": "dtable_a92ca619f55dbe8046e30684",
+          "unit_kind": "table_row",
+          "window_count": 1,
+          "window_index": 1
+        },
+        "source_unit_id": "dsu_c42e5df1ce222c3585c84c651858e847"
+      },
+      {
+        "chunk_id": "kbc_9cca540da7325a523e12c78b56226b8b5f4f4d98",
+        "evidence_text": "表题：表1-1 不同质子泵抑制剂口服剂的适应证\n表格行：质子泵抑制剂\\适应证: 兰索拉唑；GERD: +；消化性溃疡: +；卓-艾综合征: +；H.pylori感染根除**: +",
+        "evidence_text_hash": "sha256:3655f3a30603c761b16207ffefa9989d3969590dea1d1fefb35e762bb46c7ad3",
+        "parse_run_id": "prun_96806271be15d7fd2a5eff331bbef57f",
+        "projection_id": "drp_99242693c9ab9a9127ad14813ed5d0a6",
+        "source_ref": {
+          "bbox": [
+            102.0,
+            470.0,
+            878.0,
+            620.0
+          ],
+          "cell_ids": [
+            "dcell_21d0866b2752dc100038e250",
+            "dcell_375808bba0871c43500a1dea",
+            "dcell_ab68a62e76f3f9714f7b42e5",
+            "dcell_ca6997bd7f9f69eeecbb2340",
+            "dcell_fa297e6402610103cf7d05d4",
+            "dcell_50b3c6c9aad033de21229176"
+          ],
+          "char_end": 89,
+          "char_start": 0,
+          "linearization_hash": "sha256:fd69e6ffcd6d012ea81bcc2d1ab24a9fd503768a568970cddb72f5b2aa61d248",
+          "page_no": 2,
+          "page_order_index": 10,
+          "paired_structure_hash": "sha256:2bbd866ca1be044cc5c31f1227bfa77330014689de10649e47e8356eb036dc74",
+          "paired_structure_kind": "html",
+          "retrieval_representation": "natural_language_linearization",
+          "row_id": "drow_7bb69f9f189cb65e21e8520b",
+          "row_index": 3,
+          "serialized_evidence_kind": "table_row/v1",
+          "source_unit_id": "dsu_b7aeeca14273ead1ce005f4daa6bb316",
+          "table_id": "dtable_a92ca619f55dbe8046e30684",
+          "unit_kind": "table_row",
+          "window_count": 1,
+          "window_index": 1
+        },
+        "source_unit_id": "dsu_b7aeeca14273ead1ce005f4daa6bb316"
+      },
+      {
+        "chunk_id": "kbc_7fc74672d095c338b4f37876effeb0301f93085e",
+        "evidence_text": "表题：表1-1 不同质子泵抑制剂口服剂的适应证\n表格行：质子泵抑制剂\\适应证: 泮托拉唑；GERD: +；消化性溃疡: +；H.pylori感染根除**: +",
+        "evidence_text_hash": "sha256:00266c0a604f21db2da7a83705f4daf7afa779f49224193e5690303548a7ced5",
+        "parse_run_id": "prun_96806271be15d7fd2a5eff331bbef57f",
+        "projection_id": "drp_99242693c9ab9a9127ad14813ed5d0a6",
+        "source_ref": {
+          "bbox": [
+            102.0,
+            470.0,
+            878.0,
+            620.0
+          ],
+          "cell_ids": [
+            "dcell_29e1a3dcfad78065c9f7d0ec",
+            "dcell_f600839a083745af8c8b7e37",
+            "dcell_c7b46aed7dae28edd8751775",
+            "dcell_43aea2cc669a4fad5f66195e",
+            "dcell_e97a814dfa8de96d825b91db",
+            "dcell_59ab383c439a22cc06f49f3d"
+          ],
+          "char_end": 79,
+          "char_start": 0,
+          "linearization_hash": "sha256:b99048416746bbc22a2ff139211bf042652af637bbc5058e5fd1f136b957f657",
+          "page_no": 2,
+          "page_order_index": 10,
+          "paired_structure_hash": "sha256:2bbd866ca1be044cc5c31f1227bfa77330014689de10649e47e8356eb036dc74",
+          "paired_structure_kind": "html",
+          "retrieval_representation": "natural_language_linearization",
+          "row_id": "drow_c0add7589c8ed43f3a53fc3e",
+          "row_index": 4,
+          "serialized_evidence_kind": "table_row/v1",
+          "source_unit_id": "dsu_4f3ac608919e872a04eac4ae2e4f5b31",
+          "table_id": "dtable_a92ca619f55dbe8046e30684",
+          "unit_kind": "table_row",
+          "window_count": 1,
+          "window_index": 1
+        },
+        "source_unit_id": "dsu_4f3ac608919e872a04eac4ae2e4f5b31"
+      },
+      {
+        "chunk_id": "kbc_471d88c71e2417f38a9b89e7b52b703452b1db55",
+        "evidence_text": "表题：表1-1 不同质子泵抑制剂口服剂的适应证\n表格行：质子泵抑制剂\\适应证: 雷贝拉唑；GERD: +；消化性溃疡: +；卓-艾综合征: +；H.pylori感染根除**: +",
+        "evidence_text_hash": "sha256:71927d24e54d6086bdd8a3ee9dc98f67012deb8387dba93398f20b1a463b7c5d",
+        "parse_run_id": "prun_96806271be15d7fd2a5eff331bbef57f",
+        "projection_id": "drp_99242693c9ab9a9127ad14813ed5d0a6",
+        "source_ref": {
+          "bbox": [
+            102.0,
+            470.0,
+            878.0,
+            620.0
+          ],
+          "cell_ids": [
+            "dcell_d139af570bf5cee947b25c55",
+            "dcell_d36d67a9126a9e473cd1053e",
+            "dcell_95be65febb138ac19cc858b0",
+            "dcell_4239356cf93ce135d79186a4",
+            "dcell_a9333a4c19f8c91366391d3f",
+            "dcell_07511a0f73e358e1714f8d01"
+          ],
+          "char_end": 89,
+          "char_start": 0,
+          "linearization_hash": "sha256:b9ed30d535540b04ece72521804d05b4fd920246d7b37a994b27b0634879e1a8",
+          "page_no": 2,
+          "page_order_index": 10,
+          "paired_structure_hash": "sha256:2bbd866ca1be044cc5c31f1227bfa77330014689de10649e47e8356eb036dc74",
+          "paired_structure_kind": "html",
+          "retrieval_representation": "natural_language_linearization",
+          "row_id": "drow_a16c3234696a3e17c329ad34",
+          "row_index": 5,
+          "serialized_evidence_kind": "table_row/v1",
+          "source_unit_id": "dsu_cc53b100304868b6700499c6231ea89a",
+          "table_id": "dtable_a92ca619f55dbe8046e30684",
+          "unit_kind": "table_row",
+          "window_count": 1,
+          "window_index": 1
+        },
+        "source_unit_id": "dsu_cc53b100304868b6700499c6231ea89a"
+      },
+      {
+        "chunk_id": "kbc_cb466fe5faf3958df2f8a818229181f7854520fc",
+        "evidence_text": "表题：表1-1 不同质子泵抑制剂口服剂的适应证\n表格行：质子泵抑制剂\\适应证: 艾司奥美拉唑；GERD: +；NSAIDs相关性溃疡: +；H.pylori感染根除**: +",
+        "evidence_text_hash": "sha256:7e9d23468638fa56ddc7283dd325cf24679475f2e1558a40e1232b487143fec8",
+        "parse_run_id": "prun_96806271be15d7fd2a5eff331bbef57f",
+        "projection_id": "drp_99242693c9ab9a9127ad14813ed5d0a6",
+        "source_ref": {
+          "bbox": [
+            102.0,
+            470.0,
+            878.0,
+            620.0
+          ],
+          "cell_ids": [
+            "dcell_ebfa34ac85d8447a2350d317",
+            "dcell_198917f99f31ab55fa352308",
+            "dcell_c612649d1e4b18fd659799f1",
+            "dcell_da3fe4140baf3d83797f34c0",
+            "dcell_3803431fde56aa4fd8731921",
+            "dcell_7ee43dd1392a58d32e5be1cf"
+          ],
+          "char_end": 87,
+          "char_start": 0,
+          "linearization_hash": "sha256:4f783f1d61ed8aab2d357e0a5c196dc23241980d89578b0e4287cd980202b054",
+          "page_no": 2,
+          "page_order_index": 10,
+          "paired_structure_hash": "sha256:2bbd866ca1be044cc5c31f1227bfa77330014689de10649e47e8356eb036dc74",
+          "paired_structure_kind": "html",
+          "retrieval_representation": "natural_language_linearization",
+          "row_id": "drow_3fca16e19ca931732a997b5a",
+          "row_index": 6,
+          "serialized_evidence_kind": "table_row/v1",
+          "source_unit_id": "dsu_64510542a549ef9cb8b35aaa8bc9b89a",
+          "table_id": "dtable_a92ca619f55dbe8046e30684",
+          "unit_kind": "table_row",
+          "window_count": 1,
+          "window_index": 1
+        },
+        "source_unit_id": "dsu_64510542a549ef9cb8b35aaa8bc9b89a"
+      },
+      {
+        "chunk_id": "kbc_3a7abd6d11fc6b363801666179f6e0cbafb55f2b",
+        "evidence_text": "表题：表1-1 不同质子泵抑制剂口服剂的适应证\n表格行：质子泵抑制剂\\适应证: 艾普拉唑；GERD: +；消化性溃疡: +；H.pylori感染根除**: +",
+        "evidence_text_hash": "sha256:7131d9cae6eac26eb74cbe557f76622c17682043a5f2932da325f67d1b3b3bae",
+        "parse_run_id": "prun_96806271be15d7fd2a5eff331bbef57f",
+        "projection_id": "drp_99242693c9ab9a9127ad14813ed5d0a6",
+        "source_ref": {
+          "bbox": [
+            102.0,
+            470.0,
+            878.0,
+            620.0
+          ],
+          "cell_ids": [
+            "dcell_810db5b22c1b261f615118c2",
+            "dcell_20edf4156c597909c5934b63",
+            "dcell_c182236c3f71f868ecb9b930",
+            "dcell_51551ed9f052ec03bfce5abe",
+            "dcell_2aea1bca0ead450e8f323ef7",
+            "dcell_22bbc72d887210252ba72685"
+          ],
+          "char_end": 79,
+          "char_start": 0,
+          "linearization_hash": "sha256:028e2cfa9b4e1d40566135a98c3e735121157e127036ef8fd6019ae64d485c0c",
+          "page_no": 2,
+          "page_order_index": 10,
+          "paired_structure_hash": "sha256:2bbd866ca1be044cc5c31f1227bfa77330014689de10649e47e8356eb036dc74",
+          "paired_structure_kind": "html",
+          "retrieval_representation": "natural_language_linearization",
+          "row_id": "drow_200923c341703d21518f3010",
+          "row_index": 7,
+          "serialized_evidence_kind": "table_row/v1",
+          "source_unit_id": "dsu_05d830c3b2d631ca1c7b2600215211de",
+          "table_id": "dtable_a92ca619f55dbe8046e30684",
+          "unit_kind": "table_row",
+          "window_count": 1,
+          "window_index": 1
+        },
+        "source_unit_id": "dsu_05d830c3b2d631ca1c7b2600215211de"
+      },
+      {
+        "chunk_id": "kbc_62c6ecba13f1cf38d0f1279f8ec38002083ccc9f",
+        "evidence_text": "表注：备注: GERD胃食管反流病; NSAIDs非甾体抗炎药; *包括预防NSAIDs相关性溃疡; 参考信息来自原研药的药品说明书, **参考《第五次全国幽门螺杆菌感染处理共识报告》",
+        "evidence_text_hash": "sha256:99f085e3fda5ca18d3dc4d672f81c1bd45098cadeb869ac2fe9d9197ee189964",
+        "parse_run_id": "prun_96806271be15d7fd2a5eff331bbef57f",
+        "projection_id": "drp_99242693c9ab9a9127ad14813ed5d0a6",
+        "source_ref": {
+          "char_end": 92,
+          "char_start": 0,
+          "footnote_index": 1,
+          "page_no": 2,
+          "page_order_index": 10,
+          "paired_structure_hash": "sha256:2bbd866ca1be044cc5c31f1227bfa77330014689de10649e47e8356eb036dc74",
+          "paired_structure_kind": "html",
+          "retrieval_representation": "natural_language_source",
+          "serialized_evidence_kind": "table_footnote/v1",
+          "source_unit_id": "dsu_67fc442b9d6f0fac0b3e1ab8b313e1bf",
+          "table_id": "dtable_a92ca619f55dbe8046e30684",
+          "unit_kind": "table_footnote",
+          "window_count": 1,
+          "window_index": 1
+        },
+        "source_unit_id": "dsu_67fc442b9d6f0fac0b3e1ab8b313e1bf"
+      }
+    ]
+  }
+}

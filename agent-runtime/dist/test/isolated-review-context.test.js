@@ -3,7 +3,30 @@ import { createHash } from "node:crypto";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import { canonicalBytes, canonicalSha256 } from "../contracts.js";
-import { compactActiveControlledToolHistory, isolateComposableCompletionPreflightRequest, isolateControlledReviewRequest, projectControlledGeneratorRequest, stripCompletedComposableQfoHistory, stripCompletedControlledToolHistory, } from "../runtime/isolated-review-context.js";
+import { compactActiveControlledToolHistory, isolateComposableCompletionPreflightRequest, isolateControlledReviewRequest, projectControlledGeneratorRequest, projectControlledContinuation, stripCompletedComposableQfoHistory, stripCompletedControlledToolHistory, } from "../runtime/isolated-review-context.js";
+test("local result immediately projects a bounded parent decision and later zero-tool writing", () => {
+    const boundary = { schema_version: "default-agent-composable-parent-boundary/v1", completion_token: "signed-receipt", user_request: "资料问题并写通知" };
+    const message = (value) => ({ role: "toolResult", toolName: "document_source_quote", content: [{ type: "text", text: JSON.stringify(value) }] });
+    const payload = { options: { maxTokens: 16000 }, context: { systemPrompt: "parent", messages: [
+                { role: "user", content: "资料问题并写通知" }, message({ contract_version: "default-agent-controlled-excerpt-tool/v24", allowed_actions: [], parent_boundary: boundary })
+            ],
+            tools: [{ name: "execute_command" }, { name: "web_search" }, { name: "run_skill" }, { name: "document_source_quote", parameters: { type: "object", properties: { action: { type: "string", enum: ["query", "completion_review"] } } } }] } };
+    const pending = projectControlledContinuation(payload);
+    assert.deepEqual(pending.context.tools.map((t) => t.name), ["document_source_quote"]);
+    assert.deepEqual(pending.context.tools[0].parameters.properties.action.enum, ["completion_review"]);
+    assert.equal(JSON.parse(pending.context.messages[0].content).completion_token, "signed-receipt");
+    payload.context.messages.push(message({ contract_version: "default-agent-controlled-excerpt-tool/v24", phase: "completion_review", allowed_actions: [], parent_decision: { decision: "continue", allowed_tools: [], continuation: { kind: "ordinary_text", request_quote: "写通知" } } }));
+    const writing = projectControlledContinuation(payload);
+    assert.deepEqual(writing.context.tools, []);
+    assert.match(writing.context.systemPrompt, /HOST_PARENT_CONTINUATION_V1/);
+});
+test("a parent boundary tool failure cannot trigger a review loop", () => {
+    const payload = { options: {}, context: { messages: [
+                { role: "toolResult", toolName: "document_source_quote", content: JSON.stringify({ parent_boundary: { schema_version: "default-agent-composable-parent-boundary/v1" } }) },
+                { role: "toolResult", toolName: "document_source_quote", isError: true, content: "Tool validation failed" }
+            ], tools: [] } };
+    assert.throws(() => projectControlledContinuation(payload), /parent_boundary_tool_failure/);
+});
 test("composable completion preflight sees exact candidate and only the verdict tool", () => {
     const candidate = "奥美拉唑可用于某适应证。";
     const preflight = {
@@ -77,6 +100,44 @@ test("legacy completion preflight does not expose the v4-only publication verdic
         "not_required", "required", "uncertain",
     ]);
     assert.equal(String(projectedContext.systemPrompt).includes("choose publication_only"), false);
+});
+test("v24 completion review requires whole-request coverage without changing call options", () => {
+    const payload = completionPreflightPayload();
+    const context = payload.context;
+    const messages = context.messages;
+    const marker = "[HOST_COMPLETION_PREFLIGHT_V1]\n";
+    const preflight = JSON.parse(String(messages[0].content).slice(marker.length));
+    preflight.delivery_review = { schema_version: "composable-delivery-coverage/v1" };
+    messages[0].content = marker + JSON.stringify(preflight);
+    const projected = isolateComposableCompletionPreflightRequest(payload);
+    const parameters = projected.context.tools[0].parameters;
+    assert.equal(parameters.required.includes("delivery_coverage"), true);
+    assert.deepEqual(parameters.properties.delivery_coverage.enum, ["complete", "partial", "undetermined"]);
+    assert.equal(projected.options.maxTokens, 16000);
+    assert.equal(projected.context.tools.length, 1);
+});
+test("v24 keeps a bound new-task entry after local exhaustion; older contracts cannot use it", () => {
+    const part = "请查第二份资料的限制。";
+    const payload = (version, actions) => ({ context: { messages: [{
+                    role: "toolResult", toolName: "document_source_quote", content: [{ type: "text", text: JSON.stringify({
+                                contract_version: `default-agent-controlled-excerpt-tool/${version}`, phase: "completed",
+                                local_completion: true, allowed_actions: actions, next_task_actions: ["query"], next_request_parts: [part],
+                            }) }],
+                }], tools: [{ name: "document_source_quote", parameters: { type: "object", properties: {
+                            action: { type: "string", enum: ["query", "review", "stop"] }, query_text: { type: "string" },
+                            request_part: { type: "string" }, delivery_coverage: { type: "string" }, segment_support_bases: { type: "array" },
+                        } } }] } });
+    const current = projectControlledGeneratorRequest(payload("v24", []));
+    const schema = current.context.tools[0].parameters;
+    assert.deepEqual(schema.properties.action.enum, ["query"]);
+    assert.equal(schema.oneOf[0].required.includes("request_part"), true);
+    assert.deepEqual(schema.oneOf[0].properties.request_part.enum, [part]);
+    assert.equal("delivery_coverage" in schema.properties, false);
+    assert.equal("segment_support_bases" in schema.properties, false);
+    const legacy = projectControlledGeneratorRequest(payload("v22", ["query"]));
+    assert.equal("request_part" in legacy.context.tools[0].parameters.properties, false);
+    const continuing = projectControlledGeneratorRequest(payload("v24", ["query"]));
+    assert.equal(continuing.context.tools[0].parameters.oneOf[0].required.includes("request_part"), false);
 });
 function completionPreflightPayload() {
     const candidate = "需要资料依据的候选。";
@@ -1203,5 +1264,86 @@ test("v9 active turn remains byte-for-byte unchanged", () => {
         },
     };
     assert.equal(compactActiveControlledToolHistory(original), original);
+});
+test("v2 parent asks only semantic fields and structured failed receipts cannot hide 47 identical failures", () => {
+    const message = (r) => ({ role: "toolResult", toolName: "document_source_quote", content: [{ type: "text", text: JSON.stringify(r) }] });
+    const p = { options: {}, context: { messages: [message({ parent_boundary: { schema_version: "default-agent-composable-parent-boundary/v2", completion_token: "signed" } })], tools: [] } };
+    const view = projectControlledContinuation(p);
+    assert.deepEqual(view.context.tools[0].parameters.required, ["action", "boundary_decision", "continuation"]);
+    assert.equal(view.context.tools[0].parameters.properties.completion_token, undefined);
+    for (let i = 0; i < 47; i++) {
+        p.context.messages.push(message({ phase: "completion_review", status: "failed", local_completion: true, error_code: "AgentControlledExcerptToolError" }));
+        assert.throws(() => projectControlledContinuation(p), /parent_boundary_tool_failure/);
+    }
+});
+test("Host status alternative is exact and version scoped in shared dispatch projection", () => {
+    const item = { type: "object", required: ["text", "evidence_refs"], properties: { text: { type: "string", maxLength: 1200 }, evidence_refs: { type: "array", minItems: 0, maxItems: 4, items: { type: "string" } } } };
+    for (const version of [undefined, "unknown", "host-bounded-status/v1"]) {
+        const result = { contract_version: "default-agent-controlled-excerpt-tool/v24", allowed_actions: ["explain", "stop"], units: [{ unit_ref: "unit:a" }], source_coverage: { bounded_status_policy: version, bounded_read_result_text: "Host exact statement" } };
+        const input = { options: {}, context: { messages: [{ role: "toolResult", toolName: "document_source_quote", content: JSON.stringify(result) }], tools: [{ name: "document_source_quote", parameters: { type: "object", properties: { action: { type: "string", enum: ["explain", "review", "stop"] }, explanation_segments: { type: "array", items: item } } } }] } };
+        const output = projectControlledGeneratorRequest(input);
+        const schema = output.context.tools[0].parameters.properties.explanation_segments.items;
+        if (version === "host-bounded-status/v1") {
+            assert.equal(schema.oneOf[0].properties.evidence_refs.minItems, 1);
+            assert.equal(schema.oneOf[1].properties.text.const, "Host exact statement");
+            assert.equal(schema.oneOf[1].properties.evidence_refs.maxItems, 0);
+        }
+        else {
+            assert.equal(schema.oneOf, undefined);
+            assert.equal(schema.properties.evidence_refs.minItems, 1);
+        }
+        assert.equal(item.properties.evidence_refs.minItems, 0);
+    }
+});
+test("table filtering is a new frozen Explain variant, never a legacy or Revise argument", () => {
+    const properties = {
+        action: { type: "string", enum: ["query", "explain", "revise", "review", "stop"] },
+        table_filter: { type: "object", properties: { unit_ref: { type: "string" }, column: { type: "string" }, equals: { type: "string" }, output_column: { type: "string" } } },
+        explanation_segments: { type: "array", items: { type: "object", properties: { text: { type: "string" }, evidence_refs: { type: "array", items: { type: "string" } } } } },
+        base_candidate_hash: { type: "string" }, request_part: { type: "string" },
+    };
+    for (const enabled of [false, true]) {
+        const result = { contract_version: "default-agent-controlled-excerpt-tool/v24", allowed_actions: ["explain", "stop"],
+            ...(enabled ? { table_result_policy: "single-table-literal-result/v1" } : {}),
+            units: [{ unit_ref: "unit:row", text: "All original source text including contrary conditions." }] };
+        const payload = { context: { systemPrompt: "unchanged", messages: [{ role: "user", content: "complete original question" },
+                    { role: "toolResult", toolName: "document_source_quote", content: [{ type: "text", text: JSON.stringify(result) }] }],
+                tools: [{ name: "document_source_quote", parameters: { type: "object", properties } }] } };
+        const projected = projectControlledGeneratorRequest(payload);
+        const params = projected.context.tools[0].parameters;
+        assert.equal("table_filter" in params.properties, enabled);
+        assert.deepEqual(projected.context.messages, payload.context.messages);
+        if (enabled)
+            assert.deepEqual(params.properties.table_filter.properties.unit_ref.enum, ["unit:row"]);
+    }
+});
+test("pending table route excludes free body and preserves real exit plus exact selection", () => {
+    const result = { contract_version: "default-agent-controlled-excerpt-tool/v24", allowed_actions: ["explain"], table_result_policy: "single-table-literal-result/v1",
+        table_route: { status: "pending", anchor_refs: ["unit:one"], column: "状态", output_column: "设备", observed_values: ["是"] }, units: [{ unit_ref: "unit:one", text: "raw evidence" }] };
+    const properties = { action: { type: "string", enum: ["explain", "review", "stop"] }, table_filter: { type: "object", properties: {} }, table_route_exit: { type: "object" }, explanation_segments: { type: "array" } };
+    const payload = { context: { messages: [{ role: "toolResult", toolName: "document_source_quote", content: JSON.stringify(result) }], tools: [{ name: "document_source_quote", parameters: { type: "object", properties } }] } };
+    const projected = projectControlledGeneratorRequest(payload);
+    const p = projected.context.tools[0].parameters;
+    assert.equal(p.properties.explanation_segments, undefined);
+    assert.ok(p.properties.table_route_exit);
+    assert.equal(p.properties.table_filter.properties.column.const, "状态");
+    assert.deepEqual(p.properties.table_filter.properties.equals.enum, ["是"]);
+    assert.deepEqual(projected.context.messages, payload.context.messages);
+});
+test("exited controlled route resumes free body without reopening planning; legacy unchanged", () => {
+    for (const status of ["exited", "ineligible"]) {
+        const r = { contract_version: "default-agent-controlled-excerpt-tool/v24", allowed_actions: ["explain", "find", "stop"], table_result_policy: "single-table-literal-result/v1", table_routing_policy: "controlled-single-table-routing/v1", table_route: { status }, units: [] };
+        const properties = {
+            action: { type: "string", enum: ["explain", "find", "review", "stop"] },
+            table_filter: { type: "object" }, table_route_exit: { type: "object" },
+            explanation_segments: { type: "array", items: { type: "object", properties: { evidence_refs: { type: "array", items: { type: "string" } } } } },
+        };
+        const p = { context: { messages: [{ role: "toolResult", toolName: "document_source_quote", content: JSON.stringify(r) }],
+                tools: [{ name: "document_source_quote", parameters: { type: "object", properties } }] } };
+        const s = projectControlledGeneratorRequest(p).context.tools[0].parameters;
+        assert.ok(s.properties.explanation_segments);
+        assert.equal(s.properties.table_filter, undefined);
+        assert.equal(s.properties.table_route_exit, undefined);
+    }
 });
 //# sourceMappingURL=isolated-review-context.test.js.map

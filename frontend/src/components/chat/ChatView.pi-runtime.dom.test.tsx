@@ -97,7 +97,7 @@ async function main() {
   );
   assert.equal(pendingPi.container.querySelectorAll('[data-testid="pi-provisional-turn"]').length, 1);
   assert.equal(pendingPi.container.querySelectorAll('[data-testid="pi-execution-rail"]').length, 1);
-  assert.equal(pendingPi.container.querySelectorAll('[data-testid="pi-execution-mobile"]').length, 1);
+  assert.equal(pendingPi.container.querySelectorAll('[data-testid="pi-execution-mobile"]').length, 0);
   assert.equal(pendingPi.container.textContent?.includes("已提交，正在开始"), true);
   assert.equal(pendingPi.container.textContent?.includes("正在思考..."), false);
   assert.equal(
@@ -116,7 +116,7 @@ async function main() {
       runProgressByToolCall={{}}
     />,
   );
-  assert.equal(pendingFastAnswer.getAllByText("本次检索").length >= 1, true);
+  assert.equal(pendingFastAnswer.getAllByText("资料检索").length >= 1, true);
   assert.equal(pendingFastAnswer.container.textContent?.includes("已提交，正在开始"), true);
   assert.equal(pendingFastAnswer.queryByTestId("pi-kb-fast-progress"), null);
   pendingFastAnswer.rerender(

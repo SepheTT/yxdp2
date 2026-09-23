@@ -247,4 +247,20 @@ test("completion preflight budgets its actual isolated payload instead of the pa
         + Number(projection.terminal_request_suffix_bytes);
     assert.equal(measured, Buffer.byteLength(JSON.stringify(exactNext), "utf8"));
 });
+test("v2 parent credentials come from the actual dispatched snapshot, never model arguments or latest pending state", () => {
+    const boundary = { schema_version: "default-agent-composable-parent-boundary/v2", run_id: "r", attempt_id: "a", session_id: "chat-resource", round: 2, completion_token: "signed-old-snapshot" };
+    const payload = { run_id: "r", attempt_id: "a", session_id: "runtime-session", logical_call_id: "actual-logical", options: {}, context: { systemPrompt: "[HOST_PARENT_BOUNDARY_V2]", messages: [{ role: "user", content: JSON.stringify(boundary) }], tools: [{ name: "document_source_quote" }] } };
+    const assistant = { role: "assistant", responseId: "actual-audit", content: [{ type: "toolCall", id: "call", name: "document_source_quote", arguments: { action: "completion_review", boundary_decision: "deliver", continuation: { kind: "none", request_quote: "", required_result_refs: [] } } }] };
+    const call = () => buildTerminalInputBudgetContext({ modelPayload: payload, assistantMessage: assistant, invocationId: "inv", toolCallId: "call", toolName: "document_source_quote" });
+    const context = call();
+    assert.equal(context.schema_version, "agent-terminal-input-budget/v4");
+    assert.equal(context.dispatched_parent_completion_token, "signed-old-snapshot");
+    assert.equal(context.dispatched_model_audit_call_id, "actual-audit");
+    assert.equal(context.dispatched_model_logical_call_id, "actual-logical");
+    payload.run_id = "another";
+    assert.throws(call, /parent_dispatch_binding_invalid/);
+    payload.run_id = "r";
+    delete assistant.responseId;
+    assert.throws(call, /parent_dispatch_binding_invalid/);
+});
 //# sourceMappingURL=terminal-input-budget.test.js.map

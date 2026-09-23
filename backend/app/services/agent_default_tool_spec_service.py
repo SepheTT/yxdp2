@@ -286,6 +286,24 @@ COMPOSABLE_QFO_EXECUTOR_SCHEMA: dict[str, Any] = deepcopy(
     CONTROLLED_UNIFIED_READ_EXECUTOR_SCHEMA
 )
 _composable_function = COMPOSABLE_QFO_EXECUTOR_SCHEMA["function"]
+_composable_function["parameters"]["properties"]["table_route_exit"] = {
+    "type": "object", "additionalProperties": False, "required": ["reason", "detail"],
+    "properties": {"reason": {"type":"string", "enum":["not_applicable", "needs_clarification"]},
+                   "detail": {"type":"string", "minLength":1, "maxLength":400}},
+    "description": "Exit the Host table-plan stage when the operation cannot faithfully answer the question. Ordinary Q&A resumes; this is not Stop. Describe the concrete mismatch or ambiguity, never invent a filtering value."}
+_composable_function["parameters"]["properties"]["table_filter"] = {
+    "type": "object", "additionalProperties": False,
+    "required": ["unit_ref", "column", "equals", "output_column"],
+    "description": "Explain alternative to explanation_segments for a single already located table: the Host reads its complete bounded rows, filters one exact raw column value, and constructs the INITIAL list with each row's own citations for normal Review. Do not supply rewritten list prose. Use only when this operation answers the user's question; complex interpretation stays on the normal path.",
+    "properties": {k: {"type": "string", "minLength": 1, "maxLength": 256, "description": d}
+                   for k,d in {
+                       "unit_ref": "Issued complete table-row unit identifying the exact table/version.",
+                       "column": "Exact source column header, not a synonym.",
+                       "equals": "Exact nonempty raw cell value; blank is not a negative.",
+                       "output_column": "Exact source column header containing the requested item names."
+                   }.items()},
+}
+_composable_function["parameters"]["properties"]["explanation_segments"]["items"]["properties"]["evidence_refs"]["minItems"] = 0
 _composable_function["parameters"]["properties"]["segment_verdicts"] = {
     "type": "array", "minItems": 1, "maxItems": 6,
     "items": {"type": "string", "enum": ["supported", "unsupported", "conflict", "unknown"]},
@@ -325,9 +343,18 @@ _composable_function["parameters"]["properties"]["query_text"] = {
     "type": "string",
     "minLength": 1,
     "maxLength": 1200,
-    "description": "Query only: the exact current evidence sub-question; omit to use the user request.",
+    "description": "Query only: current evidence search. Rephrasing retains the current task's budget. After a completed task, a separate task requires an exact disjoint complete clause from the original user request. Omit to use the full request; reuse read evidence without searching again.",
 }
 _composable_properties = _composable_function["parameters"]["properties"]
+_composable_properties["request_part"] = {
+    "type": "string", "minLength": 1, "maxLength": 1200,
+    "description": "v24 Query/Explain only: optional exact complete clause from the original user request identifying an independent requested deliverable. After local completion, only a previously unstarted disjoint clause can get its own bounded task. Use Explain with existing unit refs to reuse evidence without retrieval. Never invent or paraphrase this field.",
+}
+_composable_properties["segment_support_bases"] = {
+    "type":"array", "minItems":1, "maxItems":6,
+    "items":{"type":"string","enum":["source_text","bounded_read_result","whole_source_coverage"]},
+    "description":"v24 Review only: one source-coverage basis per candidate segment, in original order.",
+}
 _composable_properties["answer_support"] = {
     "type": "string", "enum": ["direct", "partial", "none", "unknown"],
     "description": "Review only: whether the candidate actually answers the current question, not merely describes the reading scope.",
@@ -351,6 +378,23 @@ _composable_properties["evidence_requirement"] = {
         "Completion review only: whether any user-visible candidate claim or requested "
         "subtask still depends on authorized source evidence not represented by a Host publication."
     ),
+}
+_composable_properties["delivery_coverage"] = {
+    "type": "string", "enum": ["complete", "partial", "undetermined"],
+    "description": "v24 completion review only: coverage of ALL requested deliverables by the exact bound publications plus allowed ordinary result. A direct local answer is not proof of whole-request completion.",
+}
+_composable_properties["boundary_decision"] = {
+    "type": "string", "enum": ["deliver", "continue", "uncertain"],
+    "description": "Versioned Host parent boundary only; never a generator argument.",
+}
+_composable_properties["continuation"] = {
+    "type": "object", "additionalProperties": False,
+    "required": ["kind", "request_quote", "required_result_refs"],
+    "properties": {
+        "kind": {"type": "string", "enum": ["none", "ordinary_text", "evidence", "skill"]},
+        "request_quote": {"type": "string"},
+        "required_result_refs": {"type": "array", "items": {"type": "string"}, "uniqueItems": True},
+    },
 }
 
 

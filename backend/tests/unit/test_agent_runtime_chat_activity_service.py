@@ -45,6 +45,27 @@ def invocation(invocation_id: str, query: object, *, total: object = 5, offset: 
 
 
 class PiChatActivityProjectionTests(TestCase):
+    def test_legacy_internal_failure_is_not_a_successful_source_search(self):
+        row = invocation("bad-history", "")
+        row.update(tool_name="document_source_quote", args_json={"action": "query"},
+                   result_json={"phase": "invalid", "publication_result": {
+                       "retrieval_meta": {"failure_kind": "agent_controlled_local_model_identity_invalid"}}})
+        result = _tool_action(row)
+        self.assertEqual("failed", result["status"])
+        self.assertEqual("资料核验执行失败", result["summary"])
+
+    def test_qualified_failure_receipt_does_not_mean_answer_succeeded(self):
+        final = {"receipt_id": "final", "created_at": NOW,
+                 "artifact_projection_json": {"composable_response_parts": {"answer_outcome": "execution_failed"}}}
+        with patch("app.services.agent_runtime_chat_activity_service.fetch_one",
+                   side_effect=[host(state="terminal"), final, {"qualified": True, "created_at": NOW}]), patch(
+                   "app.services.agent_runtime_chat_activity_service.fetch_all", return_value=[]):
+            result = project_pi_chat_activity(MagicMock(), run_id="run-1")
+        self.assertEqual("failed", result["run_status"])
+        self.assertEqual("failed", result["actions"][-1]["status"])
+        self.assertEqual("资料处理执行失败，未取得可发布答案", result["actions"][-1]["summary"])
+        self.assertEqual("passed", result["summary"]["verification"])
+
     def test_completed_receipt_does_not_hide_invalid_revision_or_rejected_review(self):
         for status in ("protocol_error_recoverable", "candidate_rejected_revision_available"):
             row = invocation("invalid", "")

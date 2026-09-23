@@ -451,6 +451,40 @@ def create_default_host_run_from_binding(
 ) -> dict[str, Any]:
     """Derive the initial Host Policy snapshot from Python-owned product rows."""
 
+    # The first call freezes the complete target in agent_host_runs.  Every
+    # later call is an idempotent replay before another model round; it must
+    # use that persisted snapshot rather than rebuilding it from live session
+    # or knowledge-base rows.  Those rows may legitimately change while a
+    # turn is running, but such changes must not silently change the contract
+    # of an already-started run.
+    existing = fetch_one(
+        conn,
+        "SELECT frozen_target_json FROM agent_host_runs WHERE runtime_run_id=%s FOR UPDATE",
+        (runtime_run_id,),
+    )
+    if existing is not None:
+        frozen_target = existing.get("frozen_target_json")
+        if isinstance(frozen_target, str):
+            try:
+                frozen_target = json.loads(frozen_target)
+            except json.JSONDecodeError as exc:
+                raise AgentHostPolicyError(
+                    "agent_host_frozen_target_invalid", status_code=409
+                ) from exc
+        if not isinstance(frozen_target, dict) or not frozen_target:
+            raise AgentHostPolicyError("agent_host_frozen_target_invalid", status_code=409)
+        return create_host_run(
+            conn,
+            runtime_run_id=runtime_run_id,
+            attempt_id=attempt_id,
+            capability_state=default_capability_state(frozen_target=frozen_target),
+            orchestration_state=default_orchestration_state(),
+            runtime_counters=default_runtime_counters(),
+            frozen_target=frozen_target,
+            now=now,
+            allow_default_agent=allow_default_agent,
+        )
+
     from app.services.agent_default_policy import (
         synthetic_default_agent_version_metadata,
         validate_synthetic_default_agent_version_metadata,
@@ -574,6 +608,7 @@ def create_default_host_run_from_binding(
                 else None
             ),
             pinned_document_context=pinned_document,
+            user_request=frozen_target["execution_request"],
         )
         frozen_target["composable_qfo_enabled"] = True
         frozen_target["composable_parent_runtime_contract"] = (
@@ -581,9 +616,20 @@ def create_default_host_run_from_binding(
         )
         if composable_contract is not None:
             frozen_target["composable_qfo_contract"] = composable_contract
+            from app.services.agent_composable_parent_boundary_service import CURRENT_VERSION as PARENT_BOUNDARY_VERSION
+            frozen_target["composable_parent_boundary_version"] = PARENT_BOUNDARY_VERSION
             frozen_target["composable_qfo_contract_hash"] = canonical_sha256(
                 composable_contract
             )
+    from app.services.chat_source_continuation_policy import KEY, selection
+    continuation_selection = selection(context)
+    if continuation_selection is not None:
+        frozen_target[KEY] = continuation_selection
+
+    from app.services.source_read_lifecycle_service import KEY as READ_KEY, selected as read_selected
+    if read_selected(context):
+        frozen_target[READ_KEY] = context[READ_KEY]
+
     structured = context.get("structured_skill_target")
     if isinstance(structured, dict):
         frozen_target["structured_skill_target"] = dict(structured)

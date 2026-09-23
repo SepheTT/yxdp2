@@ -1,6 +1,9 @@
 """Native Default Agent Query/Find/Open/select tool implementation."""
 from __future__ import annotations
 
+from app.services.agent_composable_delivery_service import source_coverage
+
+
 import base64
 import hashlib
 import hmac
@@ -21,6 +24,7 @@ from app.services.agent_controlled_excerpt_contract_service import (
     COMPOSABLE_JOINED_READING_CONTRACT_VERSION,
     COMPOSABLE_REVIEW_DECISIONS_CONTRACT_VERSION,
     COMPOSABLE_REVIEW_RECOVERY_CONTRACT_VERSION,
+    COMPOSABLE_DELIVERY_CONTRACT_VERSION,
     COMPOSABLE_COMPLETION_LOOP_CONTRACT_VERSION,
     CONTRACT_VERSION,
     DOCTOR_TEST_CONTRACT_VERSION,
@@ -76,6 +80,7 @@ from app.services.document_source_limited_explanation_service import (
     project_isolated_review_agent_context,
     model_evidence_unit_view,
     review_allows_publication,
+    review_model_attempts,
     validate_isolated_review_response,
     bind_review_decisions,
     review_failure_diagnostics,
@@ -271,6 +276,10 @@ def composable_completion_preflight_context(
         "user_request": user_request,
         "candidate_text": candidate,
         "existing_publications": publications,
+        **({"delivery_review": {
+            "schema_version": "composable-delivery-coverage/v1",
+            "instruction": "Judge all requested deliverables against the complete bound publication bodies and the permissible ordinary candidate. complete requires every requested part delivered; a gap acknowledgement is partial, not complete. Do not infer completeness from publication count, the latest direct verdict, or protocol success.",
+        }} if controlled_contract_policy(contract.get("contract_version")).get("delivery_obligation") else {}),
         "decision_contract": {
             "not_required": (
                 "Every visible statement in candidate_text is a genuinely independent ordinary "
@@ -315,8 +324,18 @@ def _execute_composable_completion_review(conn: Any, invocation: dict[str, Any])
     # tool call.  It is trusted execution metadata, not a model argument, and
     # must be projected away exactly as it is for Query/Find/Open/Review.
     args = _model_args(invocation)
-    if set(args) != {"action", "completion_token", "evidence_requirement"}:
+    if "boundary_decision" in args:
+        from app.services.agent_composable_parent_boundary_service import execute
+        return execute(conn, invocation, args)
+    _contract_value, _context, policy = _contract(invocation)
+    expected_keys = {"action", "completion_token", "evidence_requirement"}
+    if policy.get("delivery_obligation"):
+        expected_keys.add("delivery_coverage")
+    if set(args) != expected_keys:
         raise AgentControlledExcerptToolError("agent_composable_completion_review_args_invalid")
+    coverage = args.get("delivery_coverage")
+    if policy.get("delivery_obligation") and (not isinstance(coverage, str) or coverage not in {"complete", "partial", "undetermined"}):
+        raise AgentControlledExcerptToolError("agent_composable_delivery_coverage_invalid")
     if args.get("action") != "completion_review":
         raise AgentControlledExcerptToolError("agent_composable_completion_review_action_invalid")
     requirement = str(args.get("evidence_requirement") or "")
@@ -424,6 +443,7 @@ def _execute_composable_completion_review(conn: Any, invocation: dict[str, Any])
         "publications_hash": str(payload["publications_hash"]),
         "evidence_requirement": requirement,
         "reported_evidence_requirement": reported_requirement,
+        **({"delivery_coverage": coverage} if coverage is not None else {}),
     }
     result = {
         "contract_version": str(policy["tool_contract_version"]),
@@ -441,6 +461,7 @@ def _execute_composable_completion_review(conn: Any, invocation: dict[str, Any])
             "candidate_text_hash": str(payload["candidate_text_hash"]),
             "publications_hash": str(payload["publications_hash"]),
             "evidence_requirement": requirement,
+            **({"delivery_coverage": coverage} if coverage is not None else {}),
         },
         "_host_state": state,
         "_host_state_hash": canonical_sha256(state),
@@ -638,6 +659,7 @@ def _contract(
             COMPOSABLE_JOINED_READING_CONTRACT_VERSION,
             COMPOSABLE_REVIEW_DECISIONS_CONTRACT_VERSION,
             COMPOSABLE_REVIEW_RECOVERY_CONTRACT_VERSION,
+            COMPOSABLE_DELIVERY_CONTRACT_VERSION,
             CONTRACT_VERSION,
             PRIOR_DOCTOR_TEST_CONTRACT_VERSION,
             DOCTOR_TEST_CONTRACT_VERSION,
@@ -669,6 +691,8 @@ def _contract(
             "agent_controlled_publication_contract_invalid", status_code=409
         )
     policy = controlled_contract_policy(contract.get("contract_version"))
+    from app.services.document_evidence_presentation_service import enabled
+    policy = {**policy, "evidence_presentation": enabled(context), "evidence_presentation_version": context.get("evidence_presentation_version")}
     from app.services.document_composable_chat_service import BINDING_KEY, require_available
     if BINDING_KEY in context:
         require_available()
@@ -682,8 +706,25 @@ def _contract(
         # locally safe because Select is Host-rendered and Explain still needs
         # the existing isolated Review.  Only remove that UI-owned exclusivity;
         # source, reading, review and publication rules stay identical.
-        policy = {**policy, "delivery_mode_bound": False}
-    return dict(contract), dict(context), policy
+        policy = {**policy, "delivery_mode_bound": bool(policy.get("delivery_obligation"))}
+    if policy.get("delivery_obligation"):
+        requirement = context.get("delivery_requirement") or {}
+        if requirement.get("mode") not in {"excerpt", "explanation"}:
+            raise AgentControlledExcerptToolError("agent_controlled_delivery_mode_invalid", status_code=409)
+        target_ids = set(requirement.get("target_document_ids") or [])
+        if target_ids:
+            docs = [doc for doc in _scope_contexts(context) if doc["source_document_id"] in target_ids]
+            if len(docs) != len(target_ids):
+                raise AgentControlledExcerptToolError("agent_controlled_target_document_invalid", status_code=409)
+    from app.services.chat_source_continuation_policy import enabled as continuation_enabled
+    from app.services.document_source_continuation_service import VERSION as CONTINUATION_VERSION
+    context = dict(context)
+    if continuation_enabled(invocation.get("frozen_target_json") or {}):
+        context["source_continuation_policy"] = CONTINUATION_VERSION
+        if isinstance(context.get("documents"), list):
+            context["documents"] = [{**doc, "source_continuation_policy": CONTINUATION_VERSION}
+                                    for doc in context["documents"]]
+    return dict(contract), context, policy
 
 
 def _is_composable_qfo(invocation: dict[str, Any]) -> bool:
@@ -702,6 +743,8 @@ def _delivery_mode(invocation: dict[str, Any], policy: dict[str, Any]) -> str:
         return ""
     frozen = invocation.get("frozen_target_json")
     value = frozen.get("controlled_output_mode") if isinstance(frozen, dict) else None
+    if policy.get("delivery_obligation"):
+        value = (((frozen or {}).get("composable_qfo_contract") or {}).get("document_context") or {}).get("delivery_requirement", {}).get("mode")
     if value not in {"excerpt", "explanation"}:
         raise AgentControlledExcerptToolError(
             "agent_controlled_delivery_mode_invalid", status_code=409
@@ -714,6 +757,7 @@ def _prior_results(
     invocation: dict[str, Any],
     policy: dict[str, Any],
     rows_override: list[dict[str, Any]] | None = None,
+    all_tasks: bool = False,
 ) -> list[dict[str, Any]]:
     if rows_override is not None:
         rows = rows_override
@@ -840,8 +884,22 @@ def _prior_results(
                 raise AgentControlledExcerptToolError(
                     "agent_controlled_tool_history_invalid", status_code=409
                 )
+        if result.get("phase") == "completion_review":
+            # Both the evidence-requirement preflight and the parent boundary
+            # belong to parent completion, not the local reading state machine.
+            # Validate their receipts above, but never use them as a reading
+            # task's start, budget, workset, or local_task_start_index entry.
+            # Parent model usage remains in the Host round ledger.
+            continue
         results.append(dict(result))
     if _is_composable_qfo(invocation):
+        if policy.get("delivery_obligation"):
+            if all_tasks:
+                return results
+            start = int((results[-1].get("_host_state") or {}).get("local_task_start_index") or 0) if results else 0
+            if start < 0 or start > len(results):
+                raise AgentControlledExcerptToolError("agent_controlled_local_task_binding_invalid", status_code=409)
+            results = results[start:]
         last_completion = -1
         for index, result in enumerate(results):
             if policy.get("completion_loop") and (result.get("_host_state") or {}).get(
@@ -852,12 +910,29 @@ def _prior_results(
                 return results[: index + 1]
             if result.get("local_completion") is True:
                 last_completion = index
-        if last_completion >= 0:
+        if last_completion >= 0 and not policy.get("delivery_obligation"):
             results = results[last_completion + 1 :]
     if len(results) >= int(policy["max_tool_actions"]) and not policy.get("completion_loop"):
         raise AgentControlledExcerptToolError(
             "agent_controlled_tool_action_budget_exhausted", status_code=409
         )
+    if results and policy.get("delivery_obligation") and conn.__class__ is not object:
+        # Attribute completed ordinary/Skill tool rounds from the existing
+        # Host round + invocation ledger. No new usage ledger is introduced.
+        state = dict(results[-1]["_host_state"])
+        rows = fetch_all(conn, """WITH rounds AS (
+            SELECT round,created_at,lead(created_at) OVER (ORDER BY round) AS next_at
+            FROM agent_host_rounds WHERE runtime_run_id=%s AND attempt_id=%s
+        ) SELECT rounds.round FROM rounds JOIN domain_tool_invocations invocation
+          ON invocation.run_id=%s AND invocation.attempt_id=%s
+          AND invocation.created_at>=rounds.created_at
+          AND (rounds.next_at IS NULL OR invocation.created_at<rounds.next_at)
+          WHERE rounds.round>%s GROUP BY rounds.round
+          HAVING bool_and(invocation.tool_name<>%s)""",
+          (invocation["run_id"],invocation["attempt_id"],invocation["run_id"],invocation["attempt_id"],
+           int(state.get("local_start_parent_round") or 0),CONTROLLED_TOOL_NAME))
+        state["unrelated_parent_rounds"] = [int(row["round"]) for row in rows]
+        results[-1] = {**results[-1], "_host_state": state, "_host_state_hash": canonical_sha256(state)}
     return results
 
 
@@ -901,11 +976,22 @@ def controlled_execution_failure_result(conn: Any, invocation: dict[str, Any], e
     if not policy.get("completion_loop"):
         return None
     prior = _prior_results(conn, invocation, policy)
+    from app.services.source_read_lifecycle_service import carrier
+    tracker = carrier(invocation)
+    audit = tracker.snapshot() if tracker is not None else None
+    budget = _reading_budget(prior, policy)
+    if audit is not None and audit["cumulative"] is not None:
+        budget.action_count = audit["cumulative"]["action_count"]
+        budget.consumed_bytes = audit["cumulative"]["consumed_bytes"]
     result = _fixed_terminal(
         context=context, phase=str((invocation.get("args_json") or {}).get("action") or "query"),
         publication_status=STATUS_RETRIEVAL_FAILED, failure_kind=error_code,
-        prior=prior, budget=_reading_budget(prior, policy), policy=policy,
+        prior=prior, budget=budget, policy=policy,
     )
+    if audit is not None:
+        result["_host_source_read_consumption"] = audit
+        result["_host_state"]["source_read_consumption_status"] = audit["status"]
+        result["_host_state_hash"] = canonical_sha256(result["_host_state"])
     result = _localize_terminal(result, policy)
     result.update({
         "ok": False, "status": "failed", "error": error_code,
@@ -1065,16 +1151,78 @@ def _completion_loop_budget(
         or not isinstance(current, int) or isinstance(current, bool) or current < start
     ):
         raise AgentControlledExcerptToolError("agent_controlled_local_model_identity_invalid", status_code=409)
+    unrelated = {n for n in state.get("unrelated_parent_rounds") or [] if isinstance(n, int) and start < n <= current}
+    used = current - start - len(unrelated)
     return {
         "local_start_parent_round": start,
         "parent_model_round": current,
-        "local_model_calls": current - start,
-        "remaining_local_models": max(0, int(policy["max_model_rounds"]) - (current - start)),
+        "local_model_calls": used,
+        "remaining_local_models": max(0, int(policy["max_model_rounds"]) - used),
         "remaining_parent_models": max(0, COMPOSABLE_PARENT_MAX_MODEL_ATTEMPTS - current),
         "remaining_tools": max(0, int(policy["max_tool_actions"]) - int(state.get("tool_action_count") or 0)),
         "remaining_reads": max(0, int(policy["max_reading_actions"]) - int((state.get("reading_budget") or {}).get("action_count") or 0)),
-        "parent_finish_model_reserve": 2,
+        "parent_finish_model_reserve": int(state.get("parent_finish_model_reserve", 2)),
     }
+
+
+def _completion_action_costs(state: dict[str, Any], policy: dict[str, Any]) -> dict[str, tuple[int, int, int]]:
+    # Tool / model / reading costs from the next action through publication.
+    # A length recovery consumes a model round but never a successful tool call.
+    attempts = review_model_attempts(str(policy["tool_contract_version"]))
+    pending = state.get("pending_review_context")
+    review_attempts = attempts
+    if isinstance(pending, dict):
+        review_attempts = int(pending["review_execution"]["max_attempts"])
+        used = max(0, int(state.get("parent_model_round") or 0)
+                   - int(state.get("pending_review_start_parent_round", state.get("parent_model_round") or 0)))
+        review_attempts = max(1, review_attempts - used)
+    excerpt = policy.get("delivery_mode_bound") and state.get("delivery_mode") == "excerpt"
+    finish_tools, finish_models = (1, 1) if excerpt else (2, 1 + attempts)
+    return {
+        "query": (1 + finish_tools, 1 + finish_models, 1),
+        "find": (2 + finish_tools, 2 + finish_models, 2),
+        "read": (1 + finish_tools, 1 + finish_models, 1),
+        "explain": (2, 1 + attempts, 0), "revise": (2, 1 + attempts, 0),
+        "review": (1, review_attempts, 0), "select": (1, 1, 0), "stop": (1, 1, 0),
+    }
+
+
+def _parent_finish_reserve(invocation: dict[str, Any]) -> int:
+    from app.services.agent_composable_parent_boundary_service import enabled
+    return 1 if enabled(invocation) else 2
+
+
+def _completion_filter_diagnostics(state: dict[str, Any], policy: dict[str, Any]) -> dict[str, Any]:
+    counts = _completion_loop_budget(state, policy)
+    blocked = {}
+    costs = _completion_action_costs(state, policy)
+    for action, (tools, models, reads) in costs.items():
+        reasons = []
+        if tools > counts["remaining_tools"]:
+            reasons.append("tool_actions")
+        if models > counts["remaining_local_models"]:
+            reasons.append("local_model_calls")
+        if models + counts["parent_finish_model_reserve"] > counts["remaining_parent_models"]:
+            reasons.append("parent_model_calls_with_finish_reserve")
+        if reads > counts["remaining_reads"]:
+            reasons.append("reading_actions")
+        if reads and int((state.get("reading_budget") or {}).get("consumed_bytes") or 0) >= int(policy["max_source_text_bytes"]):
+            reasons.append("source_text_bytes")
+        if reads and state.get("reading_converged_after_no_progress"):
+            reasons.append("reading_no_progress")
+        if reads and state.get("reading_closed_for_input_budget"):
+            reasons.append("single_input_capacity")
+        if action == "query" and int(state.get("query_no_progress_count") or 0) >= 2:
+            reasons.append("semantic_query_no_progress")
+        if reasons:
+            blocked[action] = reasons
+    eligible = _state_actions(str(state.get("phase") or ""), state, policy) - {"stop"}
+    constrained = any(blocked.get(action) for action in eligible)
+    return {"reason": "completion_chain_capacity" if constrained else "no_useful_next_action",
+            "counts": counts, "action_costs": costs, "blocked_actions": blocked,
+            "source_bytes": (state.get("reading_budget") or {}).get("consumed_bytes", 0),
+            "source_bytes_limit": policy["max_source_text_bytes"],
+            "reading_converged": bool(state.get("reading_converged_after_no_progress"))}
 
 
 def _allowed_actions_for_state(
@@ -1087,29 +1235,25 @@ def _allowed_actions_for_state(
         return actions
     if state.get("qfo_closed_for_parent_turn") is True:
         return set()
-    if state.get("reading_converged_after_no_progress") is True:
+    if state.get("reading_converged_after_no_progress") is True or state.get("reading_closed_for_input_budget") is True:
         # Repeated navigation cannot invalidate already delivered evidence.
         # Converge through the existing candidate/review path, with its normal
         # source, completeness and budget checks; do not re-open this loop.
-        actions -= {"find", "read", "open"}
+        actions -= {"query", "find", "read", "open"}
+    if (resolved.get("delivery_obligation") and not state.get("pending_explanation")
+            and not state.get("rejected_explanation") and not state.get("reading_converged_after_no_progress")
+            and not state.get("reading_closed_for_input_budget")
+            and int(state.get("query_no_progress_count") or 0) < 2):
+        actions.add("query")
     counts = _completion_loop_budget(state, resolved)
     if isinstance(state.get("rejected_explanation"), dict):
         actions -= {"select", "explain"}
         if (int(state.get("revision_index") or 0) == 0
                 or state.get("citation_binding_revision_pending") is True):
             actions.add("revise")
-    # tool / model (includes one reviewer length recovery) / reading cost.
-    costs = {
-        "query": (2, 2, 1), "find": (4, 5, 2), "read": (3, 4, 1),
-        "explain": (2, 3, 0), "revise": (2, 3, 0),
-        "review": (1, 2, 0), "select": (1, 1, 0), "stop": (1, 1, 0),
-    }
-    if isinstance(state.get("pending_explanation"), dict) and counts["parent_model_round"] > int(
-        state.get("pending_review_start_parent_round", counts["parent_model_round"])
-    ):
-        # The next isolated review attempt is already the reserved recovery;
-        # the existing durable truncation gate decides whether it is legal.
-        costs["review"] = (1, 1, 0)
+    if (state.get("table_route") or {}).get("status") == "pending":
+        actions &= {"explain"}
+    costs = _completion_action_costs(state, resolved)
     return {
         action for action in actions
         if action in costs
@@ -1123,9 +1267,15 @@ def _allowed_actions_for_state(
 def _expected_actions(
     prior: list[dict[str, Any]],
     policy: dict[str, Any] | None = None,
-    *, current_round: int | None = None,
+    *, current_round: int | None = None, delivery_mode: str = "explanation",
+    parent_finish_model_reserve: int = 2,
 ) -> set[str]:
     if not prior:
+        if (policy or {}).get("delivery_obligation"):
+            from app.services.agent_runtime_phase6_host_service import COMPOSABLE_PARENT_MAX_MODEL_ATTEMPTS
+            minimum_chain = _completion_action_costs({"delivery_mode": delivery_mode}, policy)["query"][1] + parent_finish_model_reserve
+            if current_round is not None and COMPOSABLE_PARENT_MAX_MODEL_ATTEMPTS - current_round < minimum_chain:
+                return set()
         return {"query"}
     last = prior[-1]
     if last.get("terminal") is True:
@@ -1187,7 +1337,8 @@ def controlled_no_tool_recovery_context(
     if not bool(policy.get("no_tool_terminal_recovery")):
         return None
     prior = _prior_results(conn, invocation, policy, rows_override=tool_rows)
-    allowed_actions = sorted(_expected_actions(prior, policy, current_round=current_round))
+    allowed_actions = sorted(_expected_actions(prior, policy, current_round=current_round,
+        delivery_mode=_delivery_mode(invocation, policy), parent_finish_model_reserve=_parent_finish_reserve(invocation)))
     max_model_rounds = int(policy["max_model_rounds"])
     remaining_model_rounds = max(0, max_model_rounds - int(current_round))
     if policy.get("completion_loop"):
@@ -1255,6 +1406,9 @@ def _validate_args(
     full_candidate_revision: bool = False,
     candidate_delta_revision: bool = False,
     answer_support_boundary: bool = False,
+    host_notice: bool = False,
+    table_result: bool = False,
+    table_routing: bool = False,
 ) -> tuple[
     str, str, list[str], str, list[dict[str, Any]], dict[str, Any], str,
     list[dict[str, Any]],
@@ -1284,6 +1438,10 @@ def _validate_args(
                 accepted.add("segment_updates")
     elif continuable_reading:
         accepted.add("cursor_ref")
+    if table_routing:
+        accepted.add("table_route_exit")
+    if table_result:
+        accepted.add("table_filter")
     if answer_support_boundary:
         accepted.add("answer_support")
     if not isinstance(args, dict) or set(args) - accepted:
@@ -1336,6 +1494,20 @@ def _validate_args(
                                  "segment_updates" if candidate_delta_revision and "segment_updates" in args else "explanation_segments"}
         if answer_support_boundary and action == "review":
             expected_keys = set(expected_keys or set()) | {"answer_support"}
+        if table_result and action == "explain" and "table_filter" in args:
+            expected_keys = {"action", "table_filter"}
+            try:
+                from app.services.document_table_result_service import validate_selection
+                validate_selection(args["table_filter"])
+            except ValueError as exc:
+                raise AgentControlledExcerptToolError("agent_controlled_tool_args_invalid") from exc
+        if table_routing and action == "explain" and "table_route_exit" in args:
+            expected_keys = {"action", "table_route_exit"}
+            exit_value = args["table_route_exit"]
+            if (not isinstance(exit_value, dict) or set(exit_value) != {"reason", "detail"}
+                    or exit_value["reason"] not in {"not_applicable", "needs_clarification"}
+                    or not isinstance(exit_value["detail"], str) or not 1 <= len(exit_value["detail"]) <= 400):
+                raise AgentControlledExcerptToolError("table_route_exit_invalid")
         if expected_keys is None or set(args) != expected_keys:
             raise AgentControlledExcerptToolError(
                 "agent_controlled_tool_args_invalid",
@@ -1362,7 +1534,7 @@ def _validate_args(
     is_delta = action == "revise" and candidate_delta_revision and "segment_updates" in args
     if is_delta and (not isinstance(args["segment_updates"], list) or not 1 <= len(args["segment_updates"]) <= MAX_SEGMENTS):
         raise AgentControlledExcerptToolError("agent_controlled_revision_invalid", details={"path": "segment_updates"})
-    if (action == "explain" or action == "revise" and full_candidate_revision and not is_delta) and (
+    if (action == "explain" and "table_filter" not in args and "table_route_exit" not in args or action == "revise" and full_candidate_revision and not is_delta) and (
         not isinstance(segments, list) or not 1 <= len(segments) <= MAX_SEGMENTS
     ):
         raise AgentControlledExcerptToolError(
@@ -1420,7 +1592,7 @@ def _validate_args(
         "read": unified_read_ref and bool(cursor_ref) and not keyword and not refs
         and (not evidence_gap_required or 0 < len(evidence_gap) <= 400),
         "select": bool(refs) and not keyword and not cursor_ref,
-        "explain": limited_explanation and bool(segments) and not keyword and not refs and not cursor_ref,
+        "explain": limited_explanation and (bool(segments) or table_result and "table_filter" in args or table_routing and "table_route_exit" in args) and not keyword and not refs and not cursor_ref,
         "revise": isolated_reviewer_context
         and (
             is_delta and not segments and not revisions
@@ -1439,7 +1611,7 @@ def _validate_args(
             else bool(review.get("coverage"))
         )
         and isinstance(review["segment_reviews"], list)
-        and bool(review["segment_reviews"])
+        and (bool(review["segment_reviews"]) or host_notice and review.get("answer_support") == "none")
         and not keyword and not refs and not cursor_ref and not segments,
         "stop": not keyword and not refs and not cursor_ref and not segments,
     }.get(action, False)
@@ -1493,11 +1665,15 @@ def _terminal_input_projection(
     }
     dispatch_bound = value.get("schema_version") == "agent-terminal-input-budget/v2"
     revision_bound = value.get("schema_version") == "agent-terminal-input-budget/v3"
-    required = extended_required | ({"dispatched_review_context_hash"} if dispatch_bound else
+    parent_bound = value.get("schema_version") == "agent-terminal-input-budget/v4"
+    parent_fields = {"dispatched_parent_boundary_hash", "dispatched_parent_completion_token",
+                     "dispatched_model_audit_call_id", "dispatched_model_logical_call_id"}
+    required = extended_required | (parent_fields if parent_bound else {"dispatched_review_context_hash"} if dispatch_bound else
                                     {"dispatched_revision_candidate_hash"} if revision_bound else set())
     if (
         frozenset(value) not in {frozenset(base_required), frozenset(required)}
-        or value.get("schema_version") not in {"agent-terminal-input-budget/v1", "agent-terminal-input-budget/v2", "agent-terminal-input-budget/v3"}
+        or value.get("schema_version") not in {"agent-terminal-input-budget/v1", "agent-terminal-input-budget/v2", "agent-terminal-input-budget/v3", "agent-terminal-input-budget/v4"}
+        or parent_bound and (invocation.get("frozen_target_json") or {}).get("composable_parent_boundary_version") != "default-agent-composable-parent-boundary/v2"
         or dispatch_bound and not policy.get("host_bound_review_decisions")
         or revision_bound and not policy.get("candidate_delta_revision")
         or canonical_sha256({key: value[key] for key in value if key != "context_hash"})
@@ -1969,6 +2145,7 @@ def _maximum_reviewer_input_bytes(
                 include_execution_contract=bool(policy.get("review_execution_v1")),
                 tool_contract_version=str(policy["tool_contract_version"]),
                 conversation_record=_frozen_conversation_record(invocation, policy),
+                source_coverage=source_coverage(host_state, delivery_requirement=context.get("delivery_requirement")) if policy.get("delivery_obligation") else None,
             )
             maximum = max(
                 maximum,
@@ -2074,19 +2251,31 @@ def _budgeted_result(
     host_state: dict[str, Any],
     **public: Any,
 ) -> dict[str, Any]:
+    from app.services.source_read_lifecycle_service import read_complete
+    read_complete()
+    if context.get("table_result_policy") == "single-table-literal-result/v1":
+        public["table_result_policy"] = context["table_result_policy"]
+
     def stop_without_model(*, input_budget_exhausted: bool = False) -> dict[str, Any]:
         # There is no decision left when only Stop fits. Close through the
         # existing unpublished-result path without spending a model/tool call
         # or exposing the rejected candidate as an answer.
-        return _fixed_terminal(
+        diagnostics = _completion_filter_diagnostics(host_state, policy) if policy.get("delivery_obligation") else {}
+        result = _fixed_terminal(
             context=context, phase="stop", publication_status=STATUS_NO_QUALIFIED_EXCERPT,
             failure_kind=("agent_controlled_terminal_input_budget_exhausted" if input_budget_exhausted
+                          else "agent_controlled_no_useful_next_action" if diagnostics.get("reason") == "no_useful_next_action"
                           else "agent_controlled_completion_chain_budget_exhausted"),
             prior=prior, budget=budget, policy=policy,
             current_host_state=host_state,
             model_input_bytes=int(host_state.get("model_input_bytes") or 0),
             model_input_budget_exhausted=input_budget_exhausted,
         )
+        if policy.get("delivery_obligation"):
+            result["retrieval_budget_diagnostics"] = {
+                **diagnostics, **({"reason": "single_input_capacity"} if input_budget_exhausted else {}),
+            }
+        return result
 
     if policy.get("completion_loop"):
         # A user-named page is a concrete reading requirement, independent of
@@ -2102,8 +2291,12 @@ def _budgeted_result(
             # Merely retrieving unrelated units from both pages does not read
             # the requested continuation. Require the existing canonical
             # ordered-window reader to have delivered the boundary in one read.
+            windows = list(host_state.get("read_window_pages") or [])
+            from app.services.document_source_continuation_service import complete_continuation_pages, VERSION as CONTINUATION_VERSION
+            if context.get("source_continuation_policy") == CONTINUATION_VERSION:
+                windows.extend(complete_continuation_pages(host_state.get("read_units") or []))
             host_state["requested_continuation_unread"] = continuation_requested and not any(
-                set(pages).issubset(window) for window in host_state.get("read_window_pages") or []
+                set(pages).issubset(window) for window in windows
             )
             if pages:
                 public["requested_page_reading"] = {
@@ -2127,12 +2320,20 @@ def _budgeted_result(
         current = invocation.get("host_current_round")
         if not isinstance(current, int) or isinstance(current, bool) or current < 1:
             raise AgentControlledExcerptToolError("agent_controlled_local_model_identity_invalid", status_code=409)
-        if not prior:
+        if not prior or invocation.get("_host_new_request_task"):
             host_state["local_start_parent_round"] = current - 1
+        if invocation.get("_host_new_request_task"):
+            host_state["tool_action_count"] = 1
+        if policy.get("delivery_obligation"):
+            host_state["request_scope"] = list(invocation.get("_host_request_scope") or host_state.get("request_scope") or [])
+            host_state["local_task_start_index"] = int(invocation.get("_host_task_start_index") or host_state.get("local_task_start_index") or 0)
+            if prior:
+                host_state["unrelated_parent_rounds"] = list(prior[-1]["_host_state"].get("unrelated_parent_rounds") or [])
         host_state["parent_model_round"] = current
-        host_state["task_question"] = str(
-            (invocation.get("frozen_target_json") or {}).get("execution_request") or ""
-        )
+        host_state["parent_finish_model_reserve"] = _parent_finish_reserve(invocation)
+        request = str((invocation.get("frozen_target_json") or {}).get("execution_request") or "")
+        scope = invocation.get("_host_request_scope")
+        host_state["task_question"] = request[scope[0]:scope[1]] if scope else request
         if phase in {"explain", "revise"}:
             host_state["pending_review_start_parent_round"] = current
         allowed_actions = sorted(_allowed_actions_for_state(phase, host_state, policy))
@@ -2147,11 +2348,16 @@ def _budgeted_result(
             )
         if host_state.get("source_availability") is not None:
             public["source_availability"] = host_state["source_availability"]
+            if policy.get("delivery_obligation"):
+                public["source_coverage"] = source_coverage(host_state, delivery_requirement=context.get("delivery_requirement"))
         public["completion_loop"] = {
             "schema_version": "composable-evidence-completion-loop/v1",
             "budget": _completion_loop_budget(host_state, policy),
+            "action_costs": _completion_action_costs(host_state, policy),
+            "action_cost_order": ["tools", "models", "reads"],
             "instruction": (
-                "Keep this evidence task active until complete. Reuse delivered complete units. "
+                "Deliver the supported parts through Explain/Review before spending capacity on missing details. "
+                "A partial answer is valid; do not wait for every requested detail. Reuse delivered complete units. "
                 + ("Reading has ended after repeated no-progress; use the delivered units. Revise submits "
                    if host_state.get("reading_converged_after_no_progress") else
                    "After a rejected review, Find/Read may fill concrete gaps; Revise submits ")
@@ -2160,7 +2366,8 @@ def _budgeted_result(
                    "base_candidate_hash plus the COMPLETE explanation_segments (maximum 6 segments, ") +
                 "4 refs per segment; split independently sourced items into separate segments when needed). "
                 "All revised segments are reviewed again. No select/explain bypass after rejection. "
-                "Stop or failure closes QFO for this parent turn, not ordinary Chat or Skill tools. "
+                + ("Stop or failure closes this request part; only a separate Host-bound request part can start a new task. "
+                   if policy.get("delivery_obligation") else "Stop or failure closes QFO for this parent turn, not ordinary Chat or Skill tools. ") +
                 "A reading limit or missing lookup does not establish absence in the source."
             ),
         }
@@ -2187,7 +2394,11 @@ def _budgeted_result(
                 "For nearby requested items prefer its anchor_window and previous_window/next_window over repeated Find for each item. "
                 "document_start/next_window from the document start may be far from a Find hit; choose by location, not only title. "
                 "Each side may be blocked or incomplete; inspect blocked_directions and actual delivered units. "
-                "Only units actually returned in units are evidence. When all requested parts are supported, Explain the complete answer."
+                "Only units actually returned in units are evidence. "
+                + ("Explain the supported requested parts at the source's level of specificity, retaining necessary conditions. "
+                "Continue reading only for an unresolved requested fact or a condition needed to interpret it; a more specific value than the source provides is not automatically required. "
+                "A useful partial candidate is allowed with the Host's bounded scope statement for unresolved gaps. Do not trade away candidate/review capacity for optional detail."
+                if policy.get("delivery_obligation") else "When all requested parts are supported, Explain the complete answer.") +
                 " Find ranks literal hits against the original question. When find_continuation_available is true, "
                 "repeat the same literal_keyword to get the next unseen matches; previews still require Read."
             )
@@ -2207,6 +2418,19 @@ def _budgeted_result(
                     "Use the exact earlier final answer only to check what was said or omitted. "
                     "It is not medical evidence. Verify reviewer opinions against both the record "
                     "and the current original sources before revising; keep the requested answer complete.")
+    from app.services.document_table_routing_service import KEY as ROUTE_KEY, VERSION as ROUTE_VERSION, eligibility
+    if context.get(ROUTE_KEY) == ROUTE_VERSION:
+        public[ROUTE_KEY] = ROUTE_VERSION
+        route = host_state.get("table_route") or {}
+        if (phase in {"query", "find", "read"} and "explain" in allowed_actions
+                and route.get("status") not in {"pending", "exited", "executed"}):
+            route = eligibility(conn, invocation=invocation, context=context, state=host_state,
+                budget=budget, auth=_authorization(invocation), contexts=_scope_contexts(context))
+            host_state["table_route"] = route
+        if route:
+            public["table_route"] = route
+        if route.get("status") == "pending":
+            allowed_actions = ["explain"]
     if not bool(policy.get("measured_terminal_input_budget")):
         return _result(
             phase=phase,
@@ -2239,17 +2463,46 @@ def _budgeted_result(
         if policy.get("anchored_reading"):
             public_payload = _share_navigation_previews(public_payload)
 
+    if policy.get("evidence_presentation"):
+        from app.services.document_evidence_presentation_service import generator_view
+        public_payload = generator_view(public_payload, policy["evidence_presentation_version"])
+
     maximum_completion_reserve_considered = 0
     measurement_receipt: dict[str, Any] | None = None
 
     def measured(actions: list[str]) -> tuple[dict[str, Any], int, int]:
         nonlocal maximum_completion_reserve_considered, measurement_receipt
         visible = dict(public_payload)
+        if policy.get("delivery_obligation") and host_state.get("reading_closed_for_input_budget"):
+            # These are navigation previews/handles, never source evidence.
+            # Keep every complete unit and coverage item; freeze the smaller
+            # continuation BEFORE measuring and dispatching Explain/Review.
+            for key in ("read_refs", "matches", "next_cursor", "keyword_discovery", "navigation_projection"):
+                visible.pop(key, None)
+            visible["reading_guidance"] = (
+                "Reading is closed to preserve the existing input limit; this local task is still active, "
+                "not completed or handed to the parent. Query/Find/Read/Open are unavailable. All delivered complete units "
+                "remain available. Explain supported parts with the Host bounded_read_result_text as a "
+                "separate limitation segment, or Stop if nothing is supported. No source-wide absence claim."
+            )
+            if isinstance(visible.get("completion_loop"), dict):
+                visible["completion_loop"] = {
+                    **visible["completion_loop"],
+                    "instruction": (
+                        "Use only current allowed_actions. Reading stays closed, including after a rejected review. "
+                        "Explain supported parts using their own issued refs; Review still checks every claim. "
+                        "A permitted Revise must submit the complete candidate with its existing binding. "
+                        "Stop if nothing is supported. Only local completion permits the parent decision; "
+                        "a reading limit does not establish absence in the source."
+                    ),
+                }
         if policy.get("completion_loop"):
             if isinstance(visible.get("incomplete"), dict) and "continuation_available" in visible["incomplete"]:
                 visible["incomplete"] = {
                     **visible["incomplete"],
                     "continuation_available": bool({"find", "read", "open"} & set(actions)),
+                    **({"find_continuation_available": "find" in actions}
+                       if "find_continuation_available" in visible["incomplete"] else {}),
                 }
             if isinstance(visible.get("protocol_error"), dict):
                 visible["protocol_error"] = {
@@ -2299,8 +2552,11 @@ def _budgeted_result(
         selected_actions = list(allowed_actions)
         read_permitted = bool(read_actions)
     else:
+        if policy.get("delivery_obligation") and host_state.get("read_units"):
+            host_state["reading_closed_for_input_budget"] = True
         selected_actions = [
             action for action in allowed_actions if action not in {"find", "open", "read"}
+            and not (host_state.get("reading_closed_for_input_budget") and action == "query")
         ]
         candidate, next_bytes, completion_reserve = measured(selected_actions)
         read_permitted = False
@@ -2417,6 +2673,7 @@ def _fixed_terminal(
     current_host_state: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     resolved_policy = policy or controlled_contract_policy(LEGACY_CONTRACT_VERSION)
+    previous = current_host_state if current_host_state is not None else ((prior[-1].get("_host_state") or {}) if prior else {})
     if (resolved_policy.get("answer_support_boundary") and phase == "review"
             and publication_status == STATUS_NO_QUALIFIED_EXCERPT):
         publication_status = STATUS_REVIEW_FAILED
@@ -2430,6 +2687,8 @@ def _fixed_terminal(
         elif (phase == "stop" and isinstance(previous.get("rejected_explanation"), dict)
                 and publication_status == STATUS_NO_QUALIFIED_EXCERPT):
             publication_status = STATUS_REVIEW_FAILED
+    if resolved_policy.get("delivery_obligation") and publication_status == STATUS_BUDGET_EXHAUSTED and not model_input_budget_exhausted:
+        publication_status = "completion_budget_exhausted"
     result = fixed_controlled_excerpt_result(
         context,
         status=publication_status,
@@ -2467,6 +2726,8 @@ def _fixed_terminal(
         )
     )
     state = {
+        **({key: previous[key] for key in ("request_scope", "local_task_start_index", "local_start_parent_round", "unrelated_parent_rounds") if key in previous}
+           if resolved_policy.get("delivery_obligation") else {}),
         "phase": phase,
         "candidate_count": result["retrieval_meta"]["candidate_count"],
         "reading_budget": {
@@ -2500,15 +2761,19 @@ def _base_continuable_state(
         **{
             key: previous[key] for key in (
                 "local_start_parent_round", "parent_model_round",
+                "parent_finish_model_reserve",
                 "pending_review_start_parent_round", "qfo_closed_for_parent_turn",
                 "task_question", "source_availability",
+                "request_scope", "local_task_start_index", "unrelated_parent_rounds", "query_no_progress_count",
                 "json_review_enabled",
                 "reading_converged_after_no_progress",
+                "reading_closed_for_input_budget",
                 "rejected_host_check",
-                "read_window_pages",
+                "read_window_pages", "table_result", "table_route",
             ) if key in previous
         },
         "phase": phase,
+        **({"delivery_requirement": previous["delivery_requirement"]} if "delivery_requirement" in previous else {}),
         "read_units": list(previous.get("read_units") or []),
         "open_descriptors": list(previous.get("open_descriptors") or []),
         "browse_cursors": list(previous.get("browse_cursors") or []),
@@ -2940,6 +3205,9 @@ def _public_units(
             visible["document_version"] = {key: authority[key] for key in (
                 "parse_run_id", "projection_id",
             ) if key in authority}
+            if (policy or {}).get("evidence_presentation_version") == "document-evidence-presentation/v1":
+                from app.services.document_evidence_presentation_service import section_context
+                visible["section_context"] = section_context(authority)
         visible_units = [model_evidence_unit_view(unit) for unit in result]
         if (policy or {}).get("joined_reading_groups"):
             from app.services.document_reading_group_service import joined_model_units
@@ -2956,7 +3224,9 @@ def _public_units(
 
 def _scope_contexts(context: dict[str, Any]) -> list[dict[str, Any]]:
     try:
-        return controlled_scope_documents(context)
+        documents = controlled_scope_documents(context)
+        targets = set((context.get("delivery_requirement") or {}).get("target_document_ids") or [])
+        return [doc for doc in documents if not targets or doc["source_document_id"] in targets]
     except ValueError as exc:
         raise AgentControlledExcerptToolError(str(exc), status_code=409) from exc
 
@@ -3078,7 +3348,8 @@ def _find_knowledge_base_units(
             # Reserve capacity for the other matching documents, so a common
             # term in the first document cannot consume every returned ref.
             unit_limit = max(1, remaining_units // (len(documents) - index))
-            scoped = ReadingBudget(max_total_bytes=preview_bytes, max_actions=1)
+            from app.services.source_read_lifecycle_service import scoped_budget
+            scoped = scoped_budget(ReadingBudget(max_total_bytes=preview_bytes, max_actions=1))
             with clock.in_stage("find_document_previews"):
                 found = find_bound_units(
                     guarded, context=by_doc[doc_id], authorization_context=authorization_context,
@@ -3107,10 +3378,11 @@ def _find_knowledge_base_units(
 
 
 def _scoped_budget(budget: ReadingBudget) -> ReadingBudget:
-    return ReadingBudget(
+    from app.services.source_read_lifecycle_service import scoped_budget
+    return scoped_budget(ReadingBudget(
         max_total_bytes=budget.remaining_bytes,
         max_actions=1,
-    )
+    ))
 
 
 def _merge_scoped_budget(budget: ReadingBudget, scoped: ReadingBudget) -> None:
@@ -3119,6 +3391,9 @@ def _merge_scoped_budget(budget: ReadingBudget, scoped: ReadingBudget) -> None:
             scoped.consumed_bytes,
             per_call_remaining=budget.remaining_bytes,
         )
+
+    from app.services.source_read_lifecycle_service import merged
+    merged(scoped)
 
 
 def _revalidate_scoped_candidates(
@@ -3295,12 +3570,13 @@ def _recoverable_protocol_result(
     prior_error = (prior[-1].get("protocol_error") or {}) if prior else {}
     unchanged_revision = (failure_kind == "agent_controlled_revision_invalid"
                           and (failure_details or {}).get("reason") == "unchanged_candidate")
-    if (unchanged_revision and prior_error.get("code") == failure_kind
+    unissued_reference = failure_kind == "agent_controlled_candidate_ref_not_issued"
+    if ((unchanged_revision or unissued_reference) and prior_error.get("code") == failure_kind
             and (prior_error.get("details") or {}) == failure_details):
         return _fixed_terminal(
             context=context, phase=str(previous.get("phase") or "revise"),
             publication_status=STATUS_SELECTION_INVALID,
-            failure_kind="agent_controlled_revision_no_progress",
+            failure_kind="agent_controlled_candidate_ref_no_progress" if unissued_reference else "agent_controlled_revision_no_progress",
             prior=prior, budget=budget, policy=policy, model_input_bytes=model_input_bytes,
         )
     request_hash = (failure_details or {}).get("request_hash")
@@ -3330,6 +3606,11 @@ def _recoverable_protocol_result(
     # run as a generic failure. Close through the existing controlled terminal
     # instead; this is neither a model Stop nor proof that the source lacks an
     # answer.
+    if (policy.get("delivery_obligation") and prior and (invocation.get("args_json") or {}).get("action") == "query"
+            and (prior[-1].get("protocol_error") or {}).get("rejected_action") == "query"):
+        return _fixed_terminal(context=context, phase="stop", publication_status=STATUS_NO_QUALIFIED_EXCERPT,
+            failure_kind="agent_controlled_repeated_query_no_progress", prior=prior, budget=budget,
+            policy=policy, model_input_bytes=model_input_bytes)
     current_action_count = len(prior) + 1
     # ``host_current_round`` is the durable Pi/Node model-round ledger.  A
     # no-tool reminder consumes a model round without creating a tool receipt,
@@ -3386,6 +3667,8 @@ def _recoverable_protocol_result(
         host_state=state,
         protocol_error={
             "code": failure_kind,
+            **({"rejected_action": (invocation.get("args_json") or {}).get("action")}
+               if policy.get("delivery_obligation") else {}),
             "side_effect_committed": False,
             "retry_permitted": bool(allowed) and not repeated_read,
             "current_allowed_actions": allowed,
@@ -3407,7 +3690,12 @@ def _recoverable_protocol_result(
                 "Use the rejected review's feedback to change the unsupported text or its bound evidence; "
                 "Find/Read may supply missing evidence. Do not resend the same candidate. If no supported "
                 "revision is possible, Stop. Repeating this unchanged revision ends this evidence attempt."
-            )} if unchanged_revision else {}),
+            )} if unchanged_revision else {"instruction": (
+                "Use only exact unit_ref values from the delivered units, bound to each unit's own text. "
+                "No reference substitution or nearest-match repair is performed. Correct the candidate "
+                "or Stop; repeating these unissued refs closes this attempt without another Review."
+            ), "issued_refs": [str(u["candidate_id"]) for u in previous.get("read_units") or []
+                               if u.get("candidate_id")]} if unissued_reference else {}),
         },
     )
 
@@ -3433,13 +3721,72 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
     _contract_value, context, policy = _contract(invocation)
     delivery_mode = _delivery_mode(invocation, policy)
     prior = _prior_results(conn, invocation, policy)
+    task_restart_prior = None
+    approved_scope = None
+    if policy.get("delivery_obligation"):
+        from app.services.agent_composable_delivery_service import request_scope, independent_request_scope
+        frozen = invocation.get("frozen_target_json") or {}
+        request = str(frozen.get("execution_request") or frozen.get("current_user_message") or "")
+        args = _model_args(invocation)
+        all_prior = _prior_results(conn, invocation, policy, all_tasks=True)
+        state = (prior[-1].get("_host_state") or {}) if prior else {}
+        requested_part = str(args.get("request_part") or args.get("query_text") or "")
+        scope = state.get("request_scope") or list(request_scope(request, requested_part))
+        start_index = int(state.get("local_task_start_index") or 0)
+        if args.get("action") in {"query", "explain"} and prior and prior[-1].get("local_completion") is True:
+            scopes = [r["_host_state"].get("request_scope") or [0, len(request)] for r in all_prior]
+            new_scope = independent_request_scope(request, requested_part, scopes)
+            from app.services.agent_composable_parent_boundary_service import approved_evidence_scope
+            approved_scope = approved_evidence_scope(conn, invocation)
+            if approved_scope is not None:
+                new_scope = approved_scope
+            if new_scope is not None:
+                # Only disjoint verbatim user-request spans can get the
+                # original per-task grant; changing query words cannot.
+                scope, start_index = list(new_scope), len(all_prior)
+                task_restart_prior = prior
+                invocation["_host_new_request_task"] = True
+                # Reuse actual previously issued complete units, still subject
+                # to read-time reauthorization and the original input limit.
+                # This is derived working state, not a persisted tool receipt.
+                reused = {**state, "phase": "completed", "request_scope": scope,
+                    "local_task_start_index": start_index, "local_start_parent_round": int(invocation["host_current_round"])-1,
+                    "parent_model_round": int(invocation["host_current_round"])-1,
+                    "tool_action_count": 0, "reading_budget": {"consumed_bytes":0,"action_count":0},
+                    "unrelated_parent_rounds": [], "query_no_progress_count": 0,
+                    "reading_converged_after_no_progress":False,"reading_closed_for_input_budget":False,
+                    "qfo_closed_for_parent_turn":False}
+                for key in ("parent_boundary","pending_explanation","pending_review_context","rejected_explanation","rejected_review",
+                            "rejected_review_diagnostic","rejected_host_check","citation_binding_revision_pending",
+                            "terminal_input_budget"):
+                    reused.pop(key,None)
+                prior = [{**prior[-1], "_host_state":reused,"_host_state_hash":canonical_sha256(reused),
+                          "allowed_actions":sorted(_allowed_actions_for_state("completed",reused,policy))}]
+        invocation["_host_request_scope"] = scope
+        invocation["_host_task_start_index"] = start_index
     budget = _reading_budget(prior, policy)
+    from app.services import source_read_lifecycle_service as read_lifecycle
+    read_lifecycle.bind_budget(budget)
+    if policy.get("delivery_obligation") and not prior:
+        requirement = context.get("delivery_requirement") or {}
+        if requirement.get("needs_clarification"):
+            return _fixed_terminal(context=context, phase="query", publication_status="clarification_required",
+                failure_kind="agent_controlled_document_reference_ambiguous", prior=prior, budget=budget, policy=policy)
+        if not _expected_actions([], policy, current_round=max(0, int(invocation.get("host_current_round") or 1) - 1), delivery_mode=delivery_mode,
+                                 parent_finish_model_reserve=_parent_finish_reserve(invocation)):
+            return _fixed_terminal(context=context, phase="query", publication_status="completion_budget_exhausted",
+                failure_kind="agent_controlled_parent_completion_reserve_exhausted", prior=prior, budget=budget, policy=policy)
     if policy.get("completion_loop") and prior and (prior[-1].get("_host_state") or {}).get("qfo_closed_for_parent_turn") is True:
-        return _fixed_terminal(
-            context=context, phase="closed", publication_status=STATUS_NO_QUALIFIED_EXCERPT,
-            failure_kind="agent_controlled_qfo_parent_turn_closed",
-            prior=prior, budget=budget, policy=policy,
-        )
+        if not policy.get("delivery_obligation"):
+            return _fixed_terminal(context=context, phase="closed", publication_status=STATUS_NO_QUALIFIED_EXCERPT,
+                failure_kind="agent_controlled_qfo_parent_turn_closed", prior=prior, budget=budget, policy=policy)
+        # A delayed call cannot replace the authoritative closed result with
+        # a newly minted no-support body. The outer adoption path references
+        # this same task/result identity; it does not create another answer.
+        closed = dict(prior[-1])
+        closed["terminal"] = True
+        closed["terminal_reason"] = str(closed.get("local_completion_reason") or TERMINAL_REASON)
+        return closed
     try:
         model_args = _model_args(invocation)
         diagnostic_feedback = None
@@ -3475,6 +3822,16 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
             model_args = {"action": "review", **bound}
         query_text = ""
         if _is_composable_qfo(invocation):
+            if policy.get("delivery_obligation"):
+                request_part = model_args.pop("request_part", None)
+                if request_part is not None:
+                    from app.services.agent_composable_delivery_service import request_scope
+                    request = str((invocation.get("frozen_target_json") or {}).get("execution_request") or "")
+                    span = approved_scope if approved_scope is not None else request_scope(request, str(request_part))
+                    if (model_args.get("action") not in {"query", "explain"} or not isinstance(request_part,str)
+                            or request[span[0]:span[1]] != request_part.strip()
+                            or list(span) != invocation.get("_host_request_scope")):
+                        raise AgentControlledExcerptToolError("agent_controlled_tool_args_invalid")
             query_text = str(model_args.pop("query_text", "") or "").strip()
             if len(query_text) > 1200 or (
                 query_text and str(model_args.get("action") or "") != "query"
@@ -3482,6 +3839,16 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                 raise AgentControlledExcerptToolError(
                     "agent_controlled_tool_args_invalid"
                 )
+        route = prior[-1]["_host_state"].get("table_route", {}) if prior else {}
+        routing_enabled = context.get("table_routing_policy") == "controlled-single-table-routing/v1"
+        if routing_enabled and route.get("status") == "pending":
+            if model_args.get("action") != "explain" or ("table_filter" in model_args) == ("table_route_exit" in model_args) or "explanation_segments" in model_args:
+                raise AgentControlledExcerptToolError("table_route_stage_shape_invalid")
+            if "table_filter" in model_args:
+                from app.services.document_table_routing_service import validate_plan
+                validate_plan(route, model_args["table_filter"])
+        elif "table_route_exit" in model_args or routing_enabled and "table_filter" in model_args:
+            raise AgentControlledExcerptToolError("table_route_not_pending")
         (
             action, keyword, refs, cursor_ref, explanation_segments, review,
             evidence_gap, segment_revisions,
@@ -3490,6 +3857,7 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
             _expected_actions(
                 prior, policy,
                 current_round=(int(invocation["host_current_round"]) - 1 if policy.get("completion_loop") else None),
+                delivery_mode=delivery_mode,
             ),
             continuable_reading=bool(policy["continuable_reading"]),
             typed_action_fields=bool(policy.get("typed_action_fields")),
@@ -3501,6 +3869,9 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
             full_candidate_revision=bool(policy.get("full_candidate_revision")),
             candidate_delta_revision=bool(policy.get("candidate_delta_revision")),
             answer_support_boundary=bool(policy.get("answer_support_boundary")),
+            host_notice=(context.get("delivery_requirement") or {}).get("bounded_status_policy") == "host-owned-notice/v2",
+            table_result=context.get("table_result_policy") == "single-table-literal-result/v1",
+            table_routing=routing_enabled and route.get("status") == "pending",
         )
         model_input_bytes = _measured_model_input_bytes(
             conn, invocation, prior, policy
@@ -3517,6 +3888,22 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                 "agent_controlled_terminal_input_reserve_exhausted", status_code=409
             )
     except AgentControlledExcerptToolError as exc:
+        if exc.code == "agent_controlled_local_model_identity_invalid":
+            # A broken Host round binding is not a model selection verdict.
+            # Let the executor persist its existing failed/noncommitted local
+            # result, including any consumed reading budget; do not mint a
+            # successful selection_invalid publication for an internal error.
+            return {"ok": False, "status": "failed", "error": exc.code}
+        if task_restart_prior is not None:
+            # Invalid arguments cannot persist a fresh local budget. Keep the
+            # existing receipt state until a valid new-task action is admitted.
+            prior = task_restart_prior
+            old_state = prior[-1]["_host_state"]
+            invocation.pop("_host_new_request_task", None)
+            invocation["_host_request_scope"] = old_state.get("request_scope")
+            invocation["_host_task_start_index"] = old_state.get("local_task_start_index", 0)
+            budget = _reading_budget(prior, policy)
+            read_lifecycle.bind_budget(budget)
         if (
             policy.get("recoverable_protocol_errors")
             and exc.code in {
@@ -3563,10 +3950,21 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
         query_text
         or str(frozen.get("execution_request") or frozen.get("current_user_message") or "")
     )
+    if policy.get("delivery_obligation") and action != "query":
+        request = str(frozen.get("execution_request") or frozen.get("current_user_message") or "")
+        start, end = invocation["_host_request_scope"]
+        question = request[start:end]
     scope_contexts = _scope_contexts(context)
     contexts_by_doc = _context_by_doc_id(context)
     doc_ids = list(contexts_by_doc)
     try:
+        if action == "explain" and "table_route_exit" in model_args:
+            state = _base_continuable_state(prior, phase=prior[-1]["_host_state"]["phase"], budget=budget, model_input_bytes=model_input_bytes)
+            state["table_route"] = {**route, "status": "exited", "exit": dict(model_args["table_route_exit"])}
+            return _budgeted_result(conn, invocation=invocation, context=context, prior=prior,
+                budget=budget, policy=policy, phase=state["phase"], status="table_route_exited",
+                allowed_actions=[], host_state=state,
+                table_route_exit={**model_args["table_route_exit"], "next": "Resume ordinary source Q&A; ask a necessary clarification only for genuine ambiguity. This is not Stop or evidence of absence."})
         if action == "query":
             from app.services.document_dual_layer_rag_service import (
                 retrieve_dual_layer_candidates,
@@ -3811,11 +4209,23 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                 allowed_actions = ["select", "find", "stop"]
                 public_cursors = []
             query_public = {"read_refs": public_cursors} if public_cursors else {}
+            if policy.get("delivery_obligation") and prior:
+                previous = prior[-1]["_host_state"]
+                old_units = list(previous.get("read_units") or [])
+                old_by_identity = {_delivered_unit_identity(u): u for u in old_units}
+                fresh_units = [u for u in state.get("read_units") or [] if _delivered_unit_identity(u) not in old_by_identity]
+                issued = [old_by_identity.get(_delivered_unit_identity(u), u) for u in issued]
+                merged = {**previous, **state}
+                merged["read_units"] = old_units + fresh_units
+                for key in ("open_descriptors", "browse_cursors"):
+                    merged[key] = list(previous.get(key) or []) + list(state.get(key) or [])
+                merged["query_no_progress_count"] = 0 if fresh_units else int(previous.get("query_no_progress_count") or 0) + 1
+                state = merged
             # The fixed-document entry promises one exact version. Surface
             # its already persisted exclusions rather than sending the model
             # into repeated searches for units the projection cannot contain.
             from app.services.document_composable_chat_service import BINDING_KEY
-            if BINDING_KEY in context:
+            if BINDING_KEY in context or policy.get("delivery_obligation"):
                 state["source_availability"] = [
                     read_bound_projection_availability(
                         conn, context=item, authorization_context=auth,
@@ -3834,7 +4244,8 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
             }
             if policy.get("workset_progress_v1"):
                 query_public["workset_progress"] = _workset_progress(
-                    before=[], after=issued, current_units=issued, navigation=browse_starts,
+                    before=list((prior[-1].get("_host_state") or {}).get("read_units") or []) if prior and policy.get("delivery_obligation") else [],
+                    after=issued, current_units=issued, navigation=browse_starts,
                     known_limits=query_incomplete,
                 )
             return _budgeted_result(
@@ -4223,6 +4634,8 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                     navigation=([opened["next_cursor"]] if isinstance(opened.get("next_cursor"), dict) else []),
                     known_limits=read_incomplete,
                 )
+                if policy.get("delivery_obligation") and read_public["workset_progress"]["new_complete_unit_refs"]:
+                    state["query_no_progress_count"] = 0
             return _budgeted_result(
                 conn,
                 invocation=invocation,
@@ -4243,6 +4656,29 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
         if action in {"explain", "revise"}:
             previous = prior[-1]["_host_state"]
             read_units = list(previous.get("read_units") or [])
+            table_result = None
+            if action == "explain" and "table_filter" in model_args:
+                from app.services.document_table_result_service import read_table, initial_segments
+                selection = model_args["table_filter"]
+                seeds = [u for u in read_units if u.get("candidate_id") == selection["unit_ref"]]
+                if len(seeds) != 1 or previous.get("reading_closed_for_input_budget"):
+                    raise DocumentSourceReadingError("table_result_seed_unavailable")
+                seed = seeds[0]
+                selected_context = contexts_by_doc.get(seed["doc_id"])
+                if selected_context is None:
+                    raise DocumentSourceReadingError("table_result_scope_invalid")
+                table_result, table_units = read_table(conn, invocation=invocation,
+                    context=selected_context, auth=auth, seed=seed, selection=selection,
+                    budget=budget, binding_id=str(previous.get("authorization_binding_id") or ""))
+                issued = {_delivered_unit_identity(u): u["candidate_id"] for u in read_units}
+                for unit in table_units:
+                    unit["candidate_id"] = issued.get(_delivered_unit_identity(unit)) or _issue_ref(invocation, unit)
+                explanation_segments = initial_segments(table_result, table_units)
+                read_units = _append_unique(read_units, table_units, key="candidate_id")
+                previous = {**previous, "read_units": read_units,
+                    "reading_budget": {"action_count":budget.action_count,"consumed_bytes":budget.consumed_bytes}}
+                table_result = {k:v for k,v in table_result.items() if k != "chunks"}
+                table_result["row_refs"] = [{"row_id":u["structural_ref"]["row_id"],"unit_ref":u["candidate_id"]} for u in table_units]
             revision_index = int(previous.get("revision_index") or 0) + 1 if action == "revise" else 0
             if action == "revise" and policy.get("full_candidate_revision"):
                 rejected = previous.get("rejected_explanation")
@@ -4271,6 +4707,7 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                     segments=explanation_segments,
                     read_units=read_units,
                     classify_unissued_refs=bool(policy.get("candidate_ref_protocol")),
+                    source_coverage=source_coverage(previous, delivery_requirement=context.get("delivery_requirement")) if policy.get("delivery_obligation") else None,
                 )
                 if action == "revise" and policy.get("full_candidate_revision") and candidate["candidate_hash"] == previous["rejected_explanation"]["candidate_hash"]:
                     raise AgentControlledExcerptToolError(
@@ -4287,6 +4724,8 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                         include_execution_contract=bool(policy.get("review_execution_v1")),
                         tool_contract_version=str(policy["tool_contract_version"]),
                         conversation_record=_frozen_conversation_record(invocation, policy),
+                        source_coverage=source_coverage(previous, delivery_requirement=context.get("delivery_requirement")) if policy.get("delivery_obligation") else None,
+                        table_selection_context=(table_result or previous.get("table_result")) if context.get("table_routing_policy") == "controlled-single-table-routing/v1" else None,
                     )
                     if policy.get("isolated_reviewer_context")
                     else None
@@ -4319,6 +4758,12 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                 budget=budget,
                 model_input_bytes=model_input_bytes,
             )
+            if table_result is not None:
+                state["read_units"] = read_units
+                state["candidate_count"] = len(read_units)
+                state["table_result"] = table_result
+                if route.get("status") == "pending":
+                    state["table_route"] = {**route, "status": "executed", "selection": dict(model_args["table_filter"])}
             state["pending_explanation"] = candidate
             state["pending_review_context"] = reviewer_context
             state["json_review_enabled"] = isinstance(reviewer_context, dict) and "json_review" in reviewer_context
@@ -4342,6 +4787,7 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                 allowed_actions=["review", "stop"],
                 host_state=state,
                 candidate=candidate,
+                **({"table_result": table_result, "units": _public_units(read_units, policy)} if table_result is not None else {}),
                 **(
                     {"reviewer_context": reviewer_context}
                     if reviewer_context is not None
@@ -4402,6 +4848,8 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                     include_execution_contract=bool(policy.get("review_execution_v1")),
                     tool_contract_version=str(policy["tool_contract_version"]),
                     conversation_record=_frozen_conversation_record(invocation, policy),
+                    source_coverage=source_coverage(previous, delivery_requirement=context.get("delivery_requirement")) if policy.get("delivery_obligation") else None,
+                    table_selection_context=previous.get("table_result") if context.get("table_routing_policy") == "controlled-single-table-routing/v1" else None,
                     # Rebuild the Host-issued shape, including pre-shape v16
                     # receipts. Model action fields never choose this flag.
                     segment_bound_refs=(
@@ -4454,7 +4902,8 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                         pending_review_context, review
                     )
                 if (checked_review is not None and checked_review.get("answer_support") == "none"
-                        and not policy.get("review_failure_diagnostics")):
+                        and not policy.get("review_failure_diagnostics")
+                        and not ((checked_review.get("host_status_binding") or checked_review.get("host_notice")) and review_allows_publication(checked_review))):
                     # A valid unanswered review must not publish unrelated text.
                     return _fixed_terminal(
                         context=context, phase="stop",
@@ -4602,6 +5051,8 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                     model_input_bytes=model_input_bytes,
                 )
             state = {
+                **(_base_continuable_state(prior, phase="completed", budget=budget, model_input_bytes=model_input_bytes)
+                   if policy.get("delivery_obligation") else {}),
                 "phase": "review",
                 "candidate_hash": candidate["candidate_hash"],
                 "selected_refs": cited_refs,
@@ -4662,6 +5113,8 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
             reading_trace=trace,
         )
         state = {
+            **(_base_continuable_state(prior, phase="completed", budget=budget, model_input_bytes=model_input_bytes)
+               if policy.get("delivery_obligation") else {}),
             "phase": "select",
             "selected_refs": refs,
             "candidate_count": int(previous.get("candidate_count") or len(verified)),
@@ -4713,6 +5166,7 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
         publication_status=(
             STATUS_BUDGET_EXHAUSTED
             if "budget" in failure
+            else "answer_construction_failed" if failure.startswith(("limited_explanation_candidate", "limited_explanation_host_notice", "limited_explanation_json", "agent_controlled_candidate"))
             else STATUS_SOURCE_INVALID
         ),
         failure_kind=failure,
@@ -4749,6 +5203,8 @@ def _excerpt_adoption_identity(publication: Any) -> str | None:
 
 
 def _execute_with_measurement_failure(conn: Any, invocation: dict[str, Any]) -> dict[str, Any]:
+    from app.services.source_read_lifecycle_service import CURRENT, carrier
+    token = CURRENT.set(carrier(invocation))
     try:
         return _execute_controlled_excerpt_tool(conn, invocation)
     except AgentControlledExcerptToolError as exc:
@@ -4758,6 +5214,8 @@ def _execute_with_measurement_failure(conn: Any, invocation: dict[str, Any]) -> 
         # existing execution-failure terminal. Never masquerade as exhaustion.
         return {"ok": False, "status": "failed", "error": exc.code,
                 "_host_input_measurement_error": dict(exc.details)}
+    finally:
+        CURRENT.reset(token)
 
 
 def execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> dict[str, Any]:
@@ -4782,7 +5240,18 @@ def execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> di
     result = _execute_with_measurement_failure(conn, invocation)
     if result.get("terminal") is not True:
         return result
-    policy = controlled_contract_policy((frozen.get("composable_qfo_contract") or {}).get("contract_version"))
+    _, _, policy = _contract(invocation)
+    if policy.get("delivery_obligation"):
+        state = dict(result["_host_state"])
+        state["request_scope"] = list(invocation.get("_host_request_scope") or state.get("request_scope") or [])
+        state["local_task_start_index"] = int(invocation.get("_host_task_start_index") or state.get("local_task_start_index") or 0)
+        result["_host_state"] = state
+        result["_host_state_hash"] = canonical_sha256(state)
+    if policy.get("delivery_obligation") and (result.get("publication_result") or {}).get("publication", {}).get("status") == STATUS_PUBLISHED:
+        state = dict(result["_host_state"])
+        state["parent_model_round"] = int(invocation["host_current_round"])
+        result["_host_state"] = state
+        result["_host_state_hash"] = canonical_sha256(state)
     localized = _localize_terminal(result, policy)
     if isinstance(localized.get("publication_result"), dict):
         from app.services.chat_content_work_context_service import (
@@ -4794,7 +5263,13 @@ def execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> di
         identity = _excerpt_adoption_identity(localized["publication_result"].get("publication"))
         for index, row in enumerate(completed):
             earlier = (row["result_json"].get("publication_result") or {}).get("publication")
-            if identity is not None and identity == _excerpt_adoption_identity(earlier):
+            state = localized.get("_host_state") or {}
+            earlier_state = row["result_json"].get("_host_state") or {}
+            same_closed_task = bool(policy.get("delivery_obligation")
+                and localized.get("qfo_closed_for_parent_turn")
+                and state.get("request_scope")
+                and all(state.get(key) == earlier_state.get(key) for key in ("request_scope", "local_task_start_index")))
+            if (identity is not None and identity == _excerpt_adoption_identity(earlier)) or same_closed_task:
                 # Current Select already reauthorized and re-read the full
                 # source. Reuse the earlier receipt; never edit its publication
                 # or manufacture a second body in finalizer/SSE/history.
@@ -4803,13 +5278,74 @@ def execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> di
                 localized["evidence_result_ref"] = _current_evidence_result_ref(index)
                 localized["reused_publication_hash"] = earlier["publication_hash"]
                 localized["completion_instruction"] = (
-                    "These exact complete excerpts are already adopted in this parent turn. "
+                    "The authoritative result of this task is already adopted in this parent turn. "
                     "Reuse evidence_result_ref; do not Query/Select them again to publish a duplicate. "
                     "Finish the parent task if nothing else is requested."
                 )
-                return localized
+                return _measure_completed_continuation(conn, invocation, localized, policy)
         localized["evidence_result_ref"] = _current_evidence_result_ref(len(completed))
-    return localized
+    return _measure_completed_continuation(conn, invocation, localized, policy)
+
+
+def _measure_completed_continuation(conn: Any, invocation: dict[str, Any], result: dict[str, Any],
+                                    policy: dict[str, Any]) -> dict[str, Any]:
+    from app.services.agent_composable_parent_boundary_service import attach, enabled
+    if enabled(invocation):
+        result = attach(conn, invocation, result)
+        if result.get("terminal"):
+            return result
+        # A parent boundary is not another reading action. Reusing the local
+        # action filter here would mistake a closed task for exhausted parent
+        # capacity. Measure the same projected parent request Node dispatches.
+        projection = _terminal_input_projection(conn, invocation, policy)
+        measured = _measure_next_input(invocation, normalize_public_tool_result_control(result), projection)
+        state = {**result["_host_state"], "parent_boundary_input_measurement": measured}
+        result = {**result, "_host_state": state, "_host_state_hash": canonical_sha256(state)}
+        if measured["input_bytes"] > int(invocation["frozen_target_json"]["composable_parent_runtime_contract"]["max_single_model_input_bytes"]):
+            from app.services.agent_composable_parent_boundary_service import _terminal
+            return _terminal(result, unfinished=True)
+        return result
+    result = _measure_current_task_continuation(conn, invocation, result, policy)
+    if policy.get("delivery_obligation") and result.get("local_completion"):
+        from app.services.agent_composable_delivery_service import remaining_request_parts
+        frozen = invocation.get("frozen_target_json") or {}
+        request = str(frozen.get("execution_request") or frozen.get("current_user_message") or "")
+        prior = _prior_results(conn, invocation, policy, all_tasks=True)
+        scopes = [(r.get("_host_state") or {}).get("request_scope") or [0, len(request)] for r in [*prior, result]]
+        parts = remaining_request_parts(request, scopes)
+        # These are separate from this task's allowed_actions: they never
+        # authorize re-opening an exhausted or rejected part. The executor
+        # binds and validates the exact disjoint span before granting a task.
+        current_round = int(invocation["host_current_round"])
+        if parts and _expected_actions([], policy, current_round=current_round,
+                                       delivery_mode=_delivery_mode(invocation, policy)):
+            result = {**result, "next_request_parts": parts, "next_task_actions": ["query"] +
+                      (["explain"] if (result.get("_host_state") or {}).get("read_units") else [])}
+    return result
+
+
+def _measure_current_task_continuation(conn: Any, invocation: dict[str, Any], result: dict[str, Any],
+                                      policy: dict[str, Any]) -> dict[str, Any]:
+    if not policy.get("delivery_obligation") or result.get("qfo_closed_for_parent_turn"):
+        return result
+    _, context, _ = _contract(invocation)
+    state = dict(result["_host_state"])
+    public = {key: value for key, value in result.items() if not key.startswith("_host_")
+              and key not in {"contract_version", "ok", "status", "phase", "allowed_actions", "terminal"}}
+    measured = _budgeted_result(
+        conn, invocation=invocation, context=context, prior=[result],
+        budget=_reading_budget([result], policy), policy=policy, phase="completed",
+        status=result["status"], allowed_actions=[], host_state=state, **public,
+    )
+    if measured.get("terminal"):
+        # Exhausting continuation capacity cannot replace an already verified
+        # publication with a failure body, nor end ordinary parent/Skill work.
+        result = {**result, "allowed_actions": [], "continuation_unavailable": {
+            "failure_kind": (measured.get("publication_result") or {}).get("retrieval_meta", {}).get("failure_kind"),
+            **measured.get("retrieval_budget_diagnostics", {}),
+        }}
+        return result
+    return measured
 
 
 def _localize_terminal(result: dict[str, Any], policy: dict[str, Any]) -> dict[str, Any]:
@@ -4829,9 +5365,31 @@ def _localize_terminal(result: dict[str, Any], policy: dict[str, Any]) -> dict[s
         localized["_host_state_hash"] = canonical_sha256(state)
         localized["qfo_closed_for_parent_turn"] = True
         localized["completion_instruction"] = (
-            "This local evidence task did not publish a qualified answer. QFO is closed for "
-            "this parent turn; do not restart Query. Ordinary Chat and Skill tools remain available. "
+            "This local evidence task did not publish a qualified answer. "
+            + ("This request part is closed. Only next_request_parts, if issued, may start a new local task. "
+               if policy.get("delivery_obligation") else "QFO is closed for this parent turn; do not restart Query. ") +
+            "Only independently requested ordinary Chat or Skill work may continue; tool availability "
+            "does not authorize directory, Web or Skill searches for this closed evidence goal. "
             "The failure/Stop does not prove the requested fact absent from the source."
         )
-    localized["allowed_actions"] = [] if closed else ["query"]
+    if policy.get("delivery_obligation") and not closed:
+        state = dict(localized.get("_host_state") or {})
+        for key in ("pending_explanation", "pending_review_context", "rejected_explanation", "rejected_review",
+                    "rejected_review_diagnostic", "rejected_host_check", "citation_binding_revision_pending"):
+            state.pop(key, None)
+        state["phase"] = "completed"
+        state["revision_index"] = 0
+        localized["_host_state"] = state
+        localized["_host_state_hash"] = canonical_sha256(state)
+        localized["allowed_actions"] = sorted(_allowed_actions_for_state("completed", state, policy))
+        localized["units"] = _public_units(list(state.get("read_units") or []), policy)
+        localized["completion_instruction"] = (
+            "This result completes only the supported source work, not every parent task. "
+            "Reuse delivered complete units for remaining explanations. Query, Find and Read within this task "
+            "retain its counters, workset and no-progress state. A separate task can start only with request_part (or query_text) "
+            "equal to a disjoint complete clause written in the original user request; rephrasing never grants a fresh budget. "
+            "If nothing useful remains, finish; ordinary writing and Skill work remain available."
+        )
+    else:
+        localized["allowed_actions"] = [] if closed else ["query"]
     return localized

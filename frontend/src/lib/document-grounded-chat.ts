@@ -292,6 +292,7 @@ export type ControlledLimitedExplanationPublication = {
     | "document-source-limited-explanation-plain/v4"
     | "document-source-limited-explanation-plain/v5"
     | "document-source-limited-explanation-plain/v6";
+  host_notice?: { schema_version: "host-owned-notice/v2"; text: string; coverage_hash: string; coverage: Record<string, unknown> };
   mode: "controlled_limited_source_explanation";
   status: "published";
   body_markdown: string;
@@ -350,6 +351,9 @@ export type DocumentGroundedAnswer = {
   uncertainty_note?: string;
   answer_status:
     | "answered"
+    | "excerpt_only"
+    | "insufficient_evidence"
+    | "execution_failed"
     | "partial"
     | "needs_clarification"
     | "evidence_conflict"
@@ -509,10 +513,15 @@ export function isControlledExcerptPublication(
     || !Array.isArray(value.sources)
   ) return false;
   if (limitedExplanation) {
+    const notice = isRecord(value.host_notice) && value.host_notice.schema_version === "host-owned-notice/v2"
+      && isNonEmptyString(value.host_notice.text) && isNonEmptyString(value.host_notice.coverage_hash)
+      && isRecord(value.host_notice.coverage) && value.host_notice.coverage.bounded_status_policy === "host-owned-notice/v2"
+      && isRecord(value.review) && JSON.stringify(value.review.host_notice) === JSON.stringify(value.host_notice);
+    if (value.host_notice !== undefined && !notice) return false;
     if (
       value.status !== "published"
       || !Array.isArray(value.segments)
-      || value.segments.length === 0
+      || (value.segments.length === 0 && !notice)
       || !isRecord(value.review)
       || value.review.medical_applicability_checked !== false
     ) return false;
@@ -535,8 +544,8 @@ export function isControlledExcerptPublication(
         || value.review.reviewer_kind !== "isolated_same_route_semantic_review"
         || value.review.source_integrity !== "host_revalidated"
         || value.review.support_assessment !== "complete"
-        || (value.review.answer_support !== undefined && !["direct", "partial"].includes(String(value.review.answer_support)))
-        || value.review.task_completeness !== (value.review.answer_support === "partial" ? "partial" : "complete")
+        || (value.review.answer_support !== undefined && !(notice ? ["direct", "partial", "none"] : ["direct", "partial"]).includes(String(value.review.answer_support)))
+        || value.review.task_completeness !== (notice && value.review.answer_support === "none" ? "not_answered" : value.review.answer_support === "partial" ? "partial" : "complete")
         || !["within_source_scope", "not_applicable"].includes(String(value.review.applicability_boundary))
         || !isNonEmptyString(value.review.evidence_hash)
         || !isNonEmptyString(value.review.review_hash)
@@ -631,6 +640,9 @@ export function isDocumentGroundedAnswer(value: unknown): value is DocumentGroun
   if (
     status !== "covered_by_approved_knowledge"
     && status !== "answered"
+    && status !== "excerpt_only"
+    && status !== "insufficient_evidence"
+    && status !== "execution_failed"
     && status !== "partial"
     && status !== "needs_clarification"
     && status !== "evidence_conflict"
@@ -669,6 +681,29 @@ export function isDocumentAnswerDataPart(value: unknown): boolean {
   return documentAnswerEnvelopeFromDataPart(value) !== null;
 }
 
+export function controlledPublicationOutcome(publication: ControlledExcerptPublication): DocumentGroundedAnswer["answer_status"] {
+  if (publication.status === "clarification_required") return "needs_clarification";
+  if (publication.status === "published") {
+    const review = "review" in publication ? publication.review : undefined;
+    const support = review && "answer_support" in review ? review.answer_support : undefined;
+    return support === "direct" ? "answered" : support === "partial" ? "partial" : "excerpt_only";
+  }
+  return ["no_qualified_excerpt", "review_failed", "budget_exhausted", "completion_budget_exhausted"].includes(publication.status)
+    ? "insufficient_evidence" : "execution_failed";
+}
+
+export function controlledPublicationsOutcome(publications: ControlledExcerptPublication[], hostOutcome?: unknown): DocumentGroundedAnswer["answer_status"] {
+  const states = new Set(publications.map(controlledPublicationOutcome));
+  // A Host result can conservatively downgrade, never upgrade the source facts.
+  if (states.has("answered") || states.has("partial")) {
+    return states.size === 1 && states.has("answered") && (hostOutcome === undefined || hostOutcome === "answered") ? "answered" : "partial";
+  }
+  for (const status of ["needs_clarification", "execution_failed", "insufficient_evidence", "excerpt_only"] as const) {
+    if (states.has(status)) return status;
+  }
+  return "insufficient_evidence";
+}
+
 export function documentAnswerEnvelopeFromMessage(message: unknown): DocumentAnswerEnvelope | null {
   if (!isRecord(message) || typeof message.id !== "string") return null;
   const publication = message.controlledExcerptPublication;
@@ -679,16 +714,7 @@ export function documentAnswerEnvelopeFromMessage(message: unknown): DocumentAns
       || persistedMessageId !== message.id
       || message.content !== publication.body_markdown
     ) return null;
-    const answerStatus: DocumentGroundedAnswer["answer_status"] =
-      publication.status === "published"
-        ? "answered"
-        : publication.status === "no_qualified_excerpt"
-          ? "not_found_in_document"
-          : publication.status === "retrieval_failed"
-            ? "retrieval_error"
-            : publication.status === "experiment_unavailable"
-              ? "experiment_unavailable"
-              : "generation_error";
+    const answerStatus = controlledPublicationsOutcome([publication], message.evidenceAnswerOutcome);
     return {
       messageId: persistedMessageId,
       evidenceDisplay: message.evidenceDisplay,
@@ -740,7 +766,7 @@ export function composableEvidenceActionsEnvelopeFromMessage(
     evidenceDisplay: message.evidenceDisplay,
     answer: {
       contract_version: "document-source-excerpt-answer/v1",
-      answer_status: "answered",
+      answer_status: controlledPublicationsOutcome(publications as ControlledExcerptPublication[], message.evidenceAnswerOutcome),
       answerability: "not_evaluated",
       answer_origin: "document_evidence",
       answer_text: message.content,
@@ -803,4 +829,13 @@ export function documentAnswerFailureText(answer: DocumentGroundedAnswer): strin
     return "已检索到候选内容，但证据引用校验未通过。本次未生成可引用答案，请重试。";
   }
   return "本次回答生成或证据校验未完成，暂时不能提供可靠答案，请重试。";
+}
+
+/** Display only the Host-frozen field; never interpret uncited model prose. */
+export function controlledHostNoticeText(publication: ControlledExcerptPublication): string {
+  if (!("segments" in publication) || !publication.host_notice || publication.host_notice.schema_version !== "host-owned-notice/v2") return "";
+  const support = "answer_support" in publication.review ? publication.review.answer_support : undefined;
+  if (support === "direct") return "";
+  const label = support === "partial" ? "本次仅确认上述有来源支持的部分；原问题尚未全部得到确认。" : "本次没有可发布的实质答案；原问题尚不能确认。";
+  return "\n\n" + label + "\n\n" + publication.host_notice.text;
 }

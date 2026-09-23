@@ -138,10 +138,16 @@ async function main() {
   );
   const desktop = within(rail.getByTestId("pi-execution-rail"));
   assert.equal(desktop.getAllByTestId("pi-activity-action").length, 2);
+  assert.equal(rail.queryAllByTestId("execution-timeline").length,1,"one responsive timeline, not duplicated desktop/mobile trees");
+  assert.equal(desktop.getByRole("list",{name:"执行步骤"}).querySelectorAll("button, details").length,0);
+  fireEvent.click(desktop.getByRole("button",{name:"收起过程（2）"}));
+  assert.equal(desktop.queryByTestId("pi-activity-action"),null);
+  assert.ok(rail.getByText("2 份"),"citations remain available independently of collapsing process");
+  fireEvent.click(desktop.getByRole("button",{name:"查看过程（2）"}));
   assert.ok(desktop.getByText("检索：奥美拉唑适应证"));
   assert.equal(desktop.getAllByText(/已完成/).length >= 2, true);
-  assert.ok(desktop.getByText("2 份"));
-  assert.ok(desktop.getByText("应根据患者情况调整给药方案。"));
+  assert.ok(rail.getByText("2 份"));
+  assert.ok(rail.getByText("应根据患者情况调整给药方案。"));
   assert.equal(desktop.queryByText("run-admin-only"), null);
   fireEvent.click(desktop.getByRole("button", { name: /技术详情/ }));
   assert.ok(desktop.getByText("run-admin-only"));
@@ -189,7 +195,7 @@ async function main() {
     />,
   );
   const fastPendingDesktop = within(fastPending.getByTestId("pi-execution-rail"));
-  assert.ok(fastPendingDesktop.getByText("本次检索"));
+  assert.ok(fastPendingDesktop.getByText("资料检索"));
   assert.ok(fastPendingDesktop.getByText("正在检索并核验资料"));
   assert.equal(fastPendingDesktop.getByTestId("pi-kb-fast-progress").getAttribute("data-stage"), "retrieving");
   assert.equal(fastPendingDesktop.queryByTestId("pi-activity-action"), null);

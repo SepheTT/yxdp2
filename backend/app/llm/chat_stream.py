@@ -238,6 +238,10 @@ async def stream_chat_completion_to_target(
     req_hash = request_hash(payload)
     status_code: int | None = None
     started = time.monotonic()
+    response_headers_ms: int | None = None
+    first_data_ms: int | None = None
+    data_chunks = 0
+    upstream_request_id: str | None = None
     finish_reason: str | None = None
     usage: dict[str, Any] = {}
     accumulators: dict[int, _ToolCallAccumulator] = {}
@@ -268,6 +272,11 @@ async def stream_chat_completion_to_target(
             "stream_error_type": type(stream_error).__name__ if stream_error is not None else None,
             "tool_parse_error_type": type(tool_parse_error).__name__ if tool_parse_error is not None else None,
             "reasoning_tokens": reasoning_tokens,
+            "response_headers_ms": response_headers_ms,
+            "first_data_ms": first_data_ms,
+            "data_chunks": data_chunks,
+            "upstream_request_id": upstream_request_id,
+            "transport_stage": "before_response_headers" if response_headers_ms is None else "before_first_data" if first_data_ms is None else "streaming",
         }
         if shape is None:
             return
@@ -307,6 +316,10 @@ async def stream_chat_completion_to_target(
                 }
             async with client.stream("POST", target.url, json=payload, headers=headers) as response:
                 status_code = response.status_code
+                response_headers_ms = int((time.monotonic() - started) * 1000)
+                request_id = getattr(response, "headers", {}).get("x-request-id", "")
+                if request_id and len(request_id) <= 128 and all(ch.isalnum() or ch in "-_.:" for ch in request_id):
+                    upstream_request_id = request_id
                 if status_code >= 400:
                     # Streaming responses have no .text until read. Preserve
                     # the actual provider rejection for the existing bounded
@@ -321,6 +334,9 @@ async def stream_chat_completion_to_target(
                         continue
                     if not line.startswith("data: "):
                         raise StreamProtocolError("agent_model_stream_unknown_sse_line")
+                    if first_data_ms is None:
+                        first_data_ms = int((time.monotonic() - started) * 1000)
+                    data_chunks += 1
                     data = line[6:].strip()
                     if data == "[DONE]":
                         saw_done = True

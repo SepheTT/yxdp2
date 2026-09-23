@@ -1,0 +1,122 @@
+[
+  {
+    "name": "bare",
+    "text": "{\"action\": \"review\", \"answer_support\": \"direct\", \"applicability_boundary\": \"within_source_scope\", \"segment_checks\": [{\"verdict\": \"supported\", \"source_span_ids\": [\"u1s1\"]}]}",
+    "valid": true
+  },
+  {
+    "name": "fenced",
+    "text": "```json\n{\"action\": \"review\", \"answer_support\": \"direct\", \"applicability_boundary\": \"within_source_scope\", \"segment_checks\": [{\"verdict\": \"supported\", \"source_span_ids\": [\"u1s1\"]}]}\n```",
+    "valid": true
+  },
+  {
+    "name": "open-only",
+    "text": "```json\n{\"action\": \"review\", \"answer_support\": \"direct\", \"applicability_boundary\": \"within_source_scope\", \"segment_checks\": [{\"verdict\": \"supported\", \"source_span_ids\": [\"u1s1\"]}]}",
+    "valid": true
+  },
+  {
+    "name": "unmarked",
+    "text": "```\n{\"action\": \"review\", \"answer_support\": \"direct\", \"applicability_boundary\": \"within_source_scope\", \"segment_checks\": [{\"verdict\": \"supported\", \"source_span_ids\": [\"u1s1\"]}]}",
+    "valid": true
+  },
+  {
+    "name": "crlf",
+    "text": " \r\n```json \r\n{\"action\": \"review\", \"answer_support\": \"direct\", \"applicability_boundary\": \"within_source_scope\", \"segment_checks\": [{\"verdict\": \"supported\", \"source_span_ids\": [\"u1s1\"]}]}\r\n``` \t\r\n",
+    "valid": true
+  },
+  {
+    "name": "open-whitespace",
+    "text": "\t```\r\n{\"action\": \"review\", \"answer_support\": \"direct\", \"applicability_boundary\": \"within_source_scope\", \"segment_checks\": [{\"verdict\": \"supported\", \"source_span_ids\": [\"u1s1\"]}]} \r\n",
+    "valid": true
+  },
+  {
+    "name": "brace",
+    "text": "```json\n{\"action\": \"review\", \"answer_support\": \"direct\", \"applicability_boundary\": \"within_source_scope\", \"segment_checks\": [{\"verdict\": \"supported\", \"source_span_ids\": [\"u1s1\"]}]",
+    "valid": false
+  },
+  {
+    "name": "quote",
+    "text": "```json\n{\"action\":\"review}",
+    "valid": false
+  },
+  {
+    "name": "value",
+    "text": "```json\n{\"action\":}",
+    "valid": false
+  },
+  {
+    "name": "objects",
+    "text": "```json\n{\"action\": \"review\", \"answer_support\": \"direct\", \"applicability_boundary\": \"within_source_scope\", \"segment_checks\": [{\"verdict\": \"supported\", \"source_span_ids\": [\"u1s1\"]}]}{\"action\": \"review\", \"answer_support\": \"direct\", \"applicability_boundary\": \"within_source_scope\", \"segment_checks\": [{\"verdict\": \"supported\", \"source_span_ids\": [\"u1s1\"]}]}",
+    "valid": false
+  },
+  {
+    "name": "trailing",
+    "text": "```json\n{\"action\": \"review\", \"answer_support\": \"direct\", \"applicability_boundary\": \"within_source_scope\", \"segment_checks\": [{\"verdict\": \"supported\", \"source_span_ids\": [\"u1s1\"]}]}\nexplanation",
+    "valid": false
+  },
+  {
+    "name": "blocks",
+    "text": "```json\n```json\n{\"action\": \"review\", \"answer_support\": \"direct\", \"applicability_boundary\": \"within_source_scope\", \"segment_checks\": [{\"verdict\": \"supported\", \"source_span_ids\": [\"u1s1\"]}]}\n```\n```json\n{\"action\": \"review\", \"answer_support\": \"direct\", \"applicability_boundary\": \"within_source_scope\", \"segment_checks\": [{\"verdict\": \"supported\", \"source_span_ids\": [\"u1s1\"]}]}\n```",
+    "valid": false
+  },
+  {
+    "name": "prose",
+    "text": "```json\nResult: {\"action\": \"review\", \"answer_support\": \"direct\", \"applicability_boundary\": \"within_source_scope\", \"segment_checks\": [{\"verdict\": \"supported\", \"source_span_ids\": [\"u1s1\"]}]}",
+    "valid": false
+  },
+  {
+    "name": "duplicate",
+    "text": "```json\n{\"action\":\"stop\",\"action\":\"review\", \"answer_support\": \"direct\", \"applicability_boundary\": \"within_source_scope\", \"segment_checks\": [{\"verdict\": \"supported\", \"source_span_ids\": [\"u1s1\"]}]}",
+    "valid": false
+  },
+  {
+    "name": "escaped-duplicate",
+    "text": "```json\n{\"action\":\"stop\",\"actio\\u006e\":\"review\", \"answer_support\": \"direct\", \"applicability_boundary\": \"within_source_scope\", \"segment_checks\": [{\"verdict\": \"supported\", \"source_span_ids\": [\"u1s1\"]}]}",
+    "valid": false
+  },
+  {
+    "name": "nested-duplicate",
+    "text": "```json\n{\"action\": \"review\", \"answer_support\": \"direct\", \"applicability_boundary\": \"within_source_scope\", \"segment_checks\": [{\"verdict\":\"unknown\",\"verdict\":\"supported\", \"source_span_ids\": [\"u1s1\"]}]}",
+    "valid": false
+  },
+  {
+    "name": "constant",
+    "text": "```json\n{\"action\": \"review\", \"answer_support\": NaN, \"applicability_boundary\": \"within_source_scope\", \"segment_checks\": [{\"verdict\": \"supported\", \"source_span_ids\": [\"u1s1\"]}]}",
+    "valid": false
+  },
+  {
+    "name": "infinity",
+    "text": "```json\n{\"action\": \"review\", \"answer_support\": Infinity, \"applicability_boundary\": \"within_source_scope\", \"segment_checks\": [{\"verdict\": \"supported\", \"source_span_ids\": [\"u1s1\"]}]}",
+    "valid": false
+  },
+  {
+    "name": "array",
+    "text": "```json\n[]",
+    "valid": false
+  },
+  {
+    "name": "null",
+    "text": "```json\nnull",
+    "valid": false
+  },
+  {
+    "name": "schema",
+    "text": "```json\n{\"action\":\"review\"}",
+    "valid": false
+  },
+  {
+    "name": "span",
+    "text": "```json\n{\"action\": \"review\", \"answer_support\": \"direct\", \"applicability_boundary\": \"within_source_scope\", \"segment_checks\": [{\"verdict\": \"supported\", \"source_span_ids\": [\"unknown\"]}]}",
+    "valid": false
+  },
+  {
+    "name": "identity",
+    "text": "```json\n{\"action\": \"review\", \"answer_support\": \"direct\", \"applicability_boundary\": \"within_source_scope\", \"segment_checks\": [{\"segment_id\":\"segment-999\",\"verdict\": \"supported\", \"source_span_ids\": [\"u1s1\"]}]}",
+    "valid": false
+  },
+  {
+    "name": "string-backticks",
+    "text": "```json\n{\"action\": \"review\", \"answer_support\": \"direct\", \"applicability_boundary\": \"within_source_scope\", \"segment_checks\": [{\"verdict\": \"supported\", \"source_span_ids\": [\"u1s1\"]}],\"illegal\":\"``` { } \\\" \\\\ \\n```\"}",
+    "valid": false
+  }
+]

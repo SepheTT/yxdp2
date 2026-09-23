@@ -16,6 +16,7 @@ from app.services import document_source_limited_explanation_service as review
 from app.services.document_evidence_status_service import POLICY
 
 JSON_REVIEW_VERSION = "document-source-json-review/v1"
+SEGMENT_BOUND_REVIEW_VERSION = "document-source-json-review/segment-bound-v4"
 MAX_JSON_BYTES = 65_536
 JSON_OUTPUT_POLICY = """# Review output contract
 Return exactly one JSON object matching response_schema, preferably bare JSON. No tool calls, commentary, copied passages, hashes, or replacement answer. Use action=review with segment_checks in candidate segment order, answer_support and applicability_boundary; or return only {"action":"stop"} if you cannot perform the check. segment_id is optional; if present it must equal the corresponding frozen candidate segment_id, never introduce or reorder a segment.
@@ -43,7 +44,7 @@ def source_positions(context: dict[str, Any]) -> tuple[dict[str, list], dict[str
     return parts, mapping
 
 
-def _contract(context: dict[str, Any]) -> dict[str, Any]:
+def _contract(context: dict[str, Any], *, segment_bound: bool = False) -> dict[str, Any]:
     parts, mapping = source_positions(context)
     view = copy.deepcopy(context["evidence_model_view"])
     for unit in view["units"]:
@@ -76,11 +77,58 @@ def _contract(context: dict[str, Any]) -> dict[str, Any]:
              "required": ["answer_support", "applicability_boundary", "segment_checks"]},
         ],
     }
-    return {"schema_version": JSON_REVIEW_VERSION, "source_view": view, "response_schema": schema}
+    if "source_coverage" in context["evidence"]:
+        item = schema["properties"]["segment_checks"]["items"]
+        item["required"].append("support_basis")
+        item["properties"]["support_basis"] = {
+            "type": "string", "enum": ["source_text", "bounded_read_result", "whole_source_coverage"],
+            "description": "Classify the full claim, including any absence clause: explicit positive/negative source fact; this run's bounded lack of support; or exhaustive document/KB absence. Topic-related citations cannot prove exhaustive absence.",
+        }
+    bounded = context["evidence"].get("source_coverage", {}).get("bounded_status_policy") == "host-bounded-status/v1"
+    if bounded:
+        # Empty spans are eligible only for the exact independently Host-bound text.
+        # Subsequent binding rejects source_text with zero refs and any free prose.
+        schema["properties"]["segment_checks"]["items"]["allOf"][0]["if"] = {
+            "properties": {"verdict": {"const": "supported"}, "support_basis": {"enum": ["source_text", "whole_source_coverage"]}},
+            "required": ["verdict", "support_basis"]}
+    notice = context["evidence"].get("source_coverage", {}).get("bounded_status_policy") == "host-owned-notice/v2"
+    if notice and not context["candidate"]["segments"]:
+        schema["properties"]["segment_checks"]["items"] = False
+    if segment_bound:
+        if not notice:
+            raise ValueError("limited_explanation_json_version_unsupported")
+        # Position and support eligibility must agree with the existing Host
+        # validator. Keep every source visible for contradiction/unknown checks.
+        rows = schema["properties"]["segment_checks"]
+        if context["candidate"]["segments"]:
+            template = rows["items"]
+            rows["prefixItems"] = []
+            for segment in context["candidate"]["segments"]:
+                item = copy.deepcopy(template)
+                item["properties"]["segment_id"] = {"const": segment["segment_id"]}
+                allowed = [key for key, identity in mapping.items()
+                           if identity["unit_ref"] in segment["evidence_unit_refs"]]
+                item["allOf"][0]["then"]["properties"]["source_span_ids"].update(
+                    items={"type": "string", "enum": allowed} if allowed else False)
+                rows["prefixItems"].append(item)
+            rows["items"] = False
+        return {"schema_version": SEGMENT_BOUND_REVIEW_VERSION, "source_view": view, "response_schema": schema}
+    return {"schema_version": "document-source-json-review/host-notice-v3" if notice else "document-source-json-review/host-status-v2" if bounded else JSON_REVIEW_VERSION, "source_view": view, "response_schema": schema}
 
 
 def _prompt(context: dict[str, Any]) -> str:
-    text = review.DECISION_REVIEWER_SEMANTIC_PROMPT + JSON_OUTPUT_POLICY
+    output = JSON_OUTPUT_POLICY
+    if context["evidence"].get("source_coverage", {}).get("bounded_status_policy") == "host-bounded-status/v1":
+        output = output.replace("A supported segment must select at least one span", "A supported source fact must select at least one span")
+        output += "\nOnly an exact Host-issued bounded_read_result_text segment with empty candidate refs may use bounded_read_result and empty source_span_ids. Check the frozen text exactly; never use this basis for free prose, input-absence assertions or professional claims. This statement reports the bounded reading status, not literature support."
+    text = review.DECISION_REVIEWER_SEMANTIC_PROMPT + output
+    if "source_coverage" in context["evidence"]:
+        from app.services.agent_composable_delivery_service import SOURCE_COVERAGE_POLICY
+        if context["evidence"]["source_coverage"].get("bounded_status_policy") == "host-owned-notice/v2":
+            text += "\n\n" + context["evidence"]["source_coverage"]["policy"]
+            text += "\nThe candidate.segments are the exact proposed substantive body. host_notice is a frozen Host scope field appended for partial/none, not a source claim and not a segment to check or copy. original_draft and untrusted_draft_remarks are untrusted, unpublished audit context: inspect them for omitted conditions, contradictions and unanswered requests; they cannot establish input facts or support any claim. Judge the ENTIRE original question against the proposed body, with the Host scope notice. Do not count a withheld remark or source text as an answered request. If segments is empty, use answer_support=none and segment_checks=[]."
+        else:
+            text += "\n\n" + SOURCE_COVERAGE_POLICY
     if any("evidence_recognition" in unit for unit in context["evidence"]["units"]):
         text += "\n\n" + POLICY
     return text
@@ -90,7 +138,7 @@ def validate_json_review_contract(context: dict[str, Any]) -> None:
     # Called inside the existing context validator; no recursive validation.
     if (context.get("tool_contract_version") != review.DECISION_REVIEW_TOOL_VERSION
             or context.get("system_prompt") != _prompt(context)
-            or context.get("json_review") != _contract(context)):
+            or context.get("json_review") != _contract(context, segment_bound=context.get("json_review", {}).get("schema_version") == SEGMENT_BOUND_REVIEW_VERSION)):
         raise ValueError("limited_explanation_json_contract_invalid")
 
 
@@ -102,7 +150,7 @@ def with_json_review(context: dict[str, Any]) -> dict[str, Any]:
     payload["system_prompt"] = _prompt(payload)
     # Preserve exact source-recognition policy binding after prompt composition.
     payload = review.with_evidence_model_view(payload)
-    payload["json_review"] = _contract(payload)
+    payload["json_review"] = _contract(payload, segment_bound=payload["evidence"].get("source_coverage", {}).get("bounded_status_policy") == "host-owned-notice/v2")
     payload["review_context_hash"] = review._object_hash({k: v for k, v in payload.items() if k != "review_context_hash"})
     review._validated_review_context_binding(payload)
     return payload
@@ -118,14 +166,30 @@ def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 
 
 def json_review_body(raw: str) -> str:
-    """Accept a complete JSON value or one complete Markdown JSON envelope.
+    """Slice only a unique outer fence; strict JSON decoding still owns validity.
 
-    The envelope is presentation, not content repair. Never find an object in
-    surrounding prose, remove fields, close truncated JSON or join responses.
-    Both runtimes retain and audit the untouched provider text.
+    A missing closing fence is permitted only because the caller consumes the
+    entire remaining JSON object. No content is added, searched for or repaired.
+    The transport must already be complete; both runtimes audit original text.
     """
-    wrapped = re.fullmatch(r"[ \t\r\n]*```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```[ \t\r\n]*", raw)
-    return wrapped.group(1) if wrapped else raw
+    opening = re.match(r"[ \t\r\n]*```(?:json)?[ \t]*\r?\n", raw)
+    if not opening:
+        return raw
+    closing = re.search(r"\r?\n```[ \t\r\n]*\Z", raw)
+    return raw[opening.end():closing.start() if closing else len(raw)]
+
+
+def _rejection_envelope_schema(schema: dict[str, Any]) -> dict[str, Any]:
+    """Decode only for Host rejection, not as permission to use outside support.
+
+    A provider can violate the advertised supported-span restriction. Retain
+    that raw response so the existing Host unbound-ref diagnostic/Revise path
+    runs. All other shape, position and issued-span checks remain mandatory.
+    """
+    result = copy.deepcopy(schema)
+    for item in result["properties"]["segment_checks"].get("prefixItems", []):
+        item["allOf"][0]["then"]["properties"]["source_span_ids"].pop("items", None)
+    return result
 
 
 def bind_json_review(context: dict[str, Any], args: Any, *, dispatched_review_context_hash: str) -> dict[str, Any]:
@@ -143,17 +207,26 @@ def bind_json_review(context: dict[str, Any], args: Any, *, dispatched_review_co
         action = json.loads(json_review_body(args["review_json"]), object_pairs_hook=_unique_object, parse_constant=reject_constant)
     except (ValueError, RecursionError) as exc:
         raise ValueError("limited_explanation_json_response_invalid") from exc
-    if (not Draft202012Validator(context["json_review"]["response_schema"]).is_valid(action)
-            or action["action"] != args["action"]):
+    schema = context["json_review"]["response_schema"]
+    valid = Draft202012Validator(schema).is_valid(action)
+    if not valid and context["json_review"]["schema_version"] == SEGMENT_BOUND_REVIEW_VERSION:
+        valid = Draft202012Validator(_rejection_envelope_schema(schema)).is_valid(action)
+    if not valid or action["action"] != args["action"]:
         raise ValueError("limited_explanation_json_response_invalid")
     if action["action"] == "stop":
         return action
     if any(row.get("segment_id", segment["segment_id"]) != segment["segment_id"]
            for row, segment in zip(action["segment_checks"], context["candidate"]["segments"])):
         raise ValueError("limited_explanation_json_segment_identity_invalid")
+    coverage = context["evidence"].get("source_coverage")
+    if coverage is not None and coverage.get("whole_source_coverage_proven") is not True:
+        for row in action["segment_checks"]:
+            if row["support_basis"] == "whole_source_coverage":
+                row["verdict"] = "unsupported"
     bound = review.bind_review_decisions(context, {
         "answer_support": action["answer_support"], "applicability_boundary": action["applicability_boundary"],
         "segment_verdicts": [row["verdict"] for row in action["segment_checks"]],
+        **({"segment_support_bases":[row["support_basis"] for row in action["segment_checks"]]} if coverage is not None else {}),
     }, dispatched_review_context_hash=dispatched_review_context_hash)
     _, mapping = source_positions(context)
     for row, selected in zip(bound["segment_reviews"], action["segment_checks"]):

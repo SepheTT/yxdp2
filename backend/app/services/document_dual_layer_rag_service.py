@@ -748,6 +748,7 @@ def _gateway_kb_candidates(
     query_embedding_trace: dict[str, Any] | None = None,
     semantic_enabled: bool = True,
     rank_only_fusion: bool = False,
+    prioritize_query_terms: bool = False,
 ) -> tuple[list[dict[str, Any]], RetrievedContextBundle | None]:
     doc_ids = list(
         dict.fromkeys(
@@ -787,6 +788,7 @@ def _gateway_kb_candidates(
         query_embedding_trace=query_embedding_trace,
         semantic_enabled=semantic_enabled,
         **({"rank_only_fusion": True} if rank_only_fusion else {}),
+        **({"prioritize_query_terms": True} if prioritize_query_terms else {}),
     )
     return list(bundle.candidates), bundle
 
@@ -810,7 +812,18 @@ def retrieve_dual_layer_candidates(
     provider_recall_budget: int | None = None,
     candidate_pool_limit: int = SOURCE_CANDIDATE_POOL_LIMIT,
     rank_only_fusion: bool = False,
+    prioritize_query_terms: bool = False,
+    preserve_query_reserves: bool = False,
+    ranking_execution: dict | None = None,
+    ranking_policy: str | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    from app.services.source_qa_retrieval_policy import VERSION as QA_RANKING, select_ranking, COMBINED_POLICY, COMBINED_POLICIES
+    if ranking_policy not in {None, QA_RANKING}:
+        raise ValueError("source_qa_ranking_policy_invalid")
+    if ranking_execution is not None and (ranking_execution not in [{"version": v, "reuse_probe": True} for v in COMBINED_POLICIES] or ranking_policy != QA_RANKING or not preserve_query_reserves):
+        raise ValueError("source_qa_ranking_execution_invalid")
+    common_reserves = ranking_execution is not None
+    selection_audit = {} if common_reserves else None
     retrieval_started = time.monotonic()
     embedding_elapsed_ms = 0.0
     if prepare_query_embedding and query_embedding_status is None:
@@ -853,6 +866,7 @@ def retrieve_dual_layer_candidates(
         query_embedding_trace=query_embedding_trace,
         semantic_enabled=semantic_enabled,
         rank_only_fusion=rank_only_fusion,
+        **({"prioritize_query_terms": True} if prioritize_query_terms else {}),
     )
     gateway_elapsed_ms = round((time.monotonic() - gateway_started) * 1000, 1)
     approved_hits = [
@@ -918,15 +932,27 @@ def retrieve_dual_layer_candidates(
         reranker_skipped_reason = "deadline_exhausted"
     reranker_started = time.monotonic()
     rank_kwargs = {"top_k": max(1, int(top_k)), "text_key": "_rerank_text", "score_key": "_rerank_score"}
+    if common_reserves:
+        rank_kwargs.update(top_k=len(rerank_candidates), reuse_probe=True)
     raw_reranked = None
-    if reranker_skipped_reason is None:
-        if deadline_monotonic is not None:
-            raw_reranked, reranker_skipped_reason = rerank_before_deadline(
-                query, rerank_candidates, deadline_monotonic=deadline_monotonic,
-                rerank_fn=rerank_fn, **rank_kwargs,
-            )
-        else:
-            raw_reranked = rerank_fn(query, rerank_candidates, **rank_kwargs)
+    try:
+        if reranker_skipped_reason is None:
+            if deadline_monotonic is not None:
+                raw_reranked, reranker_skipped_reason = rerank_before_deadline(
+                    query, rerank_candidates, deadline_monotonic=deadline_monotonic,
+                    rerank_fn=rerank_fn, **rank_kwargs,
+                )
+            else:
+                raw_reranked = rerank_fn(query, rerank_candidates, **rank_kwargs)
+    except (TimeoutError, OSError, RuntimeError):
+        if ranking_policy is None:
+            raise
+        reranker_skipped_reason = "unavailable"
+    ranking_basis = None
+    if ranking_policy == QA_RANKING:
+        raw_reranked, reranker_skipped_reason, ranking_basis = select_ranking(
+            rerank_candidates, raw_reranked, limit=max(1, int(top_k)), reason=reranker_skipped_reason,
+            **({"query": query} if preserve_query_reserves else {}), common_reserves=common_reserves, audit=selection_audit, qualified_reserves=bool(ranking_execution and ranking_execution["version"] == COMBINED_POLICY))
     if raw_reranked is None:
         raw_reranked = rerank_candidates[: max(1, int(top_k))]
     reranker_input_count = (
@@ -938,7 +964,7 @@ def retrieve_dual_layer_candidates(
     reranker_elapsed_ms = round((time.monotonic() - reranker_started) * 1000, 1)
     postprocess_started = time.monotonic()
     reranked = list(raw_reranked)
-    if reranker_skipped_reason is None and provider_recall_budget is not None:
+    if ranking_policy is None and reranker_skipped_reason is None and provider_recall_budget is not None:
         # The expanded-recall reserve may reorder the reranker's accepted set,
         # but it must never reintroduce one of the eight rejected candidates.
         reranked = rank_validated_candidates(
@@ -946,7 +972,7 @@ def retrieve_dual_layer_candidates(
             raw_reranked,
             max(1, int(top_k)),
         )
-    elif provider_recall_budget is None:
+    elif ranking_policy is None and provider_recall_budget is None:
         combined_for_priority: list[dict[str, Any]] = []
         seen_priority_ids: set[str] = set()
         for candidate in [*raw_reranked, *rerank_candidates]:
@@ -1001,7 +1027,7 @@ def retrieve_dual_layer_candidates(
         else "lexical_only"
     )
     limitations = list(gateway_bundle.limitations) if gateway_bundle else []
-    if reranker_skipped_reason in {"not_ready", "deadline_exhausted", "busy"}:
+    if reranker_skipped_reason in {"not_ready", "deadline_exhausted", "busy"} or (ranking_policy and reranker_skipped_reason):
         limitations.append(f"reranker_{reranker_skipped_reason}_degraded")
     postprocess_elapsed_ms = round((time.monotonic() - postprocess_started) * 1000, 1)
     retrieval_meta = {
@@ -1010,7 +1036,8 @@ def retrieve_dual_layer_candidates(
         # The retrieval receipt proves the source lookup, not optional ranking.
         # Changing this status without changing its signed receipt made a cold
         # reranker turn valid source identities into query_receipt_status_invalid.
-        "ranking_degraded": reranker_skipped_reason in {"not_ready", "deadline_exhausted", "busy"},
+        "ranking_degraded": bool(reranker_skipped_reason) if ranking_policy else reranker_skipped_reason in {"not_ready", "deadline_exhausted", "busy"},
+        **({"ranking_policy": ranking_policy, "ranking_basis": ranking_basis, "ranking_execution": ranking_execution, "selection_audit": selection_audit} if ranking_policy else {}),
         "deadline_exceeded": bool(retrieval_receipt.get("deadline_exceeded")),
         "deadline_stage": retrieval_receipt.get("deadline_stage"),
         "reranker_applied": reranker_applied,

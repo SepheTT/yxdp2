@@ -127,7 +127,14 @@ def _tool_action(row: dict[str, Any]) -> dict[str, Any]:
 
     receipt_status = str(row.get("receipt_status") or "")
     job_state = str(row.get("job_state") or "")
-    if tool_name == "document_source_quote" and result.get("status") == "protocol_error_recoverable":
+    if tool_name == "document_source_quote" and (
+        isinstance(result.get("execution_failure"), dict)
+        or (result.get("publication_result") or {}).get("retrieval_meta", {}).get("failure_kind")
+        == "agent_controlled_local_model_identity_invalid"
+    ):
+        status = "failed"
+        summary = "资料核验执行失败"
+    elif tool_name == "document_source_quote" and result.get("status") == "protocol_error_recoverable":
         status = "failed"
         summary = "本次操作无效，需根据反馈调整"
     elif tool_name == "document_source_quote" and result.get("status") == "candidate_rejected_revision_available":
@@ -262,10 +269,17 @@ def project_pi_chat_activity(
 
     actions = [_tool_action(dict(row)) for row in rows]
     status = _run_status(str(host.get("state") or ""), run_status, qualified, completion is not None)
+    projection = (finalization or {}).get("artifact_projection_json") or {}
+    answer_failed = (projection.get("composable_response_parts") or {}).get("answer_outcome") == "execution_failed"
+    if answer_failed and status not in {"running", "cancelled"}:
+        # A qualified CompletionReceipt can certify honest failure delivery.
+        # Preserve that verification fact without presenting it as an answer.
+        status = "failed"
     if finalization is not None:
         final_status = status
         final_summary = (
-            f"采用 {adopted_documents} 份文献 · 来源与发布校验完成"
+            "资料处理执行失败，未取得可发布答案" if answer_failed
+            else f"采用 {adopted_documents} 份文献 · 来源与发布校验完成"
             if qualified and adopted_documents > 0
             else "执行与发布校验完成" if qualified
             else "运行已结束，完成检查未完成" if completion is None and status != "running"
@@ -273,7 +287,7 @@ def project_pi_chat_activity(
             else "验证未通过"
         )
         capability_status = (finalization.get("artifact_projection_json") or {}).get("capability_status")
-        if qualified and isinstance(capability_status, dict):
+        if qualified and not answer_failed and isinstance(capability_status, dict):
             if capability_status.get("kind") == "capability_failed":
                 final_summary = "答复已校验；能力执行未完成"
             elif capability_status.get("kind") == "selection_required":
@@ -302,7 +316,6 @@ def project_pi_chat_activity(
     omitted_actions = max(0, total_actions - _MAX_ACTIONS)
     if omitted_actions:
         actions = [*actions[: _MAX_ACTIONS // 2], *actions[-(_MAX_ACTIONS // 2) :]]
-    status = _run_status(str(host.get("state") or ""), run_status, qualified, completion is not None)
     verification = (
         "passed" if qualified else "failed" if completion is not None
         else "not_completed" if status != "running" else "pending"

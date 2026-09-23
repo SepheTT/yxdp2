@@ -1450,6 +1450,55 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
                 allow_default_agent=True,
             )
 
+    def test_default_host_replay_uses_frozen_target_when_live_contract_changes(self) -> None:
+        turn = accept_turn(
+            self.conn,
+            chat_session_id="chat-1",
+            runtime_session_id="runtime-session-1",
+            client_message_id="host-live-contract-drift-client",
+            content="read the bound source",
+            dispatch_context={"caller_role": "member"},
+            request_identity={},
+        )
+        context = dict(turn["dispatch_context_json"])
+        context["runtime_run_id"] = "runtime-run-1"
+        self.conn.execute(
+            "UPDATE chat_agent_turns SET dispatch_context_json=%s::jsonb WHERE turn_id=%s",
+            (json.dumps(context), turn["turn_id"]),
+        )
+        self.conn.commit()
+
+        first_contract = {"document_context": {"documents": ["source-a"]}}
+        changed_contract = {"document_context": {"documents": ["source-a", "source-b"]}}
+        with patch(
+            "app.services.agent_controlled_excerpt_contract_service.composable_qfo_runtime_available",
+            return_value=True,
+        ), patch(
+            "app.services.agent_controlled_excerpt_contract_service.build_composable_qfo_contract",
+            side_effect=[first_contract, changed_contract],
+        ) as build_contract:
+            initial = create_default_host_run_from_binding(
+                self.conn,
+                runtime_run_id="runtime-run-1",
+                attempt_id="attempt-1",
+                now=self.now,
+                allow_default_agent=True,
+            )
+            replay = create_default_host_run_from_binding(
+                self.conn,
+                runtime_run_id="runtime-run-1",
+                attempt_id="attempt-1",
+                now=self.now + timedelta(seconds=1),
+                allow_default_agent=True,
+            )
+
+        self.assertEqual(build_contract.call_count, 1)
+        self.assertEqual(replay["frozen_target_hash"], initial["frozen_target_hash"])
+        self.assertEqual(
+            replay["frozen_target_json"]["composable_qfo_contract"],
+            first_contract,
+        )
+
     def test_bulk_delete_uses_visible_snapshot_and_reaches_durable_terminal_state(self) -> None:
         self.conn.execute(
             """INSERT INTO chat_sessions(

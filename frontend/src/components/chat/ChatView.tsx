@@ -21,6 +21,8 @@ import {
   SlidersHorizontal,
   UserRound,
 } from "lucide-react";
+import { SourceQaModeControl } from "@/components/chat/SourceQaModeControl";
+import { SourceQaSources, isSourceQaInvocation } from "@/components/chat/SourceQaSources";
 import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
 import { CodeArtifact } from "@/components/chat/CodeArtifact";
 import { ArtifactPanel } from "@/components/chat/ArtifactPanel";
@@ -150,7 +152,6 @@ import {
   type RunProgressState,
   normalizeRunProgressByToolCall,
 } from "@/lib/run-progress";
-import { isSafeToCompactDefaultAgentActivity } from "@/lib/default-agent-activity";
 import { useAuth } from "@/lib/auth-context";
 import { useSavedArtifacts } from "@/components/chat/useSavedArtifacts";
 import {
@@ -345,11 +346,10 @@ export function PendingChatTurnStatus({
   const toolCallId = `default-agent:${activeUserMessage.id}`;
   return (
     <div
-      className="mt-6 grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px]"
+      className="mt-6 min-w-0"
       data-testid="pi-provisional-turn"
       data-tool-call-id={toolCallId}
     >
-      <div className="hidden xl:block" aria-hidden="true" />
       <PiChatExecutionRail
         activity={runProgressByToolCall[toolCallId]?.activity}
         pendingKind={requestUsesDirectEndpoint ? "kb_fast_answer" : undefined}
@@ -655,6 +655,13 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
         ? initialSubmission?.answerMode === "evidence_first" ? "evidence_first" : "fast_answer"
         : initialSubmission?.answerMode ?? initialKbAnswerMode(kbFastAnswerEnabled, session.session_type),
   );
+  const [sourceQaMode, setSourceQaMode] = useState<"source_qa" | "enhanced">(() => {
+    try { if (initialSubmission?.sourceQaMode) return initialSubmission.sourceQaMode; return ["source-qa/v1", "source-qa/v2"].includes(session.source_qa_preferences?.default || "") ? "source_qa" : "enhanced"; }
+    catch { return "enhanced"; }
+  });
+  useEffect(() => {
+    setSourceQaMode(initialSubmission?.sourceQaMode || (["source-qa/v1", "source-qa/v2"].includes(session.source_qa_preferences?.default || "") ? "source_qa" : "enhanced"));
+  }, [sessionId, session.source_qa_preferences?.default]);
   const [kbFastProgress, setKbAnswerProgress] = useState<KbAnswerProgress | null>(null);
   const [controlledOutputMode, setControlledOutputMode] = useState<"excerpt" | "explanation">(
     process.env.NEXT_PUBLIC_MEDICAL_KB_DOCTOR_TEST_ENABLED === "true"
@@ -1002,6 +1009,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
       }
       const body: Record<string, unknown> = {
         content: lastMsg?.content ?? "",
+        ...(!documentMode && session.source_qa_enabled && session.session_type === "chat" ? { source_qa_mode: sourceQaMode } : {}),
         client_message_id: lastMsg?.id,
         ...(controlledEvidence ? { controlled_output_mode: controlledOutputMode } : {}),
       };
@@ -1040,6 +1048,9 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
       const requestedDocumentMode = documentAnswerModeForCurrentRequest(requestBody);
       if (requestedDocumentMode) {
         body.document_answer_mode = requestedDocumentMode;
+      }
+      if (requestedSkillId || uploadedIds.length || session.default_skill_id || controlledEvidence) {
+        if (body.source_qa_mode !== undefined) body.source_qa_mode = "enhanced";
       }
       return body;
     },
@@ -1106,6 +1117,21 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
     initialDraftAppliedRef.current = true;
     setInput(initialDraft);
   }, [initialDraft, setInput]);
+
+  useEffect(() => {
+    const enhance = (event: Event) => {
+      const detail = (event as CustomEvent).detail;
+      if (detail?.sessionId !== sessionId || status === "submitted" || status === "streaming" || readOnly) return;
+      if (typeof detail.question !== "string" || !detail.scope) return;
+      setSourceQaMode("enhanced");
+      setActiveKbScope({selectedDocumentIds: stableUniqueScopeIds(detail.scope.doc_ids || []), selectedCollectionIds: stableUniqueScopeIds(detail.scope.collection_ids || [])});
+      setInput(detail.question);
+      requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>("textarea")?.focus());
+    };
+    window.addEventListener("source-qa-enhance", enhance);
+    return () => window.removeEventListener("source-qa-enhance", enhance);
+  }, [sessionId, status, readOnly, setInput]);
+
 
   // Track chat status via ref to avoid stale closure in polling
   const statusRef = useRef(status);
@@ -2507,6 +2533,10 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
             </div>
           </div>
 
+          {!documentMode && session.source_qa_enabled && session.session_type === "chat" && !readOnly ? (
+            <SourceQaModeControl mode={sourceQaMode} onChange={setSourceQaMode} disabled={status === "submitted" || status === "streaming"}
+              taskReason={session.default_skill_id || controlledEvidence || attachedFiles.some(f => f.fileId && !f.error) ? "已选择专用能力或附加文件，需要任务处理" : undefined} />
+          ) : null}
           {controlledEvidence && !readOnly ? (
             <div className="border-t border-faint bg-surface px-4 py-2">
               <div className="mx-auto flex max-w-3xl items-center gap-2 text-xs" data-testid="controlled-output-mode-selector">
@@ -3057,6 +3087,16 @@ export const MessageBubble = React.memo(function MessageBubble({
   kbAnswerActionDisabled?: boolean;
 }) {
   const isUser = message.role === "user";
+  const sourceQa = (message as any).sourceQa || (message.parts || []).map((p: any) => {
+    let r = p.toolInvocation?.result;
+    if (typeof r === "string") { try { r = JSON.parse(r); } catch { return null; } }
+    return r?.sourceQa;
+  }).find(Boolean);
+  const answerDisplay = (message as any).answerDisplay || (message.parts || []).map((p: any) => {
+    let r = p.toolInvocation?.result;
+    if (typeof r === "string") { try { r = JSON.parse(r); } catch { return null; } }
+    return r?.answer_display;
+  }).find(Boolean);
   const localCreatedAtRef = useRef<Date>(new Date());
   const messageCreatedAt = normalizeMessageCreatedAt((message as unknown as { createdAt?: unknown }).createdAt)
     || localCreatedAtRef.current;
@@ -3087,7 +3127,8 @@ export const MessageBubble = React.memo(function MessageBubble({
   const piDefaultAgentBlock = useMemo(() => messageBlocks.find((block) => (
     block.type === "tool" && block.invocation.toolName === "default_agent"
   )) as ChatToolBlock | undefined, [messageBlocks]);
-  const isPiDefaultAgentTurn = !isUser && Boolean(piDefaultAgentBlock);
+  const isSourceQaTurn = Boolean(sourceQa) || Boolean(piDefaultAgentBlock && isSourceQaInvocation(piDefaultAgentBlock.invocation));
+  const isPiDefaultAgentTurn = !isUser && Boolean(piDefaultAgentBlock) && !isSourceQaTurn;
   // Host finalization references child files at message level. They need not
   // appear in candidate prose or the compact default_agent tool envelope.
   const finalizedFiles = useMemo(() => {
@@ -3216,7 +3257,7 @@ export const MessageBubble = React.memo(function MessageBubble({
     return undefined;
   })();
 
-  const turnCardNode = !isUser && !documentAnswerEnvelope && turnView.kind !== "plain" ? (
+  const turnCardNode = !isUser && !isSourceQaTurn && !documentAnswerEnvelope && turnView.kind !== "plain" ? (
     <AssistantTurnCard
       key={`${message.id}:assistant-turn`}
       view={turnView}
@@ -3332,7 +3373,7 @@ export const MessageBubble = React.memo(function MessageBubble({
     >
       <div className={cn(
         "flex gap-3",
-        isPiDefaultAgentTurn ? "w-full max-w-[min(100%,80rem)]" : "max-w-[min(100%,48rem)]",
+        (isPiDefaultAgentTurn || isSourceQaTurn) ? "w-full max-w-[min(100%,80rem)]" : "max-w-[min(100%,48rem)]",
         isUser ? "flex-row-reverse" : "flex-row",
       )}>
         <Avatar className={cn("mt-1 size-8 shadow-sm", isUser ? "bg-surface-subtle" : "bg-transparent")}>
@@ -3341,7 +3382,7 @@ export const MessageBubble = React.memo(function MessageBubble({
           </AvatarFallback>
         </Avatar>
 
-        <div className={cn("min-w-0", isPiDefaultAgentTurn && "flex-1", isUser ? "items-end text-right" : "items-start text-left")}>
+        <div className={cn("min-w-0", !isUser && "flex-1", isUser ? "items-end text-right" : "items-start text-left")}>
           {!isUser && isStreaming && !suppressStreamingBadge && !turnCardNode ? (
             <div className={cn("mb-2 flex items-center gap-2", "justify-start")}>
               <Badge variant="info">生成中</Badge>
@@ -3356,9 +3397,19 @@ export const MessageBubble = React.memo(function MessageBubble({
                 : "px-1 py-1",
             )}
       >
-        <div className={cn(isPiDefaultAgentTurn && "grid min-w-0 gap-5 xl:grid-cols-[minmax(0,1fr)_340px]")}>
+        <div className="min-w-0">
+          {isPiDefaultAgentTurn ? (
+            <PiChatExecutionRail
+              activity={piActivity}
+              grounding={knowledgeGrounding}
+              selectedRef={selectedKnowledgeSourceRef}
+              onSelectRef={setSelectedKnowledgeSourceRef}
+              onOpenOriginal={knowledgeSourceOwner ? setPreviewKnowledgeSourceRef : undefined}
+            />
+          ) : null}
           <div className="min-w-0">
-            {!isUser && documentAnswerEnvelope ? (
+            {!isUser && ((message as any).answerMode === "enhanced" || answerDisplay?.mode === "enhanced") && <p className="text-xs text-muted-foreground">增强核验 · {answerDisplay?.verification === "performed" ? "已执行额外模型核查" : answerDisplay?.verification === "incomplete" ? "核查未完成" : "核查状态未知"}</p>}
+            {!isUser && sourceQa ? <SourceQaSources value={sourceQa} sessionId={sessionId} body={message.content || ""} /> : !isUser && documentAnswerEnvelope ? (
               <div
                 data-assistant-primary-surface="true"
                 data-assistant-primary-kind="grounded_answer"
@@ -3424,15 +3475,6 @@ export const MessageBubble = React.memo(function MessageBubble({
               />
             ) : null}
           </div>
-          {isPiDefaultAgentTurn ? (
-            <PiChatExecutionRail
-              activity={piActivity}
-              grounding={knowledgeGrounding}
-              selectedRef={selectedKnowledgeSourceRef}
-              onSelectRef={setSelectedKnowledgeSourceRef}
-              onOpenOriginal={knowledgeSourceOwner ? setPreviewKnowledgeSourceRef : undefined}
-            />
-          ) : null}
         </div>
       </div>
 
@@ -3642,14 +3684,6 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
 
   // Parse result to check if it's structured data
   const parsedResult = useMemo(() => parseRunSkillResult(inv.result), [inv.result]);
-  const shouldCompactDefaultAgentActivity = inv.toolName === "default_agent"
-    && defaultAgentActivityCompact
-    && isSafeToCompactDefaultAgentActivity({
-      runProgress,
-      parsedResult,
-      isComplete,
-    });
-
   const storedHtmlArtifact = isStoredHtmlArtifact(parsedResult?.inline_artifact)
     ? parsedResult.inline_artifact
     : null;
@@ -3804,6 +3838,14 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
     }
   }, [inv.state, inv.toolName, inv.toolCallId, parsedResult, onOpenArtifact, autoOpenedRef, hydratedRef]);
 
+  if (inv.toolName === "default_agent" && isSourceQaInvocation(inv)) {
+    let sourceResult: any = inv.result;
+    if (typeof sourceResult === "string") {try {sourceResult = JSON.parse(sourceResult);} catch {sourceResult = null;}}
+    return <AgentActivityCard mode="source_qa" toolCallId={inv.toolCallId} isComplete={isComplete}
+      runProgress={{runId: runProgress?.runId || sourceResult?.run_id || inv.toolCallId,
+        events: runProgress?.events?.length ? runProgress.events : sourceResult?.events || [],
+        status: sourceResult?.status || runProgress?.status || "running"}} />;
+  }
   if (inv.toolName === "default_agent") {
     return (
       <AgentActivityCard
@@ -3811,7 +3853,6 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
         isComplete={isComplete}
         toolCallId={inv.toolCallId}
         actionSlot={defaultAgentResultPromoted ? null : capabilitySelectionActionSlot || defaultAgentActionSlot}
-        compactCompleted={shouldCompactDefaultAgentActivity && !capabilitySelection}
         onRetryDelivery={(childRunId) => retryChildArtifactDelivery(sessionId, childRunId)
           .then((result) => {
             toast.success(result.already_delivered ? "文件已在当前会话中" : "文件交付已恢复");
