@@ -628,7 +628,9 @@ def _get_settings_cached() -> Settings:
     s = Settings(
         source_qa_allowed_user_ids=_parse_csv_env("SOURCE_QA_ALLOWED_USER_IDS"),
         source_qa_enabled=_parse_strict_bool_env("SOURCE_QA_ENABLED", False),
-        source_qa_default_enabled=_parse_strict_bool_env("SOURCE_QA_DEFAULT_ENABLED", False),
+        # Source QA is the preferred new-chat default only where the separate access gate allows it.
+        # An explicit environment value continues to override this default.
+        source_qa_default_enabled=_parse_strict_bool_env("SOURCE_QA_DEFAULT_ENABLED", True),
         chat_source_continuation_enabled=_parse_strict_bool_env("CHAT_SOURCE_CONTINUATION_ENABLED", False),
         app_name="MedAI OS",
         api_prefix="/api/v1",
