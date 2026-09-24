@@ -90,6 +90,41 @@ class DocumentPartialIngestTests(unittest.TestCase):
         accepted = self.execute(parsed)
         self.assertEqual(accepted.metadata["structured_content"]["pages"][6]["items"][0]["content"]["text"], "PAGE_7")
 
+    def test_batch_local_item_ids_become_unique_across_batches(self):
+        # The OCR adapter numbers items per submitted PDF (mineru_p{local}_i{n}),
+        # so every batch restarts at mineru_p1_*. Identity must stay unique
+        # document-wide while page items and top-level tables stay paired.
+        self.make_pdf([f"PAGE_{i + 1}" for i in range(30)])
+
+        def batch(doc, indexes, path, **kwargs):
+            texts = [doc[i].get_text().strip() for i in indexes]
+            table = {"item_id": "mineru_p1_i2", "type": "table", "page_idx": 0, "order_index": 1,
+                     "content": {"html": "<table><tr><td>T</td></tr></table>"}}
+            pages = [{"page_idx": local, "items": [
+                {**paragraph(local, text), "item_id": f"mineru_p{local + 1}_i1"},
+                *([table] if local == 0 else []),
+            ]} for local, text in enumerate(texts)]
+            return parser._OcrBatchOutput(texts=texts, structured_content={
+                "schema_version": "mineru_structured_content/v1", "pagination_trusted": True,
+                "pages": pages, "tables": [table],
+            })
+
+        settings = SimpleNamespace(vlm_ocr_enabled=True, vlm_ocr_internal_token="test", vlm_ocr_max_pages=100)
+        with patch.object(parser, "get_settings", return_value=settings), \
+             patch.object(parser, "_batch_max_pages", return_value=24), \
+             patch.object(parser, "_ocr_batch", side_effect=batch) as calls:
+            parsed = parser.parse_pdf_with_vlm(self.path, force_all_pages=True)
+
+        self.assertEqual(len(calls.call_args_list), 2)
+        structured = parsed.metadata["structured_content"]
+        page_ids = [(page["page_idx"], item["item_id"]) for page in structured["pages"] for item in page["items"]]
+        self.assertEqual(len({item_id for _page, item_id in page_ids}), len(page_ids))
+        page_tables = {(page["page_idx"], item["item_id"]) for page in structured["pages"]
+                       for item in page["items"] if item["type"] == "table"}
+        top_tables = {(table["page_idx"], table["item_id"]) for table in structured["tables"]}
+        self.assertEqual(page_tables, top_tables)
+        self.assertEqual({page_idx for page_idx, _ in top_tables}, {0, 24})
+
     def test_faint_vector_image_annotation_and_extraction_failure_are_not_blank(self):
         with fitz.open() as pdf:
             page = pdf.new_page()

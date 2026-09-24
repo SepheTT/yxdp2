@@ -359,10 +359,10 @@ def parse_pdf_with_vlm(
                         continue
                     if isinstance(batch_output, _OcrBatchOutput):
                         texts = batch_output.texts
-                        remapped = _safe_remap_structured_content(
+                        remapped = _document_scoped_item_ids(_safe_remap_structured_content(
                             batch_output.structured_content,
                             batch_indices,
-                        )
+                        ))
                         structured_tables.extend(remapped.get("tables") or [])
                         structured_pages.extend(remapped.get("pages") or [])
                         structured_quality_payloads.append(remapped)
@@ -1040,6 +1040,30 @@ def _merged_structured_quality(payloads: list[dict[str, Any]]) -> dict[str, Any]
     if candidate_pages:
         quality["table_candidate_pages"] = candidate_pages
     return quality
+
+
+def _document_scoped_item_ids(remapped: dict[str, Any]) -> dict[str, Any]:
+    """Prefix item ids with their document page so ids are unique document-wide.
+
+    OCR backends number items per submitted PDF, so every batch (and every
+    size-split half) restarts at the same ids. Page items and top-level tables
+    share the item's page, so their pairing is preserved.
+    """
+    def scoped(item: dict[str, Any]) -> dict[str, Any]:
+        item_id = str(item.get("item_id") or "")
+        page_idx = item.get("page_idx")
+        if not item_id or isinstance(page_idx, bool) or not isinstance(page_idx, int):
+            return item
+        return {**item, "item_id": f"p{page_idx + 1}:{item_id}"}
+
+    return {
+        **remapped,
+        "pages": [
+            {**page, "items": [scoped(item) for item in page.get("items") or []]}
+            for page in remapped.get("pages") or []
+        ],
+        "tables": [scoped(table) for table in remapped.get("tables") or []],
+    }
 
 
 def _safe_remap_structured_content(
