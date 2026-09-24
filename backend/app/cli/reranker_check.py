@@ -10,11 +10,11 @@ from app.retrieval.reranker import assert_reranker_ready, get_reranker_status
 
 
 def _build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Check BGE reranker package and model readiness.")
+    parser = argparse.ArgumentParser(description="Check the selected local or remote BGE reranker path.")
     parser.add_argument(
         "--load-model",
         action="store_true",
-        help="Instantiate FlagReranker and fail if the model cannot be loaded.",
+        help="Probe the selected scorer; remote mode sends one synthetic pair.",
     )
     parser.add_argument(
         "--json",

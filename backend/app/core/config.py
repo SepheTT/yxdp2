@@ -185,9 +185,14 @@ class Settings:
     document_source_quote_retrieval_strategy: str
     document_source_quote_semantic_external_authorized: bool
     reranker_enabled: bool
+    reranker_backend: str
     reranker_model_name: str
     reranker_use_fp16: bool
     reranker_reuse_probe_enabled: bool
+    source_qa_cpu_probe_reuse_enabled: bool
+    reranker_api_base: str
+    reranker_api_key: str
+    reranker_request_timeout_seconds: float
     evidence_rerank_strategy: str
     evidence_rerank_top_k: int
     evidence_rerank_llm_fallback_enabled: bool
@@ -784,9 +789,14 @@ def _get_settings_cached() -> Settings:
             False,
         ),
         reranker_enabled=os.getenv("RERANKER_ENABLED", "true").lower() in {"1", "true", "yes", "on"},
+        reranker_backend=_validated_enum_env("RERANKER_BACKEND", "local", frozenset({"local", "remote"})),
         reranker_model_name=os.getenv("RERANKER_MODEL_NAME", "BAAI/bge-reranker-v2-m3").strip(),
         reranker_use_fp16=os.getenv("RERANKER_USE_FP16", "false").lower() in {"1", "true", "yes", "on"},
         reranker_reuse_probe_enabled=os.getenv("RERANKER_REUSE_PROBE_ENABLED", "false").lower() in {"1", "true", "yes", "on"},
+        reranker_api_base=os.getenv("RERANKER_API_BASE", "").strip(),
+        reranker_api_key=os.getenv("RERANKER_API_KEY", "").strip(),
+        reranker_request_timeout_seconds=_bounded_float_env("RERANKER_REQUEST_TIMEOUT_SECONDS", 15.0, minimum=0.1),
+        source_qa_cpu_probe_reuse_enabled=os.getenv("SOURCE_QA_CPU_PROBE_REUSE_ENABLED", "false").lower() in {"1", "true", "yes", "on"},
         evidence_rerank_strategy=evidence_rerank_strategy,
         evidence_rerank_top_k=int(os.getenv("EVIDENCE_RERANK_TOP_K", "8")),
         evidence_rerank_llm_fallback_enabled=os.getenv(

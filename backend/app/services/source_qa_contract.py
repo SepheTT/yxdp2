@@ -12,6 +12,7 @@ SUPPORTED_VERSIONS = {LEGACY_VERSION, VERSION}
 EVIDENCE_POLICY = "source-qa-evidence-boundary/v2"
 SUPPORTED_EVIDENCE_POLICIES = {"source-qa-evidence-boundary/v1", EVIDENCE_POLICY}
 OPERATION_NOTICE_POLICY = "source-qa-text-operations/v1"
+CPU_PROBE_REUSE_POLICY = "source-qa-cpu-probe-reuse/v1"
 from app.services.source_qa_retrieval_policy import VERSION as RETRIEVAL_POLICY, COMBINED_POLICY, COMBINED_POLICIES
 
 MODES = {"source_qa", "enhanced"}
@@ -69,10 +70,14 @@ def freeze(*, question: str, actor: str, session_id: str, context: dict,
     from app.core.config import get_settings
     if getattr(get_settings(), "reranker_reuse_probe_enabled", False):
         value["ranking_execution"] = {"version": COMBINED_POLICY, "reuse_probe": True}
+    if getattr(get_settings(), "source_qa_cpu_probe_reuse_enabled", False):
+        value["scoring_execution"] = {"version": CPU_PROBE_REUSE_POLICY, "reuse_probe": True}
     return {**value, "hash": digest(value)}
 
 
 def validate_frozen(value: dict) -> None:
+    if value.get("scoring_execution") is not None and (value["scoring_execution"] != {"version": CPU_PROBE_REUSE_POLICY, "reuse_probe": True} or value.get("retrieval_policy") != RETRIEVAL_POLICY):
+        raise ValueError("source_qa_scoring_execution_invalid")
     if value.get("ranking_execution") is not None and (value["ranking_execution"] not in [{"version": v, "reuse_probe": True} for v in COMBINED_POLICIES] or value.get("retrieval_policy") != RETRIEVAL_POLICY or value.get("evidence_policy") != EVIDENCE_POLICY):
         raise ValueError("source_qa_ranking_execution_invalid")
     copy = dict(value)

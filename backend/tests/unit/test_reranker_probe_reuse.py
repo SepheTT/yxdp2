@@ -99,6 +99,25 @@ class ProbeReuseTests(unittest.TestCase):
         self.assertEqual(len(new.model.inputs), 2)
         self.assertNotEqual(new.model.inputs[0], new.model.inputs[1])
 
+    def test_verified_cpu_runtime_reuses_the_first_batch(self):
+        versions = {'FlagEmbedding': '1.4.0', 'torch': '2.13.0', 'transformers': '4.57.6'}
+        old, new = fixture(BaseReranker), fixture(BaseReranker)
+        source = pairs(36)
+        expected = old.compute_score_single_gpu(source, normalize=True)
+        with patch.object(adapter, 'version', side_effect=versions.__getitem__), \
+                patch.object(BaseReranker, 'get_detailed_inputs', side_effect=lambda values: values):
+            actual = adapter.score_existing(new, source, normalize=True)
+        self.assertEqual(actual, expected)
+        self.assertEqual(len(old.model.inputs), 2)
+        self.assertEqual(len(new.model.inputs), 1)
+        self.assertEqual(new.model.inputs[0], old.model.inputs[0])
+
+    def test_unverified_cpu_torch_version_remains_rejected(self):
+        versions = {'FlagEmbedding': '1.4.0', 'torch': '2.12.0', 'transformers': '4.57.6'}
+        with patch.object(adapter, 'version', side_effect=versions.__getitem__):
+            with self.assertRaisesRegex(RuntimeError, 'unsupported_version:torch'):
+                adapter.score_existing(fixture(BaseReranker), pairs(1))
+
     def test_dependency_guard_rejects_version_and_source_before_loading(self):
         with patch.object(adapter, 'version', return_value='unknown'), patch.object(BaseReranker, '__init__') as load:
             with self.assertRaisesRegex(RuntimeError, 'unsupported_version'):
@@ -118,9 +137,11 @@ class ProbeReuseTests(unittest.TestCase):
 
     def test_config_default_is_disabled(self):
         from app.core import config
-        with patch.dict('os.environ', {'RERANKER_REUSE_PROBE_ENABLED': 'false'}):
+        with patch.dict('os.environ', {'RERANKER_REUSE_PROBE_ENABLED': 'false',
+                                    'SOURCE_QA_CPU_PROBE_REUSE_ENABLED': 'false'}):
             config._get_settings_cached.cache_clear()
             self.assertFalse(config.get_settings().reranker_reuse_probe_enabled)
+            self.assertFalse(config.get_settings().source_qa_cpu_probe_reuse_enabled)
         config._get_settings_cached.cache_clear()
 
 

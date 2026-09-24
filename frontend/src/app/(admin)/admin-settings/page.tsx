@@ -50,6 +50,7 @@ import { PageSectionCard } from "@/components/shared/PageSectionCard";
 import { getStatusLabel } from "@/lib/i18n/status-map";
 import { Activity, Archive, BrainCircuit, Check, Database, FileSearch, FileText, Globe2, KeyRound, Loader2, Power, PowerOff, Route, Search, ShieldCheck, SlidersHorizontal } from "lucide-react";
 import { toast } from "sonner";
+import { RerankerSettingsPanel } from "./RerankerSettingsPanel";
 import { ModelConfigurationWorkspace } from "./ModelConfigurationWorkspace";
 
 const PDF_STRATEGY_LABELS: Record<string, string> = {
@@ -631,6 +632,7 @@ export default function AdminSettingsPage() {
                   <BrainCircuit className="mr-2 size-4" />
                   模型设置
                 </TabsTrigger>
+                <TabsTrigger value="reranker">检索重排</TabsTrigger>
                 <TabsTrigger value="internet">
                   <Globe2 className="mr-2 size-4" />
                   互联网
@@ -648,6 +650,7 @@ export default function AdminSettingsPage() {
           </Tabs>
 
           <div className="space-y-4">
+            {activeSettingsTab === "reranker" ? <RerankerSettingsPanel /> : null}
             {activeSettingsTab === "models" ? (
               <ModelConfigurationWorkspace
                 registry={registry}
