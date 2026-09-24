@@ -2985,6 +2985,38 @@ class GatewayHardDeadlineTests(unittest.TestCase):
         self.assertEqual(bundle.receipt["retrieval_status"], "degraded")
         self.assertTrue(bundle.receipt["deadline_exceeded"])
         self.assertIn("semantic_timeout_degraded", bundle.limitations)
+        from app.services.document_source_reading_service import (
+            DocumentSourceReadingError,
+            _validate_query_receipt,
+        )
+
+        meta = {
+            "retrieval_receipt": bundle.receipt,
+            "authorization_scope_hash": scope.authorization_scope_hash,
+            "retrieval_status": "degraded",
+        }
+        context = {
+            "source_document_id": "doc-1",
+            "parse_run_id": "parse-1",
+            "retrieval_projection_id": "projection-1",
+        }
+        _validate_query_receipt(
+            question="玛巴洛沙韦 儿童 用法用量",
+            candidates=list(bundle.candidates),
+            retrieval_meta=meta,
+            context=context,
+            accepted_retrieval_statuses={"complete", "degraded"},
+        )
+        with self.assertRaisesRegex(
+            DocumentSourceReadingError, "query_receipt_query_hash_invalid"
+        ):
+            _validate_query_receipt(
+                question="另一条问题",
+                candidates=list(bundle.candidates),
+                retrieval_meta=meta,
+                context=context,
+                accepted_retrieval_statuses={"complete", "degraded"},
+            )
 
     def test_review_run_linearrag_deadline_keeps_fail_closed_semantics(self) -> None:
         scope = MagicMock()
