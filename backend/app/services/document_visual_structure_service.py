@@ -278,7 +278,10 @@ def _table_shadow_candidates(
             "bbox_space": candidate.get("bbox_space"),
         }
         if crop_bbox is None or candidate.get("repair_unavailable_reason"):
-            results.append({**base, "status": "failed", "reason": "visual_table_bbox_unavailable"})
+            # Report the candidate's own blocker (e.g. identity ambiguity) instead
+            # of attributing every unavailable candidate to its bbox.
+            reason = candidate.get("repair_unavailable_reason") or "visual_table_bbox_unavailable"
+            results.append({**base, "status": "failed", "reason": reason})
             continue
         try:
             image_bytes, asset_hash = render_pdf_bbox_crop(

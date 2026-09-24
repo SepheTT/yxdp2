@@ -585,6 +585,47 @@ class TestDocumentVisualStructureService(unittest.TestCase):
         self.assertEqual(suggestion["visual_crop_bbox"], [84.0, 120.0, 916.0, 820.0])
         self.assertEqual(suggestion["candidate"], visual)
 
+    def test_unavailable_candidate_reports_its_own_reason_without_model_call(self) -> None:
+        from app.services.document_visual_structure_service import prepare_document_ir_visual_structures
+
+        document_ir = {"parse_run_id": "run-1", "figures": [], "figure_nodes": [],
+                       "figure_edges": [], "metrics": {}, "ir_hash": "base"}
+        detected = {
+            "source_item_id": "item-1",
+            "candidate_hash": "candidate-hash",
+            "page_no": 1,
+            "bbox": [95, 745, 900, 888],
+            "bbox_space": "mineru_normalized_1000",
+            "repair_unavailable_reason": "failed_table_identity_ambiguous",
+        }
+        with (
+            patch(
+                "app.services.document_visual_structure_service.detect_suspected_table_candidates",
+                return_value=[detected],
+            ),
+            patch(
+                "app.services.document_visual_structure_service.resolve_provider_for_exact_task_route",
+                return_value=_resolved(),
+            ),
+            patch("app.services.document_visual_structure_service.render_pdf_bbox_crop") as render,
+            patch("app.services.document_visual_structure_service.extract_visual_table") as extract,
+        ):
+            _active_ir, shadow = prepare_document_ir_visual_structures(
+                object(),
+                source_path=Path("source.pdf"),
+                source_document_id="doc-1",
+                document_ir=document_ir,
+                raw_ocr_payload={"schema_version": "mineru_structured/v1"},
+                settings=_settings(mode="shadow"),
+            )
+
+        assert shadow is not None
+        suggestion = shadow["table_candidates"][0]
+        self.assertEqual(suggestion["status"], "failed")
+        self.assertEqual(suggestion["reason"], "failed_table_identity_ambiguous")
+        render.assert_not_called()
+        extract.assert_not_called()
+
     def test_source_text_omission_forces_table_review(self) -> None:
         from app.services.document_visual_structure_service import _table_source_alignment
 

@@ -891,6 +891,79 @@ class DocumentParseOrchestratorServiceTests(unittest.TestCase):
 
         validate_table_page_safety_receipt(receipt)
 
+    @staticmethod
+    def _write_text_pdf(path: Path, *, unmappable: bool) -> None:
+        """One text page; optionally re-encode its font with non-semantic glyph names."""
+        import fitz
+
+        with fitz.open() as pdf:
+            page = pdf.new_page()
+            # Longer than the fast parser's 50-character page text threshold.
+            page.insert_text((72, 72), "Community acquired pneumonia guideline table 0123456789 ABCDEFGHIJ",
+                             fontname="Times-Roman")
+            if unmappable:
+                xref = page.get_fonts(full=True)[0][0]
+                differences = " ".join(f"{code} /G{code:02X}" for code in range(33, 127))
+                pdf.xref_set_key(xref, "Encoding", f"<</Type/Encoding/Differences[{differences}]>>")
+            pdf.save(str(path))
+
+    def test_unmappable_text_layer_is_detected_from_font_dictionaries(self):
+        with TemporaryDirectory() as temp_dir:
+            garbled = Path(temp_dir) / "garbled.pdf"
+            normal = Path(temp_dir) / "normal.pdf"
+            self._write_text_pdf(garbled, unmappable=True)
+            self._write_text_pdf(normal, unmappable=False)
+
+            self.assertEqual(orchestrator._unmappable_text_layer_pages(garbled, {1}), {1})
+            self.assertEqual(orchestrator._unmappable_text_layer_pages(normal, {1}), set())
+            self.assertEqual(orchestrator._unmappable_text_layer_pages(garbled, {2}), set())
+            self.assertEqual(
+                orchestrator._unmappable_text_layer_pages(Path(temp_dir) / "missing.pdf", {1}), set()
+            )
+
+    def test_alignment_failure_on_unmappable_text_layer_is_reported_as_unavailable(self):
+        table = {
+            "item_id": "table-1",
+            "type": "table",
+            "page_idx": 0,
+            "content": {"html": "<table><tr><td>阿莫西林克拉维酸钾</td></tr></table>"},
+        }
+        structured = {"pages": [{"page_idx": 0, "items": [table]}], "tables": [table]}
+        with TemporaryDirectory() as temp_dir:
+            source_path = Path(temp_dir) / "garbled.pdf"
+            self._write_text_pdf(source_path, unmappable=True)
+            with self.assertRaises(orchestrator.DocumentParseOrchestratorError) as raised:
+                orchestrator._validate_mineru_table_page_contract(
+                    source_path=source_path, structured_content=structured,
+                )
+            receipt = orchestrator._validate_mineru_table_page_contract(
+                source_path=source_path, structured_content=structured, allow_table_page_degradation=True,
+            )
+
+        self.assertEqual(raised.exception.code, "structured_table_page_alignment_unavailable")
+        self.assertEqual(raised.exception.detail["page_numbers"], [1])
+        # Still quarantined: an unusable comparison source never lets a table pass.
+        self.assertEqual(receipt["excluded_page_numbers"], [1])
+        self.assertEqual(receipt["reason_codes"], ["structured_table_page_alignment_unavailable"])
+
+    def test_alignment_failure_on_readable_text_layer_keeps_failed_reason(self):
+        table = {
+            "item_id": "table-1",
+            "type": "table",
+            "page_idx": 0,
+            "content": {"html": "<table><tr><td>阿莫西林克拉维酸钾</td></tr></table>"},
+        }
+        with TemporaryDirectory() as temp_dir:
+            source_path = Path(temp_dir) / "normal.pdf"
+            self._write_text_pdf(source_path, unmappable=False)
+            with self.assertRaises(orchestrator.DocumentParseOrchestratorError) as raised:
+                orchestrator._validate_mineru_table_page_contract(
+                    source_path=source_path,
+                    structured_content={"pages": [{"page_idx": 0, "items": [table]}], "tables": [table]},
+                )
+
+        self.assertEqual(raised.exception.code, "structured_table_page_alignment_failed")
+
     def test_full_page_gate_allows_structured_caption_and_footnote_absent_from_flat_table_text(self):
         plan = orchestrator.build_parse_plan(
             source_path=Path("/tmp/source.pdf"),
