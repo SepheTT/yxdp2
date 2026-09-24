@@ -20,7 +20,7 @@ from app.core.config import get_settings
 from app.core.database import execute, fetch_all, fetch_one, utc_now_iso
 from app.core.storage import FileResolverError, require_local_path
 from app.services.document_ir_repository_service import DocumentIrRepositoryError, load_document_ir
-from app.services.document_mineru_ir_service import detect_suspected_table_candidates
+from app.services.document_failed_table_repair_service import table_repair_candidates as detect_suspected_table_candidates
 from app.services.document_parse_orchestrator_service import load_document_table_preview
 from app.services.document_retrieval_diagnostics_service import (
     DocumentRetrievalDiagnosticsError,
@@ -138,12 +138,14 @@ def _canonical_items(
     raw_ocr_payload: dict[str, Any] | None = None,
     raw_artifact_hash: str = "",
     visual_structure_shadow: dict[str, Any] | None = None,
+    table_page_safety: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     items: list[dict[str, Any]] = []
     candidates = detect_suspected_table_candidates(
         document_ir=document_ir,
         structured_content=raw_ocr_payload,
         raw_artifact_hash=raw_artifact_hash,
+        table_page_safety=table_page_safety,
     )
     candidates_by_block = {
         str(candidate.get("display_block_id") or ""): candidate
@@ -206,6 +208,17 @@ def _canonical_items(
                 ),
             }
         )
+    for candidate in candidates:
+        if candidate.get("repair_origin") != "failed_table":
+            continue
+        suggestion = visual_suggestions.get((candidate["source_item_id"], candidate["candidate_hash"]))
+        candidate = {**candidate, "visual_suggestion": suggestion,
+                     "visual_crop_bbox": (suggestion or {}).get("visual_crop_bbox")}
+        items.append({"kind": "table", "id": candidate["display_block_id"],
+            "source_kind": "failed_table_candidate", "page_no": candidate["page_no"],
+            "page_order_index": candidate["page_order_index"], "text": candidate["text"],
+            "matrix_status": "待原图确认", "structure_candidate": candidate,
+            "candidate_asset_url": f"/api/v1/library/files/{{file_id}}/parsed-content/candidates/{candidate['source_item_id']}/asset"})
     for table in document_ir.get("tables") or []:
         items.append(
             {
@@ -380,6 +393,7 @@ def list_parsed_content(
             raw_ocr_payload=loaded.get("raw_ocr_payload"),
             raw_artifact_hash=str(loaded.get("raw_artifact_hash") or ""),
             visual_structure_shadow=loaded.get("visual_structure_shadow"),
+            table_page_safety=loaded.get("table_page_safety"),
         )
         document_ir_hash = str(document_ir.get("ir_hash") or "")
         document_id = str(row.get("doc_id") or loaded.get("source_document_id") or "")
@@ -431,6 +445,9 @@ def list_parsed_content(
             limitations.append("figure_structure_unavailable")
         if any(item.get("structure_candidate") for item in all_items):
             limitations.append("suspected_missing_table")
+        if loaded.get("table_page_safety"):
+            limitations.append("table_pages_partially_available")
+            document_state = "partial_with_limits"
     return {
         "source_kind": source_kind,
         "source_document_id": document_id,
@@ -486,6 +503,7 @@ def get_document_structure(
             document_ir=document_ir,
             structured_content=snapshot.get("raw_ocr_payload"),
             raw_artifact_hash=str(snapshot.get("raw_artifact_hash") or ""),
+            table_page_safety=((snapshot.get("projection") or {}).get("stats") or {}).get("table_page_safety"),
         )
     )
     annotation = snapshot["annotation"]
@@ -645,7 +663,7 @@ def get_document_structure(
         },
         "evidence_state": (
             "partial_with_limits"
-            if partial_source_unit_count or unresolved_unit_count or suspected_table_candidate_count
+            if partial_source_unit_count or unresolved_unit_count or suspected_table_candidate_count or (projection.get("stats") or {}).get("table_page_safety")
             else "ready"
         ),
         "projection_summary": {
@@ -695,6 +713,7 @@ def get_structure_candidate(
                 document_ir=document_ir,
                 structured_content=loaded.get("raw_ocr_payload"),
                 raw_artifact_hash=str(loaded.get("raw_artifact_hash") or ""),
+                table_page_safety=loaded.get("table_page_safety"),
             )
             if str(item.get("source_item_id") or "") == str(source_item_id or "")
         ),
@@ -702,6 +721,8 @@ def get_structure_candidate(
     )
     if not candidate:
         raise ParsedContentError("structure_candidate_not_found", status=404)
+    if candidate.get("repair_unavailable_reason"):
+        raise ParsedContentError(candidate["repair_unavailable_reason"], status=422)
     visual_shadow = loaded.get("visual_structure_shadow") or {}
     visual_suggestion = next(
         (
@@ -926,7 +947,7 @@ def render_figure_asset(file_row: dict[str, Any], figure: dict[str, Any]) -> tup
 
 
 def render_structure_candidate_asset(
-    file_row: dict[str, Any], candidate: dict[str, Any]
+    file_row: dict[str, Any], candidate: dict[str, Any], *, full_page: bool = False
 ) -> tuple[bytes, str]:
     """Render one server-resolved candidate bbox from its authorized source."""
     try:
@@ -934,10 +955,12 @@ def render_structure_candidate_asset(
     except FileResolverError as exc:
         raise ParsedContentError("candidate_asset_unavailable", status=422) from exc
     try:
+        from app.services.document_failed_table_repair_service import verify_source_file
+        verify_source_file(source_path, str(candidate.get("source_file_sha256") or ""))
         return render_pdf_bbox_crop(
             source_path,
             page_no=candidate.get("page_no"),
-            bbox=candidate.get("visual_crop_bbox") or candidate.get("bbox"),
+            bbox=[0, 0, 1000, 1000] if full_page else candidate.get("visual_crop_bbox") or candidate.get("bbox"),
             bbox_space=str(candidate.get("bbox_space") or ""),
         )
     except ParsedContentError as exc:

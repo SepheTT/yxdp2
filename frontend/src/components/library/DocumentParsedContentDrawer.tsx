@@ -387,11 +387,11 @@ function ParsedItem({ fileId, item, grouped = false, canRepairStructure = false,
         {item.kind === "figure" ? <Badge variant="warning">{item.graph_extraction_status} / {item.graph_review_status}</Badge> : null}
         {item.kind === "text" && (["header", "footer"].includes(item.role_hint || "") || item.source_boundary_status === "unresolved") ? <Badge variant="warning">不进入检索</Badge> : null}
         {item.kind === "text" && item.source_fragment_coverage_status === "partial" ? <Badge variant="warning">局部挽救</Badge> : null}
-        {item.kind === "text" && item.structure_candidate ? <Badge variant="warning">疑似漏识别表格</Badge> : null}
+        {item.structure_candidate ? <Badge variant="warning">{item.structure_candidate.repair_origin === "failed_table" ? "失败表格 · 待原图确认" : "疑似漏识别表格"}</Badge> : null}
       </div>
       {item.kind === "text" ? <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{item.text}</p> : null}
-      {item.kind === "text" && item.structure_candidate ? <div className="mt-3 flex flex-col gap-2 rounded-lg border border-warning-border bg-warning-bg px-3 py-2.5 text-xs text-warning-fg sm:flex-row sm:items-center sm:justify-between"><div><p className="font-semibold">该区域在 PDF 中可能是表格，但解析结果目前是正文。</p><p className="mt-1">人工确认前不会自动改变原文或检索内容。</p></div>{canRepairStructure ? <Button variant="outline" size="sm" className="shrink-0" onClick={() => setRepairOpen(true)}>核对并修复</Button> : <span className="shrink-0 text-[11px]">仅文档所有者中的管理员可修复</span>}</div> : null}
-      {item.kind === "table" ? <TableItem item={item} detail={detail as LibraryParsedTable | null} loading={loading} onLoad={loadDetail} /> : null}
+      {item.structure_candidate ? <div className="mt-3 flex flex-col gap-2 rounded-lg border border-warning-border bg-warning-bg px-3 py-2.5 text-xs text-warning-fg sm:flex-row sm:items-center sm:justify-between"><div><p className="font-semibold">{item.structure_candidate.repair_origin === "failed_table" ? "该表格校验未通过，目前不进入检索。请对照原页核对后修复。" : "该区域在 PDF 中可能是表格，但解析结果目前是正文。"}</p><p className="mt-1">人工确认前不会自动改变原文或检索内容。</p></div>{item.structure_candidate.repair_unavailable_reason ? <span>缺少可靠定位，暂不能修复（{item.structure_candidate.repair_unavailable_reason}）</span> : canRepairStructure ? <Button variant="outline" size="sm" className="shrink-0" onClick={() => setRepairOpen(true)}>核对并修复</Button> : <span className="shrink-0 text-[11px]">仅文档所有者中的管理员可修复</span>}</div> : null}
+      {item.kind === "table" && !item.structure_candidate ? <TableItem item={item} detail={detail as LibraryParsedTable | null} loading={loading} onLoad={loadDetail} /> : null}
       {item.kind === "figure" ? <FigureItem fileId={fileId} item={item} detail={detail as LibraryParsedFigure | null} loading={loading} onLoad={loadDetail} onRepaired={onRepaired} /> : null}
       {item.structure_candidate && onRepaired ? <TableStructureRepairSheet fileId={fileId} candidate={item.structure_candidate} originalText={structureCandidateOriginalText(item)} open={repairOpen} onOpenChange={setRepairOpen} onRepaired={onRepaired} /> : null}
     </div>
@@ -478,6 +478,16 @@ export function visualTableSuggestionPrefill(candidate: LibraryStructureCandidat
   };
 }
 
+export function rawOcrTableDraftPrefill(candidate: LibraryStructureCandidate) {
+  const draft = candidate.repair_origin === "failed_table" ? candidate.raw_ocr_draft : null;
+  if (draft?.draft_origin !== "mineru_raw_unverified" || !Array.isArray(draft.matrix)) return null;
+  const matrix = draft.matrix.map((row) => Array.isArray(row) ? [...row] : []);
+  if (validateTableMatrix(matrix).error || !Array.isArray(draft.caption) || !Array.isArray(draft.footnote)) return null;
+  if (tableRepairPayloadByteLength(draft.caption.join("\n"), matrix, draft.footnote.join("\n")) > TABLE_MAX_PAYLOAD_BYTES) return null;
+  return { caption: draft.caption.join("\n"), matrix, footnote: draft.footnote.join("\n"),
+    rowCount: matrix.length, columnCount: matrix[0].length };
+}
+
 function repairFailureMessage(repair: LibraryStructureRepair): string {
   const code = repair.failure_code || repair.status;
   if (code.includes("stale") || code.includes("version")) return "解析版本已经变化，请刷新后重新核对。";
@@ -487,6 +497,9 @@ function repairFailureMessage(repair: LibraryStructureRepair): string {
 }
 
 export function TableStructureRepairSheet({ fileId, candidate, originalText, open, onOpenChange, onRepaired }: { fileId: string; candidate: LibraryStructureCandidate; originalText: string; open: boolean; onOpenChange: (open: boolean) => void; onRepaired: () => Promise<void> }) {
+  const imageRepair = candidate.repair_origin === "failed_table";
+  const [pageAssetHash, setPageAssetHash] = useState<string | null>(null);
+  const [imageConfirmed, setImageConfirmed] = useState(false);
   const [caption, setCaption] = useState("");
   const [matrix, setMatrix] = useState<string[][]>(() => createEmptyTableMatrix());
   const [footnote, setFootnote] = useState("");
@@ -500,6 +513,8 @@ export function TableStructureRepairSheet({ fileId, candidate, originalText, ope
   const captionRef = useRef<HTMLTextAreaElement | null>(null);
   const footnoteRef = useRef<HTMLTextAreaElement | null>(null);
   const visualPrefill = useMemo(() => visualTableSuggestionPrefill(candidate), [candidate]);
+  const rawOcrPrefill = useMemo(() => rawOcrTableDraftPrefill(candidate), [candidate]);
+  const editorPrefill = visualPrefill ?? rawOcrPrefill;
   const matrixValidation = useMemo(() => validateTableMatrix(matrix), [matrix]);
   const payloadBytes = useMemo(
     () => tableRepairPayloadByteLength(caption, matrix, footnote),
@@ -523,31 +538,40 @@ export function TableStructureRepairSheet({ fileId, candidate, originalText, ope
   useEffect(() => {
     if (!open) return undefined;
     let objectUrl: string | null = null;
+    let cancelled = false;
     setAssetError(null);
-    void fetchLibraryStructureCandidateAsset(fileId, candidate.source_item_id)
-      .then((blob) => {
+    setAssetUrl(null);
+    setPageAssetHash(null);
+    setImageConfirmed(false);
+    void fetchLibraryStructureCandidateAsset(fileId, candidate.source_item_id, imageRepair)
+      .then(async (blob) => {
+        const digest = await crypto.subtle.digest("SHA-256", await blob.arrayBuffer());
+        if (cancelled) return;
+        setPageAssetHash("sha256:" + Array.from(new Uint8Array(digest), (value) => value.toString(16).padStart(2, "0")).join(""));
         objectUrl = URL.createObjectURL(blob);
         setAssetUrl(objectUrl);
       })
       .catch((err) => setAssetError(err instanceof Error ? err.message : "原 PDF 区域暂不可用"));
-    return () => { if (objectUrl) URL.revokeObjectURL(objectUrl); };
-  }, [candidate.source_item_id, fileId, open]);
+    return () => { cancelled = true; if (objectUrl) URL.revokeObjectURL(objectUrl); };
+  }, [candidate.source_item_id, candidate.candidate_hash, fileId, open, imageRepair]);
 
   useEffect(() => {
     if (!open) return;
     setRepair(null);
     setError(null);
     setSourceLocation(null);
-    if (visualPrefill) {
-      setCaption(visualPrefill.caption);
-      setMatrix(visualPrefill.matrix);
-      setFootnote(visualPrefill.footnote);
+    if (editorPrefill) {
+      setCaption(editorPrefill.caption);
+      setMatrix(editorPrefill.matrix);
+      setFootnote(editorPrefill.footnote);
     } else {
       setCaption("");
       setMatrix(createEmptyTableMatrix());
       setFootnote("");
     }
-  }, [candidate.candidate_hash, open, visualPrefill]);
+  }, [candidate.candidate_hash, open, editorPrefill]);
+
+  useEffect(() => { setImageConfirmed(false); }, [caption, matrix, footnote]);
 
   useEffect(() => () => { pollGeneration.current += 1; }, []);
 
@@ -558,7 +582,7 @@ export function TableStructureRepairSheet({ fileId, candidate, originalText, ope
   };
 
   const submit = async () => {
-    if (matrixValidation.error || payloadTooLarge || submitting) return;
+    if (matrixValidation.error || payloadTooLarge || submitting || (imageRepair && (!imageConfirmed || !pageAssetHash))) return;
     if (!window.confirm("将基于当前核对内容生成新的解析和检索版本。原 PDF、MinerU 原始结果和旧版本不会被修改，是否继续？")) return;
     const generation = ++pollGeneration.current;
     setSubmitting(true);
@@ -571,6 +595,7 @@ export function TableStructureRepairSheet({ fileId, candidate, originalText, ope
         expected_document_ir_hash: candidate.document_ir_hash,
         expected_raw_artifact_hash: candidate.raw_artifact_hash,
         expected_candidate_hash: candidate.candidate_hash,
+        ...(imageRepair && pageAssetHash ? { image_confirmation: { contract_version: "table-image-confirmation/v1" as const, page_asset_hash: pageAssetHash } } : {}),
         caption: normalizeRepairList(caption),
         matrix: normalizeRepairMatrix(matrix),
         footnote: normalizeRepairList(footnote),
@@ -618,17 +643,17 @@ export function TableStructureRepairSheet({ fileId, candidate, originalText, ope
         <div className="flex h-full min-h-0 flex-col">
         <SheetHeader className="shrink-0 border-b border-faint px-6 py-5 pe-14">
           <SheetTitle>核对表格识别结果</SheetTitle>
-          <SheetDescription>左侧看原图，右侧核对模型预填；确认前不会进入检索和问答。</SheetDescription>
+          <SheetDescription>左侧看原图，右侧核对识别草稿或人工录入；确认前不会进入检索和问答。</SheetDescription>
         </SheetHeader>
         <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
         <div className="grid gap-6 xl:grid-cols-[minmax(360px,0.78fr)_minmax(660px,1.35fr)]">
           <section className="space-y-3">
             <div><h3 className="text-sm font-semibold">原 PDF 区域 · 第 {candidate.page_no ?? "?"} 页</h3><p className="mt-1 text-xs text-muted-foreground">系统仅允许修复这个已定位区域。</p></div>
-            {assetUrl ? <img src={assetUrl} alt="疑似表格的原 PDF 区域" className="max-h-[66vh] w-full rounded-lg border border-border bg-white object-contain" /> : assetError ? <div className="rounded-lg border border-danger-border bg-danger-bg p-3 text-xs text-danger-fg">{assetError}</div> : <LoadingState />}
+            {assetUrl ? <><div className="relative"><img src={assetUrl} alt={imageRepair ? "原 PDF 整页，框内为待确认目标表格" : "疑似表格的原 PDF 区域"} className={imageRepair ? "block w-full bg-white" : "max-h-[66vh] w-full rounded-lg border border-border bg-white object-contain"} />{imageRepair && candidate.bbox?.length === 4 ? <div data-testid="repair-target-bbox" className="pointer-events-none absolute border-2 border-primary" style={{ left: `${candidate.bbox[0] / 10}%`, top: `${candidate.bbox[1] / 10}%`, width: `${(candidate.bbox[2] - candidate.bbox[0]) / 10}%`, height: `${(candidate.bbox[3] - candidate.bbox[1]) / 10}%` }} /> : null}</div>{imageRepair ? <a href={assetUrl} target="_blank" rel="noopener noreferrer" className="inline-block text-xs text-primary underline">在新窗口放大原页</a> : null}</> : assetError ? <div className="rounded-lg border border-danger-border bg-danger-bg p-3 text-xs text-danger-fg">{assetError}</div> : <LoadingState />}
             <details className="rounded-lg border border-faint bg-surface-subtle p-3 text-xs"><summary className="cursor-pointer font-medium">查看 MinerU 原解析文本</summary><pre className="mt-2 max-h-52 overflow-auto whitespace-pre-wrap break-words font-sans text-muted-foreground">{originalText}</pre></details>
           </section>
           <section className="space-y-4">
-            {visualPrefill ? <div className={`rounded-lg border px-3 py-2.5 text-xs ${visualPrefill.suggestionStatus === "suggested" && !visualPrefill.needsHumanReview ? "border-success-border bg-success-bg text-success-fg" : "border-warning-border bg-warning-bg text-warning-fg"}`}><p className="font-semibold">视觉模型已预填 {visualPrefill.rowCount} 行 × {visualPrefill.columnCount} 列</p><p className="mt-1">{visualPrefill.suggestionStatus === "suggested" ? "模型草稿已完成来源 token 对账；token 对账不能证明行列对应正确，仍需逐行核对左图。" : "后端校验要求人工复核；请逐行核对数值、行列对应、合并关系和表注。"}</p></div> : <div className="rounded-lg border border-warning-border bg-warning-bg px-3 py-2.5 text-xs text-warning-fg"><p className="font-semibold">视觉模型未生成可安全预填的矩阵</p><p className="mt-1">请对照左侧原图人工录入；当前正文和检索内容保持不变。</p></div>}
+            {visualPrefill ? <div className={`rounded-lg border px-3 py-2.5 text-xs ${visualPrefill.suggestionStatus === "suggested" && !visualPrefill.needsHumanReview ? "border-success-border bg-success-bg text-success-fg" : "border-warning-border bg-warning-bg text-warning-fg"}`}><p className="font-semibold">视觉模型已预填 {visualPrefill.rowCount} 行 × {visualPrefill.columnCount} 列</p><p className="mt-1">{visualPrefill.suggestionStatus === "suggested" ? "模型草稿已完成来源 token 对账；token 对账不能证明行列对应正确，仍需逐行核对左图。" : "后端校验要求人工复核；请逐行核对数值、行列对应、合并关系和表注。"}</p></div> : rawOcrPrefill ? <div className="rounded-lg border border-warning-border bg-warning-bg px-3 py-2.5 text-xs text-warning-fg"><p className="font-semibold">原解析草稿已预填 {rawOcrPrefill.rowCount} 行 × {rawOcrPrefill.columnCount} 列</p><p className="mt-1">这是未经核验的 OCR 草稿；请对照原图逐格核对行列、空白、合并、表题和表注。确认前不进入检索。</p></div> : <div className="rounded-lg border border-warning-border bg-warning-bg px-3 py-2.5 text-xs text-warning-fg"><p className="font-semibold">没有可预填的矩阵</p><p className="mt-1">请对照左侧原图人工录入；当前正文和检索内容保持不变。</p></div>}
             <label className="block text-sm font-medium">表题（可选，每行一项）<textarea ref={captionRef} value={caption} onChange={(event) => { setCaption(event.target.value); if (sourceLocation?.field === "caption") setSourceLocation(null); }} rows={2} className={`mt-1.5 w-full rounded-md border bg-card px-3 py-2 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-[rgba(43,184,206,0.18)] ${sourceLocation?.field === "caption" ? "border-danger" : "border-border"}`} placeholder="表4 应激性溃疡的危险因素及预防用药建议" /></label>
             <DocumentTableMatrixEditor matrix={matrix} onChange={(next) => { setMatrix(next); setSourceLocation(null); setError(null); }} cellError={cellError} />
             {matrixValidation.error ? <div className="rounded-lg border border-danger-border bg-danger-bg px-3 py-2 text-xs text-danger-fg">{matrixValidation.error}</div> : null}
@@ -640,8 +665,9 @@ export function TableStructureRepairSheet({ fileId, candidate, originalText, ope
         </div>
         </div>
         <div className="flex shrink-0 items-center justify-between gap-4 border-t border-faint bg-card px-6 py-4">
-          <p className="text-xs text-muted-foreground">确认后创建新解析与检索版本；原 PDF、MinerU 原始结果和旧版本保留。</p>
-          <div className="flex gap-2"><Button variant="ghost" disabled={submitting} onClick={() => changeOpen(false)}>取消</Button><Button disabled={Boolean(matrixValidation.error) || payloadTooLarge || submitting} onClick={() => void submit()}>{submitting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}确认并生成新版本</Button></div>
+          <div>{imageRepair ? <label className="flex items-start gap-2 text-xs"><input type="checkbox" checked={imageConfirmed} disabled={!pageAssetHash || submitting} onChange={(event) => setImageConfirmed(event.target.checked)} />我已对照整页原图核对目标表格的全部行、表头、数字、单位、空白及脚注。视觉建议并非已验证原文。</label> : null}
+          <p className="text-xs text-muted-foreground">确认后创建新解析与检索版本；原 PDF、MinerU 原始结果和旧版本保留。</p></div>
+          <div className="flex gap-2"><Button variant="ghost" disabled={submitting} onClick={() => changeOpen(false)}>取消</Button><Button disabled={Boolean(matrixValidation.error) || payloadTooLarge || submitting || (imageRepair && (!imageConfirmed || !pageAssetHash))} onClick={() => void submit()}>{submitting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}确认并生成新版本</Button></div>
         </div>
         </div>
       </SheetContent>

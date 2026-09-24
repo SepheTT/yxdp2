@@ -26,7 +26,9 @@ PARSER_CONTRACT_VERSION = "kb_parser/v12"
 # Full-page OCR now recognizes proven blank pages and isolates local table
 # failures. Keep other strategies' identities stable; explicit old versions
 # remain available when replaying an existing artifact's identity.
-FULL_PAGE_PARSER_CONTRACT_VERSION = "kb_parser/v13"
+# v14 retains independently verified prose on quarantined table pages and
+# exact complete sentences from otherwise unresolved OCR blocks.
+FULL_PAGE_PARSER_CONTRACT_VERSION = "kb_parser/v14"
 DOCUMENT_IR_SCHEMA_VERSION = "document_ir/v3"
 # Compatibility parse-input identity keeps the historical v2 projection
 # constant. Canonical vNext uses the separate v3 constant below; do not point

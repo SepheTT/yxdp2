@@ -17,7 +17,7 @@ import mimetypes
 import urllib.parse
 from datetime import date, datetime, timezone
 from pathlib import Path, PurePosixPath
-from typing import Any, Optional
+from typing import Any, Optional, Literal
 
 from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, Response
@@ -1284,6 +1284,7 @@ def get_parsed_table(
 def get_parsed_structure_candidate_asset(
     file_id: str,
     source_item_id: str,
+    full_page: bool = False,
     conn=Depends(get_db),
     user_id: str = Depends(get_user_id),
     is_admin: bool = Depends(get_is_admin),
@@ -1292,7 +1293,7 @@ def get_parsed_structure_candidate_asset(
     try:
         row = get_file_or_raise(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
         candidate = get_structure_candidate(conn, row, source_item_id=source_item_id)
-        payload, asset_hash = render_structure_candidate_asset(row, candidate)
+        payload, asset_hash = render_structure_candidate_asset(row, candidate, full_page=full_page)
     except ValueError as exc:
         if isinstance(exc, ParsedContentError):
             _raise_parsed_content_http_error(exc)
@@ -1304,7 +1305,13 @@ def get_parsed_structure_candidate_asset(
     )
 
 
+class TableImageConfirmationBody(BaseModel):
+    contract_version: Literal["table-image-confirmation/v1"]
+    page_asset_hash: str = Field(pattern=r"^sha256:[a-f0-9]{64}$")
+
+
 class TableStructureRepairBody(BaseModel):
+    image_confirmation: TableImageConfirmationBody | None = None
     source_item_id: str = Field(min_length=1, max_length=500)
     expected_parse_run_id: str = Field(min_length=1)
     expected_document_ir_hash: str = Field(min_length=1)
@@ -1339,6 +1346,7 @@ def post_parsed_structure_repair(
             expected_document_ir_hash=body.expected_document_ir_hash,
             expected_raw_artifact_hash=body.expected_raw_artifact_hash,
             expected_candidate_hash=body.expected_candidate_hash,
+            image_confirmation_receipt=body.image_confirmation.model_dump() if body.image_confirmation else None,
             payload={
                 "caption": body.caption,
                 "matrix": body.matrix,

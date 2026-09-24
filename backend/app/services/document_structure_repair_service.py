@@ -380,6 +380,7 @@ def create_table_structure_repair(
     expected_candidate_hash: str,
     payload: dict[str, Any],
     created_by: str,
+    image_confirmation_receipt: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     if contract.unified_ingest_mode() != contract.MODE_ACTIVE:
         raise DocumentStructureRepairError("structure_repair_activation_disabled", status=409)
@@ -403,11 +404,22 @@ def create_table_structure_repair(
         source_path = require_local_path(file_row)
     except FileResolverError as exc:
         raise DocumentStructureRepairError("source_file_unavailable", status=422) from exc
-    receipts = _page_word_receipts(
-        source_path,
-        page_no=int(candidate.get("page_no") or 0),
-        fragments=_source_fragments(normalized),
-    )
+    image_repair = candidate.get("repair_origin") == "failed_table"
+    if image_repair:
+        if (str(candidate.get("source_document_id") or "") != str(file_row.get("doc_id") or "")
+            or str(candidate.get("source_file_sha256") or "") != str(file_row.get("file_sha256") or "")):
+            raise DocumentStructureRepairError("structure_repair_stale_source", status=409)
+        from app.services.document_failed_table_repair_service import image_confirmation
+        try:
+            receipts = [image_confirmation(source_path=source_path, candidate=candidate, payload=normalized,
+                         supplied=image_confirmation_receipt, created_by=str(created_by))]
+        except ValueError as exc:
+            raise DocumentStructureRepairError(str(exc)) from exc
+    else:
+        if image_confirmation_receipt is not None:
+            raise DocumentStructureRepairError("table_image_confirmation_not_applicable")
+        receipts = _page_word_receipts(source_path, page_no=int(candidate.get("page_no") or 0),
+                                      fragments=_source_fragments(normalized))
     source_file_sha256 = str(
         file_row.get("file_sha256") or candidate.get("source_file_sha256") or ""
     )
@@ -424,7 +436,7 @@ def create_table_structure_repair(
         "repair_kind": "table",
         "repair_payload": normalized,
         "source_span_receipts": receipts,
-        "repair_contract_version": contract.STRUCTURE_REPAIR_CONTRACT_VERSION,
+        "repair_contract_version": "table-image-confirmation/v1" if image_repair else contract.STRUCTURE_REPAIR_CONTRACT_VERSION,
     }
     repair_hash = canonical_hash(identity)
     existing = fetch_one(
@@ -931,14 +943,17 @@ def build_repaired_ir_bundle(
     # one unambiguous compatibility interpretation.
     repair_kind = str(repair.get("repair_kind") or "table")
     remove_ids: set[str] = set()
+    image_repair = False
     if repair_kind == "table":
+        from app.services.document_failed_table_repair_service import table_repair_candidates, image_confirmation, IMAGE_CONFIRMATION_VERSION
         candidate = next(
             (
                 value
-                for value in mineru_ir.detect_suspected_table_candidates(
+                for value in table_repair_candidates(
                     document_ir=base_ir,
                     structured_content=loaded.get("raw_ocr_payload"),
                     raw_artifact_hash=str(loaded.get("raw_artifact_hash") or ""),
+                    table_page_safety=loaded.get("table_page_safety"),
                 )
                 if str(value.get("source_item_id") or "") == str(repair.get("source_item_id") or "")
             ),
@@ -946,6 +961,21 @@ def build_repaired_ir_bundle(
         )
         if not candidate or str(candidate.get("candidate_hash") or "") != str(repair.get("candidate_hash") or ""):
             raise DocumentStructureRepairError("structure_repair_stale_candidate", status=409)
+        image_repair = candidate.get("repair_origin") == "failed_table"
+        if image_repair:
+            receipts = loads_json(repair.get("source_span_receipts_json"), []) or []
+            if len(receipts) != 1:
+                raise DocumentStructureRepairError("table_image_confirmation_required")
+            proof = image_confirmation(source_path=require_local_path(document), candidate=candidate,
+                    payload=payload, supplied=receipts[0], created_by=str(repair.get("created_by") or ""))
+            identity = {"source_document_id": repair["source_document_id"], "source_file_id": repair["source_file_id"],
+                "source_file_sha256": repair["source_file_sha256"], "base_parse_run_id": repair["base_parse_run_id"],
+                "base_document_ir_hash": repair["base_document_ir_hash"], "raw_artifact_hash": repair["raw_artifact_hash"],
+                "source_item_id": repair["source_item_id"], "source_blocks": [], "candidate_hash": repair["candidate_hash"],
+                "repair_kind": "table", "repair_payload": payload, "source_span_receipts": [proof],
+                "repair_contract_version": IMAGE_CONFIRMATION_VERSION}
+            if proof != receipts[0] or canonical_hash(identity) != repair["repair_hash"]:
+                raise DocumentStructureRepairError("table_image_confirmation_changed")
         expected_blocks = loads_json(repair.get("source_blocks_json"), []) or []
         if expected_blocks != candidate.get("derived_blocks"):
             raise DocumentStructureRepairError("structure_repair_stale_blocks", status=409)
@@ -956,6 +986,11 @@ def build_repaired_ir_bundle(
         if len(candidate["resolved_blocks"]) != len(remove_ids):
             raise DocumentStructureRepairError("structure_repair_stale_blocks", status=409)
         table, cells = _manual_table(repair=repair, candidate=candidate, payload=payload)
+        if image_repair:
+            table["image_confirmation_version"] = IMAGE_CONFIRMATION_VERSION
+            table["page_order_index"] = candidate["page_order_index"]
+            table["order_index"] = candidate["page_order_index"]
+            table["page_order_index_by_page"] = {table["page_no"]: candidate["page_order_index"]}
         repaired_ir["blocks"] = [
             block
             for block in repaired_ir.get("blocks") or []
@@ -990,6 +1025,10 @@ def build_repaired_ir_bundle(
         ]
         if remaining:
             raise DocumentStructureRepairError("structure_repair_residual_source_item", status=409)
+    table_page_safety = copy.deepcopy(loaded.get("table_page_safety"))
+    if image_repair:
+        from app.services.document_table_page_safety_service import allow_confirmed_table
+        table_page_safety = allow_confirmed_table(table_page_safety, repaired_ir, table["table_id"])
     coverage_ledger = build_source_coverage_ledger(repaired_ir)
     structural_packet, structure_map = scope_engine.build_structure_artifacts(
         ir_engine.build_scope_source_packet(repaired_ir)
@@ -1002,7 +1041,7 @@ def build_repaired_ir_bundle(
         "base_parse_run_id": repair.get("base_parse_run_id"),
     }
     visual_structure_shadow = copy.deepcopy(loaded.get("visual_structure_shadow"))
-    if repair_kind == "figure_graph" and isinstance(visual_structure_shadow, dict):
+    if isinstance(visual_structure_shadow, dict):
         # Preserve the model/candidate audit trail, but never serve a shadow
         # bound to the superseded base IR as if it described the repaired IR.
         visual_structure_shadow.update(
@@ -1014,6 +1053,7 @@ def build_repaired_ir_bundle(
         )
     return {
         "repair": dict(repair),
+        "table_page_safety": table_page_safety,
         "manifest": manifest,
         "source_packet": copy.deepcopy(loaded.get("source_packet") or {}),
         "document_ir": repaired_ir,

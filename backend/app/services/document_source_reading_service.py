@@ -241,7 +241,9 @@ def read_bound_projection_availability(
         'excluded_unit_count': int(stats.get('excluded_unit_count') or 0),
         'unresolved_projected_unit_count': int(stats.get('unresolved_chunk_count') or 0),
         'whole_source_coverage_proven': False,
-        'instruction': 'Excluded pages are absent from this fixed retrieval projection. Find/Read cannot recover them in this session. This is not proof of absence in the document; do not repeatedly search to bypass the exclusion. No excluded pages does not prove task completeness.',
+        'confirmed_table_ids': [entry['table_id'] for entry in (receipt or {}).get('confirmed_tables', [])],
+        'verified_prose_page_numbers': sorted({entry['page_no'] for entry in (receipt or {}).get('verified_prose', [])}),
+        'instruction': ('On isolated pages only explicitly image-confirmed tables and verified prose are readable. Other excluded content remains unavailable; this does not prove full page or source coverage.' if (receipt or {}).get('confirmed_tables') else 'Failed table content remains excluded; only independently verified prose explicitly retained in this projection is readable. This does not establish full page or table coverage.' if (receipt or {}).get('verified_prose') else 'Excluded pages are absent from this fixed retrieval projection. Find/Read cannot recover them in this session. This is not proof of absence in the document; do not repeatedly search to bypass the exclusion. No excluded pages does not prove task completeness.'),
     }
 
 

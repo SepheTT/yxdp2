@@ -249,6 +249,15 @@ def _build_ir_bundle(
             raw_ocr_payload=(getattr(ir_parsed, "metadata", None) or {}).get("structured_content"),
             progress_callback=visual_progress_callback,
         )
+    else:
+        from app.services.document_visual_structure_service import prepare_failed_table_suggestions
+        visual_structure_shadow = prepare_failed_table_suggestions(
+            conn, source_path=source_path, source_document_id=str(document["doc_id"]),
+            document_ir=document_ir,
+            raw_ocr_payload=(getattr(parsed, "metadata", None) or {}).get("structured_content") or {},
+            table_page_safety=parsed.metadata["table_page_safety"],
+            progress_callback=visual_progress_callback,
+        )
     coverage_ledger = build_source_coverage_ledger(document_ir)
     structural_packet, structure_map = scope_engine.build_structure_artifacts(
         ir_engine.build_scope_source_packet(document_ir)
@@ -3210,6 +3219,7 @@ def _resolve_parse_run(
             raw_ocr_payload=bundle["raw_ocr_payload"],
             coverage_ledger=bundle["coverage_ledger"],
             visual_structure_shadow=bundle.get("visual_structure_shadow"),
+            table_page_safety=bundle.get("table_page_safety"),
         )
         from app.services.document_parse_orchestrator_service import persist_document_ir_rows
 

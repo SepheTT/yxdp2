@@ -242,12 +242,13 @@ def _table_shadow_candidates(
     settings: Settings,
     client: LLMClient | None,
     progress_callback: Callable[[], None] | None = None,
+    table_page_safety: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
-    candidates = detect_suspected_table_candidates(
-        document_ir=document_ir,
-        structured_content=raw_ocr_payload,
-        raw_artifact_hash=canonical_hash(raw_ocr_payload) if raw_ocr_payload else "",
-    )
+    from app.services.document_failed_table_repair_service import table_repair_candidates
+    candidate_args = dict(document_ir=document_ir, structured_content=raw_ocr_payload,
+                          raw_artifact_hash=canonical_hash(raw_ocr_payload) if raw_ocr_payload else "")
+    candidates = (table_repair_candidates(**candidate_args, table_page_safety=table_page_safety)
+                  if table_page_safety is not None else detect_suspected_table_candidates(**candidate_args))
     if not candidates:
         return []
     try:
@@ -276,7 +277,7 @@ def _table_shadow_candidates(
             "visual_crop_bbox": crop_bbox,
             "bbox_space": candidate.get("bbox_space"),
         }
-        if crop_bbox is None:
+        if crop_bbox is None or candidate.get("repair_unavailable_reason"):
             results.append({**base, "status": "failed", "reason": "visual_table_bbox_unavailable"})
             continue
         try:
@@ -305,7 +306,8 @@ def _table_shadow_candidates(
                 str(candidate.get("text") or ""), payload, validation
             )
             requires_review = (
-                source_alignment["status"] != "matched"
+                candidate.get("repair_origin") == "failed_table"
+                or source_alignment["status"] != "matched"
                 or bool(payload.get("needs_human_review"))
                 or bool(payload.get("ambiguities"))
                 or bool(validation.get("warnings"))
@@ -756,3 +758,21 @@ __all__ = [
     "extract_figure_graph",
     "prepare_document_ir_visual_structures",
 ]
+
+
+def prepare_failed_table_suggestions(conn: Any, *, source_path: Any, source_document_id: str,
+        document_ir: dict[str, Any], raw_ocr_payload: dict[str, Any], table_page_safety: dict[str, Any],
+        progress_callback: Callable[[], None] | None = None) -> dict[str, Any] | None:
+    """Upload-only suggestions; never promotes excluded tables or figures."""
+    settings = get_settings()
+    if (settings.knowledge_document_visual_mode == "off" or settings.knowledge_document_visual_policy == "disabled"
+        or getattr(settings, "knowledge_document_table_candidate_isolation_mode", "shadow") == "off"):
+        return None
+    candidates = _table_shadow_candidates(conn, source_path=source_path,
+        source_document_id=source_document_id, document_ir=document_ir, raw_ocr_payload=raw_ocr_payload,
+        table_page_safety=table_page_safety, settings=settings, client=None, progress_callback=progress_callback)
+    artifact = {"schema_version": VISUAL_STRUCTURE_SHADOW_SCHEMA, "source_document_id": source_document_id,
+        "parse_run_id": document_ir["parse_run_id"], "base_document_ir_hash": document_ir["ir_hash"],
+        "figures": [], "figure_nodes": [], "figure_edges": [], "metrics": {}, "table_candidates": candidates}
+    artifact["artifact_hash"] = canonical_hash(artifact)
+    return artifact

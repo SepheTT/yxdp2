@@ -406,13 +406,13 @@ def _validate_mineru_table_page_contract(
         )
         reject_or_exclude("structured_table_page_alignment_failed", sorted(failed_pages), failed_cells)
     if excluded_pages:
-        from app.services.document_table_page_safety_service import build_table_page_safety_receipt
+        from app.services.document_table_page_safety_service import build_table_page_safety_receipt, preserve_verified_prose
 
         # Preserve the existing receipt code for alignment-only parses.
         if "structured_table_page_alignment_failed" in exclusion_reasons:
             exclusion_reasons.remove("structured_table_page_alignment_failed")
             exclusion_reasons.add("table_alignment_failed")
-        return build_table_page_safety_receipt(
+        receipt = build_table_page_safety_receipt(
             excluded_page_numbers=excluded_pages,
             checked_page_numbers=checked_pages,
             checked_cell_count=checked_cells,
@@ -420,6 +420,7 @@ def _validate_mineru_table_page_contract(
             threshold=_TABLE_PAGE_ALIGNMENT_THRESHOLD,
             reason_codes=sorted(exclusion_reasons),
         )
+        return preserve_verified_prose(receipt, source_path=source_path, structured_content=structured_content)
     return {
         "contract_version": "table_page_alignment/v1",
         "checked_page_numbers": sorted(checked_pages),
@@ -648,7 +649,7 @@ def execute_parse_plan(
                 structured_content=structured_content,
                 allow_table_page_degradation=allow_table_page_degradation,
             )
-            if table_receipt.get("contract_version") == "table_page_safety/v1":
+            if table_receipt.get("contract_version") in {"table_page_safety/v1", "table_page_safety/v2"}:
                 metadata["table_page_safety"] = table_receipt
                 excluded_page_indexes = {page_no - 1 for page_no in table_receipt["excluded_page_numbers"]}
             else:
