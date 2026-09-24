@@ -159,35 +159,36 @@ class TestParsedContentRoutes(unittest.TestCase):
         self.assertFalse(get_file.call_args.kwargs["is_admin"])
 
     def test_candidate_asset_is_resolved_server_side_from_the_active_version(self):
-        app = _make_library_app(user=_MEMBER_USER, conn=_mock_conn())
-        client = TestClient(app, raise_server_exceptions=False)
-        candidate = {
-            "page_no": 4,
-            "bbox": [92, 618, 904, 893],
-            "bbox_space": "mineru_normalized_1000",
-        }
-        with patch(
-            "app.api.v1.library.get_file_or_raise",
-            return_value=_user_file("member-1"),
-        ), patch(
-            "app.api.v1.library.get_structure_candidate", return_value=candidate
-        ) as resolve_candidate, patch(
-            "app.api.v1.library.render_structure_candidate_asset",
-            return_value=(b"png", "sha256:asset"),
-        ) as render:
-            response = client.get(
-                "/api/v1/library/files/f1/parsed-content/candidates/mineru_p4_i22/asset"
-            )
+        for full_page in (False, True):
+            app = _make_library_app(user=_MEMBER_USER, conn=_mock_conn())
+            client = TestClient(app, raise_server_exceptions=False)
+            candidate = {
+                "page_no": 4,
+                "bbox": [92, 618, 904, 893],
+                "bbox_space": "mineru_normalized_1000",
+            }
+            with patch(
+                "app.api.v1.library.get_file_or_raise",
+                return_value=_user_file("member-1"),
+            ), patch(
+                "app.api.v1.library.get_structure_candidate", return_value=candidate
+            ) as resolve_candidate, patch(
+                "app.api.v1.library.render_structure_candidate_asset",
+                return_value=(b"png", "sha256:asset"),
+            ) as render:
+                response = client.get(
+                    "/api/v1/library/files/f1/parsed-content/candidates/mineru_p4_i22/asset" + ("?full_page=true" if full_page else "")
+                )
 
-        self.assertEqual(200, response.status_code)
-        self.assertEqual(b"png", response.content)
-        self.assertEqual("sha256:asset", response.headers["x-asset-sha256"])
-        resolve_candidate.assert_called_once_with(
-            ANY,
-            ANY,
-            source_item_id="mineru_p4_i22",
-        )
-        render.assert_called_once_with(ANY, candidate)
+            self.assertEqual(200, response.status_code)
+            self.assertEqual(b"png", response.content)
+            self.assertEqual("sha256:asset", response.headers["x-asset-sha256"])
+            resolve_candidate.assert_called_once_with(
+                ANY,
+                ANY,
+                source_item_id="mineru_p4_i22",
+            )
+            render.assert_called_once_with(ANY, candidate, full_page=full_page)
 
     def test_candidate_asset_maps_unavailable_source_to_422(self):
         from app.services.document_parsed_content_service import ParsedContentError

@@ -8637,6 +8637,14 @@ export type LibraryFileListResponse = {
 export type ParsedContentKind = "all" | "text" | "table" | "figure";
 
 export type LibraryStructureCandidate = {
+  repair_origin?: "failed_table";
+  repair_unavailable_reason?: string | null;
+  raw_ocr_draft?: {
+    draft_origin: "mineru_raw_unverified";
+    caption: string[];
+    matrix: string[][];
+    footnote: string[];
+  } | null;
   candidate_kind: "table";
   status: "review_required" | string;
   candidate_hash: string;
@@ -9283,9 +9291,10 @@ export async function fetchLibraryParsedFigureAsset(fileId: string, figureId: st
 export async function fetchLibraryStructureCandidateAsset(
   fileId: string,
   sourceItemId: string,
+  fullPage = false,
 ): Promise<Blob> {
   const response = await fetch(
-    `${API_BASE}/library/files/${encodeURIComponent(fileId)}/parsed-content/candidates/${encodeURIComponent(sourceItemId)}/asset`,
+    `${API_BASE}/library/files/${encodeURIComponent(fileId)}/parsed-content/candidates/${encodeURIComponent(sourceItemId)}/asset${fullPage ? "?full_page=true" : ""}`,
     { headers: libraryHeaders() },
   );
   if (!response.ok) throw await buildApiError(response);
@@ -9300,6 +9309,7 @@ export async function createLibraryStructureRepair(
     expected_document_ir_hash: string;
     expected_raw_artifact_hash: string;
     expected_candidate_hash: string;
+    image_confirmation?: { contract_version: "table-image-confirmation/v1"; page_asset_hash: string };
     caption: string[];
     matrix: string[][];
     footnote: string[];

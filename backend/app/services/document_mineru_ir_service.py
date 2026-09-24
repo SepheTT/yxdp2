@@ -617,6 +617,70 @@ def _partial_bbox_salvage_fragments(
     ]
 
 
+def _verified_sentence_salvage_fragments(*, parser_text: str, page_no: int | None,
+                                        bbox: Any, source_file_sha256: str,
+                                        page_geometry: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """Keep exact complete sentences; never accept the mismatching remainder.
+
+    This is partial source recovery, not correction of either OCR transcript.
+    Delimiters are sentence ends, never commas, decimals or reference brackets.
+    """
+    if type(page_no) is not int or page_no <= 0 or not isinstance(page_geometry, dict):
+        return []
+    words = _selected_bbox_words(page_geometry, bbox)
+    if not words:
+        return []
+    native_text = _native_words_text(words)
+    def sentences(text: str) -> list[str]:
+        return re.findall(r"[^。！？]*[。！？]", text)
+    def sentence_key(text: str) -> str:
+        # Unlike the legacy block key, retain operators and punctuation.
+        # Normalize only whitespace, compatibility glyphs and range typography.
+        text = unicodedata.normalize("NFKC", text)
+        text = re.sub(r"[~～—–]", "-", text)
+        return re.sub(r"\s+", "", text)
+    parser_sentences = sentences(parser_text)
+    keys = [sentence_key(text) for text in parser_sentences]
+    matches = []
+    last_index = -1
+    for text in sentences(native_text):
+        key = sentence_key(text)
+        if len(key) < SOURCE_FRAGMENT_SALVAGE_MIN_KEY_LENGTH or keys.count(key) != 1:
+            continue
+        index = keys.index(key)
+        if index <= last_index:
+            return []
+        last_index = index
+        matches.append(text.strip())
+    if not matches or _alignment_text_key(native_text) == _alignment_text_key(parser_text):
+        return []
+    total = len(_alignment_text_key(parser_text))
+    result = []
+    for index, text in enumerate(matches, start=1):
+        receipt = _verified_fragment_receipt(
+            native_text=text, parser_text=parser_text, page_no=page_no, words=words,
+            page_geometry=page_geometry, source_file_sha256=source_file_sha256,
+            repair_kind="exact_sentence_salvage", fragment_index=index,
+            fragment_count=len(matches)+1, coverage_status="partial",
+            coverage_ratio=len(_alignment_text_key(text))/max(1,total),
+        )
+        receipt["repair_contract_version"] = "source_sentence_salvage/v1"
+        receipt["native_text_character_range"] = [native_text.index(text), native_text.index(text)+len(text)]
+        result.append({"page_no":page_no,"bbox":receipt["bbox"],"text":text,
+                       "source_boundary_receipt":receipt,
+                       "source_fragment_coverage_status":"partial",
+                       "native_word_span":receipt["native_word_span"]})
+    remainder = _unresolved_boundary_receipt(reason="source_fragment_partial_remainder",
+        page_no=page_no,bbox=bbox,parser_text=parser_text,source_file_sha256=source_file_sha256)
+    remainder.update({"repair_contract_version":"source_sentence_salvage/v1",
+        "repair_kind":"exact_sentence_salvage_remainder","fragment_index":len(matches)+1,
+        "fragment_count":len(matches)+1,"source_fragment_coverage_status":"discarded"})
+    result.append({"page_no":page_no,"bbox":bbox,"text":parser_text,
+                   "source_boundary_receipt":remainder,"source_fragment_coverage_status":"discarded",
+                   "block_kind":"source_remainder","role_hint":"source_remainder"})
+    return result
+
+
 def _table_bboxes_by_page(structured_content: dict[str, Any]) -> dict[int, list[list[float]]]:
     result: dict[int, list[list[float]]] = {}
     for table in structured_content.get("tables") or []:
@@ -1298,6 +1362,13 @@ def normalize_mineru_blocks(
                     parser_text=text,
                     page_no=item_page_no,
                     bbox=bbox,
+                    source_file_sha256=str(manifest.get("source_file_sha256") or ""),
+                    page_geometry=pdf_geometry.get(item_page_no),
+                )
+            if (boundary_receipt.get("status") == "unresolved" and not repaired
+                and not is_figure and item_type not in _HEADER_TYPES and item_type not in _FOOTER_TYPES):
+                repaired = _verified_sentence_salvage_fragments(
+                    parser_text=text, page_no=item_page_no, bbox=bbox,
                     source_file_sha256=str(manifest.get("source_file_sha256") or ""),
                     page_geometry=pdf_geometry.get(item_page_no),
                 )

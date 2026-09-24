@@ -2236,6 +2236,10 @@ def _candidate_query_signal(
                 required_unit=normalize_unit(numeric_unit.group("unit")),
             )
         if not facet.isdigit():
+            # Latin identifiers must match a whole identifier, including when
+            # surrounded by Chinese prose. CAP is not Captopril or CAPD.
+            if re.fullmatch(r"[a-z0-9]+(?:[-_][a-z0-9]+)*", facet, re.IGNORECASE):
+                return bool(re.search(rf"(?<![a-z0-9_]){re.escape(facet)}(?![a-z0-9_])", text))
             return facet in text
         if re.search(rf"(?<![\d.]){re.escape(facet)}(?![\d.])", text):
             return True

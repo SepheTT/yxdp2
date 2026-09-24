@@ -1,8 +1,8 @@
 """Fail-closed page isolation for degraded canonical table parses.
 
-This module deliberately has a narrow contract: one signed receipt excludes
-whole physical pages.  It does not repair tables or infer missing page
-provenance.
+Version 1 excludes whole physical pages. Version 2 additionally binds an exact
+allowlist of independently verified prose outside failed table regions. Neither
+version repairs tables or infers missing page provenance.
 """
 from __future__ import annotations
 
@@ -15,6 +15,8 @@ from app.services.document_distillation_scope import canonical_hash
 
 TABLE_PAGE_SAFETY_CONTRACT = "table_page_safety/v1"
 TABLE_PAGE_SAFETY_MODE = "exclude_pages"
+VERIFIED_PROSE_CONTRACT = "table_page_safety/v2"
+CONFIRMED_TABLE_CONTRACT = "table_page_safety/v3"
 WARNING_TABLE_PAGES_EXCLUDED = "table_pages_excluded"
 WARNING_SOURCE_SAFETY_INDETERMINATE = "document_source_safety_indeterminate"
 TABLE_PAGE_FAILURE_REASONS = {
@@ -58,9 +60,10 @@ def build_table_page_safety_receipt(
 def validate_table_page_safety_receipt(receipt: Any) -> dict[str, Any]:
     if not isinstance(receipt, dict):
         raise TablePageSafetyError("table_page_safety_missing")
-    if str(receipt.get("contract_version") or "") != TABLE_PAGE_SAFETY_CONTRACT:
+    if str(receipt.get("contract_version") or "") not in {TABLE_PAGE_SAFETY_CONTRACT, VERIFIED_PROSE_CONTRACT, CONFIRMED_TABLE_CONTRACT}:
         raise TablePageSafetyError("table_page_safety_contract_invalid")
-    if str(receipt.get("mode") or "") != TABLE_PAGE_SAFETY_MODE:
+    expected_mode = ("exclude_unconfirmed_tables" if receipt["contract_version"] == CONFIRMED_TABLE_CONTRACT else "exclude_tables_keep_verified_prose" if receipt["contract_version"] == VERIFIED_PROSE_CONTRACT else TABLE_PAGE_SAFETY_MODE)
+    if str(receipt.get("mode") or "") != expected_mode:
         raise TablePageSafetyError("table_page_safety_mode_invalid")
     excluded = receipt.get("excluded_page_numbers")
     checked = receipt.get("checked_page_numbers")
@@ -94,11 +97,101 @@ def validate_table_page_safety_receipt(receipt: Any) -> dict[str, Any]:
         isinstance(minimum, bool) or not isinstance(minimum, (int, float)) or minimum < 0
     ):
         raise TablePageSafetyError("table_page_safety_metrics_invalid")
+    if receipt["contract_version"] == VERIFIED_PROSE_CONTRACT or (receipt["contract_version"] == CONFIRMED_TABLE_CONTRACT and receipt.get("verified_prose")):
+        entries = receipt.get("verified_prose")
+        if not isinstance(entries, list) or not entries:
+            raise TablePageSafetyError("table_page_safety_prose_invalid")
+        for entry in entries:
+            if (not isinstance(entry, dict)
+                or set(entry) != {"source_item_id", "page_no", "text_hash", "block_hash"}
+                or type(entry["page_no"]) is not int
+                or entry["page_no"] not in excluded
+                or any(not isinstance(entry[key], str) or not entry[key]
+                       for key in ("source_item_id", "text_hash", "block_hash"))):
+                raise TablePageSafetyError("table_page_safety_prose_invalid")
+    if receipt["contract_version"] == CONFIRMED_TABLE_CONTRACT:
+        entries = receipt.get("confirmed_tables")
+        if not isinstance(entries, list) or not entries:
+            raise TablePageSafetyError("table_page_safety_confirmed_tables_invalid")
+        ids = set()
+        for entry in entries:
+            if (not isinstance(entry, dict) or set(entry) != {"table_id", "source_file_sha256", "source_item_id", "page_no", "repair_hash", "content_hash"}
+                or type(entry.get("page_no")) is not int or entry["page_no"] not in excluded
+                or any(not isinstance(entry.get(k), str) or not entry[k] for k in ("table_id", "source_file_sha256", "source_item_id", "repair_hash", "content_hash"))
+                or entry["table_id"] in ids):
+                raise TablePageSafetyError("table_page_safety_confirmed_tables_invalid")
+            ids.add(entry["table_id"])
     supplied_hash = str(receipt.get("receipt_hash") or "")
     expected_hash = canonical_hash({key: value for key, value in receipt.items() if key != "receipt_hash"})
     if supplied_hash != expected_hash:
         raise TablePageSafetyError("table_page_safety_hash_mismatch")
     return receipt
+
+
+def preserve_verified_prose(receipt: dict[str, Any], *, source_path: Any,
+                            structured_content: dict[str, Any]) -> dict[str, Any]:
+    """Re-admit only independently aligned prose outside known failed tables.
+
+    Missing/ambiguous table geometry and structural failures remain whole-page
+    quarantines. Original raw artifacts and v1 receipts are never rewritten.
+    """
+    import hashlib
+    from pathlib import Path
+    from app.services.document_mineru_ir_service import (
+        normalize_mineru_blocks, _table_bboxes_by_page, _valid_normalized_bbox,
+    )
+    validate_table_page_safety_receipt(receipt)
+    if receipt["reason_codes"] != ["table_alignment_failed"]:
+        return receipt
+    try:
+        source_hash = hashlib.sha256(Path(source_path).read_bytes()).hexdigest()
+    except OSError:
+        return receipt
+    boxes = _table_bboxes_by_page(structured_content)
+    invalid_pages = {
+        table.get("page_idx", -1) + 1 for table in structured_content.get("tables", [])
+        if _valid_normalized_bbox(table.get("bbox")) is None
+    }
+    blocks = normalize_mineru_blocks(
+        manifest={"source_file_sha256": source_hash},
+        structured_content=structured_content, source_path=source_path,
+    )
+    eligible = []
+    for block in blocks:
+        page = block.get("page_no")
+        bbox = _valid_normalized_bbox(block.get("bbox"))
+        if (page not in receipt["excluded_page_numbers"] or page in invalid_pages
+            or not boxes.get(page) or bbox is None
+            or block.get("source_boundary_status") != "verified"
+            or block.get("source_fragment_coverage_status") not in {"complete", "partial"}
+            or block_authority_pages(block) != {page}
+            or block.get("block_kind") not in {"text_segment", "section_heading", "list_item"}):
+            continue
+        if any(bbox[0] < box[2] and box[0] < bbox[2]
+               and bbox[1] < box[3] and box[1] < bbox[3] for box in boxes[page]):
+            continue
+        eligible.append({key: block[key] for key in
+                         ("source_item_id", "page_no", "text_hash", "block_hash")})
+    if not eligible:
+        return receipt
+    result = {**receipt, "contract_version": VERIFIED_PROSE_CONTRACT,
+              "mode": "exclude_tables_keep_verified_prose",
+              "verified_prose": eligible}
+    result["receipt_hash"] = canonical_hash({k: v for k, v in result.items() if k != "receipt_hash"})
+    return validate_table_page_safety_receipt(result)
+
+
+def _allowed_prose(block: dict[str, Any], receipt: dict[str, Any]) -> bool:
+    if receipt.get("contract_version") not in {VERIFIED_PROSE_CONTRACT, CONFIRMED_TABLE_CONTRACT}:
+        return False
+    from app.services.document_distillation_scope import sha256_uri
+    ref = block.get("source_ref") or {}
+    if (block.get("source_boundary_status") != "verified"
+        or block.get("text_hash") != sha256_uri(block.get("text") or "")
+        or block.get("block_hash") != canonical_hash({"source_ref": ref, "text_hash": block.get("text_hash")})):
+        return False
+    identity = {key: block.get(key) for key in ("source_item_id", "page_no", "text_hash", "block_hash")}
+    return identity in receipt.get("verified_prose", []) and block_authority_pages(block) == {block.get("page_no")}
 
 
 def filter_parse_result_for_table_page_safety(parsed: Any) -> Any:
@@ -123,7 +216,13 @@ def filter_parse_result_for_table_page_safety(parsed: Any) -> Any:
     structured = filtered.metadata["structured_content"]
     for page in structured["pages"]:
         if page["page_idx"] + 1 in excluded:
-            page["items"] = []
+            allowed_ids = {
+                entry["source_item_id"] for entry in receipt.get("verified_prose", [])
+                if receipt.get("contract_version") == VERIFIED_PROSE_CONTRACT
+                and entry["page_no"] == page["page_idx"] + 1
+            }
+            page["items"] = [item for item in page["items"]
+                             if item.get("type") != "table" and item.get("item_id") in allowed_ids]
     structured["tables"] = [table for table in structured["tables"] if table["page_idx"] + 1 not in excluded]
     structured["table_count"] = len(structured["tables"])
     structured["table_candidate_pages"] = [
@@ -218,7 +317,7 @@ def filter_document_ir_for_table_page_safety(
     filtered["blocks"] = [
         block
         for block in document_ir.get("blocks") or []
-        if (pages := block_authority_pages(block)) is not None and pages.isdisjoint(excluded_pages)
+        if (pages := block_authority_pages(block)) is not None and (pages.isdisjoint(excluded_pages) or _allowed_prose(block, receipt))
     ]
     rows_by_table: dict[str, list[dict[str, Any]]] = {}
     cells_by_table: dict[str, list[dict[str, Any]]] = {}
@@ -237,7 +336,7 @@ def filter_document_ir_for_table_page_safety(
             rows=rows_by_table.get(table_id, []),
             cells=cells_by_table.get(table_id, []),
         )
-        if table_id and pages is not None and pages.isdisjoint(excluded_pages):
+        if table_id and pages is not None and (pages.isdisjoint(excluded_pages) or _allowed_table(table, document_ir, receipt)):
             retained_table_ids.add(table_id)
             retained_tables.append(table)
     filtered["tables"] = retained_tables
@@ -394,3 +493,34 @@ def _warning(degraded: bool, excluded_pages: list[int]) -> dict[str, Any]:
         "code": WARNING_TABLE_PAGES_EXCLUDED if degraded else WARNING_SOURCE_SAFETY_INDETERMINATE,
         "excluded_page_numbers": list(excluded_pages),
     }
+
+
+def _table_content_hash(document_ir: dict[str, Any], table: dict[str, Any]) -> str:
+    table_id = table["table_id"]
+    return canonical_hash({"table": table,
+        "cells": [x for x in document_ir.get("table_cells", []) if x.get("table_id") == table_id],
+        "rows": [x for x in document_ir.get("table_rows", []) if x.get("table_id") == table_id]})
+
+
+def _table_permission(document_ir: dict[str, Any], table: dict[str, Any]) -> dict[str, Any]:
+    return {"table_id": table["table_id"], "source_file_sha256": document_ir.get("source_file_sha256"),
+            "source_item_id": table.get("source_item_id"), "page_no": table.get("page_no"),
+            "repair_hash": table.get("repair_hash"), "content_hash": _table_content_hash(document_ir, table)}
+
+
+def allow_confirmed_table(receipt: dict[str, Any], document_ir: dict[str, Any], table_id: str) -> dict[str, Any]:
+    """Called only after authenticated image confirmation and canonical rebuild."""
+    validate_table_page_safety_receipt(receipt)
+    table = next(t for t in document_ir["tables"] if t["table_id"] == table_id)
+    updated = deepcopy(receipt)
+    updated.update(contract_version=CONFIRMED_TABLE_CONTRACT, mode="exclude_unconfirmed_tables")
+    updated["confirmed_tables"] = [x for x in updated.get("confirmed_tables", []) if x["table_id"] != table_id]
+    updated["confirmed_tables"].append(_table_permission(document_ir, table))
+    updated.pop("receipt_hash", None)
+    updated["receipt_hash"] = canonical_hash(updated)
+    return validate_table_page_safety_receipt(updated)
+
+
+def _allowed_table(table: dict[str, Any], document_ir: dict[str, Any], receipt: dict[str, Any]) -> bool:
+    return (receipt.get("contract_version") == CONFIRMED_TABLE_CONTRACT
+            and _table_permission(document_ir, table) in receipt.get("confirmed_tables", []))

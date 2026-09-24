@@ -44,6 +44,21 @@ class QualificationTests(unittest.TestCase):
             pool=[item('right',1),item('other',.1,'t')];pool[0]['text']=q;pool[1]['text']='其他说明'
             if q=='第12条':pool[0]['exact_clause_anchor']=True
             selected,a=self.select(pool,q);self.assertEqual(selected[0]['candidate_id'],'right');self.assertEqual(len(selected),2)
+    def test_latin_abbreviation_does_not_reserve_longer_word(self):
+        from app.services.document_retrieval_gateway import _candidate_query_signal
+        for text in ['Captopril', 'CAPD', 'XCAP', 'CAP123']:
+            self.assertEqual(_candidate_query_signal(('cap',), {'text': text})[0], 0)
+        for text in ['CAP患者', '成人CAP', '(cap)', 'ＣＡＰ', 'CAP-related']:
+            self.assertGreater(_candidate_query_signal(('cap',), {'text': text})[0], 0)
+        for reason in [None, 'deadline_exhausted', 'busy']:
+            pool = [item('direct', 1), item('noise', .009, 't')]
+            pool[0]['text'] = 'CAP诊断标准'
+            pool[1].update(text='卡托普利Captopril片剂', structural_ref={'table_id': 't', 'unit_kind': 'table_row'})
+            selected, audit = self.select(pool, 'CAP诊断标准是什么？', reason)
+            self.assertEqual(selected[0]['candidate_id'], 'direct')
+            self.assertNotIn('noise', [r['candidate_id'] for r in audit['reserves']])
+            self.assertIn('noise', [r['candidate_id'] for r in selected])
+
     def test_no_reliable_reserve_keeps_ranking(self):
         pool=[item('first',1),item('table',.1,'t')];pool[0]['text']='设备说明';pool[1].update(text='设备说明',structural_ref={'table_id':'t','unit_kind':'table_row'})
         selected,a=self.select(pool,'有哪些设备？');self.assertEqual(a['reserves'],[]);self.assertEqual(selected[0]['candidate_id'],'first')
