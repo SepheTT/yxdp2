@@ -1,4 +1,4 @@
-"""Opt-in first-probe reuse for the locally verified FlagEmbedding 1.4.0.
+"""Opt-in first-probe reuse for verified FlagEmbedding 1.4.0 runtimes.
 
 Only compute_score_single_gpu is adapted from
 FlagEmbedding/inference/reranker/encoder_only/base.py (MIT).
@@ -40,14 +40,18 @@ import torch
 from tqdm import tqdm, trange
 from FlagEmbedding.inference.reranker.encoder_only.base import BaseReranker, sigmoid
 
-SUPPORTED_VERSIONS = {"FlagEmbedding": "1.4.0", "torch": "2.10.0", "transformers": "4.57.6"}
+SUPPORTED_VERSIONS = {"FlagEmbedding": "1.4.0", "transformers": "4.57.6"}
+SUPPORTED_TORCH_BY_DEVICE = {"mps": "2.10.0", "cpu": "2.13.0"}
 UPSTREAM_SHA256 = "26b993fd9d8b442327d6727e203f343cf4dcc3df6125d7a621a38163a00b647e"
 
 
-def assert_probe_reuse_compatible() -> None:
+def assert_probe_reuse_compatible(*, device: str = "mps") -> None:
     for package, expected in SUPPORTED_VERSIONS.items():
         if version(package) != expected:
             raise RuntimeError(f"reranker_probe_reuse_unsupported_version:{package}")
+    expected_torch = SUPPORTED_TORCH_BY_DEVICE.get(device)
+    if expected_torch is None or version("torch") != expected_torch:
+        raise RuntimeError("reranker_probe_reuse_unsupported_version:torch")
     source = Path(inspect.getfile(BaseReranker))
     if hashlib.sha256(source.read_bytes()).hexdigest() != UPSTREAM_SHA256:
         raise RuntimeError("reranker_probe_reuse_upstream_source_mismatch")
@@ -184,11 +188,15 @@ class ProbeReuseReranker(BaseReranker):
 
 def score_existing(reranker, pairs, **kwargs):
     """Request-local method choice; one existing model, no class/environment mutation."""
-    assert_probe_reuse_compatible()
-    if type(reranker) is not BaseReranker or reranker.target_devices != ["mps"] or reranker.use_fp16:
+    if type(reranker) is not BaseReranker or reranker.use_fp16:
         raise RuntimeError("reranker_probe_reuse_unverified_runtime")
+    devices = reranker.target_devices
+    if devices not in (["mps"], ["cpu"]):
+        raise RuntimeError("reranker_probe_reuse_unverified_runtime")
+    device = devices[0]
+    assert_probe_reuse_compatible(device=device)
     if isinstance(pairs[0], str):
         pairs = [pairs]
     detailed = reranker.get_detailed_inputs(pairs)
     return ProbeReuseReranker.compute_score_single_gpu(
-        reranker, detailed, device=reranker.target_devices[0], **kwargs)
+        reranker, detailed, device=device, **kwargs)

@@ -541,3 +541,47 @@ def api_test_web_search_settings(
 ):
     """Run a Tavily search probe using the saved encrypted key. Admin only."""
     return ok(test_web_search_settings(conn, query=body.query, max_results=body.max_results))
+
+
+class RerankerSettingsUpdate(BaseModel):
+    backend: str
+    api_base: str = ""
+    model_name: str = "bge-reranker-v2-m3"
+    timeout_seconds: float = 15
+    api_key: Optional[str] = None
+    version: int
+
+    class Config:
+        extra = "forbid"
+
+
+@router.get("/reranker")
+def read_reranker_settings(conn=Depends(get_db), current_user: CurrentUser = Depends(require_role("admin"))):
+    from app.services.reranker_settings_service import get_reranker_settings
+    return ok(get_reranker_settings(conn))
+
+
+@router.put("/reranker")
+def save_reranker_settings(body: RerankerSettingsUpdate, conn=Depends(get_db), current_user: CurrentUser = Depends(require_role("admin"))):
+    from app.services.reranker_settings_service import update_reranker_settings
+    try:
+        return ok(update_reranker_settings(conn, **body.model_dump(), updated_by=current_user.user_id))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/reranker/test")
+def probe_reranker_settings(conn=Depends(get_db), current_user: CurrentUser = Depends(require_role("admin"))):
+    import time
+    from app.services.reranker_settings_service import resolve_reranker_settings
+    from app.retrieval.reranker import rerank, rerank_before_deadline
+    settings = resolve_reranker_settings(conn)
+    if not settings.reranker_enabled:
+        return ok({"ok": False, "reason": "重排未启用或配置不可用"})
+    started = time.monotonic()
+    result, reason = rerank_before_deadline("连接测试", [{"text": "这是不含用户资料的连接测试。"}],
+        deadline_monotonic=started + settings.reranker_request_timeout_seconds, rerank_fn=rerank,
+        runtime_settings=settings, top_k=1)
+    return ok({"ok": bool(result and "_rerank_score" in result[0]), "reason": reason,
+               "backend": settings.reranker_backend, "version": settings.config_version,
+               "elapsed_ms": round((time.monotonic() - started) * 1000)})

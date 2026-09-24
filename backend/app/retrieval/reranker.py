@@ -20,7 +20,7 @@ from importlib import util as importlib_util
 from pathlib import Path
 from typing import Any
 
-from app.core.config import get_settings
+from app.services.reranker_settings_service import resolve_reranker_settings as get_settings
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +46,8 @@ def rerank_before_deadline(query, documents, *, deadline_monotonic, rerank_fn, *
         return None, "deadline_exhausted"
     if not _BOUNDED_RERANK_SLOT.acquire(blocking=False):
         return None, "busy"
+    if rerank_fn is rerank:
+        kwargs = {**kwargs, "request_timeout_seconds": remaining}
     try:
         future = _BOUNDED_RERANK_EXECUTOR.submit(rerank_fn, query, copy.deepcopy(documents), **kwargs)
     except BaseException:
@@ -54,6 +56,8 @@ def rerank_before_deadline(query, documents, *, deadline_monotonic, rerank_fn, *
     future.add_done_callback(lambda _: _BOUNDED_RERANK_SLOT.release())
     try:
         result = future.result(timeout=max(0, deadline_monotonic - time.monotonic()))
+        if rerank_fn is rerank and result and not any("_rerank_score" in item for item in result):
+            return None, "unavailable"
         return (result, None) if time.monotonic() < deadline_monotonic else (None, "deadline_exhausted")
     except FutureTimeout:
         return None, "deadline_exhausted"
@@ -82,25 +86,25 @@ def _assert_scoring_compatible(reranker: Any) -> float:
     return score
 
 
-def _get_reranker():
+def _get_reranker(settings=None):
     """Lazy-load the BGE reranker model."""
     global _reranker, _reranker_load_failed, _reranker_last_error, _reranker_scoring_ready
+    settings = settings or get_settings()
+    if getattr(settings, "reranker_backend", "local") == "remote":
+        from app.retrieval.remote_reranker import RemoteReranker
+        return RemoteReranker(api_base=settings.reranker_api_base, api_key=settings.reranker_api_key,
+                              model=settings.reranker_model_name, timeout_seconds=settings.reranker_request_timeout_seconds)
     if _reranker is not None:
         return _reranker
     if _reranker_load_failed:
         return None
 
-    settings = get_settings()
     model_name = settings.reranker_model_name
     use_fp16 = bool(getattr(settings, "reranker_use_fp16", False))
 
     try:
         from FlagEmbedding import FlagReranker
-
-        _reranker = FlagReranker(
-            model_name,
-            use_fp16=use_fp16,
-        )
+        _reranker = FlagReranker(model_name, use_fp16=use_fp16)
         _reranker_last_error = ""
         logger.info("BGE-Reranker loaded: %s use_fp16=%s", model_name, use_fp16)
     except Exception as exc:
@@ -116,11 +120,12 @@ def _get_reranker():
     return _reranker
 
 
-def get_reranker_status(*, load_model: bool = False) -> dict[str, Any]:
+def get_reranker_status(*, load_model: bool = False, runtime_settings=None) -> dict[str, Any]:
     """Return an operational status snapshot for deployment checks."""
-    settings = get_settings()
+    settings = runtime_settings or get_settings()
     model_name = str(getattr(settings, "reranker_model_name", "") or "").strip()
-    package_available = importlib_util.find_spec("FlagEmbedding") is not None
+    backend = str(getattr(settings, "reranker_backend", "local"))
+    package_available = backend == "remote" or importlib_util.find_spec("FlagEmbedding") is not None
     model_path = Path(model_name).expanduser() if model_name else None
     model_is_local_path = bool(
         model_path and (model_name.startswith("/") or model_name.startswith(".") or model_name.startswith("~"))
@@ -129,12 +134,14 @@ def get_reranker_status(*, load_model: bool = False) -> dict[str, Any]:
 
     status: dict[str, Any] = {
         "enabled": bool(getattr(settings, "reranker_enabled", False)),
+        "backend": backend,
+        "config_version": getattr(settings, "config_version", 0),
         "model_name": model_name,
-        "package": "FlagEmbedding",
+        "package": "remote /v1/rerank" if backend == "remote" else "FlagEmbedding",
         "package_available": package_available,
         "use_fp16": bool(getattr(settings, "reranker_use_fp16", False)),
-        "model_is_local_path": model_is_local_path,
-        "model_path_exists": model_path_exists,
+        "model_is_local_path": model_is_local_path if backend == "local" else False,
+        "model_path_exists": model_path_exists if backend == "local" else None,
         "loaded": _reranker is not None,
         "load_failed": _reranker_load_failed,
         "last_error": _reranker_last_error,
@@ -145,7 +152,7 @@ def get_reranker_status(*, load_model: bool = False) -> dict[str, Any]:
 
     if load_model and status["enabled"]:
         status["load_attempted"] = True
-        reranker = _get_reranker()
+        reranker = _get_reranker(settings)
         status["loaded"] = reranker is not None
         status["load_failed"] = _reranker_load_failed
         status["last_error"] = _reranker_last_error
@@ -156,7 +163,8 @@ def get_reranker_status(*, load_model: bool = False) -> dict[str, Any]:
 def assert_reranker_ready(*, load_model: bool = True) -> dict[str, Any]:
     """Raise RuntimeError if enabled BGE reranking cannot run."""
     global _reranker_scoring_ready
-    status = get_reranker_status(load_model=False)
+    settings = get_settings()
+    status = get_reranker_status(load_model=False, runtime_settings=settings)
     if not status["enabled"]:
         return status
     if not status["package_available"]:
@@ -164,7 +172,7 @@ def assert_reranker_ready(*, load_model: bool = True) -> dict[str, Any]:
     if status["model_is_local_path"] and not status["model_path_exists"]:
         raise RuntimeError(f"local reranker model path does not exist: {status['model_name']}")
     if load_model:
-        reranker = _get_reranker()
+        reranker = _get_reranker(settings)
         status["load_attempted"] = True
         status["loaded"] = reranker is not None
         status["load_failed"] = _reranker_load_failed
@@ -186,6 +194,9 @@ def assert_reranker_ready(*, load_model: bool = True) -> dict[str, Any]:
 
 def warm_fast_answer_reranker_batch() -> dict[str, Any]:
     """Exercise one realistic, user-data-free Fast Answer scoring batch."""
+    if getattr(get_settings(), "reranker_backend", "local") == "remote":
+        # assert_reranker_ready already exercised a single synthetic pair.
+        return {"batch_probe_pair_count": 0, "batch_probe_elapsed_ms": 0.0}
     reranker = _get_reranker()
     if reranker is None:
         raise RuntimeError(_reranker_last_error or "BGE reranker failed to load")
@@ -210,9 +221,11 @@ def warm_fast_answer_reranker_batch() -> dict[str, Any]:
     }
 
 
-def is_reranker_ready_in_process() -> bool:
+def is_reranker_ready_in_process(*, runtime_settings=None) -> bool:
     """Return whether this process loaded and exercised the production scorer."""
 
+    if getattr(runtime_settings or get_settings(), "reranker_backend", "local") == "remote":
+        return True  # Remote scoring requires no process-local model preload.
     return bool(_reranker is not None and _reranker_scoring_ready)
 
 
@@ -224,6 +237,8 @@ def rerank(
     text_key: str = "text",
     score_key: str = "_rerank_score",
     reuse_probe: bool = False,
+    request_timeout_seconds: float | None = None,
+    runtime_settings=None,
 ) -> list[dict[str, Any]]:
     """Re-rank documents using BGE cross-encoder.
 
@@ -240,11 +255,11 @@ def rerank(
     if not documents or not query.strip():
         return documents[:top_k]
 
-    settings = get_settings()
+    settings = runtime_settings or get_settings()
     if not settings.reranker_enabled:
         return documents[:top_k]
 
-    reranker = _get_reranker()
+    reranker = _get_reranker(settings)
     if reranker is None:
         # Fallback: return original order with existing scores
         return documents[:top_k]
@@ -262,7 +277,9 @@ def rerank(
         return documents[:top_k]
 
     try:
-        if reuse_probe:
+        if getattr(settings, "reranker_backend", "local") == "remote":
+            scores = reranker.compute_score(pairs, normalize=True, timeout_seconds=request_timeout_seconds)
+        elif reuse_probe:
             from app.retrieval.reranker_probe_reuse import score_existing
             scores = score_existing(reranker, pairs, normalize=True)
         else:
@@ -301,7 +318,7 @@ def rerank_simple(
     if not settings.reranker_enabled:
         return [(i, 0.0) for i in range(min(len(texts), top_k))]
 
-    reranker = _get_reranker()
+    reranker = _get_reranker(settings)
     if reranker is None:
         return [(i, 0.0) for i in range(min(len(texts), top_k))]
 

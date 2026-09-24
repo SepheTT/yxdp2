@@ -12892,3 +12892,14 @@ export async function chartStudioDiffSnapshots(
 ): Promise<SnapshotDiff> {
   return requestJson(`/chart-studio/${skillId}/snapshots/diff?a=${versionA}&b=${versionB}`);
 }
+
+
+export type RerankerSettings = {
+  backend: "local" | "remote"; api_base: string; model_name: string;
+  timeout_seconds: number; version: number; enabled: boolean;
+  local_model_name: string; key_configured: boolean; source: string;
+};
+export const getRerankerSettings = () => requestJson<RerankerSettings>("/settings/reranker");
+export const updateRerankerSettings = (body: Pick<RerankerSettings, "backend" | "api_base" | "model_name" | "timeout_seconds" | "version"> & {api_key?: string}) =>
+  requestJson<RerankerSettings>("/settings/reranker", {method: "PUT", body: JSON.stringify(body)});
+export const testRerankerSettings = () => requestJson<{ok: boolean; reason?: string; elapsed_ms?: number}>("/settings/reranker/test", {method: "POST"});

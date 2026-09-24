@@ -245,6 +245,7 @@ def retrieve(frozen, query, budget, deadline, check_execution, previously_read=(
             scope={"ordinary_kb_doc_ids": [d["source_document_id"] for d in documents]},
             authorization_context=auth, rank_only_fusion=policy.get("strategy") == "existing_kb",
             ranking_execution=frozen.get("ranking_execution"),
+            scoring_execution=frozen.get("scoring_execution"),
             **({"preserve_query_reserves": True} if frozen.get("evidence_policy") == EVIDENCE_POLICY else {}),
             **({"prioritize_query_terms": True} if frozen.get("evidence_policy") in SUPPORTED_EVIDENCE_POLICIES else {}),
             **({"ranking_policy": RETRIEVAL_POLICY} if frozen.get("retrieval_policy") == RETRIEVAL_POLICY else {}), **kwargs)

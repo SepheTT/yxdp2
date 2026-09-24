@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from app.services import source_qa_contract as contract
+from app.services.source_qa_contract import CPU_PROBE_REUSE_POLICY
 from app.services.source_qa_retrieval_policy import select_ranking, COMBINED_POLICY, VERSION, admit_objects
 from app.services.document_dual_layer_rag_service import retrieve_dual_layer_candidates
 from backend.tests.unit.test_document_grounded_dual_layer_rag import _bundle, AUTH
@@ -12,6 +13,45 @@ from app.retrieval import reranker
 
 
 class CommonReservesTests(unittest.TestCase):
+    def test_cpu_scoring_freezes_without_enabling_reserves(self):
+        args = dict(question='借用要求', actor='u', session_id='s', context={}, history=[], scope={})
+        with patch('app.core.config.get_settings', return_value=SimpleNamespace(
+                reranker_reuse_probe_enabled=False, source_qa_cpu_probe_reuse_enabled=True)):
+            frozen = contract.freeze(**args)
+        self.assertNotIn('ranking_execution', frozen)
+        self.assertEqual(frozen['scoring_execution'], dict(version=CPU_PROBE_REUSE_POLICY, reuse_probe=True))
+        with patch('app.core.config.get_settings', side_effect=AssertionError('old request must stay frozen')):
+            contract.validate_frozen(frozen)
+        old = {k:v for k,v in frozen.items() if k not in {'hash','scoring_execution'}}
+        old['hash'] = contract.digest(old)
+        contract.validate_frozen(old)
+        for marker in [dict(version='future', reuse_probe=True),
+                       dict(version=CPU_PROBE_REUSE_POLICY, reuse_probe=False)]:
+            bad = {**frozen, 'scoring_execution': marker}
+            bad['hash'] = contract.digest({k:v for k,v in bad.items() if k != 'hash'})
+            with self.assertRaisesRegex(ValueError, 'scoring_execution_invalid'):
+                contract.validate_frozen(bad)
+
+    def test_cpu_scoring_preserves_existing_selection(self):
+        rows = [dict(chunk_id=str(i), doc_id='d', retrieval_tier='canonical',
+                     text='器材规则 '+str(i), retrieval_score=10-i) for i in range(5)]
+        calls = []
+        def score(q, docs, **kw):
+            calls.append(kw)
+            return [{**d, '_rerank_score': (5-i)/10} for i,d in enumerate(docs[:kw['top_k']])]
+        results = []
+        for marker in [None, dict(version=CPU_PROBE_REUSE_POLICY, reuse_probe=True)]:
+            with patch('app.services.document_dual_layer_rag_service.search_documents', return_value=_bundle(rows)):
+                got, meta = retrieve_dual_layer_candidates(None, query='借用要求',
+                    scope={'ordinary_kb_doc_ids':['d']}, authorization_context=AUTH,
+                    rerank_fn=score, top_k=2, ranking_policy=VERSION,
+                    scoring_execution=marker)
+            results.append(([v['chunk_id'] for v in got], meta['ranking_basis']))
+            self.assertEqual(calls[-1]['top_k'], 2)
+            self.assertEqual(calls[-1].get('reuse_probe', False), bool(marker))
+            self.assertIsNone(meta['selection_audit'])
+        self.assertEqual(results[0], results[1])
+
     def test_freeze_pairs_capabilities_and_preserves_old_objects(self):
         args = dict(question='原问题', actor='u', session_id='s', context={}, history=[], scope={})
         with patch('app.core.config.get_settings', return_value=SimpleNamespace(reranker_reuse_probe_enabled=True)):

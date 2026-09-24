@@ -1,4 +1,6 @@
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 from app.services.source_qa_contract import freeze, validate_frozen, parse_answer, resolve_mode, VERSION
 
 
@@ -93,6 +95,20 @@ class SourceQaIssuanceTests(unittest.TestCase):
         self.assertTrue(all(u['candidate_id'].startswith('unit:') for u in sources.values()))
 
 class SourceQaScopeProjectionTests(unittest.TestCase):
+    def test_accept_freezes_cpu_scoring_without_ranking_policy_change(self):
+        from app.services import source_qa_service as q
+        from app.services.source_qa_contract import CPU_PROBE_REUSE_POLICY
+        with patch('app.services.agent_controlled_excerpt_contract_service.build_composable_qfo_contract', return_value={'document_context':{}}), \
+             patch.object(q, 'fetch_all', return_value=[]), \
+             patch('app.core.config.get_settings', return_value=SimpleNamespace(
+                 reranker_reuse_probe_enabled=False, source_qa_cpu_probe_reuse_enabled=True)):
+            frozen = q.accept_context(None, session={'session_id':'s'}, actor='u',
+                                      is_admin=False, question='q', scope={})
+        self.assertEqual(frozen['scoring_execution'],
+                         {'version': CPU_PROBE_REUSE_POLICY, 'reuse_probe': True})
+        self.assertNotIn('ranking_execution', frozen)
+        validate_frozen(frozen)
+
     def test_accept_uses_existing_scope_member_policy_projection(self):
         from unittest.mock import patch
         from app.services import source_qa_service as q
