@@ -2068,6 +2068,7 @@ def _deadline_bundle(
 
 def _degraded_deadline_bundle(
     *,
+    query: str,
     scope: ResolvedRetrievalScope,
     candidates: list[dict[str, Any]],
     started: float,
@@ -2109,6 +2110,7 @@ def _degraded_deadline_bundle(
     receipt = {
         "contract_version": RETRIEVAL_RECEIPT_VERSION,
         "authorization_scope_hash": scope.authorization_scope_hash,
+        "query_hash": _stable_hash(str(query or "")),
         "candidate_ids": [str(item["chunk_id"]) for item in candidates],
         "candidate_scope_hashes": [
             _stable_hash(item["exact_evidence_scope"]) for item in candidates
@@ -2811,6 +2813,7 @@ def search(
             _drop_unhydrated_structural_candidates(candidates)
             if candidates:
                 return _degraded_deadline_bundle(
+                    query=query,
                     scope=scope,
                     candidates=candidates,
                     started=started,
@@ -2880,6 +2883,7 @@ def search(
             and candidates
         ):
             return _degraded_deadline_bundle(
+                query=query,
                 scope=scope,
                 candidates=candidates,
                 started=started,
