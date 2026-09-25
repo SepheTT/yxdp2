@@ -7190,6 +7190,13 @@ def init_pg_tables() -> None:
         conn.execute(text(
             "CREATE INDEX IF NOT EXISTS idx_artifact_versions_artifact ON artifact_versions(artifact_id)"
         ))
+        # Keep the public published-version projection in step with all
+        # skill_versions columns added above. PostgreSQL expands SELECT * when
+        # creating the view, so recreating it is required after new columns.
+        conn.execute(text("""
+            CREATE OR REPLACE VIEW visible_skill_versions AS
+            SELECT * FROM skill_versions WHERE is_published = 1
+        """))
         # The NL views (production_skill_runs_view, v_nl_authoring_*) all
         # depend on skill_runs_view, which itself depends on review_runs columns
         # that may have changed shape. CASCADE removes the entire chain in one
