@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import unicodedata
 from typing import Any
 
 LEGACY_VERSION = "source-qa/v1"
@@ -14,6 +15,8 @@ SUPPORTED_EVIDENCE_POLICIES = {"source-qa-evidence-boundary/v1", EVIDENCE_POLICY
 OPERATION_NOTICE_POLICY = "source-qa-text-operations/v1"
 CPU_PROBE_REUSE_POLICY = "source-qa-cpu-probe-reuse/v1"
 PARENT_SIBLING_POLICY = "source-qa-parent-siblings/v1"
+PARENT_SIBLING_POLICY_V2 = "source-qa-parent-siblings/v2"
+ANSWER_FIDELITY_POLICY = "source-qa-answer-fidelity/v1"
 from app.services.source_qa_retrieval_policy import VERSION as RETRIEVAL_POLICY, SUPPORTED_VERSIONS as RETRIEVAL_POLICIES, COMBINED_POLICY, COMBINED_POLICIES
 
 MODES = {"source_qa", "enhanced"}
@@ -68,7 +71,8 @@ def freeze(*, question: str, actor: str, session_id: str, context: dict,
         "max_read_bytes": MAX_BYTES, "max_input_bytes": 96000, "deadline_seconds": DEADLINE_SECONDS,
         "semantic_review": "not_performed", "operation_notice_policy": OPERATION_NOTICE_POLICY,
         "retrieval_policy": RETRIEVAL_POLICY, "evidence_policy": EVIDENCE_POLICY,
-        "parent_sibling_policy": PARENT_SIBLING_POLICY}
+        "parent_sibling_policy": PARENT_SIBLING_POLICY_V2,
+        "answer_fidelity_policy": ANSWER_FIDELITY_POLICY}
     from app.core.config import get_settings
     if getattr(get_settings(), "reranker_reuse_probe_enabled", False):
         value["ranking_execution"] = {"version": COMBINED_POLICY, "reuse_probe": True}
@@ -78,8 +82,10 @@ def freeze(*, question: str, actor: str, session_id: str, context: dict,
 
 
 def validate_frozen(value: dict) -> None:
-    if value.get("parent_sibling_policy") not in {None, PARENT_SIBLING_POLICY} or (value.get("parent_sibling_policy") and (value.get("version") != VERSION or value.get("retrieval_policy") not in RETRIEVAL_POLICIES)):
+    if value.get("parent_sibling_policy") not in {None, PARENT_SIBLING_POLICY, PARENT_SIBLING_POLICY_V2} or (value.get("parent_sibling_policy") and (value.get("version") != VERSION or value.get("retrieval_policy") not in RETRIEVAL_POLICIES)):
         raise ValueError("source_qa_parent_sibling_policy_invalid")
+    if value.get("answer_fidelity_policy") not in {None, ANSWER_FIDELITY_POLICY} or (value.get("answer_fidelity_policy") and value.get("version") != VERSION):
+        raise ValueError("source_qa_answer_fidelity_policy_invalid")
     if value.get("scoring_execution") is not None and (value["scoring_execution"] != {"version": CPU_PROBE_REUSE_POLICY, "reuse_probe": True} or value.get("retrieval_policy") not in RETRIEVAL_POLICIES):
         raise ValueError("source_qa_scoring_execution_invalid")
     if value.get("ranking_execution") is not None and (value["ranking_execution"] not in [{"version": v, "reuse_probe": True} for v in COMBINED_POLICIES] or value.get("retrieval_policy") not in RETRIEVAL_POLICIES or value.get("evidence_policy") != EVIDENCE_POLICY):
@@ -134,6 +140,64 @@ def parse_answer(raw: str, sources: dict, *, transport_complete: bool) -> dict:
     return {**value, "source_ids": ["S" + x for x in refs]}
 
 
+_NAME = re.compile(r"(?<![A-Za-z0-9])([A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)*)(?![A-Za-z0-9])")
+_CITATIONS = re.compile(r"(?:[ \t]*\[S[1-9][0-9]*\])+")
+_CITATION = re.compile(r"\[S([1-9][0-9]*)\]")
+_DASHES = str.maketrans({c: "-" for c in "‐‑‒–—―−﹣－"})
+
+
+def _name_text(text: str) -> str:
+    # Text conversion is only for comparing names; original source/answer stay intact.
+    normalized = unicodedata.normalize("NFKC", text).translate(_DASHES)
+    normalized = re.sub(r"_\s*\{\s*([^{}]+)\s*\}", r"\1", normalized)
+    return normalized
+
+
+def _compact_name(text: str) -> str:
+    return re.sub(r"\s+", "", _name_text(text)).casefold()
+
+
+def name_citation_violations(body: str, question: str, sources: dict) -> list[dict]:
+    """Detect only distinctive Latin names unsupported by their own citation.
+
+    This is a lexical mismatch signal, not a semantic Review or a source grant.
+    Parsed answers already have valid citation syntax and issued S identifiers.
+    """
+    violations = []
+    start = 0
+    question_text = _compact_name(question)
+    for cluster in _CITATIONS.finditer(body):
+        refs = ["S" + n for n in _CITATION.findall(cluster.group())]
+        segment = body[start:cluster.start()]
+        # A paragraph with no citation is outside this narrow check. A new
+        # paragraph also cannot borrow a previous paragraph's citation.
+        segment = segment.rsplit("\n", 1)[-1]
+        supported = [_compact_name(str(sources.get(ref, {}).get("text") or "")) for ref in refs]
+        seen = set()
+        for match in _NAME.finditer(_name_text(segment)):
+            name = match.group(1)
+            if not any(c.isdigit() for c in name) and "-" not in name:
+                continue
+            normalized = _compact_name(name)
+            if normalized in seen or normalized in question_text or any(normalized in text for text in supported):
+                continue
+            seen.add(normalized)
+            violations.append({"name": name, "refs": refs, "segment_end": cluster.end()})
+        start = cluster.end()
+    return violations
+
+
+def annotate_name_violations(body: str, violations: list[dict]) -> str:
+    by_position = {}
+    for item in violations:
+        refs = ", ".join(item["refs"])
+        note = f'〔名称“{item["name"]}”未见于所引原文 {refs}，请核对〕'
+        by_position.setdefault(item["segment_end"], []).append(note)
+    for position in sorted(by_position, reverse=True):
+        body = body[:position] + "".join(by_position[position]) + body[position:]
+    return body
+
+
 SYSTEM = """你在只读的资料问答模式中，依据本次实际读取的原文回答当前完整问题。
 正常归纳、比较并逐项回应；保留主体、对象、数值、条件、否定与文献归属。历史回答仅帮助理解问题，不是证据。
 来源事实就近用[S1]等本次编号引用。不同项目引用各自支持材料；不凭表头推断数据行。不承诺全文穷尽。
@@ -148,13 +212,16 @@ SYSTEM = """你在只读的资料问答模式中，依据本次实际读取的�
 SYSTEM += "\n明确单表的原值相等筛选/枚举可返回{\"kind\":\"table\",\"source\":\"S1\",\"column\":\"原列名\",\"equals\":\"原单元格值\",\"output_column\":\"原输出列名\"}。只能选择已读table_row所属表及原字段，不能把文本表伪装成结构表。程序将完整读取此表后构造条目与行引用，不由你重写名单；复杂比较仍正常回答。"
 
 
-def generation_system(version, operation_notice_policy=None, evidence_policy=None):
+def generation_system(version, operation_notice_policy=None, evidence_policy=None,
+                      answer_fidelity_policy=None):
+    if answer_fidelity_policy not in {None, ANSWER_FIDELITY_POLICY}:
+        raise ValueError("source_qa_frozen_mismatch")
     if evidence_policy not in {None, *SUPPORTED_EVIDENCE_POLICIES}:
         raise ValueError("source_qa_frozen_mismatch")
     if operation_notice_policy not in {None, OPERATION_NOTICE_POLICY}:
         raise ValueError("source_qa_frozen_mismatch")
     if version == LEGACY_VERSION:
-        if operation_notice_policy is not None or evidence_policy is not None:
+        if operation_notice_policy is not None or evidence_policy is not None or answer_fidelity_policy is not None:
             raise ValueError("source_qa_frozen_mismatch")
         return SYSTEM
     if version != VERSION:
@@ -169,6 +236,8 @@ def generation_system(version, operation_notice_policy=None, evidence_policy=Non
         system += "\n证据边界：引用真实不等于支持整段。每项实质性断言的对象、条件和操作方法都须有本次原文依据；不得用一条只支持数值的引用覆盖额外的做法或适用性推断。"
         system += "\n区分原文事实、一般逻辑与尚未证实的事项。对于‘能否由A推出B’，可以解释为什么不能推出，但不得据此编写实现B的操作方法。原文只有剂量、规格或效果时，不推导拆分、配制、替换或执行步骤；没有方法依据就明确尚不能确认具体方法，‘遵循说明书/专业人员指导’不能使无依据的方法成立。"
         system += "\n若问题明确要求操作方法，只给原文确有支持且保留条件的部分，其余说明缺口。未要求的解释性扩展没有依据就省略；资料中明确给出的方法和专业限制仍可正常归纳并引用。不要用无关引用装饰‘本次未读到’的检索状态。"
+    if answer_fidelity_policy == ANSWER_FIDELITY_POLICY:
+        system += "\n只回答当前问题所问的内容；不要附加问题未要求的治疗建议、延伸说明或其他资料的内容；确有必要提示的边界，一句话说明即可。"
     return system
 
 

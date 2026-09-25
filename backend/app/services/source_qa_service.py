@@ -13,8 +13,10 @@ import time
 import uuid
 
 from app.core.database import get_conn, fetch_one, fetch_all, execute
-from app.services.source_qa_contract import (VERSION, LEGACY_VERSION, EVIDENCE_POLICY, PARENT_SIBLING_POLICY, SUPPORTED_EVIDENCE_POLICIES, generation_system, digest, object_value,
-    freeze, validate_frozen, parse_answer, display_result)
+from app.services.source_qa_contract import (VERSION, LEGACY_VERSION, EVIDENCE_POLICY, PARENT_SIBLING_POLICY,
+    PARENT_SIBLING_POLICY_V2, ANSWER_FIDELITY_POLICY, SUPPORTED_EVIDENCE_POLICIES,
+    generation_system, digest, object_value, freeze, validate_frozen, parse_answer,
+    name_citation_violations, annotate_name_violations, display_result)
 from app.services.source_qa_retrieval_policy import (VERSION as RETRIEVAL_POLICY,
     SUPPORTED_VERSIONS as RETRIEVAL_POLICIES, admit_objects, lookup_capacity,
     retrieval_query, query_key)
@@ -338,7 +340,7 @@ def retrieve(frozen, query, budget, deadline, check_execution, previously_read=(
             units.extend(table_units)
             reads.extend(table_states)
             progress(label="表格范围读取结果", detail=("仍有未完整读取的结构范围；不代表完整结果。" if any(t.get("complete") is False for t in table_states) else "已记录本次表格读取范围。") + source_summary(table_units), elapsed_ms=(time.monotonic()-read_started)*1000)
-        if frozen.get("parent_sibling_policy") == PARENT_SIBLING_POLICY:
+        if frozen.get("parent_sibling_policy") in {PARENT_SIBLING_POLICY, PARENT_SIBLING_POLICY_V2}:
             # Only delivered, finally admitted paragraph anchors can authorize
             # a sibling Open. Pre-rank navigation parents never become evidence.
             delivered = {(u.get("doc_id"), u.get("chunk_id")): u for u in units}
@@ -348,9 +350,14 @@ def retrieve(frozen, query, budget, deadline, check_execution, previously_read=(
                          and c.get("doc_id") == doc["source_document_id"]]
                 if not seeds:
                     continue
+                policy = ({"max_delivered_per_parent": 6, "max_bytes_per_parent": 6000,
+                           "reserve_actions": 1, "reserve_bytes": 4096,
+                           "skip_invalid_parents": True}
+                          if frozen.get("parent_sibling_policy") == PARENT_SIBLING_POLICY_V2 else {})
                 siblings = read_bound_parent_siblings(conn, context=doc,
                     authorization_context=auth, seeds=seeds, budget=budget,
-                    check_execution=check_execution, previously_read=[*previously_read, *units])
+                    check_execution=check_execution, previously_read=[*previously_read, *units],
+                    **policy)
                 units.extend(siblings["citeable_units"])
                 reads.append({k: v for k, v in siblings.items() if k != "citeable_units"})
                 progress(label="同级来源读取结果", detail=f"交付 {len(siblings['citeable_units'])} 个同级单元；仍未读 {len(siblings['unread_siblings'])} 个。" + source_summary(siblings["citeable_units"]))
@@ -472,6 +479,39 @@ def table_answer(turn_id, token, frozen, request, sources, budget, deadline):
         "source_ids": list(dict.fromkeys(aliases[r] for s in segments for r in s["evidence_refs"]))}
 
 
+def name_citation_outcome(answer, frozen, sources, *, can_correct):
+    """Return a correction request or a publishable, visibly qualified answer.
+
+    This lexical check never raises a semantic rejection. Format/identity
+    validation remains the separate parse_answer and finish/revalidate path.
+    """
+    if frozen.get("answer_fidelity_policy") != ANSWER_FIDELITY_POLICY or answer.get("kind") != "answer":
+        return answer, None
+    violations = name_citation_violations(answer["body"], frozen["question"], sources)
+    if not violations:
+        return answer, None
+    if can_correct:
+        details = "; ".join(f'{v["name"]} 不在 {"、".join("[" + ref + "]" for ref in v["refs"])} 原文中'
+                            for v in violations)
+        return None, {"previous_output": answer, "mechanical_error": details,
+            "instruction": "只修正名称或引用的对应关系，不增加事实，不编造来源。"}
+    return {**answer, "body": annotate_name_violations(answer["body"], violations),
+            "name_citation_violations": [{"name": v["name"], "refs": v["refs"]} for v in violations]}, None
+
+
+def parse_with_name_fallback(raw, sources, frozen, fallback):
+    """A malformed name-only correction cannot erase a previously valid answer."""
+    try:
+        answer = parse_answer(raw, sources, transport_complete=True)
+    except ValueError:
+        if fallback is None:
+            raise
+        return name_citation_outcome(fallback, frozen, sources, can_correct=False)[0], True
+    if fallback is not None and answer["kind"] != "answer":
+        return name_citation_outcome(fallback, frozen, sources, can_correct=False)[0], True
+    return answer, False
+
+
 def finish(turn_id, token, answer, *, error=None):
     from app.services.agent_runtime_chat_adapter import _insert_message
     with get_conn() as conn:
@@ -514,6 +554,8 @@ def finish(turn_id, token, answer, *, error=None):
             "message_id": message_id, "source_ids": (answer or {}).get("source_ids", []),
             "frozen_hash": frozen["hash"], "body_hash": digest(body),
             "source_hash": digest(sources), "calls": state.get("calls", 0)}
+        if answer and answer.get("name_citation_violations"):
+            result["name_citation_violations"] = answer["name_citation_violations"]
         append_event(state, {"success":"回答已生成", "cancelled":"已取消"}.get(result["status"], "本次未完成"),
             detail="资料问答未执行独立模型核查。", terminal=result["status"])
         # Text and local source mapping commit atomically. No Review claim is made.
@@ -586,6 +628,7 @@ async def run_source_qa_job(ctx, turn_id):
             "provider_id": getattr(target.resolved, "provider_id", None)}
         checkpoint(turn_id, token, model_route=route)
         supplemented, corrected, feedback = False, False, None
+        name_fallback_answer = None
         attempted_queries = {query_key(query)}
         for index in range(frozen["max_calls"]):
             with get_conn() as conn:
@@ -599,7 +642,7 @@ async def run_source_qa_job(ctx, turn_id):
                 "sources": model_sources(sources, frozen["version"]), "can_lookup": can_lookup,
                 "scope": "本次已读资料；未证明全文穷尽",
                 "reading_scope": [{"reads": t.get("reads", [])} for t in traces], "feedback": feedback}
-            messages = [{"role": "system", "content": generation_system(frozen["version"], frozen.get("operation_notice_policy"), frozen.get("evidence_policy"))}, {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
+            messages = [{"role": "system", "content": generation_system(frozen["version"], frozen.get("operation_notice_policy"), frozen.get("evidence_policy"), frozen.get("answer_fidelity_policy"))}, {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
             input_bytes = len(json.dumps(messages, ensure_ascii=False).encode())
             if input_bytes > frozen["max_input_bytes"]:
                 raise ValueError("source_qa_input_capacity_exceeded")
@@ -629,13 +672,25 @@ async def run_source_qa_job(ctx, turn_id):
             if terminal.get("stop_reason") not in {"stop", "end_turn"} or terminal.get("error_code"):
                 raise ValueError("source_qa_transport_incomplete")
             try:
-                answer = parse_answer(raw, sources, transport_complete=True)
+                answer, name_fallback_used = parse_with_name_fallback(
+                    raw, sources, frozen, name_fallback_answer)
             except ValueError as exc:
                 if corrected or index == 2:
                     raise
                 corrected = True
                 progress(label="执行既有格式纠正", detail="响应未通过格式或已签发引用检查；尚未发布。")
                 feedback = {"previous_output": raw, "mechanical_error": str(exc), "instruction": "仅纠正格式或未签发引用；不编造来源，不增加事实。"}
+                continue
+            if name_fallback_used:
+                progress(label="名称纠正未被采纳", detail="保留上一份合法回答并就地标注名称与引用不符。")
+            parsed_answer = answer
+            answer, name_feedback = (answer, None) if name_fallback_used else name_citation_outcome(
+                answer, frozen, sources, can_correct=not corrected and index < frozen["max_calls"] - 1)
+            if name_feedback is not None:
+                corrected = True
+                name_fallback_answer = parsed_answer
+                feedback = name_feedback
+                progress(label="核对名称与引用", detail="名称未见于该句引用的原文；进行一次原生纠正。")
                 continue
             if answer["kind"] == "lookup":
                 if frozen.get("retrieval_policy") in RETRIEVAL_POLICIES:

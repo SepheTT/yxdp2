@@ -848,6 +848,11 @@ def read_bound_parent_siblings(
     resolve_fn: Callable[..., Any] | None = None,
     list_fn: Callable[..., list[dict[str, Any]]] | None = None,
     fetch_fn: Callable[..., list[dict[str, Any]]] | None = None,
+    max_delivered_per_parent: int | None = None,
+    max_bytes_per_parent: int | None = None,
+    reserve_actions: int = 0,
+    reserve_bytes: int = 0,
+    skip_invalid_parents: bool = False,
 ) -> dict[str, Any]:
     """Open actual siblings of delivered paragraph anchors, in anchor rank order.
 
@@ -883,40 +888,70 @@ def read_bound_parent_siblings(
             continue
         visited_parents.add(parent)
         check_execution()
-        if list_fn is None:
-            members = fetch_all(conn, """SELECT kb_chunk_id,child_order_in_parent FROM kb_chunks
-                WHERE doc_id=%s AND parse_run_id=%s AND projection_id=%s
-                  AND semantic_parent_id=%s
-                ORDER BY child_order_in_parent,kb_chunk_id""",
-                (*identity, parent))
-        else:
-            members = list_fn(conn, exact, parent)
-        if not members:
-            raise DocumentSourceReadingError("parent_sibling_members_missing")
-        orders: set[int] = set()
-        ids: set[str] = set()
-        for member in members:
-            member_id = str(member.get("kb_chunk_id") or "")
-            order = member.get("child_order_in_parent")
-            if (not member_id or not isinstance(order, int) or isinstance(order, bool)
-                    or order < 0 or order in orders or member_id in ids):
-                raise DocumentSourceReadingError("parent_sibling_members_invalid")
-            orders.add(order)
-            ids.add(member_id)
-        if (seed.get("chunk_id") not in ids or
-                next(m["child_order_in_parent"] for m in members
-                     if m["kb_chunk_id"] == seed["chunk_id"]) != seed.get("child_order_in_parent")):
-            raise DocumentSourceReadingError("parent_sibling_seed_changed")
-        pending = [m for m in members if m["kb_chunk_id"] not in known]
-        for offset in range(0, len(pending), MAX_OPEN_UNITS):
-            batch = pending[offset:offset + MAX_OPEN_UNITS]
-            if budget.action_count >= budget.max_actions or not budget.remaining_bytes:
+        members = []
+        try:
+            if list_fn is None:
+                members = fetch_all(conn, """SELECT kb_chunk_id,child_order_in_parent FROM kb_chunks
+                    WHERE doc_id=%s AND parse_run_id=%s AND projection_id=%s
+                      AND semantic_parent_id=%s
+                    ORDER BY child_order_in_parent,kb_chunk_id""",
+                    (*identity, parent))
+            else:
+                members = list_fn(conn, exact, parent)
+            if not members:
+                raise DocumentSourceReadingError("parent_sibling_members_missing")
+            orders: set[int] = set()
+            ids: set[str] = set()
+            for member in members:
+                member_id = str(member.get("kb_chunk_id") or "")
+                order = member.get("child_order_in_parent")
+                if (not member_id or not isinstance(order, int) or isinstance(order, bool)
+                        or order < 0 or order in orders or member_id in ids):
+                    raise DocumentSourceReadingError("parent_sibling_members_invalid")
+                orders.add(order)
+                ids.add(member_id)
+            if (seed.get("chunk_id") not in ids or
+                    next(m["child_order_in_parent"] for m in members
+                         if m["kb_chunk_id"] == seed["chunk_id"]) != seed.get("child_order_in_parent")):
+                raise DocumentSourceReadingError("parent_sibling_seed_changed")
+        except DocumentSourceReadingError as exc:
+            if not skip_invalid_parents or not exc.code.startswith("parent_sibling_"):
+                raise
+            # Unknown membership cannot become evidence. Do not mark an anchor
+            # that Query already delivered as unread; empty lists record a
+            # parent-level gap because their child identities are unknowable.
+            missing = list(dict.fromkeys(str(m.get("kb_chunk_id") or "") for m in members
+                                         if str(m.get("kb_chunk_id") or "") not in known))
+            for chunk_id in missing or [None]:
+                unread.append({"parent_id": parent, "chunk_id": chunk_id, "reason": exc.code})
+            continue
+        anchor_order = seed["child_order_in_parent"]
+        pending = sorted((m for m in members if m["kb_chunk_id"] not in known),
+                         key=lambda m: (abs(m["child_order_in_parent"] - anchor_order),
+                                        m["child_order_in_parent"])) if max_delivered_per_parent is not None else [m for m in members if m["kb_chunk_id"] not in known]
+        parent_delivered = parent_bytes = offset = 0
+        while offset < len(pending):
+            if max_delivered_per_parent is not None and parent_delivered >= max_delivered_per_parent:
                 unread.extend({"parent_id": parent, "chunk_id": m["kb_chunk_id"],
-                               "reason": "reading_budget_exhausted"} for m in pending[offset:])
+                               "reason": "parent_sibling_parent_limit"} for m in pending[offset:])
                 break
+            if max_bytes_per_parent is not None and parent_bytes >= max_bytes_per_parent:
+                unread.extend({"parent_id": parent, "chunk_id": m["kb_chunk_id"],
+                               "reason": "parent_sibling_byte_limit"} for m in pending[offset:])
+                break
+            if budget.action_count >= budget.max_actions - reserve_actions or budget.remaining_bytes <= reserve_bytes:
+                unread.extend({"parent_id": parent, "chunk_id": m["kb_chunk_id"],
+                               "reason": "reading_budget_reserved_for_lookup" if reserve_actions or reserve_bytes else "reading_budget_exhausted"} for m in pending[offset:])
+                break
+            take = min(MAX_OPEN_UNITS, (max_delivered_per_parent - parent_delivered)
+                       if max_delivered_per_parent is not None else MAX_OPEN_UNITS)
+            batch = pending[offset:offset + take]
+            offset += len(batch)
             check_execution()
             budget.begin()
-            per_call_remaining = min(MAX_OPEN_BYTES, budget.remaining_bytes)
+            per_call_remaining = min(MAX_OPEN_BYTES, budget.remaining_bytes - reserve_bytes,
+                                     (max_bytes_per_parent - parent_bytes)
+                                     if max_bytes_per_parent is not None else MAX_OPEN_BYTES)
             selected = [m["kb_chunk_id"] for m in batch]
             rows = _load_rows_by_chunk_ids(conn, resolved=resolved, exact=exact,
                                            chunk_ids=selected, fetch_fn=fetch_fn)
@@ -945,6 +980,8 @@ def read_bound_parent_siblings(
                                    "reason": "reading_text_budget_exhausted"})
                     continue
                 per_call_remaining = budget.consume(size, per_call_remaining=per_call_remaining)
+                parent_bytes += size
+                parent_delivered += 1
                 visible.append(unit)
                 known.add(chunk_id)
     return {"action": "open_parent_siblings", "citeable_units": visible,

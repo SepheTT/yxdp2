@@ -5,7 +5,7 @@ from unittest.mock import MagicMock, patch
 import time
 
 from app.services import document_source_reading_service as reading
-from app.services.source_qa_contract import freeze, validate_frozen, digest, PARENT_SIBLING_POLICY
+from app.services.source_qa_contract import freeze, validate_frozen, digest, PARENT_SIBLING_POLICY_V2
 from app.services.document_version_scope_service import CanonicalDocumentScope
 
 
@@ -72,6 +72,8 @@ class ParentSiblingReadingTests(unittest.TestCase):
             self.assertNotIn("NOT EVIDENCE", str(units))
             self.assertEqual(trace["reads"][-1]["unread_siblings"], [])
             mocks[-1].assert_called_once()
+            self.assertEqual(mocks[-1].call_args.kwargs["reserve_actions"], 1)
+            self.assertEqual(mocks[-1].call_args.kwargs["max_delivered_per_parent"], 6)
             old = {k: v for k, v in frozen.items() if k not in {"hash", "parent_sibling_policy"}}
             old["hash"] = digest(old)
             mocks[-1].reset_mock()
@@ -82,7 +84,7 @@ class ParentSiblingReadingTests(unittest.TestCase):
 
     def test_only_new_frozen_requests_enable_sibling_delivery(self):
         frozen = freeze(question="q", actor="u", session_id="s", context={}, history=[], scope={})
-        self.assertEqual(frozen["parent_sibling_policy"], PARENT_SIBLING_POLICY)
+        self.assertEqual(frozen["parent_sibling_policy"], PARENT_SIBLING_POLICY_V2)
         validate_frozen(frozen)
         old = {k: v for k, v in frozen.items() if k not in {"hash", "parent_sibling_policy"}}
         old["hash"] = digest(old)
@@ -93,11 +95,12 @@ class ParentSiblingReadingTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_frozen(invalid)
         legacy = {**frozen, "version": "source-qa/v1"}
+        legacy.pop("answer_fidelity_policy")
         legacy["hash"] = digest({k: v for k, v in legacy.items() if k != "hash"})
         with self.assertRaises(ValueError):
             validate_frozen(legacy)
 
-    def call(self, rows, *, seeds=None, budget=None, omitted_parent_ids=(), resolver=None):
+    def call(self, rows, *, seeds=None, budget=None, omitted_parent_ids=(), resolver=None, **policy):
         # The old pre-rank parent expansion is intentionally absent from the reader API.
         del omitted_parent_ids
         by_id = {r["kb_chunk_id"]: r for r in rows}
@@ -110,7 +113,40 @@ class ParentSiblingReadingTests(unittest.TestCase):
                 {"kb_chunk_id": r["kb_chunk_id"], "child_order_in_parent": r["child_order_in_parent"]}
                 for r in rows if r["semantic_parent_id"] == parent],
             fetch_fn=lambda _conn, _resolved, _exact, ids: [by_id[i] for i in ids if i in by_id],
+            **policy,
         )
+
+    def test_nearest_first_parent_limits_and_lookup_reserve(self):
+        rows = [row(i) for i in range(30)]
+        budget = reading.ReadingBudget(max_actions=3)
+        result = self.call(rows, seeds=[seed(25)], budget=budget,
+                           max_delivered_per_parent=6, max_bytes_per_parent=6000,
+                           reserve_actions=1, reserve_bytes=4096, skip_invalid_parents=True)
+        self.assertEqual([u["chunk_id"] for u in result["citeable_units"]],
+                         ["child-24", "child-26", "child-23", "child-27", "child-22", "child-28"])
+        self.assertLessEqual(budget.action_count, 2)
+        self.assertGreaterEqual(budget.remaining_bytes, 4096)
+        self.assertEqual(len(result["unread_siblings"]), 23)
+
+    def test_invalid_parent_downgrades_and_other_parent_delivers(self):
+        rows = [row(1), {**row(3), "child_order_in_parent": 1}, row(2),
+                row(10, parent="other"), row(11, parent="other")]
+        result = self.call(rows, seeds=[seed(2), seed(10, parent="other")],
+                           max_delivered_per_parent=6, max_bytes_per_parent=6000,
+                           reserve_actions=1, reserve_bytes=4096, skip_invalid_parents=True)
+        self.assertEqual([u["chunk_id"] for u in result["citeable_units"]], ["child-11"])
+        self.assertTrue(any(u["reason"] == "parent_sibling_members_invalid" for u in result["unread_siblings"]))
+        self.assertFalse(any(u["chunk_id"] in {"child-2", "child-10"} for u in result["unread_siblings"]))
+        missing = self.call([], seeds=[seed()], max_delivered_per_parent=6,
+                            max_bytes_per_parent=6000, reserve_actions=1,
+                            reserve_bytes=4096, skip_invalid_parents=True)
+        self.assertEqual(missing["unread_siblings"][0]["chunk_id"], None)
+
+    def test_scope_change_remains_fail_closed_under_new_policy(self):
+        with self.assertRaises(reading.DocumentSourceReadingError):
+            self.call([row(1), row(2)], resolver=scope(projection="changed"),
+                      max_delivered_per_parent=6, max_bytes_per_parent=6000,
+                      reserve_actions=1, reserve_bytes=4096, skip_invalid_parents=True)
 
     def test_delivers_only_opened_siblings_with_original_identity(self):
         rows = [row(i) for i in range(5)]
