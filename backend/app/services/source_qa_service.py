@@ -16,7 +16,8 @@ from app.core.database import get_conn, fetch_one, fetch_all, execute
 from app.services.source_qa_contract import (VERSION, LEGACY_VERSION, EVIDENCE_POLICY, SUPPORTED_EVIDENCE_POLICIES, generation_system, digest, object_value,
     freeze, validate_frozen, parse_answer, display_result)
 from app.services.source_qa_retrieval_policy import (VERSION as RETRIEVAL_POLICY,
-    admit_objects, lookup_capacity, query_key)
+    SUPPORTED_VERSIONS as RETRIEVAL_POLICIES, admit_objects, lookup_capacity,
+    retrieval_query, query_key)
 
 from app.services.source_qa_progress import append_event, events_for_state, source_summary
 
@@ -248,7 +249,7 @@ def retrieve(frozen, query, budget, deadline, check_execution, previously_read=(
             scoring_execution=frozen.get("scoring_execution"),
             **({"preserve_query_reserves": True} if frozen.get("evidence_policy") == EVIDENCE_POLICY else {}),
             **({"prioritize_query_terms": True} if frozen.get("evidence_policy") in SUPPORTED_EVIDENCE_POLICIES else {}),
-            **({"ranking_policy": RETRIEVAL_POLICY} if frozen.get("retrieval_policy") == RETRIEVAL_POLICY else {}), **kwargs)
+            **({"ranking_policy": frozen["retrieval_policy"]} if frozen.get("retrieval_policy") in RETRIEVAL_POLICIES else {}), **kwargs)
         if meta.get("retrieval_status") not in {"complete", "degraded"}:
             raise ValueError("source_qa_retrieval_unavailable")
         progress(label="检索完成", detail=f"取得 {len(candidates)} 个候选定位；尚不等于已读来源。", elapsed_ms=(time.monotonic()-read_started)*1000)
@@ -263,10 +264,12 @@ def retrieve(frozen, query, budget, deadline, check_execution, previously_read=(
                 items = groups[doc["source_document_id"]]
                 if index < len(items) and len(admitted) < 5:
                     admitted.append(items[index])
-        new_reading = frozen.get("retrieval_policy") == RETRIEVAL_POLICY
+        new_reading = frozen.get("retrieval_policy") in RETRIEVAL_POLICIES
         if new_reading:
             admitted = admit_objects(candidates, documents,
-                rank_documents=frozen.get("evidence_policy") in SUPPORTED_EVIDENCE_POLICIES)
+                rank_documents=frozen.get("evidence_policy") in SUPPORTED_EVIDENCE_POLICIES,
+                ranking_basis=meta.get("ranking_basis") if frozen.get("retrieval_policy") == RETRIEVAL_POLICY else None,
+                selection_audit=meta.get("selection_audit"))
         if frozen.get("evidence_policy") in SUPPORTED_EVIDENCE_POLICIES:
             first_rank = {}
             for index, candidate in enumerate(admitted):
@@ -549,11 +552,8 @@ async def run_source_qa_job(ctx, turn_id):
         if not frozen["context"].get("documents"):
             finish(turn_id, token, {"body": "本次没有可用的授权资料，无法给出有依据的资料回答。请选择可访问资料。", "completeness": "insufficient", "source_ids": []})
             return {"completed": True}
-        query = frozen["question"]
+        query = retrieval_query(frozen["question"], frozen["history"], frozen.get("retrieval_policy"))
         # Previous USER text supplies only referential context, never factual evidence.
-        if frozen["history"]:
-            previous = next((h["content"] for h in reversed(frozen["history"]) if h["role"] == "user"), "")
-            query = previous + "\n" + query
         units, trace = await asyncio.to_thread(retrieve, frozen, query, budget, deadline, lambda: checkpoint(turn_id, token), progress=progress)
         traces.append(trace)
         admit_units(frozen, sources, units)
@@ -575,7 +575,7 @@ async def run_source_qa_job(ctx, turn_id):
                 revalidate(conn, frozen, sources, deadline=deadline)
             can_lookup = not supplemented and index < 2
             lookup_reason = None
-            if frozen.get("retrieval_policy") == RETRIEVAL_POLICY:
+            if frozen.get("retrieval_policy") in RETRIEVAL_POLICIES:
                 can_lookup, lookup_reason = lookup_capacity(budget, deadline,
                     supplemented=supplemented, call_index=index)
             payload = {"question": frozen["question"], "history_for_understanding_only": frozen["history"],
@@ -621,7 +621,7 @@ async def run_source_qa_job(ctx, turn_id):
                 feedback = {"previous_output": raw, "mechanical_error": str(exc), "instruction": "仅纠正格式或未签发引用；不编造来源，不增加事实。"}
                 continue
             if answer["kind"] == "lookup":
-                if frozen.get("retrieval_policy") == RETRIEVAL_POLICY:
+                if frozen.get("retrieval_policy") in RETRIEVAL_POLICIES:
                     available, reason = lookup_capacity(budget, deadline,
                         supplemented=supplemented, call_index=index)
                     if not available or query_key(answer["query"]) in attempted_queries:

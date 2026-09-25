@@ -13,7 +13,7 @@ EVIDENCE_POLICY = "source-qa-evidence-boundary/v2"
 SUPPORTED_EVIDENCE_POLICIES = {"source-qa-evidence-boundary/v1", EVIDENCE_POLICY}
 OPERATION_NOTICE_POLICY = "source-qa-text-operations/v1"
 CPU_PROBE_REUSE_POLICY = "source-qa-cpu-probe-reuse/v1"
-from app.services.source_qa_retrieval_policy import VERSION as RETRIEVAL_POLICY, COMBINED_POLICY, COMBINED_POLICIES
+from app.services.source_qa_retrieval_policy import VERSION as RETRIEVAL_POLICY, SUPPORTED_VERSIONS as RETRIEVAL_POLICIES, COMBINED_POLICY, COMBINED_POLICIES
 
 MODES = {"source_qa", "enhanced"}
 MAX_CALLS = 3
@@ -76,13 +76,13 @@ def freeze(*, question: str, actor: str, session_id: str, context: dict,
 
 
 def validate_frozen(value: dict) -> None:
-    if value.get("scoring_execution") is not None and (value["scoring_execution"] != {"version": CPU_PROBE_REUSE_POLICY, "reuse_probe": True} or value.get("retrieval_policy") != RETRIEVAL_POLICY):
+    if value.get("scoring_execution") is not None and (value["scoring_execution"] != {"version": CPU_PROBE_REUSE_POLICY, "reuse_probe": True} or value.get("retrieval_policy") not in RETRIEVAL_POLICIES):
         raise ValueError("source_qa_scoring_execution_invalid")
-    if value.get("ranking_execution") is not None and (value["ranking_execution"] not in [{"version": v, "reuse_probe": True} for v in COMBINED_POLICIES] or value.get("retrieval_policy") != RETRIEVAL_POLICY or value.get("evidence_policy") != EVIDENCE_POLICY):
+    if value.get("ranking_execution") is not None and (value["ranking_execution"] not in [{"version": v, "reuse_probe": True} for v in COMBINED_POLICIES] or value.get("retrieval_policy") not in RETRIEVAL_POLICIES or value.get("evidence_policy") != EVIDENCE_POLICY):
         raise ValueError("source_qa_ranking_execution_invalid")
     copy = dict(value)
     expected = copy.pop("hash", None)
-    if expected != digest(copy) or copy.get("version") not in SUPPORTED_VERSIONS or copy.get("allowed_effect") != "read_text" or copy.get("operation_notice_policy") not in {None, OPERATION_NOTICE_POLICY} or copy.get("retrieval_policy") not in {None, RETRIEVAL_POLICY} or copy.get("evidence_policy") not in {None, *SUPPORTED_EVIDENCE_POLICIES}:
+    if expected != digest(copy) or copy.get("version") not in SUPPORTED_VERSIONS or copy.get("allowed_effect") != "read_text" or copy.get("operation_notice_policy") not in {None, OPERATION_NOTICE_POLICY} or copy.get("retrieval_policy") not in {None, *RETRIEVAL_POLICIES} or copy.get("evidence_policy") not in {None, *SUPPORTED_EVIDENCE_POLICIES}:
         raise ValueError("source_qa_frozen_mismatch")
 
 

@@ -1,15 +1,18 @@
 """New source-QA requests only: bounded ranking, admission and lookup policy."""
 from __future__ import annotations
 import math
+import re
 import time
 
-VERSION = "source-qa-retrieval/v1"
+LEGACY_VERSION = "source-qa-retrieval/v1"
+VERSION = "source-qa-retrieval/v2"
+SUPPORTED_VERSIONS = {LEGACY_VERSION, VERSION}
 LEGACY_COMBINED_POLICY = "source-qa-common-reserves-probe-reuse/v1"
 COMBINED_POLICY = "source-qa-qualified-reserves-probe-reuse/v2"
 COMBINED_POLICIES = {LEGACY_COMBINED_POLICY, COMBINED_POLICY}
 
 
-def select_ranking(candidates, ranked, *, limit, reason=None, query=None, common_reserves=False, audit=None, qualified_reserves=False):
+def select_ranking(candidates, ranked, *, limit, reason=None, query=None, common_reserves=False, audit=None, qualified_reserves=False, policy_version=LEGACY_VERSION):
     """Ranking is optional; identities/content always come from the verified pool.
 
     Incomplete cross-encoder output is discarded as one unit. Its score scale
@@ -52,6 +55,30 @@ def select_ranking(candidates, ranked, *, limit, reason=None, query=None, common
         if audit is not None:
             audit["raw_ranking"] = [{"candidate_id": c["candidate_id"], "score": c.get("_rerank_score")} for c in valid] if full else []
         selected = rank_validated_candidates(query, view, limit, exact_identity=True, selection_audit=audit, qualified_reserves=qualified_reserves)
+        if full and policy_version == VERSION:
+            # The shared reserve selector still supplies diagnostic reasons, but
+            # source-QA's complete cross-encoder order decides its bounded pool.
+            # Otherwise twelve reserves can exclude even rerank rank one before
+            # the five-object reading gate gets a chance to see it.
+            ordered = [c for _, c in sorted(enumerate(valid),
+                key=lambda pair: (-pair[1]["_rerank_score"], pair[0]))]
+            seen_objects = set()
+            selected = []
+            for candidate in ordered:
+                key = object_key(candidate)
+                if key in seen_objects:
+                    continue
+                seen_objects.add(key)
+                selected.append(candidate)
+                if len(selected) >= limit:
+                    break
+            if audit is not None:
+                audit["gateway_final_ids"] = audit.get("final_ids", [])
+                audit["final_ids"] = [c["candidate_id"] for c in selected]
+                audit["reserves"] = [r for r in audit.get("reserves", [])
+                    if r["candidate_id"] in audit["final_ids"]]
+                audit["source_qa_priority_ids"] = [c["candidate_id"] for c in selected[:3]]
+            basis = "complete_cross_encoder_common_reserves_relevance"
         result = []
         for c in selected:
             item = dict(by_id[c["candidate_id"]])
@@ -91,8 +118,44 @@ def object_key(unit):
     return (*identity, "unit", unit.get("candidate_id") or unit.get("chunk_id"))
 
 
-def admit_objects(candidates, documents, limit=5, *, rank_documents=False):
+def admit_objects(candidates, documents, limit=5, *, rank_documents=False,
+                  ranking_basis=None, selection_audit=None):
     """First ranked representative per same-version table; fair document slots."""
+    if ranking_basis in {"complete_cross_encoder_common_reserves_relevance", "complete_cross_encoder"}:
+        valid_docs = {d["source_document_id"] for d in documents}
+        ordered = [c for _, c in sorted(
+            ((index, c) for index, c in enumerate(candidates) if c.get("doc_id") in valid_docs),
+            key=lambda pair: (-pair[1]["_rerank_score"], pair[0]))]
+        unique = []
+        seen = set()
+        for candidate in ordered:
+            key = object_key(candidate)
+            if key not in seen:
+                seen.add(key)
+                unique.append(candidate)
+        admitted = unique[:min(3, limit)]
+        reserve_ids = {r["candidate_id"] for r in (selection_audit or {}).get("reserves", [])}
+        raw_ranks = {r["candidate_id"]: index for index, r in enumerate(
+            (selection_audit or {}).get("raw_ranking", []), 1)}
+        remaining = unique[len(admitted):]
+        while remaining and len(admitted) < limit:
+            best = remaining[0]
+            # Reserve and cross-document fairness can choose among near-ties
+            # only. The 0.02 window is on the scorer's normalized [0,1] scale;
+            # outside that scale, keep pure ranking rather than infer closeness.
+            near = [c for c in remaining if 0 <= c["_rerank_score"] <= 1
+                    and 0 <= best["_rerank_score"] <= 1
+                    and best["_rerank_score"] - c["_rerank_score"] <= .02
+                    and raw_ranks.get(c["candidate_id"], limit + 13) <= 12]
+            read_docs = {a["doc_id"] for a in admitted}
+            alternative = next((c for c in near if c["candidate_id"] in reserve_ids
+                and c["doc_id"] not in read_docs), None)
+            if alternative is None:
+                alternative = next((c for c in near if c["doc_id"] not in read_docs), None)
+            chosen = alternative or next((c for c in near if c["candidate_id"] in reserve_ids), best)
+            admitted.append(chosen)
+            remaining.remove(chosen)
+        return admitted
     groups = {d["source_document_id"]: [] for d in documents}
     seen = set()
     for c in candidates:
@@ -133,3 +196,20 @@ def lookup_capacity(budget, deadline, *, supplemented, call_index):
 
 def query_key(query):
     return " ".join(str(query).casefold().split())
+
+
+def needs_previous_question(question: str) -> bool:
+    """Use history for an explicit anaphoric follow-up, never for a fresh query."""
+    current = str(question or "").strip()
+    if re.search(r"(?<!其)它们|(?<!其)它|其(?!他|它|实|中|余|后|次|间)|(?<!应)该|(?<!因)此|这些|那些|上述|前面|刚才|这个|那个|这类|那类|这一|那一", current) or current.startswith("以上") or (len(current) <= 24 and current.startswith(("这", "那"))):
+        return True
+    return bool(len(current) <= 12 and re.search(r"呢[？?]?\s*$", current)
+        and not re.search(r"什么|多少|为何|为什么|怎么|如何|哪些|是否|多长", current))
+
+
+def retrieval_query(question: str, history: list[dict], policy_version: str | None) -> str:
+    """Keep legacy frozen concatenation; new turns add history only for ellipsis."""
+    if history and (policy_version != VERSION or needs_previous_question(question)):
+        previous = next((h["content"] for h in reversed(history) if h["role"] == "user"), "")
+        return previous + "\n" + question
+    return question
