@@ -60,7 +60,7 @@ class ParentSiblingPostgresTests(unittest.TestCase):
                 (f"{parent}-{order}", f"{parent}-unit-{order}", f"block:{block}:window:0",
                  order, parent, order, text, reading._text_hash(text), text))
 
-    def replay(self, parent, seed_order, *, omitted=False):
+    def replay(self, parent, seed_order, *, omitted=False, bounded=False):
         resolved, exact = reading._resolve_bound_canonical_scope(
             self.conn, context=self.context, authorization_context=self.auth)
         seed_row = open_canonical_children(self.conn, resolved_scope=resolved,
@@ -85,7 +85,10 @@ class ParentSiblingPostgresTests(unittest.TestCase):
         self.assertEqual([u["chunk_id"] for u in query["citeable_units"]], [seed["chunk_id"]])
         siblings = reading.read_bound_parent_siblings(self.conn, context=self.context,
                 authorization_context=self.auth, seeds=query["citeable_units"],
-                budget=budget, check_execution=lambda: None)
+                budget=budget, check_execution=lambda: None,
+                **({"max_delivered_per_parent": 6, "max_bytes_per_parent": 6000,
+                    "reserve_actions": 1, "reserve_bytes": 4096,
+                    "skip_invalid_parents": True} if bounded else {}))
         delivered = [*query["citeable_units"], *siblings["citeable_units"]]
         frozen = {"hash": "fixture", "actor_user_id": "fixture-user",
                   "chat_session_id": "fixture-session", "context": {"documents": [self.context]}}
@@ -114,6 +117,19 @@ class ParentSiblingPostgresTests(unittest.TestCase):
         self.add_parent("q2-parent", texts)
         units, _ = self.replay("q2-parent", 1, omitted=True)
         self.assertEqual([u["text"] for u in units], [texts[1], texts[0]])
+
+    def test_new_policy_keeps_q1_q2_and_one_action_for_lookup(self):
+        q1 = ["CAP 临床诊断标准", "1. 社区发病。", "2. 肺炎相关临床表现。",
+              "3. 胸部影像学检查。", "符合 1、3 及 2 中任何 1 项。"]
+        q2 = ["重症 CAP 的诊断标准", "符合一项主要标准或三项次要标准。"]
+        for parent, texts, anchor in [("q1-new", q1, 4), ("q2-new", q2, 1)]:
+            with self.subTest(parent=parent):
+                self.add_parent(parent, texts)
+                units, budget = self.replay(parent, anchor, bounded=True)
+                self.assertEqual({u["text"] for u in units}, set(texts))
+                self.assertEqual(budget.action_count, 2)
+                self.assertGreaterEqual(budget.max_actions-budget.action_count, 1)
+                self.assertGreaterEqual(budget.remaining_bytes, 4096)
 
     def tearDown(self):
         self.conn.rollback()
