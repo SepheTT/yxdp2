@@ -9,6 +9,8 @@
 """
 from __future__ import annotations
 
+from tests.support.test_env import DEFAULT_TEST_PG_DSN
+
 import json
 import os
 import sqlite3
@@ -17,10 +19,11 @@ import tempfile
 import unittest
 import uuid
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
-PG_DSN = os.environ.get("PG_DSN", "postgresql://postgres:postgres@127.0.0.1:5432/pharmacy_review")
+PG_DSN = os.environ.get("PG_DSN", DEFAULT_TEST_PG_DSN)
 
 
 def _build_kb(path: str) -> None:
@@ -91,6 +94,10 @@ class TestTraceParseTuple(unittest.TestCase):
 # ── finalize hook: summary same-source + artifact privacy ────────────────────
 class TestHookSummaryAndPrivacy(unittest.TestCase):
     def setUp(self):
+        from app.core.config import get_settings
+        self._mock_mode = patch.dict(os.environ, {"LLM_MOCK_MODE": "true"})
+        self._mock_mode.start()
+        get_settings.cache_clear()
         self.tmp = tempfile.mkdtemp(prefix="ecl-a4d-")
         refs = Path(self.tmp) / "references"
         refs.mkdir(parents=True, exist_ok=True)
@@ -102,6 +109,9 @@ class TestHookSummaryAndPrivacy(unittest.TestCase):
     def tearDown(self):
         import shutil
         shutil.rmtree(self.tmp, ignore_errors=True)
+        self._mock_mode.stop()
+        from app.core.config import get_settings
+        get_settings.cache_clear()
 
     def _result(self):
         return {

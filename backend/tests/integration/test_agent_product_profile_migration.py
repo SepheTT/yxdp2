@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from tests.support.test_env import DEFAULT_TEST_PG_DSN
+
 import os
 import unittest
 
@@ -9,7 +11,7 @@ import psycopg
 @unittest.skipUnless(os.getenv("RUN_PG_INTEGRATION_TESTS") == "1", "set RUN_PG_INTEGRATION_TESTS=1")
 class AgentProductProfileMigrationIntegrationTests(unittest.TestCase):
     def setUp(self):
-        self.conn = psycopg.connect(os.getenv("PG_DSN", "postgresql://postgres:postgres@127.0.0.1:5432/pharmacy_review"))
+        self.conn = psycopg.connect(os.getenv("PG_DSN", DEFAULT_TEST_PG_DSN))
         self.conn.autocommit = False
 
     def tearDown(self):

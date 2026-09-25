@@ -6,6 +6,8 @@ Run with:
 """
 from __future__ import annotations
 
+from tests.support.test_env import DEFAULT_TEST_PG_DSN
+
 import os
 import unittest
 import uuid
@@ -13,7 +15,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 PG_DSN = os.environ.get(
     "PG_DSN",
-    "postgresql://postgres:postgres@127.0.0.1:5432/pharmacy_review",
+    DEFAULT_TEST_PG_DSN,
 )
 RUN_INTEGRATION = os.environ.get("KB_REPAIR_PG_INTEGRATION", "") == "1"
 

@@ -142,6 +142,8 @@ class DocumentDistillationWorkerTests(unittest.TestCase):
             pipeline.write_state(run_dir, run_id="run", attempt_no=1, stage="prepared", status="prepared")
             with patch.object(pipeline, "resolve_run_dir", return_value=run_dir), patch.object(
                 pipeline, "prepare_preflight", side_effect=RuntimeError("private provider detail")
+            ), patch.object(
+                pipeline, "load_manifest", return_value={"run_kind": "document_distillation"}
             ):
                 with self.assertRaises(RuntimeError):
                     pipeline.execute_pipeline_sync("run")

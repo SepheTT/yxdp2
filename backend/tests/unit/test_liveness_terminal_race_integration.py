@@ -8,10 +8,12 @@ by run_skill_sync and _run_task become no-ops (0 rows affected).
 Gated behind LIVENESS_PG_INTEGRATION=1 so CI without PG keeps green.
 Local run:
     LIVENESS_PG_INTEGRATION=1 \
-    PG_DSN=postgresql://postgres:postgres@127.0.0.1:5432/pharmacy_review \
+    PG_DSN=postgresql://postgres:postgres@127.0.0.1:5432/pharmacy_review_test \
     python -m unittest backend.tests.unit.test_liveness_terminal_race_integration
 """
 from __future__ import annotations
+
+from tests.support.test_env import DEFAULT_TEST_PG_DSN
 
 import os
 import sys
@@ -24,7 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 PG_DSN = os.environ.get(
     "PG_DSN",
-    "postgresql://postgres:postgres@127.0.0.1:5432/pharmacy_review",
+    DEFAULT_TEST_PG_DSN,
 )
 
 _RUN_INTEGRATION = os.environ.get("LIVENESS_PG_INTEGRATION", "") == "1"

@@ -6,6 +6,8 @@ Run with:
 """
 from __future__ import annotations
 
+from tests.support.test_env import DEFAULT_TEST_PG_DSN
+
 import hashlib
 import json
 import os
@@ -23,7 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 PG_DSN = os.environ.get(
     "PG_DSN",
-    "postgresql://postgres:postgres@127.0.0.1:5432/pharmacy_review",
+    DEFAULT_TEST_PG_DSN,
 )
 RUN_INTEGRATION = os.environ.get("SKILL_ASSET_IMPORT_PG_INTEGRATION", "") == "1"
 

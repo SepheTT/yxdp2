@@ -97,7 +97,7 @@ class TestMainAppRouteRegistration(unittest.TestCase):
 
     def _reload_main_app(self, feature_mcp: str):
         """Reimport app.main with given FEATURE_MCP value, return app."""
-        with patch.dict(os.environ, {"FEATURE_MCP": feature_mcp}):
+        with patch.dict(os.environ, {"FEATURE_MCP": feature_mcp, "MCP_HMAC_SECRET": "isolated-test-mcp-secret"}):
             from app.core.config import get_settings
             get_settings.cache_clear()
             import app.main as main_mod

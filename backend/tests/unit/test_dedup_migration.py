@@ -5,13 +5,15 @@ any destructive operations on the real im_user_bindings table.
 """
 from __future__ import annotations
 
+from tests.support.test_env import DEFAULT_TEST_PG_DSN
+
 import os
 import unittest
 
 import psycopg
 from psycopg.rows import dict_row
 
-PG_DSN = os.environ.get("PG_DSN", "postgresql://postgres:postgres@127.0.0.1:5432/pharmacy_review")
+PG_DSN = os.environ.get("PG_DSN", DEFAULT_TEST_PG_DSN)
 
 # Same dedup logic as database_pg.py but targeting the temp table
 DEDUP_SQL = """

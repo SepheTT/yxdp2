@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from tests.support.test_env import DEFAULT_TEST_PG_DSN
+
 import os
 import unittest
 import uuid
@@ -24,7 +26,7 @@ from backend.tests.support.asset_v1a_utils import AssetV1aDbFixture
 
 ROOT = Path(__file__).resolve().parents[3]
 FIXTURE_DIR = ROOT / "tasks" / "knowledge-asset-v3a0-fixtures"
-PG_DSN = os.environ.get("PG_DSN", "postgresql://postgres:postgres@127.0.0.1:5432/pharmacy_review")
+PG_DSN = os.environ.get("PG_DSN", DEFAULT_TEST_PG_DSN)
 
 
 def _dsn_with_search_path(dsn: str, schema: str) -> str:

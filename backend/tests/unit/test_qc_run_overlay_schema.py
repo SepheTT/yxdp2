@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from tests.support.test_env import DEFAULT_TEST_PG_DSN
+
 import os
 import sys
 import unittest
@@ -62,7 +64,7 @@ class TestQcRunOverlaySchema(unittest.TestCase):
 
         from app.core.database_pg import qc_run
 
-        dsn = os.environ.get("PG_DSN", "postgresql://postgres:postgres@127.0.0.1:5432/pharmacy_review")
+        dsn = os.environ.get("PG_DSN", DEFAULT_TEST_PG_DSN)
         try:
             conn = psycopg.connect(dsn, autocommit=True)
         except Exception as exc:
