@@ -45,7 +45,7 @@ const KINDS = new Set([
 const VERIFICATIONS = new Set(["pending", "passed", "failed", "not_completed"]);
 
 export function completionLabel(value: PiChatActivity["summary"]["verification"]): string {
-  return { pending: "待检查", passed: "已通过", failed: "检查未通过", not_completed: "未完成检查（运行已结束）" }[value];
+  return { pending: "待检查", passed: "流程收尾检查通过，不代表回答或内容审核通过", failed: "检查未通过", not_completed: "未完成检查（运行已结束）" }[value];
 }
 
 function record(value: unknown): Record<string, unknown> | null {

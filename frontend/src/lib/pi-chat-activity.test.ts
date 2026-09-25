@@ -91,3 +91,7 @@ test("same durable sequence may absorb a newly visible semantic row", () => {
   assert.equal(completed.activity?.run_status, "success");
   assert.equal(completed.activity?.revision, "b".repeat(64));
 });
+
+ test("completion passing describes process closure, not answer approval", () => {
+  assert.equal(completionLabel("passed"), "流程收尾检查通过，不代表回答或内容审核通过");
+});

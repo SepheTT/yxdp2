@@ -106,7 +106,7 @@ function ExecutionContent({
       {activity?.run_status === "failed" ? (
         <div className="flex items-start gap-2 rounded-xl bg-danger-bg px-3 py-2 text-xs leading-5 text-danger-fg">
           <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-          本轮未能完成，已完成的动作记录仍保留。
+          {activity.actions.find(action => action.action_id === "finalization" && action.status === "failed")?.summary || "本轮未能完成，已完成的动作记录仍保留。"}
         </div>
       ) : null}
 
