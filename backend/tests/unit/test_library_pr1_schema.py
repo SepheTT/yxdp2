@@ -11,6 +11,8 @@ Set LIBRARY_PR1_INTEGRATION=1 to run them; otherwise they are skipped.
 """
 from __future__ import annotations
 
+from tests.support.test_env import DEFAULT_TEST_PG_DSN
+
 import os
 import sys
 import unittest
@@ -89,7 +91,7 @@ class TestLibraryMetadataColumns(unittest.TestCase):
 
 PG_DSN = os.environ.get(
     "PG_DSN",
-    "postgresql://postgres:postgres@127.0.0.1:5432/pharmacy_review",
+    DEFAULT_TEST_PG_DSN,
 )
 
 _RUN_INTEGRATION = os.environ.get("LIBRARY_PR1_INTEGRATION", "") == "1"

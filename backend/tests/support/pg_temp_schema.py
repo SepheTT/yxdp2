@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from tests.support.test_env import DEFAULT_TEST_PG_DSN
+
 import os
 import uuid
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -10,7 +12,7 @@ from psycopg import sql
 from app.core.database import close_pool, init_db
 
 
-DEFAULT_PG_DSN = os.environ.get("PG_DSN", "postgresql://postgres:postgres@127.0.0.1:5432/pharmacy_review")
+DEFAULT_PG_DSN = os.environ.get("PG_DSN", DEFAULT_TEST_PG_DSN)
 
 
 def dsn_with_search_path(dsn: str, schema: str) -> str:

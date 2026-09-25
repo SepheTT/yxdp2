@@ -13,6 +13,8 @@ crafted result. Reuses a ready deep_agent version for FK; gated on PG.
 """
 from __future__ import annotations
 
+from tests.support.test_env import DEFAULT_TEST_PG_DSN
+
 import json
 import os
 import sys
@@ -23,7 +25,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
-PG_DSN = os.environ.get("PG_DSN", "postgresql://postgres:postgres@127.0.0.1:5432/pharmacy_review")
+PG_DSN = os.environ.get("PG_DSN", DEFAULT_TEST_PG_DSN)
 
 _CONVERGED = {
     "schema_version": "ppi_single_agentic_findings_v1",

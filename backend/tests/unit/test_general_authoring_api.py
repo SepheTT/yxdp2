@@ -281,6 +281,9 @@ class TestAuthoringCollectionRouteContract(unittest.TestCase):
              patch(f"{self._SESSION}._resolve_route", return_value=MagicMock()), \
              patch(f"{self._SESSION}.route_is_qualified", return_value=True), \
              patch(f"{self._SESSION}._runtime_model_ready", return_value=True), \
+             patch(f"{self._SESSION}.route_provenance", return_value={
+                 "provider_id": "test-provider", "model_id": "test-model", "config_version": 1,
+             }), \
              patch(f"{self._V2}.workflow_v2_enabled", return_value=v2_enabled), \
              patch(
                  "app.services.library_folder_service.list_folders",

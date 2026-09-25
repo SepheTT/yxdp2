@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import builtins
 import json
 import logging
 import math
@@ -587,8 +588,9 @@ def _auto_jwt_secret() -> str:
 @lru_cache(maxsize=1)
 def _get_settings_cached() -> Settings:
     repo_root = _detect_repo_root()
-    _load_env_file(repo_root / ".env")
-    _load_env_file(repo_root / "backend" / ".env")
+    if not (os.getenv("YXDP2_TEST_MODE") == "1" or getattr(builtins, "_yxdp2_test_mode", False)):
+        _load_env_file(repo_root / ".env")
+        _load_env_file(repo_root / "backend" / ".env")
 
     llm_enabled = os.getenv("LLM_ENABLED", "true").lower() in {"1", "true", "yes", "on"}
     llm_mock_mode = os.getenv("LLM_MOCK_MODE", "false").lower() in {"1", "true", "yes", "on"}

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from tests.support.test_env import DEFAULT_TEST_PG_DSN
+
 import os
 import unittest
 import uuid
@@ -10,7 +12,7 @@ from psycopg import sql
 from psycopg.rows import dict_row
 
 
-PG_DSN = os.getenv("PG_DSN", "postgresql://postgres:postgres@127.0.0.1:5432/pharmacy_review")
+PG_DSN = os.getenv("PG_DSN", DEFAULT_TEST_PG_DSN)
 
 
 def _available() -> bool:

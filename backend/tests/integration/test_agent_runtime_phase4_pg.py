@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from tests.support.test_env import DEFAULT_TEST_PG_DSN
+
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 import os
@@ -26,7 +28,7 @@ from app.services.agent_tool_gateway_service import (
     invoke_tool,
 )
 
-PG_DSN = os.getenv("PG_DSN", "postgresql://postgres:postgres@127.0.0.1:5432/pharmacy_review")
+PG_DSN = os.getenv("PG_DSN", DEFAULT_TEST_PG_DSN)
 
 
 def _available() -> bool:

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from tests.support.test_env import DEFAULT_TEST_PG_DSN
+
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 import hashlib
@@ -80,7 +82,7 @@ from app.services.knowledge_source_projection_service import (
 )
 
 
-PG_DSN = os.getenv("PG_DSN", "postgresql://postgres:postgres@127.0.0.1:5432/pharmacy_review")
+PG_DSN = os.getenv("PG_DSN", DEFAULT_TEST_PG_DSN)
 
 
 def _available() -> bool:
@@ -262,6 +264,18 @@ class _DispatchNode:
 @unittest.skipUnless(_available(), "PostgreSQL is required")
 class AgentRuntimePhase6PostgresTests(unittest.TestCase):
     def setUp(self) -> None:
+        self.original_agent_runtime_env = {
+            key: os.environ.get(key) for key in (
+                "AGENT_RUNTIME_ENABLED", "AGENT_RUNTIME_NODE_SERVICE_TOKEN",
+                "AGENT_RUNTIME_PYTHON_SERVICE_TOKEN", "AGENT_RUNTIME_GRANT_DERIVATION_KEY",
+            )
+        }
+        os.environ.update({
+            "AGENT_RUNTIME_ENABLED": "true",
+            "AGENT_RUNTIME_NODE_SERVICE_TOKEN": "phase6-test-node-token-32-characters-minimum",
+            "AGENT_RUNTIME_PYTHON_SERVICE_TOKEN": "phase6-test-python-token-32-characters-minimum",
+            "AGENT_RUNTIME_GRANT_DERIVATION_KEY": "phase6-test-grant-key-32-characters-minimum",
+        })
         self.schema = f"agent_phase6_{uuid.uuid4().hex[:10]}"
         with psycopg.connect(PG_DSN, autocommit=True) as conn:
             conn.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(self.schema)))
@@ -337,6 +351,11 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
 
     def tearDown(self) -> None:
         self.conn.close()
+        for key, value in self.original_agent_runtime_env.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
         if self.original_dsn is None:
             os.environ.pop("PG_DSN", None)
         else:

@@ -27,6 +27,25 @@ V2 = "general_workflow_v2"
 V1 = "general_workflow_v1"
 
 
+_fingerprint_fixture = None
+
+
+def setUpModule():
+    global _fingerprint_fixture
+    # The scripted-model tests do not test Registry configuration.  Provide
+    # its stable technical fingerprint without reading a deployed model row.
+    _fingerprint_fixture = patch(
+        "app.services.authoring_model_governance.qualification_model_configuration_fingerprint",
+        return_value="isolated-test-model-fingerprint",
+    )
+    _fingerprint_fixture.start()
+
+
+def tearDownModule():
+    if _fingerprint_fixture is not None:
+        _fingerprint_fixture.stop()
+
+
 # -- fakes -----------------------------------------------------------------
 class _FakePipeline:
     def __init__(self, redis):
