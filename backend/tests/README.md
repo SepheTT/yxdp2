@@ -7,6 +7,10 @@ PYTHONPATH=backend backend/.venv/bin/python -m unittest discover -s backend/test
 PYTHONPATH=backend backend/.venv/bin/python -m unittest backend.tests.unit.test_test_env_bootstrap
 ```
 
+In a non-primary worktree, set `PYTHONPATH=<worktree>/backend` to the absolute
+backend path. The package entrypoint imports `from tests.support ...`; a
+relative path from another checkout can resolve the wrong `tests` package.
+
 Both entrypoints load `tests.support.test_env` before application modules. It
 ignores root/backend `.env`, uses a temporary storage root and a private Redis
 process, disables live model routes, blocks non-loopback network destinations

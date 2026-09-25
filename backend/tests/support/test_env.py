@@ -206,7 +206,12 @@ def bootstrap() -> None:
     os.environ["LLM_MOCK_MODE"] = "true"
     os.environ["MODEL_REGISTRY_ENABLED"] = "false"
     os.environ["RERANKER_ENABLED"] = "false"
-    os.environ["DOCUMENT_DISTILLATION_RUNTIME_ID"] = "local-test"
+    # Route tests exercise Skill Studio endpoints without inheriting local .env.
+    os.environ["FEATURE_SKILL_STUDIO"] = "true"
+    os.environ["STUDIO_TOKEN_SECRET"] = "isolated-test-studio-secret"
+    # Legacy queue tests use unscoped job IDs. The Redis server itself is private
+    # to this test process; namespace-specific tests set their own runtime ID.
+    os.environ["DOCUMENT_DISTILLATION_RUNTIME_ID"] = ""
     os.environ["YXDP2_TEST_NETWORK_LOG"] = str(report_dir / "nonlocal-attempts.log")
     os.environ["YXDP2_TEST_DB_LOG"] = str(report_dir / "database-connections.log")
     Path(os.environ["YXDP2_TEST_NETWORK_LOG"]).touch()
