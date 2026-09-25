@@ -8,12 +8,14 @@ from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 
+from app.parsing.text_layer_audit import _unmappable_text_layer_pages
 from app.services.document_distillation_scope import canonical_hash, canonical_json, sha256_uri
 from app.services.document_structure_contract import CELL_PARSE_UNKNOWN, CELL_SOURCE_BLANK, CELL_SOURCE_VALUE
 
 
 MINERU_STRUCTURED_SCHEMA_VERSION = "mineru_structured_content/v1"
 PDF_BBOX_TEXT_ALIGNMENT_VERSION = "pdf_bbox_text_alignment/v3"
+OCR_ACCEPTED_UNMAPPABLE_TEXT_LAYER_VERSION = "ocr_accepted_unmappable_text_layer/v1"
 PDF_READING_ORDER_VERSION = "pdf_reading_regions/v6"
 _MIN_SPANNER_GUTTER_CLEARANCE = 32.0
 SOURCE_FRAGMENT_REPAIR_VERSION = "source_fragment_repair/v2"
@@ -29,6 +31,11 @@ SOURCE_FRAGMENT_SALVAGE_MIN_COVERAGE = 0.2
 _HEADER_TYPES = {"header", "page_header"}
 _FOOTER_TYPES = {"footer", "page_footer", "page_number"}
 SUSPECTED_TABLE_DETECTOR_VERSION = "suspected_table/v2"
+
+
+def source_boundary_admitted(status: Any) -> bool:
+    """Admit source-bound text while retaining its exact verification status."""
+    return isinstance(status, str) and status in {"verified", "ocr_accepted"}
 
 
 def _stable_id(prefix: str, payload: Any, *, length: int = 24) -> str:
@@ -1255,6 +1262,11 @@ def normalize_mineru_blocks(
         return []
     page_anchors = page_item_order_map(structured_content)
     pdf_geometry = _pdf_text_geometry(source_path)
+    unmappable_pages = _unmappable_text_layer_pages(
+        Path(source_path) if source_path is not None else Path(""),
+        {int(page["page_idx"]) + 1 for page in pages
+         if isinstance(page, dict) and type(page.get("page_idx")) is int and page["page_idx"] >= 0},
+    ) if source_path is not None else set()
     table_bboxes = _table_bboxes_by_page(structured_content)
     table_context_by_page: dict[int, set[str]] = {}
     for table in structured_content.get("tables") or []:
@@ -1312,6 +1324,22 @@ def normalize_mineru_blocks(
                 if is_figure
                 or item_type in _HEADER_TYPES
                 or item_type in _FOOTER_TYPES
+                else {
+                    "contract_version": OCR_ACCEPTED_UNMAPPABLE_TEXT_LAYER_VERSION,
+                    "status": "ocr_accepted",
+                    "reason": "text_layer_unmappable",
+                    "page_no": item_page_no,
+                    "bbox": _valid_normalized_bbox(bbox),
+                    "bbox_space": "mineru_normalized_1000",
+                    "source_file_sha256": str(manifest.get("source_file_sha256") or ""),
+                    "parser_text_hash": sha256_uri(text),
+                    "source_fragment_coverage_status": "complete",
+                    "verifier_engine": None,
+                }
+                if (type(page_idx) is int
+                    and (item_page_idx is None or type(item_page_idx) is int)
+                    and item_page_no == page_no and item_page_no in unmappable_pages
+                    and _valid_normalized_bbox(bbox) is not None)
                 else pdf_bbox_text_alignment_receipt(
                     parser_text=text,
                     page_no=item_page_no,
@@ -1388,7 +1416,7 @@ def normalize_mineru_blocks(
                     )
                     or (
                         "complete"
-                        if boundary_receipt.get("status") == "verified"
+                        if source_boundary_admitted(boundary_receipt.get("status"))
                         else "discarded"
                     ),
                     "region_ordinal": None,

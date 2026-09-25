@@ -32,6 +32,52 @@ class DocumentTablePageSafetyTests(unittest.TestCase):
         with self.assertRaisesRegex(safety.TablePageSafetyError, "hash_mismatch"):
             safety.validate_table_page_safety_receipt(tampered)
 
+    def test_ocr_page_list_is_hashed_and_old_receipts_remain_valid(self):
+        from app.services.document_distillation_scope import canonical_hash
+
+        old = {key: value for key, value in self.receipt.items()
+               if key not in {"ocr_unverified_page_numbers", "receipt_hash"}}
+        old["receipt_hash"] = canonical_hash(old)
+        safety.validate_table_page_safety_receipt(old)
+        tampered = copy.deepcopy(self.receipt)
+        tampered["ocr_unverified_page_numbers"] = [3]
+        with self.assertRaisesRegex(safety.TablePageSafetyError, "hash_mismatch"):
+            safety.validate_table_page_safety_receipt(tampered)
+        bad = copy.deepcopy(self.receipt)
+        bad["ocr_unverified_page_numbers"] = [2, 1]
+        with self.assertRaisesRegex(safety.TablePageSafetyError, "ocr_pages_invalid"):
+            safety.validate_table_page_safety_receipt(bad)
+
+    def test_ocr_accepted_prose_is_not_promoted_as_independently_verified(self):
+        import tempfile
+        from pathlib import Path
+
+        receipt = safety.build_table_page_safety_receipt(
+            excluded_page_numbers=[1], checked_page_numbers=[1],
+            checked_cell_count=1, minimum_similarity=0.2, threshold=0.9,
+        )
+        block = {"source_item_id": "body-1", "page_no": 1,
+                 "bbox": [0, 0, 10, 10], "block_kind": "text_segment",
+                 "source_boundary_status": "ocr_accepted",
+                 "source_fragment_coverage_status": "complete",
+                 "source_ref": {"page_no": 1}, "text_hash": "sha256:text",
+                 "block_hash": "sha256:block"}
+        with tempfile.TemporaryDirectory() as temp_dir:
+            pdf = Path(temp_dir) / "source.pdf"
+            pdf.write_bytes(b"test source")
+            with patch("app.services.document_mineru_ir_service.normalize_mineru_blocks",
+                       return_value=[block]), patch(
+                "app.services.document_mineru_ir_service._table_bboxes_by_page",
+                return_value={1: [[100, 100, 300, 300]]},
+            ):
+                result = safety.preserve_verified_prose(
+                    receipt, source_path=pdf,
+                    structured_content={"tables": [{"page_idx": 0,
+                        "bbox": [100, 100, 300, 300]}]},
+                )
+        self.assertEqual(result["contract_version"], safety.TABLE_PAGE_SAFETY_CONTRACT)
+        self.assertNotIn("verified_prose", result)
+
     def test_block_authority_uses_union_and_rejects_conflicting_receipts(self):
         block = {
             "page_no": 1,

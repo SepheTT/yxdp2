@@ -853,6 +853,48 @@ class DocumentStructureAnnotationBuilderTests(unittest.TestCase):
 
 
 class DocumentProjectionV3BuilderTests(unittest.TestCase):
+    def test_ocr_accepted_body_is_projected_but_unresolved_body_is_not(self):
+        ir = _document_ir()
+        target = next(block for block in ir["blocks"] if block["block_id"] == "b2")
+        bbox = [80.0, 80.0, 700.0, 140.0]
+        receipt = {
+            "contract_version": "ocr_accepted_unmappable_text_layer/v1",
+            "status": "ocr_accepted", "reason": "text_layer_unmappable",
+            "page_no": 1, "bbox": bbox, "source_file_sha256": "pdf-sha",
+            "parser_text_hash": sha256_uri(target["text"]),
+            "source_fragment_coverage_status": "complete", "verifier_engine": None,
+        }
+        target["bbox"] = bbox
+        target["source_ref"] = {"source_type": "mineru_document_block", "page_no": 1,
+                                "bbox": bbox, "source_boundary_receipt": receipt}
+        target["source_boundary_status"] = "ocr_accepted"
+        target["source_boundary_reason"] = "text_layer_unmappable"
+        target["source_boundary_receipt"] = receipt
+        ir["source_file_sha256"] = "pdf-sha"
+        ir["ir_hash"] = canonical_hash(ir)
+        annotation = _annotation(ir)
+        admitted = _projection(ir, annotation)
+        validate_document_retrieval_projection_v3(
+            admitted, document_ir=ir, structure_annotation=annotation,
+        )
+        forged = copy.deepcopy(ir)
+        forged_target = next(block for block in forged["blocks"] if block["block_id"] == "b2")
+        forged_target["source_boundary_receipt"]["source_file_sha256"] = "wrong-source"
+        forged_target["source_ref"]["source_boundary_receipt"]["source_file_sha256"] = "wrong-source"
+        with self.assertRaises(ProjectionV3Error):
+            validate_document_retrieval_projection_v3(
+                admitted, document_ir=forged, structure_annotation=annotation,
+            )
+        self.assertIn("奥美拉唑", str(admitted["chunks"]))
+        self.assertFalse(any(
+            unit.get("unit_id") == "b2" and unit.get("eligibility") == "unresolved"
+            for unit in annotation.get("unit_annotations") or []
+        ))
+        target["source_boundary_status"] = "unresolved"
+        ir["ir_hash"] = canonical_hash(ir)
+        rejected = _projection(ir, _annotation(ir))
+        self.assertNotIn("奥美拉唑", str(rejected["chunks"]))
+
     def test_degraded_projection_excludes_whole_page_and_table_without_context_leak(self):
         ir = _document_ir()
         for cell in ir["table_cells"]:

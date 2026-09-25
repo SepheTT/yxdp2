@@ -11,6 +11,7 @@ from typing import Any
 
 from app.core.database import dumps_json, execute, fetch_all, fetch_one, loads_json, utc_now_iso
 from app.parsing.fast_parser import parse_pdf_fast
+from app.parsing.text_layer_audit import _unmappable_text_layer_pages
 from app.parsing.pdf_router import parse_pdf_routed
 from app.parsing.types import ParseResult
 from app.services import document_mineru_ir_service as mineru_ir
@@ -29,10 +30,6 @@ EXTERNAL_PARSE_STRATEGIES = {"vlm_ocr", "force_vlm_ocr", "mineru_table_first"}
 SUPPORTED_PARSE_STRATEGIES = {"fast", *EXTERNAL_PARSE_STRATEGIES}
 FULL_PAGE_STRUCTURED_STRATEGIES = {"force_vlm_ocr", "mineru_table_first"}
 _TABLE_PAGE_ALIGNMENT_THRESHOLD = 0.90
-# Share of a page's characters drawn with Unicode-unmappable fonts at which the
-# text layer stops being a comparison source for table alignment.
-_TEXT_LAYER_UNMAPPABLE_RATIO = 0.5
-_NONSEMANTIC_GLYPH_NAME = re.compile(r"G[0-9A-Fa-f]{2,4}|g\d+|glyph\d+|cid\d+|index\d+")
 _TABLE_PAGE_ALIGNMENT_COLON_TRANSLATION = str.maketrans({"∶": ":", "：": ":", "﹕": ":", "︰": ":"})
 _TABLE_PAGE_ALIGNMENT_LATEX_SYMBOLS = {
     r"\alpha": "α",
@@ -212,71 +209,6 @@ def _partial_window_similarity(cell_key: str, page_key: str) -> float:
     )
 
 
-def _font_text_unmappable(document: Any, xref: int, font_type: str, encoding: str) -> bool:
-    """True when the font dictionary itself proves codes cannot become Unicode."""
-    if not xref or document.xref_get_key(xref, "ToUnicode")[0] != "null":
-        return False
-    if font_type == "Type0":
-        # Identity CMaps carry glyph ids only; predefined CMaps still map to Unicode.
-        return encoding.startswith("Identity")
-    if font_type not in {"Type1", "MMType1", "Type3"}:
-        return False
-    kind, value = document.xref_get_key(xref, "Encoding")
-    if kind == "xref":
-        value = document.xref_object(int(value.split()[0]))
-    elif kind != "dict":
-        return False
-    match = re.search(r"/Differences\s*\[(.*?)\]", value, re.S)
-    names = re.findall(r"/([^\s/\[\]]+)", match.group(1)) if match else []
-    nonsemantic = sum(bool(_NONSEMANTIC_GLYPH_NAME.fullmatch(name)) for name in names)
-    return bool(names) and nonsemantic * 2 >= len(names)
-
-
-def _unmappable_text_layer_pages(source_path: Path, page_numbers: set[int]) -> set[int]:
-    """Pages whose text is mostly drawn with fonts that have no Unicode mapping.
-
-    Such text layers (e.g. subset Type1 fonts with /Differences names like /G21
-    and no /ToUnicode) extract as code garbage in every extractor, so they cannot
-    verify OCR. The evidence is read from the PDF's font dictionaries, not
-    inferred from OCR output. Any read failure returns no pages.
-    """
-    if not page_numbers or not source_path.is_file():
-        return set()
-    try:
-        import fitz
-    except ImportError:
-        return set()
-    unmappable: set[int] = set()
-    try:
-        with fitz.open(str(source_path)) as document:
-            for page_no in sorted(page_numbers):
-                if not 1 <= page_no <= document.page_count:
-                    continue
-                page = document[page_no - 1]
-                fonts = [
-                    (basefont.split("+", 1)[-1], _font_text_unmappable(document, xref, font_type, encoding))
-                    for xref, _ext, font_type, basefont, _name, encoding, *_rest in page.get_fonts(full=True)
-                ]
-                total = mapped_out = 0
-                for block in page.get_text("rawdict").get("blocks") or []:
-                    if block.get("type") != 0:
-                        continue
-                    for line in block.get("lines") or []:
-                        for span in line.get("spans") or []:
-                            count = len(span.get("chars") or [])
-                            # MuPDF truncates span font names; require every
-                            # matching font to be unmappable.
-                            matches = [flag for name, flag in fonts if name.startswith(str(span.get("font") or ""))]
-                            total += count
-                            if matches and all(matches):
-                                mapped_out += count
-                if total and mapped_out / total >= _TEXT_LAYER_UNMAPPABLE_RATIO:
-                    unmappable.add(page_no)
-    except Exception:
-        logger.warning("document text layer font audit failed for %s", source_path.name, exc_info=True)
-        return set()
-    return unmappable
-
 
 def _validate_mineru_table_page_contract(
     *,
@@ -426,13 +358,18 @@ def _validate_mineru_table_page_contract(
             sorted(missing_candidate_page_numbers), len(missing_candidate_page_numbers),
         )
 
+    ocr_unverified_pages = _unmappable_text_layer_pages(
+        source_path, candidate_page_numbers | declared_table_page_numbers
+    )
     native = parse_pdf_fast(source_path)
     native_by_page = {
         int(page.get("page_no") or 0): _table_alignment_key(page.get("text") or "")
         for page in native.pages
         if int(page.get("page_no") or 0) > 0 and _table_alignment_key(page.get("text") or "")
     } if native.parse_status == "success" else {}
-    required_alignment_pages = (candidate_page_numbers | declared_table_page_numbers) - excluded_pages
+    required_alignment_pages = (
+        candidate_page_numbers | declared_table_page_numbers
+    ) - excluded_pages - ocr_unverified_pages
     unavailable_alignment_pages = required_alignment_pages - set(native_by_page)
     if source_path.is_file() and unavailable_alignment_pages:
         reject_or_exclude(
@@ -444,10 +381,9 @@ def _validate_mineru_table_page_contract(
     minimum_similarity = 1.0
     failed_pages: set[int] = set()
     failed_cells = 0
-    failed_cells_by_page: Counter[int] = Counter()
     for table, cells in parsed_tables:
         page_no = int(table.get("page_idx") or 0) + 1
-        if page_no in excluded_pages:
+        if page_no in excluded_pages or page_no in ocr_unverified_pages:
             continue
         native_page_key = native_by_page.get(page_no)
         if not native_page_key:
@@ -468,29 +404,16 @@ def _validate_mineru_table_page_contract(
             if similarity < _TABLE_PAGE_ALIGNMENT_THRESHOLD:
                 failed_cells += 1
                 failed_pages.add(page_no)
-                failed_cells_by_page[page_no] += 1
     if failed_pages:
-        # A text layer that cannot be mapped to Unicode is no comparison source:
-        # report those pages as "alignment unavailable", not as a table mismatch.
-        # Only pages that already failed are relabelled, so no page can pass.
-        unmappable_pages = _unmappable_text_layer_pages(source_path, set(failed_cells_by_page))
-        mismatch_pages = failed_pages - unmappable_pages
         logger.warning(
-            "document table page alignment failed for %s: pages=%s unmappable_text_layer_pages=%s failed_cells=%d",
+            "document table page alignment failed for %s: pages=%s failed_cells=%d",
             source_path.name,
             sorted(failed_pages),
-            sorted(unmappable_pages),
             failed_cells,
         )
-        unmappable_cells = sum(failed_cells_by_page[page_no] for page_no in unmappable_pages)
-        if mismatch_pages:
-            reject_or_exclude(
-                "structured_table_page_alignment_failed", sorted(mismatch_pages), failed_cells - unmappable_cells,
-            )
-        if unmappable_pages:
-            reject_or_exclude(
-                "structured_table_page_alignment_unavailable", sorted(unmappable_pages), unmappable_cells,
-            )
+        reject_or_exclude(
+            "structured_table_page_alignment_failed", sorted(failed_pages), failed_cells,
+        )
     if excluded_pages:
         from app.services.document_table_page_safety_service import build_table_page_safety_receipt, preserve_verified_prose
 
@@ -505,6 +428,7 @@ def _validate_mineru_table_page_contract(
             minimum_similarity=minimum_similarity if checked_cells else None,
             threshold=_TABLE_PAGE_ALIGNMENT_THRESHOLD,
             reason_codes=sorted(exclusion_reasons),
+            ocr_unverified_page_numbers=ocr_unverified_pages,
         )
         return preserve_verified_prose(receipt, source_path=source_path, structured_content=structured_content)
     return {
@@ -514,6 +438,7 @@ def _validate_mineru_table_page_contract(
         "minimum_similarity": minimum_similarity if checked_cells else None,
         "threshold": _TABLE_PAGE_ALIGNMENT_THRESHOLD,
         "candidate_page_numbers": sorted(candidate_page_numbers),
+        "ocr_unverified_page_numbers": sorted(ocr_unverified_pages),
     }
 
 

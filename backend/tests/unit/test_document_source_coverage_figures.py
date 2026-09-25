@@ -11,6 +11,16 @@ if str(_BACKEND_DIR) not in sys.path:
 
 
 class TestDocumentSourceCoverageFigures(unittest.TestCase):
+    def test_ocr_unverified_table_page_warns_even_without_body_blocks(self) -> None:
+        from app.services.canonical_ingest_service import _document_ir_warning_codes
+        from app.services.document_ingest_contract import WARNING_TEXT_LAYER_UNMAPPABLE_OCR_UNVERIFIED
+
+        warnings = _document_ir_warning_codes(
+            {"blocks": [], "figures": []},
+            table_page_alignment={"ocr_unverified_page_numbers": [1]},
+        )
+        self.assertEqual(warnings, [WARNING_TEXT_LAYER_UNMAPPABLE_OCR_UNVERIFIED])
+
     def test_figure_and_its_visual_block_are_nonblocking_separate_review_units(self) -> None:
         from app.services.canonical_ingest_service import _document_ir_warning_codes
         from app.services.document_ingest_contract import WARNING_FIGURE_STRUCTURE_UNVERIFIED
