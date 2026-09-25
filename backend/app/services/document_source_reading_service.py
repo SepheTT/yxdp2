@@ -841,6 +841,117 @@ def _candidate_from_row(
     )
 
 
+def read_bound_parent_siblings(
+    conn: Any, *, context: dict[str, Any], authorization_context: Any,
+    seeds: list[dict[str, Any]], budget: ReadingBudget,
+    check_execution: Callable[[], None], previously_read: list[dict[str, Any]] = (),
+    resolve_fn: Callable[..., Any] | None = None,
+    list_fn: Callable[..., list[dict[str, Any]]] | None = None,
+    fetch_fn: Callable[..., list[dict[str, Any]]] | None = None,
+) -> dict[str, Any]:
+    """Open actual siblings of delivered paragraph anchors, in anchor rank order.
+
+    Parent-navigation text is never an input here. Enumeration supplies only
+    identities; each deliverable child must pass the normal canonical Open and
+    source-hash checks under the current authorization/version binding.
+    """
+    from app.core.database import fetch_all
+
+    relevant = [s for s in seeds if s.get("source_type") in {"paragraph", "heading"}
+                and s.get("semantic_parent_id")]
+    if not relevant:
+        return {"action": "open_parent_siblings", "citeable_units": [],
+                "unread_siblings": [], "consumed_bytes": budget.consumed_bytes,
+                "action_count": budget.action_count}
+    check_execution()
+    resolved, exact = _resolve_bound_canonical_scope(
+        conn, context=context, authorization_context=authorization_context,
+        resolve_fn=resolve_fn)
+    identity = (exact.doc_id, exact.active_parse_run_id, exact.active_projection_id)
+    for seed in relevant:
+        if tuple(seed.get(k) for k in ("doc_id", "parse_run_id", "projection_id")) != identity:
+            raise DocumentSourceReadingError("parent_sibling_seed_scope_invalid")
+
+    known = {s.get("chunk_id") for s in [*seeds, *previously_read]
+             if tuple(s.get(k) for k in ("doc_id", "parse_run_id", "projection_id")) == identity}
+    visible: list[dict[str, Any]] = []
+    unread: list[dict[str, Any]] = []
+    visited_parents: set[str] = set()
+    for seed in relevant:
+        parent = str(seed["semantic_parent_id"])
+        if parent in visited_parents:
+            continue
+        visited_parents.add(parent)
+        check_execution()
+        if list_fn is None:
+            members = fetch_all(conn, """SELECT kb_chunk_id,child_order_in_parent FROM kb_chunks
+                WHERE doc_id=%s AND parse_run_id=%s AND projection_id=%s
+                  AND semantic_parent_id=%s
+                ORDER BY child_order_in_parent,kb_chunk_id""",
+                (*identity, parent))
+        else:
+            members = list_fn(conn, exact, parent)
+        if not members:
+            raise DocumentSourceReadingError("parent_sibling_members_missing")
+        orders: set[int] = set()
+        ids: set[str] = set()
+        for member in members:
+            member_id = str(member.get("kb_chunk_id") or "")
+            order = member.get("child_order_in_parent")
+            if (not member_id or not isinstance(order, int) or isinstance(order, bool)
+                    or order < 0 or order in orders or member_id in ids):
+                raise DocumentSourceReadingError("parent_sibling_members_invalid")
+            orders.add(order)
+            ids.add(member_id)
+        if (seed.get("chunk_id") not in ids or
+                next(m["child_order_in_parent"] for m in members
+                     if m["kb_chunk_id"] == seed["chunk_id"]) != seed.get("child_order_in_parent")):
+            raise DocumentSourceReadingError("parent_sibling_seed_changed")
+        pending = [m for m in members if m["kb_chunk_id"] not in known]
+        for offset in range(0, len(pending), MAX_OPEN_UNITS):
+            batch = pending[offset:offset + MAX_OPEN_UNITS]
+            if budget.action_count >= budget.max_actions or not budget.remaining_bytes:
+                unread.extend({"parent_id": parent, "chunk_id": m["kb_chunk_id"],
+                               "reason": "reading_budget_exhausted"} for m in pending[offset:])
+                break
+            check_execution()
+            budget.begin()
+            per_call_remaining = min(MAX_OPEN_BYTES, budget.remaining_bytes)
+            selected = [m["kb_chunk_id"] for m in batch]
+            rows = _load_rows_by_chunk_ids(conn, resolved=resolved, exact=exact,
+                                           chunk_ids=selected, fetch_fn=fetch_fn)
+            for member in batch:
+                check_execution()
+                chunk_id = member["kb_chunk_id"]
+                row = rows.get(chunk_id)
+                if row is None:
+                    unread.append({"parent_id": parent, "chunk_id": chunk_id,
+                                   "reason": "source_unit_missing"})
+                    continue
+                try:
+                    unit = _candidate_from_row(context=context, exact=exact, row=row, unit_ref="")
+                    if (unit.get("semantic_parent_id") != parent
+                            or unit.get("child_order_in_parent") != member["child_order_in_parent"]
+                            or unit.get("source_type") not in {"paragraph", "heading"}
+                            or unit.get("reading_status") == "group_not_fully_read"):
+                        raise DocumentSourceReadingError("parent_sibling_identity_invalid")
+                except DocumentSourceReadingError as exc:
+                    unread.append({"parent_id": parent, "chunk_id": chunk_id,
+                                   "reason": exc.code})
+                    continue
+                size = _byte_len(unit["text"])
+                if size > per_call_remaining or size > budget.remaining_bytes:
+                    unread.append({"parent_id": parent, "chunk_id": chunk_id,
+                                   "reason": "reading_text_budget_exhausted"})
+                    continue
+                per_call_remaining = budget.consume(size, per_call_remaining=per_call_remaining)
+                visible.append(unit)
+                known.add(chunk_id)
+    return {"action": "open_parent_siblings", "citeable_units": visible,
+            "unread_siblings": unread, "consumed_bytes": budget.consumed_bytes,
+            "action_count": budget.action_count}
+
+
 class _ReadingGroups:
     """Request-local exact projection/IR membership; lazy for ordinary units."""
 

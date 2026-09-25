@@ -13,10 +13,14 @@ from app.services.document_source_reading_service import DocumentSourceReadingEr
 
 class SourceStructureTests(unittest.TestCase):
     def test_old_freeze_and_unknown_version(self):
-        f = freeze(question='q',actor='u',session_id='s',context={},history=[],scope={})
+        new = freeze(question='q',actor='u',session_id='s',context={},history=[],scope={})
         for version in (VERSION, LEGACY_VERSION):
+            f = dict(new)
+            if version == LEGACY_VERSION:
+                f.pop('parent_sibling_policy')
             f['version']=version; f.pop('hash',None); f['hash']=digest(f)
             validate_frozen(f)
+        f = dict(new)
         f['version']='source-qa/future'; f.pop('hash'); f['hash']=digest(f)
         with self.assertRaises(ValueError): validate_frozen(f)
 

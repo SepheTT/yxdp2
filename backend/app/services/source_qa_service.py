@@ -13,7 +13,7 @@ import time
 import uuid
 
 from app.core.database import get_conn, fetch_one, fetch_all, execute
-from app.services.source_qa_contract import (VERSION, LEGACY_VERSION, EVIDENCE_POLICY, SUPPORTED_EVIDENCE_POLICIES, generation_system, digest, object_value,
+from app.services.source_qa_contract import (VERSION, LEGACY_VERSION, EVIDENCE_POLICY, PARENT_SIBLING_POLICY, SUPPORTED_EVIDENCE_POLICIES, generation_system, digest, object_value,
     freeze, validate_frozen, parse_answer, display_result)
 from app.services.source_qa_retrieval_policy import (VERSION as RETRIEVAL_POLICY,
     SUPPORTED_VERSIONS as RETRIEVAL_POLICIES, admit_objects, lookup_capacity,
@@ -215,7 +215,8 @@ def retrieve(frozen, query, budget, deadline, check_execution, previously_read=(
     from app.services.document_dual_layer_rag_service import retrieve_dual_layer_candidates
     from app.services.document_retrieval_gateway import AuthorizationContext
     from app.services.document_source_reading_service import (
-        revalidate_query_candidates_before_model, prepare_query_read, prepare_small_document_query_read)
+        revalidate_query_candidates_before_model, prepare_query_read, prepare_small_document_query_read,
+        read_bound_parent_siblings)
     progress = progress or (lambda **event: None)
     read_started = time.monotonic()
     check_execution()
@@ -337,6 +338,22 @@ def retrieve(frozen, query, budget, deadline, check_execution, previously_read=(
             units.extend(table_units)
             reads.extend(table_states)
             progress(label="表格范围读取结果", detail=("仍有未完整读取的结构范围；不代表完整结果。" if any(t.get("complete") is False for t in table_states) else "已记录本次表格读取范围。") + source_summary(table_units), elapsed_ms=(time.monotonic()-read_started)*1000)
+        if frozen.get("parent_sibling_policy") == PARENT_SIBLING_POLICY:
+            # Only delivered, finally admitted paragraph anchors can authorize
+            # a sibling Open. Pre-rank navigation parents never become evidence.
+            delivered = {(u.get("doc_id"), u.get("chunk_id")): u for u in units}
+            for doc in documents:
+                seeds = [delivered[(c.get("doc_id"), c.get("chunk_id"))]
+                         for c in admitted if (c.get("doc_id"), c.get("chunk_id")) in delivered
+                         and c.get("doc_id") == doc["source_document_id"]]
+                if not seeds:
+                    continue
+                siblings = read_bound_parent_siblings(conn, context=doc,
+                    authorization_context=auth, seeds=seeds, budget=budget,
+                    check_execution=check_execution, previously_read=[*previously_read, *units])
+                units.extend(siblings["citeable_units"])
+                reads.append({k: v for k, v in siblings.items() if k != "citeable_units"})
+                progress(label="同级来源读取结果", detail=f"交付 {len(siblings['citeable_units'])} 个同级单元；仍未读 {len(siblings['unread_siblings'])} 个。" + source_summary(siblings["citeable_units"]))
     if frozen.get("ranking_execution"):
         delivered = {(u.get("doc_id"), u.get("chunk_id")) for u in units}
         meta["unread_admitted"] = [{"candidate_id": c["candidate_id"], "reason": "not_delivered_within_reading_budget_or_structure"}
