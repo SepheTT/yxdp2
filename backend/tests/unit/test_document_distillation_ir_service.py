@@ -1281,8 +1281,11 @@ class DocumentDistillationIrServiceTests(unittest.TestCase):
         )
         self.assertEqual(len(tables), 1)
         self.assertEqual(tables[0]["page_numbers"], [1, 2])
-        self.assertEqual(tables[0]["row_count"], 4)
-        self.assertEqual(max(cell["row_index"] for cell in cells), 4)
+        self.assertEqual(tables[0]["row_count"], 3)
+        self.assertEqual(max(cell["row_index"] for cell in cells), 3)
+        self.assertEqual([cell["text"] for cell in cells if cell["text"] == "A"], ["A"])
+        self.assertEqual(tables[0]["deduplicated_header_rows"][0]["page_no"], 2)
+        self.assertEqual(tables[0]["deduplicated_header_rows"][0]["row_count"], 1)
 
     def test_continuation_marker_does_not_merge_incompatible_columns(self):
         structured = {

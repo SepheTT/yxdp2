@@ -2235,6 +2235,17 @@ def _caption_key(fragment: dict[str, Any]) -> str:
     return re.sub(r"\s+", "", " ".join(fragment.get("caption") or [])).casefold()
 
 
+def _numbered_continuation(caption: str) -> tuple[str, str] | None:
+    caption = caption.strip()
+    chinese = re.fullmatch(r"续\s*表\s*(\d+)|表\s*(\d+)\s*[（(]\s*续\s*[）)]", caption)
+    if chinese:
+        return "表", chinese.group(1) or chinese.group(2)
+    english = re.fullmatch(r"table\s*(\d+)\s*(?:\(\s*continued\s*\)|continued)", caption, re.IGNORECASE)
+    if english:
+        return "table", english.group(1)
+    return None
+
+
 def _is_continuation(previous: dict[str, Any], current: dict[str, Any]) -> bool:
     previous_page = previous.get("page_numbers", [None])[-1]
     current_page = current.get("page_no")
@@ -2255,6 +2266,13 @@ def _is_continuation(previous: dict[str, Any], current: dict[str, Any]) -> bool:
         and previous_column_count
         and current_column_count == previous_column_count
     )
+    numbered = _numbered_continuation(" ".join(current.get("caption") or []))
+    if numbered:
+        previous_caption = " ".join(previous.get("caption") or []).strip()
+        prefix = r"表\s*" if numbered[0] == "表" else r"table\s*"
+        match = re.match(prefix + r"(\d+)(?!\d)", previous_caption, re.IGNORECASE)
+        if match:
+            return bool(columns_compatible and int(match.group(1)) == int(numbered[1]))
     if table_type in {"continued", "continuation", "cross_page"}:
         return columns_compatible
     return bool(
@@ -2281,6 +2299,7 @@ def _merge_table_fragments(
                 "table_id": table_id,
                 "source_item_ids": [fragment.get("source_item_id")],
                 "source_fragment_ids": [fragment.get("fragment_id")],
+                "deduplicated_header_rows": [],
                 "page_no": fragment.get("page_no"),
                 "page_numbers": [fragment.get("page_no")] if fragment.get("page_no") else [],
                 "order_index": len(tables) + 1,
@@ -2330,8 +2349,44 @@ def _merge_table_fragments(
                 target["text_hashes"].append(fragment["text_hash"])
             if fragment.get("needs_human_review"):
                 target["structure_status"] = "needs_human_review"
+        skipped_rows = 0
+        if row_offset:
+            target_cells = [cell for cell in cells if cell["table_id"] == target["table_id"]]
+            header_rows = assign_table_header_paths(target_cells)
+            source_rows: dict[int, list[dict[str, Any]]] = {}
+            target_rows: dict[int, list[dict[str, Any]]] = {}
+            for raw_cell in fragment.get("cells") or []:
+                source_rows.setdefault(int(raw_cell["row_index"]), []).append(raw_cell)
+            for target_cell in target_cells:
+                target_rows.setdefault(int(target_cell["row_index"]), []).append(target_cell)
+
+            def row_signature(row_cells: list[dict[str, Any]]) -> list[tuple[int, int, int, str]]:
+                return sorted(
+                    (
+                        int(cell["column_index"]), int(cell.get("colspan") or 1),
+                        int(cell.get("rowspan") or 1), _normalize_text(cell.get("text")),
+                    )
+                    for cell in row_cells
+                )
+
+            for source_row, header_row in zip(sorted(source_rows), header_rows):
+                if source_row != skipped_rows + 1 or header_row != skipped_rows + 1:
+                    break
+                if row_signature(source_rows[source_row]) != row_signature(target_rows[header_row]):
+                    break
+                skipped_rows += 1
+            if skipped_rows:
+                target["deduplicated_header_rows"].append({
+                    "page_no": fragment.get("page_no"),
+                    "source_fragment_id": fragment.get("fragment_id"),
+                    "row_count": skipped_rows,
+                    "source_row_indices": list(range(1, skipped_rows + 1)),
+                    "covered_by_row_indices": list(range(1, skipped_rows + 1)),
+                })
         for cell_index, raw_cell in enumerate(fragment.get("cells") or [], start=1):
-            row_index = row_offset + int(raw_cell["row_index"])
+            if int(raw_cell["row_index"]) <= skipped_rows:
+                continue
+            row_index = row_offset + int(raw_cell["row_index"]) - skipped_rows
             column_index = int(raw_cell["column_index"])
             text = _normalize_text(raw_cell.get("text"))
             cell_id = _stable_id(
@@ -2380,6 +2435,8 @@ def _merge_table_fragments(
                 "page_numbers": table["page_numbers"],
                 "bbox": table["bbox"],
                 "fragment_bboxes": table["fragment_bboxes"],
+                **({"deduplicated_header_rows": table["deduplicated_header_rows"]}
+                   if table["deduplicated_header_rows"] else {}),
                 "caption": table["caption"],
                 "footnote": table["footnote"],
                 "header_rows_json": table["header_rows_json"],
