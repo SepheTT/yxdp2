@@ -88,6 +88,25 @@ class TestVisibleSkillVersionsView(unittest.TestCase):
             self.assertEqual(rows[0]["is_published"], 1)
             conn.rollback()
 
+    def test_view_exposes_all_current_version_columns(self) -> None:
+        with get_conn() as conn:
+            columns = {}
+            for table in ("skill_versions", "visible_skill_versions"):
+                columns[table] = [
+                    row["column_name"]
+                    for row in fetch_all(
+                        conn,
+                        """
+                        SELECT column_name
+                        FROM information_schema.columns
+                        WHERE table_schema = current_schema() AND table_name = %s
+                        ORDER BY ordinal_position
+                        """,
+                        (table,),
+                    )
+                ]
+            self.assertEqual(columns["visible_skill_versions"], columns["skill_versions"])
+
 
 if __name__ == "__main__":
     unittest.main()
