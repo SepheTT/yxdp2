@@ -14,6 +14,7 @@ import secrets
 import unicodedata
 from typing import Any
 
+from app.services import document_mineru_ir_service as mineru_ir
 from app.services.document_distillation_scope import canonical_hash, canonical_json
 from app.services.document_ingest_contract import (
     STRUCTURE_ANNOTATION_SCHEMA_VERSION,
@@ -449,7 +450,7 @@ def build_document_structure_annotation(
         if (
             is_block
             and _source_boundary_required(value)
-            and unit.get("source_boundary_status") != "verified"
+            and not mineru_ir.source_boundary_admitted(unit.get("source_boundary_status"))
         ):
             # The text is not proven to belong to its declared page/bbox. It
             # cannot extend a section span or establish a new heading. Keep the

@@ -921,7 +921,7 @@ class DocumentParseOrchestratorServiceTests(unittest.TestCase):
                 orchestrator._unmappable_text_layer_pages(Path(temp_dir) / "missing.pdf", {1}), set()
             )
 
-    def test_alignment_failure_on_unmappable_text_layer_is_reported_as_unavailable(self):
+    def test_unmappable_text_layer_accepts_ocr_table_without_native_alignment(self):
         table = {
             "item_id": "table-1",
             "type": "table",
@@ -932,19 +932,99 @@ class DocumentParseOrchestratorServiceTests(unittest.TestCase):
         with TemporaryDirectory() as temp_dir:
             source_path = Path(temp_dir) / "garbled.pdf"
             self._write_text_pdf(source_path, unmappable=True)
-            with self.assertRaises(orchestrator.DocumentParseOrchestratorError) as raised:
-                orchestrator._validate_mineru_table_page_contract(
-                    source_path=source_path, structured_content=structured,
-                )
+            alignment = orchestrator._validate_mineru_table_page_contract(
+                source_path=source_path, structured_content=structured,
+            )
             receipt = orchestrator._validate_mineru_table_page_contract(
                 source_path=source_path, structured_content=structured, allow_table_page_degradation=True,
             )
 
-        self.assertEqual(raised.exception.code, "structured_table_page_alignment_unavailable")
-        self.assertEqual(raised.exception.detail["page_numbers"], [1])
-        # Still quarantined: an unusable comparison source never lets a table pass.
+        self.assertEqual(alignment["ocr_unverified_page_numbers"], [1])
+        self.assertEqual(receipt["ocr_unverified_page_numbers"], [1])
+        self.assertEqual(alignment["checked_cell_count"], 0)
+        self.assertNotIn("excluded_page_numbers", receipt)
+
+    def test_unmappable_text_layer_still_rejects_empty_table(self):
+        table = {"item_id": "table-1", "type": "table", "page_idx": 0,
+                 "content": {"html": "<table></table>"}}
+        structured = {"pages": [{"page_idx": 0, "items": [table]}], "tables": [table]}
+        with TemporaryDirectory() as temp_dir:
+            source_path = Path(temp_dir) / "garbled.pdf"
+            self._write_text_pdf(source_path, unmappable=True)
+            receipt = orchestrator._validate_mineru_table_page_contract(
+                source_path=source_path, structured_content=structured,
+                allow_table_page_degradation=True,
+            )
         self.assertEqual(receipt["excluded_page_numbers"], [1])
-        self.assertEqual(receipt["reason_codes"], ["structured_table_page_alignment_unavailable"])
+        self.assertEqual(receipt["reason_codes"], ["structured_table_matrix_empty"])
+        self.assertEqual(receipt["ocr_unverified_page_numbers"], [1])
+
+    def test_unmappable_text_layer_body_is_ocr_accepted(self):
+        from app.services.document_mineru_ir_service import normalize_mineru_blocks
+        from app.services.canonical_ingest_service import _document_ir_warning_codes
+        from app.services.document_ingest_contract import WARNING_TEXT_LAYER_UNMAPPABLE_OCR_UNVERIFIED
+
+        structured = {"schema_version": "mineru_structured_content/v1", "tables": [],
+                      "pages": [{"page_idx": 0, "items": [{"item_id": "body-1",
+                      "page_idx": 0, "type": "paragraph", "order_index": 0,
+                      "bbox": [80, 80, 700, 140], "content": {"text": "可核对的中文正文"}}]}]}
+        with TemporaryDirectory() as temp_dir:
+            garbled = Path(temp_dir) / "garbled.pdf"
+            normal = Path(temp_dir) / "normal.pdf"
+            self._write_text_pdf(garbled, unmappable=True)
+            self._write_text_pdf(normal, unmappable=False)
+            manifest = {"source_file_sha256": "sha256:source"}
+            accepted = normalize_mineru_blocks(manifest=manifest,
+                                                structured_content=structured, source_path=garbled)
+            ordinary = normalize_mineru_blocks(manifest=manifest,
+                                                structured_content=structured, source_path=normal)
+        self.assertEqual(len(accepted), 1)
+        self.assertEqual(accepted[0]["source_boundary_status"], "ocr_accepted")
+        self.assertEqual(accepted[0]["source_fragment_coverage_status"], "complete")
+        self.assertEqual(accepted[0]["source_boundary_receipt"]["reason"], "text_layer_unmappable")
+        self.assertNotEqual(ordinary[0]["source_boundary_status"], "ocr_accepted")
+        self.assertIn(WARNING_TEXT_LAYER_UNMAPPABLE_OCR_UNVERIFIED,
+                      _document_ir_warning_codes({"blocks": accepted}))
+
+    def test_item_declared_on_another_page_is_not_ocr_accepted(self):
+        import fitz
+        from app.services.document_mineru_ir_service import normalize_mineru_blocks
+
+        with TemporaryDirectory() as temp_dir:
+            first = Path(temp_dir) / "first.pdf"
+            source = Path(temp_dir) / "two-pages.pdf"
+            self._write_text_pdf(first, unmappable=True)
+            with fitz.open(first) as pdf:
+                page = pdf.new_page()
+                page.insert_text((72, 72), "A readable second page with ordinary source text")
+                pdf.save(source)
+            structured = {"schema_version": "mineru_structured_content/v1", "tables": [],
+                          "pages": [{"page_idx": 1, "items": [{"item_id": "wrong-page",
+                          "page_idx": 0, "type": "paragraph", "order_index": 0,
+                          "bbox": [80, 80, 700, 140], "content": {"text": "错页正文"}}]}]}
+            blocks = normalize_mineru_blocks(
+                manifest={"source_file_sha256": "sha256:source"},
+                structured_content=structured, source_path=source,
+            )
+        self.assertEqual(len(blocks), 1)
+        self.assertNotEqual(blocks[0]["source_boundary_status"], "ocr_accepted")
+
+    def test_boolean_page_identity_is_not_ocr_accepted(self):
+        from app.services.document_mineru_ir_service import normalize_mineru_blocks
+
+        with TemporaryDirectory() as temp_dir:
+            source = Path(temp_dir) / "garbled.pdf"
+            self._write_text_pdf(source, unmappable=True)
+            structured = {"schema_version": "mineru_structured_content/v1", "tables": [],
+                          "pages": [{"page_idx": 0, "items": [{"item_id": "bad-page",
+                          "page_idx": False, "type": "paragraph", "order_index": 0,
+                          "bbox": [80, 80, 700, 140], "content": {"text": "正文"}}]}]}
+            blocks = normalize_mineru_blocks(
+                manifest={"source_file_sha256": "sha256:source"},
+                structured_content=structured, source_path=source,
+            )
+        self.assertEqual(len(blocks), 1)
+        self.assertNotEqual(blocks[0]["source_boundary_status"], "ocr_accepted")
 
     def test_alignment_failure_on_readable_text_layer_keeps_failed_reason(self):
         table = {

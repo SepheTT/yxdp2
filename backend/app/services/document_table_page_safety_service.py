@@ -41,6 +41,7 @@ def build_table_page_safety_receipt(
     minimum_similarity: float | None,
     threshold: float,
     reason_codes: list[str] | None = None,
+    ocr_unverified_page_numbers: list[int] | set[int] | None = None,
 ) -> dict[str, Any]:
     receipt = {
         "contract_version": TABLE_PAGE_SAFETY_CONTRACT,
@@ -51,6 +52,7 @@ def build_table_page_safety_receipt(
         "checked_cell_count": int(checked_cell_count),
         "minimum_similarity": minimum_similarity,
         "threshold": float(threshold),
+        "ocr_unverified_page_numbers": sorted(set(ocr_unverified_page_numbers or [])),
     }
     validate_table_page_safety_receipt({**receipt, "receipt_hash": canonical_hash(receipt)})
     receipt["receipt_hash"] = canonical_hash(receipt)
@@ -74,7 +76,10 @@ def validate_table_page_safety_receipt(receipt: Any) -> dict[str, Any]:
     for values, code in (
         (excluded, "table_page_safety_excluded_pages_invalid"),
         (checked, "table_page_safety_checked_pages_invalid"),
+        (receipt.get("ocr_unverified_page_numbers", []), "table_page_safety_ocr_pages_invalid"),
     ):
+        if not isinstance(values, list):
+            raise TablePageSafetyError(code)
         if any(isinstance(value, bool) or not isinstance(value, int) or value <= 0 for value in values):
             raise TablePageSafetyError(code)
         if values != sorted(set(values)):

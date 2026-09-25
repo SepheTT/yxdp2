@@ -1054,6 +1054,7 @@ def build_repaired_ir_bundle(
     return {
         "repair": dict(repair),
         "table_page_safety": table_page_safety,
+        "table_page_alignment": copy.deepcopy(loaded.get("table_page_alignment")),
         "manifest": manifest,
         "source_packet": copy.deepcopy(loaded.get("source_packet") or {}),
         "document_ir": repaired_ir,

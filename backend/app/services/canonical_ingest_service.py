@@ -182,7 +182,8 @@ def _parse_source(path: Path, *, effective_strategy: str, authorized: bool, trac
 
 
 def _document_ir_warning_codes(
-    document_ir: dict[str, Any], *, table_page_safety: dict[str, Any] | None = None
+    document_ir: dict[str, Any], *, table_page_safety: dict[str, Any] | None = None,
+    table_page_alignment: dict[str, Any] | None = None,
 ) -> list[str]:
     """Project source-structure limitations into the ingest status surface."""
     warnings = []
@@ -190,6 +191,14 @@ def _document_ir_warning_codes(
         warnings.append(contract.WARNING_FIGURE_STRUCTURE_UNVERIFIED)
     if table_page_safety is not None:
         warnings.append(contract.WARNING_TABLE_PAGES_EXCLUDED)
+    if any(
+        isinstance(block, dict) and block.get("source_boundary_status") == "ocr_accepted"
+        for block in document_ir.get("blocks") or []
+    ) or (
+        isinstance(table_page_safety, dict)
+        and bool(table_page_safety.get("ocr_unverified_page_numbers"))
+    ) or bool((table_page_alignment or {}).get("ocr_unverified_page_numbers")):
+        warnings.append(contract.WARNING_TEXT_LAYER_UNMAPPABLE_OCR_UNVERIFIED)
     return warnings
 
 
@@ -273,6 +282,9 @@ def _build_ir_bundle(
         "visual_structure_shadow": visual_structure_shadow,
         "table_page_safety": (getattr(parsed, "metadata", None) or {}).get(
             "table_page_safety"
+        ),
+        "table_page_alignment": (getattr(parsed, "metadata", None) or {}).get(
+            "table_page_alignment"
         ),
     }
 
@@ -2416,6 +2428,7 @@ def run_canonical_ingest(conn: Any, *, request_id: str) -> dict[str, Any]:
             _document_ir_warning_codes(
                 document_ir,
                 table_page_safety=bundle.get("table_page_safety"),
+                table_page_alignment=bundle.get("table_page_alignment"),
             )
         )
 
@@ -3220,6 +3233,7 @@ def _resolve_parse_run(
             coverage_ledger=bundle["coverage_ledger"],
             visual_structure_shadow=bundle.get("visual_structure_shadow"),
             table_page_safety=bundle.get("table_page_safety"),
+            table_page_alignment=bundle.get("table_page_alignment"),
         )
         from app.services.document_parse_orchestrator_service import persist_document_ir_rows
 
@@ -3523,6 +3537,7 @@ def _resolve_parse_run(
         coverage_ledger=bundle["coverage_ledger"],
         visual_structure_shadow=bundle.get("visual_structure_shadow"),
         table_page_safety=bundle.get("table_page_safety"),
+        table_page_alignment=bundle.get("table_page_alignment"),
     )
     from app.services.document_parse_orchestrator_service import persist_document_ir_rows
 

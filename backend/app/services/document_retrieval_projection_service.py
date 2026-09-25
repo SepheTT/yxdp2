@@ -15,6 +15,7 @@ import re
 import secrets
 from typing import Any
 
+from app.services import document_mineru_ir_service as mineru_ir
 from app.services.document_distillation_scope import canonical_hash, canonical_json, sha256_uri
 from app.services.document_ingest_contract import (
     CHILD_TOKEN_CAP,
@@ -612,7 +613,7 @@ def build_document_retrieval_projection(
         if (
             str(source_ref_value.get("source_type") or "")
             in {"mineru_document_block", "structured_page_text_fallback"}
-            and str(block.get("source_boundary_status") or "") != "verified"
+            and not mineru_ir.source_boundary_admitted(block.get("source_boundary_status"))
         ):
             excluded.append(
                 {
@@ -1466,7 +1467,7 @@ def build_document_retrieval_projection_v3(
             continue
         if (
             _requires_verified_source_boundary(block)
-            and str(block.get("source_boundary_status") or "") != "verified"
+            and not mineru_ir.source_boundary_admitted(block.get("source_boundary_status"))
         ):
             boundary_reason = str(
                 block.get("source_boundary_reason")
@@ -2184,23 +2185,28 @@ def validate_document_retrieval_projection_v3(
                 } and str(block.get("block_kind") or "").lower() not in VISUAL_BLOCK_KINDS:
                     role = str(block.get("role_hint") or "").lower()
                     if role not in {"header", "footer", "page_number"}:
+                        verified_proof = bool(
+                            boundary and boundary.get("status") == "verified"
+                            and str(boundary.get("source_page_text_hash") or "").startswith("sha256:")
+                            and str(boundary.get("source_bbox_text_hash") or "").startswith("sha256:")
+                            and str(boundary.get("verifier_engine") or "").startswith("pymupdf/")
+                        )
+                        ocr_proof = bool(
+                            boundary and source_type == "mineru_document_block"
+                            and boundary.get("status") == "ocr_accepted"
+                            and boundary.get("contract_version") == "ocr_accepted_unmappable_text_layer/v1"
+                            and boundary.get("reason") == "text_layer_unmappable"
+                            and boundary.get("source_fragment_coverage_status") == "complete"
+                            and boundary.get("verifier_engine") is None
+                        )
                         if (
                             not boundary
-                            or boundary.get("status") != "verified"
+                            or not (verified_proof or ocr_proof)
                             or chunk_boundary != boundary
                             or boundary.get("page_no") != chunk.get("page_no")
                             or block.get("page_no") != chunk.get("page_no")
                             or boundary.get("bbox") != ref.get("bbox")
                             or boundary.get("bbox") != block.get("bbox")
-                            or not str(
-                                boundary.get("source_page_text_hash") or ""
-                            ).startswith("sha256:")
-                            or not str(
-                                boundary.get("source_bbox_text_hash") or ""
-                            ).startswith("sha256:")
-                            or not str(
-                                boundary.get("verifier_engine") or ""
-                            ).startswith("pymupdf/")
                             or boundary.get("source_file_sha256")
                             != document_ir.get("source_file_sha256")
                             or boundary.get("parser_text_hash")

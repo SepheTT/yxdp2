@@ -145,6 +145,7 @@ WARNING_LATEST_REQUEST_FAILED = "latest_request_failed"
 WARNING_COVERAGE_DEGRADED = "coverage_degraded"
 WARNING_FIGURE_STRUCTURE_UNVERIFIED = "figure_structure_unverified"
 WARNING_TABLE_PAGES_EXCLUDED = "table_pages_excluded"
+WARNING_TEXT_LAYER_UNMAPPABLE_OCR_UNVERIFIED = "text_layer_unmappable_ocr_unverified"
 
 # ── Lease / fencing (D2) ─────────────────────────────────────────────
 # KBWorkerSettings.job_timeout is 1800s; the lease must outlive one job so a

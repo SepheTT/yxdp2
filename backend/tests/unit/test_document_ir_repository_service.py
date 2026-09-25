@@ -14,6 +14,28 @@ if str(_BACKEND_DIR) not in sys.path:
 
 
 class TestDocumentIrRepositoryService(unittest.TestCase):
+    def test_ocr_alignment_pages_are_persisted_and_hash_verified(self) -> None:
+        from app.services.document_ir_repository_service import (
+            TABLE_PAGE_ALIGNMENT_FILE, DocumentIrRepositoryError,
+            persist_document_ir, verify_document_ir_artifacts,
+        )
+
+        alignment = {"contract_version": "table_page_alignment/v1",
+                     "ocr_unverified_page_numbers": [1, 3]}
+        with tempfile.TemporaryDirectory() as temp_dir, patch.dict(
+            "os.environ", {"DOCUMENT_IR_STORAGE_ROOT": temp_dir}
+        ):
+            persisted = persist_document_ir(
+                source_document_id="doc-1", parse_run_id="run-1",
+                projection_write_token="token-1", manifest={}, source_packet={},
+                document_ir={"ir_hash": "base-ir"}, table_page_alignment=alignment,
+            )
+            paths = persisted["artifact_paths"]
+            self.assertEqual(verify_document_ir_artifacts(paths)[TABLE_PAGE_ALIGNMENT_FILE], alignment)
+            Path(paths["files"][TABLE_PAGE_ALIGNMENT_FILE]).write_text("{}", encoding="utf-8")
+            with self.assertRaisesRegex(DocumentIrRepositoryError, "artifact_hash_mismatch"):
+                verify_document_ir_artifacts(paths)
+
     def test_table_page_safety_is_optional_hash_verified_artifact(self) -> None:
         from app.services.document_ir_repository_service import (
             TABLE_PAGE_SAFETY_FILE,
