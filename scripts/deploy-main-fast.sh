@@ -142,6 +142,7 @@ fi
 SOURCE_DIR="$(cd "$SOURCE_DIR" && pwd)"
 DEPLOY_DIR="$(cd "$DEPLOY_DIR" && pwd)"
 COMPOSE_FILE="$DEPLOY_DIR/docker-compose.prod.yml"
+RERANKER_MODEL_COMPOSE_FILE="$DEPLOY_DIR/docker-compose.reranker-local.yml"
 ENV_FILE="$DEPLOY_DIR/.env.production"
 ROOT_DIR="$DEPLOY_DIR"
 
@@ -183,9 +184,26 @@ check_prereqs() {
 compose() {
   (
     cd "$DEPLOY_DIR"
+    local compose_files=(-f "$COMPOSE_FILE")
+    if [[ -n "${RERANKER_LOCAL_MODEL_HOST_ROOT:-}" ]]; then
+      compose_files+=(-f "$RERANKER_MODEL_COMPOSE_FILE")
+    fi
     IMAGE_TAG="$SHA_SHORT" IMAGE_PULL_POLICY=never \
-      docker compose -f "$COMPOSE_FILE" --env-file "$ENV_FILE" "$@"
+      docker compose "${compose_files[@]}" --env-file "$ENV_FILE" "$@"
   )
+}
+
+validate_reranker_model_mount() {
+  [[ -n "${RERANKER_LOCAL_MODEL_HOST_ROOT:-}" ]] || return 0
+  [[ "$RERANKER_LOCAL_MODEL_HOST_ROOT" == /* && -d "$RERANKER_LOCAL_MODEL_HOST_ROOT" ]] \
+    || die "RERANKER_LOCAL_MODEL_HOST_ROOT must be an existing absolute directory"
+  [[ "${RERANKER_MODEL_NAME:-/opt/medai/models/bge-reranker-v2-m3}" == "/opt/medai/models/bge-reranker-v2-m3" ]] \
+    || die "host-mounted reranker requires RERANKER_MODEL_NAME=/opt/medai/models/bge-reranker-v2-m3"
+  local model_dir="$RERANKER_LOCAL_MODEL_HOST_ROOT/bge-reranker-v2-m3"
+  [[ -r "$model_dir/config.json" && -r "$model_dir/model.safetensors" ]] \
+    || die "host-mounted reranker model files are missing or unreadable in $model_dir"
+  [[ -f "$SOURCE_DIR/docker-compose.reranker-local.yml" ]] \
+    || die "missing reranker model compose overlay in source checkout"
 }
 
 env_true() {
@@ -241,6 +259,7 @@ load_env() {
   # shellcheck disable=SC1090
   source "$ENV_FILE"
   set +a
+  validate_reranker_model_mount
   configure_agent_runtime_compose_profile
   local agent_runtime_env_status=0
   validate_agent_runtime_production_env || agent_runtime_env_status=$?
@@ -529,6 +548,11 @@ derive_work_from_scope() {
       docker-compose.prod.yml|.env.production.template)
         RESTART_ALL=true
         add_all_application_services ;;
+      docker-compose.reranker-local.yml)
+        add_restart_service backend
+        # Agent Runtime shares backend's network namespace and must rejoin it.
+        service_enabled agent-runtime && add_restart_service agent-runtime
+        add_restart_service worker ;;
     esac
   done <<<"$CHANGED_FILES"
   return 0
@@ -734,6 +758,7 @@ ensure_target_image_tags() {
 copy_deploy_files() {
   log "copying deploy files"
   cp "$SOURCE_DIR/docker-compose.prod.yml" "$DEPLOY_DIR/docker-compose.prod.yml"
+  cp "$SOURCE_DIR/docker-compose.reranker-local.yml" "$RERANKER_MODEL_COMPOSE_FILE"
   if [[ -f "$SOURCE_DIR/.env.production.template" ]]; then
     cp "$SOURCE_DIR/.env.production.template" "$DEPLOY_DIR/.env.production.template"
   fi
