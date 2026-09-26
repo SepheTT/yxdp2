@@ -1,0 +1,20 @@
+# Opt-in host model asset for deployments that must switch between remote and
+# offline local reranking without rebuilding the backend image. The deploy
+# script only adds this overlay when RERANKER_LOCAL_MODEL_HOST_ROOT is set.
+services:
+  backend:
+    volumes:
+      - type: bind
+        source: ${RERANKER_LOCAL_MODEL_HOST_ROOT:?set an existing host model root}
+        target: /opt/medai/models
+        read_only: true
+        bind:
+          create_host_path: false
+  worker:
+    volumes:
+      - type: bind
+        source: ${RERANKER_LOCAL_MODEL_HOST_ROOT:?set an existing host model root}
+        target: /opt/medai/models
+        read_only: true
+        bind:
+          create_host_path: false

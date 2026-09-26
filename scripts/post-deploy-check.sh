@@ -3,6 +3,7 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 COMPOSE_FILE="$ROOT_DIR/docker-compose.prod.yml"
+RERANKER_MODEL_COMPOSE_FILE="$ROOT_DIR/docker-compose.reranker-local.yml"
 ENV_FILE="$ROOT_DIR/.env.production"
 BASE_URL="${POST_DEPLOY_BASE_URL:-http://127.0.0.1}"
 PROXY_URL="${POST_DEPLOY_PROXY_URL:-http://127.0.0.1:9000}"
@@ -22,7 +23,11 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/ocr-backend-env.sh"
 compose() {
   (
     cd "$ROOT_DIR"
-    docker compose -f "$COMPOSE_FILE" --env-file "$ENV_FILE" "$@"
+    local compose_files=(-f "$COMPOSE_FILE")
+    if [[ -n "${RERANKER_LOCAL_MODEL_HOST_ROOT:-}" ]]; then
+      compose_files+=(-f "$RERANKER_MODEL_COMPOSE_FILE")
+    fi
+    docker compose "${compose_files[@]}" --env-file "$ENV_FILE" "$@"
   )
 }
 
@@ -43,6 +48,9 @@ load_env() {
   # shellcheck disable=SC1090
   source "$ENV_FILE"
   set +a
+  if [[ -n "${RERANKER_LOCAL_MODEL_HOST_ROOT:-}" && ! -f "$RERANKER_MODEL_COMPOSE_FILE" ]]; then
+    die "缺少本地重排模型挂载配置: $RERANKER_MODEL_COMPOSE_FILE"
+  fi
   export INITIAL_ADMIN_USERNAME="${INITIAL_ADMIN_USERNAME:-admin}"
 }
 
@@ -340,6 +348,30 @@ check_reranker_ready() {
   compose exec -T worker python -m app.cli.reranker_check --load-model
 }
 
+check_host_reranker_model_mount() {
+  [[ -n "${RERANKER_LOCAL_MODEL_HOST_ROOT:-}" ]] || return 0
+  local service
+  for service in backend worker; do
+    compose exec -T "$service" test -r /opt/medai/models/bge-reranker-v2-m3/model.safetensors \
+      || die "$service cannot read the host-provided reranker model"
+  done
+  # The active setting can still be remote. Probe the local model directly so
+  # an offline switch is known to work before this deployment is accepted.
+  compose exec -T worker python - <<'PY'
+import math
+from FlagEmbedding import FlagReranker
+
+model = FlagReranker("/opt/medai/models/bge-reranker-v2-m3", use_fp16=False)
+score = model.compute_score([["检索兼容性检查", "检索兼容性检查"]], normalize=True)
+if hasattr(score, "tolist"):
+    score = score.tolist()
+if isinstance(score, (list, tuple)):
+    score = score[0]
+assert math.isfinite(float(score)), "local reranker returned a non-finite score"
+print("host-provided local reranker scoring ready")
+PY
+}
+
 main() {
   require_command docker
   require_command curl
@@ -359,6 +391,7 @@ main() {
   check_frontend
   check_optional_modules
   check_reranker_ready
+  check_host_reranker_model_mount
   check_external_runs_not_stuck_accepted
   log "全部检查通过"
 }
