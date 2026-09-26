@@ -14,6 +14,8 @@
 | `patient-record-platform-decisions-2026-09-26.md` | **决策记录（唯一真源）**，A–L 共 12 节，每条都经过用户确认 | 已定稿，待按阶段细化 |
 | `emr-sample-parse-probe-2026-09-26.md` | 三份真实样例病历的解析探测报告 | 已完成 |
 | `evidence/emr-probe-2026-09-26/` | 探测脚本 `run.py`、原始解析结果 JSON、原页截图 | 证据存档 |
+| `doc-engine-reuse-assessment.md` | 阶段 0-③ 文档引擎复用评估（Codex 执行，Claude 核对，关键结论全部属实） | 已完成 |
+| `prompts/` | 交给 Codex 的提示词和运行日志 | 存档 |
 | `patient-record-platform-design-2026-09-25.md` | 早期草案 v1 | **已过时**，冲突部分以决策记录为准 |
 
 样例病历（测试数据，用户确认非真实患者）：
@@ -44,7 +46,7 @@
 
 | 阶段 | 内容 | 状态 |
 |---|---|---|
-| **0. 先验证** | ① 院内 MinerU 实测 ② pi 运行 skill 的小范围验证 ③ 文档引擎复用评估 | ① 用户暂时无法提供 → 开发期用云端 MinerU 代替，上线前必须按探测报告逐条验收<br>② 待写小计划，经用户确认后再动代码<br>③ **下一步要做**（只读评估） |
+| **0. 先验证** | ① 院内 MinerU 实测 ② pi 运行 skill 的小范围验证 ③ 文档引擎复用评估 | ① 用户暂时无法提供 → 开发期用云端 MinerU 代替，上线前必须按探测报告逐条验收<br>② 待写小计划，经用户确认后再动代码<br>③ **已完成**：方向成立，但要改造（见 `doc-engine-reuse-assessment.md`） |
 | 1. 病历中心可独立使用 | 上传 PDF → 三层存储 → 处理进度 → 查阅 / 搜索 / 原件 → 身份确认与合并 | 未开始 |
 | 2. 能针对病历提问 | 病历问答 + chat 绑定病历 + 第一层验收（事实找全） | 未开始 |
 | 3. skill / workflow 能用病历 | 能力目录、"就诊"输入类型、pi 运行 skill、workflow 断点续跑、Excel 导入、批量点评 | 未开始 |
@@ -55,10 +57,18 @@
 
 ## 下一步（精确到动作）
 
-1. **阶段 0-③ 文档引擎复用评估**（只读）：评估现有文档问答体系（`backend/app/services/document_*.py`、`source_qa*.py` 等，约 6 万行 / 75 个文件，另有 `canonical_ingest_service.py`、`document_parse_runs` / `document_blocks` / `document_tables` 等表）中哪些能给病历直接复用、哪些需要改、哪些是知识库专用。产出：`tasks/patient-record-platform/doc-engine-reuse-assessment.md`。
-2. 评估报告交给 Codex 做独立复核（执行方式见下）。
+1. ~~阶段 0-③ 文档引擎复用评估~~：已完成。
+2. 与用户讨论评估结论带出的设计问题（见对话记录，结论会写入决策记录）。
 3. 写阶段 0-② 的 pi 验证小计划，经用户确认后执行。
 4. 写阶段 1 的详细计划，经用户确认后执行。
+
+## 模型分工（2026-09-26 用户确认）
+
+- Codex CLI 需要 ≥0.157.1 才支持 gpt-6 系列（已于 2026-09-26 从 0.144.1 升级）。
+- 主评估 / 重活：Codex `gpt-6-astra`，推理强度 **medium**（high 太费额度）。
+- 简单核对：Codex `gpt-6-sol`，推理强度 **high**（**不用 luna**）。
+- Claude（Opus）：负责讨论、关键判断、抽查核对，以节省额度为原则。
+- 调用方式：`codex exec -m <模型> -c model_reasoning_effort="<强度>" -s read-only -C <仓库> -o <报告文件> - < <提示词文件>`，提示词和日志存放在 `prompts/`。
 
 ## 工作约定
 
