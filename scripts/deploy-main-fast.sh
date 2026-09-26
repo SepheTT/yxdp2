@@ -550,6 +550,8 @@ derive_work_from_scope() {
         add_all_application_services ;;
       docker-compose.reranker-local.yml)
         add_restart_service backend
+        # Agent Runtime shares backend's network namespace and must rejoin it.
+        service_enabled agent-runtime && add_restart_service agent-runtime
         add_restart_service worker ;;
     esac
   done <<<"$CHANGED_FILES"
