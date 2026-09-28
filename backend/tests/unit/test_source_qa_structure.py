@@ -20,6 +20,7 @@ class SourceStructureTests(unittest.TestCase):
                 f.pop('parent_sibling_policy')
                 f.pop('answer_fidelity_policy')
                 f.pop('caption_navigation_policy')
+                f.pop('figure_text_policy')
             f['version']=version; f.pop('hash',None); f['hash']=digest(f)
             validate_frozen(f)
         f = dict(new)

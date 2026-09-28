@@ -1,0 +1,35 @@
+test_server_accept_host_hash_and_tool_consume (backend.tests.unit.test_source_continuation_freeze.ContinuationFreezeTests.test_server_accept_host_hash_and_tool_consume) ... ERROR
+test_actual_accept_and_host_share_lifecycle_both_conditions (backend.tests.unit.test_source_read_lifecycle.ConsumptionTests.test_actual_accept_and_host_share_lifecycle_both_conditions) ... ERROR
+
+======================================================================
+ERROR: test_server_accept_host_hash_and_tool_consume (backend.tests.unit.test_source_continuation_freeze.ContinuationFreezeTests.test_server_accept_host_hash_and_tool_consume)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/private/var/folders/60/1kx6j9_90fs6yp24pzy0rm200000gn/T/figure-text-baseline-runtime-qvt74el1/backend/tests/unit/test_source_continuation_freeze.py", line 57, in test_server_accept_host_hash_and_tool_consume
+    frozen=host_freeze(accept(active),f.contract)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/private/var/folders/60/1kx6j9_90fs6yp24pzy0rm200000gn/T/figure-text-baseline-runtime-qvt74el1/backend/tests/unit/test_source_continuation_freeze.py", line 51, in host_freeze
+    return host.create_default_host_run_from_binding(object(),runtime_run_id='r',attempt_id='a',allow_default_agent=True)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/private/var/folders/60/1kx6j9_90fs6yp24pzy0rm200000gn/T/figure-text-baseline-runtime-qvt74el1/backend/app/services/agent_runtime_phase6_host_service.py", line 475, in create_default_host_run_from_binding
+    raise AgentHostPolicyError("agent_host_frozen_target_invalid", status_code=409)
+app.services.agent_runtime_phase6_host_service.AgentHostPolicyError: agent_host_frozen_target_invalid
+
+======================================================================
+ERROR: test_actual_accept_and_host_share_lifecycle_both_conditions (backend.tests.unit.test_source_read_lifecycle.ConsumptionTests.test_actual_accept_and_host_share_lifecycle_both_conditions)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/private/var/folders/60/1kx6j9_90fs6yp24pzy0rm200000gn/T/figure-text-baseline-runtime-qvt74el1/backend/tests/unit/test_source_read_lifecycle.py", line 69, in test_actual_accept_and_host_share_lifecycle_both_conditions
+    frozen=host_freeze(accept(flag),DeliveryStateTransitions().fixture().contract)['frozen_target_json']
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/private/var/folders/60/1kx6j9_90fs6yp24pzy0rm200000gn/T/figure-text-baseline-runtime-qvt74el1/backend/tests/unit/test_source_continuation_freeze.py", line 51, in host_freeze
+    return host.create_default_host_run_from_binding(object(),runtime_run_id='r',attempt_id='a',allow_default_agent=True)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/private/var/folders/60/1kx6j9_90fs6yp24pzy0rm200000gn/T/figure-text-baseline-runtime-qvt74el1/backend/app/services/agent_runtime_phase6_host_service.py", line 475, in create_default_host_run_from_binding
+    raise AgentHostPolicyError("agent_host_frozen_target_invalid", status_code=409)
+app.services.agent_runtime_phase6_host_service.AgentHostPolicyError: agent_host_frozen_target_invalid
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.016s
+
+FAILED (errors=2)

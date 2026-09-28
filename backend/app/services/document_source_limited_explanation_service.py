@@ -183,7 +183,22 @@ def model_evidence_unit_view(unit: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(result.get("text"), str) or not result.get("unit_ref"):
         raise ValueError("limited_explanation_model_view_invalid")
     structural = unit.get("structural_ref")
-    if isinstance(structural, dict):
+    if result.get("source_type") == "figure_text":
+        from app.services.document_structure_contract import FIGURE_TEXT_KIND, FIGURE_TEXT_POLICY
+        from app.services.document_evidence_status_service import FIGURE_TEXT_NOTICE
+        if (not isinstance(structural, dict) or structural.get("unit_kind") != FIGURE_TEXT_KIND
+                or structural.get("figure_text_policy") != FIGURE_TEXT_POLICY
+                or structural.get("text_only") is not True
+                or structural.get("structure_hydration_status") != "exact"):
+            raise ValueError("limited_explanation_model_view_figure_text_invalid")
+        result["figure_text"] = {key: copy.deepcopy(structural[key]) for key in (
+            "figure_id", "node_id", "page_no", "char_start", "char_end", "window_index", "window_count")}
+        result["figure_text"].update(text_only=True, notice=FIGURE_TEXT_NOTICE,
+            complete_node=structural["window_count"] == 1)
+        if structural["window_count"] > 1:
+            result["reading_status"] = "figure_node_not_fully_read"
+            result["evidence_role"] = "canonical_node_text_window"
+    elif isinstance(structural, dict):
         binding = structural.get("table_context_binding")
         if not isinstance(binding, dict) or not isinstance(binding.get("display"), dict):
             raise ValueError("limited_explanation_model_view_table_context_missing")

@@ -1,0 +1,37 @@
+test_new_frozen_policy_old_object_and_prompt_unchanged (backend.tests.unit.test_source_qa_figure_text.FigureTextTests.test_new_frozen_policy_old_object_and_prompt_unchanged) ... FAIL
+test_old_projection_stays_empty_new_text_is_complete_and_no_paths (backend.tests.unit.test_source_qa_figure_text.FigureTextTests.test_old_projection_stays_empty_new_text_is_complete_and_no_paths) ... ERROR
+test_source_binding_is_separate_from_graph_acceptance (backend.tests.unit.test_source_qa_figure_text.FigureTextTests.test_source_binding_is_separate_from_graph_acceptance) ... ERROR
+
+======================================================================
+ERROR: test_old_projection_stays_empty_new_text_is_complete_and_no_paths (backend.tests.unit.test_source_qa_figure_text.FigureTextTests.test_old_projection_stays_empty_new_text_is_complete_and_no_paths)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/.codex/worktrees/source-qa-figure-text-20260929/yxdp2/backend/tests/unit/test_source_qa_figure_text.py", line 33, in test_old_projection_stays_empty_new_text_is_complete_and_no_paths
+    ir=fixture();old=build(ir);new=build(ir,POLICY)
+                                   ^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.codex/worktrees/source-qa-figure-text-20260929/yxdp2/backend/tests/unit/test_source_qa_figure_text.py", line 26, in build
+    return projection.build_document_retrieval_projection_v3(ir,_annotation(ir),
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: build_document_retrieval_projection_v3() got an unexpected keyword argument 'figure_text_policy'
+
+======================================================================
+ERROR: test_source_binding_is_separate_from_graph_acceptance (backend.tests.unit.test_source_qa_figure_text.FigureTextTests.test_source_binding_is_separate_from_graph_acceptance)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/.codex/worktrees/source-qa-figure-text-20260929/yxdp2/backend/tests/unit/test_source_qa_figure_text.py", line 48, in test_source_binding_is_separate_from_graph_acceptance
+    binding=structure.figure_text_binding(ir,f,n)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'app.services.document_structure_contract' has no attribute 'figure_text_binding'
+
+======================================================================
+FAIL: test_new_frozen_policy_old_object_and_prompt_unchanged (backend.tests.unit.test_source_qa_figure_text.FigureTextTests.test_new_frozen_policy_old_object_and_prompt_unchanged)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/.codex/worktrees/source-qa-figure-text-20260929/yxdp2/backend/tests/unit/test_source_qa_figure_text.py", line 55, in test_new_frozen_policy_old_object_and_prompt_unchanged
+    self.assertEqual(new.get('figure_text_policy'),POLICY)
+AssertionError: None != 'source-qa-figure-text/v1'
+
+----------------------------------------------------------------------
+Ran 3 tests in 0.004s
+
+FAILED (failures=1, errors=2)

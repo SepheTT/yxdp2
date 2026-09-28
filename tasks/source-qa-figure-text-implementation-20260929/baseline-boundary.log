@@ -1,0 +1,15 @@
+F.....
+======================================================================
+FAIL: test_direct_retrieval_tables_have_only_exact_nonquery_owners (__main__.DocumentRetrievalBoundaryTests)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/var/folders/60/1kx6j9_90fs6yp24pzy0rm200000gn/T/figure-text-baseline-0hssn2qb/backend/tests/unit/test_document_retrieval_boundary.py", line 658, in test_direct_retrieval_tables_have_only_exact_nonquery_owners
+    self.assertEqual(observed, _ALLOWED_DIRECT_SQL)
+AssertionError: Items in the first set but not the second:
+('app/services/document_source_reading_service.py', 'read_bound_parent_siblings', 'kb_chunks')
+('app/services/document_retrieval_gateway.py', 'discover_canonical_documents_literal', 'kb_chunks')
+
+----------------------------------------------------------------------
+Ran 6 tests in 7.519s
+
+FAILED (failures=1)

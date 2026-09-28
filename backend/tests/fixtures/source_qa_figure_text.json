@@ -1,0 +1,104 @@
+{
+  "figure": {
+    "ambiguities": [
+      "duplicate_node_text",
+      "图中包含大量表格单元格与说明框，并非全部由箭头连接；为保持结构完整，将表格相邻单元格按视觉顺序以边表示，但这些边不代表真实流程跳转。",
+      "左侧“超高危人群/严重ASCVD事件/高危危险因素”大段文字框与右侧主流程之间没有明确箭头，仅通过二级预防下方箭头进入该区域，具体语义关系需人工核对。",
+      "部分表格行标签（如0-1、2、3等危险因素个数）在图中较小且被水印遮挡，转录可能不完整。"
+    ],
+    "asset_hash": "sha256:c6fef9c29f314cf3a0af3ac7f4627b8f37199406749c5dbb7a2e846dde1de57e",
+    "asset_ref": "",
+    "bbox": [
+      120.0,
+      370.0,
+      877.0,
+      841.0
+    ],
+    "bbox_space": "mineru_normalized_1000",
+    "caption": [],
+    "crop_transform": {
+      "effective_bbox": [
+        104.0,
+        370.0,
+        893.0,
+        873.0
+      ],
+      "kind": "normalized_1000_to_pdf_page_rect_padded_v1",
+      "node_bbox_space": "crop_normalized_1000",
+      "padding_normalized": {
+        "bottom": 32,
+        "left": 16,
+        "right": 16,
+        "top": 0
+      },
+      "source_bbox": [
+        120.0,
+        370.0,
+        877.0,
+        841.0
+      ],
+      "source_extent": [
+        1000,
+        1000
+      ]
+    },
+    "extractor_receipt": {
+      "activation_mode": "active",
+      "asset_hash": "sha256:c6fef9c29f314cf3a0af3ac7f4627b8f37199406749c5dbb7a2e846dde1de57e",
+      "contract_version": "document_visual_structure/v1",
+      "crop_transform": {
+        "effective_bbox": [
+          104.0,
+          370.0,
+          893.0,
+          873.0
+        ],
+        "kind": "normalized_1000_to_pdf_page_rect_padded_v1",
+        "node_bbox_space": "crop_normalized_1000",
+        "padding_normalized": {
+          "bottom": 32,
+          "left": 16,
+          "right": 16,
+          "top": 0
+        },
+        "source_bbox": [
+          120.0,
+          370.0,
+          877.0,
+          841.0
+        ],
+        "source_extent": [
+          1000,
+          1000
+        ]
+      }
+    },
+    "figure_id": "fig-1",
+    "figure_kind": "flowchart",
+    "graph_extraction_status": "needs_human_review",
+    "graph_hash": "sha256:33ff58a0f638961093dd216647f37faf06c674bcc0662ab1915eb1f352777fe8",
+    "graph_review_status": "unreviewed",
+    "note": [],
+    "page_no": 7,
+    "page_order_index": 5,
+    "parse_run_id": "prun-1",
+    "qa_eligible": false,
+    "source_block_id": "fixture-figure",
+    "structure_mermaid": "flowchart TD\n n1 -->|INVENTED_VISUAL_ORDER| n2",
+    "structure_mermaid_hash": "sha256:cb92f10c9653a1cf1fffeb52661f418f234e68e27ffb68ddc8d077d5478c8177"
+  },
+  "node": {
+    "bbox": [
+      20.0,
+      170.0,
+      490.0,
+      930.0
+    ],
+    "figure_id": "fig-1",
+    "node_id": "node-1",
+    "node_kind": "annotation",
+    "text": "超高危人群:发生过≥2次严重ASCVD事件或发生过1次严重ASCVD事件,且合并≥2个高危因素\n严重 ASCVD 事件:\n1 近期ACS病史(<1年)\n2 既往心肌梗死病史(除上述ACS以外)\n3 缺血性脑卒中史\n4 有症状的周围血管病变,既往接受过血运重建或截肢\n高危危险因素:\n1 LDL-C≤1.8 mmol/L、再次发生严重的ASCVD事件\n2 早发冠心病(男<55岁,女<65岁)\n3 家族性高胆固醇血症或基线LDL-C≥4.9 mmol/L\n4 既往有CABG或PCI治疗史\n5 糖尿病\n6 高血压\n7 CKD 3~4期\n8 吸烟\n极高危人群:不符合超高危标准的其他ASCVD患者",
+    "text_hash": "sha256:8836e02fe2207661c00c188130aafbaab4be0bcb61cc98652825d7987272cfab"
+  },
+  "note": "Public guideline page 7 annotation text; document/run/node IDs and extraction routing removed or replaced. Edges are deliberately untrusted."
+}

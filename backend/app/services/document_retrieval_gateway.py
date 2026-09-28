@@ -39,7 +39,7 @@ from app.services.document_find_text import LAYOUT_WHITESPACE, layout_find_key
 from app.services.document_ir_repository_service import DocumentIrRepositoryError, load_document_ir_view
 from app.services.document_retrieval_projection_service import build_table_row_context
 from app.services.agent_runtime_contracts import canonical_sha256
-from app.services.document_structure_contract import graph_qa_eligible
+from app.services.document_structure_contract import graph_qa_eligible, FIGURE_TEXT_KIND, FIGURE_TEXT_POLICY, figure_text_from_ref
 from app.retrieval.query_priority_terms import (
     prioritize_candidates,
     select_lexical_dimension_facets,
@@ -1555,10 +1555,22 @@ def _trusted_structural_ref(hit: dict[str, Any]) -> dict[str, Any]:
         return {}
     unit_kind = str(raw.get("unit_kind") or "").strip()
     paragraph_id = str(hit.get("paragraph_id") or "")
+    if "figure_text_policy" in raw and unit_kind != FIGURE_TEXT_KIND:
+        return {}
     if raw.get("page_no") != hit.get("page_no"):
         return {}
     paired_kind = str(raw.get("paired_structure_kind") or "").strip()
     paired_hash = str(raw.get("paired_structure_hash") or "").strip()
+    if unit_kind == FIGURE_TEXT_KIND:
+        if (raw.get("figure_text_policy") != FIGURE_TEXT_POLICY or raw.get("text_only") is not True
+                or not raw.get("figure_id") or not raw.get("node_id")
+                or not paragraph_id.startswith(f"figure:{raw['figure_id']}:node:{raw['node_id']}:")
+                or not isinstance(raw.get("source_boundary_receipt"), dict)):
+            return {}
+        return {key: raw[key] for key in (
+            "unit_kind", "figure_text_policy", "text_only", "figure_id", "node_id", "page_no",
+            "projection_id", "source_boundary_receipt", "source_unit_id", "char_start", "char_end",
+            "window_index", "window_count", "window_policy") if key in raw}
     if unit_kind == "table_row":
         table_id = str(raw.get("table_id") or "").strip()
         row_id = str(raw.get("row_id") or "").strip()
@@ -1625,9 +1637,37 @@ def _hydrate_structural_refs(conn: Any, candidates: list[dict[str, Any]]) -> Non
     loaded_by_parse: dict[str, dict[str, Any] | None] = {}
     reviews_by_parse: dict[str, dict[str, dict[str, Any]]] = {}
     failed_review_scans: set[str] = set()
+
+    def load_reviews(parse_run_id):
+        if parse_run_id not in reviews_by_parse:
+            try:
+                review_rows = fetch_all(
+                    conn,
+                    """SELECT review_id,figure_id,graph_hash,decision,reviewer_user_id,reviewed_at
+                         FROM document_figure_structure_reviews
+                        WHERE parse_run_id=%s
+                        ORDER BY reviewed_at DESC,review_id DESC""",
+                    (parse_run_id,),
+                )
+            except Exception:  # noqa: BLE001 - drop graph evidence, keep unrelated prose
+                review_rows = []
+                failed_review_scans.add(parse_run_id)
+            latest: dict[str, dict[str, Any]] = {}
+            for review_row in review_rows:
+                review_figure_id = str(review_row.get("figure_id") or "")
+                if review_figure_id and review_figure_id not in latest:
+                    latest[review_figure_id] = dict(review_row)
+            reviews_by_parse[parse_run_id] = latest
+
     verified: list[dict[str, Any]] = []
     for candidate in candidates:
         structural_ref = candidate.get("structural_ref")
+        raw_ref = _json_dict(candidate.get("source_ref"))
+        is_figure_text = (raw_ref.get("unit_kind") == FIGURE_TEXT_KIND
+                          or "figure_text_policy" in raw_ref)
+        if is_figure_text and (not isinstance(structural_ref, dict)
+                               or structural_ref.get("unit_kind") != FIGURE_TEXT_KIND):
+            continue  # Never downgrade malformed figure text into prose.
         if not isinstance(structural_ref, dict) or not structural_ref:
             verified.append(candidate)
             continue
@@ -1654,6 +1694,41 @@ def _hydrate_structural_refs(conn: Any, candidates: list[dict[str, Any]]) -> Non
             continue
         ir = loaded.get("document_ir") or {}
         unit_kind = str(structural_ref.get("unit_kind") or "")
+        if unit_kind == FIGURE_TEXT_KIND:
+            load_reviews(parse_run_id)
+            if parse_run_id in failed_review_scans:
+                continue
+            latest = reviews_by_parse[parse_run_id].get(structural_ref.get("figure_id"))
+            if latest and latest.get("decision") == "rejected":
+                continue
+            try:
+                text = figure_text_from_ref(ir, structural_ref)
+                scope = candidate.get("exact_evidence_scope") or {}
+                projection_id = scope.get("active_projection_id") or candidate.get("projection_id")
+                from app.services.document_retrieval_projection_service import _v3_source_unit_id, _v3_chunk_id, chunk_text_hash
+                if (structural_ref.get("projection_id") != projection_id
+                        or candidate.get("parse_run_id", parse_run_id) != parse_run_id
+                        or structural_ref["source_boundary_receipt"]["parse_run_id"] != parse_run_id
+                        or structural_ref["source_boundary_receipt"]["document_id"] != candidate.get("doc_id")
+                        or structural_ref["page_no"] != candidate.get("page_no")
+                        or text != str(candidate.get("evidence_text") or candidate.get("text") or "")
+                        or chunk_text_hash(text) != candidate.get("evidence_text_hash")
+                        or (candidate.get("chunk_id") or candidate.get("kb_chunk_id")) != _v3_chunk_id(
+                            projection_id, structural_ref.get("source_unit_id"), structural_ref["window_index"])
+                        or candidate.get("source_unit_id") != structural_ref.get("source_unit_id")
+                        or candidate.get("source_unit_id") != _v3_source_unit_id(
+                            FIGURE_TEXT_KIND, structural_ref["figure_id"], structural_ref["node_id"])):
+                    continue
+            except (ValueError, KeyError, TypeError):
+                continue
+            structural_ref["structure_hydration_status"] = "exact"
+            candidate["source_type"] = candidate["source_unit_type"] = "figure_text"
+            from app.services.document_evidence_status_service import figure_text_snapshot
+            candidate["evidence_recognition"] = figure_text_snapshot(candidate, structural_ref)
+            if isinstance(candidate.get("source_identity"), dict):
+                candidate["source_identity"]["structural_ref"] = dict(structural_ref)
+            verified.append(candidate)
+            continue
         if unit_kind == "table_row":
             unit_id = str(structural_ref.get("table_id") or "")
             table = next(
@@ -1686,25 +1761,7 @@ def _hydrate_structural_refs(conn: Any, candidates: list[dict[str, Any]]) -> Non
             )
             if not figure or not graph_qa_eligible(figure):
                 continue
-            if parse_run_id not in reviews_by_parse:
-                try:
-                    review_rows = fetch_all(
-                        conn,
-                        """SELECT review_id,figure_id,graph_hash,decision,reviewer_user_id,reviewed_at
-                             FROM document_figure_structure_reviews
-                            WHERE parse_run_id=%s
-                            ORDER BY reviewed_at DESC,review_id DESC""",
-                        (parse_run_id,),
-                    )
-                except Exception:  # noqa: BLE001 - drop graph evidence, keep unrelated prose
-                    review_rows = []
-                    failed_review_scans.add(parse_run_id)
-                latest: dict[str, dict[str, Any]] = {}
-                for review_row in review_rows:
-                    review_figure_id = str(review_row.get("figure_id") or "")
-                    if review_figure_id and review_figure_id not in latest:
-                        latest[review_figure_id] = dict(review_row)
-                reviews_by_parse[parse_run_id] = latest
+            load_reviews(parse_run_id)
             if parse_run_id in failed_review_scans:
                 continue
             persisted_review = reviews_by_parse[parse_run_id].get(unit_id)
@@ -1789,6 +1846,9 @@ def _validated_candidates(
         seen_child_ids.add(child_id)
         exact_scope_dict = asdict(exact_scope)
         structural_ref = _trusted_structural_ref(hit)
+        raw_ref = _json_dict(hit.get("source_ref"))
+        if (raw_ref.get("unit_kind") == FIGURE_TEXT_KIND or "figure_text_policy" in raw_ref) and not structural_ref:
+            continue  # Also closed if the deadline prevents subsequent hydration.
         candidates.append(
             {
                 **hit,

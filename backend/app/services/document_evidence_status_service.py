@@ -37,6 +37,28 @@ def block_snapshot(candidate: dict, receipt: dict) -> dict:
         "issue_codes": list(receipt.get("quality_issues") or []), "review_receipts": []}
 
 
+FIGURE_TEXT_SCHEMA = "document-figure-text-recognition/v1"
+FIGURE_TEXT_NOTICE = "图中文字：程序识别、未人工核对；不包含图中连线或路径。"
+
+
+def figure_text_snapshot(candidate: dict, structural: dict) -> dict:
+    boundary = structural["source_boundary_receipt"]
+    return {"schema_version": FIGURE_TEXT_SCHEMA, "origin": "program_recognized",
+        "human_review": "unreviewed", "text_layer_verified": False,
+        "notice": FIGURE_TEXT_NOTICE, "text_only": True,
+        "scope": {"document_id": boundary["document_id"], "parse_run_id": boundary["parse_run_id"],
+            "projection_id": structural["projection_id"],
+            "chunk_id": candidate.get("chunk_id") or candidate.get("kb_chunk_id"),
+            "content_hash": candidate["evidence_text_hash"], "figure_id": boundary["figure_id"],
+            "node_id": boundary["node_id"], "node_text_hash": boundary["node_text_hash"]},
+        "issue_codes": ["image_text_not_human_verified"], "review_receipts": []}
+
+
+def validate_figure_text_snapshot(snapshot: Any, candidate: dict, structural: dict) -> None:
+    if snapshot != figure_text_snapshot(candidate, structural):
+        raise ValueError("figure_text_recognition_invalid")
+
+
 def table_snapshot(candidate: dict, table: dict, row: dict, cells: dict) -> dict:
     # Search candidates carry the Gateway-validated version in exact scope;
     # exact Open rows also expose it at the top level. Neither shape may
