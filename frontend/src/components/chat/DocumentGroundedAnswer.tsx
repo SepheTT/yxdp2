@@ -451,7 +451,8 @@ function GroupedEvidence({ group, variant = "composable" }: { group: EvidenceDis
       {group.table ? rows.map(({ recognition, sourceRefs }, i) => (
         <div key={sourceRefs.join(":")} className="mt-2 text-xs text-muted-foreground" data-testid="evidence-recognition">
           第 {i + 1} 行：{recognitionLabel(recognition)}
-          {recognition && (recognition.issue_codes.length > 0 || recognition.matrix_status === "untrusted") ? (
+          {recognition?.schema_version === "document-evidence-recognition/v2" && recognition.issue_codes.length > 0 ? <p className="text-xs text-muted-foreground">PDF 文字层核对未确认一致，本次采用 MinerU 识别结果。</p> : null}
+          {recognition?.schema_version === "document-evidence-recognition/v1" && (recognition.issue_codes.length > 0 || recognition.matrix_status === "untrusted") ? (
             <details><summary className="cursor-pointer">结构待核验</summary>
               <p>表头或行列关系以程序识别为准，不代表已人工确认。</p>
               <p>结构：{recognition.structure_status}；矩阵：{recognition.matrix_status}；问题码：{recognition.issue_codes.join("、") || "无"}</p>

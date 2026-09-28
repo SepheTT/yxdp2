@@ -26,9 +26,9 @@ PARSER_CONTRACT_VERSION = "kb_parser/v12"
 # Full-page OCR now recognizes proven blank pages and isolates local table
 # failures. Keep other strategies' identities stable; explicit old versions
 # remain available when replaying an existing artifact's identity.
-# v14 retains independently verified prose on quarantined table pages and
-# exact complete sentences from otherwise unresolved OCR blocks.
-FULL_PAGE_PARSER_CONTRACT_VERSION = "kb_parser/v14"
+# v15 admits source-bound MinerU content independently of native PDF text;
+# older versions retain their original page quarantine semantics on replay.
+FULL_PAGE_PARSER_CONTRACT_VERSION = "kb_parser/v15"
 DOCUMENT_IR_SCHEMA_VERSION = "document_ir/v3"
 # Compatibility parse-input identity keeps the historical v2 projection
 # constant. Canonical vNext uses the separate v3 constant below; do not point

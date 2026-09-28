@@ -31,6 +31,8 @@ export const WARNING_LABELS: Record<string, string> = {
   latest_request_failed: "最新一次处理失败，当前仍使用上一可用版本",
   coverage_degraded: "正文覆盖不完整",
   table_pages_excluded: "文档已可用，AI将跳过表格校验失败页面；相关回答可能不完整",
+  program_recognized_unreviewed: "文档已可检索；内容由程序识别，人工核验状态未确认",
+  invalid_table_units_excluded: "部分表格结构损坏，已保留同页正文及其他表格；原始识别结果仍可核对",
 };
 
 export type DocumentIngestLike = {

@@ -13,6 +13,7 @@ import json
 from typing import Any
 
 SCHEMA = "document-evidence-recognition/v1"
+BLOCK_SCHEMA = "document-evidence-recognition/v2"
 NOTICE = "文献依据 · 程序识别；人工核验状态未确认。"
 POLICY = """Recognition policy: Host source identity verification is not human review or extraction accuracy. Unreviewed or structure-pending content remains usable evidence, not model general knowledge. Interpret program-recognized relationships with their specific limitations, never as human-confirmed relationships. Missing header bindings and untrusted matrices alone do not make source claims unsupported. Attribute uncertain relations to the program-recognized source and include any meaning-changing limitation in the candidate BEFORE review. Never fill missing symbols/cells, infer absent conditions, or use known damaged content for definite claims. Position is not proof of a semantic group. Source identity, support, completeness and patient-applicability checks remain unchanged.
 
@@ -26,6 +27,14 @@ def object_hash(value: Any) -> str:
 
 def text_hash(value: str) -> str:
     return "sha256:" + hashlib.sha256(value.encode()).hexdigest()
+
+
+def block_snapshot(candidate: dict, receipt: dict) -> dict:
+    return {"schema_version": BLOCK_SCHEMA, "origin": "program_recognized", "human_review": "unknown",
+        "scope": {"document_id": candidate["doc_id"], "parse_run_id": candidate["parse_run_id"],
+                  "projection_id": candidate["projection_id"], "chunk_id": candidate["chunk_id"],
+                  "content_hash": candidate["evidence_text_hash"]},
+        "issue_codes": list(receipt.get("quality_issues") or []), "review_receipts": []}
 
 
 def table_snapshot(candidate: dict, table: dict, row: dict, cells: dict) -> dict:
@@ -59,7 +68,7 @@ def table_snapshot(candidate: dict, table: dict, row: dict, cells: dict) -> dict
         or not set(row.get("cell_ids") or []).issubset(ids)):
         raise ValueError("evidence_recognition_scope_invalid")
     ids = list(ids)
-    issues = sorted(set(str(v) for v in table.get("slot_map_unknown_reasons") or []))
+    issues = sorted(set(str(v) for v in [*(table.get("slot_map_unknown_reasons") or []), *(table.get("recognition_issue_codes") or [])]))
     if not table.get("header_rows_json") and not table.get("header_rows"):
         issues = sorted(set([*issues, "header_binding_unconfirmed"]))
     return {
@@ -76,6 +85,19 @@ def table_snapshot(candidate: dict, table: dict, row: dict, cells: dict) -> dict
 
 
 def validate_snapshot(snapshot: Any, unit: dict, document: dict) -> None:
+    if isinstance(snapshot, dict) and snapshot.get("schema_version") == BLOCK_SCHEMA:
+        scope = snapshot.get("scope")
+        if (unit.get("source_type") == "table_row"
+            or set(snapshot) != {"schema_version", "origin", "human_review", "scope", "issue_codes", "review_receipts"}
+            or snapshot["origin"] != "program_recognized" or snapshot["human_review"] != "unknown"
+            or snapshot["review_receipts"] != [] or not isinstance(scope, dict)
+            or set(scope) != {"document_id", "parse_run_id", "projection_id", "chunk_id", "content_hash"}
+            or any(not scope[k] or scope[k] != document.get(k) for k in ("document_id", "parse_run_id", "projection_id"))
+            or scope["chunk_id"] != unit.get("chunk_id") or scope["content_hash"] != unit.get("content_hash")
+            or not isinstance(snapshot["issue_codes"], list)
+            or any(not isinstance(v, str) for v in snapshot["issue_codes"])):
+            raise ValueError("evidence_recognition_invalid")
+        return
     if not isinstance(snapshot, dict) or set(snapshot) != {
         "schema_version", "origin", "human_review", "scope", "structure_status", "matrix_status",
         "issue_codes", "empty_cell_ids", "review_receipts",
@@ -106,6 +128,13 @@ VERSIONS = {
     "document-source-limited-explanation-publication/v10": ("document-source-limited-explanation-publication/v8", "document-source-limited-explanation-plain/v5", "document-source-limited-explanation-plain/v6"),
     "document-source-limited-explanation-publication/v11": ("document-source-limited-explanation-publication/v9", "document-source-limited-explanation-plain/v5", "document-source-limited-explanation-plain/v6"),
 }
+BLOCK_VERSIONS = {
+    "document-source-excerpt-publication/v10": ("document-source-excerpt-publication/v6", "document-source-excerpt-literal-markdown/v6", "document-source-excerpt-literal-markdown/v10"),
+    "document-source-excerpt-publication/v11": ("document-source-excerpt-publication/v7", "document-source-excerpt-literal-markdown/v7", "document-source-excerpt-literal-markdown/v11"),
+    "document-source-limited-explanation-publication/v12": ("document-source-limited-explanation-publication/v8", "document-source-limited-explanation-plain/v5", "document-source-limited-explanation-plain/v7"),
+    "document-source-limited-explanation-publication/v13": ("document-source-limited-explanation-publication/v9", "document-source-limited-explanation-plain/v5", "document-source-limited-explanation-plain/v7"),
+}
+VERSIONS.update(BLOCK_VERSIONS)
 
 
 def recognition_note(statuses: dict, excerpts: list[dict] | None = None) -> str:
@@ -116,6 +145,10 @@ def recognition_note(statuses: dict, excerpts: list[dict] | None = None) -> str:
     refs = [u["source_ref"] for u in excerpts if u["source_ref"] in statuses] if excerpts is not None else sorted(statuses)
     for index, ref in enumerate(refs, 1):
         status = statuses[ref]
+        if status["schema_version"] == BLOCK_SCHEMA:
+            if status["issue_codes"]:
+                lines.append(f"引用 {index}：PDF 文字层核对未确认一致，本次采用 MinerU 识别结果。")
+            continue
         if status["issue_codes"] or status["matrix_status"] in {"untrusted", "unknown"} or status["structure_status"] == "needs_human_review":
             pending.append(str(index))
         if status["empty_cell_ids"]:
@@ -130,7 +163,8 @@ def recognition_note(statuses: dict, excerpts: list[dict] | None = None) -> str:
 def extend_publication(publication: dict, statuses: dict) -> dict:
     if not statuses:
         return publication
-    version = next((v for v, (old, _, _) in VERSIONS.items() if old == publication["schema_version"]), None)
+    versions = BLOCK_VERSIONS if any(s.get("schema_version") == BLOCK_SCHEMA for s in statuses.values()) else VERSIONS
+    version = next((v for v, (old, _, _) in versions.items() if old == publication["schema_version"]), None)
     if version is None:
         raise ValueError("evidence_recognition_version_invalid")
     result = copy.deepcopy(publication)
@@ -160,10 +194,12 @@ def validate_extension(publication: dict) -> dict:
         or publication.get("rendered_body_hash") != text_hash(publication.get("body_markdown", ""))):
         raise ValueError("evidence_recognition_publication_invalid")
     tables = {u["source_ref"]: u for u in publication.get("excerpts", []) if u.get("source_type") == "table_row"}
-    if set(statuses) != set(tables):
+    units = {u["source_ref"]: u for u in publication.get("excerpts", [])}
+    if (not set(tables).issubset(statuses) or not set(statuses).issubset(units)
+        or (version not in BLOCK_VERSIONS and set(statuses) != set(tables))):
         raise ValueError("evidence_recognition_sources_invalid")
     for ref, status in statuses.items():
-        unit = tables[ref]
+        unit = units[ref]
         validate_snapshot(status, unit, unit.get("document") or publication.get("document") or {})
     note = recognition_note(statuses, publication["excerpts"])
     if not publication["body_markdown"].endswith(note):

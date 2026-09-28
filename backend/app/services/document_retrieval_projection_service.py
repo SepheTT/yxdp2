@@ -1502,6 +1502,8 @@ def build_document_retrieval_projection_v3(
                     "source_fragment_coverage_status"
                 ),
                 "source_boundary_receipt": block.get("source_boundary_receipt"),
+                **({"program_recognition": document_ir["program_recognition"]}
+                   if document_ir.get("program_recognition") else {}),
             },
             annotation=annotation,
         )
@@ -2199,6 +2201,17 @@ def validate_document_retrieval_projection_v3(
                             and boundary.get("source_fragment_coverage_status") == "complete"
                             and boundary.get("verifier_engine") is None
                         )
+                        if (boundary and document_ir.get("mineru_content_policy") == mineru_ir.MINERU_CONTENT_POLICY
+                            and source_type == "mineru_document_block"
+                            and boundary.get("contract_version") == mineru_ir.MINERU_CONTENT_POLICY):
+                            ocr_proof = (boundary.get("status") == "ocr_accepted"
+                                and boundary.get("reason") == "mineru_source_bound"
+                                and boundary.get("source_fragment_coverage_status") == "complete"
+                                and boundary.get("verifier_engine") is None
+                                and boundary.get("source_item_id") == block.get("source_item_id")
+                                and type(boundary.get("source_page_count")) is int
+                                and type(boundary.get("page_no")) is int
+                                and 1 <= boundary["page_no"] <= boundary["source_page_count"])
                         if (
                             not boundary
                             or not (verified_proof or ocr_proof)

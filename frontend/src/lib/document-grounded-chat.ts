@@ -180,8 +180,8 @@ export type DocumentRelatedEvidence = {
 
 export type ControlledFullExcerptPublication = {
   evidence_status_by_source_ref?: Record<string, import("./evidence-recognition").EvidenceRecognition>;
-  schema_version: "document-source-excerpt-publication/v2" | "document-source-excerpt-publication/v3" | "document-source-excerpt-publication/v4" | "document-source-excerpt-publication/v5" | "document-source-excerpt-publication/v6" | "document-source-excerpt-publication/v7" | "document-source-excerpt-publication/v8" | "document-source-excerpt-publication/v9";
-  template_version: "document-source-excerpt-literal-markdown/v2" | "document-source-excerpt-literal-markdown/v3" | "document-source-excerpt-literal-markdown/v4" | "document-source-excerpt-literal-markdown/v5" | "document-source-excerpt-literal-markdown/v6" | "document-source-excerpt-literal-markdown/v7" | "document-source-excerpt-literal-markdown/v8" | "document-source-excerpt-literal-markdown/v9";
+  schema_version: "document-source-excerpt-publication/v2" | "document-source-excerpt-publication/v3" | "document-source-excerpt-publication/v4" | "document-source-excerpt-publication/v5" | "document-source-excerpt-publication/v6" | "document-source-excerpt-publication/v7" | "document-source-excerpt-publication/v8" | "document-source-excerpt-publication/v9" | "document-source-excerpt-publication/v10" | "document-source-excerpt-publication/v11";
+  template_version: "document-source-excerpt-literal-markdown/v2" | "document-source-excerpt-literal-markdown/v3" | "document-source-excerpt-literal-markdown/v4" | "document-source-excerpt-literal-markdown/v5" | "document-source-excerpt-literal-markdown/v6" | "document-source-excerpt-literal-markdown/v7" | "document-source-excerpt-literal-markdown/v8" | "document-source-excerpt-literal-markdown/v9" | "document-source-excerpt-literal-markdown/v10" | "document-source-excerpt-literal-markdown/v11";
   mode: "controlled_full_unit_excerpt";
   status: string;
   body_markdown: string;
@@ -284,14 +284,17 @@ export type ControlledLimitedExplanationPublication = {
     | "document-source-limited-explanation-publication/v8"
     | "document-source-limited-explanation-publication/v9"
     | "document-source-limited-explanation-publication/v10"
-    | "document-source-limited-explanation-publication/v11";
+    | "document-source-limited-explanation-publication/v11"
+    | "document-source-limited-explanation-publication/v12"
+    | "document-source-limited-explanation-publication/v13";
   template_version:
     | "document-source-limited-explanation-plain/v1"
     | "document-source-limited-explanation-plain/v2"
     | "document-source-limited-explanation-plain/v3"
     | "document-source-limited-explanation-plain/v4"
     | "document-source-limited-explanation-plain/v5"
-    | "document-source-limited-explanation-plain/v6";
+    | "document-source-limited-explanation-plain/v6"
+    | "document-source-limited-explanation-plain/v7";
   host_notice?: { schema_version: "host-owned-notice/v2"; text: string; coverage_hash: string; coverage: Record<string, unknown> };
   mode: "controlled_limited_source_explanation";
   status: "published";

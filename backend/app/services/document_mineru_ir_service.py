@@ -16,6 +16,7 @@ from app.services.document_structure_contract import CELL_PARSE_UNKNOWN, CELL_SO
 MINERU_STRUCTURED_SCHEMA_VERSION = "mineru_structured_content/v1"
 PDF_BBOX_TEXT_ALIGNMENT_VERSION = "pdf_bbox_text_alignment/v3"
 OCR_ACCEPTED_UNMAPPABLE_TEXT_LAYER_VERSION = "ocr_accepted_unmappable_text_layer/v1"
+MINERU_CONTENT_POLICY = "mineru_source_bound/v1"
 PDF_READING_ORDER_VERSION = "pdf_reading_regions/v6"
 _MIN_SPANNER_GUTTER_CLEARANCE = 32.0
 SOURCE_FRAGMENT_REPAIR_VERSION = "source_fragment_repair/v2"
@@ -1262,6 +1263,10 @@ def normalize_mineru_blocks(
         return []
     page_anchors = page_item_order_map(structured_content)
     pdf_geometry = _pdf_text_geometry(source_path)
+    source_bound = manifest.get("mineru_content_policy") == MINERU_CONTENT_POLICY
+    source_matches = False
+    if source_bound and source_path is not None:
+        source_matches = hashlib.sha256(Path(source_path).read_bytes()).hexdigest() == str(manifest.get("source_file_sha256") or "").removeprefix("sha256:")
     unmappable_pages = _unmappable_text_layer_pages(
         Path(source_path) if source_path is not None else Path(""),
         {int(page["page_idx"]) + 1 for page in pages
@@ -1350,6 +1355,26 @@ def normalize_mineru_blocks(
                     page_geometry=pdf_geometry.get(item_page_no),
                 )
             )
+            if source_bound and not is_figure and item_type not in _HEADER_TYPES | _FOOTER_TYPES:
+                # Preserve the parser's complete text and item boundaries. Native
+                # text comparison reports a quality issue, never rewrites OCR.
+                issue = boundary_receipt.get("reason")
+                identity_ok = (source_matches and bool(item_id) and type(page_idx) is int
+                    and item_page_no == page_no and item_page_no in pdf_geometry
+                    and (item_page_idx is None or type(item_page_idx) is int)
+                    and (bbox is None or _valid_normalized_bbox(bbox) is not None))
+                boundary_receipt = {
+                    "contract_version": MINERU_CONTENT_POLICY,
+                    "status": "ocr_accepted" if identity_ok else "unresolved",
+                    "reason": "mineru_source_bound" if identity_ok else "mineru_source_identity_invalid",
+                    "page_no": item_page_no, "bbox": _valid_normalized_bbox(bbox),
+                    "bbox_space": "mineru_normalized_1000", "source_item_id": item_id,
+                    "source_page_count": len(pdf_geometry),
+                    "source_file_sha256": str(manifest.get("source_file_sha256") or ""),
+                    "parser_text_hash": sha256_uri(text), "verifier_engine": None,
+                    "source_fragment_coverage_status": "complete" if identity_ok else "discarded",
+                    "quality_issues": [issue] if issue else [],
+                }
             compound_fragments = (
                 _verified_compound_heading_fragments(
                     parser_text=text,
@@ -1358,7 +1383,7 @@ def normalize_mineru_blocks(
                     source_file_sha256=str(manifest.get("source_file_sha256") or ""),
                     page_geometry=pdf_geometry.get(item_page_no),
                 )
-                if boundary_receipt.get("status") == "verified"
+                if not source_bound and boundary_receipt.get("status") == "verified"
                 and not is_figure
                 and item_type not in _HEADER_TYPES
                 and item_type not in _FOOTER_TYPES
@@ -1373,14 +1398,14 @@ def normalize_mineru_blocks(
                     pdf_geometry=pdf_geometry,
                     table_bboxes_by_page=table_bboxes,
                 )
-                if boundary_receipt.get("status") == "unresolved"
+                if not source_bound and boundary_receipt.get("status") == "unresolved"
                 and not is_figure
                 and item_type not in _HEADER_TYPES
                 and item_type not in _FOOTER_TYPES
                 else []
             )
             if (
-                boundary_receipt.get("status") == "unresolved"
+                not source_bound and boundary_receipt.get("status") == "unresolved"
                 and not repaired
                 and not is_figure
                 and item_type not in _HEADER_TYPES
@@ -1393,7 +1418,7 @@ def normalize_mineru_blocks(
                     source_file_sha256=str(manifest.get("source_file_sha256") or ""),
                     page_geometry=pdf_geometry.get(item_page_no),
                 )
-            if (boundary_receipt.get("status") == "unresolved" and not repaired
+            if (not source_bound and boundary_receipt.get("status") == "unresolved" and not repaired
                 and not is_figure and item_type not in _HEADER_TYPES and item_type not in _FOOTER_TYPES):
                 repaired = _verified_sentence_salvage_fragments(
                     parser_text=text, page_no=item_page_no, bbox=bbox,

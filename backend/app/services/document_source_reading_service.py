@@ -1198,6 +1198,13 @@ def _raw_candidate_from_row(
                 candidate["_chunk_order"] = row.get("chunk_order")
     if _medical_evidence_contract_v2(context) and isinstance(row.get("evidence_recognition"), dict):
         candidate["evidence_recognition"] = dict(row["evidence_recognition"])
+    receipt = source_ref.get("source_boundary_receipt") or {}
+    if not isinstance(receipt, dict):
+        raise DocumentSourceReadingError("open_source_ref_invalid")
+    if _medical_evidence_contract_v2(context) and (receipt.get("contract_version") == "mineru_source_bound/v1"
+        or source_ref.get("program_recognition") == "binary_word_anydoc/v1"):
+        from app.services.document_evidence_status_service import block_snapshot
+        candidate["evidence_recognition"] = block_snapshot(candidate, receipt)
     return candidate
 
 

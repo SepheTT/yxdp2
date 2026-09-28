@@ -93,6 +93,7 @@ export function SourceQaSources({ value, sessionId, body }: {value: any; session
     {active && <div ref={panel} tabIndex={-1} className="mt-3 rounded-lg border bg-surface-subtle p-4 text-sm focus-visible:outline focus-visible:outline-2" aria-label={`来源${active}`}>
       <div className="flex items-start justify-between gap-3"><h4 className="font-medium">[{active}] {loaded?.value?.title || sources[active]?.title} · {location(loaded?.value || sources[active])}</h4><button type="button" className="shrink-0 underline focus-visible:outline focus-visible:outline-2" onClick={() => {serial.current++; setActive(null);}}>收起</button></div>
       <div aria-live="polite" className="mt-2">
+        {sources[active]?.recognition_notice && <p className="mb-2 text-xs text-muted-foreground">{sources[active].recognition_notice}</p>}
         {loaded?.state === "loading" ? "正在读取并核对来源…" : loaded?.state === "error" ? <><p>{loaded.message}</p><button type="button" className="mt-2 underline" onClick={() => open(active)}>重试加载来源</button></> : <p className="whitespace-pre-wrap break-words">{loaded?.value?.text}</p>}
       </div>
     </div>}

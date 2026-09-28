@@ -551,7 +551,9 @@ def core_to_ui_messages(
                     # check in the source-expansion endpoint.
                     source_qa = {key: v.get(key) for key in (
                         "version", "turn_id", "status", "completeness", "semantic_review", "display", "question", "scope")}
-                    source_qa["sources"] = {key: {"title": item.get("title"), "page": item.get("page"), "locator": item.get("locator")}
+                    source_qa["sources"] = {key: {"title": item.get("title"), "page": item.get("page"), "locator": item.get("locator"),
+                        **({"recognition_notice": item["recognition_notice"]}
+                           if item.get("recognition_notice") == "程序识别；人工核验状态未确认" else {})}
                         for key, item in (v.get("sources") or {}).items() if isinstance(item, dict)}
             except (ValueError, TypeError):
                 pass

@@ -425,7 +425,9 @@ def parse_non_pdf_document(path: Path) -> ParseResult:
     suffix = path.suffix.lower()
     from app.core.config import get_settings
 
-    if get_settings().non_pdf_parser_backend == "anydoc":
+    # Binary Word has no portable legacy reader (textutil is macOS-only).
+    # Use the already bundled, resource-bounded parser on every host.
+    if suffix == ".doc" or get_settings().non_pdf_parser_backend == "anydoc":
         from app.parsing.anydoc_contract import ANYDOC_ACTIVATED_SUFFIXES
         from app.parsing.anydoc_parser import parse_with_anydoc
 

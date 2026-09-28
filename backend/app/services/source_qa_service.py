@@ -546,6 +546,9 @@ def finish(turn_id, token, answer, *, error=None):
             return
         message_id = str(uuid.uuid5(uuid.NAMESPACE_URL, "source-qa-result:" + turn_id))
         body = answer["body"] if answer else ("本次资料问答已取消。" if error == "source_qa_cancelled" else "本次资料问答未完成，未发布未经完整接收或来源校验的答案。")
+        from app.services.source_qa_contract import RECOGNITION_POLICY, source_recognition_notice
+        if answer and frozen.get("recognition_policy") == RECOGNITION_POLICY:
+            body += source_recognition_notice(sources, answer.get("source_ids", []))
         if frozen["version"] == LEGACY_VERSION:
             body = "**资料问答 · 未独立语义核验**\n\n" + body
         result = {"version": frozen["version"], "mode": "source_qa", "semantic_review": "not_performed",
@@ -642,7 +645,7 @@ async def run_source_qa_job(ctx, turn_id):
                 "sources": model_sources(sources, frozen["version"]), "can_lookup": can_lookup,
                 "scope": "本次已读资料；未证明全文穷尽",
                 "reading_scope": [{"reads": t.get("reads", [])} for t in traces], "feedback": feedback}
-            messages = [{"role": "system", "content": generation_system(frozen["version"], frozen.get("operation_notice_policy"), frozen.get("evidence_policy"), frozen.get("answer_fidelity_policy"))}, {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
+            messages = [{"role": "system", "content": generation_system(frozen["version"], frozen.get("operation_notice_policy"), frozen.get("evidence_policy"), frozen.get("answer_fidelity_policy"), frozen.get("recognition_policy"))}, {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
             input_bytes = len(json.dumps(messages, ensure_ascii=False).encode())
             if input_bytes > frozen["max_input_bytes"]:
                 raise ValueError("source_qa_input_capacity_exceeded")

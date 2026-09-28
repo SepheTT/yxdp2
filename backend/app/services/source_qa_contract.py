@@ -17,6 +17,7 @@ CPU_PROBE_REUSE_POLICY = "source-qa-cpu-probe-reuse/v1"
 PARENT_SIBLING_POLICY = "source-qa-parent-siblings/v1"
 PARENT_SIBLING_POLICY_V2 = "source-qa-parent-siblings/v2"
 ANSWER_FIDELITY_POLICY = "source-qa-answer-fidelity/v1"
+RECOGNITION_POLICY = "source-qa-program-recognition/v1"
 from app.services.source_qa_retrieval_policy import VERSION as RETRIEVAL_POLICY, SUPPORTED_VERSIONS as RETRIEVAL_POLICIES, COMBINED_POLICY, COMBINED_POLICIES
 
 MODES = {"source_qa", "enhanced"}
@@ -72,7 +73,7 @@ def freeze(*, question: str, actor: str, session_id: str, context: dict,
         "semantic_review": "not_performed", "operation_notice_policy": OPERATION_NOTICE_POLICY,
         "retrieval_policy": RETRIEVAL_POLICY, "evidence_policy": EVIDENCE_POLICY,
         "parent_sibling_policy": PARENT_SIBLING_POLICY_V2,
-        "answer_fidelity_policy": ANSWER_FIDELITY_POLICY}
+        "answer_fidelity_policy": ANSWER_FIDELITY_POLICY, "recognition_policy": RECOGNITION_POLICY}
     from app.core.config import get_settings
     if getattr(get_settings(), "reranker_reuse_probe_enabled", False):
         value["ranking_execution"] = {"version": COMBINED_POLICY, "reuse_probe": True}
@@ -82,6 +83,8 @@ def freeze(*, question: str, actor: str, session_id: str, context: dict,
 
 
 def validate_frozen(value: dict) -> None:
+    if value.get("recognition_policy") not in {None, RECOGNITION_POLICY}:
+        raise ValueError("source_qa_recognition_policy_invalid")
     if value.get("parent_sibling_policy") not in {None, PARENT_SIBLING_POLICY, PARENT_SIBLING_POLICY_V2} or (value.get("parent_sibling_policy") and (value.get("version") != VERSION or value.get("retrieval_policy") not in RETRIEVAL_POLICIES)):
         raise ValueError("source_qa_parent_sibling_policy_invalid")
     if value.get("answer_fidelity_policy") not in {None, ANSWER_FIDELITY_POLICY} or (value.get("answer_fidelity_policy") and value.get("version") != VERSION):
@@ -213,7 +216,7 @@ SYSTEM += "\n明确单表的原值相等筛选/枚举可返回{\"kind\":\"table\
 
 
 def generation_system(version, operation_notice_policy=None, evidence_policy=None,
-                      answer_fidelity_policy=None):
+                      answer_fidelity_policy=None, recognition_policy=None):
     if answer_fidelity_policy not in {None, ANSWER_FIDELITY_POLICY}:
         raise ValueError("source_qa_frozen_mismatch")
     if evidence_policy not in {None, *SUPPORTED_EVIDENCE_POLICIES}:
@@ -238,7 +241,29 @@ def generation_system(version, operation_notice_policy=None, evidence_policy=Non
         system += "\n若问题明确要求操作方法，只给原文确有支持且保留条件的部分，其余说明缺口。未要求的解释性扩展没有依据就省略；资料中明确给出的方法和专业限制仍可正常归纳并引用。不要用无关引用装饰‘本次未读到’的检索状态。"
     if answer_fidelity_policy == ANSWER_FIDELITY_POLICY:
         system += "\n只回答当前问题所问的内容；不要附加问题未要求的治疗建议、延伸说明或其他资料的内容；确有必要提示的边界，一句话说明即可。"
+    if recognition_policy == RECOGNITION_POLICY:
+        from app.services.document_evidence_status_service import POLICY
+        system += "\n" + POLICY
     return system
+
+
+def source_recognition_notice(sources, source_ids):
+    """Host text is persisted with the new answer, including copy/export paths."""
+    if not source_ids:
+        return ""
+    from app.services.document_evidence_status_service import NOTICE
+    lines = [NOTICE]
+    for ref in source_ids:
+        status = sources[ref].get("evidence_recognition") or {}
+        issues = status.get("issue_codes") or []
+        if any(code in issues for code in ("source_pdf_bbox_text_mismatch", "source_pdf_text_layer_differs", "text_layer_unmappable")):
+            lines.append(f"[{ref}] PDF 文字层核对未确认一致，本次采用 MinerU 识别结果。")
+        if status.get("schema_version") == "document-evidence-recognition/v1":
+            if issues or status.get("matrix_status") in {"untrusted", "unknown"}:
+                lines.append(f"[{ref}] 表头或行列关系尚待核对，以程序识别结果为准。")
+            if status.get("empty_cell_ids"):
+                lines.append(f"[{ref}] 存在空单元格，不能补齐符号或据此推断否定结论。")
+    return "\n\n" + "\n".join(lines)
 
 
 def display_result(*, version, turn_id, result, sources, stage=None, terminal=True,
@@ -285,5 +310,7 @@ def display_result(*, version, turn_id, result, sources, stage=None, terminal=Tr
         "question": question, "scope": scope,
         "sources": {k: {"title": v.get("doc_title") or v.get("title"),
                         "page": v.get("page_no") if "page_no" in v else v.get("page"),
-                        "locator": v.get("paragraph_id") or v.get("locator")}
+                        "locator": v.get("paragraph_id") or v.get("locator"),
+                        **({"recognition": v.get("evidence_recognition"), "recognition_notice": "程序识别；人工核验状态未确认"}
+                           if frozen and frozen.get("recognition_policy") == RECOGNITION_POLICY else {})}
                     for k, v in sources.items() if k in used}}

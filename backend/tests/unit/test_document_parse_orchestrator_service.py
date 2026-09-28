@@ -464,12 +464,14 @@ class DocumentParseOrchestratorServiceTests(unittest.TestCase):
         )
         native_parse.assert_not_called()
 
-    def test_native_table_candidate_degraded_to_paragraph_fails_closed(self):
+    def test_legacy_native_table_candidate_degraded_to_paragraph_fails_closed(self):
         plan = orchestrator.build_parse_plan(
             source_path=Path("/tmp/source.pdf"),
             requested_strategy="mineru_table_first",
             ocr_transmission_authorized=True,
         )
+        plan["parser_contract_version"] = "kb_parser/v14"
+        plan["parse_plan_hash"] = orchestrator.canonical_hash({k: v for k, v in plan.items() if k != "parse_plan_hash"})
         paragraph = {
             "item_id": "paragraph-1",
             "type": "paragraph",
