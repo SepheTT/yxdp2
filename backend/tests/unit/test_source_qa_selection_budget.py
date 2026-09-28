@@ -57,12 +57,19 @@ class SelectionBudgetTests(unittest.TestCase):
         self.assertEqual([c['candidate_id'] for c in got], ['A1', 'A2', 'A3', 'B1', 'C1'])
         self.assertEqual(audit['final_ids'], [c['candidate_id'] for c in selected])
 
-    def run_read(self, *, policy_version=None, supplement=False, budget=None, previous=(), heavy=False):
+    def run_read(self, *, policy_version=None, supplement=False, budget=None, previous=(), heavy=False,
+                 legacy_caption=False):
         docs = [{'source_document_id': d} for d in 'ABC']
         frozen = freeze(question='设备借用条件', actor='u', session_id='s',
                         context={'documents': docs}, history=[], scope={})
         if policy_version:
             frozen['retrieval_policy'] = policy_version
+            if policy_version != policy.VERSION:
+                frozen.pop('caption_navigation_policy')
+            frozen['hash'] = digest({k:v for k,v in frozen.items() if k != 'hash'})
+            validate_frozen(frozen)
+        if legacy_caption:
+            frozen.pop('caption_navigation_policy', None)
             frozen['hash'] = digest({k:v for k,v in frozen.items() if k != 'hash'})
             validate_frozen(frozen)
         candidates = [item(d, 1-i/10, doc=d) for i,d in enumerate('ABC')]
@@ -80,7 +87,7 @@ class SelectionBudgetTests(unittest.TestCase):
                 if size <= b.remaining_bytes:
                     b.consume(size, per_call_remaining=b.remaining_bytes)
                     units.append(c)
-            return {'citeable_units': units}
+            return {'citeable_units': units, 'navigate_table_captions': kw.get('navigate_table_captions', False)}
         with ExitStack() as stack:
             for target, kwargs in [
                 ('app.services.source_qa_service.get_conn', {'return_value': MagicMock()}),
@@ -105,6 +112,13 @@ class SelectionBudgetTests(unittest.TestCase):
         self.assertTrue(policy.lookup_capacity(budget, time.monotonic()+60,
                                               supplemented=False, call_index=0)[0])
         self.assertTrue(trace['retrieval']['unread_admitted'])
+
+    def test_caption_navigation_is_opted_in_only_by_frozen_policy(self):
+        for legacy, enabled in [(False, True), (True, False)]:
+            with self.subTest(legacy=legacy):
+                _, _, trace, _ = self.run_read(legacy_caption=legacy)
+                self.assertEqual([r['navigate_table_captions'] for r in trace['reads']
+                                  if 'navigate_table_captions' in r], [enabled, enabled])
 
     def test_initial_read_preserves_bytes_too(self):
         budget, units, trace, _ = self.run_read(heavy=True)

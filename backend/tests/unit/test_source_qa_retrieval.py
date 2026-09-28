@@ -69,7 +69,7 @@ class RetrievalPolicyTests(unittest.TestCase):
     def test_frozen_new_policy_and_old_object_unchanged(self):
         new=freeze(question='原问题',actor='u',session_id='s',context={},history=[],scope={})
         self.assertEqual(new['retrieval_policy'],VERSION);validate_frozen(new)
-        old=copy.deepcopy(new);old.pop('retrieval_policy');old.pop('parent_sibling_policy');old.pop('hash');old['hash']=digest(old)
+        old=copy.deepcopy(new);old.pop('retrieval_policy');old.pop('parent_sibling_policy');old.pop('caption_navigation_policy');old.pop('hash');old['hash']=digest(old)
         before=copy.deepcopy(old);validate_frozen(old);self.assertEqual(old,before)
         for value in ['future',{},True]:
             bad=copy.deepcopy(new);bad['retrieval_policy']=value;bad.pop('hash');bad['hash']=digest(bad)

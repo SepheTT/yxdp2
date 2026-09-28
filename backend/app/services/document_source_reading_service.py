@@ -366,6 +366,62 @@ def _validate_query_receipt(
             raise DocumentSourceReadingError("query_receipt_coverage_invalid")
 
 
+def _verified_caption_navigation(conn, *, context, exact, row, next_row):
+    """Recognize redundant table metadata inside this already-authorized window.
+
+    No evidence type, citation, cursor or extra scan is granted. Only a complete
+    IR-bound caption immediately before a hydrated row of the same table may be
+    crossed. Actual row delivery still performs the normal structural checks.
+    """
+    source_ref = row.get("source_ref") or {}
+    if isinstance(source_ref, str):
+        try:
+            source_ref = json.loads(source_ref)
+        except (ValueError, TypeError):
+            return None
+    if (not isinstance(source_ref, dict) or source_ref.get("unit_kind") != "table_caption"
+            or source_ref.get("serialized_evidence_kind") != "table_caption/v1"
+            or not next_row or not _medical_evidence_contract_v2(context)):
+        return None
+    expected = {"doc_id": exact.doc_id, "parse_run_id": exact.active_parse_run_id,
+                "projection_id": exact.active_projection_id}
+    if any(item.get(k) != v for item in (row, next_row) for k, v in expected.items()):
+        return None
+    table_id = source_ref.get("table_id")
+    structural = next_row.get("structural_ref") or {}
+    if (not table_id or next_row.get("source_unit_type") != "table_row"
+            or structural.get("unit_kind") != "table_row" or structural.get("table_id") != table_id
+            or structural.get("structure_hydration_status") != "exact"):
+        return None
+    from app.services.document_ir_repository_service import load_document_ir_view, DocumentIrRepositoryError
+    from app.services.document_retrieval_projection_service import _compact
+    try:
+        ir = load_document_ir_view(conn, exact.active_parse_run_id)["document_ir"]
+    except DocumentIrRepositoryError:
+        return None
+    if (not context.get("source_file_sha256") or not context.get("document_ir_hash")
+            or ir.get("source_file_sha256") != context["source_file_sha256"]
+            or ir.get("ir_hash") != context["document_ir_hash"]
+            or ir.get("parse_run_id") != exact.active_parse_run_id):
+        return None
+    table = next((t for t in ir.get("tables", []) if t.get("table_id") == table_id), None)
+    index = source_ref.get("caption_index")
+    if not table or type(index) is not int or not 0 < index <= len(table.get("caption") or []):
+        return None
+    text = "表题：" + _compact(table["caption"][index - 1])
+    if (not table.get("structure_html_hash")
+            or source_ref.get("paired_structure_hash") != table["structure_html_hash"]
+            or row.get("page_no") != table.get("page_no")
+            or row.get("evidence_text") != text or row.get("evidence_text_hash") != _text_hash(text)
+            or source_ref.get("source_unit_id") != row.get("source_unit_id")
+            or source_ref.get("window_count") != 1 or source_ref.get("window_index") != 1
+            or source_ref.get("char_start") != 0 or source_ref.get("char_end") != len(text)):
+        return None
+    return {**expected, "chunk_id": row["kb_chunk_id"], "source_unit_id": row["source_unit_id"],
+            "evidence_text_hash": row["evidence_text_hash"], "table_id": table_id,
+            "following_row_chunk_id": next_row["kb_chunk_id"], "role": "navigation_only"}
+
+
 def prepare_query_read(
     *,
     question: str,
@@ -381,6 +437,7 @@ def prepare_query_read(
     fetch_fn: Callable[..., Any] | None = None,
     max_units: int = MAX_QUERY_UNITS,
     include_following_context: bool = False,
+    navigate_table_captions: bool = False,
 ) -> dict[str, Any]:
     """Validate Query provenance and expose bounded complete units/context."""
 
@@ -463,13 +520,20 @@ def prepare_query_read(
             resolved=resolved, exact=exact, fetch_fn=fetch_fn, max_members=MAX_BROWSE_UNITS,
             supported_source_types=allowed_types)
         delivered_context = []
+        navigation_captions = []
         known = {u["chunk_id"] for u in visible}
         stop = "window_end"
-        for row in rows:
+        for index, row in enumerate(rows):
             if row["kb_chunk_id"] in known:
                 continue
             unit = _candidate_from_row(context=context, exact=exact, row=row, unit_ref="")
             if unit["source_type"] not in allowed_types:
+                navigation = (_verified_caption_navigation(conn, context=context, exact=exact,
+                    row=row, next_row=rows[index + 1] if index + 1 < len(rows) else None)
+                    if navigate_table_captions and "table_row" in allowed_types else None)
+                if navigation is not None:
+                    navigation_captions.append(navigation)
+                    continue
                 stop = "unsupported_unit"
                 break
             _require_structural_identity(unit)
@@ -488,6 +552,9 @@ def prepare_query_read(
         following_scope = {"kind": "following_units", "anchor_chunk_id": anchor["chunk_id"],
             "delivered_chunk_ids": delivered_context, "stop_reason": stop,
             "complete_section": False, "absence_inference_allowed": False}
+        if navigate_table_captions:
+            following_scope["navigation_caption_chunk_ids"] = [r["chunk_id"] for r in navigation_captions]
+            following_scope["navigation_captions"] = navigation_captions
 
     navigation: list[dict[str, Any]] = []
     seen_parents: set[str] = set()

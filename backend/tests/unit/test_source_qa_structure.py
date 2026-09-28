@@ -19,6 +19,7 @@ class SourceStructureTests(unittest.TestCase):
             if version == LEGACY_VERSION:
                 f.pop('parent_sibling_policy')
                 f.pop('answer_fidelity_policy')
+                f.pop('caption_navigation_policy')
             f['version']=version; f.pop('hash',None); f['hash']=digest(f)
             validate_frozen(f)
         f = dict(new)
