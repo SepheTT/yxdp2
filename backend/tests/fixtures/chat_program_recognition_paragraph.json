@@ -1,0 +1,66 @@
+{
+  "schema_version": "document-source-excerpt-publication/v10",
+  "template_version": "document-source-excerpt-literal-markdown/v10",
+  "mode": "controlled_full_unit_excerpt",
+  "status": "published",
+  "body_markdown": "已取得以下原文展示单元。\n\n固定状态：仅完成来源身份、完整单元与内容哈希校验；未判断医学支持充分性、回答完整性或患者适用性。\n\n### 原文单元 1\n\n资料：同名指南.pdf\n位置：第 2 页；paragraph-chunk-1\n来源标识：sha256:d67e90c1198e082a2de958675c02caa50b028e0ae30a96eb9aa82d4056af4514\n\n```\n成年患者在完成评估后，不建议停药。\n```\n\n文献依据 · 程序识别；人工核验状态未确认。\n引用 1：PDF 文字层核对未确认一致，本次采用 MinerU 识别结果。",
+  "rendered_body_hash": "sha256:c02e3fcf1c10e138c6bd4b24153e520b09bc228755a6a1ce1c55cbfa616fdd0f",
+  "document": {
+    "document_id": "doc-1",
+    "document_title": "同名指南.pdf",
+    "parse_run_id": "parse-1",
+    "projection_id": "projection-1",
+    "source_file_id": "file-1",
+    "source_file_sha256": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "document_ir_hash": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  },
+  "excerpts": [
+    {
+      "unit_ref": "ref",
+      "source_ref": "sha256:d67e90c1198e082a2de958675c02caa50b028e0ae30a96eb9aa82d4056af4514",
+      "chunk_id": "chunk-1",
+      "source_unit_id": "source-chunk-1",
+      "page_no": 2,
+      "locator": "paragraph-chunk-1",
+      "text": "成年患者在完成评估后，不建议停药。",
+      "content_hash": "sha256:9be4405c3a41749aa00cdd13e3adf8e9aba273725fef2c81b0220667aaaab597",
+      "context_completeness": "not_evaluated",
+      "source_type": "paragraph"
+    }
+  ],
+  "sources": [
+    {
+      "source_ref": "sha256:d67e90c1198e082a2de958675c02caa50b028e0ae30a96eb9aa82d4056af4514",
+      "document_id": "doc-1",
+      "document_title": "同名指南.pdf",
+      "parse_run_id": "parse-1",
+      "projection_id": "projection-1",
+      "page_no": 2,
+      "locator": "paragraph-chunk-1",
+      "content_hash": "sha256:9be4405c3a41749aa00cdd13e3adf8e9aba273725fef2c81b0220667aaaab597",
+      "source_type": "paragraph"
+    }
+  ],
+  "medical_support": "not_evaluated",
+  "answer_completeness": "not_evaluated",
+  "patient_applicability": "not_evaluated",
+  "evidence_status_by_source_ref": {
+    "sha256:d67e90c1198e082a2de958675c02caa50b028e0ae30a96eb9aa82d4056af4514": {
+      "schema_version": "document-evidence-recognition/v2",
+      "origin": "program_recognized",
+      "human_review": "unknown",
+      "scope": {
+        "document_id": "doc-1",
+        "parse_run_id": "parse-1",
+        "projection_id": "projection-1",
+        "chunk_id": "chunk-1",
+        "content_hash": "sha256:9be4405c3a41749aa00cdd13e3adf8e9aba273725fef2c81b0220667aaaab597"
+      },
+      "issue_codes": [
+        "source_pdf_bbox_text_mismatch"
+      ],
+      "review_receipts": []
+    }
+  },
+  "publication_hash": "sha256:16a8aad4ad6ce05376aa056e73c7625604fb9e230091b9d927cd0cea681eea8a"
+}

@@ -192,10 +192,10 @@ def model_evidence_unit_view(unit: dict[str, Any]) -> dict[str, Any]:
         result["table_semantics"] = {key: copy.deepcopy(binding[key]) for key in (
             "context_scope", "relation_status", "display",
         ) if key in binding}
-        if "evidence_recognition" in result:
-            result["recognition_policy"] = POLICY
     elif result.get("source_type") == "table_row":
         raise ValueError("limited_explanation_model_view_table_context_missing")
+    if "evidence_recognition" in result:
+        result["recognition_policy"] = POLICY
     return result
 
 

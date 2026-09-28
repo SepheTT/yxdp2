@@ -191,8 +191,12 @@ def _document_ir_warning_codes(
         warnings.append(contract.WARNING_FIGURE_STRUCTURE_UNVERIFIED)
     if table_page_safety is not None:
         warnings.append(contract.WARNING_TABLE_PAGES_EXCLUDED)
+    if document_ir.get("mineru_content_policy") or document_ir.get("program_recognition"):
+        warnings.append("program_recognized_unreviewed")
+        if (table_page_alignment or {}).get("excluded_table_items"):
+            warnings.append("invalid_table_units_excluded")
     if any(
-        isinstance(block, dict) and block.get("source_boundary_status") == "ocr_accepted"
+        isinstance(block, dict) and block.get("source_boundary_reason") == "text_layer_unmappable"
         for block in document_ir.get("blocks") or []
     ) or (
         isinstance(table_page_safety, dict)
@@ -247,7 +251,11 @@ def _build_ir_bundle(
     )
     document_ir["parse_run_id"] = parse_run_id
     visual_structure_shadow = None
-    if not (getattr(parsed, "metadata", None) or {}).get("table_page_safety"):
+    if (getattr(parsed, "metadata", None) or {}).get("reused_saved_mineru"):
+        # A migration rebuild uses the saved parser facts only. Optional visual
+        # model extraction belongs to an explicitly requested fresh parse.
+        pass
+    elif not (getattr(parsed, "metadata", None) or {}).get("table_page_safety"):
         # Page-isolated projections already exclude visual structures. Do not
         # rescan the PDF and attempt visual reconstruction of excluded pages.
         document_ir, visual_structure_shadow = prepare_document_ir_visual_structures(
@@ -2396,6 +2404,10 @@ def run_canonical_ingest(conn: Any, *, request_id: str) -> dict[str, Any]:
             default_strategy=default_strategy,
         )
         policy_snapshot = resolved["snapshot"]
+        if source_path.suffix.lower() == ".doc":
+            from app.parsing.anydoc_contract import ANYDOC_VERSION
+            policy_snapshot = {**policy_snapshot, "binary_word_parser": f"anydoc/{ANYDOC_VERSION}/v1"}
+            resolved = {**resolved, "snapshot": policy_snapshot}
         warning_codes = list(resolved["warning_codes"])
         identity_hash = contract.parse_input_identity_hash(
             source_file_sha256=str(document.get("file_sha256") or ""),
@@ -3396,6 +3408,10 @@ def _resolve_parse_run(
                 True,
                 str(active_repair.get("parse_fact_identity_hash") or ""),
             )
+        if active_repair and resolved_policy.get("effective_strategy") == "mineru_table_first":
+            raise CanonicalIngestError(
+                contract.STAGE_PARSER_COMPLETED, "mineru_rebuild_preserve_manual_repair", doc_id
+            )
         existing = fetch_one(
             conn,
             """SELECT parse_run_id, artifact_paths_json, document_ir_hash
@@ -3466,16 +3482,33 @@ def _resolve_parse_run(
     )
     conn.commit()
 
-    parsed, plan = _parse_source(
-        source_path,
-        effective_strategy=str(resolved_policy["effective_strategy"]),
-        authorized=bool(resolved_policy["snapshot"].get("external_transmission_authorized")),
-        trace={"doc_id": doc_id, "owner_user_id": document.get("owner_user_id")},
-    )
+    saved = None
+    if (operation == contract.OPERATION_ENSURE and resolved_policy["effective_strategy"] == "mineru_table_first"
+        and document.get("active_parse_run_id")):
+        previous = fetch_one(conn, "SELECT structure_repair_id, source_file_sha256 FROM document_parse_runs WHERE parse_run_id=%s AND source_document_id=%s",
+                             (document["active_parse_run_id"], doc_id))
+        if previous and str(previous.get("source_file_sha256") or "") == str(document.get("file_sha256") or ""):
+            if previous.get("structure_repair_id"):
+                raise CanonicalIngestError(contract.STAGE_PARSER_COMPLETED, "mineru_rebuild_preserve_manual_repair", doc_id)
+            saved = ir_repo.load_document_ir(conn, str(document["active_parse_run_id"]))
+            if saved["document_ir"].get("mineru_content_policy") or not saved.get("raw_ocr_payload"):
+                saved = None
+    if saved is not None:
+        from app.services.document_parse_orchestrator_service import replay_mineru_payload
+        parsed, plan = replay_mineru_payload(source_path=source_path, raw_payload=saved["raw_ocr_payload"],
+            expected_file_sha256=str(document["file_sha256"]), expected_raw_hash=str(saved["raw_artifact_hash"]))
+        parsed.metadata["reused_parse_run_id"] = document["active_parse_run_id"]
+    else:
+        parsed, plan = _parse_source(
+            source_path,
+            effective_strategy=str(resolved_policy["effective_strategy"]),
+            authorized=bool(resolved_policy["snapshot"].get("external_transmission_authorized")),
+            trace={"doc_id": doc_id, "owner_user_id": document.get("owner_user_id")},
+        )
     if str(getattr(parsed, "parse_status", "")) == "failed" or not getattr(parsed, "pages", None):
         metadata = getattr(parsed, "metadata", None)
         failure_detail = (
-            str(metadata.get("failure_reason") or "")
+            str(metadata.get("failure_reason") or metadata.get("error_code") or "")
             if isinstance(metadata, dict)
             else ""
         )

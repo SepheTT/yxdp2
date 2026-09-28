@@ -210,6 +210,71 @@ def _partial_window_similarity(cell_key: str, page_key: str) -> float:
 
 
 
+def _mineru_table_admission_report(source_path: Path, structured: dict[str, Any], *, allow_table_degradation: bool) -> dict[str, Any]:
+    """Keep text-layer disagreement diagnostic; isolate only broken table objects.
+
+    Physical page coverage is checked by validate_parse_result before this call.
+    The two MinerU table representations must agree on identity and content;
+    neither the native PDF text nor a missing human review is an admission gate.
+    """
+    page_items: dict[tuple[int, str], list[dict]] = {}
+    top_items: dict[tuple[int, str], list[dict]] = {}
+    for page in structured["pages"]:
+        for item in page["items"]:
+            if str(item.get("type") or "").lower() == "table":
+                identity = (page["page_idx"], str(item.get("item_id") or ""))
+                if not identity[1]:
+                    raise DocumentParseOrchestratorError("structured_table_identity_mismatch")
+                page_items.setdefault(identity, []).append(item)
+    for item in structured["tables"]:
+        identity = (item["page_idx"], str(item.get("item_id") or ""))
+        if not identity[1]:
+            raise DocumentParseOrchestratorError("structured_table_identity_mismatch")
+        top_items.setdefault(identity, []).append(item)
+    invalid, parsed = [], []
+    for identity in sorted(set(page_items) | set(top_items)):
+        a, b = page_items.get(identity, []), top_items.get(identity, [])
+        reason = None
+        if len(a) != 1 or len(b) != 1:
+            reason = "structured_table_identity_mismatch"
+        elif _table_item_content_hash(a[0]) != _table_item_content_hash(b[0]):
+            reason = "structured_table_content_mismatch"
+        else:
+            cells = _table_item_cells(b[0])
+            if not cells:
+                reason = "structured_table_matrix_empty"
+            else:
+                parsed.append((identity[0] + 1, cells))
+        if reason:
+            invalid.append({"page_no": identity[0] + 1, "source_item_id": identity[1], "reason": reason})
+    if invalid and not allow_table_degradation:
+        reason = invalid[0]["reason"]
+        affected = [v for v in invalid if v["reason"] == reason]
+        raise DocumentParseOrchestratorError(reason, _structured_repair_failure_detail(
+            structured, reason=reason, page_numbers=sorted({v["page_no"] for v in affected}), suspect_item_count=len(affected)))
+    native = parse_pdf_fast(source_path)
+    texts = {p["page_no"]: _table_alignment_key(p.get("text") or "") for p in native.pages}
+    differences, unavailable, checked = set(), set(), 0
+    minimum = 1.0
+    for page, cells in parsed:
+        if not texts.get(page):
+            unavailable.add(page)
+            continue
+        for cell in cells:
+            key = _table_alignment_key(cell.get("text") or "")
+            if len(key) < 2:
+                continue
+            score = _partial_window_similarity(key, texts[page])
+            checked += 1
+            minimum = min(minimum, score)
+            if score < _TABLE_PAGE_ALIGNMENT_THRESHOLD:
+                differences.add(page)
+    return {"contract_version": "table_page_alignment/v2", "content_policy": "mineru_source_bound/v1",
+            "checked_cell_count": checked, "minimum_similarity": minimum if checked else None,
+            "threshold": _TABLE_PAGE_ALIGNMENT_THRESHOLD, "different_page_numbers": sorted(differences),
+            "unavailable_page_numbers": sorted(unavailable), "excluded_table_items": invalid}
+
+
 def _validate_mineru_table_page_contract(
     *,
     source_path: Path,
@@ -496,6 +561,9 @@ def build_parse_plan(
         from app.services.document_ingest_contract import FULL_PAGE_PARSER_CONTRACT_VERSION
 
         plan["parser_contract_version"] = FULL_PAGE_PARSER_CONTRACT_VERSION
+    if source_path.suffix.lower() == ".doc":
+        from app.parsing.anydoc_contract import ANYDOC_VERSION
+        plan["parser_contract_version"] = f"binary_word_anydoc/{ANYDOC_VERSION}/v1"
     if source_path.suffix.lower() in {".txt", ".docx"}:
         # Bind the exact local parser contract into the parse fact identity. A
         # reparse after either fidelity rule changes cannot silently reuse a
@@ -547,6 +615,16 @@ def execute_parse_plan(
     if plan.get("external_transmission_required") and not plan.get("external_transmission_authorized"):
         raise DocumentParseOrchestratorError("ocr_transmission_not_authorized")
     result = parse_pdf_routed(source_path, parse_strategy=strategy, trace_context=trace_context)
+    return validate_parse_result(source_path=source_path, plan=plan, result=result,
+                                 allow_table_page_degradation=allow_table_page_degradation)
+
+
+def validate_parse_result(*, source_path: Path, plan: dict[str, Any], result: ParseResult,
+                          allow_table_page_degradation: bool = False) -> ParseResult:
+    """Validate a fresh parse or a hash-verified saved MinerU payload identically."""
+    if plan.get("parse_plan_hash") != canonical_hash({k: v for k, v in plan.items() if k != "parse_plan_hash"}):
+        raise DocumentParseOrchestratorError("parse_plan_hash_mismatch")
+    strategy = str(plan.get("effective_strategy") or "")
     metadata = dict(result.metadata or {})
     metadata["parse_plan"] = plan
     result.metadata = metadata
@@ -655,7 +733,7 @@ def execute_parse_plan(
             raise DocumentParseOrchestratorError(incomplete_error)
         excluded_page_indexes: set[int] = set()
         if strategy == "mineru_table_first":
-            table_receipt = _validate_mineru_table_page_contract(
+            table_receipt = _mineru_table_admission_report(source_path, structured_content, allow_table_degradation=allow_table_page_degradation) if plan.get("parser_contract_version") == "kb_parser/v15" else _validate_mineru_table_page_contract(
                 source_path=source_path,
                 structured_content=structured_content,
                 allow_table_page_degradation=allow_table_page_degradation,
@@ -666,11 +744,54 @@ def execute_parse_plan(
             else:
                 metadata["table_page_alignment"] = table_receipt
             result.parse_sources = ["mineru_table_first"]
-        if not (parsed_text_page_indexes - excluded_page_indexes).issubset(structured_content_page_indexes):
+        defective_table_pages = {v["page_no"] - 1 for v in (metadata.get("table_page_alignment") or {}).get("excluded_table_items", [])}
+        if not (parsed_text_page_indexes - excluded_page_indexes - defective_table_pages).issubset(structured_content_page_indexes):
             raise DocumentParseOrchestratorError(incomplete_error)
         if excluded_page_indexes and not (parsed_text_page_indexes - excluded_page_indexes):
             raise DocumentParseOrchestratorError("document_no_usable_content", metadata["table_page_safety"])
     return result
+
+
+def mineru_page_text(page: dict) -> str:
+    parts = []
+    for item in page.get("items", []):
+        content = item.get("content") or {}
+        if item.get("type") == "table":
+            parts.extend(str(c.get("text") or "") for c in _table_item_cells(item))
+            for key in ("caption", "footnote"):
+                value = content.get(key) or []
+                parts.extend(value if isinstance(value, list) else [str(value)])
+        else:
+            parts.append(str(content.get("text") or ""))
+    return "\n\n".join(p for p in parts if p)
+
+
+def replay_mineru_payload(*, source_path: Path, raw_payload: dict, expected_file_sha256: str,
+                         expected_raw_hash: str) -> tuple[ParseResult, dict]:
+    """Rebuild from saved OCR without contacting a provider or editing old facts."""
+    import copy
+    import hashlib
+    import fitz
+    if hashlib.sha256(source_path.read_bytes()).hexdigest() != expected_file_sha256.removeprefix("sha256:"):
+        raise DocumentParseOrchestratorError("source_file_changed")
+    if canonical_hash(raw_payload) != expected_raw_hash:
+        raise DocumentParseOrchestratorError("raw_ocr_hash_mismatch")
+    if raw_payload.get("schema_version") != mineru_ir.MINERU_STRUCTURED_SCHEMA_VERSION:
+        raise DocumentParseOrchestratorError("mineru_structured_payload_missing")
+    with fitz.open(source_path) as pdf:
+        page_count = len(pdf)
+    pages = []
+    for page in raw_payload.get("pages", []):
+        pages.append({"page_no": page["page_idx"] + 1, "text": mineru_page_text(page), "source": "mineru_table_first"})
+    result = ParseResult(text="\n\n".join(p["text"] for p in pages), pages=pages,
+        total_pages=page_count, ocr_pages=page_count, parse_status="success",
+        metadata={"structured_content": copy.deepcopy(raw_payload), "raw_ocr_structured_payload_hash": expected_raw_hash,
+                  "reused_saved_mineru": True})
+    plan = build_parse_plan(source_path=source_path, requested_strategy="mineru_table_first", ocr_transmission_authorized=True)
+    plan.update(parser_execution="saved_mineru_replay", external_transmission_required=False,
+                external_transmission_authorized=False)
+    plan["parse_plan_hash"] = canonical_hash({k: v for k, v in plan.items() if k != "parse_plan_hash"})
+    return validate_parse_result(source_path=source_path, plan=plan, result=result, allow_table_page_degradation=True), plan
 
 
 def persist_parse_run(

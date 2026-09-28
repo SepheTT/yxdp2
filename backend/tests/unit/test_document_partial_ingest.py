@@ -57,6 +57,10 @@ class DocumentPartialIngestTests(unittest.TestCase):
         plan = orchestrator.build_parse_plan(
             source_path=self.path, requested_strategy="mineru_table_first", ocr_transmission_authorized=True,
         )
+        # Preserve the historical whole-page receipt replay tests. New source-
+        # bound admission is exercised by test_mineru_content_admission.
+        plan["parser_contract_version"] = "kb_parser/v14"
+        plan["parse_plan_hash"] = orchestrator.canonical_hash({k: v for k, v in plan.items() if k != "parse_plan_hash"})
         with patch.object(orchestrator, "parse_pdf_routed", return_value=parsed):
             return orchestrator.execute_parse_plan(
                 source_path=self.path, plan=plan, allow_table_page_degradation=degradation,

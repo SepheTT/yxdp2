@@ -47,6 +47,8 @@ def _normalize_text(value: Any) -> str:
 
 
 def _strict_candidate_isolation_active(manifest: dict[str, Any]) -> bool:
+    if manifest.get("mineru_content_policy") == mineru_ir.MINERU_CONTENT_POLICY:
+        return False
     snapshot = manifest.get("parse_policy_snapshot")
     if not isinstance(snapshot, dict):
         return False
@@ -103,6 +105,9 @@ def build_document_ir(
     source_path: str | Path | None = None,
 ) -> dict[str, Any]:
     parse_strategy = _effective_parse_strategy(manifest, parsed)
+    plan = (getattr(parsed, "metadata", None) or {}).get("parse_plan") or {}
+    if parse_strategy in STRUCTURED_PARSE_STRATEGIES and plan.get("parser_contract_version") == "kb_parser/v15":
+        manifest = {**manifest, "mineru_content_policy": mineru_ir.MINERU_CONTENT_POLICY}
     native_document_packet = _native_document_packet_from_parse(parsed)
     structured = _structured_content_from_parse(parsed) if parse_strategy in STRUCTURED_PARSE_STRATEGIES else None
     if native_document_packet is not None:
@@ -127,6 +132,10 @@ def build_document_ir(
         )
     if not tables and native_table_packet:
         tables, table_cells = _tables_from_native_packet(manifest, native_table_packet)
+    admission = (getattr(parsed, "metadata", None) or {}).get("table_page_alignment") or {}
+    for table in tables:
+        if table.get("page_no") in admission.get("different_page_numbers", []):
+            table["recognition_issue_codes"] = ["source_pdf_text_layer_differs"]
     if not tables:
         table_candidates = _table_placeholders_from_blocks(manifest, blocks)
         tables.extend(table_candidates)
@@ -139,6 +148,11 @@ def build_document_ir(
     figures, figure_nodes, figure_edges = _build_figures(manifest, blocks)
     ir = {
         "schema_version": IR_SCHEMA_VERSION,
+        **({"program_recognition": "binary_word_anydoc/v1"}
+           if (native_document_packet or {}).get("source_format") == "doc" else {}),
+        **({"mineru_content_policy": manifest["mineru_content_policy"],
+            "mineru_table_admission": (getattr(parsed, "metadata", None) or {}).get("table_page_alignment")}
+           if manifest.get("mineru_content_policy") else {}),
         "run_id": manifest.get("run_id"),
         "parse_run_id": manifest.get("parse_run_id"),
         "source_id": manifest.get("source_id"),
@@ -277,6 +291,9 @@ def rebuild_document_ir_derived_fields(document_ir: dict[str, Any]) -> dict[str,
     )
     ir["ir_hash"] = canonical_hash(
         {
+            **{key: ir[key] for key in (
+                "mineru_content_policy", "mineru_table_admission", "program_recognition"
+            ) if key in ir},
             "schema_version": ir["schema_version"],
             "source_file_sha256": ir["source_file_sha256"],
             "page_semantics": ir["page_semantics"],
@@ -303,22 +320,26 @@ def rebuild_document_ir_derived_fields(document_ir: dict[str, Any]) -> dict[str,
             ],
             "tables": [
                 {
-                    key: table.get(key)
-                    for key in (
-                        "table_id",
-                        "page_no",
-                        "page_numbers",
-                        "page_order_index",
-                        "bbox",
-                        "structure_status",
-                        "matrix_status",
-                        "row_count",
-                        "column_count",
-                        "slot_map_hash",
-                        "table_asset_hash",
-                        "structure_html_hash",
-                        "source_block_ids",
-                    )
+                    **{
+                        key: table.get(key)
+                        for key in (
+                            "table_id",
+                            "page_no",
+                            "page_numbers",
+                            "page_order_index",
+                            "bbox",
+                            "structure_status",
+                            "matrix_status",
+                            "row_count",
+                            "column_count",
+                            "slot_map_hash",
+                            "table_asset_hash",
+                            "structure_html_hash",
+                            "source_block_ids",
+                        )
+                    },
+                    **({"recognition_issue_codes": table["recognition_issue_codes"]}
+                       if "recognition_issue_codes" in table else {}),
                 }
                 for table in tables
             ],

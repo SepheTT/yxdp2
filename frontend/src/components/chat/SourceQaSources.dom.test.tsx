@@ -78,7 +78,7 @@ async function main() {
   cleanup();
   let sent = 0;
   globalThis.fetch = async () => {sent++; return new Response(JSON.stringify({title:"原文",locator:"段落三",text:"精确原文\n后续条件"}), {status:200});};
-  const value={version:"source-qa/v2",turn_id:"t",status:"success",completeness:"partial",question:"原问题",scope:{doc_ids:["d"]},sources:{S1:{title:"原文",locator:"段落三"}}};
+  const value={version:"source-qa/v2",turn_id:"t",status:"success",completeness:"partial",question:"原问题",scope:{doc_ids:["d"]},sources:{S1:{title:"原文",locator:"段落三",recognition_notice:"程序识别；人工核验状态未确认"}}};
   render(<SourceQaSources sessionId="s" value={value} body={'正文[S1] `代码[S1]` [链接[S1]](https://example.com)\n\n```txt\n[S1]\n```\n\n未签发[S99]'} />);
   assert.equal(screen.getAllByRole("button",{name:"查看来源S1"}).length,1);
   assert.equal(document.querySelectorAll("code button").length,0);
@@ -87,6 +87,7 @@ async function main() {
   assert.ok(!document.body.textContent?.includes("undefined"));
   fireEvent.click(screen.getByRole("button",{name:"查看来源S1"}));
   await waitFor(()=>assert.ok(screen.getByText(/精确原文/)));
+  assert.ok(screen.getByText("程序识别；人工核验状态未确认"));
   assert.equal(sent,1);
   let enhanced: any;
   const listener=(event: Event)=>{enhanced=(event as CustomEvent).detail;};

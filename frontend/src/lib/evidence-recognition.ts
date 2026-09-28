@@ -1,4 +1,4 @@
-export type EvidenceRecognition = {
+type TableRecognition = {
   schema_version: "document-evidence-recognition/v1";
   origin: "program_recognized";
   human_review: "unknown";
@@ -9,8 +9,19 @@ export type EvidenceRecognition = {
   empty_cell_ids: string[];
   review_receipts: never[];
 };
+type BlockRecognition = {
+  schema_version: "document-evidence-recognition/v2";
+  origin: "program_recognized"; human_review: "unknown";
+  scope: { document_id: string; parse_run_id: string; projection_id: string; chunk_id: string; content_hash: string };
+  issue_codes: string[]; review_receipts: never[];
+};
+export type EvidenceRecognition = TableRecognition | BlockRecognition;
 
 export const recognitionVersions: Record<string, [string, string, string]> = {
+  "document-source-excerpt-publication/v10": ["document-source-excerpt-publication/v6", "document-source-excerpt-literal-markdown/v6", "document-source-excerpt-literal-markdown/v10"],
+  "document-source-excerpt-publication/v11": ["document-source-excerpt-publication/v7", "document-source-excerpt-literal-markdown/v7", "document-source-excerpt-literal-markdown/v11"],
+  "document-source-limited-explanation-publication/v12": ["document-source-limited-explanation-publication/v8", "document-source-limited-explanation-plain/v5", "document-source-limited-explanation-plain/v7"],
+  "document-source-limited-explanation-publication/v13": ["document-source-limited-explanation-publication/v9", "document-source-limited-explanation-plain/v5", "document-source-limited-explanation-plain/v7"],
   "document-source-excerpt-publication/v8": ["document-source-excerpt-publication/v6", "document-source-excerpt-literal-markdown/v6", "document-source-excerpt-literal-markdown/v8"],
   "document-source-excerpt-publication/v9": ["document-source-excerpt-publication/v7", "document-source-excerpt-literal-markdown/v7", "document-source-excerpt-literal-markdown/v9"],
   "document-source-limited-explanation-publication/v10": ["document-source-limited-explanation-publication/v8", "document-source-limited-explanation-plain/v5", "document-source-limited-explanation-plain/v6"],
@@ -25,12 +36,20 @@ export function recognitionCore(value: Record<string, unknown>): Record<string, 
   if (!versions) return "evidence_status_by_source_ref" in value ? null : value;
   const statuses = value.evidence_status_by_source_ref;
   if (value.template_version !== versions[2] || !record(statuses) || !Array.isArray(value.excerpts)) return null;
-  const tables = value.excerpts.filter(u => record(u) && u.source_type === "table_row");
+  const bodyVersion = ["document-source-excerpt-publication/v10", "document-source-excerpt-publication/v11", "document-source-limited-explanation-publication/v12", "document-source-limited-explanation-publication/v13"].includes(String(value.schema_version));
+  const tables = value.excerpts.filter(u => record(u) && (u.source_type === "table_row" || (bodyVersion && String(u.source_ref) in statuses)));
   if (!tables.length || Object.keys(statuses).length !== tables.length) return null;
   for (const unit of tables) {
     const status = statuses[String(unit.source_ref)];
     const doc = unit.document || value.document;
     const structural = unit.structural_ref;
+    if (bodyVersion && record(status) && status.schema_version === "document-evidence-recognition/v2") {
+      if (unit.source_type === "table_row" || !record(status.scope) || !record(doc) || status.origin !== "program_recognized" || status.human_review !== "unknown"
+        || !strings(status.issue_codes) || !Array.isArray(status.review_receipts) || status.review_receipts.length
+        || ["document_id", "parse_run_id", "projection_id"].some(k => (status.scope as Record<string, unknown>)[k] !== doc[k])
+        || status.scope.chunk_id !== unit.chunk_id || status.scope.content_hash !== unit.content_hash) return null;
+      continue;
+    }
     if (!record(status) || !record(status.scope) || !record(doc) || !record(structural)
       || status.schema_version !== "document-evidence-recognition/v1" || status.origin !== "program_recognized"
       || status.human_review !== "unknown" || !Array.isArray(status.review_receipts) || status.review_receipts.length
@@ -39,7 +58,7 @@ export function recognitionCore(value: Record<string, unknown>): Record<string, 
       || ["document_id", "parse_run_id", "projection_id"].some(k => status.scope && (status.scope as Record<string, unknown>)[k] !== doc[k])
       || ["table_id", "row_id"].some(k => !structural[k] || (status.scope as Record<string, unknown>)[k] !== structural[k])
       || JSON.stringify(status.scope.cell_ids) !== JSON.stringify(structural.cell_ids)
-      || status.empty_cell_ids.some(id => !(status.scope as EvidenceRecognition["scope"]).cell_ids.includes(id))) return null;
+      || status.empty_cell_ids.some(id => !(status.scope as TableRecognition["scope"]).cell_ids.includes(id))) return null;
   }
   if (typeof value.body_markdown !== "string" || !value.body_markdown.includes("文献依据 · 程序识别；人工核验状态未确认。")) return null;
   return { ...value, schema_version: versions[0], template_version: versions[1] };
@@ -57,6 +76,10 @@ export function recognitionNote(statuses?: Record<string, EvidenceRecognition>, 
   const refs = excerpts ? excerpts.map(u => u.source_ref).filter(ref => ref in statuses) : Object.keys(statuses).sort();
   refs.forEach((ref, i) => {
     const status = statuses[ref];
+    if (status.schema_version === "document-evidence-recognition/v2") {
+      if (status.issue_codes.length) lines.push(`引用 ${i + 1}：PDF 文字层核对未确认一致，本次采用 MinerU 识别结果。`);
+      return;
+    }
     if (status.issue_codes.length || ["untrusted", "unknown"].includes(status.matrix_status) || status.structure_status === "needs_human_review") pending.push(i + 1);
     if (status.empty_cell_ids.length) empty.push(i + 1);
   });

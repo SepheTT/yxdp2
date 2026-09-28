@@ -207,6 +207,27 @@ def filter_parse_result_for_table_page_safety(parsed: Any) -> Any:
     The original ParseResult remains the persisted raw OCR artifact.
     """
     metadata = getattr(parsed, "metadata", None) or {}
+    admission = metadata.get("table_page_alignment") or {}
+    if admission.get("contract_version") == "table_page_alignment/v2":
+        # This report names exact malformed table objects. Keep every other
+        # table and all prose on the page; the persisted raw OCR is untouched.
+        excluded = {(v["page_no"] - 1, v["source_item_id"]) for v in admission["excluded_table_items"]}
+        if not excluded:
+            return parsed
+        filtered = deepcopy(parsed)
+        structured = filtered.metadata["structured_content"]
+        for page in structured["pages"]:
+            page["items"] = [item for item in page["items"] if item.get("type") != "table"
+                             or (page["page_idx"], item.get("item_id")) not in excluded]
+        structured["tables"] = [t for t in structured["tables"] if (t["page_idx"], t.get("item_id")) not in excluded]
+        structured["table_count"] = len(structured["tables"])
+        from app.services.document_parse_orchestrator_service import mineru_page_text
+        page_texts = {p["page_idx"] + 1: mineru_page_text(p) for p in structured["pages"]}
+        for page in filtered.pages:
+            if page["page_no"] in {p + 1 for p, _ in excluded}:
+                page["text"] = page_texts[page["page_no"]]
+        filtered.text = "\n\n".join(p["text"] for p in filtered.pages if p.get("text"))
+        return filtered
     receipt = metadata.get("table_page_safety")
     if receipt is None:
         return parsed

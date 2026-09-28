@@ -7,6 +7,23 @@ import type { ControlledLimitedExplanationPublication } from "./document-grounde
 import type { EvidenceRecognition } from "./evidence-recognition";
 
 const publication: ControlledLimitedExplanationPublication & { evidence_status_by_source_ref: Record<string, EvidenceRecognition> } = JSON.parse(readFileSync("../backend/tests/fixtures/chat_program_recognition_publication.json", "utf8"));
+const paragraph = JSON.parse(readFileSync("../backend/tests/fixtures/chat_program_recognition_paragraph.json", "utf8"));
+assert.ok(isControlledExcerptPublication(paragraph));
+const paragraphEnvelope = documentAnswerEnvelopeFromMessage({ id: "p", role: "assistant", content: paragraph.body_markdown,
+  controlledExcerptMessageId: "p", controlledExcerptPublication: structuredClone(paragraph) });
+assert.ok(paragraphEnvelope);
+assert.equal(documentAnswerCopyText(paragraphEnvelope.answer), paragraph.body_markdown);
+assert.ok(paragraph.body_markdown.endsWith(recognitionNote(paragraph.evidence_status_by_source_ref, paragraph.excerpts)));
+for (const mutation of ["human", "scope", "chunk", "content", "table"]) {
+  const copy: Record<string, any> = structuredClone(paragraph);
+  const snap = Object.values(copy.evidence_status_by_source_ref)[0] as Record<string, any>;
+  if (mutation === "human") snap.human_review = "verified";
+  if (mutation === "scope") snap.scope.parse_run_id = "other";
+  if (mutation === "chunk") snap.scope.chunk_id = "other";
+  if (mutation === "content") snap.scope.content_hash = "other";
+  if (mutation === "table") copy.excerpts[0].source_type = "table_row";
+  assert.equal(isControlledExcerptPublication(copy), false);
+}
 assert.ok(isControlledExcerptPublication(publication));
 const before = JSON.stringify(publication);
 const body = `资料解释\n\n${publication.segments.map((s: { text: string }) => s.text).join("\n\n")}\n\n固定状态：仅完成当前问题下的资料支持复核；未判断医学安全性或患者适用性。`;
