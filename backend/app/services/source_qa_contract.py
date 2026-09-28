@@ -7,6 +7,8 @@ import re
 import unicodedata
 from typing import Any
 
+from app.services.document_structure_contract import FIGURE_TEXT_POLICY
+
 LEGACY_VERSION = "source-qa/v1"
 VERSION = "source-qa/v2"
 SUPPORTED_VERSIONS = {LEGACY_VERSION, VERSION}
@@ -79,7 +81,8 @@ def freeze(*, question: str, actor: str, session_id: str, context: dict,
         "parent_sibling_policy": PARENT_SIBLING_POLICY_V2,
         "answer_fidelity_policy": ANSWER_FIDELITY_POLICY, "recognition_policy": RECOGNITION_POLICY,
         "citation_format_policy": CITATION_FORMAT_POLICY,
-        "caption_navigation_policy": CAPTION_NAVIGATION_POLICY}
+        "caption_navigation_policy": CAPTION_NAVIGATION_POLICY,
+        "figure_text_policy": FIGURE_TEXT_POLICY}
     from app.core.config import get_settings
     if getattr(get_settings(), "reranker_reuse_probe_enabled", False):
         value["ranking_execution"] = {"version": COMBINED_POLICY, "reuse_probe": True}
@@ -89,6 +92,9 @@ def freeze(*, question: str, actor: str, session_id: str, context: dict,
 
 
 def validate_frozen(value: dict) -> None:
+    if (value.get("figure_text_policy") not in {None, FIGURE_TEXT_POLICY}
+            or (value.get("figure_text_policy") and value.get("version") != VERSION)):
+        raise ValueError("source_qa_figure_text_policy_invalid")
     if (value.get("caption_navigation_policy") not in {None, CAPTION_NAVIGATION_POLICY}
             or (value.get("caption_navigation_policy") and
                 (value.get("version") != VERSION or value.get("retrieval_policy") != RETRIEVAL_POLICY))):
@@ -291,6 +297,9 @@ def source_recognition_notice(sources, source_ids):
     for ref in source_ids:
         status = sources[ref].get("evidence_recognition") or {}
         issues = status.get("issue_codes") or []
+        if status.get("schema_version") == "document-figure-text-recognition/v1":
+            from app.services.document_evidence_status_service import FIGURE_TEXT_NOTICE
+            lines.append(f"[{ref}] {FIGURE_TEXT_NOTICE}")
         if any(code in issues for code in ("source_pdf_bbox_text_mismatch", "source_pdf_text_layer_differs", "text_layer_unmappable")):
             lines.append(f"[{ref}] PDF 文字层核对未确认一致，本次采用 MinerU 识别结果。")
         if status.get("schema_version") == "document-evidence-recognition/v1":
@@ -346,6 +355,8 @@ def display_result(*, version, turn_id, result, sources, stage=None, terminal=Tr
         "sources": {k: {"title": v.get("doc_title") or v.get("title"),
                         "page": v.get("page_no") if "page_no" in v else v.get("page"),
                         "locator": v.get("paragraph_id") or v.get("locator"),
-                        **({"recognition": v.get("evidence_recognition"), "recognition_notice": "程序识别；人工核验状态未确认"}
+                        **({"recognition": v.get("evidence_recognition"), "recognition_notice": (
+                            "图中文字：程序识别、未人工核对" if v.get("source_type") == "figure_text"
+                            else "程序识别；人工核验状态未确认")}
                            if frozen and frozen.get("recognition_policy") == RECOGNITION_POLICY else {})}
                     for k, v in sources.items() if k in used}}

@@ -750,6 +750,7 @@ def _gateway_kb_candidates(
     rank_only_fusion: bool = False,
     prioritize_query_terms: bool = False,
     query_title_context: bool = False,
+    allow_figure_text: bool = False,
 ) -> tuple[list[dict[str, Any]], RetrievedContextBundle | None]:
     doc_ids = list(
         dict.fromkeys(
@@ -789,6 +790,7 @@ def _gateway_kb_candidates(
         query_embedding_trace=query_embedding_trace,
         semantic_enabled=semantic_enabled,
         **({"rank_only_fusion": True} if rank_only_fusion else {}),
+        **({"allow_figure_text": True} if allow_figure_text else {}),
         **({"prioritize_query_terms": True} if prioritize_query_terms else {}),
         **({"query_title_context": True} if query_title_context else {}),
     )
@@ -818,6 +820,7 @@ def retrieve_dual_layer_candidates(
     preserve_query_reserves: bool = False,
     ranking_execution: dict | None = None,
     scoring_execution: dict | None = None,
+    allow_figure_text: bool = False,
     ranking_policy: str | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     from app.services.source_qa_retrieval_policy import VERSION as QA_CURRENT_RANKING, SUPPORTED_VERSIONS as QA_RANKINGS, select_ranking, COMBINED_POLICY, COMBINED_POLICIES
@@ -872,6 +875,7 @@ def retrieve_dual_layer_candidates(
         query_embedding_trace=query_embedding_trace,
         semantic_enabled=semantic_enabled,
         rank_only_fusion=rank_only_fusion,
+        **({"allow_figure_text": True} if allow_figure_text else {}),
         **({"prioritize_query_terms": True} if prioritize_query_terms else {}),
         **({"query_title_context": True} if ranking_policy == QA_CURRENT_RANKING else {}),
     )

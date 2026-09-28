@@ -5,6 +5,8 @@ Idempotent: deletes existing data before inserting.
 """
 from __future__ import annotations
 
+from app.services.document_figure_text_access import exclude_figure_text_sql
+
 import re
 import uuid
 from typing import Any
@@ -58,9 +60,10 @@ def build_trigraph_for_document(
         )
         chunks = fetch_all(
             conn,
-            """SELECT kb_chunk_id, COALESCE(evidence_text, chunk_text) AS chunk_text, chunk_order
+            f"""SELECT kb_chunk_id, COALESCE(evidence_text, chunk_text) AS chunk_text, chunk_order
                  FROM kb_chunks
                 WHERE doc_id = %s AND parse_run_id = %s AND projection_id = %s
+                  AND {exclude_figure_text_sql("source_ref_json")}
                 ORDER BY chunk_order""",
             (doc_id, run_key, projection_key),
         )

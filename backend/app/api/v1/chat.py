@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from app.services.document_figure_text_access import exclude_figure_text_sql
+
 from app.services.source_qa_contract import enabled_for_user as source_qa_enabled_for_user
 
 import asyncio
@@ -857,6 +859,7 @@ def _get_kb_parsed_text(conn, file_id: str) -> str | None:
     chunks = fetch_all(conn,
         f"""SELECT kc.chunk_text FROM kb_chunks kc
              WHERE kc.doc_id = %s AND {active_version_predicate(alias='kc')}
+               AND {exclude_figure_text_sql('kc.source_ref_json')}
              ORDER BY kc.chunk_order""",
         (doc["doc_id"],))
     if not chunks:

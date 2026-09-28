@@ -15,7 +15,7 @@ import uuid
 from app.core.database import get_conn, fetch_one, fetch_all, execute
 from app.services.source_qa_contract import (VERSION, LEGACY_VERSION, EVIDENCE_POLICY, PARENT_SIBLING_POLICY,
     PARENT_SIBLING_POLICY_V2, ANSWER_FIDELITY_POLICY, ANSWER_FIDELITY_POLICIES,
-    CAPTION_NAVIGATION_POLICY, SUPPORTED_EVIDENCE_POLICIES,
+    CAPTION_NAVIGATION_POLICY, SUPPORTED_EVIDENCE_POLICIES, FIGURE_TEXT_POLICY,
     generation_system, digest, object_value, freeze, validate_frozen, parse_answer,
     name_citation_violations, annotate_name_violations, display_result)
 from app.services.source_qa_retrieval_policy import (VERSION as RETRIEVAL_POLICY,
@@ -238,6 +238,13 @@ def retrieve(frozen, query, budget, deadline, check_execution, previously_read=(
     return units, trace
 
 
+def _figure_text_context(frozen, doc):
+    # Do not rewrite frozen contexts or historical request hash preimages.
+    if frozen.get("figure_text_policy") == FIGURE_TEXT_POLICY:
+        return {**doc, "figure_text_policy": FIGURE_TEXT_POLICY}
+    return {k: v for k, v in doc.items() if k != "figure_text_policy"} if "figure_text_policy" in doc else doc
+
+
 def _retrieve(frozen, query, budget, deadline, check_execution, previously_read=(), progress=None):
     from app.services.agent_controlled_excerpt_tool_service import _controlled_retrieval_kwargs
     from app.services.document_dual_layer_rag_service import retrieve_dual_layer_candidates
@@ -249,7 +256,10 @@ def _retrieve(frozen, query, budget, deadline, check_execution, previously_read=
     read_started = time.monotonic()
     check_execution()
     context = frozen["context"]
-    documents = context.get("documents", [])
+    documents = [_figure_text_context(frozen, d) for d in context.get("documents", [])]
+    allowed_types = {"paragraph", "heading", "table_row"}
+    if frozen.get("figure_text_policy") == FIGURE_TEXT_POLICY:
+        allowed_types.add("figure_text")
     requirement = context.get("delivery_requirement", {})
     targets = requirement.get("target_document_ids")
     if targets:
@@ -274,6 +284,7 @@ def _retrieve(frozen, query, budget, deadline, check_execution, previously_read=
         candidates, meta = retrieve_dual_layer_candidates(conn, query=query,
             scope={"ordinary_kb_doc_ids": [d["source_document_id"] for d in documents]},
             authorization_context=auth, rank_only_fusion=policy.get("strategy") == "existing_kb",
+            **({"allow_figure_text": True} if frozen.get("figure_text_policy") == FIGURE_TEXT_POLICY else {}),
             ranking_execution=frozen.get("ranking_execution"),
             scoring_execution=frozen.get("scoring_execution"),
             **({"preserve_query_reserves": True} if frozen.get("evidence_policy") == EVIDENCE_POLICY else {}),
@@ -292,6 +303,8 @@ def _retrieve(frozen, query, budget, deadline, check_execution, previously_read=
             meta["already_read_candidate_ids"] = [c["candidate_id"] for c in candidates
                 if (c.get("doc_id"), c.get("parse_run_id"), c.get("projection_id"), c.get("chunk_id")) in known]
             candidates = [c for c in candidates if c["candidate_id"] not in meta["already_read_candidate_ids"]]
+        if frozen.get("figure_text_policy") != FIGURE_TEXT_POLICY:
+            candidates = [c for c in candidates if c.get("source_type") != "figure_text"]
         groups = {d["source_document_id"]: [c for c in candidates if c.get("doc_id") == d["source_document_id"]] for d in documents}
         units, reads = [], []
         # Preserve the historical admission path for pre-policy requests.
@@ -350,10 +363,10 @@ def _retrieve(frozen, query, budget, deadline, check_execution, previously_read=
                 if verified[0].get("source_type") == "table_row":
                     expansion = (doc, verified[0])
             read = prepare_small_document_query_read(conn, candidates=verified, budget=budget,
-                supported_source_types={"paragraph", "heading", "table_row"}, **common)
+                supported_source_types=allowed_types, **common)
             if read is None:
                 read = prepare_query_read(conn=conn, candidates=verified, budget=budget,
-                    supported_source_types={"paragraph", "heading", "table_row"},
+                    supported_source_types=allowed_types,
                     **({"navigate_table_captions": True} if frozen.get("caption_navigation_policy") == CAPTION_NAVIGATION_POLICY else {}),
                     **({"include_following_context": True} if frozen.get("retrieval_policy") == RETRIEVAL_POLICY else {}), **common)
             check_execution()
@@ -414,6 +427,11 @@ def admit_units(frozen, sources, units):
     Identity dedup uses full source/version identity, never that empty field.
     """
     for original in units:
+        if original.get("source_type") == "figure_text":
+            if frozen.get("figure_text_policy") != FIGURE_TEXT_POLICY:
+                raise ValueError("source_qa_figure_text_policy_required")
+            from app.services.document_source_reading_service import _require_structural_identity
+            _require_structural_identity(original)
         unit = dict(original)
         identity = {k: unit[k] for k in ("doc_id", "parse_run_id", "projection_id",
             "chunk_id", "source_unit_id", "evidence_text_hash", "source_identity")}
@@ -490,7 +508,9 @@ def revalidate(conn, frozen, sources, *, deadline=None):
     for doc in frozen["context"].get("documents", []):
         units = [u for u in sources.values() if u["doc_id"] == doc["source_document_id"]]
         if units:
-            revalidate_selected_query_units(conn, context=doc, authorization_context=auth, selected_candidates=units)
+            if any(u.get("source_type") == "figure_text" for u in units) and frozen.get("figure_text_policy") != FIGURE_TEXT_POLICY:
+                raise ValueError("source_qa_figure_text_policy_required")
+            revalidate_selected_query_units(conn, context=_figure_text_context(frozen, doc), authorization_context=auth, selected_candidates=units)
 
 
 def table_answer(turn_id, token, frozen, request, sources, budget, deadline):

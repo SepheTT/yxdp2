@@ -30,7 +30,9 @@ from app.services.document_ingest_contract import (
     retrieval_projection_identity_hash,
     unicode_tokenizer_v1,
 )
-from app.services.document_structure_contract import graph_qa_eligible
+from app.services.document_structure_contract import (
+    graph_qa_eligible, FIGURE_TEXT_POLICY, FIGURE_TEXT_KIND, figure_text_binding, figure_text_from_ref,
+)
 from app.services.document_structure_serialization_service import linearize_figure_edge
 
 MAX_CHUNK_CHARS = 1100
@@ -1114,6 +1116,12 @@ def projection_v3_identity_hash(
         if reading_policy != READING_GROUP_POLICY:
             raise ProjectionV3Error("reading_group_policy_unsupported")
         base_identity = canonical_hash({"base_projection_identity_hash": base_identity, "reading_group_policy": reading_policy})
+    figure_policy = chunk_policy.get("figure_text_policy")
+    if figure_policy is not None:
+        if figure_policy != FIGURE_TEXT_POLICY:
+            raise ProjectionV3Error("figure_text_policy_invalid")
+        base_identity = canonical_hash({"base_projection_identity_hash": base_identity,
+                                        "figure_text_policy": figure_policy})
     if not str(table_page_safety_hash or "").strip():
         return base_identity
     return canonical_hash(
@@ -1222,6 +1230,7 @@ def build_document_retrieval_projection_v3(
     token_overlap: int = DEFAULT_V3_TOKEN_OVERLAP,
     parent_max_tokens: int = DEFAULT_V3_PARENT_MAX_TOKENS,
     table_page_safety: dict[str, Any] | None = None,
+    figure_text_policy: str | None = None,
 ) -> dict[str, Any]:
     """Build Projection v3 without writing local/PG/Qdrant state."""
     from app.services.document_structure_annotation_service import (
@@ -1276,6 +1285,10 @@ def build_document_retrieval_projection_v3(
         "sentence_boundary_policy": "unicode_sentence_then_oversized_token_window/v1",
         "reading_group_policy": READING_GROUP_POLICY,
     }
+    if figure_text_policy not in {None, FIGURE_TEXT_POLICY}:
+        raise ProjectionV3Error("figure_text_policy_invalid")
+    if figure_text_policy:
+        chunk_policy["figure_text_policy"] = figure_text_policy
     identity_hash = projection_v3_identity_hash(
         document_ir_hash=ir_hash,
         annotation_hash=str(structure_annotation["annotation_hash"]),
@@ -1707,7 +1720,35 @@ def build_document_retrieval_projection_v3(
             continue
         figure_source_unit_id = _v3_source_unit_id("figure", figure_id)
         _begin_coverage("figure", figure_id, figure_source_unit_id)
+        text_node_ids = set()
+        # Degraded table-page safety deliberately admits only blocks/tables:
+        # its IR filter clears all figures, and its validator rejects figure
+        # membership even on otherwise safe pages. Do not widen that contract.
+        # Accepted whole graphs keep the legacy nodes/edges, without duplicating
+        # their nodes as unreviewed text sources.
+        if (figure_text_policy == FIGURE_TEXT_POLICY and table_page_safety is None
+                and not graph_qa_eligible(figure)):
+            for node in all_figure_nodes:
+                binding = figure_text_binding(document_ir, figure, node)
+                if binding is None:
+                    continue
+                node_id = node["node_id"]
+                text_node_ids.add(node_id)
+                _emit_windows(
+                    chunk_kind=CHUNK_KIND_FIGURE_NODE, unit_kind="figure", unit_id=figure_id,
+                    source_unit_id=_v3_source_unit_id(FIGURE_TEXT_KIND, figure_id, node_id),
+                    page_no=figure["page_no"], page_order_index=figure.get("page_order_index"),
+                    paragraph_prefix=f"figure:{figure_id}:node:{node_id}",
+                    source_sort_index=len(text_node_ids), evidence_source=node["text"],
+                    source_ref={"unit_kind": FIGURE_TEXT_KIND, "figure_text_policy": FIGURE_TEXT_POLICY,
+                        "text_only": True, "figure_id": figure_id, "node_id": node_id,
+                        "page_no": figure["page_no"], "projection_id": version_id,
+                        "source_boundary_receipt": binding,
+                        "window_policy": {"max_tokens": child_max_tokens, "overlap_tokens": token_overlap}}, annotation=None,
+                )
         if not graph_qa_eligible(figure):
+            if text_node_ids:
+                continue
             coverage[("figure", figure_id)]["reason"] = "figure_graph_review_required"
             excluded.append(dict(coverage[("figure", figure_id)]))
             continue
@@ -1928,6 +1969,11 @@ def rebuild_v3_evidence_text(document_ir: dict[str, Any], chunk: dict[str, Any])
     ref = chunk.get("source_ref") if isinstance(chunk.get("source_ref"), dict) else {}
     unit_kind = str(ref.get("unit_kind") or "")
     serialized = ""
+    if unit_kind == FIGURE_TEXT_KIND:
+        try:
+            return figure_text_from_ref(document_ir, ref)
+        except ValueError as exc:
+            raise ProjectionV3Error(str(exc)) from exc
     if unit_kind == "block":
         block_id = str(ref.get("block_id") or "")
         block = next(
@@ -2129,6 +2175,20 @@ def validate_document_retrieval_projection_v3(
     if any(stats.get(key) != value for key, value in expected_stats.items()):
         raise ProjectionV3Error("projection_stats_mismatch")
     for chunk in chunks:
+        ref = chunk.get("source_ref") or {}
+        if ref.get("unit_kind") == FIGURE_TEXT_KIND:
+            if (projection.get("chunk_policy", {}).get("figure_text_policy") != FIGURE_TEXT_POLICY
+                    or ref.get("projection_id") != projection.get("projection_id")
+                    or chunk.get("projection_id") != ref.get("projection_id")
+                    or chunk.get("doc_id") != projection.get("source_document_id")
+                    or chunk.get("parse_run_id") != projection.get("parse_run_id")
+                    or ref.get("source_boundary_receipt", {}).get("document_ir_hash") != projection.get("document_ir_hash")
+                    or ref.get("source_boundary_receipt", {}).get("document_id") != chunk.get("doc_id")
+                    or ref.get("source_boundary_receipt", {}).get("parse_run_id") != chunk.get("parse_run_id")
+                    or ref.get("page_no") != chunk.get("page_no")
+                    or ref.get("window_policy") != {"max_tokens": projection["chunk_policy"]["child_max_tokens"],
+                                                     "overlap_tokens": projection["chunk_policy"]["token_overlap"]}):
+                raise ProjectionV3Error("figure_text_projection_binding_invalid")
         if str(chunk.get("retrieval_tier") or "") != "canonical":
             raise ProjectionV3Error("projection_retrieval_tier_invalid")
         evidence = str(chunk.get("evidence_text") or "")

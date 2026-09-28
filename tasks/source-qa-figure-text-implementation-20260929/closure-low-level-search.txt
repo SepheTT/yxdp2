@@ -1,0 +1,17 @@
+backend/app/retrieval/pg_qdrant_stack.py:9:from app.retrieval.pg_fts import ensure_pg_schema, pg_available, search_retrieval_chunks_fts, upsert_retrieval_chunks
+backend/app/retrieval/pg_qdrant_stack.py:14:    search_semantic_remote,
+backend/app/retrieval/pg_qdrant_stack.py:176:            search_retrieval_chunks_fts(
+backend/app/retrieval/pg_qdrant_stack.py:192:            search_retrieval_chunks_fts(
+backend/app/retrieval/pg_qdrant_stack.py:213:            search_retrieval_chunks_fts(
+backend/app/retrieval/pg_qdrant_stack.py:229:            search_retrieval_chunks_fts(
+backend/app/retrieval/pg_qdrant_stack.py:272:        collected.extend(search_semantic_remote(**base_kwargs, doc_projection_triples=batch))
+backend/app/retrieval/pg_qdrant_stack.py:274:        collected.extend(search_semantic_remote(**base_kwargs, lifecycle_scopes=batch))
+backend/app/retrieval/pg_qdrant_stack.py:281:        collected.extend(search_semantic_remote(**base_kwargs, doc_run_pairs=batch))
+backend/app/retrieval/pg_qdrant_stack.py:284:            search_semantic_remote(**base_kwargs, legacy_doc_ids=list(scope.legacy_doc_ids))
+backend/app/retrieval/pg_qdrant_stack.py:380:    lexical = search_retrieval_chunks_fts(
+backend/app/retrieval/pg_qdrant_stack.py:388:    semantic = search_semantic_remote(
+backend/app/retrieval/pg_qdrant_stack.py:422:    lexical = search_retrieval_chunks_fts(
+backend/app/retrieval/pg_qdrant_stack.py:1094:            hits = retrieve_passages(
+backend/app/retrieval/vector_qdrant.py:667:def search_semantic_remote(
+backend/app/retrieval/pg_fts.py:377:def search_retrieval_chunks_fts(
+backend/app/retrieval/linearrag/passage_retrieval.py:16:def retrieve_passages(

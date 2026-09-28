@@ -660,6 +660,7 @@ def _resolve_v3_derived_layers(
 
     embedding_identity = _embedding_identity_from_settings()
     from app.services.document_reading_group_service import READING_GROUP_POLICY
+    from app.services.document_structure_contract import FIGURE_TEXT_POLICY
     projection_identity = projection_v3_identity_hash(
         document_ir_hash=ir_hash,
         annotation_hash=str(annotation["annotation_hash"]),
@@ -670,6 +671,7 @@ def _resolve_v3_derived_layers(
             "parent_max_tokens": contract.PARENT_TOKEN_CAP,
             "sentence_boundary_policy": "unicode_sentence_then_oversized_token_window/v1",
             "reading_group_policy": READING_GROUP_POLICY,
+            "figure_text_policy": FIGURE_TEXT_POLICY,
         },
         lexical_analyzer_version=contract.LEXICAL_ANALYZER_VERSION,
         embedding_identity=embedding_identity,
@@ -715,6 +717,7 @@ def _resolve_v3_derived_layers(
             doc_title=str(document.get("doc_title") or ""),
             doc_version=str(document.get("doc_version") or "uploaded"),
             table_page_safety=table_page_safety,
+            figure_text_policy=FIGURE_TEXT_POLICY,
         )
         if str(projection.get("projection_identity_hash") or "") != projection_identity:
             raise CanonicalIngestError(

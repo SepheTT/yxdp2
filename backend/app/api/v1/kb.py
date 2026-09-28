@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from app.services.document_figure_text_access import exclude_figure_text_sql
+
 import logging
 import math
 import mimetypes
@@ -240,7 +242,7 @@ def get_kb_document_chunks(
     # rebuild must not change what the admin sees for the served document.
     count_row = fetch_one(
         conn,
-        f"SELECT COUNT(*) AS cnt FROM kb_chunks kc WHERE kc.doc_id = %s AND {_ACTIVE_CHUNK_VERSION}",
+        f"SELECT COUNT(*) AS cnt FROM kb_chunks kc WHERE kc.doc_id = %s AND {_ACTIVE_CHUNK_VERSION} AND {exclude_figure_text_sql('kc.source_ref_json')}",
         (doc_id,),
     )
     total_chunks = (count_row or {}).get("cnt", 0)
@@ -254,7 +256,7 @@ def get_kb_document_chunks(
         conn,
         f"""SELECT kc.chunk_order, kc.page_no, kc.chunk_text
            FROM kb_chunks kc
-           WHERE kc.doc_id = %s AND {_ACTIVE_CHUNK_VERSION}
+           WHERE kc.doc_id = %s AND {_ACTIVE_CHUNK_VERSION} AND {exclude_figure_text_sql('kc.source_ref_json')}
            ORDER BY kc.chunk_order ASC
            LIMIT %s OFFSET %s""",
         (doc_id, page_size, offset),

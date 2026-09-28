@@ -6,6 +6,8 @@ and never accepts a client-supplied storage path.
 """
 from __future__ import annotations
 
+from app.services.document_figure_text_access import exclude_figure_text_sql
+
 import base64
 import binascii
 import hashlib
@@ -306,6 +308,7 @@ def _generic_items(conn: Any, doc_id: str) -> tuple[list[dict[str, Any]], dict[s
         conn,
         f"""SELECT kc.chunk_order,kc.page_no,kc.paragraph_id,kc.chunk_text,kc.parse_run_id
             FROM kb_chunks kc WHERE kc.doc_id=%s AND {_ACTIVE_CHUNK_VERSION}
+              AND {exclude_figure_text_sql("kc.source_ref_json")}
             ORDER BY kc.chunk_order,kc.kb_chunk_id""",
         (doc_id,),
     )

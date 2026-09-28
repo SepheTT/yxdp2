@@ -7,9 +7,95 @@ than being guessed from neighbouring text.
 """
 from __future__ import annotations
 
+import copy
+import math
+import re
 from typing import Any
 
-from app.services.document_distillation_scope import canonical_hash
+from app.services.document_distillation_scope import canonical_hash, sha256_uri
+
+FIGURE_TEXT_POLICY = "source-qa-figure-text/v1"
+FIGURE_TEXT_KIND = "figure_node_text"
+
+
+def figure_text_binding(ir: dict, figure: dict, node: dict) -> dict | None:
+    """Bind recognized text to its exact image region, never accept graph edges.
+
+    The repository verifies the enclosing immutable IR. This narrower receipt
+    is recomputed on projection replay and every canonical read.
+    """
+    def hash_value(value):
+        return isinstance(value, str) and bool(re.fullmatch(r"(?:sha256:)?[0-9a-f]{64}", value))
+
+    def bbox(value):
+        return (isinstance(value, list) and len(value) == 4
+                and all(type(v) in (int, float) and math.isfinite(v) and 0 <= v <= 1000 for v in value)
+                and value[0] < value[2] and value[1] < value[3])
+
+    receipt = figure.get("extractor_receipt") or {}
+    crop = figure.get("crop_transform") or {}
+    text = node.get("text")
+    if (not isinstance(receipt, dict) or not isinstance(crop, dict)
+            or figure.get("graph_extraction_status") not in GRAPH_REVIEWABLE_STATUSES
+            or figure.get("graph_review_status") not in {GRAPH_UNREVIEWED, GRAPH_ACCEPTED}
+            or not ir.get("source_document_id") or not ir.get("parse_run_id")
+            or figure.get("parse_run_id") != ir["parse_run_id"]
+            or not hash_value(ir.get("ir_hash")) or not hash_value(ir.get("source_file_sha256"))
+            or type(figure.get("page_no")) is not int or figure["page_no"] < 1
+            or not figure.get("figure_id") or node.get("figure_id") != figure["figure_id"]
+            or not node.get("node_id") or not isinstance(text, str) or not text.strip()
+            or node.get("text_hash") != sha256_uri(text)
+            or not bbox(figure.get("bbox")) or not bbox(node.get("bbox"))
+            or figure.get("bbox_space") != "mineru_normalized_1000"
+            or crop.get("node_bbox_space") != "crop_normalized_1000"
+            or crop.get("source_bbox") != figure["bbox"] or not bbox(crop.get("effective_bbox"))
+            or not hash_value(figure.get("asset_hash"))
+            or receipt.get("contract_version") != "document_visual_structure/v1"
+            or receipt.get("activation_mode") != "active"
+            or receipt.get("asset_hash") != figure["asset_hash"]
+            or receipt.get("crop_transform") != crop
+            or (node.get("text_status") in {"damaged", "rejected", "unreadable"})
+            or sum(f.get("figure_id") == figure["figure_id"] for f in ir.get("figures", [])) != 1
+            or sum(n.get("node_id") == node["node_id"] for n in ir.get("figure_nodes", [])) != 1):
+        return None
+    return copy.deepcopy({"contract_version": FIGURE_TEXT_POLICY, "status": "ocr_accepted",
+        "reason": "visual_node_source_bound", "origin": "program_recognized",
+        "human_review": "unreviewed", "text_layer_verified": False,
+        "document_id": ir["source_document_id"], "parse_run_id": ir["parse_run_id"],
+        "document_ir_hash": ir["ir_hash"], "source_file_sha256": ir["source_file_sha256"],
+        "figure_id": figure["figure_id"], "node_id": node["node_id"], "page_no": figure["page_no"],
+        "figure_bbox": figure["bbox"], "node_bbox": node["bbox"], "crop_transform": crop,
+        "asset_hash": figure["asset_hash"], "node_text_hash": node["text_hash"], "node_text_length": len(text),
+        "extractor_receipt_hash": canonical_hash(receipt)})
+
+
+def figure_text_from_ref(ir: dict, ref: dict) -> str:
+    """Reconstruct only the cited node range; malformed bindings fail closed."""
+    figure = next((f for f in ir.get("figures", []) if f.get("figure_id") == ref.get("figure_id")), {})
+    node = next((n for n in ir.get("figure_nodes", []) if n.get("node_id") == ref.get("node_id")), {})
+    binding = figure_text_binding(ir, figure, node)
+    if (not binding or ref.get("unit_kind") != FIGURE_TEXT_KIND
+            or ref.get("figure_text_policy") != FIGURE_TEXT_POLICY or ref.get("text_only") is not True
+            or ref.get("source_boundary_receipt") != binding or ref.get("page_no") != binding["page_no"]):
+        raise ValueError("figure_text_binding_invalid")
+    text = node["text"]
+    start, end = ref.get("char_start"), ref.get("char_end")
+    index, count = ref.get("window_index"), ref.get("window_count")
+    if (type(start) is not int or type(end) is not int or not 0 <= start < end <= len(text)
+            or type(index) is not int or type(count) is not int or not 1 <= index <= count
+            or (count == 1 and (start != 0 or end != len(text)))):
+        raise ValueError("figure_text_range_invalid")
+    from app.services.document_retrieval_projection_service import source_unit_token_windows
+    policy = ref.get("window_policy") or {}
+    max_tokens, overlap = policy.get("max_tokens"), policy.get("overlap_tokens")
+    if (type(max_tokens) is not int or type(overlap) is not int
+            or not 1 <= max_tokens <= 4096 or not 0 <= overlap < max_tokens):
+        raise ValueError("figure_text_window_policy_invalid")
+    windows = source_unit_token_windows(text, max_tokens=max_tokens, overlap_tokens=overlap)
+    if count != len(windows) or any(ref.get(k) != windows[index - 1][k]
+                                  for k in ("char_start", "char_end", "window_index", "window_count")):
+        raise ValueError("figure_text_range_invalid")
+    return text[start:end]
 
 
 TABLE_MATRIX_SAFE = "matrix_safe"

@@ -1136,7 +1136,39 @@ class _ReadingGroups:
         self.max_members, self.max_bytes = max_members, max_bytes
         self.supported_source_types = supported_source_types
 
+    def _figure_text_windows(self, unit):
+        from app.services.document_structure_contract import FIGURE_TEXT_POLICY
+        from app.services.document_retrieval_projection_service import _v3_chunk_id
+        ref = unit["structural_ref"]
+        count = ref["window_count"]
+        if (self.context.get("figure_text_policy") != FIGURE_TEXT_POLICY or count == 1
+                or count > self.max_members):
+            return [unit]
+        if self.resolved is None:
+            self.resolved, self.exact = _resolve_bound_canonical_scope(
+                self.conn, context=self.context, authorization_context=self.auth, resolve_fn=self.resolve_fn)
+        ids = [_v3_chunk_id(unit["projection_id"], unit["source_unit_id"], i) for i in range(1, count + 1)]
+        rows = _load_rows_by_chunk_ids(self.conn, resolved=self.resolved, exact=self.exact,
+                                      chunk_ids=ids, fetch_fn=self.fetch_fn)
+        package = []
+        for index, chunk_id in enumerate(ids, 1):
+            if chunk_id not in rows:
+                raise DocumentSourceReadingError("figure_text_window_missing")
+            member = _candidate_from_row(context=self.context, exact=self.exact, row=rows[chunk_id],
+                                         unit_ref=unit.get("candidate_id", "") if chunk_id == unit["chunk_id"] else "")
+            mref = member.get("structural_ref") or {}
+            if (member["source_type"] != "figure_text" or member["source_unit_id"] != unit["source_unit_id"]
+                    or mref.get("source_boundary_receipt") != ref["source_boundary_receipt"]
+                    or mref.get("window_index") != index or mref.get("window_count") != count):
+                raise DocumentSourceReadingError("figure_text_window_changed")
+            package.append(member)
+        if sum(_byte_len(m["text"]) for m in package) > self.max_bytes:
+            return [unit]
+        return package
+
     def expand(self, unit):
+        if unit.get("source_type") == "figure_text":
+            return self._figure_text_windows(unit)
         group_id = unit.get("reading_group_id")
         continuation = bool(unit.get("_source_continuation_candidate"))
         if not group_id and not continuation:
@@ -1250,7 +1282,7 @@ def _raw_candidate_from_row(
     evidence_hash = str(row.get("evidence_text_hash") or "")
     page_no = row.get("page_no")
     source_type = str(row.get("source_unit_type") or "unknown")
-    if source_type not in {"paragraph", "heading", "table_row", "figure", "unknown"}:
+    if source_type not in {"paragraph", "heading", "table_row", "figure", "figure_text", "unknown"}:
         source_type = "unknown"
     if (
         not text
@@ -1327,7 +1359,7 @@ def _raw_candidate_from_row(
             if context.get("source_continuation_policy") == CONTINUATION_VERSION:
                 candidate["_source_continuation_candidate"] = True
                 candidate["_chunk_order"] = row.get("chunk_order")
-    if _medical_evidence_contract_v2(context) and isinstance(row.get("evidence_recognition"), dict):
+    if (source_type == "figure_text" or _medical_evidence_contract_v2(context)) and isinstance(row.get("evidence_recognition"), dict):
         candidate["evidence_recognition"] = dict(row["evidence_recognition"])
     receipt = source_ref.get("source_boundary_receipt") or {}
     if not isinstance(receipt, dict):
@@ -1337,6 +1369,30 @@ def _raw_candidate_from_row(
         from app.services.document_evidence_status_service import block_snapshot
         candidate["evidence_recognition"] = block_snapshot(candidate, receipt)
     return candidate
+
+
+def _require_figure_text_identity(unit: dict[str, Any]) -> None:
+    from app.services.document_structure_contract import FIGURE_TEXT_KIND, FIGURE_TEXT_POLICY
+    ref = unit.get("structural_ref") or {}
+    binding = ref.get("source_boundary_receipt") or {}
+    identity = unit.get("source_identity") or {}
+    if (ref.get("unit_kind") != FIGURE_TEXT_KIND or ref.get("figure_text_policy") != FIGURE_TEXT_POLICY
+            or ref.get("text_only") is not True or ref.get("structure_hydration_status") != "exact"
+            or binding.get("contract_version") != FIGURE_TEXT_POLICY
+            or binding.get("status") != "ocr_accepted" or binding.get("human_review") != "unreviewed"
+            or binding.get("text_layer_verified") is not False
+            or any(binding.get(key) != unit.get(target) for key, target in (
+                ("document_id", "doc_id"), ("parse_run_id", "parse_run_id"), ("page_no", "page_no")))
+            or ref.get("projection_id") != unit.get("projection_id")
+            or any(binding.get(key) != ref.get(key) for key in ("figure_id", "node_id", "page_no"))
+            or identity.get("structural_ref") != ref
+            or _text_hash(str(unit.get("text") or "")) != unit.get("evidence_text_hash")):
+        raise DocumentSourceReadingError("open_figure_text_identity_invalid")
+    from app.services.document_evidence_status_service import validate_figure_text_snapshot
+    try:
+        validate_figure_text_snapshot(unit.get("evidence_recognition"), unit, ref)
+    except ValueError as exc:
+        raise DocumentSourceReadingError(str(exc)) from exc
 
 
 def _medical_evidence_contract_v2(context: dict[str, Any]) -> bool:
@@ -1362,6 +1418,12 @@ def _materialize_structured_source_context(
     structural_ref = result.get("structural_ref")
     if isinstance(structural_ref, dict):
         result["structural_ref"] = dict(structural_ref)
+    if result.get("source_type") == "figure_text":
+        _require_figure_text_identity(result)
+        # A window is a quote, not proof that the whole node was read.
+        if structural_ref.get("window_count", 0) > 1:
+            result["reading_status"] = "figure_node_not_fully_read"
+        return result
     if result.get("source_type") != "table_row" or not _medical_evidence_contract_v2(context):
         return result
     table_context = result.get("table_context")
@@ -1427,6 +1489,9 @@ def _materialize_structured_source_context(
 
 
 def _require_structural_identity(unit: dict[str, Any]) -> None:
+    if unit.get("source_type") == "figure_text":
+        _require_figure_text_identity(unit)
+        return
     if unit.get("source_type") != "table_row":
         return
     structural_ref = unit.get("structural_ref")
@@ -2212,8 +2277,12 @@ def read_exact_source_pages(conn, *, context, authorization_context, pages, budg
     # Resolve only the bounded page window, not every document row.
     ids = [c["chunk_id"] for c in members[:MAX_BROWSE_UNITS]]
     rows = _load_rows_by_chunk_ids(conn, resolved=resolved, exact=exact, chunk_ids=ids, fetch_fn=None) if ids else {}
+    from app.services.document_structure_contract import FIGURE_TEXT_POLICY
+    allowed_types = {"paragraph", "heading", "table_row"}
+    if context.get("figure_text_policy") == FIGURE_TEXT_POLICY:
+        allowed_types.add("figure_text")
     reader = _ReadingGroups(conn, context, authorization_context, resolved=resolved, exact=exact,
-        max_members=MAX_BROWSE_UNITS, supported_source_types={"paragraph", "heading", "table_row"})
+        max_members=MAX_BROWSE_UNITS, supported_source_types=allowed_types)
     units, seen = [], set()
     remaining = min(MAX_BROWSE_BYTES, budget.remaining_bytes)
     for chunk_id in ids:
@@ -2224,7 +2293,7 @@ def read_exact_source_pages(conn, *, context, authorization_context, pages, budg
             raise DocumentSourceReadingError("source_pages_member_missing")
         unit = _candidate_from_row(context=context, exact=exact, row=rows[chunk_id], unit_ref="")
         _require_structural_identity(unit)
-        if unit["source_type"] not in {"paragraph", "heading", "table_row"}:
+        if unit["source_type"] not in allowed_types:
             continue
         package = [u for u in reader.expand(unit) if u["chunk_id"] not in seen]
         size = sum(_byte_len(u["text"]) for u in package)
