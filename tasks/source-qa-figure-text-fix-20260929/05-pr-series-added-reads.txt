@@ -1,0 +1,205 @@
++from app.services.document_figure_text_access import exclude_figure_text_sql
++               AND {exclude_figure_text_sql('kc.source_ref_json')}
++from app.services.document_figure_text_access import exclude_figure_text_sql
++        f"SELECT COUNT(*) AS cnt FROM kb_chunks kc WHERE kc.doc_id = %s AND {_ACTIVE_CHUNK_VERSION} AND {exclude_figure_text_sql('kc.source_ref_json')}",
++           WHERE kc.doc_id = %s AND {_ACTIVE_CHUNK_VERSION} AND {exclude_figure_text_sql('kc.source_ref_json')}
++from app.services.document_figure_text_access import exclude_figure_text_sql
++              AND {exclude_figure_text_sql("c.source_ref_json")}""",
++from app.services.document_figure_text_access import exclude_figure_text_sql
++                  AND {exclude_figure_text_sql("source_ref_json")}
++            "figure_text_policy": FIGURE_TEXT_POLICY,
++            figure_text_policy=FIGURE_TEXT_POLICY,
++from app.services.document_figure_text_access import exclude_figure_text_sql
++                      AND {exclude_figure_text_sql("source_ref_json")}
++    allow_figure_text: bool = False,
++        **({"allow_figure_text": True} if allow_figure_text else {}),
++    allow_figure_text: bool = False,
++        **({"allow_figure_text": True} if allow_figure_text else {}),
++FIGURE_TEXT_SCHEMA = "document-figure-text-recognition/v1"
++def figure_text_snapshot(candidate: dict, structural: dict) -> dict:
++            "content_hash": candidate["evidence_text_hash"], "figure_id": boundary["figure_id"],
++            "node_id": boundary["node_id"], "node_text_hash": boundary["node_text_hash"]},
++def validate_figure_text_snapshot(snapshot: Any, candidate: dict, structural: dict) -> None:
++    if snapshot != figure_text_snapshot(candidate, structural):
++        raise ValueError("figure_text_recognition_invalid")
++++ b/backend/app/services/document_figure_text_access.py
++"""Exclude unreviewed figure text from consumers without the Source QA contract."""
++def exclude_figure_text_sql(column: str) -> str:
++        "IS DISTINCT FROM 'figure_node_text'"
++from app.services.document_figure_text_access import exclude_figure_text_sql
++              AND {exclude_figure_text_sql("c.source_ref_json")}
++from app.services.document_figure_text_access import exclude_figure_text_sql
++              AND {exclude_figure_text_sql("kc.source_ref_json")}
++from app.services.document_figure_text_access import exclude_figure_text_sql
++from app.services.document_structure_contract import graph_qa_eligible, FIGURE_TEXT_KIND, FIGURE_TEXT_POLICY, figure_text_from_ref
++              AND {exclude_figure_text_sql("source_ref_json")}
++    if "figure_text_policy" in raw and unit_kind != FIGURE_TEXT_KIND:
++        if (raw.get("figure_text_policy") != FIGURE_TEXT_POLICY or raw.get("text_only") is not True
++                or not raw.get("figure_id") or not raw.get("node_id")
++                or not paragraph_id.startswith(f"figure:{raw['figure_id']}:node:{raw['node_id']}:")
++            "unit_kind", "figure_text_policy", "text_only", "figure_id", "node_id", "page_no",
++                    """SELECT review_id,figure_id,graph_hash,decision,reviewer_user_id,reviewed_at
++                         FROM document_figure_structure_reviews
++                review_figure_id = str(review_row.get("figure_id") or "")
++                if review_figure_id and review_figure_id not in latest:
++                    latest[review_figure_id] = dict(review_row)
++        is_figure_text = (raw_ref.get("unit_kind") == FIGURE_TEXT_KIND
++                          or "figure_text_policy" in raw_ref)
++        if is_figure_text and (not isinstance(structural_ref, dict)
++            continue  # Never downgrade malformed figure text into prose.
++            latest = reviews_by_parse[parse_run_id].get(structural_ref.get("figure_id"))
++                text = figure_text_from_ref(ir, structural_ref)
++                            FIGURE_TEXT_KIND, structural_ref["figure_id"], structural_ref["node_id"])):
++            candidate["source_type"] = candidate["source_unit_type"] = "figure_text"
++            from app.services.document_evidence_status_service import figure_text_snapshot
++            candidate["evidence_recognition"] = figure_text_snapshot(candidate, structural_ref)
++    allow_figure_text: bool = False,
++        # Only Source QA requests frozen with the figure-text policy opt in.
++        if not allow_figure_text and raw_ref.get("unit_kind") == FIGURE_TEXT_KIND:
++        if (raw_ref.get("unit_kind") == FIGURE_TEXT_KIND or "figure_text_policy" in raw_ref) and not structural_ref:
++    allow_figure_text: bool = False,
++                *_validated_candidates([*clause_anchor_hits, *hits], scope, allow_figure_text=allow_figure_text),
++        *_validated_candidates([*clause_anchor_hits, *hits], scope, allow_figure_text=allow_figure_text),
++    graph_qa_eligible, FIGURE_TEXT_POLICY, FIGURE_TEXT_KIND, figure_text_binding, figure_text_from_ref,
++    figure_policy = chunk_policy.get("figure_text_policy")
++    if figure_policy is not None:
++        if figure_policy != FIGURE_TEXT_POLICY:
++            raise ProjectionV3Error("figure_text_policy_invalid")
++                                        "figure_text_policy": figure_policy})
++    figure_text_policy: str | None = None,
++    if figure_text_policy not in {None, FIGURE_TEXT_POLICY}:
++        raise ProjectionV3Error("figure_text_policy_invalid")
++    if figure_text_policy:
++        chunk_policy["figure_text_policy"] = figure_text_policy
++        text_node_ids = set()
++        # its IR filter clears all figures, and its validator rejects figure
++        # Accepted whole graphs keep the legacy nodes/edges, without duplicating
++        # their nodes as unreviewed text sources.
++        if (figure_text_policy == FIGURE_TEXT_POLICY and table_page_safety is None
++                and not graph_qa_eligible(figure)):
++            for node in all_figure_nodes:
++                binding = figure_text_binding(document_ir, figure, node)
++                node_id = node["node_id"]
++                text_node_ids.add(node_id)
++                    chunk_kind=CHUNK_KIND_FIGURE_NODE, unit_kind="figure", unit_id=figure_id,
++                    source_unit_id=_v3_source_unit_id(FIGURE_TEXT_KIND, figure_id, node_id),
++                    page_no=figure["page_no"], page_order_index=figure.get("page_order_index"),
++                    paragraph_prefix=f"figure:{figure_id}:node:{node_id}",
++                    source_sort_index=len(text_node_ids), evidence_source=node["text"],
++                    source_ref={"unit_kind": FIGURE_TEXT_KIND, "figure_text_policy": FIGURE_TEXT_POLICY,
++                        "text_only": True, "figure_id": figure_id, "node_id": node_id,
++                        "page_no": figure["page_no"], "projection_id": version_id,
++            if text_node_ids:
++            return figure_text_from_ref(document_ir, ref)
++            if (projection.get("chunk_policy", {}).get("figure_text_policy") != FIGURE_TEXT_POLICY
++                    or ref.get("source_boundary_receipt", {}).get("document_ir_hash") != projection.get("document_ir_hash")
++                raise ProjectionV3Error("figure_text_projection_binding_invalid")
++    if result.get("source_type") == "figure_text":
++                or structural.get("figure_text_policy") != FIGURE_TEXT_POLICY
++            raise ValueError("limited_explanation_model_view_figure_text_invalid")
++        result["figure_text"] = {key: copy.deepcopy(structural[key]) for key in (
++            "figure_id", "node_id", "page_no", "char_start", "char_end", "window_index", "window_count")}
++        result["figure_text"].update(text_only=True, notice=FIGURE_TEXT_NOTICE,
++            complete_node=structural["window_count"] == 1)
++            result["reading_status"] = "figure_node_not_fully_read"
++            result["evidence_role"] = "canonical_node_text_window"
++    def _figure_text_windows(self, unit):
++        if (self.context.get("figure_text_policy") != FIGURE_TEXT_POLICY or count == 1
++                raise DocumentSourceReadingError("figure_text_window_missing")
++            if (member["source_type"] != "figure_text" or member["source_unit_id"] != unit["source_unit_id"]
++                raise DocumentSourceReadingError("figure_text_window_changed")
++        if unit.get("source_type") == "figure_text":
++            return self._figure_text_windows(unit)
++    if source_type not in {"paragraph", "heading", "table_row", "figure", "figure_text", "unknown"}:
++    if (source_type == "figure_text" or _medical_evidence_contract_v2(context)) and isinstance(row.get("evidence_recognition"), dict):
++def _require_figure_text_identity(unit: dict[str, Any]) -> None:
++    if (ref.get("unit_kind") != FIGURE_TEXT_KIND or ref.get("figure_text_policy") != FIGURE_TEXT_POLICY
++            or any(binding.get(key) != ref.get(key) for key in ("figure_id", "node_id", "page_no"))
++        raise DocumentSourceReadingError("open_figure_text_identity_invalid")
++    from app.services.document_evidence_status_service import validate_figure_text_snapshot
++        validate_figure_text_snapshot(unit.get("evidence_recognition"), unit, ref)
++    if result.get("source_type") == "figure_text":
++        _require_figure_text_identity(result)
++        # A window is a quote, not proof that the whole node was read.
++            result["reading_status"] = "figure_node_not_fully_read"
++    if unit.get("source_type") == "figure_text":
++        _require_figure_text_identity(unit)
++    if context.get("figure_text_policy") == FIGURE_TEXT_POLICY:
++        allowed_types.add("figure_text")
++from app.services.document_figure_text_access import exclude_figure_text_sql
++        identity_sql += " AND " + exclude_figure_text_sql("c.source_ref_json")
++FIGURE_TEXT_POLICY = "source-qa-figure-text/v1"
++FIGURE_TEXT_KIND = "figure_node_text"
++def figure_text_binding(ir: dict, figure: dict, node: dict) -> dict | None:
++    receipt = figure.get("extractor_receipt") or {}
++    crop = figure.get("crop_transform") or {}
++    text = node.get("text")
++            or figure.get("graph_extraction_status") not in GRAPH_REVIEWABLE_STATUSES
++            or figure.get("graph_review_status") not in {GRAPH_UNREVIEWED, GRAPH_ACCEPTED}
++            or figure.get("parse_run_id") != ir["parse_run_id"]
++            or type(figure.get("page_no")) is not int or figure["page_no"] < 1
++            or not figure.get("figure_id") or node.get("figure_id") != figure["figure_id"]
++            or not node.get("node_id") or not isinstance(text, str) or not text.strip()
++            or node.get("text_hash") != sha256_uri(text)
++            or not bbox(figure.get("bbox")) or not bbox(node.get("bbox"))
++            or figure.get("bbox_space") != "mineru_normalized_1000"
++            or crop.get("node_bbox_space") != "crop_normalized_1000"
++            or crop.get("source_bbox") != figure["bbox"] or not bbox(crop.get("effective_bbox"))
++            or not hash_value(figure.get("asset_hash"))
++            or receipt.get("asset_hash") != figure["asset_hash"]
++            or (node.get("text_status") in {"damaged", "rejected", "unreadable"})
++            or sum(f.get("figure_id") == figure["figure_id"] for f in ir.get("figures", [])) != 1
++            or sum(n.get("node_id") == node["node_id"] for n in ir.get("figure_nodes", [])) != 1):
++        "reason": "visual_node_source_bound", "origin": "program_recognized",
++        "document_ir_hash": ir["ir_hash"], "source_file_sha256": ir["source_file_sha256"],
++        "figure_id": figure["figure_id"], "node_id": node["node_id"], "page_no": figure["page_no"],
++        "figure_bbox": figure["bbox"], "node_bbox": node["bbox"], "crop_transform": crop,
++        "asset_hash": figure["asset_hash"], "node_text_hash": node["text_hash"], "node_text_length": len(text),
++def figure_text_from_ref(ir: dict, ref: dict) -> str:
++    """Reconstruct only the cited node range; malformed bindings fail closed."""
++    figure = next((f for f in ir.get("figures", []) if f.get("figure_id") == ref.get("figure_id")), {})
++    node = next((n for n in ir.get("figure_nodes", []) if n.get("node_id") == ref.get("node_id")), {})
++    binding = figure_text_binding(ir, figure, node)
++            or ref.get("figure_text_policy") != FIGURE_TEXT_POLICY or ref.get("text_only") is not True
++        raise ValueError("figure_text_binding_invalid")
++    text = node["text"]
++        raise ValueError("figure_text_range_invalid")
++        raise ValueError("figure_text_window_policy_invalid")
++        raise ValueError("figure_text_range_invalid")
++from app.services.document_figure_text_access import exclude_figure_text_sql
++                          AND {exclude_figure_text_sql("source_ref_json")}
++from app.services.document_figure_text_access import exclude_figure_text_sql
++        clauses = ["kb_chunk_id = %s", "doc_id = %s", exclude_figure_text_sql("source_ref_json")]
++                """ + " AND " + exclude_figure_text_sql("source_ref_json") + tier_clause + hash_clause + " LIMIT 1",
++from app.services.document_figure_text_access import exclude_figure_text_sql
++                _active = active_version_predicate(alias="kc") + " AND " + exclude_figure_text_sql("kc.source_ref_json")
++from app.services.document_figure_text_access import exclude_figure_text_sql
++                  AND {exclude_figure_text_sql("kc.source_ref_json")}
++from app.services.document_figure_text_access import exclude_figure_text_sql
++        active = active_version_predicate(alias="kc") + " AND " + exclude_figure_text_sql("kc.source_ref_json")
++from app.services.document_figure_text_access import exclude_figure_text_sql
++          AND {exclude_figure_text_sql("kc.source_ref_json")}
++from app.services.document_figure_text_access import exclude_figure_text_sql
++    active = active_version_predicate(alias="kc") + " AND " + exclude_figure_text_sql("kc.source_ref_json")
++        "figure_text_policy": FIGURE_TEXT_POLICY}
++    if (value.get("figure_text_policy") not in {None, FIGURE_TEXT_POLICY}
++            or (value.get("figure_text_policy") and value.get("version") != VERSION)):
++        raise ValueError("source_qa_figure_text_policy_invalid")
++        if status.get("schema_version") == "document-figure-text-recognition/v1":
++                            "图中文字：程序识别、未人工核对" if v.get("source_type") == "figure_text"
++def _figure_text_context(frozen, doc):
++    if frozen.get("figure_text_policy") == FIGURE_TEXT_POLICY:
++        return {**doc, "figure_text_policy": FIGURE_TEXT_POLICY}
++    return {k: v for k, v in doc.items() if k != "figure_text_policy"} if "figure_text_policy" in doc else doc
++    documents = [_figure_text_context(frozen, d) for d in context.get("documents", [])]
++    if frozen.get("figure_text_policy") == FIGURE_TEXT_POLICY:
++        allowed_types.add("figure_text")
++            **({"allow_figure_text": True} if frozen.get("figure_text_policy") == FIGURE_TEXT_POLICY else {}),
++        if frozen.get("figure_text_policy") != FIGURE_TEXT_POLICY:
++            candidates = [c for c in candidates if c.get("source_type") != "figure_text"]
++        if original.get("source_type") == "figure_text":
++            if frozen.get("figure_text_policy") != FIGURE_TEXT_POLICY:
++                raise ValueError("source_qa_figure_text_policy_required")
++            if any(u.get("source_type") == "figure_text" for u in units) and frozen.get("figure_text_policy") != FIGURE_TEXT_POLICY:
++                raise ValueError("source_qa_figure_text_policy_required")
++            revalidate_selected_query_units(conn, context=_figure_text_context(frozen, doc), authorization_context=auth, selected_candidates=units)

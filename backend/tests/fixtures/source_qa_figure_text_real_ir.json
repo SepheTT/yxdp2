@@ -1,0 +1,921 @@
+{
+  "base_parse_ir_hash": "sha256:90cfa5ea64a8ee46a8e392e13c197d2f1960e0b0939b0c0518c7d946f375a127",
+  "ir_hash": "sha256:9f17cee626703600488644af56c6ca22e20c35be971f3abe6d60ae3d371f4ebd",
+  "mineru_content_policy": "mineru_source_bound/v1",
+  "page_order_contract_version": "pdf_reading_regions/v6",
+  "page_semantics": "physical_page",
+  "parse_run_id": "prun_bac3e661242aab0ba9a75f486432c261",
+  "parse_strategy": "mineru_table_first",
+  "parser_backend": "",
+  "run_id": null,
+  "schema_version": "document_ir/v3",
+  "source_alignment_contract_version": "pdf_bbox_text_alignment/v3",
+  "source_file_sha256": "f90d5cf043c4850b6a0ad86b973fbc10ed43c665e6c09a988b2bde3c231f7bec",
+  "source_fragment_repair_version": "source_fragment_repair/v2",
+  "source_id": "a3364a73-1b7c-4a7e-867d-213d1898b694",
+  "source_title": "中国血脂管理指南（2023年）.pdf",
+  "figures": [
+    {
+      "ambiguities": [
+        "duplicate_node_text",
+        "图中包含大量表格单元格与说明框，并非全部由箭头连接；为保持结构完整，将表格相邻单元格按视觉顺序以边表示，但这些边不代表真实流程跳转。",
+        "左侧“超高危人群/严重ASCVD事件/高危危险因素”大段文字框与右侧主流程之间没有明确箭头，仅通过二级预防下方箭头进入该区域，具体语义关系需人工核对。",
+        "部分表格行标签（如0-1、2、3等危险因素个数）在图中较小且被水印遮挡，转录可能不完整。"
+      ],
+      "asset_hash": "sha256:c6fef9c29f314cf3a0af3ac7f4627b8f37199406749c5dbb7a2e846dde1de57e",
+      "asset_ref": "",
+      "bbox": [
+        120.0,
+        370.0,
+        877.0,
+        841.0
+      ],
+      "bbox_space": "mineru_normalized_1000",
+      "caption": [],
+      "crop_transform": {
+        "effective_bbox": [
+          104.0,
+          370.0,
+          893.0,
+          873.0
+        ],
+        "kind": "normalized_1000_to_pdf_page_rect_padded_v1",
+        "node_bbox_space": "crop_normalized_1000",
+        "padding_normalized": {
+          "bottom": 32,
+          "left": 16,
+          "right": 16,
+          "top": 0
+        },
+        "source_bbox": [
+          120.0,
+          370.0,
+          877.0,
+          841.0
+        ],
+        "source_extent": [
+          1000,
+          1000
+        ]
+      },
+      "extractor_receipt": {
+        "activation_mode": "active",
+        "asset_hash": "sha256:c6fef9c29f314cf3a0af3ac7f4627b8f37199406749c5dbb7a2e846dde1de57e",
+        "config_version": 27,
+        "contract_version": "document_visual_structure/v1",
+        "crop_transform": {
+          "effective_bbox": [
+            104.0,
+            370.0,
+            893.0,
+            873.0
+          ],
+          "kind": "normalized_1000_to_pdf_page_rect_padded_v1",
+          "node_bbox_space": "crop_normalized_1000",
+          "padding_normalized": {
+            "bottom": 32,
+            "left": 16,
+            "right": 16,
+            "top": 0
+          },
+          "source_bbox": [
+            120.0,
+            370.0,
+            877.0,
+            841.0
+          ],
+          "source_extent": [
+            1000,
+            1000
+          ]
+        },
+        "llm_mode": "remote_exact_multimodal",
+        "model_id": "llmm_d820d87b097e43008a2c8c9bb22569ef",
+        "model_name": "qwen3.8-27b",
+        "policy": "external_authorized",
+        "prompt_hash": "8fbc829ff158a1bb5a9d64c18aa45db15240bb91f5c237d553393e3c172926a2",
+        "provider_id": "llmp_0129f5bdaaf34b03bc89f4185efb68ef",
+        "route": "document_visual_structure_extract_v1"
+      },
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "figure_kind": "flowchart",
+      "graph_extraction_status": "needs_human_review",
+      "graph_hash": "sha256:33ff58a0f638961093dd216647f37faf06c674bcc0662ab1915eb1f352777fe8",
+      "graph_review_status": "unreviewed",
+      "natural_language_paths": [
+        "流程图路径：从“ASCVD”在“是”条件下进入“二级预防”。",
+        "流程图路径：从“ASCVD”在“否”条件下进入“一级预防”。",
+        "流程图路径：从“二级预防”进入“超高危人群:发生过≥2次严重ASCVD事件或发生过1次严重ASCVD事件,且合并≥2个高危因素 严重 ASCVD 事件: 1 近期ACS病史(<1年) 2 既往心肌梗死病史(除上述ACS以外) 3 缺血性脑卒中史 4 有症状的周围血管病变,既往接受过血运重建或截肢 高危危险因素: 1 LDL-C≤1.8 mmol/L、再次发生严重的ASCVD事件 2 早发冠心病(男<55岁,女<65岁) 3 家族性高胆固醇血症或基线LDL-C≥4.9 mmol/L 4 既往有CABG或PCI治疗史 5 糖尿病 6 高血压 7 CKD 3~4期 8 吸烟 极高危人群:不符合超高危标准的其他ASCVD患者”。",
+        "流程图路径：从“一级预防”进入“符合下列任意条件者,可直接列为高危,无需进行10年ASCVD发病危险评估 1 LDL-C≥4.9 mmol/L或TC≥7.2 mmol/L 2 糖尿病患者(年龄≥40岁) 3CKD 3~4期”。",
+        "流程图路径：从“符合下列任意条件者,可直接列为高危,无需进行10年ASCVD发病危险评估 1 LDL-C≥4.9 mmol/L或TC≥7.2 mmol/L 2 糖尿病患者(年龄≥40岁) 3CKD 3~4期”进入“不符合者,评估10年ASCVD发病危险”。",
+        "流程图路径：从“不符合者,评估10年ASCVD发病危险”进入“危险因素*(个)”。",
+        "流程图路径：从“危险因素*(个)”进入“血清胆固醇水平分层(mmol/L) 3.1≤TC<4.1 或1.8≤LDL-C<2.6”。",
+        "流程图路径：从“血清胆固醇水平分层(mmol/L) 3.1≤TC<4.1 或1.8≤LDL-C<2.6”进入“4.1≤TC<5.2 或2.6≤LDL-C<3.4”。",
+        "流程图路径：从“4.1≤TC<5.2 或2.6≤LDL-C<3.4”进入“5.2≤TC<7.2 或3.4≤LDL-C<4.9”。",
+        "流程图路径：从“5.2≤TC<7.2 或3.4≤LDL-C<4.9”进入“无高血压”。",
+        "流程图路径：从“无高血压”进入“低危(<5%)”。",
+        "流程图路径：从“低危(<5%)”进入“低危(<5%)”。",
+        "流程图路径：从“低危(<5%)”进入“低危(<5%)”。",
+        "流程图路径：从“低危(<5%)”进入“低危(<5%)”。",
+        "流程图路径：从“低危(<5%)”进入“低危(<5%)”。",
+        "流程图路径：从“低危(<5%)”进入“中危(5%~9%)”。",
+        "流程图路径：从“中危(5%~9%)”进入“低危(<5%)”。",
+        "流程图路径：从“低危(<5%)”进入“中危(5%~9%)”。",
+        "流程图路径：从“中危(5%~9%)”进入“中危(5%~9%)”。",
+        "流程图路径：从“中危(5%~9%)”进入“有高血压”。",
+        "流程图路径：从“有高血压”进入“低危(<5%)”。",
+        "流程图路径：从“低危(<5%)”进入“低危(<5%)”。",
+        "流程图路径：从“低危(<5%)”进入“低危(<5%)”。",
+        "流程图路径：从“低危(<5%)”进入“低危(<5%)”。",
+        "流程图路径：从“低危(<5%)”进入“中危(5%~9%)”。",
+        "流程图路径：从“中危(5%~9%)”进入“中危(5%~9%)”。",
+        "流程图路径：从“中危(5%~9%)”进入“中危(5%~9%)”。",
+        "流程图路径：从“中危(5%~9%)”进入“高危(≥10%)”。",
+        "流程图路径：从“高危(≥10%)”进入“高危(≥10%)”。",
+        "流程图路径：从“高危(≥10%)”进入“高危(≥10%)”。",
+        "流程图路径：从“高危(≥10%)”进入“高危(≥10%)”。",
+        "流程图路径：从“高危(≥10%)”进入“高危(≥10%)”。",
+        "流程图路径：从“高危(≥10%)”进入“10年ASCVD发病危险为中危且年龄<55岁者,评估残余危险”。",
+        "流程图路径：从“10年ASCVD发病危险为中危且年龄<55岁者,评估残余危险”进入“具有以下任意2个及以上危险因素者,定义为ASCVD高危人群 1 收缩压≥160 mmHg或舒张压≥100 mmHg 2 非HDL-C≥5.2 mmol/L(200 mg/dl) 3 HDL-C<1.0 mmol/L(40 md/dl) 4 BMI ≥28 kg/m2 5 吸烟”。"
+      ],
+      "natural_language_paths_hash": "sha256:3772c3d5ca27c12236c4a466ae62182477b68923175f394397e8f199adfefe7c",
+      "note": [],
+      "page_no": 7,
+      "page_order_index": 5,
+      "parse_run_id": "prun_bac3e661242aab0ba9a75f486432c261",
+      "qa_eligible": false,
+      "source_block_id": "dblock_c09263362fd6f59a8edb0e27",
+      "structure_mermaid": "flowchart TD\n  n1{\"ASCVD\"}\n  n2[\"二级预防\"]\n  n3[\"一级预防\"]\n  n4[\"超高危人群:发生过≥2次严重ASCVD事件或发生过1次严重ASCVD事件,且合并≥2个高危因素<br/>严重 ASCVD 事件:<br/>1 近期ACS病史(<1年)<br/>2 既往心肌梗死病史(除上述ACS以外)<br/>3 缺血性脑卒中史<br/>4 有症状的周围血管病变,既往接受过血运重建或截肢<br/>高危危险因素:<br/>1 LDL-C≤1.8 mmol/L、再次发生严重的ASCVD事件<br/>2 早发冠心病(男<55岁,女<65岁)<br/>3 家族性高胆固醇血症或基线LDL-C≥4.9 mmol/L<br/>4 既往有CABG或PCI治疗史<br/>5 糖尿病<br/>6 高血压<br/>7 CKD 3~4期<br/>8 吸烟<br/>极高危人群:不符合超高危标准的其他ASCVD患者\"]\n  n5[\"符合下列任意条件者,可直接列为高危,无需进行10年ASCVD发病危险评估<br/>1 LDL-C≥4.9 mmol/L或TC≥7.2 mmol/L<br/>2 糖尿病患者(年龄≥40岁)<br/>3CKD 3~4期\"]\n  n6[\"不符合者,评估10年ASCVD发病危险\"]\n  n7[\"危险因素*(个)\"]\n  n8[\"血清胆固醇水平分层(mmol/L)<br/>3.1≤TC<4.1<br/>或1.8≤LDL-C<2.6\"]\n  n9[\"4.1≤TC<5.2<br/>或2.6≤LDL-C<3.4\"]\n  n10[\"5.2≤TC<7.2<br/>或3.4≤LDL-C<4.9\"]\n  n11[\"无高血压\"]\n  n12[\"低危(<5%)\"]\n  n13[\"低危(<5%)\"]\n  n14[\"低危(<5%)\"]\n  n15[\"低危(<5%)\"]\n  n16[\"低危(<5%)\"]\n  n17[\"中危(5%~9%)\"]\n  n18[\"低危(<5%)\"]\n  n19[\"中危(5%~9%)\"]\n  n20[\"中危(5%~9%)\"]\n  n21[\"有高血压\"]\n  n22[\"低危(<5%)\"]\n  n23[\"低危(<5%)\"]\n  n24[\"低危(<5%)\"]\n  n25[\"低危(<5%)\"]\n  n26[\"中危(5%~9%)\"]\n  n27[\"中危(5%~9%)\"]\n  n28[\"中危(5%~9%)\"]\n  n29[\"高危(≥10%)\"]\n  n30[\"高危(≥10%)\"]\n  n31[\"高危(≥10%)\"]\n  n32[\"高危(≥10%)\"]\n  n33[\"高危(≥10%)\"]\n  n34[\"10年ASCVD发病危险为中危且年龄<55岁者,评估残余危险\"]\n  n35[\"具有以下任意2个及以上危险因素者,定义为ASCVD高危人群<br/>1 收缩压≥160 mmHg或舒张压≥100 mmHg<br/>2 非HDL-C≥5.2 mmol/L(200 mg/dl)<br/>3 HDL-C<1.0 mmol/L(40 md/dl)<br/>4 BMI ≥28 kg/m2<br/>5 吸烟\"]\n  n1 -->|是| n2\n  n1 -->|否| n3\n  n2 --> n4\n  n3 --> n5\n  n5 --> n6\n  n6 --> n7\n  n7 --> n8\n  n8 --> n9\n  n9 --> n10\n  n10 --> n11\n  n11 --> n12\n  n12 --> n13\n  n13 --> n14\n  n14 --> n15\n  n15 --> n16\n  n16 --> n17\n  n17 --> n18\n  n18 --> n19\n  n19 --> n20\n  n20 --> n21\n  n21 --> n22\n  n22 --> n23\n  n23 --> n24\n  n24 --> n25\n  n25 --> n26\n  n26 --> n27\n  n27 --> n28\n  n28 --> n29\n  n29 --> n30\n  n30 --> n31\n  n31 --> n32\n  n32 --> n33\n  n33 --> n34\n  n34 --> n35",
+      "structure_mermaid_hash": "sha256:cb92f10c9653a1cf1fffeb52661f418f234e68e27ffb68ddc8d077d5478c8177"
+    }
+  ],
+  "figure_nodes": [
+    {
+      "bbox": [
+        230.0,
+        15.0,
+        760.0,
+        48.0
+      ],
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "node_id": "fnode_dfec44a41085a1e5ed6135af",
+      "node_kind": "decision",
+      "text": "ASCVD",
+      "text_hash": "sha256:bbe1be21d7db9d4d7b9ae46d1461d35330fda2e3a667cbefb1fd5dbc7a0021f8"
+    },
+    {
+      "bbox": [
+        160.0,
+        115.0,
+        340.0,
+        148.0
+      ],
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "node_id": "fnode_9c57ab24a88eb62becc27401",
+      "node_kind": "process",
+      "text": "二级预防",
+      "text_hash": "sha256:884b7a8e102083c72cab4f324c7c8e5c6c263970850e625d757d675e6f9a1610"
+    },
+    {
+      "bbox": [
+        660.0,
+        115.0,
+        840.0,
+        148.0
+      ],
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "node_id": "fnode_214324093798d1fd5be5e173",
+      "node_kind": "process",
+      "text": "一级预防",
+      "text_hash": "sha256:14bd13b0a3b73adf0b424f278b65b94f929968bc5f417f025332873ecdad748b"
+    },
+    {
+      "bbox": [
+        20.0,
+        170.0,
+        490.0,
+        930.0
+      ],
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "node_id": "fnode_f7001d677a413a4b38716800",
+      "node_kind": "annotation",
+      "text": "超高危人群:发生过≥2次严重ASCVD事件或发生过1次严重ASCVD事件,且合并≥2个高危因素\n严重 ASCVD 事件:\n1 近期ACS病史(<1年)\n2 既往心肌梗死病史(除上述ACS以外)\n3 缺血性脑卒中史\n4 有症状的周围血管病变,既往接受过血运重建或截肢\n高危危险因素:\n1 LDL-C≤1.8 mmol/L、再次发生严重的ASCVD事件\n2 早发冠心病(男<55岁,女<65岁)\n3 家族性高胆固醇血症或基线LDL-C≥4.9 mmol/L\n4 既往有CABG或PCI治疗史\n5 糖尿病\n6 高血压\n7 CKD 3~4期\n8 吸烟\n极高危人群:不符合超高危标准的其他ASCVD患者",
+      "text_hash": "sha256:8836e02fe2207661c00c188130aafbaab4be0bcb61cc98652825d7987272cfab"
+    },
+    {
+      "bbox": [
+        500.0,
+        170.0,
+        980.0,
+        330.0
+      ],
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "node_id": "fnode_8e49906b72c1d2c7b6fd7196",
+      "node_kind": "annotation",
+      "text": "符合下列任意条件者,可直接列为高危,无需进行10年ASCVD发病危险评估\n1 LDL-C≥4.9 mmol/L或TC≥7.2 mmol/L\n2 糖尿病患者(年龄≥40岁)\n3CKD 3~4期",
+      "text_hash": "sha256:812a05c4a21ab200f0105b8a5344506d25ac547a6f6a7f83334ba047db99fcf7"
+    },
+    {
+      "bbox": [
+        500.0,
+        340.0,
+        980.0,
+        370.0
+      ],
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "node_id": "fnode_89d75a0bc3aeacfa54d14560",
+      "node_kind": "process",
+      "text": "不符合者,评估10年ASCVD发病危险",
+      "text_hash": "sha256:0690144d6c96ac25acfbf38481c2b50d456ab4b4d8b204b757cba71288c1122b"
+    },
+    {
+      "bbox": [
+        500.0,
+        370.0,
+        600.0,
+        430.0
+      ],
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "node_id": "fnode_bdb9ecd3e02833da44738df5",
+      "node_kind": "annotation",
+      "text": "危险因素*(个)",
+      "text_hash": "sha256:92a32496ada8b6289665648c68b0d9b9c96464793b34c82558a8247f6dc0438b"
+    },
+    {
+      "bbox": [
+        600.0,
+        370.0,
+        700.0,
+        430.0
+      ],
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "node_id": "fnode_795f98130671c3bb0fb2de27",
+      "node_kind": "annotation",
+      "text": "血清胆固醇水平分层(mmol/L)\n3.1≤TC<4.1\n或1.8≤LDL-C<2.6",
+      "text_hash": "sha256:b5171c7887dcb893ff0afcc9cf5746e31b4e1726222d78c83f83d604bafb647b"
+    },
+    {
+      "bbox": [
+        700.0,
+        370.0,
+        800.0,
+        430.0
+      ],
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "node_id": "fnode_d0864ad1748c4999094dee12",
+      "node_kind": "annotation",
+      "text": "4.1≤TC<5.2\n或2.6≤LDL-C<3.4",
+      "text_hash": "sha256:be5838a4e9802de80c57a69bf1c56f348c9dfc632aa4446def01b4fc270d2833"
+    },
+    {
+      "bbox": [
+        800.0,
+        370.0,
+        980.0,
+        430.0
+      ],
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "node_id": "fnode_a2f02cef38d7dee2e835bb29",
+      "node_kind": "annotation",
+      "text": "5.2≤TC<7.2\n或3.4≤LDL-C<4.9",
+      "text_hash": "sha256:0147b1388f00a537c581789e0aa85fcb1634a38ebef2212c5f958bf0c213dfb4"
+    },
+    {
+      "bbox": [
+        500.0,
+        430.0,
+        600.0,
+        560.0
+      ],
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "node_id": "fnode_c94a24a9d8f5f18dd599abff",
+      "node_kind": "annotation",
+      "text": "无高血压",
+      "text_hash": "sha256:f1c995958671cada4cd12e1d4dc041a673edfac4eda64026ee12527c8e1a2f1a"
+    },
+    {
+      "bbox": [
+        600.0,
+        430.0,
+        700.0,
+        470.0
+      ],
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "node_id": "fnode_9640ff75c3a01ce026028386",
+      "node_kind": "annotation",
+      "text": "低危(<5%)",
+      "text_hash": "sha256:f11e6dc341c29f61fc11911de9ac71f8d4527fb1105abdf60e61dc12ed27eef7"
+    },
+    {
+      "bbox": [
+        700.0,
+        430.0,
+        800.0,
+        470.0
+      ],
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "node_id": "fnode_50d59f469ec0eda5e2883c74",
+      "node_kind": "annotation",
+      "text": "低危(<5%)",
+      "text_hash": "sha256:f11e6dc341c29f61fc11911de9ac71f8d4527fb1105abdf60e61dc12ed27eef7"
+    },
+    {
+      "bbox": [
+        800.0,
+        430.0,
+        980.0,
+        470.0
+      ],
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "node_id": "fnode_e8aaa614bd5ebf7d20fa3292",
+      "node_kind": "annotation",
+      "text": "低危(<5%)",
+      "text_hash": "sha256:f11e6dc341c29f61fc11911de9ac71f8d4527fb1105abdf60e61dc12ed27eef7"
+    },
+    {
+      "bbox": [
+        600.0,
+        470.0,
+        700.0,
+        510.0
+      ],
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "node_id": "fnode_c3c030b9301e96e4c267d2e7",
+      "node_kind": "annotation",
+      "text": "低危(<5%)",
+      "text_hash": "sha256:f11e6dc341c29f61fc11911de9ac71f8d4527fb1105abdf60e61dc12ed27eef7"
+    },
+    {
+      "bbox": [
+        700.0,
+        470.0,
+        800.0,
+        510.0
+      ],
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "node_id": "fnode_664d68d0547fdce63ce84232",
+      "node_kind": "annotation",
+      "text": "低危(<5%)",
+      "text_hash": "sha256:f11e6dc341c29f61fc11911de9ac71f8d4527fb1105abdf60e61dc12ed27eef7"
+    },
+    {
+      "bbox": [
+        800.0,
+        470.0,
+        980.0,
+        510.0
+      ],
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "node_id": "fnode_3692cb256566036b578af6a8",
+      "node_kind": "annotation",
+      "text": "中危(5%~9%)",
+      "text_hash": "sha256:b8192f2f952ffedd786517103332a1aba09c19142775dfa97bed1d9766a3b4aa"
+    },
+    {
+      "bbox": [
+        600.0,
+        510.0,
+        700.0,
+        560.0
+      ],
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "node_id": "fnode_48d98bf3b4b1981d1380a1eb",
+      "node_kind": "annotation",
+      "text": "低危(<5%)",
+      "text_hash": "sha256:f11e6dc341c29f61fc11911de9ac71f8d4527fb1105abdf60e61dc12ed27eef7"
+    },
+    {
+      "bbox": [
+        700.0,
+        510.0,
+        800.0,
+        560.0
+      ],
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "node_id": "fnode_3a2c2ece17489d02edce836a",
+      "node_kind": "annotation",
+      "text": "中危(5%~9%)",
+      "text_hash": "sha256:b8192f2f952ffedd786517103332a1aba09c19142775dfa97bed1d9766a3b4aa"
+    },
+    {
+      "bbox": [
+        800.0,
+        510.0,
+        980.0,
+        560.0
+      ],
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "node_id": "fnode_e44966d5075eef4d24ef7fed",
+      "node_kind": "annotation",
+      "text": "中危(5%~9%)",
+      "text_hash": "sha256:b8192f2f952ffedd786517103332a1aba09c19142775dfa97bed1d9766a3b4aa"
+    },
+    {
+      "bbox": [
+        500.0,
+        560.0,
+        600.0,
+        740.0
+      ],
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "node_id": "fnode_9099fe6bd6535fed4a00fcc8",
+      "node_kind": "annotation",
+      "text": "有高血压",
+      "text_hash": "sha256:d5a815e1e4b2e7f0a4ab2afdb9d41dcb1bfbce44356fd94d92b8649b9e7e2ba8"
+    },
+    {
+      "bbox": [
+        600.0,
+        560.0,
+        700.0,
+        600.0
+      ],
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "node_id": "fnode_4a51241376e530f951eb41d8",
+      "node_kind": "annotation",
+      "text": "低危(<5%)",
+      "text_hash": "sha256:f11e6dc341c29f61fc11911de9ac71f8d4527fb1105abdf60e61dc12ed27eef7"
+    },
+    {
+      "bbox": [
+        700.0,
+        560.0,
+        800.0,
+        600.0
+      ],
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "node_id": "fnode_27fbcce1d581cd59f7fc74bc",
+      "node_kind": "annotation",
+      "text": "低危(<5%)",
+      "text_hash": "sha256:f11e6dc341c29f61fc11911de9ac71f8d4527fb1105abdf60e61dc12ed27eef7"
+    },
+    {
+      "bbox": [
+        800.0,
+        560.0,
+        980.0,
+        600.0
+      ],
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "node_id": "fnode_cc47ddd88cb6c6bd9ec3d059",
+      "node_kind": "annotation",
+      "text": "低危(<5%)",
+      "text_hash": "sha256:f11e6dc341c29f61fc11911de9ac71f8d4527fb1105abdf60e61dc12ed27eef7"
+    },
+    {
+      "bbox": [
+        600.0,
+        600.0,
+        700.0,
+        650.0
+      ],
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "node_id": "fnode_84f452bbab6c5f61b33af16f",
+      "node_kind": "annotation",
+      "text": "低危(<5%)",
+      "text_hash": "sha256:f11e6dc341c29f61fc11911de9ac71f8d4527fb1105abdf60e61dc12ed27eef7"
+    },
+    {
+      "bbox": [
+        700.0,
+        600.0,
+        800.0,
+        650.0
+      ],
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "node_id": "fnode_eec19eaf1ba0dd3ecee585ef",
+      "node_kind": "annotation",
+      "text": "中危(5%~9%)",
+      "text_hash": "sha256:b8192f2f952ffedd786517103332a1aba09c19142775dfa97bed1d9766a3b4aa"
+    },
+    {
+      "bbox": [
+        800.0,
+        600.0,
+        980.0,
+        650.0
+      ],
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "node_id": "fnode_7a04a538b3632840d2252b28",
+      "node_kind": "annotation",
+      "text": "中危(5%~9%)",
+      "text_hash": "sha256:b8192f2f952ffedd786517103332a1aba09c19142775dfa97bed1d9766a3b4aa"
+    },
+    {
+      "bbox": [
+        600.0,
+        650.0,
+        700.0,
+        700.0
+      ],
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "node_id": "fnode_fcb8714af1b028b9e6715bb9",
+      "node_kind": "annotation",
+      "text": "中危(5%~9%)",
+      "text_hash": "sha256:b8192f2f952ffedd786517103332a1aba09c19142775dfa97bed1d9766a3b4aa"
+    },
+    {
+      "bbox": [
+        700.0,
+        650.0,
+        800.0,
+        700.0
+      ],
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "node_id": "fnode_1061cc682258a1e81d7b2bc5",
+      "node_kind": "annotation",
+      "text": "高危(≥10%)",
+      "text_hash": "sha256:2ffd948e246d173ce39c2bca3ed3cc0e32b8b2e3f77e072893550492022faf4c"
+    },
+    {
+      "bbox": [
+        800.0,
+        650.0,
+        980.0,
+        700.0
+      ],
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "node_id": "fnode_5d2ea08e46a66d972464b1b9",
+      "node_kind": "annotation",
+      "text": "高危(≥10%)",
+      "text_hash": "sha256:2ffd948e246d173ce39c2bca3ed3cc0e32b8b2e3f77e072893550492022faf4c"
+    },
+    {
+      "bbox": [
+        600.0,
+        700.0,
+        700.0,
+        740.0
+      ],
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "node_id": "fnode_e6efab6bbafbb51e710450f9",
+      "node_kind": "annotation",
+      "text": "高危(≥10%)",
+      "text_hash": "sha256:2ffd948e246d173ce39c2bca3ed3cc0e32b8b2e3f77e072893550492022faf4c"
+    },
+    {
+      "bbox": [
+        700.0,
+        700.0,
+        800.0,
+        740.0
+      ],
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "node_id": "fnode_ea8e8c218acf12140eb7e0be",
+      "node_kind": "annotation",
+      "text": "高危(≥10%)",
+      "text_hash": "sha256:2ffd948e246d173ce39c2bca3ed3cc0e32b8b2e3f77e072893550492022faf4c"
+    },
+    {
+      "bbox": [
+        800.0,
+        700.0,
+        980.0,
+        740.0
+      ],
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "node_id": "fnode_cbead3c07532e883b9168f1a",
+      "node_kind": "annotation",
+      "text": "高危(≥10%)",
+      "text_hash": "sha256:2ffd948e246d173ce39c2bca3ed3cc0e32b8b2e3f77e072893550492022faf4c"
+    },
+    {
+      "bbox": [
+        500.0,
+        750.0,
+        980.0,
+        780.0
+      ],
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "node_id": "fnode_d4ec63c060c0474594b1a3e3",
+      "node_kind": "process",
+      "text": "10年ASCVD发病危险为中危且年龄<55岁者,评估残余危险",
+      "text_hash": "sha256:7a77f28c388090931c80a76ed19ea403e61d824b231b4a151af889ae1b425291"
+    },
+    {
+      "bbox": [
+        500.0,
+        780.0,
+        980.0,
+        930.0
+      ],
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "node_id": "fnode_c3e5112c084f820d77c72e37",
+      "node_kind": "annotation",
+      "text": "具有以下任意2个及以上危险因素者,定义为ASCVD高危人群\n1 收缩压≥160 mmHg或舒张压≥100 mmHg\n2 非HDL-C≥5.2 mmol/L(200 mg/dl)\n3 HDL-C<1.0 mmol/L(40 md/dl)\n4 BMI ≥28 kg/m2\n5 吸烟",
+      "text_hash": "sha256:7742de9426b17ce7c1b84adf4086f96f2f086a17d3e54eb911d09ed0a150acc8"
+    }
+  ],
+  "figure_edges": [
+    {
+      "condition_label": "是",
+      "edge_id": "fedge_cab16c09dc12d4638347afe5",
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "from_node_id": "fnode_dfec44a41085a1e5ed6135af",
+      "label_hash": "sha256:b5141d3d19e9a04855acdb2dd5218b0924254b73d3cb663557ed0f9f73403750",
+      "source_bbox": null,
+      "to_node_id": "fnode_9c57ab24a88eb62becc27401"
+    },
+    {
+      "condition_label": "否",
+      "edge_id": "fedge_22458a2033ab27653ca8e829",
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "from_node_id": "fnode_dfec44a41085a1e5ed6135af",
+      "label_hash": "sha256:0c70665b6eb65f1aebf3b59f684ce52ed3473b2443ed4b4e0b815e2e9d66b8c2",
+      "source_bbox": null,
+      "to_node_id": "fnode_214324093798d1fd5be5e173"
+    },
+    {
+      "condition_label": "",
+      "edge_id": "fedge_b93ebc21660c2e93d169b8a5",
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "from_node_id": "fnode_9c57ab24a88eb62becc27401",
+      "label_hash": "",
+      "source_bbox": null,
+      "to_node_id": "fnode_f7001d677a413a4b38716800"
+    },
+    {
+      "condition_label": "",
+      "edge_id": "fedge_8ea916b23a4f51f8888eba9c",
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "from_node_id": "fnode_214324093798d1fd5be5e173",
+      "label_hash": "",
+      "source_bbox": null,
+      "to_node_id": "fnode_8e49906b72c1d2c7b6fd7196"
+    },
+    {
+      "condition_label": "",
+      "edge_id": "fedge_ee078e0363230b77923969c9",
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "from_node_id": "fnode_8e49906b72c1d2c7b6fd7196",
+      "label_hash": "",
+      "source_bbox": null,
+      "to_node_id": "fnode_89d75a0bc3aeacfa54d14560"
+    },
+    {
+      "condition_label": "",
+      "edge_id": "fedge_500e31d042a08a7f030c2946",
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "from_node_id": "fnode_89d75a0bc3aeacfa54d14560",
+      "label_hash": "",
+      "source_bbox": null,
+      "to_node_id": "fnode_bdb9ecd3e02833da44738df5"
+    },
+    {
+      "condition_label": "",
+      "edge_id": "fedge_de4de776db9b34c6c039cfac",
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "from_node_id": "fnode_bdb9ecd3e02833da44738df5",
+      "label_hash": "",
+      "source_bbox": null,
+      "to_node_id": "fnode_795f98130671c3bb0fb2de27"
+    },
+    {
+      "condition_label": "",
+      "edge_id": "fedge_e5ff8cb09cb919cf801e2050",
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "from_node_id": "fnode_795f98130671c3bb0fb2de27",
+      "label_hash": "",
+      "source_bbox": null,
+      "to_node_id": "fnode_d0864ad1748c4999094dee12"
+    },
+    {
+      "condition_label": "",
+      "edge_id": "fedge_8b27be5151e7d886517a3032",
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "from_node_id": "fnode_d0864ad1748c4999094dee12",
+      "label_hash": "",
+      "source_bbox": null,
+      "to_node_id": "fnode_a2f02cef38d7dee2e835bb29"
+    },
+    {
+      "condition_label": "",
+      "edge_id": "fedge_a8f615c94fe98e92d60a6b6a",
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "from_node_id": "fnode_a2f02cef38d7dee2e835bb29",
+      "label_hash": "",
+      "source_bbox": null,
+      "to_node_id": "fnode_c94a24a9d8f5f18dd599abff"
+    },
+    {
+      "condition_label": "",
+      "edge_id": "fedge_27f3b1ef6568b697fccb8be3",
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "from_node_id": "fnode_c94a24a9d8f5f18dd599abff",
+      "label_hash": "",
+      "source_bbox": null,
+      "to_node_id": "fnode_9640ff75c3a01ce026028386"
+    },
+    {
+      "condition_label": "",
+      "edge_id": "fedge_3784239faf5cb14fce038a65",
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "from_node_id": "fnode_9640ff75c3a01ce026028386",
+      "label_hash": "",
+      "source_bbox": null,
+      "to_node_id": "fnode_50d59f469ec0eda5e2883c74"
+    },
+    {
+      "condition_label": "",
+      "edge_id": "fedge_6910f94f83a1fd68b3862f7e",
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "from_node_id": "fnode_50d59f469ec0eda5e2883c74",
+      "label_hash": "",
+      "source_bbox": null,
+      "to_node_id": "fnode_e8aaa614bd5ebf7d20fa3292"
+    },
+    {
+      "condition_label": "",
+      "edge_id": "fedge_52ada341c5bacbb1d2036184",
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "from_node_id": "fnode_e8aaa614bd5ebf7d20fa3292",
+      "label_hash": "",
+      "source_bbox": null,
+      "to_node_id": "fnode_c3c030b9301e96e4c267d2e7"
+    },
+    {
+      "condition_label": "",
+      "edge_id": "fedge_46e7c18adf2022af327ffd64",
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "from_node_id": "fnode_c3c030b9301e96e4c267d2e7",
+      "label_hash": "",
+      "source_bbox": null,
+      "to_node_id": "fnode_664d68d0547fdce63ce84232"
+    },
+    {
+      "condition_label": "",
+      "edge_id": "fedge_1534f3c895abe575de89637d",
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "from_node_id": "fnode_664d68d0547fdce63ce84232",
+      "label_hash": "",
+      "source_bbox": null,
+      "to_node_id": "fnode_3692cb256566036b578af6a8"
+    },
+    {
+      "condition_label": "",
+      "edge_id": "fedge_eafe67a9c1c22f5777a3db0b",
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "from_node_id": "fnode_3692cb256566036b578af6a8",
+      "label_hash": "",
+      "source_bbox": null,
+      "to_node_id": "fnode_48d98bf3b4b1981d1380a1eb"
+    },
+    {
+      "condition_label": "",
+      "edge_id": "fedge_387746752965146accd519e8",
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "from_node_id": "fnode_48d98bf3b4b1981d1380a1eb",
+      "label_hash": "",
+      "source_bbox": null,
+      "to_node_id": "fnode_3a2c2ece17489d02edce836a"
+    },
+    {
+      "condition_label": "",
+      "edge_id": "fedge_f8ab219d786cfee9a40e78a4",
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "from_node_id": "fnode_3a2c2ece17489d02edce836a",
+      "label_hash": "",
+      "source_bbox": null,
+      "to_node_id": "fnode_e44966d5075eef4d24ef7fed"
+    },
+    {
+      "condition_label": "",
+      "edge_id": "fedge_4d0b174ebcf9b9bec1150f1f",
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "from_node_id": "fnode_e44966d5075eef4d24ef7fed",
+      "label_hash": "",
+      "source_bbox": null,
+      "to_node_id": "fnode_9099fe6bd6535fed4a00fcc8"
+    },
+    {
+      "condition_label": "",
+      "edge_id": "fedge_ef434ea212676caedfeec584",
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "from_node_id": "fnode_9099fe6bd6535fed4a00fcc8",
+      "label_hash": "",
+      "source_bbox": null,
+      "to_node_id": "fnode_4a51241376e530f951eb41d8"
+    },
+    {
+      "condition_label": "",
+      "edge_id": "fedge_1c93b88a8bb0975168894150",
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "from_node_id": "fnode_4a51241376e530f951eb41d8",
+      "label_hash": "",
+      "source_bbox": null,
+      "to_node_id": "fnode_27fbcce1d581cd59f7fc74bc"
+    },
+    {
+      "condition_label": "",
+      "edge_id": "fedge_95a7795c1b9f2b5efac4770e",
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "from_node_id": "fnode_27fbcce1d581cd59f7fc74bc",
+      "label_hash": "",
+      "source_bbox": null,
+      "to_node_id": "fnode_cc47ddd88cb6c6bd9ec3d059"
+    },
+    {
+      "condition_label": "",
+      "edge_id": "fedge_177a3c1fef408eafaa658382",
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "from_node_id": "fnode_cc47ddd88cb6c6bd9ec3d059",
+      "label_hash": "",
+      "source_bbox": null,
+      "to_node_id": "fnode_84f452bbab6c5f61b33af16f"
+    },
+    {
+      "condition_label": "",
+      "edge_id": "fedge_f46c781e811cc1c594393f83",
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "from_node_id": "fnode_84f452bbab6c5f61b33af16f",
+      "label_hash": "",
+      "source_bbox": null,
+      "to_node_id": "fnode_eec19eaf1ba0dd3ecee585ef"
+    },
+    {
+      "condition_label": "",
+      "edge_id": "fedge_d8b68a80b496ffd510e07520",
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "from_node_id": "fnode_eec19eaf1ba0dd3ecee585ef",
+      "label_hash": "",
+      "source_bbox": null,
+      "to_node_id": "fnode_7a04a538b3632840d2252b28"
+    },
+    {
+      "condition_label": "",
+      "edge_id": "fedge_6daea8bfb779018dc9450364",
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "from_node_id": "fnode_7a04a538b3632840d2252b28",
+      "label_hash": "",
+      "source_bbox": null,
+      "to_node_id": "fnode_fcb8714af1b028b9e6715bb9"
+    },
+    {
+      "condition_label": "",
+      "edge_id": "fedge_e28db41324fa1de9f6110da8",
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "from_node_id": "fnode_fcb8714af1b028b9e6715bb9",
+      "label_hash": "",
+      "source_bbox": null,
+      "to_node_id": "fnode_1061cc682258a1e81d7b2bc5"
+    },
+    {
+      "condition_label": "",
+      "edge_id": "fedge_e87d6d5058671c228b8a15e6",
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "from_node_id": "fnode_1061cc682258a1e81d7b2bc5",
+      "label_hash": "",
+      "source_bbox": null,
+      "to_node_id": "fnode_5d2ea08e46a66d972464b1b9"
+    },
+    {
+      "condition_label": "",
+      "edge_id": "fedge_65f073b6354d246de00ab66b",
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "from_node_id": "fnode_5d2ea08e46a66d972464b1b9",
+      "label_hash": "",
+      "source_bbox": null,
+      "to_node_id": "fnode_e6efab6bbafbb51e710450f9"
+    },
+    {
+      "condition_label": "",
+      "edge_id": "fedge_9a1b4334aa27d6f586fbb4a9",
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "from_node_id": "fnode_e6efab6bbafbb51e710450f9",
+      "label_hash": "",
+      "source_bbox": null,
+      "to_node_id": "fnode_ea8e8c218acf12140eb7e0be"
+    },
+    {
+      "condition_label": "",
+      "edge_id": "fedge_3331044d6cb2b2153b78bb4c",
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "from_node_id": "fnode_ea8e8c218acf12140eb7e0be",
+      "label_hash": "",
+      "source_bbox": null,
+      "to_node_id": "fnode_cbead3c07532e883b9168f1a"
+    },
+    {
+      "condition_label": "",
+      "edge_id": "fedge_d4ba90a3e5f760ce50de5a7e",
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "from_node_id": "fnode_cbead3c07532e883b9168f1a",
+      "label_hash": "",
+      "source_bbox": null,
+      "to_node_id": "fnode_d4ec63c060c0474594b1a3e3"
+    },
+    {
+      "condition_label": "",
+      "edge_id": "fedge_3f5b5b741d2a1b0a34295600",
+      "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+      "from_node_id": "fnode_d4ec63c060c0474594b1a3e3",
+      "label_hash": "",
+      "source_bbox": null,
+      "to_node_id": "fnode_c3e5112c084f820d77c72e37"
+    }
+  ],
+  "blocks": [],
+  "tables": [],
+  "table_rows": [],
+  "table_cells": []
+}

@@ -1,0 +1,213 @@
+{
+  "patched_source_sha256": "75e13b4358550725656e74477c1aab15bfa2c19b61123b14e2226bedc82d6504",
+  "transaction_read_only": {
+    "transaction_read_only": "on"
+  },
+  "doc_id": "a3364a73-1b7c-4a7e-867d-213d1898b694",
+  "parse_run_id": "prun_bac3e661242aab0ba9a75f486432c261",
+  "active_projection_id": "drp_8e6c7c7db9304938aafc0f2349c0a9e3",
+  "ir_hash": "sha256:9f17cee626703600488644af56c6ca22e20c35be971f3abe6d60ae3d371f4ebd",
+  "source_file_sha256": "f90d5cf043c4850b6a0ad86b973fbc10ed43c665e6c09a988b2bde3c231f7bec",
+  "ir_has_source_document_id": false,
+  "ir_source_id": "a3364a73-1b7c-4a7e-867d-213d1898b694",
+  "old_binding": null,
+  "fixed_binding": {
+    "contract_version": "source-qa-figure-text/v1",
+    "status": "ocr_accepted",
+    "reason": "visual_node_source_bound",
+    "origin": "program_recognized",
+    "human_review": "unreviewed",
+    "text_layer_verified": false,
+    "document_id": "a3364a73-1b7c-4a7e-867d-213d1898b694",
+    "parse_run_id": "prun_bac3e661242aab0ba9a75f486432c261",
+    "document_ir_hash": "sha256:9f17cee626703600488644af56c6ca22e20c35be971f3abe6d60ae3d371f4ebd",
+    "source_file_sha256": "f90d5cf043c4850b6a0ad86b973fbc10ed43c665e6c09a988b2bde3c231f7bec",
+    "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+    "node_id": "fnode_f7001d677a413a4b38716800",
+    "page_no": 7,
+    "figure_bbox": [
+      120.0,
+      370.0,
+      877.0,
+      841.0
+    ],
+    "node_bbox": [
+      20.0,
+      170.0,
+      490.0,
+      930.0
+    ],
+    "crop_transform": {
+      "effective_bbox": [
+        104.0,
+        370.0,
+        893.0,
+        873.0
+      ],
+      "kind": "normalized_1000_to_pdf_page_rect_padded_v1",
+      "node_bbox_space": "crop_normalized_1000",
+      "padding_normalized": {
+        "bottom": 32,
+        "left": 16,
+        "right": 16,
+        "top": 0
+      },
+      "source_bbox": [
+        120.0,
+        370.0,
+        877.0,
+        841.0
+      ],
+      "source_extent": [
+        1000,
+        1000
+      ]
+    },
+    "asset_hash": "sha256:c6fef9c29f314cf3a0af3ac7f4627b8f37199406749c5dbb7a2e846dde1de57e",
+    "node_text_hash": "sha256:8836e02fe2207661c00c188130aafbaab4be0bcb61cc98652825d7987272cfab",
+    "node_text_length": 296,
+    "extractor_receipt_hash": "sha256:9a2fdfdad5bbed3e0cf5edc8442fa77983e4b73c7daad5056b3bbbd9528b885e"
+  },
+  "table_page_safety_present": false,
+  "old_chunk_count": 795,
+  "new_chunk_count": 833,
+  "figure_node_text_count": 38,
+  "target_chunks": [
+    {
+      "chunk_id": "kbc_24ce445d372f46a86b3ee98b09966d20a9c28faa",
+      "projection_id": "drp_8e6c7c7db9304938aafc0f2349c0a9e3",
+      "structure_annotation_id": "dsa_94d9d9804b0d9790a8944111d9a28016",
+      "chunk_kind": "figure_node",
+      "retrieval_tier": "canonical",
+      "source_scope": "kb",
+      "run_id": "prun_bac3e661242aab0ba9a75f486432c261",
+      "parse_run_id": "prun_bac3e661242aab0ba9a75f486432c261",
+      "doc_id": "a3364a73-1b7c-4a7e-867d-213d1898b694",
+      "file_id": "ded20d96-4b2b-4a95-b65c-dda480ef4044",
+      "doc_title": "中国血脂管理指南（2023年）.pdf",
+      "doc_version": "uploaded",
+      "page_no": 7,
+      "page_order_index": 5,
+      "unit_index": 1,
+      "paragraph_id": "figure:dfigure_83216a18f2d0554d46e038a0:node:fnode_f7001d677a413a4b38716800:window:1",
+      "source_unit_id": "dsu_50c9c950d3e6e3b0fb68e77c9f02e2fb",
+      "window_index": 1,
+      "window_count": 1,
+      "char_start": 0,
+      "char_end": 296,
+      "token_count": 221,
+      "split_kind": "source_unit",
+      "evidence_text": "超高危人群:发生过≥2次严重ASCVD事件或发生过1次严重ASCVD事件,且合并≥2个高危因素\n严重 ASCVD 事件:\n1 近期ACS病史(<1年)\n2 既往心肌梗死病史(除上述ACS以外)\n3 缺血性脑卒中史\n4 有症状的周围血管病变,既往接受过血运重建或截肢\n高危危险因素:\n1 LDL-C≤1.8 mmol/L、再次发生严重的ASCVD事件\n2 早发冠心病(男<55岁,女<65岁)\n3 家族性高胆固醇血症或基线LDL-C≥4.9 mmol/L\n4 既往有CABG或PCI治疗史\n5 糖尿病\n6 高血压\n7 CKD 3~4期\n8 吸烟\n极高危人群:不符合超高危标准的其他ASCVD患者",
+      "search_context": "",
+      "search_text": "超高危人群:发生过≥2次严重ASCVD事件或发生过1次严重ASCVD事件,且合并≥2个高危因素\n严重 ASCVD 事件:\n1 近期ACS病史(<1年)\n2 既往心肌梗死病史(除上述ACS以外)\n3 缺血性脑卒中史\n4 有症状的周围血管病变,既往接受过血运重建或截肢\n高危危险因素:\n1 LDL-C≤1.8 mmol/L、再次发生严重的ASCVD事件\n2 早发冠心病(男<55岁,女<65岁)\n3 家族性高胆固醇血症或基线LDL-C≥4.9 mmol/L\n4 既往有CABG或PCI治疗史\n5 糖尿病\n6 高血压\n7 CKD 3~4期\n8 吸烟\n极高危人群:不符合超高危标准的其他ASCVD患者",
+      "lexical_text": "超 高 超高 危 高危 人 危人 群 人群 发 生 发生 过 生过 2 次 严 次严 重 严重 ascvd 事 件 事件 或 件或 发 或发 生 发生 过 生过 1 次 严 次严 重 严重 ascvd 事 件 事件 且 合 且合 并 合并 2 个 高 个高 危 高危 因 危因 素 因素 严 重 严重 ascvd 事 件 事件 1 近 期 近期 acs 病 史 病史 1 年 2 既 往 既往 心 往心 肌 心肌 梗 肌梗 死 梗死 病 死病 史 病史 除 上 除上 述 上述 acs 以 外 以外 3 缺 血 缺血 性 血性 脑 性脑 卒 脑卒 中 卒中 史 中史 4 有 症 有症 状 症状 的 状的 周 的周 围 周围 血 围血 管 血管 病 管病 变 病变 既 往 既往 接 往接 受 接受 过 受过 血 过血 运 血运 重 运重 建 重建 或 建或 截 或截 肢 截肢 高 危 高危 危 危危 险 危险 因 险因 素 因素 1 ldl c 1 8 mmol l 再 次 再次 发 次发 生 发生 严 生严 重 严重 的 重的 ascvd 事 件 事件 2 早 发 早发 冠 发冠 心 冠心 病 心病 男 55 岁 女 65 岁 3 家 族 家族 性 族性 高 性高 胆 高胆 固 胆固 醇 固醇 血 醇血 症 血症 或 症或 基 或基 线 基线 ldl c 4 9 mmol l 4 既 往 既往 有 往有 cabg 或 pci 治 疗 治疗 史 疗史 5 糖 尿 糖尿 病 尿病 6 高 血 高血 压 血压 7 ckd 3 4 期 8 吸 烟 吸烟 极 高 极高 危 高危 人 危人 群 人群 不 符 不符 合 符合 超 合超 高 超高 危 高危 标 危标 准 标准 的 准的 其 的其 他 其他 ascvd 患 者 患者",
+      "evidence_text_hash": "sha256:8836e02fe2207661c00c188130aafbaab4be0bcb61cc98652825d7987272cfab",
+      "search_text_hash": "sha256:8836e02fe2207661c00c188130aafbaab4be0bcb61cc98652825d7987272cfab",
+      "text": "超高危人群:发生过≥2次严重ASCVD事件或发生过1次严重ASCVD事件,且合并≥2个高危因素\n严重 ASCVD 事件:\n1 近期ACS病史(<1年)\n2 既往心肌梗死病史(除上述ACS以外)\n3 缺血性脑卒中史\n4 有症状的周围血管病变,既往接受过血运重建或截肢\n高危危险因素:\n1 LDL-C≤1.8 mmol/L、再次发生严重的ASCVD事件\n2 早发冠心病(男<55岁,女<65岁)\n3 家族性高胆固醇血症或基线LDL-C≥4.9 mmol/L\n4 既往有CABG或PCI治疗史\n5 糖尿病\n6 高血压\n7 CKD 3~4期\n8 吸烟\n极高危人群:不符合超高危标准的其他ASCVD患者",
+      "text_hash": "sha256:8836e02fe2207661c00c188130aafbaab4be0bcb61cc98652825d7987272cfab",
+      "section_path_json": [],
+      "structure_source_kind": "unresolved",
+      "resolution_status": "unresolved",
+      "semantic_parent_id": null,
+      "child_order_in_parent": null,
+      "source_ref": {
+        "unit_kind": "figure_node_text",
+        "figure_text_policy": "source-qa-figure-text/v1",
+        "text_only": true,
+        "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+        "node_id": "fnode_f7001d677a413a4b38716800",
+        "page_no": 7,
+        "projection_id": "drp_8e6c7c7db9304938aafc0f2349c0a9e3",
+        "source_boundary_receipt": {
+          "contract_version": "source-qa-figure-text/v1",
+          "status": "ocr_accepted",
+          "reason": "visual_node_source_bound",
+          "origin": "program_recognized",
+          "human_review": "unreviewed",
+          "text_layer_verified": false,
+          "document_id": "a3364a73-1b7c-4a7e-867d-213d1898b694",
+          "parse_run_id": "prun_bac3e661242aab0ba9a75f486432c261",
+          "document_ir_hash": "sha256:9f17cee626703600488644af56c6ca22e20c35be971f3abe6d60ae3d371f4ebd",
+          "source_file_sha256": "f90d5cf043c4850b6a0ad86b973fbc10ed43c665e6c09a988b2bde3c231f7bec",
+          "figure_id": "dfigure_83216a18f2d0554d46e038a0",
+          "node_id": "fnode_f7001d677a413a4b38716800",
+          "page_no": 7,
+          "figure_bbox": [
+            120.0,
+            370.0,
+            877.0,
+            841.0
+          ],
+          "node_bbox": [
+            20.0,
+            170.0,
+            490.0,
+            930.0
+          ],
+          "crop_transform": {
+            "effective_bbox": [
+              104.0,
+              370.0,
+              893.0,
+              873.0
+            ],
+            "kind": "normalized_1000_to_pdf_page_rect_padded_v1",
+            "node_bbox_space": "crop_normalized_1000",
+            "padding_normalized": {
+              "bottom": 32,
+              "left": 16,
+              "right": 16,
+              "top": 0
+            },
+            "source_bbox": [
+              120.0,
+              370.0,
+              877.0,
+              841.0
+            ],
+            "source_extent": [
+              1000,
+              1000
+            ]
+          },
+          "asset_hash": "sha256:c6fef9c29f314cf3a0af3ac7f4627b8f37199406749c5dbb7a2e846dde1de57e",
+          "node_text_hash": "sha256:8836e02fe2207661c00c188130aafbaab4be0bcb61cc98652825d7987272cfab",
+          "node_text_length": 296,
+          "extractor_receipt_hash": "sha256:9a2fdfdad5bbed3e0cf5edc8442fa77983e4b73c7daad5056b3bbbd9528b885e"
+        },
+        "window_policy": {
+          "max_tokens": 384,
+          "overlap_tokens": 48
+        },
+        "source_unit_id": "dsu_50c9c950d3e6e3b0fb68e77c9f02e2fb",
+        "char_start": 0,
+        "char_end": 296,
+        "window_index": 1,
+        "window_count": 1
+      },
+      "evidence_segments": [],
+      "visibility_scope": "user",
+      "owner_user_id": "0e4039da-86f6-4705-8017-c33d7a84a8d7",
+      "folder_id": null,
+      "lifecycle_status": "staged",
+      "chunk_order": 127
+    }
+  ],
+  "nonfigure_count": 795,
+  "nonfigure_evidence_and_source_refs_identical": true,
+  "same_nonfigure_chunk_ids": true,
+  "changed_nonfigure_fields": {
+    "chunk_order": 671,
+    "semantic_parent_id": 2,
+    "child_order_in_parent": 2
+  },
+  "new_only_nonfigure_ids": [],
+  "failed_staged_projection": {
+    "projection_id": "drp_d39dea47fc5975de7723cde7df4ae6a5",
+    "status": "failed",
+    "chunk_count": 795
+  },
+  "model_calls": 0,
+  "database_writes": 0,
+  "remote_file_writes": 0
+}

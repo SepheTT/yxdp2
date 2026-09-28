@@ -1,0 +1,32 @@
++                node_id = node["node_id"]
++                    page_no=figure["page_no"], page_order_index=figure.get("page_order_index"),
++                    source_sort_index=len(text_node_ids), evidence_source=node["text"],
++                        "page_no": figure["page_no"], "projection_id": version_id,
++    receipt = figure.get("extractor_receipt") or {}
++    crop = figure.get("crop_transform") or {}
++    text = node.get("text")
++            or figure.get("graph_extraction_status") not in GRAPH_REVIEWABLE_STATUSES
++            or figure.get("graph_review_status") not in {GRAPH_UNREVIEWED, GRAPH_ACCEPTED}
++            or not ir.get("source_document_id") or not ir.get("parse_run_id")
++            or figure.get("parse_run_id") != ir["parse_run_id"]
++            or not hash_value(ir.get("ir_hash")) or not hash_value(ir.get("source_file_sha256"))
++            or type(figure.get("page_no")) is not int or figure["page_no"] < 1
++            or not figure.get("figure_id") or node.get("figure_id") != figure["figure_id"]
++            or not node.get("node_id") or not isinstance(text, str) or not text.strip()
++            or node.get("text_hash") != sha256_uri(text)
++            or not bbox(figure.get("bbox")) or not bbox(node.get("bbox"))
++            or figure.get("bbox_space") != "mineru_normalized_1000"
++            or crop.get("source_bbox") != figure["bbox"] or not bbox(crop.get("effective_bbox"))
++            or not hash_value(figure.get("asset_hash"))
++            or receipt.get("asset_hash") != figure["asset_hash"]
++            or (node.get("text_status") in {"damaged", "rejected", "unreadable"})
++            or sum(f.get("figure_id") == figure["figure_id"] for f in ir.get("figures", [])) != 1
++            or sum(n.get("node_id") == node["node_id"] for n in ir.get("figure_nodes", [])) != 1):
++        "document_id": ir["source_document_id"], "parse_run_id": ir["parse_run_id"],
++        "document_ir_hash": ir["ir_hash"], "source_file_sha256": ir["source_file_sha256"],
++        "figure_id": figure["figure_id"], "node_id": node["node_id"], "page_no": figure["page_no"],
++        "figure_bbox": figure["bbox"], "node_bbox": node["bbox"], "crop_transform": crop,
++        "asset_hash": figure["asset_hash"], "node_text_hash": node["text_hash"], "node_text_length": len(text),
++    figure = next((f for f in ir.get("figures", []) if f.get("figure_id") == ref.get("figure_id")), {})
++    node = next((n for n in ir.get("figure_nodes", []) if n.get("node_id") == ref.get("node_id")), {})
++    text = node["text"]

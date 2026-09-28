@@ -16,7 +16,7 @@ POLICY = 'source-qa-figure-text/v1'
 def fixture():
     data = json.loads((Path(__file__).parents[1]/'fixtures/source_qa_figure_text.json').read_text())
     ir = _document_ir()
-    ir.update(source_document_id='doc-1', parse_run_id='prun-1',
+    ir.update(source_id='doc-1', parse_run_id='prun-1',
               source_file_sha256='f90d5cf043c4850b6a0ad86b973fbc10ed43c665e6c09a988b2bde3c231f7bec',
               figures=[data['figure']], figure_nodes=[data['node']], figure_edges=[])
     ir['ir_hash'] = canonical_hash({k:v for k,v in ir.items() if k!='ir_hash'})
@@ -89,7 +89,7 @@ class FigureTextSafetyTests(unittest.TestCase):
 
     def test_exact_ir_binding_tampering_rejected(self):
         cases = [('source_file_sha256', '0'*64), ('ir_hash','sha256:'+'0'*64),
-                 ('parse_run_id','other'), ('source_document_id','other')]
+                 ('parse_run_id','other'), ('source_id','other')]
         for key, value in cases:
             with self.subTest(field=key):
                 ir=copy.deepcopy(self.ir);ir[key]=value

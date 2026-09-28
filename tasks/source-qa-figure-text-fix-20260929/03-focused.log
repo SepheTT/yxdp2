@@ -1,0 +1,29 @@
+test_real_ir_identity_binds_and_projects_target_node (backend.tests.unit.test_source_qa_figure_text_real_ir.RealFigureTextTests.test_real_ir_identity_binds_and_projects_target_node) ... ok
+test_wrong_alias_cannot_substitute_for_source_id (backend.tests.unit.test_source_qa_figure_text_real_ir.RealFigureTextTests.test_wrong_alias_cannot_substitute_for_source_id) ... ok
+test_accepted_graph_nodes_and_edges_keep_their_existing_path (backend.tests.unit.test_source_qa_figure_text.FigureTextSafetyTests.test_accepted_graph_nodes_and_edges_keep_their_existing_path) ... /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/jieba/__init__.py:44: DeprecationWarning: invalid escape sequence '\.'
+  re_han_default = re.compile("([\u4E00-\u9FD5a-zA-Z0-9+#&\._%\-]+)", re.U)
+/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/jieba/__init__.py:46: DeprecationWarning: invalid escape sequence '\s'
+  re_skip_default = re.compile("(\r\n|\s)", re.U)
+/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/jieba/finalseg/__init__.py:78: DeprecationWarning: invalid escape sequence '\.'
+  re_skip = re.compile("([a-zA-Z0-9]+(?:\.\d+)?%?)")
+ok
+test_each_boundary_field_is_replayed_not_trusted (backend.tests.unit.test_source_qa_figure_text.FigureTextSafetyTests.test_each_boundary_field_is_replayed_not_trusted) ... ok
+test_exact_ir_binding_tampering_rejected (backend.tests.unit.test_source_qa_figure_text.FigureTextSafetyTests.test_exact_ir_binding_tampering_rejected) ... ok
+test_explicit_rejection_is_respected_but_acceptance_is_not_required (backend.tests.unit.test_source_qa_figure_text.FigureTextSafetyTests.test_explicit_rejection_is_respected_but_acceptance_is_not_required) ... ok
+test_frozen_hash_rejects_unauthorized_enable_and_prompt_is_unchanged (backend.tests.unit.test_source_qa_figure_text.FigureTextSafetyTests.test_frozen_hash_rejects_unauthorized_enable_and_prompt_is_unchanged) ... ok
+test_gateway_binds_text_and_never_hydrates_structure (backend.tests.unit.test_source_qa_figure_text.FigureTextSafetyTests.test_gateway_binds_text_and_never_hydrates_structure) ... ok
+test_invalid_receipt_does_not_create_any_text_chunk (backend.tests.unit.test_source_qa_figure_text.FigureTextSafetyTests.test_invalid_receipt_does_not_create_any_text_chunk) ... ok
+test_model_view_never_includes_visual_order_paths (backend.tests.unit.test_source_qa_figure_text.FigureTextSafetyTests.test_model_view_never_includes_visual_order_paths) ... ok
+test_old_projection_bytes_and_tables_unaffected (backend.tests.unit.test_source_qa_figure_text.FigureTextSafetyTests.test_old_projection_bytes_and_tables_unaffected) ... ok
+test_other_agent_tools_still_reject_figure_text (backend.tests.unit.test_source_qa_figure_text.FigureTextSafetyTests.test_other_agent_tools_still_reject_figure_text) ... ok
+test_policy_cannot_be_removed_from_new_projection (backend.tests.unit.test_source_qa_figure_text.FigureTextSafetyTests.test_policy_cannot_be_removed_from_new_projection) ... ok
+test_projection_and_range_tampering_rejected (backend.tests.unit.test_source_qa_figure_text.FigureTextSafetyTests.test_projection_and_range_tampering_rejected) ... ok
+test_table_safety_degraded_projection_keeps_existing_figure_exclusion (backend.tests.unit.test_source_qa_figure_text.FigureTextSafetyTests.test_table_safety_degraded_projection_keeps_existing_figure_exclusion) ... ok
+test_new_frozen_policy_old_object_and_prompt_unchanged (backend.tests.unit.test_source_qa_figure_text.FigureTextTests.test_new_frozen_policy_old_object_and_prompt_unchanged) ... ok
+test_old_projection_stays_empty_new_text_is_complete_and_no_paths (backend.tests.unit.test_source_qa_figure_text.FigureTextTests.test_old_projection_stays_empty_new_text_is_complete_and_no_paths) ... ok
+test_source_binding_is_separate_from_graph_acceptance (backend.tests.unit.test_source_qa_figure_text.FigureTextTests.test_source_binding_is_separate_from_graph_acceptance) ... ok
+
+----------------------------------------------------------------------
+Ran 18 tests in 1.423s
+
+OK
