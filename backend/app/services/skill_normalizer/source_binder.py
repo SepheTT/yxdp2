@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from app.services.document_figure_text_access import exclude_figure_text_sql
+
 from typing import Any, Dict, Optional
 
 from app.core.database import fetch_all, fetch_one
@@ -24,7 +26,7 @@ def _load_doc_row(conn, doc_id: str) -> Optional[Dict[str, Any]]:
 
 
 def _load_reference_excerpt(conn, doc_id: str, inline_context: Optional[str], *, max_chars: int) -> str:
-    active = active_version_predicate(alias="kc")
+    active = active_version_predicate(alias="kc") + " AND " + exclude_figure_text_sql("kc.source_ref_json")
     chunks = fetch_all(
         conn,
         # D14/D18: sample the active parse/projection pair only.

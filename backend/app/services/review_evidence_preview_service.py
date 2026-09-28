@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from app.services.document_figure_text_access import exclude_figure_text_sql
+
 import base64
 import hashlib
 import logging
@@ -476,7 +478,7 @@ def resolve_review_kb_evidence_chunk(
 
     chunk = fetch_one(
         conn,
-        """
+        f"""
         SELECT
           kc.kb_chunk_id,
           kc.doc_id,
@@ -487,6 +489,7 @@ def resolve_review_kb_evidence_chunk(
         FROM kb_chunks kc
         WHERE kc.kb_chunk_id = %s
           AND kc.doc_id = %s
+          AND {exclude_figure_text_sql("kc.source_ref_json")}
         LIMIT 1
         """,
         (source_chunk_id, source_id),

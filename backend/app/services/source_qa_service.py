@@ -284,6 +284,7 @@ def _retrieve(frozen, query, budget, deadline, check_execution, previously_read=
         candidates, meta = retrieve_dual_layer_candidates(conn, query=query,
             scope={"ordinary_kb_doc_ids": [d["source_document_id"] for d in documents]},
             authorization_context=auth, rank_only_fusion=policy.get("strategy") == "existing_kb",
+            **({"allow_figure_text": True} if frozen.get("figure_text_policy") == FIGURE_TEXT_POLICY else {}),
             ranking_execution=frozen.get("ranking_execution"),
             scoring_execution=frozen.get("scoring_execution"),
             **({"preserve_query_reserves": True} if frozen.get("evidence_policy") == EVIDENCE_POLICY else {}),

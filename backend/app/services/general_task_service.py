@@ -8,6 +8,8 @@ Supports two runtime modes:
 """
 from __future__ import annotations
 
+from app.services.document_figure_text_access import exclude_figure_text_sql
+
 import json as _json
 import logging
 import re
@@ -3714,7 +3716,7 @@ def _build_skill_runtime_tools(
 
                 # D14: the document's full text is the active parse version's
                 # chunks; a staged version must stay invisible here.
-                _active = active_version_predicate(alias="kc")
+                _active = active_version_predicate(alias="kc") + " AND " + exclude_figure_text_sql("kc.source_ref_json")
                 total_row = fetch_one(conn,
                     f"SELECT COUNT(*) AS cnt FROM kb_chunks kc WHERE kc.doc_id = %s AND {_active}",
                     (doc_row["doc_id"],))

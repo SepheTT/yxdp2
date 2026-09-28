@@ -73,7 +73,7 @@ class FigureTextPostgresTests(unittest.TestCase):
     def read(self, *, budget=None, allowed=None, service=False, frozen=None):
         hits=self.search('缺血性脑卒中史');self.assertTrue(hits)
         resolved,exact=reading._resolve_bound_canonical_scope(self.conn,context=self.context,authorization_context=self.auth)
-        candidates=gateway._validated_candidates(hits,resolved)
+        candidates=gateway._validated_candidates(hits,resolved,allow_figure_text=True)
         gateway._hydrate_structural_refs(self.conn,candidates)
         gateway._freeze_public_structural_refs(candidates)
         self.assertTrue(candidates)
@@ -98,9 +98,11 @@ class FigureTextPostgresTests(unittest.TestCase):
             from contextlib import nullcontext
             with patch.object(qa,'get_conn',return_value=nullcontext(self.conn)), \
                  patch('app.services.agent_controlled_excerpt_tool_service._controlled_retrieval_kwargs',return_value=({}, {'strategy':'existing_kb'})), \
-                 patch('app.services.document_dual_layer_rag_service.retrieve_dual_layer_candidates',return_value=([seed],meta)):
+                 patch('app.services.document_dual_layer_rag_service.retrieve_dual_layer_candidates',return_value=([seed],meta)) as retrieve:
                 units,trace=qa._retrieve(frozen or self.frozen,self.frozen['question'],reading.ReadingBudget(),
                                         time.monotonic()+30,lambda:None)
+                self.assertEqual(retrieve.call_args.kwargs.get('allow_figure_text',False),
+                                 (frozen or self.frozen).get('figure_text_policy')==POLICY)
                 return {'citeable_units':units,'trace':trace}
         verified=reading.revalidate_query_candidates_before_model(self.conn,context=self.context,
             authorization_context=self.auth,question=self.frozen['question'],candidates=[seed],retrieval_meta=meta)

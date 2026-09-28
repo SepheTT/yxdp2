@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from app.services.document_figure_text_access import exclude_figure_text_sql
+
 import hashlib
 import json
 import math
@@ -3272,6 +3274,7 @@ def _canonical_source_chunk(
             JOIN kb_documents d ON d.doc_id=c.doc_id
             WHERE c.source_scope='kb' AND c.doc_id=%s AND c.run_id=%s
               AND c.projection_id=%s AND c.chunk_id=%s
+              AND {exclude_figure_text_sql("c.source_ref_json")}
               AND d.active_parse_run_id=c.run_id
               AND d.active_retrieval_projection_id=c.projection_id
               AND c.is_searchable IS TRUE AND c.lifecycle_status='active'

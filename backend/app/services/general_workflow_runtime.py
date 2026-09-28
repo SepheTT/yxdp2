@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from app.services.document_figure_text_access import exclude_figure_text_sql
+
 from collections import defaultdict
 from dataclasses import dataclass, field
 import json
@@ -265,6 +267,7 @@ def _remint_child_grounding(
                 WHERE kc.doc_id = %s AND kc.kb_chunk_id = %s
                   AND kc.parse_run_id = %s AND kc.projection_id = %s
                   AND {active_version_predicate(alias="kc")}
+                  AND {exclude_figure_text_sql("kc.source_ref_json")}
                 """,
                 (
                     document_id,

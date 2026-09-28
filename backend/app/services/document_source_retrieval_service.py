@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from app.services.document_figure_text_access import exclude_figure_text_sql
+
 import hashlib
 import json
 import os
@@ -318,6 +320,7 @@ def read_current_source_chunks(
     table_name = get_retrieval_chunks_table()
     if canonical_doc_id:
         identity_sql = "c.run_id=%s AND c.source_scope='kb' AND c.doc_id=%s AND c.file_id=%s"
+        identity_sql += " AND " + exclude_figure_text_sql("c.source_ref_json")
         identity = (parse_id, canonical_doc_id, file_id)
         identity_scope = "kb"
     else:

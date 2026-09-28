@@ -7,6 +7,8 @@ answerability or relax the runtime's one-child evidence validator.
 """
 from __future__ import annotations
 
+from app.services.document_figure_text_access import exclude_figure_text_sql
+
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 import hashlib
@@ -625,7 +627,7 @@ def _explicit_clause_anchor_hits(
     ]
     rows = fetch_all(
         conn,
-        """SELECT kb_chunk_id AS chunk_id,doc_id,parse_run_id,projection_id,
+        f"""SELECT kb_chunk_id AS chunk_id,doc_id,parse_run_id,projection_id,
                   retrieval_tier,semantic_parent_id,child_order_in_parent,
                   COALESCE(evidence_text,chunk_text) AS evidence_text,
                   source_unit_id,page_no,paragraph_id,evidence_text_hash,
@@ -633,6 +635,7 @@ def _explicit_clause_anchor_hits(
              FROM kb_chunks
             WHERE (doc_id,parse_run_id,projection_id) IN
                   (SELECT * FROM unnest(%s::text[],%s::text[],%s::text[]))
+              AND {exclude_figure_text_sql("source_ref_json")}
               AND BTRIM(COALESCE(evidence_text,chunk_text)) LIKE ANY(%s)
             ORDER BY doc_id,page_no,child_order_in_parent,kb_chunk_id
             LIMIT %s""",
@@ -1834,6 +1837,7 @@ def _validated_candidates(
     scope: ResolvedRetrievalScope,
     *,
     limit: int | None = None,
+    allow_figure_text: bool = False,
 ) -> list[dict[str, Any]]:
     candidates: list[dict[str, Any]] = []
     seen_child_ids: set[str] = set()
@@ -1847,6 +1851,9 @@ def _validated_candidates(
         exact_scope_dict = asdict(exact_scope)
         structural_ref = _trusted_structural_ref(hit)
         raw_ref = _json_dict(hit.get("source_ref"))
+        # Only Source QA requests frozen with the figure-text policy opt in.
+        if not allow_figure_text and raw_ref.get("unit_kind") == FIGURE_TEXT_KIND:
+            continue
         if (raw_ref.get("unit_kind") == FIGURE_TEXT_KIND or "figure_text_policy" in raw_ref) and not structural_ref:
             continue  # Also closed if the deadline prevents subsequent hydration.
         candidates.append(
@@ -2624,6 +2631,7 @@ def search(
     prioritize_query_terms: bool = False,
     query_title_context: bool = False,
     rank_only_fusion: bool = False,
+    allow_figure_text: bool = False,
 ) -> RetrievedContextBundle:
     """Retrieve evidence children and optional parent context under one scope."""
     started = time.monotonic()
@@ -2868,7 +2876,7 @@ def search(
         )
         if authorization_context.kind in {"user_chat", "admin_diagnostic"}:
             candidates = [
-                *_validated_candidates([*clause_anchor_hits, *hits], scope),
+                *_validated_candidates([*clause_anchor_hits, *hits], scope, allow_figure_text=allow_figure_text),
                 *_validated_document_source_candidates(source_hits, scope),
             ]
             candidates = _rank_gateway_candidates(
@@ -2921,7 +2929,7 @@ def search(
     if ignored_unsupported_search_unit_count:
         limitations.append(UNSUPPORTED_SEARCH_UNIT_LIMITATION)
     candidates = [
-        *_validated_candidates([*clause_anchor_hits, *hits], scope),
+        *_validated_candidates([*clause_anchor_hits, *hits], scope, allow_figure_text=allow_figure_text),
         *_validated_document_source_candidates(source_hits, scope),
     ]
     candidates = _rank_gateway_candidates(

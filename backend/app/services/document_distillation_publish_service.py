@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from app.services.document_figure_text_access import exclude_figure_text_sql
+
 import hashlib
 import json
 from pathlib import Path
@@ -327,6 +329,7 @@ def _targeted_source_ref_valid(
                 conn,
                 f"""SELECT chunk_id FROM {table_name}
                     WHERE doc_id=%s AND run_id=%s AND source_scope='kb'
+                      AND {exclude_figure_text_sql("source_ref_json")}
                       AND paragraph_id=%s AND is_searchable IS TRUE
                       AND lifecycle_status='active'
                     LIMIT 1""",

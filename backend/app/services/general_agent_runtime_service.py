@@ -4,6 +4,8 @@ Orchestrates: bound file resolution → sandbox staging → agent execution → 
 """
 from __future__ import annotations
 
+from app.services.document_figure_text_access import exclude_figure_text_sql
+
 import json as _json
 import hashlib
 import logging
@@ -637,11 +639,12 @@ def _export_parsed_text_for_pdfs(staged_dir: Path, runtime_files: list[dict]) ->
                 # without the run it would interleave a staged rebuild's text
                 # with the version that is actually being served.
                 chunks = fetch_all(conn,
-                    """SELECT page_no, chunk_text FROM retrieval_chunks
+                    f"""SELECT page_no, chunk_text FROM retrieval_chunks
                         WHERE doc_id = %s
                           AND source_scope = 'kb'
                           AND run_id IS NOT DISTINCT FROM %s
                           AND projection_id IS NOT DISTINCT FROM %s
+                          AND {exclude_figure_text_sql("source_ref_json")}
                         ORDER BY paragraph_id""",
                     (
                         doc_row["doc_id"],

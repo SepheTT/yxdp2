@@ -1,0 +1,546 @@
+{
+  "low_level": [
+    {
+      "file": "backend/app/graph/nodes/extract_patient_facts.py",
+      "function": "<module>",
+      "line": 1,
+      "target": "search_chunks"
+    },
+    {
+      "file": "backend/app/graph/nodes/extract_patient_facts.py",
+      "function": "extract_patient_facts",
+      "line": 1524,
+      "target": "search_chunks"
+    },
+    {
+      "file": "backend/app/graph/nodes/retrieve_evidence.py",
+      "function": "<module>",
+      "line": 1,
+      "target": "search_case_hybrid"
+    },
+    {
+      "file": "backend/app/graph/nodes/retrieve_evidence.py",
+      "function": "_retrieve_for_finding",
+      "line": 953,
+      "target": "search_case_hybrid"
+    },
+    {
+      "file": "backend/app/retrieval/hybrid_search.py",
+      "function": "<module>",
+      "line": 1,
+      "target": "search_semantic"
+    },
+    {
+      "file": "backend/app/retrieval/hybrid_search.py",
+      "function": "hybrid_retrieve",
+      "line": 7,
+      "target": "search_semantic"
+    },
+    {
+      "file": "backend/app/retrieval/pg_qdrant_stack.py",
+      "function": "<module>",
+      "line": 1,
+      "target": "search_distilled_semantic_remote"
+    },
+    {
+      "file": "backend/app/retrieval/pg_qdrant_stack.py",
+      "function": "<module>",
+      "line": 1,
+      "target": "search_document_source_semantic_remote"
+    },
+    {
+      "file": "backend/app/retrieval/pg_qdrant_stack.py",
+      "function": "<module>",
+      "line": 1,
+      "target": "search_retrieval_chunks_fts"
+    },
+    {
+      "file": "backend/app/retrieval/pg_qdrant_stack.py",
+      "function": "<module>",
+      "line": 1,
+      "target": "search_semantic_remote"
+    },
+    {
+      "file": "backend/app/retrieval/pg_qdrant_stack.py",
+      "function": "_do_graph",
+      "line": 1067,
+      "target": "enrich_kb_search_hits"
+    },
+    {
+      "file": "backend/app/retrieval/pg_qdrant_stack.py",
+      "function": "_grouped_lexical_candidates",
+      "line": 155,
+      "target": "search_retrieval_chunks_fts"
+    },
+    {
+      "file": "backend/app/retrieval/pg_qdrant_stack.py",
+      "function": "_grouped_semantic_candidates",
+      "line": 248,
+      "target": "search_semantic_remote"
+    },
+    {
+      "file": "backend/app/retrieval/pg_qdrant_stack.py",
+      "function": "_hybrid_fallback",
+      "line": 965,
+      "target": "search_kb_hybrid"
+    },
+    {
+      "file": "backend/app/retrieval/pg_qdrant_stack.py",
+      "function": "search_case_hybrid",
+      "line": 367,
+      "target": "search_retrieval_chunks_fts"
+    },
+    {
+      "file": "backend/app/retrieval/pg_qdrant_stack.py",
+      "function": "search_case_hybrid",
+      "line": 367,
+      "target": "search_semantic_remote"
+    },
+    {
+      "file": "backend/app/retrieval/pg_qdrant_stack.py",
+      "function": "search_document_source_hybrid",
+      "line": 399,
+      "target": "search_document_source_semantic_remote"
+    },
+    {
+      "file": "backend/app/retrieval/pg_qdrant_stack.py",
+      "function": "search_document_source_hybrid",
+      "line": 399,
+      "target": "search_retrieval_chunks_fts"
+    },
+    {
+      "file": "backend/app/retrieval/pg_qdrant_stack.py",
+      "function": "search_kb_hybrid",
+      "line": 461,
+      "target": "enrich_kb_search_hits"
+    },
+    {
+      "file": "backend/app/retrieval/pg_qdrant_stack.py",
+      "function": "search_kb_hybrid",
+      "line": 461,
+      "target": "search_distilled_semantic_remote"
+    },
+    {
+      "file": "backend/app/retrieval/pg_qdrant_stack.py",
+      "function": "search_kb_linearrag",
+      "line": 1283,
+      "target": "search_kb_linearrag_with_meta"
+    },
+    {
+      "file": "backend/app/retrieval/pg_qdrant_stack.py",
+      "function": "search_kb_linearrag_with_meta",
+      "line": 883,
+      "target": "activate_entities"
+    },
+    {
+      "file": "backend/app/retrieval/pg_qdrant_stack.py",
+      "function": "search_kb_linearrag_with_meta",
+      "line": 883,
+      "target": "retrieve_passages"
+    },
+    {
+      "file": "backend/app/retrieval/pg_qdrant_stack.py",
+      "function": "search_kb_linearrag_with_meta",
+      "line": 883,
+      "target": "search_kb_linearrag_with_meta"
+    },
+    {
+      "file": "backend/app/retrieval/vector_qdrant.py",
+      "function": "search_distilled_semantic_remote",
+      "line": 1080,
+      "target": "get_retrieval_chunks_table"
+    },
+    {
+      "file": "backend/app/retrieval/vector_qdrant.py",
+      "function": "search_document_source_semantic_remote",
+      "line": 933,
+      "target": "get_retrieval_chunks_table"
+    },
+    {
+      "file": "backend/app/services/bootstrap.py",
+      "function": "<module>",
+      "line": 1,
+      "target": "get_retrieval_chunks_table"
+    },
+    {
+      "file": "backend/app/services/bootstrap.py",
+      "function": "_ensure_seed_ppi_reference_kb",
+      "line": 1707,
+      "target": "get_retrieval_chunks_table"
+    },
+    {
+      "file": "backend/app/services/bootstrap.py",
+      "function": "_ensure_seed_reference_kb",
+      "line": 1476,
+      "target": "get_retrieval_chunks_table"
+    },
+    {
+      "file": "backend/app/services/case_processing_inspector_service.py",
+      "function": "<module>",
+      "line": 1,
+      "target": "get_retrieval_chunks_table"
+    },
+    {
+      "file": "backend/app/services/case_processing_inspector_service.py",
+      "function": "_count_case_chunks",
+      "line": 541,
+      "target": "get_retrieval_chunks_table"
+    },
+    {
+      "file": "backend/app/services/document_distillation_lifecycle_service.py",
+      "function": "_set_projected_version_searchable",
+      "line": 24,
+      "target": "get_retrieval_chunks_table"
+    },
+    {
+      "file": "backend/app/services/document_distillation_lifecycle_service.py",
+      "function": "_source_parse_context",
+      "line": 527,
+      "target": "get_retrieval_chunks_table"
+    },
+    {
+      "file": "backend/app/services/document_distillation_publish_service.py",
+      "function": "_targeted_source_ref_valid",
+      "line": 248,
+      "target": "get_retrieval_chunks_table"
+    },
+    {
+      "file": "backend/app/services/document_distillation_skill_projection_service.py",
+      "function": "<module>",
+      "line": 1,
+      "target": "get_retrieval_chunks_table"
+    },
+    {
+      "file": "backend/app/services/document_distillation_skill_projection_service.py",
+      "function": "project_current_version_to_skill_kb",
+      "line": 493,
+      "target": "get_retrieval_chunks_table"
+    },
+    {
+      "file": "backend/app/services/document_grounded_chat_service.py",
+      "function": "_canonical_source_chunk",
+      "line": 3256,
+      "target": "get_retrieval_chunks_table"
+    },
+    {
+      "file": "backend/app/services/document_grounded_chat_service.py",
+      "function": "_document_source_record",
+      "line": 3196,
+      "target": "get_retrieval_chunks_table"
+    },
+    {
+      "file": "backend/app/services/document_retrieval_gateway.py",
+      "function": "search",
+      "line": 2616,
+      "target": "search_document_source_hybrid"
+    },
+    {
+      "file": "backend/app/services/document_retrieval_gateway.py",
+      "function": "search",
+      "line": 2616,
+      "target": "search_kb_hybrid"
+    },
+    {
+      "file": "backend/app/services/document_retrieval_gateway.py",
+      "function": "search",
+      "line": 2616,
+      "target": "search_kb_linearrag_with_meta"
+    },
+    {
+      "file": "backend/app/services/document_source_retrieval_service.py",
+      "function": "<module>",
+      "line": 1,
+      "target": "get_retrieval_chunks_table"
+    },
+    {
+      "file": "backend/app/services/document_source_retrieval_service.py",
+      "function": "read_current_source_chunks",
+      "line": 264,
+      "target": "get_retrieval_chunks_table"
+    },
+    {
+      "file": "backend/app/services/document_source_retrieval_service.py",
+      "function": "retry_document_source_index",
+      "line": 441,
+      "target": "get_retrieval_chunks_table"
+    },
+    {
+      "file": "backend/app/services/kb_service.py",
+      "function": "rebuild_remote_index",
+      "line": 1412,
+      "target": "get_retrieval_chunks_table"
+    },
+    {
+      "file": "backend/app/services/library_document_chat_service.py",
+      "function": "<module>",
+      "line": 1,
+      "target": "get_retrieval_chunks_table"
+    },
+    {
+      "file": "backend/app/services/library_document_chat_service.py",
+      "function": "_active_chunk_counts",
+      "line": 81,
+      "target": "get_retrieval_chunks_table"
+    },
+    {
+      "file": "backend/app/tools/search_chunks.py",
+      "function": "<module>",
+      "line": 1,
+      "target": "hybrid_retrieve"
+    },
+    {
+      "file": "backend/app/tools/search_chunks.py",
+      "function": "search_chunks",
+      "line": 8,
+      "target": "hybrid_retrieve"
+    }
+  ],
+  "direct_sql": [
+    {
+      "file": "backend/app/api/v1/chat.py",
+      "function": "_get_kb_parsed_text",
+      "line": 845,
+      "target": "kb_chunks"
+    },
+    {
+      "file": "backend/app/api/v1/kb.py",
+      "function": "get_kb_document_chunks",
+      "line": 222,
+      "target": "kb_chunks"
+    },
+    {
+      "file": "backend/app/core/database_pg.py",
+      "function": "<module>",
+      "line": 1,
+      "target": "kb_chunks"
+    },
+    {
+      "file": "backend/app/kb_worker.py",
+      "function": "_execute_sync",
+      "line": 78,
+      "target": "kb_chunks"
+    },
+    {
+      "file": "backend/app/retrieval/linearrag/passage_retrieval.py",
+      "function": "retrieve_passages",
+      "line": 16,
+      "target": "kb_chunks"
+    },
+    {
+      "file": "backend/app/retrieval/linearrag/trigraph_builder.py",
+      "function": "build_trigraph_for_document",
+      "line": 19,
+      "target": "kb_chunks"
+    },
+    {
+      "file": "backend/app/services/canonical_ingest_service.py",
+      "function": "_run_v3_projection_flow",
+      "line": 2753,
+      "target": "kb_chunks"
+    },
+    {
+      "file": "backend/app/services/canonical_ingest_service.py",
+      "function": "_stage_local_chunks",
+      "line": 818,
+      "target": "kb_chunks"
+    },
+    {
+      "file": "backend/app/services/canonical_ingest_service.py",
+      "function": "_stage_local_chunks_v3",
+      "line": 944,
+      "target": "kb_chunks"
+    },
+    {
+      "file": "backend/app/services/canonical_ingest_service.py",
+      "function": "_verify_three_way",
+      "line": 1219,
+      "target": "kb_chunks"
+    },
+    {
+      "file": "backend/app/services/canonical_ingest_service.py",
+      "function": "_verify_three_way_v3",
+      "line": 1140,
+      "target": "kb_chunks"
+    },
+    {
+      "file": "backend/app/services/canonical_ingest_service.py",
+      "function": "activate_projection_pair",
+      "line": 1567,
+      "target": "kb_chunks"
+    },
+    {
+      "file": "backend/app/services/canonical_ingest_service.py",
+      "function": "rollback_active_parse_run",
+      "line": 1981,
+      "target": "kb_chunks"
+    },
+    {
+      "file": "backend/app/services/canonical_ingest_service.py",
+      "function": "rollback_active_projection_pair",
+      "line": 2045,
+      "target": "kb_chunks"
+    },
+    {
+      "file": "backend/app/services/document_distillation_lifecycle_service.py",
+      "function": "_projection_summary",
+      "line": 56,
+      "target": "kb_chunks"
+    },
+    {
+      "file": "backend/app/services/document_distillation_lifecycle_service.py",
+      "function": "_set_projected_version_searchable",
+      "line": 24,
+      "target": "kb_chunks"
+    },
+    {
+      "file": "backend/app/services/document_distillation_skill_projection_service.py",
+      "function": "_existing_projection_hash",
+      "line": 82,
+      "target": "kb_chunks"
+    },
+    {
+      "file": "backend/app/services/document_parsed_content_service.py",
+      "function": "_generic_items",
+      "line": 299,
+      "target": "kb_chunks"
+    },
+    {
+      "file": "backend/app/services/document_retrieval_gateway.py",
+      "function": "_expand_parent_contexts",
+      "line": 1963,
+      "target": "kb_chunks"
+    },
+    {
+      "file": "backend/app/services/document_retrieval_gateway.py",
+      "function": "_explicit_clause_anchor_hits",
+      "line": 613,
+      "target": "kb_chunks"
+    },
+    {
+      "file": "backend/app/services/document_retrieval_gateway.py",
+      "function": "browse_canonical_children",
+      "line": 1360,
+      "target": "kb_chunks"
+    },
+    {
+      "file": "backend/app/services/document_retrieval_gateway.py",
+      "function": "discover_canonical_documents_literal",
+      "line": 1256,
+      "target": "kb_chunks"
+    },
+    {
+      "file": "backend/app/services/document_retrieval_gateway.py",
+      "function": "fetch_evidence",
+      "line": 3064,
+      "target": "kb_chunks"
+    },
+    {
+      "file": "backend/app/services/document_retrieval_gateway.py",
+      "function": "traverse_structure",
+      "line": 3269,
+      "target": "kb_chunks"
+    },
+    {
+      "file": "backend/app/services/document_source_reading_service.py",
+      "function": "read_bound_parent_siblings",
+      "line": 975,
+      "target": "kb_chunks"
+    },
+    {
+      "file": "backend/app/services/document_table_page_safety_service.py",
+      "function": "read_degraded_safe_text",
+      "line": 458,
+      "target": "kb_chunks"
+    },
+    {
+      "file": "backend/app/services/general_agent_runtime_service.py",
+      "function": "_export_parsed_text_for_pdfs",
+      "line": 612,
+      "target": "retrieval_chunks"
+    },
+    {
+      "file": "backend/app/services/general_run_knowledge_source_service.py",
+      "function": "_require_live_locator",
+      "line": 363,
+      "target": "kb_chunks"
+    },
+    {
+      "file": "backend/app/services/general_task_service.py",
+      "function": "_exec_read_uploaded",
+      "line": 3668,
+      "target": "kb_chunks"
+    },
+    {
+      "file": "backend/app/services/general_workflow_runtime.py",
+      "function": "_remint_child_grounding",
+      "line": 180,
+      "target": "kb_chunks"
+    },
+    {
+      "file": "backend/app/services/general_workflow_v2_executors.py",
+      "function": "_extract_one_document",
+      "line": 457,
+      "target": "kb_chunks"
+    },
+    {
+      "file": "backend/app/services/kb_service.py",
+      "function": "_fetch_no_chunk_repair_candidates",
+      "line": 1022,
+      "target": "kb_chunks"
+    },
+    {
+      "file": "backend/app/services/kb_service.py",
+      "function": "_replace_kb_chunk_rows",
+      "line": 330,
+      "target": "kb_chunks"
+    },
+    {
+      "file": "backend/app/services/kb_service.py",
+      "function": "check_kb_readiness",
+      "line": 1718,
+      "target": "retrieval_chunks"
+    },
+    {
+      "file": "backend/app/services/kb_service.py",
+      "function": "rebuild_remote_index",
+      "line": 1412,
+      "target": "kb_chunks"
+    },
+    {
+      "file": "backend/app/services/library_file_service.py",
+      "function": "soft_delete_file",
+      "line": 911,
+      "target": "kb_chunks"
+    },
+    {
+      "file": "backend/app/services/review_evidence_preview_service.py",
+      "function": "resolve_review_kb_evidence_chunk",
+      "line": 427,
+      "target": "kb_chunks"
+    },
+    {
+      "file": "backend/app/services/skill_normalizer/dryrun_service.py",
+      "function": "_policy_kb_scope_sql",
+      "line": 174,
+      "target": "kb_chunks"
+    },
+    {
+      "file": "backend/app/services/skill_normalizer/source_binder.py",
+      "function": "_load_reference_excerpt",
+      "line": 28,
+      "target": "kb_chunks"
+    },
+    {
+      "file": "backend/app/services/storage_cleanup_service.py",
+      "function": "_target_chunk_count",
+      "line": 127,
+      "target": "kb_chunks"
+    },
+    {
+      "file": "backend/app/services/storage_cleanup_service.py",
+      "function": "apply_legacy_storage_cleanup",
+      "line": 241,
+      "target": "kb_chunks"
+    }
+  ]
+}

@@ -5,6 +5,8 @@ then enriches with metadata from kb_chunks + kb_documents.
 """
 from __future__ import annotations
 
+from app.services.document_figure_text_access import exclude_figure_text_sql
+
 from typing import Any
 
 from app.core.database import fetch_all
@@ -85,7 +87,8 @@ def retrieve_passages(
             FROM kb_chunks c
             JOIN kb_documents d ON c.doc_id = d.doc_id
             WHERE c.kb_chunk_id IN ({chunk_placeholders})
-              AND {chunk_filter}""",
+              AND {chunk_filter}
+              AND {exclude_figure_text_sql("c.source_ref_json")}""",
         (*top_chunk_ids, *chunk_params),
     )
 

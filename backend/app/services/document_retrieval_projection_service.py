@@ -1721,7 +1721,13 @@ def build_document_retrieval_projection_v3(
         figure_source_unit_id = _v3_source_unit_id("figure", figure_id)
         _begin_coverage("figure", figure_id, figure_source_unit_id)
         text_node_ids = set()
-        if figure_text_policy == FIGURE_TEXT_POLICY and table_page_safety is None:
+        # Degraded table-page safety deliberately admits only blocks/tables:
+        # its IR filter clears all figures, and its validator rejects figure
+        # membership even on otherwise safe pages. Do not widen that contract.
+        # Accepted whole graphs keep the legacy nodes/edges, without duplicating
+        # their nodes as unreviewed text sources.
+        if (figure_text_policy == FIGURE_TEXT_POLICY and table_page_safety is None
+                and not graph_qa_eligible(figure)):
             for node in all_figure_nodes:
                 binding = figure_text_binding(document_ir, figure, node)
                 if binding is None:

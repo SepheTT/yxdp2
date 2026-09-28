@@ -23,6 +23,8 @@ frozen contract requires:
 
 from __future__ import annotations
 
+from app.services.document_figure_text_access import exclude_figure_text_sql
+
 import json
 import hashlib
 import logging
@@ -494,7 +496,7 @@ def _extract_one_document(ctx: ExecutionContext, conn: Any, file_id: str) -> tup
     if doc_id:
         from app.services.document_version_scope_service import active_version_predicate
 
-        active = active_version_predicate(alias="kc")
+        active = active_version_predicate(alias="kc") + " AND " + exclude_figure_text_sql("kc.source_ref_json")
         chunks = fetch_all(
             conn,
             f"SELECT kc.chunk_order, kc.chunk_text FROM kb_chunks kc "

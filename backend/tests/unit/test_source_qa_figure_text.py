@@ -172,6 +172,8 @@ class FigureTextSafetyTests(unittest.TestCase):
         self.assertTrue(structure.graph_qa_eligible(f))
         old=build(ir);new=build(ir,POLICY)
         graph=[c for c in old['chunks'] if c['chunk_kind'].startswith('figure')]
+        self.assertEqual(len(graph),len([c for c in new['chunks'] if c['chunk_kind'].startswith('figure')]))
+        self.assertFalse(any(c['source_ref'].get('unit_kind')=='figure_node_text' for c in new['chunks']))
         self.assertTrue(any(c['chunk_kind']=='figure_edge' for c in graph))
         for c in graph:
             match=next(n for n in new['chunks'] if n['chunk_id']==c['chunk_id'])
@@ -197,5 +199,22 @@ class FigureTextSafetyTests(unittest.TestCase):
         bad=copy.deepcopy(self.projection);bad['chunk_policy'].pop('figure_text_policy')
         with self.assertRaises(ValueError):projection.validate_document_retrieval_projection_v3(bad,document_ir=self.ir)
 
-
-if __name__=='__main__':unittest.main()
+    def test_table_safety_degraded_projection_keeps_existing_figure_exclusion(self):
+        from app.services.document_table_page_safety_service import (
+            build_table_page_safety_receipt, filter_document_ir_for_table_page_safety)
+        ir=fixture()
+        for excluded_page in (2,7):
+            with self.subTest(excluded_page=excluded_page):
+                receipt=build_table_page_safety_receipt(excluded_page_numbers=[excluded_page],
+                    checked_page_numbers=[excluded_page],checked_cell_count=1,
+                    minimum_similarity=0.1,threshold=0.9)
+                filtered=filter_document_ir_for_table_page_safety(ir,receipt)
+                self.assertEqual(filtered['figure_nodes'],[])
+                self.assertEqual(filtered['figures'],[])
+                p=projection.build_document_retrieval_projection_v3(ir,_annotation(ir),
+                    source_document_id='doc-1',parse_run_id='prun-1',projection_id='drp-fixed',
+                    embedding_identity={'model':'fixture','revision':'fixture','dimension':8},
+                    figure_text_policy=POLICY,table_page_safety=receipt)
+                self.assertFalse(any(c['chunk_kind'].startswith('figure') for c in p['chunks']))
+                projection.validate_document_retrieval_projection_v3(p,document_ir=ir,
+                    structure_annotation=_annotation(ir))
