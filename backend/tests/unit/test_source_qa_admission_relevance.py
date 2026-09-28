@@ -46,6 +46,7 @@ class AdmissionRelevanceTests(unittest.TestCase):
         frozen = freeze(question='新问题', actor='u', session_id='s', context={}, history=[], scope={})
         self.assertEqual(frozen['retrieval_policy'], policy.VERSION)
         legacy = dict(frozen, retrieval_policy=policy.LEGACY_VERSION)
+        legacy.pop('caption_navigation_policy')
         legacy.pop('hash')
         legacy['hash'] = digest(legacy)
         validate_frozen(legacy)

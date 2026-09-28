@@ -14,7 +14,8 @@ import uuid
 
 from app.core.database import get_conn, fetch_one, fetch_all, execute
 from app.services.source_qa_contract import (VERSION, LEGACY_VERSION, EVIDENCE_POLICY, PARENT_SIBLING_POLICY,
-    PARENT_SIBLING_POLICY_V2, ANSWER_FIDELITY_POLICY, SUPPORTED_EVIDENCE_POLICIES,
+    PARENT_SIBLING_POLICY_V2, ANSWER_FIDELITY_POLICY, ANSWER_FIDELITY_POLICIES,
+    CAPTION_NAVIGATION_POLICY, SUPPORTED_EVIDENCE_POLICIES,
     generation_system, digest, object_value, freeze, validate_frozen, parse_answer,
     name_citation_violations, annotate_name_violations, display_result)
 from app.services.source_qa_retrieval_policy import (VERSION as RETRIEVAL_POLICY,
@@ -353,6 +354,7 @@ def _retrieve(frozen, query, budget, deadline, check_execution, previously_read=
             if read is None:
                 read = prepare_query_read(conn=conn, candidates=verified, budget=budget,
                     supported_source_types={"paragraph", "heading", "table_row"},
+                    **({"navigate_table_captions": True} if frozen.get("caption_navigation_policy") == CAPTION_NAVIGATION_POLICY else {}),
                     **({"include_following_context": True} if frozen.get("retrieval_policy") == RETRIEVAL_POLICY else {}), **common)
             check_execution()
             units.extend(read["citeable_units"])
@@ -522,9 +524,10 @@ def name_citation_outcome(answer, frozen, sources, *, can_correct):
     This lexical check never raises a semantic rejection. Format/identity
     validation remains the separate parse_answer and finish/revalidate path.
     """
-    if frozen.get("answer_fidelity_policy") != ANSWER_FIDELITY_POLICY or answer.get("kind") != "answer":
+    if frozen.get("answer_fidelity_policy") not in ANSWER_FIDELITY_POLICIES or answer.get("kind") != "answer":
         return answer, None
-    violations = name_citation_violations(answer["body"], frozen["question"], sources)
+    violations = name_citation_violations(answer["body"], frozen["question"], sources,
+        exclude_issued_source_ids=frozen.get("answer_fidelity_policy") == ANSWER_FIDELITY_POLICY)
     if not violations:
         return answer, None
     if can_correct:

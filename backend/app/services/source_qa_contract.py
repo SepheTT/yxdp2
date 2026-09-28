@@ -16,7 +16,10 @@ OPERATION_NOTICE_POLICY = "source-qa-text-operations/v1"
 CPU_PROBE_REUSE_POLICY = "source-qa-cpu-probe-reuse/v1"
 PARENT_SIBLING_POLICY = "source-qa-parent-siblings/v1"
 PARENT_SIBLING_POLICY_V2 = "source-qa-parent-siblings/v2"
-ANSWER_FIDELITY_POLICY = "source-qa-answer-fidelity/v1"
+LEGACY_ANSWER_FIDELITY_POLICY = "source-qa-answer-fidelity/v1"
+ANSWER_FIDELITY_POLICY = "source-qa-answer-fidelity/v2"
+ANSWER_FIDELITY_POLICIES = {LEGACY_ANSWER_FIDELITY_POLICY, ANSWER_FIDELITY_POLICY}
+CAPTION_NAVIGATION_POLICY = "source-qa-caption-navigation/v1"
 RECOGNITION_POLICY = "source-qa-program-recognition/v1"
 CITATION_FORMAT_POLICY = "source-qa-citation-ranges/v1"
 from app.services.source_qa_retrieval_policy import VERSION as RETRIEVAL_POLICY, SUPPORTED_VERSIONS as RETRIEVAL_POLICIES, COMBINED_POLICY, COMBINED_POLICIES
@@ -75,7 +78,8 @@ def freeze(*, question: str, actor: str, session_id: str, context: dict,
         "retrieval_policy": RETRIEVAL_POLICY, "evidence_policy": EVIDENCE_POLICY,
         "parent_sibling_policy": PARENT_SIBLING_POLICY_V2,
         "answer_fidelity_policy": ANSWER_FIDELITY_POLICY, "recognition_policy": RECOGNITION_POLICY,
-        "citation_format_policy": CITATION_FORMAT_POLICY}
+        "citation_format_policy": CITATION_FORMAT_POLICY,
+        "caption_navigation_policy": CAPTION_NAVIGATION_POLICY}
     from app.core.config import get_settings
     if getattr(get_settings(), "reranker_reuse_probe_enabled", False):
         value["ranking_execution"] = {"version": COMBINED_POLICY, "reuse_probe": True}
@@ -85,13 +89,17 @@ def freeze(*, question: str, actor: str, session_id: str, context: dict,
 
 
 def validate_frozen(value: dict) -> None:
+    if (value.get("caption_navigation_policy") not in {None, CAPTION_NAVIGATION_POLICY}
+            or (value.get("caption_navigation_policy") and
+                (value.get("version") != VERSION or value.get("retrieval_policy") != RETRIEVAL_POLICY))):
+        raise ValueError("source_qa_caption_navigation_policy_invalid")
     if value.get("citation_format_policy") not in {None, CITATION_FORMAT_POLICY}:
         raise ValueError("source_qa_citation_format_policy_invalid")
     if value.get("recognition_policy") not in {None, RECOGNITION_POLICY}:
         raise ValueError("source_qa_recognition_policy_invalid")
     if value.get("parent_sibling_policy") not in {None, PARENT_SIBLING_POLICY, PARENT_SIBLING_POLICY_V2} or (value.get("parent_sibling_policy") and (value.get("version") != VERSION or value.get("retrieval_policy") not in RETRIEVAL_POLICIES)):
         raise ValueError("source_qa_parent_sibling_policy_invalid")
-    if value.get("answer_fidelity_policy") not in {None, ANSWER_FIDELITY_POLICY} or (value.get("answer_fidelity_policy") and value.get("version") != VERSION):
+    if value.get("answer_fidelity_policy") not in {None, *ANSWER_FIDELITY_POLICIES} or (value.get("answer_fidelity_policy") and value.get("version") != VERSION):
         raise ValueError("source_qa_answer_fidelity_policy_invalid")
     if value.get("scoring_execution") is not None and (value["scoring_execution"] != {"version": CPU_PROBE_REUSE_POLICY, "reuse_probe": True} or value.get("retrieval_policy") not in RETRIEVAL_POLICIES):
         raise ValueError("source_qa_scoring_execution_invalid")
@@ -184,7 +192,8 @@ def _compact_name(text: str) -> str:
     return re.sub(r"\s+", "", _name_text(text)).casefold()
 
 
-def name_citation_violations(body: str, question: str, sources: dict) -> list[dict]:
+def name_citation_violations(body: str, question: str, sources: dict, *,
+                             exclude_issued_source_ids: bool = False) -> list[dict]:
     """Detect only distinctive Latin names unsupported by their own citation.
 
     This is a lexical mismatch signal, not a semantic Review or a source grant.
@@ -203,6 +212,8 @@ def name_citation_violations(body: str, question: str, sources: dict) -> list[di
         seen = set()
         for match in _NAME.finditer(_name_text(segment)):
             name = match.group(1)
+            if exclude_issued_source_ids and name in sources and re.fullmatch(r"S[1-9][0-9]*", name):
+                continue
             if not any(c.isdigit() for c in name) and "-" not in name:
                 continue
             normalized = _compact_name(name)
@@ -241,7 +252,7 @@ SYSTEM += "\n明确单表的原值相等筛选/枚举可返回{\"kind\":\"table\
 
 def generation_system(version, operation_notice_policy=None, evidence_policy=None,
                       answer_fidelity_policy=None, recognition_policy=None):
-    if answer_fidelity_policy not in {None, ANSWER_FIDELITY_POLICY}:
+    if answer_fidelity_policy not in {None, *ANSWER_FIDELITY_POLICIES}:
         raise ValueError("source_qa_frozen_mismatch")
     if evidence_policy not in {None, *SUPPORTED_EVIDENCE_POLICIES}:
         raise ValueError("source_qa_frozen_mismatch")
@@ -263,7 +274,7 @@ def generation_system(version, operation_notice_policy=None, evidence_policy=Non
         system += "\n证据边界：引用真实不等于支持整段。每项实质性断言的对象、条件和操作方法都须有本次原文依据；不得用一条只支持数值的引用覆盖额外的做法或适用性推断。"
         system += "\n区分原文事实、一般逻辑与尚未证实的事项。对于‘能否由A推出B’，可以解释为什么不能推出，但不得据此编写实现B的操作方法。原文只有剂量、规格或效果时，不推导拆分、配制、替换或执行步骤；没有方法依据就明确尚不能确认具体方法，‘遵循说明书/专业人员指导’不能使无依据的方法成立。"
         system += "\n若问题明确要求操作方法，只给原文确有支持且保留条件的部分，其余说明缺口。未要求的解释性扩展没有依据就省略；资料中明确给出的方法和专业限制仍可正常归纳并引用。不要用无关引用装饰‘本次未读到’的检索状态。"
-    if answer_fidelity_policy == ANSWER_FIDELITY_POLICY:
+    if answer_fidelity_policy in ANSWER_FIDELITY_POLICIES:
         system += "\n只回答当前问题所问的内容；不要附加问题未要求的治疗建议、延伸说明或其他资料的内容；确有必要提示的边界，一句话说明即可。"
     if recognition_policy == RECOGNITION_POLICY:
         from app.services.document_evidence_status_service import POLICY
