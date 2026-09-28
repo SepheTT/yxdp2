@@ -49,7 +49,8 @@ class CommonReservesTests(unittest.TestCase):
             results.append(([v['chunk_id'] for v in got], meta['ranking_basis']))
             self.assertEqual(calls[-1]['top_k'], 2)
             self.assertEqual(calls[-1].get('reuse_probe', False), bool(marker))
-            self.assertIsNone(meta['selection_audit'])
+            self.assertEqual(len(meta['selection_audit']['ranking_inputs']), 5)
+            self.assertEqual(len(meta['selection_audit']['final_ids']), 2)
         self.assertEqual(results[0], results[1])
 
     def test_freeze_pairs_capabilities_and_preserves_old_objects(self):

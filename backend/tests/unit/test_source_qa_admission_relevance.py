@@ -75,7 +75,7 @@ class AdmissionRelevanceTests(unittest.TestCase):
         selected, _, basis = policy.select_ranking(
             pool, ranked[:1], limit=12, query='器材借用条件', common_reserves=True,
             policy_version=policy.VERSION)
-        self.assertEqual(basis, 'gateway_base_common_reserves')
+        self.assertEqual(basis, 'gateway_base_relevance_v3')
         table = [item(str(i), 1-i/10, table='t') for i in range(4)]
         table.extend(item(str(i), 1-i/10) for i in range(4, 8))
         ranked_table = [{**c, '_rerank_score': 1-i/10} for i,c in enumerate(table)]

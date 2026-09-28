@@ -1,0 +1,547 @@
+{
+  "provenance": "Read-only retrieval captured 2026-09-28. This is a fresh capture, not the missing historical intermediate pool.",
+  "question": "不同严重程度急性胆道感染的抗菌药物疗程有何建议？",
+  "candidates": [
+    {
+      "candidate_id": "rag_source_1d5046a49a8881c3c470028abb967eeb",
+      "chunk_id": "kbc_8f0f3d681bbab49c7c2a3fe324f759ab11db7749",
+      "child_id": "kbc_8f0f3d681bbab49c7c2a3fe324f759ab11db7749",
+      "doc_id": "02d1265d-d59f-4848-83f7-241644924a27",
+      "parse_run_id": "prun_e90c606fe565d0c5ad7e33640c2fa3fb",
+      "projection_id": "drp_cc8d8d9bfef1152f3cf69976d0ee3530",
+      "source_type": "paragraph",
+      "structural_ref": {},
+      "semantic_parent_id": "dsp_36cf88547726cfeac8ff3b5ef97fb9c418e0e7cb",
+      "retrieval_scores": {
+        "lexical": 1.3769696879386901,
+        "semantic": 0.0,
+        "rrf": 1.0,
+        "hybrid": 1.0
+      },
+      "text": "8. 抗感染治疗一般可于热退 2～3 d 且主要呼吸道症状明显改善后停药，但疗程应视病情严重程度、缓解速度、并发症以及不同病原体而异，不必以肺部阴影吸收程度作为停用抗菌药物的指征。通常轻、中度 CAP 患者疗程 5～7 d，重症以及伴有肺外并发症患者可适当延长抗感染疗程。非典型病原体治疗反应较慢者疗程延长至 10～14 d。金黄色葡萄球菌、铜绿假单胞菌、克雷伯菌属或厌氧菌等容易导致肺组织坏死，抗菌药物疗程可延长至 14～21 d^{[1-2,122,164-167]}（IB）。",
+      "doc_title": "中国成人社区获得性肺炎诊断和治疗指南(2016年版)(1).pdf",
+      "page_no": 9
+    },
+    {
+      "candidate_id": "rag_source_258c330c1e5468b1f39c67b847460c60",
+      "chunk_id": "kbc_c965860076069602e0c57d1e7dd9a3a6d0a5dfa6",
+      "child_id": "kbc_c965860076069602e0c57d1e7dd9a3a6d0a5dfa6",
+      "doc_id": "3b90893f-645c-463e-9939-1343a43c8fbf",
+      "parse_run_id": "prun_25bc612edeb0f15c83809c229002380b",
+      "projection_id": "drp_88053efa2bb9cca7d161b02d38887ee0",
+      "source_type": "paragraph",
+      "structural_ref": {},
+      "semantic_parent_id": "dsp_5388c55fd1ae7c3b31b7e9e0c18597181412c7a8",
+      "retrieval_scores": {
+        "lexical": 1.3372340679168702,
+        "semantic": 0.0,
+        "rrf": 0.5,
+        "hybrid": 0.5
+      },
+      "text": "TG18建议在Ⅰ～Ⅱ级急性胆囊炎时，胆囊切除术后抗菌药物应用不超过24 h；Ⅲ级急性胆囊炎或急性胆管炎抗菌药物应用至感染源控制后5~7 d^{[6]}。2017版腹腔感染SIS诊治指南建议对于急性或坏疽性胆囊炎但已行胆囊切除的患者，术后应用抗菌药物不超过24 h^{[10]}。",
+      "doc_title": "胆道外科抗菌药物规范化应用专家共识(2019版).pdf",
+      "page_no": 4
+    },
+    {
+      "candidate_id": "rag_source_a60c6582e0b73e7512d2c04538d59b2f",
+      "chunk_id": "kbc_e3202403d3e819d4e1defe909e04c7cb4646df62",
+      "child_id": "kbc_e3202403d3e819d4e1defe909e04c7cb4646df62",
+      "doc_id": "ba6612e9-acb8-4e9c-9c82-71918d751468",
+      "parse_run_id": "prun_a7ab5543ef2250964019c94727d09173",
+      "projection_id": "drp_f3aeb30fadac0ddf3f7f4284cfd5d09c",
+      "source_type": "paragraph",
+      "structural_ref": {},
+      "semantic_parent_id": "dsp_fbfb34179250c340b07a43e0e4902471a763eef8",
+      "retrieval_scores": {
+        "lexical": 1.3372340679168702,
+        "semantic": 0.0,
+        "rrf": 0.3333333333333333,
+        "hybrid": 0.3333333333333333
+      },
+      "text": "TG18建议在 I ~ II 级急性胆囊炎时, 胆囊切除术后抗菌药物应用不超过 24 h; III级急性胆囊炎或急性胆管炎抗菌药物应用至感染源控制后 5~7 d^{[6]}。2017 版腹腔感染 SIS 诊治指南建议对于急性或坏疽性胆囊炎但已行胆囊切除的患者, 术后应用抗菌药物不超过 24 h^{[10]}。",
+      "doc_title": "胆道外科抗菌药物规范化应用专家共识（2019版）.pdf",
+      "page_no": 4
+    },
+    {
+      "candidate_id": "rag_source_b31950d45c86525e1fb31668a9c8dc02",
+      "chunk_id": "kbc_75cf766b55eb903c98031b6b42268980e18b46f8",
+      "child_id": "kbc_75cf766b55eb903c98031b6b42268980e18b46f8",
+      "doc_id": "42fd2f55-19de-49b9-b72f-c4c7f6c6587f",
+      "parse_run_id": "prun_fa1a18d20a9432b624db024a9f86a56c",
+      "projection_id": "drp_2aa6a9ffd830f32ffa1f09b4b3178bfa",
+      "source_type": "paragraph",
+      "structural_ref": {},
+      "semantic_parent_id": "dsp_adb16b68a39cf858021547bbe87e7c321abf1bb0",
+      "retrieval_scores": {
+        "lexical": 1.329629611968994,
+        "semantic": 0.0,
+        "rrf": 0.25,
+        "hybrid": 0.25
+      },
+      "text": "根据病原菌、感染部位、感染严重程度和患者的生理、病理情况及抗菌药物药效学和药动学证据制订抗菌治疗方案，包括抗菌药物的选用品种、剂量、给药次数、给药途径、疗程及联合用药等。在制订治疗方案时应遵循下列原则。",
+      "doc_title": "指导原则-抗菌药物临床应用指导原则（2015年版）.pdf",
+      "page_no": 5
+    },
+    {
+      "candidate_id": "rag_source_32776b8fa46378504f18ab52d1ed9341",
+      "chunk_id": "kbc_9714bc9e302a0703dec33b333b6017466552aec1",
+      "child_id": "kbc_9714bc9e302a0703dec33b333b6017466552aec1",
+      "doc_id": "b3a26e88-eca3-4024-a938-563b88b57f66",
+      "parse_run_id": "prun_01516a33fc7565d401bc6b46475def52",
+      "projection_id": "drp_e296ea0914818fcf1c089647e7850437",
+      "source_type": "paragraph",
+      "structural_ref": {},
+      "semantic_parent_id": "dsp_c1615301982a2055fb3c5459448b96f71080f563",
+      "retrieval_scores": {
+        "lexical": 1.3228571343421935,
+        "semantic": 0.0,
+        "rrf": 0.2,
+        "hybrid": 0.2
+      },
+      "text": "4. 治疗：(1) 寄生型：肺曲霉球频繁或大量咯血时推荐手术切除，若因合并有基础疾病或肺功能损害不能耐受手术者可采用支气管动脉栓塞止血；抗曲霉药物全身应用疗效不肯定，口服伊曲康唑可能有益；文献曾报道局部应用两性霉素 B，但效果不肯定。(2) 过敏型：首选激素治疗。急性期推荐剂量：泼尼松0.5 \\, mg \\cdot kg^{-1} \\cdot d^{-1}，2 周后改为隔日给药，疗程 3 个月；减量应根据症状、胸部 X 线检查和总 IgE 水平酌定，要求总 IgE 降低 35% 以上。其后 1 年内必须密切随访，若出现血清总 IgE 升高或 X 线胸片出现浸润，即使没有症状，也需按急性期方案给予再次治疗；急性期症状严重者最初 2 周泼尼松剂量可提高至40~60 mg/d，疗程亦可视病情适当延长；慢性激素依赖性哮喘期和肺纤维化期患者需要长期应用激素，提倡隔日服药以减少药物不良反应；",
+      "doc_title": "肺真菌病诊断和治疗专家共识1 (1).pdf",
+      "page_no": 9
+    },
+    {
+      "candidate_id": "rag_source_3341beb93f12f8e8ae3d8d5dd4802ed2",
+      "chunk_id": "kbc_6883ad38dee57c610209a64388807683da56ef54",
+      "child_id": "kbc_6883ad38dee57c610209a64388807683da56ef54",
+      "doc_id": "3b90893f-645c-463e-9939-1343a43c8fbf",
+      "parse_run_id": "prun_25bc612edeb0f15c83809c229002380b",
+      "projection_id": "drp_88053efa2bb9cca7d161b02d38887ee0",
+      "source_type": "paragraph",
+      "structural_ref": {},
+      "semantic_parent_id": "dsp_22f2d8ef51e7c9812a3c88fb87ba6b99577950eb",
+      "retrieval_scores": {
+        "lexical": 1.3016666865348816,
+        "semantic": 0.0,
+        "rrf": 0.14285714285714285,
+        "hybrid": 0.14285714285714285
+      },
+      "text": "根据细菌培养及药物敏感试验结果选用敏感药物。必须警惕多重耐药菌感染，依据临床进展、治疗效果及药物敏感试验结果及时调整抗菌药物。对于老年人、肝肾功能不全、妊娠或免疫功能不全患者合并胆道感染时，需依据患者不同的情况选择抗菌药物。在治疗过程中，及时观察病情变化，根据治疗反应和停药指征决定抗菌药物使用疗程及停药时机。在胆道感染得到控制后，部分患者仍需再行确定性的外科手术以清除病灶，避免感染再发。具体策略及实施方式建议由多学科医师共同评估。",
+      "doc_title": "胆道外科抗菌药物规范化应用专家共识(2019版).pdf",
+      "page_no": 6
+    },
+    {
+      "candidate_id": "rag_source_10bcef6b87fc9a406f9029b72c6b340d",
+      "chunk_id": "kbc_6ceef047631d6df57de5246e7db97e95c16fb04c",
+      "child_id": "kbc_6ceef047631d6df57de5246e7db97e95c16fb04c",
+      "doc_id": "ba6612e9-acb8-4e9c-9c82-71918d751468",
+      "parse_run_id": "prun_a7ab5543ef2250964019c94727d09173",
+      "projection_id": "drp_f3aeb30fadac0ddf3f7f4284cfd5d09c",
+      "source_type": "paragraph",
+      "structural_ref": {},
+      "semantic_parent_id": "dsp_4063966c948a81e345aa00aee7eb3c7e740b125a",
+      "retrieval_scores": {
+        "lexical": 1.3016666865348816,
+        "semantic": 0.0,
+        "rrf": 0.125,
+        "hybrid": 0.125
+      },
+      "text": "根据细菌培养及药物敏感试验结果选用敏感药物。必须警惕多重耐药菌感染，依据临床进展、治疗效果及药物敏感试验结果及时调整抗菌药物。对于老年人、肝肾功能不全、妊娠或免疫功能不全患者合并胆道感染时，需依据患者不同的情况选择抗菌药物。在治疗过程中，及时观察病情变化，根据治疗反应和停药指征决定抗菌药物使用疗程及停药时机。在胆道感染得到控制后，部分患者仍需再行确定性的外科手术以清除病灶，避免感染再发。具体策略及实施方式建议由多学科医师共同评估。",
+      "doc_title": "胆道外科抗菌药物规范化应用专家共识（2019版）.pdf",
+      "page_no": 6
+    },
+    {
+      "candidate_id": "rag_source_f259c056847eaad2606effde8715dec9",
+      "chunk_id": "kbc_29559083fdf890af5d55f5c6119b87c508f69e96",
+      "child_id": "kbc_29559083fdf890af5d55f5c6119b87c508f69e96",
+      "doc_id": "3b90893f-645c-463e-9939-1343a43c8fbf",
+      "parse_run_id": "prun_25bc612edeb0f15c83809c229002380b",
+      "projection_id": "drp_88053efa2bb9cca7d161b02d38887ee0",
+      "source_type": "paragraph",
+      "structural_ref": {},
+      "semantic_parent_id": "dsp_5388c55fd1ae7c3b31b7e9e0c18597181412c7a8",
+      "retrieval_scores": {
+        "lexical": 1.2868420958518982,
+        "semantic": 0.0,
+        "rrf": 0.1111111111111111,
+        "hybrid": 0.1111111111111111
+      },
+      "text": "在胆道感染得到有效控制的前提下,抗菌药物疗程不宜过长。适时停药有助于降低细菌的耐药率及减少抗菌药物的不良反应。多项临床研究结果显示,在急性胆囊炎患者行胆囊切除术后,使用抗菌药物超过24 h并未使患者获益^{[9]}。",
+      "doc_title": "胆道外科抗菌药物规范化应用专家共识(2019版).pdf",
+      "page_no": 4
+    },
+    {
+      "candidate_id": "rag_source_c4ece49c1c00f24d4db460193f9a4862",
+      "chunk_id": "kbc_75b055c3677e15285afc3859e9037171135ad7f0",
+      "child_id": "kbc_75b055c3677e15285afc3859e9037171135ad7f0",
+      "doc_id": "ba6612e9-acb8-4e9c-9c82-71918d751468",
+      "parse_run_id": "prun_a7ab5543ef2250964019c94727d09173",
+      "projection_id": "drp_f3aeb30fadac0ddf3f7f4284cfd5d09c",
+      "source_type": "paragraph",
+      "structural_ref": {},
+      "semantic_parent_id": "dsp_fbfb34179250c340b07a43e0e4902471a763eef8",
+      "retrieval_scores": {
+        "lexical": 1.2868420958518982,
+        "semantic": 0.0,
+        "rrf": 0.1,
+        "hybrid": 0.1
+      },
+      "text": "在胆道感染得到有效控制的前提下,抗菌药物疗程不宜过长。适时停药有助于降低细菌的耐药率及减少抗菌药物的不良反应。多项临床研究结果显示,在急性胆囊炎患者行胆囊切除术后,使用抗菌药物超过24 h并未使患者获益^{[9]}。",
+      "doc_title": "胆道外科抗菌药物规范化应用专家共识（2019版）.pdf",
+      "page_no": 4
+    },
+    {
+      "candidate_id": "rag_source_90d138aa1c79b174d19d0dd6982d99ec",
+      "chunk_id": "kbc_8f06f78335645eebcc39206e419bbfe6b451c3ba",
+      "child_id": "kbc_8f06f78335645eebcc39206e419bbfe6b451c3ba",
+      "doc_id": "b3a26e88-eca3-4024-a938-563b88b57f66",
+      "parse_run_id": "prun_01516a33fc7565d401bc6b46475def52",
+      "projection_id": "drp_e296ea0914818fcf1c089647e7850437",
+      "source_type": "paragraph",
+      "structural_ref": {},
+      "semantic_parent_id": "dsp_86449dc1fd24c6c2386d3d878d88d398cba13888",
+      "retrieval_scores": {
+        "lexical": 1.2800000238418578,
+        "semantic": 0.0,
+        "rrf": 0.09090909090909091,
+        "hybrid": 0.09090909090909091
+      },
+      "text": "4. 抗真菌治疗药物的选择与疗程: 应根据真菌种类、病情严重程度、患者肝肾功能、药物不良反应与药物相互作用仔细选择。严重感染的患者可以考虑联合用药。疗程取决于真菌种类、感染部位、宿主危险因素有无消除以及治疗反应等。真菌性肺炎的抗真菌治疗至少应持续至肺炎基本吸收。",
+      "doc_title": "肺真菌病诊断和治疗专家共识1 (1).pdf",
+      "page_no": 2
+    },
+    {
+      "candidate_id": "rag_source_627bdbd40c59f93be11dffa533685fc0",
+      "chunk_id": "kbc_f6e5cc9ab2733345c7d0bb1f6fb1b2af09a16273",
+      "child_id": "kbc_f6e5cc9ab2733345c7d0bb1f6fb1b2af09a16273",
+      "doc_id": "a8c3d571-b876-4891-ac18-00390cb01fb4",
+      "parse_run_id": "prun_fae4d72495f1e4b627a80e67aa4252a0",
+      "projection_id": "drp_dfe67e06d5be2db2631d42a3269fecb7",
+      "source_type": "paragraph",
+      "structural_ref": {},
+      "semantic_parent_id": "dsp_2022120f1da61eb79953517de704fae57937923b",
+      "retrieval_scores": {
+        "lexical": 1.2777777910232544,
+        "semantic": 0.0,
+        "rrf": 0.08333333333333333,
+        "hybrid": 0.08333333333333333
+      },
+      "text": "1. 影响药物分布:(1)炎症反应、组织水肿导致Vd增加:重症感染或感染性休克时炎症介质大量释放,使毛细血管通透性增加,大量的液体进入第三间隙,组织水肿明显,显著增加药物的Vd,致血药浓度下降。亲脂性药物在组织中浓度较高,原本Vd大,因此当患者病情加重时Vd较基础情况变化并不显著。而亲水性药物在血浆中药物浓度高,Vd小,当患者病情加重时药物的血浆浓度降低,药物向组织中的分布增加,Vd明显增大。(2)病情严重程度:与健康志愿者和普通患者相比,一般重症感染患者抗菌药物的Vd显著增加,且病情越严重、感染越严重,Vd增加越显著。(3)低蛋白血症:重症患者低蛋白血症的发生率高,第三间隙组织水肿明显,致药物Vd显著增加。(4)液体复苏:感染性休克患者的液体管理分为4个阶段,每个阶段对抗菌药物Vd的影响不同。",
+      "doc_title": "指南共识-抗菌药物药代动力学_药效学理论临床应用专家共识.pdf",
+      "page_no": 22
+    },
+    {
+      "candidate_id": "rag_source_d7b42eb0032a0b4218298eea60aa541f",
+      "chunk_id": "kbc_13bd908a912e35062c93e24988fc1e376e72185d",
+      "child_id": "kbc_13bd908a912e35062c93e24988fc1e376e72185d",
+      "doc_id": "8abbc6f7-3b30-46a2-bcc5-622e88157dac",
+      "parse_run_id": "prun_f1b7db9ef4d1dbc284501e1a84b72969",
+      "projection_id": "drp_0ff70354a7c635baeaa5082c7428eb83",
+      "source_type": "paragraph",
+      "structural_ref": {},
+      "semantic_parent_id": "dsp_5335158842fdbababb287799b005e9b0c179359d",
+      "retrieval_scores": {
+        "lexical": 1.2777777910232544,
+        "semantic": 0.0,
+        "rrf": 0.07692307692307693,
+        "hybrid": 0.07692307692307693
+      },
+      "text": "1. 影响药物分布:(1)炎症反应、组织水肿导致Vd增加:重症感染或感染性休克时炎症介质大量释放,使毛细血管通透性增加,大量的液体进入第三间隙,组织水肿明显,显著增加药物的Vd,致血药浓度下降。亲脂性药物在组织中浓度较高,原本Vd大,因此当患者病情加重时Vd较基础情况变化并不显著。而亲水性药物在血浆中药物浓度高,Vd小,当患者病情加重时药物的血浆浓度降低,药物向组织中的分布增加,Vd明显增大。(2)病情严重程度:与健康志愿者和普通患者相比,一般重症感染患者抗菌药物的Vd显著增加,且病情越严重、感染越严重,Vd增加越显著。(3)低蛋白血症:重症患者低蛋白血症的发生率高,第三间隙组织水肿明显,致药物Vd显著增加。(4)液体复苏:感染性休克患者的液体管理分为4个阶段,每个阶段对抗菌药物Vd的影响不同。",
+      "doc_title": "抗菌药物药代动力学_药效学理论临床应用专家共识.pdf",
+      "page_no": 22
+    },
+    {
+      "candidate_id": "rag_source_569678225f885424d17d9162c0fd3bcd",
+      "chunk_id": "kbc_219d80ef4af1f476b48639d63cb63faac9c2138a",
+      "child_id": "kbc_219d80ef4af1f476b48639d63cb63faac9c2138a",
+      "doc_id": "3b90893f-645c-463e-9939-1343a43c8fbf",
+      "parse_run_id": "prun_25bc612edeb0f15c83809c229002380b",
+      "projection_id": "drp_88053efa2bb9cca7d161b02d38887ee0",
+      "source_type": "paragraph",
+      "structural_ref": {},
+      "semantic_parent_id": "dsp_3342855e20ab5a2ee8a184278ff818d5136a11bd",
+      "retrieval_scores": {
+        "lexical": 1.275918345451355,
+        "semantic": 0.0,
+        "rrf": 0.07142857142857142,
+        "hybrid": 0.07142857142857142
+      },
+      "text": "胆道外科疾病是我国的常见病、多发病，多数合并不同程度的胆道感染。抗菌药物在胆道感染治疗中的应用具有重要的意义。近年来由于抗菌药物的不规范使用导致细菌耐药问题日益严重。因此，中华医学会外科学分会胆道外科学组、中国研究型医院学会加速康复外科专业委员会和中华外科杂志编辑部组织相关专家，在既往指南和共识的基础上，针对胆道感染的特点，制定了2019版《胆道外科抗菌药物规范化应用专家共识》（以下简称共识），以便在遵循细菌学和耐药监测信息的前提下，指导临床准确判断胆道感染的严重程度，制定规范的抗菌药物使用方案。",
+      "doc_title": "胆道外科抗菌药物规范化应用专家共识(2019版).pdf",
+      "page_no": 2
+    },
+    {
+      "candidate_id": "rag_source_942d9fde69d988795475e57df6e9509d",
+      "chunk_id": "kbc_54e46c6ba7d46548335b4a080ebcae841247ecc1",
+      "child_id": "kbc_54e46c6ba7d46548335b4a080ebcae841247ecc1",
+      "doc_id": "ba6612e9-acb8-4e9c-9c82-71918d751468",
+      "parse_run_id": "prun_a7ab5543ef2250964019c94727d09173",
+      "projection_id": "drp_f3aeb30fadac0ddf3f7f4284cfd5d09c",
+      "source_type": "paragraph",
+      "structural_ref": {},
+      "semantic_parent_id": "dsp_6c4f2acfba9bc43e4341efeadb3fc953db23c95a",
+      "retrieval_scores": {
+        "lexical": 1.275918345451355,
+        "semantic": 0.0,
+        "rrf": 0.06666666666666667,
+        "hybrid": 0.06666666666666667
+      },
+      "text": "胆道外科疾病是我国的常见病、多发病，多数合并不同程度的胆道感染。抗菌药物在胆道感染治疗中的应用具有重要的意义。近年来由于抗菌药物的不规范使用导致细菌耐药问题日益严重。因此，中华医学会外科学分会胆道外科学组、中国研究型医院学会加速康复外科专业委员会和中华外科杂志编辑部组织相关专家，在既往指南和共识的基础上，针对胆道感染的特点，制定了2019版《胆道外科抗菌药物规范化应用专家共识》（以下简称共识），以便在遵循细菌学和耐药监测信息的前提下，指导临床准确判断胆道感染的严重程度，制定规范的抗菌药物使用方案。",
+      "doc_title": "胆道外科抗菌药物规范化应用专家共识（2019版）.pdf",
+      "page_no": 2
+    },
+    {
+      "candidate_id": "rag_source_67601b724080f97324fc4582aebc3163",
+      "chunk_id": "kbc_89ad1f6eb788719451d3881f8997441f9af6263c",
+      "child_id": "kbc_89ad1f6eb788719451d3881f8997441f9af6263c",
+      "doc_id": "cc90e2b8-3737-4144-a7ab-be91b138c080",
+      "parse_run_id": "prun_74fbb355b7aa14d287db2528fcebbf04",
+      "projection_id": "drp_fb7c7b4c6691b1d44dabb6456229c0d9",
+      "source_type": "paragraph",
+      "structural_ref": {},
+      "semantic_parent_id": "dsp_bc6aa3cdad0924e30c14ce316eb87eb301142081",
+      "retrieval_scores": {
+        "lexical": 1.2751724076271058,
+        "semantic": 0.0,
+        "rrf": 0.0625,
+        "hybrid": 0.0625
+      },
+      "text": "抗菌药物疗程因感染不同而异,对于急性单纯性下尿路感染,疗程基本少于7 d,但上尿路感染,如急性肾盂肾炎疗程一般为2周。对于反复发作尿路感染,可根据情况进行长期抑菌治疗^{[2]}。",
+      "doc_title": "尿路感染诊断与治疗中国专家共识(2015版)——复杂性尿路感染.PDF",
+      "page_no": 6
+    },
+    {
+      "candidate_id": "rag_source_c636c8ce6826dc44c57bf6ad3a3593ed",
+      "chunk_id": "kbc_ef7903a9f5e28f3b89b6bb3ec09c1458aedb8bd6",
+      "child_id": "kbc_ef7903a9f5e28f3b89b6bb3ec09c1458aedb8bd6",
+      "doc_id": "3b90893f-645c-463e-9939-1343a43c8fbf",
+      "parse_run_id": "prun_25bc612edeb0f15c83809c229002380b",
+      "projection_id": "drp_88053efa2bb9cca7d161b02d38887ee0",
+      "source_type": "paragraph",
+      "structural_ref": {},
+      "semantic_parent_id": "dsp_a6ba5ef29ff84f0f517cdbac16494c0450e0bf2f",
+      "retrieval_scores": {
+        "lexical": 1.25972971200943,
+        "semantic": 0.0,
+        "rrf": 0.058823529411764705,
+        "hybrid": 0.058823529411764705
+      },
+      "text": "慢性胆囊炎时,细菌感染并非引起病理变化的主要因素,抗菌药物无需使用。慢性胆囊炎急性发作时,其菌群分布及临床特征等同于急性胆囊炎,因此可参照急性胆道感染的抗菌药物使用方案^{[6]}。",
+      "doc_title": "胆道外科抗菌药物规范化应用专家共识(2019版).pdf",
+      "page_no": 4
+    },
+    {
+      "candidate_id": "rag_source_e4f6a9af71724c2b5990f5be866dd64d",
+      "chunk_id": "kbc_5776608b102da936c4d45f45f95df8ba2ca6e8d8",
+      "child_id": "kbc_5776608b102da936c4d45f45f95df8ba2ca6e8d8",
+      "doc_id": "ba6612e9-acb8-4e9c-9c82-71918d751468",
+      "parse_run_id": "prun_a7ab5543ef2250964019c94727d09173",
+      "projection_id": "drp_f3aeb30fadac0ddf3f7f4284cfd5d09c",
+      "source_type": "paragraph",
+      "structural_ref": {},
+      "semantic_parent_id": "dsp_653a85cd26ba2548e7e8a233ab3e26e35f21d008",
+      "retrieval_scores": {
+        "lexical": 1.25972971200943,
+        "semantic": 0.0,
+        "rrf": 0.05555555555555555,
+        "hybrid": 0.05555555555555555
+      },
+      "text": "慢性胆囊炎时,细菌感染并非引起病理变化的主要因素,抗菌药物无需使用。慢性胆囊炎急性发作时,其菌群分布及临床特征等同于急性胆囊炎,因此可参照急性胆道感染的抗菌药物使用方案^{[6]}。",
+      "doc_title": "胆道外科抗菌药物规范化应用专家共识（2019版）.pdf",
+      "page_no": 4
+    },
+    {
+      "candidate_id": "rag_source_c5ecffc63bedec3297c806301203dedc",
+      "chunk_id": "kbc_818a717452115c40791f5e3c7bac7042f7f92b14",
+      "child_id": "kbc_818a717452115c40791f5e3c7bac7042f7f92b14",
+      "doc_id": "a8c3d571-b876-4891-ac18-00390cb01fb4",
+      "parse_run_id": "prun_fae4d72495f1e4b627a80e67aa4252a0",
+      "projection_id": "drp_dfe67e06d5be2db2631d42a3269fecb7",
+      "source_type": "paragraph",
+      "structural_ref": {},
+      "semantic_parent_id": "dsp_2022120f1da61eb79953517de704fae57937923b",
+      "retrieval_scores": {
+        "lexical": 1.2360975551605224,
+        "semantic": 0.0,
+        "rrf": 0.05263157894736842,
+        "hybrid": 0.05263157894736842
+      },
+      "text": "3. 不同感染严重程度的抗菌药物 PK/PD 目标靶值: 感染严重程度不同对抗菌药物 PK/PD 靶值的要求不同, 如轻中度感染, β-内酰胺类药物 % T > MIC 超过 60% 即可获得良好的疗效。重度感染为了获得最佳的疗效, % T > MIC 可能需要达到 100%, 甚至需要超过 4 ~ 5 倍 MIC (% T > 4 ~ 5 × MIC)。",
+      "doc_title": "指南共识-抗菌药物药代动力学_药效学理论临床应用专家共识.pdf",
+      "page_no": 22
+    },
+    {
+      "candidate_id": "rag_source_65b09137fa3d5cd1d3dd9275bc111931",
+      "chunk_id": "kbc_c50956c663c64a902eaeb951c69d6e9b8aba2306",
+      "child_id": "kbc_c50956c663c64a902eaeb951c69d6e9b8aba2306",
+      "doc_id": "8abbc6f7-3b30-46a2-bcc5-622e88157dac",
+      "parse_run_id": "prun_f1b7db9ef4d1dbc284501e1a84b72969",
+      "projection_id": "drp_0ff70354a7c635baeaa5082c7428eb83",
+      "source_type": "paragraph",
+      "structural_ref": {},
+      "semantic_parent_id": "dsp_5335158842fdbababb287799b005e9b0c179359d",
+      "retrieval_scores": {
+        "lexical": 1.2360975551605224,
+        "semantic": 0.0,
+        "rrf": 0.05,
+        "hybrid": 0.05
+      },
+      "text": "3. 不同感染严重程度的抗菌药物 PK/PD 目标靶值: 感染严重程度不同对抗菌药物 PK/PD 靶值的要求不同, 如轻中度感染, β-内酰胺类药物 % T > MIC 超过 60% 即可获得良好的疗效。重度感染为了获得最佳的疗效, % T > MIC 可能需要达到 100%, 甚至需要超过 4 ~ 5 倍 MIC (% T > 4 ~ 5 × MIC)。",
+      "doc_title": "抗菌药物药代动力学_药效学理论临床应用专家共识.pdf",
+      "page_no": 22
+    },
+    {
+      "candidate_id": "rag_source_e63effaaea08c1ca5645eae58ad0f08f",
+      "chunk_id": "kbc_e8cff975133af8c0b00653291fd443b2a24b60b0",
+      "child_id": "kbc_e8cff975133af8c0b00653291fd443b2a24b60b0",
+      "doc_id": "6feb4783-7eb0-4a19-818f-8fa06c5f50aa",
+      "parse_run_id": "prun_b6bf232bb59aec2531edcadfb20bca4c",
+      "projection_id": "drp_15a593c7ece45865fde7d0542038a812",
+      "source_type": "paragraph",
+      "structural_ref": {},
+      "semantic_parent_id": "dsp_8dac496fddd45c46232d344c98d9bc38d471852c",
+      "retrieval_scores": {
+        "lexical": 1.203809552192688,
+        "semantic": 0.0,
+        "rrf": 0.04,
+        "hybrid": 0.04
+      },
+      "text": "目前LN的初始治疗方案中均有激素。对增生性LN(伴或不伴V型)患者，推荐先行甲泼尼龙250~500 mg/d静脉滴注1~3 d，后续口服泼尼松0.5 mg/(kg·d)或以下^{[12,145]}。如存在严重活动性病变伴急性肾功能损伤，甲泼尼龙冲击剂量可加至500~1 000 mg/d，或延长甲泼尼龙疗程。对Ⅱ型和V型LN，通常使用口服激素治疗，根据蛋白尿、肾功能及肾外损伤严重程度选择合适的激素剂量。对于I型及Ⅱ型LN伴非肾病性蛋白尿者，因其肾脏损害轻微，因此，建议根据SLE的肾外表现进行治疗即可。",
+      "doc_title": "中国系统性红斑狼疮诊疗指南（2025版）.pdf",
+      "page_no": 10
+    },
+    {
+      "candidate_id": "rag_source_8e6e3274ba27abaa50ba5f29e2b39f4c",
+      "chunk_id": "kbc_6445518aae873c7a14232dba63d415239b65d5dd",
+      "child_id": "kbc_6445518aae873c7a14232dba63d415239b65d5dd",
+      "doc_id": "b3a26e88-eca3-4024-a938-563b88b57f66",
+      "parse_run_id": "prun_01516a33fc7565d401bc6b46475def52",
+      "projection_id": "drp_e296ea0914818fcf1c089647e7850437",
+      "source_type": "paragraph",
+      "structural_ref": {},
+      "semantic_parent_id": "dsp_38655ed9e0cb4156e23ddb9323a781ec1910a079",
+      "retrieval_scores": {
+        "lexical": 1.200000023841858,
+        "semantic": 0.0,
+        "rrf": 0.038461538461538464,
+        "hybrid": 0.038461538461538464
+      },
+      "text": "治疗念珠菌血症、播散性念珠菌病和其他侵袭性念珠菌感染的常用剂量为第1天400 mg，随后每天200 mg，对重症患者每日剂量可增至400 mg。治疗侵袭性隐球菌病的常用剂量为每日400 mg。疗程根据临床治疗反应而确定，隐球菌病的疗程一般不少于6~8周。预防用药的剂量范围为每日50~400 mg，具体剂量可根据患者发生真菌感染的危险程度而定。对有严重或迁延性中性粒细胞减少等系统性真菌感染高危因素的患者，推荐预防剂量为每日400 mg，一般需要在预计可能出现的中性粒细胞减少症前数日开始服用，并持续用药至中性粒细胞计数超过1.0 \\times 10^{9}/L后7 d。一项荟萃分析的结果表明，外科重症监护病房预防性应用氟康唑可显著降低手术患者念珠菌感染的发生率，但未能证实能否提高术后患者的生存率。文献报道氟康唑治疗22例肺隐球菌病患者，每天剂量为200~400 mg，经4周治疗后有效率为83%。",
+      "doc_title": "肺真菌病诊断和治疗专家共识1 (1).pdf",
+      "page_no": 4
+    },
+    {
+      "candidate_id": "rag_source_a6984958af2f5da7c437aaa365db9048",
+      "chunk_id": "kbc_d15679da435aa09168f1e842ab1fc467a0484bc4",
+      "child_id": "kbc_d15679da435aa09168f1e842ab1fc467a0484bc4",
+      "doc_id": "a8c3d571-b876-4891-ac18-00390cb01fb4",
+      "parse_run_id": "prun_fae4d72495f1e4b627a80e67aa4252a0",
+      "projection_id": "drp_dfe67e06d5be2db2631d42a3269fecb7",
+      "source_type": "paragraph",
+      "structural_ref": {},
+      "semantic_parent_id": "dsp_495788042eb05adecb1868849745442448096bdd",
+      "retrieval_scores": {
+        "lexical": 1.1966666865348816,
+        "semantic": 0.0,
+        "rrf": 0.037037037037037035,
+        "hybrid": 0.037037037037037035
+      },
+      "text": "3. 动物体内研究方法:动物感染模型可用于研究各种抗菌药物不同给药方案,进入感染动物体内的 PK 特点、抑菌或杀菌效果(感染部位细菌菌落计数降低或动物存活率/病死率)及治疗时间(疗程)的长短,计算 PK/PD 指数(fCmax/MIC、fAUC_{0\\sim24}/MIC 或%fT>MIC)与抑菌或杀菌效果的相关性,据此获得该药的动物 PK/PD 指数及靶值,其与临床研究结局有较好的一致性,对临床和微生物学疗效的预测性优于体外 PK/PD 模型。现有的动物感染模型有大腿感染、肺炎、心内膜炎、尿路感染、腹腔感染和全身感染模型等。PK/PD 模型一般采用的感染动物为小鼠或大鼠等，可同时在免疫缺陷感染小鼠和免疫正常感染小鼠体内评价抗菌药物的体内活性。可通过腹腔注射环磷酰胺的方法导致嗜中性粒细胞减少，以消除免疫状态对结果的干扰。",
+      "doc_title": "指南共识-抗菌药物药代动力学_药效学理论临床应用专家共识.pdf",
+      "page_no": 34
+    },
+    {
+      "candidate_id": "rag_source_84cadf5defd8807c6e1f6c6821a34d74",
+      "chunk_id": "kbc_85cb39745d0df7b5c8e803f6fb1921b7a1178847",
+      "child_id": "kbc_85cb39745d0df7b5c8e803f6fb1921b7a1178847",
+      "doc_id": "8abbc6f7-3b30-46a2-bcc5-622e88157dac",
+      "parse_run_id": "prun_f1b7db9ef4d1dbc284501e1a84b72969",
+      "projection_id": "drp_0ff70354a7c635baeaa5082c7428eb83",
+      "source_type": "paragraph",
+      "structural_ref": {},
+      "semantic_parent_id": "dsp_faa964a2901dd15204c401144394dc3ba5e2cc6c",
+      "retrieval_scores": {
+        "lexical": 1.1966666865348816,
+        "semantic": 0.0,
+        "rrf": 0.03571428571428571,
+        "hybrid": 0.03571428571428571
+      },
+      "text": "3. 动物体内研究方法:动物感染模型可用于研究各种抗菌药物不同给药方案,进入感染动物体内的 PK 特点、抑菌或杀菌效果(感染部位细菌菌落计数降低或动物存活率/病死率)及治疗时间(疗程)的长短,计算 PK/PD 指数(fCmax/MIC、fAUC_{0\\sim24}/MIC 或%fT>MIC)与抑菌或杀菌效果的相关性,据此获得该药的动物 PK/PD 指数及靶值,其与临床研究结局有较好的一致性,对临床和微生物学疗效的预测性优于体外 PK/PD 模型。现有的动物感染模型有大腿感染、肺炎、心内膜炎、尿路感染、腹腔感染和全身感染模型等。PK/PD 模型一般采用的感染动物为小鼠或大鼠等，可同时在免疫缺陷感染小鼠和免疫正常感染小鼠体内评价抗菌药物的体内活性。可通过腹腔注射环磷酰胺的方法导致嗜中性粒细胞减少，以消除免疫状态对结果的干扰。",
+      "doc_title": "抗菌药物药代动力学_药效学理论临床应用专家共识.pdf",
+      "page_no": 34
+    },
+    {
+      "candidate_id": "rag_source_6451ad1c09a56e3bf94507d6bc8e255c",
+      "chunk_id": "kbc_8d39af94c8f93337b938423026654bde1d156edc",
+      "child_id": "kbc_8d39af94c8f93337b938423026654bde1d156edc",
+      "doc_id": "3b90893f-645c-463e-9939-1343a43c8fbf",
+      "parse_run_id": "prun_25bc612edeb0f15c83809c229002380b",
+      "projection_id": "drp_88053efa2bb9cca7d161b02d38887ee0",
+      "source_type": "paragraph",
+      "structural_ref": {},
+      "semantic_parent_id": "dsp_22f2d8ef51e7c9812a3c88fb87ba6b99577950eb",
+      "retrieval_scores": {
+        "lexical": 1.1769696879386902,
+        "semantic": 0.0,
+        "rrf": 0.030303030303030304,
+        "hybrid": 0.030303030303030304
+      },
+      "text": "胆道感染一旦确诊或高度怀疑,首先需要依据患者的全身情况、实验室检查和辅助检查结果等评估其严重程度分级。依据分级不同选用不同的抗菌药物治疗方案,同时进行细菌学检查及药物敏感试验。重症患者需要转入ICU进行专门治疗。",
+      "doc_title": "胆道外科抗菌药物规范化应用专家共识(2019版).pdf",
+      "page_no": 6
+    },
+    {
+      "candidate_id": "rag_source_fd56c89868c82d78977c6a39517d5541",
+      "chunk_id": "kbc_c5205aebea1813107e7a44b610efbe04a6870d53",
+      "child_id": "kbc_c5205aebea1813107e7a44b610efbe04a6870d53",
+      "doc_id": "3b90893f-645c-463e-9939-1343a43c8fbf",
+      "parse_run_id": "prun_25bc612edeb0f15c83809c229002380b",
+      "projection_id": "drp_88053efa2bb9cca7d161b02d38887ee0",
+      "source_type": "paragraph",
+      "structural_ref": {},
+      "semantic_parent_id": "dsp_4b43640d785117fe03c3043592a64999c86dfb2c",
+      "retrieval_scores": {
+        "lexical": 1.1769696879386902,
+        "semantic": 0.0,
+        "rrf": 0.029411764705882353,
+        "hybrid": 0.029411764705882353
+      },
+      "text": "胆道感染严重程度以是否影响机体重要器官功能、血流动力学是否稳定，同时结合重要实验室检测指标为判断标准。2018年发布的《急性胆道感染东京指南（2018）》(Tokyo guidelines 2018, TG18)为国际上最新指南，得到国内外同行广泛认可，所以本共识推荐胆道感染严重程度分级参考TG18的分级^{[2-3]}。",
+      "doc_title": "胆道外科抗菌药物规范化应用专家共识(2019版).pdf",
+      "page_no": 2
+    },
+    {
+      "candidate_id": "rag_source_79e402f803dc12c02331df5abd94a580",
+      "chunk_id": "kbc_19ab5fbbcbe59356680acff94063d6e192c88852",
+      "child_id": "kbc_19ab5fbbcbe59356680acff94063d6e192c88852",
+      "doc_id": "ba6612e9-acb8-4e9c-9c82-71918d751468",
+      "parse_run_id": "prun_a7ab5543ef2250964019c94727d09173",
+      "projection_id": "drp_f3aeb30fadac0ddf3f7f4284cfd5d09c",
+      "source_type": "paragraph",
+      "structural_ref": {},
+      "semantic_parent_id": "dsp_f794a0328cdd6553240a93a95a2ebb5f600876f0",
+      "retrieval_scores": {
+        "lexical": 1.1769696879386902,
+        "semantic": 0.0,
+        "rrf": 0.02857142857142857,
+        "hybrid": 0.02857142857142857
+      },
+      "text": "胆道感染严重程度以是否影响机体重要器官功能、血流动力学是否稳定，同时结合重要实验室检测指标为判断标准。2018年发布的《急性胆道感染东京指南(2018)》(Tokyo guidelines 2018, TG18)为国际上最新指南，得到国内外同行广泛认可，所以本共识推荐胆道感染严重程度分级参考TG18的分级^{[2-3]}。",
+      "doc_title": "胆道外科抗菌药物规范化应用专家共识（2019版）.pdf",
+      "page_no": 2
+    },
+    {
+      "candidate_id": "rag_source_22cbefeb5ee310ffbdb1243ccc4a1d49",
+      "chunk_id": "kbc_89555ef6b8dbde86e3bf84fe4d3153d31ef739f8",
+      "child_id": "kbc_89555ef6b8dbde86e3bf84fe4d3153d31ef739f8",
+      "doc_id": "ba6612e9-acb8-4e9c-9c82-71918d751468",
+      "parse_run_id": "prun_a7ab5543ef2250964019c94727d09173",
+      "projection_id": "drp_f3aeb30fadac0ddf3f7f4284cfd5d09c",
+      "source_type": "paragraph",
+      "structural_ref": {},
+      "semantic_parent_id": "dsp_4063966c948a81e345aa00aee7eb3c7e740b125a",
+      "retrieval_scores": {
+        "lexical": 1.1769696879386902,
+        "semantic": 0.0,
+        "rrf": 0.027777777777777776,
+        "hybrid": 0.027777777777777776
+      },
+      "text": "胆道感染一旦确诊或高度怀疑,首先需要依据患者的全身情况、实验室检查和辅助检查结果等评估其严重程度分级。依据分级不同选用不同的抗菌药物治疗方案,同时进行细菌学检查及药物敏感试验。重症患者需要转入ICU进行专门治疗。",
+      "doc_title": "胆道外科抗菌药物规范化应用专家共识（2019版）.pdf",
+      "page_no": 6
+    }
+  ],
+  "target_chunk": "kbc_c965860076069602e0c57d1e7dd9a3a6d0a5dfa6"
+}

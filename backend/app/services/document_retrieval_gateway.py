@@ -2562,6 +2562,7 @@ def search(
     query_embedding_trace: dict[str, Any] | None = None,
     semantic_enabled: bool = True,
     prioritize_query_terms: bool = False,
+    query_title_context: bool = False,
     rank_only_fusion: bool = False,
 ) -> RetrievedContextBundle:
     """Retrieve evidence children and optional parent context under one scope."""
@@ -2730,6 +2731,7 @@ def search(
                                 ),
                                 query_facet_ranking=query_facet_ranking,
                                 query_facet_doc_ids=named_source_doc_ids,
+                                **({"query_title_context": True} if query_title_context else {}),
                                 **hybrid_embedding_kwargs,
                             )
                         )
@@ -2765,6 +2767,7 @@ def search(
                         ),
                         query_facet_ranking=query_facet_ranking,
                         query_facet_doc_ids=named_source_doc_ids,
+                        **({"query_title_context": True} if query_title_context else {}),
                         **hybrid_embedding_kwargs,
                     )
                     provider_meta = {"provider": "hybrid"}

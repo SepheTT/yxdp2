@@ -18,6 +18,7 @@ PARENT_SIBLING_POLICY = "source-qa-parent-siblings/v1"
 PARENT_SIBLING_POLICY_V2 = "source-qa-parent-siblings/v2"
 ANSWER_FIDELITY_POLICY = "source-qa-answer-fidelity/v1"
 RECOGNITION_POLICY = "source-qa-program-recognition/v1"
+CITATION_FORMAT_POLICY = "source-qa-citation-ranges/v1"
 from app.services.source_qa_retrieval_policy import VERSION as RETRIEVAL_POLICY, SUPPORTED_VERSIONS as RETRIEVAL_POLICIES, COMBINED_POLICY, COMBINED_POLICIES
 
 MODES = {"source_qa", "enhanced"}
@@ -73,7 +74,8 @@ def freeze(*, question: str, actor: str, session_id: str, context: dict,
         "semantic_review": "not_performed", "operation_notice_policy": OPERATION_NOTICE_POLICY,
         "retrieval_policy": RETRIEVAL_POLICY, "evidence_policy": EVIDENCE_POLICY,
         "parent_sibling_policy": PARENT_SIBLING_POLICY_V2,
-        "answer_fidelity_policy": ANSWER_FIDELITY_POLICY, "recognition_policy": RECOGNITION_POLICY}
+        "answer_fidelity_policy": ANSWER_FIDELITY_POLICY, "recognition_policy": RECOGNITION_POLICY,
+        "citation_format_policy": CITATION_FORMAT_POLICY}
     from app.core.config import get_settings
     if getattr(get_settings(), "reranker_reuse_probe_enabled", False):
         value["ranking_execution"] = {"version": COMBINED_POLICY, "reuse_probe": True}
@@ -83,6 +85,8 @@ def freeze(*, question: str, actor: str, session_id: str, context: dict,
 
 
 def validate_frozen(value: dict) -> None:
+    if value.get("citation_format_policy") not in {None, CITATION_FORMAT_POLICY}:
+        raise ValueError("source_qa_citation_format_policy_invalid")
     if value.get("recognition_policy") not in {None, RECOGNITION_POLICY}:
         raise ValueError("source_qa_recognition_policy_invalid")
     if value.get("parent_sibling_policy") not in {None, PARENT_SIBLING_POLICY, PARENT_SIBLING_POLICY_V2} or (value.get("parent_sibling_policy") and (value.get("version") != VERSION or value.get("retrieval_policy") not in RETRIEVAL_POLICIES)):
@@ -99,7 +103,8 @@ def validate_frozen(value: dict) -> None:
         raise ValueError("source_qa_frozen_mismatch")
 
 
-def parse_answer(raw: str, sources: dict, *, transport_complete: bool) -> dict:
+def parse_answer(raw: str, sources: dict, *, transport_complete: bool,
+                 normalize_citation_ranges: bool = False) -> dict:
     from app.services.document_source_json_review_service import json_review_body, _unique_object
     if not transport_complete:
         raise ValueError("source_qa_transport_incomplete")
@@ -129,6 +134,24 @@ def parse_answer(raw: str, sources: dict, *, transport_complete: bool) -> dict:
         raise ValueError("source_qa_answer_size")
     if value.get("completeness") not in {"answered", "partial", "insufficient"}:
         raise ValueError("source_qa_completeness_invalid")
+    normalizations = []
+    if normalize_citation_ranges:
+        def expand(match):
+            first, last = match.groups()
+            if 'S' + first not in sources or 'S' + last not in sources:
+                raise ValueError("source_qa_unknown_citation")
+            start, end = int(first), int(last)
+            if end < start or end - start + 1 > len(sources):
+                raise ValueError("source_qa_citation_syntax_invalid")
+            ids = ['S' + str(i) for i in range(start, end + 1)]
+            if any(ref not in sources for ref in ids):
+                raise ValueError("source_qa_unknown_citation")
+            replacement = ''.join('[' + ref + ']' for ref in ids)
+            normalizations.append({"original": match.group(), "replacement": replacement})
+            return replacement
+        body = re.sub(r"\[S([1-9][0-9]*)\s*[-–—]\s*S([1-9][0-9]*)\]", expand, body)
+        if len(body.encode()) > 24000:
+            raise ValueError("source_qa_answer_size")
     tokens = re.findall(r"\[S[^\]]*\]", body)
     if any(re.fullmatch(r"\[S[1-9][0-9]*\]", token) is None for token in tokens):
         raise ValueError("source_qa_citation_syntax_invalid")
@@ -140,7 +163,8 @@ def parse_answer(raw: str, sources: dict, *, transport_complete: bool) -> dict:
     # No URL-generated authority: citations resolve only through this bundle.
     if re.search(r"\[[^\]]*\]\([^)]*\)", body):
         raise ValueError("source_qa_external_citation_not_allowed")
-    return {**value, "source_ids": ["S" + x for x in refs]}
+    return {**value, "body": body, "source_ids": ["S" + x for x in refs],
+            **({"citation_normalizations": normalizations} if normalizations else {})}
 
 
 _NAME = re.compile(r"(?<![A-Za-z0-9])([A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)*)(?![A-Za-z0-9])")

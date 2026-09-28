@@ -5,8 +5,10 @@ import re
 import time
 
 LEGACY_VERSION = "source-qa-retrieval/v1"
-VERSION = "source-qa-retrieval/v2"
-SUPPORTED_VERSIONS = {LEGACY_VERSION, VERSION}
+PREVIOUS_VERSION = "source-qa-retrieval/v2"
+VERSION = "source-qa-retrieval/v3"
+RELEVANCE_VERSIONS = {PREVIOUS_VERSION, VERSION}
+SUPPORTED_VERSIONS = {LEGACY_VERSION, *RELEVANCE_VERSIONS}
 LEGACY_COMBINED_POLICY = "source-qa-common-reserves-probe-reuse/v1"
 COMBINED_POLICY = "source-qa-qualified-reserves-probe-reuse/v2"
 COMBINED_POLICIES = {LEGACY_COMBINED_POLICY, COMBINED_POLICY}
@@ -35,6 +37,25 @@ def select_ranking(candidates, ranked, *, limit, reason=None, query=None, common
         isinstance(v.get("_rerank_score"), (int, float))
         and not isinstance(v.get("_rerank_score"), bool)
         and math.isfinite(v["_rerank_score"]) for v in valid)
+    if policy_version == VERSION and (reason is not None or not complete):
+        # A lexical hint or document quota must not replace the validated base
+        # relevance order when the scorer is unavailable. Partial scores are
+        # discarded together; no cross-scorer numeric comparison is meaningful.
+        for candidate in candidates:
+            score = candidate.get("retrieval_scores", {}).get("hybrid")
+            if not isinstance(score, (int, float)) or isinstance(score, bool) or not math.isfinite(score):
+                raise ValueError("source_qa_base_ranking_missing")
+        ordered = sorted(candidates, key=lambda c: (
+            not bool(c.get("exact_clause_anchor")), -c["retrieval_scores"]["hybrid"]))
+        selected, seen = [], set()
+        for candidate in ordered:
+            key = object_key(candidate)
+            if key not in seen and len(selected) < limit:
+                seen.add(key)
+                selected.append({k: v for k, v in candidate.items() if k != "_rerank_score"})
+        if audit is not None:
+            audit.update(final_ids=[c["candidate_id"] for c in selected], reserves=[])
+        return selected, reason or "incomplete_or_unavailable", "gateway_base_relevance_v3"
     if common_reserves:
         if query is None:
             raise ValueError("source_qa_common_reserves_query_required")
@@ -55,7 +76,7 @@ def select_ranking(candidates, ranked, *, limit, reason=None, query=None, common
         if audit is not None:
             audit["raw_ranking"] = [{"candidate_id": c["candidate_id"], "score": c.get("_rerank_score")} for c in valid] if full else []
         selected = rank_validated_candidates(query, view, limit, exact_identity=True, selection_audit=audit, qualified_reserves=qualified_reserves)
-        if full and policy_version == VERSION:
+        if full and policy_version in RELEVANCE_VERSIONS:
             # The shared reserve selector still supplies diagnostic reasons, but
             # source-QA's complete cross-encoder order decides its bounded pool.
             # Otherwise twelve reserves can exclude even rerank rank one before
@@ -120,7 +141,16 @@ def object_key(unit):
 
 def admit_objects(candidates, documents, limit=5, *, rank_documents=False,
                   ranking_basis=None, selection_audit=None):
-    """First ranked representative per same-version table; fair document slots."""
+    """Admit distinct objects according to the frozen ranking basis."""
+    if ranking_basis == "gateway_base_relevance_v3":
+        valid_docs = {d["source_document_id"] for d in documents}
+        admitted, seen = [], set()
+        for candidate in candidates:
+            key = object_key(candidate)
+            if candidate.get("doc_id") in valid_docs and key not in seen and len(admitted) < limit:
+                seen.add(key)
+                admitted.append(candidate)
+        return admitted
     if ranking_basis in {"complete_cross_encoder_common_reserves_relevance", "complete_cross_encoder"}:
         valid_docs = {d["source_document_id"] for d in documents}
         ordered = [c for _, c in sorted(
@@ -209,7 +239,7 @@ def needs_previous_question(question: str) -> bool:
 
 def retrieval_query(question: str, history: list[dict], policy_version: str | None) -> str:
     """Keep legacy frozen concatenation; new turns add history only for ellipsis."""
-    if history and (policy_version != VERSION or needs_previous_question(question)):
+    if history and (policy_version not in RELEVANCE_VERSIONS or needs_previous_question(question)):
         previous = next((h["content"] for h in reversed(history) if h["role"] == "user"), "")
         return previous + "\n" + question
     return question
