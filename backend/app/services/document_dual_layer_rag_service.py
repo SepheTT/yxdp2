@@ -749,6 +749,7 @@ def _gateway_kb_candidates(
     semantic_enabled: bool = True,
     rank_only_fusion: bool = False,
     prioritize_query_terms: bool = False,
+    query_title_context: bool = False,
 ) -> tuple[list[dict[str, Any]], RetrievedContextBundle | None]:
     doc_ids = list(
         dict.fromkeys(
@@ -789,6 +790,7 @@ def _gateway_kb_candidates(
         semantic_enabled=semantic_enabled,
         **({"rank_only_fusion": True} if rank_only_fusion else {}),
         **({"prioritize_query_terms": True} if prioritize_query_terms else {}),
+        **({"query_title_context": True} if query_title_context else {}),
     )
     return list(bundle.candidates), bundle
 
@@ -818,7 +820,7 @@ def retrieve_dual_layer_candidates(
     scoring_execution: dict | None = None,
     ranking_policy: str | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    from app.services.source_qa_retrieval_policy import SUPPORTED_VERSIONS as QA_RANKINGS, select_ranking, COMBINED_POLICY, COMBINED_POLICIES
+    from app.services.source_qa_retrieval_policy import VERSION as QA_CURRENT_RANKING, SUPPORTED_VERSIONS as QA_RANKINGS, select_ranking, COMBINED_POLICY, COMBINED_POLICIES
     from app.services.source_qa_contract import CPU_PROBE_REUSE_POLICY
     if ranking_policy is not None and ranking_policy not in QA_RANKINGS:
         raise ValueError("source_qa_ranking_policy_invalid")
@@ -827,7 +829,7 @@ def retrieve_dual_layer_candidates(
     if scoring_execution is not None and (scoring_execution != {"version": CPU_PROBE_REUSE_POLICY, "reuse_probe": True} or ranking_policy not in QA_RANKINGS):
         raise ValueError("source_qa_scoring_execution_invalid")
     common_reserves = ranking_execution is not None
-    selection_audit = {} if common_reserves else None
+    selection_audit = {} if common_reserves or ranking_policy == QA_CURRENT_RANKING else None
     retrieval_started = time.monotonic()
     embedding_elapsed_ms = 0.0
     if prepare_query_embedding and query_embedding_status is None:
@@ -871,6 +873,7 @@ def retrieve_dual_layer_candidates(
         semantic_enabled=semantic_enabled,
         rank_only_fusion=rank_only_fusion,
         **({"prioritize_query_terms": True} if prioritize_query_terms else {}),
+        **({"query_title_context": True} if ranking_policy == QA_CURRENT_RANKING else {}),
     )
     gateway_elapsed_ms = round((time.monotonic() - gateway_started) * 1000, 1)
     approved_hits = [
@@ -967,6 +970,11 @@ def retrieve_dual_layer_candidates(
         raw_reranked, reranker_skipped_reason, ranking_basis = select_ranking(
             rerank_candidates, raw_reranked, limit=max(1, int(top_k)), reason=reranker_skipped_reason,
             **({"query": query} if preserve_query_reserves else {}), common_reserves=common_reserves, audit=selection_audit, qualified_reserves=bool(ranking_execution and ranking_execution["version"] == COMBINED_POLICY), policy_version=ranking_policy)
+        if ranking_policy == QA_CURRENT_RANKING:
+            selection_audit["ranking_inputs"] = [{k: c.get(k) for k in (
+                "candidate_id", "doc_id", "parse_run_id", "projection_id", "retrieval_scores")}
+                for c in rerank_candidates]
+            selection_audit["final_ids"] = [c["candidate_id"] for c in raw_reranked]
     if raw_reranked is None:
         raw_reranked = rerank_candidates[: max(1, int(top_k))]
     reranker_input_count = (

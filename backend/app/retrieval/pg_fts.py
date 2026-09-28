@@ -353,6 +353,27 @@ def upsert_retrieval_chunks(
         return 0
 
 
+def _title_context_patterns(query: str) -> list[str]:
+    """Literal title subjects, excluding dimensions already scored in the body.
+
+    A normalized title-coverage bonus supplies document context when a child
+    uses an abbreviation. It neither creates evidence nor broadens the scope.
+    ASCII boundaries avoid treating CAP as a match for captopril.
+    """
+    dimensions = set(select_lexical_dimension_facets(query))
+    patterns = []
+    for term in select_lexical_query_terms(query, limit=24):
+        if len(term) < 2 or term in dimensions:
+            continue
+        pattern = re.escape(term)
+        if re.match(r"[a-zA-Z0-9]", term):
+            pattern = r"(^|[^a-zA-Z0-9])" + pattern
+        if re.search(r"[a-zA-Z0-9]$", term):
+            pattern += r"($|[^a-zA-Z0-9])"
+        patterns.append(pattern)
+    return list(dict.fromkeys(patterns))
+
+
 def search_retrieval_chunks_fts(
     query: str,
     *,
@@ -370,6 +391,7 @@ def search_retrieval_chunks_fts(
     require_searchable: bool = False,
     prioritize_query_terms: bool = False,
     query_facet_ranking: bool = False,
+    query_title_context: bool = False,
     query_facet_doc_ids: Optional[list[str]] = None,
     conn: Any | None = None,
     deadline_monotonic: float | None = None,
@@ -442,6 +464,7 @@ def search_retrieval_chunks_fts(
         for facet in select_lexical_dimension_facets(query)
         if facet
     ] if query_facet_ranking else []
+    title_patterns = _title_context_patterns(query) if query_title_context else []
     facet_doc_ids = list(
         dict.fromkeys(
             str(item or "").strip()
@@ -639,6 +662,13 @@ def search_retrieval_chunks_fts(
                 if query_facet_ranking
                 else ""
             )
+            title_context_sql = (
+                """
+                + (SELECT COUNT(*)::float / GREATEST(cardinality(%s::text[]), 1)
+                   FROM unnest(%s::text[]) AS title_topic(pattern)
+                   WHERE COALESCE(doc_title, '') ~* title_topic.pattern)"""
+                if title_patterns else ""
+            )
             strong_title_sql = (
                 "(strong_title_match OR scoped_named_title_match)"
                 if query_facet_ranking
@@ -690,7 +720,7 @@ def search_retrieval_chunks_fts(
                     WHEN {strong_title_sql} AND title_fallback_rank <= 2 THEN 1.0
                     WHEN title_matches AND title_fallback_rank <= 2 THEN 0.02
                     ELSE 0.0
-                  END AS lexical_score
+                  END{title_context_sql} AS lexical_score
             FROM ranked
             WHERE content_score > 0
                OR (title_matches AND title_fallback_rank <= 2)
@@ -726,6 +756,7 @@ def search_retrieval_chunks_fts(
                     else []
                 ),
                 like_patterns,
+                *([title_patterns, title_patterns] if title_patterns else []),
                 int(limit),
             ]
         else:

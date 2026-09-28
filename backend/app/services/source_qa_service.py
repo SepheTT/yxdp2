@@ -18,7 +18,7 @@ from app.services.source_qa_contract import (VERSION, LEGACY_VERSION, EVIDENCE_P
     generation_system, digest, object_value, freeze, validate_frozen, parse_answer,
     name_citation_violations, annotate_name_violations, display_result)
 from app.services.source_qa_retrieval_policy import (VERSION as RETRIEVAL_POLICY,
-    SUPPORTED_VERSIONS as RETRIEVAL_POLICIES, admit_objects, lookup_capacity,
+    SUPPORTED_VERSIONS as RETRIEVAL_POLICIES, RELEVANCE_VERSIONS, admit_objects, lookup_capacity,
     retrieval_query, query_key)
 
 from app.services.source_qa_progress import append_event, events_for_state, source_summary
@@ -212,7 +212,32 @@ def prepare_tables(conn, *, frozen, doc, auth, verified, budget, deadline, check
     return units, states, remaining
 
 
-def retrieve(frozen, query, budget, deadline, check_execution, previously_read=(), progress=None):
+def retrieve(frozen, query, budget, deadline, check_execution, previously_read=(), progress=None, *, supplement=False):
+    # A phase budget is smaller than the turn budget, never additional credit.
+    # Every reader (including optional expansion) sees the same phase ceiling.
+    # Charge consumed actions/bytes even when a reader raises or is cancelled.
+    from dataclasses import replace
+    current = frozen.get("retrieval_policy") == RETRIEVAL_POLICY
+    phase = budget
+    if current and not supplement:
+        phase = replace(budget,
+            max_actions=max(budget.action_count, budget.max_actions - 1),
+            max_total_bytes=max(budget.consumed_bytes, budget.max_total_bytes - 4096))
+    try:
+        units, trace = _retrieve(frozen, query, phase, deadline, check_execution,
+                                previously_read, progress)
+    finally:
+        if phase is not budget:
+            budget.action_count = phase.action_count
+            budget.consumed_bytes = phase.consumed_bytes
+    if current:
+        trace["reading_phase"] = "supplement" if supplement else "initial"
+        trace["phase_budget"] = vars(phase).copy()
+        trace["budget"] = vars(budget).copy()
+    return units, trace
+
+
+def _retrieve(frozen, query, budget, deadline, check_execution, previously_read=(), progress=None):
     from app.services.agent_controlled_excerpt_tool_service import _controlled_retrieval_kwargs
     from app.services.document_dual_layer_rag_service import retrieve_dual_layer_candidates
     from app.services.document_retrieval_gateway import AuthorizationContext
@@ -258,9 +283,17 @@ def retrieve(frozen, query, budget, deadline, check_execution, previously_read=(
         progress(label="检索完成", detail=f"取得 {len(candidates)} 个候选定位；尚不等于已读来源。", elapsed_ms=(time.monotonic()-read_started)*1000)
         if meta.get("ranking_degraded"):
             progress(label="检索排序服务降级", detail="使用已有基础检索排序；结果可能不完整。")
+        if frozen.get("retrieval_policy") == RETRIEVAL_POLICY:
+            # Supplement reads cannot spend their last action reopening evidence
+            # already delivered. Match complete versioned unit identity, not text.
+            known = {(u.get("doc_id"), u.get("parse_run_id"), u.get("projection_id"),
+                      u.get("chunk_id")) for u in previously_read}
+            meta["already_read_candidate_ids"] = [c["candidate_id"] for c in candidates
+                if (c.get("doc_id"), c.get("parse_run_id"), c.get("projection_id"), c.get("chunk_id")) in known]
+            candidates = [c for c in candidates if c["candidate_id"] not in meta["already_read_candidate_ids"]]
         groups = {d["source_document_id"]: [c for c in candidates if c.get("doc_id") == d["source_document_id"]] for d in documents}
         units, reads = [], []
-        # Round-robin admission prevents a single specified source taking all slots.
+        # Preserve the historical admission path for pre-policy requests.
         admitted = []
         for index in range(5):
             for doc in documents:
@@ -271,7 +304,7 @@ def retrieve(frozen, query, budget, deadline, check_execution, previously_read=(
         if new_reading:
             admitted = admit_objects(candidates, documents,
                 rank_documents=frozen.get("evidence_policy") in SUPPORTED_EVIDENCE_POLICIES,
-                ranking_basis=meta.get("ranking_basis") if frozen.get("retrieval_policy") == RETRIEVAL_POLICY else None,
+                ranking_basis=meta.get("ranking_basis") if frozen.get("retrieval_policy") in RELEVANCE_VERSIONS else None,
                 selection_audit=meta.get("selection_audit"))
         if frozen.get("evidence_policy") in SUPPORTED_EVIDENCE_POLICIES:
             first_rank = {}
@@ -319,7 +352,8 @@ def retrieve(frozen, query, budget, deadline, check_execution, previously_read=(
                 supported_source_types={"paragraph", "heading", "table_row"}, **common)
             if read is None:
                 read = prepare_query_read(conn=conn, candidates=verified, budget=budget,
-                    supported_source_types={"paragraph", "heading", "table_row"}, **common)
+                    supported_source_types={"paragraph", "heading", "table_row"},
+                    **({"include_following_context": True} if frozen.get("retrieval_policy") == RETRIEVAL_POLICY else {}), **common)
             check_execution()
             units.extend(read["citeable_units"])
             reads.append({k:v for k,v in read.items() if k not in {"citeable_units", "navigation_contexts"}})
@@ -336,7 +370,7 @@ def retrieve(frozen, query, budget, deadline, check_execution, previously_read=(
             table_units, table_states, _ = prepare_tables(conn, frozen=frozen, doc=doc,
                 auth=auth, verified=[seed], budget=budget, deadline=deadline,
                 check_execution=check_execution, previously_read=list(known.values()),
-                reserve_read_actions=1 if meta.get("ranking_degraded") else 0)
+                reserve_read_actions=1 if meta.get("ranking_degraded") and frozen.get("retrieval_policy") != RETRIEVAL_POLICY else 0)
             units.extend(table_units)
             reads.extend(table_states)
             progress(label="表格范围读取结果", detail=("仍有未完整读取的结构范围；不代表完整结果。" if any(t.get("complete") is False for t in table_states) else "已记录本次表格读取范围。") + source_summary(table_units), elapsed_ms=(time.monotonic()-read_started)*1000)
@@ -354,6 +388,9 @@ def retrieve(frozen, query, budget, deadline, check_execution, previously_read=(
                            "reserve_actions": 1, "reserve_bytes": 4096,
                            "skip_invalid_parents": True}
                           if frozen.get("parent_sibling_policy") == PARENT_SIBLING_POLICY_V2 else {})
+                if frozen.get("retrieval_policy") == RETRIEVAL_POLICY:
+                    # The outer phase ceiling already reserves the supplement.
+                    policy.update(reserve_actions=0, reserve_bytes=0)
                 siblings = read_bound_parent_siblings(conn, context=doc,
                     authorization_context=auth, seeds=seeds, budget=budget,
                     check_execution=check_execution, previously_read=[*previously_read, *units],
@@ -361,7 +398,7 @@ def retrieve(frozen, query, budget, deadline, check_execution, previously_read=(
                 units.extend(siblings["citeable_units"])
                 reads.append({k: v for k, v in siblings.items() if k != "citeable_units"})
                 progress(label="同级来源读取结果", detail=f"交付 {len(siblings['citeable_units'])} 个同级单元；仍未读 {len(siblings['unread_siblings'])} 个。" + source_summary(siblings["citeable_units"]))
-    if frozen.get("ranking_execution"):
+    if frozen.get("ranking_execution") or frozen.get("retrieval_policy") == RETRIEVAL_POLICY:
         delivered = {(u.get("doc_id"), u.get("chunk_id")) for u in units}
         meta["unread_admitted"] = [{"candidate_id": c["candidate_id"], "reason": "not_delivered_within_reading_budget_or_structure"}
             for c in admitted if (c.get("doc_id"), c.get("chunk_id")) not in delivered]
@@ -502,7 +539,9 @@ def name_citation_outcome(answer, frozen, sources, *, can_correct):
 def parse_with_name_fallback(raw, sources, frozen, fallback):
     """A malformed name-only correction cannot erase a previously valid answer."""
     try:
-        answer = parse_answer(raw, sources, transport_complete=True)
+        from app.services.source_qa_contract import CITATION_FORMAT_POLICY
+        answer = parse_answer(raw, sources, transport_complete=True,
+            normalize_citation_ranges=frozen.get("citation_format_policy") == CITATION_FORMAT_POLICY)
     except ValueError:
         if fallback is None:
             raise
@@ -559,6 +598,8 @@ def finish(turn_id, token, answer, *, error=None):
             "source_hash": digest(sources), "calls": state.get("calls", 0)}
         if answer and answer.get("name_citation_violations"):
             result["name_citation_violations"] = answer["name_citation_violations"]
+        if answer and answer.get("citation_normalizations"):
+            result["citation_normalizations"] = answer["citation_normalizations"]
         append_event(state, {"success":"回答已生成", "cancelled":"已取消"}.get(result["status"], "本次未完成"),
             detail="资料问答未执行独立模型核查。", terminal=result["status"])
         # Text and local source mapping commit atomically. No Review claim is made.
@@ -713,7 +754,7 @@ async def run_source_qa_job(ctx, turn_id):
                     raise ValueError("source_qa_supplement_limit")
                 supplemented = True
                 checkpoint(turn_id, token, stage="supplementing", progress={"label":"开始补充检索与读取"})
-                new_units, trace = await asyncio.to_thread(retrieve, frozen, answer["query"], budget, deadline, lambda: checkpoint(turn_id, token), list(sources.values()), progress=progress)
+                new_units, trace = await asyncio.to_thread(retrieve, frozen, answer["query"], budget, deadline, lambda: checkpoint(turn_id, token), list(sources.values()), progress=progress, supplement=True)
                 traces.append(trace)
                 admit_units(frozen, sources, new_units)
                 checkpoint(turn_id, token, sources=sources, traces=traces, budget=vars(budget), stage="generating")

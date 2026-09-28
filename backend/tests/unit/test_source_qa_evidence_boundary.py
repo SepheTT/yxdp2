@@ -48,6 +48,7 @@ class EvidenceBoundaryTests(unittest.TestCase):
         pool=[candidate('a','high'),candidate('b','mid'),candidate('c','low')]
         for new, expected in [(True,['high','mid']),(False,['low','high'])]:
             f=self.freeze()
+            f["retrieval_policy"] = "source-qa-retrieval/v2"  # Preserve this legacy boundary regression.
             if not new:f.pop('evidence_policy',None)
             read_docs=[]
             def read(**kw):

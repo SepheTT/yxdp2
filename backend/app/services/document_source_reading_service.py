@@ -380,6 +380,7 @@ def prepare_query_read(
     resolve_fn: Callable[..., Any] | None = None,
     fetch_fn: Callable[..., Any] | None = None,
     max_units: int = MAX_QUERY_UNITS,
+    include_following_context: bool = False,
 ) -> dict[str, Any]:
     """Validate Query provenance and expose bounded complete units/context."""
 
@@ -426,6 +427,68 @@ def prepare_query_read(
     omitted_for_limit = max(0, len(candidates) - max_units)
     omitted_units = omitted_for_bytes + omitted_for_type + omitted_for_limit + omitted_for_group
 
+    following_scope = None
+    if include_following_context and visible:
+        # Keep every selected anchor ahead of optional neighbouring text. A
+        # bounded forward window reaches list items following a retrieved
+        # introduction even when ingestion split them into another parent.
+        # Adjacency is a reading relation only, never semantic entailment.
+        resolved, exact = _resolve_bound_canonical_scope(
+            conn, context=context, authorization_context=authorization_context, resolve_fn=resolve_fn)
+        from app.services.document_retrieval_gateway import browse_canonical_children
+        anchor = visible[0]
+        anchor_rows = _load_rows_by_chunk_ids(conn, resolved=resolved, exact=exact,
+            chunk_ids=[anchor["chunk_id"]], fetch_fn=fetch_fn)
+        anchor_row = anchor_rows.get(anchor["chunk_id"])
+        if anchor_row is None:
+            raise DocumentSourceReadingError("open_source_unit_missing")
+        current_anchor = _candidate_from_row(context=context, exact=exact, row=anchor_row, unit_ref="")
+        if any(current_anchor.get(k) != anchor.get(k) for k in (
+                "text", "source_identity", "structural_ref", "exact_evidence_scope")):
+            raise DocumentSourceReadingError("query_candidate_changed")
+        order = anchor_row.get("chunk_order")
+        if type(order) is not int or order < 0:
+            raise DocumentSourceReadingError("browse_projection_order_invalid")
+        rows = browse_canonical_children(conn, resolved_scope=resolved, exact_scope=exact,
+                                        after_chunk_order=order, limit=MAX_BROWSE_UNITS)
+        previous = order
+        for row in rows:
+            current = row.get("chunk_order")
+            if type(current) is not int or current <= previous:
+                raise DocumentSourceReadingError("browse_projection_order_invalid")
+            previous = current
+        if len(rows) > MAX_BROWSE_UNITS:
+            raise DocumentSourceReadingError("browse_projection_order_invalid")
+        context_reader = _ReadingGroups(conn, context, authorization_context,
+            resolved=resolved, exact=exact, fetch_fn=fetch_fn, max_members=MAX_BROWSE_UNITS,
+            supported_source_types=allowed_types)
+        delivered_context = []
+        known = {u["chunk_id"] for u in visible}
+        stop = "window_end"
+        for row in rows:
+            if row["kb_chunk_id"] in known:
+                continue
+            unit = _candidate_from_row(context=context, exact=exact, row=row, unit_ref="")
+            if unit["source_type"] not in allowed_types:
+                stop = "unsupported_unit"
+                break
+            _require_structural_identity(unit)
+            package = [u for u in context_reader.expand(unit) if u["chunk_id"] not in known]
+            size = sum(_byte_len(u["text"]) for u in package)
+            if len(visible) + len(package) > MAX_BROWSE_UNITS:
+                stop = "unit_limit"
+                break
+            if size > min(per_call_remaining, budget.remaining_bytes):
+                stop = "byte_limit"
+                break
+            per_call_remaining = budget.consume(size, per_call_remaining=per_call_remaining)
+            visible.extend(package)
+            known.update(u["chunk_id"] for u in package)
+            delivered_context.extend(u["chunk_id"] for u in package)
+        following_scope = {"kind": "following_units", "anchor_chunk_id": anchor["chunk_id"],
+            "delivered_chunk_ids": delivered_context, "stop_reason": stop,
+            "complete_section": False, "absence_inference_allowed": False}
+
     navigation: list[dict[str, Any]] = []
     seen_parents: set[str] = set()
     for candidate in candidates[:MAX_QUERY_UNITS]:
@@ -470,6 +533,7 @@ def prepare_query_read(
         "text_budget_exhausted": bool(omitted_for_bytes),
         "consumed_bytes": budget.consumed_bytes,
         "action_count": budget.action_count,
+        **({"following_context": following_scope} if following_scope is not None else {}),
     }
 
 

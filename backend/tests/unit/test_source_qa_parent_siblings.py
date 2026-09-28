@@ -72,7 +72,8 @@ class ParentSiblingReadingTests(unittest.TestCase):
             self.assertNotIn("NOT EVIDENCE", str(units))
             self.assertEqual(trace["reads"][-1]["unread_siblings"], [])
             mocks[-1].assert_called_once()
-            self.assertEqual(mocks[-1].call_args.kwargs["reserve_actions"], 1)
+            self.assertEqual(mocks[-1].call_args.kwargs["reserve_actions"], 0)
+            self.assertEqual(mocks[-1].call_args.kwargs["budget"].max_actions, 2)
             self.assertEqual(mocks[-1].call_args.kwargs["max_delivered_per_parent"], 6)
             old = {k: v for k, v in frozen.items() if k not in {"hash", "parent_sibling_policy"}}
             old["hash"] = digest(old)
