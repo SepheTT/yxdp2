@@ -9,7 +9,7 @@ import re
 from typing import Literal
 from collections import Counter
 from difflib import SequenceMatcher
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
 from app.services.patient_record_models import (MODEL, BOUNDARY_TASK, TYPE_TASK, call_model, validate_meta)
 from app.services.patient_record_reading import page_reading_view
 
@@ -19,6 +19,8 @@ TYPES = ('病案首页','入院记录','首次病程记录','日常病程记录'
          '死亡讨论记录','术前讨论','术后首次病程记录','抢救记录','交接班记录','转科记录','阶段小结','医嘱单（长期）','医嘱单（临时）','医嘱单','检验报告','检查报告','护理记录',
          '体温单','知情同意书','告知书','费用清单','会诊记录','麻醉记录','麻醉小结',
          '评估量表','核查表','委托书','证明','其他文书','未识别')
+# Traditional forms and ASCII parentheses of characters used in TYPES; the model sometimes answers 告知書 for 告知书.
+TYPE_SPELLING = str.maketrans('書錄記醫囑單臨長時驗報檢護體溫費會診結評託證識別頁術討論後搶轉階()','书录记医嘱单临长时验报检护体温费会诊结评托证识别页术讨论后抢转阶（）')
 # Only short, standalone template titles qualify. Narrative mentions never do.
 TITLE_RULES = (
     ('病案首页',r'.{0,6}(?:住院)?病案首页'), ('首次病程记录',r'首次病程记录'),
@@ -53,6 +55,11 @@ class Boundaries(BaseModel):
 class DocumentType(BaseModel):
     model_config=ConfigDict(extra='forbid')
     document_type: Literal.__getitem__(TYPES)
+
+    @field_validator('document_type',mode='before')
+    @classmethod
+    def normalize_spelling(cls,value):
+        return value.strip().translate(TYPE_SPELLING) if isinstance(value,str) else value
 
 
 DATE = r'\d{4}[-年/.]\d{1,2}[-月/.]\d{1,2}日?\s*\d{1,2}[:：时]\d{2}(?:分)?'
