@@ -38,6 +38,7 @@ export function RecordDirectory({ directory, loading, error, onLocate }: {
             <span className="text-muted-foreground">第 {item.start_page}
               {item.end_page === item.start_page ? "" : `–${item.end_page}`} 页</span>
             {item.boundary_status !== "确定" ? <span className="block text-amber-700 dark:text-amber-300">边界待核对</span> : null}
+            {item.type_status === "待核对" ? <span className="block text-amber-700 dark:text-amber-300">类型待核对</span> : null}
           </button>
         </li>)}
       </ol>

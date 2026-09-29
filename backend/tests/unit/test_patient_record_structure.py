@@ -105,14 +105,102 @@ class StructureTests(unittest.TestCase):
         self.assertEqual(checkpoint,segment(units))
         self.assertEqual(checkpoint['coverage']['covered'],95)
 
-    def test_reject_model_mock_fallback_wrong_model_and_bad_membership(self):
+    def test_reject_model_mock_fallback_and_wrong_model(self):
         for meta in ({'llm_mode':'mock'}, {'llm_mode':'remote_exact','remote_error':'bad'},
                      {'llm_mode':'remote_exact','model_name':'other'},
                      {'llm_mode':'remote_exact','model_name':s.MODEL,'tool_calls':[{'name':'schema_fallback'}]}):
             with self.assertRaises(ValueError): s.validate_meta(meta)
-        units=[unit(0,'入院记录'),unit(1,'正文'*30),unit(2,'出院记录'),unit(3,'正文'*30)]
-        with self.assertRaises(ValueError):
-            s.advance(s.initial_state(units,{}),units,'test',{},lambda *a: ({'decisions':[]},{'llm_mode':'remote_exact','model_name':s.MODEL}))
+
+    def test_type_schema_and_single_retry(self):
+        self.assertEqual(s.DocumentType.model_json_schema()['properties']['document_type']['enum'],list(s.TYPES))
+        units=[unit(0,'未知表单'),unit(1,'正文'*30),unit(2,'入院记录',2),unit(3,'正文'*30,2)]
+        calls=[]
+        def model(task,context,*args):
+            if task!=s.TYPE_TASK: return semantic_double(task,context,*args)
+            calls.append(task)
+            return {'document_type':'清单外类型' if len(calls)==1 else '其他文书'}, {'llm_mode':'remote_exact','model_name':s.MODEL}
+        state=s.initial_state(units,{})
+        while not state.get('complete'): state=s.advance(state,units,'test',{},model)
+        self.assertEqual(len(calls),2)
+        self.assertEqual([n['document_type'] for n in state['nodes']],['其他文书','入院记录'])
+        self.assertEqual(state['nodes'][0]['type_status'],'确定')
+        self.assertEqual(state['nodes'][0]['type_source'],'model')
+        self.assertEqual(state['type_invalid_outputs'],[{'document_index':0,'raw_type':'清单外类型'}])
+
+    def test_type_double_invalid_degrades_without_losing_other_documents(self):
+        units=[unit(0,'未知表单'),unit(1,'正文'*30),unit(2,'入院记录',2),unit(3,'正文'*30,2)]
+        calls=[]
+        def model(task,context,*args):
+            if task!=s.TYPE_TASK: return semantic_double(task,context,*args)
+            calls.append(task)
+            return {'document_type':'超出类型清单'*10}, {'llm_mode':'remote_exact','model_name':s.MODEL}
+        state=s.initial_state(units,{})
+        while not state.get('complete'): state=s.advance(state,units,'test',{},model)
+        self.assertEqual(len(calls),2)
+        self.assertEqual([n['document_type'] for n in state['nodes']],['未识别','入院记录'])
+        self.assertEqual((state['nodes'][0]['type_source'],state['nodes'][0]['type_status']),('model_degraded','待核对'))
+        self.assertEqual(len(state['type_invalid_outputs']),2)
+        self.assertTrue(all(len(item['raw_type'])==40 for item in state['type_invalid_outputs']))
+        self.assertTrue(state['complete'])
+
+    def test_type_validation_error_from_model_degrades(self):
+        units=[unit(0,'未知表单'),unit(1,'正文'*30),unit(2,'入院记录',2),unit(3,'正文'*30,2)]
+        calls=[]
+        def model(task,context,*args):
+            if task!=s.TYPE_TASK: return semantic_double(task,context,*args)
+            calls.append(task)
+            s.DocumentType.model_validate({'document_type':'模型原值'})
+        state=s.initial_state(units,{})
+        while not state.get('complete'): state=s.advance(state,units,'test',{},model)
+        self.assertEqual(len(calls),2)
+        self.assertEqual(state['nodes'][0]['document_type'],'未识别')
+        self.assertEqual(state['nodes'][0]['type_status'],'待核对')
+        self.assertEqual(state['nodes'][1]['document_type'],'入院记录')
+        self.assertEqual(state['type_invalid_outputs'],[{'document_index':0,'raw_type':'模型原值'}]*2)
+
+    def test_old_state_without_degrade_keys_resumes_at_type_stage(self):
+        units=[unit(0,'未知表单'),unit(1,'正文'*30),unit(2,'入院记录',2),unit(3,'正文'*30,2)]
+        def model(task,context,*args):
+            if task!=s.TYPE_TASK: return semantic_double(task,context,*args)
+            return {'document_type':'清单外类型'}, {'llm_mode':'remote_exact','model_name':s.MODEL}
+        state=s.initial_state(units,{})
+        while state['nodes'] is None: state=s.advance(state,units,'test',{},model)
+        for key in ('boundary_degraded_count','type_invalid_outputs'): state.pop(key)
+        while not state.get('complete'): state=s.advance(state,units,'test',{},model)
+        self.assertEqual(state['ruleset'],s.RULESET)
+        self.assertEqual(state['nodes'][0]['document_type'],'未识别')
+        self.assertEqual(len(state['type_invalid_outputs']),2)
+
+    def test_boundary_missing_extra_duplicate_degrade(self):
+        units=[unit(0,'病案首页'),unit(1,'正文'*30),unit(2,'入院记录',2),unit(3,'正文'*30,2),
+               unit(4,'出院记录',3),unit(5,'正文'*30,3)]
+        for kind in ('missing','extra','duplicate'):
+            with self.subTest(kind=kind):
+                calls=[]
+                def model(task,context,*args):
+                    if task!=s.BOUNDARY_TASK: return semantic_double(task,context,*args)
+                    calls.append(task)
+                    ids=[c['unit_id'] for c in context['candidates']]
+                    decisions=[{'unit_id':uid,'decision':'new'} for uid in ids]
+                    if kind=='missing': decisions=decisions[1:]
+                    if kind=='extra': decisions.append({'unit_id':'unknown','decision':'new'})
+                    if kind=='duplicate': decisions.insert(1,{'unit_id':ids[0],'decision':'continue'})
+                    return {'decisions':decisions}, {'llm_mode':'remote_exact','model_name':s.MODEL}
+                state=s.initial_state(units,{})
+                while not state.get('complete'): state=s.advance(state,units,'test',{},model)
+                self.assertEqual(len(calls),2)
+                self.assertEqual(state['boundary_degraded_count'],1)
+                self.assertEqual(state['decisions']['2'],'uncertain' if kind=='missing' else 'new')
+                self.assertNotIn('unknown',state['decisions'])
+                self.assertEqual(len(state['nodes']),3)
+                self.assertEqual(state['nodes'][1]['boundary_status'],'待核对' if kind=='missing' else '确定')
+                self.assertTrue(state['complete'])
+
+    def test_local_role_consistency_still_fatal(self):
+        units=[unit(0,'入院记录'),unit(1,'正文'*30)]
+        state=s.initial_state(units,{'0':{'role':'page_header','page_no':1}})
+        with self.assertRaisesRegex(ValueError,'STRUCTURE_ROLE_INVALID'):
+            while not state.get('complete'): state=s.advance(state,units,'test',{},semantic_double)
 
     def test_coverage_rejects_overlap_gap_and_wrong_order(self):
         units=[unit(0,'入院记录'),unit(1,'正文'*30),unit(2,'出院记录')]

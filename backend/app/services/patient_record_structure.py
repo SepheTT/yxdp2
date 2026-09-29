@@ -9,7 +9,7 @@ import re
 from typing import Literal
 from collections import Counter
 from difflib import SequenceMatcher
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, ValidationError
 from app.services.patient_record_models import (MODEL, BOUNDARY_TASK, TYPE_TASK, call_model, validate_meta)
 from app.services.patient_record_reading import page_reading_view
 
@@ -52,7 +52,7 @@ class Boundaries(BaseModel):
 
 class DocumentType(BaseModel):
     model_config=ConfigDict(extra='forbid')
-    document_type: str
+    document_type: Literal.__getitem__(TYPES)
 
 
 DATE = r'\d{4}[-年/.]\d{1,2}[-月/.]\d{1,2}日?\s*\d{1,2}[:：时]\d{2}(?:分)?'
@@ -309,7 +309,8 @@ def initial_state(units,roles):
     for start in range(0,len(candidates),CANDIDATES_PER_WINDOW):
         targets=candidates[start:start+CANDIDATES_PER_WINDOW]
         jobs.append({'kind':'window','targets':targets})
-    return {'ruleset':RULESET,'jobs':jobs,'cursor':0,'decisions':{},'roles':roles,'nodes':None,'type_cursor':0,'audits':[]}
+    return {'ruleset':RULESET,'jobs':jobs,'cursor':0,'decisions':{},'roles':roles,'nodes':None,'type_cursor':0,
+            'audits':[],'boundary_degraded_count':0,'type_invalid_outputs':[]}
 
 
 def excerpt(u,index):
@@ -367,18 +368,28 @@ def advance(state,units,version_id,policy,model=call_model):
     state=copy.deepcopy(state)
     if state.get('ruleset')!=RULESET: state=initial_state(units,state.get('roles',{}))
     if state.get('complete'): return state
+    state.setdefault('boundary_degraded_count',0); state.setdefault('type_invalid_outputs',[])
     if state['cursor']<len(state['jobs']):
         job=state['jobs'][state['cursor']]
         candidates=[{'unit_id':units[i]['unit_id'],'signals':signals(units,i)} for i in job['targets']]
         indices=sorted({j for i in job['targets'] for j in range(max(0,i-OVERLAP),min(len(units),i+OVERLAP+1))})
         context={'window_kind':job['kind'],'units':[excerpt(units[i],i) for i in indices],
                  'candidates':candidates}
-        data,meta=model(BOUNDARY_TASK,context,Boundaries,version_id,policy)
-        validate_meta(meta)
-        decisions=Boundaries.model_validate(data).decisions
-        if Counter(d.unit_id for d in decisions)!=Counter(c['unit_id'] for c in candidates): raise ValueError('BOUNDARY_MEMBERSHIP_INVALID')
+        expected=Counter(c['unit_id'] for c in candidates)
+        for attempt in range(2):
+            data,meta=model(BOUNDARY_TASK,context,Boundaries,version_id,policy)
+            validate_meta(meta)
+            decisions=Boundaries.model_validate(data).decisions
+            state['audits'].append(meta)
+            if Counter(d.unit_id for d in decisions)==expected: break
+        else:
+            first={}
+            for d in decisions:
+                if d.unit_id in expected and d.unit_id not in first: first[d.unit_id]=d.decision
+            decisions=[Decision(unit_id=c['unit_id'],decision=first.get(c['unit_id'],'uncertain')) for c in candidates]
+            state['boundary_degraded_count']+=1
         for d in decisions: state['decisions'][d.unit_id]=d.decision
-        state['audits'].append(meta); state['cursor']+=1
+        state['cursor']+=1
         return state
     if state['nodes'] is None:
         starts=[0]+[i for i in range(1,len(units)) if
@@ -404,12 +415,26 @@ def advance(state,units,version_id,policy,model=call_model):
             indices=sorted(set(range(min(12,len(selected))))|set(range(max(0,len(selected)-4),len(selected))))
             context={'types':TYPES,'units':[excerpt(selected[i],i) for i in indices],
                      'total_units':len(selected),'sampled':len(indices)<len(selected)}
-            data,meta=model(TYPE_TASK,context,DocumentType,version_id,policy)
-            validate_meta(meta)
-            category=DocumentType.model_validate(data).document_type
-            if category not in TYPES: raise ValueError('DOCUMENT_TYPE_INVALID')
-            state['audits'].append(meta); source='model'
-        node.update(document_type=category,type_source=source)
+            category=None
+            for attempt in range(2):
+                data=None
+                try:
+                    data,meta=model(TYPE_TASK,context,DocumentType,version_id,policy)
+                    validate_meta(meta)
+                    category=DocumentType.model_validate(data).document_type
+                except ValidationError as exc:
+                    raw=data.get('document_type') if isinstance(data,dict) else next(
+                        (error.get('input') for error in exc.errors() if error.get('loc')==('document_type',)),None)
+                    if isinstance(raw,str): state['type_invalid_outputs'].append({
+                        'document_index':state['type_cursor'],'raw_type':raw[:40]})
+                else:
+                    state['audits'].append(meta)
+                    source='model'
+                    break
+            if category is None:
+                category='未识别'; source='model_degraded'
+        node.update(document_type=category,type_source=source,
+                    type_status='待核对' if source=='model_degraded' else '确定')
         state['type_cursor']+=1
         return state
     state['coverage']=validate_coverage(units,state['roles'],state['nodes'])

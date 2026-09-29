@@ -2932,6 +2932,7 @@ export type PatientRecordDocument = {
   document_id: string; document_type: string; start_page: number; end_page: number;
   start_unit_id: string; end_unit_id: string; unit_ids: string[];
   boundary_status: string; boundary_source: string;
+  type_status?: string;
 };
 export type PatientRecordDirectory = {
   version_id: string; parse_run_id: string; items: PatientRecordDocument[];

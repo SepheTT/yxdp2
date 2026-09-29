@@ -50,7 +50,8 @@ require.cache[apiPath] = {
   exports: {
     getPatientRecordDirectory: async () => ({ items: [{ document_id: "d1", document_type: "检验报告",
       start_page: 1, end_page: 1, start_unit_id: "1:blocks:0", end_unit_id: "1:tables:0",
-      unit_ids: ["1:blocks:0", "1:tables:0"], boundary_status: "待核对", boundary_source: "model" }],
+      unit_ids: ["1:blocks:0", "1:tables:0"], boundary_status: "待核对", boundary_source: "model",
+      type_status: "待核对" }],
       total: 1, document_structure: { status: "complete", label: "整理文书目录", completed_windows: 1, total_windows: 1 } }),
     searchPatientRecord: async (_id: string, query: string) => {
       if (query === "失败") throw new Error("查询暂不可用");
@@ -81,6 +82,7 @@ require.cache[apiPath] = {
         procedure: { count: 0, needs_review: 0 } },
       facts: { status: "published", completed: 1, total: 1, failed: 0 }, failures: [],
     }),
+    getPatientRecordProgress: async () => ({ document_structure: { status: "complete" } }),
     listPatientRecordFacts: async () => ({ items: [{
       fact_id: "f1", dimension: "basic_info", fields: { name: "血型", value: "A型", date: null },
       normalized: {}, quality: "confirmed", combination_unclear: false,
@@ -207,6 +209,7 @@ test("directory starts at its first block; search stays open across hits and sep
   render(<RecordWorkspace {...props} />);
   fireEvent.click(screen.getByRole("button", { name: "展开目录" }));
   await waitFor(() => assert.ok(screen.getByRole("button", { name: /检验报告.*边界待核对/ })));
+  assert.ok(screen.getByText("类型待核对"));
   fireEvent.click(screen.getByRole("button", { name: /检验报告.*边界待核对/ }));
   assert.match(screen.getByLabelText("病历原件").textContent ?? "", /1:blocks:0/);
   // Directory stays open after a jump so the next document is one click away.
