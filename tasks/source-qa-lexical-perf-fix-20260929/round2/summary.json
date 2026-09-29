@@ -1,0 +1,99 @@
+{
+  "part1": {
+    "embedding_calls": 0,
+    "qdrant_search_calls": 2
+  },
+  "part2": {
+    "embedding": 20,
+    "qdrant": 20
+  },
+  "tests": {
+    "tests_run": 864,
+    "passed": 858,
+    "modules": [
+      "backend.tests.integration.test_default_agent_kb_retrieval_deadline_pg",
+      "backend.tests.integration.test_figure_text_consumer_boundaries",
+      "backend.tests.integration.test_source_qa_figure_text_pg",
+      "backend.tests.integration.test_source_qa_parent_siblings_pg",
+      "backend.tests.unit.test_agent_medical_document_evidence_v11",
+      "backend.tests.unit.test_canonical_ingest_activation_blocked_state",
+      "backend.tests.unit.test_canonical_ingest_v3",
+      "backend.tests.unit.test_case_retrieval_key_migration",
+      "backend.tests.unit.test_chat_reference_retrieval",
+      "backend.tests.unit.test_check_retrieval_index_integrity",
+      "backend.tests.unit.test_default_agent_retrieval_config",
+      "backend.tests.unit.test_distilled_skill_hybrid_retrieval",
+      "backend.tests.unit.test_document_evidence_presentation",
+      "backend.tests.unit.test_document_evidence_recognition",
+      "backend.tests.unit.test_document_grounded_dual_layer_rag",
+      "backend.tests.unit.test_document_rag_vnext_builders",
+      "backend.tests.unit.test_document_rag_vnext_gate1",
+      "backend.tests.unit.test_document_rag_vnext_gate_harness",
+      "backend.tests.unit.test_document_reading_groups",
+      "backend.tests.unit.test_document_retrieval_boundary",
+      "backend.tests.unit.test_document_retrieval_consumers",
+      "backend.tests.unit.test_document_retrieval_diagnostics_service",
+      "backend.tests.unit.test_document_retrieval_gateway",
+      "backend.tests.unit.test_document_retrieval_v3_adapters",
+      "backend.tests.unit.test_document_semantic_retrieval_spike",
+      "backend.tests.unit.test_document_source_anchored_reading",
+      "backend.tests.unit.test_document_source_continuations",
+      "backend.tests.unit.test_document_source_limited_explanation_service",
+      "backend.tests.unit.test_document_source_quote_publication_service",
+      "backend.tests.unit.test_document_source_reading_service",
+      "backend.tests.unit.test_document_source_retrieval_service",
+      "backend.tests.unit.test_document_structure_contract",
+      "backend.tests.unit.test_document_structure_repair_service",
+      "backend.tests.unit.test_document_structure_serialization_service",
+      "backend.tests.unit.test_document_table_continuation_merge",
+      "backend.tests.unit.test_document_table_page_safety_service",
+      "backend.tests.unit.test_document_table_result",
+      "backend.tests.unit.test_document_visual_policy_identity",
+      "backend.tests.unit.test_document_visual_qa_service",
+      "backend.tests.unit.test_document_visual_structure_service",
+      "backend.tests.unit.test_document_visual_table_service",
+      "backend.tests.unit.test_query_priority_terms",
+      "backend.tests.unit.test_retrieval_gates",
+      "backend.tests.unit.test_source_continuation_freeze",
+      "backend.tests.unit.test_source_qa_admission_relevance",
+      "backend.tests.unit.test_source_qa_answer_fidelity",
+      "backend.tests.unit.test_source_qa_caption_navigation",
+      "backend.tests.unit.test_source_qa_citation_ranges",
+      "backend.tests.unit.test_source_qa_common_reserves",
+      "backend.tests.unit.test_source_qa_contract",
+      "backend.tests.unit.test_source_qa_default_config",
+      "backend.tests.unit.test_source_qa_evidence_boundary",
+      "backend.tests.unit.test_source_qa_figure_text",
+      "backend.tests.unit.test_source_qa_figure_text_real_ir",
+      "backend.tests.unit.test_source_qa_following_context",
+      "backend.tests.unit.test_source_qa_lexical_deadline",
+      "backend.tests.unit.test_source_qa_parallel_retrieval",
+      "backend.tests.unit.test_source_qa_parent_siblings",
+      "backend.tests.unit.test_source_qa_progress",
+      "backend.tests.unit.test_source_qa_retrieval",
+      "backend.tests.unit.test_source_qa_selection_budget",
+      "backend.tests.unit.test_source_qa_structure",
+      "backend.tests.unit.test_source_qa_title_context",
+      "backend.tests.unit.test_source_read_lifecycle"
+    ]
+  },
+  "failed_tests_unchanged": true,
+  "fixture_questions": 20,
+  "total_ms_median": 4947.343293577433,
+  "total_ms_max": 6960.898267105222,
+  "modes": {
+    "hybrid": 16,
+    "semantic_only": 4,
+    "lexical_only": 0
+  },
+  "target_ranks": {
+    "kbc_9ca5ce76cb57679ae835842d38e92a6e16734ee6": {
+      "rank": 29,
+      "hydration": "exact"
+    },
+    "kbc_68d3beb177a2cf28f9265a43db016519efe9c8a0": {
+      "rank": 30,
+      "hydration": "exact"
+    }
+  }
+}

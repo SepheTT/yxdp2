@@ -1,0 +1,5 @@
+Building prefix dict from the default dictionary ...
+Loading model from cache /var/folders/60/1kx6j9_90fs6yp24pzy0rm200000gn/T/jieba.cache
+Loading model cost 0.227 seconds.
+Prefix dict has been built successfully.
+fixed fixture 20 x 180 lexical / semantic; serial baseline 703e902c

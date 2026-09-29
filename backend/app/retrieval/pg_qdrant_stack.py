@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import json
+import logging
 import time
+from contextlib import nullcontext
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 from typing import Any, Callable, Optional
 
 from app.core.config import get_settings
@@ -16,6 +19,8 @@ from app.retrieval.vector_qdrant import (
 )
 from app.services.document_semantic_context import hard_context_allows
 
+
+logger = logging.getLogger(__name__)
 
 def stack_enabled() -> bool:
     """PG is always available; check Qdrant configuration."""
@@ -254,6 +259,7 @@ def _grouped_semantic_candidates(
     deadline_monotonic: float | None,
     query_vector: list[float] | None = None,
     query_vector_is_authoritative: bool = False,
+    retrieval_trace: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Union of per-batch semantic candidates, truncated by (score, chunk_id)."""
     if scope.is_empty():
@@ -268,6 +274,8 @@ def _grouped_semantic_candidates(
     }
     if query_vector_is_authoritative:
         base_kwargs.update({"query_vector": query_vector, "query_vector_is_authoritative": True})
+    if retrieval_trace is not None:
+        base_kwargs["retrieval_trace"] = retrieval_trace
     for batch in _triple_batches(scope.canonical_triples):
         collected.extend(search_semantic_remote(**base_kwargs, doc_projection_triples=batch))
     for batch in _lifecycle_batches(scope.lifecycle_scopes):
@@ -484,6 +492,10 @@ def search_kb_hybrid(
     deadline_monotonic: float | None = None,
     semantic_enabled: bool = True,
     rank_only_fusion: bool = False,
+    retrieval_trace: dict[str, Any] | None = None,
+    parallel_retrieval: bool = False,
+    lexical_conn: Any | None = None,
+    lexical_deadline_monotonic: float | None = None,
 ) -> list[dict[str, Any]]:
     requested_lifecycle_scopes = list(lifecycle_scopes or [])
     exact_lifecycle_scopes = list(
@@ -632,78 +644,157 @@ def search_kb_hybrid(
     # canonical documents are queried as exact (doc_id, run_id) pairs and
     # legacy/derived ones as doc_id + run_id IS NULL. Nothing here is doc-only.
     lexical_scope = exact_scope or _resolve_kb_version_scope(conn, lexical_doc_ids)
-    lexical = (
-        _grouped_lexical_candidates(
-            query,
-            scope=lexical_scope,
-            candidate_limit=candidate_limit,
-            require_searchable=require_searchable,
-            prioritize_query_terms=bool(prioritize_query_terms),
-            query_facet_ranking=bool(query_facet_ranking),
-            **({"query_title_context": True} if query_title_context else {}),
-            query_facet_doc_ids=list(query_facet_doc_ids or []),
-            conn=conn,
-            deadline_monotonic=deadline_monotonic,
-        )
-        if lexical_doc_ids
-        else []
-    )
-
-    semantic: list[dict[str, Any]] = []
-    try:
-        if (
-            semantic_enabled
-            and ordinary_doc_ids
-            and (
-                deadline_monotonic is None
-                or time.monotonic() < deadline_monotonic
-            )
-        ):
-            ordinary_scope = exact_scope or _resolve_kb_version_scope(conn, ordinary_doc_ids)
-            semantic.extend(
-                _grouped_semantic_candidates(
-                    query,
-                    scope=ordinary_scope,
-                    candidate_limit=candidate_limit,
-                    require_searchable=require_searchable,
-                    deadline_monotonic=deadline_monotonic,
-                    query_vector=query_vector if query_vector_is_authoritative else None,
-                    query_vector_is_authoritative=query_vector_is_authoritative,
+    trace = retrieval_trace if retrieval_trace is not None else {}
+    trace.setdefault("semantic_attempted", False)
+    # Source QA arrives with its single embedding already attempted. Resolve
+    # every scope before forking. Only the ordinary Qdrant reader is submitted:
+    # it accepts immutable scope/vector values and never receives a DB handle.
+    # Legacy distilled retrieval owns SQL and keeps its existing serial path.
+    parallel = bool(parallel_retrieval and query_vector_is_authoritative
+                    and deadline_monotonic is not None and not distilled_doc_ids)
+    if parallel:
+        ordinary_scope = exact_scope or _resolve_kb_version_scope(conn, ordinary_doc_ids)
+        semantic_trace: dict[str, Any] = {}
+        lexical = []
+        semantic = []
+        executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="kb-semantic")
+        future = None
+        try:
+            if semantic_enabled and ordinary_doc_ids and time.monotonic() < deadline_monotonic:
+                trace["semantic_attempted"] = True
+                future = executor.submit(
+                    _grouped_semantic_candidates, query, scope=ordinary_scope,
+                    candidate_limit=candidate_limit, require_searchable=require_searchable,
+                    deadline_monotonic=deadline_monotonic, query_vector=query_vector,
+                    query_vector_is_authoritative=True, retrieval_trace=semantic_trace,
                 )
-            )
-        if (
-            semantic_enabled
-            and distilled_doc_ids
-            and conn is not None
-            and (
-                deadline_monotonic is None
-                or time.monotonic() < deadline_monotonic
-            )
-        ):
-            distilled_semantic_kwargs: dict[str, Any] = {
-                "query": query,
-                "doc_ids": distilled_doc_ids,
-                "limit": candidate_limit,
-                "deadline_monotonic": deadline_monotonic,
-            }
-            if query_vector_is_authoritative:
-                distilled_semantic_kwargs.update({
-                    "query_vector": query_vector,
-                    "query_vector_is_authoritative": True,
-                    "query_embedding_status": query_embedding_status,
-                })
-            strict_hits, strict_meta = search_distilled_semantic_remote(
-                conn,
-                **distilled_semantic_kwargs,
-            )
-            for hit in strict_hits:
-                allowed, _ = hard_context_allows(query, str(hit.get("text") or ""))
-                if allowed:
-                    semantic.append(hit)
-    except RetrievalDeadlineExceeded:
-        # Preserve any ordinary semantic block that completed before a later
-        # distilled block exhausted the shared deadline.
-        pass
+            lexical_started = time.monotonic()
+            sql_conn = lexical_conn if lexical_conn is not None else conn
+            sql_deadline = min(deadline_monotonic, lexical_deadline_monotonic or deadline_monotonic)
+            sql_budget = getattr(sql_conn, "_budget", None)
+            try:
+                if time.monotonic() >= sql_deadline:
+                    raise RetrievalDeadlineExceeded("lexical_sql")
+                with sql_budget.in_stage("lexical_sql") if sql_budget is not None else nullcontext():
+                    lexical = _grouped_lexical_candidates(
+                        query, scope=lexical_scope, candidate_limit=candidate_limit,
+                        require_searchable=require_searchable,
+                        prioritize_query_terms=bool(prioritize_query_terms),
+                        query_facet_ranking=bool(query_facet_ranking),
+                        **({"query_title_context": True} if query_title_context else {}),
+                        query_facet_doc_ids=list(query_facet_doc_ids or []),
+                        conn=sql_conn, deadline_monotonic=sql_deadline,
+                    ) if lexical_doc_ids else []
+                if time.monotonic() >= sql_deadline:
+                    raise RetrievalDeadlineExceeded("lexical_sql")
+            except RetrievalDeadlineExceeded:
+                lexical = []
+                trace["lexical_deadline_exceeded"] = True
+            except Exception as exc:
+                logger.exception("Lexical retrieval failed; retaining semantic results")
+                lexical = []
+                trace["lexical_error"] = type(exc).__name__
+            finally:
+                trace["lexical_ms"] = round((time.monotonic() - lexical_started) * 1000, 1)
+            if future is not None:
+                try:
+                    semantic = future.result(timeout=max(0.0, deadline_monotonic - time.monotonic()))
+                except (FutureTimeout, RetrievalDeadlineExceeded):
+                    trace["qdrant_timed_out"] = True
+                except Exception as exc:
+                    trace["semantic_error"] = type(exc).__name__
+                finally:
+                    # Never expose a trace dict still being mutated by an I/O
+                    # worker after the caller's deadline. HTTP itself is bounded
+                    # by that same absolute deadline; it has no database access.
+                    if future.done():
+                        trace.update(dict(semantic_trace))
+        finally:
+            executor.shutdown(wait=False, cancel_futures=True)
+        trace["parallel_retrieval"] = True
+        trace["lexical_deadline_monotonic"] = sql_deadline
+    else:
+        lexical_started = time.monotonic()
+        budget = getattr(conn, "_budget", None)
+        try:
+            with budget.in_stage("lexical_sql") if budget is not None else nullcontext():
+                lexical = (
+                    _grouped_lexical_candidates(
+                        query,
+                        scope=lexical_scope,
+                        candidate_limit=candidate_limit,
+                        require_searchable=require_searchable,
+                        prioritize_query_terms=bool(prioritize_query_terms),
+                        query_facet_ranking=bool(query_facet_ranking),
+                        **({"query_title_context": True} if query_title_context else {}),
+                        query_facet_doc_ids=list(query_facet_doc_ids or []),
+                        conn=conn,
+                        deadline_monotonic=deadline_monotonic,
+                    )
+                    if lexical_doc_ids
+                    else []
+                )
+        finally:
+            trace["lexical_ms"] = round((time.monotonic() - lexical_started) * 1000, 1)
+
+        semantic: list[dict[str, Any]] = []
+        try:
+            if (
+                semantic_enabled
+                and ordinary_doc_ids
+                and (
+                    deadline_monotonic is None
+                    or time.monotonic() < deadline_monotonic
+                )
+            ):
+                trace["semantic_attempted"] = True
+                ordinary_scope = exact_scope or _resolve_kb_version_scope(conn, ordinary_doc_ids)
+                semantic.extend(
+                    _grouped_semantic_candidates(
+                        query,
+                        scope=ordinary_scope,
+                        candidate_limit=candidate_limit,
+                        require_searchable=require_searchable,
+                        deadline_monotonic=deadline_monotonic,
+                        query_vector=query_vector if query_vector_is_authoritative else None,
+                        query_vector_is_authoritative=query_vector_is_authoritative,
+                        **({"retrieval_trace": retrieval_trace} if retrieval_trace is not None else {}),
+                    )
+                )
+            if (
+                semantic_enabled
+                and distilled_doc_ids
+                and conn is not None
+                and (
+                    deadline_monotonic is None
+                    or time.monotonic() < deadline_monotonic
+                )
+            ):
+                distilled_semantic_kwargs: dict[str, Any] = {
+                    "query": query,
+                    "doc_ids": distilled_doc_ids,
+                    "limit": candidate_limit,
+                    "deadline_monotonic": deadline_monotonic,
+                }
+                if query_vector_is_authoritative:
+                    distilled_semantic_kwargs.update({
+                        "query_vector": query_vector,
+                        "query_vector_is_authoritative": True,
+                        "query_embedding_status": query_embedding_status,
+                    })
+                strict_hits, strict_meta = search_distilled_semantic_remote(
+                    conn,
+                    **distilled_semantic_kwargs,
+                )
+                for hit in strict_hits:
+                    allowed, _ = hard_context_allows(query, str(hit.get("text") or ""))
+                    if allowed:
+                        semantic.append(hit)
+        except RetrievalDeadlineExceeded:
+            # Preserve any ordinary semantic block that completed before a later
+            # distilled block exhausted the shared deadline.
+            pass
+
 
     ranked = _merge_hybrid_hits(
         lexical,

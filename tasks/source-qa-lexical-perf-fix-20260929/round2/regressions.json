@@ -1,0 +1,101 @@
+{
+  "modules": [
+    "backend.tests.integration.test_default_agent_kb_retrieval_deadline_pg",
+    "backend.tests.integration.test_figure_text_consumer_boundaries",
+    "backend.tests.integration.test_source_qa_figure_text_pg",
+    "backend.tests.integration.test_source_qa_parent_siblings_pg",
+    "backend.tests.unit.test_agent_medical_document_evidence_v11",
+    "backend.tests.unit.test_canonical_ingest_activation_blocked_state",
+    "backend.tests.unit.test_canonical_ingest_v3",
+    "backend.tests.unit.test_case_retrieval_key_migration",
+    "backend.tests.unit.test_chat_reference_retrieval",
+    "backend.tests.unit.test_check_retrieval_index_integrity",
+    "backend.tests.unit.test_default_agent_retrieval_config",
+    "backend.tests.unit.test_distilled_skill_hybrid_retrieval",
+    "backend.tests.unit.test_document_evidence_presentation",
+    "backend.tests.unit.test_document_evidence_recognition",
+    "backend.tests.unit.test_document_grounded_dual_layer_rag",
+    "backend.tests.unit.test_document_rag_vnext_builders",
+    "backend.tests.unit.test_document_rag_vnext_gate1",
+    "backend.tests.unit.test_document_rag_vnext_gate_harness",
+    "backend.tests.unit.test_document_reading_groups",
+    "backend.tests.unit.test_document_retrieval_boundary",
+    "backend.tests.unit.test_document_retrieval_consumers",
+    "backend.tests.unit.test_document_retrieval_diagnostics_service",
+    "backend.tests.unit.test_document_retrieval_gateway",
+    "backend.tests.unit.test_document_retrieval_v3_adapters",
+    "backend.tests.unit.test_document_semantic_retrieval_spike",
+    "backend.tests.unit.test_document_source_anchored_reading",
+    "backend.tests.unit.test_document_source_continuations",
+    "backend.tests.unit.test_document_source_limited_explanation_service",
+    "backend.tests.unit.test_document_source_quote_publication_service",
+    "backend.tests.unit.test_document_source_reading_service",
+    "backend.tests.unit.test_document_source_retrieval_service",
+    "backend.tests.unit.test_document_structure_contract",
+    "backend.tests.unit.test_document_structure_repair_service",
+    "backend.tests.unit.test_document_structure_serialization_service",
+    "backend.tests.unit.test_document_table_continuation_merge",
+    "backend.tests.unit.test_document_table_page_safety_service",
+    "backend.tests.unit.test_document_table_result",
+    "backend.tests.unit.test_document_visual_policy_identity",
+    "backend.tests.unit.test_document_visual_qa_service",
+    "backend.tests.unit.test_document_visual_structure_service",
+    "backend.tests.unit.test_document_visual_table_service",
+    "backend.tests.unit.test_query_priority_terms",
+    "backend.tests.unit.test_retrieval_gates",
+    "backend.tests.unit.test_source_continuation_freeze",
+    "backend.tests.unit.test_source_qa_admission_relevance",
+    "backend.tests.unit.test_source_qa_answer_fidelity",
+    "backend.tests.unit.test_source_qa_caption_navigation",
+    "backend.tests.unit.test_source_qa_citation_ranges",
+    "backend.tests.unit.test_source_qa_common_reserves",
+    "backend.tests.unit.test_source_qa_contract",
+    "backend.tests.unit.test_source_qa_default_config",
+    "backend.tests.unit.test_source_qa_evidence_boundary",
+    "backend.tests.unit.test_source_qa_figure_text",
+    "backend.tests.unit.test_source_qa_figure_text_real_ir",
+    "backend.tests.unit.test_source_qa_following_context",
+    "backend.tests.unit.test_source_qa_lexical_deadline",
+    "backend.tests.unit.test_source_qa_parallel_retrieval",
+    "backend.tests.unit.test_source_qa_parent_siblings",
+    "backend.tests.unit.test_source_qa_progress",
+    "backend.tests.unit.test_source_qa_retrieval",
+    "backend.tests.unit.test_source_qa_selection_budget",
+    "backend.tests.unit.test_source_qa_structure",
+    "backend.tests.unit.test_source_qa_title_context",
+    "backend.tests.unit.test_source_read_lifecycle"
+  ],
+  "tests_run": 864,
+  "passed": 858,
+  "failures": [
+    [
+      "test_linearrag_graph_hits_pass_through_shared_strict_filter (backend.tests.unit.test_distilled_skill_hybrid_retrieval.DistilledHybridRoutingTest.test_linearrag_graph_hits_pass_through_shared_strict_filter)",
+      "Traceback (most recent call last):\n  File \"/Users/ryan/.codex/worktrees/source-qa-figure-text-20260929/yxdp2/backend/tests/unit/test_distilled_skill_hybrid_retrieval.py\", line 312, in test_linearrag_graph_hits_pass_through_shared_strict_filter\n    hybrid.assert_called_once()\n  File \"/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py\", line 918, in assert_called_once\n    raise AssertionError(msg)\nAssertionError: Expected 'search_kb_hybrid' to have been called once. Called 2 times.\nCalls: [call(query='cardiac monitoring', doc_ids=['superseded-doc', 'current-doc'], top_k=40, conn=<object object at 0x1181460c0>, deadline_monotonic=None, semantic_enabled=False, prioritize_query_terms=False, query_facet_ranking=False, query_facet_doc_ids=None, candidate_postprocessor=None),\n call(query='cardiac monitoring', doc_ids=['superseded-doc', 'current-doc'], top_k=40, conn=<object object at 0x1181460c0>, deadline_monotonic=None, semantic_enabled=True, prioritize_query_terms=False, query_facet_ranking=False, query_facet_doc_ids=None, candidate_postprocessor=None)].\n"
+    ],
+    [
+      "test_direct_retrieval_tables_have_only_exact_nonquery_owners (backend.tests.unit.test_document_retrieval_boundary.DocumentRetrievalBoundaryTests.test_direct_retrieval_tables_have_only_exact_nonquery_owners)",
+      "Traceback (most recent call last):\n  File \"/Users/ryan/.codex/worktrees/source-qa-figure-text-20260929/yxdp2/backend/tests/unit/test_document_retrieval_boundary.py\", line 658, in test_direct_retrieval_tables_have_only_exact_nonquery_owners\n    self.assertEqual(observed, _ALLOWED_DIRECT_SQL)\nAssertionError: Items in the first set but not the second:\n('app/services/document_source_reading_service.py', 'read_bound_parent_siblings', 'kb_chunks')\n('app/services/document_retrieval_gateway.py', 'discover_canonical_documents_literal', 'kb_chunks')\n"
+    ]
+  ],
+  "errors": [
+    [
+      "test_default_agent_kb_retrieval_deadline_pg (unittest.loader._FailedTest.test_default_agent_kb_retrieval_deadline_pg)",
+      "ImportError: Failed to import test module: test_default_agent_kb_retrieval_deadline_pg\nTraceback (most recent call last):\n  File \"/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/loader.py\", line 162, in loadTestsFromName\n    module = __import__(module_name)\n             ^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/ryan/.codex/worktrees/source-qa-figure-text-20260929/yxdp2/backend/tests/integration/test_default_agent_kb_retrieval_deadline_pg.py\", line 8, in <module>\n    from app.services.document_dual_layer_rag_service import (\nImportError: cannot import name '_run_retrieval_adapter_with_deadline' from 'app.services.document_dual_layer_rag_service' (/Users/ryan/.codex/worktrees/source-qa-figure-text-20260929/yxdp2/backend/app/services/document_dual_layer_rag_service.py)\n\n"
+    ],
+    [
+      "test_server_accept_host_hash_and_tool_consume (backend.tests.unit.test_source_continuation_freeze.ContinuationFreezeTests.test_server_accept_host_hash_and_tool_consume)",
+      "Traceback (most recent call last):\n  File \"/Users/ryan/.codex/worktrees/source-qa-figure-text-20260929/yxdp2/backend/tests/unit/test_source_continuation_freeze.py\", line 57, in test_server_accept_host_hash_and_tool_consume\n    frozen=host_freeze(accept(active),f.contract)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/ryan/.codex/worktrees/source-qa-figure-text-20260929/yxdp2/backend/tests/unit/test_source_continuation_freeze.py\", line 51, in host_freeze\n    return host.create_default_host_run_from_binding(object(),runtime_run_id='r',attempt_id='a',allow_default_agent=True)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/ryan/.codex/worktrees/source-qa-figure-text-20260929/yxdp2/backend/app/services/agent_runtime_phase6_host_service.py\", line 475, in create_default_host_run_from_binding\n    raise AgentHostPolicyError(\"agent_host_frozen_target_invalid\", status_code=409)\napp.services.agent_runtime_phase6_host_service.AgentHostPolicyError: agent_host_frozen_target_invalid\n"
+    ],
+    [
+      "test_actual_accept_and_host_share_lifecycle_both_conditions (backend.tests.unit.test_source_read_lifecycle.ConsumptionTests.test_actual_accept_and_host_share_lifecycle_both_conditions)",
+      "Traceback (most recent call last):\n  File \"/Users/ryan/.codex/worktrees/source-qa-figure-text-20260929/yxdp2/backend/tests/unit/test_source_read_lifecycle.py\", line 69, in test_actual_accept_and_host_share_lifecycle_both_conditions\n    frozen=host_freeze(accept(flag),DeliveryStateTransitions().fixture().contract)['frozen_target_json']\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/ryan/.codex/worktrees/source-qa-figure-text-20260929/yxdp2/backend/tests/unit/test_source_continuation_freeze.py\", line 51, in host_freeze\n    return host.create_default_host_run_from_binding(object(),runtime_run_id='r',attempt_id='a',allow_default_agent=True)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/ryan/.codex/worktrees/source-qa-figure-text-20260929/yxdp2/backend/app/services/agent_runtime_phase6_host_service.py\", line 475, in create_default_host_run_from_binding\n    raise AgentHostPolicyError(\"agent_host_frozen_target_invalid\", status_code=409)\napp.services.agent_runtime_phase6_host_service.AgentHostPolicyError: agent_host_frozen_target_invalid\n"
+    ]
+  ],
+  "skipped": [
+    [
+      "test_historical_real_frozen_prompt_is_byte_identical (backend.tests.unit.test_source_qa_evidence_boundary.EvidenceBoundaryTests.test_historical_real_frozen_prompt_is_byte_identical)",
+      "private historical evidence remains outside source repository"
+    ]
+  ],
+  "successful": false
+}

@@ -1,0 +1,197 @@
+{
+  "url": "https://raw.githubusercontent.com/qdrant/qdrant/v1.11.0/docs/redoc/master/openapi.json",
+  "search_path": {
+    "post": {
+      "tags": [
+        "points"
+      ],
+      "summary": "Search points",
+      "description": "Retrieve closest points based on vector similarity and given filtering conditions",
+      "operationId": "search_points",
+      "requestBody": {
+        "description": "Search request with optional filtering",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/SearchRequest"
+            }
+          }
+        }
+      },
+      "parameters": [
+        {
+          "name": "collection_name",
+          "in": "path",
+          "description": "Name of the collection to search in",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "consistency",
+          "in": "query",
+          "description": "Define read consistency guarantees for the operation",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/ReadConsistency"
+          }
+        },
+        {
+          "name": "timeout",
+          "in": "query",
+          "description": "If set, overrides global timeout for this request. Unit is seconds.",
+          "required": false,
+          "schema": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      ],
+      "responses": {
+        "default": {
+          "description": "error",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorResponse"
+              }
+            }
+          }
+        },
+        "4XX": {
+          "description": "error",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorResponse"
+              }
+            }
+          }
+        },
+        "200": {
+          "description": "successful operation",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "time": {
+                    "type": "number",
+                    "format": "float",
+                    "description": "Time spent to process this request",
+                    "example": 0.002
+                  },
+                  "status": {
+                    "type": "string",
+                    "example": "ok"
+                  },
+                  "result": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/ScoredPoint"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "relevant_paths": [
+    "/collections/{collection_name}/points/search",
+    "/collections/{collection_name}/points/search/batch",
+    "/collections/{collection_name}/points/search/groups"
+  ],
+  "SearchRequest": {
+    "description": "Search request. Holds all conditions and parameters for the search of most similar points by vector similarity given the filtering restrictions.",
+    "type": "object",
+    "required": [
+      "limit",
+      "vector"
+    ],
+    "properties": {
+      "shard_key": {
+        "description": "Specify in which shards to look for the points, if not specified - look in all shards",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/ShardKeySelector"
+          },
+          {
+            "nullable": true
+          }
+        ]
+      },
+      "vector": {
+        "$ref": "#/components/schemas/NamedVectorStruct"
+      },
+      "filter": {
+        "description": "Look only for points which satisfies this conditions",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/Filter"
+          },
+          {
+            "nullable": true
+          }
+        ]
+      },
+      "params": {
+        "description": "Additional search params",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/SearchParams"
+          },
+          {
+            "nullable": true
+          }
+        ]
+      },
+      "limit": {
+        "description": "Max number of result to return",
+        "type": "integer",
+        "format": "uint",
+        "minimum": 1
+      },
+      "offset": {
+        "description": "Offset of the first result to return. May be used to paginate results. Note: large offset values may cause performance issues.",
+        "type": "integer",
+        "format": "uint",
+        "minimum": 0,
+        "nullable": true
+      },
+      "with_payload": {
+        "description": "Select which payload to return with the response. Default is false.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/WithPayloadInterface"
+          },
+          {
+            "nullable": true
+          }
+        ]
+      },
+      "with_vector": {
+        "description": "Options for specifying which vectors to include into response. Default is false.",
+        "default": null,
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/WithVector"
+          },
+          {
+            "nullable": true
+          }
+        ]
+      },
+      "score_threshold": {
+        "description": "Define a minimal score threshold for the result. If defined, less similar results will not be returned. Score of the returned result might be higher or smaller than the threshold depending on the Distance function used. E.g. for cosine similarity only higher scores will be returned.",
+        "type": "number",
+        "format": "float",
+        "nullable": true
+      }
+    }
+  },
+  "SearchResponse": null
+}

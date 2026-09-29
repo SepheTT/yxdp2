@@ -124,9 +124,10 @@ def _qdrant_request(
             # Don't retry client errors (4xx) except 429
             if 400 <= last_code < 500 and last_code != 429:
                 return last_code, last_data
-        except Exception:
+        except Exception as exc:
             last_code = 599
-            last_data = {}
+            reason = getattr(exc, "reason", exc)
+            last_data = {"error": "qdrant_timeout"} if isinstance(reason, TimeoutError) else {}
 
         if attempt < max_retries - 1:
             backoff_seconds = float(min(2 ** attempt, 8))
@@ -216,6 +217,40 @@ def _document_source_point_payload(chunk: dict[str, Any], identity: str) -> dict
     }
 
 
+# String fields used by the existing exact-scope/lifecycle filters. Numeric
+# case_version is deliberately absent (it is not a keyword field).
+QDRANT_KEYWORD_FILTER_FIELDS = (
+    "source_scope", "doc_id", "run_id", "projection_id", "retrieval_tier",
+    "lifecycle_identity", "lifecycle_hash", "projection_kind",
+    "embedding_identity", "projection_write_token", "case_id",
+)
+
+
+def _ensure_qdrant_payload_indexes(base_url: str, collection: str) -> bool:
+    """Initialization/ingest only; bounded read queries never call ensure.
+
+    Read existing schemas first. A failed/incorrect schema is not cached as
+    ready, so a later initialization can finish the remaining indexes safely.
+    """
+    url = f"{base_url}/collections/{collection}"
+    code, data = _qdrant_request("GET", url, None)
+    if code >= 300:
+        return False
+    schemas = (data.get("result") or {}).get("payload_schema") or {}
+    for field in QDRANT_KEYWORD_FILTER_FIELDS:
+        if field in schemas:
+            if (schemas[field] or {}).get("data_type") != "keyword":
+                return False
+            continue
+        code, _ = _qdrant_request(
+            "PUT", f"{url}/index?wait=true",
+            {"field_name": field, "field_schema": "keyword"},
+        )
+        if code >= 300:
+            return False
+    return True
+
+
 def _ensure_qdrant_collection(base_url: str, collection: str) -> bool:
     cache_key = f"{base_url}|{collection}"
     if cache_key in _QDRANT_READY:
@@ -227,12 +262,10 @@ def _ensure_qdrant_collection(base_url: str, collection: str) -> bool:
     if on_disk:
         payload["hnsw_config"] = {"on_disk": True}
     code, data = _qdrant_request("PUT", f"{base_url}/collections/{collection}", payload)
-    if code < 300 or code == 409:
-        _QDRANT_READY.add(cache_key)
-        return True
-
     message = json.dumps(data, ensure_ascii=False)
-    if "already exists" in message.lower():
+    if code < 300 or code == 409 or "already exists" in message.lower():
+        if not _ensure_qdrant_payload_indexes(base_url, collection):
+            return False
         _QDRANT_READY.add(cache_key)
         return True
     return False
@@ -681,6 +714,7 @@ def search_semantic_remote(
     query_vector: list[float] | None = None,
     query_vector_is_authoritative: bool = False,
     deadline_monotonic: float | None = None,
+    retrieval_trace: dict[str, Any] | None = None,
 ) -> list[dict]:
     """Semantic retrieval.
 
@@ -870,12 +904,26 @@ def search_semantic_remote(
                 )
             payload["filter"]["must_not"] = must_not_filters
 
-    code, data = _qdrant_request(
-        "POST",
-        f"{base}/collections/{collection}/points/search",
-        payload,
-        deadline_monotonic=deadline_monotonic,
-    )
+    qdrant_started = time.monotonic()
+    if retrieval_trace is not None:
+        retrieval_trace["qdrant_attempted"] = True
+    try:
+        code, data = _qdrant_request(
+            "POST",
+            f"{base}/collections/{collection}/points/search",
+            payload,
+            deadline_monotonic=deadline_monotonic,
+        )
+    finally:
+        if retrieval_trace is not None:
+            retrieval_trace["qdrant_ms"] = round(
+                retrieval_trace.get("qdrant_ms", 0.0)
+                + (time.monotonic() - qdrant_started) * 1000, 1
+            )
+    if retrieval_trace is not None and (
+        code in {408, 504, 598} or data.get("error") == "qdrant_timeout"
+    ):
+        retrieval_trace["qdrant_timed_out"] = True
     if code >= 300:
         return []
     rows = data.get("result")

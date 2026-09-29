@@ -1,0 +1,22 @@
+======================================================================
+ERROR: test_real_table_hydration_survives_lexical_deadline (backend.tests.unit.test_source_qa_parallel_retrieval.GatewayPartialChannelTests.test_real_table_hydration_survives_lexical_deadline)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/.codex/worktrees/source-qa-figure-text-20260929/yxdp2/backend/tests/unit/test_source_qa_parallel_retrieval.py", line 136, in test_real_table_hydration_survives_lexical_deadline
+    bundle=gw.search(object(),query="目标值",authorization_context=gw.AuthorizationContext(kind="user_chat",actor_user_id="u"),requested_scope=gw.RequestedScope(requested_doc_ids=("d",)),query_vector=[1],query_embedding_status="remote_ok",deadline_monotonic=time.monotonic()+8,candidate_budget=36)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.codex/worktrees/source-qa-figure-text-20260929/yxdp2/backend/app/services/document_retrieval_gateway.py", line 2874, in search
+    hits = search_kb_hybrid(
+           ^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.codex/worktrees/source-qa-figure-text-20260929/yxdp2/backend/app/retrieval/pg_qdrant_stack.py", line 606, in search_kb_hybrid
+    distilled_rows = fetch_all(
+                     ^^^^^^^^^^
+  File "/Users/ryan/.codex/worktrees/source-qa-figure-text-20260929/yxdp2/backend/app/core/database.py", line 99, in fetch_all
+    rows = conn.execute(query, params).fetchall()
+           ^^^^^^^^^^^^
+AttributeError: 'object' object has no attribute 'execute'
+
+----------------------------------------------------------------------
+Ran 1 test in 0.095s
+
+FAILED (errors=1)

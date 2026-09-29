@@ -1,0 +1,20 @@
+test_authoritative_failed_embedding_does_not_reembed (backend.tests.unit.test_source_qa_parallel_retrieval.ParallelRetrievalTests.test_authoritative_failed_embedding_does_not_reembed) ... ok
+test_both_fail_return_empty (backend.tests.unit.test_source_qa_parallel_retrieval.ParallelRetrievalTests.test_both_fail_return_empty) ... ok
+test_channels_receive_same_total_with_shortened_lexical (backend.tests.unit.test_source_qa_parallel_retrieval.ParallelRetrievalTests.test_channels_receive_same_total_with_shortened_lexical) ... ok
+test_expired_lexical_skips_sql_but_starts_semantic (backend.tests.unit.test_source_qa_parallel_retrieval.ParallelRetrievalTests.test_expired_lexical_skips_sql_but_starts_semantic) ... ok
+test_lexical_cancel_keeps_semantic_and_real_connection_usable (backend.tests.unit.test_source_qa_parallel_retrieval.ParallelRetrievalTests.test_lexical_cancel_keeps_semantic_and_real_connection_usable) ... ok
+test_lexical_failure_keeps_semantic (backend.tests.unit.test_source_qa_parallel_retrieval.ParallelRetrievalTests.test_lexical_failure_keeps_semantic) ... ok
+test_no_unbounded_executor_join_or_late_trace_mutation (backend.tests.unit.test_source_qa_parallel_retrieval.ParallelRetrievalTests.test_no_unbounded_executor_join_or_late_trace_mutation) ... ok
+test_overlap_and_no_connection_in_worker (backend.tests.unit.test_source_qa_parallel_retrieval.ParallelRetrievalTests.test_overlap_and_no_connection_in_worker) ... ok
+test_semantic_failure_keeps_lexical (backend.tests.unit.test_source_qa_parallel_retrieval.ParallelRetrievalTests.test_semantic_failure_keeps_lexical) ... ok
+test_semantic_timeout_keeps_lexical (backend.tests.unit.test_source_qa_parallel_retrieval.ParallelRetrievalTests.test_semantic_timeout_keeps_lexical) ... ok
+test_bounded_search_never_ensures_indexes (backend.tests.unit.test_source_qa_parallel_retrieval.PayloadIndexTests.test_bounded_search_never_ensures_indexes) ... ok
+test_existing_indexes_are_not_recreated (backend.tests.unit.test_source_qa_parallel_retrieval.PayloadIndexTests.test_existing_indexes_are_not_recreated) ... ok
+test_failed_index_does_not_poison_ready_cache (backend.tests.unit.test_source_qa_parallel_retrieval.PayloadIndexTests.test_failed_index_does_not_poison_ready_cache) ... ok
+test_missing_keyword_indexes_created_once_and_cached (backend.tests.unit.test_source_qa_parallel_retrieval.PayloadIndexTests.test_missing_keyword_indexes_created_once_and_cached) ... ok
+test_wrong_type_is_not_silently_accepted (backend.tests.unit.test_source_qa_parallel_retrieval.PayloadIndexTests.test_wrong_type_is_not_silently_accepted) ... ok
+
+----------------------------------------------------------------------
+Ran 15 tests in 0.178s
+
+OK

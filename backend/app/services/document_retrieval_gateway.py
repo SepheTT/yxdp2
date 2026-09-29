@@ -182,6 +182,12 @@ def _postgres_timeout_ms(value: Any) -> int | None:
     return timeout_ms if timeout_ms > 0 else None
 
 
+# Original production replay: structure hydration 0.861 s plus cold query
+# segmentation 0.843 s. Reserve 2 s (1.704 s observed + ~0.3 s headroom)
+# for candidate selection/hydration; this shortens SQL, never the total budget.
+STRUCTURAL_HYDRATION_RESERVE_SECONDS = 2.0
+
+
 class _PostgresDeadlineCursor:
     def __init__(self, owner: "_PostgresDeadlineConnection", cursor: Any):
         self._owner = owner
@@ -241,7 +247,7 @@ class _PostgresDeadlineConnection:
     def _inside_savepoint(self, operation: Any) -> Any:
         self._budget.check()
         self._savepoint_counter += 1
-        savepoint = f"document_retrieval_deadline_{self._savepoint_counter}"
+        savepoint = f"document_retrieval_deadline_{id(self):x}_{self._savepoint_counter}"
         self._conn.execute(f"SAVEPOINT {savepoint}")
         try:
             # Read the caller's configuration *inside* the recovery boundary:
@@ -298,6 +304,15 @@ class _PostgresDeadlineConnection:
 
 
 def _deadline_connection(conn: Any, budget: _DeadlineBudget) -> Any:
+    # Compose absolute deadlines without nesting SQL proxies or shortening the
+    # caller's budget: the outer connection remains usable after this scope.
+    while isinstance(conn, _PostgresDeadlineConnection):
+        budget.deadline_monotonic = min(
+            budget.deadline_monotonic, conn._budget.deadline_monotonic
+        )
+        if conn._budget.cancelled_stage is not None:
+            budget.cancelled_stage = conn._budget.cancelled_stage
+        conn = conn._conn
     return (
         _PostgresDeadlineConnection(conn, budget)
         if isinstance(conn, psycopg.Connection)
@@ -2096,6 +2111,24 @@ def _empty_bundle(
     return RetrievedContextBundle((), (), scope, trace, receipt, (limitation,))
 
 
+def _deadline_limitations(stage: str, metrics: dict[str, Any]) -> list[str]:
+    result = ["retrieval_deadline_exceeded"]
+    if metrics.get("qdrant_timed_out"):
+        result.append("qdrant_timeout_degraded")
+    elif metrics.get("semantic_attempted") is False and stage in {"lexical_sql", "provider_retrieval"}:
+        result.append("semantic_not_attempted_deadline")
+    return result
+
+
+@contextmanager
+def _measure_retrieval_stage(metrics: dict[str, Any], name: str) -> Iterator[None]:
+    started = time.monotonic()
+    try:
+        yield
+    finally:
+        metrics[name] = round((time.monotonic() - started) * 1000, 1)
+
+
 def _deadline_bundle(
     *,
     scope: ResolvedRetrievalScope | None,
@@ -2103,11 +2136,13 @@ def _deadline_bundle(
     effective_deadline: float,
     stage: str,
     ignored_unsupported_search_unit_count: int = 0,
+    retrieval_trace: dict[str, Any] | None = None,
 ) -> RetrievedContextBundle:
-    limitations = ["retrieval_deadline_exceeded"]
+    limitations = _deadline_limitations(stage, retrieval_trace or {})
     if ignored_unsupported_search_unit_count:
         limitations.append(UNSUPPORTED_SEARCH_UNIT_LIMITATION)
     trace = {
+        **(retrieval_trace or {}),
         "retrieval_contract_version": RETRIEVAL_CONTRACT_VERSION,
         "authorization_scope_hash": scope.authorization_scope_hash if scope else None,
         "candidate_count": 0,
@@ -2149,11 +2184,13 @@ def _degraded_deadline_bundle(
     explicit_clause_references: tuple[str, ...],
     explicit_clause_anchor_count: int,
     ignored_unsupported_search_unit_count: int = 0,
+    retrieval_trace: dict[str, Any] | None = None,
 ) -> RetrievedContextBundle:
-    limitations = ["retrieval_deadline_exceeded", "semantic_timeout_degraded"]
+    limitations = _deadline_limitations(stage, retrieval_trace or {})
     if ignored_unsupported_search_unit_count:
         limitations.append(UNSUPPORTED_SEARCH_UNIT_LIMITATION)
     trace = {
+        **(retrieval_trace or {}),
         "retrieval_contract_version": RETRIEVAL_CONTRACT_VERSION,
         "authorization_scope_hash": scope.authorization_scope_hash,
         "provider_recall_budget": provider_recall_budget,
@@ -2634,6 +2671,10 @@ def search(
     allow_figure_text: bool = False,
 ) -> RetrievedContextBundle:
     """Retrieve evidence children and optional parent context under one scope."""
+    retrieval_trace: dict[str, Any] = {
+        "lexical_ms": 0.0, "semantic_attempted": False,
+        "qdrant_ms": 0.0, "hydration_ms": 0.0,
+    }
     started = time.monotonic()
     default_deadline = started + DEFAULT_RETRIEVAL_DEADLINE_SECONDS
     maximum_deadline = started + MAX_RETRIEVAL_DEADLINE_SECONDS
@@ -2654,6 +2695,7 @@ def search(
             )
     deadline_budget = _DeadlineBudget(effective_deadline)
     guarded_conn = _deadline_connection(conn, deadline_budget)
+    effective_deadline = deadline_budget.deadline_monotonic
     normalized_intent = str(intent or "unknown").strip().lower()
     if normalized_intent not in _INTENTS:
         normalized_intent = "unknown"
@@ -2669,6 +2711,7 @@ def search(
             started=started,
             effective_deadline=effective_deadline,
             stage=exc.stage,
+            retrieval_trace=retrieval_trace,
         )
     if scope.is_empty():
         return _empty_bundle(scope=scope, limitation="no_readable_scope", started=started)
@@ -2751,13 +2794,27 @@ def search(
                     and bool(semantic_enabled)
                 )
                 hybrid_embedding_kwargs = {
+                    "retrieval_trace": retrieval_trace,
                     "query_vector": query_vector,
                     "query_vector_is_authoritative": authoritative_query_embedding,
                     "query_embedding_status": query_embedding_status,
                     "semantic_enabled": bool(semantic_enabled),
                     **({"rank_only_fusion": True} if rank_only_fusion else {}),
                 }
+                if authoritative_query_embedding:
+                    lexical_deadline = effective_deadline - STRUCTURAL_HYDRATION_RESERVE_SECONDS
+                    hybrid_embedding_kwargs.update({
+                        "parallel_retrieval": True,
+                        "lexical_conn": _deadline_connection(
+                            guarded_conn, _DeadlineBudget(lexical_deadline)
+                        ),
+                        "lexical_deadline_monotonic": lexical_deadline,
+                    })
+                    retrieval_trace["hydration_reserve_ms"] = int(STRUCTURAL_HYDRATION_RESERVE_SECONDS * 1000)
                 if use_linearrag and (canonical_doc_ids or lifecycle_doc_ids):
+                    # This provider owns its own semantic stages; absence of
+                    # hybrid metrics is unknown, not proof that it was skipped.
+                    retrieval_trace["semantic_attempted"] = None
                     linearrag_meta: dict[str, Any] = {}
                     if canonical_doc_ids:
                         hits, linearrag_meta = search_kb_linearrag_with_meta(
@@ -2863,6 +2920,8 @@ def search(
                 if query_embedding_trace:
                     provider_meta["query_embedding"] = dict(query_embedding_trace)
     except _RetrievalDeadlineExceeded as exc:
+        if retrieval_trace.get("qdrant_timed_out"):
+            exc = _RetrievalDeadlineExceeded("qdrant_query")
         hits, source_hits = _bound_provider_candidates(
             hits,
             source_hits,
@@ -2894,6 +2953,7 @@ def search(
                     started=started,
                     effective_deadline=effective_deadline,
                     stage=exc.stage,
+                    retrieval_trace=retrieval_trace,
                     provider_meta=provider_meta,
                     provider_recall_budget=provider_limit,
                     provider_candidate_count=provider_candidate_count,
@@ -2910,6 +2970,7 @@ def search(
             started=started,
             effective_deadline=effective_deadline,
             stage=exc.stage,
+            retrieval_trace=retrieval_trace,
             ignored_unsupported_search_unit_count=(
                 ignored_unsupported_search_unit_count
             ),
@@ -2939,7 +3000,7 @@ def search(
         expanded_recall=defer_provider_selection,
     )
     try:
-        with deadline_budget.in_stage("structure_hydration"):
+        with _measure_retrieval_stage(retrieval_trace, "hydration_ms"), deadline_budget.in_stage("structure_hydration"):
             _hydrate_structural_refs(guarded_conn, candidates)
             _freeze_public_structural_refs(candidates)
         with deadline_budget.in_stage("parent_hydration_sql"):
@@ -2964,6 +3025,7 @@ def search(
                 started=started,
                 effective_deadline=effective_deadline,
                 stage=exc.stage,
+                retrieval_trace=retrieval_trace,
                 provider_meta=provider_meta,
                 provider_recall_budget=provider_limit,
                 provider_candidate_count=provider_candidate_count,
@@ -2980,6 +3042,7 @@ def search(
             started=started,
             effective_deadline=effective_deadline,
             stage=exc.stage,
+            retrieval_trace=retrieval_trace,
             ignored_unsupported_search_unit_count=(
                 ignored_unsupported_search_unit_count
             ),
@@ -2988,15 +3051,22 @@ def search(
         limitations.append("context_truncated")
     deadline_exceeded = False
     embedding_status = str(query_embedding_status or "")
-    semantic_degraded = bool(embedding_status) and embedding_status not in {
+    semantic_degraded = bool(retrieval_trace.get("qdrant_timed_out") or retrieval_trace.get("semantic_error")) or bool(embedding_status) and embedding_status not in {
         "remote_ok",
         "skipped_supplemental_lexical",
     }
+    channel_degraded = semantic_degraded or bool(
+        retrieval_trace.get("lexical_deadline_exceeded") or retrieval_trace.get("lexical_error")
+    )
+    if retrieval_trace.get("lexical_deadline_exceeded"):
+        limitations.append("lexical_deadline_exceeded")
+    if retrieval_trace.get("lexical_error"):
+        limitations.append("lexical_error_degraded")
     retrieval_status = (
         "degraded"
-        if semantic_degraded and candidates
+        if channel_degraded and candidates
         else "failed"
-        if semantic_degraded
+        if channel_degraded
         else "complete"
     )
     if semantic_degraded:
@@ -3008,9 +3078,13 @@ def search(
             "invalid_vectors": "semantic_invalid_vectors_degraded",
             "placeholder": "semantic_placeholder_degraded",
         }.get(embedding_status, "semantic_unavailable_degraded")
-        limitations.append(semantic_limitation)
+        limitations.append(
+            "qdrant_timeout_degraded" if retrieval_trace.get("qdrant_timed_out")
+            else semantic_limitation
+        )
 
     trace = {
+        **retrieval_trace,
         "retrieval_contract_version": RETRIEVAL_CONTRACT_VERSION,
         "authorization_scope_hash": scope.authorization_scope_hash,
         "intent": normalized_intent,

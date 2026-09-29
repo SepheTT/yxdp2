@@ -1,0 +1,8 @@
+Building prefix dict from the default dictionary ...
+Loading model from cache /var/folders/60/1kx6j9_90fs6yp24pzy0rm200000gn/T/jieba.cache
+Loading model cost 0.235 seconds.
+Prefix dict has been built successfully.
+----------------------------------------------------------------------
+Ran 1 test in 0.329s
+
+OK

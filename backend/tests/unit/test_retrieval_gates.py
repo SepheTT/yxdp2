@@ -227,13 +227,13 @@ class TestPgFtsRequireSearchable(unittest.TestCase):
         )
 
         executed_sql, executed_params = mock_cursor.execute.call_args[0]
-        self.assertIn("lower(doc_title) LIKE ANY", executed_sql)
+        self.assertIn("normalized.title_lower LIKE ANY", executed_sql)
         self.assertIn("title_fallback_rank <= 2", executed_sql)
         self.assertIn("WHEN strong_title_match AND title_fallback_rank <= 2 THEN 1.0", executed_sql)
         self.assertIn("WHEN title_matches AND title_fallback_rank <= 2 THEN 0.02", executed_sql)
-        self.assertNotIn("CASE WHEN lower(doc_title) LIKE ANY(%s) THEN 1.0", executed_sql)
-        self.assertIn("OR lower(chunk_text) LIKE ANY(%s)", executed_sql)
-        self.assertIn("OR lower(search_text) LIKE ANY(%s)", executed_sql)
+        self.assertNotIn("CASE WHEN normalized.title_lower LIKE ANY(%s) THEN 1.0", executed_sql)
+        self.assertIn("OR normalized.chunk_lower LIKE ANY(%s)", executed_sql)
+        self.assertIn("OR normalized.search_lower LIKE ANY(%s)", executed_sql)
         self.assertIn("Case 平台样板参考依据中列出了哪三类任务？".lower(), executed_params)
         title_patterns = next(
             item for item in executed_params if isinstance(item, list) and "%平台%" in item
