@@ -65,12 +65,14 @@ test("each classified fact with an OCR source shows its own scan hint", async ()
   cleanup();
 });
 let currentSummary = baseSummary;
+let structureStatus: "complete" | "failed" = "complete";
 let data: Partial<Record<PatientRecordDimension, PatientRecordFact[]>> = {};
 const apiPath = require.resolve("@/lib/api");
 require.cache[apiPath] = {
   id: apiPath, filename: apiPath, loaded: true,
   exports: {
     getPatientRecordFactsSummary: async () => currentSummary,
+    getPatientRecordProgress: async () => ({ document_structure: { status: structureStatus } }),
     listPatientRecordFacts: async (_version: string, dimension: PatientRecordDimension) => ({
       items: data[dimension] || [], total: (data[dimension] || []).length, page: 1, page_size: 200,
     }),
@@ -207,8 +209,14 @@ test("pending, failure, published gaps, and not-started states keep the original
   cleanup();
   currentSummary = { ...baseSummary, has_published: false,
     facts: { status: "not_started", label: "整理分类信息", completed: 0, total: 0, failed: 0 } };
+  structureStatus = "complete";
   render(<RecordFacts versionId="new" {...props} />);
   await waitFor(() => assert.ok(screen.getByText("文书目录整理完成后会自动开始。")));
+  cleanup();
+  structureStatus = "failed";
+  render(<RecordFacts versionId="structure-failed" {...props} />);
+  await waitFor(() => assert.ok(screen.getByText("文书目录整理失败，分类信息无法生成。原文仍然可以查阅。")));
+  assert.equal(screen.queryByText("文书目录整理完成后会自动开始。"), null);
   cleanup();
   void pending;
 });

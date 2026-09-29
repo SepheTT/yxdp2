@@ -4,9 +4,9 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
-  getPatientRecordFactsSummary, listPatientRecordFacts,
+  getPatientRecordFactsSummary, getPatientRecordProgress, listPatientRecordFacts,
   type PatientRecordDimension, type PatientRecordFact, type PatientRecordFactSource,
-  type PatientRecordFactsSummary,
+  type PatientRecordFactsSummary, type PatientRecordDocumentStructure,
 } from "@/lib/api";
 import { patientRecordError } from "@/lib/patient-records";
 
@@ -197,6 +197,7 @@ export function RecordFacts({ versionId, onLocate, onPage }: {
 }) {
   const [dimension, setDimension] = useState<PatientRecordDimension>("basic_info");
   const [summary, setSummary] = useState<PatientRecordFactsSummary | null>(null);
+  const [structureStatus, setStructureStatus] = useState<PatientRecordDocumentStructure['status'] | null>(null);
   const [items, setItems] = useState<PatientRecordFact[] | null>(null);
   const [nameFilter, setNameFilter] = useState("");
   const [reviewOnly, setReviewOnly] = useState(false);
@@ -209,13 +210,16 @@ export function RecordFacts({ versionId, onLocate, onPage }: {
     void getPatientRecordFactsSummary(versionId)
       .then((value) => { if (active) { setSummary(value); setError(""); } })
       .catch((reason) => { if (active) setError(patientRecordError(reason)); });
+    void getPatientRecordProgress(versionId)
+      .then((value) => { if (active) setStructureStatus(value.document_structure?.status ?? null); })
+      .catch(() => { if (active) setStructureStatus(null); });
     return () => { active = false; };
   }, [versionId, refresh]);
   useEffect(() => {
-    if (!summary || summary.has_published || summary.facts.status === "failed") return;
+    if (!summary || summary.has_published || summary.facts.status === "failed" || structureStatus === "failed") return;
     const timer = window.setInterval(() => setRefresh((value) => value + 1), 2500);
     return () => window.clearInterval(timer);
-  }, [summary]);
+  }, [summary, structureStatus]);
   useEffect(() => {
     if (!summary?.has_published) { setItems(null); return; }
     let active = true;
@@ -265,7 +269,9 @@ export function RecordFacts({ versionId, onLocate, onPage }: {
       ) : null}
       {!summary?.has_published && stage ? (
         <div className="rounded-lg border border-border p-4 text-sm" role="status">
-          {stage.status === "not_started" ? "文书目录整理完成后会自动开始。" :
+          {stage.status === "not_started" ? (structureStatus === "failed"
+            ? "文书目录整理失败，分类信息无法生成。原文仍然可以查阅。"
+            : "文书目录整理完成后会自动开始。") :
             stage.status === "failed" || stage.failed > 0 ? (
               <>分类信息整理未完成：{failures[0]?.message || "部分内容处理失败"}。原文仍然可以查阅。</>
             ) : <>正在整理分类信息：已完成 {stage.completed} / {stage.total} 项。</>}

@@ -189,7 +189,7 @@ def process_step(sid):
         # Do not persist provider exceptions or patient text; only known local codes.
         allowed={'MODEL_MOCK_REJECTED','MODEL_FALLBACK_REJECTED','MODEL_NOT_AUTHORIZED',
                  'PATIENT_RECORD_QWEN_NOT_REGISTERED','PATIENT_RECORD_QWEN_AMBIGUOUS','PATIENT_RECORD_MODEL_MISMATCH',
-                 'BOUNDARY_MEMBERSHIP_INVALID','DOCUMENT_TYPE_INVALID','STRUCTURE_INPUT_CHANGED',
+                 'STRUCTURE_INPUT_CHANGED',
                  'STRUCTURE_COVERAGE_INVALID','STRUCTURE_RAW_COVERAGE_INVALID','PAGE_ARTIFACT_MISSING_OR_CORRUPT',
                  'STRUCTURE_ARTIFACT_MISSING_OR_CORRUPT'}
         from app.core.forbidden_models import ForbiddenModelError
