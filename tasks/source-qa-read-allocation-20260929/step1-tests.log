@@ -1,0 +1,13 @@
+test_meaning_preserved_and_identity_only_removed_without_mutation (backend.tests.unit.test_source_qa_model_view.ModelViewTests.test_meaning_preserved_and_identity_only_removed_without_mutation) ... ok
+test_new_freeze_selects_compact_projection (backend.tests.unit.test_source_qa_model_view.ModelViewTests.test_new_freeze_selects_compact_projection) ... ok
+test_old_frozen_prompt_is_byte_identical_to_baseline_shape (backend.tests.unit.test_source_qa_model_view.ModelViewTests.test_old_frozen_prompt_is_byte_identical_to_baseline_shape) ... ok
+test_policy_exactly_once_in_system_or_payload (backend.tests.unit.test_source_qa_model_view.ModelViewTests.test_policy_exactly_once_in_system_or_payload) ... ok
+test_all_fit_keeps_existing_admission (backend.tests.unit.test_source_qa_supplement_input_capacity.SupplementInputCapacityTests.test_all_fit_keeps_existing_admission) ... ok
+test_none_fit_continues_worker_with_existing_evidence (backend.tests.unit.test_source_qa_supplement_input_capacity.SupplementInputCapacityTests.test_none_fit_continues_worker_with_existing_evidence) ... ok
+test_old_frozen_hash_and_unbounded_admission_remain_unchanged (backend.tests.unit.test_source_qa_supplement_input_capacity.SupplementInputCapacityTests.test_old_frozen_hash_and_unbounded_admission_remain_unchanged) ... ok
+test_partial_prefix_preserves_original_and_whole_unit_text (backend.tests.unit.test_source_qa_supplement_input_capacity.SupplementInputCapacityTests.test_partial_prefix_preserves_original_and_whole_unit_text) ... ok
+
+----------------------------------------------------------------------
+Ran 8 tests in 0.599s
+
+OK

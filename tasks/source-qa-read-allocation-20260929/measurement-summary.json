@@ -1,0 +1,29 @@
+{
+  "paired_questions": 15,
+  "old_median_total_seconds": 4.953070668503642,
+  "new_median_total_seconds": 5.0193316619843245,
+  "median_total_delta_seconds": 0.06626099348068237,
+  "median_paired_delta_seconds": 0.09617071226239204,
+  "new_max_input_bytes": 30449,
+  "db_per_read_median_ms": 7.686099968850613,
+  "db_per_read_max_ms": 31.25200793147087,
+  "db_per_read_sql_count_median": 36.0,
+  "read_per_action_median_ms": 9.537715464830399,
+  "read_per_action_max_ms": 463.8315234333277,
+  "new_failed_questions": [
+    16,
+    17,
+    19,
+    20
+  ],
+  "old_failed_questions": [
+    16,
+    17
+  ],
+  "initial_missing_question": 1,
+  "embedding_actual": 23,
+  "reranker_actual_lower": 19,
+  "reranker_actual_upper": 20,
+  "outbound_repeat_blocked_before_send": 1,
+  "generation_actual": 0
+}

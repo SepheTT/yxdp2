@@ -1,0 +1,32 @@
+{
+  "common": 335,
+  "changed": {},
+  "missing": [],
+  "added": {
+    "backend.tests.unit.test_source_qa_model_view.ModelViewTests.test_meaning_preserved_and_identity_only_removed_without_mutation": "passed",
+    "backend.tests.unit.test_source_qa_model_view.ModelViewTests.test_new_freeze_selects_compact_projection": "passed",
+    "backend.tests.unit.test_source_qa_model_view.ModelViewTests.test_old_frozen_prompt_is_byte_identical_to_baseline_shape": "passed",
+    "backend.tests.unit.test_source_qa_model_view.ModelViewTests.test_policy_exactly_once_in_system_or_payload": "passed",
+    "backend.tests.unit.test_source_qa_read_allocation.ReadAllocationTests.test_identity_validation_failure_is_not_bypassed": "passed",
+    "backend.tests.unit.test_source_qa_read_allocation.ReadAllocationTests.test_input_capacity_skips_oversized_source_and_keeps_smaller_next": "passed",
+    "backend.tests.unit.test_source_qa_read_allocation.ReadAllocationTests.test_selected_boundary_and_byte_reserve": "passed",
+    "backend.tests.unit.test_source_qa_read_allocation.ReadAllocationTests.test_supplement_not_blocked_by_previous_two_actions": "passed",
+    "backend.tests.unit.test_source_qa_read_allocation.ReadAllocationTests.test_twelve_anchors_cross_documents_in_rank_order_not_five_objects_or_three_actions": "passed",
+    "backend.tests.unit.test_source_qa_supplement_input_capacity.SupplementInputCapacityTests.test_feedback_alone_at_boundary_fits_without_changing_sources": "passed",
+    "backend.tests.unit.test_source_qa_supplement_input_capacity.SupplementInputCapacityTests.test_legacy_capacity_v1_still_keeps_exact_scope_and_hash": "passed",
+    "backend.tests.unit.test_source_qa_supplement_input_capacity.SupplementInputCapacityTests.test_scope_overflow_continues_worker_with_existing_evidence": "passed",
+    "backend.tests.unit.test_source_qa_supplement_input_capacity.SupplementInputCapacityTests.test_zero_new_sources_drops_only_new_model_scope_and_retains_audit": "passed"
+  },
+  "baseline_counts": {
+    "passed": 332,
+    "skipped: private historical evidence remains outside source repository": 1,
+    "failed": 1,
+    "error": 1
+  },
+  "final_counts": {
+    "passed": 345,
+    "skipped: private historical evidence remains outside source repository": 1,
+    "failed": 1,
+    "error": 1
+  }
+}

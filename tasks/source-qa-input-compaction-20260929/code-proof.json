@@ -1,0 +1,11 @@
+{
+  "baseline": "f84a3a07",
+  "unchanged_ast": {
+    "retrieve": true,
+    "model_sources": true,
+    "admit_units": true,
+    "revalidate": true
+  },
+  "freeze_has_no_read_allocation_policy": true,
+  "head": "8ee3511cc34f9d5d11acde3ed537d7034bf0b686"
+}

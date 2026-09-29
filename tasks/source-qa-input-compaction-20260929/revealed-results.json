@@ -1,0 +1,269 @@
+{
+  "mapping": {
+    "1": {
+      "X": "after",
+      "Y": "before"
+    },
+    "2": {
+      "X": "after",
+      "Y": "before"
+    },
+    "3": {
+      "X": "after",
+      "Y": "before"
+    },
+    "10": {
+      "X": "before",
+      "Y": "after"
+    },
+    "17": {
+      "X": "before",
+      "Y": "after"
+    }
+  },
+  "verdicts": {
+    "1": "相当",
+    "2": "精简后更好",
+    "3": "相当",
+    "10": "相当",
+    "17": "精简后更好"
+  },
+  "calls": [
+    {
+      "number": 1,
+      "label": "Y",
+      "seconds": 6.210535863414407,
+      "usage": {
+        "completion_tokens": 123,
+        "completion_tokens_details": {},
+        "prompt_tokens": 13722,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "text_tokens": 13722
+        },
+        "total_tokens": 13845
+      },
+      "finish_reason": "stop",
+      "done": true,
+      "error": null,
+      "reasoning_chars": 0,
+      "parse_error": null,
+      "arm": "before",
+      "kind": "answer"
+    },
+    {
+      "number": 1,
+      "label": "X",
+      "seconds": 4.650922305881977,
+      "usage": {
+        "completion_tokens": 179,
+        "completion_tokens_details": {},
+        "prompt_tokens": 6205,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "text_tokens": 6205
+        },
+        "total_tokens": 6384
+      },
+      "finish_reason": "stop",
+      "done": true,
+      "error": null,
+      "reasoning_chars": 0,
+      "parse_error": null,
+      "arm": "after",
+      "kind": "answer"
+    },
+    {
+      "number": 2,
+      "label": "Y",
+      "seconds": 12.717988524585962,
+      "usage": {
+        "completion_tokens": 438,
+        "completion_tokens_details": {},
+        "prompt_tokens": 16082,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "text_tokens": 16082
+        },
+        "total_tokens": 16520
+      },
+      "finish_reason": "stop",
+      "done": true,
+      "error": null,
+      "reasoning_chars": 0,
+      "parse_error": null,
+      "arm": "before",
+      "kind": "answer"
+    },
+    {
+      "number": 2,
+      "label": "X",
+      "seconds": 9.481802765280008,
+      "usage": {
+        "completion_tokens": 467,
+        "completion_tokens_details": {},
+        "prompt_tokens": 6454,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "text_tokens": 6454
+        },
+        "total_tokens": 6921
+      },
+      "finish_reason": "stop",
+      "done": true,
+      "error": null,
+      "reasoning_chars": 0,
+      "parse_error": null,
+      "arm": "after",
+      "kind": "answer"
+    },
+    {
+      "number": 3,
+      "label": "X",
+      "seconds": 8.878190143033862,
+      "usage": {
+        "completion_tokens": 392,
+        "completion_tokens_details": {},
+        "prompt_tokens": 11176,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "text_tokens": 11176
+        },
+        "total_tokens": 11568
+      },
+      "finish_reason": "stop",
+      "done": true,
+      "error": null,
+      "reasoning_chars": 0,
+      "parse_error": null,
+      "arm": "after",
+      "kind": "answer"
+    },
+    {
+      "number": 3,
+      "label": "Y",
+      "seconds": 12.236054312437773,
+      "usage": {
+        "completion_tokens": 378,
+        "completion_tokens_details": {},
+        "prompt_tokens": 22765,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "text_tokens": 22765
+        },
+        "total_tokens": 23143
+      },
+      "finish_reason": "stop",
+      "done": true,
+      "error": null,
+      "reasoning_chars": 0,
+      "parse_error": null,
+      "arm": "before",
+      "kind": "answer"
+    },
+    {
+      "number": 10,
+      "label": "Y",
+      "seconds": 2.105126164853573,
+      "usage": {
+        "completion_tokens": 28,
+        "completion_tokens_details": {},
+        "prompt_tokens": 5403,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "text_tokens": 5403
+        },
+        "total_tokens": 5431
+      },
+      "finish_reason": "stop",
+      "done": true,
+      "error": null,
+      "reasoning_chars": 0,
+      "parse_error": null,
+      "arm": "after",
+      "kind": "lookup"
+    },
+    {
+      "number": 10,
+      "label": "X",
+      "seconds": 3.2667912989854813,
+      "usage": {
+        "completion_tokens": 22,
+        "completion_tokens_details": {},
+        "prompt_tokens": 8979,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "text_tokens": 8979
+        },
+        "total_tokens": 9001
+      },
+      "finish_reason": "stop",
+      "done": true,
+      "error": null,
+      "reasoning_chars": 0,
+      "parse_error": null,
+      "arm": "before",
+      "kind": "lookup"
+    },
+    {
+      "number": 17,
+      "label": "X",
+      "seconds": 8.984986416995525,
+      "usage": {
+        "completion_tokens": 192,
+        "completion_tokens_details": {},
+        "prompt_tokens": 15629,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "text_tokens": 15629
+        },
+        "total_tokens": 15821
+      },
+      "finish_reason": "stop",
+      "done": true,
+      "error": null,
+      "reasoning_chars": 0,
+      "parse_error": null,
+      "arm": "before",
+      "kind": "answer"
+    },
+    {
+      "number": 17,
+      "label": "Y",
+      "seconds": 4.9797790963202715,
+      "usage": {
+        "completion_tokens": 166,
+        "completion_tokens_details": {},
+        "prompt_tokens": 5866,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "text_tokens": 5866
+        },
+        "total_tokens": 6032
+      },
+      "finish_reason": "stop",
+      "done": true,
+      "error": null,
+      "reasoning_chars": 0,
+      "parse_error": null,
+      "arm": "after",
+      "kind": "answer"
+    }
+  ],
+  "summary": {
+    "before": {
+      "input_tokens": 77177,
+      "output_tokens": 1153,
+      "total_seconds": 43.41635641641915,
+      "median_seconds": 8.984986416995525
+    },
+    "after": {
+      "input_tokens": 35104,
+      "output_tokens": 1232,
+      "total_seconds": 30.095820475369692,
+      "median_seconds": 4.9797790963202715
+    }
+  },
+  "actual_generation_calls": 10,
+  "blind_review_sha256": "b98a7ef32a7c2aa7e3cbb7d244cd27866225df0c1d08c31484e1521f45f4e163"
+}

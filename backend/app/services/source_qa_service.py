@@ -16,6 +16,7 @@ from app.core.database import get_conn, fetch_one, fetch_all, execute
 from app.services.source_qa_contract import (VERSION, LEGACY_VERSION, EVIDENCE_POLICY, PARENT_SIBLING_POLICY,
     PARENT_SIBLING_POLICY_V2, ANSWER_FIDELITY_POLICY, ANSWER_FIDELITY_POLICIES,
     CAPTION_NAVIGATION_POLICY, SUPPORTED_EVIDENCE_POLICIES, FIGURE_TEXT_POLICY,
+    SUPPLEMENT_INPUT_POLICY, SUPPLEMENT_INPUT_POLICIES,
     generation_system, digest, object_value, freeze, validate_frozen, parse_answer,
     name_citation_violations, annotate_name_violations, display_result)
 from app.services.source_qa_retrieval_policy import (VERSION as RETRIEVAL_POLICY,
@@ -498,6 +499,58 @@ def model_sources(sources, version=LEGACY_VERSION):
     return [by_ref[u["candidate_id"]] for u in sources.values()]
 
 
+def generation_messages(frozen, sources, traces, feedback, can_lookup):
+    payload = {"question": frozen["question"], "history_for_understanding_only": frozen["history"],
+        "sources": model_sources(sources, frozen["version"]), "can_lookup": can_lookup,
+        "scope": "本次已读资料；未证明全文穷尽",
+        "reading_scope": [{"reads": t.get("reads", [])} for t in traces
+            if not (frozen.get("supplement_input_policy") == SUPPLEMENT_INPUT_POLICY
+                    and t.get("model_reading_scope_omitted"))], "feedback": feedback}
+    system = generation_system(frozen["version"], frozen.get("operation_notice_policy"),
+        frozen.get("evidence_policy"), frozen.get("answer_fidelity_policy"), frozen.get("recognition_policy"))
+    from app.services.source_qa_model_view import VERSION as MODEL_VIEW_POLICY, compact_payload
+    if frozen.get("model_view_policy") == MODEL_VIEW_POLICY:
+        payload = compact_payload(payload, system)
+    messages = [{"role": "system", "content": system},
+        {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
+    return messages, len(json.dumps(messages, ensure_ascii=False).encode())
+
+
+def admit_supplement(frozen, sources, units, traces, feedback):
+    """Keep the longest ranked new-source prefix that fits the next model input."""
+    if frozen.get("supplement_input_policy") not in SUPPLEMENT_INPUT_POLICIES:
+        before = len(sources)
+        admit_units(frozen, sources, units)
+        return len(sources) - before
+    candidate_sources = dict(sources)
+    admit_units(frozen, candidate_sources, units)
+    original_count = len(sources)
+    while len(candidate_sources) > original_count:
+        _, input_bytes = generation_messages(frozen, candidate_sources, traces, feedback, False)
+        if input_bytes <= frozen["max_input_bytes"]:
+            break
+        candidate_sources.popitem()
+    if frozen.get("supplement_input_policy") == SUPPLEMENT_INPUT_POLICY:
+        # Even zero new sources can overflow on this lookup's scope/feedback.
+        # Omit only the model projection; keep complete reads in audit traces.
+        _, input_bytes = generation_messages(frozen, candidate_sources, traces, feedback, False)
+        if input_bytes > frozen["max_input_bytes"]:
+            if traces:
+                traces[-1]["model_reading_scope_omitted"] = "supplement_input_capacity"
+            _, input_bytes = generation_messages(frozen, candidate_sources, traces, feedback, False)
+            if input_bytes > frozen["max_input_bytes"] and isinstance(feedback, dict):
+                if traces:
+                    traces[-1]["input_capacity_omitted_feedback"] = dict(feedback)
+                # can_lookup=False retains the end-of-lookup instruction in the
+                # existing system contract. No source or safety rule is removed.
+                feedback.clear()
+                _, input_bytes = generation_messages(frozen, candidate_sources, traces, feedback, False)
+            if input_bytes > frozen["max_input_bytes"]:
+                raise ValueError("source_qa_input_capacity_exceeded")
+    sources.update(candidate_sources)
+    return len(sources) - original_count
+
+
 def revalidate(conn, frozen, sources, *, deadline=None):
     if deadline is not None:
         from app.services.document_retrieval_gateway import _DeadlineBudget, _deadline_connection
@@ -705,12 +758,7 @@ async def run_source_qa_job(ctx, turn_id):
             if frozen.get("retrieval_policy") in RETRIEVAL_POLICIES:
                 can_lookup, lookup_reason = lookup_capacity(budget, deadline,
                     supplemented=supplemented, call_index=index)
-            payload = {"question": frozen["question"], "history_for_understanding_only": frozen["history"],
-                "sources": model_sources(sources, frozen["version"]), "can_lookup": can_lookup,
-                "scope": "本次已读资料；未证明全文穷尽",
-                "reading_scope": [{"reads": t.get("reads", [])} for t in traces], "feedback": feedback}
-            messages = [{"role": "system", "content": generation_system(frozen["version"], frozen.get("operation_notice_policy"), frozen.get("evidence_policy"), frozen.get("answer_fidelity_policy"), frozen.get("recognition_policy"))}, {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
-            input_bytes = len(json.dumps(messages, ensure_ascii=False).encode())
+            messages, input_bytes = generation_messages(frozen, sources, traces, feedback, can_lookup)
             if input_bytes > frozen["max_input_bytes"]:
                 raise ValueError("source_qa_input_capacity_exceeded")
             checkpoint(turn_id, token, calls=index+1, input_bytes=input_bytes, progress={"label": "生成回答中", "detail": f"第 {index+1} 次生成调用；使用本次已读取资料。"})  # reserve before outbound
@@ -779,9 +827,12 @@ async def run_source_qa_job(ctx, turn_id):
                 checkpoint(turn_id, token, stage="supplementing", progress={"label":"开始补充检索与读取"})
                 new_units, trace = await asyncio.to_thread(retrieve, frozen, answer["query"], budget, deadline, lambda: checkpoint(turn_id, token), list(sources.values()), progress=progress, supplement=True)
                 traces.append(trace)
-                admit_units(frozen, sources, new_units)
-                checkpoint(turn_id, token, sources=sources, traces=traces, budget=vars(budget), stage="generating")
                 feedback = {"instruction": "补查已结束；用现有证据回答并明确剩余缺口，不再请求补查。"}
+                delivered = admit_supplement(frozen, sources, new_units, traces, feedback)
+                if frozen.get("supplement_input_policy") in SUPPLEMENT_INPUT_POLICIES:
+                    trace["delivery"] = {"new_sources": delivered, "reason":
+                        "supplement_input_capacity_exceeded" if new_units and not delivered else None}
+                checkpoint(turn_id, token, sources=sources, traces=traces, budget=vars(budget), stage="generating")
                 continue
             if answer["kind"] == "table":
                 progress(label="读取并构造表格筛选结果")

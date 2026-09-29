@@ -1,0 +1,7 @@
+{
+  "script_sha256": "d652d0a4322b00dcfff5401fd7121ec10c0b567ffa15b4a336fd0e7f7e3fe06d",
+  "preregistration_sha256": "ceea034997d0d472eaa73480b1310133996e919065518720d3ba133c16bed9f7",
+  "input_proof_sha256": "d6dca87d51ebc45dae977ce5da06e4b6f01b2027194b551bf6c2d2978e39930b",
+  "max_calls": 0,
+  "retry": false
+}

@@ -1,0 +1,668 @@
+{
+  "input_sha256": "99dc07e7163281e57f816a1f791fa5c661e9e107cbd2f3991883b6b24f0ee2d2",
+  "historical_byte_identical": 80,
+  "rows": [
+    {
+      "turn_id": "chat_turn_13431774dd1e58296d37f2bd1260f042de39652a975af76b",
+      "sources": 3,
+      "before_bytes": 18478,
+      "after_bytes": 11908,
+      "before_mean_source_bytes": 4433.333333333333,
+      "after_mean_source_bytes": 1716.3333333333333
+    },
+    {
+      "turn_id": "chat_turn_ce2dff52dedb51e43ee51a62103937b3cc2f136c41261d8e",
+      "sources": 3,
+      "before_bytes": 18481,
+      "after_bytes": 11911,
+      "before_mean_source_bytes": 4433.333333333333,
+      "after_mean_source_bytes": 1716.3333333333333
+    },
+    {
+      "turn_id": "chat_turn_77cc41c2dffcf421bd7b74091455c9e958166b74e72ff5d8",
+      "sources": 3,
+      "before_bytes": 18481,
+      "after_bytes": 11911,
+      "before_mean_source_bytes": 4433.333333333333,
+      "after_mean_source_bytes": 1716.3333333333333
+    },
+    {
+      "turn_id": "chat_turn_9bde909c87cc11bc0bd737eda958a8c7624acc13b083e9e6",
+      "sources": 5,
+      "before_bytes": 8248,
+      "after_bytes": 7169,
+      "before_mean_source_bytes": 637.0,
+      "after_mean_source_bytes": 446.0
+    },
+    {
+      "turn_id": "chat_turn_87eae2baeb8f2536908587828c57cc27a77e90e2f2543ece",
+      "sources": 5,
+      "before_bytes": 8182,
+      "after_bytes": 7103,
+      "before_mean_source_bytes": 769.0,
+      "after_mean_source_bytes": 578.0
+    },
+    {
+      "turn_id": "chat_turn_cf3eaf655b8cdfc64fcfa1f0065685ec210d00d1149cf920",
+      "sources": 5,
+      "before_bytes": 9308,
+      "after_bytes": 8229,
+      "before_mean_source_bytes": 685.0,
+      "after_mean_source_bytes": 494.0
+    },
+    {
+      "turn_id": "chat_turn_ed5151af8185f7ec19963f992f5f132d2e10603d1548fc00",
+      "sources": 5,
+      "before_bytes": 9712,
+      "after_bytes": 8633,
+      "before_mean_source_bytes": 630.4,
+      "after_mean_source_bytes": 439.4
+    },
+    {
+      "turn_id": "chat_turn_6a51f47007713ad2ab15d9e42032d0f9d0b11ee2e7b55b79",
+      "sources": 5,
+      "before_bytes": 22862,
+      "after_bytes": 16053,
+      "before_mean_source_bytes": 3323.8,
+      "after_mean_source_bytes": 1639.4
+    },
+    {
+      "turn_id": "chat_turn_592ffd93faa45b6f33ac28fa1eb34e8023c0ea604aed06a9",
+      "sources": 3,
+      "before_bytes": 18478,
+      "after_bytes": 11908,
+      "before_mean_source_bytes": 4433.333333333333,
+      "after_mean_source_bytes": 1716.3333333333333
+    },
+    {
+      "turn_id": "chat_turn_8ce2f12e55880ab0338d49a7e3d1e53d24494651a6fcb330",
+      "sources": 3,
+      "before_bytes": 18478,
+      "after_bytes": 11908,
+      "before_mean_source_bytes": 4433.333333333333,
+      "after_mean_source_bytes": 1716.3333333333333
+    },
+    {
+      "turn_id": "chat_turn_a4f78020a975ff09c990202e026b523c9361d4cbc797277a",
+      "sources": 3,
+      "before_bytes": 18478,
+      "after_bytes": 11908,
+      "before_mean_source_bytes": 4433.333333333333,
+      "after_mean_source_bytes": 1716.3333333333333
+    },
+    {
+      "turn_id": "chat_turn_f194305f154d992e74af89c013c56a7661245eac2d534bce",
+      "sources": 3,
+      "before_bytes": 18481,
+      "after_bytes": 11911,
+      "before_mean_source_bytes": 4433.333333333333,
+      "after_mean_source_bytes": 1716.3333333333333
+    },
+    {
+      "turn_id": "chat_turn_687c0cc26b3dc5521aab33a768cd5a67ee674059a3658f23",
+      "sources": 5,
+      "before_bytes": 27692,
+      "after_bytes": 15553,
+      "before_mean_source_bytes": 4424.6,
+      "after_mean_source_bytes": 1707.0
+    },
+    {
+      "turn_id": "chat_turn_12cc2f7626a57526182025d8d2c8c51557eb282ee0d0cfa1",
+      "sources": 5,
+      "before_bytes": 7606,
+      "after_bytes": 6527,
+      "before_mean_source_bytes": 663.0,
+      "after_mean_source_bytes": 472.0
+    },
+    {
+      "turn_id": "chat_turn_565fe0ffa285dad59c82dc247d9d338f53dcc25a35e7199c",
+      "sources": 4,
+      "before_bytes": 7007,
+      "after_bytes": 6025,
+      "before_mean_source_bytes": 553.5,
+      "after_mean_source_bytes": 362.5
+    },
+    {
+      "turn_id": "chat_turn_587f29a92ec09a30f7a3728eb786ff1e55b785864d99551c",
+      "sources": 5,
+      "before_bytes": 7606,
+      "after_bytes": 6527,
+      "before_mean_source_bytes": 663.0,
+      "after_mean_source_bytes": 472.0
+    },
+    {
+      "turn_id": "chat_turn_d8978e8c67bba1ea5a98e3594e2bed5d60e75570087b8886",
+      "sources": 5,
+      "before_bytes": 8974,
+      "after_bytes": 7895,
+      "before_mean_source_bytes": 663.0,
+      "after_mean_source_bytes": 472.0
+    },
+    {
+      "turn_id": "chat_turn_6c346c3537b9e5460edfe488598c57f2a0b1fe5094cdc9ae",
+      "sources": 3,
+      "before_bytes": 10444,
+      "after_bytes": 9667,
+      "before_mean_source_bytes": 990.3333333333334,
+      "after_mean_source_bytes": 799.3333333333334
+    },
+    {
+      "turn_id": "chat_turn_9cd4b7c0e12e99cd2205df5a930cc098a66b8ab7c70fda21",
+      "sources": 5,
+      "before_bytes": 10064,
+      "after_bytes": 8877,
+      "before_mean_source_bytes": 642.8,
+      "after_mean_source_bytes": 451.8
+    },
+    {
+      "turn_id": "chat_turn_de5772bd55c09de5d85250f3011dfa771978d02c7440c31d",
+      "sources": 3,
+      "before_bytes": 9682,
+      "after_bytes": 8905,
+      "before_mean_source_bytes": 1220.6666666666667,
+      "after_mean_source_bytes": 1029.6666666666667
+    },
+    {
+      "turn_id": "chat_turn_d12e86a8789483d819a608b03f2f07e6ae599e400ea43735",
+      "sources": 3,
+      "before_bytes": 8402,
+      "after_bytes": 7625,
+      "before_mean_source_bytes": 1195.6666666666667,
+      "after_mean_source_bytes": 1004.6666666666666
+    },
+    {
+      "turn_id": "chat_turn_527bb6663bf8b74af8bc9473256f771a665abebb9c03663b",
+      "sources": 3,
+      "before_bytes": 9179,
+      "after_bytes": 8402,
+      "before_mean_source_bytes": 999.6666666666666,
+      "after_mean_source_bytes": 808.6666666666666
+    },
+    {
+      "turn_id": "chat_turn_82595e9fe342e5c2cca7044c8fd63b266e2981d2cfc9fa58",
+      "sources": 3,
+      "before_bytes": 10004,
+      "after_bytes": 9227,
+      "before_mean_source_bytes": 1195.6666666666667,
+      "after_mean_source_bytes": 1004.6666666666666
+    },
+    {
+      "turn_id": "chat_turn_5d834249839278c872cd9984f66d773846e45d56017ddcb8",
+      "sources": 3,
+      "before_bytes": 8107,
+      "after_bytes": 7330,
+      "before_mean_source_bytes": 1114.0,
+      "after_mean_source_bytes": 923.0
+    },
+    {
+      "turn_id": "chat_turn_bda4331770daa4de19f7133bb44e364a3f72cb57346ff383",
+      "sources": 5,
+      "before_bytes": 11112,
+      "after_bytes": 9925,
+      "before_mean_source_bytes": 1102.6,
+      "after_mean_source_bytes": 911.6
+    },
+    {
+      "turn_id": "chat_turn_026508889869d497e8decf2a7b118a8ef2b42058a76e1a86",
+      "sources": 3,
+      "before_bytes": 9114,
+      "after_bytes": 8337,
+      "before_mean_source_bytes": 1079.0,
+      "after_mean_source_bytes": 888.0
+    },
+    {
+      "turn_id": "chat_turn_cf85a7dfbd7dc4fcfae1ca2c048db8536f2b73f87c0a0f72",
+      "sources": 3,
+      "before_bytes": 8933,
+      "after_bytes": 8156,
+      "before_mean_source_bytes": 990.3333333333334,
+      "after_mean_source_bytes": 799.3333333333334
+    },
+    {
+      "turn_id": "chat_turn_621dfc801442d3619bd6ee4bfac8a907fcb897c84ba703db",
+      "sources": 3,
+      "before_bytes": 10101,
+      "after_bytes": 9324,
+      "before_mean_source_bytes": 1394.0,
+      "after_mean_source_bytes": 1203.0
+    },
+    {
+      "turn_id": "chat_turn_192922f5d49a03e1abd4b569175e3d4ff90579d4e2a7211c",
+      "sources": 3,
+      "before_bytes": 10497,
+      "after_bytes": 9720,
+      "before_mean_source_bytes": 1374.0,
+      "after_mean_source_bytes": 1183.0
+    },
+    {
+      "turn_id": "chat_turn_fe1a5cb3ba83250d0953bd77655fd40fe8bf0167331fa621",
+      "sources": 4,
+      "before_bytes": 9808,
+      "after_bytes": 8826,
+      "before_mean_source_bytes": 937.75,
+      "after_mean_source_bytes": 746.75
+    },
+    {
+      "turn_id": "chat_turn_2778624362284a1676eb64619af8106607e43636fc020ad1",
+      "sources": 5,
+      "before_bytes": 12251,
+      "after_bytes": 11064,
+      "before_mean_source_bytes": 1111.2,
+      "after_mean_source_bytes": 920.2
+    },
+    {
+      "turn_id": "chat_turn_d634de4a96fbd62428fb214f1e51eae48e335b58f28f415f",
+      "sources": 4,
+      "before_bytes": 9168,
+      "after_bytes": 8186,
+      "before_mean_source_bytes": 1094.75,
+      "after_mean_source_bytes": 903.75
+    },
+    {
+      "turn_id": "chat_turn_0c24da2e0d18054adf4c77e7cd1d3e38903a332e16649942",
+      "sources": 3,
+      "before_bytes": 9232,
+      "after_bytes": 8455,
+      "before_mean_source_bytes": 1089.0,
+      "after_mean_source_bytes": 898.0
+    },
+    {
+      "turn_id": "chat_turn_1120e1128afd498dab62a381479de867bfd23cc2ddb39916",
+      "sources": 5,
+      "before_bytes": 10010,
+      "after_bytes": 8823,
+      "before_mean_source_bytes": 1033.8,
+      "after_mean_source_bytes": 842.8
+    },
+    {
+      "turn_id": "chat_turn_7c8492b00ebd1bafc1aefa7ef5cc84a7e2c31cdc3e48f4be",
+      "sources": 5,
+      "before_bytes": 10007,
+      "after_bytes": 8820,
+      "before_mean_source_bytes": 1033.8,
+      "after_mean_source_bytes": 842.8
+    },
+    {
+      "turn_id": "chat_turn_341e7f1c6fb3073245a5a6140cf8308b26befc9d18ce84ef",
+      "sources": 5,
+      "before_bytes": 10007,
+      "after_bytes": 8820,
+      "before_mean_source_bytes": 1033.8,
+      "after_mean_source_bytes": 842.8
+    },
+    {
+      "turn_id": "chat_turn_ee6c314f09dcb13789be2768ea9152f6db725c418ce25a2d",
+      "sources": 3,
+      "before_bytes": 9411,
+      "after_bytes": 8634,
+      "before_mean_source_bytes": 1089.0,
+      "after_mean_source_bytes": 898.0
+    },
+    {
+      "turn_id": "chat_turn_6c3a41033162da7eff8e6a5d1324bcd1058a4dc1a5cabc9e",
+      "sources": 4,
+      "before_bytes": 13027,
+      "after_bytes": 11389,
+      "before_mean_source_bytes": 1589.25,
+      "after_mean_source_bytes": 1244.25
+    },
+    {
+      "turn_id": "chat_turn_cd2c2101c73e725ca44af88f2ff61c9abf96be38e99c9728",
+      "sources": 9,
+      "before_bytes": 14943,
+      "after_bytes": 10722,
+      "before_mean_source_bytes": 764.1111111111111,
+      "after_mean_source_bytes": 573.1111111111111
+    },
+    {
+      "turn_id": "chat_turn_1c96fddf44147764862ee8fe592ebdb11a89e7bf9985b884",
+      "sources": 6,
+      "before_bytes": 14606,
+      "after_bytes": 12595,
+      "before_mean_source_bytes": 1430.5,
+      "after_mean_source_bytes": 824.6666666666666
+    },
+    {
+      "turn_id": "chat_turn_594bc1ea82a81bd2b3881ac39c0654348d534ec75ec8df80",
+      "sources": 5,
+      "before_bytes": 15267,
+      "after_bytes": 12650,
+      "before_mean_source_bytes": 1267.8,
+      "after_mean_source_bytes": 953.6
+    },
+    {
+      "turn_id": "chat_turn_63ac9e7b4fa7d2e049a4ff1893c6a56a82b7dcb16882efbd",
+      "sources": 7,
+      "before_bytes": 20613,
+      "after_bytes": 17705,
+      "before_mean_source_bytes": 1823.142857142857,
+      "after_mean_source_bytes": 1270.4285714285713
+    },
+    {
+      "turn_id": "chat_turn_285fe716697f7bedee0cf61457cef193709f5d6aea0c0cb7",
+      "sources": 5,
+      "before_bytes": 23207,
+      "after_bytes": 16143,
+      "before_mean_source_bytes": 3450.0,
+      "after_mean_source_bytes": 1752.0
+    },
+    {
+      "turn_id": "chat_turn_95480208e14245b23273353cce8394fbec7c5e628b6941a4",
+      "sources": 5,
+      "before_bytes": 10874,
+      "after_bytes": 9795,
+      "before_mean_source_bytes": 1257.4,
+      "after_mean_source_bytes": 1066.4
+    },
+    {
+      "turn_id": "chat_turn_5602e2663383aec8ef51065a314ab233568c419918526f7b",
+      "sources": 4,
+      "before_bytes": 11102,
+      "after_bytes": 9991,
+      "before_mean_source_bytes": 1364.5,
+      "after_mean_source_bytes": 1173.5
+    },
+    {
+      "turn_id": "chat_turn_0fc5d6573a187947ae9c7132ceb44dcf864b27c842216ae3",
+      "sources": 4,
+      "before_bytes": 11102,
+      "after_bytes": 9991,
+      "before_mean_source_bytes": 1364.5,
+      "after_mean_source_bytes": 1173.5
+    },
+    {
+      "turn_id": "chat_turn_263cf8eed1b4777236b76723c13de3c5e4727059ecf74d63",
+      "sources": 3,
+      "before_bytes": 13872,
+      "after_bytes": 11723,
+      "before_mean_source_bytes": 2445.3333333333335,
+      "after_mean_source_bytes": 1424.6666666666667
+    },
+    {
+      "turn_id": "chat_turn_a52a2492994a4f37ca3660a46e68d705bca90a21848f1e5c",
+      "sources": 7,
+      "before_bytes": 12102,
+      "after_bytes": 9581,
+      "before_mean_source_bytes": 839.7142857142857,
+      "after_mean_source_bytes": 648.7142857142857
+    },
+    {
+      "turn_id": "chat_turn_132d1dab40a80addab3ec2074db786ea310ea264dbdcbc3d",
+      "sources": 5,
+      "before_bytes": 23706,
+      "after_bytes": 18681,
+      "before_mean_source_bytes": 3564.0,
+      "after_mean_source_bytes": 2245.6
+    },
+    {
+      "turn_id": "chat_turn_1a91c41feef4e6c8c6ed9b1fef2f05ea2d6e2972580dfb87",
+      "sources": 4,
+      "before_bytes": 11003,
+      "after_bytes": 9505,
+      "before_mean_source_bytes": 1225.75,
+      "after_mean_source_bytes": 1034.75
+    },
+    {
+      "turn_id": "chat_turn_7fc1ce99fa2b1eadc1c85e78b2b2db88541f4cc73923c4ca",
+      "sources": 3,
+      "before_bytes": 12506,
+      "after_bytes": 10697,
+      "before_mean_source_bytes": 1277.3333333333333,
+      "after_mean_source_bytes": 1086.3333333333333
+    },
+    {
+      "turn_id": "chat_turn_b9a8d78d6b81a2fdda9b7439eda79da63d401933061f037a",
+      "sources": 2,
+      "before_bytes": 15966,
+      "after_bytes": 9605,
+      "before_mean_source_bytes": 3618.5,
+      "after_mean_source_bytes": 1143.5
+    },
+    {
+      "turn_id": "chat_turn_64ba95b3d9ad5c539977fbd873ba2b69c1f344e3ee9ff4ec",
+      "sources": 3,
+      "before_bytes": 15795,
+      "after_bytes": 10640,
+      "before_mean_source_bytes": 1872.3333333333333,
+      "after_mean_source_bytes": 920.0
+    },
+    {
+      "turn_id": "chat_turn_fc2011d585e2d82faf95a4b1718ff4b2aba46616ad69c3a5",
+      "sources": 3,
+      "before_bytes": 17567,
+      "after_bytes": 11251,
+      "before_mean_source_bytes": 1707.0,
+      "after_mean_source_bytes": 754.6666666666666
+    },
+    {
+      "turn_id": "chat_turn_00d2608e8df8b18522443c823ba6ffbdd45569fc8f921643",
+      "sources": 3,
+      "before_bytes": 15323,
+      "after_bytes": 11071,
+      "before_mean_source_bytes": 2144.0,
+      "after_mean_source_bytes": 1191.6666666666667
+    },
+    {
+      "turn_id": "chat_turn_0290f2c7d61b2bf0b35ba36e4f1a54b84b0ef05ece11b682",
+      "sources": 3,
+      "before_bytes": 17487,
+      "after_bytes": 11437,
+      "before_mean_source_bytes": 3077.6666666666665,
+      "after_mean_source_bytes": 1364.0
+    },
+    {
+      "turn_id": "chat_turn_d050520ba52733436baffeb83f634c698ac00fa603f33350",
+      "sources": 4,
+      "before_bytes": 21886,
+      "after_bytes": 13446,
+      "before_mean_source_bytes": 3125.75,
+      "after_mean_source_bytes": 1221.75
+    },
+    {
+      "turn_id": "chat_turn_ef517a77cffbfe5661909cc1af46873d3a73e38539847ac9",
+      "sources": 16,
+      "before_bytes": 45824,
+      "after_bytes": 21630,
+      "before_mean_source_bytes": 2181.5625,
+      "after_mean_source_bytes": 848.5625
+    },
+    {
+      "turn_id": "chat_turn_404144d7f2f97c7352b2273a38881c1f07d23a474536ba5f",
+      "sources": 16,
+      "before_bytes": 24374,
+      "after_bytes": 19337,
+      "before_mean_source_bytes": 911.5625,
+      "after_mean_source_bytes": 720.5625
+    },
+    {
+      "turn_id": "chat_turn_7b90244057529fbe9e63204c7e013f934d0d51ce218bcea9",
+      "sources": 10,
+      "before_bytes": 23001,
+      "after_bytes": 15490,
+      "before_mean_source_bytes": 1467.7,
+      "after_mean_source_bytes": 819.9
+    },
+    {
+      "turn_id": "chat_turn_260c2f129ef135f841bb02efcb9a21a8c31b9bcac37d313a",
+      "sources": 8,
+      "before_bytes": 20343,
+      "after_bytes": 18401,
+      "before_mean_source_bytes": 1489.875,
+      "after_mean_source_bytes": 1298.875
+    },
+    {
+      "turn_id": "chat_turn_bb37aa58d9ac8f8234aed2270213ca531813a587b6a7fd4b",
+      "sources": 16,
+      "before_bytes": 21670,
+      "after_bytes": 17128,
+      "before_mean_source_bytes": 599.6875,
+      "after_mean_source_bytes": 408.6875
+    },
+    {
+      "turn_id": "chat_turn_bb10e10238d925958fdb0e805bf263dfc38881367e8a9c42",
+      "sources": 16,
+      "before_bytes": 29176,
+      "after_bytes": 24010,
+      "before_mean_source_bytes": 871.0625,
+      "after_mean_source_bytes": 680.0625
+    },
+    {
+      "turn_id": "chat_turn_fbe9d8da17902d1310ea8c5c1be12efe097a1e5b4e162248",
+      "sources": 8,
+      "before_bytes": 21798,
+      "after_bytes": 19856,
+      "before_mean_source_bytes": 1640.75,
+      "after_mean_source_bytes": 1449.75
+    },
+    {
+      "turn_id": "chat_turn_937a0d5592ab9452fdbea13e26615c5fab6636f15366363f",
+      "sources": 16,
+      "before_bytes": 47923,
+      "after_bytes": 23397,
+      "before_mean_source_bytes": 2349.75,
+      "after_mean_source_bytes": 963.3125
+    },
+    {
+      "turn_id": "chat_turn_2dff460f4d5894828b9f18ad5c5088174053449f49829f4d",
+      "sources": 16,
+      "before_bytes": 19342,
+      "after_bytes": 14853,
+      "before_mean_source_bytes": 656.125,
+      "after_mean_source_bytes": 465.125
+    },
+    {
+      "turn_id": "chat_turn_3f4b0c9fa645557618e6ba227580cddba486aeb296fb3b46",
+      "sources": 16,
+      "before_bytes": 20320,
+      "after_bytes": 15831,
+      "before_mean_source_bytes": 656.125,
+      "after_mean_source_bytes": 465.125
+    },
+    {
+      "turn_id": "chat_turn_94a8904089c07b80a57019566b0f99eab9e0521c5ab17429",
+      "sources": 16,
+      "before_bytes": 49698,
+      "after_bytes": 24656,
+      "before_mean_source_bytes": 2417.1875,
+      "after_mean_source_bytes": 1030.75
+    },
+    {
+      "turn_id": "chat_turn_b12cc5bd5a343e499abbea3cb5bfabee9c7c667e6a6b0ea6",
+      "sources": 16,
+      "before_bytes": 46887,
+      "after_bytes": 23084,
+      "before_mean_source_bytes": 2335.9375,
+      "after_mean_source_bytes": 947.375
+    },
+    {
+      "turn_id": "chat_turn_68d3ac42d553ab63104f21e1bc6c87138bb475d3a86c170b",
+      "sources": 16,
+      "before_bytes": 48260,
+      "after_bytes": 23968,
+      "before_mean_source_bytes": 2403.75,
+      "after_mean_source_bytes": 995.875
+    },
+    {
+      "turn_id": "chat_turn_dfcbd7de65784d3ff4cb68369f6f1988588ac6e938b0f6f3",
+      "sources": 10,
+      "before_bytes": 46004,
+      "after_bytes": 18775,
+      "before_mean_source_bytes": 3734.2,
+      "after_mean_source_bytes": 1139.4
+    },
+    {
+      "turn_id": "chat_turn_9217e9be8f7a84c53a89a30472a83160dd4c6f5aea85b3f1",
+      "sources": 16,
+      "before_bytes": 42413,
+      "after_bytes": 18659,
+      "before_mean_source_bytes": 2005.1875,
+      "after_mean_source_bytes": 672.1875
+    },
+    {
+      "turn_id": "chat_turn_5becdb86feaccfe5e5f1a7479751317b88590e01cd9a494f",
+      "sources": 16,
+      "before_bytes": 88303,
+      "after_bytes": 46965,
+      "before_mean_source_bytes": 4645.125,
+      "after_mean_source_bytes": 2273.4375
+    },
+    {
+      "turn_id": "chat_turn_1b15eb4a5e15a5b9623b6bf17bf28fee962827c367418dfc",
+      "sources": 16,
+      "before_bytes": 81630,
+      "after_bytes": 39262,
+      "before_mean_source_bytes": 4219.1875,
+      "after_mean_source_bytes": 1788.5625
+    },
+    {
+      "turn_id": "chat_turn_02a508241ba5e1c224a9f0955ae0200ac61deaed086a5dfa",
+      "sources": 16,
+      "before_bytes": 48730,
+      "after_bytes": 27709,
+      "before_mean_source_bytes": 2388.125,
+      "after_mean_source_bytes": 1218.75
+    },
+    {
+      "turn_id": "chat_turn_3eab23fe2c20a6555111d5064d6b2d4af161f2e48ca277e3",
+      "sources": 16,
+      "before_bytes": 46774,
+      "after_bytes": 22452,
+      "before_mean_source_bytes": 2232.8125,
+      "after_mean_source_bytes": 842.0625
+    },
+    {
+      "turn_id": "chat_turn_a05f85acced8133f6a258ebf80feeba2f7523c153f960451",
+      "sources": 16,
+      "before_bytes": 88918,
+      "after_bytes": 47580,
+      "before_mean_source_bytes": 4645.125,
+      "after_mean_source_bytes": 2273.4375
+    },
+    {
+      "turn_id": "chat_turn_59c050b7aa4d0e8d52bdcd68d0e8bf68b8e7b49e70f025b4",
+      "sources": 16,
+      "before_bytes": 62862,
+      "after_bytes": 37603,
+      "before_mean_source_bytes": 3310.0,
+      "after_mean_source_bytes": 1828.8125
+    },
+    {
+      "turn_id": "chat_turn_cea6b5376f975ebf435bb94cbdaa119058d3b25136ecd9a3",
+      "sources": 16,
+      "before_bytes": 40612,
+      "after_bytes": 31089,
+      "before_mean_source_bytes": 1830.875,
+      "after_mean_source_bytes": 1315.3125
+    },
+    {
+      "turn_id": "chat_turn_228526edafe2d51c089718aa997b73b2ea507a5a546f9a84",
+      "sources": 16,
+      "before_bytes": 33339,
+      "after_bytes": 28523,
+      "before_mean_source_bytes": 1209.125,
+      "after_mean_source_bytes": 979.625
+    }
+  ],
+  "statistics": {
+    "before_bytes": {
+      "median": 15559.0,
+      "max": 88918,
+      "n": 80
+    },
+    "after_bytes": {
+      "median": 11413.0,
+      "max": 47580,
+      "n": 80
+    },
+    "before_mean_source_bytes": {
+      "median": 1369.25,
+      "max": 4645.125,
+      "n": 80
+    },
+    "after_mean_source_bytes": {
+      "median": 971.46875,
+      "max": 2273.4375,
+      "n": 80
+    }
+  }
+}

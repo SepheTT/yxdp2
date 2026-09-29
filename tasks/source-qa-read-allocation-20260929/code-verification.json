@@ -1,0 +1,8 @@
+{
+  "measured_code_unchanged": true,
+  "sha256": {
+    "app.services.source_qa_model_view": "f491698e8e024d18e7213958db018ba06e17bc39f0805a5a3e11bbed6a4c703b",
+    "app.services.source_qa_contract": "89498c586498cea25ed743b05c1d033db44f08f0dbf24318d05529aa89974e23",
+    "app.services.source_qa_service": "9f94bbe78e039492a4eeef6194b089932a671be4a9b4001487e6cba8f79c0393"
+  }
+}

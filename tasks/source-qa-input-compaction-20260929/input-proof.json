@@ -1,0 +1,3024 @@
+[
+  {
+    "number": 1,
+    "sources": 16,
+    "manifest": [
+      {
+        "citation": "S1",
+        "unit_ref": "unit:321fb3b6dad6433e575e4be10c3c8475",
+        "document_title": "中国血脂管理指南（2023年）.pdf",
+        "page_no": 20,
+        "source_type": "table_row",
+        "text_sha256": "dd8065f8965b2746f7177ba4847ce8c955bfe28015cb5370476cd2421dd3b892"
+      },
+      {
+        "citation": "S2",
+        "unit_ref": "unit:60cecc5fb61669764e7ae425c946c6ab",
+        "document_title": "中国血脂管理指南（2023年）.pdf",
+        "page_no": 11,
+        "source_type": "table_row",
+        "text_sha256": "1700e8dfae819a5ce9c500e585ef2ac9ae7cce6bbc79dc894c88efa06876e982"
+      },
+      {
+        "citation": "S3",
+        "unit_ref": "unit:2329c13eb14e9bca059c92a4faf7e3c2",
+        "document_title": "中国血脂管理指南（2023年）.pdf",
+        "page_no": 20,
+        "source_type": "table_row",
+        "text_sha256": "dc0f968f1b70be1969c7e542a8029d2c19a52a562fe27f7ce16b92c58a0e2bc6"
+      },
+      {
+        "citation": "S4",
+        "unit_ref": "unit:8c5bfad2f5c80bbd980e4577cca6b4e3",
+        "document_title": "中国血脂管理指南（2023年）.pdf",
+        "page_no": 20,
+        "source_type": "table_row",
+        "text_sha256": "3c9eefafd4f21527c46875c96a8bcef4233a4037f0ec30dc03c7d39d220d8b17"
+      },
+      {
+        "citation": "S5",
+        "unit_ref": "unit:98d4394a86dfd5df7215e19bc82e5db6",
+        "document_title": "中国血脂管理指南（2023年）.pdf",
+        "page_no": 20,
+        "source_type": "table_row",
+        "text_sha256": "5ad29b9044aaf1340aa583dac75028de4fe040e9f38122f54cee32df4d625b8f"
+      },
+      {
+        "citation": "S6",
+        "unit_ref": "unit:f32e1f6d379ef8f5fd4b73e471cedeec",
+        "document_title": "中国血脂管理指南（2023年）.pdf",
+        "page_no": 20,
+        "source_type": "paragraph",
+        "text_sha256": "2b50e8e7582fb99d22eca60565a96b139dc9c3e70b769fc17118dae1f3b1a5ae"
+      },
+      {
+        "citation": "S7",
+        "unit_ref": "unit:01b518d74d9caa2eb03603fb5df37b1f",
+        "document_title": "中国血脂管理指南（2023年）.pdf",
+        "page_no": 20,
+        "source_type": "paragraph",
+        "text_sha256": "12667fcae930410c6088cef70182f831bb685459bb73295a8a9fb896834661c1"
+      },
+      {
+        "citation": "S8",
+        "unit_ref": "unit:c300865197834ecfc370514c6aa1b6b2",
+        "document_title": "中国血脂管理指南（2023年）.pdf",
+        "page_no": 20,
+        "source_type": "heading",
+        "text_sha256": "6ae64d1667994d681dda12a1baadd2c0f666f292f32440db0af03e6117266f06"
+      },
+      {
+        "citation": "S9",
+        "unit_ref": "unit:30490b9a29c398602264b665b1904193",
+        "document_title": "中国老年糖尿病诊疗指南（2024版）.pdf",
+        "page_no": 15,
+        "source_type": "paragraph",
+        "text_sha256": "c043319ce888b34c2c5918fc56559340b7bb781fe792980f9fd6df39c84472f1"
+      },
+      {
+        "citation": "S10",
+        "unit_ref": "unit:6a5446dd76276dd528ac152f903f1684",
+        "document_title": "中国老年糖尿病诊疗指南（2024版）.pdf",
+        "page_no": 15,
+        "source_type": "paragraph",
+        "text_sha256": "56d26e5df202cb2f275ad0c64ff382e3db73cb8c080a6b4714d95c6ddbe84c8e"
+      },
+      {
+        "citation": "S11",
+        "unit_ref": "unit:7fc76d813e99b897c0b6d51860df1028",
+        "document_title": "中国老年糖尿病诊疗指南（2024版）.pdf",
+        "page_no": 15,
+        "source_type": "heading",
+        "text_sha256": "332ebe1958fdf206528192f326414578365bdcb3eab2b439408db1e937da026a"
+      },
+      {
+        "citation": "S12",
+        "unit_ref": "unit:5cb6e9268421c9891bbd65e266409722",
+        "document_title": "中国老年糖尿病诊疗指南（2024版）.pdf",
+        "page_no": 15,
+        "source_type": "paragraph",
+        "text_sha256": "845ff779cd30c8fb71a98cfc1706c5346a89d73b1c35aa5b77f939ec6e3258cf"
+      },
+      {
+        "citation": "S13",
+        "unit_ref": "unit:35b41fb6e2427a2f19c919280bab03d8",
+        "document_title": "中国老年糖尿病诊疗指南（2024版）.pdf",
+        "page_no": 15,
+        "source_type": "paragraph",
+        "text_sha256": "fa309833d61e1681032a432e468e0a145442de9945722409b976271949640900"
+      },
+      {
+        "citation": "S14",
+        "unit_ref": "unit:3dfe38827d9abd390a73229cbf4281b0",
+        "document_title": "中国老年糖尿病诊疗指南（2024版）.pdf",
+        "page_no": 15,
+        "source_type": "paragraph",
+        "text_sha256": "0b6ffba358fdcbee84115bbeceeaf166cc00ce534921850474f241a376646a91"
+      },
+      {
+        "citation": "S15",
+        "unit_ref": "unit:464e3fd4a37aa206615795fdee11d246",
+        "document_title": "中国老年糖尿病诊疗指南（2024版）.pdf",
+        "page_no": 15,
+        "source_type": "heading",
+        "text_sha256": "6570098a062abde3a4c6f5ca673e6fbcb75ae83ba2d789fbba394a14665d7593"
+      },
+      {
+        "citation": "S16",
+        "unit_ref": "unit:25a99ff11feec1167f3af8aa0f8fd514",
+        "document_title": "中国老年糖尿病诊疗指南（2024版）.pdf",
+        "page_no": 15,
+        "source_type": "paragraph",
+        "text_sha256": "094652343d185abb9a7ff2d2026566fa6fe69d1432df0c413781ac381516dc7f"
+      }
+    ],
+    "changes": [
+      {
+        "path": "/sources/0/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/0/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/0/evidence_recognition/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/0/evidence_recognition/scope",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/0/evidence_recognition/empty_cell_ids",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/0/evidence_recognition/review_receipts",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/0/evidence_recognition/notice",
+        "change": "added",
+        "value": "程序识别；人工核验状态未确认。"
+      },
+      {
+        "path": "/sources/0/table_semantics/display/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/0/table_semantics/display/target_row/row_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/0/recognition_policy",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/1/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/1/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/1/evidence_recognition/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/1/evidence_recognition/scope",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/1/evidence_recognition/empty_cell_ids",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/1/evidence_recognition/review_receipts",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/1/evidence_recognition/notice",
+        "change": "added",
+        "value": "程序识别；人工核验状态未确认。"
+      },
+      {
+        "path": "/sources/1/table_semantics/display/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/1/table_semantics/display/target_row/row_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/1/recognition_policy",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/2/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/2/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/2/evidence_recognition/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/2/evidence_recognition/scope",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/2/evidence_recognition/empty_cell_ids",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/2/evidence_recognition/review_receipts",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/2/evidence_recognition/notice",
+        "change": "added",
+        "value": "程序识别；人工核验状态未确认。"
+      },
+      {
+        "path": "/sources/2/table_semantics/display/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/2/table_semantics/display/target_row/row_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/2/recognition_policy",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/3/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/3/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/3/evidence_recognition/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/3/evidence_recognition/scope",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/3/evidence_recognition/empty_cell_ids",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/3/evidence_recognition/review_receipts",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/3/evidence_recognition/notice",
+        "change": "added",
+        "value": "程序识别；人工核验状态未确认。"
+      },
+      {
+        "path": "/sources/3/table_semantics/display/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/3/table_semantics/display/target_row/row_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/3/recognition_policy",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/4/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/4/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/4/evidence_recognition/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/4/evidence_recognition/scope",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/4/evidence_recognition/empty_cell_ids",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/4/evidence_recognition/review_receipts",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/4/evidence_recognition/notice",
+        "change": "added",
+        "value": "程序识别；人工核验状态未确认。"
+      },
+      {
+        "path": "/sources/4/table_semantics/display/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/4/table_semantics/display/target_row/row_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/4/recognition_policy",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/5/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/5/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/5/evidence_recognition/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/5/evidence_recognition/scope",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/5/evidence_recognition/review_receipts",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/5/evidence_recognition/notice",
+        "change": "added",
+        "value": "程序识别；人工核验状态未确认。"
+      },
+      {
+        "path": "/sources/5/recognition_policy",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/6/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/6/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/6/evidence_recognition/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/6/evidence_recognition/scope",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/6/evidence_recognition/review_receipts",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/6/evidence_recognition/notice",
+        "change": "added",
+        "value": "程序识别；人工核验状态未确认。"
+      },
+      {
+        "path": "/sources/6/recognition_policy",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/7/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/7/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/7/evidence_recognition/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/7/evidence_recognition/scope",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/7/evidence_recognition/review_receipts",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/7/evidence_recognition/notice",
+        "change": "added",
+        "value": "程序识别；人工核验状态未确认。"
+      },
+      {
+        "path": "/sources/7/recognition_policy",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/8/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/8/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/9/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/9/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/10/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/10/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/11/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/11/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/12/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/12/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/13/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/13/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/14/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/14/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/15/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/15/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/0/contract_version",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/0/following_context/anchor_chunk_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/0/following_context/delivered_chunk_ids",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/0/following_context/navigation_caption_chunk_ids",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/1/contract_version",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/1/following_context/anchor_chunk_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/1/following_context/delivered_chunk_ids",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/1/following_context/navigation_caption_chunk_ids",
+        "change": "removed"
+      }
+    ],
+    "system_identical": true,
+    "all_non_allowlisted_fields_identical": true,
+    "raw_sources_trace_unmodified": true,
+    "compact_equals_saved_snapshot": true,
+    "snapshot_was_already_compact": true,
+    "before_bytes": 46887,
+    "after_bytes": 23084,
+    "before_sha256": "b0f45e5dd54cc79648a2399bf1d77b7059ba24de33ba78b645a3391d43d42a21",
+    "after_sha256": "40ca8a6dcfe2e1f739464e0fca7c48308ba9b2064e9f55c8e9b355140eeaf76c",
+    "compact_policy_occurrences": 1
+  },
+  {
+    "number": 2,
+    "sources": 12,
+    "manifest": [
+      {
+        "citation": "S1",
+        "unit_ref": "unit:fa1ba037bffbfbf54f45722093a65139",
+        "document_title": "临床指南-中国高血压防治指南（2024年修订版）.pdf",
+        "page_no": 33,
+        "source_type": "table_row",
+        "text_sha256": "fbefd811dcef475936e73881a88d7bff995de60eb492d61be49d3e5f19d63799"
+      },
+      {
+        "citation": "S2",
+        "unit_ref": "unit:4643dda7293b478240c4928086b5efb3",
+        "document_title": "临床指南-中国高血压防治指南（2024年修订版）.pdf",
+        "page_no": 33,
+        "source_type": "table_row",
+        "text_sha256": "119decb93fa142381415c3829ddd7324d4e06bcdf63ae135230c795fc7e15009"
+      },
+      {
+        "citation": "S3",
+        "unit_ref": "unit:0b8a4daf0262eadf95225423c3d8dda8",
+        "document_title": "临床指南-中国高血压防治指南（2024年修订版）.pdf",
+        "page_no": 33,
+        "source_type": "table_row",
+        "text_sha256": "6e51df5730e7520e0b72c1ca650b5e72be5549dc8d01cdb6e27a1067ccf0b90b"
+      },
+      {
+        "citation": "S4",
+        "unit_ref": "unit:c22bfe5dff846ca941073152e7bb2eb8",
+        "document_title": "临床指南-中国高血压防治指南（2024年修订版）.pdf",
+        "page_no": 33,
+        "source_type": "table_row",
+        "text_sha256": "72ce40fb4ea40224853bc4f60790b5c43c6d1638157acf7e851ad8c847883b27"
+      },
+      {
+        "citation": "S5",
+        "unit_ref": "unit:5bac0e0709aabb9092c81a208dcccf80",
+        "document_title": "中国血脂管理指南（2023年）.pdf",
+        "page_no": 21,
+        "source_type": "table_row",
+        "text_sha256": "505f16212a6431239ed6d6d60cee7ca56cfa7986cb4dd3a4b2a3da71537b5287"
+      },
+      {
+        "citation": "S6",
+        "unit_ref": "unit:6d88f2a5cbdb5d6bfc9c2424b6b069f4",
+        "document_title": "中国血脂管理指南（2023年）.pdf",
+        "page_no": 7,
+        "source_type": "figure_text",
+        "text_sha256": "42304b79519ece2b92f12f208d7f2e3ce8fc9a293293910b6726865b1ab409d0"
+      },
+      {
+        "citation": "S7",
+        "unit_ref": "unit:60bea1f543440a82cc3c4186594078b7",
+        "document_title": "中国血脂管理指南（2023年）.pdf",
+        "page_no": 21,
+        "source_type": "table_row",
+        "text_sha256": "3b232fd3a38726bd6bc0b613ad70eb80b442956ea65bb56bd62e484a43037f47"
+      },
+      {
+        "citation": "S8",
+        "unit_ref": "unit:6ebc17daa9dba15ad40b5e5d77a2134b",
+        "document_title": "中国血脂管理指南（2023年）.pdf",
+        "page_no": 21,
+        "source_type": "table_row",
+        "text_sha256": "ab387762c73598a0c47f98c8a7cbb2b2d4ca003879ddc8be72392b8da5ab8bbe"
+      },
+      {
+        "citation": "S9",
+        "unit_ref": "unit:c01fb853aeceb1a5501f3f7e4a8d1ee4",
+        "document_title": "中国血脂管理指南（2023年）.pdf",
+        "page_no": 21,
+        "source_type": "table_row",
+        "text_sha256": "0ddaea49c11c3b1915a5afdbcffb85a3e2552d12c437c2227aac84acc1c2ea59"
+      },
+      {
+        "citation": "S10",
+        "unit_ref": "unit:a711afea464b28836f34c2539ce32ef9",
+        "document_title": "中国血脂管理指南（2023年）.pdf",
+        "page_no": 21,
+        "source_type": "table_row",
+        "text_sha256": "a05d7d79e5a9753645ac829022578f5d554e7357f7c3be165e8082924a81addc"
+      },
+      {
+        "citation": "S11",
+        "unit_ref": "unit:897f2c3044d4ada058f8584d4521166c",
+        "document_title": "中国血脂管理指南（2023年）.pdf",
+        "page_no": 21,
+        "source_type": "paragraph",
+        "text_sha256": "fce90ff1d80e7aef79774e500b61492030936be69bea127ea9a23a06d4d6a51e"
+      },
+      {
+        "citation": "S12",
+        "unit_ref": "unit:37118917d6f69a28b866af48eab33af0",
+        "document_title": "中国血脂管理指南（2023年）.pdf",
+        "page_no": 21,
+        "source_type": "paragraph",
+        "text_sha256": "92470bdfc140edbc778a3f76c42c2b24f34ba3d852cc0a2c15a63939f9f1f587"
+      }
+    ],
+    "changes": [
+      {
+        "path": "/sources/0/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/0/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/0/evidence_recognition/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/0/evidence_recognition/scope",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/0/evidence_recognition/empty_cell_ids",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/0/evidence_recognition/review_receipts",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/0/evidence_recognition/notice",
+        "change": "added",
+        "value": "程序识别；人工核验状态未确认。"
+      },
+      {
+        "path": "/sources/0/table_semantics/display/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/0/table_semantics/display/target_row/row_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/0/recognition_policy",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/1/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/1/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/1/evidence_recognition/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/1/evidence_recognition/scope",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/1/evidence_recognition/empty_cell_ids",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/1/evidence_recognition/review_receipts",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/1/evidence_recognition/notice",
+        "change": "added",
+        "value": "程序识别；人工核验状态未确认。"
+      },
+      {
+        "path": "/sources/1/table_semantics/display/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/1/table_semantics/display/target_row/row_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/1/recognition_policy",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/2/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/2/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/2/evidence_recognition/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/2/evidence_recognition/scope",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/2/evidence_recognition/empty_cell_ids",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/2/evidence_recognition/review_receipts",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/2/evidence_recognition/notice",
+        "change": "added",
+        "value": "程序识别；人工核验状态未确认。"
+      },
+      {
+        "path": "/sources/2/table_semantics/display/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/2/table_semantics/display/target_row/row_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/2/recognition_policy",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/3/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/3/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/3/evidence_recognition/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/3/evidence_recognition/scope",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/3/evidence_recognition/empty_cell_ids",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/3/evidence_recognition/review_receipts",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/3/evidence_recognition/notice",
+        "change": "added",
+        "value": "程序识别；人工核验状态未确认。"
+      },
+      {
+        "path": "/sources/3/table_semantics/display/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/3/table_semantics/display/target_row/row_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/3/recognition_policy",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/4/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/4/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/4/evidence_recognition/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/4/evidence_recognition/scope",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/4/evidence_recognition/empty_cell_ids",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/4/evidence_recognition/review_receipts",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/4/evidence_recognition/notice",
+        "change": "added",
+        "value": "程序识别；人工核验状态未确认。"
+      },
+      {
+        "path": "/sources/4/table_semantics/display/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/4/table_semantics/display/target_row/row_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/4/recognition_policy",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/5/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/5/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/5/evidence_recognition/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/5/evidence_recognition/scope",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/5/evidence_recognition/review_receipts",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/5/figure_text/figure_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/5/figure_text/node_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/5/recognition_policy",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/6/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/6/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/6/evidence_recognition/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/6/evidence_recognition/scope",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/6/evidence_recognition/empty_cell_ids",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/6/evidence_recognition/review_receipts",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/6/evidence_recognition/notice",
+        "change": "added",
+        "value": "程序识别；人工核验状态未确认。"
+      },
+      {
+        "path": "/sources/6/table_semantics/display/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/6/table_semantics/display/target_row/row_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/6/recognition_policy",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/7/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/7/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/7/evidence_recognition/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/7/evidence_recognition/scope",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/7/evidence_recognition/empty_cell_ids",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/7/evidence_recognition/review_receipts",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/7/evidence_recognition/notice",
+        "change": "added",
+        "value": "程序识别；人工核验状态未确认。"
+      },
+      {
+        "path": "/sources/7/table_semantics/display/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/7/table_semantics/display/target_row/row_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/7/recognition_policy",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/8/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/8/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/8/evidence_recognition/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/8/evidence_recognition/scope",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/8/evidence_recognition/empty_cell_ids",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/8/evidence_recognition/review_receipts",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/8/evidence_recognition/notice",
+        "change": "added",
+        "value": "程序识别；人工核验状态未确认。"
+      },
+      {
+        "path": "/sources/8/table_semantics/display/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/8/table_semantics/display/target_row/row_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/8/recognition_policy",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/9/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/9/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/9/evidence_recognition/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/9/evidence_recognition/scope",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/9/evidence_recognition/empty_cell_ids",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/9/evidence_recognition/review_receipts",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/9/evidence_recognition/notice",
+        "change": "added",
+        "value": "程序识别；人工核验状态未确认。"
+      },
+      {
+        "path": "/sources/9/table_semantics/display/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/9/table_semantics/display/target_row/row_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/9/recognition_policy",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/10/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/10/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/10/evidence_recognition/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/10/evidence_recognition/scope",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/10/evidence_recognition/review_receipts",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/10/evidence_recognition/notice",
+        "change": "added",
+        "value": "程序识别；人工核验状态未确认。"
+      },
+      {
+        "path": "/sources/10/recognition_policy",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/11/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/11/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/11/evidence_recognition/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/11/evidence_recognition/scope",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/11/evidence_recognition/review_receipts",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/11/evidence_recognition/notice",
+        "change": "added",
+        "value": "程序识别；人工核验状态未确认。"
+      },
+      {
+        "path": "/sources/11/recognition_policy",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/0/contract_version",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/0/following_context/anchor_chunk_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/0/following_context/delivered_chunk_ids",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/0/following_context/navigation_caption_chunk_ids",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/1/contract_version",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/1/following_context/anchor_chunk_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/1/following_context/delivered_chunk_ids",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/1/following_context/navigation_caption_chunk_ids",
+        "change": "removed"
+      }
+    ],
+    "system_identical": true,
+    "all_non_allowlisted_fields_identical": true,
+    "raw_sources_trace_unmodified": true,
+    "compact_equals_saved_snapshot": true,
+    "snapshot_was_already_compact": true,
+    "before_bytes": 56643,
+    "after_bytes": 23517,
+    "before_sha256": "f4ad95130f0604fd1640d39e99279b0d143b656bf786c39526e5f7fe50da954c",
+    "after_sha256": "4f0b3e0496e2130882fc44588de6a24621ad520fe9dfb4b25c05752a7eb90e9a",
+    "compact_policy_occurrences": 1
+  },
+  {
+    "number": 3,
+    "sources": 16,
+    "manifest": [
+      {
+        "citation": "S1",
+        "unit_ref": "unit:427743ed529be009673ce05090dff2e4",
+        "document_title": "质子泵抑制剂优化应用专家共识.pdf",
+        "page_no": 7,
+        "source_type": "table_row",
+        "text_sha256": "1f6f3c05b0a8757df616a0448d1672700928faf728d3d648d80ae4377e701008"
+      },
+      {
+        "citation": "S2",
+        "unit_ref": "unit:0eae37acd4e4ca4911a02e0350e47316",
+        "document_title": "质子泵抑制剂优化应用专家共识.pdf",
+        "page_no": 6,
+        "source_type": "paragraph",
+        "text_sha256": "a259c0a3b8541e82f25c7f0f9093363603afd418ce07c0bd6346412ca930de79"
+      },
+      {
+        "citation": "S3",
+        "unit_ref": "unit:690f44cb4521b7b8a1408a590acdb4ab",
+        "document_title": "质子泵抑制剂优化应用专家共识.pdf",
+        "page_no": 7,
+        "source_type": "table_row",
+        "text_sha256": "cd29541454f1cb4d9027eaf79daffc9b0c97a646bd341bab8b97cb36273bf694"
+      },
+      {
+        "citation": "S4",
+        "unit_ref": "unit:0b30d3819be99d0e13956c310e355b9a",
+        "document_title": "质子泵抑制剂优化应用专家共识.pdf",
+        "page_no": 7,
+        "source_type": "table_row",
+        "text_sha256": "f0f6b96f6825f3fe7b9dcd8f5585840aadafccbc980342585586e51df2e1de0e"
+      },
+      {
+        "citation": "S5",
+        "unit_ref": "unit:9bc56dd0ad2ea99488789a58cc6d9550",
+        "document_title": "质子泵抑制剂优化应用专家共识.pdf",
+        "page_no": 7,
+        "source_type": "table_row",
+        "text_sha256": "0bc3fd86b99c5df23b62ea2ec43abb50da0c77739ce9793b3e0b282a77ba1cf8"
+      },
+      {
+        "citation": "S6",
+        "unit_ref": "unit:6724ebc40d3af75a6561b5244c79f41c",
+        "document_title": "质子泵抑制剂优化应用专家共识.pdf",
+        "page_no": 7,
+        "source_type": "table_row",
+        "text_sha256": "06c65c72a1e2c8c14bfbf55cb55c2acb4e7b2c5ed276f778a1f255d7f79451ad"
+      },
+      {
+        "citation": "S7",
+        "unit_ref": "unit:bb3809435c1c685bbc9408201e325343",
+        "document_title": "质子泵抑制剂优化应用专家共识.pdf",
+        "page_no": 7,
+        "source_type": "table_row",
+        "text_sha256": "9a71c349a94b85e735b86e5e4053f3094b374b13f98a9a197221159eabc41458"
+      },
+      {
+        "citation": "S8",
+        "unit_ref": "unit:d4d712b5fce6a04c4253cbdad3b7846d",
+        "document_title": "质子泵抑制剂优化应用专家共识.pdf",
+        "page_no": 7,
+        "source_type": "table_row",
+        "text_sha256": "09d4a6d818fec05ed3f722f60d22258a6729375694c10267e9b39c035e1fa206"
+      },
+      {
+        "citation": "S9",
+        "unit_ref": "unit:f2031262ad86d3741ccc14a59580a0de",
+        "document_title": "质子泵抑制剂审方规则专家共识.pdf",
+        "page_no": 2,
+        "source_type": "table_row",
+        "text_sha256": "e11cdcb4ce8f78c2eb12e283c7f36a987d1c98ec583ad84ba6a810a33a6c8678"
+      },
+      {
+        "citation": "S10",
+        "unit_ref": "unit:ca3a8691deadeae4c042b7cfef745741",
+        "document_title": "质子泵抑制剂审方规则专家共识.pdf",
+        "page_no": 2,
+        "source_type": "table_row",
+        "text_sha256": "89c32ae73efeb77f6d4e9bf38573f8e663b8fef3d6956759526ca97fe4510753"
+      },
+      {
+        "citation": "S11",
+        "unit_ref": "unit:67311d3f06c9cefa6bceb6576ce616c7",
+        "document_title": "质子泵抑制剂审方规则专家共识.pdf",
+        "page_no": 2,
+        "source_type": "table_row",
+        "text_sha256": "799fbff1aa7be231501ff9178ff0e78b6c51b8d0b0664026358a7c0d3c557610"
+      },
+      {
+        "citation": "S12",
+        "unit_ref": "unit:ea3e2dbf7ca65c8e2e4378ba6dfd1763",
+        "document_title": "质子泵抑制剂审方规则专家共识.pdf",
+        "page_no": 2,
+        "source_type": "paragraph",
+        "text_sha256": "d983a3dd411b749fcdfab5e7b3aac046618ae33576c42e631f83e2d632698ccf"
+      },
+      {
+        "citation": "S13",
+        "unit_ref": "unit:5e3c8edcbfaa3b73eb8dffc61c9c6788",
+        "document_title": "质子泵抑制剂审方规则专家共识.pdf",
+        "page_no": 2,
+        "source_type": "paragraph",
+        "text_sha256": "66da11adbd09c72d2d271e89b328996c23e086adf0ba67a112082b9b39a908dd"
+      },
+      {
+        "citation": "S14",
+        "unit_ref": "unit:078e2d41040c05645fa09e4cf5459031",
+        "document_title": "质子泵抑制剂审方规则专家共识.pdf",
+        "page_no": 3,
+        "source_type": "table_row",
+        "text_sha256": "9300c4920ad329a988dc1baab99b63a9efd67fabfb86d74dcad2d011dff59293"
+      },
+      {
+        "citation": "S15",
+        "unit_ref": "unit:ba79aeb94fa9b515990cc6dd8315d972",
+        "document_title": "质子泵抑制剂审方规则专家共识.pdf",
+        "page_no": 3,
+        "source_type": "table_row",
+        "text_sha256": "7f70cef61273eef4d2a8f84c974cff726f080402486695dcdb2df9545112d7b6"
+      },
+      {
+        "citation": "S16",
+        "unit_ref": "unit:c4de76355965735cef7d3b089491c7d9",
+        "document_title": "质子泵抑制剂审方规则专家共识.pdf",
+        "page_no": 3,
+        "source_type": "table_row",
+        "text_sha256": "a3b7e74da8a46d7046f5a2fe91d897b8c8da958d6f81bd00f7877864062a0e1b"
+      }
+    ],
+    "changes": [
+      {
+        "path": "/sources/0/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/0/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/0/evidence_recognition/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/0/evidence_recognition/scope",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/0/evidence_recognition/empty_cell_ids",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/0/evidence_recognition/review_receipts",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/0/evidence_recognition/notice",
+        "change": "added",
+        "value": "程序识别；人工核验状态未确认。"
+      },
+      {
+        "path": "/sources/0/table_semantics/display/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/0/table_semantics/display/target_row/row_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/0/recognition_policy",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/1/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/1/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/2/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/2/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/2/evidence_recognition/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/2/evidence_recognition/scope",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/2/evidence_recognition/empty_cell_ids",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/2/evidence_recognition/review_receipts",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/2/evidence_recognition/notice",
+        "change": "added",
+        "value": "程序识别；人工核验状态未确认。"
+      },
+      {
+        "path": "/sources/2/table_semantics/display/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/2/table_semantics/display/target_row/row_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/2/recognition_policy",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/3/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/3/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/3/evidence_recognition/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/3/evidence_recognition/scope",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/3/evidence_recognition/empty_cell_ids",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/3/evidence_recognition/review_receipts",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/3/evidence_recognition/notice",
+        "change": "added",
+        "value": "程序识别；人工核验状态未确认。"
+      },
+      {
+        "path": "/sources/3/table_semantics/display/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/3/table_semantics/display/target_row/row_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/3/recognition_policy",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/4/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/4/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/4/evidence_recognition/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/4/evidence_recognition/scope",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/4/evidence_recognition/empty_cell_ids",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/4/evidence_recognition/review_receipts",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/4/evidence_recognition/notice",
+        "change": "added",
+        "value": "程序识别；人工核验状态未确认。"
+      },
+      {
+        "path": "/sources/4/table_semantics/display/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/4/table_semantics/display/target_row/row_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/4/recognition_policy",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/5/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/5/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/5/evidence_recognition/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/5/evidence_recognition/scope",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/5/evidence_recognition/empty_cell_ids",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/5/evidence_recognition/review_receipts",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/5/evidence_recognition/notice",
+        "change": "added",
+        "value": "程序识别；人工核验状态未确认。"
+      },
+      {
+        "path": "/sources/5/table_semantics/display/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/5/table_semantics/display/target_row/row_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/5/recognition_policy",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/6/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/6/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/6/evidence_recognition/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/6/evidence_recognition/scope",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/6/evidence_recognition/empty_cell_ids",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/6/evidence_recognition/review_receipts",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/6/evidence_recognition/notice",
+        "change": "added",
+        "value": "程序识别；人工核验状态未确认。"
+      },
+      {
+        "path": "/sources/6/table_semantics/display/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/6/table_semantics/display/target_row/row_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/6/recognition_policy",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/7/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/7/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/7/evidence_recognition/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/7/evidence_recognition/scope",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/7/evidence_recognition/empty_cell_ids",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/7/evidence_recognition/review_receipts",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/7/evidence_recognition/notice",
+        "change": "added",
+        "value": "程序识别；人工核验状态未确认。"
+      },
+      {
+        "path": "/sources/7/table_semantics/display/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/7/table_semantics/display/target_row/row_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/7/recognition_policy",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/8/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/8/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/8/evidence_recognition/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/8/evidence_recognition/scope",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/8/evidence_recognition/empty_cell_ids",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/8/evidence_recognition/review_receipts",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/8/evidence_recognition/notice",
+        "change": "added",
+        "value": "程序识别；人工核验状态未确认。"
+      },
+      {
+        "path": "/sources/8/table_semantics/display/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/8/table_semantics/display/target_row/row_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/8/recognition_policy",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/9/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/9/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/9/evidence_recognition/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/9/evidence_recognition/scope",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/9/evidence_recognition/empty_cell_ids",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/9/evidence_recognition/review_receipts",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/9/evidence_recognition/notice",
+        "change": "added",
+        "value": "程序识别；人工核验状态未确认。"
+      },
+      {
+        "path": "/sources/9/table_semantics/display/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/9/table_semantics/display/target_row/row_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/9/recognition_policy",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/10/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/10/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/10/evidence_recognition/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/10/evidence_recognition/scope",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/10/evidence_recognition/empty_cell_ids",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/10/evidence_recognition/review_receipts",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/10/evidence_recognition/notice",
+        "change": "added",
+        "value": "程序识别；人工核验状态未确认。"
+      },
+      {
+        "path": "/sources/10/table_semantics/display/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/10/table_semantics/display/target_row/row_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/10/recognition_policy",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/11/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/11/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/12/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/12/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/13/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/13/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/13/evidence_recognition/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/13/evidence_recognition/scope",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/13/evidence_recognition/empty_cell_ids",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/13/evidence_recognition/review_receipts",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/13/evidence_recognition/notice",
+        "change": "added",
+        "value": "程序识别；人工核验状态未确认。"
+      },
+      {
+        "path": "/sources/13/table_semantics/display/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/13/table_semantics/display/target_row/row_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/13/recognition_policy",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/14/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/14/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/14/evidence_recognition/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/14/evidence_recognition/scope",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/14/evidence_recognition/empty_cell_ids",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/14/evidence_recognition/review_receipts",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/14/evidence_recognition/notice",
+        "change": "added",
+        "value": "程序识别；人工核验状态未确认。"
+      },
+      {
+        "path": "/sources/14/table_semantics/display/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/14/table_semantics/display/target_row/row_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/14/recognition_policy",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/15/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/15/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/15/evidence_recognition/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/15/evidence_recognition/scope",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/15/evidence_recognition/empty_cell_ids",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/15/evidence_recognition/review_receipts",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/15/evidence_recognition/notice",
+        "change": "added",
+        "value": "程序识别；人工核验状态未确认。"
+      },
+      {
+        "path": "/sources/15/table_semantics/display/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/15/table_semantics/display/target_row/row_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/15/recognition_policy",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/0/contract_version",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/0/following_context/anchor_chunk_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/0/following_context/delivered_chunk_ids",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/0/following_context/navigation_caption_chunk_ids",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/1/contract_version",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/1/following_context/anchor_chunk_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/1/following_context/delivered_chunk_ids",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/1/following_context/navigation_caption_chunk_ids",
+        "change": "removed"
+      }
+    ],
+    "system_identical": true,
+    "all_non_allowlisted_fields_identical": true,
+    "raw_sources_trace_unmodified": true,
+    "compact_equals_saved_snapshot": true,
+    "snapshot_was_already_compact": true,
+    "before_bytes": 79658,
+    "after_bytes": 41837,
+    "before_sha256": "9e8aed8d54a10e4b55bd35b063b4a9dc438060d10af4ef78c432016ff8c17d81",
+    "after_sha256": "d3ddb5da3acc868a3e347106dacc8e046ea150c0a9a0670359ce9a741bc7d5ea",
+    "compact_policy_occurrences": 1
+  },
+  {
+    "number": 10,
+    "sources": 16,
+    "manifest": [
+      {
+        "citation": "S1",
+        "unit_ref": "unit:83f7ba7c4202c6f214a0327baa0e3225",
+        "document_title": "咽喉反流性疾病诊断与治疗专家共识.pdf",
+        "page_no": 11,
+        "source_type": "paragraph",
+        "text_sha256": "9d5e61c4efd6cf585fac2eb26f500acf965ace9f80af1faa0756667f6f8d9236"
+      },
+      {
+        "citation": "S2",
+        "unit_ref": "unit:2e45827f7bcc59e3596942e588551b7d",
+        "document_title": "咽喉反流性疾病诊断与治疗专家共识.pdf",
+        "page_no": 10,
+        "source_type": "heading",
+        "text_sha256": "ea19a6d2c9c70a74bc8d8005c0f9f218da662e095aafc0875969a9a26625bccf"
+      },
+      {
+        "citation": "S3",
+        "unit_ref": "unit:f2e2b840c1f8f7554d1bbcf5a1d28e72",
+        "document_title": "咽喉反流性疾病诊断与治疗专家共识.pdf",
+        "page_no": 10,
+        "source_type": "paragraph",
+        "text_sha256": "25b017e72c64314a29ce2734e4c11ddb1f9553bb8cfe43487ea6e10b9ae966c1"
+      },
+      {
+        "citation": "S4",
+        "unit_ref": "unit:7c4a73cbc763b5f9af949c0ed6855981",
+        "document_title": "咽喉反流性疾病诊断与治疗专家共识.pdf",
+        "page_no": 12,
+        "source_type": "paragraph",
+        "text_sha256": "6100966c08471636424a7f8f1a7128a5258edbf2d3ec0998366b427e9f4ab067"
+      },
+      {
+        "citation": "S5",
+        "unit_ref": "unit:485e16d8bd4354a27f1f607a7e768acf",
+        "document_title": "咽喉反流性疾病诊断与治疗专家共识.pdf",
+        "page_no": 11,
+        "source_type": "heading",
+        "text_sha256": "fa16c5f9dd3ee7e0ef26dfb1a573b8caf223e40e321754c78bf5dee90e9ff37f"
+      },
+      {
+        "citation": "S6",
+        "unit_ref": "unit:1dbaec81cf2d32515878d72a09ab87f9",
+        "document_title": "咽喉反流性疾病诊断与治疗专家共识.pdf",
+        "page_no": 11,
+        "source_type": "paragraph",
+        "text_sha256": "71d1aba556467271d832a1d5485a46608c29b7b3bf2a1e5980ee6ac09f70875b"
+      },
+      {
+        "citation": "S7",
+        "unit_ref": "unit:47230fa8362e944b34f4675a51b757a8",
+        "document_title": "咽喉反流性疾病诊断与治疗专家共识.pdf",
+        "page_no": 11,
+        "source_type": "heading",
+        "text_sha256": "1233b98b1988853e35fccb6f9440b2397dc34e190cacb7f174a2edf4e38fa3dd"
+      },
+      {
+        "citation": "S8",
+        "unit_ref": "unit:84acfcdb69897a7990ccee9d818a67d9",
+        "document_title": "咽喉反流性疾病诊断与治疗专家共识.pdf",
+        "page_no": 11,
+        "source_type": "paragraph",
+        "text_sha256": "0458265522ee68a4ec9552292a61d6cb84fc7a3331d24d9615b6a17b730cff1b"
+      },
+      {
+        "citation": "S9",
+        "unit_ref": "unit:6d5de167e31edd80c96cc873655a13ae",
+        "document_title": "儿童质子泵抑制剂合理使用专家共识(2019年版)_王刚.pdf",
+        "page_no": 3,
+        "source_type": "paragraph",
+        "text_sha256": "e4c002941c00799858e78b29e326b9155aaecfffe768d76fe7d89d35e7d22fd0"
+      },
+      {
+        "citation": "S10",
+        "unit_ref": "unit:ed667c3fd6b3bca9c2ba3b2ede042a0e",
+        "document_title": "儿童质子泵抑制剂合理使用专家共识(2019年版)_王刚.pdf",
+        "page_no": 3,
+        "source_type": "paragraph",
+        "text_sha256": "498ed9cb8e5c5c216023e21c1bc7eb22d5217adb74c27e887c6e8d8a9e63eb98"
+      },
+      {
+        "citation": "S11",
+        "unit_ref": "unit:ec1c9e345a963532c0ba3ddb1beeb1e6",
+        "document_title": "儿童质子泵抑制剂合理使用专家共识(2019年版)_王刚.pdf",
+        "page_no": 3,
+        "source_type": "paragraph",
+        "text_sha256": "c9cb6b57266944788cf0a5ffe78a72a9cfca62a484ae31421afaf581ea50a97e"
+      },
+      {
+        "citation": "S12",
+        "unit_ref": "unit:912a3d872015344941e41adb0a7ccb18",
+        "document_title": "儿童质子泵抑制剂合理使用专家共识(2019年版)_王刚.pdf",
+        "page_no": 3,
+        "source_type": "paragraph",
+        "text_sha256": "05fbe71272d516eceaafc94f840d9e100095460a8a877f57311ed5bd35e9fac7"
+      },
+      {
+        "citation": "S13",
+        "unit_ref": "unit:d86a87096eba37f63a6768eb78fdac0a",
+        "document_title": "儿童质子泵抑制剂合理使用专家共识(2019年版)_王刚.pdf",
+        "page_no": 3,
+        "source_type": "paragraph",
+        "text_sha256": "8ef22b049342b12ed4957a34b064d65fa59534da232c8611c4bf9776fee54e1f"
+      },
+      {
+        "citation": "S14",
+        "unit_ref": "unit:814417bcab5e203d02cf476352342cb5",
+        "document_title": "儿童质子泵抑制剂合理使用专家共识(2019年版)_王刚.pdf",
+        "page_no": 3,
+        "source_type": "paragraph",
+        "text_sha256": "cb60ee938a953fda3506ee839e5ad2387a185da413e58f2e0073a5b148fe5b2d"
+      },
+      {
+        "citation": "S15",
+        "unit_ref": "unit:5fba0fe4cd06f3ee953412735f6aa4f8",
+        "document_title": "儿童质子泵抑制剂合理使用专家共识(2019年版)_王刚.pdf",
+        "page_no": 3,
+        "source_type": "paragraph",
+        "text_sha256": "5945ec35baa9cc1bcfd1577bfe926e51a9f6794f8389f984c0cb2c8cb2849454"
+      },
+      {
+        "citation": "S16",
+        "unit_ref": "unit:fce0f0a9f2be8161a29086d018a31be2",
+        "document_title": "儿童质子泵抑制剂合理使用专家共识(2019年版)_王刚.pdf",
+        "page_no": 3,
+        "source_type": "paragraph",
+        "text_sha256": "fd7d165b4a7da91b1b3186cc2fe41a5ea65fd4848750713dfa95b060c117cf50"
+      }
+    ],
+    "changes": [
+      {
+        "path": "/sources/0/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/0/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/1/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/1/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/2/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/2/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/3/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/3/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/4/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/4/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/5/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/5/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/6/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/6/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/7/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/7/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/8/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/8/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/9/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/9/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/10/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/10/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/11/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/11/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/12/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/12/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/13/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/13/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/14/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/14/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/15/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/15/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/0/contract_version",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/0/following_context/anchor_chunk_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/0/following_context/delivered_chunk_ids",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/0/following_context/navigation_caption_chunk_ids",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/1/contract_version",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/1/following_context/anchor_chunk_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/1/following_context/delivered_chunk_ids",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/1/following_context/navigation_caption_chunk_ids",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/2/unread_siblings/0/parent_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/2/unread_siblings/0/chunk_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/2/unread_siblings/1/parent_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/2/unread_siblings/1/chunk_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/2/unread_siblings/2/parent_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/2/unread_siblings/2/chunk_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/2/unread_siblings/3/parent_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/2/unread_siblings/3/chunk_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/2/unread_siblings/4/parent_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/2/unread_siblings/4/chunk_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/2/unread_siblings/5/parent_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/2/unread_siblings/5/chunk_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/2/unread_siblings/6/parent_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/2/unread_siblings/6/chunk_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/2/unread_siblings/7/parent_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/2/unread_siblings/7/chunk_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/2/unread_siblings/8/parent_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/2/unread_siblings/8/chunk_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/2/unread_siblings/9/parent_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/2/unread_siblings/9/chunk_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/3/unread_siblings/0/parent_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/3/unread_siblings/0/chunk_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/3/unread_siblings/1/parent_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/3/unread_siblings/1/chunk_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/3/unread_siblings/2/parent_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/3/unread_siblings/2/chunk_id",
+        "change": "removed"
+      }
+    ],
+    "system_identical": true,
+    "all_non_allowlisted_fields_identical": true,
+    "raw_sources_trace_unmodified": true,
+    "compact_equals_saved_snapshot": true,
+    "snapshot_was_already_compact": true,
+    "before_bytes": 25407,
+    "after_bytes": 19520,
+    "before_sha256": "e4440176e98bc57c05eb013533a0fc6144d37e090fba470af91ada57b779ccbd",
+    "after_sha256": "611451b5eab5a7bd35d313a152938cae0f8a7fd113867bfd6e3f889e84ab7a1d",
+    "compact_policy_occurrences": 1
+  },
+  {
+    "number": 17,
+    "sources": 16,
+    "manifest": [
+      {
+        "citation": "S1",
+        "unit_ref": "unit:354022970ab21b1f35d082757999c8a0",
+        "document_title": "胆道外科抗菌药物规范化应用专家共识(2019版).pdf",
+        "page_no": 3,
+        "source_type": "paragraph",
+        "text_sha256": "470817cf1058168f5631e59817f78d92ce232e926c27aa6b5ceded13e8b30767"
+      },
+      {
+        "citation": "S2",
+        "unit_ref": "unit:1279ecd834a717f2eef6b0e7eaead0e6",
+        "document_title": "胆道外科抗菌药物规范化应用专家共识(2019版).pdf",
+        "page_no": 3,
+        "source_type": "paragraph",
+        "text_sha256": "6f9d2a0720165afd80d9fd998328dd47f850e6f553dbfc531008b85c6df79675"
+      },
+      {
+        "citation": "S3",
+        "unit_ref": "unit:cf778d7c287e8d43587181e954fe0e3e",
+        "document_title": "胆道外科抗菌药物规范化应用专家共识(2019版).pdf",
+        "page_no": 4,
+        "source_type": "paragraph",
+        "text_sha256": "07346e4f9d7d8f824412bad436009b1c4ba06c41f8e1f52bd99b6150d7c2c968"
+      },
+      {
+        "citation": "S4",
+        "unit_ref": "unit:68fdf5ce5f062f8f1f8ddf9a247e1269",
+        "document_title": "胆道外科抗菌药物规范化应用专家共识(2019版).pdf",
+        "page_no": 3,
+        "source_type": "paragraph",
+        "text_sha256": "8ca108528a80cc03c74e5bf2ce5f18f17efff7683b459300614a452878344b68"
+      },
+      {
+        "citation": "S5",
+        "unit_ref": "unit:e212ba4fc50fd07e01129bc9cb08dd62",
+        "document_title": "胆道外科抗菌药物规范化应用专家共识(2019版).pdf",
+        "page_no": 3,
+        "source_type": "paragraph",
+        "text_sha256": "89818ed13d64766de35bfbe3ab5bf1e0c4f48e227c0daec512394c516c200cdc"
+      },
+      {
+        "citation": "S6",
+        "unit_ref": "unit:84b56da0447f767afc1666cff34e3789",
+        "document_title": "胆道外科抗菌药物规范化应用专家共识(2019版).pdf",
+        "page_no": 4,
+        "source_type": "paragraph",
+        "text_sha256": "d0476ef0e45f966180b05823cea0c68b9f648b7114a540aea202cde066338523"
+      },
+      {
+        "citation": "S7",
+        "unit_ref": "unit:b69c3b2faa64fa66b101be0d55bab5e6",
+        "document_title": "胆道外科抗菌药物规范化应用专家共识(2019版).pdf",
+        "page_no": 4,
+        "source_type": "paragraph",
+        "text_sha256": "2934ebf01ca312e18a5e989b60338eb34e089f6afb6892d991d41b5cf7928e7f"
+      },
+      {
+        "citation": "S8",
+        "unit_ref": "unit:72dc160e0eca4bb805ad41ac91f8e48f",
+        "document_title": "胆道外科抗菌药物规范化应用专家共识(2019版).pdf",
+        "page_no": 4,
+        "source_type": "heading",
+        "text_sha256": "911f4f064c100e076caaaba2144a47e1bc6117773ba77aa0b733cd9a03619106"
+      },
+      {
+        "citation": "S9",
+        "unit_ref": "unit:5710ddbac33d6db7c3b20372e79cee70",
+        "document_title": "胆道外科抗菌药物规范化应用专家共识（2019版）.pdf",
+        "page_no": 3,
+        "source_type": "paragraph",
+        "text_sha256": "470817cf1058168f5631e59817f78d92ce232e926c27aa6b5ceded13e8b30767"
+      },
+      {
+        "citation": "S10",
+        "unit_ref": "unit:edff2d517657b618aef8c5b3d0555c1e",
+        "document_title": "胆道外科抗菌药物规范化应用专家共识（2019版）.pdf",
+        "page_no": 4,
+        "source_type": "paragraph",
+        "text_sha256": "07346e4f9d7d8f824412bad436009b1c4ba06c41f8e1f52bd99b6150d7c2c968"
+      },
+      {
+        "citation": "S11",
+        "unit_ref": "unit:b6532bd7269f0f0b6c75895468e38ec4",
+        "document_title": "胆道外科抗菌药物规范化应用专家共识（2019版）.pdf",
+        "page_no": 3,
+        "source_type": "paragraph",
+        "text_sha256": "8ca108528a80cc03c74e5bf2ce5f18f17efff7683b459300614a452878344b68"
+      },
+      {
+        "citation": "S12",
+        "unit_ref": "unit:d553ed98e8312280f0c18579125e1b73",
+        "document_title": "胆道外科抗菌药物规范化应用专家共识（2019版）.pdf",
+        "page_no": 3,
+        "source_type": "paragraph",
+        "text_sha256": "3fcb1678607017725f0a7428ddadf37d2b00597e1aeeabcfa361365dc6cd7304"
+      },
+      {
+        "citation": "S13",
+        "unit_ref": "unit:1ae7acb5bc083e598300c5491e509709",
+        "document_title": "胆道外科抗菌药物规范化应用专家共识（2019版）.pdf",
+        "page_no": 4,
+        "source_type": "paragraph",
+        "text_sha256": "4d5225656b841ac88bf56105e64d0dd2def67323a04409e27c4b60f81ba7e21b"
+      },
+      {
+        "citation": "S14",
+        "unit_ref": "unit:b0d9306885defb51d183cd8038855b61",
+        "document_title": "胆道外科抗菌药物规范化应用专家共识（2019版）.pdf",
+        "page_no": 4,
+        "source_type": "paragraph",
+        "text_sha256": "b7531ca7773929f51f2c4fba35c88974add5a65973de2a3eb55975feef2fa145"
+      },
+      {
+        "citation": "S15",
+        "unit_ref": "unit:fda4c8c056d7749391ee1bd6d9a4de76",
+        "document_title": "胆道外科抗菌药物规范化应用专家共识（2019版）.pdf",
+        "page_no": 4,
+        "source_type": "heading",
+        "text_sha256": "911f4f064c100e076caaaba2144a47e1bc6117773ba77aa0b733cd9a03619106"
+      },
+      {
+        "citation": "S16",
+        "unit_ref": "unit:242488d2514e0df2d1d33d18b4293d91",
+        "document_title": "胆道外科抗菌药物规范化应用专家共识（2019版）.pdf",
+        "page_no": 4,
+        "source_type": "paragraph",
+        "text_sha256": "c5798c5b18d12238c8356a23a9d815479fa90077994da7ce53206785d1bd6a9a"
+      }
+    ],
+    "changes": [
+      {
+        "path": "/sources/0/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/0/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/0/evidence_recognition/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/0/evidence_recognition/scope",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/0/evidence_recognition/review_receipts",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/0/evidence_recognition/notice",
+        "change": "added",
+        "value": "程序识别；人工核验状态未确认。"
+      },
+      {
+        "path": "/sources/0/recognition_policy",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/1/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/1/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/1/evidence_recognition/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/1/evidence_recognition/scope",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/1/evidence_recognition/review_receipts",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/1/evidence_recognition/notice",
+        "change": "added",
+        "value": "程序识别；人工核验状态未确认。"
+      },
+      {
+        "path": "/sources/1/recognition_policy",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/2/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/2/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/2/evidence_recognition/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/2/evidence_recognition/scope",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/2/evidence_recognition/review_receipts",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/2/evidence_recognition/notice",
+        "change": "added",
+        "value": "程序识别；人工核验状态未确认。"
+      },
+      {
+        "path": "/sources/2/recognition_policy",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/3/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/3/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/3/evidence_recognition/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/3/evidence_recognition/scope",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/3/evidence_recognition/review_receipts",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/3/evidence_recognition/notice",
+        "change": "added",
+        "value": "程序识别；人工核验状态未确认。"
+      },
+      {
+        "path": "/sources/3/recognition_policy",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/4/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/4/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/4/evidence_recognition/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/4/evidence_recognition/scope",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/4/evidence_recognition/review_receipts",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/4/evidence_recognition/notice",
+        "change": "added",
+        "value": "程序识别；人工核验状态未确认。"
+      },
+      {
+        "path": "/sources/4/recognition_policy",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/5/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/5/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/5/evidence_recognition/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/5/evidence_recognition/scope",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/5/evidence_recognition/review_receipts",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/5/evidence_recognition/notice",
+        "change": "added",
+        "value": "程序识别；人工核验状态未确认。"
+      },
+      {
+        "path": "/sources/5/recognition_policy",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/6/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/6/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/6/evidence_recognition/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/6/evidence_recognition/scope",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/6/evidence_recognition/review_receipts",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/6/evidence_recognition/notice",
+        "change": "added",
+        "value": "程序识别；人工核验状态未确认。"
+      },
+      {
+        "path": "/sources/6/recognition_policy",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/7/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/7/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/7/evidence_recognition/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/7/evidence_recognition/scope",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/7/evidence_recognition/review_receipts",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/7/evidence_recognition/notice",
+        "change": "added",
+        "value": "程序识别；人工核验状态未确认。"
+      },
+      {
+        "path": "/sources/7/recognition_policy",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/8/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/8/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/9/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/9/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/10/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/10/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/11/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/11/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/11/reading_group/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/11/reading_group/group_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/11/reading_group/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/11/reading_group/parse_run_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/11/reading_group/projection_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/12/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/12/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/12/reading_group/schema_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/12/reading_group/group_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/12/reading_group/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/12/reading_group/parse_run_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/12/reading_group/projection_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/13/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/13/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/14/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/14/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/15/document_id",
+        "change": "removed"
+      },
+      {
+        "path": "/sources/15/document_version",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/0/contract_version",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/0/following_context/anchor_chunk_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/0/following_context/delivered_chunk_ids",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/0/following_context/navigation_caption_chunk_ids",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/1/contract_version",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/1/following_context/anchor_chunk_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/1/following_context/delivered_chunk_ids",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/1/following_context/navigation_caption_chunk_ids",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/2/unread_siblings/0/parent_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/2/unread_siblings/0/chunk_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/2/unread_siblings/1/parent_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/2/unread_siblings/1/chunk_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/2/unread_siblings/2/parent_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/2/unread_siblings/2/chunk_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/2/unread_siblings/3/parent_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/2/unread_siblings/3/chunk_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/2/unread_siblings/4/parent_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/2/unread_siblings/4/chunk_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/2/unread_siblings/5/parent_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/2/unread_siblings/5/chunk_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/2/unread_siblings/6/parent_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/2/unread_siblings/6/chunk_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/2/unread_siblings/7/parent_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/2/unread_siblings/7/chunk_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/2/unread_siblings/8/parent_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/2/unread_siblings/8/chunk_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/2/unread_siblings/9/parent_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/2/unread_siblings/9/chunk_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/2/unread_siblings/10/parent_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/2/unread_siblings/10/chunk_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/2/unread_siblings/11/parent_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/2/unread_siblings/11/chunk_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/2/unread_siblings/12/parent_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/2/unread_siblings/12/chunk_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/2/unread_siblings/13/parent_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/2/unread_siblings/13/chunk_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/2/unread_siblings/14/parent_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/2/unread_siblings/14/chunk_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/3/unread_siblings/0/parent_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/3/unread_siblings/0/chunk_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/3/unread_siblings/1/parent_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/3/unread_siblings/1/chunk_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/3/unread_siblings/2/parent_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/3/unread_siblings/2/chunk_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/3/unread_siblings/3/parent_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/3/unread_siblings/3/chunk_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/3/unread_siblings/4/parent_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/3/unread_siblings/4/chunk_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/3/unread_siblings/5/parent_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/3/unread_siblings/5/chunk_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/3/unread_siblings/6/parent_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/3/unread_siblings/6/chunk_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/3/unread_siblings/7/parent_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/3/unread_siblings/7/chunk_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/3/unread_siblings/8/parent_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/3/unread_siblings/8/chunk_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/3/unread_siblings/9/parent_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/3/unread_siblings/9/chunk_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/3/unread_siblings/10/parent_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/3/unread_siblings/10/chunk_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/3/unread_siblings/11/parent_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/3/unread_siblings/11/chunk_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/3/unread_siblings/12/parent_id",
+        "change": "removed"
+      },
+      {
+        "path": "/reading_scope/0/reads/3/unread_siblings/12/chunk_id",
+        "change": "removed"
+      }
+    ],
+    "system_identical": true,
+    "all_non_allowlisted_fields_identical": true,
+    "raw_sources_trace_unmodified": true,
+    "compact_equals_saved_snapshot": true,
+    "snapshot_was_already_compact": true,
+    "before_bytes": 48671,
+    "after_bytes": 21681,
+    "before_sha256": "4131732aeb41d79017cdba5243dcdb1b1de865f3aef4600def333f40d2a24002",
+    "after_sha256": "c1ec65e07b8a2fa3f3a5d57a69e53fc7fb7e65fc9f0e3df9151aaf8f100ea84f",
+    "compact_policy_occurrences": 1
+  }
+]
