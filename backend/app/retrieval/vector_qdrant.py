@@ -217,6 +217,40 @@ def _document_source_point_payload(chunk: dict[str, Any], identity: str) -> dict
     }
 
 
+# String fields used by the existing exact-scope/lifecycle filters. Numeric
+# case_version is deliberately absent (it is not a keyword field).
+QDRANT_KEYWORD_FILTER_FIELDS = (
+    "source_scope", "doc_id", "run_id", "projection_id", "retrieval_tier",
+    "lifecycle_identity", "lifecycle_hash", "projection_kind",
+    "embedding_identity", "projection_write_token", "case_id",
+)
+
+
+def _ensure_qdrant_payload_indexes(base_url: str, collection: str) -> bool:
+    """Initialization/ingest only; bounded read queries never call ensure.
+
+    Read existing schemas first. A failed/incorrect schema is not cached as
+    ready, so a later initialization can finish the remaining indexes safely.
+    """
+    url = f"{base_url}/collections/{collection}"
+    code, data = _qdrant_request("GET", url, None)
+    if code >= 300:
+        return False
+    schemas = (data.get("result") or {}).get("payload_schema") or {}
+    for field in QDRANT_KEYWORD_FILTER_FIELDS:
+        if field in schemas:
+            if (schemas[field] or {}).get("data_type") != "keyword":
+                return False
+            continue
+        code, _ = _qdrant_request(
+            "PUT", f"{url}/index?wait=true",
+            {"field_name": field, "field_schema": "keyword"},
+        )
+        if code >= 300:
+            return False
+    return True
+
+
 def _ensure_qdrant_collection(base_url: str, collection: str) -> bool:
     cache_key = f"{base_url}|{collection}"
     if cache_key in _QDRANT_READY:
@@ -228,12 +262,10 @@ def _ensure_qdrant_collection(base_url: str, collection: str) -> bool:
     if on_disk:
         payload["hnsw_config"] = {"on_disk": True}
     code, data = _qdrant_request("PUT", f"{base_url}/collections/{collection}", payload)
-    if code < 300 or code == 409:
-        _QDRANT_READY.add(cache_key)
-        return True
-
     message = json.dumps(data, ensure_ascii=False)
-    if "already exists" in message.lower():
+    if code < 300 or code == 409 or "already exists" in message.lower():
+        if not _ensure_qdrant_payload_indexes(base_url, collection):
+            return False
         _QDRANT_READY.add(cache_key)
         return True
     return False

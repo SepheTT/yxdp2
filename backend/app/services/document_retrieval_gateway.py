@@ -182,6 +182,12 @@ def _postgres_timeout_ms(value: Any) -> int | None:
     return timeout_ms if timeout_ms > 0 else None
 
 
+# Original production replay: structure hydration 0.861 s plus cold query
+# segmentation 0.843 s. Reserve 2 s (1.704 s observed + ~0.3 s headroom)
+# for candidate selection/hydration; this shortens SQL, never the total budget.
+STRUCTURAL_HYDRATION_RESERVE_SECONDS = 2.0
+
+
 class _PostgresDeadlineCursor:
     def __init__(self, owner: "_PostgresDeadlineConnection", cursor: Any):
         self._owner = owner
@@ -2795,6 +2801,16 @@ def search(
                     "semantic_enabled": bool(semantic_enabled),
                     **({"rank_only_fusion": True} if rank_only_fusion else {}),
                 }
+                if authoritative_query_embedding:
+                    lexical_deadline = effective_deadline - STRUCTURAL_HYDRATION_RESERVE_SECONDS
+                    hybrid_embedding_kwargs.update({
+                        "parallel_retrieval": True,
+                        "lexical_conn": _deadline_connection(
+                            guarded_conn, _DeadlineBudget(lexical_deadline)
+                        ),
+                        "lexical_deadline_monotonic": lexical_deadline,
+                    })
+                    retrieval_trace["hydration_reserve_ms"] = int(STRUCTURAL_HYDRATION_RESERVE_SECONDS * 1000)
                 if use_linearrag and (canonical_doc_ids or lifecycle_doc_ids):
                     # This provider owns its own semantic stages; absence of
                     # hybrid metrics is unknown, not proof that it was skipped.
@@ -3035,15 +3051,22 @@ def search(
         limitations.append("context_truncated")
     deadline_exceeded = False
     embedding_status = str(query_embedding_status or "")
-    semantic_degraded = bool(retrieval_trace.get("qdrant_timed_out")) or bool(embedding_status) and embedding_status not in {
+    semantic_degraded = bool(retrieval_trace.get("qdrant_timed_out") or retrieval_trace.get("semantic_error")) or bool(embedding_status) and embedding_status not in {
         "remote_ok",
         "skipped_supplemental_lexical",
     }
+    channel_degraded = semantic_degraded or bool(
+        retrieval_trace.get("lexical_deadline_exceeded") or retrieval_trace.get("lexical_error")
+    )
+    if retrieval_trace.get("lexical_deadline_exceeded"):
+        limitations.append("lexical_deadline_exceeded")
+    if retrieval_trace.get("lexical_error"):
+        limitations.append("lexical_error_degraded")
     retrieval_status = (
         "degraded"
-        if semantic_degraded and candidates
+        if channel_degraded and candidates
         else "failed"
-        if semantic_degraded
+        if channel_degraded
         else "complete"
     )
     if semantic_degraded:

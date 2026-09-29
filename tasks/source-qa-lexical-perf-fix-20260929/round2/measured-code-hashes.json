@@ -1,0 +1,6 @@
+{
+  "backend/app/retrieval/pg_fts.py": "b951886ad10fca684ca7b0bc67310edcbccaf3089f533b30197614bce932058c",
+  "backend/app/retrieval/vector_qdrant.py": "1451495d5533bd60999e61db319f4da06f21a7baf6d97f38496700f04b4f13a4",
+  "backend/app/retrieval/pg_qdrant_stack.py": "6022959b40135fd8e7928ce672d3ca8586bb6f93fa6b3920345ef172fe459830",
+  "backend/app/services/document_retrieval_gateway.py": "2c6d41b9c9c02fd385863bfca8c6c51e40dce01208cd720a5836b34c8396c09c"
+}

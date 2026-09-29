@@ -52,3 +52,18 @@ ssh -o BatchMode=yes -o ConnectTimeout=8 -i /Users/ryan/Downloads/id_rsa -p 2232
 ## 交付
 
 仅使用 manifest.files 中的文件进行暂存、提交、推送；创建同分支草稿 PR，不合并、不部署。PR 为 NOT READY，保留失败门槛和后续工作说明。
+
+## 第二轮（PR #579 原分支追加）
+
+- 起始HEAD 703e902c95477b3d1dc23bd54c75b7187ddab15f；只读确认PR仍为OPEN/draft。
+- 先读现有Qdrant集合配置/计数/代码。`round2/qdrant_diagnosis_payload.py` 执行时复杂filter count运输超时，已有集合与状态计数保留在 `qdrant-diagnosis-count.json`。此前一次scroll超时，查询为 source_scope=kb、limit=1000、with_payload=[projection_id,run_id,retrieval_tier]、with_vector=false，无search调用；错误留在 `qdrant-diagnosis.stderr`。
+- `qdrant_search_payload.py` 在诊断进程局部允许60秒统计运输等待，执行exact count及1次原题search；`qdrant_factorized_payload.py` PG只读证明唯一投影归属，执行1次过滤对照search。复用已有embedding向量，0次新embedding。每个HTTP实际只尝试一次。
+- `rg` 检查backend/scripts字段索引创建和jieba加载路径；旧代码无payload索引创建；jieba模块词典常驻。
+- 修改后先跑20项旧新增测试、15项新基础测试、1项真实表格结构校验闭环。结构测试最初mock作用域缺_version_scope，修正fixture后通过，生产逻辑未据此改变。
+- `python3 round2/build_gateway_probe.py` 固定20题、打包当前4个生产模块。用同一既有SSH形状执行 `round2/gateway_live_payload.py`，20 embedding+20 Qdrant search，无重试，无生成/重排序；断言拒绝collection ensure与隐式embedding。
+- `round2/fixed_lexical_metadata.py` 在READ ONLY事务中补齐第一轮既有180条ID的原文/标题；无新增检索/模型。
+- 离线固定数据预期由703e902c串行代码生成：`PYTHONPATH=.:backend <已有venv>/bin/python round2/build_fixed_fixture.py`。测试当前并行/串行以及703e预期ID/顺序。
+- 完整回归：`PYTHONPATH=.:backend <已有venv>/bin/python tasks/source-qa-lexical-perf-fix-20260929/round2/run_regressions.py`；最终结果在regressions-final.log及regressions.json。64模块864项，858通过，原有2失败/3错误/1跳过不变。
+- 官方版本固定API仅本地读取：`https://raw.githubusercontent.com/qdrant/qdrant/v1.11.0/docs/redoc/master/openapi.json`，抽取search契约到qdrant-v111-api.json。
+- 逐模块核对实际线上内存探针源码与当前生产源码完全相同，SHA-256保存于measured-code-hashes.json。
+- 大型结果无损gzip提交，原始本地文件保留；只按round2/manifest.files暂存，追加原PR，不合并不部署。

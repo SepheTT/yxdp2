@@ -1058,7 +1058,9 @@ def retrieve_dual_layer_candidates(
     postprocess_elapsed_ms = round((time.monotonic() - postprocess_started) * 1000, 1)
     retrieval_meta = {
         **({key: gateway_bundle.trace.get(key) for key in (
-            "lexical_ms", "semantic_attempted", "qdrant_ms", "hydration_ms"
+            "lexical_ms", "semantic_attempted", "qdrant_ms", "hydration_ms",
+            "lexical_deadline_exceeded", "lexical_error", "semantic_error",
+            "parallel_retrieval", "hydration_reserve_ms"
         )} if gateway_bundle else {}),
         "retrieval_mode": retrieval_mode,
         "retrieval_status": retrieval_status,
