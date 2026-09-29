@@ -1,0 +1,18 @@
+import { open, shot, BASE } from "./lib.mjs";
+const [uploadId] = process.argv.slice(2);
+const { browser, page } = await open("prp_member_a");
+page.on("response", async (r) => { if (/identity-(confirmation|matches)/.test(r.url())) console.log("resp", r.status(), r.url().split("/api/v1")[1], (await r.text()).slice(0, 300)); });
+await page.goto(`${BASE}/patient-records/uploads/${uploadId}`); await page.waitForTimeout(6000);
+await page.getByRole("radio", { name: /济南市儿童医院/ }).first().check();
+await page.getByRole("radio", { name: /1217263/ }).first().check();
+await page.getByText("保存为已有就诊的新版本").click(); await page.waitForTimeout(3000);
+await page.locator("label").filter({ hasText: /医院未确认/ }).first().click(); await page.waitForTimeout(800);
+await page.getByRole("button", { name: /确认并进入病历/ }).click(); await page.waitForTimeout(1500);
+await shot(page, "65-append-hospital-dialog");
+await page.getByRole("button", { name: "是同一次就诊，追加新版本" }).click();
+await page.waitForURL(/\/patient-records\/(?!uploads)[^/?]+/, { timeout: 30000 }); await page.waitForTimeout(6000);
+const alerts = await page.getByRole("alert").allInnerTexts(); console.log("alerts:", alerts);
+const dialogs = await page.getByRole("dialog").allInnerTexts(); console.log("dialogs:", dialogs.map((d) => d.slice(0, 200)));
+console.log("url:", page.url());
+await shot(page, "66-after-append");
+await browser.close();

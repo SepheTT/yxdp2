@@ -90,6 +90,27 @@ def _spec(
 # This registry is intentionally declarative.  It covers both database FKs and
 # references hidden in JSON/text/artifacts that pg_catalog cannot discover.
 DEPENDENCY_REGISTRY: tuple[dict[str, Any], ...] = (
+    # M2-B: patient transcription and its immutable artifacts survive KB resets.
+    _spec("document_parse_runs.patient_records", storage="postgres_fk", owner="encounter_versions|document_parse_pages|patient_record_parse_batches|patient_record_structures|encounter_fact_generations", fields=("parse_run_id",), target=("document_parse_runs", "parse_run_id"), action="preserve", resolver="file_or_snapshot", restore_source="postgres_snapshot"),
+    _spec("patient_record_content.page_run", storage="postgres_fk", owner="document_content_units", fields=("parse_run_id",), target=("document_parse_pages", "parse_run_id"), action="preserve", resolver="file_or_snapshot", restore_source="postgres_snapshot"),
+    _spec("patient_record_content.page_number", storage="postgres_fk", owner="document_content_units", fields=("page_no",), target=("document_parse_pages", "page_no"), action="preserve", resolver="file_or_snapshot", restore_source="postgres_snapshot"),
+    _spec("artifact_paths.patient_record_pages", storage="artifact", owner="document_parse_pages", fields=("artifact_path", "raw_response_path", "previous_artifact"), action="preserve", resolver="file_or_snapshot", restore_source="artifact_snapshot"),
+    # M3: structure annotations and their frozen read input belong to uploads, never KB.
+    _spec("patient_record_structures.version", storage="postgres_fk", owner="patient_record_structures", fields=("version_id",), target=("encounter_versions", "version_id"), action="preserve", resolver="file_or_snapshot", restore_source="postgres_snapshot"),
+    _spec("artifact_paths.patient_record_structures", storage="artifact", owner="patient_record_structures", fields=("artifact_path",), action="preserve", resolver="file_or_snapshot", restore_source="artifact_snapshot"),
+    # M4/M5: all generations, including superseded and voided-upload references.
+    _spec("patient_record_facts.version", storage="postgres_fk", owner="encounter_fact_generations", fields=("version_id",), target=("encounter_versions", "version_id"), action="preserve", resolver="file_or_snapshot", restore_source="postgres_snapshot"),
+    _spec("patient_record_facts.structure", storage="postgres_fk", owner="encounter_fact_generations", fields=("structure_id",), target=("patient_record_structures", "structure_id"), action="preserve", resolver="file_or_snapshot", restore_source="postgres_snapshot"),
+    _spec("patient_record_facts.generations", storage="postgres_fk", owner="encounter_facts|encounter_fact_work_items", fields=("generation_id",), target=("encounter_fact_generations", "generation_id"), action="preserve", resolver="file_or_snapshot", restore_source="postgres_snapshot"),
+    _spec("patient_record_facts.sources", storage="postgres_semantic", owner="encounter_fact_sources|encounter_facts", fields=("source_id", "unit_id", "page_no", "row_no", "document_id", "payload_json"), action="preserve", resolver="file_or_snapshot", restore_source="postgres_snapshot"),
+    _spec("patient_record_facts.coverage", storage="postgres_semantic", owner="encounter_fact_generations|document_parse_pages|patient_record_structures", fields=("snapshot_json", "state_json", "coverage_json", "failures_json", "quality_signals_json", "quality_reasons_json", "result_json"), action="preserve", resolver="file_or_snapshot", restore_source="postgres_snapshot"),
+    _spec("artifact_paths.patient_record_fact_calls", storage="artifact", owner="encounter_fact_generations", fields=("storage_root/patient_record_facts/{generation_id}/calls.jsonl",), action="preserve", resolver="file_or_snapshot", restore_source="artifact_snapshot"),
+    _spec("patient_record_merges.encounters", storage="postgres_fk", owner="encounter_merges", fields=("source_encounter_id", "target_encounter_id"), target=("encounters", "encounter_id"), action="preserve", resolver="file_or_snapshot", restore_source="postgres_snapshot"),
+    # M1.1: encounter originals are preserved; KB identity cleanup is performed
+    # by the database trigger within the existing KB deletion transaction.
+    _spec("files.encounter_versions", storage="postgres_fk", owner="encounter_versions", fields=("file_id",), target=("files", "file_id"), action="preserve", resolver="file_or_snapshot", restore_source="postgres_snapshot"),
+    _spec("documents.encounter_versions", storage="postgres_fk", owner="encounter_versions", fields=("document_id",), target=("documents", "document_id"), action="preserve", resolver="file_or_snapshot", restore_source="postgres_snapshot"),
+    _spec("documents.kb_documents", storage="postgres_fk", owner="kb_documents", fields=("doc_id",), target=("documents", "document_id"), action="delete_with_source", resolver="not_applicable", restore_source="postgres_snapshot"),
     _spec("files.kb_documents", storage="postgres_fk", owner="kb_documents", fields=("source_file_id",), target=("files", "file_id"), action="delete_with_source", resolver="not_applicable", restore_source="postgres_snapshot"),
     _spec("files.document_parse_runs", storage="postgres_fk", owner="document_parse_runs", fields=("source_file_id",), target=("files", "file_id"), action="delete_with_source", resolver="not_applicable", restore_source="postgres_snapshot"),
     _spec("files.document_structure_repairs", storage="postgres_fk", owner="document_structure_repairs", fields=("source_file_id",), target=("files", "file_id"), action="delete_with_source", resolver="not_applicable", restore_source="postgres_snapshot"),
@@ -104,13 +125,13 @@ DEPENDENCY_REGISTRY: tuple[dict[str, Any], ...] = (
     _spec("kb_documents.skill_kb_bindings", storage="postgres_fk", owner="skill_kb_bindings", fields=("doc_id",), target=("kb_documents", "doc_id"), action="delete_binding", resolver="explicit_rebind", restore_source="postgres_snapshot"),
     _spec("kb_documents.rule_collections", storage="postgres_fk", owner="rule_collections", fields=("asset_doc_id",), target=("kb_documents", "doc_id"), action="block_or_rebind", resolver="republished_rule_asset", restore_source="postgres_snapshot"),
     _spec("kb_documents.rule_asset_sources", storage="postgres_fk", owner="rule_asset_sources", fields=("kb_doc_id",), target=("kb_documents", "doc_id"), action="escrow_then_block_or_rebind", resolver="active_evidence_or_escrow", restore_source="postgres_snapshot"),
-    _spec("kb_documents.document_ingest_requests", storage="postgres_fk", owner="document_ingest_requests", fields=("source_document_id",), target=("kb_documents", "doc_id"), action="delete_with_source", resolver="not_applicable", restore_source="postgres_snapshot"),
-    _spec("kb_documents.document_parse_runs", storage="postgres_fk", owner="document_parse_runs", fields=("source_document_id",), target=("kb_documents", "doc_id"), action="delete_with_source", resolver="not_applicable", restore_source="postgres_snapshot"),
+    _spec("kb_documents.document_ingest_requests", storage="postgres_fk", owner="document_ingest_requests", fields=("source_document_id",), target=("documents", "document_id"), action="delete_with_source", resolver="not_applicable", restore_source="postgres_snapshot"),
+    _spec("kb_documents.document_parse_runs", storage="postgres_fk", owner="document_parse_runs", fields=("source_document_id",), target=("documents", "document_id"), action="delete_with_source", resolver="not_applicable", restore_source="postgres_snapshot"),
     _spec("kb_documents.distilled_documents", storage="postgres_fk", owner="distilled_documents", fields=("source_document_id",), target=("kb_documents", "doc_id"), action="delete_with_source", resolver="not_applicable", restore_source="postgres_snapshot"),
     _spec("kb_documents.kb_chunks", storage="postgres_fk", owner="kb_chunks", fields=("doc_id",), target=("kb_documents", "doc_id"), action="delete_with_source", resolver="not_applicable", restore_source="postgres_snapshot"),
-    _spec("kb_documents.document_structure_annotations", storage="postgres_fk", owner="document_structure_annotations", fields=("source_document_id",), target=("kb_documents", "doc_id"), action="delete_with_source", resolver="not_applicable", restore_source="postgres_snapshot"),
+    _spec("kb_documents.document_structure_annotations", storage="postgres_fk", owner="document_structure_annotations", fields=("source_document_id",), target=("documents", "document_id"), action="delete_with_source", resolver="not_applicable", restore_source="postgres_snapshot"),
     _spec("kb_documents.document_retrieval_projections", storage="postgres_fk", owner="document_retrieval_projections", fields=("source_document_id",), target=("kb_documents", "doc_id"), action="delete_with_source", resolver="not_applicable", restore_source="postgres_snapshot"),
-    _spec("kb_documents.document_structure_repairs", storage="postgres_fk", owner="document_structure_repairs", fields=("source_document_id",), target=("kb_documents", "doc_id"), action="delete_with_source", resolver="not_applicable", restore_source="postgres_snapshot"),
+    _spec("kb_documents.document_structure_repairs", storage="postgres_fk", owner="document_structure_repairs", fields=("source_document_id",), target=("documents", "document_id"), action="delete_with_source", resolver="not_applicable", restore_source="postgres_snapshot"),
     _spec("document_structure_annotations.nodes", storage="postgres_fk", owner="document_structure_nodes", fields=("annotation_id",), target=("document_structure_annotations", "annotation_id"), action="delete_with_source", resolver="not_applicable", restore_source="postgres_snapshot"),
     _spec("document_parse_runs.annotation", storage="postgres_fk", owner="document_structure_annotations", fields=("parse_run_id",), target=("document_parse_runs", "parse_run_id"), action="delete_with_source", resolver="not_applicable", restore_source="postgres_snapshot"),
     _spec("document_parse_runs.distilled_versions", storage="postgres_fk", owner="distilled_document_versions", fields=("parse_run_id",), target=("document_parse_runs", "parse_run_id"), action="delete_with_source", resolver="not_applicable", restore_source="postgres_snapshot"),
@@ -169,6 +190,7 @@ _PRESERVED_ID_FIELDS: dict[str, tuple[str, ...]] = {
 REQUIRED_INVENTORY_CATEGORIES = tuple(_INVENTORY_ID_FIELDS)
 REQUIRED_PRESERVED_CATEGORIES = ("cases", "reviews", "seed", "approved", "users", "skills")
 _ROOT_CATALOG_TARGETS = {
+    "documents",
     "kb_documents",
     "files",
     "document_parse_runs",
@@ -369,6 +391,40 @@ def build_reset_manifest(
         for record in inventory.get(category) or []:
             if str(record.get("source_scope") or "") == "case":
                 contamination.append({"kind": "case_cohort_contamination", "category": category, "id": _record_id(category, record)})
+    # A patient upload is never in the disposable knowledge cohort, even voided.
+    protected_ids: dict[str, set[str]] = {}
+    for key, category, field in (
+        ('files.encounter_versions', 'files', 'file_id'),
+        ('documents.encounter_versions', 'documents', 'document_id'),
+        ('document_parse_runs.patient_records', 'parse_runs', 'parse_run_id'),
+    ):
+        protected_ids[category] = {str(r[field]) for r in dependency_records.get(key, []) if r.get(field)}
+
+    def artifact_paths(value):
+        if isinstance(value, Mapping):
+            for key, item in value.items():
+                if key in {'path', 'artifact_path', 'raw_response_path'} and isinstance(item, str):
+                    yield item
+                elif isinstance(item, (Mapping, list)):
+                    yield from artifact_paths(item)
+        elif isinstance(value, list):
+            for item in value:
+                yield from artifact_paths(item)
+
+    protected_ids['artifacts'] = {
+        path for key, records in dependency_records.items()
+        if key.startswith('artifact_paths.patient_record_')
+        for record in records for path in artifact_paths(record)
+    }
+    patient_contamination = []
+    for category, records in inventory.items():
+        for record in records:
+            if (record.get('owner_kind') == 'encounter'
+                    or record.get('source_channel') == 'patient_record_upload'
+                    or record.get('source_scope') in {'encounter', 'patient_record'}
+                    or _record_id(category, record) in protected_ids.get(category, set())):
+                patient_contamination.append({'kind': 'patient_record_contamination',
+                                              'category': category, 'id': _record_id(category, record)})
     unclassified.sort(key=lambda item: json.dumps(item, ensure_ascii=False, sort_keys=True))
     contamination.sort(key=lambda item: (item["category"], item["id"]))
     preserved = build_preserved_cohort_receipt(preserved_inventory)
@@ -386,6 +442,7 @@ def build_reset_manifest(
         *(f"missing_inventory:{key}" for key in missing_inventory),
         *(f"unclassified:{index}" for index, _ in enumerate(unclassified, start=1)),
         *(f"contamination:{item['category']}:{item['id']}" for item in contamination),
+        *(f"patient_record_contamination:{item['category']}:{item['id']}" for item in patient_contamination),
     ]
     if not preserved["valid"]:
         blockers.append("preserved_cohort_receipt_invalid")
@@ -411,6 +468,7 @@ def build_reset_manifest(
         "unclassified_dependencies": unclassified,
         "unclassified_dependency_count": len(unclassified),
         "case_cohort_contamination": contamination,
+        "patient_record_contamination": patient_contamination,
         "preserved_cohort_receipt": preserved,
         "blockers": blockers,
         "ready": not blockers,

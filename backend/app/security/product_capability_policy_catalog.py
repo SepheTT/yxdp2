@@ -13,6 +13,7 @@ BACKEND_POLICY_REFERENCE_CATALOG: dict[str, dict[str, str]] = {
     "viewer_resource_acl": {"minimum_role": "viewer", "evidence": "backend/app/services/*_access_policy.py"},
     "agent_exposure_acl": {"minimum_role": "viewer", "evidence": "backend/app/services/agent_exposure_service.py"},
     "capability_library_acl": {"minimum_role": "viewer", "evidence": "backend/app/services/capability_library_service.py"},
+    "patient_record_owner_acl": {"minimum_role": "viewer", "evidence": "backend/app/api/v1/patient_records.py::_reader"},
     "member_resource_acl": {"minimum_role": "member", "evidence": "backend/app/services/visibility_policy.py"},
     "member_department_acl": {"minimum_role": "member", "evidence": "backend/app/api/v1/kb_submissions.py"},
     "member_owner_clinical_acl": {"minimum_role": "member", "evidence": "backend/app/api/v1/rule_assets.py"},

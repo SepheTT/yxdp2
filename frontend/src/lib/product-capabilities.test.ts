@@ -120,7 +120,7 @@ assert.equal(
 assert.equal(getManagementCapabilities(member).some((entry) => entry.route === "/skill-platform/capabilities"), false);
 assert.deepEqual(
   PRODUCT_CAPABILITIES.filter((entry) => entry.showInPrimaryNav).map((entry) => entry.route).sort(),
-  ["/chat", "/my-skills", "/library", "/scheduled-tasks", "/skill-runs", "/platform-config"].sort(),
+  ["/chat", "/my-skills", "/library", "/patient-records", "/scheduled-tasks", "/skill-runs", "/platform-config"].sort(),
 );
 assert.equal(PRODUCT_CAPABILITIES.find((entry) => entry.id === "home.dashboard")?.showInGlobalSearch, false);
 assert.equal(PRODUCT_CAPABILITIES.find((entry) => entry.id === "agents.chat")?.label, "任务");

@@ -14,6 +14,8 @@ import json
 from functools import lru_cache
 import logging
 from pathlib import Path
+import re
+import time
 from typing import Any, Optional
 
 from sqlalchemy import (
@@ -36,6 +38,8 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.engine import Engine
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.sql.elements import TextClause
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 
 from app.core.config import get_settings, normalize_stored_path
@@ -45,6 +49,8 @@ metadata = MetaData()
 logger = logging.getLogger(__name__)
 
 SCHEMA_MIGRATION_LOCK_ID = 2026040501
+SCHEMA_DDL_LOCK_TIMEOUT = "250ms"
+SCHEMA_DDL_ATTEMPTS = 3
 PDF_CONVERT_TO_WORD_SKILL_ID = "48470b5d-b9b8-45b7-8079-c7bb9fbba9c9"
 PDF_CONVERT_TO_WORD_VERSION_ID = "cea4497f-00d0-4ff1-a2ae-6662679a76e8"
 PDF_CONVERT_TO_WORD_MIN_MAX_STEPS = 60
@@ -517,10 +523,141 @@ skill_versions = Table(
     Index("idx_skill_versions_runtime_adapter", "runtime_adapter"),
 )
 
+# M1.1: neutral source identity only; business ACL and active pointers stay
+# with their respective owners. KB document_id is exactly the existing doc_id.
+documents = Table(
+    "documents", metadata,
+    Column("document_id", String, primary_key=True),
+    Column("owner_kind", String, nullable=False),
+    Column("created_by", String),
+    Column("created_at", String, nullable=False),
+    CheckConstraint("owner_kind IN ('knowledge','encounter')", name="ck_documents_owner_kind"),
+)
+
+encounters = Table(
+    "encounters", metadata,
+    Column("encounter_id", String, primary_key=True),
+    Column("uploaded_by", String, nullable=False),
+    Column("hospital", String),
+    Column("source", String),
+    Column("display_summary", Text),
+    Column("encounter_time", String),
+    Column("latest_active_version_id", String),
+    Column("default_readable_version_id", String),
+    Column("revision", Integer, nullable=False, server_default="1"),
+    Column("created_at", String, nullable=False),
+    CheckConstraint("revision > 0", name="ck_encounters_revision"),
+    Index("idx_encounters_uploader", "uploaded_by", "created_at"),
+)
+
+encounter_versions = Table(
+    "encounter_versions", metadata,
+    Column("version_id", String, primary_key=True),
+    Column("encounter_id", String, ForeignKey("encounters.encounter_id")),
+    Column("document_id", String, ForeignKey("documents.document_id"), nullable=False, unique=True),
+    Column("file_id", String, ForeignKey("files.file_id"), nullable=False),
+    Column("file_sha256", String, nullable=False),
+    Column("uploaded_by", String, nullable=False),
+    Column("upload_sequence", Integer, nullable=False),
+    Column("idempotency_key", String, nullable=False),
+    Column("parse_run_id", String, ForeignKey("document_parse_runs.parse_run_id")),
+    Column("current_fact_generation_id", String),
+    Column("status", String, nullable=False, server_default="active"),
+    Column("revision", Integer, nullable=False, server_default="1"),
+    Column("created_at", String, nullable=False),
+    CheckConstraint("status IN ('active','voided')", name="ck_encounter_versions_status"),
+    CheckConstraint("revision > 0", name="ck_encounter_versions_revision"),
+    CheckConstraint("upload_sequence > 0", name="ck_encounter_versions_sequence"),
+    UniqueConstraint("uploaded_by", "idempotency_key", name="uq_encounter_versions_idempotency"),
+    UniqueConstraint("encounter_id", "upload_sequence", name="uq_encounter_versions_sequence"),
+    UniqueConstraint("encounter_id", "version_id", name="uq_encounter_versions_scope"),
+    Index("idx_encounter_versions_uploader", "uploaded_by", "created_at"),
+)
+# Scoped pointers cannot accidentally select another encounter's upload.
+for _pointer in ("latest_active_version_id", "default_readable_version_id"):
+    encounters.append_constraint(ForeignKeyConstraint(
+        ["encounter_id", _pointer],
+        ["encounter_versions.encounter_id", "encounter_versions.version_id"],
+        name=f"fk_encounters_{_pointer}", use_alter=True,
+    ))
+
+encounter_identifiers = Table(
+    "encounter_identifiers", metadata,
+    Column("identifier_id", String, primary_key=True),
+    Column("encounter_id", String, ForeignKey("encounters.encounter_id"), nullable=False),
+    Column("identifier_type", String, nullable=False),
+    Column("raw_value", Text, nullable=False),
+    Column("normalized_value", Text, nullable=False),
+    Column("source", String, nullable=False),
+    Column("source_version_id", String, ForeignKey("encounter_versions.version_id")),
+    Column("source_ref_json", Text),
+    Column("confirmed_by", String, nullable=False),
+    Column("confirmed_at", String, nullable=False),
+    # Numbers intentionally are not globally unique.
+    Index("idx_encounter_identifiers_lookup", "identifier_type", "normalized_value"),
+)
+
+encounter_identity_confirmations = Table(
+    "encounter_identity_confirmations", metadata,
+    Column("confirmation_id", String, primary_key=True),
+    Column("version_id", String, ForeignKey("encounter_versions.version_id"), nullable=False),
+    Column("candidates_json", Text, nullable=False),
+    Column("confirmed_values_json", Text, nullable=False),
+    Column("modification_basis", Text),
+    Column("config_version", String, nullable=False),
+    Column("match_result_json", Text, nullable=False),
+    Column("confirmed_by", String, nullable=False),
+    Column("confirmed_at", String, nullable=False),
+)
+
+# Durable identity-only task/outbox, independent of M2 document processing.
+encounter_identity_tasks = Table(
+    "encounter_identity_tasks", metadata,
+    Column("version_id", String, ForeignKey("encounter_versions.version_id"), primary_key=True),
+    Column("status", String, nullable=False, server_default="not_started"),
+    Column("result_json", Text, nullable=False, server_default="{}"),
+    Column("error_code", String),
+    Column("updated_at", String, nullable=False),
+    CheckConstraint("status IN ('not_started','running','found','not_found','failed')",
+                    name="ck_encounter_identity_task_status"),
+    Index("idx_encounter_identity_tasks_pending", "status", "updated_at"),
+)
+
+# Immutable aliases: one outgoing merge per encounter; source provenance survives.
+encounter_merges = Table(
+    "encounter_merges", metadata,
+    Column("merge_id", String, primary_key=True),
+    Column("source_encounter_id", String, ForeignKey("encounters.encounter_id"), nullable=False, unique=True),
+    Column("target_encounter_id", String, ForeignKey("encounters.encounter_id"), nullable=False),
+    Column("confirmed_by", String, nullable=False),
+    Column("reason", Text, nullable=False),
+    Column("source_revision", Integer, nullable=False),
+    Column("target_revision", Integer, nullable=False),
+    Column("confirmation_basis_json", Text, nullable=False),
+    Column("created_at", String, nullable=False),
+    CheckConstraint("source_encounter_id <> target_encounter_id", name="ck_encounter_merge_not_self"),
+    Index("idx_encounter_merges_target", "target_encounter_id"),
+)
+
+encounter_lifecycle_events = Table(
+    "encounter_lifecycle_events", metadata,
+    Column("event_id", String, primary_key=True),
+    Column("encounter_id", String, ForeignKey("encounters.encounter_id")),
+    Column("target_version_id", String, ForeignKey("encounter_versions.version_id")),
+    Column("affected_version_ids_json", Text, nullable=False),
+    Column("action", String, nullable=False),
+    Column("actor_id", String, nullable=False),
+    Column("created_at", String, nullable=False),
+    Column("before_state_json", Text, nullable=False),
+    Column("after_state_json", Text, nullable=False),
+    CheckConstraint("action IN ('void','restore')", name="ck_encounter_lifecycle_events_action"),
+    CheckConstraint("encounter_id IS NOT NULL OR target_version_id IS NOT NULL", name="ck_encounter_lifecycle_events_target"),
+)
+
 kb_documents = Table(
     "kb_documents",
     metadata,
-    Column("doc_id", String, primary_key=True),
+    Column("doc_id", String, ForeignKey("documents.document_id", name="fk_kb_documents_document", deferrable=True, initially="DEFERRED"), primary_key=True),
     Column("doc_title", String, nullable=False),
     Column("doc_type", String, nullable=False),
     Column("version_label", String),
@@ -1321,7 +1458,7 @@ document_target_results = Table(
 document_ingest_requests = Table(
     "document_ingest_requests", metadata,
     Column("request_id", String, primary_key=True),
-    Column("source_document_id", String, ForeignKey("kb_documents.doc_id"), nullable=False),
+    Column("source_document_id", String, ForeignKey("documents.document_id"), nullable=False),
     Column("source_file_id", String),
     Column("source_file_sha256", String),
     Column("operation_kind", String, nullable=False),
@@ -1385,10 +1522,10 @@ document_parse_runs = Table(
     "document_parse_runs", metadata,
     Column("parse_run_id", String, primary_key=True),
     # Legacy distillation ownership is nullable from here on: a canonical parse
-    # run belongs to a kb_documents row, not to a distillation run (D2).
+    # run belongs to a neutral documents identity, not a distillation run.
     Column("distillation_run_id", String),
     Column("document_id", String, ForeignKey("distilled_documents.document_id")),
-    Column("source_document_id", String),
+    Column("source_document_id", String, ForeignKey("documents.document_id", name="fk_document_parse_runs_source_document")),
     Column("origin_ingest_request_id", String),
     Column("parse_input_identity_hash", String),
     # Identity of parse facts only; legacy parse_input_identity_hash is not
@@ -1430,11 +1567,162 @@ document_parse_runs = Table(
     Index("idx_document_parse_runs_fact_identity", "source_document_id", "parse_fact_identity_hash", "created_at"),
 )
 
+# Complete transcription is separate from KB projection/quality filtering.
+document_parse_pages = Table(
+    "document_parse_pages", metadata,
+    Column("parse_run_id", String, ForeignKey("document_parse_runs.parse_run_id"), primary_key=True),
+    Column("page_no", Integer, primary_key=True),
+    Column("status", String, nullable=False, server_default="pending"),
+    Column("recognition_method", String),
+    Column("quality_grade", String),
+    Column("quality_signals_json", Text, nullable=False, server_default="[]"),
+    Column("quality_reasons_json", Text, nullable=False, server_default="[]"),
+    Column("geometry_json", Text),
+    Column("artifact_path", Text),
+    Column("artifact_sha256", String),
+    Column("raw_response_path", Text),
+    Column("raw_response_hash", String),
+    Column("raw_response_sha256", String),
+    Column("failure_reason", Text),
+    Column("attempts", Integer, nullable=False, server_default="0"),
+    Column("retry_count", Integer, nullable=False, server_default="0"),
+    Column("updated_at", String, nullable=False),
+    CheckConstraint("page_no > 0 AND attempts >= 0 AND retry_count >= 0", name="ck_parse_page_numbers"),
+    CheckConstraint("status IN ('pending','running','retry_pending','success','low_confidence','suspected_blank','failed')", name="ck_parse_page_status"),
+)
+
+document_content_units = Table(
+    "document_content_units", metadata,
+    Column("parse_run_id", String, primary_key=True),
+    Column("unit_id", String, primary_key=True),
+    Column("page_no", Integer, nullable=False),
+    Column("order_index", Integer, nullable=False),
+    Column("unit_type", String, nullable=False),
+    Column("full_text", Text, nullable=False),
+    Column("table_ref_json", Text),
+    Column("coordinates_json", Text),
+    Column("quality_json", Text, nullable=False),
+    Column("usage_restrictions_json", Text, nullable=False),
+    Column("source_json", Text, nullable=False),
+    Column("content_json", Text, nullable=False),
+    ForeignKeyConstraint(["parse_run_id", "page_no"], ["document_parse_pages.parse_run_id", "document_parse_pages.page_no"]),
+    Index("idx_content_units_page", "parse_run_id", "page_no", "order_index"),
+)
+
+patient_record_parse_batches = Table(
+    "patient_record_parse_batches", metadata,
+    Column("batch_id", String, primary_key=True),
+    Column("parse_run_id", String, ForeignKey("document_parse_runs.parse_run_id"), nullable=False),
+    Column("pages_json", Text, nullable=False),
+    Column("status", String, nullable=False, server_default="pending"),
+    Column("lease_token", String),
+    Column("lease_until", Float, nullable=False, server_default="0"),
+    Column("available_at", Float, nullable=False, server_default="0"),
+    Column("deliveries", Integer, nullable=False, server_default="0"),
+    Column("updated_at", String, nullable=False),
+    CheckConstraint("status IN ('pending','running','done')", name="ck_patient_parse_batch_status"),
+    Index("idx_patient_parse_batch_dispatch", "status", "available_at"),
+)
+
+
+
+# Regenerable patient-only structure: checkpoints and immutable reading artifact.
+# KB nodes remain chapter annotations with their existing eligibility contract.
+patient_record_structures = Table(
+    "patient_record_structures", metadata,
+    Column("structure_id", String, primary_key=True),
+    Column("version_id", String, ForeignKey("encounter_versions.version_id"), nullable=False),
+    Column("parse_run_id", String, ForeignKey("document_parse_runs.parse_run_id"), nullable=False),
+    Column("input_hash", String, nullable=False),
+    Column("status", String, nullable=False, server_default="pending"),
+    Column("state_json", Text, nullable=False, server_default="{}"),
+    Column("result_json", Text),
+    Column("artifact_path", Text),
+    Column("artifact_sha256", String),
+    Column("lease_token", String),
+    Column("lease_until", Float, nullable=False, server_default="0"),
+    Column("attempts", Integer, nullable=False, server_default="0"),
+    Column("error_code", String),
+    Column("created_at", String, nullable=False),
+    Column("updated_at", String, nullable=False),
+    UniqueConstraint("version_id", "parse_run_id", "input_hash", name="uq_patient_structure_input"),
+    CheckConstraint("status IN ('pending','running','failed','complete','superseded')", name="ck_patient_structure_status"),
+    Index("idx_patient_structure_dispatch", "status", "lease_until"),
+)
+
+
+# M4 internal generations retain all facts and provenance after pointer changes.
+encounter_fact_generations = Table(
+    "encounter_fact_generations", metadata,
+    Column("generation_id", String, primary_key=True),
+    Column("version_id", String, ForeignKey("encounter_versions.version_id"), nullable=False),
+    Column("parse_run_id", String, ForeignKey("document_parse_runs.parse_run_id"), nullable=False),
+    Column("structure_id", String, ForeignKey("patient_record_structures.structure_id"), nullable=False),
+    Column("input_hash", String, nullable=False),
+    Column("ruleset", String, nullable=False),
+    Column("model_name", String, nullable=False),
+    Column("status", String, nullable=False, server_default="pending"),
+    Column("snapshot_json", Text, nullable=False),
+    Column("state_json", Text, nullable=False, server_default="{}"),
+    Column("coverage_json", Text),
+    Column("failures_json", Text, nullable=False, server_default="[]"),
+    Column("lease_token", String),
+    Column("lease_until", Float, nullable=False, server_default="0"),
+    Column("attempts", Integer, nullable=False, server_default="0"),
+    Column("error_code", String),
+    Column("created_at", String, nullable=False),
+    Column("updated_at", String, nullable=False),
+    UniqueConstraint("version_id", "input_hash", name="uq_fact_generation_input"),
+    UniqueConstraint("version_id", "generation_id", name="uq_fact_generation_scope"),
+    CheckConstraint("status IN ('pending','running','failed','published','superseded')", name="ck_fact_generation_status"),
+    Index("idx_fact_generation_dispatch", "status", "lease_until"),
+)
+encounter_fact_work_items = Table(
+    "encounter_fact_work_items", metadata,
+    Column("generation_id", String, ForeignKey("encounter_fact_generations.generation_id"), primary_key=True),
+    Column("work_index", Integer, primary_key=True),
+    Column("document_id", String),
+    Column("input_hash", String, nullable=False),
+    Column("input_json", Text, nullable=False),
+    Column("status", String, nullable=False, server_default="pending"),
+    Column("attempts", Integer, nullable=False, server_default="0"),
+    Column("error_code", String),
+    Column("result_json", Text),
+    CheckConstraint("status IN ('pending','complete','failed')", name="ck_fact_work_status"),
+)
+encounter_facts = Table(
+    "encounter_facts", metadata,
+    Column("generation_id", String, ForeignKey("encounter_fact_generations.generation_id"), primary_key=True),
+    Column("occurrence_id", String, primary_key=True),
+    Column("fact_id", String, nullable=False),
+    Column("dimension", String, nullable=False),
+    Column("quality", String, nullable=False),
+    Column("payload_json", Text, nullable=False),
+    CheckConstraint("quality IN ('confirmed','needs_review')", name="ck_fact_quality"),
+    Index("idx_fact_dimension", "generation_id", "dimension", "quality"),
+)
+encounter_fact_sources = Table(
+    "encounter_fact_sources", metadata,
+    Column("generation_id", String, primary_key=True),
+    Column("occurrence_id", String, primary_key=True),
+    Column("source_index", Integer, primary_key=True),
+    Column("source_id", String, nullable=False, unique=True),
+    Column("unit_id", String, nullable=False),
+    Column("page_no", Integer, nullable=False),
+    Column("row_no", Integer),
+    Column("document_id", String),
+    Column("payload_json", Text, nullable=False),
+    ForeignKeyConstraint(["generation_id","occurrence_id"], ["encounter_facts.generation_id","encounter_facts.occurrence_id"]),
+)
+ForeignKeyConstraint([encounter_versions.c.version_id,encounter_versions.c.current_fact_generation_id],
+    [encounter_fact_generations.c.version_id,encounter_fact_generations.c.generation_id],
+    name="fk_version_fact_generation", use_alter=True)
+
 
 document_structure_repairs = Table(
     "document_structure_repairs", metadata,
     Column("repair_id", String, primary_key=True),
-    Column("source_document_id", String, ForeignKey("kb_documents.doc_id"), nullable=False),
+    Column("source_document_id", String, ForeignKey("documents.document_id"), nullable=False),
     Column("source_file_id", String, ForeignKey("files.file_id"), nullable=False),
     Column("source_file_sha256", String, nullable=False),
     Column("base_parse_run_id", String, ForeignKey("document_parse_runs.parse_run_id"), nullable=False),
@@ -1464,7 +1752,7 @@ document_structure_repairs = Table(
 document_structure_annotations = Table(
     "document_structure_annotations", metadata,
     Column("annotation_id", String, primary_key=True),
-    Column("source_document_id", String, ForeignKey("kb_documents.doc_id"), nullable=False),
+    Column("source_document_id", String, ForeignKey("documents.document_id"), nullable=False),
     Column(
         "parse_run_id",
         String,
@@ -2143,7 +2431,7 @@ llm_call_audit = Table(
     Column("error_text", Text),
     Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
     CheckConstraint(
-        "source_kind IN ('review_run','qc_run','chat_session','general_run','admin_test','sandbox','unknown','document_distillation','agent_runtime_run')",
+        "source_kind IN ('review_run','qc_run','chat_session','general_run','admin_test','sandbox','unknown','document_distillation','agent_runtime_run','patient_record','patient_record_identity','patient_record_pages')",
         name="ck_llm_call_audit_source_kind",
     ),
     CheckConstraint("capability IN ('chat','reasoning','vision')", name="ck_llm_call_audit_capability"),
@@ -3653,6 +3941,36 @@ chat_sessions = Table(
     Index("idx_chat_sessions_updated", "updated_at"),
 )
 
+# M1: immutable chat version bindings and exact returned-content receipts.
+# metadata.create_all(checkfirst=True, SQLAlchemy default) skips existing tables.
+chat_patient_record_bindings = Table(
+    "chat_patient_record_bindings", metadata,
+    Column("binding_id", String, primary_key=True),
+    Column("session_id", String, ForeignKey("chat_sessions.session_id", ondelete="CASCADE"), nullable=False, unique=True),
+    Column("encounter_id", String, ForeignKey("encounters.encounter_id"), nullable=False),
+    Column("version_id", String, ForeignKey("encounter_versions.version_id"), nullable=False),
+    Column("bound_by", String, nullable=False),
+    Column("revision", Integer, nullable=False, server_default="1"),
+    Column("is_bound", Boolean, nullable=False, server_default="true"),
+    Column("created_at", String, nullable=False),
+)
+patient_record_qa_runs = Table(
+    "patient_record_qa_runs", metadata,
+    Column("qa_run_id", String, primary_key=True),
+    Column("binding_id", String, ForeignKey("chat_patient_record_bindings.binding_id", ondelete="CASCADE"), nullable=False),
+    Column("context_json", Text, nullable=False),
+    Column("state_json", Text, nullable=False, server_default="{}"),
+    Column("cancel_requested", Boolean, nullable=False, server_default="false"),
+    Column("created_at", String, nullable=False),
+)
+patient_record_returned_sources = Table(
+    "patient_record_returned_sources", metadata,
+    Column("source_ref", String, primary_key=True),
+    Column("qa_run_id", String, ForeignKey("patient_record_qa_runs.qa_run_id", ondelete="CASCADE"), nullable=False),
+    Column("payload_json", Text, nullable=False),
+    Index("idx_patient_record_sources_run", "qa_run_id"),
+)
+
 document_distillation_remediation_cases = Table(
     "document_distillation_remediation_cases",
     metadata,
@@ -4167,12 +4485,203 @@ def _document_rag_retrieval_schema_migrations(schema_name: str) -> tuple[str, ..
     )
 
 
+def _ensure_kb_document_identities(conn: Any) -> None:
+    """Backfill and protect every SQL insertion path in the startup transaction.
+
+    The table lock closes the backfill/trigger installation race with writers.
+    A conflicting encounter identity fails closed rather than being reassigned.
+    Delete cleanup preserves the old NO ACTION source-dependency restriction.
+    """
+    conn.execute(text("LOCK TABLE kb_documents IN SHARE ROW EXCLUSIVE MODE"))
+    # Older installations acquire this library column later in init_pg_tables.
+    conn.execute(text("ALTER TABLE kb_documents ADD COLUMN IF NOT EXISTS owner_user_id VARCHAR"))
+    conn.execute(text("""
+        INSERT INTO documents (document_id, owner_kind, created_by, created_at)
+        SELECT doc_id, 'knowledge', owner_user_id, created_at FROM kb_documents
+        ON CONFLICT (document_id) DO NOTHING
+    """))
+    conn.execute(text("""DO $$ BEGIN
+        IF EXISTS (SELECT 1 FROM kb_documents k JOIN documents d ON d.document_id=k.doc_id
+                   WHERE d.owner_kind <> 'knowledge') THEN
+            RAISE EXCEPTION 'KB document identity belongs to another owner' USING ERRCODE='23514';
+        END IF;
+        IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='kb_documents'::regclass
+                       AND conname='fk_kb_documents_document') THEN
+            ALTER TABLE kb_documents ADD CONSTRAINT fk_kb_documents_document
+                FOREIGN KEY (doc_id) REFERENCES documents(document_id) DEFERRABLE INITIALLY DEFERRED;
+        END IF;
+    END $$"""))
+    # AFTER INSERT avoids orphan identities when another KB unique key causes
+    # ON CONFLICT DO NOTHING. The deferred FK still enforces identity at commit.
+    conn.execute(text("""ALTER TABLE kb_documents ALTER CONSTRAINT fk_kb_documents_document
+        DEFERRABLE INITIALLY DEFERRED"""))
+    conn.execute(text("""CREATE OR REPLACE FUNCTION sync_kb_document_identity()
+        RETURNS trigger LANGUAGE plpgsql SET search_path FROM CURRENT AS $$
+        BEGIN
+            IF TG_OP = 'DELETE' THEN
+                DELETE FROM documents WHERE document_id=OLD.doc_id AND owner_kind='knowledge';
+                RETURN OLD;
+            END IF;
+            INSERT INTO documents(document_id,owner_kind,created_by,created_at)
+                VALUES (NEW.doc_id,'knowledge',NEW.owner_user_id,NEW.created_at)
+                ON CONFLICT (document_id) DO NOTHING;
+            IF NOT EXISTS (SELECT 1 FROM documents WHERE document_id=NEW.doc_id AND owner_kind='knowledge') THEN
+                RAISE EXCEPTION 'KB document identity belongs to another owner' USING ERRCODE='23514';
+            END IF;
+            IF TG_OP = 'UPDATE' AND OLD.doc_id IS DISTINCT FROM NEW.doc_id THEN
+                DELETE FROM documents WHERE document_id=OLD.doc_id AND owner_kind='knowledge';
+            END IF;
+            RETURN NEW;
+        END $$"""))
+    conn.execute(text("DROP TRIGGER IF EXISTS trg_kb_document_identity_write ON kb_documents"))
+    conn.execute(text("""CREATE TRIGGER trg_kb_document_identity_write
+        AFTER INSERT OR UPDATE OF doc_id ON kb_documents
+        FOR EACH ROW EXECUTE FUNCTION sync_kb_document_identity()"""))
+    conn.execute(text("DROP TRIGGER IF EXISTS trg_kb_document_identity_cleanup ON kb_documents"))
+    conn.execute(text("""CREATE TRIGGER trg_kb_document_identity_cleanup
+        AFTER DELETE ON kb_documents
+        FOR EACH ROW EXECUTE FUNCTION sync_kb_document_identity()"""))
+
+
+def _migrate_document_source_ownership(conn: Any) -> None:
+    """Replace only the four M1 source FKs, including legacy unnamed FKs.
+
+    Inspect by relation and column, not a guessed historical constraint name.
+    All new FKs are validated; an orphan aborts the entire startup transaction.
+    """
+    for table in ("document_ingest_requests", "document_parse_runs",
+                  "document_structure_annotations", "document_structure_repairs"):
+        conn.execute(text(f"""DO $$ DECLARE old_fk record; BEGIN
+            FOR old_fk IN
+                SELECT conname FROM pg_constraint
+                WHERE conrelid='{table}'::regclass AND contype='f'
+                  AND confrelid='kb_documents'::regclass
+                  AND conkey=ARRAY[(SELECT attnum FROM pg_attribute
+                      WHERE attrelid='{table}'::regclass AND attname='source_document_id')]
+            LOOP
+                EXECUTE format('ALTER TABLE {table} DROP CONSTRAINT %I', old_fk.conname);
+            END LOOP;
+            IF NOT EXISTS (SELECT 1 FROM pg_constraint
+                WHERE conrelid='{table}'::regclass AND contype='f'
+                  AND confrelid='documents'::regclass
+                  AND conkey=ARRAY[(SELECT attnum FROM pg_attribute
+                      WHERE attrelid='{table}'::regclass AND attname='source_document_id')]) THEN
+                ALTER TABLE {table} ADD CONSTRAINT fk_{table}_source_document
+                    FOREIGN KEY (source_document_id) REFERENCES documents(document_id);
+            END IF;
+        END $$"""))
+
+
+_ADD_COLUMN_DDL = re.compile(
+    r'^ALTER\s+TABLE\s+((?:"[A-Za-z_]\w*"|[A-Za-z_]\w*)(?:\.(?:"[A-Za-z_]\w*"|[A-Za-z_]\w*))?)\s+ADD\s+COLUMN\s+IF\s+NOT\s+EXISTS\s+(\w+)\b',
+    re.IGNORECASE,
+)
+_CREATE_INDEX_DDL = re.compile(
+    r'^CREATE\s+(?:UNIQUE\s+)?INDEX\s+IF\s+NOT\s+EXISTS\s+(\w+)\s+ON\s+((?:"[A-Za-z_]\w*"|[A-Za-z_]\w*)(?:\.(?:"[A-Za-z_]\w*"|[A-Za-z_]\w*))?)(?=\s|\()',
+    re.IGNORECASE,
+)
+
+
+def _schema_object_exists(conn: Any, kind: str, relation: str, name: str) -> bool:
+    if kind == "column":
+        return bool(conn.execute(text("""
+            SELECT 1 FROM pg_attribute
+            WHERE attrelid = to_regclass(:relation) AND attname = :name
+              AND attnum > 0 AND NOT attisdropped
+        """), {"relation": relation, "name": name}).scalar())
+    if kind == "index":
+        return bool(conn.execute(text("""
+            SELECT 1 FROM pg_class
+            WHERE oid = to_regclass(:name) AND relkind IN ('i', 'I')
+        """), {"name": name}).scalar())
+    if kind == "constraint":
+        return bool(conn.execute(text("""
+            SELECT 1 FROM pg_constraint
+            WHERE conrelid = to_regclass(:relation) AND conname = :name
+        """), {"relation": relation, "name": name}).scalar())
+    raise ValueError(f"Unsupported schema object kind: {kind}")
+
+
+def _ensure_schema_ddl(conn: Any, sql: str, *, kind: str, relation: str, name: str) -> None:
+    """Avoid table locks for existing objects; bound lock waits for missing ones.
+
+    The savepoint clears a failed PostgreSQL statement before the next attempt.
+    The advisory migration lock serializes cooperating initializers, while the
+    catalog recheck also handles a concurrent external migration.
+    """
+    for attempt in range(1, SCHEMA_DDL_ATTEMPTS + 1):
+        if _schema_object_exists(conn, kind, relation, name):
+            return
+        try:
+            with conn.begin_nested():
+                prior_timeout = conn.execute(text("SHOW lock_timeout")).scalar_one()
+                conn.execute(text("SELECT set_config('lock_timeout', :timeout, true)"),
+                             {"timeout": SCHEMA_DDL_LOCK_TIMEOUT})
+                conn.execute(text(sql))
+                conn.execute(text("SELECT set_config('lock_timeout', :timeout, true)"),
+                             {"timeout": prior_timeout})
+            return
+        except DBAPIError as exc:
+            if getattr(exc.orig, "sqlstate", None) not in ("55P03", "40P01"):
+                raise
+            if attempt == SCHEMA_DDL_ATTEMPTS:
+                raise RuntimeError(
+                    f"Schema migration could not create {kind} {relation}.{name} "
+                    f"after {attempt} attempts (lock_timeout={SCHEMA_DDL_LOCK_TIMEOUT}): {exc.orig}"
+                ) from exc
+            time.sleep(0.1 * attempt)
+
+
+def _execute_additive_migration(conn: Any, sql: str) -> bool:
+    statement = sql.strip()
+    column = _ADD_COLUMN_DDL.match(statement)
+    if column:
+        _ensure_schema_ddl(conn, sql, kind="column", relation=column[1], name=column[2])
+        return True
+    index = _CREATE_INDEX_DDL.match(statement)
+    if index:
+        table = index[2]
+        schema = table.rsplit(".", 1)[0] if "." in table else ""
+        index_name = f"{schema}.{index[1]}" if schema else index[1]
+        _ensure_schema_ddl(conn, sql, kind="index", relation=table, name=index_name)
+        return True
+    return False
+
+
+class _StartupMigrationConnection:
+    """Apply one catalog guard to additive DDL across the startup call tree."""
+
+    def __init__(self, connection: Any) -> None:
+        self._connection = connection
+
+    def execute(self, statement: Any, *args: Any, **kwargs: Any) -> Any:
+        if isinstance(statement, TextClause) and not args and not kwargs:
+            if _execute_additive_migration(self._connection, statement.text):
+                return None
+        return self._connection.execute(statement, *args, **kwargs)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._connection, name)
+
+
 def init_pg_tables() -> None:
     """Create all tables in the database if they don't exist."""
     engine = get_engine()
 
     # Idempotent schema migrations for columns added after initial release
     _migrations = [
+        """INSERT INTO encounter_identity_tasks(version_id,status,result_json,updated_at)
+             SELECT version_id,'not_started','{}',now()::text FROM encounter_versions
+             WHERE encounter_id IS NULL AND status='active'
+             ON CONFLICT(version_id) DO NOTHING""",
+        """INSERT INTO system_settings(setting_key,setting_value_json,updated_at,updated_by)
+             VALUES ('patient_record_identity_config',
+               '{"version":"patient_identity_v1","priority":["medical_record_no+admission_count","inpatient_no","manual_no"]}',
+               now()::text,'system') ON CONFLICT(setting_key) DO NOTHING""",
+        """INSERT INTO system_settings(setting_key,setting_value_json,updated_at,updated_by)
+             VALUES ('patient_record_processing_policy',
+               '{"ocr":{"mode":"disabled","configured": false},"model":{"mode":"disabled","configured": false}}',
+               now()::text,'system') ON CONFLICT(setting_key) DO NOTHING""",
         "CREATE UNIQUE INDEX IF NOT EXISTS uq_assistant_finalization_attempt ON assistant_finalization_receipts(run_id,attempt_id)",
         """DO $$ BEGIN
              IF EXISTS (
@@ -4662,7 +5171,9 @@ def init_pg_tables() -> None:
                 SELECT 1 FROM pg_constraint
                 WHERE conname = 'ck_llm_call_audit_source_kind'
                   AND conrelid = 'llm_call_audit'::regclass
-                AND pg_get_constraintdef(oid) NOT LIKE '%agent_runtime_run%'
+                AND (pg_get_constraintdef(oid) NOT LIKE '%patient_record%'
+                  OR pg_get_constraintdef(oid) NOT LIKE '%patient_record_identity%'
+                  OR pg_get_constraintdef(oid) NOT LIKE '%patient_record_pages%')
             ) THEN
                 ALTER TABLE llm_call_audit DROP CONSTRAINT ck_llm_call_audit_source_kind;
             END IF;
@@ -4673,7 +5184,7 @@ def init_pg_tables() -> None:
             ) THEN
                 ALTER TABLE llm_call_audit
                     ADD CONSTRAINT ck_llm_call_audit_source_kind
-                    CHECK (source_kind IN ('review_run','qc_run','chat_session','general_run','admin_test','sandbox','unknown','document_distillation','agent_runtime_run'));
+                    CHECK (source_kind IN ('review_run','qc_run','chat_session','general_run','admin_test','sandbox','unknown','document_distillation','agent_runtime_run','patient_record','patient_record_identity','patient_record_pages'));
             END IF;
         END $$""",
         "ALTER TABLE review_case_files ADD COLUMN IF NOT EXISTS file_order INTEGER",
@@ -5586,7 +6097,7 @@ def init_pg_tables() -> None:
         # request table. Every statement is idempotent.
         """CREATE TABLE IF NOT EXISTS document_ingest_requests (
           request_id TEXT PRIMARY KEY,
-          source_document_id TEXT NOT NULL REFERENCES kb_documents(doc_id),
+          source_document_id TEXT NOT NULL REFERENCES documents(document_id),
           source_file_id TEXT,
           source_file_sha256 TEXT,
           operation_kind TEXT NOT NULL,
@@ -5666,7 +6177,7 @@ def init_pg_tables() -> None:
         "ALTER TABLE document_parse_runs ADD COLUMN IF NOT EXISTS graph_error_code TEXT",
         """CREATE TABLE IF NOT EXISTS document_structure_repairs (
           repair_id TEXT PRIMARY KEY,
-          source_document_id TEXT NOT NULL REFERENCES kb_documents(doc_id),
+          source_document_id TEXT NOT NULL REFERENCES documents(document_id),
           source_file_id TEXT NOT NULL REFERENCES files(file_id),
           source_file_sha256 TEXT NOT NULL,
           base_parse_run_id TEXT NOT NULL REFERENCES document_parse_runs(parse_run_id),
@@ -5760,7 +6271,7 @@ def init_pg_tables() -> None:
              END IF;
              IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='fk_document_parse_runs_source_document') THEN
                ALTER TABLE document_parse_runs ADD CONSTRAINT fk_document_parse_runs_source_document
-                 FOREIGN KEY (source_document_id) REFERENCES kb_documents(doc_id);
+                 FOREIGN KEY (source_document_id) REFERENCES documents(document_id);
              END IF;
            END $$""",
         # distilled_documents keeps existing as the workbench identity, but D2
@@ -6050,6 +6561,14 @@ def init_pg_tables() -> None:
         )
         logger.info("Schema migration lock acquired")
         metadata.create_all(conn)
+        _ensure_schema_ddl(conn, "ALTER TABLE chat_patient_record_bindings ADD COLUMN is_bound BOOLEAN NOT NULL DEFAULT true",
+                           kind="column", relation="chat_patient_record_bindings", name="is_bound")
+        _ensure_schema_ddl(conn, "ALTER TABLE patient_record_qa_runs ADD COLUMN state_json TEXT NOT NULL DEFAULT '{}'",
+                           kind="column", relation="patient_record_qa_runs", name="state_json")
+        _ensure_schema_ddl(conn, "ALTER TABLE patient_record_qa_runs ADD COLUMN cancel_requested BOOLEAN NOT NULL DEFAULT false",
+                           kind="column", relation="patient_record_qa_runs", name="cancel_requested")
+        conn = _StartupMigrationConnection(conn)
+        _ensure_kb_document_identities(conn)
 
         # Dedup tool_results before creating unique index (prevents startup failure)
         conn.execute(text("""
@@ -6067,6 +6586,14 @@ def init_pg_tables() -> None:
 
         for sql in _migrations:
             conn.execute(text(sql))
+        _migrate_document_source_ownership(conn)
+        conn.execute(text("ALTER TABLE encounter_versions ADD COLUMN IF NOT EXISTS parse_run_id VARCHAR REFERENCES document_parse_runs(parse_run_id)"))
+        conn.execute(text("ALTER TABLE encounter_versions ADD COLUMN IF NOT EXISTS current_fact_generation_id VARCHAR"))
+        _ensure_schema_ddl(conn, """ALTER TABLE encounter_versions
+            ADD CONSTRAINT fk_version_fact_generation
+            FOREIGN KEY(version_id,current_fact_generation_id)
+            REFERENCES encounter_fact_generations(version_id,generation_id)""",
+            kind="constraint", relation="encounter_versions", name="fk_version_fact_generation")
 
         for sql in _document_rag_retrieval_schema_migrations(get_settings().pg_schema):
             conn.execute(text(sql))

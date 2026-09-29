@@ -1,0 +1,325 @@
+import type { PatientRecordEncounter, PatientRecordVersion } from "./api";
+
+export type RecordStatus = "active" | "voided";
+export function canWritePatientRecords(
+  user: { role: string; access_profile: string } | null | undefined,
+): boolean {
+  return (
+    user?.access_profile !== "chat_first" && (user?.role === "member" || user?.role === "admin")
+  );
+}
+export type IdentityField =
+  | "hospital"
+  | "source"
+  | "name"
+  | "medical_record_no"
+  | "inpatient_no"
+  | "admission_count"
+  | "outpatient_no"
+  | "national_id"
+  | "admission_date"
+  | "manual_no";
+export type IdentityCandidate = {
+  candidate_id: string;
+  field: IdentityField;
+  value: string;
+  snippet: string;
+  page_no: number;
+  locations?: { bbox: number[]; coordinate_space: string }[];
+  page_geometry?: { width: number; height: number; rotation_matrix?: number[] } | null;
+};
+export type IdentityValue = { field: IdentityField; value: string; candidate_id?: string | null };
+export type BasisChoice = "" | "correction" | "supplement" | "other";
+
+export const NUMBER_FIELDS: IdentityField[] = [
+  "medical_record_no",
+  "inpatient_no",
+  "admission_count",
+  "outpatient_no",
+  "national_id",
+  "manual_no",
+];
+export const FIELD_LABEL: Record<IdentityField, string> = {
+  hospital: "医院",
+  source: "来源",
+  name: "姓名",
+  medical_record_no: "病案号",
+  inpatient_no: "住院号",
+  admission_count: "住院次数",
+  outpatient_no: "门诊号",
+  national_id: "身份证号",
+  admission_date: "入院日期",
+  manual_no: "其他号码",
+};
+export const BASIS_TEXT = {
+  correction: "识别有误，已按原件更正",
+  supplement: "补充未识别到的号码",
+} as const;
+
+export function identifierExcerpt(value: string, field?: string): string {
+  return field === "national_id" && value.length > 8
+    ? `${value.slice(0, 3)}…${value.slice(-4)}` : value;
+}
+
+/** One entry per distinct number: each version's confirmation stores its own copy. */
+export function uniqueIdentifiers<T extends { identifier_type: string; raw_value: string }>(items: T[]): T[] {
+  const seen = new Set<string>();
+  return items.filter((item) => {
+    const key = `${item.identifier_type}\u0000${item.raw_value.trim()}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+export function encounterLocationValues(
+  encounter: Partial<Pick<PatientRecordEncounter, "hospital" | "source" | "hospital_values" | "source_values">>,
+  field: "hospital" | "source",
+): string[] {
+  const values = encounter[`${field}_values`];
+  return [...new Set((values ?? (encounter[field] ? [encounter[field]] : []))
+    .map((value) => value?.trim()).filter((value): value is string => Boolean(value)))];
+}
+
+export function encounterLocationDisplay(encounter: PatientRecordEncounter): string {
+  const hospitals = encounterLocationValues(encounter, "hospital").join("、");
+  const sources = encounterLocationValues(encounter, "source").join("、");
+  return [hospitals, sources].filter(Boolean).join(" / ");
+}
+
+export function patientRecordDate(value: string | null | undefined): string {
+  if (!value) return "";
+  const date = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
+  return date ? `${date[1]}年${date[2]}月${date[3]}日` : value;
+}
+
+export function patientRecordUploadTime(value: string): string {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? patientRecordDate(value) : new Intl.DateTimeFormat("zh-CN", {
+    year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
+  }).format(date);
+}
+
+export function patientRecordEncounterLabel(record: {
+  identifiers?: { identifier_type: string; raw_value: string }[];
+  identifier_summary?: { identifier_type: string; raw_value: string }[];
+  hospital?: string | null; source?: string | null;
+  hospital_values?: string[]; source_values?: string[]; encounter_time?: string | null;
+}): string {
+  const hospital = encounterLocationValues(record, "hospital").join("、")
+    || encounterLocationValues(record, "source").join("、");
+  const identifiers = uniqueIdentifiers(record.identifiers ?? record.identifier_summary ?? []);
+  const ordered = [...identifiers].sort((a, b) =>
+    NUMBER_FIELDS.indexOf(a.identifier_type as IdentityField) - NUMBER_FIELDS.indexOf(b.identifier_type as IdentityField));
+  const seen = new Set<string>();
+  const numbers = ordered.filter((item) => NUMBER_FIELDS.includes(item.identifier_type as IdentityField))
+    .map((item) => {
+      const value = item.raw_value.trim();
+      if (!value || seen.has(value)) return "";
+      seen.add(value);
+      return item.identifier_type === "admission_count" ? `第 ${value} 次住院`
+        : `${FIELD_LABEL[item.identifier_type as IdentityField]} ${identifierExcerpt(value, item.identifier_type)}`;
+    }).filter(Boolean);
+  const date = patientRecordDate(record.encounter_time);
+  return [hospital, ...numbers, date ? `${date} 入院` : ""].filter(Boolean).join(" · ") || "病历记录";
+}
+
+export function patientRecordDisplay(encounter: PatientRecordEncounter): {
+  title: string;
+  subtitle: string;
+} {
+  const hospital = encounterLocationValues(encounter, "hospital").join("、")
+    || encounterLocationValues(encounter, "source").join("、") || undefined;
+  const medicalRecordNo = encounter.identifier_summary.find(
+    (item) => item.identifier_type === "medical_record_no",
+  )?.raw_value;
+  const number = medicalRecordNo ? `病案号 ${medicalRecordNo}` : undefined;
+  const name = encounter.display_summary?.trim();
+  if (name) return { title: name, subtitle: [number, hospital].filter(Boolean).join(" · ") };
+  const fallback = encounter.identifier_summary.find((item) =>
+    NUMBER_FIELDS.includes(item.identifier_type as IdentityField),
+  );
+  const identifier =
+    number ||
+    (fallback
+      ? `${FIELD_LABEL[fallback.identifier_type as IdentityField]} ${identifierExcerpt(fallback.raw_value, fallback.identifier_type)}`
+      : "病历记录");
+  return { title: [identifier, hospital].filter(Boolean).join(" · "), subtitle: "" };
+}
+
+export const ONLY_ACTIVE_VERSION_VOID_DESCRIPTION =
+  "这是唯一的有效版本，作废后这份病历会从列表中隐藏，原件和处理结果会保留，可在“已作废”中恢复。";
+
+export function voidVersionDescription(versionNo: number, activeVersionCount: number): string {
+  return activeVersionCount <= 1
+    ? ONLY_ACTIVE_VERSION_VOID_DESCRIPTION
+    : `仅作废第 ${versionNo} 版，其他有效版本仍可使用。原件和处理结果保留，可在“已作废”中恢复。`;
+}
+
+export function versionStatusLabel(version: PatientRecordVersion): string {
+  if (version.status === "voided") return "已作废";
+  const recognition = version.processing?.recognition?.status ?? version.processing_status;
+  if (recognition === "failed" || recognition === "missing") return "识别未完成";
+  if (recognition === "queued" || recognition === "running") return "正在识别";
+  if (recognition === "partial") return "部分页面已识别";
+  if (recognition === "success") {
+    const classification = version.processing?.classification?.status;
+    if (classification === "published") return "分析就绪";
+    if (classification === "running" || classification === "pending") return "正在分析";
+    return "原件可查看";
+  }
+  return version.encounter_id ? "原件已接收" : "待确认身份";
+}
+
+export function voidVersionSummary(version: PatientRecordVersion, versions: PatientRecordVersion[]): string {
+  const others = versions.filter((item) => item.version_id !== version.version_id && item.status === "active");
+  if (!others.length) return ONLY_ACTIVE_VERSION_VOID_DESCRIPTION;
+  const sameRecord = others.filter((item) => item.encounter_id === version.encounter_id);
+  const left = sameRecord.length
+    ? `第 ${sameRecord.map((item) => item.upload_sequence).sort((a, b) => a - b).join("、")} 版仍可使用`
+    : "其他有效版本仍可使用";
+  return `仅作废第 ${version.upload_sequence} 版，${left}。原件和处理结果保留，可在“已作废”中恢复。`;
+}
+
+export function groupedCandidates(
+  candidates: IdentityCandidate[],
+): Map<IdentityField, IdentityCandidate[]> {
+  const groups = new Map<IdentityField, IdentityCandidate[]>();
+  for (const candidate of candidates) {
+    const values = groups.get(candidate.field) ?? [];
+    if (!values.some((item) => item.candidate_id === candidate.candidate_id))
+      values.push(candidate);
+    groups.set(candidate.field, values);
+  }
+  return groups;
+}
+
+/** Convert parser-owned page coordinates to percentages of the rendered page. */
+export function candidateBox(
+  candidate: IdentityCandidate | null | undefined,
+): [number, number, number, number] | null {
+  const location = candidate?.locations?.find((item) => item.bbox?.length === 4);
+  const geometry = candidate?.page_geometry;
+  if (!location || !geometry || geometry.width <= 0 || geometry.height <= 0) return null;
+  const [x0, y0, x1, y1] = location.bbox;
+  if (![x0, y0, x1, y1].every(Number.isFinite)) return null;
+  if (location.coordinate_space === "mineru_normalized_1000")
+    return [x0 / 10, y0 / 10, (x1 - x0) / 10, (y1 - y0) / 10];
+  if (location.coordinate_space !== "pymupdf_points") return null;
+  const [a, b, c, d, e, f] =
+    geometry.rotation_matrix?.length === 6 ? geometry.rotation_matrix : [1, 0, 0, 1, 0, 0];
+  const points = [
+    [x0, y0],
+    [x0, y1],
+    [x1, y0],
+    [x1, y1],
+  ].map(([x, y]) => [a * x + c * y + e, b * x + d * y + f]);
+  const xs = points.map(([x]) => x),
+    ys = points.map(([, y]) => y);
+  const left = (Math.min(...xs) / geometry.width) * 100,
+    top = (Math.min(...ys) / geometry.height) * 100;
+  const width = ((Math.max(...xs) - Math.min(...xs)) / geometry.width) * 100;
+  const height = ((Math.max(...ys) - Math.min(...ys)) / geometry.height) * 100;
+  return [left, top, width, height];
+}
+
+export function initialCandidateSelection(candidates: IdentityCandidate[]): Record<string, string> {
+  const result: Record<string, string> = {};
+  for (const [field, group] of groupedCandidates(candidates)) {
+    if (new Set(group.map((item) => item.value)).size === 1) result[field] = group[0].candidate_id;
+  }
+  return result;
+}
+
+export function buildIdentityValues(
+  candidates: IdentityCandidate[],
+  selection: Record<string, string>,
+  edits: Record<string, string>,
+  manual: IdentityValue[],
+): IdentityValue[] {
+  const selected = Object.entries(selection).flatMap(([field, id]) => {
+    const candidate = candidates.find((item) => item.candidate_id === id && item.field === field);
+    if (!candidate) return [];
+    const value = (edits[field] ?? candidate.value).trim();
+    return value ? [{ field: candidate.field, value, candidate_id: candidate.candidate_id }] : [];
+  });
+  return [
+    ...selected,
+    ...manual
+      .filter((item) => item.value.trim())
+      .map((item) => ({ ...item, value: item.value.trim() })),
+  ];
+}
+
+export function needsModificationBasis(
+  candidates: IdentityCandidate[],
+  values: IdentityValue[],
+): boolean {
+  return values.some(
+    (value) =>
+      !value.candidate_id ||
+      candidates.find((candidate) => candidate.candidate_id === value.candidate_id)?.value !==
+        value.value,
+  );
+}
+
+export function modificationBasis(choice: BasisChoice, other: string): string | undefined {
+  return choice === "other" ? other.trim() || undefined : choice ? BASIS_TEXT[choice] : undefined;
+}
+
+export type RecordFilters = {
+  status: RecordStatus;
+  processing: "all" | "pending" | "received";
+  page: number;
+  uploader: string;
+  qref: string;
+};
+export function parseRecordFilters(search: string): RecordFilters {
+  const params = new URLSearchParams(search);
+  const page = Number(params.get("page"));
+  return {
+    status: params.get("status") === "voided" ? "voided" : "active",
+    processing:
+      params.get("processing") === "pending"
+        ? "pending"
+        : params.get("processing") === "received"
+          ? "received"
+          : "all",
+    page: Number.isSafeInteger(page) && page > 0 ? page : 1,
+    uploader: params.get("uploader") ?? "",
+    qref: params.get("qref") ?? "",
+  };
+}
+export function recordFilterUrl(filters: RecordFilters): string {
+  const params = new URLSearchParams();
+  if (filters.status !== "active") params.set("status", filters.status);
+  if (filters.processing !== "all") params.set("processing", filters.processing);
+  if (filters.page > 1) params.set("page", String(filters.page));
+  if (filters.uploader) params.set("uploader", filters.uploader);
+  if (filters.qref) params.set("qref", filters.qref);
+  const query = params.toString();
+  return `/patient-records${query ? `?${query}` : ""}`;
+}
+export function safeListReturn(value: string | null): string {
+  if (!value?.startsWith("/patient-records") || value.startsWith("//")) return "/patient-records";
+  const url = new URL(value, "http://local");
+  return url.pathname === "/patient-records"
+    ? recordFilterUrl(parseRecordFilters(url.search))
+    : "/patient-records";
+}
+
+export function patientRecordError(error: unknown): string {
+  const status =
+    typeof error === "object" && error !== null && "status" in error ? Number(error.status) : 0;
+  const detail =
+    typeof error === "object" && error !== null && "detail" in error ? String(error.detail) : "";
+  if (status === 409) return "内容已被更新，请刷新后重试";
+  if (status === 403) return "没有权限执行此操作";
+  if (status === 404) return "病历或原件未找到，请返回列表刷新";
+  if (status === 413 || detail.includes("FILE_TOO_LARGE"))
+    return "PDF 超过上传大小限制，请选择较小的文件";
+  if (detail.includes("PDF_REQUIRED") || detail.includes("INVALID_PDF"))
+    return "请选择有效的 PDF 文件";
+  if (status === 422) return "填写的信息无法保存，请核对号码和修改依据后重试";
+  return "操作没有完成，请稍后重试";
+}

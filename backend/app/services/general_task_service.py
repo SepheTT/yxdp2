@@ -26,6 +26,7 @@ from typing import Any, Literal, Optional
 import httpx
 
 from app.core.config import get_settings
+from app.core.private_file_sources import exclude_private_source_channels
 from app.core.database import dumps_json, execute, fetch_all, fetch_one, get_conn, loads_json, utc_now_iso
 from app.core.storage import FileResolverError, require_local_path, resolver_error_code
 from app.llm.output_sanitizer import sanitize_llm_text, strip_internal_tool_markup
@@ -1123,7 +1124,7 @@ def _resolve_runtime_files_with_warnings(
         FROM files
         WHERE file_id IN ({placeholders})
           AND lifecycle_status = 'active'
-          AND COALESCE(source_channel, '') <> 'external_facade'
+          AND {exclude_private_source_channels('source_channel')}
           AND {vis_sql}
     """, tuple(file_ids) + tuple(vis_params))
     normalized_rows: dict[str, dict[str, Any]] = {}
@@ -5414,12 +5415,12 @@ def _read_skill_md_file_safe(conn: Any, file_id: str) -> Optional[str]:
     try:
         row = fetch_one(
             conn,
-            """
+            f"""
             SELECT file_id, storage_backend, storage_key, stored_path
             FROM files
             WHERE file_id = %s
               AND lifecycle_status = 'active'
-              AND COALESCE(source_channel, '') <> 'external_facade'
+              AND {exclude_private_source_channels('source_channel')}
             """,
             (file_id,),
         )

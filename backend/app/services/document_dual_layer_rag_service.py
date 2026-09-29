@@ -752,6 +752,18 @@ def _gateway_kb_candidates(
     query_title_context: bool = False,
     allow_figure_text: bool = False,
 ) -> tuple[list[dict[str, Any]], RetrievedContextBundle | None]:
+    patient_ids = scope.get("patient_record_doc_ids")
+    if patient_ids is not None:
+        if (authorization_context is None or authorization_context.kind != "patient_record" or
+            any(scope.get(k) for k in ("ordinary_kb_doc_ids", "distilled_kb_doc_ids", "document_source_run_ids"))):
+            raise ValueError("PATIENT_RECORD_EXACT_SCOPE_REQUIRED")
+        bundle = search_documents(conn, query=query, authorization_context=authorization_context,
+            requested_scope=RequestedScope(requested_doc_ids=tuple(patient_ids)),
+            provider_recall_budget=provider_recall_budget, candidate_budget=candidate_budget,
+            deadline_monotonic=deadline_monotonic, query_vector=query_vector, semantic_enabled=semantic_enabled)
+        return list(bundle.candidates), bundle
+    if authorization_context is not None and authorization_context.kind == "patient_record":
+        raise ValueError("PATIENT_RECORD_EXACT_SCOPE_REQUIRED")
     doc_ids = list(
         dict.fromkeys(
             str(value)

@@ -1,0 +1,360 @@
+"""Leased bounded fact jobs; publish all receipts and switch the pointer atomically."""
+from __future__ import annotations
+import asyncio
+import json
+import multiprocessing
+import time
+import uuid
+from pathlib import Path
+from queue import Queue, Empty
+from threading import Thread, Event
+from app.core.config import get_settings
+from psycopg.errors import UndefinedTable
+from app.core.database import execute, fetch_all, fetch_one, get_conn, utc_now_iso
+from app.services import patient_record_processing as parsing
+from app.services import patient_record_structure_storage as structures
+from app.services import patient_record_facts as facts
+from app.services.patient_record_models import MODEL, call_model
+from app.services.patient_record_reading import page_reading_view
+from app.services.patient_record_fact_schema import DIMENSIONS
+
+
+WORK_ATTEMPTS = 3
+QUEUE = 'arq:patient_record_facts'
+# Same hard timeout/lease as before; the soft deadline reserves cleanup time.
+JOB_SECONDS = parsing.JOB_SECONDS
+
+
+def manifest(conn,version):
+    run=parsing.bound_run(conn,version)
+    row=structures.current_row(conn,version['version_id'],run['parse_run_id'])
+    if not row or row['status']!='complete': return None,None,None
+    structures.read_artifact(row)
+    snapshot=load_input(conn,version,row)
+    return row,facts.digest({'snapshot_hash':facts.digest(snapshot),'version':version['version_id'],'run':run['parse_run_id'],
+        'structure':row['structure_id'],'structure_input':row['input_hash'],'result':json.loads(row['result_json']),
+        'ruleset':facts.RULESET,'model':MODEL}),snapshot
+
+
+def load_input(conn,version,row):
+    snapshot=structures.read_artifact(row)
+    units=[]; selected_sources={}
+    for page in parsing.page_rows(conn,row['parse_run_id']):
+        transcript={}
+        if page['artifact_path']:
+            path=Path(page['artifact_path'])
+            if parsing.file_hash(path)!=page['artifact_sha256']: raise ValueError('PAGE_ARTIFACT_MISSING_OR_CORRUPT')
+            transcript=json.loads(path.read_text())
+        raw=fetch_all(conn,'SELECT * FROM document_content_units WHERE parse_run_id=%s AND page_no=%s ORDER BY order_index,unit_id',
+                      (row['parse_run_id'],page['page_no']))
+        decoded=[]
+        for u in raw:
+            item={k:v for k,v in u.items() if not k.endswith('_json')}
+            item.update({k[:-5]:json.loads(v) if v is not None else None for k,v in u.items() if k.endswith('_json')})
+            decoded.append(item)
+        selected_sources[str(page['page_no'])]=transcript.get('selected_source')
+        units.extend(page_reading_view(transcript,decoded)['units'])
+    return {'version_id':version['version_id'],'parse_run_id':row['parse_run_id'],
+            'structure_id':row['structure_id'],'units':units,'selected_sources':selected_sources,
+            'roles':json.loads(row['result_json']).get('roles',{}),
+            'documents':json.loads(row['result_json'])['items'],'failed_pages':snapshot['failed_pages']}
+
+
+def schedule(conn,version):
+    row,digest,snapshot=manifest(conn,version)
+    if not row: return None
+    existing=fetch_one(conn,'SELECT generation_id FROM encounter_fact_generations WHERE version_id=%s AND input_hash=%s',
+                       (version['version_id'],digest))
+    if existing: return existing['generation_id']
+    work=facts.build_work(snapshot)
+    gid=uuid.uuid4().hex; now=utc_now_iso()
+    inserted=fetch_one(conn,"""INSERT INTO encounter_fact_generations
+        (generation_id,version_id,parse_run_id,structure_id,input_hash,ruleset,model_name,snapshot_json,created_at,updated_at)
+        VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(version_id,input_hash) DO NOTHING RETURNING generation_id""",
+        (gid,version['version_id'],row['parse_run_id'],row['structure_id'],digest,facts.RULESET,MODEL,facts.encode(snapshot),now,now))
+    if not inserted:
+        return fetch_one(conn,'SELECT generation_id FROM encounter_fact_generations WHERE version_id=%s AND input_hash=%s',
+                         (version['version_id'],digest))['generation_id']
+    for w in work:
+        execute(conn,"""INSERT INTO encounter_fact_work_items(generation_id,work_index,document_id,input_hash,input_json)
+            VALUES(%s,%s,%s,%s,%s)""",(gid,w['work_index'],w['atoms'][0]['document_id'],w['input_hash'],facts.encode(w)))
+    # The old published generation remains readable until this one publishes.
+    execute(conn,"""UPDATE encounter_fact_generations SET status='superseded',lease_token=NULL,updated_at=%s
+        WHERE version_id=%s AND generation_id<>%s AND status IN ('pending','running','failed')""",(now,version['version_id'],gid))
+    return gid
+
+
+def schedule_version(conn,version_id):
+    version=fetch_one(conn,'SELECT * FROM encounter_versions WHERE version_id=%s',(version_id,))
+    return schedule(conn,version)
+
+
+def pending():
+    with get_conn() as conn:
+        versions=fetch_all(conn,"""SELECT DISTINCT v.* FROM encounter_versions v JOIN patient_record_structures s
+            ON s.version_id=v.version_id AND s.parse_run_id=v.parse_run_id AND s.status='complete'
+            WHERE v.status='active' AND NOT EXISTS (SELECT 1 FROM encounter_fact_generations g WHERE g.structure_id=s.structure_id
+                AND g.ruleset=%s) ORDER BY v.created_at LIMIT 10""",(facts.RULESET,))
+        for v in versions:
+            fetch_one(conn,'SELECT parse_run_id FROM document_parse_runs WHERE parse_run_id=%s FOR UPDATE',(v['parse_run_id'],))
+            schedule(conn,v)
+        execute(conn,"""UPDATE encounter_fact_generations SET status=CASE WHEN attempts>=3 THEN 'failed' ELSE 'pending' END,
+            lease_token=NULL,error_code='FACT_WORKER_INTERRUPTED',updated_at=%s WHERE status='running' AND lease_until<%s""",
+            (utc_now_iso(),time.time()))
+        # Voiding pauses queued work; restoring resumes it without a new generation.
+        rows=fetch_all(conn,"""SELECT g.generation_id FROM encounter_fact_generations g JOIN encounter_versions v
+            ON v.version_id=g.version_id WHERE g.status='pending' AND v.status='active' ORDER BY g.updated_at LIMIT 100""")
+        conn.commit(); return rows
+
+
+def claim(gid):
+    with get_conn() as conn:
+        row=fetch_one(conn,"""UPDATE encounter_fact_generations SET status='running',lease_token=%s,lease_until=%s,
+            attempts=attempts+1,updated_at=%s WHERE generation_id=%s AND status='pending' RETURNING *""",
+            (uuid.uuid4().hex,time.time()+parsing.LEASE_SECONDS,utc_now_iso(),gid))
+        conn.commit(); return row
+
+
+def publish(job,work_results=None,cache=None,*,finalize=True):
+    with get_conn() as conn:
+        fetch_one(conn,'SELECT parse_run_id FROM document_parse_runs WHERE parse_run_id=%s FOR UPDATE',(job['parse_run_id'],))
+        version=fetch_one(conn,'SELECT * FROM encounter_versions WHERE version_id=%s FOR UPDATE',(job['version_id'],))
+        current=fetch_one(conn,"""SELECT * FROM encounter_fact_generations WHERE generation_id=%s AND status='running'
+            AND lease_token=%s AND lease_until>%s FOR UPDATE""",(job['generation_id'],job['lease_token'],time.time()))
+        if not current: return False
+        def commit_if_leased():
+            # Locks fence other owners; elapsed time must also fence a long
+            # validation/publication transaction before it becomes durable.
+            if current['lease_until']<=time.time():
+                conn.rollback(); return False
+            conn.commit(); return True
+        _,digest,_=manifest(conn,version)
+        if digest!=job['input_hash']:
+            execute(conn,"UPDATE encounter_fact_generations SET status='superseded',lease_token=NULL WHERE generation_id=%s",(job['generation_id'],))
+            commit_if_leased(); return False
+        # Every checkpoint is fenced; only the final checkpoint releases the
+        # lease. Model threads never write results themselves.
+        if isinstance(work_results,tuple): work_results=[work_results]
+        for index,result in work_results or []:
+            # Transient failures stay pending until the third attempt; only then is the gap recorded.
+            execute(conn,"""UPDATE encounter_fact_work_items SET
+                status=CASE WHEN %s AND attempts+1<%s THEN 'pending' ELSE %s END,
+                result_json=%s,attempts=attempts+1,error_code=%s
+                WHERE generation_id=%s AND work_index=%s AND status='pending'""",
+                (bool(result.get('retryable')),WORK_ATTEMPTS,result['status'],facts.encode(result),
+                 next((o['reason_code'] for o in result['outcomes'] if o['reason_code'] and o['status']!='no_fact'),None),job['generation_id'],index))
+        if not finalize:
+            execute(conn,'UPDATE encounter_fact_generations SET state_json=%s,updated_at=%s WHERE generation_id=%s',
+                    (facts.encode({'maps':cache or {}}),utc_now_iso(),job['generation_id']))
+            return commit_if_leased()
+        rows=fetch_all(conn,'SELECT * FROM encounter_fact_work_items WHERE generation_id=%s ORDER BY work_index',(job['generation_id'],))
+        complete=all(r['status']!='pending' for r in rows)
+        if complete:
+            snapshot=json.loads(current['snapshot_json']); work=facts.build_work(snapshot)
+            if [facts.encode(w) for w in work]!=[r['input_json'] for r in rows]: raise ValueError('COVERAGE_INVALID')
+            results=[json.loads(r['result_json']) for r in rows]
+            coverage=facts.coverage(work,results)
+            failures=[{**o,'message':facts.REASONS.get(o['reason_code'],'需要核对原页')} for r in results
+                      for o in r['outcomes'] if o['reason_code'] and o['status']!='no_fact']
+            failures += [{'page_no':p,'reason_code':'PAGE_PARSE_FAILED','message':facts.REASONS['PAGE_PARSE_FAILED']} for p in snapshot['failed_pages']]
+            # Revalidate persisted candidates, not just the model's coverage claim.
+            checked_entries=[]
+            for w,result in zip(work,results):
+                atoms={a['atom_id']:a for a in w['atoms']}
+                for index,f in enumerate(result['facts']):
+                    f=facts.revalidate_stored_fact(f,atoms)
+                    occurrence=str(w['work_index'])+':'+str(index)
+                    checked_entries.append((occurrence,f))
+            for occurrence,f in facts.merge_identity_facts(checked_entries):
+                execute(conn,'INSERT INTO encounter_facts VALUES(%s,%s,%s,%s,%s,%s)',
+                        (job['generation_id'],occurrence,f['fact_id'],f['dimension'],f['quality'],facts.encode({k:v for k,v in f.items() if k not in {'source','sources'}})))
+                for source_index,source in enumerate(f['sources']):
+                    source={**source,'source_id':facts.digest([job['generation_id'],occurrence,source_index]),
+                            'version_id':job['version_id'],'parse_run_id':job['parse_run_id']}
+                    execute(conn,'INSERT INTO encounter_fact_sources VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s)',
+                        (job['generation_id'],occurrence,source_index,source['source_id'],source['unit_id'],source['page_no'],source['row_no'],source['document_id'],facts.encode(source)))
+            execute(conn,"""UPDATE encounter_fact_generations SET status='superseded' WHERE generation_id=%s
+                AND generation_id<>%s""",(version['current_fact_generation_id'],job['generation_id']))
+            execute(conn,'UPDATE encounter_versions SET current_fact_generation_id=%s WHERE version_id=%s',
+                    (job['generation_id'],job['version_id']))
+            execute(conn,'UPDATE encounter_fact_generations SET coverage_json=%s,failures_json=%s WHERE generation_id=%s',
+                    (facts.encode(coverage),facts.encode(failures),job['generation_id']))
+        execute(conn,"""UPDATE encounter_fact_generations SET status=%s,state_json=%s,attempts=0,error_code=NULL,
+            lease_token=NULL,updated_at=%s WHERE generation_id=%s""",
+            ('published' if complete else 'pending',facts.encode({'maps':cache or {}}),utc_now_iso(),job['generation_id']))
+        return commit_if_leased()
+
+
+def process_step(gid):
+    started=time.monotonic()
+    job=claim(gid)
+    if not job: return
+    try:
+        with get_conn() as conn:
+            version=fetch_one(conn,'SELECT * FROM encounter_versions WHERE version_id=%s',(job['version_id'],))
+            _,digest,_=manifest(conn,version)
+            if digest!=job['input_hash']:
+                execute(conn,"UPDATE encounter_fact_generations SET status='superseded',lease_token=NULL WHERE generation_id=%s AND lease_token=%s",(gid,job['lease_token']))
+                schedule(conn,version); conn.commit(); return
+            works=fetch_all(conn,"SELECT * FROM encounter_fact_work_items WHERE generation_id=%s AND status='pending' ORDER BY work_index",(gid,))
+            policy=parsing.processing_policy(conn)
+        cache=json.loads(job['state_json']).get('maps',{})
+        settings=get_settings()
+        deadline=min(started+settings.patient_record_fact_run_seconds,started+JOB_SECONDS-60,
+                     time.monotonic()+max(0,job['lease_until']-time.time()-60))
+        completed=Queue(); stop=Event(); active=0; remaining=iter(works)
+        # Daemon threads cannot keep the isolated arq child alive after its soft
+        # deadline. Only this coordinator writes DB/cache; late results are ignored.
+        # Each work item has at most one synchronous model call in flight.
+        def run(work,local_cache):
+            def bounded_call(*args,**kwargs):
+                if stop.is_set() or time.monotonic()>=deadline: raise TimeoutError('fact deadline')
+                return call_model(*args,**kwargs)
+            try:
+                model_call=bounded_call
+                if settings.patient_record_fact_record_calls:
+                    from app.services.patient_record_facts_replay import Recorder
+                    path=Path(settings.storage_root)/'patient_record_facts'/gid/'calls.jsonl'
+                    model_call=Recorder(path,bounded_call,work['work_index'])
+                result=facts.advance(json.loads(work['input_json']),local_cache,job['version_id'],policy,model_call)
+                completed.put((work['work_index'],result,local_cache,None))
+            except Exception as exc:
+                completed.put((work['work_index'],None,local_cache,exc))
+        def launch():
+            nonlocal active
+            if time.monotonic()>=deadline: return False
+            work=next(remaining,None)
+            if work is None: return False
+            Thread(target=run,args=(work,dict(cache)),daemon=True).start()
+            active+=1; return True
+        try:
+            for _ in range(settings.patient_record_fact_concurrency):
+                if not launch(): break
+            while active:
+                budget=deadline-time.monotonic()
+                if budget<=0: break
+                try: index,result,local_cache,error=completed.get(timeout=min(budget,1))
+                except Empty: continue
+                active-=1
+                if error: raise error
+                cache.update(local_cache)
+                if not publish(job,[(index,result)],cache,finalize=False): return
+                launch()
+        finally:
+            stop.set()
+        # Do not wait for slow network calls. Uncommitted items retain pending
+        # status and zero extra attempts, and are picked up by the next lease.
+        publish(job,cache=cache)
+
+    except Exception as exc:
+        # Configuration errors fail at once (the published batch stays current);
+        # other step errors retry, since claim counts consecutive attempts.
+        code=facts.safe_error(exc)
+        terminal=code in facts.CONFIG_ERRORS or job['attempts']>=WORK_ATTEMPTS
+        with get_conn() as conn:
+            execute(conn,"""UPDATE encounter_fact_generations SET status=%s,error_code=%s,lease_token=NULL,updated_at=%s
+                WHERE generation_id=%s AND lease_token=%s AND status='running' AND lease_until>%s""",
+                ('failed' if terminal else 'pending',code,utc_now_iso(),gid,job['lease_token'],time.time()))
+            conn.commit()
+
+
+def progress(conn,run):
+    row=fetch_one(conn,"""SELECT g.* FROM encounter_fact_generations g JOIN encounter_versions v ON v.version_id=g.version_id
+        WHERE v.parse_run_id=%s AND g.parse_run_id=%s AND g.status<>'superseded' ORDER BY g.created_at DESC LIMIT 1""",(run,run))
+    if not row: return {'status':'not_started','label':'整理分类信息','completed':0,'total':0,'failed':0}
+    counts=fetch_one(conn,"""SELECT count(*) AS total,count(*) FILTER(WHERE status<>'pending') AS completed,
+        count(*) FILTER(WHERE status='failed') AS failed FROM encounter_fact_work_items WHERE generation_id=%s""",(row['generation_id'],))
+    return {'status':row['status'],'label':'整理分类信息','error_code':row['error_code'],**counts}
+
+
+def current(conn,version,run):
+    return fetch_one(conn,"""SELECT * FROM encounter_fact_generations WHERE generation_id=%s AND version_id=%s
+        AND parse_run_id=%s AND status='published'""",(version['current_fact_generation_id'],version['version_id'],run['parse_run_id']))
+
+
+def summary(conn,version,run):
+    row=current(conn,version,run)
+    counts={d:{'count':0,'needs_review':0} for d in DIMENSIONS}
+    if row:
+        for r in fetch_all(conn,"""SELECT dimension,count(*) AS count,count(*) FILTER(WHERE quality='needs_review') AS needs_review
+            FROM encounter_facts WHERE generation_id=%s GROUP BY dimension""",(row['generation_id'],)):
+            counts[r['dimension']]={k:r[k] for k in ('count','needs_review')}
+    stage=progress(conn,run['parse_run_id'])
+    failures=json.loads(row['failures_json']) if row else []
+    if stage.get('error_code'):
+        failures=failures+[{'page_no':None,'reason_code':stage['error_code'],
+                           'message':facts.REASONS.get(stage['error_code'],'整理失败，请查看原件')} ]
+    return {'dimensions':counts,'facts':stage,
+            'batch_status':row['status'] if row else None,'coverage':json.loads(row['coverage_json']) if row else None,
+            'failures':failures,'has_published':bool(row)}
+
+
+def list_facts(conn,version,run,dimension=None,page=1,needs_review_only=False,page_size=50,*,generation_id=None):
+    row = (fetch_one(conn, """SELECT * FROM encounter_fact_generations WHERE generation_id=%s
+        AND version_id=%s AND parse_run_id=%s AND status IN ('published','superseded')""",
+        (generation_id,version['version_id'],run['parse_run_id'])) if generation_id else current(conn,version,run))
+    if generation_id and not row:
+        raise ValueError('PATIENT_RECORD_GENERATION_CHANGED')
+    if not row: return {'items':[],'total':0,'page':page,'page_size':page_size,**summary(conn,version,run)}
+    where='f.generation_id=%s'; args=[row['generation_id']]
+    if dimension: where+=' AND f.dimension=%s'; args.append(dimension)
+    if needs_review_only: where+=" AND f.quality='needs_review'"
+    total=fetch_one(conn,'SELECT count(*) AS n FROM encounter_facts f WHERE '+where,tuple(args))['n']
+    rows=fetch_all(conn,"""SELECT f.occurrence_id,f.payload_json,(SELECT json_agg(t.payload_json ORDER BY t.source_index) FROM encounter_fact_sources t
+            WHERE t.generation_id=f.generation_id AND t.occurrence_id=f.occurrence_id) AS source_json FROM encounter_facts f
+        JOIN encounter_fact_sources s USING(generation_id,occurrence_id) WHERE s.source_index=0 AND """+where+
+        ' ORDER BY s.page_no,s.unit_id,s.row_no NULLS FIRST,f.occurrence_id LIMIT %s OFFSET %s',tuple(args+[page_size,(page-1)*page_size]))
+    items=[]
+    for r in rows:
+        item=json.loads(r['payload_json'])
+        if generation_id: item['occurrence_id']=r['occurrence_id']
+        item['sources']=[json.loads(x) for x in r['source_json']]
+        if item['dimension']=='lab_result':
+            fields=item['fields']; normalized=item['normalized']
+            item['timeline']={'group_key':[fields['name'],fields['unit']] if fields.get('unit') else None,
+                              'time':normalized.get('sampling_time') or normalized.get('report_time'),
+                              'unknown_time':not (normalized.get('sampling_time') or normalized.get('report_time'))}
+        items.append(item)
+    return {'items':items,'total':total,'page':page,'page_size':page_size}
+
+
+async def run_facts(ctx,gid):
+    process=multiprocessing.get_context('spawn').Process(target=process_step,args=(gid,)); process.start()
+    deadline=time.monotonic()+JOB_SECONDS
+    try:
+        while process.is_alive():
+            if time.monotonic()>=deadline: raise TimeoutError('fact job timeout')
+            await asyncio.sleep(.1)
+    finally:
+        if process.is_alive(): process.terminate()
+        process.join(timeout=5)
+        if process.is_alive(): process.kill(); process.join(timeout=5)
+        process.close()
+
+
+async def dispatch(ctx):
+    try: jobs=await asyncio.to_thread(pending)
+    except UndefinedTable: return
+    for job in jobs:
+        await ctx['redis'].enqueue_job('run_facts',job['generation_id'],_queue_name=QUEUE,
+                                      _job_id='patient-facts:'+job['generation_id'])
+
+
+def main():
+    import argparse
+    parser=argparse.ArgumentParser(description='Process exact-model facts for an existing version; no OCR.')
+    parser.add_argument('--version',required=True); parser.add_argument('--once',action='store_true')
+    args=parser.parse_args()
+    with get_conn() as conn:
+        gid=schedule_version(conn,args.version); conn.commit()
+    if not gid: raise SystemExit('Document directory is not complete')
+    while True:
+        # The CLI uses the same process boundary: unfinished network calls must
+        # be gone before starting another lease in this invocation.
+        asyncio.run(run_facts({},gid))
+        with get_conn() as conn:
+            row=fetch_one(conn,'SELECT status,error_code FROM encounter_fact_generations WHERE generation_id=%s',(gid,))
+        if args.once or row['status']!='pending':
+            print(facts.encode(row)); return
+
+if __name__=='__main__': main()

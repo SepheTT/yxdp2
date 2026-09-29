@@ -9,6 +9,7 @@ from typing import Any, Optional
 from pathlib import Path
 
 from app.core.database import execute, executemany, fetch_all, fetch_one, utc_now_iso
+from app.core.private_file_sources import exclude_private_source_channels
 from app.services.document_knowledge_availability_service import (
     AVAILABILITY_NONE,
     DOCUMENT_KNOWLEDGE_ALL,
@@ -101,7 +102,7 @@ def list_library_files(
     where_clauses = [vis_sql]
     params: list = list(vis_params)
     where_clauses.append("COALESCE(f.source_channel, '') <> 'sentinel'")
-    where_clauses.append("COALESCE(f.source_channel, '') <> 'external_facade'")
+    where_clauses.append(exclude_private_source_channels("f.source_channel"))
 
     if scope in ("system", "user"):
         where_clauses.append("f.visibility_scope = %s")
@@ -783,6 +784,7 @@ def get_file_or_raise(
               ON arp.projection_id = kd.active_retrieval_projection_id
             WHERE f.file_id = %s
               AND COALESCE(f.source_channel, '') <> 'sentinel'
+              AND COALESCE(f.source_channel, '') <> 'patient_record_upload'
               AND {vis_sql}""",
         (file_id, *vis_params),
     )

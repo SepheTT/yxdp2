@@ -1,0 +1,469 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Header } from "@/components/layout/header";
+import { Main } from "@/components/layout/main";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { RecordActionDialog } from "@/components/patient-records/RecordActionDialog";
+import {
+  changePatientRecordVersionStatus,
+  getPatientRecordEncounter,
+  getPatientRecordVersion,
+  listPatientRecordEncounters,
+  listPatientRecordVersions,
+  voidPatientRecordEncounter,
+  type PatientRecordEncounter,
+  type PatientRecordVersion,
+} from "@/lib/api";
+import { useAuth } from "@/lib/auth-context";
+import {
+  FIELD_LABEL,
+  ONLY_ACTIVE_VERSION_VOID_DESCRIPTION,
+  canWritePatientRecords,
+  encounterLocationValues,
+  identifierExcerpt,
+  parseRecordFilters,
+  patientRecordDisplay,
+  patientRecordError,
+  recordFilterUrl,
+  type RecordFilters,
+  uniqueIdentifiers,
+} from "@/lib/patient-records";
+
+type Row =
+  | { kind: "encounter"; encounter: PatientRecordEncounter }
+  | { kind: "version"; version: PatientRecordVersion; encounter?: PatientRecordEncounter };
+const PAGE_SIZE = 20;
+
+async function collectAll<T>(
+  load: (offset: number) => Promise<{ items: T[]; total: number }>,
+): Promise<T[]> {
+  const all: T[] = [];
+  for (let offset = 0; ; offset += 200) {
+    const result = await load(offset);
+    all.push(...result.items);
+    if (all.length >= result.total || result.items.length === 0) return all;
+  }
+}
+
+function summary(row: Row): string {
+  if (row.kind === "version" && !row.encounter) return row.version.original_name || "待确认身份";
+  const encounter = row.kind === "encounter" ? row.encounter : row.encounter!;
+  return [
+    encounterLocationValues(encounter, "hospital").join("、")
+      || encounterLocationValues(encounter, "source").join("、"),
+    ...uniqueIdentifiers(encounter.identifier_summary)
+      .slice(0, 2)
+      .map(
+        (item) =>
+          `${FIELD_LABEL[item.identifier_type as keyof typeof FIELD_LABEL] ?? "号码"} ${identifierExcerpt(item.raw_value, item.identifier_type)}`,
+      ),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+function rowName(row: Row): string {
+  if (row.kind === "version" && !row.encounter) return "待确认身份";
+  return patientRecordDisplay(row.kind === "encounter" ? row.encounter : row.encounter!).title;
+}
+
+export default function PatientRecordsPage() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const search = searchParams.toString();
+  const filters = useMemo(() => parseRecordFilters(search), [search]);
+  const { user } = useAuth();
+  const canWrite = canWritePatientRecords(user);
+  const isAdmin = user?.role === "admin";
+  const [query, setQuery] = useState("");
+  const [uploaderDraft, setUploaderDraft] = useState(filters.uploader);
+  const [rows, setRows] = useState<Row[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [revision, setRevision] = useState(0);
+  const [actionRow, setActionRow] = useState<Row | null>(null);
+  const [action, setAction] = useState<"void" | "restore">("void");
+  const actionTrigger = useRef<HTMLElement | null>(null);
+  const update = useCallback(
+    (patch: Partial<RecordFilters>) => {
+      router.replace(recordFilterUrl({ ...filters, ...patch }));
+    },
+    [filters, router],
+  );
+  useEffect(() => {
+    try {
+      setQuery(
+        filters.qref ? (sessionStorage.getItem(`patient-record-search:${filters.qref}`) ?? "") : "",
+      );
+    } catch {
+      setQuery("");
+    }
+  }, [filters.qref]);
+  useEffect(() => setUploaderDraft(filters.uploader), [filters.uploader]);
+  useEffect(() => {
+    if (!isAdmin || uploaderDraft.trim() === filters.uploader) return;
+    const timer = window.setTimeout(() => update({ uploader: uploaderDraft.trim(), page: 1 }), 400);
+    return () => window.clearTimeout(timer);
+  }, [filters.uploader, isAdmin, update, uploaderDraft]);
+  useEffect(() => {
+    if (!user) return;
+    let active = true;
+    setLoading(true);
+    setError("");
+    const uploader = isAdmin ? filters.uploader.trim() || undefined : undefined;
+    void Promise.all([
+      collectAll((offset) => listPatientRecordVersions(filters.status, uploader, 200, offset)),
+      collectAll((offset) => listPatientRecordEncounters("active", uploader, 200, offset)),
+      collectAll((offset) => listPatientRecordEncounters("voided", uploader, 200, offset)),
+    ])
+      .then(([versions, activeEncounters, voidedEncounters]) => {
+        if (!active) return;
+        const known = new Map(
+          [...activeEncounters, ...voidedEncounters].map((item) => [item.encounter_id, item]),
+        );
+        const encounters = filters.status === "active" ? activeEncounters : [];
+        // Recovery is version-scoped; the backend has no whole-encounter restore.
+        const versionRows = versions
+          .filter((item) => filters.status === "voided" || !item.encounter_id)
+          .map(
+            (version): Row => ({
+              kind: "version",
+              version,
+              encounter: version.encounter_id
+                ? known.get(version.resolved_encounter_id || version.encounter_id) : undefined,
+            }),
+          );
+        setRows(
+          [
+            ...encounters.map((encounter): Row => ({ kind: "encounter", encounter })),
+            ...versionRows,
+          ].sort((a, b) =>
+            (b.kind === "encounter" ? b.encounter.created_at : b.version.created_at).localeCompare(
+              a.kind === "encounter" ? a.encounter.created_at : a.version.created_at,
+            ),
+          ),
+        );
+        setLoading(false);
+      })
+      .catch((reason) => {
+        if (active) {
+          setError(patientRecordError(reason));
+          setLoading(false);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [filters.status, filters.uploader, isAdmin, revision, user]);
+  const visible = rows.filter((row) => {
+    const pending = row.kind === "version" && !row.version.encounter_id;
+    if (filters.processing === "pending" && !pending) return false;
+    if (filters.processing === "received" && pending) return false;
+    const haystack = [
+      rowName(row),
+      summary(row),
+      row.encounter?.identifier_summary.map((item) => item.raw_value).join(" ") ?? "",
+      row.kind === "version" ? row.version.original_name : "",
+    ]
+      .join(" ")
+      .toLowerCase();
+    return haystack.includes(query.trim().toLowerCase());
+  });
+  const pageCount = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
+  const page = Math.min(filters.page, pageCount);
+  const current = visible.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  function changeQuery(value: string) {
+    setQuery(value);
+    const qref = value ? filters.qref || crypto.randomUUID() : "";
+    try {
+      if (qref) sessionStorage.setItem(`patient-record-search:${qref}`, value);
+      else if (filters.qref) sessionStorage.removeItem(`patient-record-search:${filters.qref}`);
+    } catch {
+      /* search still works in this tab */
+    }
+    update({ qref, page: 1 });
+  }
+  function href(row: Row) {
+    const from = encodeURIComponent(recordFilterUrl(filters));
+    return row.kind === "encounter"
+      ? `/patient-records/${row.encounter.encounter_id}?from=${from}`
+      : row.version.encounter_id
+        ? `/patient-records/${row.version.resolved_encounter_id || row.version.encounter_id}?version=${row.version.version_id}&from=${from}`
+        : `/patient-records/uploads/${row.version.version_id}?from=${from}`;
+  }
+  const target = actionRow;
+  const isWhole = target?.kind === "encounter";
+  const count = isWhole ? target.encounter.active_version_count : 1;
+  const wholeVoidDescription =
+    `将作废当前共 ${count} 个有效上传版本，并从默认列表隐藏。` +
+    "原件和处理结果保留，可在“已作废”中恢复。";
+  return (
+    <>
+      <Header breadcrumbs={[{ label: "病历" }]} />
+      <Main className="max-w-none space-y-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-semibold">病历中心</h1>
+            <p className="mt-1 text-sm text-muted-foreground">
+              查看自己上传的病历；管理员可以查看全部。
+            </p>
+          </div>
+          {canWrite ? (
+            <Button
+              onClick={() =>
+                router.push(
+                  `/patient-records/uploads/new?from=${encodeURIComponent(recordFilterUrl(filters))}`,
+                )
+              }
+            >
+              上传病历
+            </Button>
+          ) : null}
+        </div>
+        <div className="flex flex-wrap gap-3 rounded-lg border border-border bg-card p-4">
+          <label className="min-w-56 flex-1 text-sm">
+            搜索姓名、医院或号码
+            <Input
+              className="mt-1"
+              value={query}
+              onChange={(event) => changeQuery(event.target.value)}
+              placeholder="在当前可见病历中查找"
+            />
+          </label>
+          <label className="text-sm">
+            处理情况
+            <select
+              className="mt-1 block h-10 rounded-md border border-input bg-background px-3"
+              value={filters.processing}
+              onChange={(event) =>
+                update({ processing: event.target.value as RecordFilters["processing"], page: 1 })
+              }
+            >
+              <option value="all">全部</option>
+              <option value="pending">待确认身份</option>
+              <option value="received">身份已确认</option>
+            </select>
+          </label>
+          <label className="text-sm">
+            记录
+            <select
+              className="mt-1 block h-10 rounded-md border border-input bg-background px-3"
+              value={filters.status}
+              onChange={(event) =>
+                update({ status: event.target.value as RecordFilters["status"], page: 1 })
+              }
+            >
+              <option value="active">有效</option>
+              <option value="voided">显示已作废</option>
+            </select>
+          </label>
+          {isAdmin ? (
+            <label className="text-sm">
+              上传人账号
+              <Input
+                className="mt-1"
+                value={uploaderDraft}
+                onChange={(event) => setUploaderDraft(event.target.value)}
+                placeholder="输入账号编号"
+              />
+            </label>
+          ) : null}
+        </div>
+        {error ? (
+          <div role="alert" className="rounded-md border border-destructive p-4 text-sm">
+            {error}{" "}
+            <Button variant="outline" onClick={() => setRevision((value) => value + 1)}>
+              重试
+            </Button>
+          </div>
+        ) : null}
+        {loading ? (
+          <p role="status" className="text-sm text-muted-foreground">
+            正在读取病历列表…
+          </p>
+        ) : null}
+        {!loading && !error && current.length === 0 ? (
+          <div className="rounded-lg border border-dashed border-border p-12 text-center">
+            <p>
+              {visible.length === 0 && rows.length > 0
+                ? "没有符合当前条件的病历。"
+                : canWrite
+                  ? "还没有病历。上传一份 PDF，先确认是哪次就诊。"
+                  : "还没有可查看的病历。"}
+            </p>
+            {canWrite && rows.length === 0 && filters.status === "active" ? (
+              <Button className="mt-4" onClick={() => router.push("/patient-records/uploads/new")}>
+                上传病历
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+        {!loading && current.length > 0 ? (
+          <>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>患者</TableHead>
+                  <TableHead>就诊信息</TableHead>
+                  <TableHead>处理情况</TableHead>
+                  <TableHead className="w-32">操作</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {current.map((row) => {
+                  const id =
+                    row.kind === "encounter" ? row.encounter.encounter_id : row.version.version_id;
+                  const pending = row.kind === "version" && !row.version.encounter_id;
+                  const display =
+                    row.kind === "encounter" || row.encounter
+                      ? patientRecordDisplay(
+                          row.kind === "encounter" ? row.encounter : row.encounter!,
+                        )
+                      : null;
+                  return (
+                    <TableRow key={`${row.kind}:${id}`}>
+                      <TableCell className="font-medium">
+                        <div>{rowName(row)}</div>
+                        {display?.subtitle ? (
+                          <div className="text-xs font-normal text-muted-foreground">
+                            {display.subtitle}
+                          </div>
+                        ) : null}
+                      </TableCell>
+                      <TableCell className="max-w-md break-words">{summary(row)}</TableCell>
+                      <TableCell>
+                        {filters.status === "voided"
+                          ? "已作废"
+                          : pending
+                            ? "待确认身份"
+                            : `身份已确认 · ${row.kind === "encounter" ? row.encounter.version_count : 1} 版`}
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex items-center gap-1">
+                          <Button variant="link" size="sm" onClick={() => router.push(href(row))}>
+                            {pending && filters.status === "active"
+                              ? canWrite
+                                ? "去确认"
+                                : "查看原件"
+                              : "查看"}
+                          </Button>
+                          {canWrite ? (
+                            <DropdownMenu modal={false}>
+                              <DropdownMenuTrigger asChild>
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  aria-label={`更多操作：${rowName(row)}`}
+                                  onClick={(event) => {
+                                    actionTrigger.current = event.currentTarget;
+                                  }}
+                                >
+                                  更多
+                                </Button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="end">
+                                <DropdownMenuItem
+                                  onSelect={() => {
+                                    setActionRow(row);
+                                    setAction(filters.status === "voided" ? "restore" : "void");
+                                  }}
+                                >
+                                  {filters.status === "voided" ? "恢复" : "作废"}
+                                </DropdownMenuItem>
+                              </DropdownMenuContent>
+                            </DropdownMenu>
+                          ) : null}
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+            <div className="flex items-center justify-end gap-3 text-sm">
+              <span>
+                共 {visible.length} 条 · 第 {page} / {pageCount} 页
+              </span>
+              <Button
+                variant="outline"
+                disabled={page <= 1}
+                onClick={() => update({ page: page - 1 })}
+              >
+                上一页
+              </Button>
+              <Button
+                variant="outline"
+                disabled={page >= pageCount}
+                onClick={() => update({ page: page + 1 })}
+              >
+                下一页
+              </Button>
+            </div>
+          </>
+        ) : null}
+      </Main>
+      {target ? (
+        <RecordActionDialog
+          open={Boolean(target)}
+          onOpenChange={(open) => {
+            if (!open) setActionRow(null);
+          }}
+          returnFocus={actionTrigger.current}
+          title={action === "void" ? "作废这份病历？" : "恢复这份病历？"}
+          description={
+            action === "void"
+              ? count === 1
+                ? ONLY_ACTIVE_VERSION_VOID_DESCRIPTION
+                : isWhole
+                  ? wholeVoidDescription
+                  : `仅作废当前上传版本。原件和处理结果保留，可在“已作废”中恢复。`
+              : `仅恢复当前上传版本；同一次就诊的其他作废版本不会自动恢复。`
+          }
+          action={action === "void" ? "确认作废" : "确认恢复"}
+          canConfirm={target.kind === "encounter"
+            ? target.encounter.active_version_count > 0
+            : target.version.status === (action === "void" ? "active" : "voided")}
+          onConflict={async () => {
+            if (target.kind === "encounter") {
+              setActionRow({ kind: "encounter", encounter: await getPatientRecordEncounter(target.encounter.encounter_id) });
+            } else {
+              const current = await getPatientRecordVersion(target.version.version_id);
+              setActionRow({ ...target, version: current });
+            }
+            setRevision((value) => value + 1);
+          }}
+          onConfirm={async () => {
+            if (target.kind === "encounter")
+              await voidPatientRecordEncounter(
+                target.encounter.encounter_id,
+                target.encounter.revision,
+              );
+            else
+              await changePatientRecordVersionStatus(
+                target.version.version_id,
+                action,
+                target.version.revision,
+              );
+            setRevision((value) => value + 1);
+          }}
+        />
+      ) : null}
+    </>
+  );
+}

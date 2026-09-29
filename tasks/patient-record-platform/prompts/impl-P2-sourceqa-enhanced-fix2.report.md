@@ -1,0 +1,6 @@
+**主线审核口径：送入本轮全部已交付的完整原文单元**，包括答案未引用的单元；引用单元用于判断回答是否有据，未引用单元用于检查遗漏和冲突。增强合同启用 workset 审核，构造器据此选择全部已读单元并送给审核模型，见 [合同配置](/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-prp-impl/backend/app/services/agent_controlled_excerpt_contract_service.py:496)、[审核输入调用](/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-prp-impl/backend/app/services/agent_controlled_excerpt_tool_service.py:4716)、[单元选择与标记](/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-prp-impl/backend/app/services/document_source_limited_explanation_service.py:846) 和 [模型输入投影](/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-prp-impl/backend/app/services/document_source_limited_explanation_service.py:1178)。容量不足时，主线会返回预算耗尽终态，不截断原文，见 [容量处理](/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-prp-impl/backend/app/services/agent_controlled_excerpt_tool_service.py:2543)。
+
+**改动：**病历审核保留整个已读 workset，并标记引用与未引用单元。超限时记录 `failed` 的审核步骤、报告容量不足且不发布正文；上限和原文均未改动。generation 在传输及解析完成后记为 `completed`，失败尝试记为 `failed`；runner 现在按实际 `thinking_source` 和五类步骤字段校验。此前 `status=None` 的原因是 generation 结果投影遗漏了该字段。
+
+**测试：**先写回归测试并确认失败，修复后离线测试 **70/70**、runner 测试 **3/3** 通过；记录见 [fix2 验证证据](/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-prp-impl/tasks/patient-record-platform/evidence/p2-sourceqa-enhanced/fix2/verification.md)。按要求未重跑真实 Q10，未调用模型、连接数据库、启停服务或提交代码。
+

@@ -272,6 +272,8 @@ export type ControlledFullExcerptPublication = {
 };
 
 export type ControlledLimitedExplanationPublication = {
+  publication_outcome?: import("./publication-notice").PublicationOutcome;
+  publication_issues?: import("./publication-notice").PublicationIssue[];
   evidence_status_by_source_ref?: Record<string, import("./evidence-recognition").EvidenceRecognition>;
   schema_version:
     | "document-source-limited-explanation-publication/v1"
@@ -315,7 +317,7 @@ export type ControlledLimitedExplanationPublication = {
     coverage: "complete";
     segment_reviews: Array<{
       segment_id: string;
-      verdict: "supported";
+      verdict: "supported" | "unsupported" | "conflict" | "unknown";
       evidence_unit_refs: string[];
     }>;
     medical_applicability_checked: false;
@@ -327,13 +329,13 @@ export type ControlledLimitedExplanationPublication = {
     candidate_hash: string;
     evidence_hash: string;
     source_integrity: "host_revalidated";
-    support_assessment: "complete";
+    support_assessment: "complete" | "partial";
     task_completeness: "complete" | "partial";
     answer_support?: "direct" | "partial";
     applicability_boundary: "within_source_scope" | "not_applicable";
     segment_reviews: Array<{
       segment_id: string;
-      verdict: "supported";
+      verdict: "supported" | "unsupported" | "conflict" | "unknown";
       evidence_unit_refs: string[];
     }>;
     medical_applicability_checked: false;
@@ -528,6 +530,15 @@ export function isControlledExcerptPublication(
       || !isRecord(value.review)
       || value.review.medical_applicability_checked !== false
     ) return false;
+    const withNotice = value.publication_outcome === "published_with_notice";
+    if (value.publication_outcome !== undefined) {
+      if (!["verified", "published_with_notice"].includes(String(value.publication_outcome))
+          || !Array.isArray(value.publication_issues)
+          || !value.publication_issues.every((issue) => isRecord(issue)
+            && (issue.segment_id === null || isNonEmptyString(issue.segment_id))
+            && isNonEmptyString(issue.verdict) && isNonEmptyString(issue.reason) && isNonEmptyString(issue.missing_evidence))
+          || (withNotice && !value.publication_issues.length)) return false;
+    }
     if (
       legacyLimitedExplanation
       && (
@@ -546,10 +557,10 @@ export function isControlledExcerptPublication(
         )
         || value.review.reviewer_kind !== "isolated_same_route_semantic_review"
         || value.review.source_integrity !== "host_revalidated"
-        || value.review.support_assessment !== "complete"
-        || (value.review.answer_support !== undefined && !(notice ? ["direct", "partial", "none"] : ["direct", "partial"]).includes(String(value.review.answer_support)))
-        || value.review.task_completeness !== (notice && value.review.answer_support === "none" ? "not_answered" : value.review.answer_support === "partial" ? "partial" : "complete")
-        || !["within_source_scope", "not_applicable"].includes(String(value.review.applicability_boundary))
+        || !(withNotice ? ["complete", "partial"] : ["complete"]).includes(String(value.review.support_assessment))
+        || (value.review.answer_support !== undefined && !(withNotice ? ["direct", "partial", "none", "unknown"] : notice ? ["direct", "partial", "none"] : ["direct", "partial"]).includes(String(value.review.answer_support)))
+        || (withNotice ? !["complete", "partial", "not_answered", "unknown"].includes(String(value.review.task_completeness)) : value.review.task_completeness !== (notice && value.review.answer_support === "none" ? "not_answered" : value.review.answer_support === "partial" ? "partial" : "complete"))
+        || !(withNotice ? ["within_source_scope", "not_applicable", "unknown"] : ["within_source_scope", "not_applicable"]).includes(String(value.review.applicability_boundary))
         || !isNonEmptyString(value.review.evidence_hash)
         || !isNonEmptyString(value.review.review_hash)
         || (
@@ -559,18 +570,34 @@ export function isControlledExcerptPublication(
         )
       )
     ) return false;
+    if (value.publication_outcome === 'verified' && (
+        [value.review.support_assessment,value.review.answer_support,value.review.task_completeness].includes('partial')
+        || (value.publication_issues as unknown[]).length)) return false;
+    if (withNotice && (legacyLimitedExplanation
+        || !Array.isArray(value.review.segment_reviews)
+        || !(value.review.support_assessment==='partial' || (value.review.segment_reviews as unknown[]).some(row=>isRecord(row)&&row.verdict!=='supported'))
+        || value.review.segment_reviews.filter(row=>isRecord(row)&&row.verdict!=='conflict').length !== value.segments.length
+        || !value.review.segment_reviews.some(row=>isRecord(row)&&row.verdict==='supported')
+        || !value.review.segment_reviews.every((row,index)=>isRecord(row)
+          && row.segment_id===`segment-${index+1}`
+          && ['supported','unsupported','conflict','unknown'].includes(String(row.verdict))
+          && (row.verdict==='supported'||(value.publication_issues as unknown[]).some(issue=>isRecord(issue)&&issue.segment_id===row.segment_id&&issue.verdict===row.verdict)))
+        || (value.review.answer_support!==undefined&&!['direct','partial','none','unknown'].includes(String(value.review.answer_support))))) return false;
     const sourceRefs = new Set(
       (value.sources as unknown[])
         .filter(isRecord)
         .map((source) => source.source_ref)
         .filter(isNonEmptyString),
     );
+    const visibleIds = withNotice && Array.isArray(value.review.segment_reviews)
+      ? value.review.segment_reviews.filter(row=>isRecord(row)&&row.verdict!=='conflict').map(row=>isRecord(row)?row.segment_id:undefined)
+      : (value.segments as unknown[]).map((_,index)=>`segment-${index+1}`);
     if (!(value.segments as unknown[]).every((segment, index) => (
       isRecord(segment)
-      && segment.segment_id === `segment-${index + 1}`
+      && segment.segment_id === visibleIds[index]
       && isNonEmptyString(segment.text)
       && Array.isArray(segment.evidence_source_refs)
-      && segment.evidence_source_refs.length > 0
+      && (segment.evidence_source_refs.length > 0 || (withNotice && (value.publication_issues as unknown[]).some(issue=>isRecord(issue)&&issue.segment_id===segment.segment_id)))
       && segment.evidence_source_refs.every((ref) => isNonEmptyString(ref) && sourceRefs.has(ref))
     ))) return false;
   }

@@ -1,0 +1,20 @@
+// M5 验收（六）：整条作废重复记录 → 列表默认隐藏 → "显示已作废"可见 → 恢复。
+import { open, shot, BASE } from "./lib.mjs";
+const { browser, page } = await open("prp_member_a");
+const main = async () => (await page.locator("main").innerText()).replace(/\n\s*\n/g, "\n");
+await page.goto(`${BASE}/patient-records`); await page.waitForTimeout(5000);
+const row = page.locator("tr", { hasText: "济南市儿童医院 · 住院次数 2" }).first();
+await row.getByRole("button", { name: "更多" }).click(); await page.waitForTimeout(600);
+const items = await page.getByRole("menuitem").allInnerTexts(); console.log("menu:", items.join(" | "));
+await page.getByRole("menuitem", { name: /作废/ }).first().click(); await page.waitForTimeout(1500);
+const dlg = page.getByRole("dialog").last();
+await shot(page, "76-void-record-dialog");
+console.log("void dialog:", (await dlg.innerText()).replace(/\s+/g, " "));
+await dlg.getByRole("button", { name: /作废/ }).last().click(); await page.waitForTimeout(4000);
+await page.goto(`${BASE}/patient-records`); await page.waitForTimeout(4000);
+console.log("default list has dup:", (await main()).includes("济南市儿童医院 · 住院次数 2"));
+await page.locator("select").filter({ has: page.locator('option[value="voided"]') }).selectOption("voided"); await page.waitForTimeout(3000);
+await shot(page, "77-list-with-voided");
+console.log("with voided:\n", (await main()).slice(0, 900));
+console.log("url:", page.url());
+await browser.close();

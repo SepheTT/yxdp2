@@ -1,0 +1,3 @@
+已逐页查看 s3 的全部 **42 张图片**，并写入对应的 [42 个候选答案 JSON](/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-prp-impl/tasks/patient-record-platform/evaluation/gold-candidates/s3)。共列出 **552 条事实**：基本信息 26、诊断 30、医嘱／用药 105、检验 158、检查报告 5、生命体征及出入量 223、手术／操作 5、费用 0。另列入“不可辨认”18 条；32 条可辨但存疑的事实标为 `uncertain`。
+
+最没把握的是 **p033**（页面大面积黑块）、**p055**（曲线点缺少可直接读取的精确数值）、**p060、p063**（手写护理记录和药液名称难辨），以及 **p110**（15:21 血压末位有笔迹歧义）。未提交 commit。

@@ -1,5 +1,7 @@
 "use client";
 
+import {PublicationNotice, SegmentPublicationNotice} from "./PublicationNotice";
+import {publicationNoticeText} from "@/lib/publication-notice";
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
@@ -411,14 +413,15 @@ export function reviewedComposableAnswerBody(envelope: DocumentAnswerEnvelope): 
   // their original renderer; never strip arbitrary strings from assistant text.
   if (envelope.answer.answer_text !== `## 资料结果\n\n${publications.map((p) => p.body_markdown).join("\n\n")}`
       || publications.some((p) => !("segments" in p)
-        || p.body_markdown !== `资料解释\n\n${p.segments.map((s) => s.text).join("\n\n")}${controlledHostNoticeText(p)}\n\n${boundary}${recognitionNote(p.evidence_status_by_source_ref, p.excerpts)}`)) return null;
+        || p.body_markdown !== `资料解释${publicationNoticeText(p.publication_issues)}\n\n${p.segments.map((s) => s.text + publicationNoticeText(p.publication_issues,s.segment_id)).join("\n\n")}${controlledHostNoticeText(p)}\n\n${boundary}${recognitionNote(p.evidence_status_by_source_ref, p.excerpts)}`)) return null;
   return (
     <div className="space-y-5" data-testid="reviewed-composable-answer">
       {publications.map((p) => "segments" in p ? (
         <article key={p.publication_hash} data-publication-hash={p.publication_hash} className="min-w-0 space-y-5">
-          {p.segments.map((segment) => <div key={segment.segment_id}
+          <PublicationNotice outcome={p.publication_outcome} issues={p.publication_issues}/>
+          {p.segments.filter(segment=>!p.publication_issues?.some(issue=>issue.segment_id===segment.segment_id&&issue.verdict==='conflict')).map((segment) => <div key={segment.segment_id}
             data-evidence-source-refs={JSON.stringify(segment.evidence_source_refs)}
-            ><ReviewedAnswerText text={segment.text} /></div>)}
+            ><ReviewedAnswerText text={segment.text} /><SegmentPublicationNotice segmentId={segment.segment_id} issues={p.publication_issues}/></div>)}
           {controlledHostNoticeText(p) ? <p data-testid="host-owned-notice" className="whitespace-pre-wrap text-sm leading-7">{controlledHostNoticeText(p).trim()}</p> : null}
           {p.evidence_status_by_source_ref ? <p className="border-l-2 border-border pl-3 whitespace-pre-wrap text-xs leading-6 text-muted-foreground">{recognitionNote(p.evidence_status_by_source_ref, p.excerpts).trim()}</p> : null}
         </article>
@@ -705,12 +708,13 @@ export function DocumentGroundedAnswerCard({
         >
           <div className="flex flex-wrap gap-2 text-xs">
             <span className="rounded-full bg-success-bg px-2 py-1 text-success-fg">资料定位成功</span>
-            <span className="rounded-full bg-success-bg px-2 py-1 text-success-fg">解释经模型核对</span>
+            <span className={controlledExplanation.publication_outcome === "published_with_notice" ? "rounded-full bg-warning-bg px-2 py-1 text-warning-fg" : "rounded-full bg-success-bg px-2 py-1 text-success-fg"}>{controlledExplanation.publication_outcome === "published_with_notice" ? "部分内容未经核实" : "解释经模型核对"}</span>
             <span className="rounded-full bg-warning-bg px-2 py-1 text-warning-fg">待医生评价</span>
           </div>
           <p className="mt-2 text-sm leading-7 text-muted-foreground">当前回答仅核对资料支持范围，未判断患者个体适用性。</p>
           <div className="mt-4 space-y-5">
-            {controlledExplanation.segments.map((segment) => (
+            <PublicationNotice outcome={controlledExplanation.publication_outcome} issues={controlledExplanation.publication_issues}/>
+            {controlledExplanation.segments.filter(segment=>!controlledExplanation.publication_issues?.some(issue=>issue.segment_id===segment.segment_id&&issue.verdict==='conflict')).map((segment) => (
               <div
                 key={segment.segment_id}
                 className="min-w-0"
@@ -718,6 +722,7 @@ export function DocumentGroundedAnswerCard({
                 data-evidence-source-refs={segment.evidence_source_refs.join(",")}
               >
                 <ReviewedAnswerText text={segment.text} />
+                <SegmentPublicationNotice segmentId={segment.segment_id} issues={controlledExplanation.publication_issues}/>
               </div>
             ))}
           </div>

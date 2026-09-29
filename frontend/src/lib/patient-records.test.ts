@@ -1,0 +1,179 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { buildSidebarData } from "../components/layout/sidebar-data";
+import { canAccessProductCapability, matchProductCapability } from "./product-capabilities";
+import {
+  ONLY_ACTIVE_VERSION_VOID_DESCRIPTION,
+  buildIdentityValues,
+  canWritePatientRecords,
+  candidateBox,
+  identifierExcerpt,
+  initialCandidateSelection,
+  modificationBasis,
+  needsModificationBasis,
+  parseRecordFilters,
+  patientRecordDisplay,
+  uniqueIdentifiers,
+  recordFilterUrl,
+  safeListReturn,
+  voidVersionDescription,
+  type IdentityCandidate,
+} from "./patient-records";
+import type { PatientRecordEncounter } from "./api";
+
+const candidates: IdentityCandidate[] = [
+  { candidate_id: "a", field: "medical_record_no", value: "001", snippet: "病案号001", page_no: 1 },
+  { candidate_id: "b", field: "medical_record_no", value: "002", snippet: "病案号002", page_no: 2 },
+  { candidate_id: "c", field: "inpatient_no", value: "IP9", snippet: "住院号IP9", page_no: 1 },
+];
+
+test("conflicting recognized numbers require a choice; single values are preselected", () => {
+  assert.deepEqual(initialCandidateSelection(candidates), { inpatient_no: "c" });
+  const values = buildIdentityValues(
+    candidates,
+    { medical_record_no: "b", inpatient_no: "c" },
+    {},
+    [],
+  );
+  assert.deepEqual(values, [
+    { field: "medical_record_no", value: "002", candidate_id: "b" },
+    { field: "inpatient_no", value: "IP9", candidate_id: "c" },
+  ]);
+  assert.equal(needsModificationBasis(candidates, values), false);
+});
+
+test("manual addition and recognized correction require a basis", () => {
+  const values = buildIdentityValues(candidates, { inpatient_no: "c" }, { inpatient_no: "IP10" }, [
+    { field: "manual_no", value: "  A-3  " },
+  ]);
+  assert.equal(needsModificationBasis(candidates, values), true);
+  assert.equal(values[1].value, "A-3");
+  assert.equal(modificationBasis("correction", ""), "识别有误，已按原件更正");
+  assert.equal(modificationBasis("supplement", ""), "补充未识别到的号码");
+  assert.equal(modificationBasis("other", ""), undefined);
+  assert.equal(modificationBasis("other", "核对纸质原件"), "核对纸质原件");
+});
+
+test("parser coordinates highlight the right area after page rotation", () => {
+  const candidate = {
+    ...candidates[0],
+    locations: [{ bbox: [10, 20, 30, 40], coordinate_space: "pymupdf_points" }],
+    page_geometry: { width: 100, height: 200, rotation_matrix: [0, 1, -1, 0, 100, 0] },
+  };
+  assert.deepEqual(candidateBox(candidate), [60, 5, 20, 10]);
+  assert.equal(candidateBox({ ...candidate, locations: [] }), null);
+});
+
+test("list filters round trip without putting search text in the URL", () => {
+  const url = recordFilterUrl({
+    status: "voided",
+    processing: "pending",
+    page: 3,
+    uploader: "staff-2",
+    qref: "opaque-ref",
+  });
+  assert.deepEqual(parseRecordFilters(new URL(url, "http://local").search), {
+    status: "voided",
+    processing: "pending",
+    page: 3,
+    uploader: "staff-2",
+    qref: "opaque-ref",
+  });
+  assert.equal(url.includes("张某"), false);
+  assert.equal(safeListReturn("https://other.example/"), "/patient-records");
+  assert.equal(
+    safeListReturn("/patient-records?q=张某&status=voided"),
+    "/patient-records?status=voided",
+  );
+  assert.equal(identifierExcerpt("123456789012345678"), "123456789012345678");
+  assert.equal(identifierExcerpt("123456789012345678", "national_id"), "123…5678");
+});
+
+test("both navigation branches expose records to standard users only", () => {
+  const flags = {
+    chatEnabled: true,
+    studioEnabled: false,
+    productShellEnabled: true,
+    role: "viewer",
+    accessProfile: "standard",
+  };
+  const product = buildSidebarData(flags).navGroups.flatMap((group) => group.items);
+  assert.equal(
+    product.some((item) => item.title === "病历" && item.url === "/patient-records"),
+    true,
+  );
+  const legacy = buildSidebarData({ ...flags, productShellEnabled: false }).navGroups.flatMap(
+    (group) => group.items,
+  );
+  assert.equal(
+    legacy.some((item) => item.title === "病历中心" && item.url === "/patient-records"),
+    true,
+  );
+  const chatFirst = buildSidebarData({ ...flags, accessProfile: "chat_first" }).navGroups.flatMap(
+    (group) => group.items,
+  );
+  assert.equal(
+    chatFirst.some((item) => item.url === "/patient-records"),
+    false,
+  );
+});
+
+test("chat first cannot enter any record route; viewer can read but cannot write", () => {
+  for (const route of ["/patient-records", "/patient-records/uploads/a", "/patient-records/b"]) {
+    const capability = matchProductCapability(route);
+    assert.ok(capability);
+    assert.equal(
+      canAccessProductCapability(capability, { role: "member", accessProfile: "chat_first" }),
+      false,
+    );
+    assert.equal(
+      canAccessProductCapability(capability, { role: "viewer", accessProfile: "standard" }),
+      true,
+    );
+  }
+  assert.equal(canWritePatientRecords({ role: "viewer", access_profile: "standard" }), false);
+  assert.equal(canWritePatientRecords({ role: "member", access_profile: "chat_first" }), false);
+  assert.equal(canWritePatientRecords({ role: "member", access_profile: "standard" }), true);
+});
+
+test("patient display uses record number and hospital when name is absent", () => {
+  const encounter = {
+    display_summary: null,
+    hospital: "济南市儿童医院",
+    source: null,
+    identifier_summary: [{ identifier_type: "medical_record_no", raw_value: "1217263" }],
+  } as PatientRecordEncounter;
+  assert.deepEqual(patientRecordDisplay(encounter), {
+    title: "病案号 1217263 · 济南市儿童医院",
+    subtitle: "",
+  });
+  assert.deepEqual(patientRecordDisplay({ ...encounter, display_summary: "张某" }), {
+    title: "张某",
+    subtitle: "病案号 1217263 · 济南市儿童医院",
+  });
+  assert.equal(patientRecordDisplay({
+    ...encounter,
+    identifier_summary: [{ identifier_type: "medical_record_no", raw_value: "124010052" }],
+  }).title, "病案号 124010052 · 济南市儿童医院");
+  assert.equal(patientRecordDisplay({
+    ...encounter, hospital: null, hospital_values: ["济南市儿童医院", "另一医院"],
+  }).title, "病案号 1217263 · 济南市儿童医院、另一医院");
+});
+
+test("voiding the only active version explains that the record will be hidden", () => {
+  assert.equal(voidVersionDescription(1, 1), ONLY_ACTIVE_VERSION_VOID_DESCRIPTION);
+  assert.match(ONLY_ACTIVE_VERSION_VOID_DESCRIPTION, /原件和处理结果会保留/);
+  assert.match(voidVersionDescription(2, 3), /其他有效版本仍可使用/);
+});
+
+test("numbers confirmed by several versions are shown once", () => {
+  const items = [
+    { identifier_type: "medical_record_no", raw_value: "590905" },
+    { identifier_type: "admission_count", raw_value: "7" },
+    { identifier_type: "medical_record_no", raw_value: "590905" },
+    { identifier_type: "admission_count", raw_value: "7 " },
+    { identifier_type: "inpatient_no", raw_value: "7" },
+  ];
+  assert.deepEqual(uniqueIdentifiers(items).map((i) => `${i.identifier_type}=${i.raw_value.trim()}`),
+    ["medical_record_no=590905", "admission_count=7", "inpatient_no=7"]);
+});

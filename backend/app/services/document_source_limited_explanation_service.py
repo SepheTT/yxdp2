@@ -1269,6 +1269,14 @@ def project_isolated_review_model_request(
     }
 
 
+class ReviewInvalidError(ValueError):
+    """Preserve the public error code while exposing the failed wire check."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__("limited_explanation_review_invalid")
+        self.invalid_reason = reason
+
+
 def _validated_review(
     candidate: dict[str, Any],
     review: Any,
@@ -1281,11 +1289,11 @@ def _validated_review(
         "candidate_hash", "coverage", "segment_reviews"
     }:
         if review.get("candidate_hash") != candidate.get("candidate_hash"):
-            raise ValueError("limited_explanation_review_invalid")
+            raise ReviewInvalidError("legacy_candidate_hash_mismatch")
         coverage = review.get("coverage")
         rows = review.get("segment_reviews")
         if coverage not in {"complete", "partial", "unsupported", "unknown"}:
-            raise ValueError("limited_explanation_review_invalid")
+            raise ReviewInvalidError("legacy_coverage_invalid")
         normalized = _validated_segment_reviews(candidate, rows)
         return {
             "reviewer_kind": "same_route_structured_support_review",
@@ -1301,7 +1309,14 @@ def _validated_review(
     if answer_support_boundary:
         expected_fields.add("answer_support")
     if not isinstance(review, dict) or set(review) != expected_fields:
-        raise ValueError("limited_explanation_review_invalid")
+        if not isinstance(review, dict):
+            raise ReviewInvalidError("review_not_object")
+        missing = sorted(expected_fields - set(review))
+        extra = sorted(str(field) for field in set(review) - expected_fields)
+        raise ReviewInvalidError(
+            "review_fields_missing:" + ",".join(missing) if missing
+            else "review_fields_extra:" + ",".join(extra)
+        )
     if answer_support_boundary and (
         not isinstance(review.get("answer_support"), str)
         or review.get("answer_support") not in {"direct", "partial", "none", "unknown"}
@@ -1311,22 +1326,22 @@ def _validated_review(
     ):
         raise ValueError("limited_explanation_answer_support_invalid")
     if review.get("candidate_hash") != candidate.get("candidate_hash"):
-        raise ValueError("limited_explanation_review_invalid")
+        raise ReviewInvalidError("candidate_hash_mismatch")
     evidence_hash = review.get("evidence_hash")
     support = review.get("support_assessment")
     completeness = review.get("task_completeness")
     applicability = review.get("applicability_boundary")
     rows = review.get("segment_reviews")
-    if (
-        not isinstance(evidence_hash, str)
-        or not evidence_hash.startswith("sha256:")
-        or support not in {"complete", "partial", "unsupported", "conflict", "unknown"}
-        or completeness not in {"complete", "partial", "not_answered", "unknown"}
-        or applicability not in {
-            "within_source_scope", "overreaches_source_scope", "not_applicable", "unknown"
-        }
-    ):
-        raise ValueError("limited_explanation_review_invalid")
+    if not isinstance(evidence_hash, str) or not evidence_hash.startswith("sha256:"):
+        raise ReviewInvalidError("evidence_hash_format_invalid")
+    if support not in {"complete", "partial", "unsupported", "conflict", "unknown"}:
+        raise ReviewInvalidError("support_assessment_invalid")
+    if completeness not in {"complete", "partial", "not_answered", "unknown"}:
+        raise ReviewInvalidError("task_completeness_invalid")
+    if applicability not in {
+        "within_source_scope", "overreaches_source_scope", "not_applicable", "unknown"
+    }:
+        raise ReviewInvalidError("applicability_boundary_invalid")
     normalized = _validated_segment_reviews(
         candidate, rows, workset_refs=workset_refs
     )
@@ -1355,16 +1370,16 @@ def _validated_segment_reviews(
     candidate: dict[str, Any], rows: Any, *, workset_refs: set[str] | None = None
 ) -> list[dict[str, Any]]:
     if not isinstance(rows, list):
-        raise ValueError("limited_explanation_review_invalid")
+        raise ReviewInvalidError("segment_reviews_not_list")
     status_binding = _host_status_binding(candidate)
     expected = candidate.get("segments") or []
     if len(rows) != len(expected):
-        raise ValueError("limited_explanation_review_invalid")
+        raise ReviewInvalidError("segment_review_count_mismatch")
     normalized: list[dict[str, Any]] = []
     unbound_segments: list[dict[str, Any]] = []
     for index, raw in enumerate(rows):
         if not isinstance(raw, dict) or set(raw) != {"segment_id", "verdict", "evidence_refs"}:
-            raise ValueError("limited_explanation_review_invalid")
+            raise ReviewInvalidError(f"segment_review_{index + 1}_fields_invalid")
         segment = expected[index]
         refs = raw.get("evidence_refs")
         if (
@@ -1379,7 +1394,21 @@ def _validated_segment_reviews(
             )
             or (raw.get("verdict") == "supported" and not refs and not (status_binding and not segment["evidence_unit_refs"]))
         ):
-            raise ValueError("limited_explanation_review_invalid")
+            if raw.get("segment_id") != segment.get("segment_id"):
+                reason = "segment_id_or_order_mismatch"
+            elif raw.get("verdict") not in {"supported", "unsupported", "conflict", "unknown"}:
+                reason = "segment_verdict_invalid"
+            elif not isinstance(refs, list):
+                reason = "segment_evidence_refs_not_list"
+            elif any(not isinstance(ref, str) or not ref for ref in refs):
+                reason = "segment_evidence_ref_value_invalid"
+            elif len(refs) != len(set(refs)):
+                reason = "segment_evidence_refs_duplicate"
+            elif any(ref not in (segment.get("evidence_unit_refs", []) if workset_refs is None else workset_refs) for ref in refs):
+                reason = "segment_evidence_ref_outside_workset"
+            else:
+                reason = "supported_segment_without_evidence_refs"
+            raise ReviewInvalidError(reason)
         if raw["verdict"] == "supported":
             unbound_refs = [ref for ref in refs if ref not in segment.get("evidence_unit_refs", [])]
             if unbound_refs:
@@ -1464,6 +1493,75 @@ def review_allows_publication(review: dict[str, Any]) -> bool:
     )
 
 
+def review_publication_outcome(review: dict[str, Any]) -> str:
+    """Classify an already validated review; never normalize protocol errors."""
+    # Partial answer coverage is already publishable when every claim is
+    # supported. Only widen the set rejected by the original publication gate.
+    if review_allows_publication(review):
+        return "verified"
+    rows = review.get("segment_reviews") or []
+    # A partial answer can be fully verified; only a source-support gap widens
+    # the original publication gate. Overall vetoes still take precedence.
+    evidence_gap = review.get("support_assessment") == "partial" or any(
+        row.get("verdict") != "supported" for row in rows
+    )
+    if not evidence_gap:
+        return "withheld"
+    if (review.get("reviewer_kind") != "isolated_same_route_semantic_review"
+            or review.get("source_integrity") != "host_revalidated"
+            or review.get("support_assessment") not in {"complete", "partial"}
+            or review.get("task_completeness") not in {"complete", "partial", "not_answered", "unknown"}
+            or review.get("answer_support", "direct") not in {"direct", "partial", "none", "unknown"}
+            or review.get("applicability_boundary") == "overreaches_source_scope"
+            or review.get("applicability_boundary") not in {"within_source_scope", "not_applicable", "unknown"}
+            or not any(row.get("verdict") == "supported" for row in rows)
+            or any(row.get("verdict") not in {"supported", "unsupported", "conflict", "unknown"} for row in rows)):
+        return "withheld"
+    return "published_with_notice"
+
+
+def publication_issues(review: dict[str, Any], diagnostics: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+    if review_publication_outcome(review) != "published_with_notice":
+        return []
+    issues = []
+    overall = next((item for item in diagnostics or [] if item.get("segment_id") is None), {})
+    labels = {"support_assessment": "整体来源支持仅部分成立", "answer_support": "仅回答了部分问题",
+              "task_completeness": "任务仅部分完成"}
+    for key, reason in labels.items():
+        if review.get(key) == "partial":
+            issues.append({"segment_id": None, "verdict": "partial", "reason": overall.get("message") or reason,
+                           "missing_evidence": overall.get("missing_evidence") or "审核未说明具体缺失依据；未覆盖的内容仍需核实。"})
+    reasons = {"unsupported": "该段缺乏资料支持", "conflict": "该段与资料存在冲突", "unknown": "该段支持情况未确定"}
+    by_id = {item.get("segment_id"): item for item in diagnostics or []}
+    for row in review.get("segment_reviews") or []:
+        if row["verdict"] == "supported":
+            continue
+        detail = by_id.get(row["segment_id"], {})
+        issues.append({"segment_id": row["segment_id"], "verdict": row["verdict"],
+                       "reason": detail.get("message") or reasons[row["verdict"]],
+                       "missing_evidence": detail.get("missing_evidence") or "审核未说明具体缺失依据，请结合所引原文核实。"})
+    return issues
+
+
+def publication_notice_text(issues: list[dict[str, Any]], segment_id: str | None = None) -> str:
+    selected = [item for item in issues if segment_id is None or item["segment_id"] == segment_id]
+    if not selected:
+        return ""
+    if segment_id is not None:
+        selected = [item for item in selected if item["verdict"] in {"unsupported", "unknown"}]
+        return "".join(f"\n\n【未经核实：{item['reason']}】" for item in selected)
+    lines = [f"{item['segment_id'] or '整体'}：{('与原文矛盾，未显示：' if item['verdict'] == 'conflict' else '')}{item['reason']}；{item['missing_evidence']}" for item in selected]
+    return "\n\n【部分内容未经核实】\n" + "\n".join(lines)
+
+
+def _publication_body_segments(segments: list[dict[str, Any]], issues: list[dict[str, Any]]) -> str:
+    segments = [segment for segment in segments if not any(
+        item["segment_id"] == segment["segment_id"] and item["verdict"] == "conflict"
+        for item in issues)]
+    return "资料解释" + publication_notice_text(issues) + "\n\n" + "\n\n".join(
+        segment["text"] + publication_notice_text(issues, segment["segment_id"]) for segment in segments)
+
+
 def build_limited_explanation_result(
     *,
     context: dict[str, Any],
@@ -1473,6 +1571,7 @@ def build_limited_explanation_result(
     candidate_count: int,
     reading_trace: dict[str, Any],
     review_context: dict[str, Any] | None = None,
+    diagnostics: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     workset_evidence = (
         review_context.get("evidence")
@@ -1510,8 +1609,10 @@ def build_limited_explanation_result(
             "review_context_hash": str(review_context.get("review_context_hash") or ""),
         }
         checked_review["review_hash"] = _object_hash(checked_review)
-    if not review_allows_publication(checked_review):
+    outcome = review_publication_outcome(checked_review)
+    if outcome == "withheld":
         raise ValueError("limited_explanation_not_supported")
+    issues = publication_issues(checked_review, diagnostics)
     by_ref = {
         str(unit.get("candidate_id") or ""): unit
         for unit in selected_candidates
@@ -1561,20 +1662,25 @@ def build_limited_explanation_result(
             "text": segment["text"],
             "evidence_source_refs": [
                 source_ref_by_unit[ref] for ref in review_row["evidence_unit_refs"]
+                if ref in source_ref_by_unit and review_row["verdict"] == "supported"
             ],
         }
         for segment, review_row in zip(candidate["segments"], checked_review["segment_reviews"])
+        if outcome != "published_with_notice" or review_row["verdict"] != "conflict"
     ]
     # The reviewer may select a sufficient subset of each segment's citations.
-    # Publish only that support, never candidate-only or diagnostic refs. Keep
-    # the frozen candidate and full evidence hash above unchanged for audit.
+    # Support links use only that subset, never diagnostic refs. Keep the
+    # frozen candidate and full evidence hash above unchanged for audit.
     published_refs = {
-        ref for row in checked_review["segment_reviews"] for ref in row["evidence_unit_refs"]
+        ref for row in checked_review["segment_reviews"] if row["verdict"] == "supported" for ref in row["evidence_unit_refs"]
     }
-    excerpts = [excerpt for ref, excerpt in zip(cited_refs, excerpts) if ref in published_refs]
+    # Retain the candidate sources for inspection of disputed paragraphs.
+    # Only supported reviewer refs are represented as evidence_source_refs.
+    excerpts = [excerpt for ref, excerpt in zip(cited_refs, excerpts)
+                if outcome == "published_with_notice" or ref in published_refs]
     statuses = {excerpt["source_ref"]: statuses[excerpt["source_ref"]]
                 for excerpt in excerpts if excerpt["source_ref"] in statuses}
-    body = "资料解释\n\n" + "\n\n".join(segment["text"] for segment in public_segments)
+    body = _publication_body_segments(public_segments, issues)
     body += _notice_body(_host_notice(candidate), checked_review.get("answer_support", "unknown"))
     body += (
         "\n\n固定状态：仅完成当前问题下的资料支持复核；"
@@ -1622,6 +1728,10 @@ def build_limited_explanation_result(
         **({"documents": documents} if multi else {"document": document}),
         **({"host_status_binding": copy.deepcopy(_host_status_binding(candidate))} if candidate.get("host_status_binding") else {}),
         **({"host_notice": copy.deepcopy(_host_notice(candidate))} if candidate.get("host_notice") else {}),
+        **({"publication_outcome": outcome,
+            "publication_issues": issues,
+            "publication_diagnostics": diagnostics or []}
+           if outcome == "published_with_notice" else {}),
         "segments": public_segments,
         "excerpts": excerpts,
         "sources": _source_rows(document, excerpts),
@@ -1632,7 +1742,7 @@ def build_limited_explanation_result(
     }
     publication = {**payload, "publication_hash": _object_hash(payload)}
     publication = extend_publication(publication, statuses)
-    return _result(
+    result = _result(
         publication=publication,
         retrieval_status="complete",
         failure_kind=None,
@@ -1640,6 +1750,9 @@ def build_limited_explanation_result(
         selected_count=len(excerpts),
         reading_trace=reading_trace,
     )
+    if outcome == "published_with_notice":
+        result.update(publication_outcome=outcome, publication_issues=issues)
+    return result
 
 
 def validate_limited_explanation_publication(
@@ -1676,6 +1789,8 @@ def validate_limited_explanation_publication(
         "excerpts", "sources", "review", "medical_support",
         "answer_completeness", "patient_applicability", "publication_hash",
     }
+    if "publication_outcome" in publication:
+        expected_keys.update({"publication_outcome", "publication_issues", "publication_diagnostics"})
     if "host_notice" in publication:
         expected_keys.add("host_notice")
     if "host_status_binding" in publication:
@@ -1756,11 +1871,13 @@ def validate_limited_explanation_publication(
         if (
             not isinstance(segment, dict)
             or set(segment) != {"segment_id", "text", "evidence_source_refs"}
-            or segment.get("segment_id") != f"segment-{index + 1}"
+            or not isinstance(segment.get("segment_id"), str)
             or not isinstance(segment.get("text"), str)
             or not str(segment.get("text") or "").strip()
             or not isinstance(segment.get("evidence_source_refs"), list)
-            or (not segment["evidence_source_refs"] and not status_binding)
+            or (not segment["evidence_source_refs"] and not status_binding
+                and not (publication.get("publication_outcome") == "published_with_notice"
+                         and any(item.get("segment_id") == segment.get("segment_id") for item in publication.get("publication_issues", []))))
             or any(ref not in source_refs for ref in segment["evidence_source_refs"])
         ):
             raise ValueError("limited_explanation_publication_invalid")
@@ -1797,10 +1914,12 @@ def validate_limited_explanation_publication(
                 != (WORKSET_REVIEW_SCHEMA_VERSION if is_workset else REVIEW_SCHEMA_VERSION)
                 or review.get("reviewer_kind") != "isolated_same_route_semantic_review"
                 or review.get("source_integrity") != "host_revalidated"
-                or review.get("support_assessment") != "complete"
-                or not review_allows_publication(review)
+                or (review_publication_outcome(review) == "withheld" if "publication_outcome" in publication
+                    else not review_allows_publication(review))
                 or review.get("applicability_boundary")
-                not in {"within_source_scope", "not_applicable"}
+                not in ({"within_source_scope", "not_applicable", "unknown"}
+                        if publication.get("publication_outcome") == "published_with_notice"
+                        else {"within_source_scope", "not_applicable"})
                 or review.get("medical_applicability_checked") is not False
                 or (
                     is_workset
@@ -1817,29 +1936,42 @@ def validate_limited_explanation_publication(
                 or review.get("medical_applicability_checked") is not False
             )
         )
-        or len(review.get("segment_reviews") or []) != len(segments)
-        or any(row.get("verdict") != "supported" for row in review.get("segment_reviews") or [])
+        or [row.get("segment_id") for row in review.get("segment_reviews") or []
+            if row.get("verdict") != "conflict" or publication.get("publication_outcome") != "published_with_notice"]
+            != [segment.get("segment_id") for segment in segments]
+        or (publication.get("publication_outcome") != "published_with_notice"
+            and any(row.get("verdict") != "supported" for row in review.get("segment_reviews") or []))
     ):
         raise ValueError("limited_explanation_publication_invalid")
     source_ref_by_unit = {
         str(excerpt["unit_ref"]): str(excerpt["source_ref"])
         for excerpt in excerpts
     }
-    for segment, review_row in zip(segments, review["segment_reviews"]):
+    public_review_rows = [row for row in review["segment_reviews"]
+                          if row["verdict"] != "conflict" or publication.get("publication_outcome") != "published_with_notice"]
+    for segment, review_row in zip(segments, public_review_rows):
         if (
             not isinstance(review_row, dict)
             or set(review_row)
             != {"segment_id", "verdict", "evidence_unit_refs"}
             or review_row.get("segment_id") != segment.get("segment_id")
             or not isinstance(review_row.get("evidence_unit_refs"), list)
+            or any(not isinstance(ref, str) or not ref for ref in review_row["evidence_unit_refs"])
+            or len(set(review_row["evidence_unit_refs"])) != len(review_row["evidence_unit_refs"])
             or [
                 source_ref_by_unit.get(str(ref))
-                for ref in review_row["evidence_unit_refs"]
+                for ref in review_row["evidence_unit_refs"] if review_row["verdict"] == "supported"
             ]
             != segment.get("evidence_source_refs")
         ):
             raise ValueError("limited_explanation_publication_invalid")
-    expected_body = "资料解释\n\n" + "\n\n".join(segment["text"] for segment in segments)
+    issues = []
+    if "publication_outcome" in publication:
+        issues = publication_issues(review, publication.get("publication_diagnostics"))
+        if (publication["publication_outcome"] != review_publication_outcome(review)
+                or publication.get("publication_issues") != issues):
+            raise ValueError("limited_explanation_publication_invalid")
+    expected_body = _publication_body_segments(segments, issues)
     expected_body += _notice_body(notice, review.get("answer_support", "unknown"))
     expected_body += "\n\n固定状态：仅完成当前问题下的资料支持复核；未判断医学安全性或患者适用性。"
     if publication.get("body_markdown") != expected_body:

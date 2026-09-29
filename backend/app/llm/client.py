@@ -76,6 +76,30 @@ def _strip_think_blocks(text: str) -> str:
     return re.sub(r"<think>[\s\S]*?</think>", "", text).strip()
 
 
+def _decode_stringified_containers(raw: Any, output_model: Any) -> Any:
+    """Some models send nested list/object arguments as JSON text.
+
+    Decode only top-level fields the schema declares as list/dict, so plain
+    string fields are never reinterpreted.
+    """
+    fields = getattr(output_model, "model_fields", None)
+    if not isinstance(raw, dict) or not fields:
+        return raw
+    decoded = dict(raw)
+    for name, field in fields.items():
+        key = field.alias or name
+        value = decoded.get(key)
+        origin = getattr(field.annotation, "__origin__", field.annotation)
+        if isinstance(value, str) and origin in (list, dict):
+            try:
+                candidate = json.loads(value)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(candidate, origin):
+                decoded[key] = candidate
+    return decoded
+
+
 def _loads_jsonish_object(text: str) -> dict[str, Any]:
     """Parse common JSON-object variants returned by chat models."""
     content = _strip_think_blocks(str(text or "")).strip()
@@ -251,12 +275,23 @@ def _task_max_tokens(task_name: str, default_value: int) -> int:
     # than the global default. Treat these as explicit per-task budgets rather
     # than caps, otherwise a default like 2000 silently truncates long JSON maps.
     explicit_budgets = {
+        "patient_record_qa_expand_v1": 2000,
+        "patient_record_qa_select_v1": 4000,
+        "patient_record_qa_extract_v1": 4000,
+        "patient_record_qa_compose_v1": 6000,
+        "patient_record_qa_followup_v1": 2000,
+        "patient_record_qa_verify_v1": 4000,
         "chart_qc_0603_map_builder": 4000,
         "chart_qc_0603_fact_extractor": 3000,
         "chart_qc_0603_review": 5000,
         "document_visual_structure_extract_v1": 12000,
         "document_visual_table_extract_v1": 12000,
         "general_capability_authoring_v1": 8000,
+        "patient_record_fact_extract_v1": 8000,
+        "patient_record_fact_clinical_v1": 8000,
+        "patient_record_fact_observations_v1": 8000,
+        "patient_record_fact_admin_v1": 8000,
+        "patient_record_fact_table_map_v1": 3000,
     }
     if task_name in explicit_budgets:
         return max(200, explicit_budgets[task_name])
@@ -321,7 +356,16 @@ class LLMClient:
         top_p: float | None = None,
         deterministic: bool = False,
         response_json_schema: dict[str, Any] | None = None,
+        exact_resolved: ResolvedProvider | None = None,
+        thinking_mode_override: str | None = None,
+        source_context_override: dict[str, Any] | None = None,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
+        if exact_resolved is not None:
+            exact_resolved = assert_exact_resolved_provider(task_name, exact_resolved)
+            if model_override != exact_resolved.model_name:
+                raise ValueError("structured_exact_model_mismatch")
+            if thinking_mode_override not in {None, "disabled"}:
+                raise ValueError("structured_exact_thinking_mismatch")
         allowed_tools = allowed_tools or []
         system_prompt = load_prompt("system", "base")
         task_prompt = load_prompt("tasks", task_name)
@@ -337,10 +381,12 @@ class LLMClient:
         }
         prompt_hash = hashlib.sha256(json.dumps(prompt_bundle, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
         effective_model_name = model_override or self.settings.llm_model_name
-        source_context = infer_source_context(context)
-        registry_resolved: ResolvedProvider | None = None
+        source_context = source_context_override or infer_source_context(context)
+        registry_resolved: ResolvedProvider | None = exact_resolved
         registry_mode = getattr(self.settings, "model_registry_enabled", "false")
-        if registry_mode in {"shadow", "true"}:
+        if exact_resolved is not None:
+            registry_mode = "true"
+        elif registry_mode in {"shadow", "true"}:
             try:
                 with get_conn() as conn:
                     registry_mode = effective_model_registry_mode(conn, self.settings)
@@ -408,7 +454,18 @@ class LLMClient:
         llm_mode = "mock"
         remote_error: Optional[str] = None
 
-        if not self.settings.llm_enabled or self.settings.llm_mock_mode:
+        if exact_resolved is not None:
+            raw, tool_calls, reasoning_details = self._remote_response(
+                task_name=task_name, context=context, output_model=output_model,
+                response_json_schema=response_json_schema, system_prompt=system_prompt,
+                task_prompt=task_prompt, template_prompt=template_prompt, allowed_tools=allowed_tools,
+                model_override=model_override, resolved=exact_resolved,
+                source_context=source_context, generation_controls=generation_controls,
+                force_audit=True, thinking_mode_override=thinking_mode_override,
+                strict_json=True,
+            )
+            llm_mode = "remote"
+        elif not self.settings.llm_enabled or self.settings.llm_mock_mode:
             raw = self._mock_response(task_name, context)
             tool_calls = [{"name": tool, "source": "mock"} for tool in allowed_tools]
         elif not (registry_resolved.api_key if registry_mode == "true" and registry_resolved else self.settings.llm_api_key):
@@ -446,8 +503,10 @@ class LLMClient:
 
         validation_error: Optional[str] = None
         try:
-            parsed = output_model.model_validate(raw).model_dump()
+            parsed = output_model.model_validate(_decode_stringified_containers(raw, output_model)).model_dump()
         except (ValidationError, TypeError, ValueError) as exc:
+            if exact_resolved is not None:
+                raise
             validation_error = f"{type(exc).__name__}: {str(exc)[:280]}"
             import logging
             logging.getLogger(__name__).warning(
@@ -658,7 +717,7 @@ class LLMClient:
         plausible-looking draft.
         """
         resolved = assert_exact_resolved_provider(task_name, resolved)
-        system_prompt = load_prompt("system", "base")
+        system_prompt = load_prompt("system", "patient_record_qa" if task_name.startswith("patient_record_qa_") else "base")
         task_prompt = load_prompt("tasks", task_name)
         template_prompt = load_prompt("templates", "json_output")
         response_json_schema = output_model.model_json_schema()
@@ -719,7 +778,7 @@ class LLMClient:
             force_audit=True,
             structured_tool_name_override=structured_tool_name,
         )
-        parsed = output_model.model_validate(raw).model_dump(by_alias=True)
+        parsed = output_model.model_validate(_decode_stringified_containers(raw, output_model)).model_dump(by_alias=True)
         return parsed, {
             "task": task_name,
             "model_name": resolved.model_name,
@@ -809,7 +868,7 @@ class LLMClient:
                 {"type": "image_url", "image_url": {"url": data_url, "detail": "high"}},
             ],
         )
-        parsed = output_model.model_validate(raw).model_dump(by_alias=True)
+        parsed = output_model.model_validate(_decode_stringified_containers(raw, output_model)).model_dump(by_alias=True)
         return parsed, {
             "task": task_name,
             "model_name": resolved.model_name,
@@ -842,6 +901,8 @@ class LLMClient:
         force_audit: bool = False,
         structured_tool_name_override: str | None = None,
         user_content_override: list[dict[str, Any]] | None = None,
+        thinking_mode_override: str | None = None,
+        strict_json: bool = False,
     ) -> tuple[dict[str, Any], List[dict[str, Any]], List[str]]:
         tools = [
             {
@@ -936,9 +997,12 @@ class LLMClient:
                     "function": {"name": structured_output_tool_name},
                 }
             )
-        qwen36_mode, qwen36_source = get_effective_qwen36_thinking_mode(
-            settings=self.settings, task_name=task_name,
-        )
+        if thinking_mode_override is None:
+            qwen36_mode, qwen36_source = get_effective_qwen36_thinking_mode(
+                settings=self.settings, task_name=task_name,
+            )
+        else:
+            qwen36_mode, qwen36_source = thinking_mode_override, "call_override"
         if structured_output_tool_name and is_qwen36_model(str(payload["model"])):
             qwen36_mode = "disabled"
             qwen36_source = "structured_output_required"
@@ -953,6 +1017,9 @@ class LLMClient:
             # The Chocwell gateway requires both transports to exit thinking mode
             # before it accepts a directed function tool_choice.
             payload["enable_thinking"] = False
+        from app.llm.request_options import apply_background_priority
+        apply_background_priority(payload, task_name=task_name,
+                                  priority=getattr(self.settings, "patient_record_fact_request_priority", None))
         qwen36_meta = qwen36_thinking_metadata(
             model_name=str(payload["model"]),
             qwen36_thinking_mode=qwen36_mode,
@@ -1067,10 +1134,19 @@ class LLMClient:
         if last_error is not None:
             raise last_error
 
-        message = body.get("choices", [{}])[0].get("message", {})
+        choice = body.get("choices", [{}])[0]
+        if task_name.startswith("patient_record_qa_") or task_name in {"patient_record_fact_extract_v1", "patient_record_fact_table_map_v1", "patient_record_fact_clinical_v1", "patient_record_fact_observations_v1", "patient_record_fact_admin_v1"}:
+            if choice.get("finish_reason") == "length" or (
+                choice.get("finish_reason") is None
+                and isinstance(usage.get("completion_tokens"), int)
+                and usage["completion_tokens"] >= max_tokens
+            ):
+                raise ValueError("MODEL_OUTPUT_TRUNCATED")
+        message = choice.get("message", {})
         content = message.get("content")
         parsed: Dict[str, Any] = {}
         raw_tool_calls = message.get("tool_calls", []) or []
+        arguments = None
         if structured_output_tool_name:
             structured_call = next(
                 (
@@ -1087,15 +1163,48 @@ class LLMClient:
                 else None
             )
             if isinstance(arguments, str):
-                parsed = _loads_jsonish_object(arguments)
+                try:
+                    parsed = _loads_jsonish_object(arguments)
+                except json.JSONDecodeError as exc:
+                    if strict_json:
+                        error = ValueError("structured_output_invalid")
+                        error.raw_excerpt = arguments[:2000]
+                        raise error from exc
+                    if task_name.startswith("patient_record_qa_") or task_name in {"patient_record_fact_extract_v1", "patient_record_fact_table_map_v1", "patient_record_fact_clinical_v1", "patient_record_fact_observations_v1", "patient_record_fact_admin_v1"}:
+                        raise ValueError(
+                            "MODEL_OUTPUT_TRUNCATED" if choice.get("finish_reason") is None
+                            else "FACT_STEP_FAILED"
+                        ) from exc
+                    raise
             elif isinstance(arguments, dict):
                 parsed = arguments
         if isinstance(content, str):
             if not parsed:
                 try:
                     parsed = _loads_jsonish_object(content)
-                except json.JSONDecodeError:
+                except json.JSONDecodeError as exc:
+                    if strict_json:
+                        error = ValueError("structured_output_invalid")
+                        error.raw_excerpt = content[:2000]
+                        raise error from exc
+                    if task_name.startswith("patient_record_qa_") or task_name in {"patient_record_fact_extract_v1", "patient_record_fact_table_map_v1", "patient_record_fact_clinical_v1", "patient_record_fact_observations_v1", "patient_record_fact_admin_v1"}:
+                        raise ValueError(
+                            "MODEL_OUTPUT_TRUNCATED" if choice.get("finish_reason") is None
+                            else "FACT_STEP_FAILED"
+                        ) from exc
                     parsed = {"overall_summary": content, "overall_risk_level": "medium"}
+        if strict_json and not parsed:
+            error = ValueError("structured_output_invalid")
+            error.raw_excerpt = str(content or "")[:2000]
+            raise error
+        if strict_json and output_model is not None:
+            try:
+                output_model.model_validate(_decode_stringified_containers(parsed, output_model))
+            except (ValidationError, TypeError, ValueError) as exc:
+                error = ValueError("structured_output_invalid")
+                raw_text = arguments if isinstance(arguments, str) else content
+                error.raw_excerpt = str(raw_text if raw_text is not None else json.dumps(parsed, ensure_ascii=False))[:2000]
+                raise error from exc
 
         tool_calls: List[dict[str, Any]] = []
         for call in raw_tool_calls:

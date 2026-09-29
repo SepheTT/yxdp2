@@ -652,10 +652,9 @@ class LimitedExplanationFixedEvidenceTests(unittest.TestCase):
         self.assertTrue(publication["review"]["review_hash"].startswith("sha256:"))
         validate_controlled_excerpt_result_for_commit(result, context=_bound_context())
 
-    def test_partial_task_or_scope_overreach_fails_closed(self) -> None:
+    def test_scope_overreach_and_unknown_fail_closed(self) -> None:
         candidate, units = self._candidate()
         for overrides in (
-            {"completeness": "partial"},
             {"applicability": "overreaches_source_scope"},
             {"support": "unknown", "verdict": "unknown"},
         ):

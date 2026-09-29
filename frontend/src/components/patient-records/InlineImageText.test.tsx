@@ -1,0 +1,12 @@
+import assert from "node:assert/strict";
+import React from "react";
+const { renderToStaticMarkup } = require("react-dom/server") as { renderToStaticMarkup: (element: React.ReactElement) => string };
+import { InlineImageText } from "./InlineImageText";
+const html = renderToStaticMarkup(<InlineImageText text="我接受术后疼痛治疗" images={[{bbox:[1,2,3,4],char_offset:1,kind:"handwriting_inline"}]} />);
+assert.ok(html.includes("我<span"));
+assert.ok(html.includes("［手写内容未识别——可能改变本句的肯定或否定（例如“拒绝”），以原页为准］</span>接受"));
+assert.ok(html.includes('data-system-annotation="inline-image"'));
+assert.ok(html.includes("不是原文"));
+assert.equal(renderToStaticMarkup(<InlineImageText text="原文不变" />), "原文不变");
+assert.ok(renderToStaticMarkup(<InlineImageText text="😀我" images={[{bbox:[],char_offset:1,kind:"other"}]} />).startsWith("😀<span"));
+console.log("InlineImageText: 6 assertions passed");

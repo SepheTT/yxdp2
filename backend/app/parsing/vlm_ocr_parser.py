@@ -1203,6 +1203,7 @@ def _parse_pdf_batch_with_vlm(
     *,
     on_page_limit: str = "fail",
     trace_context: dict | None = None,
+    preserve_raw_response: bool = False,
 ) -> ParseResult:
     """Send a prepared PDF batch to the OCR adapter layout_parsing."""
     s = get_settings()
@@ -1278,7 +1279,7 @@ def _parse_pdf_batch_with_vlm(
             _warn("response_parse_error", path, str(exc))
             return _failed_result(total_pages=total_pages)
 
-        return _build_batch_result(
+        result = _build_batch_result(
             data=data,
             path=path,
             total_pages=total_pages,
@@ -1286,6 +1287,12 @@ def _parse_pdf_batch_with_vlm(
             skipped_pages=skipped_pages,
             elapsed_ms=elapsed_ms,
         )
+        if preserve_raw_response:
+            import hashlib
+            result.metadata = dict(result.metadata or {})
+            result.metadata.update(raw_response=data,
+                raw_response_transport_sha256=hashlib.sha256(response.content).hexdigest())
+        return result
     finally:
         doc.close()
         if tmp_path is not None:

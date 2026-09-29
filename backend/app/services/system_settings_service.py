@@ -96,6 +96,14 @@ def get_effective_qwen36_thinking_mode(
     task_name: str | None = None,
 ) -> tuple[str, str]:
     """Resolve the task override before the global Qwen thinking default."""
+    # Patient-record structured tasks use the source-QA non-thinking contract.
+    # This task-only policy cannot be overridden by a global thinking switch.
+    if task_name in {'patient_record_identity_v1', 'patient_record_boundary_v1', 'patient_record_type_v1',
+                     'patient_record_fact_table_map_v1', 'patient_record_fact_extract_v1',
+                     'patient_record_fact_clinical_v1', 'patient_record_fact_observations_v1', 'patient_record_fact_admin_v1',
+                     'patient_record_qa_expand_v1', 'patient_record_qa_select_v1', 'patient_record_qa_extract_v1',
+                     'patient_record_qa_compose_v1', 'patient_record_qa_followup_v1', 'patient_record_qa_verify_v1'}:
+        return "disabled", "patient_record_required"
     cache_key = str(task_name or "").strip()
     now = time.monotonic()
     cached = _qwen36_thinking_cache.get(cache_key)

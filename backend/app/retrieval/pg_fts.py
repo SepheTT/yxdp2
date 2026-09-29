@@ -281,7 +281,7 @@ def upsert_retrieval_chunks(
         evidence_text = str(item.get("evidence_text") or item.get("text") or "").strip()
         search_text = str(item.get("search_text") or evidence_text).strip()
         scope = str(item.get("source_scope") or "").strip().lower()
-        if not chunk_id or not evidence_text or not search_text or scope not in {"kb", "case", "document_source"}:
+        if not chunk_id or not evidence_text or not search_text or scope not in {"kb", "case", "document_source", "patient_record"}:
             continue
         payload.append(
             {
@@ -415,9 +415,14 @@ def search_retrieval_chunks_fts(
     * ``lifecycle_scopes`` — approved-derived/seed documents, matched as exact
       ``(doc_id, retrieval_tier, lifecycle_identity, lifecycle_hash)`` tuples.
     """
+    if source_scope == "patient_record" and (
+        not doc_projection_triples or len(doc_projection_triples) != 1 or
+        len(doc_projection_triples[0]) != 3 or not all(doc_projection_triples[0]) or
+        doc_ids or doc_run_pairs or legacy_doc_ids or lifecycle_scopes or run_id or run_ids or case_id):
+        return []
     if limit <= 0 or not pg_available():
         return []
-    if source_scope not in {"case", "kb", "document_source"}:
+    if source_scope not in {"case", "kb", "document_source", "patient_record"}:
         return []
     if deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
         return []
@@ -442,7 +447,7 @@ def search_retrieval_chunks_fts(
             )
             if len(term) >= 2
         ][:24]
-        if source_scope in {"document_source", "kb"}
+        if source_scope in {"document_source", "kb", "patient_record"}
         else []
     )
     facet_patterns = [
@@ -476,6 +481,10 @@ def search_retrieval_chunks_fts(
 
     where_clauses = ["source_scope = %s"]
     params: list[Any] = [source_scope]
+
+    if source_scope == "patient_record":
+        where_clauses.extend(["doc_id = %s", "run_id = %s", "projection_id = %s", "is_searchable = TRUE"])
+        params.extend(doc_projection_triples[0])
 
     if source_scope == "case":
         case_key = str(case_id or "").strip()
@@ -597,6 +606,13 @@ def search_retrieval_chunks_fts(
             # ordinary callers.  Facet ranking is an opt-in scoring layer; it
             # must not remove a reader path when the flag is false.
             content_like_enabled = source_scope in {"document_source", "kb"}
+            # Patient HEAD uses FTS/title matching, without a substring floor.
+            # The optimized SQL must not add placeholders for that disabled floor.
+            content_floor_sql = (
+                "GREATEST(CASE WHEN normalized.chunk_lower LIKE ANY(%s) THEN 0.08 ELSE 0.0 END, "
+                "CASE WHEN normalized.search_lower LIKE ANY(%s) THEN 0.08 ELSE 0.0 END)::real"
+                if content_like_enabled else "0::real"
+            )
             content_match_sql = (
                 """
                 OR normalized.chunk_lower LIKE ANY(%s)
@@ -696,10 +712,7 @@ def search_retrieval_chunks_fts(
             ), scored AS MATERIALIZED (
             SELECT chunk_id, doc_id, doc_title, updated_at,
               chunk_tsv, query_input.tsquery AS parsed_query,
-              GREATEST(
-                CASE WHEN normalized.chunk_lower LIKE ANY(%s) THEN 0.08 ELSE 0.0 END,
-                CASE WHEN normalized.search_lower LIKE ANY(%s) THEN 0.08 ELSE 0.0 END
-              )::real AS content_floor,
+              {content_floor_sql} AS content_floor,
               normalized.title_lower LIKE ANY(%s) AS title_matches,
               length(
                 regexp_replace(lower(COALESCE(doc_title, '')), '[.](pdf|docx?|md|txt)$', '', 'i')

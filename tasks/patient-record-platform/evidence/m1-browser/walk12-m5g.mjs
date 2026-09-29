@@ -1,0 +1,32 @@
+// M5 验收（四）：第三次上传另建就诊 → 合并到原就诊 → 旧链接提示合并去向。
+import fs from "node:fs";
+import { open, shot, BASE, SAMPLES } from "./lib.mjs";
+const dir = new URL(".", import.meta.url).pathname;
+const txt = async (page, name) => fs.writeFileSync(`${dir}${name}.txt`, await page.locator("main").innerText());
+const { browser, page } = await open("prp_member_a");
+page.on("response", async (r) => { if (/\/merge(\?|$)/.test(r.url()) && r.request().method() === "POST") console.log("merge resp", r.status(), (await r.text()).slice(0, 200)); });
+await page.goto(`${BASE}/patient-records`); await page.waitForTimeout(2000);
+await page.getByRole("button", { name: /上传病历/ }).first().click(); await page.waitForTimeout(1500);
+await page.locator('input[type="file"]').first().setInputFiles(SAMPLES.s1);
+await page.waitForURL(/\/patient-records\/uploads\/(?!new)/, { timeout: 120000 });
+for (let i = 0; i < 30; i++) { if (!/正在查找病案号/.test(await page.locator("main").innerText())) break; await page.waitForTimeout(5000); }
+await page.getByRole("radio", { name: /济南市儿童医院/ }).first().check();
+await page.getByRole("radio", { name: /1217263/ }).first().check();
+await page.getByText("新建一次就诊").click(); await page.waitForTimeout(1000);
+await page.getByRole("button", { name: /确认并进入病历/ }).click();
+await page.waitForURL(/\/patient-records\/(?!uploads)[^/?]+/, { timeout: 30000 }); await page.waitForTimeout(5000);
+const newEid = page.url().split("/patient-records/")[1].split("?")[0]; console.log("new encounter:", newEid);
+await page.getByRole("button", { name: "操作", exact: true }).first().click(); await page.waitForTimeout(600);
+await page.getByRole("menuitem", { name: /合并/ }).first().click(); await page.waitForTimeout(3000);
+await shot(page, "72-merge-dialog");
+console.log("merge dialog:", (await page.getByRole("dialog").last().innerText()).replace(/\s+/g, " ").slice(0, 600));
+const dlg = page.getByRole("dialog").last();
+await dlg.getByText(/是同一次/).first().click(); await page.waitForTimeout(600);
+await shot(page, "73-merge-chosen");
+await dlg.getByRole("button", { name: /确认/ }).last().click(); await page.waitForTimeout(5000);
+console.log("after merge url:", page.url());
+await shot(page, "74-after-merge");
+await page.goto(`${BASE}/patient-records/${newEid}`); await page.waitForTimeout(5000);
+await shot(page, "75-old-link"); await txt(page, "75-old-link");
+console.log("old link:", (await page.locator("main").innerText()).split("\n").filter((l) => /合并/.test(l)).slice(0, 3));
+await browser.close();

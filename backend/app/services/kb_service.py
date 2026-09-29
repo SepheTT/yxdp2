@@ -15,7 +15,7 @@ except Exception:  # pragma: no cover - optional worker dependency in local/unit
     default_queue_name = "arq:queue"
     health_check_key_suffix = ":health-check"
 
-from app.core.database import execute, fetch_all, fetch_one, utc_now_iso
+from app.core.database import execute, fetch_all, fetch_one, loads_json, utc_now_iso
 from app.core.storage import require_local_path, resolve_file_reference_path
 
 logger = logging.getLogger(__name__)

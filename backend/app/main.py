@@ -44,6 +44,7 @@ from app.api.v1.offline_delivery_status import router as offline_delivery_status
 from app.api.v1.external_api_readiness import router as external_api_readiness_router
 from app.api.v1.runtime_diagnostics import router as runtime_diagnostics_router
 from app.api.v1.document_distillation import router as document_distillation_router
+from app.api.v1.patient_records import router as patient_records_router
 from app.api.internal.agent_runtime import router as internal_agent_runtime_router
 from app.core.config import get_settings
 from app.core.database import close_pool, fetch_one, get_conn, init_db, init_pool
@@ -338,6 +339,13 @@ async def startup() -> None:
                     with conn.transaction():
                         ensure_document_rag_answer_task_route(conn)
                         ensure_document_model_general_task_route(conn)
+                from app.services.patient_record_models import ensure_patient_record_task_routes
+                try:
+                    with conn.transaction():
+                        ensure_patient_record_task_routes(conn)
+                except ValueError as exc:
+                    # Missing Qwen disables patient model tasks, not raw-file reading.
+                    logger.error("Patient-record model tasks unavailable: %s", exc)
                 visual_enabled = (
                     settings.knowledge_document_visual_policy != "disabled"
                     and settings.knowledge_document_visual_mode != "off"
@@ -481,6 +489,7 @@ app.include_router(llm_registry_router, prefix=settings.api_prefix)
 
 from app.api.v1.library import router as library_router
 app.include_router(library_router, prefix=settings.api_prefix)
+app.include_router(patient_records_router, prefix=settings.api_prefix)
 app.include_router(sandbox_router, prefix=settings.api_prefix)
 app.include_router(audits_router, prefix=settings.api_prefix)
 app.include_router(offline_delivery_status_router, prefix=settings.api_prefix)

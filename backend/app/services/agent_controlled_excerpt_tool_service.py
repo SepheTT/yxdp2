@@ -80,6 +80,7 @@ from app.services.document_source_limited_explanation_service import (
     project_isolated_review_agent_context,
     model_evidence_unit_view,
     review_allows_publication,
+    review_publication_outcome,
     review_model_attempts,
     validate_isolated_review_response,
     bind_review_decisions,
@@ -2645,6 +2646,14 @@ def _terminal(
     host_state: dict[str, Any],
     contract_version: str = TOOL_CONTRACT_VERSION,
 ) -> dict[str, Any]:
+    publication = publication_result.get("publication") or {}
+    outcome_fields = {}
+    if publication.get("publication_outcome") == "published_with_notice":
+        outcome_fields = {
+            "publication_outcome": "published_with_notice",
+            "publication_issues": publication["publication_issues"],
+        }
+        publication_result = {**publication_result, **outcome_fields}
     return {
         "contract_version": contract_version,
         "ok": True,
@@ -2653,6 +2662,7 @@ def _terminal(
         "terminal": True,
         "terminal_reason": TERMINAL_REASON,
         "allowed_actions": [],
+        **outcome_fields,
         "publication_result": publication_result,
         "_host_state": host_state,
         "_host_state_hash": canonical_sha256(host_state),
@@ -4911,6 +4921,11 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                         failure_kind="model_stopped", prior=prior, budget=budget,
                         policy=policy, model_input_bytes=model_input_bytes,
                     )
+                if (checked_review is not None
+                        and review_publication_outcome(checked_review) == "published_with_notice"
+                        and policy.get("single_revision")
+                        and int(previous.get("revision_index") or 0) == 0):
+                    raise ValueError("limited_explanation_partial_revision_required")
                 publication_result = build_limited_explanation_result(
                     context=context,
                     candidate=candidate,
@@ -4918,6 +4933,7 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
                     selected_candidates=verified,
                     candidate_count=int(previous.get("candidate_count") or len(verified)),
                     reading_trace=trace,
+                    diagnostics=(diagnostic_feedback or {}).get("issues", []),
                     review_context=(
                         dict(pending_review_context)
                         if policy.get("review_workset_v2")
@@ -4928,7 +4944,7 @@ def _execute_controlled_excerpt_tool(conn: Any, invocation: dict[str, Any]) -> d
             except ValueError as exc:
                 semantic_rejection = (
                     checked_review is not None
-                    and not review_allows_publication(checked_review)
+                    and review_publication_outcome(checked_review) != "verified"
                 )
                 # v19 may return workset-wide refs in its uniform tool schema,
                 # but supported refs remain segment-bound. Return that precise

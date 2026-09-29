@@ -13,6 +13,7 @@ import logging
 import threading
 
 from app.core.config import get_settings
+from app.core.private_file_sources import exclude_private_source_channels
 from app.core.database import dumps_json, execute, fetch_all, fetch_one, get_conn, loads_json, utc_now_iso
 from app.core.storage import (
     FileResolverError,
@@ -1566,11 +1567,11 @@ def _load_files(conn: Any, file_ids: list[str]) -> list[dict]:
     for file_id in file_ids:
         row = fetch_one(
             conn,
-            """
+            f"""
             SELECT *
             FROM files
             WHERE file_id = %s
-              AND COALESCE(source_channel, '') <> 'external_facade'
+              AND {exclude_private_source_channels('source_channel')}
               AND COALESCE(lifecycle_status, 'active') = 'active'
             """,
             (file_id,),

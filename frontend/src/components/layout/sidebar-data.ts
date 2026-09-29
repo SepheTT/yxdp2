@@ -152,6 +152,8 @@ export const PRODUCT_KNOWLEDGE_ITEM = {
   ...capabilityItem('knowledge.library', FolderOpen, '知识'),
   activeMatch: 'knowledge_group' as const,
 }
+export const PRODUCT_PATIENT_RECORDS_ITEM = capabilityItem('patient_records.list', FileText, '病历')
+export const WORKSPACE_PATIENT_RECORDS_ITEM = capabilityItem('patient_records.list', FileText, '病历中心')
 export const PRODUCT_RUNS_ITEM = capabilityItem('tasks.runs', FileText, '运行记录')
 export const MANAGEMENT_CENTER_ITEM = {
   ...capabilityItem('platform.directory', Settings, '管理中心'),
@@ -195,6 +197,7 @@ export function buildSidebarData(flags: {
             ...(flags.chatEnabled ? [PRODUCT_TASK_ITEM] : []),
             PRODUCT_CAPABILITY_ITEM,
             PRODUCT_KNOWLEDGE_ITEM,
+            PRODUCT_PATIENT_RECORDS_ITEM,
             ...(isMember && flags.schedulerEnabled ? [SCHEDULED_TASKS_ITEM] : []),
             PRODUCT_RUNS_ITEM,
             ...(isAdmin ? [MANAGEMENT_CENTER_ITEM] : []),
@@ -210,6 +213,7 @@ export function buildSidebarData(flags: {
     HOME_ITEM,
     ...(flags.chatEnabled ? [CHAT_ITEM, SEARCH_ITEM] : []),
     ...workspaceBase,
+    ...(flags.accessProfile !== 'chat_first' ? [WORKSPACE_PATIENT_RECORDS_ITEM] : []),
     ...(isMember && flags.schedulerEnabled ? [SCHEDULED_TASKS_ITEM] : []),
   ]
 

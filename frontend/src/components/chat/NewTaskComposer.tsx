@@ -14,6 +14,8 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { ClipboardList, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
+import { PatientRecordPicker } from "./PatientRecordPicker";
+import { useAuth } from "@/lib/auth-context";
 import { SourceQaModeControl } from "@/components/chat/SourceQaModeControl";
 import { ChatInputArea, type AttachedFile } from "@/components/chat/ChatInputArea";
 import { ReferencedFilePicker } from "@/components/chat/ReferencedFilePicker";
@@ -62,6 +64,8 @@ function newSubmissionId(): string {
 
 export function NewTaskComposer() {
   const router = useRouter();
+  const { user } = useAuth();
+  const [patientPicker, setPatientPicker] = useState(false);
   // 「在对话中使用」 on the publish success page hands over one exact published
   // version. The capability is pre-selected but not auto-run: the user still
   // writes and sends the first turn, which carries the pin to the host.
@@ -392,7 +396,9 @@ export function NewTaskComposer() {
 
         {sourceQaEnabled && <SourceQaModeControl mode={sourceQaMode} onChange={setSourceQaMode} disabled={phase !== "idle"}
           taskReason={requestedSkillId || attachedFiles.length ? "已选择专用能力或附加文件，需要任务处理" : undefined} />}
+        {patientPicker ? <PatientRecordPicker open onClose={() => setPatientPicker(false)} /> : null}
         <ChatInputArea
+          onOpenPatientRecordPicker={user?.access_profile !== "chat_first" && !attachedFiles.length && !referencedFiles.length && !requestedSkillId ? () => setPatientPicker(true) : undefined}
           input={input}
           onInputChange={(event) => {
             if (phase === "idle") setInput(event.target.value);

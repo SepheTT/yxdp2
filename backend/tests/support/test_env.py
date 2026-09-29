@@ -5,10 +5,12 @@ This is intentionally test-only: production startup never imports this module.
 
 from __future__ import annotations
 
+import atexit
 import builtins
 import ipaddress
 import os
 import socket
+import shutil
 import tempfile
 from pathlib import Path
 
@@ -182,6 +184,8 @@ def bootstrap() -> None:
         redis_url = f"redis://127.0.0.1:{private_redis.start()}/15"
 
     root = Path(tempfile.mkdtemp(prefix="yxdp2-backend-test-"))
+    # Per-process scratch space; set TEST_ISOLATION_REPORT_DIR to keep reports (tests/README.md).
+    atexit.register(shutil.rmtree, root, True)
     report_dir = Path(os.environ.get("TEST_ISOLATION_REPORT_DIR") or root)
     report_dir.mkdir(parents=True, exist_ok=True)
     backend_dir = Path(__file__).resolve().parents[2]

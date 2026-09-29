@@ -300,7 +300,13 @@ def _upsert_qdrant_points(
 
         # Batch embed all texts in this window at once
         texts = [str(chunk.get("search_text") or chunk.get("text") or "") for _, chunk in window]
-        vectors = embed_texts(texts)
+        if any(chunk.get("source_scope") == "patient_record" for _, chunk in window):
+            from app.llm.embedding import embed_texts_with_diagnostics
+            vectors, status, _ = embed_texts_with_diagnostics(texts)
+            if status != "remote_ok" or not _vectors_are_valid(vectors, expected=len(window), dimension=_get_embed_dim()):
+                raise ValueError("PATIENT_RECORD_INDEX_EMBEDDING_UNAVAILABLE")
+        else:
+            vectors = embed_texts(texts)
         if len(vectors) != len(window):
             # Fallback: embed individually if batch result size mismatches
             vectors = [_embed(t) for t in texts]
@@ -725,10 +731,15 @@ def search_semantic_remote(
     document therefore cannot surface before its pointer flips, and two `any`
     sets can never cross-match one document's id with another's run.
     """
+    if source_scope == "patient_record" and (
+        not doc_projection_triples or len(doc_projection_triples) != 1 or
+        len(doc_projection_triples[0]) != 3 or not all(doc_projection_triples[0]) or
+        doc_ids or doc_run_pairs or legacy_doc_ids or lifecycle_scopes or run_id or case_id):
+        return []
     settings = get_settings()
     if settings.vector_backend != "qdrant" or not settings.qdrant_url:
         return []
-    if source_scope not in {"case", "kb"}:
+    if source_scope not in {"case", "kb", "patient_record"}:
         return []
 
     base = settings.qdrant_url.rstrip("/")
@@ -741,6 +752,10 @@ def search_semantic_remote(
         return []
 
     must_filters: list[dict[str, Any]] = [{"key": "source_scope", "match": {"value": source_scope}}]
+    if source_scope == "patient_record":
+        must_filters.extend({"key": key, "match": {"value": value}} for key, value in
+            zip(("doc_id", "run_id", "projection_id"), doc_projection_triples[0]))
+        must_filters.append({"key": "is_searchable", "match": {"value": True}})
     if source_scope == "case":
         case_key = str(case_id or "").strip()
         run_key = str(run_id or "").strip()

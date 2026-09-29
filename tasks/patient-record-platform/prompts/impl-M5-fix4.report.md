@@ -1,0 +1,5 @@
+已实现病案号与入院日期相同、住院次数不冲突时的人工确认匹配，匹配依据为 `medical_record_no+admission_date`，并附加 `admission_count_missing` 提示。住院次数或日期冲突仍不可选择；缺少日期时仍为 `medical_record_no_only`。
+
+**两个入口一致：**追加版本的候选与提交复核共用 [matching_encounters](/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-prp-impl/backend/app/services/patient_record_identity.py:436)；合并候选与合并事务复核共用 [match_identity](/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-prp-impl/backend/app/services/patient_record_versions.py:95)。[上传页](/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-prp-impl/frontend/src/app/(reviewer)/patient-records/uploads/[uploadId]/page.tsx:291)不预选候选，提交前用应用内对话框逐条列出日期匹配和医院未确认提示；[合并对话框](/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-prp-impl/frontend/src/components/patient-records/RecordMergeDialog.tsx:82)的“需要核对”也显示该提示。
+
+**测试：**病历前端 51/51 通过；Phase 0 检查通过（含 8 个 TAP 用例）；TypeScript 检查通过。指定后端模块在测试环境导入时因沙箱禁止绑定本机临时端口而中止，**0 个业务用例执行、4 个导入错误**；后端文件语法检查通过。日志和统计见 [验证记录](/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-prp-impl/tasks/patient-record-platform/evidence/m5-fix4/summary.md)。未提交或推送。

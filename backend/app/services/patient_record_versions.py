@@ -1,0 +1,134 @@
+"""Upload-version selection and immutable encounter aliases.
+
+Versions/identifiers retain their original encounter and upload sequence after a
+merge. The merge graph is the membership authority; persisted encounter pointers
+remain local caches, never the authority for reads of an aggregated encounter.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+
+from app.core.database import execute, fetch_all, fetch_one
+
+
+def lock_owner(conn, owner):
+    # Shared by merge, append and lifecycle writes. Prevent graph/membership races
+    # without taking run/page locks or interfering with background processing.
+    key = int.from_bytes(hashlib.sha256(('patient-encounter:' + owner).encode()).digest()[:8], 'big', signed=True)
+    execute(conn, 'SELECT pg_advisory_xact_lock(%s)', (key,))
+
+
+def resolve(conn, eid):
+    seen = set()
+    while eid not in seen:
+        seen.add(eid)
+        row = fetch_one(conn, 'SELECT target_encounter_id FROM encounter_merges WHERE source_encounter_id=%s', (eid,))
+        if not row:
+            return eid
+        eid = row['target_encounter_id']
+    raise ValueError('ENCOUNTER_MERGE_CYCLE')
+
+
+def members(conn, eid):
+    return [r['encounter_id'] for r in fetch_all(conn, """WITH RECURSIVE family(encounter_id) AS (
+        SELECT %s::varchar UNION SELECT m.source_encounter_id FROM encounter_merges m
+        JOIN family f ON m.target_encounter_id=f.encounter_id)
+        SELECT encounter_id FROM family""", (eid,))]
+
+
+def versions(conn, eid, owner, *, aggregate=True):
+    ids = members(conn, eid) if aggregate else [eid]
+    return fetch_all(conn, """SELECT v.*,f.original_name,f.file_size_bytes,
+        r.parse_status,
+        (r.parse_status IN ('success','partial') AND r.source_document_id=v.document_id
+         AND r.source_file_id=v.file_id AND r.source_file_sha256=v.file_sha256
+         AND r.parse_strategy='complete_transcription'
+         AND EXISTS (SELECT 1 FROM document_parse_pages p WHERE p.parse_run_id=v.parse_run_id
+                     AND p.status IN ('success','low_confidence','suspected_blank') AND p.artifact_path IS NOT NULL)
+         AND NOT EXISTS (SELECT 1 FROM document_parse_pages p WHERE p.parse_run_id=v.parse_run_id
+                         AND p.status NOT IN ('success','low_confidence','suspected_blank','failed'))) AS layer2_readable
+        FROM encounter_versions v JOIN files f ON f.file_id=v.file_id
+        JOIN documents d ON d.document_id=v.document_id
+        LEFT JOIN document_parse_runs r ON r.parse_run_id=v.parse_run_id
+        WHERE v.encounter_id=ANY(%s) AND v.uploaded_by=%s
+          AND d.owner_kind='encounter' AND f.source_channel='patient_record_upload'
+        ORDER BY v.created_at,v.encounter_id,v.upload_sequence,v.version_id""", (ids, owner))
+
+
+def selection(rows):
+    active = [r for r in rows if r['status'] == 'active']
+    readable = [r for r in active if r['layer2_readable']]
+    return {'latest_uploaded_version_id': rows[-1]['version_id'] if rows else None,
+            'latest_active_version_id': active[-1]['version_id'] if active else None,
+            'default_readable_version_id': readable[-1]['version_id'] if readable else None}
+
+
+def refresh_local(conn, eid, *, bump=True):
+    row = fetch_one(conn, 'SELECT uploaded_by FROM encounters WHERE encounter_id=%s', (eid,))
+    selected = selection(versions(conn, eid, row['uploaded_by'], aggregate=False))
+    execute(conn, 'UPDATE encounters SET latest_active_version_id=%s,default_readable_version_id=%s' +
+            (',revision=revision+1' if bump else '') + ' WHERE encounter_id=%s',
+            (selected['latest_active_version_id'], selected['default_readable_version_id'], eid))
+
+
+def processing_view(conn, row):
+    from app.services import patient_record_processing as parsing
+    try:
+        run = parsing.bound_run(conn, row)
+    except ValueError:
+        return {'recognition': {'status': 'missing'}, 'directory': {'status': 'unavailable'},
+                'classification': {'status': 'unavailable'}}
+    progress = parsing.progress(conn, run)
+    return {'recognition': {'status': run['parse_status'], **{k: progress[k] for k in
+                ('total_pages', 'processed_pages', 'success_pages', 'failed_pages', 'pending_pages')}},
+            'directory': progress['document_structure'], 'classification': progress['facts']}
+
+
+def confirmations(conn, eid, owner):
+    return fetch_all(conn, """SELECT c.confirmation_id,c.version_id,c.confirmed_values_json
+        FROM encounter_identity_confirmations c JOIN encounter_versions v ON v.version_id=c.version_id
+        WHERE v.encounter_id=ANY(%s) AND v.uploaded_by=%s AND v.status='active'
+        ORDER BY c.confirmed_at,c.confirmation_id""", (members(conn, eid), owner))
+
+
+def match_identity(left, right):
+    """Never manufacture an identity by combining fields from different uploads."""
+    from app.services.patient_record_identity import admission_date_match, namespace_match, normalize
+    def fields(confirmation):
+        values = {}
+        for value in json.loads(confirmation['confirmed_values_json']):
+            values.setdefault(value['field'], set()).add(normalize(value['field'], value['value']))
+        return values
+
+    evidence, conflicts = [], set()
+    for a in left:
+        av = fields(a)
+        for b in right:
+            bv = fields(b)
+            eligible, unconfirmed = namespace_match(av, bv)
+            if not eligible:
+                continue
+            namespace = next((k for k in ('hospital', 'source') if av.get(k, set()) & bv.get(k, set())),
+                             'unconfirmed')
+            same_chart = bool(av.get('medical_record_no', set()) & bv.get('medical_record_no', set()))
+            same_inpatient = bool(av.get('inpatient_no', set()) & bv.get('inpatient_no', set()))
+            if not (same_chart or same_inpatient):
+                continue
+            bad = [k for k in ('admission_count', 'admission_date') if av.get(k) and bv.get(k) and av[k] != bv[k]]
+            conflicts.update(bad)
+            rule = ('medical_record_no+admission_count' if same_chart and av.get('admission_count')
+                    and av['admission_count'] == bv.get('admission_count') else 'inpatient_no' if same_inpatient
+                    else 'medical_record_no+admission_date' if admission_date_match(av, bv) else None)
+            warnings = (['hospital_unconfirmed'] if unconfirmed else [])
+            if rule == 'medical_record_no+admission_date':
+                warnings.append('admission_count_missing')
+            evidence.append({'source_version_id': a['version_id'], 'target_version_id': b['version_id'],
+                             'source_confirmation_id': a['confirmation_id'], 'target_confirmation_id': b['confirmation_id'],
+                             'namespace': namespace, 'matched_by': rule, 'conflicts': bad,
+                             'warnings': warnings})
+    valid = [e for e in evidence if e['matched_by'] and not e['conflicts']]
+    return {'can_merge': bool(valid) and not conflicts, 'evidence': evidence,
+            'conflicts': sorted(conflicts) or ([] if valid else ['admission_not_established']),
+            'warnings': [warning for warning in ('hospital_unconfirmed', 'admission_count_missing')
+                         if valid and all(warning in e['warnings'] for e in valid)]}

@@ -234,6 +234,48 @@ async function main() {
   assert.equal(noticed.getByTestId("controlled-source-explanation-segment").textContent,explanationText);
   cleanup();
 
+  const {publicationNoticeText} = await import('@/lib/publication-notice');
+  const {isControlledExcerptPublication} = await import('@/lib/document-grounded-chat');
+  const {reviewedComposableAnswerBody} = await import('./DocumentGroundedAnswer');
+  const issues=[{segment_id:null,verdict:'partial',reason:'部分支持',missing_evidence:'缺少完整依据'},
+    {segment_id:'segment-2',verdict:'unsupported',reason:'该段未获支持',missing_evidence:'缺少原始记录'}];
+  const marked=JSON.parse(JSON.stringify({...worksetExplanation,publication_outcome:'published_with_notice',publication_issues:issues,
+    segments:[...worksetExplanation.segments,{segment_id:'segment-2',text:'保留第二段',evidence_source_refs:[]}],
+    review:{...worksetExplanation.review,support_assessment:'partial',segment_reviews:[...worksetExplanation.review.segment_reviews,
+      {segment_id:'segment-2',verdict:'unsupported',evidence_unit_refs:[]}]}}));
+  marked.body_markdown='资料解释'+publicationNoticeText(issues)+'\n\n'+marked.segments.map((s:{text:string;segment_id:string})=>s.text+publicationNoticeText(issues,s.segment_id)).join('\n\n')+'\n\n固定状态：仅完成当前问题下的资料支持复核；未判断医学安全性或患者适用性。';
+  assert.ok(isControlledExcerptPublication(marked),'persisted partial passes history hydration');
+  assert.ok(!isControlledExcerptPublication({...marked,publication_issues:[]}));
+  const markedAnswer={contract_version:'document-source-excerpt-answer/v1' as const,answer_status:'answered' as const,answerability:'not_evaluated' as const,answer_text:'',answer_markdown:marked.body_markdown,knowledge_citations:[],raw_block_matches:[],publication:marked};
+  const markedCard=render(<DocumentGroundedAnswerCard sessionId="s" feedbackEnabled={false} envelope={{messageId:'marked',answer:markedAnswer}}/>);
+  assert.ok(markedCard.getByRole('alert').textContent?.includes('部分内容未经核实'));
+  const paragraphs=markedCard.getAllByTestId('controlled-source-explanation-segment');
+  assert.equal(paragraphs[0].querySelector('aside'),null);
+  assert.ok(paragraphs[1].textContent?.includes('保留第二段'));
+  assert.ok(paragraphs[1].querySelector('[data-segment-notice="segment-2"]')?.textContent?.includes('未经核实：该段未获支持'));
+  cleanup();
+  const composed=reviewedComposableAnswerBody({messageId:'composed',publications:[marked],answer:{...markedAnswer,answer_text:'## 资料结果\n\n'+marked.body_markdown}});
+  assert.ok(composed);
+  const composedCard=render(<>{composed}</>);
+  assert.ok(composedCard.getByRole('alert').textContent?.includes('部分内容未经核实'));
+  assert.ok(composedCard.container.querySelector('[data-segment-notice="segment-2"]'));
+  cleanup();
+
+  const conflictIssues=[{segment_id:'segment-2',verdict:'conflict',reason:'与原文相反',missing_evidence:'原始记录'}];
+  const conflictBase=JSON.parse(JSON.stringify(marked));
+  const withoutConflict={...conflictBase,publication_issues:conflictIssues,
+    segments:[conflictBase.segments[0]],review:{...conflictBase.review,segment_reviews:[conflictBase.review.segment_reviews[0],
+      {...conflictBase.review.segment_reviews[1],verdict:'conflict'}]}};
+  withoutConflict.body_markdown='资料解释'+publicationNoticeText(conflictIssues)+'\n\n'+withoutConflict.segments[0].text
+    +'\n\n固定状态：仅完成当前问题下的资料支持复核；未判断医学安全性或患者适用性。';
+  assert.ok(isControlledExcerptPublication(withoutConflict),'history accepts omitted conflict segment');
+  const conflictAnswer={...markedAnswer,answer_markdown:withoutConflict.body_markdown,publication:withoutConflict};
+  const conflictCard=render(<DocumentGroundedAnswerCard sessionId="s" feedbackEnabled={false} envelope={{messageId:'conflict',answer:conflictAnswer}}/>);
+  assert.equal(conflictCard.getAllByTestId('controlled-source-explanation-segment').length,1);
+  assert.ok(conflictCard.getByRole('alert').textContent?.includes('与原文矛盾，未显示：与原文相反'));
+  assert.ok(!conflictCard.container.textContent?.includes('保留第二段'));
+  cleanup();
+
   console.log("  ✓ controlled excerpt and limited explanation are literal in committed views");
 }
 

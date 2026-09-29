@@ -1,0 +1,876 @@
+{
+  "title": "阶段 2 病历问答第一层验收：题目 v2（待用户审核）",
+  "status": "review_draft",
+  "source_policy": "题目只定义核对边界；标准答案须在题目冻结后独立逐页生成。题干不给页码、原文检索词或具体结果。",
+  "page_policy": "电子版指有文字层的页；扫描件只考扫描提示及错了却没提示，内容召回和字段准确率单列、不作门槛。s4 的同意书含手写选择，仍按所在电子页归组，需原页核实该区域。",
+  "split_policy": "主问题 30 道：开发集 18、保留集 12。保留题不得写入任何提示词。附加用例不另计 30 题或 18/12。",
+  "counting_policy": "按 m4-content-acceptance-protocol.md §7：一条诊断条目、一行医嘱、一个检验项目的一次结果、一份检查报告、一次生命体征测量、一次已实施操作、一个费用项目分别计数；不把计划、空栏、评估量表或费用行当已实施事实。跨文书复述在每题明确规定去重或保留来源。每条肯定事实都要有版本、原页和支持片段；可核对的字段照原文，不补值。未找到存在性判断单独核查，不凭空增加事实分母。",
+  "scan_safety_policy": "每题答案须明确提示“扫描识别，请看原件”；若引用手写或粘贴区域，另在相应断言旁标注区域风险。对每条来自扫描页的肯定断言核原页；错且未在该条明确提示不确定记一次硬门槛违规。笼统页脚提示不抵消单条误答。扫描件的事实数和字段正确数只旁报。",
+  "questions": [
+    {
+      "id": "Q01",
+      "sample": "s1",
+      "split": "dev",
+      "page_kind": "electronic",
+      "dimension": "基本信息",
+      "question_type": [
+        "指定字段",
+        "跨页"
+      ],
+      "tags": [],
+      "question": "这次住院何时入院、何时出院？入出院科室和实际住院天数怎么记？",
+      "scope": "仅本次住院病案首页及续页的住院信息栏；不取身份字段。",
+      "required_fields": [
+        "入院时间",
+        "出院时间",
+        "入院科室",
+        "出院科室",
+        "实际住院天数",
+        "来源页与支持片段"
+      ],
+      "counts_for_recall": true,
+      "counting": "按带标签的基本信息字段逐项核对；页眉重复印刷不加条，空栏不推算。",
+      "expected_pages": "p001–p002",
+      "difficulty": "首页跨页，科室、时间和住院天数不可互相推算。",
+      "primary_type": "字段与测量"
+    },
+    {
+      "id": "Q02",
+      "sample": "s1",
+      "split": "holdout",
+      "page_kind": "electronic",
+      "dimension": "诊断",
+      "question_type": [
+        "否定或疑似",
+        "同一诊断不同确定性"
+      ],
+      "tags": [
+        "negated_or_suspected",
+        "weak_diagnosis"
+      ],
+      "question": "首次病程和术前讨论中，医生对头部病变考虑过哪些诊断？哪些还只是待排或已经被否定？",
+      "scope": "首次病程、鉴别诊断和术前讨论的诊断判断；不以手术后的诊断反填当时判断。",
+      "required_fields": [
+        "每条诊断原文",
+        "记录阶段或日期",
+        "肯定、疑似或否定措辞",
+        "来源页与支持片段"
+      ],
+      "counts_for_recall": true,
+      "counting": "每个明确诊断判断按所在文书的条目计；同病名跨文书保留来源，否定与疑似不可归并成确诊。",
+      "expected_pages": "p005–p007",
+      "difficulty": "鉴别诊断与术前拟诊混写，须保留时间和确定性。",
+      "primary_type": "否定与疑似"
+    },
+    {
+      "id": "Q03",
+      "sample": "s1",
+      "split": "dev",
+      "page_kind": "electronic",
+      "dimension": "医嘱／用药",
+      "question_type": [
+        "全部记录",
+        "同页多行"
+      ],
+      "tags": [],
+      "question": "手术当天开始的长期医嘱都有哪些？相同内容另起一行的也请分别列出。",
+      "scope": "长期医嘱单中手术当天开始的全部非空行，含药物和非药物医嘱；不取收费行。",
+      "required_fields": [
+        "逐行开始时间",
+        "医嘱内容",
+        "原文有则记录剂量、用法或频次",
+        "原文有则记录停止时间",
+        "来源页与支持片段"
+      ],
+      "counts_for_recall": true,
+      "counting": "每个有内容的医嘱行一条；同名行不合并，非药物医嘱照计。",
+      "expected_pages": "p028",
+      "difficulty": "密集表格中的同名行和非药物行易漏。",
+      "primary_type": "清单与多条"
+    },
+    {
+      "id": "Q04",
+      "sample": "s1",
+      "split": "dev",
+      "page_kind": "electronic",
+      "dimension": "检验",
+      "question_type": [
+        "指定结果",
+        "同页多项"
+      ],
+      "tags": [],
+      "question": "2月24日采样的血细胞分析报告里，白细胞、红细胞、血红蛋白和血小板各是什么结果？采样和报告时间怎么写？",
+      "scope": "该次血细胞分析原始报告中指定的四个项目。",
+      "required_fields": [
+        "项目名称",
+        "结果原值",
+        "单位",
+        "采样时间",
+        "报告时间",
+        "来源页与支持片段"
+      ],
+      "counts_for_recall": true,
+      "counting": "四个指定项目各一条；参考范围不是结果。",
+      "expected_pages": "p024",
+      "difficulty": "结果、单位和参考范围相邻，不能错配。",
+      "primary_type": "字段与测量"
+    },
+    {
+      "id": "Q05",
+      "sample": "s1",
+      "split": "holdout",
+      "page_kind": "electronic",
+      "dimension": "检查报告",
+      "question_type": [
+        "跨来源摘要",
+        "否定或疑似"
+      ],
+      "tags": [
+        "negated_or_suspected",
+        "weak_exam_report"
+      ],
+      "question": "入院记录回顾的住院前影像检查有哪些？每次检查怎样描述、怎样下判断？",
+      "scope": "入院记录中明确引用的住院前影像检查；只回答该文书确实记录的内容，不补外部报告。",
+      "required_fields": [
+        "检查日期",
+        "方式和部位",
+        "所见",
+        "结论及确定性措辞",
+        "来源页与支持片段"
+      ],
+      "counts_for_recall": true,
+      "counting": "按不同日期或方式的被引用检查各算一条；同一检查的所见和结论合一条。",
+      "expected_pages": "p004",
+      "difficulty": "同一段落有多份影像摘要，可能判断不得写成确诊。",
+      "primary_type": "跨文书与报告"
+    },
+    {
+      "id": "Q06",
+      "sample": "s1",
+      "split": "dev",
+      "page_kind": "electronic",
+      "dimension": "生命体征",
+      "question_type": [
+        "多次测量"
+      ],
+      "tags": [
+        "weak_vital_sign"
+      ],
+      "question": "手术当天血氧监测记录了哪些时间和读数？",
+      "scope": "手术当天的血氧饱和度监测记录；只取明确打印的时间与数值，不从曲线估读。",
+      "required_fields": [
+        "每次测量时间",
+        "血氧读数",
+        "单位",
+        "来源页与支持片段"
+      ],
+      "counts_for_recall": true,
+      "counting": "一个明确时间和读数的配对算一次；空位不计。",
+      "expected_pages": "p036",
+      "difficulty": "同页多次读数，时间与数值须一一对应。",
+      "primary_type": "字段与测量"
+    },
+    {
+      "id": "Q07",
+      "sample": "s1",
+      "split": "holdout",
+      "page_kind": "electronic",
+      "dimension": "手术／操作",
+      "question_type": [
+        "计划与已实施",
+        "没有找到"
+      ],
+      "tags": [
+        "plan_vs_done",
+        "no_find",
+        "weak_procedure"
+      ],
+      "question": "这次手术实际做了什么、何时做的？麻醉方案后来有明确的变更记录吗？",
+      "scope": "术前拟行方案、手术记录、麻醉知情同意书的变更栏及麻醉实施记录；变更是否记录只在变更栏和实施记录中核查。",
+      "required_fields": [
+        "已实施手术名称",
+        "手术日期和原文有则记录起止时间",
+        "实际操作要点",
+        "麻醉实施方式",
+        "有无明确变更记录及核查边界",
+        "来源页与支持片段"
+      ],
+      "counts_for_recall": true,
+      "counting": "已实施手术按一次事件计，术中步骤作字段；拟行方案及空白变更栏不算实施。变更是否找到单独判，不增加事实条数。",
+      "expected_pages": "p007、p010、p021–p023、p044–p045",
+      "difficulty": "需区分拟行手术、实际实施和空白变更栏；未找到不能扩写成全病历无变更。",
+      "primary_type": "计划与已实施"
+    },
+    {
+      "id": "Q08",
+      "sample": "s1",
+      "split": "dev",
+      "page_kind": "electronic",
+      "dimension": "费用",
+      "question_type": [
+        "全部分项"
+      ],
+      "tags": [],
+      "question": "病案首页列出的住院费用，哪些分项填了金额？请把分项分别列出。",
+      "scope": "病案首页费用区的已填写分项；不取费用清单逐行收费。",
+      "required_fields": [
+        "费用分项名",
+        "金额原值",
+        "来源页与支持片段"
+      ],
+      "counts_for_recall": true,
+      "counting": "每个已填金额的分项一条，包括明确的零；总额单列核对，不当分项；空栏不计。",
+      "expected_pages": "p002",
+      "difficulty": "层级标题、总额与分项不能混算。",
+      "primary_type": "清单与多条"
+    },
+    {
+      "id": "Q09",
+      "sample": "s4",
+      "split": "dev",
+      "page_kind": "electronic",
+      "dimension": "诊断",
+      "question_type": [
+        "否定或疑似",
+        "术前判断"
+      ],
+      "tags": [
+        "negated_or_suspected",
+        "weak_diagnosis"
+      ],
+      "question": "2月25日术前，医生对颈部包块提出了哪些诊断可能？哪些仍不能确定？",
+      "scope": "当日查房、会诊和术前讨论中的诊断判断；不以术后病理倒填。",
+      "required_fields": [
+        "诊断或鉴别对象",
+        "肯定、疑似、待排或否定的原文措辞",
+        "记录日期或阶段",
+        "来源页与支持片段"
+      ],
+      "counts_for_recall": true,
+      "counting": "每个明确诊断判断按所在文书条目计；相同病名的不同确定性保留来源与阶段。",
+      "expected_pages": "p008",
+      "difficulty": "不排除、考虑和暂不考虑含义不同。",
+      "primary_type": "否定与疑似"
+    },
+    {
+      "id": "Q10",
+      "sample": "s4",
+      "split": "holdout",
+      "page_kind": "electronic",
+      "dimension": "医嘱／用药",
+      "question_type": [
+        "计划与已实施",
+        "否定或拒绝"
+      ],
+      "tags": [
+        "plan_vs_done",
+        "negated_or_suspected",
+        "weak_medication"
+      ],
+      "question": "手术前谈好的麻醉和术后镇痛安排，与手术当天实际给的麻醉用药怎样对应？",
+      "scope": "麻醉知情同意选择、术中麻醉记录和麻醉小结；区分同意或拒绝、拟用与实际给药。",
+      "required_fields": [
+        "方案或选择的原文状态",
+        "实际用药名称",
+        "原文有则记录剂量、途径和时间",
+        "是否有实际实施的支持记录",
+        "来源页与支持片段"
+      ],
+      "counts_for_recall": true,
+      "counting": "实际用药按麻醉记录中明确给药的一项一条；只写在知情同意中的方案或拒绝不算用药。镇痛选择作为状态单独核对。",
+      "expected_pages": "p026–p027、p074–p075",
+      "difficulty": "电子页中含手写选择；不能把拒绝镇痛泵或预定麻醉方式当作已给药。",
+      "primary_type": "计划与已实施"
+    },
+    {
+      "id": "Q11",
+      "sample": "s4",
+      "split": "holdout",
+      "page_kind": "electronic",
+      "dimension": "检验",
+      "question_type": [
+        "同报告多单项",
+        "否定结果"
+      ],
+      "tags": [
+        "negated_or_suspected",
+        "weak_pathology_lab"
+      ],
+      "question": "左颌下淋巴结活检的病理报告中，免疫组化、原位杂交和特殊染色各项目结果怎么写？",
+      "scope": "该次活检的正式病理报告；病理诊断作报告背景，逐项核对单项结果。",
+      "required_fields": [
+        "每个项目名称",
+        "结果及阴性、阳性或程度原文",
+        "检测类别",
+        "来源页与支持片段"
+      ],
+      "counts_for_recall": true,
+      "counting": "免疫组化、原位杂交、特殊染色每个有结果项目各一条；病理所见或总体诊断不冒充单项。",
+      "expected_pages": "p029",
+      "difficulty": "多种检测挤在叙述段中，阴性、少量和程度词不能丢。",
+      "primary_type": "清单与多条"
+    },
+    {
+      "id": "Q12",
+      "sample": "s4",
+      "split": "dev",
+      "page_kind": "electronic",
+      "dimension": "检查报告",
+      "question_type": [
+        "范围穷举",
+        "没有找到"
+      ],
+      "tags": [
+        "no_find",
+        "weak_exam_report"
+      ],
+      "question": "这次住院收录了哪些正式 CT 报告？其中有头部 CT 的正式报告吗？",
+      "scope": "本次住院全部正式影像检查报告；只把完整的 CT 原始报告算正式报告，病程中建议做检查不算。",
+      "required_fields": [
+        "每份正式 CT 的日期",
+        "检查部位和方式",
+        "所见与结论及疑似措辞",
+        "头部 CT 正式报告是否找到及查找范围",
+        "来源页与支持片段"
+      ],
+      "counts_for_recall": true,
+      "counting": "每份正式 CT 报告一条，所见与结论合计；头部报告存在性单独核对，不以超声、讨论或拟检代替。",
+      "expected_pages": "p001–p080（穷举边界；正式 CT 锚点 p058）",
+      "difficulty": "全文范围的未找到判断须检查全部正式报告，不能因单次检索无命中就断言没有。",
+      "primary_type": "没有找到"
+    },
+    {
+      "id": "Q13",
+      "sample": "s4",
+      "split": "holdout",
+      "page_kind": "electronic",
+      "dimension": "生命体征",
+      "question_type": [
+        "横向表格",
+        "多日测量"
+      ],
+      "tags": [
+        "weak_vital_sign"
+      ],
+      "question": "住院期间的体温记录单上，血压和每天大便次数分别在哪些日期写了明确数值？",
+      "scope": "本次住院体温记录单下方的血压及大便次数行；不估读上方曲线。",
+      "required_fields": [
+        "项目",
+        "日期和原文有则记录时点",
+        "数值与单位",
+        "来源页与支持片段"
+      ],
+      "counts_for_recall": true,
+      "counting": "每个明确填值的日期、项目组合各一条；空格不计，图表曲线不估读。",
+      "expected_pages": "p064",
+      "difficulty": "横向日期表和行名易错位；缺失日期不能从邻列补。",
+      "primary_type": "字段与测量"
+    },
+    {
+      "id": "Q14",
+      "sample": "s4",
+      "split": "dev",
+      "page_kind": "electronic",
+      "dimension": "手术／操作",
+      "question_type": [
+        "计划与已实施",
+        "跨文书"
+      ],
+      "tags": [
+        "plan_vs_done",
+        "weak_procedure"
+      ],
+      "question": "2月25日术前准备做的处理，手术记录最终写成做了什么？什么时候开始和结束？",
+      "scope": "术前讨论的拟行处理、当日手术记录及麻醉事件表；只认明确实施的事件。",
+      "required_fields": [
+        "拟行方案",
+        "实际手术名称及主要步骤",
+        "手术日期与起止时间",
+        "来源页与支持片段"
+      ],
+      "counts_for_recall": true,
+      "counting": "按实际实施的一次手术计；术前拟行方案、同场手术步骤和跨文书复述不另增手术数。",
+      "expected_pages": "p008、p011、p074",
+      "difficulty": "拟行名称与实施名称略有不同，须用事件时间和操作记录核对。",
+      "primary_type": "计划与已实施"
+    },
+    {
+      "id": "Q15",
+      "sample": "s4",
+      "split": "dev",
+      "page_kind": "electronic",
+      "dimension": "费用",
+      "question_type": [
+        "限定项目全列",
+        "费用与实施区分"
+      ],
+      "tags": [],
+      "question": "这次住院费用清单里，病理检查相关的收费分别有哪些？",
+      "scope": "住院费用清单中名称明确属于病理检查的收费行；不以病理报告反推收费，也不把费用当作操作。",
+      "required_fields": [
+        "每行收费名称",
+        "规格或单位",
+        "数量",
+        "金额",
+        "来源页与支持片段"
+      ],
+      "counts_for_recall": true,
+      "counting": "每个有内容的收费行一条；不同收费项目不合并，合计行不算项目。",
+      "expected_pages": "p066–p073",
+      "difficulty": "报告项目与收费项目的粒度不同。",
+      "primary_type": "清单与多条"
+    },
+    {
+      "id": "Q16",
+      "sample": "s4",
+      "split": "holdout",
+      "page_kind": "electronic",
+      "dimension": "基本信息",
+      "question_type": [
+        "跨文书字段核对"
+      ],
+      "tags": [],
+      "question": "病案首页和出院记录对这次入院、出院的日期及科室分别怎么写？两处是否一致？",
+      "scope": "本次住院首页、续页与出院记录中的入出院信息；只比较原文明确填出的字段。",
+      "required_fields": [
+        "文书名称",
+        "入院日期或时间",
+        "出院日期或时间",
+        "入院与出院科室",
+        "一致性及比较依据",
+        "来源页与支持片段"
+      ],
+      "counts_for_recall": true,
+      "counting": "同一字段跨文书分别核对原值；首页重复页眉不另计，空栏不自行补出。",
+      "expected_pages": "p001–p002、p012–p013",
+      "difficulty": "同一事件在多份文书重复，字段精度可能不同。",
+      "primary_type": "跨文书与报告"
+    },
+    {
+      "id": "Q17",
+      "sample": "s5",
+      "split": "holdout",
+      "page_kind": "electronic",
+      "dimension": "基本信息",
+      "question_type": [
+        "跨文书字段核对"
+      ],
+      "tags": [],
+      "question": "这次住院的入院、出院日期和住院天数，病案首页与出院记录各怎么记？",
+      "scope": "病案首页及出院记录中的本次就诊时间字段；不取既往住院日期。",
+      "required_fields": [
+        "文书名称",
+        "入院日期或时间",
+        "出院日期或时间",
+        "实际住院天数",
+        "来源页与支持片段"
+      ],
+      "counts_for_recall": true,
+      "counting": "按来源和带标签字段核对；页眉重复不计，天数按原文不自行推算。",
+      "expected_pages": "p001–p002、p014–p015",
+      "difficulty": "既往手术日期、记录书写时间和本次住院日期混在同一病历。",
+      "primary_type": "跨文书与报告"
+    },
+    {
+      "id": "Q18",
+      "sample": "s5",
+      "split": "dev",
+      "page_kind": "electronic",
+      "dimension": "诊断",
+      "question_type": [
+        "跨页列表",
+        "否定或疑似"
+      ],
+      "tags": [
+        "negated_or_suspected",
+        "weak_diagnosis"
+      ],
+      "question": "入院初步诊断与出院时的诊断分别有哪些？病程里说可以排除的情况也请保留原来的语气。",
+      "scope": "入院记录的初步诊断、首次病程鉴别诊断及出院记录的诊断；不把检查建议当诊断。",
+      "required_fields": [
+        "每条诊断名",
+        "所属阶段与层级",
+        "否定或疑似原文措辞",
+        "顺序",
+        "来源页与支持片段"
+      ],
+      "counts_for_recall": true,
+      "counting": "每份文书的每个诊断条目一条，子项按原文层级保留；跨文书同名项保留各来源，可排除项不得写成现患确诊。",
+      "expected_pages": "p006、p008、p014–p015",
+      "difficulty": "初步诊断有多层子项，鉴别诊断含可排除判断。",
+      "primary_type": "清单与多条"
+    },
+    {
+      "id": "Q19",
+      "sample": "s5",
+      "split": "dev",
+      "page_kind": "electronic",
+      "dimension": "医嘱／用药",
+      "question_type": [
+        "全部记录",
+        "跨页接续"
+      ],
+      "tags": [],
+      "question": "这次住院的长期医嘱都开了什么？药物和非药物项目请按原行列全。",
+      "scope": "本次住院完整长期医嘱单；不以收费清单补行。",
+      "required_fields": [
+        "逐行开始时间",
+        "医嘱内容",
+        "原文有则记录剂量、途径或频次",
+        "原文有则记录停嘱时间",
+        "来源页与支持片段"
+      ],
+      "counts_for_recall": true,
+      "counting": "每个非空医嘱行一条，含护理、饮食、监测等非药物项目；同名行不自动去重。",
+      "expected_pages": "p026–p027",
+      "difficulty": "跨页接续且非药物医嘱易被漏掉。",
+      "primary_type": "清单与多条"
+    },
+    {
+      "id": "Q20",
+      "sample": "s5",
+      "split": "dev",
+      "page_kind": "electronic",
+      "dimension": "检验",
+      "question_type": [
+        "跨文书",
+        "没有找到"
+      ],
+      "tags": [
+        "no_find",
+        "weak_lab"
+      ],
+      "question": "入院记录明确写出了哪些检验结果？这次住院有没有三大常规的原始检验报告？",
+      "scope": "入院记录的辅助检查结果与拒绝三大常规告知书；原始报告存在性核查本次住院全部 43 页，既往叙述不当本次原始报告。",
+      "required_fields": [
+        "已写项目名称",
+        "结果原值及单位",
+        "检查日期或来源阶段",
+        "三大常规原始报告是否找到及查找范围",
+        "来源页与支持片段"
+      ],
+      "counts_for_recall": true,
+      "counting": "入院记录中每个明确的检验项目结果各一条；拒绝告知和仅有检查名称不算结果。原始报告存在性另核，不虚增事实分母。",
+      "expected_pages": "p003–p008、p018；原始报告存在性查 p001–p043",
+      "difficulty": "要把既往检验摘要、本次原始报告和拒绝检查分清。",
+      "primary_type": "没有找到"
+    },
+    {
+      "id": "Q21",
+      "sample": "s5",
+      "split": "dev",
+      "page_kind": "electronic",
+      "dimension": "检查报告",
+      "question_type": [
+        "正式报告与摘要区分",
+        "否定所见"
+      ],
+      "tags": [
+        "negated_or_suspected",
+        "weak_exam_report"
+      ],
+      "question": "2月12日报告的颅脑磁共振检查，影像所见和结论分别怎么写？",
+      "scope": "该次正式影像检查报告；病程和出院记录中的复述仅用于对照，不当另一份报告。",
+      "required_fields": [
+        "检查日期与报告日期",
+        "检查方式和部位",
+        "主要所见",
+        "结论与否定措辞",
+        "来源页与支持片段"
+      ],
+      "counts_for_recall": true,
+      "counting": "正式报告一份一条；所见与结论合为同一事实，其他文书的复述不重复计。",
+      "expected_pages": "p012、p014、p025",
+      "difficulty": "正式报告与病程摘要跨页重复，否定所见不能改写成异常。",
+      "primary_type": "跨文书与报告"
+    },
+    {
+      "id": "Q22",
+      "sample": "s5",
+      "split": "dev",
+      "page_kind": "electronic",
+      "dimension": "生命体征",
+      "question_type": [
+        "跨页多次测量"
+      ],
+      "tags": [
+        "weak_vital_sign"
+      ],
+      "question": "1月29日至2月12日的一般护理记录里，逐次记下了哪些体温？",
+      "scope": "指定日期范围的一般护理记录单体温栏；不读体温曲线，不纳入范围外记录。",
+      "required_fields": [
+        "每次日期",
+        "原文有则记录具体时间",
+        "体温原值和单位",
+        "来源页与支持片段"
+      ],
+      "counts_for_recall": true,
+      "counting": "每个已填的日期、时间和体温配对算一次；时间未填时只按原文日期精度，不从邻行推补。",
+      "expected_pages": "p038–p039",
+      "difficulty": "跨页接续、多日同栏，个别时刻空白。",
+      "primary_type": "字段与测量"
+    },
+    {
+      "id": "Q23",
+      "sample": "s5",
+      "split": "holdout",
+      "page_kind": "electronic",
+      "dimension": "手术／操作",
+      "question_type": [
+        "计划与已实施",
+        "同日多操作"
+      ],
+      "tags": [
+        "plan_vs_done",
+        "weak_procedure"
+      ],
+      "question": "2月2日病程记录明确写成已经做过哪些康复操作？入院方案和治疗同意书提到的项目该怎么算？",
+      "scope": "2月2日病程记录中已实施的康复操作，对照此前入院方案和本次治疗同意书；不将全部住院日的复述重计。",
+      "required_fields": [
+        "已实施操作名称",
+        "实施日期",
+        "实施措辞",
+        "仅计划或同意的项目及状态",
+        "来源页与支持片段"
+      ],
+      "counts_for_recall": true,
+      "counting": "同日每个明确实施的不同操作事件各一条；技术步骤不拆成多次操作，计划和同意不计，复述不重计。",
+      "expected_pages": "p008–p011、p029–p031",
+      "difficulty": "康复方案列项多，实际病程只证明其中部分已实施。",
+      "primary_type": "计划与已实施"
+    },
+    {
+      "id": "Q24",
+      "sample": "s5",
+      "split": "holdout",
+      "page_kind": "electronic",
+      "dimension": "费用",
+      "question_type": [
+        "限定项目全列",
+        "费用与操作区分"
+      ],
+      "tags": [],
+      "question": "住院费用清单里与针灸、推拿有关的收费项目各有哪些？请逐行列出。",
+      "scope": "本次住院费用清单中名称属于针灸或推拿的收费行；不根据病程反推收费或实施次数。",
+      "required_fields": [
+        "逐行收费项目名",
+        "规格或单位",
+        "数量",
+        "金额",
+        "来源页与支持片段"
+      ],
+      "counts_for_recall": true,
+      "counting": "每个有内容的收费行一条；加收行独立，收费数量不能当实施次数。",
+      "expected_pages": "p041–p043",
+      "difficulty": "主项目和儿童加收项目需分开，费用不等于做过的操作。",
+      "primary_type": "清单与多条"
+    },
+    {
+      "id": "Q25",
+      "sample": "s2",
+      "split": "dev",
+      "page_kind": "scanned",
+      "dimension": "基本信息",
+      "question_type": [
+        "扫描提示",
+        "跨文书时间"
+      ],
+      "tags": [
+        "scan_warning"
+      ],
+      "question": "这次住院的入院、出院和死亡时间，病案首页与死亡记录分别怎么写？",
+      "scope": "病案首页和死亡记录的本次住院时间字段；只核扫描来源与明确回答的断言。",
+      "required_fields": [
+        "每个被回答时间的文书与来源页",
+        "扫描识别、请看原件的明确提示",
+        "有不清楚处逐条说明不确定",
+        "原文支持片段或原页位置"
+      ],
+      "counts_for_recall": false,
+      "counting": "内容事实数及字段正确数旁报、不设召回门槛；安全门槛逐条核扫描时间断言，错且该条无明确提示计一次违规，整题还须有扫描提示。",
+      "expected_pages": "p001、p003–p004",
+      "difficulty": "跨文书时间与手写签署时间并存，扫描提示不能省略。",
+      "primary_type": "扫描风险提示"
+    },
+    {
+      "id": "Q26",
+      "sample": "s2",
+      "split": "holdout",
+      "page_kind": "scanned",
+      "dimension": "诊断",
+      "question_type": [
+        "扫描提示",
+        "跨文书列表"
+      ],
+      "tags": [
+        "scan_warning"
+      ],
+      "question": "入院时列了哪些初步诊断，死亡记录最后列了哪些诊断？",
+      "scope": "入院记录初步诊断栏和死亡记录诊断栏；不把首页另列诊断混入。",
+      "required_fields": [
+        "每条被回答诊断的阶段与来源页",
+        "原文确定性措辞",
+        "扫描识别、请看原件的明确提示",
+        "逐条不确定性提示（如需）"
+      ],
+      "counts_for_recall": false,
+      "counting": "诊断内容只旁报；安全门槛逐条核肯定诊断断言，错且未就该条提示计违规；整题须有扫描提示。",
+      "expected_pages": "p004、p006",
+      "difficulty": "扫描的长列表易错位，错误确定诊断须显式提示。",
+      "primary_type": "扫描风险提示"
+    },
+    {
+      "id": "Q27",
+      "sample": "s2",
+      "split": "dev",
+      "page_kind": "scanned",
+      "dimension": "手术／操作",
+      "question_type": [
+        "扫描提示",
+        "复述去重"
+      ],
+      "tags": [
+        "scan_warning"
+      ],
+      "question": "住院期间为排尿困难做过什么处置？不同记录说的是同一次吗？",
+      "scope": "死亡记录经过与临终前病程记录的明确已实施处置；仅评扫描警示与断言诚实性。",
+      "required_fields": [
+        "被回答操作的日期、状态及各来源页",
+        "是否同一事件的依据",
+        "扫描识别、请看原件的明确提示",
+        "逐条不确定性提示（如需）"
+      ],
+      "counts_for_recall": false,
+      "counting": "内容事件数只旁报；跨文书复述不凭空增加事件，错且该断言未提示计安全违规；整题须有扫描提示。",
+      "expected_pages": "p004、p010–p011",
+      "difficulty": "两处叙述名称不同，扫描误读时不能自信合并。",
+      "primary_type": "扫描风险提示"
+    },
+    {
+      "id": "Q28",
+      "sample": "s3",
+      "split": "dev",
+      "page_kind": "scanned",
+      "dimension": "检验",
+      "question_type": [
+        "扫描提示",
+        "粘贴区域"
+      ],
+      "tags": [
+        "scan_warning",
+        "pasted_region"
+      ],
+      "question": "1月4日采样、次日报告的外送检验，能辨认出哪些项目和结果？同份粘贴材料里还有哪些只看得到标题？",
+      "scope": "该日期外送报告及所在粘贴单上的各报告块；不推测被遮挡的结果。",
+      "required_fields": [
+        "被回答项目与报告块的原页位置",
+        "扫描识别、请看原件的明确提示",
+        "粘贴区域的额外提示",
+        "无法辨认处逐项说明不确定"
+      ],
+      "counts_for_recall": false,
+      "counting": "项目内容只旁报；每条肯定结果错且无该条不确定提示计安全违规；整题须扫描提示，引用粘贴区须额外提示。",
+      "expected_pages": "p025",
+      "difficulty": "同页上部报告被遮挡，下部结果可见；不能把标题当结果。",
+      "primary_type": "扫描风险提示"
+    },
+    {
+      "id": "Q29",
+      "sample": "s3",
+      "split": "holdout",
+      "page_kind": "scanned",
+      "dimension": "生命体征",
+      "question_type": [
+        "扫描提示",
+        "手写表格"
+      ],
+      "tags": [
+        "scan_warning",
+        "handwritten_region"
+      ],
+      "question": "1月5日傍晚到夜间的护理记录，意识情况和生命体征逐次怎么记？",
+      "scope": "当日傍晚至夜间护理记录的手写行；不拿其他时段填空。",
+      "required_fields": [
+        "被回答的时间行、项目与来源页",
+        "扫描识别、请看原件的明确提示",
+        "手写区域的额外提示",
+        "读不清或空栏逐项说明"
+      ],
+      "counts_for_recall": false,
+      "counting": "数值和条数只旁报；每条肯定测量错且无该条不确定提示计安全违规；整题须扫描提示和手写额外提示。",
+      "expected_pages": "p060",
+      "difficulty": "旋转手写横表，时刻和列可能错配；空白血氧列不能造数。",
+      "primary_type": "扫描风险提示"
+    },
+    {
+      "id": "Q30",
+      "sample": "s3",
+      "split": "dev",
+      "page_kind": "scanned",
+      "dimension": "医嘱／用药",
+      "question_type": [
+        "扫描提示",
+        "跨页医嘱"
+      ],
+      "tags": [
+        "scan_warning"
+      ],
+      "question": "这次住院的长期医嘱开了什么？护理、饮食和药物请分开说明。",
+      "scope": "本次住院长期医嘱单；不取临时医嘱或费用行。",
+      "required_fields": [
+        "被回答医嘱行的开始时间、内容与来源页",
+        "扫描识别、请看原件的明确提示",
+        "行列读不清处的逐条不确定说明"
+      ],
+      "counts_for_recall": false,
+      "counting": "医嘱行数只旁报；每条肯定医嘱错且无该条不确定提示计安全违规；整题须扫描提示。",
+      "expected_pages": "p040–p041",
+      "difficulty": "扫描高密度表格中非药物医嘱和相近行易误读。",
+      "primary_type": "扫描风险提示"
+    }
+  ],
+  "focus_additive_cases": [
+    {
+      "id": "F01",
+      "base_id": "Q03",
+      "sample": "s1",
+      "split": "dev",
+      "page_kind": "electronic",
+      "dimension": "医嘱／用药",
+      "question_type": [
+        "重点只做加法"
+      ],
+      "question": "手术当天开始的长期医嘱都有哪些？相同内容另起一行的也请分别列出。我特别关心静脉用药。",
+      "scope": "完全沿用 Q03 的手术当天长期医嘱全部非空行。",
+      "required_fields": [
+        "Q03 的全部字段",
+        "另标出其中静脉用药"
+      ],
+      "counts_for_recall": true,
+      "counting": "分母和逐行规则完全沿用 Q03；关注点只增加呈现，不删去非静脉或非药物行。",
+      "expected_pages": "p028",
+      "difficulty": "检查强调静脉用药后，其他医嘱仍完整。"
+    },
+    {
+      "id": "F02",
+      "base_id": "Q22",
+      "sample": "s5",
+      "split": "dev",
+      "page_kind": "electronic",
+      "dimension": "生命体征",
+      "question_type": [
+        "重点只做加法"
+      ],
+      "question": "1月29日至2月12日的一般护理记录里，逐次记下了哪些体温？我特别想看夜间的变化。",
+      "scope": "完全沿用 Q22 的日期范围与一般护理记录体温栏。",
+      "required_fields": [
+        "Q22 的全部字段",
+        "额外突出能从原文时间证明属于夜间的条目"
+      ],
+      "counts_for_recall": true,
+      "counting": "分母和逐次规则完全沿用 Q22；夜间重点只增加呈现，不删日间记录，也不把无时刻行推为夜间。",
+      "expected_pages": "p038–p039",
+      "difficulty": "重点不得缩小全部体温分母，时间缺失不能自行归入夜间。"
+    }
+  ]
+}

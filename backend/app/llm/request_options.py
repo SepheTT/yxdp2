@@ -128,3 +128,15 @@ def qwen36_thinking_metadata(
         "qwen36_thinking_injected": injected,
         "qwen36_thinking_transport": transport if injected else None,
     }
+
+
+def apply_background_priority(payload, *, task_name, priority):
+    """Mark patient-record background extraction as low priority for vLLM.
+
+    Only sent when configured: vLLM rejects ``priority`` unless it runs with
+    ``--scheduling-policy priority``, and other gateways may reject it too.
+    In vLLM a larger value is scheduled later, so interactive chat goes first.
+    """
+    if priority is not None and str(task_name or "").startswith("patient_record_"):
+        payload["priority"] = int(priority)
+    return payload

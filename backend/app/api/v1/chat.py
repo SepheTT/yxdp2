@@ -1296,6 +1296,14 @@ def _validate_default_skill(conn, skill_id: str, user_id: str) -> None:
 
 @router.post("/sessions", response_model=ChatSessionResponse)
 def api_create_session(req: CreateSessionRequest, current_user: CurrentUser = Depends(get_current_user)):
+    if req.session_type == "patient_record":
+        from app.services.patient_record_access import require_reader
+        require_reader(current_user)
+        if req.model_name or req.default_skill_id:
+            raise HTTPException(422, "PATIENT_RECORD_MIXED_INPUT_NOT_ALLOWED")
+        with get_conn() as conn:
+            return create_session(conn, user_id=current_user.user_id, title=req.title,
+                                  session_type="patient_record", runtime_kind="legacy")
     if req.session_type == "knowledge_query":
         if req.default_skill_id:
             raise HTTPException(
@@ -1390,7 +1398,9 @@ def api_update_session_default_skill(
     from app.services.chat_service import set_session_default_skill
 
     with get_conn() as conn:
-        _require_session_owner(conn, session_id, user_id)
+        session = _require_session_owner(conn, session_id, user_id)
+        if session.get("session_type") == "patient_record":
+            raise HTTPException(422, "PATIENT_RECORD_MIXED_INPUT_NOT_ALLOWED")
         if req.skill_id:
             _validate_default_skill(conn, req.skill_id, user_id)
         updated = set_session_default_skill(conn, session_id, req.skill_id)
@@ -1864,6 +1874,13 @@ def api_get_session(session_id: str, current_user: CurrentUser = Depends(get_cur
             user_id=current_user.user_id,
             is_admin=(current_user.role or "").lower() == "admin",
         )
+    if initial.get("session_type") == "patient_record":
+        from app.services.patient_record_chat import session_owner, binding
+        with get_conn() as conn:
+            session_owner(conn, session_id, current_user)
+            if fetch_one(conn, "SELECT binding_id FROM chat_patient_record_bindings WHERE session_id=%s AND is_bound=true", (session_id,)):
+                binding(conn, session_id, current_user)
+        return {**initial, "messages": [], "runProgressByToolCall": {}, "source_qa_enabled": False}
     if initial.get("runtime_kind") == "pi_v1":
         try:
             from app.services.agent_runtime_chat_adapter import reconcile_session
@@ -4283,6 +4300,45 @@ async def api_send_message(
             status_code=409,
             detail="knowledge_query_agent_handoff_required",
         )
+    if session.get("session_type") == "patient_record":
+        if req.patient_record_operation is None:
+            from app.services import patient_record_qa_store as qa
+            run_id,created,accepted = await asyncio.to_thread(qa.accept,session_id,current_user,req)
+            if created:
+                qa.launch(session_id,current_user,run_id,accepted)
+            async def qa_stream():
+                async for state in qa.stream_states(session_id,current_user,run_id,
+                        initial=accepted[1] if accepted else None):
+                    if state.get("status") in qa.TERMINAL:
+                        result = state["result"]
+                        yield format_data_part([{"type":"patient_record_result","qa_run_id":run_id,
+                            "message_id":state["message_id"],"content":"病历问答结果","result":result}])
+                        yield format_finish("stop")
+                        return
+                    progress = state.get("progress",{})
+                    if not state.get("message_id"):
+                        # Reconnect may still be awaiting its first authorized
+                        # read. Keep transport alive without inventing a message ID.
+                        yield "\n"
+                        continue
+                    yield format_data_part([{"type":"patient_record_progress","qa_run_id":run_id,
+                        "message_id":state.get("message_id"),**progress}])
+            return StreamingResponse(qa_stream(),headers=data_stream_headers())
+        from app.services.patient_record_chat import direct_message
+        def run_patient_record_operation():
+            with get_conn() as conn:
+                answer = direct_message(conn, session_id, current_user, req)
+                conn.commit()
+                return answer
+        answer = await asyncio.to_thread(run_patient_record_operation)
+        async def patient_record_stream():
+            yield format_data_part([{"type":"patient_record_result", **answer,
+                                    "qa_run_id":answer["result"]["qa_run_id"]}])
+            yield format_text_delta(answer["content"])
+            yield format_finish("stop")
+        return StreamingResponse(patient_record_stream(), headers=data_stream_headers())
+    if req.patient_record_operation is not None:
+        raise HTTPException(409, "PATIENT_RECORD_NOT_BOUND")
     ingress_owner = _classify_chat_message_ingress(session)
     _validate_document_answer_mode(ingress_owner, req.document_answer_mode)
     if ingress_owner == "legacy_ordinary":
@@ -5166,3 +5222,68 @@ async def api_ai_edit(req: AIEditRequest, user_id: str = Depends(get_user_id)):
         generate(),
         media_type="text/plain; charset=utf-8",
     )
+
+
+# Independent of pi and generic attachment/KB ingress.
+from app.services.patient_record_qa_contract import BindInput as PatientRecordBindInput
+
+
+@router.put("/sessions/{session_id}/patient-record")
+def api_bind_patient_record(session_id: str, req: PatientRecordBindInput,
+                            current_user: CurrentUser = Depends(get_current_user)):
+    from app.services.patient_record_chat import bind
+    with get_conn() as conn:
+        result = bind(conn, session_id, current_user, req)
+        conn.commit()
+        return result
+
+
+@router.get("/sessions/{session_id}/patient-record")
+def api_patient_record_binding(session_id: str, response: Response, current_user: CurrentUser = Depends(get_current_user)):
+    from app.services.patient_record_chat import binding_view
+    response.headers["Cache-Control"] = "private, no-store"
+    with get_conn() as conn:
+        return binding_view(conn, session_id, current_user)
+
+
+@router.delete("/sessions/{session_id}/patient-record")
+def api_unbind_patient_record(session_id: str, revision: int,
+                              current_user: CurrentUser = Depends(get_current_user)):
+    from app.services.patient_record_chat import unbind
+    with get_conn() as conn:
+        result = unbind(conn, session_id, current_user, revision)
+        conn.commit()
+        return result
+
+
+@router.get("/sessions/{session_id}/patient-record/messages")
+def api_patient_record_history(session_id: str, response: Response, current_user: CurrentUser = Depends(get_current_user)):
+    from app.services.patient_record_chat import history
+    response.headers["Cache-Control"] = "private, no-store"
+    with get_conn() as conn:
+        return {"items": history(conn, session_id, current_user)}
+
+
+@router.get("/sessions/{session_id}/patient-record/sources/{source_ref}")
+def api_patient_record_source(session_id: str, source_ref: str, response: Response,
+                               current_user: CurrentUser = Depends(get_current_user)):
+    from app.services.patient_record_chat import historical_source
+    response.headers["Cache-Control"] = "private, no-store"
+    with get_conn() as conn:
+        return historical_source(conn, session_id, current_user, source_ref)
+
+
+@router.get("/sessions/{session_id}/patient-record/runs/{run_id}")
+def api_patient_record_qa_run(session_id: str, run_id: str, response: Response,
+                              current_user: CurrentUser = Depends(get_current_user)):
+    from app.services.patient_record_qa_store import load
+    response.headers["Cache-Control"] = "no-store"
+    state = load(session_id,current_user,run_id)
+    return {k:state.get(k) for k in ("status","message_id","progress","result")}
+
+
+@router.post("/sessions/{session_id}/patient-record/runs/{run_id}/cancel")
+def api_patient_record_qa_cancel(session_id: str, run_id: str,
+                                 current_user: CurrentUser = Depends(get_current_user)):
+    from app.services.patient_record_qa_store import cancel
+    return cancel(session_id,current_user,run_id)

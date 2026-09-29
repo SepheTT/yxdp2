@@ -1446,7 +1446,7 @@ def validate_controlled_excerpt_result_for_commit(
     """Fail closed immediately before the existing append/SSE boundary."""
 
     try:
-        if not isinstance(result, dict) or set(result) != {
+        if not isinstance(result, dict) or set(result) - {"publication_outcome", "publication_issues"} != {
             "contract_version",
             "answer_status",
             "answerability",
@@ -1467,6 +1467,12 @@ def validate_controlled_excerpt_result_for_commit(
         ):
             raise ValueError("document_source_excerpt_result_invalid")
         _validate_publication(result["publication"], context=context)
+        if "publication_outcome" in result or "publication_issues" in result:
+            publication = result["publication"]
+            expected_outcome = publication.get("publication_outcome", "verified" if publication.get("status") == STATUS_PUBLISHED else "withheld")
+            if (result.get("publication_outcome") != expected_outcome
+                    or result.get("publication_issues") != publication.get("publication_issues", [])):
+                raise ValueError("document_source_excerpt_result_invalid")
         if result["answer_markdown"] != result["publication"]["body_markdown"]:
             raise ValueError("document_source_excerpt_result_invalid")
         retrieval_meta = result["retrieval_meta"]
@@ -1573,6 +1579,8 @@ def validate_controlled_excerpt_result_for_commit(
             selected_count=selected_count,
             reading_trace=reading_trace,
         )
+        if "publication_outcome" in result:
+            expected_result.update(publication_outcome=expected_outcome, publication_issues=result["publication_issues"])
         if result != expected_result:
             raise ValueError("document_source_excerpt_result_invalid")
         return result

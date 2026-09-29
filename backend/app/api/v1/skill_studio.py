@@ -29,6 +29,7 @@ from fastapi.responses import StreamingResponse
 from app.api.deps import get_user_id, require_role
 from app.schemas.auth import CurrentUser
 from app.core.config import get_settings
+from app.core.private_file_sources import exclude_private_source_channels
 from app.core.database import get_conn
 from app.llm.chat_stream import stream_chat_completion
 from app.llm.data_stream_format import (
@@ -1249,14 +1250,14 @@ def _resolve_file_for_preview(conn: Any, *, file_id: str, user_id: str) -> dict:
     """Resolve a file_id to stored_path + original_name with visibility check."""
     from app.core.storage import require_local_path
     from app.core.database import fetch_one
-    row = fetch_one(conn, """
+    row = fetch_one(conn, f"""
         SELECT f.file_id, f.stored_path, f.storage_backend, f.storage_key,
                f.original_name, f.lifecycle_status,
                f.visibility_scope, f.owner_user_id
         FROM files f
         WHERE f.file_id = %s
           AND f.lifecycle_status = 'active'
-          AND COALESCE(f.source_channel, '') <> 'external_facade'
+          AND {exclude_private_source_channels('f.source_channel')}
     """, (file_id,))
     if not row:
         raise ValueError(f"File not found: {file_id}")

@@ -1,4 +1,5 @@
 import type { RunProgressState } from "@/lib/run-progress";
+import type { IdentityCandidate, IdentityValue, RecordStatus } from "@/lib/patient-records";
 import { chatReviewFailureMessage } from "./chat-review-failure";
 import {
   resolveFeatureFlagFetchFailure,
@@ -2847,6 +2848,292 @@ export function userHeaders(): Record<string, string> {
     }
   }
   return headers;
+}
+
+export type PatientRecordVersion = {
+  version_id: string; encounter_id: string | null; uploaded_by: string; upload_sequence: number;
+  original_name: string; file_size_bytes: number; created_at: string; status: RecordStatus;
+  revision: number; processing_status: string; voided?: boolean; is_valid?: boolean;
+  is_default?: boolean; resolved_encounter_id?: string;
+  processing?: {
+    recognition?: { status: string; total_pages?: number; processed_pages?: number };
+    directory?: { status: string };
+    classification?: { status: string };
+  };
+  page_count?: number; identifier_summary?: { identifier_type: string; raw_value: string }[];
+  identity_candidates?: PatientRecordIdentityState;
+};
+export type PatientRecordEncounter = {
+  encounter_id: string; uploaded_by: string; hospital: string | null; source: string | null;
+  hospital_values?: string[]; source_values?: string[];
+  display_summary: string | null; encounter_time: string | null; created_at: string; revision: number;
+  resolved_encounter_id?: string; redirect_required?: boolean; resolved_revision?: number;
+  identifier_summary: { identifier_type: string; raw_value: string }[];
+  latest_uploaded_version_id?: string | null;
+  latest_active_version_id: string | null; default_readable_version_id: string | null;
+  version_count: number; active_version_count: number; voided_version_count: number; voided: boolean;
+};
+export type PatientRecordIdentityState = {
+  status: "not_started" | "running" | "found" | "not_found" | "failed";
+  candidates: IdentityCandidate[]; processed_pages: number[]; error_code: string | null; revision: number;
+};
+export type PatientRecordMatch = {
+  encounter_id: string; revision: number; matched_by: string; conflicts: string[];
+  warnings?: string[];
+};
+export type PatientRecordConfirmation = {
+  revision: number; action: "new" | "append"; values: IdentityValue[];
+  modification_basis?: string; encounter_id?: string; encounter_revision?: number;
+};
+export type PatientRecordProgress = {
+  version_id: string; parse_run_id: string; voided: boolean; total_pages: number;
+  processed_pages: number; success_pages: number; failed_pages: number; pending_pages: number;
+  low_confidence_pages: number; needs_review_pages: number; suspected_blank_pages: number;
+  stage: string; recognition_status: "running" | "complete"; updated_at: string;
+  document_structure?: PatientRecordDocumentStructure;
+  facts?: PatientRecordFactsProgress;
+};
+export type PatientRecordDimension =
+  | "basic_info" | "diagnosis" | "medication_order" | "lab_result"
+  | "exam_report" | "vital_sign" | "procedure" | "billing";
+export type PatientRecordFactsProgress = {
+  status: "not_started" | "pending" | "running" | "failed" | "published" | "superseded";
+  label: string; completed: number; total: number; failed: number; error_code?: string | null;
+};
+export type PatientRecordFactSource = {
+  source_id: string; version_id: string; parse_run_id: string;
+  unit_id: string; page_no: number; row_no: number | null;
+  excerpt: string; can_highlight: boolean; recognition?: "ocr"; scan_origin?: boolean;
+  page_handwriting_signal?: boolean;
+};
+export type PatientRecordFact = {
+  fact_id: string; dimension: PatientRecordDimension;
+  fields: Record<string, string | null>; normalized: Record<string, string>;
+  quality: "confirmed" | "needs_review"; combination_unclear: boolean;
+  sources: PatientRecordFactSource[];
+  timeline?: { group_key: [string, string] | null; time: string | null; unknown_time: boolean };
+};
+export type PatientRecordFactsSummary = {
+  version_id: string; parse_run_id: string; voided: boolean;
+  dimensions: Record<PatientRecordDimension, { count: number; needs_review: number }>;
+  facts: PatientRecordFactsProgress; has_published: boolean;
+  failures: { page_no: number | null; message: string; reason_code: string }[];
+};
+export type PatientRecordFactList = {
+  version_id: string; parse_run_id: string; voided: boolean;
+  items: PatientRecordFact[]; total: number; page: number; page_size: number;
+};
+export type PatientRecordDocumentStructure = {
+  status: "waiting" | "pending" | "running" | "failed" | "complete" | "superseded";
+  label: string; completed_windows: number; total_windows: number;
+  typed_documents?: number; total_documents?: number; phase?: string; error_code?: string | null;
+};
+export type PatientRecordDocument = {
+  document_id: string; document_type: string; start_page: number; end_page: number;
+  start_unit_id: string; end_unit_id: string; unit_ids: string[];
+  boundary_status: string; boundary_source: string;
+};
+export type PatientRecordDirectory = {
+  version_id: string; parse_run_id: string; items: PatientRecordDocument[];
+  total: number; document_structure: PatientRecordDocumentStructure;
+};
+export type PatientRecordSearchHit = {
+  unit_id: string; page_no: number; match_start: number; match_end: number;
+  snippet: { before: string; match: string; after: string };
+  can_highlight: boolean; quality_grade: string | null; recognition?: "ocr"; scan_origin?: boolean;
+  page_handwriting_signal?: boolean;
+  document: Pick<PatientRecordDocument, "document_id" | "document_type" | "start_page" | "end_page"> | null;
+};
+export type PatientRecordSearchResult = {
+  version_id: string; query: string; page: number; page_size: number; total: number;
+  items: PatientRecordSearchHit[];
+  completeness: { failed_pages: number; processing_pages: number; directory_complete: boolean };
+};
+export type PatientRecordQualitySignal = {
+  code: string; triggered: boolean; reason?: string; affects_grade?: boolean;
+  value?: { regions?: { visual_bbox: number[]; coordinate_space: string; basis: string }[] } | unknown;
+};
+export type PatientRecordPage = {
+  parse_run_id: string; page_no: number; status: string; recognition_method: string | null;
+  quality_grade: string | null; failure_reason: string | null; attempts: number;
+  updated_at: string; quality_reasons: string[]; quality_signals: PatientRecordQualitySignal[];
+  geometry: PatientRecordGeometry | null;
+};
+export type PatientRecordGeometry = {
+  width: number; height: number; display_width: number; display_height: number;
+  rotation: number; rotation_matrix: number[];
+};
+export type PatientRecordUnit = {
+  unit_id: string; page_no: number; order_index: number;
+  unit_type: "paragraph" | "table" | "image_region" | "unrecognized_region";
+  recognition?: "ocr" | null; table_recognition?: "ocr" | null;
+  scan_origin?: boolean; table_scan_origin?: boolean;
+  page_handwriting_signal?: boolean;
+  full_text: string; table_ref: {
+    raw_structure?: { html?: string; text?: string };
+    ocr_structure_reference?: { unit_id: string; raw_structure?: { html?: string; text?: string }; values_authoritative: boolean };
+  } | null;
+  structure_defect?: boolean; structure_note?: string | null;
+  table_rows?: Array<Array<{ text: string; row_span: number; col_span: number;
+    header: boolean; state: "text" | "blank" | "unrecognized" }>> | null;
+  raw_table_text?: string;
+  coordinates: {
+    bbox: number[] | null; visual_bbox: number[] | null; coordinate_space: string | null;
+    geometry: PatientRecordGeometry; can_highlight?: boolean;
+  } | null;
+  quality: { location_quality?: string; structure_quality?: string; numeric_alignment?: string } | null;
+  usage_restrictions: string[]; content: { reason?: string; structure_issues?: string[];
+    inline_images?: Array<{ bbox: number[]; char_offset: number; kind: "signature" | "handwriting_inline" | "other" }> };
+};
+export type PatientRecordPageContent = {
+  version_id: string; parse_run_id: string; page: PatientRecordPage;
+  units: PatientRecordUnit[]; transcript: Record<string, unknown> | null;
+  other_text?: PatientRecordUnit[];
+  view?: "reading" | "all"; selected_source?: string | null;
+};
+
+const patientRecordPath = (value: string) => `/patient-records/${value}`;
+const recordId = (value: string) => encodeURIComponent(value);
+
+export function listPatientRecordVersions(status: RecordStatus, uploadedBy?: string, limit = 200, offset = 0) {
+  const params = new URLSearchParams({ status, limit: String(limit), offset: String(offset) });
+  if (uploadedBy) params.set("uploaded_by", uploadedBy);
+  return requestJson<{ items: PatientRecordVersion[]; total: number }>(patientRecordPath(`versions?${params}`));
+}
+export function getPatientRecordVersion(id: string) {
+  return requestJson<PatientRecordVersion>(patientRecordPath(`versions/${recordId(id)}`));
+}
+export function getPatientRecordProgress(id: string) {
+  return requestJson<PatientRecordProgress>(patientRecordPath(`versions/${recordId(id)}/progress`));
+}
+export function getPatientRecordFactsSummary(id: string) {
+  return requestJson<PatientRecordFactsSummary>(patientRecordPath(`versions/${recordId(id)}/facts/summary`));
+}
+export function listPatientRecordFacts(id: string, dimension: PatientRecordDimension, page = 1, pageSize = 200) {
+  const params = new URLSearchParams({ dimension, page: String(page), page_size: String(pageSize) });
+  return requestJson<PatientRecordFactList>(patientRecordPath(`versions/${recordId(id)}/facts?${params}`));
+}
+export function listPatientRecordPages(
+  id: string, filter: "all" | "failed" | "low_confidence" = "all", limit = 100, offset = 0,
+) {
+  const params = new URLSearchParams({ filter, limit: String(limit), offset: String(offset) });
+  return requestJson<{ items: PatientRecordPage[]; total: number }>(
+    patientRecordPath(`versions/${recordId(id)}/pages?${params}`),
+  );
+}
+export function getPatientRecordPageContent(id: string, page: number) {
+  return requestJson<PatientRecordPageContent>(patientRecordPath(`versions/${recordId(id)}/pages/${page}/content`));
+}
+export function getPatientRecordDirectory(id: string) {
+  return requestJson<PatientRecordDirectory>(patientRecordPath(`versions/${recordId(id)}/documents`));
+}
+export function searchPatientRecord(id: string, query: string, page = 1, includeOtherText = false) {
+  const params = new URLSearchParams({ q: query, page: String(page) });
+  if (includeOtherText) params.set("include_other_text", "true");
+  return requestJson<PatientRecordSearchResult>(patientRecordPath(`versions/${recordId(id)}/search?${params}`));
+}
+export function retryPatientRecordPages(id: string, pageNumbers: number[]) {
+  return requestJson<{ scheduled_pages: number[] }>(patientRecordPath(`versions/${recordId(id)}/retry`), {
+    method: "POST", body: JSON.stringify({ page_numbers: pageNumbers }),
+  });
+}
+export function listPatientRecordEncounters(status: RecordStatus, uploadedBy?: string, limit = 200, offset = 0) {
+  const params = new URLSearchParams({ status, limit: String(limit), offset: String(offset) });
+  if (uploadedBy) params.set("uploaded_by", uploadedBy);
+  return requestJson<{ items: PatientRecordEncounter[]; total: number }>(patientRecordPath(`encounters?${params}`));
+}
+export function getPatientRecordEncounter(id: string) {
+  return requestJson<PatientRecordEncounter>(patientRecordPath(`encounters/${recordId(id)}`));
+}
+export type PatientRecordReadSelection = {
+  version_id: string; encounter_id: string; resolved_encounter_id: string;
+  redirect_required: boolean; voided: boolean; content_base_url: string;
+};
+export function readPatientRecordVersion(encounterId: string, versionId?: string) {
+  const query = versionId ? `?version_id=${encodeURIComponent(versionId)}` : "";
+  return requestJson<PatientRecordReadSelection>(
+    patientRecordPath(`encounters/${recordId(encounterId)}/read-version${query}`),
+  );
+}
+export type PatientRecordMergeCandidate = {
+  encounter_id: string; revision: number; source_revision: number; can_merge: boolean;
+  hospital: string | null; source: string | null; display_summary: string | null;
+  hospital_values?: string[]; source_values?: string[];
+  evidence: { source_version_id: string; target_version_id: string; namespace: string; matched_by: string | null }[];
+  conflicts: string[];
+  warnings?: string[];
+};
+export function getPatientRecordMergeCandidates(id: string) {
+  return requestJson<{ items: PatientRecordMergeCandidate[]; hints: PatientRecordMergeCandidate[] }>(
+    patientRecordPath(`encounters/${recordId(id)}/merge-candidates`),
+  );
+}
+export function mergePatientRecordEncounters(sourceId: string, targetId: string, sourceRevision: number,
+  targetRevision: number, reason: string) {
+  return requestJson<{ target_encounter_id: string; target: PatientRecordEncounter }>(
+    patientRecordPath(`encounters/${recordId(sourceId)}/merge`),
+    { method: "POST", body: JSON.stringify({
+      target_encounter_id: targetId, source_revision: sourceRevision,
+      target_revision: targetRevision, reason,
+    }) },
+  );
+}
+export function listPatientRecordEncounterVersions(id: string) {
+  return requestJson<{ items: PatientRecordVersion[]; total: number }>(patientRecordPath(`encounters/${recordId(id)}/versions`));
+}
+export function getPatientRecordIdentity(id: string) {
+  return requestJson<PatientRecordIdentityState>(patientRecordPath(`versions/${recordId(id)}/identity-candidates`));
+}
+export function matchPatientRecordIdentity(id: string, body: PatientRecordConfirmation) {
+  return requestJson<{ items: PatientRecordMatch[] }>(patientRecordPath(`versions/${recordId(id)}/identity-matches`), { method: "POST", body: JSON.stringify(body) });
+}
+export function confirmPatientRecordIdentity(id: string, body: PatientRecordConfirmation) {
+  return requestJson<PatientRecordVersion>(patientRecordPath(`versions/${recordId(id)}/identity-confirmation`), { method: "POST", body: JSON.stringify(body) });
+}
+export function changePatientRecordVersionStatus(id: string, action: "void" | "restore", revision: number) {
+  return requestJson<PatientRecordVersion>(patientRecordPath(`versions/${recordId(id)}/${action}`), { method: "POST", body: JSON.stringify({ revision }) });
+}
+export function voidPatientRecordEncounter(id: string, revision: number) {
+  return requestJson<PatientRecordEncounter>(patientRecordPath(`encounters/${recordId(id)}/void`), { method: "POST", body: JSON.stringify({ revision }) });
+}
+
+/** XHR keeps upload progress byte based; fetch does not expose upload progress. */
+export function uploadPatientRecord(file: File, onProgress: (sent: number, total: number) => void): { promise: Promise<PatientRecordVersion>; abort: () => void } {
+  const xhr = new XMLHttpRequest();
+  const key = crypto.randomUUID();
+  const promise = new Promise<PatientRecordVersion>((resolve, reject) => {
+    xhr.open("POST", `${API_BASE}/patient-records/uploads`);
+    Object.entries(userHeaders()).forEach(([name, value]) => xhr.setRequestHeader(name, value));
+    xhr.setRequestHeader("Idempotency-Key", key);
+    xhr.upload.onprogress = (event) => { if (event.lengthComputable) onProgress(event.loaded, event.total); };
+    xhr.onload = () => {
+      let payload: ApiEnvelope<PatientRecordVersion> | null = null;
+      try { payload = JSON.parse(xhr.responseText) as ApiEnvelope<PatientRecordVersion>; } catch { /* invalid response */ }
+      if (xhr.status >= 200 && xhr.status < 300 && payload?.success && payload.data) resolve(payload.data);
+      else reject(new ApiRequestError(xhr.status, "上传失败", payload?.error?.code, typeof (payload as { detail?: unknown } | null)?.detail === "string" ? String((payload as { detail?: string }).detail) : undefined));
+    };
+    xhr.onerror = () => reject(new ApiRequestError(0, "网络连接中断"));
+    xhr.onabort = () => reject(new ApiRequestError(0, "上传已取消"));
+    const form = new FormData();
+    form.append("file", file);
+    xhr.send(form);
+  });
+  return { promise, abort: () => xhr.abort() };
+}
+
+export async function patientRecordPageImage(id: string, page: number): Promise<string> {
+  const response = await fetch(`${API_BASE}/patient-records/versions/${recordId(id)}/pages/${page}.png`, { headers: userHeaders(), cache: "no-store" });
+  if (!response.ok) throw new ApiRequestError(response.status, "原页加载失败");
+  return URL.createObjectURL(await response.blob());
+}
+export async function patientRecordTableImage(id: string, page: number, unitId: string): Promise<string> {
+  const params = new URLSearchParams({ unit_id: unitId });
+  const response = await fetch(
+    `${API_BASE}/patient-records/versions/${recordId(id)}/pages/${page}/crop.png?${params}`,
+    { headers: userHeaders(), cache: "no-store" },
+  );
+  if (!response.ok) throw new ApiRequestError(response.status, "表格原图加载失败");
+  return URL.createObjectURL(await response.blob());
 }
 
 function handleUnauthorized(): void {
@@ -7912,7 +8199,7 @@ export type ChatSession = {
   title: string;
   user_id: string;
   model_name?: string | null;
-  session_type?: "chat" | "knowledge_query" | "scheduled_notify" | "pinned_skill";
+  session_type?: "patient_record" | "chat" | "knowledge_query" | "scheduled_notify" | "pinned_skill";
   pinned_skill_id?: string | null;
   pinned_inputs_json?: string | null;
   artifactsEnabled?: boolean;
@@ -8053,7 +8340,7 @@ export async function createChatSession(
     title?: string;
     model_name?: string;
     default_skill_id?: string;
-    session_type?: "chat" | "knowledge_query";
+    session_type?: "patient_record" | "chat" | "knowledge_query";
   },
   modelName?: string,
 ): Promise<ChatSession> {

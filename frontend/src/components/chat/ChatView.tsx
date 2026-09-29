@@ -49,6 +49,8 @@ import { PiChatExecutionRail } from "@/components/chat/PiChatExecutionRail";
 import { MessageBlockRenderer } from "@/components/chat/MessageBlockRenderer";
 import { RunProgressList } from "@/components/chat/RunProgress";
 import { useArtifactPanel } from "@/components/chat/useArtifactPanel";
+import { PatientRecordChat } from "./PatientRecordChat";
+import { PatientRecordPicker } from "./PatientRecordPicker";
 import { ChatInputArea } from "@/components/chat/ChatInputArea";
 import { Button } from "@/components/ui/button";
 import type { AttachedFile } from "@/components/chat/ChatInputArea";
@@ -614,7 +616,13 @@ interface ChatViewProps {
   controlledEvidence?: boolean;
 }
 
-export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatView({
+export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatView(props, ref) {
+  return props.session.session_type === "patient_record"
+    ? <PatientRecordChat key={props.sessionId} sessionId={props.sessionId} />
+    : <OrdinaryChatView {...props} ref={ref} />;
+});
+
+const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatView({
   sessionId,
   session,
   initialMessages,
@@ -641,6 +649,8 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
   controlledEvidence = false,
 }, ref) {
   const router = useRouter();
+  const { user: recordUser } = useAuth();
+  const [patientPicker, setPatientPicker] = useState(false);
   const documentMode = documentInteractionMode !== "none";
   const isKnowledgeQuery = session.session_type === "knowledge_query";
   const kbFastAnswerEnabled = isKbFastAnswerEnabled();
@@ -2228,6 +2238,8 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
 
   return (
     <TooltipProvider delayDuration={300}>
+      {patientPicker ? <PatientRecordPicker open onClose={() => setPatientPicker(false)}
+        sessionId={messages.length === 0 ? sessionId : undefined} onBound={() => onSessionUpdate({ ...session, session_type: "patient_record" })} /> : null}
       <div className="flex h-full bg-background">
         <div
           className={`flex h-full min-w-0 flex-col transition-all duration-200 ${
@@ -2571,6 +2583,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
             </div>
           ) : (
             <ChatInputArea
+              onOpenPatientRecordPicker={!documentMode && recordUser?.access_profile !== "chat_first" && session.session_type === "chat" && !attachedFiles.length && !referencedFiles.length && !session.default_skill_id ? () => setPatientPicker(true) : undefined}
               input={input}
               onInputChange={handleInputChange}
               onSubmit={wrappedHandleSubmit}

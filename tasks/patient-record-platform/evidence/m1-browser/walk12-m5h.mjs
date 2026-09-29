@@ -1,0 +1,27 @@
+// M5 验收（五）：对已建的新就诊执行合并；旧链接提示合并去向。
+import fs from "node:fs";
+import { open, shot, BASE } from "./lib.mjs";
+const [eid] = process.argv.slice(2);
+const dir = new URL(".", import.meta.url).pathname;
+const txt = async (page, name) => fs.writeFileSync(`${dir}${name}.txt`, await page.locator("main").innerText());
+const { browser, page } = await open("prp_member_a");
+page.on("response", async (r) => { if (/\/merge$/.test(r.url()) && r.request().method() === "POST") console.log("merge resp", r.status(), (await r.text()).slice(0, 160)); });
+await page.goto(`${BASE}/patient-records/${eid}`); await page.waitForTimeout(5000);
+await page.getByRole("button", { name: "操作", exact: true }).first().click(); await page.waitForTimeout(600);
+await page.getByRole("menuitem", { name: /合并/ }).first().click(); await page.waitForTimeout(3000);
+const dlg = page.getByRole("dialog").last();
+await dlg.getByRole("button", { name: /已有记录/ }).first().click(); await page.waitForTimeout(1500);
+await shot(page, "72-merge-compare");
+console.log("compare:", (await dlg.innerText()).replace(/\s+/g, " ").slice(0, 700));
+const radios = await dlg.getByRole("radio").count(); console.log("radios:", radios);
+const checked = await dlg.locator('input[type="radio"]:checked').count(); console.log("checked radios:", checked);
+await dlg.getByRole("radio", { name: "是同一次，合并到已有记录" }).check(); await page.waitForTimeout(600);
+await dlg.getByRole("textbox").fill("核对原件首页：病案号 1217263、第 2 次住院、入院 2026-02-24 一致，为同一次就诊的重复上传。");
+await shot(page, "73-merge-chosen");
+await dlg.getByRole("button", { name: /确认/ }).last().click(); await page.waitForTimeout(6000);
+console.log("after merge url:", page.url());
+await shot(page, "74-after-merge");
+await page.goto(`${BASE}/patient-records/${eid}`); await page.waitForTimeout(5000);
+await shot(page, "75-old-link"); await txt(page, "75-old-link");
+console.log("old link:", (await page.locator("main").innerText()).split("\n").filter((l) => /合并/.test(l)).slice(0, 3));
+await browser.close();
