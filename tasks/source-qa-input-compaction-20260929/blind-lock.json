@@ -1,0 +1,6 @@
+{
+  "mapping_sha256": "502ebf2c439cbc1cdd49f867778a44a5b8cbb4d41124e061a920aeaf26c3557b",
+  "answers_sha256": "0a642fdfcd1f123d599bf5e2ac35e17a6eeb531ee068643a4f2da860bc56608e",
+  "results": 10,
+  "instruction": "Do not read mapping or metrics until blind-review.md is written and hashed."
+}

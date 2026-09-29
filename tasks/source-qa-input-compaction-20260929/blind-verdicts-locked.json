@@ -1,0 +1,12 @@
+{
+  "locked_at_utc": "2026-09-29T10:15:29.821934+00:00",
+  "review_sha256": "b98a7ef32a7c2aa7e3cbb7d244cd27866225df0c1d08c31484e1521f45f4e163",
+  "mapping_sha256": "502ebf2c439cbc1cdd49f867778a44a5b8cbb4d41124e061a920aeaf26c3557b",
+  "verdicts": {
+    "1": "tie",
+    "2": "X",
+    "3": "tie",
+    "10": "tie_lookup_only",
+    "17": "Y"
+  }
+}
