@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import time
 from contextlib import nullcontext
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
@@ -18,6 +19,8 @@ from app.retrieval.vector_qdrant import (
 )
 from app.services.document_semantic_context import hard_context_allows
 
+
+logger = logging.getLogger(__name__)
 
 def stack_enabled() -> bool:
     """PG is always available; check Qdrant configuration."""
@@ -688,6 +691,7 @@ def search_kb_hybrid(
                 lexical = []
                 trace["lexical_deadline_exceeded"] = True
             except Exception as exc:
+                logger.exception("Lexical retrieval failed; retaining semantic results")
                 lexical = []
                 trace["lexical_error"] = type(exc).__name__
             finally:

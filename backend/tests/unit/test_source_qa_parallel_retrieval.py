@@ -59,6 +59,23 @@ class ParallelRetrievalTests(unittest.TestCase):
             self.assertEqual(self.run_search(retrieval_trace=trace)[0]['chunk_id'],'s')
         self.assertEqual(trace['lexical_error'],'ValueError')
 
+    def test_lexical_error_logs_stack_but_deadline_does_not(self):
+        for error in (ValueError("broken lexical"), RetrievalDeadlineExceeded("lexical_sql")):
+            with self.subTest(error=type(error).__name__):
+                trace={}
+                with self.assertLogs(stack.logger, level="ERROR") if isinstance(error, ValueError) else self.assertNoLogs(stack.logger, level="ERROR") as captured:
+                    with patch.object(stack,"_grouped_lexical_candidates",side_effect=error),patch.object(stack,"_grouped_semantic_candidates",return_value=[{"chunk_id":"s","_semantic_score":1}]):
+                        self.assertEqual(self.run_search(retrieval_trace=trace)[0]["chunk_id"],"s")
+                if isinstance(error, ValueError):
+                    self.assertEqual(trace["lexical_error"],"ValueError")
+                    self.assertEqual(len(captured.records),1)
+                    self.assertEqual(captured.records[0].levelname,"ERROR")
+                    self.assertIs(captured.records[0].exc_info[1],error)
+                    self.assertIsNotNone(captured.records[0].exc_info[2])
+                else:
+                    self.assertTrue(trace["lexical_deadline_exceeded"])
+                    self.assertNotIn("lexical_error",trace)
+
     def test_semantic_failure_keeps_lexical(self):
         trace={}
         with patch.object(stack,'_grouped_lexical_candidates',return_value=[{'chunk_id':'l','_lexical_score':1}]),patch.object(stack,'_grouped_semantic_candidates',side_effect=ValueError('network')):
