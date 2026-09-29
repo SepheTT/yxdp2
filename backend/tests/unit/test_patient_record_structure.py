@@ -6,6 +6,7 @@ import re
 import unittest
 from unittest.mock import patch
 from dataclasses import asdict
+from pydantic import ValidationError
 
 from app.services import patient_record_structure as s
 from app.services.patient_record_processing import content_units
@@ -110,6 +111,22 @@ class StructureTests(unittest.TestCase):
                      {'llm_mode':'remote_exact','model_name':'other'},
                      {'llm_mode':'remote_exact','model_name':s.MODEL,'tool_calls':[{'name':'schema_fallback'}]}):
             with self.assertRaises(ValueError): s.validate_meta(meta)
+
+    def test_type_spelling_normalized_before_list_check(self):
+        for raw,expected in (('告知書','告知书'),(' 醫囑單(長期) ','医嘱单（长期）'),('未識別','未识别')):
+            self.assertEqual(s.DocumentType.model_validate({'document_type':raw}).document_type,expected)
+        with self.assertRaises(ValidationError): s.DocumentType.model_validate({'document_type':'清单外类型'})
+        units=[unit(0,'未知表单'),unit(1,'正文'*30),unit(2,'入院记录',2),unit(3,'正文'*30,2)]
+        calls=[]
+        def model(task,context,*args):
+            if task!=s.TYPE_TASK: return semantic_double(task,context,*args)
+            calls.append(task)
+            return {'document_type':'告知書'}, {'llm_mode':'remote_exact','model_name':s.MODEL}
+        state=s.initial_state(units,{})
+        while not state.get('complete'): state=s.advance(state,units,'test',{},model)
+        self.assertEqual(len(calls),1)
+        self.assertEqual((state['nodes'][0]['document_type'],state['nodes'][0]['type_status']),('告知书','确定'))
+        self.assertEqual(state['type_invalid_outputs'],[])
 
     def test_type_schema_and_single_retry(self):
         self.assertEqual(s.DocumentType.model_json_schema()['properties']['document_type']['enum'],list(s.TYPES))
