@@ -17,6 +17,7 @@ class SourceStructureTests(unittest.TestCase):
         for version in (VERSION, LEGACY_VERSION):
             f = dict(new)
             if version == LEGACY_VERSION:
+                f.pop('model_view_policy')
                 f.pop('supplement_input_policy')
                 f.pop('parent_sibling_policy')
                 f.pop('answer_fidelity_policy')
