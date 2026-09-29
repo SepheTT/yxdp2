@@ -1,0 +1,23 @@
+test_real_ir_identity_binds_and_projects_target_node (backend.tests.unit.test_source_qa_figure_text_real_ir.RealFigureTextTests.test_real_ir_identity_binds_and_projects_target_node) ... FAIL
+test_wrong_alias_cannot_substitute_for_source_id (backend.tests.unit.test_source_qa_figure_text_real_ir.RealFigureTextTests.test_wrong_alias_cannot_substitute_for_source_id) ... FAIL
+
+======================================================================
+FAIL: test_real_ir_identity_binds_and_projects_target_node (backend.tests.unit.test_source_qa_figure_text_real_ir.RealFigureTextTests.test_real_ir_identity_binds_and_projects_target_node)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/.codex/worktrees/source-qa-figure-text-20260929/yxdp2/backend/tests/unit/test_source_qa_figure_text_real_ir.py", line 29, in test_real_ir_identity_binds_and_projects_target_node
+    self.assertIsNotNone(binding)
+AssertionError: unexpectedly None
+
+======================================================================
+FAIL: test_wrong_alias_cannot_substitute_for_source_id (backend.tests.unit.test_source_qa_figure_text_real_ir.RealFigureTextTests.test_wrong_alias_cannot_substitute_for_source_id)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/.codex/worktrees/source-qa-figure-text-20260929/yxdp2/backend/tests/unit/test_source_qa_figure_text_real_ir.py", line 48, in test_wrong_alias_cannot_substitute_for_source_id
+    self.assertIsNone(figure_text_binding(ir, ir['figures'][0], ir['figure_nodes'][0]))
+AssertionError: {'contract_version': 'source-qa-figure-text/v1', 'status': 'ocr_accepted', 'reason': 'visual_node_source_bound', 'origin': 'program_recognized', 'human_review': 'unreviewed', 'text_layer_verified': False, 'document_id': 'a3364a73-1b7c-4a7e-867d-213d1898b694', 'parse_run_id': 'prun_bac3e661242aab0ba9a75f486432c261', 'document_ir_hash': 'sha256:9f17cee626703600488644af56c6ca22e20c35be971f3abe6d60ae3d371f4ebd', 'source_file_sha256': 'f90d5cf043c4850b6a0ad86b973fbc10ed43c665e6c09a988b2bde3c231f7bec', 'figure_id': 'dfigure_83216a18f2d0554d46e038a0', 'node_id': 'fnode_dfec44a41085a1e5ed6135af', 'page_no': 7, 'figure_bbox': [120.0, 370.0, 877.0, 841.0], 'node_bbox': [230.0, 15.0, 760.0, 48.0], 'crop_transform': {'effective_bbox': [104.0, 370.0, 893.0, 873.0], 'kind': 'normalized_1000_to_pdf_page_rect_padded_v1', 'node_bbox_space': 'crop_normalized_1000', 'padding_normalized': {'bottom': 32, 'left': 16, 'right': 16, 'top': 0}, 'source_bbox': [120.0, 370.0, 877.0, 841.0], 'source_extent': [1000, 1000]}, 'asset_hash': 'sha256:c6fef9c29f314cf3a0af3ac7f4627b8f37199406749c5dbb7a2e846dde1de57e', 'node_text_hash': 'sha256:bbe1be21d7db9d4d7b9ae46d1461d35330fda2e3a667cbefb1fd5dbc7a0021f8', 'node_text_length': 5, 'extractor_receipt_hash': 'sha256:9a2fdfdad5bbed3e0cf5edc8442fa77983e4b73c7daad5056b3bbbd9528b885e'} is not None
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.001s
+
+FAILED (failures=2)

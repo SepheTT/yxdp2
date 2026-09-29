@@ -1,0 +1,30 @@
+{
+  "modules": [
+    "backend.tests.unit.test_document_grounded_chat_service",
+    "backend.tests.unit.test_document_grounded_dual_layer_rag",
+    "backend.tests.unit.test_library_document_chat_service",
+    "backend.tests.unit.test_document_source_retrieval_service",
+    "backend.tests.unit.test_document_parsed_content_service",
+    "backend.tests.unit.test_review_evidence_preview_service",
+    "backend.tests.unit.test_general_run_knowledge_source_service",
+    "backend.tests.unit.test_general_workflow_runtime",
+    "backend.tests.unit.test_general_workflow_grounding",
+    "backend.tests.unit.test_general_workflow_v2_grounding",
+    "backend.tests.unit.test_kb_preview",
+    "backend.tests.unit.test_workflow_grounded_structure_extract",
+    "backend.tests.unit.test_document_targeted_publish_gate",
+    "backend.tests.unit.test_linearrag",
+    "backend.tests.unit.test_linearrag_general"
+  ],
+  "tests_run": 404,
+  "passed": 403,
+  "failures": [
+    [
+      "test_multi_document_context_has_an_independent_handler_and_no_feedback_gate (backend.tests.unit.test_document_grounded_chat_service.DocumentGroundedChatServiceTests.test_multi_document_context_has_an_independent_handler_and_no_feedback_gate)",
+      "Traceback (most recent call last):\n  File \"/Users/ryan/.codex/worktrees/source-qa-figure-text-20260929/yxdp2/backend/tests/unit/test_document_grounded_chat_service.py\", line 2363, in test_multi_document_context_has_an_independent_handler_and_no_feedback_gate\n    self.assertIn(\"if _document_context(session) else None\", history_source)\nAssertionError: 'if _document_context(session) else None' not found in '@router.get(\"/sessions/{session_id}\")\\ndef api_get_session(session_id: str, current_user: CurrentUser = Depends(get_current_user)):\\n    s = get_settings()\\n    artifacts_on = s.feature_chat_artifacts\\n    with get_conn() as conn:\\n        initial = _require_session_access(\\n            conn,\\n            session_id,\\n            user_id=current_user.user_id,\\n            is_admin=(current_user.role or \"\").lower() == \"admin\",\\n        )\\n    if initial.get(\"runtime_kind\") == \"pi_v1\":\\n        try:\\n            from app.services.agent_runtime_chat_adapter import reconcile_session\\n\\n            reconcile_session(chat_session_id=session_id)\\n        except Exception:\\n            logger.exception(\"pi chat projection reconciliation failed session=%s\", session_id)\\n    with get_conn() as conn:\\n        session = _require_session_access(\\n            conn,\\n            session_id,\\n            user_id=current_user.user_id,\\n            is_admin=(current_user.role or \"\").lower() == \"admin\",\\n        )\\n        _recover_pinned_skill_pending_tool_results(conn, session)\\n        # v5: unified GET entry point — core rows + artifact lookup + adapter injection.\\n        ui_msgs = build_session_ui_messages(\\n            conn,\\n            session_id,\\n            limit=200,\\n            artifacts_enabled=artifacts_on,\\n            # Ordinary pi_v1 messages may contain committed composable QFO\\n            # publications even though the session itself is not document-bound.\\n            document_feedback_user_id=current_user.user_id,\\n            evidence_display_is_admin=(current_user.role or \"\").lower() == \"admin\",\\n        )\\n        if session.get(\"runtime_kind\") == \"pi_v1\" and session.get(\"user_id\") == current_user.user_id:\\n            from app.services.chat_model_reference_service import attach_reference_actions\\n\\n            attach_reference_actions(conn, session_id, ui_msgs)\\n        if session.get(\"runtime_kind\") == \"pi_v1\":\\n            from app.services.agent_runtime_chat_adapter import session_progress\\n\\n            try:\\n                run_progress = session_progress(\\n                    conn,\\n                    chat_session_id=session_id,\\n                    is_admin=(current_user.role or \"\").lower() == \"admin\",\\n                )\\n            except Exception:\\n                logger.exception(\"pi chat progress rebuild failed session=%s\", session_id)\\n                run_progress = {}\\n            _attach_capability_selection_events(conn, run_progress)\\n            _attach_child_delivery_events(conn, run_progress)\\n        else:\\n            run_progress = _build_session_run_progress_by_tool_call(conn, session)\\n    session_payload = dict(session)\\n    metrics_raw = session_payload.pop(\"metrics_json\", None)\\n    # server_now lets the frontend compute heartbeat age without trusting\\n    # the client clock (timezone drift / skew would otherwise mis-fire the\\n    # 45s stuck-run alert). ISO 8601 UTC.\\n    from datetime import datetime, timezone\\n    result = {\\n        **session_payload,\\n        \"messages\": ui_msgs,\\n        \"artifactsEnabled\": artifacts_on,\\n        \"source_qa_enabled\": source_qa_enabled_for_user(s, current_user.user_id),\\n        \"runProgressByToolCall\": run_progress,\\n        \"server_now\": datetime.now(timezone.utc).isoformat(),\\n    }\\n    if s.chat_orchestration_v2:\\n        metrics = None\\n        if metrics_raw:\\n            try:\\n                metrics = json.loads(metrics_raw)\\n            except (json.JSONDecodeError, TypeError):\\n                pass\\n        result[\"metrics\"] = metrics\\n    return result\\n'\n"
+    ]
+  ],
+  "errors": [],
+  "skipped": [],
+  "successful": false
+}

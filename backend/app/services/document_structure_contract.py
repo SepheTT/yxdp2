@@ -23,6 +23,7 @@ def figure_text_binding(ir: dict, figure: dict, node: dict) -> dict | None:
 
     The repository verifies the enclosing immutable IR. This narrower receipt
     is recomputed on projection replay and every canonical read.
+    Document IR uses source_id; source_document_id belongs to repository envelopes.
     """
     def hash_value(value):
         return isinstance(value, str) and bool(re.fullmatch(r"(?:sha256:)?[0-9a-f]{64}", value))
@@ -38,7 +39,7 @@ def figure_text_binding(ir: dict, figure: dict, node: dict) -> dict | None:
     if (not isinstance(receipt, dict) or not isinstance(crop, dict)
             or figure.get("graph_extraction_status") not in GRAPH_REVIEWABLE_STATUSES
             or figure.get("graph_review_status") not in {GRAPH_UNREVIEWED, GRAPH_ACCEPTED}
-            or not ir.get("source_document_id") or not ir.get("parse_run_id")
+            or not ir.get("source_id") or not ir.get("parse_run_id")
             or figure.get("parse_run_id") != ir["parse_run_id"]
             or not hash_value(ir.get("ir_hash")) or not hash_value(ir.get("source_file_sha256"))
             or type(figure.get("page_no")) is not int or figure["page_no"] < 1
@@ -61,7 +62,7 @@ def figure_text_binding(ir: dict, figure: dict, node: dict) -> dict | None:
     return copy.deepcopy({"contract_version": FIGURE_TEXT_POLICY, "status": "ocr_accepted",
         "reason": "visual_node_source_bound", "origin": "program_recognized",
         "human_review": "unreviewed", "text_layer_verified": False,
-        "document_id": ir["source_document_id"], "parse_run_id": ir["parse_run_id"],
+        "document_id": ir["source_id"], "parse_run_id": ir["parse_run_id"],
         "document_ir_hash": ir["ir_hash"], "source_file_sha256": ir["source_file_sha256"],
         "figure_id": figure["figure_id"], "node_id": node["node_id"], "page_no": figure["page_no"],
         "figure_bbox": figure["bbox"], "node_bbox": node["bbox"], "crop_transform": crop,

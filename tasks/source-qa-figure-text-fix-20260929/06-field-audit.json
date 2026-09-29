@@ -1,0 +1,166 @@
+{
+  "snapshot_sha256": "42fe72067472565629d6c4e99ea5d38067666ec7099271a410e57fa235071bcd",
+  "fields": {
+    "ir": [
+      {
+        "field": "figure_nodes",
+        "present": true,
+        "type": "list"
+      },
+      {
+        "field": "figures",
+        "present": true,
+        "type": "list"
+      },
+      {
+        "field": "ir_hash",
+        "present": true,
+        "type": "str"
+      },
+      {
+        "field": "parse_run_id",
+        "present": true,
+        "type": "str"
+      },
+      {
+        "field": "source_file_sha256",
+        "present": true,
+        "type": "str"
+      },
+      {
+        "field": "source_id",
+        "present": true,
+        "type": "str"
+      }
+    ],
+    "figure": [
+      {
+        "field": "asset_hash",
+        "present": true,
+        "type": "str"
+      },
+      {
+        "field": "bbox",
+        "present": true,
+        "type": "list"
+      },
+      {
+        "field": "bbox_space",
+        "present": true,
+        "type": "str"
+      },
+      {
+        "field": "crop_transform",
+        "present": true,
+        "type": "dict"
+      },
+      {
+        "field": "extractor_receipt",
+        "present": true,
+        "type": "dict"
+      },
+      {
+        "field": "figure_id",
+        "present": true,
+        "type": "str"
+      },
+      {
+        "field": "graph_extraction_status",
+        "present": true,
+        "type": "str"
+      },
+      {
+        "field": "graph_review_status",
+        "present": true,
+        "type": "str"
+      },
+      {
+        "field": "page_no",
+        "present": true,
+        "type": "int"
+      },
+      {
+        "field": "page_order_index",
+        "present": true,
+        "type": "int"
+      },
+      {
+        "field": "parse_run_id",
+        "present": true,
+        "type": "str"
+      }
+    ],
+    "node": [
+      {
+        "field": "bbox",
+        "present": true,
+        "type": "list"
+      },
+      {
+        "field": "figure_id",
+        "present": true,
+        "type": "str"
+      },
+      {
+        "field": "node_id",
+        "present": true,
+        "type": "str"
+      },
+      {
+        "field": "text",
+        "present": true,
+        "type": "str"
+      },
+      {
+        "field": "text_hash",
+        "present": true,
+        "type": "str"
+      },
+      {
+        "field": "text_status",
+        "present": false,
+        "type": "NoneType"
+      }
+    ],
+    "receipt": [
+      {
+        "field": "activation_mode",
+        "present": true,
+        "type": "str"
+      },
+      {
+        "field": "asset_hash",
+        "present": true,
+        "type": "str"
+      },
+      {
+        "field": "contract_version",
+        "present": true,
+        "type": "str"
+      },
+      {
+        "field": "crop_transform",
+        "present": true,
+        "type": "dict"
+      }
+    ],
+    "crop": [
+      {
+        "field": "effective_bbox",
+        "present": true,
+        "type": "list"
+      },
+      {
+        "field": "node_bbox_space",
+        "present": true,
+        "type": "str"
+      },
+      {
+        "field": "source_bbox",
+        "present": true,
+        "type": "list"
+      }
+    ]
+  },
+  "fixture_selected_values_unchanged": true
+}
