@@ -2984,7 +2984,8 @@ class GatewayHardDeadlineTests(unittest.TestCase):
         self.assertEqual([item["chunk_id"] for item in bundle.candidates], ["dose-child"])
         self.assertEqual(bundle.receipt["retrieval_status"], "degraded")
         self.assertTrue(bundle.receipt["deadline_exceeded"])
-        self.assertIn("semantic_timeout_degraded", bundle.limitations)
+        self.assertNotIn("semantic_not_attempted_deadline", bundle.limitations)
+        self.assertNotIn("semantic_timeout_degraded", bundle.limitations)
         from app.services.document_source_reading_service import (
             DocumentSourceReadingError,
             _validate_query_receipt,
@@ -3102,7 +3103,7 @@ class GatewayHardDeadlineTests(unittest.TestCase):
 
         linearrag.assert_not_called()
         hybrid.assert_not_called()
-        self.assertEqual(bundle.limitations, ("retrieval_deadline_exceeded",))
+        self.assertEqual(bundle.limitations, ("retrieval_deadline_exceeded", "semantic_not_attempted_deadline"))
         self.assertTrue(bundle.trace["deadline_exceeded"])
         self.assertEqual(bundle.trace["deadline_stage"], "provider_retrieval")
 

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import time
+from contextlib import nullcontext
 from typing import Any, Callable, Optional
 
 from app.core.config import get_settings
@@ -254,6 +255,7 @@ def _grouped_semantic_candidates(
     deadline_monotonic: float | None,
     query_vector: list[float] | None = None,
     query_vector_is_authoritative: bool = False,
+    retrieval_trace: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Union of per-batch semantic candidates, truncated by (score, chunk_id)."""
     if scope.is_empty():
@@ -268,6 +270,8 @@ def _grouped_semantic_candidates(
     }
     if query_vector_is_authoritative:
         base_kwargs.update({"query_vector": query_vector, "query_vector_is_authoritative": True})
+    if retrieval_trace is not None:
+        base_kwargs["retrieval_trace"] = retrieval_trace
     for batch in _triple_batches(scope.canonical_triples):
         collected.extend(search_semantic_remote(**base_kwargs, doc_projection_triples=batch))
     for batch in _lifecycle_batches(scope.lifecycle_scopes):
@@ -484,6 +488,7 @@ def search_kb_hybrid(
     deadline_monotonic: float | None = None,
     semantic_enabled: bool = True,
     rank_only_fusion: bool = False,
+    retrieval_trace: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     requested_lifecycle_scopes = list(lifecycle_scopes or [])
     exact_lifecycle_scopes = list(
@@ -632,22 +637,30 @@ def search_kb_hybrid(
     # canonical documents are queried as exact (doc_id, run_id) pairs and
     # legacy/derived ones as doc_id + run_id IS NULL. Nothing here is doc-only.
     lexical_scope = exact_scope or _resolve_kb_version_scope(conn, lexical_doc_ids)
-    lexical = (
-        _grouped_lexical_candidates(
-            query,
-            scope=lexical_scope,
-            candidate_limit=candidate_limit,
-            require_searchable=require_searchable,
-            prioritize_query_terms=bool(prioritize_query_terms),
-            query_facet_ranking=bool(query_facet_ranking),
-            **({"query_title_context": True} if query_title_context else {}),
-            query_facet_doc_ids=list(query_facet_doc_ids or []),
-            conn=conn,
-            deadline_monotonic=deadline_monotonic,
-        )
-        if lexical_doc_ids
-        else []
-    )
+    trace = retrieval_trace if retrieval_trace is not None else {}
+    trace.setdefault("semantic_attempted", False)
+    lexical_started = time.monotonic()
+    budget = getattr(conn, "_budget", None)
+    try:
+        with budget.in_stage("lexical_sql") if budget is not None else nullcontext():
+            lexical = (
+                _grouped_lexical_candidates(
+                    query,
+                    scope=lexical_scope,
+                    candidate_limit=candidate_limit,
+                    require_searchable=require_searchable,
+                    prioritize_query_terms=bool(prioritize_query_terms),
+                    query_facet_ranking=bool(query_facet_ranking),
+                    **({"query_title_context": True} if query_title_context else {}),
+                    query_facet_doc_ids=list(query_facet_doc_ids or []),
+                    conn=conn,
+                    deadline_monotonic=deadline_monotonic,
+                )
+                if lexical_doc_ids
+                else []
+            )
+    finally:
+        trace["lexical_ms"] = round((time.monotonic() - lexical_started) * 1000, 1)
 
     semantic: list[dict[str, Any]] = []
     try:
@@ -659,6 +672,7 @@ def search_kb_hybrid(
                 or time.monotonic() < deadline_monotonic
             )
         ):
+            trace["semantic_attempted"] = True
             ordinary_scope = exact_scope or _resolve_kb_version_scope(conn, ordinary_doc_ids)
             semantic.extend(
                 _grouped_semantic_candidates(
@@ -669,6 +683,7 @@ def search_kb_hybrid(
                     deadline_monotonic=deadline_monotonic,
                     query_vector=query_vector if query_vector_is_authoritative else None,
                     query_vector_is_authoritative=query_vector_is_authoritative,
+                    **({"retrieval_trace": retrieval_trace} if retrieval_trace is not None else {}),
                 )
             )
         if (

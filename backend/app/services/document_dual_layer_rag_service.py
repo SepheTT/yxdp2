@@ -1057,6 +1057,9 @@ def retrieve_dual_layer_candidates(
         limitations.append(f"reranker_{reranker_skipped_reason}_degraded")
     postprocess_elapsed_ms = round((time.monotonic() - postprocess_started) * 1000, 1)
     retrieval_meta = {
+        **({key: gateway_bundle.trace.get(key) for key in (
+            "lexical_ms", "semantic_attempted", "qdrant_ms", "hydration_ms"
+        )} if gateway_bundle else {}),
         "retrieval_mode": retrieval_mode,
         "retrieval_status": retrieval_status,
         # The retrieval receipt proves the source lookup, not optional ranking.

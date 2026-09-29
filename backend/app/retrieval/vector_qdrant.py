@@ -124,9 +124,10 @@ def _qdrant_request(
             # Don't retry client errors (4xx) except 429
             if 400 <= last_code < 500 and last_code != 429:
                 return last_code, last_data
-        except Exception:
+        except Exception as exc:
             last_code = 599
-            last_data = {}
+            reason = getattr(exc, "reason", exc)
+            last_data = {"error": "qdrant_timeout"} if isinstance(reason, TimeoutError) else {}
 
         if attempt < max_retries - 1:
             backoff_seconds = float(min(2 ** attempt, 8))
@@ -681,6 +682,7 @@ def search_semantic_remote(
     query_vector: list[float] | None = None,
     query_vector_is_authoritative: bool = False,
     deadline_monotonic: float | None = None,
+    retrieval_trace: dict[str, Any] | None = None,
 ) -> list[dict]:
     """Semantic retrieval.
 
@@ -870,12 +872,26 @@ def search_semantic_remote(
                 )
             payload["filter"]["must_not"] = must_not_filters
 
-    code, data = _qdrant_request(
-        "POST",
-        f"{base}/collections/{collection}/points/search",
-        payload,
-        deadline_monotonic=deadline_monotonic,
-    )
+    qdrant_started = time.monotonic()
+    if retrieval_trace is not None:
+        retrieval_trace["qdrant_attempted"] = True
+    try:
+        code, data = _qdrant_request(
+            "POST",
+            f"{base}/collections/{collection}/points/search",
+            payload,
+            deadline_monotonic=deadline_monotonic,
+        )
+    finally:
+        if retrieval_trace is not None:
+            retrieval_trace["qdrant_ms"] = round(
+                retrieval_trace.get("qdrant_ms", 0.0)
+                + (time.monotonic() - qdrant_started) * 1000, 1
+            )
+    if retrieval_trace is not None and (
+        code in {408, 504, 598} or data.get("error") == "qdrant_timeout"
+    ):
+        retrieval_trace["qdrant_timed_out"] = True
     if code >= 300:
         return []
     rows = data.get("result")

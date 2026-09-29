@@ -14,6 +14,7 @@ except Exception:  # pragma: no cover - optional runtime dependency
 
 import logging
 
+from app.retrieval.deadline import RetrievalDeadlineExceeded
 from app.core.config import get_settings
 from app.services.document_ingest_contract import (
     LEXICAL_ANALYZER_VERSION,
@@ -596,19 +597,10 @@ def search_retrieval_chunks_fts(
             # ordinary callers.  Facet ranking is an opt-in scoring layer; it
             # must not remove a reader path when the flag is false.
             content_like_enabled = source_scope in {"document_source", "kb"}
-            content_score_sql = (
-                """GREATEST(
-                ts_rank_cd(chunk_tsv, to_tsquery('simple', %s), 32),
-                CASE WHEN lower(chunk_text) LIKE ANY(%s) THEN 0.08 ELSE 0.0 END,
-                CASE WHEN lower(search_text) LIKE ANY(%s) THEN 0.08 ELSE 0.0 END
-              )"""
-                if content_like_enabled
-                else "ts_rank_cd(chunk_tsv, to_tsquery('simple', %s), 32)"
-            )
             content_match_sql = (
                 """
-                OR lower(chunk_text) LIKE ANY(%s)
-                OR lower(search_text) LIKE ANY(%s)"""
+                OR normalized.chunk_lower LIKE ANY(%s)
+                OR normalized.search_lower LIKE ANY(%s)"""
                 if content_like_enabled
                 else ""
             )
@@ -616,7 +608,7 @@ def search_retrieval_chunks_fts(
                 """,
               (SELECT COUNT(*)
                  FROM unnest(%s::text[]) AS query_facet(pattern)
-                WHERE lower(COALESCE(search_text, evidence_text, chunk_text, ''))
+                WHERE normalized.facet_lower
                       LIKE query_facet.pattern) AS facet_match_count,
               (SELECT COALESCE(
                           SUM(
@@ -627,19 +619,19 @@ def search_retrieval_chunks_fts(
                       )
                  FROM unnest(%s::text[]) WITH ORDINALITY
                       AS query_facet(pattern, priority)
-                WHERE lower(COALESCE(search_text, evidence_text, chunk_text, ''))
+                WHERE normalized.facet_lower
                       LIKE query_facet.pattern) AS facet_match_weight,
               (SELECT COUNT(*)
                  FROM unnest(%s::text[]) AS query_entity(pattern)
-                WHERE lower(COALESCE(search_text, evidence_text, chunk_text, ''))
+                WHERE normalized.facet_lower
                       LIKE query_entity.pattern) AS entity_match_count,
               (SELECT COUNT(*)
                  FROM unnest(%s::text[]) AS query_anchor(pattern)
-                WHERE lower(COALESCE(search_text, evidence_text, chunk_text, ''))
+                WHERE normalized.facet_lower
                       LIKE query_anchor.pattern) AS anchor_match_count,
               (SELECT COUNT(*)
                  FROM unnest(%s::text[]) AS query_dimension(pattern)
-                WHERE lower(COALESCE(search_text, evidence_text, chunk_text, ''))
+                WHERE normalized.facet_lower
                       LIKE query_dimension.pattern) AS dimension_match_count,
               doc_id = ANY(%s) AS scoped_named_title_match"""
                 if query_facet_ranking
@@ -674,17 +666,41 @@ def search_retrieval_chunks_fts(
                 if query_facet_ranking
                 else "strong_title_match"
             )
+            # ts_rank_cd(prefix OR query) dominates this query on real IR text.
+            # Its normalization=32 score is bounded by 1. Use a conservative
+            # upper bound to avoid evaluating rows that cannot reach LIMIT.
+            # The cutoff uses only positive substring floors (guaranteed output
+            # rows), never a heuristic score or an intermediate candidate quota.
+            # Keep all ties in the first two facet ranks of title-matching
+            # documents so
+            # the original title ROW_NUMBER top-two remains exactly the same.
+            # Documents without any title bonus need no title window competitors.
+            # Missing cutoff retains all rows. The 1e-6 upper-bound
+            # cushion is exclusion-only; final scores retain original real and
+            # float arithmetic, including 0.08::real and title addition order.
+            # _build_tsquery produces only OR-ed prefix operands. An operand
+            # absent from this tsvector has no cover/position contribution; omit
+            # only those operands from ts_rank_cd (keep overlapping prefixes).
+            # This avoids repeated failed-prefix cover scans, not a new formula.
+            # Sort/materialize only scoring columns; load wide evidence/ref
+            # payloads by primary key after LIMIT in the same SQL snapshot.
+            # MATERIALIZED / OFFSET 0 prevent PostgreSQL from expanding shared
+            # normalization/facet expressions back into repeated subplans.
             sql = f"""
-            WITH scored AS (
-            SELECT
-              chunk_id, source_scope, run_id, case_id, case_version, doc_id, doc_title, doc_version,
-              page_no, paragraph_id, file_id, chunk_text, evidence_text, search_text,
-              text_hash, evidence_text_hash, search_text_hash, projection_id,
-              structure_annotation_id, source_unit_id, semantic_parent_id, child_order_in_parent,
-              window_index, window_count, section_path_json, structure_source_kind,
-              source_ref_json, retrieval_tier, lifecycle_identity, lifecycle_hash, updated_at,
-              {content_score_sql} AS content_score,
-              lower(doc_title) LIKE ANY(%s) AS title_matches,
+            WITH query_input AS MATERIALIZED (
+              SELECT to_tsquery('simple', %s) AS tsquery
+            ), rank_terms AS MATERIALIZED (
+              SELECT term::tsquery AS term_query
+              FROM query_input,
+                   unnest(string_to_array(tsquery::text, ' | ')) AS terms(term)
+            ), scored AS MATERIALIZED (
+            SELECT chunk_id, doc_id, doc_title, updated_at,
+              chunk_tsv, query_input.tsquery AS parsed_query,
+              GREATEST(
+                CASE WHEN normalized.chunk_lower LIKE ANY(%s) THEN 0.08 ELSE 0.0 END,
+                CASE WHEN normalized.search_lower LIKE ANY(%s) THEN 0.08 ELSE 0.0 END
+              )::real AS content_floor,
+              normalized.title_lower LIKE ANY(%s) AS title_matches,
               length(
                 regexp_replace(lower(COALESCE(doc_title, '')), '[.](pdf|docx?|md|txt)$', '', 'i')
               ) >= 4
@@ -694,27 +710,60 @@ def search_retrieval_chunks_fts(
               ) > 0 AS strong_title_match
               {facet_select_sql}
             FROM {table_name}
+            CROSS JOIN query_input
+            CROSS JOIN LATERAL (
+              SELECT lower(chunk_text) AS chunk_lower,
+                     lower(search_text) AS search_lower,
+                     lower(COALESCE(search_text, evidence_text, chunk_text, '')) AS facet_lower,
+                     lower(doc_title) AS title_lower
+              OFFSET 0
+            ) AS normalized
             WHERE ({where_sql})
               AND (
-                chunk_tsv @@ to_tsquery('simple', %s)
+                chunk_tsv @@ query_input.tsquery
                 {content_match_sql}
-                OR lower(doc_title) LIKE ANY(%s)
+                OR normalized.title_lower LIKE ANY(%s)
               )
-            ), ranked AS (
+            ), bounds AS MATERIALIZED (
               SELECT scored.*,
+                     content_floor{facet_bonus_sql}{title_context_sql} AS score_floor,
+                     RANK() OVER (
+                       PARTITION BY doc_id
+                       {"ORDER BY " + facet_rank_sql.rstrip(",") if facet_rank_sql else ""}
+                     ) AS facet_rank,
+                     BOOL_OR(COALESCE(title_matches, false) OR
+                             COALESCE({strong_title_sql}, false))
+                       OVER (PARTITION BY doc_id) AS needs_title_rank
+              FROM scored
+            ), cutoff AS (
+              SELECT score_floor FROM bounds WHERE content_floor > 0
+              ORDER BY score_floor DESC OFFSET %s LIMIT 1
+            ), evaluated AS MATERIALIZED (
+              SELECT bounds.*,
+                     GREATEST(
+                       CASE WHEN chunk_tsv @@ parsed_query
+                         THEN ts_rank_cd(chunk_tsv, (
+                           SELECT string_agg(term_query::text, ' | ')::tsquery
+                           FROM rank_terms WHERE chunk_tsv @@ term_query
+                         ), 32) ELSE 0::real END,
+                       content_floor
+                     ) AS content_score
+              FROM bounds
+              WHERE (needs_title_rank AND facet_rank <= 2)
+                 OR score_floor - content_floor + 1.000001
+                    + CASE WHEN {strong_title_sql} THEN 1.0
+                           WHEN title_matches THEN 0.02 ELSE 0.0 END
+                    >= COALESCE((SELECT score_floor FROM cutoff), '-Infinity'::double precision)
+            ), ranked AS (
+              SELECT evaluated.*,
                      ROW_NUMBER() OVER (
                        PARTITION BY doc_id
                        ORDER BY {facet_rank_sql} content_score DESC, updated_at DESC, chunk_id ASC
                      ) AS title_fallback_rank
-              FROM scored
+              FROM evaluated
             )
-            SELECT
-              chunk_id, source_scope, run_id, case_id, case_version, doc_id, doc_title, doc_version,
-              page_no, paragraph_id, file_id, chunk_text, evidence_text, search_text,
-              text_hash, evidence_text_hash, search_text_hash, projection_id,
-              structure_annotation_id, source_unit_id, semantic_parent_id, child_order_in_parent,
-              window_index, window_count, section_path_json, structure_source_kind,
-              source_ref_json, retrieval_tier, lifecycle_identity, lifecycle_hash, updated_at,
+            , selected AS (
+            SELECT chunk_id, updated_at,
               content_score{facet_bonus_sql}
                 + CASE
                     WHEN {strong_title_sql} AND title_fallback_rank <= 2 THEN 1.0
@@ -726,6 +775,17 @@ def search_retrieval_chunks_fts(
                OR (title_matches AND title_fallback_rank <= 2)
             ORDER BY lexical_score DESC, updated_at DESC, chunk_id ASC
             LIMIT %s
+            )
+            SELECT result.chunk_id, result.source_scope, result.run_id, result.case_id, result.case_version,
+                   result.doc_id, result.doc_title, result.doc_version, result.page_no, result.paragraph_id,
+                   result.file_id, result.chunk_text, result.evidence_text, result.search_text, result.text_hash,
+                   result.evidence_text_hash, result.search_text_hash, result.projection_id, result.structure_annotation_id, result.source_unit_id,
+                   result.semantic_parent_id, result.child_order_in_parent, result.window_index, result.window_count, result.section_path_json,
+                   result.structure_source_kind, result.source_ref_json, result.retrieval_tier, result.lifecycle_identity, result.lifecycle_hash,
+                   result.updated_at,
+                   selected.lexical_score
+            FROM selected JOIN {table_name} AS result USING (chunk_id)
+            ORDER BY selected.lexical_score DESC, selected.updated_at DESC, selected.chunk_id ASC
             """
             params_with_query = [
                 tsquery,
@@ -749,13 +809,14 @@ def search_retrieval_chunks_fts(
                     else []
                 ),
                 *params,
-                tsquery,
                 *(
                     [like_patterns, like_patterns]
                     if content_like_enabled
                     else []
                 ),
                 like_patterns,
+                *([title_patterns, title_patterns] if title_patterns else []),
+                max(0, int(limit) - 1),
                 *([title_patterns, title_patterns] if title_patterns else []),
                 int(limit),
             ]
@@ -805,6 +866,8 @@ def search_retrieval_chunks_fts(
                 with owned_conn.cursor() as cur:
                     cur.execute(sql, tuple(params_with_query))
                     rows = cur.fetchall() or []
+    except RetrievalDeadlineExceeded:
+        raise
     except Exception as exc:
         if psycopg is not None and isinstance(exc, psycopg.errors.QueryCanceled):
             raise

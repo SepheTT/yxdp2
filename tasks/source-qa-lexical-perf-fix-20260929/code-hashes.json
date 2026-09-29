@@ -1,0 +1,34 @@
+{
+  "backend/app/retrieval/pg_fts.py": {
+    "base_sha256": "addc0925cd5d5a7080ad9934aa9b5bd61599fb2cc42504caf8519e917abbe864",
+    "candidate_sha256": "b951886ad10fca684ca7b0bc67310edcbccaf3089f533b30197614bce932058c"
+  },
+  "backend/app/retrieval/pg_qdrant_stack.py": {
+    "base_sha256": "e50f8e4fb10153811047fc24ee7c5253dc15e8cd24a801f07b1885c352685d28",
+    "candidate_sha256": "0ee3bc7c7637681d2a4bd3ed6651ab4791315a29c867a21961b6f08001e6a7de"
+  },
+  "backend/app/retrieval/vector_qdrant.py": {
+    "base_sha256": "1e0c1aafaa90831875a24db315583a2c3fe19f269e3b0a72f2db6af424a5a4d5",
+    "candidate_sha256": "d2fa2893ca9d04de4ca6a712439f5961e2bfe5b8d756100c58c8b2a1c9db41cf"
+  },
+  "backend/app/services/document_dual_layer_rag_service.py": {
+    "base_sha256": "dce1168149d775de0236c124fb6d369e0ab649743a1a9b6d35733e238e033a03",
+    "candidate_sha256": "0d3cabfd77e057f9ebb19c3177041026b1130d542d74073b03aefa06c4500779"
+  },
+  "backend/app/services/document_retrieval_gateway.py": {
+    "base_sha256": "8778252133884a9e0687f623ee0a66ab976cb4059a12c25308f65a4d88a59418",
+    "candidate_sha256": "187143679dbd2f45cfb3dcceb432c365c3355158833449184313c78931319a36"
+  },
+  "backend/tests/unit/test_document_retrieval_gateway.py": {
+    "base_sha256": "235ea5313efcb169ff680dc8a495caa5d3144dabc990aecfb8c28a4e4c054b36",
+    "candidate_sha256": "17fb975ead434495a338aad29398c8998e6e0972c1717b245f8de1ca854c0aa1"
+  },
+  "backend/tests/unit/test_document_source_retrieval_service.py": {
+    "base_sha256": "377807137c6b39c7b8028981d6626526c089b3dfacd2ad637936222ea47deefa",
+    "candidate_sha256": "bec0b05360db21437790c9df2a2c04e03b8355cdc4a2daad6856ac54b0eb5dd2"
+  },
+  "backend/tests/unit/test_retrieval_gates.py": {
+    "base_sha256": "8d228b906897b6923c6a795db11b22513ff405a482b814d3b6a873a1b08d9c44",
+    "candidate_sha256": "3abe4a17bb7fb65037fc96dc7e035c781fc2afd4fcea3676389a912c25c4b3a0"
+  }
+}

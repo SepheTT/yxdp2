@@ -302,7 +302,7 @@ class DocumentSourceRetrievalServiceTests(unittest.TestCase):
                 [],
             )
         self.assertIn("run_id = ANY(%s)", captured["sql"])
-        self.assertIn("lower(chunk_text) LIKE ANY(%s)", captured["sql"])
+        self.assertIn("normalized.chunk_lower LIKE ANY(%s)", captured["sql"])
         self.assertIn(["run-allowed"], captured["params"])
         self.assertIn("%年龄%", captured["params"][1])
         self.assertEqual(
@@ -387,9 +387,9 @@ class DocumentSourceRetrievalServiceTests(unittest.TestCase):
             )
 
         self.assertEqual(len(captured_sql), 3)
-        self.assertIn("lower(chunk_text) LIKE ANY(%s)", captured_sql[0])
-        self.assertNotIn("lower(chunk_text) LIKE ANY(%s)", captured_sql[1])
-        self.assertIn("lower(chunk_text) LIKE ANY(%s)", captured_sql[2])
+        self.assertIn("normalized.chunk_lower LIKE ANY(%s)", captured_sql[0])
+        self.assertNotIn("normalized.chunk_lower LIKE ANY(%s)", captured_sql[1])
+        self.assertIn("normalized.chunk_lower LIKE ANY(%s)", captured_sql[2])
 
 
 class _SourceChunkFixture:

@@ -1,0 +1,33 @@
+{
+  "modules": [
+    "backend.tests.integration.test_source_qa_figure_text_pg",
+    "backend.tests.integration.test_source_qa_parent_siblings_pg",
+    "backend.tests.unit.test_source_qa_admission_relevance",
+    "backend.tests.unit.test_source_qa_answer_fidelity",
+    "backend.tests.unit.test_source_qa_caption_navigation",
+    "backend.tests.unit.test_source_qa_citation_ranges",
+    "backend.tests.unit.test_source_qa_common_reserves",
+    "backend.tests.unit.test_source_qa_contract",
+    "backend.tests.unit.test_source_qa_default_config",
+    "backend.tests.unit.test_source_qa_evidence_boundary",
+    "backend.tests.unit.test_source_qa_figure_text",
+    "backend.tests.unit.test_source_qa_figure_text_real_ir",
+    "backend.tests.unit.test_source_qa_following_context",
+    "backend.tests.unit.test_source_qa_lexical_deadline",
+    "backend.tests.unit.test_source_qa_parent_siblings",
+    "backend.tests.unit.test_source_qa_progress",
+    "backend.tests.unit.test_source_qa_retrieval",
+    "backend.tests.unit.test_source_qa_selection_budget",
+    "backend.tests.unit.test_source_qa_structure",
+    "backend.tests.unit.test_source_qa_title_context"
+  ],
+  "tests": 161,
+  "failures": [],
+  "errors": [],
+  "skipped": [
+    [
+      "test_historical_real_frozen_prompt_is_byte_identical (backend.tests.unit.test_source_qa_evidence_boundary.EvidenceBoundaryTests.test_historical_real_frozen_prompt_is_byte_identical)",
+      "private historical evidence remains outside source repository"
+    ]
+  ]
+}
