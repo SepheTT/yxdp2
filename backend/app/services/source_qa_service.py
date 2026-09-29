@@ -504,9 +504,12 @@ def generation_messages(frozen, sources, traces, feedback, can_lookup):
         "sources": model_sources(sources, frozen["version"]), "can_lookup": can_lookup,
         "scope": "本次已读资料；未证明全文穷尽",
         "reading_scope": [{"reads": t.get("reads", [])} for t in traces], "feedback": feedback}
-    messages = [{"role": "system", "content": generation_system(frozen["version"],
-        frozen.get("operation_notice_policy"), frozen.get("evidence_policy"),
-        frozen.get("answer_fidelity_policy"), frozen.get("recognition_policy"))},
+    system = generation_system(frozen["version"], frozen.get("operation_notice_policy"),
+        frozen.get("evidence_policy"), frozen.get("answer_fidelity_policy"), frozen.get("recognition_policy"))
+    from app.services.source_qa_model_view import VERSION as MODEL_VIEW_POLICY, compact_payload
+    if frozen.get("model_view_policy") == MODEL_VIEW_POLICY:
+        payload = compact_payload(payload, system)
+    messages = [{"role": "system", "content": system},
         {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
     return messages, len(json.dumps(messages, ensure_ascii=False).encode())
 

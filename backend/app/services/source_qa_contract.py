@@ -24,6 +24,8 @@ ANSWER_FIDELITY_POLICIES = {LEGACY_ANSWER_FIDELITY_POLICY, ANSWER_FIDELITY_POLIC
 CAPTION_NAVIGATION_POLICY = "source-qa-caption-navigation/v1"
 RECOGNITION_POLICY = "source-qa-program-recognition/v1"
 CITATION_FORMAT_POLICY = "source-qa-citation-ranges/v1"
+from app.services.source_qa_model_view import VERSION as MODEL_VIEW_POLICY
+
 SUPPLEMENT_INPUT_POLICY = "source-qa-supplement-input-capacity/v1"
 from app.services.source_qa_retrieval_policy import VERSION as RETRIEVAL_POLICY, SUPPORTED_VERSIONS as RETRIEVAL_POLICIES, COMBINED_POLICY, COMBINED_POLICIES
 
@@ -83,6 +85,7 @@ def freeze(*, question: str, actor: str, session_id: str, context: dict,
         "answer_fidelity_policy": ANSWER_FIDELITY_POLICY, "recognition_policy": RECOGNITION_POLICY,
         "citation_format_policy": CITATION_FORMAT_POLICY,
         "supplement_input_policy": SUPPLEMENT_INPUT_POLICY,
+        "model_view_policy": MODEL_VIEW_POLICY,
         "caption_navigation_policy": CAPTION_NAVIGATION_POLICY,
         "figure_text_policy": FIGURE_TEXT_POLICY}
     from app.core.config import get_settings
@@ -94,6 +97,8 @@ def freeze(*, question: str, actor: str, session_id: str, context: dict,
 
 
 def validate_frozen(value: dict) -> None:
+    if value.get("model_view_policy") not in {None, MODEL_VIEW_POLICY} or (value.get("model_view_policy") and value.get("version") != VERSION):
+        raise ValueError("source_qa_model_view_policy_invalid")
     if (value.get("supplement_input_policy") not in {None, SUPPLEMENT_INPUT_POLICY}
             or (value.get("supplement_input_policy") and value.get("version") != VERSION)):
         raise ValueError("source_qa_supplement_input_policy_invalid")
