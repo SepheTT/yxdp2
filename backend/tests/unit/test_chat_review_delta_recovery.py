@@ -40,10 +40,20 @@ class DeltaRecoveryTests(unittest.TestCase):
         self.assertEqual(new, revised["reviewer_context"]["candidate"])
         self.assertEqual(2, len(revised["reviewer_context"]["candidate"]["segments"]))
         bind_dispatch(f, revised["reviewer_context"])
-        # An unchanged, previously approved segment may still fail the new whole review.
-        failed = f.step({"action": "review", "answer_support": "partial",
+        # An unchanged, previously approved segment is rechecked in the new whole review.
+        published = f.step({"action": "review", "answer_support": "partial",
             "applicability_boundary": "within_source_scope", "segment_verdicts": ["unsupported", "supported"]})
-        self.assertNotEqual("published", (failed.get("publication_result") or {}).get("publication", {}).get("status"))
+        # 2026-09-28 用户决定 B：混合段落改为标注后发布。
+        publication = published["publication_result"]["publication"]
+        self.assertEqual("published", publication["status"])
+        self.assertEqual("published_with_notice", publication["publication_outcome"])
+        self.assertEqual(new["candidate_hash"], publication["review"]["candidate_hash"])
+        self.assertEqual(["unsupported", "supported"],
+                         [row["verdict"] for row in publication["review"]["segment_reviews"]])
+        self.assertEqual([s["text"] for s in new["segments"]],
+                         [s["text"] for s in publication["segments"]])
+        self.assertIn("第一段保留\n原格式。\n\n【未经核实：该段缺乏资料支持】",
+                      publication["body_markdown"])
 
     def test_text_change_may_correct_previously_supported_segment_preserving_refs(self):
         f, frozen, _ = self.fixture()

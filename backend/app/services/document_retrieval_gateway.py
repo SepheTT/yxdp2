@@ -323,6 +323,7 @@ def _deadline_connection(conn: Any, budget: _DeadlineBudget) -> Any:
 @dataclass(frozen=True)
 class AuthorizationContext:
     kind: Literal[
+        "patient_record",
         "user_chat",
         "mcp_user",
         "skill_run",
@@ -340,6 +341,7 @@ class AuthorizationContext:
     session_id: str | None = None
     attempt_id: str | None = None
     invocation_id: str | None = None
+    patient_record_context: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -2671,6 +2673,12 @@ def search(
     allow_figure_text: bool = False,
 ) -> RetrievedContextBundle:
     """Retrieve evidence children and optional parent context under one scope."""
+    if authorization_context.kind == "patient_record":
+        from app.services.patient_record_sourceqa_index import search as patient_search
+        return patient_search(conn, query=query, authorization_context=authorization_context,
+            requested_scope=requested_scope, candidate_budget=candidate_budget,
+            provider_recall_budget=provider_recall_budget, deadline_monotonic=deadline_monotonic,
+            query_vector=query_vector, semantic_enabled=semantic_enabled)
     retrieval_trace: dict[str, Any] = {
         "lexical_ms": 0.0, "semantic_attempted": False,
         "qdrant_ms": 0.0, "hydration_ms": 0.0,

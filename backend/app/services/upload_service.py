@@ -21,6 +21,7 @@ from typing import Any, Optional
 from fastapi import HTTPException, UploadFile
 
 from app.core.config import get_settings
+from app.core.private_file_sources import PATIENT_RECORD_UPLOAD, exclude_private_source_channels
 from app.core.database import execute, fetch_all, fetch_one, utc_now_iso
 from app.core.storage import (
     STORAGE_BACKEND_LOCAL,
@@ -132,6 +133,10 @@ def save_uploaded_files(
     Returns UploadBatchResult with uploaded/skipped/failed lists.
     """
     effective_owner = owner_user_id or user_id
+    max_file_size = (
+        get_settings().patient_record_max_file_size_bytes
+        if source_channel == PATIENT_RECORD_UPLOAD else MAX_FILE_SIZE_BYTES
+    )
     storage = get_storage()
     result = UploadBatchResult()
 
@@ -176,7 +181,7 @@ def save_uploaded_files(
                     if not chunk:
                         break
                     total_size += len(chunk)
-                    if total_size > MAX_FILE_SIZE_BYTES:
+                    if total_size > max_file_size:
                         raise ValueError(f"FILE_TOO_LARGE:{original_name}")
                     sha256_hash.update(chunk)
                     f.write(chunk)
@@ -385,9 +390,8 @@ def _find_existing_file(
         source_filter = " AND f.source_channel = %s"
         params.append(source_channel)
     else:
-        # Generic dedup must not reuse facade-imported files; facade import paths
-        # opt into source_channel='external_facade' explicitly.
-        source_filter = " AND COALESCE(f.source_channel, '') <> 'external_facade'"
+        # Generic dedup cannot reuse files from private source channels.
+        source_filter = f" AND {exclude_private_source_channels('f.source_channel')}"
 
     rows = fetch_all(
         conn,

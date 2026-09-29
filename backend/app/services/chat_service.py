@@ -11,7 +11,7 @@ logger = logging.getLogger(__name__)
 
 _VISIBLE_SESSION_TYPE_FILTER = (
     "AND (cs.session_type IS NULL "
-    "OR cs.session_type IN ('chat', 'knowledge_query', 'scheduled_notify', 'pinned_skill'))"
+    "OR cs.session_type IN ('chat', 'knowledge_query', 'scheduled_notify', 'pinned_skill', 'patient_record'))"
 )
 
 _LOCAL_CHAT_TITLE_EDGE_PUNCTUATION = (
@@ -156,7 +156,7 @@ def create_session(
     runtime_kind: str = "legacy",
     session_type: str = "chat",
 ) -> dict[str, Any]:
-    if session_type not in {"chat", "knowledge_query"}:
+    if session_type not in {"chat", "knowledge_query", "patient_record"}:
         raise ValueError("chat_session_type_invalid")
     session_id = str(uuid.uuid4())
     now = utc_now_iso()
@@ -509,6 +509,7 @@ def append_message(
     role: str,
     content: str,
     message_type: str = "text",
+    commit: bool = True,
     **meta: Any,
 ) -> dict[str, Any]:
     """Append a message with atomic seq assignment using FOR UPDATE row lock."""
@@ -533,7 +534,7 @@ def append_message(
         if existing is not None:
             if existing.get("role") != role or str(existing.get("content") or "") != content:
                 raise ValueError("client_message_id_conflict")
-            conn.commit()
+            if commit: conn.commit()
             return {**existing, "_deduplicated": True}
 
     # 2. Assign seq
@@ -579,7 +580,7 @@ def append_message(
         """,
         (now, now, session_id),
     )
-    conn.commit()
+    if commit: conn.commit()
 
     return {
         "message_id": message_id,

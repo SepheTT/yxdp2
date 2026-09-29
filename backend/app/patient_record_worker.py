@@ -1,0 +1,38 @@
+"""Dedicated bounded patient-record worker; never consumes KB ingest capacity."""
+from arq import cron
+from arq.connections import RedisSettings
+from app.core.config import get_settings
+from app.services.patient_record_processing import QUEUE, JOB_SECONDS, dispatch_batches, run_batch
+
+
+from app.services.patient_record_structure_storage import run_structure, dispatch as dispatch_structure
+
+
+from app.services.patient_record_facts_storage import run_facts, dispatch as dispatch_facts
+
+
+# Both dispatchers are named `dispatch`; arq keys jobs by name, so names are explicit.
+class PatientRecordWorkerSettings:
+    functions = [run_batch, run_structure]
+    cron_jobs = [cron(dispatch_batches, second={0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55},
+                      run_at_startup=True, unique=True),
+                 cron(dispatch_structure, name='cron:dispatch_structure', second={2, 12, 22, 32, 42, 52},
+                      run_at_startup=True, unique=True)]
+    queue_name = QUEUE
+    max_jobs = 1
+    job_timeout = JOB_SECONDS
+    keep_result = 0  # DB owns receipts; recovered batch IDs must be enqueueable.
+    retry_jobs = False
+    redis_settings = RedisSettings.from_dsn(get_settings().redis_url)
+
+
+class PatientRecordFactsWorkerSettings:
+    from app.services.patient_record_facts_storage import QUEUE as queue_name
+    functions = [run_facts]
+    cron_jobs = [cron(dispatch_facts, name='cron:dispatch_facts', second={4, 14, 24, 34, 44, 54},
+                      run_at_startup=True, unique=True)]
+    max_jobs = get_settings().patient_record_fact_max_jobs
+    job_timeout = JOB_SECONDS
+    keep_result = 0
+    retry_jobs = False
+    redis_settings = RedisSettings.from_dsn(get_settings().redis_url)

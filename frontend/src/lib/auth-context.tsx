@@ -264,6 +264,7 @@ export function AuthGuard({ children }: { children: ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const routeCapability = matchProductCapability(pathname);
+  const patientRecordsDenied = pathname === "/patient-records" || pathname.startsWith("/patient-records/");
   const routeAllowed = !routeCapability || !user || canAccessProductCapability(routeCapability, {
     role: user.role as ProductRole,
     accessProfile: user.access_profile,
@@ -280,16 +281,16 @@ export function AuthGuard({ children }: { children: ReactNode }) {
       return;
     }
     // chat_first users are locked to /chat; any other route bounces back.
-    if (chatFirstOffChat) {
+    if (chatFirstOffChat && !patientRecordsDenied) {
       router.replace("/chat");
       return;
     }
     // Registry visibility improves the direct-route experience only. Every API
     // request still passes the independent backend role/resource policy.
-    if (!routeAllowed) {
+    if (!routeAllowed && !(patientRecordsDenied && chatFirstOffChat)) {
       router.replace(user ? "/" : "/login");
     }
-  }, [chatFirstOffChat, loading, pathname, routeAllowed, router, user]);
+  }, [chatFirstOffChat, loading, pathname, patientRecordsDenied, routeAllowed, router, user]);
 
   if (loading) {
     return (
@@ -297,6 +298,10 @@ export function AuthGuard({ children }: { children: ReactNode }) {
         <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
       </div>
     );
+  }
+
+  if (patientRecordsDenied && user?.access_profile === "chat_first") {
+    return <main className="mx-auto max-w-xl p-8"><h1 className="text-xl font-semibold">无权访问病历</h1><p className="mt-2 text-muted-foreground">当前账号不能使用病历中心。</p></main>;
   }
 
   if (!routeAllowed) {

@@ -1,0 +1,303 @@
+"""Durable patient-only structure annotations, with one bounded step per lease."""
+from __future__ import annotations
+import asyncio
+import hashlib
+import json
+import multiprocessing
+from pathlib import Path
+import time
+import uuid
+from psycopg.errors import UndefinedTable
+
+from app.core.database import execute, fetch_all, fetch_one, get_conn, utc_now_iso
+from app.services import patient_record_processing as parsing
+from app.services import patient_record_structure as structure
+from app.services.patient_record_models import call_model
+from app.services.document_ir_repository_service import parse_run_dir
+
+LEASE_SECONDS=parsing.LEASE_SECONDS
+
+
+def manifest(conn,run):
+    rows=parsing.page_rows(conn,run)
+    ready=bool(rows) and all(r['status'] in parsing.TERMINAL for r in rows)
+    payload=[{k:r[k] for k in ('page_no','status','artifact_sha256')} for r in rows]
+    digest=hashlib.sha256(parsing.encode({'pages':payload,'ruleset':structure.RULESET}).encode()).hexdigest()
+    return ready,digest,rows
+
+
+def schedule(conn,version):
+    try:
+        run=parsing.bound_run(conn,version)
+    except ValueError:
+        # A rejected M2 source must still be allowed to persist its failed page status.
+        # No structure task can be built for an invalid upload/run binding.
+        return None
+    ready,digest,_=manifest(conn,run['parse_run_id'])
+    if not ready: return None
+    now=utc_now_iso(); sid=uuid.uuid4().hex
+    execute(conn,"""INSERT INTO patient_record_structures(structure_id,version_id,parse_run_id,input_hash,state_json,created_at,updated_at)
+        VALUES(%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(version_id,parse_run_id,input_hash) DO NOTHING""",
+        (sid,version['version_id'],run['parse_run_id'],digest,parsing.encode({'ruleset':structure.RULESET}),now,now))
+    row=fetch_one(conn,'SELECT * FROM patient_record_structures WHERE version_id=%s AND parse_run_id=%s AND input_hash=%s',
+                  (version['version_id'],run['parse_run_id'],digest))
+    execute(conn,"""UPDATE patient_record_structures SET status='superseded',lease_token=NULL,updated_at=%s
+        WHERE version_id=%s AND parse_run_id=%s AND input_hash<>%s AND (status IN ('pending','running') OR state_json::jsonb->>'ruleset' IS DISTINCT FROM %s)""",
+        (now,version['version_id'],run['parse_run_id'],digest,structure.RULESET))
+    return row['structure_id']
+
+
+def schedule_run(conn,run):
+    for v in fetch_all(conn,'SELECT * FROM encounter_versions WHERE parse_run_id=%s',(run,)):
+        schedule(conn,v)
+
+
+def pending():
+    with get_conn() as conn:
+        # Catch previously completed M2 uploads after deployment. No model work here.
+        versions=fetch_all(conn,"""SELECT v.* FROM encounter_versions v JOIN document_parse_runs r ON r.parse_run_id=v.parse_run_id
+            WHERE r.parse_status IN ('success','partial','failed') AND NOT EXISTS
+            (SELECT 1 FROM patient_record_structures s WHERE s.version_id=v.version_id AND s.parse_run_id=v.parse_run_id
+             AND s.state_json::jsonb->>'ruleset'=%s)
+            ORDER BY v.created_at LIMIT 10""",(structure.RULESET,))
+        for v in versions:
+            fetch_one(conn,'SELECT parse_run_id FROM document_parse_runs WHERE parse_run_id=%s FOR UPDATE',(v['parse_run_id'],))
+            schedule(conn,v)
+        execute(conn,"""UPDATE patient_record_structures SET status=CASE WHEN attempts>=3 THEN 'failed' ELSE 'pending' END,
+            error_code='STRUCTURE_WORKER_INTERRUPTED',lease_token=NULL,updated_at=%s
+            WHERE status='running' AND lease_until<%s""",(utc_now_iso(),time.time()))
+        rows=fetch_all(conn,"SELECT structure_id FROM patient_record_structures WHERE status='pending' ORDER BY updated_at LIMIT 100")
+        conn.commit()
+        return rows
+
+
+def claim(sid):
+    with get_conn() as conn:
+        row=fetch_one(conn,"""UPDATE patient_record_structures SET status='running',lease_token=%s,
+            lease_until=%s,attempts=attempts+1,updated_at=%s WHERE structure_id=%s AND status='pending' RETURNING *""",
+            (uuid.uuid4().hex,time.time()+LEASE_SECONDS,utc_now_iso(),sid))
+        conn.commit()
+        return row
+
+
+def load_input(conn,version):
+    run=parsing.bound_run(conn,version)
+    ready,digest,rows=manifest(conn,run['parse_run_id'])
+    if not ready: raise ValueError('STRUCTURE_INPUT_NOT_READY')
+    pages=[]; failed=[]; raw_count=0
+    for row in rows:
+        transcript={}
+        if row['artifact_path']:
+            path=Path(row['artifact_path'])
+            if parsing.file_hash(path)!=row['artifact_sha256']: raise ValueError('PAGE_ARTIFACT_MISSING_OR_CORRUPT')
+            transcript=json.loads(path.read_text())
+        if row['status']=='failed': failed.append(row['page_no'])
+        raw=fetch_all(conn,'SELECT * FROM document_content_units WHERE parse_run_id=%s AND page_no=%s ORDER BY order_index,unit_id',
+                      (run['parse_run_id'],row['page_no']))
+        units=[]
+        for u in raw:
+            item={k:v for k,v in u.items() if not k.endswith('_json')}
+            item.update({k[:-5]:json.loads(v) if v is not None else None for k,v in u.items() if k.endswith('_json')})
+            item['source'].update(version_id=version['version_id'],parse_run_id=run['parse_run_id'])
+            units.append(item)
+        raw_count+=len(units)
+        pages.append((transcript,units))
+    units,roles=structure.reading_input(pages)
+    if len(units)+len(roles)!=raw_count: raise ValueError('STRUCTURE_RAW_COVERAGE_INVALID')
+    return {'version_id':version['version_id'],'parse_run_id':run['parse_run_id'],'input_hash':digest,
+            'units':units,'roles':roles,'failed_pages':failed,'raw_units':raw_count}
+
+
+def read_artifact(row):
+    try:
+        path=Path(row['artifact_path'])
+        if parsing.file_hash(path)!=row['artifact_sha256']: raise ValueError('hash')
+        data=json.loads(path.read_text())
+        if any(data[k]!=row[k] for k in ('version_id','parse_run_id','input_hash')): raise ValueError('binding')
+        return data
+    except (OSError,ValueError,TypeError,KeyError) as exc:
+        raise ValueError('STRUCTURE_ARTIFACT_MISSING_OR_CORRUPT') from exc
+
+
+def publish(job,state,artifact):
+    with get_conn() as conn:
+        fetch_one(conn,'SELECT parse_run_id FROM document_parse_runs WHERE parse_run_id=%s FOR UPDATE',(job['parse_run_id'],))
+        current=fetch_one(conn,"""SELECT * FROM patient_record_structures WHERE structure_id=%s
+            AND status='running' AND lease_token=%s AND lease_until>%s FOR UPDATE""",
+            (job['structure_id'],job['lease_token'],time.time()))
+        if not current: return False
+        ready,digest,_=manifest(conn,job['parse_run_id'])
+        if not ready or digest!=job['input_hash']:
+            execute(conn,"UPDATE patient_record_structures SET status='superseded',lease_token=NULL,updated_at=%s WHERE structure_id=%s",
+                    (utc_now_iso(),job['structure_id']))
+            conn.commit(); return False
+        if artifact:
+            execute(conn,'UPDATE patient_record_structures SET artifact_path=%s,artifact_sha256=%s WHERE structure_id=%s',
+                    (*artifact,job['structure_id']))
+        result=None
+        if state.get('complete'):
+            snapshot=read_artifact({**job,**({'artifact_path':artifact[0],'artifact_sha256':artifact[1]} if artifact else {})})
+            coverage=structure.validate_coverage(snapshot['units'],snapshot['roles'],state['nodes'])
+            if coverage['raw_units_accounted']!=snapshot['raw_units']: raise ValueError('STRUCTURE_RAW_COVERAGE_INVALID')
+            nodes=[{**n,'document_id':job['structure_id']+':'+str(i)} for i,n in enumerate(state['nodes'])]
+            result={'items':nodes,'coverage':coverage,'failed_pages':snapshot['failed_pages'],'roles':snapshot['roles']}
+        execute(conn,"""UPDATE patient_record_structures SET state_json=%s,result_json=%s,status=%s,
+            attempts=0,error_code=NULL,lease_token=NULL,updated_at=%s WHERE structure_id=%s""",
+            (parsing.encode(state),parsing.encode(result) if result else None,'complete' if result else 'pending',
+             utc_now_iso(),job['structure_id']))
+        conn.commit()
+        if result:
+            # A failed M4 enqueue must never roll back the readable M3 directory.
+            # The fact dispatcher backfills completed directories independently.
+            from app.services.patient_record_facts_storage import schedule_version
+            try:
+                schedule_version(conn,job['version_id'])
+                conn.commit()
+            except Exception:
+                conn.rollback()
+                import logging
+                logging.getLogger(__name__).warning('FACT_SCHEDULE_DEFERRED')
+        return True
+
+
+def process_step(sid):
+    job=claim(sid)
+    if not job: return
+    try:
+        with get_conn() as conn:
+            v=fetch_one(conn,'SELECT * FROM encounter_versions WHERE version_id=%s',(job['version_id'],))
+            parsing.bound_run(conn,v,job['parse_run_id'])
+            ready,digest,_=manifest(conn,job['parse_run_id'])
+            if not ready or digest!=job['input_hash']:
+                schedule(conn,v)
+                conn.commit()
+                return
+            policy=parsing.processing_policy(conn)
+            if job['artifact_path']:
+                snapshot=read_artifact(job); artifact=None
+            else:
+                snapshot=load_input(conn,v)
+                if snapshot['input_hash']!=job['input_hash']: raise ValueError('STRUCTURE_INPUT_CHANGED')
+                root= parse_run_dir(v['document_id'],job['parse_run_id'])/'patient-structure'
+                artifact=parsing._artifact(root,snapshot)
+        state=json.loads(job['state_json'])
+        if 'jobs' not in state or state.get('ruleset')!=structure.RULESET:
+            state=structure.initial_state(snapshot['units'],snapshot['roles'])
+        state=structure.advance(state,snapshot['units'],job['version_id'],policy,call_model)
+        publish(job,state,artifact)
+    except Exception as exc:
+        # Do not persist provider exceptions or patient text; only known local codes.
+        allowed={'MODEL_MOCK_REJECTED','MODEL_FALLBACK_REJECTED','MODEL_NOT_AUTHORIZED',
+                 'PATIENT_RECORD_QWEN_NOT_REGISTERED','PATIENT_RECORD_QWEN_AMBIGUOUS','PATIENT_RECORD_MODEL_MISMATCH',
+                 'BOUNDARY_MEMBERSHIP_INVALID','DOCUMENT_TYPE_INVALID','STRUCTURE_INPUT_CHANGED',
+                 'STRUCTURE_COVERAGE_INVALID','STRUCTURE_RAW_COVERAGE_INVALID','PAGE_ARTIFACT_MISSING_OR_CORRUPT',
+                 'STRUCTURE_ARTIFACT_MISSING_OR_CORRUPT'}
+        from app.core.forbidden_models import ForbiddenModelError
+        error='FORBIDDEN_MODEL_CONFIGURATION' if isinstance(exc,ForbiddenModelError) else str(exc) if str(exc) in allowed else 'STRUCTURE_STEP_FAILED'
+        with get_conn() as conn:
+            execute(conn,"""UPDATE patient_record_structures SET status=%s,error_code=%s,lease_token=NULL,updated_at=%s
+                WHERE structure_id=%s AND status='running' AND lease_token=%s AND lease_until>%s""",
+                ('failed' if job['attempts']>=3 or error!='STRUCTURE_STEP_FAILED' else 'pending',error,
+                 utc_now_iso(),sid,job['lease_token'],time.time()))
+            conn.commit()
+
+
+def retry_structure(conn,sid):
+    execute(conn,"""UPDATE patient_record_structures SET status='pending',attempts=0,error_code=NULL,updated_at=%s
+        WHERE structure_id=%s AND status='failed'""",(utc_now_iso(),sid))
+
+
+def current_row(conn,version_id,run):
+    ready,digest,_=manifest(conn,run)
+    if not ready: return None
+    return fetch_one(conn,'SELECT * FROM patient_record_structures WHERE version_id=%s AND parse_run_id=%s AND input_hash=%s',
+                     (version_id,run,digest))
+
+
+def progress(conn,run):
+    v=fetch_one(conn,'SELECT version_id FROM encounter_versions WHERE parse_run_id=%s',(run,))
+    row=current_row(conn,v['version_id'],run) if v else None
+    if not row: return {'status':'waiting','label':'整理文书目录','completed_windows':0,'total_windows':0}
+    state=json.loads(row['state_json'])
+    return {'status':row['status'],'label':'整理文书目录','error_code':row['error_code'],
+            'completed_windows':state.get('cursor',0),'total_windows':len(state.get('jobs',[])),
+            'typed_documents':state.get('type_cursor',0),'total_documents':len(state.get('nodes') or []),
+            'phase':'types' if state.get('nodes') is not None else 'boundaries'}
+
+
+def directory(conn,version,run):
+    row=current_row(conn,version['version_id'],run['parse_run_id'])
+    if not row or row['status']!='complete':
+        return {'items':[],'total':0,'coverage':None,'document_structure':progress(conn,run['parse_run_id'])}
+    read_artifact(row)
+    result=json.loads(row['result_json'])
+    return {**result,'total':len(result['items']),'document_structure':progress(conn,run['parse_run_id'])}
+
+
+def document_content(conn,version,run,document_id):
+    sid,sep,index=document_id.partition(':')
+    row=fetch_one(conn,"""SELECT * FROM patient_record_structures WHERE structure_id=%s AND version_id=%s
+        AND parse_run_id=%s AND status='complete'""",(sid,version['version_id'],run['parse_run_id']))
+    if not row or not sep or json.loads(row['state_json']).get('ruleset')!=structure.RULESET: raise LookupError('PATIENT_DOCUMENT_NOT_FOUND')
+    result=json.loads(row['result_json'])
+    node=next((n for n in result['items'] if n['document_id']==document_id),None)
+    if not node: raise LookupError('PATIENT_DOCUMENT_NOT_FOUND')
+    snapshot=read_artifact(row)
+    lookup={u['unit_id']:u for u in snapshot['units']}
+    return {'document':node,'units':[lookup[uid] for uid in node['unit_ids']],
+            'failed_pages':[p for p in result['failed_pages'] if node['start_page']<=p<=node['end_page']]}
+
+
+async def run_structure(ctx,sid):
+    # A killable child prevents timeout/cancelled executor threads making late requests.
+    process=multiprocessing.get_context('spawn').Process(target=process_step,args=(sid,))
+    process.start()
+    try:
+        while process.is_alive(): await asyncio.sleep(.1)
+    finally:
+        if process.is_alive(): process.terminate()
+        process.join(timeout=5)
+        if process.is_alive(): process.kill(); process.join(timeout=5)
+        process.close()
+
+
+async def dispatch(ctx):
+    try:
+        jobs=await asyncio.to_thread(pending)
+    except UndefinedTable:
+        # Connection context rolls the failed transaction back before retrying.
+        return
+    for job in jobs:
+        await ctx['redis'].enqueue_job('run_structure',job['structure_id'],_queue_name=parsing.QUEUE,
+                                       _job_id='patient-structure:'+job['structure_id'])
+
+
+def main():
+    import argparse
+    ap=argparse.ArgumentParser(description='Run real Qwen structure windows for an existing isolated upload; no OCR.')
+    group=ap.add_mutually_exclusive_group(required=True)
+    group.add_argument('--version-id'); group.add_argument('--parse-run-id')
+    ap.add_argument('--out',required=True); ap.add_argument('--retry',action='store_true')
+    args=ap.parse_args()
+    with get_conn() as conn:
+        versions=fetch_all(conn,'SELECT * FROM encounter_versions WHERE '+('version_id=%s' if args.version_id else 'parse_run_id=%s'),
+                           (args.version_id or args.parse_run_id,))
+        if len(versions)!=1: raise SystemExit('Exactly one upload version is required')
+        v=versions[0]
+        fetch_one(conn,'SELECT parse_run_id FROM document_parse_runs WHERE parse_run_id=%s FOR UPDATE',(v['parse_run_id'],))
+        sid=schedule(conn,v)
+        if not sid: raise SystemExit('M2 pages not terminal')
+        if args.retry: retry_structure(conn,sid)
+        conn.commit()
+    while True:
+        process_step(sid)
+        with get_conn() as conn:
+            row=fetch_one(conn,'SELECT * FROM patient_record_structures WHERE structure_id=%s',(sid,))
+            if row['status']=='complete':
+                result={'version_id':v['version_id'],'parse_run_id':v['parse_run_id'],**json.loads(row['result_json'])}
+                Path(args.out).write_text(json.dumps(result,ensure_ascii=False,indent=2))
+                return
+            if row['status'] not in {'pending'}: raise SystemExit(row['error_code'] or row['status'])
+
+
+if __name__=='__main__': main()

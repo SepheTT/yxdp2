@@ -60,6 +60,7 @@ def _preserved() -> dict:
 
 def _catalog_fks() -> list[dict]:
     roots = {
+        "documents",
         "kb_documents",
         "files",
         "document_parse_runs",
@@ -157,6 +158,54 @@ def _receipt_repository(saved: list[dict] | None = None):
 
 
 class DocumentRagResetManifestTests(unittest.TestCase):
+    def test_encounter_references_are_preserved_and_shared_sources_are_registered(self) -> None:
+        from app.services.document_rag_reset_service import dependency_registry
+
+        entries = {entry["key"]: entry for entry in dependency_registry()["entries"]}
+        for key in ("files.encounter_versions", "documents.encounter_versions",
+                    "document_parse_runs.patient_records", "patient_record_content.page_run",
+                    "patient_record_content.page_number", "artifact_paths.patient_record_pages",
+                    "patient_record_structures.version", "artifact_paths.patient_record_structures"):
+            self.assertEqual(entries[key]["action"], "preserve")
+        for table in ("document_parse_runs", "document_ingest_requests",
+                      "document_structure_annotations", "document_structure_repairs"):
+            # Keep existing keys for stored registry references, update FK targets.
+            self.assertEqual(entries[f"kb_documents.{table}"]["target_table"], "documents")
+        self.assertTrue(_manifest()["ready"])
+
+    def test_m4_and_merge_protection_registry_and_contamination(self):
+        from app.services.document_rag_reset_service import dependency_registry
+        entries = {r['key']: r for r in dependency_registry()['entries']}
+        for key in ('patient_record_facts.version', 'patient_record_facts.structure',
+                    'patient_record_facts.generations', 'patient_record_facts.sources',
+                    'patient_record_facts.coverage', 'artifact_paths.patient_record_fact_calls',
+                    'patient_record_merges.encounters'):
+            self.assertEqual(entries[key]['action'], 'preserve')
+        for category, record in (
+            ('documents', {'doc_id': 'prp', 'owner_kind': 'encounter'}),
+            ('files', {'file_id': 'prp', 'source_channel': 'patient_record_upload', 'status': 'voided'}),
+            ('parse_runs', {'parse_run_id': 'prp', 'source_scope': 'encounter'}),
+            ('artifacts', {'artifact_path': '/patient/calls.jsonl', 'owner_kind': 'encounter'}),
+        ):
+            inventory = _inventory()
+            inventory[category].append(record)
+            manifest = _manifest(inventory=inventory)
+            self.assertFalse(manifest['ready'], category)
+            self.assertTrue(manifest['patient_record_contamination'])
+
+    def test_patient_reference_overlap_blocks_untagged_reset_inventory(self):
+        # Inventory adapters commonly return IDs/hashes without owner_kind.
+        for key, records in (
+            ('files.encounter_versions', [{'file_id':'file-1','status':'voided'}]),
+            ('documents.encounter_versions', [{'document_id':'doc-1'}]),
+            ('document_parse_runs.patient_records', [{'parse_run_id':'run-1'}]),
+            ('artifact_paths.patient_record_fact_calls', [{'path':'/disposable/doc-1/ir.json'}]),
+            ('artifact_paths.patient_record_pages', [{'previous_artifact':{'path':'/disposable/doc-1/ir.json'}}]),
+        ):
+            manifest = _manifest(dependency_records={key:records})
+            self.assertFalse(manifest['ready'],key)
+            self.assertTrue(manifest['patient_record_contamination'])
+
     def test_manifest_covers_current_schema_and_exact_inventory(self) -> None:
         manifest = _manifest()
         self.assertTrue(manifest["ready"])

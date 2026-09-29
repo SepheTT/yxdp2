@@ -50,7 +50,7 @@ assert.match(
 );
 
 // Server-owned session type is controlled and both wrong transports fail closed.
-assert.match(chatSchema, /session_type: Literal\["chat", "knowledge_query"\] = "chat"/);
+assert.match(chatSchema, /session_type: Literal\["chat", "knowledge_query", "patient_record"\] = "chat"/);
 assert.match(backendChat, /chat_session_fast_answer_not_allowed/);
 assert.match(backendChat, /knowledge_query_agent_handoff_required/);
 assert.match(backendChat, /status_code=409/);

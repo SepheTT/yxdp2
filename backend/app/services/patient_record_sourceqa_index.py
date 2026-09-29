@@ -1,0 +1,204 @@
+"""Patient-only Source QA index/ACL adapter. Never creates a KB document."""
+from __future__ import annotations
+import hashlib
+import json
+import time
+from app.core.database import fetch_one, fetch_all, execute
+from app.schemas.auth import CurrentUser
+from app.services import patient_record_access as access, patient_record_chat as chat
+from app.services import patient_record_processing as processing
+from app.services.source_qa_contract import digest
+
+SCOPE = 'patient_record'
+IDENTITY_KEYS = ('user_id','session_id','qa_run_id','binding_id','encounter_id','version_id',
+                 'revision','version_revision','document_id','parse_run_id','page_manifest','file_sha256')
+
+
+def load_user(conn, user_id):
+    row = fetch_one(conn, 'SELECT user_id,role,display_name,access_profile,is_active FROM users WHERE user_id=%s', (user_id,))
+    if not row or row['is_active'] is not True:
+        raise ValueError('PATIENT_RECORD_ACTOR_INACTIVE')
+    return CurrentUser(user_id=row['user_id'], role=row['role'], display_name=row.get('display_name') or '',
+                       access_profile=row.get('access_profile') or 'standard', auth_method='source_qa')
+
+
+def authorize(conn, auth, requested, *, lock=False):
+    frozen = auth.patient_record_context if auth.kind == SCOPE else None
+    if not frozen or not auth.session_id or auth.actor_user_id != frozen['user_id'] or auth.session_id != frozen['session_id']:
+        raise ValueError('PATIENT_RECORD_AUTH_REQUIRED')
+    if (requested.all_readable or requested.folder_ids or requested.document_source_run_ids or
+        requested.requested_doc_ids != (frozen['document_id'],)):
+        raise ValueError('PATIENT_RECORD_EXACT_SCOPE_REQUIRED')
+    user = load_user(conn, auth.actor_user_id)
+    current, version, run = chat.start_context(conn, auth.session_id, user, frozen['revision'], frozen['qa_run_id'], lock_version=lock)
+    if any(current.get(k) != frozen.get(k) for k in IDENTITY_KEYS):
+        raise ValueError('PATIENT_RECORD_SCOPE_CHANGED')
+    if version['status'] != 'active':
+        raise ValueError('PATIENT_RECORD_VERSION_VOIDED')
+    return current, version, run
+
+
+def projection(context):
+    from app.services.patient_record_sourceqa_chunks import directory_identity
+    return 'pr-sourceqa-v4:' + digest({**{k:context[k] for k in
+        ('version_id','version_revision','document_id','parse_run_id','page_manifest','file_sha256')},
+        'directory':directory_identity(context.get('directory',{}))})
+
+
+def load_directory(conn, version, run):
+    from app.services import patient_record_structure_storage as structures
+    try:
+        return structures.directory(conn,version,run)
+    except (ValueError,OSError):
+        return {'items':[], 'document_structure':{'status':'failed'}}
+
+
+def index_context(conn, version):
+    run = processing.bound_run(conn, version)
+    return dict(version_id=version['version_id'],version_revision=version['revision'],
+                document_id=version['document_id'],parse_run_id=run['parse_run_id'],
+                page_manifest=chat.page_manifest(conn,run),file_sha256=version['file_sha256'],
+                directory=load_directory(conn,version,run)), run
+
+
+def page_units(conn, context, version, run, page):
+    """Same-document/page fragments, rebuilt from physical units on every read."""
+    from app.services.patient_record_sourceqa_chunks import fragments
+    from app.services.patient_record_scan_hint import page_handwriting_signal, page_handwriting_hint
+    content=access.page_content(conn,version,run,page,view='all')
+    directory=context.get('directory')
+    if directory is None:directory=load_directory(conn,version,run)
+    units=[]
+    for fragment in fragments(content,directory,page):
+        text=fragment['text'];search_text=fragment['search_text']
+        identity=dict(doc_id=context['document_id'],parse_run_id=run['parse_run_id'],
+            projection_id=projection(context),version_id=context['version_id'],
+            record_document_id=fragment['record_document_id'],physical_spans=fragment['physical_spans'],
+            annotation_hash=digest(fragment.get('system_annotations', [])))
+        cid='prqa:'+digest(identity)
+        units.append(dict(**fragment,chunk_id=cid,candidate_id=cid,
+            doc_id=context['document_id'],parse_run_id=run['parse_run_id'],projection_id=projection(context),
+            version_id=context['version_id'],run_id=run['parse_run_id'],source_scope=SCOPE,
+            doc_version=context['version_id'],file_id=version['file_id'],owner_user_id=version['uploaded_by'],
+            page_no=page,paragraph_id=cid,
+            text_hash=hashlib.sha256(text.encode()).hexdigest(),
+            evidence_text_hash='sha256:'+hashlib.sha256(fragment['evidence_text'].encode()).hexdigest(),
+            search_text_hash=hashlib.sha256(search_text.encode()).hexdigest(),
+            source_type='paragraph',retrieval_tier=SCOPE,structural_ref=None,
+            exact_evidence_scope=identity,source_identity=identity,
+            page_handwriting_signal=page_handwriting_signal(content['page']),
+            handwriting_notice=page_handwriting_hint(content['page']),
+            evidence_recognition={'method':fragment['recognition'] or 'text_layer','scan_origin':fragment['scan_origin']},
+            reading_status='text_table_no_verified_columns' if fragment['representation']=='table_text' else 'complete_unit',
+            is_searchable=True,lifecycle_status='active'))
+    return units
+
+
+def ensure_schema(conn):
+    # Explicit trial indexing owns DDL; ordinary startup and KB reads do not.
+    execute(conn, '''CREATE TABLE IF NOT EXISTS patient_record_sourceqa_indexes (
+        version_id varchar PRIMARY KEY REFERENCES encounter_versions(version_id),
+        projection_id text NOT NULL, chunk_count integer NOT NULL,
+        collection_name text NOT NULL, created_at timestamptz NOT NULL DEFAULT now())''')
+
+
+def authorize_retrieval_transmission(conn):
+    # Existing patient model consent covers one exact chat endpoint only.
+    # Trial retrieval endpoints need their own explicit operator allowlist.
+    import os
+    from app.core.config import get_settings
+    from app.core.forbidden_models import assert_api_base_allowed
+    from app.services.reranker_settings_service import resolve_reranker_settings
+    settings=get_settings()
+    allowed={v.strip().rstrip('/') for v in os.getenv('PATIENT_RECORD_SOURCEQA_RETRIEVAL_ENDPOINTS','').split(',') if v.strip()}
+    reranker=resolve_reranker_settings(conn)
+    endpoints=[settings.embedding_api_base or settings.llm_api_base,settings.qdrant_url]
+    if reranker.reranker_enabled and reranker.reranker_backend=='remote':
+        endpoints.append(reranker.reranker_api_base)
+    for endpoint in endpoints:
+        assert_api_base_allowed(endpoint,where='patient_record_sourceqa_retrieval')
+        if not endpoint or endpoint.rstrip('/') not in allowed:
+            raise ValueError('PATIENT_RECORD_RETRIEVAL_ENDPOINT_NOT_AUTHORIZED')
+
+
+def build_index(conn, version_id, user):
+    """Caller commits. Qdrant partial writes have no ready pointer and are unusable."""
+    from app.core.config import get_settings
+    from app.retrieval.pg_fts import upsert_retrieval_chunks
+    from app.retrieval.vector_qdrant import upsert_semantic_chunks
+    version=access.version(conn,version_id,user,lock=True)
+    if version['status']!='active':raise ValueError('PATIENT_RECORD_VERSION_VOIDED')
+    context,run=index_context(conn,version)
+    authorize_retrieval_transmission(conn)
+    ensure_schema(conn)
+    chunks=[]
+    for page in processing.page_rows(conn,run['parse_run_id']):
+        if page['status'] in processing.SUCCESS and page.get('artifact_path'):
+            chunks.extend(page_units(conn,context,version,run,page['page_no']))
+    if not chunks:raise ValueError('PATIENT_RECORD_INDEX_EMPTY')
+    if upsert_retrieval_chunks(chunks,raise_on_error=True,conn=conn)!=len(chunks):
+        raise ValueError('PATIENT_RECORD_INDEX_LEXICAL_INCOMPLETE')
+    if upsert_semantic_chunks(chunks,raise_on_error=True)!=len(chunks):
+        raise ValueError('PATIENT_RECORD_INDEX_VECTOR_INCOMPLETE')
+    fresh,_=index_context(conn,version)
+    if fresh!=context:raise ValueError('PATIENT_RECORD_CONTENT_CHANGED_RETRY')
+    collection=get_settings().qdrant_collection
+    execute(conn,'''INSERT INTO patient_record_sourceqa_indexes(version_id,projection_id,chunk_count,collection_name)
+        VALUES(%s,%s,%s,%s) ON CONFLICT(version_id) DO UPDATE SET projection_id=EXCLUDED.projection_id,
+        chunk_count=EXCLUDED.chunk_count,collection_name=EXCLUDED.collection_name,created_at=now()''',
+        (version_id,projection(context),len(chunks),collection))
+    return {'version_id':version_id,'projection_id':projection(context),'chunks':len(chunks),'collection':collection,
+        'fallback_pages':sorted({u['page_no'] for u in chunks if u.get('structure_fallback')}),
+        'oversized_row_chunks':[u['chunk_id'] for u in chunks if u.get('oversized_row')]}
+
+
+def require_index(conn, context):
+    from app.core.config import get_settings
+    if 'directory' in context:
+        current=load_directory(conn,{'version_id':context['version_id']},{'parse_run_id':context['parse_run_id']})
+        if projection({**context,'directory':current})!=projection(context):
+            raise ValueError('PATIENT_RECORD_INDEX_STRUCTURE_CHANGED')
+    row=fetch_one(conn,'SELECT * FROM patient_record_sourceqa_indexes WHERE version_id=%s',(context['version_id'],))
+    if not row or row['projection_id']!=projection(context) or row['collection_name']!=get_settings().qdrant_collection or row['chunk_count']<=0:
+        raise ValueError('PATIENT_RECORD_INDEX_MISSING_OR_STALE')
+    return row
+
+
+def hydrate(conn, context, version, run, hits):
+    pages={}
+    result=[]
+    for hit in hits:
+        if (hit.get('source_scope')!=SCOPE or hit.get('doc_id')!=context['document_id'] or
+            hit.get('run_id')!=context['parse_run_id'] or hit.get('projection_id')!=projection(context)):
+            raise ValueError('PATIENT_RECORD_INDEX_SCOPE_MISMATCH')
+        page=hit['page_no']
+        if page not in pages:pages[page]={u['chunk_id']:u for u in page_units(conn,context,version,run,page)}
+        unit=pages[page].get(hit['chunk_id'])
+        if not unit or hit.get('evidence_text_hash')!=unit['evidence_text_hash']:
+            raise ValueError('PATIENT_RECORD_INDEX_CONTENT_MISMATCH')
+        result.append({**unit,**{k:hit[k] for k in ('_lexical_score','_semantic_score','_rrf_score','retrieval_score') if k in hit}})
+    return result
+
+
+def search(conn, *, query, authorization_context, requested_scope, candidate_budget=36,
+           provider_recall_budget=None, deadline_monotonic=None, query_vector=None,
+           semantic_enabled=True, **unused):
+    from app.services.document_retrieval_gateway import RetrievedContextBundle
+    from app.retrieval.pg_fts import search_retrieval_chunks_fts
+    from app.retrieval.vector_qdrant import search_semantic_remote
+    from app.retrieval.pg_qdrant_stack import _merge_hybrid_hits
+    context,version,run=authorize(conn,authorization_context,requested_scope)
+    require_index(conn,context)
+    if deadline_monotonic is not None and time.monotonic()>=deadline_monotonic:
+        raise ValueError('PATIENT_RECORD_RETRIEVAL_DEADLINE')
+    args=dict(source_scope=SCOPE,doc_projection_triples=[(context['document_id'],context['parse_run_id'],projection(context))],
+              require_searchable=True,limit=min(provider_recall_budget or 36,100),deadline_monotonic=deadline_monotonic)
+    lexical=search_retrieval_chunks_fts(query,conn=conn,prioritize_query_terms=True,query_facet_ranking=True,**args)
+    semantic=search_semantic_remote(query=query,query_vector=query_vector,query_vector_is_authoritative=True,**args) if semantic_enabled and query_vector else []
+    merged=_merge_hybrid_hits(lexical,semantic,top_k=candidate_budget,rank_only_fusion=True)
+    candidates=hydrate(conn,context,version,run,merged)
+    return RetrievedContextBundle(candidates=tuple(candidates),parent_contexts=(),resolved_scope=None,
+        trace={'authorization_scope_hash':digest({k:context[k] for k in IDENTITY_KEYS}),
+               'patient_record_version':context['version_id'],'semantic_enabled':bool(semantic_enabled and query_vector)},
+        receipt={'retrieval_status':'complete' if semantic_enabled and query_vector else 'degraded'},
+        limitations=() if semantic_enabled and query_vector else ('patient_record_semantic_unavailable',))

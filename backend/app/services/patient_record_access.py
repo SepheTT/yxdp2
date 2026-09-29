@@ -1,0 +1,204 @@
+"""Shared patient-record authorization and hash-checked page reads.
+
+The HTTP API retains its presentation/pagination; tools reuse these primitives.
+"""
+from __future__ import annotations
+import json
+import unicodedata
+from pathlib import Path
+from fastapi import HTTPException
+from app.core.database import fetch_one, fetch_all
+from app.core.private_file_sources import PATIENT_RECORD_UPLOAD as SOURCE_CHANNEL
+from app.schemas.auth import CurrentUser
+from app.services import patient_record_versions as versioning
+
+
+def require_reader(user):
+    if user.access_profile == 'chat_first' or user.role not in {'viewer','member','admin'}:
+        raise HTTPException(403, 'patient records are unavailable for this user')
+
+
+def version(conn, version_id: str, user: CurrentUser, *, lock: bool = False) -> dict:
+    require_reader(user)
+    row = fetch_one(conn, """
+        SELECT v.*, f.original_name, f.file_size_bytes, f.storage_backend,
+               f.storage_key, f.stored_path, f.source_channel, d.owner_kind
+        FROM encounter_versions v
+        JOIN documents d ON d.document_id = v.document_id
+        JOIN files f ON f.file_id = v.file_id
+        WHERE v.version_id = %s AND d.owner_kind = 'encounter'
+          AND f.source_channel = %s
+    """ + (" FOR UPDATE OF v" if lock else ""), (version_id, SOURCE_CHANNEL))
+    if not row or (not user.is_admin and row["uploaded_by"] != user.user_id):
+        raise HTTPException(404, "PATIENT_RECORD_VERSION_NOT_FOUND")
+    return row
+
+def encounter(conn, encounter_id: str, user: CurrentUser, *, lock: bool = False) -> dict:
+    require_reader(user)
+    if lock:
+        initial = encounter(conn, encounter_id, user)
+        versioning.lock_owner(conn, initial['uploaded_by'])
+    row = fetch_one(conn, "SELECT * FROM encounters WHERE encounter_id=%s" +
+                    (" FOR UPDATE" if lock else ""), (encounter_id,))
+    if not row or (not user.is_admin and row["uploaded_by"] != user.user_id):
+        raise HTTPException(404, "PATIENT_RECORD_ENCOUNTER_NOT_FOUND")
+    return row
+
+def parse_binding(conn, version_id, user, parse_run_id=None):
+    from app.services import patient_record_processing as processing
+    selected = version(conn, version_id, user)
+    try:
+        return selected, processing.bound_run(conn, selected, parse_run_id)
+    except ValueError as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+def page_view(row):
+    return {**{key:row[key] for key in ('parse_run_id','page_no','status','recognition_method',
+            'quality_grade','failure_reason','attempts','updated_at')},
+            'quality_signals':json.loads(row['quality_signals_json']),
+            'quality_reasons':json.loads(row['quality_reasons_json']),
+            'geometry':json.loads(row['geometry_json']) if row['geometry_json'] else None}
+
+def page_content(conn, version, run, page_no, view='reading', version_id=None):
+    from app.services import patient_record_processing as processing
+    version_id = version_id or version.get('version_id')
+    row = fetch_one(conn,'SELECT * FROM document_parse_pages WHERE parse_run_id=%s AND page_no=%s',
+                    (run['parse_run_id'],page_no))
+    if not row:
+        raise HTTPException(404,'PAGE_NOT_FOUND')
+    transcript = None
+    if row['status'] in processing.SUCCESS and not row['artifact_path']:
+        raise HTTPException(409, 'PAGE_ARTIFACT_MISSING_OR_CORRUPT')
+    if row['artifact_path']:
+        try:
+            path = Path(row['artifact_path'])
+            if processing.file_hash(path)!=row['artifact_sha256']:
+                raise ValueError('hash mismatch')
+            transcript = json.loads(path.read_text())
+            if row['raw_response_path'] and processing.file_hash(Path(row['raw_response_path']))!=row['raw_response_sha256']:
+                raise ValueError('response hash mismatch')
+        except (OSError,ValueError) as exc:
+            raise HTTPException(409,'PAGE_ARTIFACT_MISSING_OR_CORRUPT') from exc
+        # Server paths are not client-provided source references.
+        transcript.pop('raw_response_artifacts',None)
+        transcript.pop('previous_artifact',None)
+    rows = fetch_all(conn,'SELECT * FROM document_content_units WHERE parse_run_id=%s AND page_no=%s ORDER BY order_index,unit_id',
+                     (run['parse_run_id'],page_no))
+    from app.services.patient_record_reading import page_reading_view
+    units=[]
+    for unit in rows:
+        item = {k:v for k,v in unit.items() if not k.endswith('_json')}
+        item.update({k[:-5]:json.loads(v) for k,v in unit.items() if k.endswith('_json')})
+        item['source'].update(version_id=version_id,parse_run_id=run['parse_run_id'])
+        units.append(item)
+    if transcript is not None:
+        # Backfill leaves historical artifacts immutable; presentation reads the new hint.
+        inline=[s for s in json.loads(row['quality_signals_json']) if s.get('code')=='inline_handwriting']
+        transcript['quality_signals']=[s for s in transcript.get('quality_signals', [])
+                                       if s.get('code')!='inline_handwriting']+inline
+    return {'version_id':version_id,'parse_run_id':run['parse_run_id'],
+            'voided':version['status']=='voided', 'page':page_view(row),
+            'transcript':transcript, **page_reading_view(transcript, units, view=view, include_inline_images=True)}
+
+
+def scan_search(conn, version, run, rows, keywords, *, include_other_text=False,
+                strict=False, reader=None, document_by_unit=None, physical=False,
+                merge_windows=False):
+    """Scan ALL pages once for a keyword batch. Old API uses strict errors."""
+    from app.services import patient_record_search as search
+    from app.services.patient_record_scan_hint import unit_recognition, unit_scan_origin, page_handwriting_signal
+    reader = reader or page_content
+    items, unsearched = [], []
+    for row in sorted(rows, key=lambda r: r['page_no']):
+        if row['status'] in {'failed', 'pending', 'running', 'retry_pending'}:
+            unsearched.append({'page_no':row['page_no'], 'error':row['status']})
+            continue
+        try:
+            content = (reader(conn, version, run, row['page_no'], view='all') if physical
+                       else reader(conn, version, run, row['page_no']))
+        except HTTPException as exc:
+            if strict:
+                raise
+            unsearched.append({'page_no':row['page_no'], 'error':str(exc.detail)})
+            continue
+        if physical:
+            units = content['units']
+            if not include_other_text:
+                units = [u for u in units if u.get('source',{}).get('method') == content.get('selected_source')]
+        else:
+            units = content['units'] + (content.get('other_text', []) if include_other_text else [])
+        for keyword in keywords:
+            for unit in units:
+                representation, _ = search.search_representation(unit, keyword, physical=physical)
+                for match in search.find_matches([unit], keyword, physical=physical):
+                    items.append({**match, 'keyword':keyword, 'representation':representation,
+                                  'recognition':unit_recognition(unit, content['page'], representation, physical=physical),
+                                  'scan_origin':unit_scan_origin(unit, content['page'], representation, physical=physical),
+                                  'page_handwriting_signal':page_handwriting_signal(content['page']),
+                                  'document':(document_by_unit or {}).get(match['unit_id']),
+                                  'quality_grade':content['page']['quality_grade'],
+                                  **({'_text':search.physical_text(unit,representation)} if merge_windows else {})})
+    if not merge_windows:
+        return {'items':items,'unsearched_pages':unsearched}
+    hit_count=len(items)
+    groups={}
+    for match in items:
+        key=(match['page_no'],match['unit_id'],match['representation'])
+        groups.setdefault(key,[]).append(match)
+    merged=[]
+    for group in groups.values():
+        group.sort(key=lambda item:item['match_start'])
+        current=None
+        for match in group:
+            text=match['_text']
+            window_start=max(0,match['match_start']-35)
+            window_end=min(len(text),match['match_end']+35)
+            if current and window_start<=current['_window_end']:
+                current['match_end']=max(current['match_end'],match['match_end'])
+                current['_window_end']=max(current['_window_end'],window_end)
+                current['hit_count']+=1
+                if match['keyword'] not in current['keywords']:
+                    current['keywords'].append(match['keyword'])
+            else:
+                if current: merged.append(current)
+                current={**match,'keywords':[match['keyword']],'hit_count':1,
+                         '_window_start':window_start,'_window_end':window_end}
+        if current: merged.append(current)
+    merged.sort(key=lambda item:(item['page_no'],item['match_start'],item['unit_id']))
+    for match in merged:
+        text=match.pop('_text')
+        start=match.pop('_window_start');end=match.pop('_window_end')
+        match['snippet']={'before':text[start:match['match_start']],
+                          'match':text[match['match_start']:match['match_end']],
+                          'after':text[match['match_end']:end]}
+    # Compare the displayed text, never inferred coordinates. Keep each physical
+    # location so a merged search result can still be opened and cited precisely.
+    def normalized(match):
+        snippet=match['snippet']
+        return ''.join(unicodedata.normalize('NFKC',
+            snippet['before']+snippet['match']+snippet['after']).split())
+    coalesced=[]
+    for match in merged:
+        match['matches']=[{k:v for k,v in match.items() if k!='matches'}]
+        value=normalized(match)
+        duplicate=next((item for item in coalesced
+            if item['page_no']==match['page_no'] and value
+            and any(origin['unit_id']!=match['unit_id'] and
+                    (value in normalized(origin) or normalized(origin) in value)
+                    for origin in item['matches'])),None)
+        if duplicate is None:
+            coalesced.append(match)
+            continue
+        replace_display=len(value)>len(normalized(duplicate))
+        if replace_display:
+            duplicate['matches']=match['matches']+duplicate['matches']
+        else:
+            duplicate['matches'].extend(match['matches'])
+        duplicate['hit_count']+=match['hit_count']
+        duplicate['keywords']=list(dict.fromkeys(duplicate['keywords']+match['keywords']))
+        if replace_display:
+            for key in ('unit_id','representation','match_start','match_end','snippet',
+                        'document','quality_grade','can_highlight','keyword','recognition','scan_origin',
+                        'page_handwriting_signal'):
+                duplicate[key]=match[key]
+    return {'items':coalesced,'match_count':hit_count,'unsearched_pages':unsearched}

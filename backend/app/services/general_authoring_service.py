@@ -10,6 +10,7 @@ from pathlib import PurePosixPath
 from typing import Any
 
 from app.core.config import get_settings
+from app.core.private_file_sources import exclude_private_source_channels
 from app.core.database import dumps_json, execute, fetch_all, fetch_one, loads_json
 from app.llm.client import LLMClient
 from app.schemas.general_authoring import (
@@ -157,7 +158,7 @@ def _resolve_resources(
             LEFT JOIN kb_documents d ON d.source_file_id = f.file_id
             WHERE f.file_id = %s
               AND f.lifecycle_status = 'active'
-              AND COALESCE(f.source_channel, '') <> 'external_facade'
+              AND {exclude_private_source_channels('f.source_channel')}
               AND {vis_sql}
             ORDER BY d.created_at DESC NULLS LAST
             LIMIT 1

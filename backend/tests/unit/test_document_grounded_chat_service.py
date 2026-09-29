@@ -2360,7 +2360,7 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
         self.assertNotIn("_document_run_dir", source)
         self.assertNotIn("set_document_message_feedback", source)
         history_source = inspect.getsource(chat_api.api_get_session)
-        self.assertIn("if _document_context(session) else None", history_source)
+        self.assertIn("document_feedback_user_id=current_user.user_id", history_source)
 
     def test_document_feedback_and_source_routes_use_owner_or_admin_access(self) -> None:
         self.assertFalse(hasattr(chat_api, "api_document_feedback"))

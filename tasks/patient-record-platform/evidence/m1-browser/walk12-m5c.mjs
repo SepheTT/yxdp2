@@ -1,0 +1,15 @@
+import fs from "node:fs";
+import { open, shot, BASE } from "./lib.mjs";
+const [uploadId] = process.argv.slice(2);
+const dir = new URL(".", import.meta.url).pathname;
+const txt = async (page, name) => fs.writeFileSync(`${dir}${name}.txt`, await page.locator("main").innerText());
+const { browser, page } = await open("prp_member_a");
+await page.goto(`${BASE}/patient-records/uploads/${uploadId}`); await page.waitForTimeout(6000);
+const radios = page.getByRole("radio");
+console.log("radios:", (await radios.count()));
+for (const label of await page.locator("label").allInnerTexts()) if (/医院|1217263|住院次数/.test(label)) console.log("label:", label.replace(/\s+/g, " ").slice(0, 60));
+await page.getByRole("radio", { name: /济南市儿童医院/ }).first().check().catch((e) => console.log("hospital radio:", e.message.slice(0, 80)));
+await page.getByRole("radio", { name: /1217263/ }).first().check().catch((e) => console.log("mrn radio:", e.message.slice(0, 80)));
+await page.getByText("保存为已有就诊的新版本").click(); await page.waitForTimeout(3000);
+await shot(page, "62-reupload-existing-selected"); await txt(page, "62-reupload-existing-selected");
+await browser.close();

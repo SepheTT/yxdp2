@@ -9,6 +9,7 @@ Enforces:
 from __future__ import annotations
 
 from app.core.database import fetch_all, fetch_one
+from app.core.private_file_sources import exclude_private_source_channels
 from app.services.kb_service import bind_existing_doc, delete_binding
 from app.services.library_file_service import _visibility_where
 
@@ -44,7 +45,7 @@ def _resolve_file_doc(
         LEFT JOIN kb_documents d ON d.source_file_id = f.file_id
         WHERE f.file_id = %s
           AND f.lifecycle_status = 'active'
-          AND COALESCE(f.source_channel, '') <> 'external_facade'
+          AND {exclude_private_source_channels('f.source_channel')}
           AND {vis_sql}
         """,
         (file_id, *vis_params),
@@ -98,7 +99,7 @@ def list_file_bindings(
             -- file-backed bindings: enforce visibility on the file
             (d.source_file_id IS NOT NULL AND f.file_id IS NOT NULL
              AND f.lifecycle_status = 'active'
-             AND COALESCE(f.source_channel, '') <> 'external_facade'
+             AND {exclude_private_source_channels('f.source_channel')}
              AND {vis_sql})
             OR
             -- legacy bindings without a backing file: visible to admins only

@@ -1,0 +1,17 @@
+# Raw run artifacts and real patient text stay outside the repo (~/.yxdp2/prp-repo-archive).
+prompts/*.codex.log
+evidence/**/*.json
+evidence/**/*.jsonl
+evidence/**/*.csv
+evidence/**/*.log
+evidence/**/*.txt
+evidence/**/*.gz
+evidence/**/*.png
+evidence/**/*.jpg
+evidence/**/*.pdf
+evidence/**/review/
+evaluation/**/*.json
+evaluation/**/*.jsonl
+evaluation/**/*.csv
+evaluation/**/*.txt
+!evaluation/phase2/questions-v2.json

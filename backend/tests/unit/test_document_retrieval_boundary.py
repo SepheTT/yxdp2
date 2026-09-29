@@ -128,6 +128,10 @@ _ALLOWED_LOW_LEVEL = {
     ("app/retrieval/pg_qdrant_stack.py", "_hybrid_fallback", "search_kb_hybrid"),
     ("app/retrieval/pg_qdrant_stack.py", "_do_graph", "enrich_kb_search_hits"),
     ("app/retrieval/pg_qdrant_stack.py", "search_kb_linearrag", "search_kb_linearrag_with_meta"),
+    # Patient-record Source QA trial: authorize() binds one active version, then
+    # both providers are filtered by that exact (doc, run, projection) triple.
+    ("app/services/patient_record_sourceqa_index.py", "search", "search_retrieval_chunks_fts"),
+    ("app/services/patient_record_sourceqa_index.py", "search", "search_semantic_remote"),
     # Adapter-owned dynamic retrieval table hydration.
     ("app/retrieval/vector_qdrant.py", "search_document_source_semantic_remote", "get_retrieval_chunks_table"),
     ("app/retrieval/vector_qdrant.py", "search_distilled_semantic_remote", "get_retrieval_chunks_table"),

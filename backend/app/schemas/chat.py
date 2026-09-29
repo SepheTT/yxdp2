@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, Field
+from app.services.patient_record_qa_contract import ToolInput
 
 
 class ArtifactMeta(BaseModel):
@@ -26,7 +27,7 @@ class CreateSessionRequest(BaseModel):
     title: str = ""
     model_name: Optional[str] = None
     default_skill_id: Optional[str] = None
-    session_type: Literal["chat", "knowledge_query"] = "chat"
+    session_type: Literal["chat", "knowledge_query", "patient_record"] = "chat"
 
 
 class UpdateSessionRequest(BaseModel):
@@ -36,6 +37,9 @@ class UpdateSessionRequest(BaseModel):
 
 
 class SendMessageRequest(BaseModel):
+    patient_record_operation: Optional[ToolInput] = None
+    patient_record_binding_revision: Optional[int] = Field(None, ge=1)
+    patient_record_focus: List[str] = Field(default_factory=list)
     source_qa_mode: Optional[Literal["source_qa", "enhanced"]] = None
     content: str
     client_message_id: Optional[str] = None

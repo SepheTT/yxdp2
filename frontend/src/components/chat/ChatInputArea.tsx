@@ -96,6 +96,7 @@ type ChatInputAreaProps = {
   documentInputPlaceholder?: string;
   allowDocumentPicker?: boolean;
   onOpenDocumentPicker?: () => void;
+  onOpenPatientRecordPicker?: () => void;
   allowTemporaryAttachments?: boolean;
   inputPlaceholder?: string;
   groundedExtractionSkill?: SkillItem | null;
@@ -130,6 +131,7 @@ const ChatInputArea = React.memo(function ChatInputArea({
   documentInputPlaceholder = "询问这份文档中的内容...",
   allowDocumentPicker = false,
   onOpenDocumentPicker,
+  onOpenPatientRecordPicker,
   allowTemporaryAttachments = true,
   inputPlaceholder = "输入消息",
   groundedExtractionSkill = null,
@@ -358,6 +360,11 @@ const ChatInputArea = React.memo(function ChatInputArea({
                         </span>
                       )}
                     </button>
+                    {onOpenPatientRecordPicker ? <button type="button"
+                      className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm hover:bg-surface-subtle"
+                      onClick={() => { setAddOpen(false); onOpenPatientRecordPicker(); }}>
+                      <Files className="size-4 text-muted-foreground" aria-hidden="true" />选择病历
+                    </button> : null}
                     {allowDocumentPicker && onOpenDocumentPicker ? (
                       <button
                         type="button"

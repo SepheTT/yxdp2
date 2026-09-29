@@ -22,6 +22,9 @@ except Exception:  # pragma: no cover - metrics fallback
     Histogram = None  # type: ignore[assignment]
     start_http_server = None  # type: ignore[assignment]
 
+from app.services.patient_record_identity import (
+    run_patient_record_identity, dispatch_patient_record_identities,
+)
 from app.core.config import get_settings
 from app.core.database import execute, fetch_all, fetch_one, get_conn, utc_now_iso
 from app.graph.cancellation import ReviewRunCancelled
@@ -936,6 +939,7 @@ class WorkerSettings:
     """
 
     functions = [
+        run_patient_record_identity,
         run_source_qa_job,
         run_review_workflow,
         index_kb_document,
@@ -945,6 +949,7 @@ class WorkerSettings:
         run_agent_runtime_tool_job,
     ]
     cron_jobs = [
+        cron(dispatch_patient_record_identities, second={0, 15, 30, 45}, run_at_startup=True, unique=True),
         cron(reconcile_source_qa_turns, second={0, 15, 30, 45}, unique=True),
         cron(run_llm_capability_health, hour=2, minute=15),
         cron(purge_llm_call_audit_retention_job, hour=3, minute=5),

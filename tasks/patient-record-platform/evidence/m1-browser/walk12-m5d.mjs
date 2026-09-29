@@ -1,0 +1,20 @@
+// M5 验收（二）：把重复上传追加为已有就诊的新版本；看版本面板。
+import fs from "node:fs";
+import { open, shot, BASE } from "./lib.mjs";
+const [uploadId] = process.argv.slice(2);
+const dir = new URL(".", import.meta.url).pathname;
+const txt = async (page, name) => fs.writeFileSync(`${dir}${name}.txt`, await page.locator("main").innerText());
+const { browser, page } = await open("prp_member_a");
+await page.goto(`${BASE}/patient-records/uploads/${uploadId}`); await page.waitForTimeout(6000);
+await page.getByRole("radio", { name: /济南市儿童医院/ }).first().check();
+await page.getByRole("radio", { name: /1217263/ }).first().check();
+await page.getByText("保存为已有就诊的新版本").click(); await page.waitForTimeout(3000);
+await shot(page, "63-append-candidates"); await txt(page, "63-append-candidates");
+const cand = page.getByRole("radio", { name: /1217263|医院未确认/ }).last();
+console.log("candidate radios:", await page.getByRole("radio").count());
+await page.locator("label").filter({ hasText: /医院未确认/ }).first().click().catch((e) => console.log("pick:", e.message.slice(0, 80)));
+await page.waitForTimeout(800);
+await page.getByRole("button", { name: /确认并进入病历/ }).click(); await page.waitForTimeout(6000);
+console.log("after confirm:", page.url());
+await shot(page, "64-after-append"); await txt(page, "64-after-append");
+await browser.close();

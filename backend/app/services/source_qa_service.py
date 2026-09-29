@@ -215,6 +215,10 @@ def prepare_tables(conn, *, frozen, doc, auth, verified, budget, deadline, check
 
 
 def retrieve(frozen, query, budget, deadline, check_execution, previously_read=(), progress=None, *, supplement=False):
+    # Preserve the patient reader's independent budget and trace contract.
+    if frozen.get("patient_record_context"):
+        from app.services.patient_record_sourceqa_reading import retrieve as patient_retrieve
+        return patient_retrieve(frozen, query, budget, deadline, check_execution, previously_read, progress)
     # A phase budget is smaller than the turn budget, never additional credit.
     # Every reader (including optional expansion) sees the same phase ceiling.
     # Charge consumed actions/bytes even when a reader raises or is cancelled.
@@ -471,6 +475,11 @@ def model_sources(sources, version=LEGACY_VERSION):
         # from joined display text. Public and expanded citation have one scope.
         visible["citation"] = key
         visible["text"] = authority["text"]
+        if authority.get("source_scope") == "patient_record" and authority.get("system_annotations"):
+            visible["system_annotations"] = {"citable": False,
+                "notice": "［签名］、［手写内容未识别——可能改变本句的肯定或否定（例如“拒绝”），以原页为准］、［图片，见原页］是系统位置标注，不是原文。图片内容未识别，不得从两侧文字补全肯定或否定；关键内容请看原页。"}
+        if authority.get("source_scope") == "patient_record" and authority.get("table_headers"):
+            visible["table_header_context"] = {"text": "\n".join(authority["table_headers"]), "citable": False}
         if authority.get("reading_status"):
             visible["reading_status"] = authority["reading_status"]
         group = authority.get("reading_group")
@@ -499,24 +508,36 @@ def model_sources(sources, version=LEGACY_VERSION):
     return [by_ref[u["candidate_id"]] for u in sources.values()]
 
 
-def generation_messages(frozen, sources, traces, feedback, can_lookup):
+def compact_model_payload(frozen, payload, system):
+    """Apply the generation model view to any Source QA model input."""
+    from app.services.source_qa_model_view import VERSION as MODEL_VIEW_POLICY, compact_payload
+    if frozen.get("model_view_policy") != MODEL_VIEW_POLICY:
+        return payload
+    has_reading_scope = "reading_scope" in payload
+    projected = compact_payload({**payload, "reading_scope": payload.get("reading_scope", [])}, system)
+    if not has_reading_scope:
+        projected.pop("reading_scope")
+    return projected
+
+
+def generation_messages(frozen, sources, traces, feedback, can_lookup, *, answerability=None):
     payload = {"question": frozen["question"], "history_for_understanding_only": frozen["history"],
         "sources": model_sources(sources, frozen["version"]), "can_lookup": can_lookup,
         "scope": "本次已读资料；未证明全文穷尽",
         "reading_scope": [{"reads": t.get("reads", [])} for t in traces
             if not (frozen.get("supplement_input_policy") == SUPPLEMENT_INPUT_POLICY
                     and t.get("model_reading_scope_omitted"))], "feedback": feedback}
+    if answerability is not None:
+        payload["answerability"] = answerability
     system = generation_system(frozen["version"], frozen.get("operation_notice_policy"),
         frozen.get("evidence_policy"), frozen.get("answer_fidelity_policy"), frozen.get("recognition_policy"))
-    from app.services.source_qa_model_view import VERSION as MODEL_VIEW_POLICY, compact_payload
-    if frozen.get("model_view_policy") == MODEL_VIEW_POLICY:
-        payload = compact_payload(payload, system)
+    payload = compact_model_payload(frozen, payload, system)
     messages = [{"role": "system", "content": system},
         {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
     return messages, len(json.dumps(messages, ensure_ascii=False).encode())
 
 
-def admit_supplement(frozen, sources, units, traces, feedback):
+def admit_supplement(frozen, sources, units, traces, feedback, *, answerability=None):
     """Keep the longest ranked new-source prefix that fits the next model input."""
     if frozen.get("supplement_input_policy") not in SUPPLEMENT_INPUT_POLICIES:
         before = len(sources)
@@ -526,25 +547,25 @@ def admit_supplement(frozen, sources, units, traces, feedback):
     admit_units(frozen, candidate_sources, units)
     original_count = len(sources)
     while len(candidate_sources) > original_count:
-        _, input_bytes = generation_messages(frozen, candidate_sources, traces, feedback, False)
+        _, input_bytes = generation_messages(frozen, candidate_sources, traces, feedback, False, answerability=answerability)
         if input_bytes <= frozen["max_input_bytes"]:
             break
         candidate_sources.popitem()
     if frozen.get("supplement_input_policy") == SUPPLEMENT_INPUT_POLICY:
         # Even zero new sources can overflow on this lookup's scope/feedback.
         # Omit only the model projection; keep complete reads in audit traces.
-        _, input_bytes = generation_messages(frozen, candidate_sources, traces, feedback, False)
+        _, input_bytes = generation_messages(frozen, candidate_sources, traces, feedback, False, answerability=answerability)
         if input_bytes > frozen["max_input_bytes"]:
             if traces:
                 traces[-1]["model_reading_scope_omitted"] = "supplement_input_capacity"
-            _, input_bytes = generation_messages(frozen, candidate_sources, traces, feedback, False)
+            _, input_bytes = generation_messages(frozen, candidate_sources, traces, feedback, False, answerability=answerability)
             if input_bytes > frozen["max_input_bytes"] and isinstance(feedback, dict):
                 if traces:
                     traces[-1]["input_capacity_omitted_feedback"] = dict(feedback)
                 # can_lookup=False retains the end-of-lookup instruction in the
                 # existing system contract. No source or safety rule is removed.
                 feedback.clear()
-                _, input_bytes = generation_messages(frozen, candidate_sources, traces, feedback, False)
+                _, input_bytes = generation_messages(frozen, candidate_sources, traces, feedback, False, answerability=answerability)
             if input_bytes > frozen["max_input_bytes"]:
                 raise ValueError("source_qa_input_capacity_exceeded")
     sources.update(candidate_sources)
@@ -552,6 +573,9 @@ def admit_supplement(frozen, sources, units, traces, feedback):
 
 
 def revalidate(conn, frozen, sources, *, deadline=None):
+    if frozen.get("patient_record_context"):
+        from app.services.patient_record_sourceqa_reading import revalidate as patient_revalidate
+        return patient_revalidate(conn, frozen, sources)
     if deadline is not None:
         from app.services.document_retrieval_gateway import _DeadlineBudget, _deadline_connection
         conn = _deadline_connection(conn, _DeadlineBudget(deadline))
@@ -698,9 +722,6 @@ def finish(turn_id, token, answer, *, error=None):
 
 
 async def run_source_qa_job(ctx, turn_id):
-    from app.services.document_source_reading_service import ReadingBudget
-    from app.llm.registry_runtime import resolve_chat_completion_target
-    from app.llm.chat_stream import stream_chat_completion_to_target
     token = str(uuid.uuid4())
     with get_conn() as conn:
         turn = fetch_one(conn, "SELECT * FROM chat_agent_turns WHERE turn_id=%s FOR UPDATE", (turn_id,))
@@ -717,6 +738,19 @@ async def run_source_qa_job(ctx, turn_id):
         execute(conn, "UPDATE chat_agent_turns SET state='running',dispatch_context_json=%s::jsonb,updated_at=%s WHERE turn_id=%s",
             (json.dumps(context), now(), turn_id))
         conn.commit()
+    return await execute_source_qa(frozen, turn_id=turn_id, token=token,
+        runtime_run_id=context["runtime_run_id"])
+
+
+async def execute_source_qa(frozen, *, turn_id, token, runtime_run_id,
+                            checkpoint_fn=None, finish_fn=None, resolve_target=None, enhanced=None):
+    """The same retrieval/generation/correction loop, with explicit durable adapters."""
+    from app.services.document_source_reading_service import ReadingBudget
+    from app.llm.registry_runtime import resolve_chat_completion_target
+    from app.llm.chat_stream import stream_chat_completion_to_target
+    checkpoint = checkpoint_fn or globals()["checkpoint"]
+    finish = finish_fn or globals()["finish"]
+    resolve_target = resolve_target or resolve_chat_completion_target
     budget = ReadingBudget(max_total_bytes=frozen["max_read_bytes"], max_actions=3)
     deadline = time.monotonic() + frozen["deadline_seconds"]
     sources, traces, attempts = {}, [], []
@@ -733,19 +767,24 @@ async def run_source_qa_job(ctx, turn_id):
             return {"completed": True}
         query = retrieval_query(frozen["question"], frozen["history"], frozen.get("retrieval_policy"))
         # Previous USER text supplies only referential context, never factual evidence.
+        retrieval_started = time.monotonic()
         units, trace = await asyncio.to_thread(retrieve, frozen, query, budget, deadline, lambda: checkpoint(turn_id, token), progress=progress)
+        if enhanced is not None:
+            trace["elapsed_seconds"] = time.monotonic() - retrieval_started
         traces.append(trace)
         admit_units(frozen, sources, units)
         checkpoint(turn_id, token, sources=sources, traces=traces, budget=vars(budget), stage="generating")
-        target = resolve_chat_completion_target(task_name="default_agent_turn_v1", source_context={
+        answerability = await enhanced.before_generate(sources, deadline) if enhanced is not None else None
+        target = resolve_target(task_name="default_agent_turn_v1", source_context={
             "source_kind": "chat_session", "source_id": frozen["chat_session_id"],
-            "session_id": frozen["chat_session_id"], "run_id": context["runtime_run_id"]})
+            "session_id": frozen["chat_session_id"], "run_id": runtime_run_id})
         if target.model_name.lower() != "qwen3.8-27b" or target.qwen36_thinking_mode not in {"off", "disabled"}:
             raise ValueError("source_qa_model_route_mismatch")
         route = {"model": target.model_name, "thinking": target.qwen36_thinking_mode,
             "endpoint_hash": digest(target.api_base), "task": target.task_name,
             "config_version": getattr(target.resolved, "config_version", None),
-            "provider_id": getattr(target.resolved, "provider_id", None)}
+            "provider_id": getattr(target.resolved, "provider_id", None),
+            "thinking_source": getattr(target, "qwen36_thinking_source", None)}
         checkpoint(turn_id, token, model_route=route)
         supplemented, corrected, feedback = False, False, None
         name_fallback_answer = None
@@ -758,13 +797,16 @@ async def run_source_qa_job(ctx, turn_id):
             if frozen.get("retrieval_policy") in RETRIEVAL_POLICIES:
                 can_lookup, lookup_reason = lookup_capacity(budget, deadline,
                     supplemented=supplemented, call_index=index)
-            messages, input_bytes = generation_messages(frozen, sources, traces, feedback, can_lookup)
+            messages, input_bytes = generation_messages(frozen, sources, traces, feedback, can_lookup, answerability=answerability)
             if input_bytes > frozen["max_input_bytes"]:
                 raise ValueError("source_qa_input_capacity_exceeded")
             checkpoint(turn_id, token, calls=index+1, input_bytes=input_bytes, progress={"label": "生成回答中", "detail": f"第 {index+1} 次生成调用；使用本次已读取资料。"})  # reserve before outbound
             raw, terminal = "", {}
             last_check = 0.0
-            attempt = {"messages": messages, "raw": "", "terminal": {}, "input_bytes": input_bytes}
+            attempt = {"messages": messages, "raw": "", "terminal": {}, "input_bytes": input_bytes,
+                       "status": "failed"}
+            if enhanced is not None:
+                attempt["started_epoch"] = time.time()
             attempts.append(attempt)
             started = time.monotonic()
             try:
@@ -796,6 +838,7 @@ async def run_source_qa_job(ctx, turn_id):
                 progress(label="执行既有格式纠正", detail="响应未通过格式或已签发引用检查；尚未发布。")
                 feedback = {"previous_output": raw, "mechanical_error": str(exc), "instruction": "仅纠正格式或未签发引用；不编造来源，不增加事实。"}
                 continue
+            attempt["status"] = "completed"
             if name_fallback_used:
                 progress(label="名称纠正未被采纳", detail="保留上一份合法回答并就地标注名称与引用不符。")
             parsed_answer = answer
@@ -825,10 +868,13 @@ async def run_source_qa_job(ctx, turn_id):
                     raise ValueError("source_qa_supplement_limit")
                 supplemented = True
                 checkpoint(turn_id, token, stage="supplementing", progress={"label":"开始补充检索与读取"})
+                retrieval_started = time.monotonic()
                 new_units, trace = await asyncio.to_thread(retrieve, frozen, answer["query"], budget, deadline, lambda: checkpoint(turn_id, token), list(sources.values()), progress=progress, supplement=True)
+                if enhanced is not None:
+                    trace["elapsed_seconds"] = time.monotonic() - retrieval_started
                 traces.append(trace)
                 feedback = {"instruction": "补查已结束；用现有证据回答并明确剩余缺口，不再请求补查。"}
-                delivered = admit_supplement(frozen, sources, new_units, traces, feedback)
+                delivered = admit_supplement(frozen, sources, new_units, traces, feedback, answerability=answerability)
                 if frozen.get("supplement_input_policy") in SUPPLEMENT_INPUT_POLICIES:
                     trace["delivery"] = {"new_sources": delivered, "reason":
                         "supplement_input_capacity_exceeded" if new_units and not delivered else None}
@@ -838,8 +884,10 @@ async def run_source_qa_job(ctx, turn_id):
                 progress(label="读取并构造表格筛选结果")
                 answer = await asyncio.to_thread(table_answer, turn_id, token, frozen, answer, sources, budget, deadline)
             progress(label="校验来源与准备发布", detail="执行来源身份和绑定检查，不代表独立语义审核。")
-            finish(turn_id, token, answer)
-            return {"completed": True}
+            if enhanced is not None:
+                answer = await enhanced.finalize(answer, sources, deadline)
+            finish(turn_id, token, answer, **({"error": enhanced.receipt["revision_reason"]} if enhanced is not None and answer is None else {}))
+            return {"completed": answer is not None}
         raise ValueError("source_qa_call_limit")
     except Exception as exc:
         # Fail closed; never give the accepted turn to a new worker for free retry.

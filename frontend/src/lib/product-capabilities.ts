@@ -8,6 +8,7 @@ export type ProductOwnerDomain =
   | "agents"
   | "tasks"
   | "knowledge"
+  | "patient_records"
   | "people"
   | "agent_admin"
   | "knowledge_admin"

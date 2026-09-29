@@ -121,6 +121,15 @@ class Settings:
     skill_asset_max_file_bytes: int
     skill_asset_max_total_bytes: int
     skill_asset_max_file_count: int
+    # M4 only: independent facts worker; OCR/document worker stays max_jobs=1.
+    patient_record_fact_record_calls: bool
+    patient_record_fact_max_jobs: int  # default 2 concurrent generations per worker (shared hospital GPUs)
+    patient_record_fact_concurrency: int  # default 4 in-flight requests per generation (shared hospital GPUs)
+    patient_record_fact_run_seconds: int  # default 840; reserve 60s before arq timeout
+    # vLLM priority for patient-record model calls (larger = later). Unset = not sent;
+    # only set when vLLM runs with --scheduling-policy priority.
+    patient_record_fact_request_priority: Optional[int]
+    patient_record_max_file_size_bytes: int
     content_environment_key: str
     build_git_commit: str
     external_facade_global_active_run_limit: int
@@ -648,6 +657,13 @@ def _get_settings_cached() -> Settings:
         skill_asset_max_file_bytes=int(os.getenv("SKILL_ASSET_MAX_FILE_BYTES", str(50 * 1024 * 1024))),
         skill_asset_max_total_bytes=int(os.getenv("SKILL_ASSET_MAX_TOTAL_BYTES", str(500 * 1024 * 1024))),
         skill_asset_max_file_count=int(os.getenv("SKILL_ASSET_MAX_FILE_COUNT", "2000")),
+        patient_record_fact_record_calls=_parse_strict_bool_env("PATIENT_RECORD_FACT_RECORD_CALLS", False),
+        patient_record_fact_max_jobs=_strict_bounded_int_env("PATIENT_RECORD_FACT_MAX_JOBS", 2, minimum=1, maximum=64),
+        patient_record_fact_concurrency=_strict_bounded_int_env("PATIENT_RECORD_FACT_CONCURRENCY", 4, minimum=1, maximum=128),
+        patient_record_fact_request_priority=(int(os.environ["PATIENT_RECORD_FACT_REQUEST_PRIORITY"])
+            if os.getenv("PATIENT_RECORD_FACT_REQUEST_PRIORITY", "").strip() else None),
+        patient_record_fact_run_seconds=_strict_bounded_int_env("PATIENT_RECORD_FACT_RUN_SECONDS", 840, minimum=1, maximum=840),
+        patient_record_max_file_size_bytes=int(os.getenv("PATIENT_RECORD_MAX_FILE_SIZE_BYTES", str(1024 * 1024 * 1024))),
         content_environment_key=os.getenv("CONTENT_ENVIRONMENT_KEY", "local-dev").strip() or "local-dev",
         build_git_commit=os.getenv("YXDP2_GIT_COMMIT", "").strip(),
         external_facade_global_active_run_limit=int(os.getenv("EXTERNAL_FACADE_GLOBAL_ACTIVE_RUN_LIMIT", "50")),

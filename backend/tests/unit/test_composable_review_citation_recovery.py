@@ -218,7 +218,28 @@ class ReviewCitationRecoveryTests(unittest.TestCase):
         args = self.review_args(revised)
         args.update(support_assessment="partial", task_completeness="partial")
         args["segment_reviews"][1].update(verdict="unsupported", evidence_refs=["unit:second"])
-        self.assert_closed(f.step(args))
+        # 2026-09-28 用户决定 B：混合段落改为标注后发布。
+        result = f.step(args)
+        publication = result["publication_result"]["publication"]
+        self.assertEqual("published", publication["status"])
+        self.assertEqual("published_with_notice", publication["publication_outcome"])
+        self.assertEqual(["supported", "unsupported"],
+                         [row["verdict"] for row in publication["review"]["segment_reviews"]])
+        self.assertIn("比较两项的事实。\n\n【未经核实：该段缺乏资料支持】",
+                      publication["body_markdown"])
+        self.assertNotIn("revise", result["allowed_actions"])
+        self.assertNotIn("revision_guidance", result)
+        self.assertEqual(["query", "explain", "review_rejected", "revise", "review"],
+                         [row["phase"] for row in f.prior])
+        for overall in ("unsupported", "conflict"):
+            with self.subTest(overall=overall):
+                f, revised = self.semantically_revised()
+                args = self.review_args(revised)
+                args.update(support_assessment=overall, task_completeness="partial")
+                args["segment_reviews"][1].update(verdict="unsupported", evidence_refs=["unit:second"])
+                self.assert_closed(f.step(args))
+                self.assertEqual(["query", "explain", "review_rejected", "revise", "review"],
+                                 [row["phase"] for row in f.prior])
 
     def test_source_drift_is_not_recoverable_citation_mismatch(self):
         f, candidate = self.fixture()

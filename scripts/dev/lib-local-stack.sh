@@ -19,6 +19,8 @@ APP_SERVICES=(
   agent-runtime
   review-worker
   kb-worker
+  patient-record-worker
+  patient-record-facts-worker
   document-distillation-worker
   external-worker
   scheduled-worker
@@ -669,6 +671,8 @@ start_host_apps() {
   fi
   start_daemon review-worker 'cd '"$ROOT_DIR"' && '"$common_env"' && exec backend/.venv/bin/python -m arq app.worker.WorkerSettings'
   start_daemon kb-worker 'cd '"$ROOT_DIR"' && '"$common_env"' && exec backend/.venv/bin/python -m arq app.kb_worker.KBWorkerSettings'
+  start_daemon patient-record-worker 'cd '"$ROOT_DIR"' && '"$common_env"' && exec backend/.venv/bin/python -m arq app.patient_record_worker.PatientRecordWorkerSettings'
+  start_daemon patient-record-facts-worker 'cd '"$ROOT_DIR"' && '"$common_env"' && exec backend/.venv/bin/python -m arq app.patient_record_worker.PatientRecordFactsWorkerSettings'
   start_daemon document-distillation-worker 'cd '"$ROOT_DIR"' && '"$common_env"' && exec backend/.venv/bin/python -m arq app.document_distillation_worker.DocumentDistillationWorkerSettings'
   start_daemon external-worker 'cd '"$ROOT_DIR"' && '"$common_env"' && exec backend/.venv/bin/python -m app.external.worker'
   start_daemon scheduled-worker 'cd '"$ROOT_DIR"' && '"$common_env"' && exec backend/.venv/bin/python -m arq app.scheduled_worker.ScheduledWorkerSettings'

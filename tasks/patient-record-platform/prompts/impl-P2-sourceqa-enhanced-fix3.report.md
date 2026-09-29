@@ -1,0 +1,5 @@
+已完成 fix3。**投影依据**：生成步骤在 [source_qa_service.py](/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-prp-impl/backend/app/services/source_qa_service.py:664) 使用 `model_sources`；该投影保留引用编号、文书名、页码、原文和不可引用的表头上下文（同文件第 393 行起）。主线审核也使用模型证据视图，见 [document_source_limited_explanation_service.py](/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-prp-impl/backend/app/services/document_source_limited_explanation_service.py:1178)。
+
+**改动**：[patient_record_sourceqa_enhanced.py](/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-prp-impl/backend/app/services/patient_record_sourceqa_enhanced.py:164) 的审核、复核和修订现共用生成投影；审核额外保留 `candidate_cited` / `read_context` 标记。内部身份、区间、hash、检索文本及重复正文留在服务端；`_validated_review`、修订解析仍使用服务端 sources。
+
+**测试**：先写的 3 项测试在修改前失败，修改后通过。12 个、每个带 2KB 正文的构造单元验证了原输入超过 96KB、投影后不超过 96KB。`offline_tests.py` 默认 **6/6**、相关测试 **112/112** 通过。记录见 [fix3 证据](/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-prp-impl/tasks/patient-record-platform/evidence/p2-sourceqa-enhanced/fix3/verification.md)。按约束未重跑真实 Q10/Q11。
