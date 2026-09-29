@@ -69,6 +69,43 @@ class SupplementInputCapacityTests(unittest.TestCase):
                                              TRACES, FEEDBACK), 3)
         self.assertEqual(list(self.sources), ["S1", "S2", "S3", "S4"])
 
+    def test_zero_new_sources_drops_only_new_model_scope_and_retains_audit(self):
+        old = copy.deepcopy(self.sources)
+        traces = [{"reads": [{"scope": "already read"}]}, {"reads": [{"scope": "x" * 10000}]}]
+        feedback = dict(FEEDBACK)
+        limit = qa.generation_messages(self.frozen, self.sources, traces[:1], feedback, False)[1]
+        self.frozen["max_input_bytes"] = limit
+        self.assertEqual(qa.admit_supplement(self.frozen, self.sources, self.new_units, traces, feedback), 0)
+        messages, size = qa.generation_messages(self.frozen, self.sources, traces, feedback, False)
+        self.assertLessEqual(size, limit)
+        self.assertEqual(self.sources, old)
+        self.assertEqual(len(traces[-1]["reads"][0]["scope"]), 10000)
+        self.assertEqual(json.loads(messages[1]["content"])["reading_scope"], [{"reads": traces[0]["reads"]}])
+
+    def test_feedback_alone_at_boundary_fits_without_changing_sources(self):
+        traces = [{"reads": []}, {"reads": []}]
+        feedback = dict(FEEDBACK)
+        self.frozen["max_input_bytes"] = qa.generation_messages(self.frozen, self.sources, traces[:1], None, True)[1]
+        self.assertEqual(qa.admit_supplement(self.frozen, self.sources, [], traces, feedback), 0)
+        self.assertLessEqual(qa.generation_messages(self.frozen, self.sources, traces, feedback, False)[1], self.frozen["max_input_bytes"])
+        self.assertEqual(feedback, {})
+        self.assertEqual(traces[-1]["input_capacity_omitted_feedback"], FEEDBACK)
+
+    def test_legacy_capacity_v1_still_keeps_exact_scope_and_hash(self):
+        from app.services.source_qa_contract import LEGACY_SUPPLEMENT_INPUT_POLICY
+        self.frozen["supplement_input_policy"] = LEGACY_SUPPLEMENT_INPUT_POLICY
+        traces = [{"reads": []}, {"reads": [{"scope": "x" * 10000}]}]
+        feedback = dict(FEEDBACK)
+        self.frozen["max_input_bytes"] = 9000
+        saved = copy.deepcopy((self.frozen, traces, feedback))
+        self.assertEqual(qa.admit_supplement(self.frozen, self.sources, [], traces, feedback), 0)
+        self.assertEqual((self.frozen, traces, feedback), saved)
+        self.assertGreater(qa.generation_messages(self.frozen, self.sources, traces, feedback, False)[1], 9000)
+
+    def test_scope_overflow_continues_worker_with_existing_evidence(self):
+        self.lookup_reads = [{"scope": "x" * 100000}]
+        self.test_none_fit_continues_worker_with_existing_evidence()
+
     def test_none_fit_continues_worker_with_existing_evidence(self):
         self.frozen["max_input_bytes"] = self.size_for(0)
         self.frozen["hash"] = digest({k: v for k, v in self.frozen.items() if k != "hash"})
@@ -83,7 +120,7 @@ class SupplementInputCapacityTests(unittest.TestCase):
             calls.append(kwargs.get("supplement", False))
             budget.action_count = 2 if len(calls) == 1 else 3
             return ([unit(1, "原文一")] if len(calls) == 1 else self.new_units,
-                    {"reads": []})
+                    {"reads": getattr(self, "lookup_reads", []) if len(calls) == 2 else []})
 
         outputs = iter([json.dumps({"kind": "lookup", "query": "设备依据"}),
                         json.dumps({"kind": "answer", "body": "现有资料不能确认。",
@@ -118,6 +155,9 @@ class SupplementInputCapacityTests(unittest.TestCase):
         self.assertEqual([len(json.loads(m[1]["content"])["sources"]) for m in sent], [1, 1])
         self.assertEqual(json.loads(sent[1][1]["content"])["feedback"], FEEDBACK)
         self.assertEqual(finish.call_args.args[2]["completeness"], "insufficient")
+        if getattr(self, "lookup_reads", None):
+            self.assertEqual(len(json.loads(sent[1][1]["content"])["reading_scope"]), 1)
+            self.assertLessEqual(len(json.dumps(sent[1], ensure_ascii=False).encode()), self.frozen["max_input_bytes"])
 
 
 if __name__ == "__main__":

@@ -1,0 +1,28 @@
+Building prefix dict from the default dictionary ...
+Loading model from cache /tmp/jieba.cache
+Loading model cost 0.897 seconds.
+Prefix dict has been built successfully.
+Traceback (most recent call last):
+  File "<stdin>", line 213, in <module>
+  File "<baseline-3e6a8d126>", line 229, in retrieve
+  File "<baseline-3e6a8d126>", line 284, in _retrieve
+  File "/app/app/services/agent_controlled_excerpt_tool_service.py", line 3453, in _controlled_retrieval_kwargs
+    embedding = embed_default_agent_query(
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/app/app/services/default_agent_query_embedding_service.py", line 60, in embed_default_agent_query
+    embed_result = embed_fn(
+                   ^^^^^^^^^
+  File "/app/app/llm/embedding.py", line 128, in embed_texts_with_diagnostics
+    resp = httpx.post(
+           ^^^^^^^^^^^
+  File "/usr/local/lib/python3.11/site-packages/httpx/_api.py", line 304, in post
+    return request(
+           ^^^^^^^^
+  File "/usr/local/lib/python3.11/site-packages/httpx/_api.py", line 109, in request
+    return client.request(
+           ^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.11/site-packages/httpx/_client.py", line 825, in request
+    return self.send(request, auth=auth, follow_redirects=follow_redirects)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<stdin>", line 88, in guard
+StopMeasurement: outbound_limit_no_retry
