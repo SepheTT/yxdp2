@@ -202,8 +202,8 @@ def _general_authoring_tool_schema(
     *,
     object_type: str,
 ) -> dict[str, Any]:
-    if object_type not in {"skill", "workflow"}:
-        raise ValueError("general authoring object_type must be skill or workflow")
+    if object_type != "skill":
+        raise ValueError("structured authoring object_type must be skill")
     definitions = schema.get("$defs") if isinstance(schema.get("$defs"), dict) else {}
     expanded = _expand_local_json_schema_refs(schema, definitions=definitions)
     if not isinstance(expanded, dict) or not isinstance(expanded.get("properties"), dict):
@@ -224,50 +224,6 @@ def _general_authoring_tool_schema(
         item for item in required if item in properties
     ]
     return expanded
-
-
-def _workflow_node_builder_tool_schema(node_type: str) -> dict[str, Any]:
-    """Return one concrete node-data schema instead of an object union.
-
-    The current OpenAI-compatible gateway serializes object-valued ``anyOf``
-    properties as JSON strings.  The host already knows the planner node type,
-    so exposing only that type's contract is both narrower and transport-safe.
-    """
-    from app.schemas.general_authoring import (
-        WorkflowConditionNodeData,
-        WorkflowKnowledgeNodeData,
-        WorkflowLlmNodeData,
-        WorkflowOutputNodeData,
-        WorkflowSkillNodeData,
-        WorkflowStartNodeData,
-    )
-
-    data_models = {
-        "start_input": WorkflowStartNodeData,
-        "knowledge_retrieval": WorkflowKnowledgeNodeData,
-        "llm": WorkflowLlmNodeData,
-        "skill": WorkflowSkillNodeData,
-        "condition": WorkflowConditionNodeData,
-        "output": WorkflowOutputNodeData,
-    }
-    model = data_models.get(str(node_type or ""))
-    if model is None:
-        raise ValueError("unsupported workflow node builder type")
-    raw_data_schema = model.model_json_schema()
-    data_schema = _expand_local_json_schema_refs(
-        raw_data_schema,
-        definitions=raw_data_schema.get("$defs") if isinstance(raw_data_schema.get("$defs"), dict) else {},
-    )
-    return {
-        "type": "object",
-        "additionalProperties": False,
-        "properties": {
-            "client_ref": {"type": "string", "minLength": 1, "maxLength": 64},
-            "type": {"type": "string", "const": node_type, "enum": [node_type]},
-            "data": data_schema,
-        },
-        "required": ["client_ref", "type", "data"],
-    }
 
 
 def _task_max_tokens(task_name: str, default_value: int) -> int:
@@ -559,6 +515,7 @@ class LLMClient:
         tools: List[Dict[str, Any]],
         source_context: dict[str, Any] | None = None,
         deterministic: bool = True,
+        budget_seconds: float | None = None,
     ) -> dict[str, Any]:
         """Run one authoring tool-loop round against one pre-resolved route.
 
@@ -568,6 +525,7 @@ class LLMClient:
         that cannot reach its exact strong model must fail closed rather than
         silently produce a weak draft.
         """
+        deadline = time.monotonic() + budget_seconds if budget_seconds is not None else None
         resolved = assert_exact_resolved_provider(task_name, resolved)
         controls = _generation_controls(self.settings, deterministic=deterministic)
         max_tokens = _task_max_tokens(task_name, self.settings.llm_max_tokens)
@@ -617,11 +575,23 @@ class LLMClient:
         body: Dict[str, Any] = {}
         last_error: Optional[Exception] = None
         for attempt in range(attempts):
+            remaining = deadline - time.monotonic() if deadline is not None else None
+            if remaining is not None and remaining <= 0:
+                raise httpx.TimeoutException("authoring call budget exhausted")
             started = time.monotonic()
             status_code: int | None = None
             usage: dict[str, Any] = {}
             try:
-                resp = self._http.post(url, json=payload, headers={"Authorization": f"Bearer {resolved.api_key}"})
+                request_options = {}
+                if remaining is not None:
+                    request_options["timeout"] = httpx.Timeout(
+                        min(float(self.settings.llm_timeout_seconds), remaining),
+                        connect=min(10.0, remaining),
+                    )
+                resp = self._http.post(
+                    url, json=payload, headers={"Authorization": f"Bearer {resolved.api_key}"},
+                    **request_options,
+                )
                 status_code = resp.status_code
                 resp.raise_for_status()
                 body = resp.json()
@@ -676,7 +646,10 @@ class LLMClient:
             if attempt >= attempts - 1:
                 break
             backoff = max(0.2, self.settings.llm_retry_backoff_seconds) * float(attempt + 1)
-            time.sleep(min(backoff, 4.0))
+            remaining = deadline - time.monotonic() if deadline is not None else 4.0
+            if remaining <= 0:
+                raise httpx.TimeoutException("authoring call budget exhausted")
+            time.sleep(min(backoff, 4.0, remaining))
         if last_error is not None:
             raise last_error
         message = body.get("choices", [{}])[0].get("message", {})
@@ -723,28 +696,13 @@ class LLMClient:
         response_json_schema = output_model.model_json_schema()
         structured_tool_name: str | None = None
         if task_name == "general_capability_authoring_v1":
-            # The authoring route serves three different output contracts.  Only the
-            # full draft gets the draft-specific schema narrowing and tool name; the
-            # Workflow Planner / Node Builder must keep their own schemas intact.
-            from app.schemas.general_authoring import (
-                GeneralAuthoringModelDraft,
-                WorkflowNodeBuildResult,
-                WorkflowPlan,
-            )
+            from app.schemas.general_authoring import GeneralAuthoringModelDraft
 
-            if output_model is GeneralAuthoringModelDraft:
-                response_json_schema = _general_authoring_tool_schema(
-                    response_json_schema,
-                    object_type=str(context.get("object_type") or ""),
-                )
-            elif output_model is WorkflowPlan:
-                structured_tool_name = "submit_workflow_plan_v1"
-            elif output_model is WorkflowNodeBuildResult:
-                structured_tool_name = "submit_workflow_node_v1"
-                node = context.get("node") if isinstance(context.get("node"), dict) else {}
-                response_json_schema = _workflow_node_builder_tool_schema(str(node.get("type") or ""))
-            else:
+            if output_model is not GeneralAuthoringModelDraft:
                 raise ProviderNotConfigured("unsupported_authoring_output_model")
+            response_json_schema = _general_authoring_tool_schema(
+                response_json_schema, object_type=str(context.get("object_type") or ""),
+            )
         prompt_bundle = {
             "system": system_prompt,
             "task": task_prompt,

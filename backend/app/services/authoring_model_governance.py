@@ -26,8 +26,8 @@ QUALIFICATION_CASES = frozenset({
     "default_skill_tool_loop",
     "deep_agent_skill_tool_loop",
     "skill_partial_revise",
-    "workflow_plan_and_build",
-    "workflow_graph_edit",
+    "workflow_v2_build",
+    "workflow_v2_revise",
     "illegal_request_rejected",
 })
 

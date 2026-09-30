@@ -46,34 +46,6 @@ def conditional_graph() -> dict:
 
 
 class TestGeneralWorkflowValidation(unittest.TestCase):
-    def test_plan_assembly_rebases_value_refs_to_host_node_ids(self):
-        from app.services.general_workflow_service import assemble_workflow_from_plan
-
-        definition = assemble_workflow_from_plan(
-            [
-                {"client_ref": "start", "type": "start_input", "next_refs": ["answer"], "branches": {}},
-                {"client_ref": "answer", "type": "llm", "next_refs": ["out"], "branches": {}},
-                {"client_ref": "out", "type": "output", "next_refs": [], "branches": {}},
-            ],
-            {
-                "start": {"label": "输入", "fields": []},
-                "answer": {
-                    "label": "回答",
-                    "prompt_template": "{{question}}",
-                    "input_refs": {"question": {"node_id": "start", "path": "$.question"}},
-                },
-                "out": {
-                    "label": "输出",
-                    "fields": [{"key": "answer", "sources": [{"node_id": "answer", "path": "$.text"}]}],
-                },
-            },
-        )
-
-        ids = {node["type"]: node["id"] for node in definition["nodes"]}
-        answer = next(node for node in definition["nodes"] if node["type"] == "llm")
-        output = next(node for node in definition["nodes"] if node["type"] == "output")
-        self.assertEqual(answer["data"]["input_refs"]["question"]["node_id"], ids["start_input"])
-        self.assertEqual(output["data"]["fields"][0]["sources"][0]["node_id"], ids["llm"])
 
     @patch("app.services.general_workflow_service.fetch_one")
     def test_frozen_child_remains_accessible_after_a_new_version_is_published(self, fetch):

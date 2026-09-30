@@ -4462,7 +4462,7 @@ export type GeneralAuthoringSession = {
    * general_workflow_v2 publishes host-owned `{code, message}` pairs only, so a
    * candidate value can never be echoed back into the session. Handle both.
    */
-  validation?: { blocking: Array<string | { code: string; message?: string }>; checked?: string } | null;
+  validation?: { blocking: Array<string | { code: string; message?: string }>; warnings?: Array<{ code: string; message: string }>; checked?: string } | null;
   /** Host-owned. Never taken from the candidate. */
   workflow_format?: string | null;
   /**

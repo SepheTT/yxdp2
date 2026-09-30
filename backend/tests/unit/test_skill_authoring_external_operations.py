@@ -724,6 +724,7 @@ class _FakeStore:
         return dict(self.session)
 
     def begin_turn(self, *, user_id, session_id, turn_id, expected_revision):
+        self.session["active_turn"] = {"turn_id": turn_id, "state": "running"}
         return dict(self.session)
 
     def commit_turn(self, **kwargs):
@@ -744,7 +745,7 @@ class _ScriptedSkillModel:
     def __init__(self, rounds):
         self._rounds = list(rounds)
 
-    def chat_tools_exact(self, *, task_name, resolved, messages, tools, source_context):
+    def chat_tools_exact(self, *, task_name, resolved, messages, tools, source_context, **kwargs):
         if not self._rounds:
             return {"content": "done", "tool_calls": [], "raw_tool_calls": []}
         calls = self._rounds.pop(0)

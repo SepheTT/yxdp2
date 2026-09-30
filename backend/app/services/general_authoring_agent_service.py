@@ -21,6 +21,8 @@ import re
 import time
 from typing import Any, Callable
 
+import httpx
+
 from app.llm.client import LLMClient
 from app.services.agent_authoring_governance_service import (
     SKILL_IDENTITY_ARGUMENT_SCHEMA,
@@ -56,9 +58,16 @@ _LAYOUT_COLUMN_GAP = 320
 _LAYOUT_ROW_GAP = 200
 _LAYOUT_COLUMNS = 4
 
-MAX_MODEL_ROUNDS = 8
-MAX_TOOL_CALLS = 24
-TURN_BUDGET_SECONDS = 60.0
+
+def skill_max_tool_calls() -> int:
+    """Five setters + every allowed bundle file + validate/repair/revalidate/finalize."""
+    from app.schemas.general_authoring import SkillDraftSpec
+
+    file_limit = next(
+        item.max_length for item in SkillDraftSpec.model_fields["bundle_files"].metadata
+        if hasattr(item, "max_length")
+    )
+    return 5 + int(file_limit) + 4
 
 _STRING = {"type": "string"}
 
@@ -77,11 +86,21 @@ class AuthoringTurnError(RuntimeError):
         detail: str | None = None,
         *,
         blocking: list[str] | None = None,
+        tool_failure: dict[str, str] | None = None,
     ) -> None:
         super().__init__(reason_code if not detail else f"{reason_code}: {detail}")
         self.reason_code = reason_code
         self.detail = detail
         self.blocking = list(blocking or [])
+        self.tool_failure = tool_failure
+
+
+class ToolArgumentError(ValueError):
+    """Keep private context for diagnosis, and host-owned text for the UI."""
+
+    def __init__(self, detail: str, public_detail: str) -> None:
+        super().__init__(detail)
+        self.public_detail = public_detail
 
 
 def _obj(properties: dict[str, Any], required: list[str]) -> dict[str, Any]:
@@ -135,6 +154,7 @@ _SKILL_TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
             "system_prompt": _STRING,
             "execution_protocol": {"type": "string", "enum": ["code_block_v1", "tool_runtime_v1"]},
             "use_bound_references_when_relevant": {"type": "boolean"},
+            "evidence_required": {"type": "boolean", "description": "草稿是否要求引用外部指南、规范或说明书等可核实依据；需要时必须设为 true。"},
         },
         ["runtime_mode", "input_schema", "output_schema"],
     ),
@@ -186,50 +206,6 @@ _SKILL_TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
     ),
     "validate_skill_candidate": _obj({}, []),
     "finalize_skill_candidate": _obj({"summary": _STRING}, ["summary"]),
-}
-
-_NODE_TYPES = ["start_input", "knowledge_retrieval", "llm", "skill", "condition", "output"]
-
-_WORKFLOW_TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
-    "add_workflow_node": _obj(
-        {
-            "type": {"type": "string", "enum": _NODE_TYPES},
-            "client_ref": _STRING,
-            "data": {"type": "object"},
-        },
-        ["type", "client_ref", "data"],
-    ),
-    "update_workflow_node": _obj(
-        {"node_ref": _STRING, "patch": {"type": "object"}},
-        ["node_ref", "patch"],
-    ),
-    "delete_workflow_node": _obj({"node_ref": _STRING}, ["node_ref"]),
-    "connect_workflow_nodes": _obj(
-        {
-            "source_ref": _STRING,
-            "target_ref": _STRING,
-            "source_handle": {"type": "string", "enum": ["yes", "no"]},
-        },
-        ["source_ref", "target_ref"],
-    ),
-    "disconnect_workflow_nodes": _obj(
-        {
-            "source_ref": _STRING,
-            "target_ref": _STRING,
-            "source_handle": {"type": "string", "enum": ["yes", "no"]},
-        },
-        ["source_ref", "target_ref"],
-    ),
-    "set_condition_branch": _obj(
-        {
-            "condition_ref": _STRING,
-            "branch": {"type": "string", "enum": ["yes", "no"]},
-            "target_ref": _STRING,
-        },
-        ["condition_ref", "branch", "target_ref"],
-    ),
-    "validate_workflow_candidate": _obj({}, []),
-    "finalize_workflow_candidate": _obj({"summary": _STRING}, ["summary"]),
 }
 
 # -- general_workflow_v2 -----------------------------------------------------
@@ -324,8 +300,7 @@ def workflow_v2_max_tool_calls() -> int:
     A first turn has to be able to build a whole legal graph in one round: at
     most ``max_nodes`` adds plus ``max_edges`` connects, plus a validate, a
     finalize and one identity call.  Deriving it keeps the budget honest when
-    the limits move, and it stays hard-bounded — the model-round and wall-clock
-    budgets are unchanged, and Skill/V1 keep their own smaller limit.
+    the limits move, and it stays hard-bounded — Skill keeps its own smaller tool limit; the wall clock is deployment-configurable.
     """
     from app.services.general_workflow_v2_registry import MAX_TOP_LEVEL_EDGES, MAX_TOP_LEVEL_NODES
 
@@ -351,8 +326,7 @@ def workflow_v2_max_model_rounds() -> int:
     than left at a constant that silently contradicts it. This does not loosen
     the real ceiling: total tool calls are still capped by
     :func:`workflow_v2_max_tool_calls`, a response with no tool call still ends
-    the turn immediately, and the 60-second wall clock and the cancel check are
-    unchanged. Skill and V1 keep :data:`MAX_MODEL_ROUNDS`.
+    the turn immediately, and the configured wall clock and the cancel check still apply. Skill likewise derives rounds from its tool budget.
     """
 
     return workflow_v2_max_tool_calls()
@@ -386,14 +360,7 @@ _TOOL_DESCRIPTIONS = {
     "set_environment_requirements": "声明非敏感环境变量；禁止任何密钥值。",
     "validate_skill_candidate": "对当前候选草稿运行完整校验，返回阻断项。",
     "finalize_skill_candidate": "候选草稿完成时调用一次，提交本轮结果。",
-    "add_workflow_node": "新增一个六类节点之一，client_ref 是本轮临时引用。",
-    "update_workflow_node": "对已有节点的 data 做局部更新。",
-    "delete_workflow_node": "删除节点及其相关连线。",
-    "connect_workflow_nodes": "连接两个节点；source 为 condition 时必须给出 yes/no handle。",
-    "disconnect_workflow_nodes": "断开一条连线。",
-    "set_condition_branch": "原子替换 condition 指定分支的唯一出边。",
-    "validate_workflow_candidate": "对当前候选图运行完整校验，返回阻断项。",
-    "finalize_workflow_candidate": "候选图完成时调用一次，提交本轮结果。",
+
 }
 
 
@@ -402,8 +369,7 @@ def _tool_definitions(
     schemas: dict[str, dict[str, Any]],
     descriptions: dict[str, str] | None = None,
 ) -> list[dict[str, Any]]:
-    # V1 and V2 share several tool *names* but never share a contract, so the
-    # description table is passed in per format instead of being merged.
+    # Skill descriptions are the default; V2 supplies its registry-backed table.
     table = descriptions if descriptions is not None else _TOOL_DESCRIPTIONS
     return [
         {
@@ -437,10 +403,16 @@ def _check_arguments(name: str, schema: dict[str, Any], args: dict[str, Any]) ->
     allowed = set(schema.get("properties") or {})
     unknown = sorted(set(args) - allowed)
     if unknown:
-        raise ValueError(f"{name} rejected unknown fields: {unknown}")
+        raise ToolArgumentError(
+            f"{name} rejected unknown fields: {unknown}",
+            "存在未允许的参数；允许字段：" + ", ".join(sorted(allowed)),
+        )
     missing = [key for key in schema.get("required") or [] if key not in args]
     if missing:
-        raise ValueError(f"{name} is missing required fields: {missing}")
+        raise ToolArgumentError(
+            f"{name} is missing required fields: {missing}",
+            "缺少必填参数：" + ", ".join(missing),
+        )
 
 
 class AuthoringToolLoop:
@@ -452,17 +424,21 @@ class AuthoringToolLoop:
         llm_client: LLMClient,
         resolved: ResolvedProvider,
         source_context: dict[str, Any],
-        max_model_rounds: int = MAX_MODEL_ROUNDS,
-        max_tool_calls: int = MAX_TOOL_CALLS,
-        budget_seconds: float = TURN_BUDGET_SECONDS,
+        max_model_rounds: int | None = None,
+        max_tool_calls: int | None = None,
+        budget_seconds: float | None = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._llm = llm_client
         self._resolved = resolved
         self._source_context = source_context
-        self._max_model_rounds = max_model_rounds
-        self._max_tool_calls = max_tool_calls
-        self._budget_seconds = budget_seconds
+        from app.core.config import get_settings
+
+        self._max_tool_calls = skill_max_tool_calls() if max_tool_calls is None else max_tool_calls
+        self._max_model_rounds = self._max_tool_calls if max_model_rounds is None else max_model_rounds
+        self._budget_seconds = (
+            get_settings().general_authoring_turn_budget_seconds if budget_seconds is None else budget_seconds
+        )
         self._clock = clock
 
     def run(
@@ -478,6 +454,7 @@ class AuthoringToolLoop:
         descriptions: dict[str, str] | None = None,
         strict_tool_failures: bool = False,
         protocol_correction: bool = False,
+        argument_correction: bool = False,
     ) -> dict[str, Any]:
         """Drive one turn.
 
@@ -495,8 +472,13 @@ class AuthoringToolLoop:
         ``candidate_invalid`` as before. The correction costs a model round, so
         it stays inside every existing budget: round count, tool-call count, the
         wall clock and the cancellation check all apply unchanged, and it adds no
-        tool-call allowance of its own. Off by default: Skill and Workflow V1
+        tool-call allowance of its own. Off by default: production authoring turns
         keep failing on the first response with no tool call.
+
+        ``argument_correction`` permits one preflight-only correction of a
+        single call: JSON syntax, outer arguments or top-level node config
+        keys. No executor has run at that point. Executor failures and batches
+        remain strict; the failed preflight consumes a tool call and a round.
         """
         tools = _tool_definitions(tool_names, schemas, descriptions)
         messages: list[dict[str, Any]] = [
@@ -507,19 +489,31 @@ class AuthoringToolLoop:
         trace: list[dict[str, Any]] = []
         tool_call_count = 0
         corrections_used = 0
+        argument_corrections_used = 0
+        last_tool_failure: dict[str, str] | None = None
 
         for _round in range(self._max_model_rounds):
             if should_continue is not None:
                 should_continue()
             if self._clock() - started > self._budget_seconds:
                 raise AuthoringTurnError("authoring_turn_budget_exceeded", "time budget")
-            response = self._llm.chat_tools_exact(
-                task_name=GENERAL_AUTHORING_TASK,
-                resolved=self._resolved,
-                messages=messages,
-                tools=tools,
-                source_context=self._source_context,
-            )
+            try:
+                response = self._llm.chat_tools_exact(
+                    task_name=GENERAL_AUTHORING_TASK,
+                    resolved=self._resolved,
+                    messages=messages,
+                    tools=tools,
+                    source_context=self._source_context,
+                    budget_seconds=max(0.0, self._budget_seconds - (self._clock() - started)),
+                )
+            except httpx.TimeoutException as exc:
+                if self._clock() - started >= self._budget_seconds:
+                    raise AuthoringTurnError("authoring_turn_budget_exceeded", "time budget") from exc
+                raise
+            if should_continue is not None:
+                should_continue()
+            if self._clock() - started > self._budget_seconds:
+                raise AuthoringTurnError("authoring_turn_budget_exceeded", "time budget")
             calls = response.get("tool_calls") or []
             if not calls:
                 # No tool call and no finalize: the model answered in prose, which
@@ -534,7 +528,9 @@ class AuthoringToolLoop:
                         messages.append({"role": "assistant", "content": content[:2000]})
                     messages.append({"role": "user", "content": NO_TOOL_CALL_CORRECTION})
                     continue
-                raise AuthoringTurnError("candidate_invalid", "model returned no tool call")
+                raise AuthoringTurnError(
+                    "candidate_invalid", "model returned no tool call", tool_failure=last_tool_failure,
+                )
             messages.append({
                 "role": "assistant",
                 "content": response.get("content") or "",
@@ -547,10 +543,51 @@ class AuthoringToolLoop:
                 name = str(call.get("name") or "")
                 if name not in schemas or name not in tool_names:
                     if strict_tool_failures:
-                        raise AuthoringTurnError("candidate_invalid", f"unknown tool: {name}")
+                        raise AuthoringTurnError(
+                            "candidate_invalid", f"unknown tool: {name}",
+                            tool_failure={"tool": "unknown_tool", "message": "调用了目录之外的工具。"},
+                        )
                     result: dict[str, Any] = {"ok": False, "error": f"unknown tool: {name}"}
                 else:
-                    args = _parse_arguments(call.get("arguments"))
+                    try:
+                        args = _parse_arguments(call.get("arguments"))
+                        if argument_correction:
+                            _check_arguments(name, schemas[name], args)
+                            if name == "add_workflow_node" and isinstance(args.get("config"), dict):
+                                WorkflowV2GraphTools._assert_config_keys(str(args["type"]), args["config"])
+                    except (AuthoringTurnError, ToolArgumentError) as exc:
+                        # Only host-owned names and messages cross the public
+                        # boundary; JSON errors must never echo the document.
+                        failure = {
+                            "tool": name,
+                            "message": (exc.public_detail if isinstance(exc, ToolArgumentError) else
+                                        "arguments 必须是合法的 JSON 对象；请检查 JSON 括号、逗号和字符串转义。")[:400],
+                        }
+                        last_tool_failure = failure
+                        if argument_correction and argument_corrections_used == 0 and len(calls) == 1:
+                            # Parsing failed before an executor could mutate the
+                            # graph. Never retry a rejected mutation or a batch
+                            # with partially applied calls; all validators and
+                            # both budgets still apply to the correction.
+                            argument_corrections_used += 1
+                            trace.append({"tool": name, "ok": False})
+                            # Providers validate historical function arguments
+                            # too. Keep the rejected bytes as quoted data, not
+                            # as an executable assistant function-call envelope.
+                            messages.pop()
+                            messages.append({
+                                "role": "user",
+                                "content": json.dumps({
+                                    "ok": False, "error": "invalid_tool_arguments",
+                                    "tool": name,
+                                    "rejected_arguments": str(call.get("arguments") or "")[:32000],
+                                    "message": failure["message"] + "本次未执行任何修改。请修正参数，用合法 JSON 重发同一个工具调用；不要跳过这一步。",
+                                }, ensure_ascii=False),
+                            })
+                            break
+                        raise AuthoringTurnError(
+                            "candidate_invalid", getattr(exc, "detail", None) or str(exc), tool_failure=failure,
+                        ) from exc
                     try:
                         _check_arguments(name, schemas[name], args)
                         result = executor(name, args)
@@ -558,7 +595,14 @@ class AuthoringToolLoop:
                         raise
                     except (ValueError, TypeError, KeyError) as exc:
                         if strict_tool_failures:
-                            raise AuthoringTurnError("candidate_invalid", f"{name}: {exc}") from exc
+                            raise AuthoringTurnError(
+                                "candidate_invalid", f"{name}: {exc}",
+                                tool_failure={
+                                    "tool": name,
+                                    "message": (exc.public_detail if isinstance(exc, ToolArgumentError)
+                                                else "参数类型或结构不符合该工具的定义。")[:400],
+                                },
+                            ) from exc
                         result = {"ok": False, "error": str(exc)}
                 trace.append({"tool": name, "ok": bool(result.get("ok"))})
                 messages.append({
@@ -653,9 +697,9 @@ class WorkflowV2GraphTools:
     def _register(self, client_ref: str, node_type: str) -> str:
         key = str(client_ref or "").strip()
         if not key:
-            raise ValueError("client_ref is required")
+            raise ToolArgumentError("client_ref is required", "缺少必填参数 client_ref。")
         if key in self._refs or key in self._all_node_ids():
-            raise ValueError(f"duplicate client_ref: {key}")
+            raise ToolArgumentError(f"duplicate client_ref: {key}", "client_ref 重复；同一流程内的步骤引用必须唯一。")
         node_id = self._new_node_id(node_type)
         self._refs[key] = node_id
         return node_id
@@ -666,7 +710,7 @@ class WorkflowV2GraphTools:
             return self._refs[key]
         if key in self._all_node_ids():
             return key
-        raise ValueError(f"unknown step reference: {key or '<empty>'}")
+        raise ToolArgumentError(f"unknown step reference: {key or '<empty>'}", "节点引用未找到已创建的步骤；请使用对应 client_ref 或平台给出的节点 ID。")
 
     def _rewrite_refs(self, value: Any) -> Any:
         """Replace every ``{scope: node, node_id: <handle>}`` with the host id."""
@@ -775,11 +819,19 @@ class WorkflowV2GraphTools:
             "path": path,
         }
 
-    def _node(self, node_id: str) -> dict[str, Any]:
+    def _node(self, node_id: str, *, include_body: bool = False) -> dict[str, Any]:
         for node in self._nodes():
             if str(node.get("id")) == node_id:
                 return node
-        raise ValueError(f"unknown step: {node_id}")
+            if include_body and node.get("type") == "iteration":
+                for child in ((node.get("config") or {}).get("body") or {}).get("nodes") or []:
+                    if str(child.get("id")) == node_id:
+                        return child
+        raise ToolArgumentError(
+            f"unknown step: {node_id}",
+            ("node_ref 未找到已创建的步骤。" if include_body else
+             "步骤引用必须指向顶层步骤；iteration 内部连线必须写入 config.body.edges，不能用顶层连线工具。"),
+        )
 
     def _envelope(
         self,
@@ -835,27 +887,35 @@ class WorkflowV2GraphTools:
 
         spec = get_node_spec(node_type)
         if spec is None:
-            raise ValueError(f"unsupported step type: {node_type}")
+            raise ToolArgumentError(
+                f"unsupported step type: {node_type}", "type 必须来自本轮步骤目录。",
+            )
         unknown = sorted(set(raw) - set(spec.config_keys))
         if unknown:
-            raise ValueError(f"{node_type} config rejected unknown fields: {unknown}")
+            raise ToolArgumentError(
+                f"{node_type} config rejected unknown fields: {unknown}",
+                f"{spec.type}.config 存在未允许字段；允许字段：" + ", ".join(sorted(spec.config_keys)),
+            )
         missing = sorted(set(spec.required_config_keys) - set(raw))
         if missing:
-            raise ValueError(f"{node_type} config is missing required fields: {missing}")
+            raise ToolArgumentError(
+                f"{node_type} config is missing required fields: {missing}",
+                f"{spec.type}.config 缺少必填字段：" + ", ".join(missing),
+            )
 
     def _materialize_config(self, node_type: str, raw: Any) -> dict[str, Any]:
         if not isinstance(raw, dict):
-            raise ValueError("config must be an object")
+            raise ToolArgumentError("config must be an object", "config 必须是对象。")
         self._assert_config_keys(node_type, raw)
         config = self._normalize_ref_slots(node_type, copy.deepcopy(raw))
         if node_type != "iteration":
             return self._rewrite_refs(config)
         body = config.get("body")
         if not isinstance(body, dict):
-            raise ValueError("iteration requires a body")
+            raise ToolArgumentError("iteration requires a body", "iteration.config.body 必须是对象。")
         raw_children = body.get("nodes")
         if not isinstance(raw_children, list) or not raw_children:
-            raise ValueError("iteration body requires at least one step")
+            raise ToolArgumentError("iteration body requires at least one step", "iteration.config.body.nodes 必须包含至少一个步骤。")
         # Register every body handle before rewriting, so a body step may refer
         # to a sibling that was declared later in the same call.
         from app.services.general_workflow_v2_registry import (
@@ -871,10 +931,10 @@ class WorkflowV2GraphTools:
         materialized: list[dict[str, Any]] = []
         for child in raw_children:
             if not isinstance(child, dict):
-                raise ValueError("iteration body steps must be objects")
+                raise ToolArgumentError("iteration body steps must be objects", "iteration.config.body.nodes 的每个元素必须是步骤对象。")
             child_type = str(child.get("type") or "")
             if child_type in ITERATION_FORBIDDEN_TYPES:
-                raise ValueError(f"{child_type} cannot be used inside an iteration body")
+                raise ToolArgumentError(f"{child_type} cannot be used inside an iteration body", "iteration.body.nodes.type 不允许：" + ", ".join(sorted(ITERATION_FORBIDDEN_TYPES)))
             child_id = self._register(str(child.get("client_ref") or ""), child_type)
             materialized.append({
                 "id": child_id,
@@ -898,7 +958,7 @@ class WorkflowV2GraphTools:
         child_edges: list[dict[str, Any]] = []
         for entry in body.get("edges") or []:
             if not isinstance(entry, dict):
-                raise ValueError("iteration body edges must be objects")
+                raise ToolArgumentError("iteration body edges must be objects", "iteration.config.body.edges 的每个元素必须是连线对象。")
             source = self._resolve(entry.get("source_ref"))
             port = str(entry.get("source_port") or DEFAULT_OUTPUT_PORT)
             self._assert_source_port(child_by_id.get(source) or self._node(source), port)
@@ -990,11 +1050,27 @@ class WorkflowV2GraphTools:
 
     def _tool_update_workflow_node(self, args: dict[str, Any]) -> dict[str, Any]:
         node_id = self._resolve(args["node_ref"])
-        node = self._node(node_id)
+        node = self._node(node_id, include_body=True)
+        if "config" in args:
+            previous_config = node["config"]
+            previous_refs = dict(self._refs)
+            previous_counter = self._counter
+            if node.get("type") == "iteration":
+                # Whole-config replacement must release the old body's handles
+                # before registering its replacement, including same-named
+                # children. The old graph remains recoverable if parsing fails.
+                child_ids = self._body_node_ids(node)
+                self._refs = {key: value for key, value in self._refs.items() if value not in child_ids}
+                node["config"] = {}
+            try:
+                node["config"] = self._materialize_config(str(node.get("type") or ""), args.get("config"))
+            except (ValueError, TypeError, KeyError):
+                node["config"] = previous_config
+                self._refs = previous_refs
+                self._counter = previous_counter
+                raise
         if "label" in args:
             node["label"] = str(args.get("label") or "")[:120]
-        if "config" in args:
-            node["config"] = self._materialize_config(str(node.get("type") or ""), args.get("config"))
         return {"ok": True, "node_id": node_id}
 
     def _tool_delete_workflow_node(self, args: dict[str, Any]) -> dict[str, Any]:
@@ -1018,7 +1094,7 @@ class WorkflowV2GraphTools:
         self._assert_source_port(self._node(source), port)
         for item in self._edges():
             if str(item.get("source")) == source and str(item.get("target")) == target and str(item.get("source_port")) == port:
-                raise ValueError("these steps are already connected on that branch")
+                raise ToolArgumentError("these steps are already connected on that branch", "source_ref、target_ref 与 source_port 指定的连线已存在。")
         self._edges().append(self._edge(source, target, port))
         return {"ok": True}
 
@@ -1036,7 +1112,7 @@ class WorkflowV2GraphTools:
             )
         ]
         if len(remaining) == len(self._edges()):
-            raise ValueError("no such connection")
+            raise ToolArgumentError("no such connection", "source_ref、target_ref 与 source_port 未匹配到现有连线。")
         self.definition["edges"] = remaining
         return {"ok": True}
 
@@ -1091,6 +1167,7 @@ class SkillCandidateTools:
         spec = self._spec()
         runtime_mode = str(args["runtime_mode"])
         spec["runtime_mode"] = runtime_mode
+        spec["evidence_required"] = args.get("evidence_required", False)
         input_schema = dict(args["input_schema"])
         input_schema["source"] = "prompt_editor"
         spec["input_schema"] = input_schema

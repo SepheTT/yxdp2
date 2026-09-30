@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import {
   canApplyGeneralAuthoringDraft,
   generalAuthoringReasonMessage,
+  generalAuthoringSessionReasonMessage,
   generalAuthoringRecoveryAction,
   parseGeneralAuthoringSession,
 } from "./general-authoring-ui-state";
@@ -43,3 +44,5 @@ test("known backend reason codes have stable Chinese copy", () => {
 });
 
 console.log(`general-authoring-ui-state tests: ${passed} passed, 0 failed`);
+
+assert.equal(generalAuthoringSessionReasonMessage("workflow_v1_authoring_unsupported"), "该流程为旧格式，创作助手不再支持修改，请新建");
