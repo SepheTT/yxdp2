@@ -1651,6 +1651,23 @@ patient_record_structures = Table(
 )
 
 
+# Legacy successful pointers default to complete; queued rows explicitly use pending.
+patient_record_sourceqa_indexes = Table(
+    "patient_record_sourceqa_indexes", metadata,
+    Column("version_id", String, ForeignKey("encounter_versions.version_id"), primary_key=True),
+    Column("projection_id", Text, nullable=False),
+    Column("chunk_count", Integer, nullable=False),
+    Column("collection_name", Text, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    Column("status", Text, nullable=False, server_default="complete"),
+    Column("attempts", Integer, nullable=False, server_default="0"),
+    Column("error_code", Text),
+    Column("updated_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    Column("lease_token", Text),
+    Column("lease_until", Float, nullable=False, server_default="0"),
+)
+
+
 # M4 internal generations retain all facts and provenance after pointer changes.
 encounter_fact_generations = Table(
     "encounter_fact_generations", metadata,
@@ -4632,6 +4649,20 @@ def _ensure_schema_ddl(conn: Any, sql: str, *, kind: str, relation: str, name: s
             time.sleep(0.1 * attempt)
 
 
+def _ensure_patient_record_sourceqa_schema(conn: Any) -> None:
+    # create_all(checkfirst=True) handles new tables; old trial tables only need columns.
+    for name, definition in (
+        ("status", "TEXT NOT NULL DEFAULT 'complete'"),
+        ("attempts", "INTEGER NOT NULL DEFAULT 0"),
+        ("error_code", "TEXT"),
+        ("updated_at", "TIMESTAMPTZ NOT NULL DEFAULT now()"),
+        ("lease_token", "TEXT"),
+        ("lease_until", "DOUBLE PRECISION NOT NULL DEFAULT 0"),
+    ):
+        _ensure_schema_ddl(conn, f"ALTER TABLE patient_record_sourceqa_indexes ADD COLUMN {name} {definition}",
+                           kind="column", relation="patient_record_sourceqa_indexes", name=name)
+
+
 def _execute_additive_migration(conn: Any, sql: str) -> bool:
     statement = sql.strip()
     column = _ADD_COLUMN_DDL.match(statement)
@@ -6561,6 +6592,7 @@ def init_pg_tables() -> None:
         )
         logger.info("Schema migration lock acquired")
         metadata.create_all(conn)
+        _ensure_patient_record_sourceqa_schema(conn)
         _ensure_schema_ddl(conn, "ALTER TABLE chat_patient_record_bindings ADD COLUMN is_bound BOOLEAN NOT NULL DEFAULT true",
                            kind="column", relation="chat_patient_record_bindings", name="is_bound")
         _ensure_schema_ddl(conn, "ALTER TABLE patient_record_qa_runs ADD COLUMN state_json TEXT NOT NULL DEFAULT '{}'",

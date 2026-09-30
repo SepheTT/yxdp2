@@ -75,9 +75,9 @@ class StartupDdlLockTests(unittest.TestCase):
             """, ([
                 "encounters", "encounter_versions", "encounter_identity_tasks",
                 "patient_record_parse_batches", "patient_record_structures",
-                "encounter_fact_generations", "encounter_facts",
+                "encounter_fact_generations", "encounter_facts", "patient_record_sourceqa_indexes",
             ],)).fetchall()
-            self.assertEqual(len(rows), 7)
+            self.assertEqual(len(rows), 8)
 
         statements: list[str] = []
 
@@ -90,11 +90,39 @@ class StartupDdlLockTests(unittest.TestCase):
             init_pg_tables()
         finally:
             event.remove(engine, "before_cursor_execute", record)
-        patient_record_ddl = [s for s in statements if s.upper().startswith("ALTER TABLE ENCOUNTER_VERSIONS")]
+        patient_record_ddl = [s for s in statements if s.upper().startswith(("ALTER TABLE ENCOUNTER_VERSIONS", "ALTER TABLE PATIENT_RECORD_SOURCEQA_INDEXES", "CREATE TABLE PATIENT_RECORD_SOURCEQA_INDEXES"))]
         self.assertEqual(patient_record_ddl, [])
         additive_ddl = [s for s in statements if "ADD COLUMN IF NOT EXISTS" in s.upper()]
         self.assertEqual(additive_ddl, [])
         self.assertTrue(any("pg_attribute" in s for s in statements))
+
+    def test_sourceqa_old_trial_columns_restored_and_no_repeat_ddl(self) -> None:
+        from app.core.database_pg import init_pg_tables, get_engine
+
+        columns = ("status", "attempts", "error_code", "updated_at", "lease_token", "lease_until")
+        with psycopg.connect(_schema_dsn(self.schema)) as conn:
+            for name in columns:
+                conn.execute(sql.SQL("ALTER TABLE patient_record_sourceqa_indexes DROP COLUMN {}").format(sql.Identifier(name)))
+        init_pg_tables()
+        with psycopg.connect(_schema_dsn(self.schema)) as conn:
+            rows = conn.execute("""
+                SELECT attname FROM pg_attribute WHERE attrelid='patient_record_sourceqa_indexes'::regclass
+                AND attname=ANY(%s) AND NOT attisdropped
+            """, (list(columns),)).fetchall()
+            self.assertEqual({row[0] for row in rows}, set(columns))
+        statements = []
+        def record(_conn, _cursor, statement, _parameters, _context, _many):
+            if statement.strip().upper().startswith(("ALTER TABLE PATIENT_RECORD_SOURCEQA_INDEXES", "CREATE TABLE PATIENT_RECORD_SOURCEQA_INDEXES")):
+                statements.append(statement)
+        engine = get_engine()
+        event.listen(engine, "before_cursor_execute", record)
+        try:
+            with psycopg.connect(_schema_dsn(self.schema)) as reader:
+                reader.execute("SELECT * FROM patient_record_sourceqa_indexes")
+                init_pg_tables()
+        finally:
+            event.remove(engine, "before_cursor_execute", record)
+        self.assertEqual(statements, [])
 
     def test_b_missing_column_and_constraint_are_restored(self) -> None:
         from app.core.database_pg import init_pg_tables

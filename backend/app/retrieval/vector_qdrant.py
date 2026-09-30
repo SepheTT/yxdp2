@@ -226,7 +226,7 @@ QDRANT_KEYWORD_FILTER_FIELDS = (
 )
 
 
-def _ensure_qdrant_payload_indexes(base_url: str, collection: str) -> bool:
+def _ensure_qdrant_payload_indexes(base_url: str, collection: str, *, patient_record: bool = False) -> bool:
     """Initialization/ingest only; bounded read queries never call ensure.
 
     Read existing schemas first. A failed/incorrect schema is not cached as
@@ -234,6 +234,8 @@ def _ensure_qdrant_payload_indexes(base_url: str, collection: str) -> bool:
     """
     url = f"{base_url}/collections/{collection}"
     code, data = _qdrant_request("GET", url, None)
+    if patient_record and code in {401, 403}:
+        raise ValueError("PATIENT_RECORD_INDEX_VECTOR_NOT_AUTHORIZED")
     if code >= 300:
         return False
     schemas = (data.get("result") or {}).get("payload_schema") or {}
@@ -246,12 +248,14 @@ def _ensure_qdrant_payload_indexes(base_url: str, collection: str) -> bool:
             "PUT", f"{url}/index?wait=true",
             {"field_name": field, "field_schema": "keyword"},
         )
+        if patient_record and code in {401, 403}:
+            raise ValueError("PATIENT_RECORD_INDEX_VECTOR_NOT_AUTHORIZED")
         if code >= 300:
             return False
     return True
 
 
-def _ensure_qdrant_collection(base_url: str, collection: str) -> bool:
+def _ensure_qdrant_collection(base_url: str, collection: str, *, patient_record: bool = False) -> bool:
     cache_key = f"{base_url}|{collection}"
     if cache_key in _QDRANT_READY:
         return True
@@ -262,9 +266,11 @@ def _ensure_qdrant_collection(base_url: str, collection: str) -> bool:
     if on_disk:
         payload["hnsw_config"] = {"on_disk": True}
     code, data = _qdrant_request("PUT", f"{base_url}/collections/{collection}", payload)
+    if patient_record and code in {401, 403}:
+        raise ValueError("PATIENT_RECORD_INDEX_VECTOR_NOT_AUTHORIZED")
     message = json.dumps(data, ensure_ascii=False)
     if code < 300 or code == 409 or "already exists" in message.lower():
-        if not _ensure_qdrant_payload_indexes(base_url, collection):
+        if not _ensure_qdrant_payload_indexes(base_url, collection, **({"patient_record": True} if patient_record else {})):
             return False
         _QDRANT_READY.add(cache_key)
         return True
@@ -302,7 +308,9 @@ def _upsert_qdrant_points(
         texts = [str(chunk.get("search_text") or chunk.get("text") or "") for _, chunk in window]
         if any(chunk.get("source_scope") == "patient_record" for _, chunk in window):
             from app.llm.embedding import embed_texts_with_diagnostics
-            vectors, status, _ = embed_texts_with_diagnostics(texts)
+            vectors, status, diagnostic = embed_texts_with_diagnostics(texts)
+            if status == "placeholder" or diagnostic.get("http_status") in {400, 401, 403, 404}:
+                raise ValueError("PATIENT_RECORD_INDEX_EMBEDDING_NOT_AUTHORIZED")
             if status != "remote_ok" or not _vectors_are_valid(vectors, expected=len(window), dimension=_get_embed_dim()):
                 raise ValueError("PATIENT_RECORD_INDEX_EMBEDDING_UNAVAILABLE")
         else:
@@ -362,6 +370,8 @@ def _upsert_qdrant_points(
             {"points": points},
         )
         if code >= 300:
+            if code in {401, 403} and any(chunk.get("source_scope") == "patient_record" for _, chunk in window):
+                raise ValueError("PATIENT_RECORD_INDEX_VECTOR_NOT_AUTHORIZED")
             if raise_on_error:
                 raise RuntimeError(f"Qdrant upsert failed: status={code}")
             return written
@@ -438,10 +448,13 @@ def upsert_semantic_chunks(chunks: list[dict], *, raise_on_error: bool = False) 
     if not chunks:
         return 0
     if settings.vector_backend != "qdrant" or not settings.qdrant_url:
+        if any(chunk.get("source_scope") == "patient_record" for chunk in chunks):
+            raise ValueError("PATIENT_RECORD_INDEX_ENDPOINT_DISABLED")
         return 0
     base = settings.qdrant_url.rstrip("/")
     collection = settings.qdrant_collection
-    if not _ensure_qdrant_collection(base, collection):
+    patient_record = any(chunk.get("source_scope") == "patient_record" for chunk in chunks)
+    if not _ensure_qdrant_collection(base, collection, **({"patient_record": True} if patient_record else {})):
         if raise_on_error:
             raise RuntimeError("Qdrant collection is not available")
         return 0

@@ -1,6 +1,7 @@
 """Patient persistence/model/publication adapter for Source QA (default off)."""
 import asyncio
 import json
+import logging
 import os
 import time
 from app.core.database import get_conn, fetch_all, fetch_one, execute
@@ -97,7 +98,6 @@ async def execute_run(session_id,user,run_id,accepted):
     from app.services.patient_record_qa_store import write_terminal
     from app.services.patient_record_qa_service import encoded
     context,state,policy=accepted
-    await asyncio.to_thread(reading.warm_reranker)
     frozen=reading.freeze_context(context,state['question'],state['recent'])
     state['source_qa_context']=frozen
     execution={'deadline_epoch':time.time()+frozen['deadline_seconds'],'sources':{},'calls':0}
@@ -132,7 +132,7 @@ async def execute_run(session_id,user,run_id,accepted):
                     if any(read.get('complete') is False for read in trace.get('reads',[])):
                         result['gaps'].append({'reason':'读取预算不足，部分原文单元未交付模型'})
                 if result['gaps'] and result['status']=='complete':result['status']='partial'
-            else:result['gaps']=[{'reason':error or '资料问答未完成'}]
+            else:result['gaps']=[{'reason':index.index_notice(error) or error or '资料问答未完成'}]
             result.update(model_route=execution.get('model_route'),calls=execution.get('calls',0),
                           retrieval_traces=execution.get('traces',[]))
             result.update(execution.get('enhanced',{}))
@@ -155,6 +155,23 @@ async def execute_run(session_id,user,run_id,accepted):
             current_policy=index.processing.processing_policy(conn)
         return model_target(task_name=kwargs['task_name'],source_context={**kwargs['source_context'],
             'source_kind':'patient_record','source_id':context['version_id']},policy=current_policy)
+    try:
+        with get_conn() as conn:
+            reading.live(conn,frozen)
+    except Exception as exc:
+        if isinstance(exc,ValueError) and str(exc) in {
+            'PATIENT_RECORD_INDEX_MISSING_OR_STALE','PATIENT_RECORD_INDEX_STRUCTURE_CHANGED'}:
+            try:
+                from app.services.patient_record_sourceqa_jobs import schedule_version
+                with get_conn() as schedule_conn:
+                    schedule_version(schedule_conn,context['version_id'])
+                    schedule_conn.commit()
+            except Exception:
+                logging.getLogger(__name__).warning('PATIENT_RECORD_INDEX_SCHEDULE_DEFERRED')
+        finish(run_id,token,None,error=type(exc).__name__+':'+str(exc)[:160])
+        return
+    await asyncio.to_thread(reading.warm_reranker)
+    execution['deadline_epoch']=time.time()+frozen['deadline_seconds']
     enhanced=Enhanced(frozen=frozen,resolve_target=resolve,
         checkpoint=lambda **values: checkpoint(run_id,token,audit_only=bool(values),**values))
     enhanced.save()
