@@ -376,7 +376,7 @@ class TestAuthoringCollectionRouteContract(unittest.TestCase):
         # scope, so the pick must be refused rather than silently dropped.
         response = self._post(collections=[{"collection_id": "folder-1"}], v2_enabled=False)
         self.assertEqual(response.status_code, 422)
-        self.assertEqual(response.json()["detail"], "candidate_invalid")
+        self.assertEqual(response.json()["detail"], "workflow_v2_disabled")
         self.assertEqual(self._saved, {})
 
     def test_a_skill_session_cannot_carry_a_folder_scope(self):

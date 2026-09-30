@@ -17,6 +17,10 @@ this walks the real seam:
 No production logging is added and nothing is sent to a new service. This
 supplements the real end-to-end runs; it does not replace them.
 
+The reserved ``m6_fixture_hospital`` connection is deactivated in ``finally``
+after each check, on success or failure; it is retained for audit. Other supplied
+connections are not changed.
+
 Run (fixture must be listening):
 
     PYTHONPATH=backend python3 scripts/validation/workflow_v2_model_context_redaction_check.py \\
@@ -31,6 +35,9 @@ from typing import Any
 from unittest.mock import MagicMock
 
 
+M6_FIXTURE_CONNECTION = "m6_fixture_hospital"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--connection", required=True)
@@ -39,6 +46,27 @@ def main() -> int:
     parser.add_argument("--sentinels", default="", help="extra strings to scan for, comma separated")
     args = parser.parse_args()
 
+    # This reserved test fixture is never left in the production catalog,
+    # including failed external reads and prompt checks. Other connections are
+    # caller-owned and are not changed by this helper.
+    try:
+        return _check_model_context(args)
+    finally:
+        if args.connection == M6_FIXTURE_CONNECTION:
+            deactivate_m6_fixture()
+
+
+def deactivate_m6_fixture() -> None:
+    from app.core.database import get_conn
+    from app.services.managed_external_connection_service import get_connection, update_connection
+
+    with get_conn() as conn:
+        connection = get_connection(conn, M6_FIXTURE_CONNECTION)
+        if connection["status"] == "active":
+            update_connection(conn, M6_FIXTURE_CONNECTION, {"status": "inactive"}, actor="m6-validation-cleanup")
+
+
+def _check_model_context(args: argparse.Namespace) -> int:
     from app.services.general_workflow_v2_executors import NODE_EXECUTORS, RuntimeValue
     from app.services.managed_external_operation_executor import execute_external_operation
 

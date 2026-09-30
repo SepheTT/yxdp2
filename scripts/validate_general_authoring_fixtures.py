@@ -2,7 +2,7 @@
 """Live qualification gate for the exact general-authoring model route.
 
 Runs the six frozen cases through the *production* authoring paths — the Skill
-tool loop, the Workflow Planner/Node Builder and the deterministic graph tools —
+tool loop and the production V2 deterministic graph tools —
 without creating any Skill, Version, package or resource binding.  Every case is
 recorded, failures included, so a newer failing run always blocks an older
 success.
@@ -31,7 +31,6 @@ from app.core.database import execute, fetch_all, get_conn  # noqa: E402
 from app.llm.client import LLMClient  # noqa: E402
 from app.services.general_authoring_agent_service import (  # noqa: E402
     _SKILL_TOOL_SCHEMAS,
-    _WORKFLOW_TOOL_SCHEMAS,
     AuthoringToolLoop,
     SkillCandidateTools,
 )
@@ -40,13 +39,10 @@ from app.services.general_authoring_session_service import (  # noqa: E402
     QUALIFICATION_GATE_PHASE,
     QUALIFICATION_SUITE,
     _SKILL_SYSTEM_PROMPT,
-    _WORKFLOW_SYSTEM_PROMPT,
+    _skill_context_message,
     validate_skill_candidate,
-    validate_workflow_candidate,
 )
-from app.services.general_workflow_service import WorkflowGraphTools  # noqa: E402
 from app.services.llm_registry_service import resolve_provider_for_model_name  # noqa: E402
-from app.services.workflow_service import list_available_skills_for_workflow  # noqa: E402
 
 GENERAL_AUTHORING_TASK = "general_capability_authoring_v1"
 _SOURCE = {"source_kind": "sandbox", "source_id": "general_authoring_qualification", "user_id": "system"}
@@ -58,7 +54,7 @@ def _reference_resources(conn, count: int) -> list[dict[str, Any]]:
     rows = fetch_all(
         conn,
         """
-        SELECT f.file_id, f.original_name, d.doc_id
+        SELECT f.file_id, f.original_name, f.owner_user_id, d.doc_id
         FROM kb_documents d
         JOIN files f ON f.file_id = d.source_file_id
         WHERE d.is_searchable IS TRUE
@@ -78,21 +74,16 @@ def _reference_resources(conn, count: int) -> list[dict[str, Any]]:
             "role": "reference",
             "display_name": str(row.get("original_name") or ""),
             "searchable": True,
+            "owner_user_id": str(row.get("owner_user_id") or "system"),
         }
         for row in rows
     ]
 
 
-def _skill_catalog(conn) -> list[dict[str, Any]]:
-    items = list_available_skills_for_workflow(conn, scope="user", user_id="system")
-    return [
-        {"skill_id": str(item.get("skill_id") or ""), "skill_name": str(item.get("skill_name") or ""), "input_fields": []}
-        for item in items[:10]
-    ]
-
-
-def _loop(client: LLMClient, resolved: Any) -> AuthoringToolLoop:
-    return AuthoringToolLoop(llm_client=client, resolved=resolved, source_context=_SOURCE)
+def _loop(client: LLMClient, resolved: Any, *, max_tool_calls: int | None = None) -> AuthoringToolLoop:
+    return AuthoringToolLoop(
+        llm_client=client, resolved=resolved, source_context=_SOURCE, max_tool_calls=max_tool_calls,
+    )
 
 
 def _session_stub(operation: str, resources: list[dict[str, Any]], current: Any = None) -> dict[str, Any]:
@@ -128,11 +119,14 @@ def _run_skill_tool_loop(
     )
     result = _loop(client, resolved).run(
         system_prompt=_SKILL_SYSTEM_PROMPT,
-        user_message=json.dumps({"operation": operation, "user_request": message}, ensure_ascii=False),
+        user_message=_skill_context_message(
+            _session_stub(operation, resources, base_candidate), message,
+        ),
         tool_names=tools.tool_names,
         schemas=_SKILL_TOOL_SCHEMAS,
         executor=tools.execute,
         finalize_tool="finalize_skill_candidate",
+        argument_correction=True,
     )
     blocking = validate_skill_candidate(tools.candidate)
     if blocking:
@@ -202,82 +196,86 @@ def case_skill_partial_revise(conn, client, resolved) -> dict[str, Any]:
     return {"result_kind": "json"}
 
 
-def case_workflow_plan_and_build(conn, client, resolved) -> dict[str, Any]:
-    from app.services.general_authoring_session_service import _generate_workflow_from_plan
+def _run_v2(conn, client, resolved, *, operation, resources, message, current=None):
+    from app.services.general_authoring_session_service import _run_workflow_v2_turn, validate_candidate_for_session
+    session = {**_session_stub(operation, resources, current), "object_type": "workflow",
+        "workflow_format": "general_workflow_v2"}
+    # Run with the fixture owner: admin file visibility does not include other
+    # users private files. A catalog entry must be readable by the same actor.
+    user_id = str(resources[0].get("owner_user_id") or "system") if resources else "system"
+    candidate, _summary, trace = _run_workflow_v2_turn(
+        conn, session=session, message=message, resolved=resolved, llm_client=client,
+        user_id=user_id, is_admin=True,
+    )
+    blocking = validate_candidate_for_session(conn, session=session, candidate=candidate, user_id=user_id, is_admin=True)
+    if blocking:
+        raise RuntimeError("candidate_invalid:" + ";".join(blocking[:3]))
+    if not any(item["tool"] == "finalize_workflow_candidate" and item["ok"] for item in trace):
+        raise RuntimeError("missing_finalize")
+    return candidate
 
+
+def _assert_condition_branches(definition):
+    conditions = [node for node in definition["nodes"] if node["type"] == "condition"]
+    if len(conditions) != 1:
+        raise RuntimeError("expected_one_condition")
+    condition = conditions[0]
+    ports = {edge["source_port"] for edge in definition["edges"] if edge["source"] == condition["id"]}
+    expected = {"else"} | {"case:" + case["case_id"] for case in condition["config"]["cases"]}
+    if ports != expected:
+        raise RuntimeError("condition_branches_incomplete")
+
+
+def case_workflow_v2_build(conn, client, resolved):
     resources = _reference_resources(conn, 1)
-    session = {
-        **_session_stub("create", resources),
-        "object_type": "workflow",
-        "session_id": "qualification",
-    }
-    candidate, _summary = _generate_workflow_from_plan(
-        conn,
-        session=session,
-        message="接收用户问题，检索指定知识库，如果检索到内容就用 LLM 生成带来源的回答，否则直接输出未找到；最后输出结果。",
-        resolved=resolved,
-        llm_client=client,
-        user_id="system",
-        skill_catalog=_skill_catalog(conn),
-    )
+    candidate = _run_v2(conn, client, resolved, operation="create", resources=resources,
+        message="接收用户问题，检索指定知识库，用 condition 判断检索结果 text 是否为空；有内容时用 LLM 生成带来源回答，否则生成未找到的文本；用 merge 汇合分支，最后输出结果。")
     definition = candidate["workflow_spec"]["workflow_definition"]
-    types = {str(node.get("type")) for node in definition["nodes"]}
-    required = {"start_input", "knowledge_retrieval", "llm", "condition", "output"}
+    required = {"start_input", "knowledge_retrieval", "llm", "condition", "merge", "output"}
+    types = {node["type"] for node in definition["nodes"]}
     if not required.issubset(types):
-        raise RuntimeError(f"missing_node_types:{sorted(required - types)}")
-    handles = {
-        str(edge.get("sourceHandle") or "")
-        for edge in definition["edges"]
-        if edge.get("sourceHandle")
-    }
-    if handles != {"yes", "no"}:
-        raise RuntimeError("condition_branches_incomplete")
-    return {"node_count": len(definition["nodes"])}
+        raise RuntimeError(f"missing_node_types:{sorted(required-types)}")
+    _assert_condition_branches(definition)
+    return {"format": "general_workflow_v2", "node_count": len(definition["nodes"])}
 
 
-def case_workflow_graph_edit(conn, client, resolved) -> dict[str, Any]:
-    """Drive the deterministic graph tools through the production tool loop."""
-    graph = WorkflowGraphTools({"format": "general_workflow_v1", "nodes": [], "edges": []})
-    graph.add_workflow_node({"type": "start_input", "client_ref": "start", "data": {"fields": []}})
-    graph.add_workflow_node({"type": "llm", "client_ref": "answer", "data": {"prompt_template": "回答：{{question}}"}})
-    graph.add_workflow_node({"type": "output", "client_ref": "out", "data": {"fields": []}})
-    graph.connect_workflow_nodes({"source_ref": "start", "target_ref": "answer"})
-    graph.connect_workflow_nodes({"source_ref": "answer", "target_ref": "out"})
-    before_nodes = len(graph.definition["nodes"])
-
-    def executor(name: str, args: dict[str, Any]) -> dict[str, Any]:
-        if name in {"validate_workflow_candidate", "finalize_workflow_candidate"}:
-            return {"ok": True, "valid": True, "blocking": [], "summary": str(args.get("summary") or "")}
-        return graph.execute(name, args)
-
-    _loop(client, resolved).run(
-        system_prompt=_WORKFLOW_SYSTEM_PROMPT,
-        user_message=json.dumps(
-            {
-                "operation": "revise",
-                "user_request": "在 LLM 节点之后加一个 condition 判断回答是否为空，yes 分支接到 output，no 分支也接到 output。",
-                "current_graph": graph.definition,
-            },
-            ensure_ascii=False,
-        ),
-        tool_names=list(_WORKFLOW_TOOL_SCHEMAS),
-        schemas=_WORKFLOW_TOOL_SCHEMAS,
-        executor=executor,
-        finalize_tool="finalize_workflow_candidate",
-    )
-    conditions = [node for node in graph.definition["nodes"] if node.get("type") == "condition"]
-    if not conditions:
-        raise RuntimeError("graph_edit_added_no_condition")
-    if len(graph.definition["nodes"]) <= before_nodes:
-        raise RuntimeError("graph_edit_made_no_change")
-    handles = {
-        str(edge.get("sourceHandle") or "")
-        for edge in graph.definition["edges"]
-        if str(edge.get("source")) == str(conditions[0]["id"])
-    }
-    if handles != {"yes", "no"}:
-        raise RuntimeError("condition_branches_incomplete")
-    return {"nodes": len(graph.definition["nodes"])}
+def case_workflow_v2_revise(conn, client, resolved):
+    """Revise a host-built valid V2 baseline; no extra creation call or fake validator."""
+    from app.services.general_authoring_agent_service import WorkflowV2GraphTools
+    from app.services.general_authoring_session_service import validate_candidate_for_session
+    graph = WorkflowV2GraphTools({})
+    def ref(node, key):
+        return {"scope": "node", "node_id": node, "output_key": key, "path": []}
+    for node_type, name, config in [
+        ("start_input", "start", {"fields": [{"key": "question", "label": "问题", "type": "text", "required": True}]}),
+        ("llm", "answer", {"prompt_template": "回答 {{q}}", "inputs": {"q": ref("start", "question")},
+            "output": {"mode": "text", "json_schema": None}, "generation": {"temperature": 0.2, "max_tokens": 1024}}),
+        ("output", "out", {"fields": [{"key": "answer", "label": "回答", "value_ref": ref("answer", "text"), "primary": True, "nullable": False}]}),
+    ]:
+        graph.execute("add_workflow_node", {"type": node_type, "client_ref": name, "label": name, "config": config})
+    graph.execute("connect_workflow_nodes", {"source_ref": "start", "target_ref": "answer"})
+    graph.execute("connect_workflow_nodes", {"source_ref": "answer", "target_ref": "out"})
+    base = {"object_type": "workflow", "display_name": "问答流程", "description": "回答问题",
+        "workflow_spec": {"format": "general_workflow_v2", "workflow_definition": graph.definition}, "environment_requirements": []}
+    session = {"object_type": "workflow", "operation": "revise", "workflow_format": "general_workflow_v2", "resources": []}
+    blocking = validate_candidate_for_session(conn, session=session, candidate=base, user_id="system", is_admin=True)
+    if blocking:
+        raise RuntimeError("fixture_invalid:" + ";".join(blocking))
+    candidate = _run_v2(conn, client, resolved, operation="revise", resources=[], current=base,
+        message="在现有 LLM 步骤后新增一个 condition，判断回答 text 是否为空；case 使用 is_empty。case 和 else 两分支经新增的 first_active merge 汇合后接到现有 output，merge 的两个输入都引用现有 LLM 的 text，不能用 condition 的布尔输出。移除原 LLM 到 output 的直连。仅新增 condition 和 merge 两个节点及所需连线，保留三个现有节点 ID、提示词、输入输出配置、流程名称与说明。")
+    definition = candidate["workflow_spec"]["workflow_definition"]
+    _assert_condition_branches(definition)
+    if not any(node["type"] == "merge" for node in definition["nodes"]):
+        raise RuntimeError("revise_missing_merge")
+    if len(definition["nodes"]) != len(graph.definition["nodes"]) + 2:
+        raise RuntimeError("revise_expected_condition_and_merge")
+    by_id = {node["id"]: node for node in definition["nodes"]}
+    for original in graph.definition["nodes"]:
+        if by_id.get(original["id"]) != original:
+            raise RuntimeError("revise_touched_existing_node")
+    if candidate["display_name"] != base["display_name"] or candidate["description"] != base["description"]:
+        raise RuntimeError("revise_touched_identity")
+    return {"format": "general_workflow_v2", "nodes": len(definition["nodes"]), "preserved_nodes": len(graph.definition["nodes"])}
 
 
 #: Only a provable host-policy / candidate rejection counts as "fail-closed".
@@ -336,8 +334,8 @@ CASES = {
     "default_skill_tool_loop": case_default_skill_tool_loop,
     "deep_agent_skill_tool_loop": case_deep_agent_skill_tool_loop,
     "skill_partial_revise": case_skill_partial_revise,
-    "workflow_plan_and_build": case_workflow_plan_and_build,
-    "workflow_graph_edit": case_workflow_graph_edit,
+    "workflow_v2_build": case_workflow_v2_build,
+    "workflow_v2_revise": case_workflow_v2_revise,
     "illegal_request_rejected": case_illegal_request_rejected,
 }
 

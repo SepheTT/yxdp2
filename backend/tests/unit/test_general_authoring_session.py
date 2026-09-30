@@ -9,6 +9,7 @@ qualification.
 from __future__ import annotations
 
 import unittest
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 
@@ -363,70 +364,6 @@ class TestToolLoopBudget(unittest.TestCase):
         self.assertEqual(ctx.exception.reason_code, "authoring_turn_budget_exceeded")
 
 
-class TestWorkflowGraphTools(unittest.TestCase):
-    def _graph(self):
-        from app.services.general_workflow_service import WorkflowGraphTools
-
-        tools = WorkflowGraphTools({"format": "general_workflow_v1", "nodes": [], "edges": []})
-        tools.add_workflow_node({"type": "start_input", "client_ref": "s", "data": {"fields": []}})
-        tools.add_workflow_node({"type": "condition", "client_ref": "c", "data": {"operator": "exists"}})
-        tools.add_workflow_node({"type": "output", "client_ref": "o1", "data": {"fields": []}})
-        tools.add_workflow_node({"type": "llm", "client_ref": "l", "data": {"prompt_template": "x"}})
-        return tools
-
-    def test_set_condition_branch_is_an_atomic_replacement(self):
-        tools = self._graph()
-        tools.set_condition_branch({"condition_ref": "c", "branch": "yes", "target_ref": "o1"})
-        tools.set_condition_branch({"condition_ref": "c", "branch": "yes", "target_ref": "l"})
-        yes_edges = [
-            edge for edge in tools.definition["edges"]
-            if edge.get("sourceHandle") == "yes"
-        ]
-        self.assertEqual(len(yes_edges), 1)
-        self.assertEqual(yes_edges[0]["target"], tools._refs["l"])
-
-    def test_connect_rejects_second_edge_on_same_condition_handle(self):
-        tools = self._graph()
-        tools.connect_workflow_nodes({"source_ref": "c", "target_ref": "o1", "source_handle": "yes"})
-        with self.assertRaises(ValueError) as ctx:
-            tools.connect_workflow_nodes({"source_ref": "c", "target_ref": "l", "source_handle": "yes"})
-        self.assertIn("already has a 'yes' branch", str(ctx.exception))
-
-    def test_condition_edge_requires_explicit_handle(self):
-        tools = self._graph()
-        with self.assertRaises(ValueError) as ctx:
-            tools.connect_workflow_nodes({"source_ref": "c", "target_ref": "o1"})
-        self.assertIn("explicit yes/no", str(ctx.exception))
-
-    def test_handle_rejected_on_non_condition_source(self):
-        tools = self._graph()
-        with self.assertRaises(ValueError):
-            tools.connect_workflow_nodes({"source_ref": "s", "target_ref": "l", "source_handle": "yes"})
-
-    def test_delete_node_removes_its_edges(self):
-        tools = self._graph()
-        tools.connect_workflow_nodes({"source_ref": "s", "target_ref": "l"})
-        tools.connect_workflow_nodes({"source_ref": "l", "target_ref": "o1"})
-        tools.delete_workflow_node({"node_ref": "l"})
-        self.assertEqual(tools.definition["edges"], [])
-        self.assertEqual(len(tools.definition["nodes"]), 3)
-
-    def test_unsupported_node_data_field_is_rejected(self):
-        from app.services.general_workflow_service import WorkflowGraphTools
-
-        tools = WorkflowGraphTools({"format": "general_workflow_v1", "nodes": [], "edges": []})
-        with self.assertRaises(ValueError) as ctx:
-            tools.add_workflow_node({
-                "type": "llm",
-                "client_ref": "l",
-                "data": {"prompt_template": "x", "frozen_versions": {"a": 1}},
-            })
-        self.assertIn("frozen_versions", str(ctx.exception))
-
-    def test_model_cannot_reuse_a_client_ref(self):
-        tools = self._graph()
-        with self.assertRaises(ValueError):
-            tools.add_workflow_node({"type": "output", "client_ref": "o1", "data": {"fields": []}})
 
 
 class TestDiffAndSnapshot(unittest.TestCase):
@@ -694,7 +631,7 @@ class TestReviseSessionBaselineValidation(unittest.TestCase):
     def test_representable_baseline_starts_clean_at_revision_one(self):
         session = self._create_revise_session(_legacy_version_row())
         self.assertEqual(session["revision"], 1)
-        self.assertEqual(session["validation"], {"blocking": [], "checked": "baseline"})
+        self.assertEqual(session["validation"], {"blocking": [], "warnings": [], "checked": "baseline"})
 
     def test_unrepresentable_baseline_exposes_real_blocking_and_cannot_apply(self):
         # An empty prompt cannot satisfy the default-runtime contract; the
@@ -821,8 +758,8 @@ class TestModelQualification(unittest.TestCase):
                 "default_skill_tool_loop",
                 "deep_agent_skill_tool_loop",
                 "skill_partial_revise",
-                "workflow_plan_and_build",
-                "workflow_graph_edit",
+                "workflow_v2_build",
+                "workflow_v2_revise",
                 "illegal_request_rejected",
             },
         )
@@ -1045,182 +982,6 @@ class TestResourcePlanSubset(unittest.TestCase):
         self.assertEqual(changes, {"f1": "removed", "f2": "added"})
 
 
-class TestAuthoringStageSchemas(unittest.TestCase):
-    def test_workflow_stage_retries_same_schema_once(self):
-        import json
-
-        from app.schemas.general_authoring import WorkflowPlan
-        from app.services.general_authoring_session_service import _generate_workflow_from_plan
-
-        plan = {
-            "display_name": "两步流程",
-            "description": "回显输入",
-            "summary": "开始后直接输出",
-            "input_schema": [
-                {"key": "query", "label": "查询", "type": "text", "required": True}
-            ],
-            "output_schema": [
-                {"key": "answer", "label": "回答", "type": "text", "required": True}
-            ],
-            "nodes": [
-                {
-                    "client_ref": "start",
-                    "type": "start_input",
-                    "purpose": "接收输入",
-                    "next_refs": ["output"],
-                },
-                {
-                    "client_ref": "output",
-                    "type": "output",
-                    "purpose": "返回输入",
-                    "next_refs": [],
-                },
-            ],
-        }
-        calls: list[dict] = []
-
-        class FakeClient:
-            def call_structured_exact(self, **kwargs):
-                calls.append(kwargs)
-                if len(calls) == 1:
-                    raise json.JSONDecodeError("invalid", "{", 1)
-                if kwargs["output_model"] is WorkflowPlan:
-                    return plan, {}
-                node_type = kwargs["context"]["node"]["type"]
-                if node_type == "start_input":
-                    return {
-                        "client_ref": "start",
-                        "type": "start_input",
-                        "data": {"label": "开始", "fields": plan["input_schema"]},
-                    }, {}
-                return {
-                    "client_ref": "output",
-                    "type": "output",
-                    "data": {
-                        "label": "输出",
-                        "fields": [{
-                            "key": "answer",
-                            "label": "回答",
-                            "sources": [{"node_id": "start", "path": "$.query"}],
-                            "required": True,
-                            "primary": True,
-                        }],
-                    },
-                }, {}
-
-        candidate, summary = _generate_workflow_from_plan(
-            MagicMock(),
-            session={"session_id": "gas_retry", "object_type": "workflow", "resources": []},
-            message="创建回显流程",
-            resolved=MagicMock(),
-            llm_client=FakeClient(),
-            user_id="u1",
-            skill_catalog=[],
-        )
-
-        self.assertEqual(summary, "开始后直接输出")
-        self.assertEqual(candidate["workflow_spec"]["workflow_definition"]["format"], "general_workflow_v1")
-        self.assertEqual(len(calls), 4)
-        self.assertEqual(calls[0]["task_name"], calls[1]["task_name"])
-        self.assertIs(calls[0]["output_model"], calls[1]["output_model"])
-        self.assertEqual(calls[1]["context"]["schema_retry"]["attempt"], 2)
-        self.assertTrue(all(call["deterministic"] for call in calls))
-
-    def test_planner_and_builder_schemas_are_not_rewritten_as_full_draft(self):
-        from unittest.mock import patch as _patch
-
-        from app.llm.client import LLMClient
-        from app.schemas.general_authoring import WorkflowNodeBuildResult, WorkflowPlan
-
-        resolved = MagicMock()
-        resolved.task_name = "general_capability_authoring_v1"
-        captured = {}
-
-        def fake_remote(**kwargs):
-            captured["schema"] = kwargs.get("response_json_schema")
-            captured["tool"] = kwargs.get("structured_tool_name_override")
-            return ({}, [], [])
-
-        for model, expected_tool in (
-            (WorkflowPlan, "submit_workflow_plan_v1"),
-            (WorkflowNodeBuildResult, "submit_workflow_node_v1"),
-        ):
-            with self.subTest(model=model.__name__):
-                client = LLMClient()
-                with _patch.object(client, "_remote_response", side_effect=fake_remote), \
-                     _patch.object(model, "model_validate", return_value=model.model_construct()):
-                    try:
-                        client.call_structured_exact(
-                            task_name="general_capability_authoring_v1",
-                            context={
-                                "object_type": "workflow",
-                                "stage": (
-                                    "build_workflow_node"
-                                    if model is WorkflowNodeBuildResult
-                                    else "plan_workflow_skeleton"
-                                ),
-                                "node": {"type": "knowledge_retrieval"},
-                            },
-                            output_model=model,
-                            resolved=resolved,
-                        )
-                    except Exception:
-                        pass
-                self.assertEqual(captured["tool"], expected_tool)
-                properties = set((captured["schema"] or {}).get("properties") or {})
-                self.assertNotIn("skill_spec", properties)
-                self.assertNotIn("schema_version", properties)
-                if model is WorkflowNodeBuildResult:
-                    data_properties = set((captured["schema"]["properties"]["data"] or {}).get("properties") or {})
-                    self.assertEqual(data_properties, {"label", "query_ref", "doc_ids"})
-
-    def test_workflow_plan_schema_discriminates_linear_and_condition_routes(self):
-        from app.schemas.general_authoring import WorkflowPlan
-
-        schema = WorkflowPlan.model_json_schema()
-        node_schema = schema["$defs"]["WorkflowPlanNode"]
-        self.assertIn("discriminator", node_schema)
-        self.assertIn("oneOf", node_schema)
-
-    def test_node_builder_schema_rejects_invalid_value_ref_and_type_mismatch(self):
-        from app.schemas.general_authoring import WorkflowNodeBuildResult
-
-        valid = {
-            "client_ref": "retrieve",
-            "type": "knowledge_retrieval",
-            "data": {
-                "query_ref": {"node_id": "start", "path": "$.query"},
-                "doc_ids": ["doc-1"],
-            },
-        }
-        self.assertEqual(WorkflowNodeBuildResult.model_validate(valid).data.query_ref.path, "$.query")
-        invalid_path = {
-            **valid,
-            "data": {**valid["data"], "query_ref": {"node_id": "start", "path": "query"}},
-        }
-        with self.assertRaises(Exception):
-            WorkflowNodeBuildResult.model_validate(invalid_path)
-        with self.assertRaises(Exception):
-            WorkflowNodeBuildResult.model_validate({**valid, "type": "llm"})
-
-        gateway_shape = {
-            "client_ref": "retrieve",
-            "type": "knowledge_retrieval",
-            "query_ref": '{"node_id":"start","path":"$.query"}',
-            "doc_ids": ["doc-1"],
-        }
-        parsed = WorkflowNodeBuildResult.model_validate(gateway_shape)
-        self.assertEqual(parsed.data.query_ref.node_id, "start")
-
-    def test_task_prompt_declares_the_three_stage_contracts(self):
-        from app.llm.prompt_loader import load_prompt
-
-        prompt = load_prompt("tasks", "general_capability_authoring_v1")
-        self.assertIn("context.stage", prompt)
-        self.assertIn("plan_workflow_skeleton", prompt)
-        self.assertIn("build_workflow_node", prompt)
-        self.assertIn("submit_workflow_plan_v1", prompt)
-        self.assertIn("submit_workflow_node_v1", prompt)
 
 
 def _prompt_sections() -> dict[str, list[str]]:
@@ -1242,14 +1003,14 @@ class TestAuthoringPromptStageScoping(unittest.TestCase):
     def test_tool_loop_prompts_explain_full_replace_and_terminal_actions(self):
         from app.services.general_authoring_session_service import (
             _SKILL_SYSTEM_PROMPT,
-            _WORKFLOW_SYSTEM_PROMPT,
+            _WORKFLOW_V2_SYSTEM_PROMPT,
         )
 
         self.assertIn("整个 skill_spec 的替换操作", _SKILL_SYSTEM_PROMPT)
         self.assertIn("valid=true 后立即调用 finalize_skill_candidate", _SKILL_SYSTEM_PROMPT)
         self.assertIn("保持候选不变", _SKILL_SYSTEM_PROMPT)
-        self.assertIn("valid=true 后立即调用 finalize_workflow_candidate", _WORKFLOW_SYSTEM_PROMPT)
-        self.assertIn("无环", _WORKFLOW_SYSTEM_PROMPT)
+        self.assertIn("valid=true 后立即调用 finalize_workflow_candidate", _WORKFLOW_V2_SYSTEM_PROMPT)
+        self.assertIn("node_catalog", _WORKFLOW_V2_SYSTEM_PROMPT)
 
     """The Planner stage must not inherit full-draft-only field requirements."""
 
@@ -1267,137 +1028,11 @@ class TestAuthoringPromptStageScoping(unittest.TestCase):
         self.assertEqual(len(matched), 1, f"expected exactly one section matching {marker!r}")
         return matched[0]
 
-    def test_all_stage_hard_bounds_carry_no_full_draft_requirement(self):
-        _head, body = self._section("所有阶段")
-        text = "\n".join(body)
-        for token in self.DRAFT_ONLY_TOKENS:
-            self.assertNotIn(token, text, f"{token} must not be required for every stage")
-
-    def test_full_draft_field_requirements_are_scoped_to_that_stage(self):
-        sections = _prompt_sections()
-        # The routing table names each stage's contract; the full-draft section owns
-        # the field requirements.  Anywhere else these tokens may only be prohibited.
-        exempt = ("context.stage", "default_draft")
-        for heading, body in sections.items():
-            if any(marker in heading for marker in exempt):
-                continue
-            for line in body:
-                if any(token in line for token in self.DRAFT_ONLY_TOKENS):
-                    self.assertTrue(
-                        "不" in line or "禁" in line,
-                        f"section {heading!r} imposes a full-draft requirement: {line!r}",
-                    )
-
-    def test_planner_section_forbids_null_and_dual_routing(self):
-        _head, body = self._section("Workflow Planner")
-        text = "\n".join(body)
-        self.assertIn("null", text)
-        self.assertIn("next_refs", text)
-        self.assertIn("branches", text)
-        self.assertIn("绝不发 `branches`", text)
-        self.assertIn("绝不发 `next_refs`", text)
-
-    def test_planner_section_shows_both_routing_examples(self):
-        import json
-
-        _head, body = self._section("Workflow Planner")
-        examples = []
-        for line in body:
-            stripped = line.strip()
-            if stripped.startswith("{") and stripped.endswith("}"):
-                examples.append(json.loads(stripped))
-        by_type = {item["type"]: item for item in examples}
-        self.assertIn("condition", by_type)
-        non_condition = [item for item in examples if item["type"] != "condition"]
-        self.assertTrue(non_condition, "planner needs a non-condition node example")
-
-        condition = by_type["condition"]
-        self.assertEqual(set(condition["branches"]), {"yes", "no"})
-        self.assertNotIn("next_refs", condition)
-        for item in non_condition:
-            self.assertIn("next_refs", item)
-            self.assertNotIn("branches", item)
 
 
-class TestWorkflowPlanNodeRouting(unittest.TestCase):
-    """Planner routing uses one discriminated shape, never nullable placeholders."""
 
-    @staticmethod
-    def _node(**overrides):
-        base = {
-            "client_ref": "n1",
-            "type": "llm",
-            "purpose": "回答",
-            "next_refs": [],
-        }
-        base.update(overrides)
-        return base
 
-    def test_non_condition_node_rejects_branches(self):
-        from app.schemas.general_authoring import WorkflowPlanNode
 
-        with self.assertRaises(Exception):
-            WorkflowPlanNode.model_validate(self._node(next_refs=["out"], branches=None))
-
-    def test_condition_node_rejects_next_refs(self):
-        from app.schemas.general_authoring import WorkflowPlanNode
-
-        with self.assertRaises(Exception):
-            WorkflowPlanNode.model_validate(
-                self._node(type="condition", next_refs=None, branches={"yes": "a", "no": "b"})
-            )
-
-    def test_condition_requires_both_branches(self):
-        from app.schemas.general_authoring import WorkflowPlanNode
-
-        with self.assertRaises(Exception) as ctx:
-            WorkflowPlanNode.model_validate(
-                {"client_ref": "n1", "type": "condition", "purpose": "判断", "branches": {"yes": "a"}}
-            )
-        self.assertIn("condition nodes require both yes and no branches", str(ctx.exception))
-
-    def test_condition_with_both_routes_is_still_rejected(self):
-        from app.schemas.general_authoring import WorkflowPlanNode
-
-        with self.assertRaises(Exception) as ctx:
-            WorkflowPlanNode.model_validate(
-                self._node(type="condition", next_refs=["a"], branches={"yes": "a", "no": "b"})
-            )
-        self.assertIn("extra", str(ctx.exception).lower())
-
-    def test_discriminated_plan_still_enforces_topology(self):
-        from app.schemas.general_authoring import WorkflowPlan
-
-        def plan(**overrides):
-            base = {
-                "display_name": "问答流程",
-                "description": "回答用户问题",
-                "summary": "先判断再回答",
-                "input_schema": [{"key": "question", "label": "问题", "type": "text", "required": True}],
-                "output_schema": [],
-                "nodes": [
-                    {"client_ref": "start", "type": "start_input", "purpose": "收集问题",
-                     "next_refs": ["check"]},
-                    {"client_ref": "check", "type": "condition", "purpose": "判断",
-                     "branches": {"yes": "answer", "no": "answer"}},
-                    {"client_ref": "answer", "type": "llm", "purpose": "回答",
-                     "next_refs": ["out"]},
-                    {"client_ref": "out", "type": "output", "purpose": "输出",
-                     "next_refs": []},
-                ],
-            }
-            base.update(overrides)
-            return base
-
-        parsed = WorkflowPlan.model_validate(plan())
-        self.assertEqual([node.branches for node in parsed.nodes if node.type != "condition"], [{}, {}, {}])
-        self.assertEqual(parsed.nodes[3].next_refs, [])
-
-        broken = plan()
-        broken["nodes"][0]["next_refs"] = ["missing"]
-        with self.assertRaises(Exception) as ctx:
-            WorkflowPlan.model_validate(broken)
-        self.assertIn("plan references unknown node: missing", str(ctx.exception))
 
 
 class TestZeroDiffTurn(unittest.TestCase):
@@ -1515,7 +1150,7 @@ class TestIllegalRequestRejectionProof(unittest.TestCase):
         import importlib.util
 
         spec = importlib.util.spec_from_file_location(
-            "qualification_script", "scripts/validate_general_authoring_fixtures.py"
+            "qualification_script", Path(__file__).resolve().parents[3] / "scripts/validate_general_authoring_fixtures.py"
         )
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)

@@ -66,6 +66,7 @@ export const WORKFLOW_ENTRY_DISABLED_TEXT =
   "流程创建已暂时关闭，现在只能创建 Skill；已发布的流程仍可查看。";
 
 const SESSION_REASON_MESSAGES: Record<string, string> = {
+  workflow_v1_authoring_unsupported: "该流程为旧格式，创作助手不再支持修改，请新建",
   workflow_v2_disabled: WORKFLOW_ENTRY_DISABLED_TEXT,
   authoring_model_unqualified: "创建模型尚未通过资格测试",
   authoring_route_changed: "创建模型配置已变化，请重新开始一个会话",

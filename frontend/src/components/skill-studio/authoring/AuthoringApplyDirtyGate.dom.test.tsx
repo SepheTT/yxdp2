@@ -310,6 +310,14 @@ test("a committed revision clears the block even if the view forgets to", async 
   assert.equal(button("应用草稿").disabled, false);
 });
 
+test("evidence warning is visible and leaves Apply enabled", async () => {
+  currentOperation = "create";
+  const message = "草稿要求引用外部依据（指南、规范或说明书），但未绑定知识来源；运行时依据将无法核实";
+  mount(session({ object_type: "skill", validation: { blocking: [], warnings: [{ code: "evidence_source_missing", message }] } }));
+  assert.equal(container.querySelector('[data-testid="authoring-validation-warnings"]')?.textContent, message);
+  assert.equal(button("应用草稿").disabled, false);
+});
+
 void (async () => {
   for (const run of queue) await run();
   console.log(`authoring apply dirty gate: ${passed} passed`);

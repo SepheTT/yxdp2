@@ -112,7 +112,7 @@ class _ScriptedModel:
         self.last_messages: list[dict] = []
         self.last_tools: list[dict] = []
 
-    def chat_tools_exact(self, *, task_name, resolved, messages, tools, source_context):
+    def chat_tools_exact(self, *, task_name, resolved, messages, tools, source_context, budget_seconds=None):
         self.calls += 1
         self.last_messages = list(messages)
         self.last_tools = list(tools)
@@ -785,35 +785,31 @@ class TestWriteCapableChildBoundary(unittest.TestCase):
 
 # -- 5. format dispatch and the feature flag -------------------------------
 class TestFormatDispatch(unittest.TestCase):
-    def test_a_new_workflow_is_v2_only_while_the_flag_is_on(self) -> None:
-        from app.services.general_authoring_session_service import create_session
-
-        for enabled, expected in ((True, V2), (False, V1)):
+    def test_new_workflow_is_v2_and_disabled_flag_never_falls_back(self):
+        from app.services.general_authoring_session_service import create_session, AuthoringError
+        for enabled in (True, False):
             store = _store()
             with patch(f"{_SESSION}._resolve_route", return_value=MagicMock()), \
                  patch(f"{_SESSION}.route_is_qualified", return_value=True), \
                  patch(f"{_SESSION}._runtime_model_ready", return_value=True), \
                  patch(f"{_V2}.workflow_v2_enabled", return_value=enabled):
-                session = create_session(
-                    MagicMock(),
-                    payload={
-                        "request_id": "req_v2testx", "object_type": "workflow",
-                        "operation": "create", "description": "流程", "resources": [],
-                    },
-                    user_id="u1", is_admin=False, store=store,
-                )
-            self.assertEqual(session["workflow_format"], expected)
+                kwargs = dict(conn=MagicMock(), payload={"request_id": "req_v2testx", "object_type": "workflow",
+                    "operation": "create", "description": "流程", "resources": []}, user_id="u1", is_admin=False, store=store)
+                if enabled:
+                    self.assertEqual(create_session(**kwargs)["workflow_format"], V2)
+                else:
+                    with self.assertRaises(AuthoringError) as error:
+                        create_session(**kwargs)
+                    self.assertEqual(error.exception.reason_code, "workflow_v2_disabled")
 
-    def test_a_v1_baseline_stays_v1_and_is_never_auto_upgraded(self) -> None:
-        from app.services.general_authoring_session_service import project_baseline_snapshot
-
+    def test_v1_baseline_is_refused_with_actionable_message(self):
+        from app.services.general_authoring_session_service import project_baseline_snapshot, AuthoringError
         row = _baseline_row(json.dumps({"format": V1, "nodes": [], "edges": []}))
         with patch(f"{_SESSION}.fetch_one", return_value=row):
-            projected = project_baseline_snapshot(
-                MagicMock(), skill_id="sk-1", version_id="sv-1", user_id="u1", is_admin=False,
-            )
-        self.assertEqual(projected["base"]["workflow_format"], V1)
-        self.assertNotIn("format", projected["snapshot"]["workflow_spec"])
+            with self.assertRaises(AuthoringError) as error:
+                project_baseline_snapshot(MagicMock(), skill_id="sk-1", version_id="sv-1", user_id="u1", is_admin=False)
+        self.assertEqual(error.exception.reason_code, "workflow_v1_authoring_unsupported")
+        self.assertEqual(error.exception.detail, "该流程为旧格式，创作助手不再支持修改，请新建")
 
     def test_a_v2_baseline_projects_a_v2_candidate(self) -> None:
         from app.services.general_authoring_session_service import project_baseline_snapshot
@@ -1178,55 +1174,6 @@ class TestApply(unittest.TestCase):
 
 
 # -- 9. V1 compatibility ---------------------------------------------------
-class TestV1NotRegressed(unittest.TestCase):
-    def test_the_v1_tool_contract_is_unchanged(self) -> None:
-        from app.services.general_authoring_agent_service import _WORKFLOW_TOOL_SCHEMAS
-
-        self.assertEqual(
-            sorted(_WORKFLOW_TOOL_SCHEMAS),
-            [
-                "add_workflow_node", "connect_workflow_nodes", "delete_workflow_node",
-                "disconnect_workflow_nodes", "finalize_workflow_candidate",
-                "set_condition_branch", "update_workflow_node", "validate_workflow_candidate",
-            ],
-        )
-        # V1 keeps its own six-node enum and its own `data`/`patch` arguments.
-        self.assertEqual(
-            _WORKFLOW_TOOL_SCHEMAS["add_workflow_node"]["properties"]["type"]["enum"],
-            ["start_input", "knowledge_retrieval", "llm", "skill", "condition", "output"],
-        )
-        self.assertIn("data", _WORKFLOW_TOOL_SCHEMAS["add_workflow_node"]["properties"])
-
-    def test_the_two_formats_do_not_share_a_tool_description(self) -> None:
-        from app.services.general_authoring_agent_service import (
-            _TOOL_DESCRIPTIONS,
-            _V2_TOOL_DESCRIPTIONS,
-            _tool_definitions,
-            _WORKFLOW_TOOL_SCHEMAS,
-            workflow_v2_tool_schemas,
-        )
-
-        v1 = _tool_definitions(["add_workflow_node"], _WORKFLOW_TOOL_SCHEMAS, _TOOL_DESCRIPTIONS)
-        v2 = _tool_definitions(["add_workflow_node"], workflow_v2_tool_schemas(), _V2_TOOL_DESCRIPTIONS)
-        self.assertIn("六类节点", v1[0]["function"]["description"])
-        self.assertNotEqual(v1[0]["function"]["description"], v2[0]["function"]["description"])
-
-    def test_a_v1_session_still_routes_to_the_v1_turn(self) -> None:
-        from app.services.general_authoring_session_service import session_workflow_format
-
-        self.assertEqual(session_workflow_format({"workflow_format": V1}), V1)
-        # A session created before this build has no format and stays V1.
-        self.assertEqual(session_workflow_format({}), V1)
-
-    def test_candidate_format_is_read_from_the_snapshot_not_guessed(self) -> None:
-        from app.services.general_authoring_session_service import candidate_workflow_format
-
-        self.assertEqual(candidate_workflow_format({"workflow_spec": {"format": V2}}), V2)
-        self.assertEqual(
-            candidate_workflow_format({"workflow_spec": {"workflow_definition": {"format": V2}}}), V2
-        )
-        self.assertEqual(candidate_workflow_format({"workflow_spec": {}}), V1)
-        self.assertEqual(candidate_workflow_format({}), V1)
 
 
 # -- 10. one failed call fails the whole round (P1-1) ----------------------
@@ -1400,27 +1347,12 @@ class TestFormatIsLockedByTheHost(unittest.TestCase):
 
     def test_a_v1_session_refuses_a_candidate_that_claims_v2(self) -> None:
         blocking = self._validate(V1, V2)
-        self.assertTrue(any("流程格式与当前会话不一致" in item for item in blocking))
+        self.assertTrue(any("该流程为旧格式" in item for item in blocking))
 
     def test_an_unknown_declared_format_is_refused(self) -> None:
         blocking = self._validate(V2, "general_workflow_v9")
         self.assertTrue(any("general_workflow_v9" in item for item in blocking))
 
-    def test_a_session_created_before_this_build_still_validates_as_v1(self) -> None:
-        from app.services.general_authoring_session_service import validate_candidate_for_session
-
-        session = {"object_type": "workflow", "operation": "create", "resources": [], "base": None}
-        legacy = {
-            "object_type": "workflow", "display_name": "流程", "description": "d",
-            "workflow_spec": {"workflow_definition": {"format": V1, "nodes": [], "edges": []}},
-            "environment_requirements": [],
-        }
-        with patch(f"{_SESSION}.validate_workflow_candidate", return_value=["v1_called"]) as v1:
-            blocking = validate_candidate_for_session(
-                MagicMock(), session=session, candidate=legacy, user_id="u1", is_admin=False,
-            )
-        self.assertEqual(blocking, ["v1_called"])
-        self.assertEqual(v1.call_count, 1)
 
     def test_apply_refuses_a_candidate_whose_format_was_swapped(self) -> None:
         """The exact reproduction from the interim audit."""
@@ -2122,27 +2054,6 @@ class TestManualSubmitIsStrict(unittest.TestCase):
             {"x": 420, "y": 180},
         )
 
-    def test_the_v1_candidate_contract_is_not_narrowed(self) -> None:
-        from app.services.general_authoring_session_service import submit_candidate
-
-        store = _store()
-        _session(store, workflow_format=V1)
-        candidate = {
-            "object_type": "workflow", "display_name": "V1 流程", "description": "d",
-            "workflow_spec": {
-                "input_schema": [{"key": "q", "label": "问题", "type": "text", "required": True}],
-                "output_schema": [],
-                "workflow_definition": {"format": V1, "nodes": [], "edges": []},
-            },
-            "environment_requirements": [],
-        }
-        with patch(f"{_SESSION}.validate_workflow_candidate", return_value=[]):
-            updated = submit_candidate(
-                MagicMock(), session_id="gas_v2", expected_revision=0, candidate=candidate,
-                user_id="u1", is_admin=False, store=store,
-            )
-        self.assertEqual(updated["revision"], 1)
-        self.assertEqual(updated["current"]["workflow_spec"]["input_schema"][0]["key"], "q")
 
 
 # -- 17. business identity is authorable (P1-8) ----------------------------
@@ -2326,11 +2237,6 @@ class TestV2TurnBudget(unittest.TestCase):
         self.assertIn("case:high", ports)
         self.assertIn("else", ports)
 
-    def test_that_first_turn_does_not_fit_the_skill_and_v1_budget(self) -> None:
-        from app.services.general_authoring_agent_service import MAX_TOOL_CALLS
-
-        self.assertEqual(MAX_TOOL_CALLS, 24)
-        self.assertGreater(len(_twelve_node_first_turn()), MAX_TOOL_CALLS)
 
     def test_the_v2_budget_is_derived_from_the_frozen_graph_limits(self) -> None:
         from app.services.general_authoring_agent_service import workflow_v2_max_tool_calls
@@ -2747,7 +2653,7 @@ class TestV2NoToolCallProtocolCorrection(unittest.TestCase):
         self.assertEqual(model.calls, 3, "corrected once, then the next slip ends it")
 
     # -- Skill and V1 are untouched ----------------------------------------
-    def test_skill_and_v1_fail_on_the_very_first_prose_reply(self) -> None:
+    def test_skill_fail_on_the_very_first_prose_reply(self) -> None:
         from app.services.general_authoring_agent_service import (
             AuthoringToolLoop,
             AuthoringTurnError,
@@ -2761,7 +2667,7 @@ class TestV2NoToolCallProtocolCorrection(unittest.TestCase):
                 self.calls += 1
                 return {"content": "我直接说好了", "tool_calls": [], "raw_tool_calls": []}
 
-        for label in ("skill", "workflow_v1"):
+        for label in ("skill",):
             model = Model()
             loop = AuthoringToolLoop(llm_client=model, resolved=MagicMock(), source_context={})
             with self.assertRaises(AuthoringTurnError) as error:
@@ -2774,15 +2680,12 @@ class TestV2NoToolCallProtocolCorrection(unittest.TestCase):
             self.assertEqual(error.exception.reason_code, "candidate_invalid", label)
             self.assertEqual(model.calls, 1, f"{label} must not get a second chance")
 
-    def test_only_the_v2_turn_opts_in(self) -> None:
+    def test_only_the_v2_turn_opts_into_prose_correction(self) -> None:
         import inspect
-
         from app.services import general_authoring_session_service as session_service
 
-        v2 = inspect.getsource(session_service._run_workflow_v2_turn)
-        self.assertIn("protocol_correction=True", v2)
-        for turn in (session_service._run_skill_turn, session_service._run_workflow_turn):
-            self.assertNotIn("protocol_correction", inspect.getsource(turn), turn.__name__)
+        self.assertIn("protocol_correction=True", inspect.getsource(session_service._run_workflow_v2_turn))
+        self.assertNotIn("protocol_correction=True", inspect.getsource(session_service._run_skill_turn))
 
     # -- the correction buys nothing else ----------------------------------
     def test_the_correction_adds_no_tool_call_allowance(self) -> None:
@@ -2848,7 +2751,6 @@ class TestV2NoToolCallProtocolCorrection(unittest.TestCase):
         from app.services.general_authoring_agent_service import (
             AuthoringToolLoop,
             AuthoringTurnError,
-            TURN_BUDGET_SECONDS,
         )
 
         prose = {"content": "文字", "tool_calls": [], "raw_tool_calls": []}
@@ -2856,7 +2758,7 @@ class TestV2NoToolCallProtocolCorrection(unittest.TestCase):
                             "additionalProperties": False}}
 
         # Wall clock: the correction round is still inside the 60 seconds.
-        ticks = iter([0.0, 1.0] + [TURN_BUDGET_SECONDS + 1.0] * 20)
+        ticks = iter([0.0, 1.0] + [1000.0] * 20)
         loop = AuthoringToolLoop(
             llm_client=type("M", (), {"chat_tools_exact": lambda self, **_k: dict(prose)})(),
             resolved=MagicMock(), source_context={}, clock=lambda: next(ticks))
@@ -2974,7 +2876,7 @@ class TestV2OneToolCallPerRound(unittest.TestCase):
 
     def test_the_v2_round_budget_is_derived_from_the_tool_budget(self) -> None:
         from app.services.general_authoring_agent_service import (
-            MAX_MODEL_ROUNDS,
+            skill_max_tool_calls,
             workflow_v2_max_model_rounds,
             workflow_v2_max_tool_calls,
         )
@@ -2982,42 +2884,23 @@ class TestV2OneToolCallPerRound(unittest.TestCase):
         # One call per round means rounds needed == tool calls needed. Anything
         # smaller is a budget that cannot deliver its own tool allowance.
         self.assertEqual(workflow_v2_max_model_rounds(), workflow_v2_max_tool_calls())
-        self.assertGreater(workflow_v2_max_model_rounds(), MAX_MODEL_ROUNDS)
+        self.assertGreater(workflow_v2_max_model_rounds(), skill_max_tool_calls())
 
-    def test_skill_and_v1_round_budgets_are_untouched(self) -> None:
-        import inspect
-
-        from app.services.general_authoring_agent_service import MAX_MODEL_ROUNDS
-        from app.services import general_authoring_session_service as session_service
-
-        self.assertEqual(MAX_MODEL_ROUNDS, 8)
-        for turn in (session_service._run_skill_turn, session_service._run_workflow_turn):
-            source = inspect.getsource(turn)
-            self.assertNotIn("max_model_rounds", source, turn.__name__)
-            self.assertNotIn("max_tool_calls", source, turn.__name__)
-
-    def test_a_skill_turn_still_stops_after_eight_rounds(self) -> None:
-        """The widened budget is V2-only: Skill still fails at the ninth round."""
+    def test_skill_round_budgets_follow_their_tool_limits(self) -> None:
         from app.services.general_authoring_agent_service import (
-            AuthoringToolLoop,
-            AuthoringTurnError,
+            AuthoringToolLoop, skill_max_tool_calls,
         )
-
-        rounds = [[{"name": "noop", "arguments": {}}] for _ in range(12)]
-        model = _ScriptedModel(rounds)
-        loop = AuthoringToolLoop(
-            llm_client=model, resolved=MagicMock(), source_context={},
-        )
-        with self.assertRaises(AuthoringTurnError) as error:
-            loop.run(
-                system_prompt="s", user_message="u",
-                tool_names=["noop"], schemas={"noop": {"type": "object", "properties": {},
-                                                        "required": [], "additionalProperties": False}},
-                executor=lambda _name, _args: {"ok": True},
-                finalize_tool="finalize",
-            )
-        self.assertEqual(error.exception.reason_code, "authoring_turn_budget_exceeded")
-        self.assertEqual(model.calls, 8, "Skill/V1 still stop at the global eight rounds")
+        for limit in (skill_max_tool_calls(),):
+            model = _ScriptedModel([[{"name": "noop", "arguments": {}}]] * (limit - 1)
+                + [[{"name": "finalize", "arguments": {}}]])
+            loop = AuthoringToolLoop(llm_client=model, resolved=MagicMock(),
+                                     source_context={}, max_tool_calls=limit)
+            schema = {"type": "object", "properties": {}, "required": []}
+            result = loop.run(system_prompt="s", user_message="u", tool_names=["noop", "finalize"],
+                schemas={"noop": schema, "finalize": schema},
+                executor=lambda _n, _a: {"ok": True}, finalize_tool="finalize")
+            self.assertEqual(len(result["trace"]), limit)
+            self.assertEqual(model.calls, limit)
 
     def test_the_v2_round_budget_is_still_a_hard_bound(self) -> None:
         """Widened, not removed: a model that never finalizes still fails."""
@@ -3040,11 +2923,10 @@ class TestV2OneToolCallPerRound(unittest.TestCase):
         from app.services.general_authoring_agent_service import (
             AuthoringToolLoop,
             AuthoringTurnError,
-            TURN_BUDGET_SECONDS,
             workflow_v2_max_model_rounds,
         )
 
-        ticks = iter([0.0] + [TURN_BUDGET_SECONDS + 1.0] * 50)
+        ticks = iter([0.0] + [1000.0] * 50)
         loop = AuthoringToolLoop(
             llm_client=_ScriptedModel([[{"name": "noop", "arguments": {}}]] * 50),
             resolved=MagicMock(),
@@ -3371,26 +3253,6 @@ class TestManualEnvelopeIsValidated(unittest.TestCase):
         self.assertEqual(updated["revision"], 2)
         self.assertEqual(updated["current"]["resources"], [catalog_entry])
 
-    def test_the_v1_manual_contract_is_not_narrowed(self) -> None:
-        from app.services.general_authoring_session_service import submit_candidate
-
-        store = _store()
-        _session(store, workflow_format=V1)
-        candidate = {
-            "object_type": "workflow", "display_name": "V1 流程", "description": "d",
-            "workflow_spec": {
-                "input_schema": [{"key": "q", "label": "问题", "type": "text", "required": True}],
-                "output_schema": [],
-                "workflow_definition": {"format": V1, "nodes": [], "edges": []},
-            },
-            "environment_requirements": [],
-        }
-        with patch(f"{_SESSION}.validate_workflow_candidate", return_value=[]):
-            updated = submit_candidate(
-                MagicMock(), session_id="gas_v2", expected_revision=0, candidate=candidate,
-                user_id="u1", is_admin=False, store=store,
-            )
-        self.assertEqual(updated["revision"], 1)
 
 
 # -- 21. failure text is never echoed back (P1-12) -------------------------
@@ -3891,43 +3753,6 @@ class TestOtherFormatsKeepTheirSummary(unittest.TestCase):
         self.assertEqual(updated["revision"], 1)
         self.assertEqual(updated["conversation"][-1]["content"], "已按要求生成问答能力")
 
-    def test_a_v1_workflow_turn_still_shows_the_model_summary(self) -> None:
-        from app.services.general_authoring_session_service import run_turn
-
-        store = _store()
-        snapshot = {
-            "object_type": "workflow", "display_name": "V1 流程", "description": "说明",
-            "workflow_spec": {
-                "input_schema": [{"key": "q", "label": "问题", "type": "text", "required": True}],
-                "output_schema": [],
-                "workflow_definition": {
-                    "format": V1,
-                    "nodes": [{"id": "start_1", "type": "start_input", "data": {"label": "开始"}}],
-                    "edges": [],
-                },
-            },
-            "environment_requirements": [],
-        }
-        _session(store, snapshot=snapshot, workflow_format=V1)
-        model = _ScriptedModel([[
-            {"name": "update_workflow_node", "arguments": {
-                "node_ref": "start_1", "patch": {"label": "新的开始"},
-            }},
-            {"name": "finalize_workflow_candidate", "arguments": {"summary": "已重命名起始节点"}},
-        ]])
-        with patch(f"{_SESSION}._assert_route_stable", return_value=MagicMock()), \
-             patch(f"{_SESSION}.validate_workflow_candidate", return_value=[]), \
-             patch(
-                 "app.services.general_authoring_service._workflow_skill_catalog",
-                 return_value=[],
-             ):
-            updated = run_turn(
-                MagicMock(), session_id="gas_v2", turn_id="t_v1_0002", expected_revision=1,
-                message="把起始节点改名", user_id="u1", is_admin=False, store=store,
-                llm_client=model,
-            )
-        self.assertEqual(updated["revision"], 2)
-        self.assertEqual(updated["conversation"][-1]["content"], "已重命名起始节点")
 
 
 if __name__ == "__main__":

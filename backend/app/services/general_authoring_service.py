@@ -243,32 +243,6 @@ def _runtime_model_ready(conn) -> bool:
         return False
 
 
-def _workflow_skill_catalog(conn, *, user_id: str) -> list[dict[str, Any]]:
-    from app.services.workflow_service import list_available_skills_for_workflow
-
-    items = list_available_skills_for_workflow(conn, scope="user", user_id=user_id)
-    catalog: list[dict[str, Any]] = []
-    for item in items[:20]:
-        version_id = str(item.get("latest_published_version_id") or "")
-        version = fetch_one(
-            conn,
-            "SELECT input_schema_json FROM skill_versions WHERE skill_version_id = %s",
-            (version_id,),
-        ) if version_id else None
-        schema = loads_json((version or {}).get("input_schema_json"), {})
-        fields = schema.get("fields") if isinstance(schema, dict) and isinstance(schema.get("fields"), list) else []
-        catalog.append({
-            "skill_id": str(item.get("skill_id") or ""),
-            "skill_name": str(item.get("skill_name") or ""),
-            "input_fields": [
-                {"key": str(field.get("key") or ""), "required": bool(field.get("required"))}
-                for field in fields
-                if isinstance(field, dict) and str(field.get("key") or "")
-            ],
-        })
-    return catalog
-
-
 def generate_authoring_draft(
     conn,
     *,
@@ -307,89 +281,58 @@ def generate_authoring_draft(
         # qualification for that exact provider/model/config_version.
         if not route_is_qualified(conn, provider):
             raise ValueError("authoring_model_unqualified")
-        workflow_skill_catalog = (
-            _workflow_skill_catalog(conn, user_id=user_id)
-            if payload.object_type == "workflow"
-            else []
-        )
-        raw, llm_meta = (llm_client or LLMClient()).call_structured_exact(
-            task_name=GENERAL_AUTHORING_TASK,
-            context={
-                "description": payload.description,
-                "object_type": payload.object_type,
-                "resources": [
-                    {
-                        "file_id": item["file_id"],
-                        "doc_id": item.get("doc_id"),
-                        "role": item["role"],
-                        "display_name": item["display_name"],
-                    }
-                    for item in resolved_resources
-                ],
-                "available_published_skills": workflow_skill_catalog,
-                "runtime_context": {
-                    "source_kind": "sandbox",
-                    "source_id": f"general_authoring:{payload.request_id}",
-                    "user_id": user_id,
-                },
-            },
-            output_model=GeneralAuthoringModelDraft,
-            resolved=provider,
-            deterministic=True,
-        )
-        model_draft = GeneralAuthoringModelDraft.model_validate(raw)
-        if model_draft.object_type != payload.object_type:
-            raise ValueError("invalid_draft")
-        model_payload = model_draft.model_dump(by_alias=True)
-        if payload.object_type == "skill":
-            skill_spec = dict(model_payload.get("skill_spec") or {})
-            if (
-                skill_spec.get("runtime_mode") == "default"
-                and any(item.get("role") == "reference" for item in resolved_resources)
-                and not isinstance(skill_spec.get("knowledge_policy"), dict)
-            ):
-                raise ValueError("invalid_draft")
         if payload.object_type == "workflow":
-            from app.services.general_workflow_service import validate_general_workflow_definition
+            from app.services.general_authoring_session_service import _run_workflow_v2_turn
+            from app.services.general_workflow_v2_service import require_workflow_v2_enabled
 
-            workflow_spec = dict(model_payload.get("workflow_spec") or {})
-            workflow_definition = deepcopy(workflow_spec.get("workflow_definition") or {})
-            # Frozen child versions are host-owned and are minted only during
-            # Apply. Never retain model-supplied lineage in a transient draft.
-            workflow_definition["frozen_versions"] = None
-            start = next(
-                (
-                    node for node in workflow_definition.get("nodes", [])
-                    if isinstance(node, dict) and node.get("type") == "start_input"
-                ),
-                None,
+            require_workflow_v2_enabled()
+            model_payload, _summary, _trace = _run_workflow_v2_turn(
+                conn, session={"session_id": payload.request_id, "object_type": "workflow",
+                    "operation": "create", "workflow_format": "general_workflow_v2",
+                    "resources": resolved_resources, "initial_description": payload.description},
+                message=payload.description, resolved=provider, llm_client=llm_client or LLMClient(),
+                user_id=user_id, is_admin=is_admin,
             )
-            if isinstance(start, dict):
-                start["data"] = {
-                    **(start.get("data") if isinstance(start.get("data"), dict) else {}),
-                    "fields": workflow_spec.get("input_schema") or [],
-                }
-            status, messages, normalized_workflow = validate_general_workflow_definition(
-                conn,
-                parent_skill={"skill_id": "", "owner_user_id": user_id, "visibility_scope": "user"},
-                workflow_definition=workflow_definition,
-                user_id=user_id,
-                is_admin=is_admin,
-                freeze_versions=False,
-                planned_doc_ids={
-                    str(item.get("doc_id") or "")
-                    for item in resolved_resources
-                    if item.get("role") == "reference" and item.get("doc_id")
+            model_payload["workflow_format"] = "general_workflow_v2"
+            llm_meta = {"model_id": provider.model_id, "provider_id": provider.provider_id,
+                "model_name": provider.model_name, "config_version": provider.config_version}
+        else:
+            raw, llm_meta = (llm_client or LLMClient()).call_structured_exact(
+                task_name=GENERAL_AUTHORING_TASK,
+                context={
+                    "description": payload.description,
+                    "object_type": payload.object_type,
+                    "resources": [
+                        {
+                            "file_id": item["file_id"],
+                            "doc_id": item.get("doc_id"),
+                            "role": item["role"],
+                            "display_name": item["display_name"],
+                        }
+                        for item in resolved_resources
+                    ],
+                    "runtime_context": {
+                        "source_kind": "sandbox",
+                        "source_id": f"general_authoring:{payload.request_id}",
+                        "user_id": user_id,
+                    },
                 },
+                output_model=GeneralAuthoringModelDraft,
+                resolved=provider,
+                deterministic=True,
             )
-            if status != "pass":
-                logger.info(
-                    "authoring workflow rejected",
-                    extra={"event": "general_authoring_schema_rejected", "reason_count": len(messages)},
-                )
+            model_draft = GeneralAuthoringModelDraft.model_validate(raw)
+            if model_draft.object_type != payload.object_type:
                 raise ValueError("invalid_draft")
-            workflow_spec["workflow_definition"] = normalized_workflow
-            model_payload["workflow_spec"] = workflow_spec
+            model_payload = model_draft.model_dump(by_alias=True)
+            if payload.object_type == "skill":
+                skill_spec = dict(model_payload.get("skill_spec") or {})
+                if (
+                    skill_spec.get("runtime_mode") == "default"
+                    and any(item.get("role") == "reference" for item in resolved_resources)
+                    and not isinstance(skill_spec.get("knowledge_policy"), dict)
+                ):
+                    raise ValueError("invalid_draft")
         draft_id = f"gad_{uuid.uuid4().hex}"
         draft = {
             **model_payload,
@@ -411,9 +354,12 @@ def generate_authoring_draft(
                 if isinstance(item, dict) and item.get("default") is not None
             },
         }
+        from app.services.general_authoring_session_service import candidate_validation_warnings
+
         draft["validation"] = {
             "status": "pass" if draft["runtime_model_ready"] else "blocked",
             "issues": [] if draft["runtime_model_ready"] else ["runtime_route_unavailable"],
+            "warnings": candidate_validation_warnings(draft, session={}),
         }
         return draft_store.complete_request(
             user_id=user_id,
@@ -446,6 +392,12 @@ def update_authoring_draft(
     is_admin: bool,
     store: GeneralAuthoringDraftStore | None = None,
 ) -> dict[str, Any]:
+    draft_store = store or GeneralAuthoringDraftStore()
+    current = draft_store.get_draft(user_id=user_id, draft_id=draft_id)
+    if current.get("object_type") == "workflow":
+        from app.services.general_authoring_session_service import candidate_workflow_format, LEGACY_WORKFLOW_MESSAGE
+        if candidate_workflow_format(current) != "general_workflow_v2":
+            raise ValueError("workflow_v1_authoring_unsupported: " + LEGACY_WORKFLOW_MESSAGE)
     patch: dict[str, Any] = {}
     if payload.display_name is not None:
         patch["display_name"] = payload.display_name.strip()
@@ -605,6 +557,7 @@ def _authoring_meta(draft: dict[str, Any]) -> dict[str, Any]:
         "config_version": model.get("config_version"),
         "prompt_hash": model.get("prompt_hash"),
         "environment_requirements": _environment_requirements_for_meta(draft),
+        "evidence_required": (draft.get("skill_spec") or {}).get("evidence_required", False),
     }
 
 
@@ -908,11 +861,13 @@ def _editor_contract(
     encoded_skill_id = quote(str(skill_id), safe="")
     encoded_version_id = quote(str(version_id), safe="")
     if object_type == "workflow":
-        raw_format = str(workflow_format or "general_workflow_v1")
+        raw_format = str(workflow_format or "general_workflow_v2")
+        if raw_format != "general_workflow_v2":
+            raise ValueError("workflow_v1_authoring_unsupported: 该流程为旧格式，创作助手不再支持修改，请新建")
         encoded_format = quote(raw_format, safe="")
         suffix = f"&version_id={encoded_version_id}" if encoded_version_id else ""
         return {
-            "editor_kind": "workflow_v2" if raw_format == "general_workflow_v2" else "workflow_legacy",
+            "editor_kind": "workflow_v2",
             "editor_url": (
                 f"/skill-studio/flow/{encoded_skill_id}?format={encoded_format}"
                 f"&from=general_authoring{suffix}"
@@ -1377,14 +1332,8 @@ def apply_session_candidate(
                 user_id=user_id,
                 is_admin=is_admin,
             )
-            if object_type == "workflow" and workflow_format == "general_workflow_v2":
+            if object_type == "workflow":
                 result = apply_general_workflow_v2_draft(
-                    conn, draft=draft, user_id=user_id, is_admin=is_admin
-                )
-            elif object_type == "workflow":
-                from app.services.general_workflow_service import apply_general_workflow_draft
-
-                result = apply_general_workflow_draft(
                     conn, draft=draft, user_id=user_id, is_admin=is_admin
                 )
             elif str((draft.get("skill_spec") or {}).get("runtime_mode")) == "deep_agent":
@@ -1396,14 +1345,8 @@ def apply_session_candidate(
             _assert_baseline_unchanged(conn, base=base, user_id=user_id, is_admin=is_admin)
             # revise never writes skill-level bindings: they are shared with the
             # currently published version.
-            if object_type == "workflow" and workflow_format == "general_workflow_v2":
+            if object_type == "workflow":
                 result = revise_general_workflow_v2_version(
-                    conn, draft=draft, base=base, user_id=user_id, is_admin=is_admin
-                )
-            elif object_type == "workflow":
-                from app.services.general_workflow_service import revise_general_workflow_version
-
-                result = revise_general_workflow_version(
                     conn, draft=draft, base=base, user_id=user_id, is_admin=is_admin
                 )
             elif str((draft.get("skill_spec") or {}).get("runtime_mode")) == "deep_agent":
@@ -1456,6 +1399,10 @@ def apply_authoring_draft(
 ) -> dict[str, Any]:
     draft_store = store or GeneralAuthoringDraftStore()
     draft = draft_store.get_draft(user_id=user_id, draft_id=draft_id)
+    if draft.get("object_type") == "workflow":
+        from app.services.general_authoring_session_service import candidate_workflow_format, LEGACY_WORKFLOW_MESSAGE
+        if candidate_workflow_format(draft) != "general_workflow_v2":
+            raise ValueError("unsupported_runtime_capability: " + LEGACY_WORKFLOW_MESSAGE)
     if draft.get("state") == "applied_unpublished":
         return draft
     leased = draft_store.acquire_apply(
@@ -1500,13 +1447,8 @@ def apply_authoring_draft(
                         is_admin=is_admin,
                     )
             else:
-                from app.services.general_workflow_service import apply_general_workflow_draft
-
-                result = apply_general_workflow_draft(
-                    conn,
-                    draft=leased,
-                    user_id=user_id,
-                    is_admin=is_admin,
+                result = apply_general_workflow_v2_draft(
+                    conn, draft=leased, user_id=user_id, is_admin=is_admin,
                 )
         editor = _editor_contract(
             str(leased.get("object_type") or ""),

@@ -94,8 +94,8 @@ const TASK_LABELS: Record<string, string> = {
   default_skill_tool_loop: "基础能力制作",
   deep_agent_skill_tool_loop: "复杂能力制作",
   skill_partial_revise: "局部修改能力",
-  workflow_plan_and_build: "工作流程规划",
-  workflow_graph_edit: "工作流程修改",
+  workflow_v2_build: "工作流程规划",
+  workflow_v2_revise: "工作流程修改",
   illegal_request_rejected: "不合规请求拦截",
 };
 

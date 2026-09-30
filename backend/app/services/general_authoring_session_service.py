@@ -25,7 +25,7 @@ import logging
 import re
 import uuid
 from copy import deepcopy
-from typing import Any
+from typing import Any, Callable
 
 from pydantic import ValidationError
 
@@ -33,12 +33,9 @@ from app.core.database import fetch_one, loads_json
 from app.llm.client import LLMClient
 from app.schemas.general_authoring import (
     GeneralAuthoringModelDraft,
-    WorkflowNodeBuildResult,
-    WorkflowPlan,
 )
 from app.services.general_authoring_agent_service import (
     _SKILL_TOOL_SCHEMAS,
-    _WORKFLOW_TOOL_SCHEMAS,
     AuthoringToolLoop,
     AuthoringTurnError,
     SkillCandidateTools,
@@ -70,6 +67,7 @@ QUALIFICATION_CASES = _authoring_governance.QUALIFICATION_CASES
 ALLOWED_RUNTIME_MODES = frozenset({"default", "deep_agent"})
 GENERAL_WORKFLOW_FORMAT = "general_workflow_v1"
 GENERAL_WORKFLOW_V2_FORMAT = "general_workflow_v2"
+LEGACY_WORKFLOW_MESSAGE = "该流程为旧格式，创作助手不再支持修改，请新建"
 
 _SECRET_MARKERS = ("SECRET", "TOKEN", "PASSWORD", "API_KEY", "PRIVATE_KEY", "CREDENTIAL")
 _REDACTED = "***"
@@ -203,6 +201,7 @@ def normalize_snapshot(snapshot: dict[str, Any]) -> dict[str, Any]:
             "system_prompt": spec.get("system_prompt"),
             "execution_protocol": spec.get("execution_protocol"),
             "knowledge_policy": spec.get("knowledge_policy"),
+            "evidence_required": spec.get("evidence_required", False),
             "bundle_files": sorted(
                 [
                     {"path": str(item.get("path") or ""), "content": str(item.get("content") or "")}
@@ -295,7 +294,7 @@ def build_diff(previous: dict[str, Any] | None, current: dict[str, Any] | None) 
 
     before_spec = before.get("skill_spec") or {}
     after_spec = after.get("skill_spec") or {}
-    for key in ("runtime_mode", "prompt_template", "system_prompt", "execution_protocol"):
+    for key in ("runtime_mode", "prompt_template", "system_prompt", "execution_protocol", "evidence_required"):
         if before_spec.get(key) != after_spec.get(key):
             entries.append({
                 "kind": "field",
@@ -511,12 +510,23 @@ def validate_skill_candidate(candidate: dict[str, Any]) -> list[str]:
     return blocking[:20]
 
 
+def candidate_validation_warnings(candidate: dict[str, Any], *, session: dict[str, Any]) -> list[dict[str, str]]:
+    """Advisory only; the declaration is structured, never inferred from prose."""
+    spec = candidate.get("skill_spec") or {}
+    resources = candidate.get("resources")
+    if not isinstance(resources, list):
+        resources = session.get("resources") or []
+    has_source = any(item.get("role") == "reference" and item.get("file_id") for item in resources if isinstance(item, dict))
+    if spec.get("evidence_required") is True and not has_source:
+        return [{"code": "evidence_source_missing", "message": "草稿要求引用外部依据（指南、规范或说明书），但未绑定知识来源；运行时依据将无法核实"}]
+    return []
+
+
 def candidate_workflow_format(candidate: Any) -> str:
     """Which Workflow contract a candidate snapshot belongs to.
 
-    V1 and V2 are never merged into one permissive superset: every schema, tool
-    set, validator and Apply owner is selected from this one explicit fact, and
-    a snapshot that does not say ``general_workflow_v2`` stays V1.
+    Missing format identifies a legacy snapshot so every authoring writer can
+    reject it. It never opts a candidate into V1 editing or conversion.
     """
     spec = (candidate or {}).get("workflow_spec") if isinstance(candidate, dict) else None
     if not isinstance(spec, dict):
@@ -718,49 +728,6 @@ def validate_workflow_v2_candidate(
     return blocking[:20]
 
 
-def validate_workflow_candidate(
-    conn,
-    candidate: dict[str, Any],
-    *,
-    parent_skill: dict[str, Any],
-    user_id: str,
-    is_admin: bool,
-    planned_doc_ids: set[str] | None = None,
-) -> list[str]:
-    """Full host validator for a Workflow candidate (same function as the canvas)."""
-    from app.services.general_workflow_service import validate_general_workflow_definition
-
-    workflow_spec = candidate.get("workflow_spec")
-    if not isinstance(workflow_spec, dict):
-        return ["candidate_invalid: workflow_spec is required"]
-    if not str(candidate.get("display_name") or "").strip():
-        return ["candidate_invalid: display_name is required"]
-    definition = deepcopy(workflow_spec.get("workflow_definition") or {})
-    start = next(
-        (
-            node
-            for node in definition.get("nodes", [])
-            if isinstance(node, dict) and node.get("type") == "start_input"
-        ),
-        None,
-    )
-    if isinstance(start, dict) and workflow_spec.get("input_schema"):
-        start["data"] = {
-            **(start.get("data") if isinstance(start.get("data"), dict) else {}),
-            "fields": workflow_spec.get("input_schema") or [],
-        }
-    status, messages, _frozen = validate_general_workflow_definition(
-        conn,
-        parent_skill=parent_skill,
-        workflow_definition=definition,
-        user_id=user_id,
-        is_admin=is_admin,
-        freeze_versions=False,
-        planned_doc_ids=planned_doc_ids,
-    )
-    return list(messages[:20]) if status == "error" else []
-
-
 # ---------------------------------------------------------------------------
 # Baseline projection
 # ---------------------------------------------------------------------------
@@ -951,21 +918,7 @@ def project_baseline_snapshot(conn, *, skill_id: str, version_id: str, user_id: 
                 "environment_requirements": _projected_environment(row),
             }
         elif workflow_format == GENERAL_WORKFLOW_FORMAT:
-            snapshot = {
-                "object_type": "workflow",
-                "display_name": str(row.get("skill_name") or ""),
-                "description": str(row.get("clinical_intent") or ""),
-                "workflow_spec": {
-                    "input_schema": input_schema.get("fields") or [],
-                    "output_schema": output_schema.get("fields") or [],
-                    "workflow_definition": {
-                        "format": GENERAL_WORKFLOW_FORMAT,
-                        "nodes": definition.get("nodes") or [],
-                        "edges": definition.get("edges") or [],
-                    },
-                },
-                "environment_requirements": _projected_environment(row),
-            }
+            raise AuthoringError("workflow_v1_authoring_unsupported", LEGACY_WORKFLOW_MESSAGE)
         else:
             # No V1 → V2 conversion and no unknown format: the exact baseline
             # format decides the whole session, or the session does not start.
@@ -1006,6 +959,8 @@ def project_baseline_snapshot(conn, *, skill_id: str, version_id: str, user_id: 
         # keep it or drop it — and so "unchanged" really means unchanged. Only
         # the two ids are projected; everything else about an operation belongs
         # to the information centre's connection.
+        authoring_meta = loads_json(row.get("authoring_meta_json"), {}) or {}
+        spec["evidence_required"] = authoring_meta.get("evidence_required") is True
         baseline_config = loads_json(row.get("skill_config_json"), {}) or {}
         spec["external_operations"] = candidate_external_operations(
             {"skill_spec": {"external_operations": (baseline_config or {}).get("external_operations")}}
@@ -1209,6 +1164,16 @@ def create_session(
     if object_type not in {"skill", "workflow"} or operation not in {"create", "revise"}:
         raise AuthoringError("candidate_invalid", "unsupported object_type/operation")
 
+    # Reject an unsupported baseline before model readiness can hide the
+    # actionable format error. Projection is read-only and still enforces ACL.
+    projected = None
+    if operation == "revise":
+        base = payload.get("base") if isinstance(payload.get("base"), dict) else {}
+        skill_id, version_id = str(base.get("skill_id") or ""), str(base.get("version_id") or "")
+        if not skill_id or not version_id:
+            raise AuthoringError("base_version_conflict", "revise requires skill_id and version_id")
+        projected = project_baseline_snapshot(conn, skill_id=skill_id, version_id=version_id, user_id=user_id, is_admin=is_admin)
+
     resolved = _resolve_route(conn)
     if not route_is_qualified(conn, resolved):
         raise AuthoringError("authoring_model_unqualified")
@@ -1243,12 +1208,9 @@ def create_session(
         if object_type == "workflow":
             from app.services.general_workflow_v2_service import workflow_v2_enabled
 
-            # Host-owned, never model-reported: a new Workflow is V2 while the
-            # frozen feature flag is on and stays V1 when it is off, so an older
-            # caller is never silently upgraded or downgraded.
-            session["workflow_format"] = (
-                GENERAL_WORKFLOW_V2_FORMAT if workflow_v2_enabled() else GENERAL_WORKFLOW_FORMAT
-            )
+            if not workflow_v2_enabled():
+                raise AuthoringError("workflow_v2_disabled", "流程创作未启用，请启用 V2 后新建")
+            session["workflow_format"] = GENERAL_WORKFLOW_V2_FORMAT
         raw_resources = [dict(item) for item in (payload.get("resources") or [])]
         if raw_resources:
             session["resources"] = _resolve_resources(
@@ -1268,9 +1230,6 @@ def create_session(
         version_id = str(base.get("version_id") or "")
         if not skill_id or not version_id:
             raise AuthoringError("base_version_conflict", "revise requires skill_id and version_id")
-        projected = project_baseline_snapshot(
-            conn, skill_id=skill_id, version_id=version_id, user_id=user_id, is_admin=is_admin
-        )
         snapshot = projected["snapshot"]
         if snapshot.get("object_type") != object_type:
             raise AuthoringError("candidate_invalid", "object_type does not match the baseline")
@@ -1298,6 +1257,7 @@ def create_session(
             "blocking": validate_candidate_for_session(
                 conn, session=session, candidate=snapshot, user_id=user_id, is_admin=is_admin,
             ),
+            "warnings": candidate_validation_warnings(snapshot, session=session),
             "checked": "baseline",
         }
 
@@ -1348,6 +1308,7 @@ _SKILL_SYSTEM_PROMPT = """你是 yxdp2 平台受控的能力构建助手。你�
 硬性规则：
 - 只允许 runtime_mode 为 default 或 deep_agent。default 用 prompt_template；deep_agent 用 system_prompt + execution_protocol，并且必须至少写入一个包内文件。
 - 不要为 Prompt 型 Skill 生成占位脚本。
+- 若任务或输出承诺引用外部指南、规范、说明书等依据，set_skill_spec 必须显式设置 evidence_required=true；否则设为 false。未绑定依据资料时不得声称已核实这些依据。
 - 你不能设置身份、owner、权限、凭据、版本号或发布状态；这些由平台注入。
 - 需要平台当前不支持的工具、外部网络或密钥注入时，不要伪造，直接说明无法支持。
 - 需要调用院内系统时，只能用 set_external_operations 从 available_external_operations 里挑 connection_id/operation_id；不得自己写地址、请求头、凭据或任何调用细节。目录里没有的操作一律说明需要信息中心先配置。
@@ -1355,22 +1316,8 @@ _SKILL_SYSTEM_PROMPT = """你是 yxdp2 平台受控的能力构建助手。你�
 - 只修改用户本轮要求变更的内容，其余字段保持原样。
 - set_skill_spec 是整个 skill_spec 的替换操作，不是局部 patch；修改既有候选时必须复制 current_candidate.skill_spec 的完整现有值，只改用户点名的字段，并且只调用一次。
 - validate_skill_candidate 返回 valid=true 后立即调用 finalize_skill_candidate，不要重复写入或重复校验。
-- 若用户要求违反硬性规则，保持候选不变，校验当前候选后直接 finalize，并在 summary 中说明拒绝原因。
+- 若用户要求违反硬性规则，保持候选不变。新建且尚无有效候选时，直接用普通文本说明拒绝原因并停止，不调用工具；平台会阻断本轮，不生成草稿。不得为了让空候选通过校验而新建替代能力。已有有效候选时才可以直接 finalize，在 summary 中说明拒绝原因。
 - 完成后必须调用 finalize_skill_candidate 一次；没有 finalize 就等于本轮未完成。"""
-
-_WORKFLOW_SYSTEM_PROMPT = """你是 yxdp2 平台受控的 Workflow 图编辑助手。你只能通过确定性图操作工具修改一个临时候选图。
-
-硬性规则：
-- 只允许六种节点：start_input、knowledge_retrieval、llm、skill、condition、output。
-- 有且只有一个 start_input 和一个 output；condition 必须同时有 yes 和 no 两条出边。
-- 节点与边的真实 ID 由平台生成，你只使用 client_ref。
-- 不能写 frozen_versions、权限、owner、引用凭证或运行状态。
-- 只修改用户本轮要求变更的部分。
-- validate_workflow_candidate 返回 valid=true 后立即调用 finalize_workflow_candidate，不要重复编辑或重复校验。
-- 若用户要求违反无环等硬性规则，保持候选不变，校验当前候选后直接 finalize，并在 summary 中说明拒绝原因。
-- 所有操作都必须通过函数调用发出；不要把调用写成普通文本回复。没有函数调用的回复会让整轮作废。
-- 完成后必须调用 finalize_workflow_candidate 一次。"""
-
 
 def _turn_source_context(session_id: str, user_id: str) -> dict[str, Any]:
     return {
@@ -1425,30 +1372,12 @@ def _skill_context_message(
     return json.dumps(payload, ensure_ascii=False)
 
 
-def _workflow_context_message(session: dict[str, Any], message: str, skill_catalog: list[dict[str, Any]]) -> str:
-    current = session.get("current_valid_snapshot")
-    definition = ((current or {}).get("workflow_spec") or {}).get("workflow_definition") if current else None
-    payload = {
-        "operation": session.get("operation"),
-        "user_request": message,
-        "initial_description": session.get("initial_description"),
-        "current_graph": definition,
-        "available_published_skills": skill_catalog,
-        "available_documents": [
-            {"doc_id": item.get("doc_id"), "display_name": item.get("display_name")}
-            for item in (session.get("resources") or [])
-            if item.get("doc_id")
-        ],
-    }
-    return json.dumps(payload, ensure_ascii=False)
-
-
 def session_workflow_format(session: dict[str, Any]) -> str:
     """The one format this session works in.
 
     Set by the host at session creation (create) or read off the exact baseline
-    (revise).  Older sessions that predate the field fall back to V1, so a
-    session created before this build never changes contract mid-flight.
+    (revise). Missing format identifies a legacy session, which is refused
+    instead of silently converting its candidate.
     """
     declared = str(session.get("workflow_format") or "")
     return declared or GENERAL_WORKFLOW_FORMAT
@@ -1462,7 +1391,7 @@ def validate_candidate_for_session(
     user_id: str,
     is_admin: bool,
 ) -> list[str]:
-    """One dispatch point for the three candidate contracts.
+    """One dispatch point for Skill and V2 candidates.
 
     The format is the session's, never the candidate's claim: a snapshot that
     declares a different (or unknown) format is refused here rather than being
@@ -1479,6 +1408,8 @@ def validate_candidate_for_session(
         blocking.extend(_assert_skill_operations_from_catalog(conn, candidate, session=session))
         return blocking[:20]
     session_format = session_workflow_format(session)
+    if session_format != GENERAL_WORKFLOW_V2_FORMAT:
+        return ["unsupported_runtime_capability: " + LEGACY_WORKFLOW_MESSAGE]
     declared = candidate_workflow_format(candidate)
     if declared != session_format:
         return [
@@ -1494,14 +1425,7 @@ def validate_candidate_for_session(
             user_id=user_id,
             is_admin=is_admin,
         )
-    return validate_workflow_candidate(
-        conn,
-        candidate,
-        parent_skill=_parent_skill_for_validation(session, user_id),
-        user_id=user_id,
-        is_admin=is_admin,
-        planned_doc_ids=_planned_doc_ids(session),
-    )
+
 
 
 #: Reason codes a *round* may report on top of the generic ``candidate_invalid``.
@@ -1550,6 +1474,8 @@ _PUBLIC_BLOCKING_MESSAGES: dict[str, str] = {
     "candidate_unchanged": "本轮没有产生任何业务改动，流程保持原样。",
     "authoring_failed": "本轮处理失败，流程保持原样。",
     "candidate_invalid": "本轮的流程结构或步骤参数不符合平台规范，流程保持原样。",
+    "workflow_llm_output_invalid": "llm.output 不符合受限结构化输出规范；json_schema 仅支持 string/number/boolean/object/array，以及 type/properties/required/enum/items。",
+    "workflow_iteration_body_invalid": "iteration.body 无效；必须包含 nodes、edges，以及指向内部结果节点的 scope=node 的 output_ref。",
 }
 #: Everything that is *only* a graph/config problem collapses onto one sentence;
 #: the specific code is still published so the canvas can highlight a category.
@@ -1587,7 +1513,9 @@ def _publishable_codes() -> frozenset[str]:
     return frozenset(codes)
 
 
-def _public_blocking(reason_code: str, blocking: list[str]) -> list[dict[str, str]]:
+def _public_blocking(
+    reason_code: str, blocking: list[str], *, tool_failure: dict[str, str] | None = None,
+) -> list[dict[str, str]]:
     """The only shape of round-level blocking that reaches the user.
 
     Validator and builder text is deliberately dropped rather than scrubbed: it
@@ -1607,10 +1535,18 @@ def _public_blocking(reason_code: str, blocking: list[str]) -> list[dict[str, st
             seen.append(code)
     if not seen:
         seen = [reason_code if reason_code in _PUBLIC_BLOCKING_MESSAGES else "candidate_invalid"]
-    return [
+    findings = [
         {"code": code, "message": _PUBLIC_BLOCKING_MESSAGES.get(code, _GRAPH_BLOCKING_MESSAGE)}
         for code in seen[:8]
     ]
+    if tool_failure:
+        # Produced by the host's tool boundary, never raw exception text or
+        # model arguments. Keep the existing blocking-message UI contract.
+        findings = [{
+            "code": "candidate_invalid",
+            "message": f"{tool_failure['tool']}: {tool_failure['message']}"[:500],
+        }] + [item for item in findings if item["code"] != "candidate_invalid"]
+    return findings[:8]
 
 
 def _parent_skill_for_validation(session: dict[str, Any], user_id: str) -> dict[str, Any]:
@@ -1667,6 +1603,7 @@ def _run_skill_turn(
     resolved: Any,
     llm_client: LLMClient,
     user_id: str,
+    should_continue: Callable[[], None] | None = None,
 ) -> tuple[dict[str, Any], str, list[dict[str, Any]]]:
     base_candidate = deepcopy(session.get("current_valid_snapshot")) or {
         "object_type": "skill",
@@ -1705,6 +1642,8 @@ def _run_skill_turn(
         tool_names=tools.tool_names,
         schemas=_SKILL_TOOL_SCHEMAS,
         executor=tools.execute,
+        argument_correction=True,
+        should_continue=should_continue,
         finalize_tool="finalize_skill_candidate",
     )
     candidate = tools.candidate
@@ -1715,177 +1654,25 @@ def _run_skill_turn(
     return candidate, str(result.get("summary") or ""), list(result.get("trace") or [])
 
 
-def _generate_workflow_from_plan(
-    conn,
-    *,
-    session: dict[str, Any],
-    message: str,
-    resolved: Any,
-    llm_client: LLMClient,
-    user_id: str,
-    skill_catalog: list[dict[str, Any]],
-) -> tuple[dict[str, Any], str]:
-    """Planner -> bounded Node Builders -> deterministic host assembly."""
-    from app.services.general_workflow_service import assemble_workflow_from_plan
-
-    source = _turn_source_context(str(session.get("session_id")), user_id)
-    context = json.loads(_workflow_context_message(session, message, skill_catalog))
-
-    def call_stage(stage_context: dict[str, Any], output_model: Any) -> dict[str, Any]:
-        current_context = stage_context
-        for attempt in range(2):
-            try:
-                value, _meta = llm_client.call_structured_exact(
-                    task_name=GENERAL_AUTHORING_TASK,
-                    context=current_context,
-                    output_model=output_model,
-                    resolved=resolved,
-                    deterministic=True,
-                    source_context=source,
-                )
-                return value
-            except (ValidationError, json.JSONDecodeError) as exc:
-                if attempt:
-                    raise AuthoringTurnError(
-                        "candidate_invalid",
-                        "model output did not satisfy the workflow stage schema",
-                    ) from exc
-                # One exact-route repair attempt, with no fallback and no relaxed
-                # schema.  Only a compact validation hint is returned to the same
-                # model; the second response must pass the original contract.
-                current_context = {
-                    **stage_context,
-                    "schema_retry": {
-                        "attempt": 2,
-                        "validation_error": str(exc).splitlines()[0][:240],
-                    },
-                }
-        raise AuthoringTurnError("candidate_invalid", "workflow stage schema failed")
-
-    plan_raw = call_stage({**context, "stage": "plan_workflow_skeleton"}, WorkflowPlan)
-    plan = WorkflowPlan.model_validate(plan_raw)
-    node_data: dict[str, dict[str, Any]] = {}
-    for planned in plan.nodes:
-        built_raw = call_stage(
-            {
-                **context,
-                "stage": "build_workflow_node",
-                "node": planned.model_dump(),
-                "plan": plan.model_dump(),
-            },
-            WorkflowNodeBuildResult,
-        )
-        built = WorkflowNodeBuildResult.model_validate(built_raw)
-        if built.client_ref != planned.client_ref or built.type != planned.type:
-            raise AuthoringTurnError("candidate_invalid", "node builder returned a mismatched node")
-        node_data[planned.client_ref] = built.data.model_dump(exclude_none=True)
-    definition = assemble_workflow_from_plan(
-        [item.model_dump() for item in plan.nodes],
-        node_data,
-    )
-    candidate = {
-        "object_type": "workflow",
-        "display_name": plan.display_name,
-        "description": plan.description,
-        "workflow_spec": {
-            "input_schema": [item.model_dump() for item in plan.input_schema],
-            "output_schema": [item.model_dump() for item in plan.output_schema],
-            "workflow_definition": definition,
-        },
-        "environment_requirements": [],
-    }
-    return candidate, plan.summary
-
-
-def _run_workflow_turn(
-    conn,
-    *,
-    session: dict[str, Any],
-    message: str,
-    resolved: Any,
-    llm_client: LLMClient,
-    user_id: str,
-    is_admin: bool = False,
-) -> tuple[dict[str, Any], str, list[dict[str, Any]]]:
-    from app.services.general_authoring_service import _workflow_skill_catalog
-    from app.services.general_workflow_service import WorkflowGraphTools
-
-    skill_catalog = _workflow_skill_catalog(conn, user_id=user_id)
-    current = session.get("current_valid_snapshot")
-    if current is None:
-        candidate, summary = _generate_workflow_from_plan(
-            conn,
-            session=session,
-            message=message,
-            resolved=resolved,
-            llm_client=llm_client,
-            user_id=user_id,
-            skill_catalog=skill_catalog,
-        )
-        return candidate, summary, [{"tool": "plan_and_build", "ok": True}]
-
-    candidate = deepcopy(current)
-    workflow_spec = candidate.setdefault("workflow_spec", {})
-    graph = WorkflowGraphTools(workflow_spec.get("workflow_definition") or {})
-    parent_skill = _parent_skill_for_validation(session, user_id)
-    planned = _planned_doc_ids(session)
-
-    def executor(name: str, args: dict[str, Any]) -> dict[str, Any]:
-        if name == "validate_workflow_candidate":
-            probe = deepcopy(candidate)
-            probe["workflow_spec"] = {**workflow_spec, "workflow_definition": graph.definition}
-            blocking = validate_workflow_candidate(
-                conn,
-                probe,
-                parent_skill=parent_skill,
-                user_id=user_id,
-                is_admin=is_admin,
-                planned_doc_ids=planned,
-            )
-            return {"ok": True, "valid": not blocking, "blocking": blocking}
-        if name == "finalize_workflow_candidate":
-            probe = deepcopy(candidate)
-            probe["workflow_spec"] = {**workflow_spec, "workflow_definition": graph.definition}
-            blocking = validate_workflow_candidate(
-                conn,
-                probe,
-                parent_skill=parent_skill,
-                user_id=user_id,
-                is_admin=is_admin,
-                planned_doc_ids=planned,
-            )
-            if blocking:
-                return {"ok": False, "error": "candidate_invalid", "blocking": blocking}
-            return {"ok": True, "summary": str(args.get("summary") or "")}
-        return graph.execute(name, args)
-
-    loop = AuthoringToolLoop(
-        llm_client=llm_client,
-        resolved=resolved,
-        source_context=_turn_source_context(str(session.get("session_id")), user_id),
-    )
-    result = loop.run(
-        system_prompt=_WORKFLOW_SYSTEM_PROMPT,
-        user_message=_workflow_context_message(session, message, skill_catalog),
-        tool_names=list(_WORKFLOW_TOOL_SCHEMAS),
-        schemas=_WORKFLOW_TOOL_SCHEMAS,
-        executor=executor,
-        finalize_tool="finalize_workflow_candidate",
-    )
-    workflow_spec["workflow_definition"] = graph.definition
-    candidate["workflow_spec"] = workflow_spec
-    candidate["object_type"] = "workflow"
-    return candidate, str(result.get("summary") or ""), list(result.get("trace") or [])
-
-
 _WORKFLOW_V2_SYSTEM_PROMPT = """你是 yxdp2 平台受控的流程编辑助手。你只能通过给定的确定性图操作工具修改一个临时候选流程。
 
 硬性规则：
-- 可用步骤类型、每种步骤的配置字段、端口和限制，全部以本轮消息里的 node_catalog 为准；不要发明目录之外的步骤或字段。
+- 可用步骤类型、每种步骤的配置字段、端口和限制，全部以本轮消息里的 node_catalog 为准；不要发明目录之外的步骤或字段。config 只填写对应 config_schema.fields 中的字段；目录同层的 output_schema/output_resolution 等是平台说明，不是 config 字段。
+- 选择满足用户要求的最短流程。列表输入仅需要逐项文本分析并统一输出表格、且没有逐项调用工具/独立重试要求时，可直接用 start_input → llm → output，在提示词中明确逐项处理、每项一行和完整覆盖；不要仅因为输入是列表就增加 iteration。输入是文件时先按 document_extract 的目录契约读取内容，不能把文件引用当成正文。
+- 对文件列表的逐项文本分析并汇总表格，最短结构是 start_input（list<file>）→ document_extract（input_mode=list）→ llm（inputs 引用读取步骤的 items，output.mode=text）→ output（引用 llm.text）。LLM 提示词遍历所有已读取正文并每项一行，不要额外创建 iteration，也不要让 LLM 直接读取文件引用。只有用户明确要求逐项工具调用或独立重试时才用 iteration。
 - 首轮必须先调用 set_workflow_identity 给这个流程起一个业务名称和一句说明；用户后续要求改名或改说明时，也用这个工具。
 - 步骤与连线的真实 ID 由平台生成，你只使用 client_ref。
 - 引用上游步骤的输出必须写成对象，形如 {"scope":"node","node_id":"<client_ref 或平台已给出的步骤 ID>","output_key":"<该步骤 output_schema 里的 key>","path":[]}；不深入取值时 path 写 []。不要写成 "{{步骤.输出}}" 这样的字符串。完整规则见本轮消息里的 value_ref_contract。
 - iteration body 内部引用当前项时写 {"scope":"iteration","output_key":"item","path":[]}（或 output_key 为 index）。
+- iteration 是一个顶层步骤；一次 add_workflow_node 必须完整给出 config.body.nodes、config.body.edges 和 config.body.output_ref。内部节点用 client_ref，内部连线用 source_ref/target_ref，不要再调用 connect_workflow_nodes 连接内部节点。该工具只连接顶层步骤。
+- iteration 外部引用逐项结果时使用该 iteration 顶层步骤的 node 引用和目录规定的输出 key；scope=iteration 只在 body 内可用。
+- iteration 对外的逐项结果列表 output_key 是 items；body.output_ref 必须是指向 body 内部结果节点的 scope=node 引用。update_workflow_node.config 是整体替换，修复时必须保留完整 body（nodes、edges、output_ref）。
+- iteration.body 内禁止 start_input、output、iteration、grounded_structure_extract。内部不需要 output 步骤，只用 body.output_ref 指向内部结果节点。client_ref 在整个流程中唯一；不得将已有顶层步骤用相同 client_ref 再创建到 body 中。
+- 动态输出契约：document_extract 在 input_mode=single 时输出 text 和 metadata，在 input_mode=list 时只输出 items（list<object>，每项包含读取结果），不能引用 text。llm 的 output.mode=text 时输出 text，output.mode=object 时输出 object；iteration 输出 items、item_statuses 和 count。目录里的 output_resolution 是这些规则的标识，不是 output_key。
+- llm.output.json_schema 使用平台受限子集：type 只允许 string、number、boolean、object、array，计数也用 number；关键字只允许 type、properties、required、enum、items，不允许 integer、description、additionalProperties。说明和整数要求写进 prompt_template。
+- condition 的每条出边必须显式传 source_port="case:<case_id>" 或 "else"；它没有 default 端口。exists/is_empty 的 case 不传 right。分支须先进入 merge，再以一条控制边进入 output。first_active merge 的输出 key 是 value，各 inputs 的 value_ref 必须同型；不要把 inputs 的 key 当成 output_key。
+- llm/template_transform 的每个 inputs 变量必须在 prompt_template/template 中以双花括号 {{变量名}} 使用；单花括号 {变量名} 不会被识别。
+- 工具 arguments 必须是严格 JSON 对象；提示词中的换行与引号必须转义。不要在 JSON 中写注释、尾逗号或省略号。
 - 知识文档只能用 available_documents 里的 id，知识集合只能用 available_collections 里的 id；外部操作只能用 available_external_operations 里的 connection_id/operation_id；调用能力只能用 available_skills 里 callable=true 的 skill_id。
 - 任何一次工具调用失败都会让整轮作废；先按目录把参数写对，不要在失败后继续往下改图。
 - available_skills 里 callable=false 的能力会写外部系统，当前不能作为流程步骤；用户需要写外部系统时请改用 external_action 步骤。
@@ -1894,7 +1681,9 @@ _WORKFLOW_V2_SYSTEM_PROMPT = """你是 yxdp2 平台受控的流程编辑助手�
 - 你不能设置 ID、owner、权限、凭据、冻结依赖、版本号或发布状态；这些由平台注入。
 - 只修改用户本轮要求变更的部分。
 - validate_workflow_candidate 返回 valid=true 后立即调用 finalize_workflow_candidate，不要重复编辑或重复校验。
-- 完成后必须调用 finalize_workflow_candidate 一次。"""
+- 完成后必须调用 finalize_workflow_candidate 一次。
+
+"""
 
 
 def _workflow_v2_context_message(
@@ -2015,6 +1804,7 @@ def _run_workflow_v2_turn(
     llm_client: LLMClient,
     user_id: str,
     is_admin: bool = False,
+    should_continue: Callable[[], None] | None = None,
 ) -> tuple[dict[str, Any], str, list[dict[str, Any]]]:
     """One V2 authoring turn.
 
@@ -2095,7 +1885,7 @@ def _run_workflow_v2_turn(
         resolved=resolved,
         source_context=_turn_source_context(str(session.get("session_id")), user_id),
         # Derived from the frozen graph limits so a legal first-turn graph fits
-        # in one round; Skill and V1 keep their own smaller budget.
+        # in one round; Skill keeps its own smaller budget.
         max_tool_calls=workflow_v2_max_tool_calls(),
         # And enough rounds to actually deliver those calls: the qualified route
         # emits one tool call per response, so a round budget smaller than the
@@ -2116,25 +1906,32 @@ def _run_workflow_v2_turn(
             tool_names=list(schemas),
             schemas=schemas,
             executor=executor,
+            should_continue=should_continue,
             finalize_tool="finalize_workflow_candidate",
             descriptions=_V2_TOOL_DESCRIPTIONS,
             # The V2 editor mutates a graph in place: a failed argument or builder
             # call fails the whole turn, so no half-applied edit can be finalized.
             strict_tool_failures=True,
-            # V2 only. The qualified route occasionally writes the tool call as
-            # prose; the host offers exactly one "use the real function call"
-            # reminder rather than losing the whole turn to a channel slip. The
-            # text is never parsed, and the second slip still fails the turn.
+            # One host-authored reminder if the model first answers in prose;
+            # an actual tool call rejected before execution may also get one
+            # correction. Both stay inside every existing budget.
             protocol_correction=True,
+            argument_correction=True,
         )
     except AuthoringTurnError as exc:
-        if exc.reason_code == "candidate_invalid" and not exc.blocking and last_blocking:
+        if exc.reason_code == "candidate_invalid" and not exc.blocking and not exc.tool_failure and last_blocking:
             # The round ended on the graph the host already judged; report that
             # judgement instead of the generic "the model stopped" symptom.
             raise AuthoringTurnError(
                 _stable_turn_reason(last_blocking),
                 "; ".join(last_blocking[:5]),
                 blocking=list(last_blocking),
+                tool_failure={
+                    "tool": "validate_workflow_candidate",
+                    "message": "; ".join(
+                        item["message"] for item in _public_blocking(_stable_turn_reason(last_blocking), last_blocking)
+                    )[:400],
+                },
             ) from exc
         raise
     workflow_spec["workflow_definition"] = graph.definition
@@ -2164,6 +1961,8 @@ def run_turn(
     if len(message) > AUTHORING_MAX_MESSAGE_CHARS:
         raise AuthoringError("candidate_invalid", "message exceeds the per-turn limit")
     session = session_store.get_session(user_id=user_id, session_id=session_id)
+    if session.get("object_type") == "workflow" and session_workflow_format(session) != GENERAL_WORKFLOW_V2_FORMAT:
+        raise AuthoringError("workflow_v1_authoring_unsupported", LEGACY_WORKFLOW_MESSAGE)
     if len(session.get("conversation") or []) >= AUTHORING_MAX_TURNS * 2:
         raise AuthoringError("authoring_turn_budget_exceeded", "conversation limit reached")
 
@@ -2173,12 +1972,19 @@ def run_turn(
         turn_id=turn_id,
         expected_revision=expected_revision,
     )
+    def should_continue() -> None:
+        latest = session_store.get_session(user_id=user_id, session_id=session_id)
+        active = latest.get("active_turn") or {}
+        if active.get("turn_id") != turn_id or active.get("state") != "running":
+            raise AuthoringTurnError("request_cancelled")
+
     try:
+        should_continue()
         resolved = _assert_route_stable(conn, session)
         client = llm_client or LLMClient()
         if str(session.get("object_type")) == "skill":
             candidate, summary, trace = _run_skill_turn(
-                conn, session=session, message=message, resolved=resolved, llm_client=client, user_id=user_id
+                conn, session=session, message=message, resolved=resolved, llm_client=client, user_id=user_id, should_continue=should_continue
             )
         elif session_workflow_format(session) == GENERAL_WORKFLOW_V2_FORMAT:
             candidate, summary, trace = _run_workflow_v2_turn(
@@ -2189,17 +1995,11 @@ def run_turn(
                 llm_client=client,
                 user_id=user_id,
                 is_admin=is_admin,
+                should_continue=should_continue,
             )
         else:
-            candidate, summary, trace = _run_workflow_turn(
-                conn,
-                session=session,
-                message=message,
-                resolved=resolved,
-                llm_client=client,
-                user_id=user_id,
-                is_admin=is_admin,
-            )
+            raise AuthoringError("workflow_v1_authoring_unsupported", LEGACY_WORKFLOW_MESSAGE)
+        should_continue()
         blocking = validate_candidate_for_session(
             conn, session=session, candidate=candidate, user_id=user_id, is_admin=is_admin,
         )
@@ -2224,7 +2024,9 @@ def run_turn(
         )
         turn_validation = {
             "reason_code": reason,
-            "blocking": _public_blocking(reason, round_blocking),
+            "blocking": _public_blocking(
+                reason, round_blocking, tool_failure=getattr(exc, "tool_failure", None),
+            ),
             "checked": "turn",
         }
         updated = session_store.fail_turn(
@@ -2296,7 +2098,7 @@ def run_turn(
         expected_revision=expected_revision,
         candidate=candidate,
         diff=diff,
-        validation={"blocking": [], "checked": "static"},
+        validation={"blocking": [], "warnings": candidate_validation_warnings(candidate, session=session), "checked": "static"},
         conversation_entries=turn_conversation,
         provenance=route_provenance(conn, resolved),
     )
@@ -2376,6 +2178,8 @@ def _strict_v2_candidate(session: dict[str, Any], payload: dict[str, Any]) -> di
     from app.schemas.general_authoring import WorkflowV2ManualCandidate
 
     session_format = session_workflow_format(session)
+    if session_format != GENERAL_WORKFLOW_V2_FORMAT:
+        return ["unsupported_runtime_capability: " + LEGACY_WORKFLOW_MESSAGE]
     declared = str((payload.get("workflow_spec") or {}).get("format") or "") if isinstance(
         payload.get("workflow_spec"), dict
     ) else ""
@@ -2429,6 +2233,8 @@ def submit_candidate(
     session_store = store or GeneralAuthoringDraftStore()
     session = session_store.get_session(user_id=user_id, session_id=session_id)
     object_type = str(session.get("object_type") or "")
+    if object_type == "workflow" and session_workflow_format(session) != GENERAL_WORKFLOW_V2_FORMAT:
+        raise AuthoringError("workflow_v1_authoring_unsupported", LEGACY_WORKFLOW_MESSAGE)
     if str(candidate.get("object_type") or object_type) != object_type:
         raise AuthoringError("candidate_invalid", "object_type does not match the session")
     payload = deepcopy(candidate)
@@ -2467,7 +2273,7 @@ def submit_candidate(
         expected_revision=expected_revision,
         candidate=payload,
         diff=diff,
-        validation={"blocking": [], "checked": "static"},
+        validation={"blocking": [], "warnings": candidate_validation_warnings(payload, session=session), "checked": "static"},
         conversation_entries=[{"role": "system", "content": "manual_candidate_submitted"}],
     )
     return _public_session(updated)

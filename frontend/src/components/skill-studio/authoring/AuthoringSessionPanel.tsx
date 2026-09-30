@@ -187,6 +187,7 @@ export function AuthoringSessionPanel({
   }, [guard, onDiscarded, session.revision, session.session_id]);
 
   const blocking = authoringBlockingEntries(session.validation?.blocking);
+  const warnings = session.validation?.warnings ?? [];
   const collections = session.collections ?? [];
   // The validator says *what* is wrong ("还在建立索引"); this says *which* folder,
   // which is the part the author needs in order to go fix it.
@@ -360,6 +361,11 @@ export function AuthoringSessionPanel({
                 ))}
               </ul>
             )}
+            {warnings.length > 0 ? (
+              <ul className="mt-1 space-y-1 text-xs text-amber-700" data-testid="authoring-validation-warnings">
+                {warnings.map((item, index) => <li key={`${item.code}-${index}`}>{item.message}</li>)}
+              </ul>
+            ) : null}
             {blocking.length > 0 && collectionBlockers.length > 0 ? (
               <ul
                 className="mt-1 space-y-1 text-xs text-muted-foreground"

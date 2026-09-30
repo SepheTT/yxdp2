@@ -149,6 +149,7 @@ class SkillDraftSpec(BaseModel):
     output_schema: AuthoringOutputSchema
     prompt_template: str | None = Field(default=None, max_length=8000)
     knowledge_policy: KnowledgePolicy | None = None
+    evidence_required: bool = Field(default=False, strict=True)
     system_prompt: str | None = Field(default=None, max_length=8000)
     execution_protocol: Literal["code_block_v1", "tool_runtime_v1"] | None = None
     bundle_files: list[BundleFile] = Field(default_factory=list, max_length=32)
@@ -199,24 +200,6 @@ class SkillDraftSpec(BaseModel):
             if total_bytes > 1_048_576:
                 raise ValueError("deep_agent bundle exceeds 1 MiB")
         return self
-
-
-class WorkflowInputField(BaseModel):
-    model_config = {"extra": "forbid"}
-
-    key: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z][A-Za-z0-9_]*$")
-    label: str = Field(min_length=1, max_length=80)
-    type: Literal["text", "number", "boolean", "file"]
-    required: bool = False
-    description: str | None = Field(default=None, max_length=300)
-
-
-class WorkflowDraftSpec(BaseModel):
-    model_config = {"extra": "forbid"}
-
-    input_schema: list[WorkflowInputField] = Field(min_length=1, max_length=32)
-    output_schema: list[AuthoringField] = Field(default_factory=list, max_length=32)
-    workflow_definition: dict[str, Any]
 
 
 #: Secret-shaped default values.  Names are not enough: a variable called
@@ -296,20 +279,16 @@ class GeneralAuthoringModelDraft(BaseModel):
     model_config = {"extra": "forbid"}
 
     schema_version: Literal["general_authoring_draft_v1"]
-    object_type: AuthoringObjectType
+    object_type: Literal["skill"]
     display_name: AuthoringDisplayName
     description: AuthoringDescription
     skill_spec: SkillDraftSpec | None = None
-    workflow_spec: WorkflowDraftSpec | None = None
     environment_requirements: AuthoringEnvironmentList
 
     @model_validator(mode="after")
     def validate_object_spec(self) -> "GeneralAuthoringModelDraft":
-        if self.object_type == "skill":
-            if self.skill_spec is None or self.workflow_spec is not None:
-                raise ValueError("skill draft requires only skill_spec")
-        elif self.workflow_spec is None or self.skill_spec is not None:
-            raise ValueError("workflow draft requires only workflow_spec")
+        if self.skill_spec is None:
+            raise ValueError("skill draft requires skill_spec")
         return self
 
 
@@ -368,244 +347,6 @@ class ExperimentalAgentAuthoringRunCreateRequest(BaseModel):
     prepare_request_id: str = Field(min_length=1, max_length=128)
     message: str = Field(min_length=1, max_length=8000)
     message_timestamp_ms: int = Field(strict=True, ge=0, le=9_007_199_254_740_991)
-
-
-# ---------------------------------------------------------------------------
-# Workflow Planner / Node Builder (initial generation)
-# ---------------------------------------------------------------------------
-
-WorkflowNodeType = Literal[
-    "start_input", "knowledge_retrieval", "llm", "skill", "condition", "output"
-]
-
-
-class _LinearWorkflowPlanNode(BaseModel):
-    """A non-condition node declares only its linear successors."""
-
-    model_config = {"extra": "forbid"}
-
-    client_ref: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z][A-Za-z0-9_]*$")
-    type: Literal["start_input", "knowledge_retrieval", "llm", "skill", "output"]
-    purpose: str = Field(min_length=1, max_length=300)
-    next_refs: list[str] = Field(max_length=4)
-
-
-class _ConditionWorkflowPlanNode(BaseModel):
-    """A condition declares exactly the two frozen branch handles."""
-
-    model_config = {"extra": "forbid"}
-
-    client_ref: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z][A-Za-z0-9_]*$")
-    type: Literal["condition"]
-    purpose: str = Field(min_length=1, max_length=300)
-    branches: dict[Literal["yes", "no"], str]
-
-    @model_validator(mode="after")
-    def validate_branches(self) -> "_ConditionWorkflowPlanNode":
-        if set(self.branches) != {"yes", "no"}:
-            raise ValueError("condition nodes require both yes and no branches")
-        return self
-
-
-class WorkflowPlanNode(
-    RootModel[
-        Annotated[
-            _LinearWorkflowPlanNode | _ConditionWorkflowPlanNode,
-            Field(discriminator="type"),
-        ]
-    ]
-):
-    """Discriminated planner node; routing fields cannot be omitted or mixed."""
-
-    @property
-    def client_ref(self) -> str:
-        return self.root.client_ref
-
-    @property
-    def type(self) -> WorkflowNodeType:
-        return self.root.type
-
-    @property
-    def purpose(self) -> str:
-        return self.root.purpose
-
-    @property
-    def next_refs(self) -> list[str]:
-        return list(getattr(self.root, "next_refs", []))
-
-    @property
-    def branches(self) -> dict[Literal["yes", "no"], str]:
-        return dict(getattr(self.root, "branches", {}))
-
-
-class WorkflowPlan(BaseModel):
-    model_config = {"extra": "forbid"}
-
-    display_name: str = Field(min_length=1, max_length=120)
-    description: str = Field(min_length=1, max_length=1000)
-    summary: str = Field(min_length=1, max_length=1000)
-    input_schema: list[WorkflowInputField] = Field(min_length=1, max_length=32)
-    output_schema: list[AuthoringField] = Field(default_factory=list, max_length=32)
-    nodes: list[WorkflowPlanNode] = Field(min_length=2, max_length=20)
-
-    @model_validator(mode="after")
-    def validate_graph_shape(self) -> "WorkflowPlan":
-        refs = [node.client_ref for node in self.nodes]
-        if len(refs) != len(set(refs)):
-            raise ValueError("plan client_ref values must be unique")
-        known = set(refs)
-        for node in self.nodes:
-            for target in list(node.next_refs) + list(node.branches.values()):
-                if target not in known:
-                    raise ValueError(f"plan references unknown node: {target}")
-                if target == node.client_ref:
-                    raise ValueError("a plan node cannot point at itself")
-        starts = [node for node in self.nodes if node.type == "start_input"]
-        outputs = [node for node in self.nodes if node.type == "output"]
-        if len(starts) != 1:
-            raise ValueError("plan requires exactly one start_input node")
-        if len(outputs) != 1:
-            raise ValueError("plan requires exactly one output node")
-        return self
-
-
-class WorkflowValueRef(BaseModel):
-    model_config = {"extra": "forbid"}
-
-    node_id: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z][A-Za-z0-9_]*$")
-    path: str = Field(pattern=r"^\$(?:\.[A-Za-z_][A-Za-z0-9_]{0,63}){0,8}$")
-
-    @model_validator(mode="before")
-    @classmethod
-    def normalize_gateway_json_object(cls, value: Any) -> Any:
-        # Some OpenAI-compatible gateways stringify a nested object even when
-        # its tool schema says `type: object`.  Parse only a JSON object here;
-        # the typed model and host graph validator still own all semantics.
-        if isinstance(value, str):
-            try:
-                parsed = json.loads(value)
-            except (TypeError, ValueError):
-                return value
-            return parsed if isinstance(parsed, dict) else value
-        return value
-
-
-class WorkflowStartNodeData(BaseModel):
-    model_config = {"extra": "forbid"}
-
-    label: str = Field(default="", max_length=120)
-    fields: list[WorkflowInputField] = Field(min_length=1, max_length=32)
-
-
-class WorkflowKnowledgeNodeData(BaseModel):
-    model_config = {"extra": "forbid"}
-
-    label: str = Field(default="", max_length=120)
-    query_ref: WorkflowValueRef
-    doc_ids: list[str] = Field(min_length=1, max_length=8)
-
-    @model_validator(mode="after")
-    def validate_doc_ids(self) -> "WorkflowKnowledgeNodeData":
-        if len(self.doc_ids) != len(set(self.doc_ids)):
-            raise ValueError("knowledge node doc_ids must be unique")
-        return self
-
-
-class WorkflowLlmNodeData(BaseModel):
-    model_config = {"extra": "forbid"}
-
-    label: str = Field(default="", max_length=120)
-    prompt_template: str = Field(min_length=1, max_length=8000)
-    input_refs: dict[str, WorkflowValueRef] = Field(min_length=1, max_length=32)
-
-
-class WorkflowSkillNodeData(BaseModel):
-    model_config = {"extra": "forbid"}
-
-    label: str = Field(default="", max_length=120)
-    skill_id: str = Field(min_length=1, max_length=160)
-    skill_name: str = Field(default="", max_length=120)
-    input_mapping: dict[str, WorkflowValueRef] = Field(min_length=1, max_length=32)
-
-
-class WorkflowConditionNodeData(BaseModel):
-    model_config = {"extra": "forbid"}
-
-    label: str = Field(default="", max_length=120)
-    left: WorkflowValueRef
-    operator: Literal["exists", "equals", "not_equals", "contains", "gt", "gte", "lt", "lte"]
-    right: str | int | float | bool | WorkflowValueRef
-
-
-class WorkflowOutputField(BaseModel):
-    model_config = {"extra": "forbid"}
-
-    key: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z][A-Za-z0-9_]*$")
-    label: str = Field(min_length=1, max_length=80)
-    sources: list[WorkflowValueRef] = Field(min_length=1, max_length=20)
-    required: bool
-    primary: bool
-
-
-class WorkflowOutputNodeData(BaseModel):
-    model_config = {"extra": "forbid"}
-
-    label: str = Field(default="", max_length=120)
-    fields: list[WorkflowOutputField] = Field(min_length=1, max_length=32)
-
-
-WorkflowNodeData = (
-    WorkflowStartNodeData
-    | WorkflowKnowledgeNodeData
-    | WorkflowLlmNodeData
-    | WorkflowSkillNodeData
-    | WorkflowConditionNodeData
-    | WorkflowOutputNodeData
-)
-
-
-class WorkflowNodeBuildResult(BaseModel):
-    """One node payload with a model-facing schema for all six frozen types."""
-
-    model_config = {"extra": "forbid"}
-
-    client_ref: str = Field(min_length=1, max_length=64)
-    type: WorkflowNodeType
-    data: WorkflowNodeData
-
-    @model_validator(mode="before")
-    @classmethod
-    def normalize_gateway_node_shape(cls, value: Any) -> Any:
-        if not isinstance(value, dict):
-            return value
-        normalized = dict(value)
-        data = normalized.get("data")
-        if isinstance(data, str):
-            try:
-                parsed = json.loads(data)
-            except (TypeError, ValueError):
-                parsed = data
-            if isinstance(parsed, dict):
-                normalized["data"] = parsed
-                data = parsed
-        extras = set(normalized) - {"client_ref", "type", "data"}
-        if extras and ("data" not in normalized or data == {}):
-            normalized["data"] = {key: normalized.pop(key) for key in sorted(extras)}
-        return normalized
-
-    @model_validator(mode="after")
-    def validate_data_matches_type(self) -> "WorkflowNodeBuildResult":
-        expected = {
-            "start_input": WorkflowStartNodeData,
-            "knowledge_retrieval": WorkflowKnowledgeNodeData,
-            "llm": WorkflowLlmNodeData,
-            "skill": WorkflowSkillNodeData,
-            "condition": WorkflowConditionNodeData,
-            "output": WorkflowOutputNodeData,
-        }
-        if not isinstance(self.data, expected[self.type]):
-            raise ValueError(f"node data does not match type {self.type}")
-        return self
 
 
 # ---------------------------------------------------------------------------

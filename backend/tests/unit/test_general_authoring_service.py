@@ -31,7 +31,6 @@ def _default_model_draft() -> dict:
             "knowledge_policy": {"use_bound_references_when_relevant": True},
             "bundle_files": [],
         },
-        "workflow_spec": None,
         "environment_requirements": [],
     }
 
@@ -178,21 +177,11 @@ class TestExactAuthoringRoute(unittest.TestCase):
         self.assertNotIn("workflow_spec", schema["properties"])
         self.assertEqual(schema["properties"]["object_type"]["const"], "skill")
 
-    def test_authoring_tool_schema_expands_refs_and_nullable_objects(self):
+    def test_structured_authoring_refuses_legacy_workflow_contract(self):
         from app.llm.client import _general_authoring_tool_schema
         from app.schemas.general_authoring import GeneralAuthoringModelDraft
-
-        schema = _general_authoring_tool_schema(
-            GeneralAuthoringModelDraft.model_json_schema(),
-            object_type="workflow",
-        )
-
-        serialized = str(schema)
-        self.assertNotIn("$ref", serialized)
-        self.assertNotIn("$defs", serialized)
-        self.assertNotIn("skill_spec", schema["properties"])
-        self.assertIn("workflow_spec", schema["required"])
-        self.assertEqual(schema["properties"]["object_type"]["enum"], ["workflow"])
+        with self.assertRaisesRegex(ValueError, "must be skill"):
+            _general_authoring_tool_schema(GeneralAuthoringModelDraft.model_json_schema(), object_type="workflow")
 
 
 class TestDraftStore(unittest.TestCase):
@@ -424,9 +413,9 @@ class TestEditorDeepLink(unittest.TestCase):
         from app.services.general_authoring_service import _editor_url
 
         self.assertEqual(
-            _editor_url("workflow", "skill-1", "version-2"),
+            _editor_url("workflow", "skill-1", "version-2", "general_workflow_v2"),
             "/skill-studio/flow/skill-1"
-            "?format=general_workflow_v1&from=general_authoring&version_id=version-2",
+            "?format=general_workflow_v2&from=general_authoring&version_id=version-2",
         )
 
     def test_version_id_is_url_encoded_and_optional(self):
@@ -445,7 +434,7 @@ class TestEditorDeepLink(unittest.TestCase):
         self.assertEqual(
             store_module._editor_url_for("workflow", "skill-1", "version-2"),
             "/skill-studio/flow/skill-1"
-            "?format=general_workflow_v1&from=general_authoring&version_id=version-2",
+            "?format=general_workflow_v2&from=general_authoring&version_id=version-2",
         )
 
 
