@@ -112,7 +112,7 @@ class Indexing(unittest.TestCase):
     def test_index_not_ready_after_partial_vector_write(self):
         v={'status':'active'};c={'version_id':'v'}
         with patch.object(index.access,'version',return_value=v),patch.object(index,'index_context',return_value=(c,{'parse_run_id':'p'})), \
-             patch.object(index,'authorize_retrieval_transmission'),patch.object(index,'ensure_schema'), \
+             patch.object(index,'authorize_retrieval_transmission'), \
              patch.object(index.processing,'page_rows',return_value=[{'status':'success','artifact_path':'a','page_no':1}]), \
              patch.object(index,'page_units',return_value=[unit()]), \
              patch('app.retrieval.pg_fts.upsert_retrieval_chunks',return_value=1), \
@@ -124,13 +124,13 @@ class Indexing(unittest.TestCase):
         from app.retrieval import vector_qdrant as vector
         with patch('app.llm.embedding.embed_texts_with_diagnostics',return_value=([[.1]],'placeholder',{})), \
              patch.object(vector,'_qdrant_request') as remote:
-            with self.assertRaisesRegex(ValueError,'EMBEDDING_UNAVAILABLE'):
+            with self.assertRaisesRegex(ValueError,'EMBEDDING_NOT_AUTHORIZED'):
                 vector._upsert_qdrant_points('http://invalid','isolated',[unit()],raise_on_error=True)
             remote.assert_not_called()
 
     def test_missing_endpoint_allowlist_blocks(self):
         with patch.dict(os.environ,{'PATIENT_RECORD_SOURCEQA_RETRIEVAL_ENDPOINTS':''}), \
-             patch('app.core.config.get_settings',return_value=SimpleNamespace(embedding_api_base='http://embedding',qdrant_url='http://vectors')), \
+             patch('app.core.config.get_settings',return_value=SimpleNamespace(embedding_model_name='test-embedding',embedding_api_base='http://embedding',qdrant_url='http://vectors')), \
              patch('app.services.reranker_settings_service.resolve_reranker_settings',return_value=SimpleNamespace(reranker_enabled=False)):
             with self.assertRaisesRegex(ValueError,'ENDPOINT_NOT_AUTHORIZED'):index.authorize_retrieval_transmission(None)
 

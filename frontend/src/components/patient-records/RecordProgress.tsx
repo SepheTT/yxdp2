@@ -51,7 +51,8 @@ export function RecordProgress({ versionId, canRetry, onFilter, onPage, onRetry,
     if (!progress || (progress.recognition_status === "complete" &&
         ["complete", "failed"].includes(progress.document_structure?.status ?? "complete") &&
         (progress.document_structure?.status === "failed" || !progress.facts ||
-          ["published", "failed"].includes(progress.facts.status)))) return;
+          ["published", "failed"].includes(progress.facts.status)) &&
+        (!progress.sourceqa_index || ["complete", "failed"].includes(progress.sourceqa_index.status)))) return;
     let active = true;
     const timer = window.setInterval(() => {
       void getPatientRecordProgress(versionId)
@@ -61,13 +62,16 @@ export function RecordProgress({ versionId, canRetry, onFilter, onPage, onRetry,
         .catch((reason) => { if (active) setError(patientRecordError(reason)); });
     }, 2500);
     return () => { active = false; window.clearInterval(timer); };
-  }, [versionId, progress?.recognition_status, progress?.document_structure?.status, progress?.facts?.status]);
+  }, [versionId, progress?.recognition_status, progress?.document_structure?.status, progress?.facts?.status, progress?.sourceqa_index?.status]);
 
   const structure = progress?.document_structure;
   const structureText = structure?.status === "complete" ? "已完成" : structure?.status === "failed"
     ? "整理失败，可继续按页面阅读" : structure?.status === "running"
       ? `进行中${structure.total_windows ? `（${structure.completed_windows}/${structure.total_windows}）` : ""}`
       : structure?.status === "pending" ? "等待开始" : "尚未开始";
+  const qaIndex = progress?.sourceqa_index;
+  const indexText = qaIndex?.status === "complete" ? "已完成"
+    : qaIndex?.status === "failed" ? `失败：${qaIndex.reason || "请联系管理员"}` : "建立中";
   const facts = progress?.facts;
   const factsText = facts?.status === "published"
     ? `已完成${facts.failed ? "，部分内容未能整理" : ""}`
@@ -126,6 +130,7 @@ export function RecordProgress({ versionId, canRetry, onFilter, onPage, onRetry,
           <span className="text-muted-foreground">整理文书目录：{structureText}</span>
         ) : null}
         {facts ? <span className="text-muted-foreground">整理分类信息：{factsText}</span> : null}
+        {qaIndex ? <span className="text-muted-foreground">问答索引：{indexText}</span> : null}
         <Button variant="ghost" size="sm" onClick={() => setExpanded((value) => !value)}>
           {expanded ? "收起" : "展开"}
         </Button>
@@ -145,6 +150,8 @@ export function RecordProgress({ versionId, canRetry, onFilter, onPage, onRetry,
               整理文书目录：{structureText}</li>
             <li>{facts?.status === "published" ? "✓" : facts?.status === "running" ? "●" : "○"}
               整理分类信息：{factsText}</li>
+            {qaIndex ? <li>{qaIndex.status === "complete" ? "✓" : qaIndex.status === "failed" ? "○" : "●"}
+              问答索引：{indexText}</li> : null}
           </ol>
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" size="sm" onClick={() => chooseFilter("failed")}>只看失败页</Button>

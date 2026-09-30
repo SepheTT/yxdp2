@@ -100,3 +100,23 @@ test("classification stage shows completed work and keeps polling until publicat
   assert.equal(poll, null);
   cleanup();
 });
+
+
+test("QA index keeps polling after other stages and displays success or failure", async () => {
+  const { act, cleanup, render, screen, waitFor } = await import("@testing-library/react");
+  const { RecordProgress } = await import("./RecordProgress");
+  for (const status of ["complete", "failed"] as const) {
+    current = { ...complete,
+      document_structure: { status: "failed", label: "整理文书目录", completed_windows: 0, total_windows: 1 },
+      sourceqa_index: { status: "pending" },
+    };
+    render(<RecordProgress versionId="v" canRetry={false} />);
+    await waitFor(() => assert.ok(screen.getByText("问答索引：建立中")));
+    assert.ok(poll);
+    current = { ...current, sourceqa_index: { status, reason: "检索端点未获授权" } };
+    await act(async () => { poll?.(); });
+    await waitFor(() => assert.ok(screen.getByText(status === "complete" ? "问答索引：已完成" : "问答索引：失败：检索端点未获授权")));
+    assert.equal(poll, null);
+    cleanup();
+  }
+});

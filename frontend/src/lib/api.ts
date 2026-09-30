@@ -2892,6 +2892,7 @@ export type PatientRecordProgress = {
   stage: string; recognition_status: "running" | "complete"; updated_at: string;
   document_structure?: PatientRecordDocumentStructure;
   facts?: PatientRecordFactsProgress;
+  sourceqa_index?: { status: "waiting" | "pending" | "running" | "complete" | "failed"; reason?: string | null };
 };
 export type PatientRecordDimension =
   | "basic_info" | "diagnosis" | "medication_order" | "lab_result"

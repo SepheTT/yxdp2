@@ -425,9 +425,11 @@ def progress(conn,run):
     pending = len(rows)-success-failed
     from app.services.patient_record_structure_storage import progress as structure_progress
     from app.services.patient_record_facts_storage import progress as facts_progress
+    from app.services.patient_record_sourceqa_jobs import progress as index_progress
     return {'parse_run_id':run['parse_run_id'],'total_pages':len(rows),'processed_pages':processed,
         'document_structure':structure_progress(conn,run['parse_run_id']),
         'facts':facts_progress(conn,run['parse_run_id']),
+        'sourceqa_index':index_progress(conn,run['parse_run_id']),
         'success_pages':success,'failed_pages':failed,'pending_pages':pending,
         'low_confidence_pages':sum(r['quality_grade']=='低可信度' for r in rows),
         'needs_review_pages':sum(r['quality_grade']=='需核对' for r in rows),

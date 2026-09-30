@@ -11,6 +11,9 @@ from app.services.patient_record_structure_storage import run_structure, dispatc
 from app.services.patient_record_facts_storage import run_facts, dispatch as dispatch_facts
 
 
+from app.services.patient_record_sourceqa_jobs import run_sourceqa_index, dispatch as dispatch_sourceqa_index, dispatch_full as dispatch_sourceqa_index_full
+
+
 # Both dispatchers are named `dispatch`; arq keys jobs by name, so names are explicit.
 class PatientRecordWorkerSettings:
     functions = [run_batch, run_structure]
@@ -28,9 +31,13 @@ class PatientRecordWorkerSettings:
 
 class PatientRecordFactsWorkerSettings:
     from app.services.patient_record_facts_storage import QUEUE as queue_name
-    functions = [run_facts]
+    functions = [run_facts, run_sourceqa_index]
     cron_jobs = [cron(dispatch_facts, name='cron:dispatch_facts', second={4, 14, 24, 34, 44, 54},
-                      run_at_startup=True, unique=True)]
+                      run_at_startup=True, unique=True),
+                 cron(dispatch_sourceqa_index, name='cron:dispatch_sourceqa_index', second={6, 16, 26, 36, 46, 56},
+                      run_at_startup=True, unique=True),
+                 cron(dispatch_sourceqa_index_full, name='cron:dispatch_sourceqa_index_full', minute={0}, second={8},
+                      unique=True)]
     max_jobs = get_settings().patient_record_fact_max_jobs
     job_timeout = JOB_SECONDS
     keep_result = 0

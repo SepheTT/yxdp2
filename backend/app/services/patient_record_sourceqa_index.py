@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import time
+from contextlib import nullcontext
 from app.core.database import fetch_one, fetch_all, execute
 from app.schemas.auth import CurrentUser
 from app.services import patient_record_access as access, patient_record_chat as chat
@@ -94,22 +95,15 @@ def page_units(conn, context, version, run, page):
     return units
 
 
-def ensure_schema(conn):
-    # Explicit trial indexing owns DDL; ordinary startup and KB reads do not.
-    execute(conn, '''CREATE TABLE IF NOT EXISTS patient_record_sourceqa_indexes (
-        version_id varchar PRIMARY KEY REFERENCES encounter_versions(version_id),
-        projection_id text NOT NULL, chunk_count integer NOT NULL,
-        collection_name text NOT NULL, created_at timestamptz NOT NULL DEFAULT now())''')
-
-
 def authorize_retrieval_transmission(conn):
     # Existing patient model consent covers one exact chat endpoint only.
     # Trial retrieval endpoints need their own explicit operator allowlist.
     import os
     from app.core.config import get_settings
-    from app.core.forbidden_models import assert_api_base_allowed
+    from app.core.forbidden_models import assert_api_base_allowed, assert_model_allowed
     from app.services.reranker_settings_service import resolve_reranker_settings
     settings=get_settings()
+    assert_model_allowed(settings.embedding_model_name,where='patient_record_sourceqa_retrieval')
     allowed={v.strip().rstrip('/') for v in os.getenv('PATIENT_RECORD_SOURCEQA_RETRIEVAL_ENDPOINTS','').split(',') if v.strip()}
     reranker=resolve_reranker_settings(conn)
     endpoints=[settings.embedding_api_base or settings.llm_api_base,settings.qdrant_url]
@@ -130,7 +124,6 @@ def build_index(conn, version_id, user):
     if version['status']!='active':raise ValueError('PATIENT_RECORD_VERSION_VOIDED')
     context,run=index_context(conn,version)
     authorize_retrieval_transmission(conn)
-    ensure_schema(conn)
     chunks=[]
     for page in processing.page_rows(conn,run['parse_run_id']):
         if page['status'] in processing.SUCCESS and page.get('artifact_path'):
@@ -145,11 +138,52 @@ def build_index(conn, version_id, user):
     collection=get_settings().qdrant_collection
     execute(conn,'''INSERT INTO patient_record_sourceqa_indexes(version_id,projection_id,chunk_count,collection_name)
         VALUES(%s,%s,%s,%s) ON CONFLICT(version_id) DO UPDATE SET projection_id=EXCLUDED.projection_id,
-        chunk_count=EXCLUDED.chunk_count,collection_name=EXCLUDED.collection_name,created_at=now()''',
+        chunk_count=EXCLUDED.chunk_count,collection_name=EXCLUDED.collection_name,created_at=now(),
+        status='complete',attempts=0,error_code=NULL,updated_at=now(),lease_token=NULL,lease_until=0''',
         (version_id,projection(context),len(chunks),collection))
     return {'version_id':version_id,'projection_id':projection(context),'chunks':len(chunks),'collection':collection,
         'fallback_pages':sorted({u['page_no'] for u in chunks if u.get('structure_fallback')}),
         'oversized_row_chunks':[u['chunk_id'] for u in chunks if u.get('oversized_row')]}
+
+
+def index_row(conn, version_id):
+    # Startup owns DDL. A pre-migration read must not abort its caller's transaction.
+    from psycopg.errors import UndefinedTable
+    try:
+        with conn.transaction() if conn is not None else nullcontext():
+            return fetch_one(conn,'SELECT * FROM patient_record_sourceqa_indexes WHERE version_id=%s',(version_id,))
+    except UndefinedTable:
+        return None
+
+
+ERROR_REASONS = {
+    'PATIENT_RECORD_RETRIEVAL_ENDPOINT_NOT_AUTHORIZED':'检索端点未获授权',
+    'PATIENT_RECORD_INDEX_EMBEDDING_NOT_AUTHORIZED':'向量模型或端点未获授权或已禁用',
+    'PATIENT_RECORD_INDEX_ENDPOINT_DISABLED':'检索模型或端点未启用',
+    'PATIENT_RECORD_INDEX_VECTOR_NOT_AUTHORIZED':'向量库端点拒绝访问',
+    'FORBIDDEN_MODEL_CONFIGURATION':'模型或端点已禁用',
+    'PATIENT_RECORD_ACTOR_INACTIVE':'上传者账号已停用',
+    'PATIENT_RECORD_INDEX_ACCESS_DENIED':'上传者当前无权访问病历',
+    'PATIENT_RECORD_INDEX_EMPTY':'没有可检索的原文片段',
+    'PATIENT_RECORD_INDEX_WORKER_INTERRUPTED':'建立任务中断，已达到重试上限',
+}
+
+
+def safe_error_reason(code):
+    return ERROR_REASONS.get(code,'索引建立未完成，需管理员检查后重建')
+
+
+def index_notice(error):
+    error=str(error or '')
+    if 'PATIENT_RECORD_INDEX_FAILED:' in error:
+        reason=error.split('PATIENT_RECORD_INDEX_FAILED:',1)[1]
+        if reason not in {*ERROR_REASONS.values(),safe_error_reason(None)}:
+            reason=safe_error_reason(None)
+        return '问答索引建立失败：'+reason+'，请联系管理员'
+    if any(code in error for code in ('PATIENT_RECORD_INDEX_MISSING_OR_STALE',
+        'PATIENT_RECORD_INDEX_BUILDING','PATIENT_RECORD_INDEX_STRUCTURE_CHANGED')):
+        return '这份病历的问答索引正在建立或更新，请稍后再问'
+    return None
 
 
 def require_index(conn, context):
@@ -158,7 +192,11 @@ def require_index(conn, context):
         current=load_directory(conn,{'version_id':context['version_id']},{'parse_run_id':context['parse_run_id']})
         if projection({**context,'directory':current})!=projection(context):
             raise ValueError('PATIENT_RECORD_INDEX_STRUCTURE_CHANGED')
-    row=fetch_one(conn,'SELECT * FROM patient_record_sourceqa_indexes WHERE version_id=%s',(context['version_id'],))
+    row=index_row(conn,context['version_id'])
+    if row and row.get('status')=='failed':
+        raise ValueError('PATIENT_RECORD_INDEX_FAILED:'+safe_error_reason(row.get('error_code')))
+    if row and row.get('status') in {'pending','running'}:
+        raise ValueError('PATIENT_RECORD_INDEX_BUILDING')
     if not row or row['projection_id']!=projection(context) or row['collection_name']!=get_settings().qdrant_collection or row['chunk_count']<=0:
         raise ValueError('PATIENT_RECORD_INDEX_MISSING_OR_STALE')
     return row

@@ -147,6 +147,8 @@ def publish(job,state,artifact):
              utc_now_iso(),job['structure_id']))
         conn.commit()
         if result:
+            from app.services.patient_record_sourceqa_jobs import schedule_terminal
+            schedule_terminal(conn,job['version_id'])
             # A failed M4 enqueue must never roll back the readable M3 directory.
             # The fact dispatcher backfills completed directories independently.
             from app.services.patient_record_facts_storage import schedule_version
@@ -200,6 +202,8 @@ def process_step(sid):
                 ('failed' if job['attempts']>=3 or error!='STRUCTURE_STEP_FAILED' else 'pending',error,
                  utc_now_iso(),sid,job['lease_token'],time.time()))
             conn.commit()
+            from app.services.patient_record_sourceqa_jobs import schedule_terminal
+            schedule_terminal(conn,job['version_id'])
 
 
 def retry_structure(conn,sid):
