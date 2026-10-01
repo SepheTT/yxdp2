@@ -4185,6 +4185,7 @@ def _call_llm_with_tools(
         payload["tools"] = tools
         payload["tool_choice"] = "auto"
         payload["stream"] = True  # some models (kimi) only return tool arguments in streaming mode
+        payload["stream_options"] = {"include_usage": True}
     apply_llm_request_options(
         payload,
         model_name=target.model_name,

@@ -809,8 +809,7 @@ def _apply_deep_agent_skill(conn, *, draft: dict[str, Any], user_id: str, is_adm
         version = fetch_one(
             conn,
             """
-            SELECT skill_version_id, runtime_mode, execution_protocol, agent_policy_json,
-                   bundle_root_path, package_id
+            SELECT *
             FROM skill_versions
             WHERE skill_id = %s AND skill_version_id = %s
             """,
@@ -1245,8 +1244,7 @@ def _revise_deep_agent_skill(
         version = fetch_one(
             conn,
             """
-            SELECT skill_version_id, runtime_mode, execution_protocol, agent_policy_json,
-                   bundle_root_path, package_id
+            SELECT *
             FROM skill_versions
             WHERE skill_id = %s AND skill_version_id = %s
             """,

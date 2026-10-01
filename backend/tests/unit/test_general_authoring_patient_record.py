@@ -159,6 +159,34 @@ class CreationApplyPG(unittest.TestCase):
     def setUp(self):
         s2.EncounterInputPGContracts.setUp(self)
 
+    def test_apply_host_record_candidate_without_sandbox_uses_real_preflight(self):
+        import uuid
+        value = draft()
+        value.update(draft_id=uuid.uuid4().hex, request_id='fixture', resources=[])
+        value['skill_spec']['tool_runtime_tools'] = [*catalog.patient_tools.CATALOG, 'search_skill_kb']
+        value['skill_spec']['input_schema']['fields'].append(
+            {'key': 'focus_note', 'type': 'textarea', 'required': False})
+        value['skill_spec']['bundle_files'] = [
+            {'path': 'execution_protocol.md', 'content': 'Read host record tools and return the host report.'}]
+        with self.connection() as conn, patch('subprocess.run', return_value=MagicMock(returncode=1)):
+            result = service._apply_deep_agent_skill(conn, draft=value, user_id=self.owner, is_admin=False)
+            row = conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s',
+                               (result['version_id'],)).fetchone()
+            self.assertEqual(row['runtime_status'], 'ready')
+            self.assertEqual(row['is_published'], 0)
+            self.assertEqual(json.loads(row['tool_runtime_tools_json'])['enabled_tools'],
+                             value['skill_spec']['tool_runtime_tools'])
+
+    def test_apply_script_record_candidate_still_requires_sandbox(self):
+        import uuid
+        value = draft()
+        value.update(draft_id=uuid.uuid4().hex, request_id='fixture', resources=[])
+        value['skill_spec']['system_prompt'] += ' Run /skill/scripts/check.py.'
+        value['skill_spec']['bundle_files'].append({'path': 'scripts/check.py', 'content': 'print(1)'})
+        with self.connection() as conn, patch('subprocess.run', return_value=MagicMock(returncode=1)):
+            with self.assertRaisesRegex(ValueError, 'deep_agent_preflight_failed:.*sandbox'):
+                service._apply_deep_agent_skill(conn, draft=value, user_id=self.owner, is_admin=False)
+
     def assert_version(self, conn, result):
         from app.core.database import fetch_one
         row = fetch_one(conn,'SELECT * FROM skill_versions WHERE skill_version_id=%s',(result['version_id'],))

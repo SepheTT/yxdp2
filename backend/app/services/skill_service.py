@@ -3067,16 +3067,55 @@ def _run_deep_agent_preflight(conn, version_id: str, version: dict) -> tuple[str
             policy = {}
     execution_protocol = str(version.get("execution_protocol") or "code_block_v1").strip()
 
+    # Patient-record tools execute in the host; Tool Runtime starts a sandbox
+    # lazily only if a sandbox tool is dispatched. Do not require Docker merely
+    # to apply a record-reading candidate. Script/code/Node requirements still
+    # use the original sandbox preflight, including for encounter skills.
+    host_record_runtime = False
+    input_schema = loads_json(version.get("input_schema_json"), {})
+    has_encounter = any(
+        isinstance(field, dict) and field.get("type") == "encounter"
+        for field in input_schema.get("fields", [])
+    )
+    if execution_protocol == "tool_runtime_v1" and (has_encounter or version.get("tool_runtime_tools_json")):
+        from app.services.runtime_capability_catalog_service import normalize_runtime_declarations
+        from app.services.tool_runtime.patient_record_tool_catalog import PATIENT_RECORD_TOOL_NAMES
+
+        try:
+            declared = normalize_runtime_declarations(
+                input_schema=input_schema,
+                output_schema=loads_json(version.get("output_schema_json"), {}),
+                runtime_mode=version.get("runtime_mode"),
+                execution_protocol=execution_protocol,
+                tools=loads_json(version.get("tool_runtime_tools_json"), None),
+                evidence_required=loads_json(version.get("authoring_meta_json"), {}).get("evidence_required"),
+            )
+            compatibility = loads_json(version.get("compatibility_report_json"), {})
+            capabilities = compatibility.get("required_capabilities") or []
+            bundle_root = _resolve_version_bundle_root(conn, version)
+            has_scripts = bool(bundle_root and (Path(bundle_root) / "scripts").is_dir()
+                               and any((Path(bundle_root) / "scripts").rglob("*")))
+            host_record_runtime = bool(
+                declared and set(declared["enabled_tools"]) & PATIENT_RECORD_TOOL_NAMES
+                and not _referenced_skill_scripts(version.get("logic_notes"))
+                and not has_scripts
+                and not any(cap in {"code_execution", "node_runtime"} or str(cap).startswith("script:")
+                            for cap in capabilities)
+            )
+        except (ValueError, TypeError) as exc:
+            errors.append(str(exc))
+
     image = policy.get("sandbox_image") or settings.sandbox_image
 
     # Determine effective sandbox backend
     from app.services.sandbox_backend_adapter import resolve_effective_backend
-    effective_backend = resolve_effective_backend()
+    effective_backend = "host" if host_record_runtime else resolve_effective_backend()
 
     # 1. Strict-mode guard: if configured=nsjail but effective!=nsjail, reject early
     #    (matches create_sandbox_session runtime behavior — no Docker fallback in strict)
     if (
         settings.sandbox_backend == "nsjail"
+        and not host_record_runtime
         and effective_backend != "nsjail"
         and settings.sandbox_nsjail_strict
     ):

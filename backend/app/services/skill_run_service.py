@@ -838,7 +838,7 @@ async def stream_skill_run(
                     # is not the alternative: that is what the workflow branch
                     # already refuses to do.
                     with get_conn() as agent_conn:
-                        return _execute_deep_agent(
+                        return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
                             run_id,
                             version,
                             input_text,
@@ -855,10 +855,9 @@ async def stream_skill_run(
                             run_is_admin=is_admin,
                             run_department_id=_run_dept,
                             run_purpose=run_purpose,
-                        )
+                        ))
 
                 result = await asyncio.to_thread(_run_deep_agent_sync)
-                _assert_authoring_result_contract(version, result)
                 formatted = _format_result(result)
                 if formatted:
                     yield format_text_delta(formatted)
@@ -909,13 +908,14 @@ async def stream_skill_run(
             )
             # Persist the validated object before closing the stream.
             if streamed_result and streamed_result.get("patient_record_report_active") is True:
-                _update_run_success(run_id, streamed_result, runtime_mode=runtime_mode)
+                if runtime_mode != "deep_agent":
+                    _update_run_success(run_id, streamed_result, runtime_mode=runtime_mode)
                 yield format_finish(finish_reason="error" if patient_report_failed else "stop")
                 return
-            yield format_finish(finish_reason="stop")
-
             # Update audit record: success
-            _update_run_success(run_id, streamed_result, runtime_mode=runtime_mode)
+            if runtime_mode != "deep_agent":
+                _update_run_success(run_id, streamed_result, runtime_mode=runtime_mode)
+            yield format_finish(finish_reason="stop")
         except AuthoringResultContractError as exc:
             # The model produced an answer that does not satisfy the version's own
             # declared output contract.  Nothing valid was streamed, so the run is a
@@ -924,23 +924,23 @@ async def stream_skill_run(
             logger.info(
                 "authoring result contract violated for run_id=%s: %s", run_id, code
             )
-            yield format_finish(finish_reason="error")
             _update_run_failed(run_id, error_text=code[:500], error_stage="execution")
+            yield format_finish(finish_reason="error")
             return
         except ValueError as exc:
             code = str(exc)
             if code in _STREAM_LIFECYCLE_ERROR_CODES:
                 logger.info("public run-stream lifecycle block for run_id=%s: %s", run_id, code)
-                yield format_finish(finish_reason="error")
                 _update_run_failed(run_id, error_text=code[:500], error_stage="lifecycle")
+                yield format_finish(finish_reason="error")
                 return
             logger.exception("public run-stream error for run_id=%s", run_id)
-            yield format_finish(finish_reason="error")
             _update_run_failed(run_id)
+            yield format_finish(finish_reason="error")
         except Exception:
             logger.exception("public run-stream error for run_id=%s", run_id)
-            yield format_finish(finish_reason="error")
             _update_run_failed(run_id)
+            yield format_finish(finish_reason="error")
 
     return run_id, generate()
 
@@ -1122,6 +1122,20 @@ def _format_result(result: dict) -> str:
 # ─── Audit helpers ────────────────────────────────────────────────────
 
 
+def _finish_streamed_execution(run_id: str, version: dict, runtime_mode: str, execute_fn) -> dict:
+    """The executing thread owns persistence even when the HTTP waiter leaves."""
+    try:
+        result = execute_fn()
+        # Cancellation has no final answer to validate against a success contract.
+        if result.get("status") != "cancelled":
+            _assert_authoring_result_contract(version, result)
+        _update_run_success(run_id, result, runtime_mode=runtime_mode)
+        return result
+    except Exception as exc:
+        _update_run_failed(run_id, error_text=str(exc)[:500], error_stage="execution")
+        raise
+
+
 def _update_run_success(
     run_id: str,
     result: dict[str, Any] | None = None,
@@ -1139,6 +1153,22 @@ def _update_run_success(
     try:
         with get_conn() as conn:
             now = utc_now_iso()
+            row = fetch_one(conn, "SELECT status, cancel_requested_at FROM general_runs WHERE run_id = %s FOR UPDATE", (run_id,))
+            if not row or row["status"] != "running":
+                return
+            from app.services.general_task_service import _runtime_result_terminal_status
+            from app.services.general_run_event_service import append_general_run_event
+
+            final_status = _runtime_result_terminal_status(result or {}, cancel_requested=bool(row.get("cancel_requested_at")))
+            if (
+                (result or {}).get("patient_record_report_active") is True
+                and final_status == "success"
+                and result.get("status") != "success"
+            ):
+                final_status = "failed"
+            error_text = "user_stop" if final_status == "cancelled" else (result or {}).get("error")
+            error_stage = (result or {}).get("error_stage") or ("execution" if final_status == "failed" else None)
+            duration_set = "duration_ms = GREATEST(0, (EXTRACT(EPOCH FROM (%s::timestamptz - COALESCE(started_at, created_at)::timestamptz)) * 1000)::bigint)"
             if isinstance(result, dict):
                 from app.services.trace_view_service import (
                     PHASE1_TRACE_VERSION,
@@ -1158,9 +1188,9 @@ def _update_run_success(
                     knowledge_grounding=result.get("knowledge_grounding"),
                 )
                 report_active = result.get("patient_record_report_active") is True
-                report_set = ", output_object_json = %s, error_text = %s, error_stage = %s" if report_active else ""
-                final_status = "failed" if report_active and result.get("status") != "success" else "success"
+                report_set = ", output_object_json = %s" if report_active else ""
                 params = [
+                    now, error_text, error_stage,
                     now, str(output) if output is not None else None,
                     json.dumps(artifacts, ensure_ascii=False) if artifacts else None,
                     json.dumps(warnings, ensure_ascii=False) if warnings else None,
@@ -1170,13 +1200,12 @@ def _update_run_success(
                     PHASE1_TRACE_VERSION if unified_trace is not None else None,
                 ]
                 if report_active:
-                    params.extend([json.dumps(result.get("output_object"), ensure_ascii=False),
-                                   result.get("error"), "execution" if final_status == "failed" else None])
+                    params.append(json.dumps(result.get("output_object"), ensure_ascii=False))
                 params.append(run_id)
                 execute(
                     conn,
                     f"""UPDATE general_runs
-                       SET status = '{final_status}', ended_at = %s,
+                       SET status = '{final_status}', {duration_set}, error_text = %s, error_stage = %s, ended_at = %s,
                            output = %s,
                            output_artifacts_json = %s,
                            warnings_json = %s,
@@ -1190,16 +1219,23 @@ def _update_run_success(
             else:
                 execute(
                     conn,
-                    """UPDATE general_runs
-                       SET status = 'success', ended_at = %s
+                    f"""UPDATE general_runs
+                       SET status = '{final_status}', {duration_set}, error_text = %s, error_stage = %s, ended_at = %s
                        WHERE run_id = %s AND status = 'running'""",
-                    (now, run_id),
+                    (now, error_text, error_stage, now, run_id),
                 )
+            append_general_run_event(
+                conn, run_id,
+                event_type={"success": "completed", "failed": "failed", "cancelled": "run_progress"}[final_status],
+                status={"success": "done", "failed": "error", "cancelled": "cancelled"}[final_status],
+                label={"success": "执行完成", "failed": "执行失败", "cancelled": "已取消"}[final_status],
+                detail=error_text or "",
+                payload={"source": "stream_execution_finished"},
+            )
             conn.commit()
     except Exception:
-        logger.exception("Failed to update run %s to success", run_id)
-        if isinstance(result, dict) and result.get("patient_record_report_active") is True:
-            raise
+        logger.exception("Failed to finalize streamed run %s", run_id)
+        raise
 
 
 def _update_run_failed(
@@ -1209,25 +1245,7 @@ def _update_run_failed(
     error_stage: str | None = None,
 ) -> None:
     try:
-        with get_conn() as conn:
-            now = utc_now_iso()
-            if error_stage:
-                execute(
-                    conn,
-                    """UPDATE general_runs
-                       SET status = 'failed', ended_at = %s, error_text = %s, error_stage = %s
-                       WHERE run_id = %s AND status = 'running'""",
-                    (now, error_text, error_stage, run_id),
-                )
-            else:
-                execute(
-                    conn,
-                    """UPDATE general_runs
-                       SET status = 'failed', ended_at = %s, error_text = %s
-                       WHERE run_id = %s AND status = 'running'""",
-                    (now, error_text, run_id),
-                )
-            conn.commit()
+        _update_run_success(run_id, {"status": "failed", "error": error_text, "error_stage": error_stage})
     except Exception:
         logger.exception("Failed to update run %s to failed", run_id)
 
