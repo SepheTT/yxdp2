@@ -354,7 +354,7 @@ def encounter_runs(encounter_id: str, version_id: str | None = None,
     params = [family, *params]
     if version_id:
         version = _version(conn, version_id, user)
-        if version['encounter_id'] not in family or version['status'] != 'active':
+        if version['encounter_id'] not in family:
             raise HTTPException(404, 'PATIENT_RECORD_VERSION_NOT_FOUND')
         condition += ' AND b.version_id=%s'
         params.append(version_id)
@@ -365,7 +365,7 @@ def encounter_runs(encounter_id: str, version_id: str | None = None,
     total = fetch_one(conn, f'SELECT count(*) AS n {base} WHERE {condition}', tuple(params))['n']
     rows = fetch_all(conn, f'''SELECT gr.run_id,gr.status,gr.created_at,gr.ended_at,
         gr.skill_id,gr.skill_version_id,s.skill_name,sv.version_label,
-        b.encounter_id,b.version_id,v.upload_sequence,gr.output_object_json
+        b.encounter_id,b.version_id,v.upload_sequence,v.status AS record_version_status,gr.output_object_json
         {base} WHERE {condition} ORDER BY gr.created_at DESC,gr.run_id DESC LIMIT %s OFFSET %s''',
         tuple([*params, limit, offset]))
     for row in rows:

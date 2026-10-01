@@ -75,6 +75,7 @@ export function RecordRunResults({ encounterId }: { encounterId: string }) {
         {runs.map((run) => <li key={run.run_id} className="space-y-2 py-3 text-sm">
           <div className="flex flex-wrap gap-3"><span>{run.skill_name} · {run.version_label}</span>
             <span>病历第 {run.upload_sequence} 版</span>
+            {run.record_version_status === "voided" ? <span className="text-warning-fg">引用的病历版本已作废</span> : null}
             <span>{getSkillRunStatusMeta(run.status).label}{run.report_status === "partial" ? " · 部分结果" : ""}</span>
             <time dateTime={run.created_at}>{run.created_at}</time>
             <a className="text-primary underline" href={`/skill-runs/${encodeURIComponent(run.run_id)}`}>查看结果</a></div>

@@ -1807,7 +1807,12 @@ def get_skill_run_detail(
         if not detail:
             raise SkillRunRouteError(404, "skill run not found")
         skill_meta = _load_skill_route_meta(conn, str(detail.get("skill_id") or ""))
-        return _normalize_general_run_detail(detail, skill_meta)
+        normalized = _normalize_general_run_detail(detail, skill_meta)
+        from app.services.patient_record_run_access import bound_run_version_status
+        version_status = bound_run_version_status(conn, run_id)
+        if version_status:
+            normalized['analysis_result']['record_version_status'] = version_status
+        return normalized
 
     review_row = fetch_one(conn, "SELECT * FROM review_runs WHERE run_id = %s", (run_id,))
 

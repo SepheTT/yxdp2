@@ -32,7 +32,7 @@ class CatalogTests(unittest.TestCase):
     def test_both_projections_are_identical_and_identity_free(self):
         gateway={s['name']:s for s in catalog.gateway_specs()}
         builders=catalog.tool_catalog()
-        self.assertEqual(len(gateway),5)
+        self.assertEqual(len(gateway),6)
         forbidden={'user_id','is_admin','encounter_id','version_id','qa_run_id','binding_revision','scope','endpoint','session_id'}
         for spec in catalog.tool_specs():
             schema=builders[spec.name].schema['function'];projected=gateway[spec.name]

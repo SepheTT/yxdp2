@@ -1,0 +1,120 @@
+"""Slim navigation view of the frozen medication service; never mints evidence."""
+from collections import Counter
+from pathlib import Path
+from typing import Literal
+
+from fastapi import HTTPException
+from pydantic import BaseModel, ConfigDict, Field
+from app.core.database import get_conn
+from app.services.patient_record_medication_contract import MedicationScope, REFERENCE_ONLY_NOTE
+from app.services.patient_record_medication_projection import SEMANTIC_FIELDS, catalog_from_text, identity
+from app.services.patient_record_medication_service import medication_list_for_scope
+
+PARTITIONS = ('order', 'discharge_medication', 'administration_record', 'narrative_mention',
+              'billing', 'prior', 'planned', 'negated', 'consented')
+REFERENCE_PARTITIONS = frozenset(PARTITIONS[2:])
+ENTRY_FIELDS = tuple(dict.fromkeys((*SEMANTIC_FIELDS, 'canonical_name', 'drug_code', 'dose_kind',
+    'dose_raw', 'unit_raw', 'route_raw', 'frequency_raw', 'start_time_raw', 'stop_time_raw',
+    'start_time_precision', 'stop_time_precision', 'name_notes', 'quality', 'issues', 'field_quality',
+    'classification', 'classification_reason', 'catalog_gap', 'catalog_gap_note')))
+
+
+class MedicationInput(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    partition: Literal['order', 'discharge_medication', 'administration_record', 'narrative_mention',
+                       'billing', 'prior', 'planned', 'negated', 'consented'] | None = None
+    cursor: int = Field(0, ge=0, strict=True)
+    page_size: int = Field(50, ge=1, le=100, strict=True)
+
+
+def load_list(context):
+    if not context.get('generation_id') or not context.get('structure_id'):
+        raise HTTPException(409, 'PATIENT_RECORD_MEDICATION_SNAPSHOT_UNAVAILABLE')
+    resources = Path(__file__).resolve().parents[1] / 'retrieval/linearrag/resources'
+    catalog = catalog_from_text((resources / 'drug_names.txt').read_text(),
+                                (resources / 'drug_aliases.txt').read_text())
+    # Receipts/QA bookkeeping use the caller's write transaction; the service
+    # reads the fixed generation in its own read-only, repeatable snapshot.
+    with get_conn() as snapshot_conn:
+        snapshot_conn.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
+        snapshot_conn.execute('SET LOCAL default_transaction_read_only=on')
+        parse = snapshot_conn.execute('SELECT max(page_no) AS total_pages FROM document_parse_pages WHERE parse_run_id=%s',
+            (context['parse_run_id'],)).fetchone()
+        if not parse or not parse['total_pages']:
+            raise HTTPException(409, 'PATIENT_RECORD_MEDICATION_SNAPSHOT_UNAVAILABLE')
+        scope = MedicationScope(**{k: context[k] for k in
+            ('encounter_id', 'version_id', 'parse_run_id', 'structure_id', 'generation_id', 'file_sha256')},
+            expected_page_count=parse['total_pages'])
+        return medication_list_for_scope(snapshot_conn, scope, catalog)
+
+
+def navigation(source):
+    return {**{k: source[k] for k in ('version_id', 'parse_run_id', 'generation_id', 'unit_id',
+        'page_no', 'row_no', 'cell_index', 'columns', 'char_start', 'char_end') if k in source},
+        'citation_eligible': False,
+        'read_original': {k: source[k] for k in ('page_no', 'unit_id')},
+    }
+
+
+def slim_list(result, args):
+    partitions = result['partitions']
+    selected_ids = set(partitions.get(args.partition, [])) if args.partition else set(
+        partitions.get('order', []) + partitions.get('discharge_medication', []))
+    all_items = [i for bucket in ('items', 'unresolved_items', 'excluded_items') for i in result[bucket]]
+    groups = {}
+    for item in all_items if args.partition else result['items']:
+        if item['item_id'] not in selected_ids:
+            continue
+        fields = {k: item.get(k) for k in ENTRY_FIELDS}
+        if item['classification'] != 'drug':
+            fields['name_raw'] = item.get('name_raw')
+        key = identity([result['list_id'], fields])
+        entry = groups.setdefault(key, {**fields, 'entry_id': key, 'citation_eligible': False,
+            'reference_only': args.partition in REFERENCE_PARTITIONS,
+            'reference_note': REFERENCE_ONLY_NOTE if args.partition in REFERENCE_PARTITIONS else None,
+            'occurrences': []})
+        entry['occurrences'].append({**{k: item.get(k) for k in
+            ('item_id', 'group_id', 'group_member_index', 'group_raw')},
+            'sources': [navigation(s) for s in item['sources']]})
+    entries = list(groups.values())
+    page = entries[args.cursor:args.cursor + args.page_size]
+    summaries = {}
+    for partition in PARTITIONS:
+        ids = set(partitions.get(partition, []))
+        members = [i for i in all_items if i['item_id'] in ids]
+        summaries[partition] = dict(count=len(members), drug_count=sum(i['classification'] == 'drug' for i in members),
+            undetermined_count=sum(i['classification'] == 'undetermined' for i in members),
+            reference_only=partition in REFERENCE_PARTITIONS,
+            reference_note=REFERENCE_ONLY_NOTE if partition in REFERENCE_PARTITIONS else None)
+    def short_list(items):
+        return {'count': len(items), 'items': [{k: i.get(k) for k in
+            ('item_id', 'name', 'name_raw', 'source_role', 'classification_reason', 'catalog_gap_note')}
+            for i in items[:5]]}
+    coverage = result['coverage']
+    # Keep completeness/risk claims, omit exhaustive row/character audit ledgers.
+    slim_coverage = {k: coverage[k] for k in ('status', 'expected_page_count', 'silent_dropping',
+        'scan_risk_semantics', 'catalog_gap') if k in coverage}
+    slim_coverage['sources'] = {role: {k: v for k, v in source.items() if k not in ('expected_pages', 'read_pages')}
+        for role, source in coverage['sources'].items()}
+    for role in ('administration_record', 'narrative_mention', 'billing'):
+        source = slim_coverage['sources'].get(role)
+        if source is not None:
+            source.update(reference_only=True, reference_note=REFERENCE_ONLY_NOTE,
+                source_policy=dict(reference_only=True, note=REFERENCE_ONLY_NOTE, gates_acceptance=False))
+    for key in ('read', 'failed', 'scan_risk', 'handwriting_risk', 'catalogue_type_mismatch', 'unrecognised_document'):
+        slim_coverage[key + '_pages'] = [p['page_no'] for p in coverage.get('pages', []) if p.get(key)]
+    limitations = []
+    for code, count in Counter(x['code'] for x in result['limitations']).items():
+        examples = [x for x in result['limitations'] if x['code'] == code]
+        limitations.append(dict(code=code, count=count,
+            examples=[{k: v for k, v in x.items() if k not in ('item_ids', 'excerpt', 'text')} for x in examples[:3]]))
+    return dict(list_id=result['list_id'], status=result['status'], partition=args.partition,
+        items=page, total=len(entries), next_cursor=args.cursor + len(page) if args.cursor + len(page) < len(entries) else None,
+        partitions=summaries, undetermined=short_list(result['unresolved_items']),
+        catalog_gaps=short_list([i for i in result['unresolved_items'] if i.get('catalog_gap')]),
+        coverage=slim_coverage, limitations=limitations,
+        citation_policy='derived_navigation_only; call patient_record_read_original before citing')
+
+
+def execute(context, args):
+    return slim_list(load_list(context), args)

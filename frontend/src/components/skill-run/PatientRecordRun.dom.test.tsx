@@ -83,7 +83,7 @@ require.cache[apiPath] = {
     listPatientRecordEncounterVersions: async () => ({ items: versions, total: versions.length }),
     listPatientRecordRuns: async () => ({ items: [
       { run_id: "failed", skill_name: "用药点评", version_label: "v0.3", upload_sequence: 1, status: "failed", report_status: "failed", created_at: "2026-10-01", record_evidence_status: "blocked", basis_status: "not_found" },
-      { run_id: "partial", skill_name: "用药点评", version_label: "v0.3", upload_sequence: 1, status: "success", report_status: "partial", created_at: "2026-10-01", record_evidence_status: "partial", basis_status: "unverified" },
+      { run_id: "partial", skill_name: "用药点评", version_label: "v0.3", upload_sequence: 1, status: "success", report_status: "partial", created_at: "2026-10-01", record_evidence_status: "partial", basis_status: "unverified", record_version_status: "voided" },
     ], total: 2 }),
     getSkillRunsMaintenanceStatus: async () => null,
     getFeatureFlagsResult: async () => ({ flags: { chat: false } }),
@@ -176,6 +176,7 @@ async function run() {
   await waitFor(() => assert.equal(screen.getAllByRole("link", { name: "查看结果" }).length, 2));
   assert.ok(screen.getByText("失败"));
   assert.match(document.body.textContent || "", /部分结果/);
+  assert.ok(screen.getByText("引用的病历版本已作废"));
   assert.equal(screen.getAllByRole("link", { name: "查看结果" }).length, 2);
   cleanup();
 
@@ -184,7 +185,8 @@ async function run() {
     { ...statuses, record_evidence_status: "verified", fact_id: "f1", assertion: "头孢噻肟钠2g", raw_fields: { dose: "2g" }, record_refs: [{ source_ref: "r1", page_no: 3, unit_id: "unit-3", excerpt: "头孢噻肟钠2g", scan_origin: true, page_handwriting_signal: true }] },
     { ...statuses, record_evidence_status: "blocked", fact_id: "blocked", assertion: "被阻断的伪造事实", raw_fields: {}, record_refs: [] },
   ], issues: [{ ...statuses, problem: "💊阿司匹林100mg", trigger: "{fact:f1}", reasoning: "请核对", recommendation: "药师审核", fact_ids: ["f1"], basis_refs: [], unreferenced_mentions: [{ field: "problem", text: "阿司匹林", start: 1, end: 5 }, { field: "problem", text: "100mg", start: 5, end: 10 }] }], gaps: [] };
-  render(React.createElement(RunResultRenderer, { detail: { run_id: "partial", status: "success", runner_scope: "general", events: [], analysis_result: { output: "未经投影的正文", output_object: report, patient_record_report: { contract: "patient_record" } } } }));
+  render(React.createElement(RunResultRenderer, { detail: { run_id: "partial", status: "success", runner_scope: "general", events: [], analysis_result: { output: "未经投影的正文", output_object: report, patient_record_report: { contract: "patient_record" }, record_version_status: "voided" } } }));
+  assert.ok(screen.getByText("引用的病历版本已作废"));
   assert.ok(screen.getByRole("heading", { name: "已核实原文事实" }));
   assert.ok(screen.getByRole("heading", { name: "模型分析（待药师审核）" }));
   assert.match(document.body.textContent || "", /💊【未核实】阿司匹林【未核实】100mg/);
@@ -206,6 +208,7 @@ async function run() {
   cleanup();
   render(React.createElement(RunResultRenderer, { detail: { run_id: "ordinary", status: "success", runner_scope: "general", events: [], analysis_result: { output: "普通运行结果" } } }));
   assert.ok(screen.getByText("普通运行结果"));
+  assert.equal(screen.queryByText("引用的病历版本已作废"), null);
   assert.equal(screen.queryByTestId("patient-record-report"), null);
   cleanup();
   console.log("S4 DOM: primary pin, secondary selector, identical object request, failed/partial list, structured report and ordinary run passed");

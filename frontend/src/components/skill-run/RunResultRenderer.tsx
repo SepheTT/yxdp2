@@ -39,6 +39,7 @@ export function RunResultRenderer({ detail }: { detail: SkillRunDetail }) {
 
   return (
     <div className="space-y-6 rounded-[12px] border border-faint bg-surface px-5 py-5" data-testid="run-result-renderer">
+      {analysis.record_version_status === "voided" ? <Alert><AlertDescription>引用的病历版本已作废</AlertDescription></Alert> : null}
       {detail.error ? (
         <Alert variant="destructive">
           <AlertDescription>

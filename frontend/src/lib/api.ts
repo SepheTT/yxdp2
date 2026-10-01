@@ -3086,6 +3086,7 @@ export function listPatientRecordEncounterVersions(id: string) {
   return requestJson<{ items: PatientRecordVersion[]; total: number }>(patientRecordPath(`encounters/${recordId(id)}/versions`));
 }
 export type PatientRecordRun = {
+  record_version_status: "active" | "voided";
   run_id: string; skill_id: string; skill_version_id: string; skill_name: string;
   version_label: string; encounter_id: string; version_id: string; upload_sequence: number;
   status: string; report_status: string; created_at: string; ended_at: string | null;

@@ -14,8 +14,7 @@ def bound_run_read_access(conn, run_id, user_id):
         user = load_user(conn, user_id)
         encounter = access.encounter(conn, binding['encounter_id'], user)
         version = access.version(conn, binding['version_id'], user)
-        if (version['status'] != 'active' or
-                versions.resolve(conn, encounter['encounter_id']) != versions.resolve(conn, version['encounter_id'])):
+        if versions.resolve(conn, encounter['encounter_id']) != versions.resolve(conn, version['encounter_id']):
             return True, 'access_denied'
     except (HTTPException, ValueError):
         return True, 'access_denied'
@@ -31,7 +30,7 @@ def bound_run_read_where(*, user_id, run_alias='gr'):
         JOIN documents d ON d.document_id=v.document_id
         JOIN files f ON f.file_id=v.file_id
         JOIN users u ON u.user_id=%s
-        WHERE b.run_id={run_alias}.run_id AND v.status='active'
+        WHERE b.run_id={run_alias}.run_id
           AND u.is_active IS TRUE AND COALESCE(u.access_profile,'standard') <> 'chat_first'
           AND u.role IN ('viewer','member','admin')
           AND (u.role='admin' OR (e.uploaded_by=u.user_id AND v.uploaded_by=u.user_id))
@@ -43,3 +42,10 @@ def bound_run_read_where(*, user_id, run_alias='gr'):
               SELECT 1 FROM roots a JOIN roots z ON a.eid=z.eid
               WHERE a.origin='binding' AND z.origin='version')
     )""", [user_id]
+
+
+def bound_run_version_status(conn, run_id):
+    """Live lifecycle label, separate from the immutable saved report."""
+    row = fetch_one(conn, '''SELECT v.status FROM encounter_run_bindings b
+        JOIN encounter_versions v ON v.version_id=b.version_id WHERE b.run_id=%s''', (run_id,))
+    return row['status'] if row else None

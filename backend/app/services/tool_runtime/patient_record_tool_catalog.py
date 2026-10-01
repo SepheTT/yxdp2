@@ -11,6 +11,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from app.core.database import get_conn
 from app.services.patient_record_qa_contract import ToolInput, DIMENSIONS
+from app.services.patient_record_medication_tool import MedicationInput
 
 
 class QAInput(BaseModel):
@@ -52,12 +53,16 @@ def execute_general_tool(conn, run_id, name, params):
     definition=CATALOG[name]
     if set(params)-set(definition.parameters['properties']):
         raise ValueError('PATIENT_RECORD_TOOL_ARGUMENT_INVALID')
-    args=ToolInput(tool=name,binding_revision=1,**params)  # revision is chat transport only.
-    if args.source_ref or args.continuation:
+    args=(MedicationInput(**params) if name=='patient_record_medication_list' else
+          ToolInput(tool=name,binding_revision=1,**params))  # revision is chat transport only.
+    if isinstance(args, ToolInput) and (args.source_ref or args.continuation):
         context,version,run=contexts.receipt_context(conn,run_id,args.continuation or args.source_ref)
     else:context,version,run=contexts.new_qa_context(conn,run_id)
     call_id=str(uuid.uuid4())
-    result=tools.execute_context_tool(conn,context,version,run,args,call_id)
+    if name=='patient_record_medication_list':
+        from app.services.patient_record_medication_tool import execute
+        result=execute(context,args)
+    else:result=tools.execute_context_tool(conn,context,version,run,args,call_id)
     contexts.revalidate(conn,context,lock=True)
     evidence.mark_returned(conn,context,call_id,result)
     return {**result,'tool':name,'qa_run_id':context['qa_run_id'],'tool_call_id':call_id,
@@ -98,6 +103,10 @@ _TOOLS = (
                 ('source_ref','page_no','unit_id','representation','continuation','match_context'),eligible=True),
     PatientRecordTool('patient_record_qa','病历问答','仅回答绑定病历的事实问题；保留增强核验、缺口和手写提示。',
                       QAInput.model_json_schema(),_execute_qa,mints_evidence=True),
+    PatientRecordTool('patient_record_medication_list','用药清单',
+        '读取宿主固定批次的精简用药清单；默认医嘱与出院带药，其他分区仅摘要。partition 可分页读取参考分区。'
+        '条目与出处仅供导航，必须 patient_record_read_original 交付原文后才能引用；partial 不证明完整。',
+        MedicationInput.model_json_schema(),_execute_read),
 )
 CATALOG={tool.name:tool for tool in _TOOLS}
 PATIENT_RECORD_TOOL_NAMES=frozenset(CATALOG)

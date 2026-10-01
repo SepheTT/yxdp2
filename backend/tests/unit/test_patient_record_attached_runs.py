@@ -84,10 +84,19 @@ class AttachedRunReadsPG(unittest.TestCase):
             conn.execute("UPDATE encounter_versions SET status='voided' WHERE version_id=%s", (self.vid,))
         for actor, role in ((self.owner,'member'),(self.admin,'admin')):
             client = self.client(actor, role)
-            for path in self.paths(self.run_id):
-                with self.subTest(actor=actor,path=path): self.assertIn(client.get('/api/v1' + path).status_code, (403,404))
-            self.assertEqual(client.get(f'/api/v1/patient-records/encounters/{self.eid}/runs').json()['data']['total'], 0)
-            self.assertEqual(client.get(f'/api/v1/patient-records/encounters/{self.eid}/runs?version_id={self.vid}').status_code, 404)
+            for path in self.paths(self.run_id)[:5]:
+                with self.subTest(actor=actor,path=path): self.assertEqual(client.get('/api/v1' + path).status_code, 200)
+            for path in self.paths(self.run_id)[5:]:
+                self.assertEqual(client.get('/api/v1' + path).status_code, 404)  # forged source stays absent
+            detail = client.get(f'/api/v1/skill-runs/{self.run_id}').json()['data']
+            self.assertEqual(detail['analysis_result']['record_version_status'], 'voided')
+            for query in ('', f'?version_id={self.vid}'):
+                listing = client.get(f'/api/v1/patient-records/encounters/{self.eid}/runs' + query).json()['data']
+                self.assertEqual(listing['total'], 2)
+                self.assertTrue(all(r['record_version_status'] == 'voided' for r in listing['items']))
+        # Voiding never authorizes another user, even when the run is shared.
+        for path in self.paths(self.run_id):
+            self.assertIn(self.client(self.other).get('/api/v1' + path).status_code, (403,404))
         with self.connection() as conn:
             conn.execute("UPDATE encounter_versions SET status='active' WHERE version_id=%s", (self.vid,))
             conn.execute("UPDATE users SET access_profile='chat_first' WHERE user_id=%s", (self.admin,))
@@ -144,11 +153,11 @@ class AttachedRunReadsPG(unittest.TestCase):
                 self.assertEqual(client.get('/api/v1/chat/artifacts/forged-run/fixture.txt').status_code,404)
             with self.connection() as conn:
                 conn.execute("UPDATE encounter_versions SET status='voided' WHERE version_id=%s", (self.vid,))
-            for actor,role in ((self.owner,'member'),(self.admin,'admin')):
+            for actor,role,expected in ((self.owner,'member',200),(self.admin,'admin',200),(self.other,'member',404)):
                 client = self.client(actor,role)
                 client.app.add_api_route('/api/v1/chat/artifacts/{run_id}/{filename:path}', chat_api.download_artifact)
                 for suffix in ('','?download=1'):
-                    self.assertEqual(client.get(f'/api/v1/chat/artifacts/{self.run_id}/fixture.txt{suffix}').status_code,404)
+                    self.assertEqual(client.get(f'/api/v1/chat/artifacts/{self.run_id}/fixture.txt{suffix}').status_code,expected)
 
     def test_live_source_permissions_still_apply_to_record_readers_on_both_route_families(self):
         from app.services.knowledge_source_projection_service import HostReceiptRegistry, project_receipt_refs_with_usage
@@ -184,7 +193,8 @@ class AttachedRunReadsPG(unittest.TestCase):
             conn.execute("UPDATE encounter_versions SET status='voided' WHERE version_id=%s", (self.vid,))
         for path in source_paths:
             for actor,role in ((self.owner,'member'),(self.admin,'admin')):
-                self.assertEqual(self.client(actor,role).get('/api/v1' + path).status_code,403)
+                self.assertEqual(self.client(actor,role).get('/api/v1' + path).status_code,200)
+            self.assertEqual(self.client(self.other).get('/api/v1' + path).status_code,403)
         with self.connection() as conn:
             conn.execute("UPDATE encounter_versions SET status='active' WHERE version_id=%s", (self.vid,))
         # A valid-looking source inherited from another user's run cannot widen that origin's ACL.
