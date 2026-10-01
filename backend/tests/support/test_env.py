@@ -171,6 +171,9 @@ def bootstrap() -> None:
         return
     dsn = os.environ.get("TEST_PG_DSN") or DEFAULT_TEST_PG_DSN
     validate_test_pg_dsn(dsn)
+    # PG-backed suites read TEST_PG_DSN directly; without this default a full
+    # discover run errors in their setUpClass and they never actually execute.
+    os.environ["TEST_PG_DSN"] = dsn
 
     # The existing isolated-Redis fixture owns a private loopback process and
     # its cleanup.  Never share the application's Redis instance, even on DB 15.
