@@ -2334,6 +2334,12 @@ def _build_tool_runtime_tool_set(
         catalog.update(build_rich_document_draft_tool_catalog())
     host_tools = load_tool_runtime_tools(dispatch_ctx.version_meta.get("tool_runtime_tools_json"))
     enabled_tools = set((host_tools or {}).get("enabled_tools") or [])
+    # S1 has no producer of encounter_context. S2 will load the host binding.
+    if run_ctx.encounter_context:
+        from app.services.tool_runtime.patient_record_tool_catalog import PATIENT_RECORD_TOOL_NAMES, tool_specs, tool_catalog
+        patient_tools=enabled_tools & PATIENT_RECORD_TOOL_NAMES
+        specs.extend(tool_specs(patient_tools))
+        catalog.update(tool_catalog(patient_tools))
     if "search_skill_kb" in enabled_tools:
         if dispatch_ctx.host_conn is None:
             raise DeepAgentError("tool_runtime host tool declared but host_conn is missing")

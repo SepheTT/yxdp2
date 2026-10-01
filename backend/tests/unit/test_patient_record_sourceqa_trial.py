@@ -267,6 +267,85 @@ class Pipeline(unittest.TestCase):
 
 
 class DurableAdapter(unittest.IsolatedAsyncioTestCase):
+    async def test_general_adapter_exception_persists_terminal_without_chat(self):
+        from app.services import patient_record_run_context as contexts
+        c=dict(general_run_id='run',user_id='u',qa_run_id='q',version_id='v')
+        durable={};writes=[]
+        def write(conn,sql,params):
+            writes.append(sql)
+            durable['state']=json.loads(params[0])
+        with patch.object(trial,'get_conn',return_value=MagicMock()), \
+             patch.object(contexts,'new_qa_context',return_value=(c,{'upload_sequence':1,'created_at':'fixture'},{})), \
+             patch.object(contexts,'revalidate'), \
+             patch.object(trial,'execute',side_effect=write), \
+             patch('app.services.patient_record_qa_store.execute',side_effect=write), \
+             patch.object(trial,'fetch_one',side_effect=lambda *a:{'state_json':json.dumps(durable['state'])}), \
+             patch.object(trial,'execute_run',side_effect=ValueError('replay failure')):
+            result=await trial.execute_general_run('run','问题')
+        self.assertEqual(result['status'],'failed');self.assertEqual(durable['state']['status'],'failed')
+        self.assertEqual(result['citations'],[]);self.assertEqual(result['answer_body'],'')
+        self.assertFalse(any('chat_messages' in sql for sql in writes))
+
+    async def test_general_adapter_keeps_enhanced_partial_handwriting_and_no_chat_writes(self):
+        from contextlib import ExitStack
+        from app.services import patient_record_run_context as contexts
+        from app.services import patient_record_qa_evidence as evidence
+        c=dict(general_run_id='run',user_id='u',qa_run_id='q',encounter_id='e',version_id='v',
+               version_revision=1,document_id='d',parse_run_id='p',page_manifest='m',file_sha256='sha')
+        durable={};receipts={};writes=[]
+        def write(conn,sql,params):
+            writes.append(sql)
+            if 'UPDATE patient_record_qa_runs' in sql:durable['state']=json.loads(params[0])
+        def receipt_write(conn,sql,params):
+            if 'INSERT' in sql:receipts[params[0]]=json.loads(params[2])
+            else:
+                for ref in params[1]:receipts[ref]['returned']=True
+        enhanced_fields=dict(semantic_review='not_performed',publication_outcome='partial',
+            publication_issues=['未经独立核验'],answer_segments=[{'text':'部分结果，需核对'}])
+        async def replay(frozen,**kwargs):
+            self.assertEqual(frozen['patient_record_context']['general_run_id'],'run')
+            self.assertNotIn('session_id',frozen['patient_record_context'])
+            kwargs['checkpoint_fn']('q','q',sources={'S1':unit(scan_origin=True,recognition='ocr',
+                page_handwriting_signal=True,handwriting_notice='疑似手写，请人工核对')},enhanced=enhanced_fields)
+            kwargs['finish_fn']('q','q',answer('血氧98%[S1]',completeness='partial'))
+            self.assertTrue(all(not r['returned'] for r in receipts.values()))  # outer delivery is still pending
+        with ExitStack() as stack:
+            stack.enter_context(patch.object(trial,'get_conn',return_value=MagicMock()))
+            stack.enter_context(patch.object(contexts,'new_qa_context',return_value=(c,{'upload_sequence':1,'created_at':'fixture'},{})))
+            outer_gate=stack.enter_context(patch.object(contexts,'revalidate',return_value=(c,{},{})))
+            stack.enter_context(patch.object(trial,'fetch_one',side_effect=lambda *a:
+                {'cancel_requested':False,'state_json':json.dumps(durable['state'])}))
+            stack.enter_context(patch.object(trial,'execute',side_effect=write))
+            stack.enter_context(patch('app.services.patient_record_qa_store.execute',side_effect=write))
+            stack.enter_context(patch.object(evidence,'execute',side_effect=receipt_write))
+            stack.enter_context(patch.object(reading,'live',return_value=(c,{},{})))
+            stack.enter_context(patch.object(reading,'revalidate'))
+            stack.enter_context(patch.object(reading,'warm_reranker'))
+            result=await trial.execute_general_run('run','血氧是多少',execute_source_qa_fn=replay)
+        self.assertEqual(result['status'],'partial');self.assertEqual(result['general_run_id'],'run')
+        for k,v in enhanced_fields.items():self.assertEqual(result[k],v)
+        self.assertIn('疑似手写',result['citations'][0]['notice'])
+        self.assertIn('扫描识别',result['citations'][0]['notice'])
+        self.assertTrue(result['citations'][0]['returned'])
+        outer_gate.assert_called_once();self.assertTrue(outer_gate.call_args.kwargs['lock'])
+        self.assertEqual(durable['state']['status'],'partial')
+        self.assertFalse(any('chat_messages' in sql for sql in writes))
+
+    async def test_general_authorization_is_exact_patient_scope_without_session(self):
+        from app.services.document_retrieval_gateway import RequestedScope
+        from app.services import patient_record_run_context as contexts
+        c=dict(general_run_id='run',user_id='u',qa_run_id='q',encounter_id='e',version_id='v',document_id='d')
+        auth=reading.auth_for({'patient_record_context':c})
+        self.assertEqual(auth.kind,'patient_record');self.assertIsNone(auth.session_id)
+        self.assertEqual(auth.persisted_run_id,'run')
+        with patch.object(contexts,'revalidate',return_value=(c,{'status':'active'},{})) as gate:
+            index.authorize(None,auth,RequestedScope(requested_doc_ids=('d',)))
+            for scope in (RequestedScope(requested_doc_ids=('foreign',)),
+                          RequestedScope(requested_doc_ids=('d','foreign')),
+                          RequestedScope(requested_doc_ids=('d',),all_readable=True)):
+                with self.assertRaises(ValueError):index.authorize(None,auth,scope)
+            self.assertEqual(gate.call_count,1)
+
     async def test_publishes_body_and_registered_citations_atomically(self):
         from contextlib import ExitStack
         c=dict(engine='source_qa',user_id='u',session_id='s',qa_run_id='q',binding_id='b',encounter_id='e',version_id='v',

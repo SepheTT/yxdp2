@@ -27,6 +27,7 @@ class RunToolContext:
     audit_source_context: dict[str, Any] | None = None
     model_override: str | None = None
     cancellation: dict[str, Any] | None = None
+    encounter_context: dict[str, Any] | None = None
 
     _SUPPORTED_FIELDS: ClassVar[frozenset[str]] = frozenset(
         {
@@ -44,6 +45,7 @@ class RunToolContext:
             "audit_source_context",
             "model_override",
             "cancellation",
+            "encounter_context",
         }
     )
 

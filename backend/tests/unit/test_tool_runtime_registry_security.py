@@ -38,6 +38,41 @@ def _dispatch_ctx(version_meta: dict | None = None) -> SandboxDispatchContext:
 
 
 class TestToolRuntimeRegistrySecurity(unittest.TestCase):
+    def test_patient_tools_require_host_context_even_when_declared(self):
+        from app.services.deep_agent_tool_runtime_service import _build_tool_runtime_tool_set
+        from app.services.tool_runtime.patient_record_tool_catalog import PATIENT_RECORD_TOOL_NAMES
+        from app.services.tool_runtime.tool_authority import normalize_tool_runtime_tools
+        meta={'runtime_adapter':'deep_agent','execution_protocol':'tool_runtime_v1',
+              'tool_runtime_tools_json':normalize_tool_runtime_tools(list(PATIENT_RECORD_TOOL_NAMES),
+                  runtime_mode='deep_agent',execution_protocol='tool_runtime_v1')}
+        dispatch=_dispatch_ctx(meta);dispatch.host_conn=object()
+        absent=_build_tool_runtime_tool_set(run_ctx=_run_ctx(),dispatch_ctx=dispatch)
+        self.assertFalse(PATIENT_RECORD_TOOL_NAMES & set(absent.executors))
+        run=RunToolContext(run_id='r1',user_id='u1',is_admin=False,
+            encounter_context={'general_run_id':'r1','user_id':'u1','encounter_id':'e','version_id':'v'})
+        present=_build_tool_runtime_tool_set(run_ctx=run,dispatch_ctx=dispatch)
+        self.assertTrue(PATIENT_RECORD_TOOL_NAMES <= set(present.executors))
+
+    def test_patient_spec_cannot_expand_realm_effect_or_consumer(self):
+        from dataclasses import replace
+        from app.services.tool_runtime.patient_record_tool_catalog import tool_specs,tool_catalog
+        dispatch=_dispatch_ctx({'runtime_adapter':'deep_agent','execution_protocol':'tool_runtime_v1'})
+        dispatch.host_conn=object()
+        run=RunToolContext(run_id='r1',user_id='u1',is_admin=False,
+            encounter_context={'general_run_id':'r1','user_id':'u1','encounter_id':'e','version_id':'v'})
+        good=tool_specs({'patient_record_read_original'})[0]
+        for bad in (replace(good,realm=Realm.HOST_DB),replace(good,access='write'),
+                    replace(good,side_effect=True),replace(good,mints_evidence=False),
+                    replace(good,required_context=())):
+            with self.subTest(spec=bad),self.assertRaises(ValueError):
+                build_runtime_tool_set([bad],tool_catalog(),run_ctx=run,dispatch_ctx=dispatch)
+        for ctx in ({**run.encounter_context,'general_run_id':'other'},
+                    {**run.encounter_context,'user_id':'other'}):
+            with self.assertRaises(ValueError):
+                build_runtime_tool_set([good],tool_catalog(),run_ctx=replace(run,encounter_context=ctx),dispatch_ctx=dispatch)
+        dispatch.version_meta={'runtime_adapter':'default_agent','execution_protocol':'tool_runtime_v1'}
+        with self.assertRaises(ValueError):build_runtime_tool_set([good],tool_catalog(),run_ctx=run,dispatch_ctx=dispatch)
+
     def test_b1a_exposes_only_existing_sandbox_tools(self):
         from app.services.deep_agent_tool_runtime_service import _build_tool_runtime_tool_set
 

@@ -22,7 +22,8 @@ def warm_reranker():
 
 def auth_for(frozen):
     c=frozen['patient_record_context']
-    return AuthorizationContext(kind='patient_record',actor_user_id=c['user_id'],session_id=c['session_id'],patient_record_context=c)
+    return AuthorizationContext(kind='patient_record',actor_user_id=c['user_id'],session_id=c.get('session_id'),
+                                persisted_run_id=c.get('general_run_id'),patient_record_context=c)
 
 
 def live(conn,frozen,*,lock=False):
@@ -35,7 +36,7 @@ def live(conn,frozen,*,lock=False):
 def freeze_context(context, question, history):
     doc={'source_document_id':context['document_id'],'source_document_title':'本版病历',
          'parse_run_id':context['parse_run_id'],'retrieval_projection_id':index.projection(context)}
-    result=freeze(question=question,actor=context['user_id'],session_id=context['session_id'],
+    result=freeze(question=question,actor=context['user_id'],session_id=context.get('session_id') or context['general_run_id'],
         context={'documents':[doc],'controlled_retrieval_policy':{'strategy':'existing_kb','semantic_external_authorized':True}},
         history=[{'role':h['role'],'content':h['content'][:2000]} for h in history],
         scope={'patient_record_doc_ids':[context['document_id']]})

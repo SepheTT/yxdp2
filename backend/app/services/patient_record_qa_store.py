@@ -136,8 +136,9 @@ def write_terminal(conn,run_id,state):
         content=result['answer_body']
     # Persist only the terminal, validated body; never a draft.
     execute(conn,'UPDATE patient_record_qa_runs SET state_json=%s WHERE qa_run_id=%s',(encoded(state),run_id))
-    execute(conn,'UPDATE chat_messages SET content=%s,tool_result_json=%s WHERE message_id=%s',
-            (content,encoded(result),state['message_id']))
+    if state.get('message_id'):
+        execute(conn,'UPDATE chat_messages SET content=%s,tool_result_json=%s WHERE message_id=%s',
+                (content,encoded(result),state['message_id']))
 
 
 def cancel(session_id,user,run_id):

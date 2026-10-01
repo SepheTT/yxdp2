@@ -38,9 +38,10 @@ def metadata(conn,ctx):
 
 
 def _patient_record_overview(conn,ctx,version,run,args,call_id):
+    from app.services.patient_record_run_context import context_view
     rows=processing.page_rows(conn,run['parse_run_id'])
     scan_pages=[r['page_no'] for r in rows if page_scan_origin(r)]
-    return {'encounter':chat.binding_view(conn,ctx['session_id'],ctx['_user']),
+    return {'encounter':context_view(conn,ctx,ctx.get('_user')),
             'page_count':len(rows),'directory':ctx['directory'],**metadata(conn,ctx),
             'classification_batch_status':facts.progress(conn,run['parse_run_id']),
             'failed_pages':[r['page_no'] for r in rows if r['status']=='failed'],
@@ -260,10 +261,15 @@ _EXECUTORS={fn.__name__[1:]:fn for fn in (_patient_record_overview,_patient_reco
                                  _patient_record_search,_patient_record_read_original)}
 
 
+def execute_context_tool(conn,ctx,version,run,args,call_id):
+    """Shared algorithm only; consumers own authorization and publication."""
+    return _EXECUTORS[args.tool](conn,ctx,version,run,args,call_id)
+
+
 def execute_tool(conn,session_id,user,args: ToolInput):
     ctx,version,run=chat.start_context(conn,session_id,user,args.binding_revision,args.qa_run_id)
     call_id=str(uuid.uuid4())
-    result=_EXECUTORS[args.tool](conn,{**ctx,'_user':user},version,run,args,call_id)
+    result=execute_context_tool(conn,{**ctx,'_user':user},version,run,args,call_id)
     # Recheck permission, lifecycle and immutable parse/page snapshot before publishing.
     chat.start_context(conn,session_id,user,args.binding_revision,ctx['qa_run_id'])
     evidence.mark_returned(conn,ctx,call_id,result)
