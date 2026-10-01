@@ -87,7 +87,7 @@ class ProjectionTests(unittest.TestCase):
     def test_form_like_characters_in_non_drug_not_accepted(self):
         p = self.project(row(1, '注射液检查 1 ml iv'), row(2, '未知药注射液安排 1 ml iv'))
         self.assertEqual([d['classification'] for d in p['row_decisions']], ['non_drug', 'undetermined'])
-        for name in ('注射液', '注射用', '未知药颗粒(商品名)', '某注射液附注'):
+        for name in ('注射液', '注射用', '未知药颗粒(商品名', '某注射液附注'):
             with self.subTest(name=name):
                 p = self.project(row(1, name + ' 1 ml iv'))
                 self.assertEqual(p['row_decisions'][0]['classification'], 'undetermined')
@@ -152,6 +152,58 @@ class ProjectionTests(unittest.TestCase):
         self.assertEqual(len(a['field_sources']['route']), 2)
         self.assertEqual(a['field_quality']['route'], 'explicit_inheritance')
 
+    def test_closed_group_with_catalog_gap_inherits_warns_and_keeps_sources(self):
+        for middle in (False, True):
+            with self.subTest(gap_is_middle=middle):
+                rows = [row(1, '甲药 1 mg ┓'), row(2, '未知候选 2 mg im ' + ('│' if middle else 'bid ┛'))]
+                if middle:
+                    rows.append(row(3, '乙药 3 mg im bid ┛'))
+                p = self.project(*rows)
+                a, gap = p['items'][0], p['unresolved_items'][0]
+                self.assertEqual(gap['classification_reason'], 'catalog_gap')
+                self.assertEqual(gap['classification'], 'undetermined')
+                self.assertIsNone(gap['canonical_name'])
+                self.assertEqual((a['route'], a['frequency']), ('im', 'bid'))
+                self.assertIn('inherited_from_unresolved_member', a['issues'])
+                self.assertNotIn('group_scope_ambiguous', a['issues'])
+                for field in ('route', 'frequency'):
+                    self.assertEqual(a['field_quality'][field], 'explicit_inheritance')
+                    refs = a['field_sources'][field]
+                    self.assertEqual([s['row_no'] for s in refs], [1, len(rows)])
+                    self.assertEqual(refs[-1]['inherited_from'], (p['items'][-1] if middle else gap)['item_id'])
+                    self.assertEqual(refs[-1]['issue'], 'inherited_from_unresolved_member')
+                if middle:
+                    self.assertEqual(gap['frequency'], 'bid')
+                    self.assertIn('inherited_from_unresolved_member', gap['issues'])
+                    self.assertEqual(gap['field_quality']['frequency'], 'explicit_inheritance')
+                    self.assertEqual([s['row_no'] for s in gap['field_sources']['frequency']], [2, 3])
+                else:
+                    self.assertNotIn('inherited_from_unresolved_member', gap['issues'])
+
+    def test_catalog_gap_does_not_enable_unclear_group_inheritance(self):
+        cases = [
+            [row(1, '甲药 1 mg ┓'), row(2, '未知候选 2 mg im bid')],
+            [row(1, '甲药 1 mg ┓'), row(2, '未知候选 2 mg im bid ┘')],
+            [row(1, '甲药 1 mg ┓'), row(2, '未知候选 2 mg im bid ┛', page=2)],
+            [row(1, '甲药 1 mg ┓', fields={'start_time': '10:00'}),
+             row(2, '未知候选 2 mg im bid ┛', fields={'start_time': '11:00'})],
+            [row(1, '甲药 1 mg ┓'), row(2, '未知候选 2 mg im bid ┛', structure_defect=True)],
+        ]
+        for rows in cases:
+            with self.subTest(rows=rows):
+                p = self.project(*rows)
+                a = p['items'][0]
+                self.assertEqual(p['unresolved_items'][0]['classification_reason'], 'catalog_gap')
+                self.assertIsNone(a['route'])
+                self.assertIsNone(a['frequency'])
+                self.assertNotIn('inherited_from_unresolved_member', a['issues'])
+                self.assertNotIn('route', a['field_sources'])
+
+    def test_other_unresolved_member_still_blocks_group_inheritance(self):
+        p = self.project(row(1, '甲药 1 mg ┓'), row(2, '未知项目 │'), row(3, '乙药 2 mg im bid ┛'))
+        self.assertIsNone(p['items'][0]['route'])
+        self.assertNotEqual(p['unresolved_items'][0]['classification_reason'], 'catalog_gap')
+
     def test_both_thin_pairs(self):
         for start, end in (('┐', '┘'), ('┌', '└')):
             p = self.project(row(1, '甲药 1 mg ' + start), row(2, '乙药 2 mg im st ' + end))
@@ -202,6 +254,72 @@ class ProjectionTests(unittest.TestCase):
         self.assertIsNone(p['items'][0]['route'])
         q = self.project(row(1, '甲药 1 mg ┓'), row(1, '乙药 2 mg im bid ┛', page=2, continues_group=True))
         self.assertEqual(q['items'][0]['route'], 'im')
+
+    def test_cell_wrap_joins_chinese_tokens_preserving_original_cell(self):
+        raw = '甲药 1 mg 穴位注\n射 qd'
+        p = self.project(row(1, raw), row(2, '乙药 2 mg po bid'))
+        self.assertEqual(p['items'][0]['route'], '穴位注射')
+        self.assertEqual(p['items'][0]['name_raw'], raw)
+        self.assertEqual(p['items'][0]['sources'][0]['excerpt'], raw)
+        self.assertNotIn('unparsed_administration_suffix', p['items'][0]['issues'])
+        self.assertEqual(p['items'][1]['route'], 'po')
+
+    def test_cell_wrap_never_joins_rows_or_repairs_numeric_noise(self):
+        p = self.project(row(1, '甲药 1 mg 穴位注'), row(2, '射 qd'))
+        self.assertIsNone(p['items'][0]['route'])
+        self.assertIn('unparsed_administration_suffix', p['items'][0]['issues'])
+        self.assertIsNone(parse_cell('甲药 0.0\n1m\ng')['dose'])
+
+    def page_group_snapshot(self):
+        s = snapshot(row(9, '甲药 1 mg ┓'), row(2, '乙药 2 mg im bid ┛', page=2))
+        header = ['日期', '时间', '医嘱内容', '医师签名', '护士签名', '执行时间']
+        s['documents'] = [dict(document_id='d', document_type='临时医嘱单', unit_ids=['1:table', '2:table'])]
+        s['units'] = [dict(unit_id=f'{p}:table', page_no=p, unit_type='table',
+                           table_ref={'raw_structure': {'rows': [header.copy(), ['', '', raw, '', '', '']]}})
+                      for p, raw in ((1, '甲药 1 mg ┓'), (2, '乙药 2 mg im bid ┛'))]
+        for r in s['rows']:
+            r.update(cells=['', '', r['name_raw'], '', '', ''], structure_defect=False)
+        return s
+
+    def test_clear_page_boundary_group_has_both_page_field_sources(self):
+        p = project_medications(self.page_group_snapshot(), CATALOG)
+        a, b = p['items']
+        self.assertEqual((a['route'], a['frequency']), ('im', 'bid'))
+        self.assertEqual(a['group_id'], b['group_id'])
+        self.assertEqual([(s['page_no'], s['row_no']) for s in a['field_sources']['route']], [(1, 9), (2, 2)])
+        self.assertNotIn('group_unclosed', a['issues'])
+
+    def test_clear_page_group_with_catalog_gap_inherits_and_warns(self):
+        s = self.page_group_snapshot()
+        raw = '未知候选 2 mg im bid ┛'
+        s['rows'][1]['name_raw'] = s['rows'][1]['cells'][2] = raw
+        s['units'][1]['table_ref']['raw_structure']['rows'][1][2] = raw
+        p = project_medications(s, CATALOG)
+        a, gap = p['items'][0], p['unresolved_items'][0]
+        self.assertEqual(gap['classification_reason'], 'catalog_gap')
+        self.assertEqual((a['route'], a['frequency']), ('im', 'bid'))
+        self.assertEqual(a['group_id'], gap['group_id'])
+        self.assertIn('inherited_from_unresolved_member', a['issues'])
+        for field in ('route', 'frequency'):
+            refs = a['field_sources'][field]
+            self.assertEqual([(r['page_no'], r['row_no']) for r in refs], [(1, 9), (2, 2)])
+            self.assertEqual(refs[-1]['inherited_from'], gap['item_id'])
+        self.assertNotIn('group_unclosed', a['issues'])
+
+    def test_unclear_page_boundary_stays_unclosed(self):
+        for defect in ('layout', 'missing_layout', 'ownership', 'page_gap', 'wrong_pair', 'intervening_row', 'structure'):
+            with self.subTest(defect=defect):
+                s = self.page_group_snapshot()
+                if defect == 'layout': s['units'][1]['table_ref']['raw_structure']['rows'][0][5] = '停止时间'
+                elif defect == 'missing_layout': s['units'][1].pop('table_ref')
+                elif defect == 'ownership': s['documents'].append(copy.deepcopy(s['documents'][0]))
+                elif defect == 'page_gap': s['rows'][1]['page_no'] = s['units'][1]['page_no'] = 3
+                elif defect == 'wrong_pair': s['rows'][1]['name_raw'] = '乙药 2 mg im bid ┘'
+                elif defect == 'intervening_row': s['rows'].insert(1, row(10, '普通饮食'))
+                else: s['rows'][1]['structure_defect'] = True
+                p = project_medications(s, CATALOG)
+                self.assertIsNone(p['items'][0]['route'])
+                self.assertIn('group_unclosed', p['items'][0]['issues'])
 
     def test_time_conflict_stops_group_usage(self):
         p = self.project(row(1, '甲药 1 mg ┓', fields={'start_time': '2020-01-01 10:00'}), row(2, '乙药 2 mg im st ┛', fields={'start_time': '2020-01-01 11:00'}))
