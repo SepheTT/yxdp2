@@ -903,6 +903,15 @@ async def stream_skill_run(
                         yield format_text_delta(output)
                     streamed_result = result
 
+            patient_report_failed = bool(
+                streamed_result and streamed_result.get("patient_record_report_active") is True
+                and streamed_result.get("status") != "success"
+            )
+            # Persist the validated object before closing the stream.
+            if streamed_result and streamed_result.get("patient_record_report_active") is True:
+                _update_run_success(run_id, streamed_result, runtime_mode=runtime_mode)
+                yield format_finish(finish_reason="error" if patient_report_failed else "stop")
+                return
             yield format_finish(finish_reason="stop")
 
             # Update audit record: success
@@ -1148,29 +1157,35 @@ def _update_run_success(
                     warnings=warnings,
                     knowledge_grounding=result.get("knowledge_grounding"),
                 )
+                report_active = result.get("patient_record_report_active") is True
+                report_set = ", output_object_json = %s, error_text = %s, error_stage = %s" if report_active else ""
+                final_status = "failed" if report_active and result.get("status") != "success" else "success"
+                params = [
+                    now, str(output) if output is not None else None,
+                    json.dumps(artifacts, ensure_ascii=False) if artifacts else None,
+                    json.dumps(warnings, ensure_ascii=False) if warnings else None,
+                    json.dumps(agent_trace, ensure_ascii=False) if agent_trace is not None else None,
+                    json.dumps(workflow_trace, ensure_ascii=False) if workflow_trace is not None else None,
+                    json.dumps(unified_trace, ensure_ascii=False) if unified_trace is not None else None,
+                    PHASE1_TRACE_VERSION if unified_trace is not None else None,
+                ]
+                if report_active:
+                    params.extend([json.dumps(result.get("output_object"), ensure_ascii=False),
+                                   result.get("error"), "execution" if final_status == "failed" else None])
+                params.append(run_id)
                 execute(
                     conn,
-                    """UPDATE general_runs
-                       SET status = 'success', ended_at = %s,
+                    f"""UPDATE general_runs
+                       SET status = '{final_status}', ended_at = %s,
                            output = %s,
                            output_artifacts_json = %s,
                            warnings_json = %s,
                            agent_trace_json = %s,
                            workflow_trace_json = %s,
                            trace_json = %s,
-                           trace_version = %s
+                           trace_version = %s{report_set}
                        WHERE run_id = %s AND status = 'running'""",
-                    (
-                        now,
-                        str(output) if output is not None else None,
-                        json.dumps(artifacts, ensure_ascii=False) if artifacts else None,
-                        json.dumps(warnings, ensure_ascii=False) if warnings else None,
-                        json.dumps(agent_trace, ensure_ascii=False) if agent_trace is not None else None,
-                        json.dumps(workflow_trace, ensure_ascii=False) if workflow_trace is not None else None,
-                        json.dumps(unified_trace, ensure_ascii=False) if unified_trace is not None else None,
-                        PHASE1_TRACE_VERSION if unified_trace is not None else None,
-                        run_id,
-                    ),
+                    tuple(params),
                 )
             else:
                 execute(
@@ -1183,6 +1198,8 @@ def _update_run_success(
             conn.commit()
     except Exception:
         logger.exception("Failed to update run %s to success", run_id)
+        if isinstance(result, dict) and result.get("patient_record_report_active") is True:
+            raise
 
 
 def _update_run_failed(

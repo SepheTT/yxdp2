@@ -1111,6 +1111,9 @@ def _normalize_general_run_detail(detail: dict[str, Any], skill_meta: dict[str, 
     }
     if detail.get("output_object") is not None:
         analysis_result["output_object"] = detail.get("output_object")
+    trace = detail.get("trace")
+    if isinstance(trace, dict) and trace.get("patient_record_report") is not None:
+        analysis_result["patient_record_report"] = trace["patient_record_report"]
     if detail.get("output_file") is not None:
         analysis_result["output_file"] = detail.get("output_file")
 

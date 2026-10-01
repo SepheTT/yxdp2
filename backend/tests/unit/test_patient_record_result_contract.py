@@ -1,0 +1,269 @@
+"""S3 report gate: mixed receipts and deterministic negative contracts."""
+from tests.support import test_env  # noqa: F401
+import copy
+import json
+import unittest
+from unittest.mock import patch
+from fastapi import HTTPException
+from app.services import patient_record_result_contract as gate, patient_record_qa_evidence as evidence
+from app.services.knowledge_source_projection_service import HostReceiptRegistry
+
+
+def fixture(run_id='run'):
+    context = dict(general_run_id=run_id, user_id='owner', qa_run_id='qa', encounter_id='e', version_id='v',
+                   parse_run_id='p', document_id='d')
+    text = '未使用阿司匹林；剂量待核对。'
+    source = dict(source_ref='record', **context, returned_to='owner', returned=True, citation_eligible=True,
+        upload_document_id='d', start=0, end=len(text), excerpt=text, content_hash=evidence.digest(text),
+        page_no=1, original_page_url='/page/1', quality='needs_review', scan_origin=True,
+        recognition='low_confidence', page_handwriting_signal=True)
+    registry = HostReceiptRegistry(request_id=run_id, run_id=run_id, scope='skill_kb')
+    basis = registry.mint(document_id='kb', document_name='指南', chunk_id='chunk', page_no=2,
+        parse_run_id='kp', projection_id='proj', excerpt='应核对用药', runtime_owner='tool_runtime',
+        usage='citation', origin_run_id=run_id, channel='search_skill_kb')
+    report = {'encounter_ref': {'encounter_id': 'e', 'version_id': 'v'}, 'facts': [
+        {'fact_id': 'f1', 'dimension': 'medication', 'raw_fields': {'name': '阿司匹林'},
+         'assertion': text, 'record_refs': [{'source_ref': 'record', 'excerpt': text}]}],
+        'issues': [{'problem': '请核对 {fact:f1}', 'trigger': '{fact:f1}',
+            'reasoning': '参考 {basis:' + basis.source_ref + '}', 'recommendation': '请药师审核',
+            'fact_ids': ['f1'], 'basis_refs': [{'source_ref': basis.source_ref}]}], 'gaps': []}
+    return context, source, registry, report
+
+
+class PatientRecordResultContracts(unittest.TestCase):
+    def setUp(self):
+        self.context, self.source, self.registry, self.report = fixture()
+        patches = [patch.object(gate.contexts, 'start_run_context', return_value=(self.context, {}, {})),
+            patch.object(gate.contexts, 'receipt_context', return_value=(self.context, {}, {})),
+            patch.object(gate.evidence, 'lookup', side_effect=lambda *a: self.source)]
+        for p in patches: p.start(); self.addCleanup(p.stop)
+
+    def validate(self, report=None, registry=True):
+        return gate.validate_report(None, 'run', json.dumps(self.report if report is None else report),
+                                    self.registry if registry else None)
+
+    def test_mixed_receipts_negative_and_annotations_preserved(self):
+        result = self.validate()
+        self.assertEqual(result['status'], 'success')
+        saved = result['output_object']
+        self.assertEqual(saved['record_evidence_status'], 'verified')
+        self.assertEqual(saved['basis_status'], 'source_verified')
+        self.assertEqual(saved['clinical_review_status'], gate.CLINICAL_STATUS)
+        self.assertIn('未使用阿司匹林', result['output'])
+        self.assertIn('page_handwriting_signal：True', result['output'])
+        self.assertEqual(saved['issues'][0]['basis_refs'][0]['document_id'], 'kb')
+        self.assertEqual(saved['facts'][0]['record_refs'][0]['quality'], 'needs_review')
+        self.assertEqual(self.report['facts'][0]['record_refs'][0], {'source_ref':'record','excerpt':self.source['excerpt']})
+
+    def test_invalid_foreign_and_not_delivered(self):
+        cases = [('foreign', {'general_run_id':'other'}), ('user', {'returned_to':'other'}),
+                 ('qa', {'qa_run_id':'other'}), ('not-delivered', {'returned':False}),
+                 ('classification', {'citation_eligible':False}), ('search', {'citation_eligible':False}),
+                 ('hash', {'content_hash':'wrong'}), ('parse', {'parse_run_id':'other'}),
+                 ('version', {'version_id':'other'}), ('document', {'upload_document_id':'other'})]
+        for name, change in cases:
+            with self.subTest(name=name):
+                original = self.source; self.source = {**original, **change}
+                result = self.validate(); self.source = original
+                self.assertEqual(result['status'], 'failed')
+                self.assertEqual(result['output_object']['facts'][0]['record_evidence_status'], 'blocked')
+                self.assertNotIn('阿司匹林', result['output']); self.assertTrue(result['audit']['rejections'])
+        with patch.object(gate.contexts, 'receipt_context', side_effect=HTTPException(404,'PATIENT_RECORD_SOURCE_INVALID')):
+            self.assertEqual(self.validate()['status'], 'failed')
+
+    def test_wrong_excerpt_hash_or_explicit_subrange(self):
+        for change in ({'excerpt':'使用阿司匹林'}, {'content_hash':'forged'}, {'start':0,'end':3,'excerpt':'阿司匹林'}):
+            draft=copy.deepcopy(self.report); draft['facts'][0]['record_refs'][0].update(change)
+            self.assertEqual(self.validate(draft)['status'], 'failed')
+
+    def test_literal_excerpt_and_legal_subrange(self):
+        start=self.source['excerpt'].index('剂量')
+        for claim in ({'source_ref':'record','excerpt':'剂量待核对。'},
+                      {'source_ref':'record','start':start,'end':len(self.source['excerpt'])}):
+            draft=copy.deepcopy(self.report); text=self.source['excerpt'][start:]
+            draft['facts'][0].update(assertion=text, raw_fields={'status':text}, record_refs=[claim])
+            result=self.validate(draft)
+            self.assertEqual(result['status'],'success',result['audit'])
+            self.assertEqual(result['output_object']['facts'][0]['record_refs'][0]['start'],start)
+
+    def test_new_or_misread_fact_fields(self):
+        for change in ({'assertion':'使用阿司匹林'}, {'raw_fields':{'dose':'100mg'}}):
+            draft=copy.deepcopy(self.report); draft['facts'][0].update(change)
+            result=self.validate(draft)
+            self.assertEqual(result['status'],'failed'); self.assertNotIn('100mg',result['output'])
+
+    def set_fact_text(self, text, fields=None):
+        self.source.update(excerpt=text, end=len(text), content_hash=evidence.digest(text))
+        self.report['facts'][0].update(assertion=text, raw_fields=fields or {'name':'头孢噻肟钠'},
+            record_refs=[{'source_ref':'record', 'excerpt':text}])
+
+    def test_normal_analysis_keeps_text_and_two_sections(self):
+        self.set_fact_text('头孢噻肟钠预防用药48小时，剂量2g。')
+        prose='头孢噻肟钠预防用药已超过48小时，与指南推荐疗程不符'
+        self.report['issues'][0]['problem']=prose
+        result=self.validate(); issue=result['output_object']['issues'][0]
+        self.assertEqual(result['status'],'success')
+        self.assertEqual(issue['problem'],prose)
+        self.assertEqual(issue['prose_check'],'matched')
+        self.assertEqual(issue['record_evidence_status'],'verified')
+        self.assertIn('已核实原文事实',result['output'])
+        self.assertIn('模型分析（待药师审核）',result['output'])
+        self.assertIn(prose,result['output'])
+
+    def test_unreferenced_mentions_keep_text_with_original_positions(self):
+        self.set_fact_text('头孢噻肟钠2g。')
+        for field in gate.ISSUE_FIELDS:
+            prose='建议 阿司匹林 １００ 毫克，用头孢噻肟钠3g'
+            draft=copy.deepcopy(self.report); draft['issues'][0][field]=prose
+            result=self.validate(draft); issue=result['output_object']['issues'][0]
+            self.assertEqual(result['status'],'success')
+            self.assertEqual(issue[field],prose)
+            self.assertEqual(issue['prose_check'],'unreferenced_mentions')
+            self.assertEqual(issue['record_evidence_status'],'partial')
+            self.assertEqual(result['output_object']['record_evidence_status'],'partial')
+            self.assertEqual(result['output_object']['unreferenced_issue_count'],1)
+            self.assertEqual({m['type'] for m in issue['unreferenced_mentions']},{'drug','quantity'})
+            for mention in issue['unreferenced_mentions']:
+                self.assertEqual(mention['field'],field)
+                self.assertEqual(prose[mention['start']:mention['end']],mention['text'])
+            self.assertIn('【未核实】阿司匹林',result['output'])
+            self.assertIn('【未核实】１００ 毫克',result['output'])
+
+    def test_guideline_numbers_are_basis_mentions_only(self):
+        basis=self.registry.mint(document_id='kb',document_name='指南',chunk_id='limit',page_no=3,
+            excerpt='预防用药不超过24小时，发布日期2026-10-01。',runtime_owner='tool_runtime',
+            origin_run_id='run',channel='search_skill_kb',usage='citation')
+        issue=self.report['issues'][0]
+        issue.update(reasoning='指南推荐24小时，发布于2026-10-01',basis_refs=[{'source_ref':basis.source_ref}])
+        result=self.validate(); saved=result['output_object']['issues'][0]
+        self.assertEqual(saved['prose_check'],'matched')
+        self.assertEqual({m['matched_against'] for m in saved['prose_mentions']},{'basis'})
+        self.assertNotIn('24小时',result['output_object']['facts'][0]['assertion'])
+        issue['basis_refs']=[]
+        self.assertEqual(self.validate()['output_object']['issues'][0]['prose_check'],'unreferenced_mentions')
+
+    def test_normalisation_without_conversion_or_numeric_substrings(self):
+        self.set_fact_text('阿司匹林100mg，2g，48h，肌酐3.7mg/dL，2026-10-01 08:30。', {'name':'阿司匹林'})
+        for prose in ('ＡＳＰＩＲＩＮ １００ 毫克，２ 克，48小时，3.7毫克/分升，2026-10-01 08:30',):
+            self.report['issues'][0]['problem']=prose
+            self.assertEqual(self.validate()['output_object']['issues'][0]['prose_check'],'matched')
+        for prose in ('阿司匹林0.1g','阿司匹林2000mg','用药2天','阿司匹林10mg','肌酐3mg/dL',
+                      '2026-10-02 08:31','阿司匹林100mg/kg','阿司匹林1000mg', '阿司匹林100.0mg'):
+            with self.subTest(prose=prose):
+                self.report['issues'][0]['problem']=prose
+                self.assertEqual(self.validate()['output_object']['issues'][0]['prose_check'],'unreferenced_mentions')
+
+    def test_report_local_drug_names_and_reference_scope(self):
+        self.set_fact_text('合成测试药甲2mg。', {'drug_name':'合成测试药甲'})
+        self.report['issues'][0]['problem']='合成测试药甲2mg需审核'
+        self.assertEqual(self.validate()['output_object']['issues'][0]['prose_check'],'matched')
+        other=copy.deepcopy(self.report['facts'][0]); other['fact_id']='f2'
+        other['raw_fields']={'drug_name':'合成测试药乙'}
+        self.set_fact_text('合成测试药甲2mg；合成测试药乙3mg。', {'drug_name':'合成测试药甲'})
+        other.update(assertion=self.source['excerpt'],record_refs=copy.deepcopy(self.report['facts'][0]['record_refs']))
+        self.report['facts'].append(other)
+        self.report['facts'][0].update(assertion='合成测试药甲2mg。',
+            record_refs=[{'source_ref':'record','excerpt':'合成测试药甲2mg'}])
+        # Keep the first fact literal in its own returned subrange.
+        self.report['facts'][0]['assertion']='合成测试药甲2mg'
+        self.report['issues'][0]['problem']='合成测试药乙3mg需审核'
+        issue=self.validate()['output_object']['issues'][0]
+        self.assertEqual(issue['prose_check'],'unreferenced_mentions')
+        self.assertEqual({m['text'] for m in issue['unreferenced_mentions']},{'合成测试药乙','3mg'})
+
+    def test_structural_errors_still_block_and_gap_codes_remain_closed(self):
+        for prose in ('{fact:missing}', '{fact:f1', '{fact: f1}', '{basis:}', '{basis:missing}', '{unknown:f1}'):
+            draft=copy.deepcopy(self.report); draft['issues'][0]['problem']=prose
+            result=self.validate(draft)
+            self.assertEqual(result['status'],'failed')
+            self.assertEqual(result['output_object']['issues'][0]['record_evidence_status'],'blocked')
+            self.assertEqual(result['output_object']['issues'][0]['problem'],'')
+        draft=copy.deepcopy(self.report); draft['issues'][0]['fact_ids']=['missing']
+        self.assertEqual(self.validate(draft)['status'],'failed')
+        draft=copy.deepcopy(self.report); draft['gaps']=[{'code':'患者肌酐999','fact_ids':[]}]
+        self.assertEqual(self.validate(draft)['status'],'failed')
+
+    def test_dates_times_lab_units_and_placeholder_offsets(self):
+        text='阿司匹林100mg；2026年10月1日 08:30:15；5×10^9/L；3.7mmol/L；36.5℃；80次/分。'
+        self.set_fact_text(text, {'name':'阿司匹林'})
+        prose='请核对 {fact:f1} 后的2026 年 10 月 1 日 08 : 30 : 15，5×10^9/L、3.7毫摩尔/升、36.5摄氏度、80bpm'
+        self.report['issues'][0]['problem']=prose
+        issue=self.validate()['output_object']['issues'][0]
+        self.assertEqual(issue['prose_check'],'matched')
+        self.assertEqual({m['type'] for m in issue['prose_mentions']},{'date','time','quantity'})
+        self.assertEqual(len(issue['prose_mentions']),6)
+        self.report['issues'][0]['problem']='{fact:f1} 后于2026年10月2日08:31:15，剂量101mg'
+        result=self.validate(); issue=result['output_object']['issues'][0]
+        self.assertEqual({m['type'] for m in issue['unreferenced_mentions']},{'date','time','quantity'})
+        for m in issue['unreferenced_mentions']:
+            self.assertEqual(issue['problem'][m['start']:m['end']],m['text'])
+        self.assertIn('【未核实】2026年10月2日',result['output'])
+        self.assertIn('【未核实】08:31:15',result['output'])
+
+    def test_uncited_or_foreign_basis_and_basis_drug_do_not_match(self):
+        self.set_fact_text('阿司匹林100mg。', {'name':'阿司匹林'})
+        basis=self.registry.mint(document_id='kb',document_name='指南',chunk_id='unused',page_no=2,
+            excerpt='氯吡格雷75mg，预防24小时。',runtime_owner='tool_runtime',usage='citation',
+            origin_run_id='run',channel='search_skill_kb')
+        self.report['issues'][0].update(problem='氯吡格雷75mg，预防24小时',
+            reasoning='指南需审核',basis_refs=[])
+        self.assertEqual(len(self.validate()['output_object']['issues'][0]['unreferenced_mentions']),3)
+        self.report['issues'][0]['basis_refs']=[{'source_ref':basis.source_ref}]
+        issue=self.validate()['output_object']['issues'][0]
+        self.assertEqual([m['text'] for m in issue['unreferenced_mentions']],['氯吡格雷'])
+        issue=self.validate(registry=False)['output_object']['issues'][0]
+        self.assertEqual(len(issue['unreferenced_mentions']),3)
+        self.assertEqual(issue['basis_status'],'unverified')
+
+    def test_prompt_allows_analysis_and_requires_fact_and_basis_references(self):
+        prompt=gate.report_prompt(self.context)
+        self.assertIn('自由',prompt)
+        self.assertNotIn('连接词',prompt)
+        self.assertIn('fact_ids',prompt)
+        self.assertIn('basis_refs',prompt)
+
+    def test_json_shape_duplicate_keys_and_no_facts(self):
+        for raw in ('broken', '{"facts":[],"facts":[]}', '```json\n{}\n```', json.dumps({**self.report,'summary':'患者发热'})):
+            result=gate.validate_report(None,'run',raw,self.registry)
+            self.assertEqual(result['status'],'failed'); self.assertFalse(result['output_object']['facts'])
+        draft=copy.deepcopy(self.report); draft['facts']=[]
+        self.assertEqual(self.validate(draft)['status'],'failed')
+        for target,key,value in [('facts','record_evidence_status','verified'),('issues','clinical_review_status','approved')]:
+            draft=copy.deepcopy(self.report); draft[target][0][key]=value
+            self.assertEqual(self.validate(draft)['status'],'failed')
+
+    def test_unverified_kb_no_kb_and_empty_basis(self):
+        for registry in (None, HostReceiptRegistry(request_id='other',run_id='other',scope='skill_kb'),
+                         HostReceiptRegistry(request_id='run',run_id='run',scope='system_kb')):
+            result=gate.validate_report(None,'run',json.dumps(self.report),registry)
+            self.assertEqual(result['status'],'success')
+            self.assertEqual(result['output_object']['record_evidence_status'],'verified')
+            self.assertEqual(result['output_object']['issues'][0]['basis_status'],'unverified')
+            self.assertFalse(result['output_object']['issues'][0]['basis_refs'])
+            self.assertIn('依据未核实', result['output'])
+        draft=copy.deepcopy(self.report); draft['issues'][0].update(basis_refs=[],reasoning='请核对 {fact:f1}')
+        result=self.validate(draft,registry=False)
+        self.assertEqual(result['status'],'success')
+        self.assertEqual(result['output_object']['issues'][0]['basis_status'],'not_found')
+
+    def test_undeclared_or_unknown_fact(self):
+        for change in ({'fact_ids':['missing']}, {'reasoning':'{fact:missing}'}):
+            draft=copy.deepcopy(self.report); draft['issues'][0].update(change)
+            self.assertEqual(self.validate(draft)['status'],'failed')
+
+    def test_frozen_context_or_actor_revoked(self):
+        with patch.object(gate.contexts,'start_run_context',side_effect=HTTPException(409,'PATIENT_RECORD_CONTENT_CHANGED_RETRY')):
+            result=self.validate()
+            self.assertEqual(result['status'],'failed'); self.assertNotIn('阿司匹林',result['output'])
+
+    def test_missing_quality_and_numeric_partial_field_are_blocked(self):
+        original = self.source
+        self.source = {k:v for k,v in original.items() if k != 'quality'}
+        self.assertEqual(self.validate()['status'], 'failed')
+        text = '阿司匹林100mg，检验3.7。'
+        self.source = {**original, 'excerpt':text, 'end':len(text), 'content_hash':evidence.digest(text)}
+        for raw in ('10', '10mg', '3'):
+            draft = copy.deepcopy(self.report)
+            draft['facts'][0].update(assertion=text, raw_fields={'dose':raw},
+                record_refs=[{'source_ref':'record','excerpt':text}])
+            self.assertEqual(self.validate(draft)['status'],'failed')
