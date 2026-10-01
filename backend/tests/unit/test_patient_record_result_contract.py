@@ -38,9 +38,9 @@ class PatientRecordResultContracts(unittest.TestCase):
             patch.object(gate.evidence, 'lookup', side_effect=lambda *a: self.source)]
         for p in patches: p.start(); self.addCleanup(p.stop)
 
-    def validate(self, report=None, registry=True):
+    def validate(self, report=None, registry=True, deliveries=()):
         return gate.validate_report(None, 'run', json.dumps(self.report if report is None else report),
-                                    self.registry if registry else None)
+                                    self.registry if registry else None, medication_deliveries=deliveries)
 
     def test_mixed_receipts_negative_and_annotations_preserved(self):
         result = self.validate()
@@ -72,7 +72,7 @@ class PatientRecordResultContracts(unittest.TestCase):
             self.assertEqual(self.validate()['status'], 'failed')
 
     def test_wrong_excerpt_hash_or_explicit_subrange(self):
-        for change in ({'excerpt':'使用阿司匹林'}, {'content_hash':'forged'}, {'start':0,'end':3,'excerpt':'阿司匹林'}):
+        for change in ({'excerpt':'使用氯吡格雷'}, {'content_hash':'forged'}, {'start':0,'end':3,'excerpt':'阿司匹林'}):
             draft=copy.deepcopy(self.report); draft['facts'][0]['record_refs'][0].update(change)
             self.assertEqual(self.validate(draft)['status'], 'failed')
 
@@ -90,7 +90,9 @@ class PatientRecordResultContracts(unittest.TestCase):
         for change in ({'assertion':'使用阿司匹林'}, {'raw_fields':{'dose':'100mg'}}):
             draft=copy.deepcopy(self.report); draft['facts'][0].update(change)
             result=self.validate(draft)
-            self.assertEqual(result['status'],'failed'); self.assertNotIn('100mg',result['output'])
+            self.assertEqual(result['status'],'success'); self.assertNotIn('100mg',result['output'])
+            self.assertEqual(result['output_object']['facts'][0]['model_text_status'], 'unverified')
+            self.assertEqual(result['output_object']['facts'][0]['record_evidence_status'], 'verified')
 
     def set_fact_text(self, text, fields=None):
         self.source.update(excerpt=text, end=len(text), content_hash=evidence.digest(text))
@@ -256,7 +258,7 @@ class PatientRecordResultContracts(unittest.TestCase):
             result=self.validate()
             self.assertEqual(result['status'],'failed'); self.assertNotIn('阿司匹林',result['output'])
 
-    def test_missing_quality_and_numeric_partial_field_are_blocked(self):
+    def test_missing_quality_blocks_and_numeric_partial_field_is_unverified(self):
         original = self.source
         self.source = {k:v for k,v in original.items() if k != 'quality'}
         self.assertEqual(self.validate()['status'], 'failed')
@@ -266,4 +268,140 @@ class PatientRecordResultContracts(unittest.TestCase):
             draft = copy.deepcopy(self.report)
             draft['facts'][0].update(assertion=text, raw_fields={'dose':raw},
                 record_refs=[{'source_ref':'record','excerpt':text}])
-            self.assertEqual(self.validate(draft)['status'],'failed')
+            result = self.validate(draft)
+            self.assertEqual(result['status'], 'success')
+            self.assertEqual(result['output_object']['facts'][0]['model_text_status'], 'unverified')
+
+    def id_only(self):
+        draft = copy.deepcopy(self.report)
+        draft['facts'][0] = {'fact_id': 'f1', 'dimension': 'medication', 'record_refs': [{'source_ref': 'record'}]}
+        draft['ledger'] = []
+        return draft
+
+    def deliveries(self):
+        return [{**{k: self.context[k] for k in ('general_run_id', 'encounter_id', 'version_id', 'parse_run_id')},
+            'ok': True, 'items': [
+                {'entry_id': 'm1', 'source_role': 'order', 'classification': 'drug', 'name': '阿司匹林'},
+                {'entry_id': 'm2', 'source_role': 'discharge_medication', 'classification': 'drug', 'name': '合成药乙'},
+                {'entry_id': 'reference', 'source_role': 'billing', 'classification': 'drug'},
+                {'entry_id': 'candidate', 'source_role': 'order', 'classification': 'undetermined'}]}]
+
+    def test_id_only_host_fill_and_missing_receipt(self):
+        result = self.validate(self.id_only())
+        fact = result['output_object']['facts'][0]
+        self.assertEqual(result['status'], 'success')
+        self.assertEqual(fact['assertion'], self.source['excerpt'])
+        self.assertEqual(fact['raw_fields'], {})
+        self.assertEqual(fact['model_text_status'], 'not_provided')
+        for key in ('page_no', 'original_page_url', 'quality', 'scan_origin', 'page_handwriting_signal'):
+            self.assertEqual(fact['record_refs'][0][key], self.source[key])
+        with patch.object(gate.evidence, 'lookup', return_value=None):
+            result = self.validate(self.id_only())
+        self.assertEqual(result['status'], 'failed')
+        self.assertEqual(result['output_object']['facts'][0]['record_evidence_status'], 'blocked')
+
+    def test_id_only_subrange_and_mention_check_uses_host_text(self):
+        self.set_fact_text('阿司匹林100mg；头孢噻肟钠2g。')
+        draft = self.id_only()
+        draft['facts'][0]['record_refs'][0]['subrange'] = {'start': 0, 'end': 9}
+        draft['issues'][0]['problem'] = '阿司匹林100mg需核对，头孢噻肟钠2g'
+        result = self.validate(draft)
+        self.assertEqual(result['status'], 'success')
+        self.assertEqual(result['output_object']['facts'][0]['assertion'], '阿司匹林100mg')
+        self.assertEqual({m['text'] for m in result['output_object']['issues'][0]['unreferenced_mentions']}, {'头孢噻肟', '2g'})
+        for subrange in ({'start': False, 'end': 9}, {'start': -1, 'end': 9}, {'start': 0}, {'start': 0, 'end': 999}):
+            draft['facts'][0]['record_refs'][0]['subrange'] = subrange
+            self.assertEqual(self.validate(draft)['status'], 'failed')
+
+    def test_rewritten_model_text_cannot_back_issue_prose(self):
+        draft = self.id_only()
+        draft['facts'][0].update(raw_fields={'dose': '999mg'}, assertion='阿司匹林999mg')
+        draft['issues'][0]['problem'] = '阿司匹林999mg需核对'
+        result = self.validate(draft)
+        self.assertEqual(result['status'], 'success')
+        self.assertEqual(result['output_object']['facts'][0]['record_evidence_status'], 'verified')
+        self.assertEqual(result['output_object']['facts'][0]['model_text_status'], 'unverified')
+        self.assertEqual([m['text'] for m in result['output_object']['issues'][0]['unreferenced_mentions']], ['999mg'])
+        self.assertIn('【未核实】999mg', result['output'])
+
+    def test_ledger_exact_coverage_across_pages_and_repeat_calls(self):
+        draft = self.id_only()
+        draft['ledger'] = [{'entry_id': 'm1', 'verdict': 'no_concern', 'reason': '已检查适应证、剂量、频次、途径'},
+                           {'entry_id': 'm2', 'verdict': 'issue:I1', 'reason': '请看问题'}]
+        pages = self.deliveries()
+        second = copy.deepcopy(pages[0]); second['items'] = second['items'][1:]
+        pages[0]['items'] = pages[0]['items'][:1]
+        result = self.validate(draft, deliveries=[*pages, second, second])
+        report = result['output_object']
+        self.assertEqual(result['status'], 'success')
+        self.assertEqual(report['ledger_status'], 'complete')
+        self.assertEqual(len(report['ledger']), 2)
+        self.assertEqual(report['ledger_missing_entries'], [])
+        self.assertEqual(report['issues'][0]['issue_id'], 'I1')
+
+    def test_ledger_missing_unknown_duplicate_bad_issue_and_reason_degrade(self):
+        good = [{'entry_id': 'm1', 'verdict': 'no_concern', 'reason': '已检查'},
+                {'entry_id': 'm2', 'verdict': 'issue:I1', 'reason': ''}]
+        cases = [([], None), (good[:1], None),
+                 (good + [{'entry_id': 'unknown', 'verdict': 'not_checked', 'reason': ''}], 'unknown_entry_id'),
+                 (good + [good[0]], 'duplicate_entry_id'),
+                 ([{**good[0], 'verdict': 'issue:I99'}, good[1]], 'issue_not_found'),
+                 ([{**good[0], 'reason': '  '}, good[1]], 'no_concern_reason_required'),
+                 ([{**good[0], 'verdict': 'garbage'}, good[1]], 'invalid_verdict'),
+                 ([{**good[0], 'verdict': 'not_checked'}, good[1]], None)]
+        for rows, error in cases:
+            with self.subTest(rows=rows):
+                draft = self.id_only(); draft['ledger'] = rows
+                result = self.validate(draft, deliveries=self.deliveries())
+                self.assertEqual(result['status'], 'success')
+                self.assertEqual(result['output_object']['ledger_status'], 'partial')
+                self.assertEqual(result['output_object']['record_evidence_status'], 'partial')
+                self.assertTrue(result['output_object']['gaps'])
+                self.assertIn('patient_record_ledger_partial', result['warnings'])
+                if error: self.assertIn(error, str(result['audit']['ledger_errors']))
+        missing = self.validate(self.id_only(), deliveries=self.deliveries())['output_object']
+        self.assertEqual([x['entry_id'] for x in missing['ledger_missing_entries']], ['m1', 'm2'])
+        self.assertEqual(missing['gaps'][0]['entry_ids'], ['m1', 'm2'])
+
+    def test_ledger_na_and_legacy_compatibility(self):
+        result = self.validate(self.id_only())
+        self.assertEqual(result['output_object']['ledger_status'], 'not_applicable')
+        self.assertIn('未取用药清单', result['output'])
+        old = self.validate(deliveries=self.deliveries())
+        self.assertEqual(old['status'], 'success')
+        self.assertEqual(old['output_object']['ledger_status'], 'not_applicable')
+        draft = self.id_only(); del draft['ledger']
+        self.assertEqual(self.validate(draft, deliveries=self.deliveries())['output_object']['ledger_status'], 'partial')
+        foreign = self.deliveries(); foreign[0]['general_run_id'] = 'foreign'
+        self.assertEqual(self.validate(self.id_only(), deliveries=foreign)['output_object']['ledger'], [])
+
+    def test_single_wrapper_only_and_prompt_has_direct_fields(self):
+        for key in ('contract_shape', 'report'):
+            result = self.validate({key: self.id_only()})
+            self.assertEqual(result['status'], 'success')
+            self.assertIn('wrapped_output_unwrapped', result['warnings'])
+        for raw in ({'report': {'report': self.id_only()}}, {'report': self.id_only(), 'extra': 1},
+                    {'report': {'facts': []}}, [], None):
+            result = gate.validate_report(None, 'run', json.dumps(raw), self.registry)
+            self.assertEqual(result['status'], 'failed')
+        prompt = gate.report_prompt(self.context)
+        self.assertIn('最外层直接是报告字段', prompt)
+        self.assertNotIn('"contract_shape":', prompt)
+        self.assertIn('entry_id', prompt)
+
+    def test_malformed_ledger_fails_even_when_tool_not_called(self):
+        for rows in (['not-an-object'], [{'entry_id': 'm1', 'verdict': 'no_concern'}],
+                     [{'entry_id': 'm1', 'verdict': 'no_concern', 'reason': 123}]):
+            draft = self.id_only(); draft['ledger'] = rows
+            for deliveries in ((), self.deliveries()):
+                self.assertEqual(self.validate(draft, deliveries=deliveries)['status'], 'failed')
+        draft = self.id_only(); draft['facts'][0]['raw_fields'] = {}
+        self.assertEqual(self.validate(draft)['status'], 'success')
+
+    def test_failed_medication_call_is_partial_and_empty_success_is_complete(self):
+        failed = self.validate(self.id_only(), deliveries=[{'ok': False, 'error': 'unavailable'}])
+        self.assertEqual(failed['status'], 'success')
+        self.assertEqual(failed['output_object']['ledger_status'], 'partial')
+        self.assertIn('用药清单未成功交付', failed['output'])
+        empty = self.deliveries(); empty[0]['items'] = []
+        self.assertEqual(self.validate(self.id_only(), deliveries=empty)['output_object']['ledger_status'], 'complete')

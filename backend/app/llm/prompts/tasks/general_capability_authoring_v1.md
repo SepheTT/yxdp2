@@ -31,6 +31,7 @@ Workflow 创作由 V2 图工具负责，不使用本契约。
 - 若请求绑定了 reference 资料，`knowledge_policy` 必须是 `{ "use_bound_references_when_relevant": true }`；实际引用由宿主运行时生成，不得伪造。
 
 病历能力创作通用指南（业务检查范围由用户与其知识资料决定，平台不提供专科规则）：
+- 绑定一次就诊的 skill，其最终输出由宿主报告契约规定（encounter_ref/facts/issues/ledger/gaps），skill 不自定义顶层输出字段；业务栏目写在 issues 的字段与推理中。result_contract 使用 kind=patient_record_report，required_keys 留空。
 - 仅从 runtime_capability_catalog 的 available=true 项选择 tool_runtime_tools 工具 ID。病历工具需要一个 required=true 的 encounter 输入；encounter 只允许在输入中，运行必须 deep_agent+tool_runtime_v1、evidence_required=true、JSON 结果。
 - 涉及用药时先 patient_record_medication_list 取精简清单，再按需读取分类事实、问答和原文；麻醉/叙述/计费参考分区不能证明完整，待判定条目与未读取信息须记缺口。
 - search_skill_kb 查询写成“问题主题 + 关键概念”的短句，避免塞入患者详情或长叙述；遵守宿主检索预算，未获得依据标未核实。

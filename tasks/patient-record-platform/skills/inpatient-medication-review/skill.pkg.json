@@ -1,0 +1,70 @@
+{
+  "schema_version": "1.0",
+  "pack_format": "deep_agent_bundle",
+  "entry": "SKILL.md",
+  "skill": {
+    "skill_name": "住院用药合理性点评（开发包 v0.3）",
+    "skill_code": "inpatient_medication_review_v03"
+  },
+  "suggested_runtime_mode": "deep_agent",
+  "suggested_execution_protocol": "tool_runtime_v1",
+  "runtime_mode": "deep_agent",
+  "execution_protocol": "tool_runtime_v1",
+  "input_schema": {
+    "source": "prompt_editor",
+    "fields": [
+      {
+        "key": "encounter",
+        "label": "一次住院就诊",
+        "type": "encounter",
+        "required": true,
+        "description": "从病历中心选择一次就诊的固定有效版本"
+      },
+      {
+        "key": "focus_scope",
+        "label": "关注范围",
+        "type": "text",
+        "required": false,
+        "description": "如只看抗菌药或只看 PPI；留空检查全部用药"
+      }
+    ]
+  },
+  "output_schema": {
+    "source": "prompt_editor",
+    "fields": [],
+    "result_contract": {
+      "kind": "json",
+      "description": "v0.3 报告 JSON 直接输出，facts 只填系统事实 ID，issues 为提示，ledger 逐药台账，gaps 记缺口；当前 S3 宿主形状存在已记录差异，未试跑。",
+      "required_keys": [
+        "encounter_ref",
+        "facts",
+        "issues",
+        "ledger",
+        "gaps"
+      ]
+    }
+  },
+  "tool_runtime_tools": [
+    "patient_record_overview",
+    "patient_record_list_records",
+    "patient_record_search",
+    "patient_record_read_original",
+    "patient_record_qa",
+    "patient_record_medication_list",
+    "search_skill_kb"
+  ],
+  "evidence_required": true,
+  "agent_policy": {
+    "max_steps": 50,
+    "timeout_seconds": 300
+  },
+  "authoring_contract": {
+    "source_draft": "skill-inpatient-medication-review-draft.md v0.3",
+    "system_prompt_file": "SKILL.md",
+    "output_contract_file": "references/output_contract.md",
+    "output_json_schema_file": "references/output_contract.schema.json",
+    "kb_binding_file": "kb-bindings.json",
+    "lifecycle": "unpublished_only",
+    "host_contract_compatibility": "known_mismatch_id_only_facts_and_ledger"
+  }
+}

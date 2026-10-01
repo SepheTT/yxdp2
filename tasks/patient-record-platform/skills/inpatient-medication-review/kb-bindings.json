@@ -1,0 +1,79 @@
+{
+  "binding_scope": "specific_skill",
+  "binding_role": "reference",
+  "enabled": true,
+  "documents": [
+    {
+      "doc_id": "9db1470a-3de1-41d9-a100-9040d0f11433",
+      "doc_title": "临床重症与药学超说明书用药专家共识·2025版.pdf",
+      "priority": 0
+    },
+    {
+      "doc_id": "ddaf7daf-1f51-4f95-a33c-1b27ca7b10f6",
+      "doc_title": "儿童流感诊疗及预防指南(1).pdf",
+      "priority": 0
+    },
+    {
+      "doc_id": "4925d0cf-b06c-4091-a35a-c1273ee2f9b1",
+      "doc_title": "儿童质子泵抑制剂合理使用专家共识(2019年版)_王刚.pdf",
+      "priority": 0
+    },
+    {
+      "doc_id": "3c202a3d-2ba6-4c43-87c2-fe84110ae803",
+      "doc_title": "国家基本药物目录（2026年版） - 副本_加水印(1).pdf",
+      "priority": 0
+    },
+    {
+      "doc_id": "15307166-f668-4412-81b6-51d82648b233",
+      "doc_title": "多黏菌素临床应用中国专家共识.pdf",
+      "priority": 0
+    },
+    {
+      "doc_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687",
+      "doc_title": "抗菌药物临床应用指导原则（2015年版）.pdf",
+      "priority": 100
+    },
+    {
+      "doc_id": "e04e3129-9586-49cf-bb99-24d54e4b171e",
+      "doc_title": "抗菌药物药代动力学_药效学理论临床应用专家共识.pdf",
+      "priority": 0
+    },
+    {
+      "doc_id": "8c4b806d-c7d6-475c-980a-fa3ef428ed4d",
+      "doc_title": "胆道外科抗菌药物规范化应用专家共识(2019版).pdf",
+      "priority": 0
+    },
+    {
+      "doc_id": "d11fb7ad-f11f-446b-a295-f939817dfc5d",
+      "doc_title": "质子泵抑制剂临床应用指导原则(2020年版).pdf",
+      "priority": 0
+    },
+    {
+      "doc_id": "62311f88-6ac6-42b1-b94a-987ac533a2af",
+      "doc_title": "质子泵抑制剂优化应用专家共识.pdf",
+      "priority": 0
+    },
+    {
+      "doc_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+      "doc_title": "质子泵抑制剂审方规则专家共识.pdf",
+      "priority": 0
+    },
+    {
+      "doc_id": "db4b9eed-8f28-4c8c-9e59-7fe0718f9886",
+      "doc_title": "连续性肾替代治疗抗菌药物剂量调整专家共识（2024年版）.pdf",
+      "priority": 0
+    },
+    {
+      "doc_id": "a11e5c23-eb2f-416a-8d33-93de39a709e3",
+      "doc_title": "抗流行性感冒病毒药物合理使用专家共识.pdf",
+      "priority": 0
+    }
+  ],
+  "verification": {
+    "database": "pharmacy_review",
+    "read_only": true,
+    "all_index_status": "success",
+    "all_is_searchable": true,
+    "binding_mechanism": "POST /api/v1/skills/{skill_id}/kb-bindings/bind; this file is authoring metadata, not automatic import behavior"
+  }
+}

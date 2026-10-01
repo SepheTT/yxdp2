@@ -8,14 +8,17 @@ type RecordRef = { source_ref: string; excerpt: string; page_no: number; unit_id
   start?: number; end?: number;
   physical_spans?: { unit_id: string; chunk_start: number; chunk_end: number }[];
   quality?: string; recognition?: string; scan_origin?: boolean; page_handwriting_signal?: boolean };
-type Fact = Statuses & { fact_id: string; dimension: string; assertion: string; raw_fields: Record<string, string>; record_refs: RecordRef[] };
+type Fact = Statuses & { fact_id: string; dimension: string; assertion: string; raw_fields: Record<string, string>; record_refs: RecordRef[]; model_text_status?: string };
 type BasisRef = { source_ref: string; document_name: string; page_no: number; excerpt: string };
 type Mention = { field: string; start: number; end: number; text: string };
-type Issue = Statuses & { problem: string; trigger: string; reasoning: string; recommendation: string;
+type Issue = Statuses & { issue_id?: string; problem: string; trigger: string; reasoning: string; recommendation: string;
   fact_ids: string[]; basis_refs: BasisRef[]; unreferenced_mentions: Mention[] };
 export type PatientRecordReportValue = Statuses & {
   encounter_ref: { encounter_id: string; version_id: string };
-  facts: Fact[]; issues: Issue[]; gaps: { code: string; fact_ids: string[] }[];
+  facts: Fact[]; issues: Issue[]; gaps: { code: string; fact_ids: string[]; detail?: string; entry_ids?: string[] }[];
+  ledger_status?: string;
+  ledger?: { entry_id: string; name: string; source_role: string; verdict: string; reason: string }[];
+  ledger_missing_entries?: { entry_id: string; name: string; source_role: string }[];
 };
 
 function StatusLine({ value }: { value: Statuses }) {
@@ -49,6 +52,7 @@ export function PatientRecordReport({ report }: { report: PatientRecordReportVal
       <p className="text-sm text-muted-foreground">仅核对字面来源；原文识别的不确定性仍需人工核对。</p>
       {!verified.length ? <p>暂无已核实原文事实。</p> : verified.map((fact) => <article key={fact.fact_id} className="space-y-2 rounded-md border border-border p-3 text-sm">
         <p className="whitespace-pre-wrap">[{fact.fact_id}] {fact.assertion}</p>
+        {fact.model_text_status === "unverified" ? <p className="text-amber-700">模型填写的原文字段未核实；这里展示宿主补齐的原文。</p> : null}
         <dl className="space-y-1">{Object.entries(fact.raw_fields).map(([key, value]) => <div key={key}><dt className="inline font-medium">{key}：</dt><dd className="inline">{value}</dd></div>)}</dl>
         {fact.record_refs.map((ref, index) => {
           const spans = (ref.physical_spans || []).filter((span) =>
@@ -74,7 +78,8 @@ export function PatientRecordReport({ report }: { report: PatientRecordReportVal
     </section>
     <section className="space-y-3" aria-label="模型分析（待药师审核）">
       <h2 className="text-base font-semibold text-primary">模型分析（待药师审核）</h2>
-      {!issues.length ? <p>暂无可展示的模型分析。</p> : issues.map((issue, index) => <article key={index} className="space-y-2 rounded-md border border-border p-3 text-sm">
+      {!issues.length ? <p>暂无可展示的模型分析。</p> : issues.map((issue, index) => <article key={index} id={`patient-record-issue-${issue.issue_id || `I${index + 1}`}`} className="space-y-2 rounded-md border border-border p-3 text-sm">
+        <p className="font-medium">问题 {issue.issue_id || `I${index + 1}`}</p>
         <StatusLine value={issue} />
         {([['problem', '问题点'], ['trigger', '触发条件'], ['reasoning', '推理链路'], ['recommendation', '建议动作']] as const).map(([field, label]) =>
           <p key={field} className="whitespace-pre-wrap"><span className="font-medium">{label}：</span>{issueText(report, issue, field)}</p>)}
@@ -82,7 +87,27 @@ export function PatientRecordReport({ report }: { report: PatientRecordReportVal
         {issue.basis_refs.map((ref) => <p key={ref.source_ref}>依据：{ref.document_name}（第 {ref.page_no} 页） · {ref.excerpt}</p>)}
       </article>)}
     </section>
+    <section className="space-y-3" aria-label="逐药检查台账">
+      <h2 className="text-base font-semibold text-primary">逐药检查台账</h2>
+      {(report.ledger_missing_entries || []).length ? <div role="alert" className="text-red-600">
+        <p>缺失台账条目，报告仅部分覆盖：</p>
+        <ul>{report.ledger_missing_entries!.map((entry) => <li key={entry.entry_id}>{entry.name}（{entry.entry_id}）</li>)}</ul>
+      </div> : null}
+      {!report.ledger_status || report.ledger_status === "not_applicable" ? <p>台账不适用（N/A）</p> :
+        ([['no_concern', '未见可疑'], ['issue', '见问题'], ['not_checked', '未检查']] as const).map(([group, label]) => {
+          const rows = (report.ledger || []).filter((row) => group === 'issue' ? row.verdict.startsWith('issue:') : row.verdict === group);
+          return <div key={group} className="space-y-2"><h3 className="font-medium">{label}（{rows.length}）</h3>
+            <table className="w-full text-left text-sm" aria-label={label}><thead><tr><th>药品 / 条目</th><th>分区</th><th>结论</th><th>原因</th></tr></thead>
+              <tbody>{rows.map((row) => <tr key={row.entry_id} className="border-t border-border">
+                <td>{row.name}<br /><span className="text-muted-foreground">{row.entry_id}</span></td>
+                <td>{row.source_role === 'order' ? '医嘱' : '出院带药'}</td>
+                <td>{group === 'issue' ? <a className="text-primary underline" href={`#patient-record-issue-${row.verdict.slice(6)}`}>见问题 {row.verdict.slice(6)}</a> : label}</td>
+                <td className="whitespace-pre-wrap">{row.reason}</td>
+              </tr>)}</tbody>
+            </table></div>;
+        })}
+    </section>
     {blocked ? <p role="status">已阻断 {blocked} 项，未作为已核实事实或模型分析展示。</p> : null}
-    {report.gaps.map((gap, index) => <p key={index} className="text-sm">信息缺口：{gap.code}</p>)}
+    {report.gaps.map((gap, index) => <p key={index} className="text-sm">信息缺口：{gap.detail || gap.code}</p>)}
   </div>;
 }

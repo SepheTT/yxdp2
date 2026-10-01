@@ -31,13 +31,16 @@ def normalize_runtime_declarations(*, input_schema, output_schema, runtime_mode,
             raise ValueError('encounter requires deep_agent+tool_runtime_v1')
         if evidence_required is not True:
             raise ValueError('encounter requires evidence_required=true')
-        if (output_schema.get('result_contract') or {}).get('kind') != 'json':
-            raise ValueError('encounter requires json result_contract')
+        from app.services.patient_record_result_contract import normalize_result_contract
+        normalize_result_contract(input_schema, output_schema)
+    elif (output_schema.get('result_contract') or {}).get('kind') == 'patient_record_report':
+        raise ValueError('patient_record_report requires encounter input')
     return normalize_tool_runtime_tools(tools, runtime_mode=runtime_mode,
         execution_protocol=execution_protocol, input_schema=input_schema)
 
 
 def build_runtime_capability_catalog(conn=None, *, user_id=None, role='member', access_profile='standard'):
+    from app.services.patient_record_result_contract import authoring_format_statement
     from app.services.tool_runtime.registry import build_runtime_tool_set
     from app.services.tool_runtime.run_tool_context import RunToolContext
     from app.services.tool_runtime.sandbox_dispatch_context import SandboxDispatchContext
@@ -93,7 +96,7 @@ def build_runtime_capability_catalog(conn=None, *, user_id=None, role='member', 
         'schema_version': 'runtime_capability_catalog_v1',
         'availability_scope': '可在满足上下文与实时资源权限时生成、执行；不授予任何资源权限',
         'input_types': [{'id': t, 'input_only': t == 'encounter',
-            'description': '一次就诊的固定有效病历版本，由宿主授权' if t == 'encounter' else t,
+            'description': ('一次就诊的固定有效病历版本，由宿主授权。' + authoring_format_statement()) if t == 'encounter' else t,
             'available': reason is None if t == 'encounter' else True,
             'unavailable_reason': reason if t == 'encounter' else None}
             for t in get_args(AuthoringField.model_fields['type'].annotation)],

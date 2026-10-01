@@ -13,26 +13,54 @@ ISSUE_FIELDS = ('problem', 'trigger', 'reasoning', 'recommendation')
 TOKEN = re.compile(r'\{(fact|basis):([^{}\s]+)\}')
 DIMENSIONS = ('medication', 'diagnosis', 'lab', 'vital_sign', 'procedure', 'allergy', 'history', 'course', 'observation', 'other')
 GAP_CODES = ('record_evidence_missing', 'basis_not_found', 'coverage_incomplete', 'recognition_uncertain')
+REPORT_CONTRACT_KIND = 'patient_record_report'
+REPORT_FORMAT_NOTICE = {'code': 'patient_record_report_normalized', 'message': '已改用系统规定的病历报告格式'}
 
 
-def report_prompt(context):
-    return '\n[病历报告宿主契约]\n' + json.dumps({
+def report_shape(context):
+    """The model-facing shape shared by runtime and authoring catalogue."""
+    return {
         'encounter_ref': {k: context[k] for k in ('encounter_id', 'version_id')},
-        'facts': [{'fact_id': 'f1', 'dimension': 'medication', 'raw_fields': {'name': '原文字面字段'},
-                   'assertion': '完整引用原文，不改写',
-                   'record_refs': [{'source_ref': '本运行宿主回执', 'excerpt': '原文字面引文'}]}],
+        'facts': [{'fact_id': 'f1', 'dimension': 'medication',
+                   'record_refs': [{'source_ref': '本运行已交付的可引用原文回执'}]}],
         'issues': [{'problem': '请核对 {fact:f1}', 'trigger': '{fact:f1}',
                     'reasoning': '参考 {basis:本运行KB的source_ref}', 'fact_ids': ['f1'],
                     'basis_refs': [{'source_ref': '本运行KB的source_ref'}], 'recommendation': '请药师审核'}],
+        'ledger': [{'entry_id': '本次用药清单实际返回的entry_id', 'verdict': 'not_checked', 'reason': '未完成检查'}],
         'gaps': [{'code': 'coverage_incomplete', 'fact_ids': []}],
-    }, ensure_ascii=False) + (
-        '\n最终答复必须仅为严格 JSON，不写 Markdown、摘要、状态或文件。所有事实只能在 facts 中，'
-        'assertion 必须是某条 record_ref 的完整字面 excerpt；raw_fields 为非空字符串字段，值必须存在于该引文。'
-        'record_ref 必须提供 excerpt 或 start/end，不得引用分类或搜索候选。'
+    }
+
+
+def authoring_format_statement():
+    fields = '/'.join(report_shape({'encounter_id': '', 'version_id': ''}))
+    return f'绑定一次就诊的 skill，其最终输出由宿主报告契约规定（{fields}），skill 不自定义顶层输出字段；业务栏目写在 issues 的字段与推理中'
+
+
+def normalize_result_contract(input_schema, output_schema):
+    """Replace encounter output declarations in place; ordinary skills are untouched."""
+    from app.services.patient_record_skill_input import schema_fields
+
+    if not any(f.get('type') == 'encounter' for f in schema_fields({'input_schema': input_schema})):
+        return False
+    contract = {'kind': REPORT_CONTRACT_KIND, 'description': '系统规定的病历报告格式', 'required_keys': []}
+    changed = output_schema.get('result_contract') != contract
+    output_schema['result_contract'] = contract
+    return changed
+
+
+def report_prompt(context):
+    return '\n[病历报告宿主契约]\n' + json.dumps(report_shape(context), ensure_ascii=False) + (
+        '\n最终答复必须仅为严格 JSON，最外层直接是报告字段，不套示例名、report 或其他外壳，不写 Markdown、摘要、状态或文件。'
+        'facts 只需 fact_id/dimension/record_refs；record_ref 只需 source_ref，可选 subrange:{start,end}（原文回执的绝对字符范围）。'
+        '宿主补齐字面原文、页码、unit、质量、扫描/手写标记及原页链接。不得引用分类、搜索候选或用药清单导航ID。'
+        'raw_fields/assertion 可省略；若提供仍按原文字面检查，不匹配会标未核实。'
         'issues 四个正文允许自由分析，也可使用 {fact:ID}/{basis:source_ref} 占位符。'
         '分析提及的患者事实必须来自 fact_ids 引用的已核实 facts，不得补造药名、剂量或日期。'
         '指南中的数字、日期必须引用 basis_refs，且来自本运行实际返回的 KB 段落。'
         'fact_ids 必须列出全部患者事实引用。无依据用空 basis_refs。'
+        '问题按数组顺序编号 I1、I2…（可选 issue_id 必须等于该编号）。'
+        'ledger 每个实际交付的医嘱/出院带药 drug entry_id 恰好一行，verdict 只能为 no_concern、issue:I1 或 not_checked。'
+        'no_concern 的 reason 必须非空，说明已检查项；未完成检查用 not_checked 并说明原因。不要编造 entry_id 或问题编号。'
         'raw_fields 字段名仅为英文标识符；dimension 可选：' + ','.join(DIMENSIONS) + '。'
         'gaps 只允许 code/fact_ids，code 可选：' + ','.join(GAP_CODES) + '。不输出附件草稿。'
     )
@@ -56,8 +84,14 @@ def _literal_field(value, excerpt):
 def _record_ref(conn, run_id, claim):
     if not isinstance(claim, dict) or not isinstance(claim.get('source_ref'), str):
         return None, 'invalid_record_ref'
-    if not (isinstance(claim.get('excerpt'), str) and claim['excerpt']) and not ('start' in claim and 'end' in claim):
-        return None, 'excerpt_or_subrange_required'
+    claim = dict(claim)
+    if 'subrange' in claim:
+        subrange = claim.pop('subrange')
+        if not _keys(subrange, ('start', 'end')) or 'start' in claim or 'end' in claim:
+            return None, 'invalid_subrange'
+        claim.update(subrange)
+    if ('start' in claim or 'end' in claim) and not all(type(claim.get(k)) is int for k in ('start', 'end')):
+        return None, 'invalid_subrange'
     try:
         context, _, _ = contexts.receipt_context(conn, run_id, claim['source_ref'])
         record = evidence.lookup(conn, context, claim['source_ref'])
@@ -210,7 +244,7 @@ def _issue_text(text, fact_ids, basis_refs):
 def _check_prose(issue, facts, refs, matcher, names):
     patient = set()
     for fact in facts:
-        for text in [fact['assertion'], *fact['raw_fields'].values()]:
+        for text in [ref['excerpt'] for ref in fact['record_refs']]:
             patient.update((m['type'], m['normalised']) for m in _mentions(text, matcher, names))
     basis = {(m['type'], m['normalised']) for ref in refs
              for m in _mentions(ref['excerpt'], matcher, names) if m['type'] != 'drug'}
@@ -264,17 +298,92 @@ def render_report(report):
     blocked += sum(i['record_evidence_status'] == 'blocked' for i in report['issues'])
     if blocked:
         lines.append(f'已阻断 {blocked} 项；原因见引用校验审计。')
+    lines.append('逐药检查台账')
+    if report.get('ledger_status') == 'not_applicable':
+        lines.append('台账不适用（N/A）')
+    for entry in report.get('ledger_missing_entries', []):
+        lines.append(f"【缺失台账】{entry['name']}（{entry['entry_id']}）")
+    for row in report.get('ledger', []):
+        verdict = {'no_concern': '未见可疑', 'not_checked': '未检查'}.get(row['verdict'], '见问题 ' + row['verdict'][6:])
+        lines.append(f"{row['name']}（{row['entry_id']}）：{verdict}；{row['reason']}")
     for gap in report['gaps']:
-        lines.append('信息缺口：' + gap['code'])
+        lines.append('信息缺口：' + gap.get('detail', gap['code']))
     return '\n\n'.join(lines)
 
 
-def validate_report(conn, run_id, raw, registry=None):
+def _report_shape(value):
+    return (_keys(value, ('encounter_ref', 'facts', 'issues', 'gaps')) or
+            _keys(value, ('encounter_ref', 'facts', 'issues', 'ledger', 'gaps')))
+
+
+def _validate_ledger(report, draft, deliveries, run_id, context, audit):
+    """Use host tool envelopes delivered to the model, never model coverage claims."""
+    rows = draft.get('ledger', [])
+    for row in rows:
+        if (not _keys(row, ('entry_id', 'verdict', 'reason')) or
+                not all(isinstance(row[k], str) for k in ('entry_id', 'verdict', 'reason'))):
+            raise ValueError('ledger_shape_invalid')
+    entries, delivered = {}, False
+    for payload in deliveries:
+        if payload.get('ok') is not True or any(payload.get(k) != expected for k, expected in (
+                ('general_run_id', run_id), ('encounter_id', context['encounter_id']),
+                ('version_id', context['version_id']), ('parse_run_id', context['parse_run_id']))):
+            continue
+        delivered = True
+        for entry in payload.get('items', []):
+            if entry.get('classification') == 'drug' and entry.get('source_role') in ('order', 'discharge_medication'):
+                entries[entry['entry_id']] = entry
+    # Full S3 facts without a ledger retain the historical N/A contract.
+    legacy = 'ledger' not in draft and all('raw_fields' in f and 'assertion' in f for f in draft['facts'])
+    report.update(ledger=[], ledger_status='not_applicable', ledger_missing_entries=[])
+    audit['ledger_errors'] = []
+    if not deliveries:
+        report['gaps'].append({'code': 'coverage_incomplete', 'fact_ids': [], 'detail': '未取用药清单'})
+        return
+    if legacy:
+        return
+    issue_ids = {i['issue_id'] for i in report['issues']}
+    seen, invalid = {}, set()
+    for index, row in enumerate(rows):
+        entry_id, verdict = row['entry_id'], row['verdict']
+        errors = []
+        if entry_id not in entries: errors.append('unknown_entry_id')
+        if entry_id in seen: errors.append('duplicate_entry_id')
+        if verdict not in ('no_concern', 'not_checked'):
+            if not verdict.startswith('issue:'): errors.append('invalid_verdict')
+            elif verdict[6:] not in issue_ids: errors.append('issue_not_found')
+            elif next(i for i in report['issues'] if i['issue_id'] == verdict[6:])['record_evidence_status'] == 'blocked':
+                errors.append('issue_blocked')
+        if verdict == 'no_concern' and not row['reason'].strip(): errors.append('no_concern_reason_required')
+        for reason in errors:
+            audit['ledger_errors'].append({'path': f'ledger[{index}]', 'entry_id': entry_id, 'reason': reason})
+        if errors: invalid.add(entry_id)
+        seen[entry_id] = row
+    for entry_id, entry in entries.items():
+        host = {'entry_id': entry_id, 'name': entry.get('name') or entry.get('name_raw') or entry_id,
+                'source_role': entry['source_role']}
+        if entry_id not in seen:
+            report['ledger_missing_entries'].append(host)
+            continue
+        row = seen[entry_id]
+        report['ledger'].append({**row, **host, **({'verdict': 'not_checked', 'reason': '台账校验未通过，需补查'}
+                                                if entry_id in invalid else {})})
+    partial = bool(not delivered or audit['ledger_errors'] or report['ledger_missing_entries'] or
+                   any(r['verdict'] == 'not_checked' for r in report['ledger']))
+    report['ledger_status'] = 'partial' if partial else 'complete'
+    if partial:
+        report['gaps'].append({'code': 'coverage_incomplete', 'fact_ids': [],
+            'detail': '逐药检查未完整覆盖' if delivered else '用药清单未成功交付',
+            'entry_ids': [e['entry_id'] for e in report['ledger_missing_entries']]})
+
+
+def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=()):
     """Return one safe object/output/audit for every terminal saving path."""
-    audit = {'step': 'patient_record_result_contract', 'rejections': []}
+    audit = {'step': 'patient_record_result_contract', 'rejections': [], 'warnings': []}
     report = {'encounter_ref': {}, 'facts': [], 'issues': [], 'gaps': [],
               'record_evidence_status': 'blocked', 'basis_status': 'not_found',
-              'clinical_review_status': CLINICAL_STATUS, 'unreferenced_issue_count': 0}
+              'clinical_review_status': CLINICAL_STATUS, 'unreferenced_issue_count': 0,
+              'ledger': [], 'ledger_status': 'not_applicable', 'ledger_missing_entries': []}
     def reject(path, reason):
         audit['rejections'].append({'path': path, 'reason': reason})
     try:
@@ -289,21 +398,25 @@ def validate_report(conn, run_id, raw, registry=None):
                 obj[key] = value
             return obj
         draft = json.loads(raw, object_pairs_hook=object_pairs) if isinstance(raw, str) else raw
-        if not _keys(draft, ('encounter_ref', 'facts', 'issues', 'gaps')):
+        if isinstance(draft, dict) and len(draft) == 1 and _report_shape(next(iter(draft.values()))):
+            draft = next(iter(draft.values()))
+            audit['warnings'].append('wrapped_output_unwrapped')
+        if not _report_shape(draft):
             raise ValueError('report_shape_invalid')
         if draft['encounter_ref'] != report['encounter_ref']:
             raise ValueError('encounter_ref_mismatch')
-        if not all(isinstance(draft[k], list) for k in ('facts', 'issues', 'gaps')):
+        if not all(isinstance(draft[k], list) for k in ('facts', 'issues', 'gaps', *(['ledger'] if 'ledger' in draft else []))):
             raise ValueError('report_arrays_required')
         ids = []
         for fact in draft['facts']:
-            if (not _keys(fact, ('fact_id', 'dimension', 'raw_fields', 'assertion', 'record_refs'))
+            if (not isinstance(fact, dict) or not {'fact_id', 'dimension', 'record_refs'} <= set(fact)
+                    or set(fact) - {'fact_id', 'dimension', 'record_refs', 'raw_fields', 'assertion'}
                     or not isinstance(fact['fact_id'], str) or not re.fullmatch(r'[\w-]+', fact['fact_id'])
                     or fact['fact_id'] in ids or fact['dimension'] not in DIMENSIONS
-                    or not isinstance(fact['assertion'], str) or not fact['assertion']
-                    or not isinstance(fact['raw_fields'], dict) or not fact['raw_fields']
-                    or not all(re.fullmatch(r'[a-zA-Z_][a-zA-Z0-9_]*', k) and isinstance(v, str) and v
-                               for k, v in fact['raw_fields'].items())
+                    or ('assertion' in fact and (not isinstance(fact['assertion'], str) or not fact['assertion']))
+                    or ('raw_fields' in fact and (not isinstance(fact['raw_fields'], dict)
+                        or not all(re.fullmatch(r'[a-zA-Z_][a-zA-Z0-9_]*', k) and isinstance(v, str) and v
+                                   for k, v in fact['raw_fields'].items())))
                     or not isinstance(fact['record_refs'], list)):
                 raise ValueError('fact_shape_invalid')
             ids.append(fact['fact_id'])
@@ -315,18 +428,28 @@ def validate_report(conn, run_id, raw, registry=None):
                 if reason: errors.append(reason)
                 else: refs.append(ref)
             if not refs: errors.append('record_evidence_missing')
-            if refs and not any(fact['assertion'] == r['excerpt'] and
-                    all(_literal_field(v, r['excerpt']) for v in fact['raw_fields'].values()) for r in refs):
-                errors.append('fact_not_literal_in_record')
+            model_text_valid = bool(refs) and any(
+                ('assertion' not in fact or fact['assertion'] == r['excerpt']) and
+                all(_literal_field(v, r['excerpt']) for v in fact.get('raw_fields', {}).values()) for r in refs)
+            supplied = {k: fact[k] for k in ('assertion', 'raw_fields') if k in fact}
+            if supplied and refs and not model_text_valid:
+                audit['warnings'].append('patient_record_model_text_unverified')
             for reason in errors: reject(path, reason)
             # Blocked draft facts remain auditable, but never enter verified prose.
             report['facts'].append({**fact, 'record_refs': refs,
+                'assertion': '\n'.join(r['excerpt'] for r in refs),
+                'raw_fields': {k: v for k, v in fact.get('raw_fields', {}).items()
+                               if any(_literal_field(v, r['excerpt']) for r in refs)},
+                'model_supplied_text': supplied,
+                'model_text_status': 'not_provided' if not supplied else 'verified' if model_text_valid else 'unverified',
                 'record_evidence_status': 'blocked' if errors else 'verified',
                 'basis_status': 'not_found', 'clinical_review_status': CLINICAL_STATUS})
         verified = {f['fact_id'] for f in report['facts'] if f['record_evidence_status'] == 'verified'}
         matcher, names = _drug_matcher(report['facts'])
         for index, issue in enumerate(draft['issues']):
-            if (not _keys(issue, (*ISSUE_FIELDS, 'fact_ids', 'basis_refs'))
+            if (not (_keys(issue, (*ISSUE_FIELDS, 'fact_ids', 'basis_refs')) or
+                     _keys(issue, (*ISSUE_FIELDS, 'fact_ids', 'basis_refs', 'issue_id')))
+                    or issue.get('issue_id', f'I{index+1}') != f'I{index+1}'
                     or not _strings(issue['fact_ids']) or not isinstance(issue['basis_refs'], list)):
                 raise ValueError('issue_shape_invalid')
             path = f'issues[{index}]'
@@ -345,7 +468,7 @@ def validate_report(conn, run_id, raw, registry=None):
             mentions, unmatched = ([], []) if reasons else _check_prose(issue,
                 [f for f in report['facts'] if f['fact_id'] in issue['fact_ids']], refs, matcher, names)
             # Preserve unmatched prose for pharmacist review; only structure blocks.
-            report['issues'].append({**issue, **({k: '' for k in ISSUE_FIELDS} if reasons else {}),
+            report['issues'].append({**issue, 'issue_id': f'I{index+1}', **({k: '' for k in ISSUE_FIELDS} if reasons else {}),
                 'basis_refs': refs, 'record_evidence_status': 'blocked' if reasons else 'partial' if unmatched else 'verified',
                 'prose_check': 'blocked' if reasons else 'unreferenced_mentions' if unmatched else 'matched',
                 'prose_mentions': mentions, 'unreferenced_mentions': unmatched,
@@ -358,12 +481,16 @@ def validate_report(conn, run_id, raw, registry=None):
             report['gaps'].append(gap)
         if not report['facts'] and report['issues']:
             reject('issues', 'facts_required_for_issues')
+        _validate_ledger(report, draft, medication_deliveries, run_id, context, audit)
     except (ValueError, TypeError, HTTPException) as exc:
         reject('report', str(exc.detail) if isinstance(exc, HTTPException) else str(exc))
         report['facts'], report['issues'], report['gaps'] = [], [], []
+        report.update(ledger=[], ledger_status='not_applicable', ledger_missing_entries=[])
     failed = any(not r['path'].endswith('.basis_refs') for r in audit['rejections'])
     report['unreferenced_issue_count'] = sum(i['prose_check'] == 'unreferenced_mentions' for i in report['issues'])
     report['record_evidence_status'] = ('blocked' if failed else 'partial' if report['unreferenced_issue_count']
+                                        or report['ledger_status'] == 'partial'
+                                        or 'patient_record_model_text_unverified' in audit['warnings']
                                         else 'verified' if report['facts'] else 'not_found')
     statuses = [i['basis_status'] for i in report['issues']]
     report['basis_status'] = ('unverified' if 'unverified' in statuses else
@@ -374,11 +501,13 @@ def validate_report(conn, run_id, raw, registry=None):
                  record_evidence_status=report['record_evidence_status'], basis_status=report['basis_status'],
                  clinical_review_status=CLINICAL_STATUS,
                  unreferenced_issue_count=report['unreferenced_issue_count'],
-                 facts=report['facts'], issues=report['issues'])
+                 facts=report['facts'], issues=report['issues'], ledger=report['ledger'],
+                 ledger_status=report['ledger_status'], ledger_missing_entries=report['ledger_missing_entries'])
     return {'status': audit['status'], 'output_object': report, 'output': render_report(report),
             'patient_record_report_active': True,
             'error': 'PATIENT_RECORD_REPORT_INVALID' if failed else None,
-            'warnings': (['patient_record_report_invalid'] if failed else []) +
+            'warnings': list(dict.fromkeys(audit['warnings'])) + (['patient_record_report_invalid'] if failed else []) +
+                        (['patient_record_ledger_partial'] if report['ledger_status'] == 'partial' else []) +
                         (['patient_record_basis_unverified'] if report['basis_status'] == 'unverified' else []) +
                         (['patient_record_unreferenced_mentions'] if report['unreferenced_issue_count'] else []),
             'audit': audit}

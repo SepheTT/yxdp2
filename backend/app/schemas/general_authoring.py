@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import json
 import re
 from typing import Annotated, Any, Literal
@@ -45,7 +46,7 @@ class AuthoringOutputField(AuthoringField):
 class ResultContract(BaseModel):
     model_config = {"extra": "forbid"}
 
-    kind: Literal["text", "json", "file"]
+    kind: Literal["text", "json", "file", "patient_record_report"]
     description: str = Field(min_length=1, max_length=500)
     required_keys: list[str] = Field(default_factory=list, max_length=32)
 
@@ -169,6 +170,16 @@ class SkillDraftSpec(BaseModel):
     external_operations: list[AuthoringExternalOperation] = Field(
         default_factory=list, max_length=50
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def normalize_patient_record_output(cls, value: Any) -> Any:
+        from app.services.patient_record_result_contract import normalize_result_contract
+
+        if isinstance(value, dict) and isinstance(value.get("output_schema"), dict):
+            value = copy.deepcopy(value)
+            normalize_result_contract(value.get("input_schema"), value["output_schema"])
+        return value
 
     @model_validator(mode="after")
     def validate_external_operations(self) -> "SkillDraftSpec":

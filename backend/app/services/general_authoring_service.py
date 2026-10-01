@@ -525,13 +525,17 @@ def _input_schema(value: Any) -> dict[str, Any]:
 
 
 def _output_schema(spec: dict[str, Any]) -> dict[str, Any]:
+    from app.services.patient_record_result_contract import normalize_result_contract
+
     raw = spec.get("output_schema") if isinstance(spec.get("output_schema"), dict) else {}
-    return {
+    schema = {
         "source": "prompt_editor",
         "fields": list(raw.get("fields") or []),
         "model_config": dict(raw.get("model_config") or {}),
         "result_contract": dict(raw.get("result_contract") or {}),
     }
+    normalize_result_contract(spec.get("input_schema"), schema)
+    return schema
 
 
 def _environment_requirements_for_meta(draft: dict[str, Any]) -> list[dict[str, Any]]:

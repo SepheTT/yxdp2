@@ -1914,8 +1914,14 @@ def create_skill_version(
     caller_is_admin: bool = False,
 ) -> str:
     from app.services.patient_record_skill_input import validate_declaration
+    from app.services.patient_record_result_contract import normalize_result_contract, REPORT_FORMAT_NOTICE
 
     validate_declaration(payload.get("input_schema", {}), payload.get("output_schema", {}))
+    payload = dict(payload)
+    normalized_output = dict(payload.get("output_schema") or {})
+    report_format_changed = normalize_result_contract(payload.get("input_schema"), normalized_output)
+    if report_format_changed:
+        payload["output_schema"] = normalized_output
     skill_row = fetch_one(
         conn,
         """SELECT skill_id, execution_profile, skill_scope, capability_type,
@@ -2289,6 +2295,8 @@ def create_skill_version(
 
     version_id = str(uuid.uuid4())
     version_label = payload.get("version_label") or f"draft-{utc_now_iso()}"
+    if report_format_changed:
+        validation_messages = [*validation_messages, dict(REPORT_FORMAT_NOTICE)]
 
     execute(
         conn,
@@ -2487,7 +2495,9 @@ def _create_general_skill(
     skill_id, skill_code = _create_skill_with_retry(conn, create_payload, file_name, "general_task", user_provided_code=bool(requested_code))
 
     from app.services.patient_record_publish_service import has_encounter_input
-    if has_encounter_input({"input_schema": overrides.get("input_schema") or {}}):
+    from app.services.patient_record_result_contract import REPORT_FORMAT_NOTICE
+    encounter_input = has_encounter_input({"input_schema": overrides.get("input_schema") or {}})
+    if encounter_input:
         materialize_package = True
     # Standard markdown import auto-publishes; Package Studio materialize keeps draft.
     if not materialize_package:
@@ -2595,7 +2605,7 @@ def _create_general_skill(
             "markdown_chars": len(content),
         },
         "validation_result": "pass",
-        "validation_messages": [],
+        "validation_messages": [dict(REPORT_FORMAT_NOTICE)] if encounter_input else [],
         "auto_sandbox_passed": True,
     }
 
@@ -2654,6 +2664,7 @@ def _create_general_version(
         tools=overrides.get("tool_runtime_tools"), evidence_required=authoring_meta.get("evidence_required", False))
     tool_runtime_tools_json = dumps_json(tool_runtime_tools) if tool_runtime_tools else None
     from app.services.patient_record_publish_service import has_encounter_input
+    from app.services.patient_record_result_contract import REPORT_FORMAT_NOTICE
     encounter_input = has_encounter_input({"input_schema": input_schema})
     if encounter_input:
         is_published = False
@@ -2688,7 +2699,7 @@ def _create_general_version(
             dumps_json([]),
             dumps_json({"rules": [], "compile_meta": {"general_skill": True}}),
             "pass",
-            dumps_json([]),
+            dumps_json([dict(REPORT_FORMAT_NOTICE)] if encounter_input else []),
             1 if is_published else 0,
             None,
             "skill_md",
