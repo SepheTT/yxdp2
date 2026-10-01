@@ -6,7 +6,10 @@ from typing import Any, Callable
 from app.core.database import fetch_all
 from app.retrieval.query_priority_terms import augment_query_with_source_constraints
 from app.services.tool_runtime.evidence_tokens import EvidenceTokenLedger
-from app.services.tool_runtime.registry import ToolBuilder, ToolDispatchResult
+from app.services.tool_runtime.registry import ToolBuilder, ToolDispatchResult, ToolSpec, Realm
+
+SEARCH_SKILL_KB_SPEC = ToolSpec("search_skill_kb", Realm.HOST_DB, "read", False, True,
+                               required_context=("user_id", "is_admin"))
 
 
 SEARCH_SKILL_KB_SCHEMA: dict[str, Any] = {

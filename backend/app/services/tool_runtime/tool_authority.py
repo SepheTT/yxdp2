@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 from typing import Any
+from app.services.tool_runtime.patient_record_tool_catalog import PATIENT_RECORD_TOOL_NAMES
 
 
 TOOL_RUNTIME_TOOLS_SCHEMA_VERSION = "tool_runtime_tools_v1"
-SUPPORTED_TOOL_RUNTIME_HOST_TOOLS = frozenset({"search_skill_kb", "read_case_context"})
+SUPPORTED_TOOL_RUNTIME_HOST_TOOLS = frozenset({"search_skill_kb", "read_case_context"}) | PATIENT_RECORD_TOOL_NAMES
 
 # Server-owned tools that a package or version may never self-declare. They are
 # assembled by the host from the exact version's managed external operation
@@ -18,6 +19,7 @@ def normalize_tool_runtime_tools(
     *,
     runtime_mode: str,
     execution_protocol: str,
+    input_schema: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """Normalize the server-owned host-tool declaration for tool_runtime_v1.
 
@@ -59,6 +61,10 @@ def normalize_tool_runtime_tools(
         if name not in seen:
             seen.add(name)
             enabled_tools.append(name)
+
+    if input_schema is not None and set(enabled_tools) & PATIENT_RECORD_TOOL_NAMES:
+        if not any(f.get("type") == "encounter" for f in input_schema.get("fields", []) if isinstance(f, dict)):
+            raise ValueError("patient_record_tools_require_encounter_input")
 
     if not enabled_tools:
         return None

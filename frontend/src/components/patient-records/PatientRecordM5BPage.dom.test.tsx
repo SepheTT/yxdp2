@@ -38,6 +38,7 @@ const apiPath = require.resolve("@/lib/api");
 require.cache[apiPath] = {
   id: apiPath, filename: apiPath, loaded: true,
   exports: {
+    listPatientRecordRuns: async () => ({ items: [], total: 0 }),
     getPatientRecordEncounter: async () => ({ ...record }),
     listPatientRecordEncounterVersions: async () => ({ items: [...versionList], total: versionList.length }),
     readPatientRecordVersion: (id: string, requested?: string) => {

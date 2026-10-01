@@ -78,6 +78,22 @@ class SharedAccessTests(unittest.TestCase):
 
 
 class BindingTests(unittest.TestCase):
+    def test_chat_shared_kernel_keeps_start_recheck_and_mark_order(self):
+        from app.services.patient_record_qa_contract import ToolInput
+        ctx=dict(qa_run_id='q',binding_id='b',revision=1,encounter_id='e',version_id='v',parse_run_id='p')
+        order=[]
+        def start(*args,**kw):order.append('start');return ctx,{},{}
+        def kernel(*args):order.append('kernel');return {'status':'complete'}
+        def mark(*args):order.append('returned')
+        with patch.object(tools.chat,'start_context',side_effect=start) as gate, \
+             patch.object(tools,'execute_context_tool',side_effect=kernel), \
+             patch.object(evidence,'mark_returned',side_effect=mark):
+            result=tools.execute_tool(None,'s',self.user,ToolInput(tool='patient_record_overview',binding_revision=1))
+        self.assertEqual(order,['start','kernel','start','returned'])
+        self.assertEqual(gate.call_args.args[-1],'q')
+        self.assertEqual(result['binding_id'],'b');self.assertEqual(result['binding_revision'],1)
+        self.assertNotIn('general_run_id',result)
+
     def setUp(self):
         from app.services import patient_record_chat
         self.chat=patient_record_chat

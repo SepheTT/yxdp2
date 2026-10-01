@@ -342,6 +342,43 @@ def resolve_read_version(encounter_id: str, version_id: str | None = None,
                'content_base_url': f'/api/v1/patient-records/versions/{selected}'})
 
 
+@router.get('/encounters/{encounter_id}/runs')
+def encounter_runs(encounter_id: str, version_id: str | None = None,
+                   limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0),
+                   user: CurrentUser = Depends(_reader), conn=Depends(get_db)):
+    from app.services.patient_record_run_access import bound_run_read_where
+    encounter = _encounter(conn, encounter_id, user)
+    family = versioning.members(conn, versioning.resolve(conn, encounter_id))
+    acl, params = bound_run_read_where(user_id=user.user_id)
+    condition = f'b.encounter_id=ANY(%s) AND {acl}'
+    params = [family, *params]
+    if version_id:
+        version = _version(conn, version_id, user)
+        if version['encounter_id'] not in family:
+            raise HTTPException(404, 'PATIENT_RECORD_VERSION_NOT_FOUND')
+        condition += ' AND b.version_id=%s'
+        params.append(version_id)
+    base = '''FROM encounter_run_bindings b JOIN general_runs gr ON gr.run_id=b.run_id
+        JOIN encounter_versions v ON v.version_id=b.version_id
+        JOIN skill_versions sv ON sv.skill_version_id=gr.skill_version_id
+        JOIN skills s ON s.skill_id=gr.skill_id'''
+    total = fetch_one(conn, f'SELECT count(*) AS n {base} WHERE {condition}', tuple(params))['n']
+    rows = fetch_all(conn, f'''SELECT gr.run_id,gr.status,gr.created_at,gr.ended_at,
+        gr.skill_id,gr.skill_version_id,s.skill_name,sv.version_label,
+        b.encounter_id,b.version_id,v.upload_sequence,v.status AS record_version_status,gr.output_object_json
+        {base} WHERE {condition} ORDER BY gr.created_at DESC,gr.run_id DESC LIMIT %s OFFSET %s''',
+        tuple([*params, limit, offset]))
+    for row in rows:
+        report = json.loads(row.pop('output_object_json') or '{}')
+        if not isinstance(report, dict):
+            report = {}
+        for key in ('record_evidence_status', 'basis_status'):
+            row[key] = report.get(key)
+        row['clinical_review_status'] = 'pending_pharmacist_review'
+        row['report_status'] = 'partial' if report.get('record_evidence_status') == 'partial' else row['status']
+    return ok({'items': rows, 'total': total})
+
+
 def _merge_candidates(conn, row):
     eid, owner = row['encounter_id'], row['uploaded_by']
     if versioning.resolve(conn, eid) != eid:

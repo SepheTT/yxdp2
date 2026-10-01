@@ -18,7 +18,8 @@ FACT_GROUPS = (
     ('patient_record_fact_admin_v1', ('basic_info','billing')),
 )
 QA_TASKS = tuple('patient_record_qa_'+step+'_v1' for step in ('expand','select','extract','compose','followup','verify'))
-TASKS = QA_TASKS + (IDENTITY_TASK, BOUNDARY_TASK, TYPE_TASK, FACT_MAP_TASK, FACT_EXTRACT_TASK) + tuple(task for task, _ in FACT_GROUPS)
+SKILL_RUN_TASK = 'patient_record_skill_run'
+TASKS = QA_TASKS + (IDENTITY_TASK, BOUNDARY_TASK, TYPE_TASK, FACT_MAP_TASK, FACT_EXTRACT_TASK, SKILL_RUN_TASK) + tuple(task for task, _ in FACT_GROUPS)
 
 
 def qa_model_choice():
@@ -81,6 +82,8 @@ def resolve_model(conn, task):
     from app.services.llm_registry_service import resolve_provider_for_exact_task_route
     if task not in TASKS:
         raise ValueError('PATIENT_RECORD_TASK_UNKNOWN')
+    if task == SKILL_RUN_TASK:
+        return resolve_skill_run_model(conn)
     if task in QA_TASKS and qa_model_choice()['comparison']:
         target = _comparison_target(conn, task)
         assert_model_allowed(target.model_name, where='patient_record_qa_comparison')
@@ -96,6 +99,47 @@ def resolve_model(conn, task):
     if target.model_name != MODEL:
         raise ValueError('PATIENT_RECORD_MODEL_MISMATCH')
     return target
+
+
+def resolve_skill_run_model(conn):
+    """Read only: startup seeds this route; a launch/call must never repair it."""
+    from app.services.llm_registry_service import resolve_provider_for_exact_task_route
+    rows = fetch_all(conn, '''SELECT r.model_id FROM llm_task_routing r
+        JOIN llm_model_registry m ON m.model_id=r.model_id
+        JOIN llm_provider p ON p.provider_id=m.provider_id
+        WHERE r.task_name=%s AND r.capability='chat'
+        AND m.status='enabled' AND p.status='enabled' ''', (SKILL_RUN_TASK,))
+    if not rows:
+        raise ValueError('PATIENT_RECORD_SKILL_ROUTE_MISSING')
+    if len(rows) != 1:
+        raise ValueError('PATIENT_RECORD_SKILL_ROUTE_AMBIGUOUS')
+    target = resolve_provider_for_exact_task_route(conn, task_name=SKILL_RUN_TASK, capability='chat')
+    assert_model_allowed(target.model_name, where=SKILL_RUN_TASK)
+    assert_api_base_allowed(target.api_base, where=SKILL_RUN_TASK)
+    if target.model_name != MODEL or target.task_name != SKILL_RUN_TASK or target.capability != 'chat':
+        raise ValueError('PATIENT_RECORD_SKILL_MODEL_MISMATCH')
+    return target
+
+
+def skill_run_target(*, run_id, source_context, settings=None):
+    """The same exact target for the outer loop, nested QA and all transport retries."""
+    from app.llm.registry_runtime import ChatCompletionTarget
+    from app.services.patient_record_identity import _authorize_transmission
+    from app.services import patient_record_run_context as contexts
+    from app.services.patient_record_processing import processing_policy
+    settings = settings or get_settings()
+    if settings.llm_mock_mode or not settings.llm_enabled:
+        raise ValueError('MODEL_MOCK_REJECTED')
+    with get_conn() as conn:
+        contexts.start_run_context(conn, run_id)
+        target = resolve_skill_run_model(conn)
+        policy = processing_policy(conn)
+    _authorize_transmission(policy, 'model', target.api_base)
+    return ChatCompletionTarget(settings=settings, task_name=SKILL_RUN_TASK,
+        source_context={**(source_context or {}), 'general_run_id': run_id, 'run_id': run_id},
+        model_name=target.model_name, api_base=target.api_base, api_key=target.api_key,
+        registry_mode='true', resolved=target, exact_route=True,
+        qwen36_thinking_mode='disabled', qwen36_thinking_source='patient_record_required')
 
 
 def validate_meta(meta, *, task=None):

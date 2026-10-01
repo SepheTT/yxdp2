@@ -78,6 +78,7 @@ import { ChartQc0603ResultPanel } from "@/components/skill-run/ChartQc0603Result
 import { RunExecutionTimelinePanel } from "@/components/skill-run/RunExecutionTimelinePanel";
 import { RunExecutionLog } from "@/components/skill-run/RunExecutionLog";
 import { RunResultRenderer } from "@/components/skill-run/RunResultRenderer";
+import { EncounterSelector, type EncounterInput } from "./EncounterSelector";
 import { RunWorkbenchShell } from "@/components/skill-run/RunWorkbenchShell";
 import { SkillOverviewPanel } from "@/components/skill-editor/SkillOverviewPanel";
 import { runConfigToOverview } from "@/components/skill-editor/skillOverview";
@@ -88,7 +89,7 @@ import {
   isTerminalSkillRunStatus,
 } from "./skillRunStatus";
 
-type GeneralInputValue = string | boolean;
+type GeneralInputValue = string | boolean | EncounterInput;
 
 const PIPELINE_STEP_LABELS: Record<string, string> = {
   ingest_case: "接收病例",
@@ -178,6 +179,7 @@ function parseInputFields(
 function buildGeneralDefaults(fields: FieldSchema[]): Record<string, GeneralInputValue> {
   const defaults: Record<string, GeneralInputValue> = {};
   for (const field of fields) {
+    if (field.type === "encounter") continue;
     if (field.type === "switch") {
       defaults[field.key] = Boolean(field.defaultValue);
       continue;
@@ -188,6 +190,7 @@ function buildGeneralDefaults(fields: FieldSchema[]): Record<string, GeneralInpu
 }
 
 function isGeneralInputFilled(value: GeneralInputValue | undefined): boolean {
+  if (typeof value === "object" && value !== null) return Boolean(value.encounter_id && value.version_id);
   if (typeof value === "boolean") {
     return true;
   }
@@ -201,6 +204,10 @@ function normalizeFieldInputs(
   const normalized: Record<string, unknown> = {};
   for (const field of fields) {
     const rawValue = values[field.key];
+    if (field.type === "encounter") {
+      if (rawValue && typeof rawValue === "object") normalized[field.key] = rawValue;
+      continue;
+    }
     if (field.type === "switch") {
       normalized[field.key] = Boolean(rawValue);
       continue;
@@ -426,6 +433,7 @@ function groupKbBindingsByCollection(bindings: KbBinding[]): KbBindingCollection
 export function UnifiedSkillRunPage({
   skillId,
   versionId = null,
+  fixedEncounter = null,
 }: {
   skillId: string;
   /**
@@ -434,6 +442,7 @@ export function UnifiedSkillRunPage({
    * form the user fills in and the version that executes are the same one.
    */
   versionId?: string | null;
+  fixedEncounter?: EncounterInput | null;
 }): JSX.Element {
   const router = useRouter();
   const { user } = useAuth();
@@ -532,6 +541,7 @@ export function UnifiedSkillRunPage({
     () => (isWorkflowRun ? [] : parseInputFields(config?.input_schema)),
     [config?.input_schema, isWorkflowRun],
   );
+  const hasEncounterInput = generalFields.some((field) => field.type === "encounter");
   const skillConfig = useMemo(() => asRecord(config?.skill_config_json), [config]);
   const runContract = useMemo(() => asRecord(skillConfig.run_contract), [skillConfig]);
   const launchContract = useMemo(() => asRecord(config?.launch_contract), [config?.launch_contract]);
@@ -2011,7 +2021,12 @@ export function UnifiedSkillRunPage({
                               {field.label}
                               {field.required && !generalInputSatisfiedByFile ? " *" : ""}
                             </Label>
-                            {field.type === "textarea" ? (
+                            {field.type === "encounter" ? (
+                              <EncounterSelector id={field.key}
+                                value={typeof generalInputs[field.key] === "object" ? generalInputs[field.key] as EncounterInput : null}
+                                fixed={fixedEncounter}
+                                onChange={(value) => updateGeneralInput(field, value || "")} />
+                            ) : field.type === "textarea" ? (
                               <Textarea
                                 id={field.key}
                                 value={String(generalInputs[field.key] ?? "")}
@@ -2068,7 +2083,7 @@ export function UnifiedSkillRunPage({
                       </div>
                     )}
 
-                    <div className="space-y-2">
+                    {!hasEncounterInput ? <div className="space-y-2">
                       <Label htmlFor="general-files">
                         {requiresRuntimeUpload || generalInputCanUseFile ? "输入文件" : "附加文件"}
                       </Label>
@@ -2084,7 +2099,7 @@ export function UnifiedSkillRunPage({
                           已选择 {uploadedFileNames.join("、")}
                         </p>
                       ) : null}
-                    </div>
+                    </div> : null}
 
                     {ruleScopeCard}
                     {kbScopeCard}

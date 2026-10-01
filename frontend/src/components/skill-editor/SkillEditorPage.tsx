@@ -74,6 +74,8 @@ import SchemaEditor from "./SchemaEditor";
 import ModelConfigPanel from "./ModelConfigPanel";
 import { AgentPolicyEditor } from "./AgentPolicyEditor";
 import FormPreview from "./FormPreview";
+import { EncounterTrialApprovalPanel } from "./EncounterTrialApprovalPanel";
+import { EncounterSelector, type EncounterInput } from "@/components/skill-run/EncounterSelector";
 import TestRunner from "./TestRunner";
 import ExternalOperationSelectorPanel from "./ExternalOperationSelectorPanel";
 import { normalizeBindings } from "./external-operation-selection";
@@ -179,6 +181,8 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
   const [previewValues, setPreviewValues] = useState<Record<string, string>>(
     {}
   );
+  const [encounterInputs, setEncounterInputs] = useState<Record<string, EncounterInput | null>>({});
+  const [trialRunId, setTrialRunId] = useState<string | null>(null);
   const [comparisonOpen, setComparisonOpen] = useState(false);
   const [selectedPackage, setSelectedPackage] = useState<SkillPackage | null>(null);
   const [packageLoading, setPackageLoading] = useState(false);
@@ -608,7 +612,8 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
     && selectedVersion
     && ["default", "deep_agent"].includes(String(selectedVersion?.runtime_mode ?? "default")),
   );
-  const useSavedVersionRun = savedVersionRunAvailable && testTarget === "saved_version";
+  const encounterVersion = baselineDraft.input_schema.some((field) => field.type === "encounter");
+  const useSavedVersionRun = savedVersionRunAvailable && (testTarget === "saved_version" || encounterVersion);
   // Same reason for the form: a saved-version run must be filled in with the
   // saved input contract, or unsaved field edits would build a request the
   // persisted version cannot accept.
@@ -616,6 +621,9 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
   useEffect(() => {
     // A version switch must not carry a saved-version selection to another row.
     setTestTarget("draft");
+    setTrialRunId(null);
+    setPreviewValues({});
+    setEncounterInputs({});
     // Nor may it carry another Version's test proof. The write-mode choice is
     // reset by `useExternalWriteRunControl`, which owns it.
     setWriteReadiness(null);
@@ -1319,8 +1327,13 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                     <CardTitle className="text-sm">表单预览</CardTitle>
                   </CardHeader>
                   <CardContent>
+                    {previewFields.filter((field) => field.type === "encounter").map((field) => (
+                      <EncounterSelector key={`${selectedVersionId}:${field.key}`} id={`studio-${field.key}`}
+                        value={encounterInputs[field.key] ?? null}
+                        onChange={(value) => setEncounterInputs((previous) => ({ ...previous, [field.key]: value }))} />
+                    ))}
                     <FormPreview
-                      fields={previewFields}
+                      fields={previewFields.filter((field) => field.type !== "encounter")}
                       values={previewValues}
                       onChange={setPreviewValues}
                     />
@@ -1530,6 +1543,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                           <Button
                             size="sm"
                             variant={useSavedVersionRun ? "outline" : "default"}
+                            disabled={encounterVersion}
                             onClick={() => setTestTarget("draft")}
                           >
                             当前编辑内容
@@ -1577,10 +1591,14 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                         </Button>
                       </div>
                     ) : null}
+                    {baselineDraft.input_schema.some((f) => f.type === "encounter") ? (
+                      <EncounterTrialApprovalPanel skillId={skillId} versionId={selectedVersionId}
+                        runId={trialRunId} isAdmin={user?.role === "admin"} />
+                    ) : null}
                     <TestRunner
                       key={useSavedVersionRun ? `saved:${selectedVersionId}` : "draft"}
                       promptTemplate={draft.prompt_template}
-                      inputs={previewValues}
+                      inputs={useSavedVersionRun ? { ...previewValues, ...encounterInputs } : previewValues}
                       modelConfig={draft.model_config}
                       skillId={skillId}
                       skillVersionId={selectedVersionId}
@@ -1605,7 +1623,10 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                       onSavedVersionRunChange={(snapshot) => {
                         // A settled run may have produced the publish proof, so
                         // ask the host again rather than assume it did.
-                        if (!snapshot.running) void loadWriteReadiness();
+                        if (!snapshot.running) {
+                          void loadWriteReadiness();
+                          setTrialRunId(snapshot.runId);
+                        }
                       }}
                     />
                   </CardContent>

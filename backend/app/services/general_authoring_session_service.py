@@ -202,6 +202,7 @@ def normalize_snapshot(snapshot: dict[str, Any]) -> dict[str, Any]:
             "execution_protocol": spec.get("execution_protocol"),
             "knowledge_policy": spec.get("knowledge_policy"),
             "evidence_required": spec.get("evidence_required", False),
+            "tool_runtime_tools": sorted(spec.get("tool_runtime_tools") or []),
             "bundle_files": sorted(
                 [
                     {"path": str(item.get("path") or ""), "content": str(item.get("content") or "")}
@@ -294,7 +295,7 @@ def build_diff(previous: dict[str, Any] | None, current: dict[str, Any] | None) 
 
     before_spec = before.get("skill_spec") or {}
     after_spec = after.get("skill_spec") or {}
-    for key in ("runtime_mode", "prompt_template", "system_prompt", "execution_protocol", "evidence_required"):
+    for key in ("runtime_mode", "prompt_template", "system_prompt", "execution_protocol", "evidence_required", "tool_runtime_tools"):
         if before_spec.get(key) != after_spec.get(key):
             entries.append({
                 "kind": "field",
@@ -733,7 +734,7 @@ def validate_workflow_v2_candidate(
 # ---------------------------------------------------------------------------
 
 
-_AUTHORING_FIELD_TYPES = frozenset({"text", "number", "textarea", "select", "date", "switch"})
+_AUTHORING_FIELD_TYPES = frozenset({"text", "number", "textarea", "select", "date", "switch", "encounter"})
 _AUTHORING_FIELD_KEY = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
 #: Used only when a historical version declares no usable input field at all.
 #: Conservative and visible: one required free-text input, never an invented
@@ -871,7 +872,7 @@ def project_baseline_snapshot(conn, *, skill_id: str, version_id: str, user_id: 
                sv.skill_version_id, sv.runtime_mode, sv.execution_protocol, sv.is_published,
                sv.clinical_intent, sv.logic_notes, sv.input_schema_json, sv.output_schema_json,
                sv.compiled_dsl_json, sv.bundle_root_path, sv.package_id, sv.agent_policy_json,
-               sv.authoring_meta_json, sv.skill_config_json
+               sv.authoring_meta_json, sv.skill_config_json, sv.tool_runtime_tools_json
         FROM skills s
         JOIN skill_versions sv ON sv.skill_id = s.skill_id
         WHERE s.skill_id = %s AND sv.skill_version_id = %s
@@ -961,6 +962,8 @@ def project_baseline_snapshot(conn, *, skill_id: str, version_id: str, user_id: 
         # to the information centre's connection.
         authoring_meta = loads_json(row.get("authoring_meta_json"), {}) or {}
         spec["evidence_required"] = authoring_meta.get("evidence_required") is True
+        from app.services.tool_runtime.tool_authority import load_tool_runtime_tools
+        spec["tool_runtime_tools"] = (load_tool_runtime_tools(row.get("tool_runtime_tools_json")) or {}).get("enabled_tools", [])
         baseline_config = loads_json(row.get("skill_config_json"), {}) or {}
         spec["external_operations"] = candidate_external_operations(
             {"skill_spec": {"external_operations": (baseline_config or {}).get("external_operations")}}
@@ -1317,7 +1320,17 @@ _SKILL_SYSTEM_PROMPT = """你是 yxdp2 平台受控的能力构建助手。你�
 - set_skill_spec 是整个 skill_spec 的替换操作，不是局部 patch；修改既有候选时必须复制 current_candidate.skill_spec 的完整现有值，只改用户点名的字段，并且只调用一次。
 - validate_skill_candidate 返回 valid=true 后立即调用 finalize_skill_candidate，不要重复写入或重复校验。
 - 若用户要求违反硬性规则，保持候选不变。新建且尚无有效候选时，直接用普通文本说明拒绝原因并停止，不调用工具；平台会阻断本轮，不生成草稿。不得为了让空候选通过校验而新建替代能力。已有有效候选时才可以直接 finalize，在 summary 中说明拒绝原因。
-- 完成后必须调用 finalize_skill_candidate 一次；没有 finalize 就等于本轮未完成。"""
+- 完成后必须调用 finalize_skill_candidate 一次；没有 finalize 就等于本轮未完成。
+
+病历能力创作通用指南（业务检查范围由用户与其知识资料决定，平台不提供专科规则）：
+- 仅从 runtime_capability_catalog 的 available=true 项选择 tool_runtime_tools 工具 ID。病历工具需要一个 required=true 的 encounter 输入；encounter 只允许在输入中，运行必须 deep_agent+tool_runtime_v1、evidence_required=true、JSON 结果。
+- 涉及用药时先 patient_record_medication_list 取精简清单，再按需读取分类事实、问答和原文；麻醉/叙述/计费参考分区不能证明完整，待判定条目与未读取信息须记缺口。
+- search_skill_kb 查询写成“问题主题 + 关键概念”的短句，避免塞入患者详情或长叙述；遵守宿主检索预算，未获得依据标未核实。
+- 涉及逐药检查时，每药维护台账：未见可疑 / 见问题 Ix / 未检查（原因）。只有实际完成用户范围内适用检查才可写未见可疑，并说明检查项；非重点或未细看必须写未检查。此台账是技能的方法要求，按宿主支持的报告契约表达，不能虚构平台字段或专科判定器。
+- 分析引用患者事实只写事实 ID（fact_ids 或 {fact:ID}）；原文及字面字段集中放 facts，来源回执来自实际交付的工具，不得从候选清单复制为已核实引用。
+- 最终报告只输出宿主报告 JSON 本身，不套 draft/result/data/contract_shape 等外壳，遵守运行时注入的报告结构。
+- 所有结论标“待药师审核”；机器引用通过只证明交付与来源身份，不能证明临床正确，不能自报人工批准或发布通过。
+"""
 
 def _turn_source_context(session_id: str, user_id: str) -> dict[str, Any]:
     return {
@@ -1343,6 +1356,7 @@ def _skill_context_message(
     session: dict[str, Any],
     message: str,
     operation_catalog: dict[str, Any] | None = None,
+    runtime_catalog: dict[str, Any] | None = None,
 ) -> str:
     current = session.get("current_valid_snapshot")
     payload = {
@@ -1360,6 +1374,7 @@ def _skill_context_message(
         # it: business names, effect and field contracts only. Address, auth
         # method, secret state and host internals are structurally absent from
         # `build_operation_catalog`, so they cannot leak through here.
+        "runtime_capability_catalog": runtime_catalog or {},
         "available_external_operations": [
             {
                 "connection_id": connection.get("connection_id"),
@@ -1624,11 +1639,15 @@ def _run_skill_turn(
     from app.services.managed_external_connection_service import build_operation_catalog
 
     operation_catalog = build_operation_catalog(conn)
+    from app.services.runtime_capability_catalog_service import build_runtime_capability_catalog, validate_catalog_selection
+    runtime_catalog = build_runtime_capability_catalog(conn, user_id=user_id)
+    def validate(candidate):
+        return validate_skill_candidate(candidate) + validate_catalog_selection(candidate, runtime_catalog)
     tools = SkillCandidateTools(
         candidate=base_candidate,
         operation=str(session.get("operation") or "create"),
         allowed_resources=allowed,
-        validate=validate_skill_candidate,
+        validate=validate,
         allowed_operations=skill_operation_catalog_index(operation_catalog),
     )
     loop = AuthoringToolLoop(
@@ -1638,7 +1657,7 @@ def _run_skill_turn(
     )
     result = loop.run(
         system_prompt=_SKILL_SYSTEM_PROMPT,
-        user_message=_skill_context_message(session, message, operation_catalog),
+        user_message=_skill_context_message(session, message, operation_catalog, runtime_catalog),
         tool_names=tools.tool_names,
         schemas=_SKILL_TOOL_SCHEMAS,
         executor=tools.execute,

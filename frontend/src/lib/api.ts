@@ -859,6 +859,8 @@ export type CreateReviewResult = {
 };
 
 export type SkillItem = {
+  runnable_version_id?: string;
+  runnable_version_label?: string;
   skill_id: string;
   skill_name: string;
   skill_code: string;
@@ -3083,6 +3085,19 @@ export function mergePatientRecordEncounters(sourceId: string, targetId: string,
 export function listPatientRecordEncounterVersions(id: string) {
   return requestJson<{ items: PatientRecordVersion[]; total: number }>(patientRecordPath(`encounters/${recordId(id)}/versions`));
 }
+export type PatientRecordRun = {
+  record_version_status: "active" | "voided";
+  run_id: string; skill_id: string; skill_version_id: string; skill_name: string;
+  version_label: string; encounter_id: string; version_id: string; upload_sequence: number;
+  status: string; report_status: string; created_at: string; ended_at: string | null;
+  record_evidence_status: string | null; basis_status: string | null;
+  clinical_review_status: "pending_pharmacist_review";
+};
+export function listPatientRecordRuns(encounterId: string, limit = 20, offset = 0) {
+  return requestJson<{ items: PatientRecordRun[]; total: number }>(
+    patientRecordPath(`encounters/${recordId(encounterId)}/runs?limit=${limit}&offset=${offset}`),
+  );
+}
 export function getPatientRecordIdentity(id: string) {
   return requestJson<PatientRecordIdentityState>(patientRecordPath(`versions/${recordId(id)}/identity-candidates`));
 }
@@ -4197,6 +4212,7 @@ export async function downloadReviewReport(runId: string, format: "pdf" | "markd
 }
 
 export async function listSkills(filters?: {
+  encounter_input?: boolean;
   category?: string;
   status?: string;
   keyword?: string;
@@ -4212,6 +4228,7 @@ export async function listSkills(filters?: {
 }): Promise<SkillItem[]> {
   return requestJson<SkillItem[]>(
     withQuery("/skills", {
+      encounter_input: filters?.encounter_input ? "true" : undefined,
       category: filters?.category,
       status: filters?.status,
       keyword: filters?.keyword,
@@ -7816,6 +7833,7 @@ export async function cancelSavedVersionPreview(runId: string): Promise<{
  * polling must use this owner-scoped Studio endpoint instead.
  */
 export type SavedVersionPreviewDetail = {
+  output_object?: import("@/components/skill-run/PatientRecordReport").PatientRecordReportValue | null;
   run_id: string;
   skill_id: string;
   skill_version_id: string;
@@ -13202,3 +13220,28 @@ export const getRerankerSettings = () => requestJson<RerankerSettings>("/setting
 export const updateRerankerSettings = (body: Pick<RerankerSettings, "backend" | "api_base" | "model_name" | "timeout_seconds" | "version"> & {api_key?: string}) =>
   requestJson<RerankerSettings>("/settings/reranker", {method: "PUT", body: JSON.stringify(body)});
 export const testRerankerSettings = () => requestJson<{ok: boolean; reason?: string; elapsed_ms?: number}>("/settings/reranker/test", {method: "POST"});
+
+
+export type RuntimeCapabilityCatalog = {
+  schema_version: string;
+  availability_scope: string;
+  input_types: { id: string; description: string; input_only: boolean; available: boolean; unavailable_reason: string | null }[];
+  tools: { id: string; label: string; description: string; required_context: string[]; required_input_types: string[];
+    effect: string; evidence_boundary: string; available: boolean; unavailable_reason: string | null }[];
+};
+export function getRuntimeCapabilityCatalog(): Promise<RuntimeCapabilityCatalog> {
+  return requestJson("/skills/runtime-capability-catalog");
+}
+export type EncounterTrialReadiness = {
+  run_id: string | null; trial_valid: boolean; reason: string | null; can_approve: boolean; approved: boolean;
+  approval: { approved_by: string; approved_at: string; scope: string } | null;
+};
+export function getEncounterTrialReadiness(skillId: string, versionId: string, runId?: string | null): Promise<EncounterTrialReadiness> {
+  const query = runId ? `?run_id=${encodeURIComponent(runId)}` : "";
+  return requestJson(`/skills/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/encounter-trial-readiness${query}`);
+}
+export function approveEncounterTrial(skillId: string, versionId: string, runId: string): Promise<unknown> {
+  return requestJson(`/skills/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/encounter-trial-approval`, {
+    method: "POST", body: JSON.stringify({ run_id: runId }),
+  });
+}

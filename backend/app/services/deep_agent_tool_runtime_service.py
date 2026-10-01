@@ -72,6 +72,7 @@ from app.services.tool_runtime.required_coverage import (
     load_required_checks_from_bundle,
 )
 from app.services.tool_runtime.search_skill_kb_tool import (
+    SEARCH_SKILL_KB_SPEC,
     build_search_skill_kb_runtime_tool,
 )
 from app.services.default_agent_kb_scope_service import (
@@ -2334,6 +2335,12 @@ def _build_tool_runtime_tool_set(
         catalog.update(build_rich_document_draft_tool_catalog())
     host_tools = load_tool_runtime_tools(dispatch_ctx.version_meta.get("tool_runtime_tools_json"))
     enabled_tools = set((host_tools or {}).get("enabled_tools") or [])
+    # S1 has no producer of encounter_context. S2 will load the host binding.
+    if run_ctx.encounter_context:
+        from app.services.tool_runtime.patient_record_tool_catalog import PATIENT_RECORD_TOOL_NAMES, tool_specs, tool_catalog
+        patient_tools=enabled_tools & PATIENT_RECORD_TOOL_NAMES
+        specs.extend(tool_specs(patient_tools))
+        catalog.update(tool_catalog(patient_tools))
     if "search_skill_kb" in enabled_tools:
         if dispatch_ctx.host_conn is None:
             raise DeepAgentError("tool_runtime host tool declared but host_conn is missing")
@@ -2424,14 +2431,7 @@ def _build_tool_runtime_tool_set(
             if evidence_tokens_enabled and dispatch_ctx.evidence_ledger is None:
                 dispatch_ctx.evidence_ledger = EvidenceTokenLedger(run_id=run_ctx.run_id)
             specs.append(
-                ToolSpec(
-                    name="search_skill_kb",
-                    realm=Realm.HOST_DB,
-                    access="read",
-                    side_effect=False,
-                    mints_evidence=True,
-                    required_context=("user_id", "is_admin"),
-                )
+                SEARCH_SKILL_KB_SPEC
             )
             catalog["search_skill_kb"] = builder
     if READ_CASE_CONTEXT_TOOL_NAME in enabled_tools:
@@ -3573,6 +3573,8 @@ def run_tool_runtime_agent(
     ecl_output_object: dict[str, Any] | None = None
     ecl_convergence_trace: dict[str, Any] | None = None
     ecl_active = False
+    patient_report = None
+    patient_report_bound = bool(run_tool_context and run_tool_context.encounter_context)
     evidence_token_summary: dict[str, Any] | None = None
     required_coverage_summary: dict[str, Any] | None = None
     warnings: list[str] = []
@@ -3605,6 +3607,8 @@ def run_tool_runtime_agent(
         }
     if strategy.get("constrained_html_mode"):
         llm_kwargs["max_tokens"] = min(int(llm_kwargs.get("max_tokens") or _TOOL_RUNTIME_DEFAULT_MAX_TOKENS), _CONSTRAINED_HTML_MAX_TOKENS)
+    if run_tool_context and run_tool_context.encounter_context:
+        llm_kwargs["patient_record_run_id"] = run_tool_context.run_id
 
     def emit(event_type: str, status: str, label: str, *, detail: str = "", payload: dict | None = None) -> None:
         if progress_callback is None:
@@ -3727,7 +3731,7 @@ def run_tool_runtime_agent(
                 yibao_runtime_active=yibao_runtime_active,
                 host_conn=host_conn,
                 sandbox_manager=sandbox_manager,
-                transient_event_callback=transient_event_callback,
+                transient_event_callback=None if patient_report_bound else transient_event_callback,
                 budget_shadow_enabled=budget_shadow_enabled,
                 budget_shadow_resolution=budget_shadow_resolution,
             )
@@ -3817,6 +3821,10 @@ def run_tool_runtime_agent(
                 prompt,
                 dispatch_ctx.capability_decision_state.frozen_target,
             )
+            if patient_report_bound:
+                from app.services.patient_record_result_contract import report_prompt
+
+                prompt += report_prompt(run_tool_context.encounter_context)
             messages: list[dict[str, Any]] = [
                 {"role": "system", "content": prompt},
                 {"role": "user", "content": user_input},
@@ -5115,7 +5123,19 @@ def run_tool_runtime_agent(
                     partial_trace=_build_partial_trace(trace_steps, dispatch_ctx),
                 )
 
-            if _is_default_agent_chat_substrate(version_meta):
+            if patient_report_bound:
+                from app.services.patient_record_result_contract import validate_report
+
+                patient_report = validate_report(
+                    host_conn, run_id, output_text, dispatch_ctx.knowledge_receipt_registry,
+                )
+                output_text = patient_report["output"]
+                warnings.extend(patient_report["warnings"])
+                trace_steps.append(patient_report["audit"])
+                if patient_report["status"] == "failed":
+                    terminal_status = "failed"
+                    terminal_error = patient_report["error"]
+            if not patient_report_bound and _is_default_agent_chat_substrate(version_meta):
                 registry = dispatch_ctx.knowledge_receipt_registry
                 marker_grounding = None
                 marker_trace = None
@@ -5161,7 +5181,8 @@ def run_tool_runtime_agent(
                         knowledge_grounding = kb_grounding.knowledge_grounding
                         knowledge_grounding_audit = kb_grounding.trace
             if (
-                not _is_default_agent_chat_substrate(version_meta)
+                not patient_report_bound
+                and not _is_default_agent_chat_substrate(version_meta)
                 and dispatch_ctx.knowledge_receipt_registry is not None
             ):
                 # Generic (non-Default) runtime finalize. Marker pass runs first and
@@ -5342,7 +5363,7 @@ def run_tool_runtime_agent(
             # /output/result.json. Host-only KB/read/direct-answer runs cannot
             # have such a file, so finalization must not create a sandbox just
             # to discover that the file is absent.
-            if dispatch_ctx.evidence_ledger is not None and sandbox_manager.started:
+            if not patient_report_bound and dispatch_ctx.evidence_ledger is not None and sandbox_manager.started:
                 session = dispatch_ctx.require_session("evidence_token_finalize")
                 try:
                     evidence_token_summary = finalize_result_json_evidence_contract(
@@ -5439,7 +5460,7 @@ def run_tool_runtime_agent(
             # A4a: ECL finalize hook — gate /output/result.json in place BEFORE
             # artifacts are collected. Gated on the evidence_convergence input
             # (= _ecl_active_config; None for non-ECL runs → hook skipped, zero change).
-            if evidence_convergence:
+            if not patient_report_bound and evidence_convergence:
                 session = dispatch_ctx.require_session("evidence_convergence_finalize")
                 _ecl = _finalize_evidence_convergence(
                     session=session,
@@ -5475,7 +5496,7 @@ def run_tool_runtime_agent(
                     detail=str(exc)[:200],
                 )
 
-            if sandbox_manager.started and sandbox_manager.session is not None:
+            if not patient_report_bound and sandbox_manager.started and sandbox_manager.session is not None:
                 session = sandbox_manager.session
                 artifacts = session.collect_output_artifacts(str(output_dir))
 
@@ -5746,4 +5767,8 @@ def run_tool_runtime_agent(
         result["output_object"] = ecl_output_object
         result["convergence_trace"] = ecl_convergence_trace
         result["evidence_convergence_active"] = True
+    if patient_report is not None:
+        result["output_object"] = patient_report["output_object"]
+        result["patient_record_report_active"] = True
+        result["trace"]["patient_record_report"] = patient_report["audit"]
     return result

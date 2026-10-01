@@ -373,8 +373,12 @@ def _create_general_skill_run(
     _ensure_general_engine_enabled()
     _validate_general_request(payload)
 
-    input_text = _build_general_input_text(payload)
-    if not input_text and not _has_uploaded_input_files(payload):
+    # Resource parsing needs the exact policy-selected version. Defer rendering
+    # resource-shaped input to create_general_task, before any stringification.
+    deferred_objects = any(isinstance(v, (dict, list)) for v in payload.general_input.values())
+    input_text = (str(payload.input_text or "").strip() if deferred_objects
+                  else _build_general_input_text(payload))
+    if not input_text and not _has_uploaded_input_files(payload) and not deferred_objects:
         raise SkillRunRouteError(
             422,
             _error_detail("missing_general_input", "general scope 的 /skill-runs 请求需要 input_text、general_input 或 input_files"),
@@ -402,6 +406,7 @@ def _create_general_skill_run(
         "input_files": payload.input_files,
         "options": task_options,
         "safe_mode": bool(payload.runtime_options.safe_mode),
+        "general_input": payload.general_input,
     }
 
     try:
@@ -426,6 +431,10 @@ def _create_general_skill_run(
 
 
 def _validate_case_request(payload: SkillRunCreateRequest, *, skill: dict[str, Any] | None = None) -> None:
+    from app.services.patient_record_skill_input import contains_encounter
+
+    if contains_encounter(payload.general_input):
+        raise SkillRunRouteError(422, _error_detail("encounter_not_allowed", "encounter 输入必须走 general deep_agent"))
     is_prescription_json = _skill_runtime_adapter(skill) == CLINICAL_PRESCRIPTION_JSON_RUNTIME_ADAPTER
     allows_inline_json = is_prescription_json and _has_inline_prescription_json(payload)
     if is_prescription_json and not allows_inline_json:
@@ -632,14 +641,22 @@ def _build_general_stream_inputs(
     payload: SkillRunCreateRequest,
     *,
     version: dict[str, Any] | None,
-) -> dict[str, str]:
-    inputs: dict[str, str] = {}
+) -> dict[str, Any]:
+    from app.services.patient_record_skill_input import schema_fields
+
+    encounter_keys = {f['key'] for f in schema_fields(version or {}) if f.get('type') == 'encounter'}
+    inputs: dict[str, Any] = {}
     for key, value in (payload.general_input or {}).items():
+        if isinstance(value, (dict, list)) or key in encounter_keys:
+            inputs[str(key)] = value
+            continue
         normalized = _stringify_general_value(value)
         if normalized:
             inputs[str(key)] = normalized
 
     if inputs:
+        if encounter_keys and payload.input_text and not any(k not in encounter_keys for k in inputs):
+            inputs["input"] = str(payload.input_text).strip()
         return inputs
 
     fallback_text = str(payload.input_text or "").strip()
@@ -967,6 +984,10 @@ def list_skill_runs(
         table_alias="gr",
         owner_column="user_id",
     )
+    from app.services.patient_record_run_access import bound_run_read_where
+    record_sql, record_params = bound_run_read_where(user_id=user_id)
+    general_vis_sql = f"((NOT EXISTS (SELECT 1 FROM encounter_run_bindings b WHERE b.run_id=gr.run_id) AND {general_vis_sql}) OR {record_sql})"
+    general_vis_params.extend(record_params)
 
     where_clauses = [
         f"((srv.runner_scope = 'case' AND {case_vis_sql}) OR (srv.runner_scope = 'general' AND {general_vis_sql}))",
@@ -1094,6 +1115,9 @@ def _normalize_general_run_detail(detail: dict[str, Any], skill_meta: dict[str, 
     }
     if detail.get("output_object") is not None:
         analysis_result["output_object"] = detail.get("output_object")
+    trace = detail.get("trace")
+    if isinstance(trace, dict) and trace.get("patient_record_report") is not None:
+        analysis_result["patient_record_report"] = trace["patient_record_report"]
     if detail.get("output_file") is not None:
         analysis_result["output_file"] = detail.get("output_file")
 
@@ -1783,7 +1807,12 @@ def get_skill_run_detail(
         if not detail:
             raise SkillRunRouteError(404, "skill run not found")
         skill_meta = _load_skill_route_meta(conn, str(detail.get("skill_id") or ""))
-        return _normalize_general_run_detail(detail, skill_meta)
+        normalized = _normalize_general_run_detail(detail, skill_meta)
+        from app.services.patient_record_run_access import bound_run_version_status
+        version_status = bound_run_version_status(conn, run_id)
+        if version_status:
+            normalized['analysis_result']['record_version_status'] = version_status
+        return normalized
 
     review_row = fetch_one(conn, "SELECT * FROM review_runs WHERE run_id = %s", (run_id,))
 
@@ -1898,6 +1927,11 @@ def check_run_technical_access(
     role: str,
 ) -> bool:
     """Second gate applied only after the run resource ACL has passed."""
+    if base_row.get('runner_scope') == 'general':
+        from app.services.patient_record_run_access import bound_run_read_access
+        bound, error = bound_run_read_access(conn, base_row['run_id'], user_id)
+        if bound:
+            return error is None
     if str(role or "") == "admin":
         return True
     skill_id = str(base_row.get("skill_id") or "").strip()

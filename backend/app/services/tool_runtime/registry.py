@@ -296,6 +296,7 @@ def build_runtime_tool_set(
     run_ctx: RunToolContext,
     dispatch_ctx: SandboxDispatchContext,
 ) -> RuntimeToolSet:
+    from app.services.tool_runtime.patient_record_tool_catalog import PATIENT_RECORD_TOOL_NAMES, authorized_spec
     schemas: list[dict] = []
     executors: dict[str, ToolExecutor] = {}
     redact_args_table: dict[str, RedactArgs] = {}
@@ -304,6 +305,11 @@ def build_runtime_tool_set(
     budget_class_table: dict[str, BudgetClass] = {}
     spec_table: dict[str, ToolSpec] = {}
     for spec in specs:
+        if spec.name in PATIENT_RECORD_TOOL_NAMES:
+            if not run_ctx.encounter_context:
+                continue
+            if not authorized_spec(spec,run_ctx,dispatch_ctx):
+                raise ValueError(f"realm/access not allowed for patient record tool: {spec.name}")
         # Viewers may inspect read-only capability facts, but mutating tools are
         # absent from the advertised schema and remain unavailable to dispatch.
         # This check intentionally precedes per-tool context/role validation so
@@ -322,6 +328,8 @@ def build_runtime_tool_set(
         elif spec.realm is Realm.HOST_DB and spec.access == "read" and spec.name == "search_skill_kb":
             pass
         elif spec.realm is Realm.HOST_CONTEXT and spec.access == "read" and spec.name == "read_case_context":
+            pass
+        elif spec.name in PATIENT_RECORD_TOOL_NAMES and authorized_spec(spec,run_ctx,dispatch_ctx):
             pass
         elif spec.realm is Realm.RUN_STATE and _run_state_tool_allowed(spec):
             pass

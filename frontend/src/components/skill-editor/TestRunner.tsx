@@ -30,7 +30,7 @@ import type { KnowledgeGrounding } from "@/lib/knowledge-grounding";
 
 type TestRunnerProps = {
   promptTemplate: string;
-  inputs: Record<string, string>;
+  inputs: Record<string, string | import("@/components/skill-run/EncounterSelector").EncounterInput | null>;
   inputFiles?: string[];
   modelConfig: ModelConfig;
   skillId?: string;

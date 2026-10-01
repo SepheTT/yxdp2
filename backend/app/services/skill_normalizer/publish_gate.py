@@ -95,6 +95,12 @@ def assert_child_completion_contract(
         resolve_completion_contract,
     )
 
+    from app.services.patient_record_publish_service import assert_encounter_publish_ready
+    try:
+        assert_encounter_publish_ready(conn, version or {})
+    except ValueError as exc:
+        raise PublishGateError(str(exc), {"caller": caller}) from exc
+
     resolution = resolve_completion_contract(
         (version or {}).get("launch_contract_json"),
         version_meta=_completion_gate_version_meta(conn, version or {}),

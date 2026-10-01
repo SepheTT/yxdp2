@@ -3971,14 +3971,25 @@ chat_patient_record_bindings = Table(
     Column("is_bound", Boolean, nullable=False, server_default="true"),
     Column("created_at", String, nullable=False),
 )
+encounter_run_bindings = Table(
+    "encounter_run_bindings", metadata,
+    Column("run_id", String, ForeignKey("general_runs.run_id", ondelete="CASCADE"), primary_key=True),
+    Column("encounter_id", String, ForeignKey("encounters.encounter_id"), nullable=False),
+    Column("version_id", String, ForeignKey("encounter_versions.version_id"), nullable=False),
+    Column("context_json", Text, nullable=False),
+    Column("created_at", String, nullable=False),
+    Index("idx_encounter_run_bindings_version", "encounter_id", "version_id"),
+)
 patient_record_qa_runs = Table(
     "patient_record_qa_runs", metadata,
     Column("qa_run_id", String, primary_key=True),
-    Column("binding_id", String, ForeignKey("chat_patient_record_bindings.binding_id", ondelete="CASCADE"), nullable=False),
+    Column("binding_id", String, ForeignKey("chat_patient_record_bindings.binding_id", ondelete="CASCADE")),
+    Column("general_run_id", String, ForeignKey("encounter_run_bindings.run_id", ondelete="CASCADE", name="fk_patient_record_qa_general_run")),
     Column("context_json", Text, nullable=False),
     Column("state_json", Text, nullable=False, server_default="{}"),
     Column("cancel_requested", Boolean, nullable=False, server_default="false"),
     Column("created_at", String, nullable=False),
+    CheckConstraint("(binding_id IS NOT NULL) <> (general_run_id IS NOT NULL)", name="ck_patient_record_qa_consumer"),
 )
 patient_record_returned_sources = Table(
     "patient_record_returned_sources", metadata,
@@ -4600,6 +4611,12 @@ _CREATE_INDEX_DDL = re.compile(
 
 
 def _schema_object_exists(conn: Any, kind: str, relation: str, name: str) -> bool:
+    if kind == "nullable":
+        return bool(conn.execute(text("""
+            SELECT 1 FROM pg_attribute
+            WHERE attrelid = to_regclass(:relation) AND attname = :name
+              AND attnum > 0 AND NOT attisdropped AND NOT attnotnull
+        """), {"relation": relation, "name": name}).scalar())
     if kind == "column":
         return bool(conn.execute(text("""
             SELECT 1 FROM pg_attribute
@@ -4661,6 +4678,22 @@ def _ensure_patient_record_sourceqa_schema(conn: Any) -> None:
     ):
         _ensure_schema_ddl(conn, f"ALTER TABLE patient_record_sourceqa_indexes ADD COLUMN {name} {definition}",
                            kind="column", relation="patient_record_sourceqa_indexes", name=name)
+
+
+def _ensure_patient_record_run_schema(conn: Any) -> None:
+    # Existing rows have binding_id NOT NULL, so adding a NULL general_run_id
+    # satisfies XOR without rewriting receipts or their chat identity.
+    relation="patient_record_qa_runs"
+    _ensure_schema_ddl(conn,"ALTER TABLE patient_record_qa_runs ADD COLUMN general_run_id VARCHAR",
+                       kind="column",relation=relation,name="general_run_id")
+    _ensure_schema_ddl(conn,"ALTER TABLE patient_record_qa_runs ALTER COLUMN binding_id DROP NOT NULL",
+                       kind="nullable",relation=relation,name="binding_id")
+    for name, definition in (
+        ("fk_patient_record_qa_general_run", "FOREIGN KEY (general_run_id) REFERENCES encounter_run_bindings(run_id) ON DELETE CASCADE"),
+        ("ck_patient_record_qa_consumer", "CHECK ((binding_id IS NOT NULL) <> (general_run_id IS NOT NULL))"),
+    ):
+        _ensure_schema_ddl(conn,f"ALTER TABLE {relation} ADD CONSTRAINT {name} {definition}",
+                           kind="constraint",relation=relation,name=name)
 
 
 def _execute_additive_migration(conn: Any, sql: str) -> bool:
@@ -6593,6 +6626,7 @@ def init_pg_tables() -> None:
         logger.info("Schema migration lock acquired")
         metadata.create_all(conn)
         _ensure_patient_record_sourceqa_schema(conn)
+        _ensure_patient_record_run_schema(conn)
         _ensure_schema_ddl(conn, "ALTER TABLE chat_patient_record_bindings ADD COLUMN is_bound BOOLEAN NOT NULL DEFAULT true",
                            kind="column", relation="chat_patient_record_bindings", name="is_bound")
         _ensure_schema_ddl(conn, "ALTER TABLE patient_record_qa_runs ADD COLUMN state_json TEXT NOT NULL DEFAULT '{}'",

@@ -14,5 +14,8 @@ export default function SkillRunEntryPage({
   // rather than quietly running whatever is published now.
   const searchParams = useSearchParams();
   const versionId = searchParams.get("skill_version_id") ?? searchParams.get("version_id");
-  return <UnifiedSkillRunPage skillId={params.skillId} versionId={versionId} />;
+  const encounterId = searchParams.get("encounter_id");
+  const recordVersionId = searchParams.get("record_version_id");
+  return <UnifiedSkillRunPage skillId={params.skillId} versionId={versionId}
+    fixedEncounter={encounterId && recordVersionId ? { encounter_id: encounterId, version_id: recordVersionId } : null} />;
 }

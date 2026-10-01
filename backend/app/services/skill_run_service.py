@@ -8,6 +8,8 @@ NOT with skill_test.py (editor-only test interface).
 """
 from __future__ import annotations
 
+from contextlib import nullcontext
+
 import asyncio
 import json
 import logging
@@ -521,7 +523,7 @@ def _parse_input_schema(version: dict) -> Optional[dict]:
 # ─── Input validation ─────────────────────────────────────────────────
 
 
-def validate_inputs(version: dict, inputs: dict[str, str]) -> list[str]:
+def validate_inputs(version: dict, inputs: dict[str, Any]) -> list[str]:
     """Validate inputs against input_schema required fields.
 
     Returns list of missing required field keys. Empty list = valid.
@@ -532,7 +534,14 @@ def validate_inputs(version: dict, inputs: dict[str, str]) -> list[str]:
     fields = schema.get("fields") or []
     missing = []
     for field in fields:
-        if field.get("required") and not inputs.get(field.get("key", ""), "").strip():
+        # Resource inputs are strongly validated by the launch owner, rather
+        # than treated as strings (including missing required encounters).
+        if field.get("type") == "encounter":
+            continue
+        value = inputs.get(field.get("key", ""), "")
+        if isinstance(value, (dict, list)):
+            continue  # The launch owner must inspect resource-shaped objects first.
+        if field.get("required") and not str(value or "").strip():
             missing.append(field.get("key", "unknown"))
     return missing
 
@@ -547,7 +556,7 @@ async def stream_skill_run(
     *,
     user_id: str,
     is_admin: bool,
-    inputs: dict[str, str],
+    inputs: dict[str, Any],
     input_files: list[str] | None = None,
     source: str = "public_run",
     safe_mode: bool = False,
@@ -576,6 +585,11 @@ async def stream_skill_run(
     skill_id = skill["skill_id"]
     runtime_mode = version.get("runtime_mode") or "default"
     runtime_file_ids = list(input_files or [])
+    from app.services.patient_record_skill_input import parse_input
+
+    text_inputs, encounter_input = parse_input(
+        conn, version, inputs, user_id=user_id, input_files=runtime_file_ids,
+    )
     runtime_payload = dict(runtime_options) if isinstance(runtime_options, dict) else {}
     skill_run_context = runtime_payload.get("skill_run_context") if isinstance(runtime_payload.get("skill_run_context"), dict) else {}
     kb_scope = skill_run_context.get("kb_scope") if isinstance(skill_run_context.get("kb_scope"), dict) else {}
@@ -618,7 +632,13 @@ async def stream_skill_run(
     }
 
     # Build input_text from user inputs (concatenate all values)
-    input_text = _build_input_text(version, inputs)
+    from app.services.skill_run_router_service import _stringify_general_value
+
+    if encounter_input or any(isinstance(v, (dict, list)) for v in text_inputs.values()):
+        text_inputs = {k: _stringify_general_value(v) for k, v in text_inputs.items()}
+    input_text = _build_input_text(version, text_inputs)
+    if encounter_input and not input_text.strip():
+        input_text = "分析本次绑定的一次就诊。"
 
     if runtime_mode == "deep_agent" and safe_mode:
         raise ValueError("DEEP_AGENT_DISABLED")
@@ -660,7 +680,7 @@ async def stream_skill_run(
             ),
             (skill_id, selected_table_ids) if selected_table_ids else (skill_id,),
         ))
-        if not bound_files and not runtime_files and not has_bundle and not frc.get("has_visible_samples") and not has_data_tables:
+        if not encounter_input and not bound_files and not runtime_files and not has_bundle and not frc.get("has_visible_samples") and not has_data_tables:
             raise ValueError("NO_BOUND_FILES")
         if bound_files:
             bound_files_snapshot = freeze_bound_files_snapshot(bound_files)
@@ -720,48 +740,53 @@ async def stream_skill_run(
             conn, external_bindings
         )
     skill_version_snapshot_json = json.dumps(version_snapshot, ensure_ascii=False)
-    inputs_snapshot_json = json.dumps(
-        build_inputs_snapshot(
-            input_text=input_text,
-            input_files=runtime_file_ids,
-            options=options_payload,
-        ),
-        ensure_ascii=False,
+    inputs_snapshot = build_inputs_snapshot(
+        input_text=input_text,
+        input_files=runtime_file_ids,
+        options=options_payload,
     )
+    if encounter_input:
+        inputs_snapshot["general_input"] = inputs
+    inputs_snapshot_json = json.dumps(inputs_snapshot, ensure_ascii=False)
 
-    execute(
-        conn,
-        """INSERT INTO general_runs
-           (run_id, skill_id, skill_version_id, user_id, engine_profile,
-            input_text, input_files_json, options_json,
-            skill_snapshot_json, skill_version_snapshot_json, inputs_json,
-            status, runtime_mode, execution_protocol,
-            bound_files_snapshot_json, caller_is_admin,
-            file_role_context_snapshot, department_id, visibility_scope, run_purpose, created_at)
-           VALUES (%s, %s, %s, %s, 'general_flexible',
-                   %s, %s, %s, %s, %s, %s, 'running', %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
-        (
-            run_id,
-            skill_id,
-            version.get("skill_version_id"),
-            user_id,
-            input_text[:2000],
-            json.dumps(runtime_file_ids, ensure_ascii=False),
-            json.dumps(options_payload, ensure_ascii=False),
-            json.dumps(skill_snapshot, ensure_ascii=False),
-            skill_version_snapshot_json,
-            inputs_snapshot_json,
-            runtime_mode,
-            effective_execution_protocol,
-            bound_files_snapshot,
-            1 if is_admin else 0,
-            file_role_context_snapshot,
-            _run_dept,
-            "user",
-            run_purpose,
-            now,
-        ),
-    )
+    with conn.transaction() if encounter_input else nullcontext():
+        execute(
+            conn,
+            """INSERT INTO general_runs
+               (run_id, skill_id, skill_version_id, user_id, engine_profile,
+                input_text, input_files_json, options_json,
+                skill_snapshot_json, skill_version_snapshot_json, inputs_json,
+                status, runtime_mode, execution_protocol,
+                bound_files_snapshot_json, caller_is_admin,
+                file_role_context_snapshot, department_id, visibility_scope, run_purpose, created_at)
+               VALUES (%s, %s, %s, %s, 'general_flexible',
+                       %s, %s, %s, %s, %s, %s, 'running', %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+            (
+                run_id,
+                skill_id,
+                version.get("skill_version_id"),
+                user_id,
+                input_text[:2000],
+                json.dumps(runtime_file_ids, ensure_ascii=False),
+                json.dumps(options_payload, ensure_ascii=False),
+                json.dumps(skill_snapshot, ensure_ascii=False),
+                skill_version_snapshot_json,
+                inputs_snapshot_json,
+                runtime_mode,
+                effective_execution_protocol,
+                bound_files_snapshot,
+                1 if is_admin else 0,
+                file_role_context_snapshot,
+                _run_dept,
+                "user",
+                run_purpose,
+                now,
+            ),
+        )
+        if encounter_input:
+            from app.services.patient_record_run_context import bind_run
+
+            bind_run(conn, run_id, **encounter_input)
     conn.commit()
 
     async def generate() -> AsyncGenerator[str, None]:
@@ -878,6 +903,15 @@ async def stream_skill_run(
                         yield format_text_delta(output)
                     streamed_result = result
 
+            patient_report_failed = bool(
+                streamed_result and streamed_result.get("patient_record_report_active") is True
+                and streamed_result.get("status") != "success"
+            )
+            # Persist the validated object before closing the stream.
+            if streamed_result and streamed_result.get("patient_record_report_active") is True:
+                _update_run_success(run_id, streamed_result, runtime_mode=runtime_mode)
+                yield format_finish(finish_reason="error" if patient_report_failed else "stop")
+                return
             yield format_finish(finish_reason="stop")
 
             # Update audit record: success
@@ -1123,29 +1157,35 @@ def _update_run_success(
                     warnings=warnings,
                     knowledge_grounding=result.get("knowledge_grounding"),
                 )
+                report_active = result.get("patient_record_report_active") is True
+                report_set = ", output_object_json = %s, error_text = %s, error_stage = %s" if report_active else ""
+                final_status = "failed" if report_active and result.get("status") != "success" else "success"
+                params = [
+                    now, str(output) if output is not None else None,
+                    json.dumps(artifacts, ensure_ascii=False) if artifacts else None,
+                    json.dumps(warnings, ensure_ascii=False) if warnings else None,
+                    json.dumps(agent_trace, ensure_ascii=False) if agent_trace is not None else None,
+                    json.dumps(workflow_trace, ensure_ascii=False) if workflow_trace is not None else None,
+                    json.dumps(unified_trace, ensure_ascii=False) if unified_trace is not None else None,
+                    PHASE1_TRACE_VERSION if unified_trace is not None else None,
+                ]
+                if report_active:
+                    params.extend([json.dumps(result.get("output_object"), ensure_ascii=False),
+                                   result.get("error"), "execution" if final_status == "failed" else None])
+                params.append(run_id)
                 execute(
                     conn,
-                    """UPDATE general_runs
-                       SET status = 'success', ended_at = %s,
+                    f"""UPDATE general_runs
+                       SET status = '{final_status}', ended_at = %s,
                            output = %s,
                            output_artifacts_json = %s,
                            warnings_json = %s,
                            agent_trace_json = %s,
                            workflow_trace_json = %s,
                            trace_json = %s,
-                           trace_version = %s
+                           trace_version = %s{report_set}
                        WHERE run_id = %s AND status = 'running'""",
-                    (
-                        now,
-                        str(output) if output is not None else None,
-                        json.dumps(artifacts, ensure_ascii=False) if artifacts else None,
-                        json.dumps(warnings, ensure_ascii=False) if warnings else None,
-                        json.dumps(agent_trace, ensure_ascii=False) if agent_trace is not None else None,
-                        json.dumps(workflow_trace, ensure_ascii=False) if workflow_trace is not None else None,
-                        json.dumps(unified_trace, ensure_ascii=False) if unified_trace is not None else None,
-                        PHASE1_TRACE_VERSION if unified_trace is not None else None,
-                        run_id,
-                    ),
+                    tuple(params),
                 )
             else:
                 execute(
@@ -1158,6 +1198,8 @@ def _update_run_success(
             conn.commit()
     except Exception:
         logger.exception("Failed to update run %s to success", run_id)
+        if isinstance(result, dict) and result.get("patient_record_report_active") is True:
+            raise
 
 
 def _update_run_failed(

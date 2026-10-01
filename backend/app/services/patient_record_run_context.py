@@ -1,0 +1,121 @@
+"""Host-owned encounter bindings. No launch surface or model-supplied identity."""
+import json
+import uuid
+from fastapi import HTTPException
+from app.core.database import execute, fetch_one, utc_now_iso
+from app.schemas.auth import CurrentUser
+from app.services import patient_record_access as access, patient_record_chat as chat
+from app.services import patient_record_processing as processing, patient_record_versions as versions
+from app.services import patient_record_structure_storage as structures, patient_record_facts_storage as facts
+
+
+SNAPSHOT_KEYS = ('user_id', 'general_run_id', 'encounter_id', 'version_id', 'document_id',
+                 'file_id', 'file_sha256', 'parse_run_id', 'version_revision', 'page_manifest',
+                 'structure_id', 'generation_id', 'directory')
+
+
+def load_user(conn, user_id):
+    row=fetch_one(conn,'SELECT user_id,role,display_name,access_profile,is_active FROM users WHERE user_id=%s',(user_id,))
+    if not row or row['is_active'] is not True:
+        raise HTTPException(403,'PATIENT_RECORD_ACTOR_INACTIVE')
+    return CurrentUser(user_id=row['user_id'],role=row['role'],display_name=row.get('display_name') or '',
+                       access_profile=row.get('access_profile') or 'standard',auth_method='patient_record_run')
+
+
+def host_user(conn, run_id):
+    row=fetch_one(conn,'SELECT user_id FROM general_runs WHERE run_id=%s',(run_id,))
+    if not row:raise HTTPException(404,'PATIENT_RECORD_RUN_NOT_FOUND')
+    return load_user(conn,row['user_id'])
+
+
+def authorized_version(conn, encounter_id, version_id, user, *, lock=False):
+    encounter=access.encounter(conn,encounter_id,user)
+    version=access.version(conn,version_id,user,lock=lock)
+    if versions.resolve(conn,encounter['encounter_id']) != versions.resolve(conn,version['encounter_id']):
+        raise HTTPException(404,'PATIENT_RECORD_SCOPE_INVALID')
+    if version['status'] != 'active':raise HTTPException(409,'PATIENT_RECORD_VERSION_VOIDED')
+    try:run=processing.bound_run(conn,version)
+    except ValueError as exc:raise HTTPException(409,str(exc)) from exc
+    if not any(p['status'] in processing.SUCCESS and p.get('artifact_path')
+               for p in processing.page_rows(conn,run['parse_run_id'])):
+        raise HTTPException(409,'PATIENT_RECORD_NOT_READABLE')
+    return version,run
+
+
+def bind_run(conn, run_id, encounter_id, version_id):
+    """Internal only; caller owns the same transaction as general_runs creation."""
+    user=host_user(conn,run_id)
+    version,run=authorized_version(conn,encounter_id,version_id,user,lock=True)
+    try:directory=structures.directory(conn,version,run)
+    except (ValueError,OSError):directory={'items':[],'total':0,'document_structure':{'status':'failed'}}
+    generation=facts.current(conn,version,run)
+    context=dict(general_run_id=run_id,user_id=user.user_id,encounter_id=encounter_id,version_id=version_id,
+        document_id=version['document_id'],file_id=version['file_id'],file_sha256=version['file_sha256'],
+        parse_run_id=run['parse_run_id'],version_revision=version['revision'],page_manifest=chat.page_manifest(conn,run),
+        generation_id=generation['generation_id'] if generation else None,
+        structure_id=directory.get('structure_id') or next((d['document_id'].split(':')[0] for d in directory['items']),None),
+        directory=directory)
+    execute(conn,'''INSERT INTO encounter_run_bindings(run_id,encounter_id,version_id,context_json,created_at)
+        VALUES(%s,%s,%s,%s,%s)''',(run_id,encounter_id,version_id,json.dumps(context,ensure_ascii=False),utc_now_iso()))
+    return context
+
+
+def start_run_context(conn, run_id, qa_run_id=None, *, lock=False):
+    user=host_user(conn,run_id)  # Never trust RunToolContext.is_admin or cached actor grants.
+    bound=fetch_one(conn,'SELECT * FROM encounter_run_bindings WHERE run_id=%s',(run_id,))
+    if not bound:raise HTTPException(409,'PATIENT_RECORD_NOT_BOUND')
+    context=json.loads(bound['context_json'])
+    if any(context.get(k)!=v for k,v in (('general_run_id',run_id),('user_id',user.user_id),
+            ('encounter_id',bound['encounter_id']),('version_id',bound['version_id']))):
+        raise HTTPException(404,'PATIENT_RECORD_SCOPE_INVALID')
+    version,run=authorized_version(conn,bound['encounter_id'],bound['version_id'],user,lock=lock)
+    live=dict(document_id=version['document_id'],file_id=version['file_id'],file_sha256=version['file_sha256'],
+              parse_run_id=run['parse_run_id'],version_revision=version['revision'],page_manifest=chat.page_manifest(conn,run))
+    if any(context.get(k)!=v for k,v in live.items()):
+        raise HTTPException(409,'PATIENT_RECORD_CONTENT_CHANGED_RETRY')
+    # Directory and generation remain frozen, including a historical superseded batch.
+    if qa_run_id:
+        row=fetch_one(conn,'SELECT context_json FROM patient_record_qa_runs WHERE qa_run_id=%s AND general_run_id=%s',
+                      (qa_run_id,run_id))
+        if not row:raise HTTPException(404,'PATIENT_RECORD_RUN_NOT_FOUND')
+        qa=json.loads(row['context_json'])
+        if qa.get('qa_run_id')!=qa_run_id or any(qa.get(k)!=context.get(k) for k in SNAPSHOT_KEYS):
+            raise HTTPException(404,'PATIENT_RECORD_SCOPE_INVALID')
+        context=qa
+    return context,version,run
+
+
+def new_qa_context(conn, run_id):
+    context,version,run=start_run_context(conn,run_id,lock=True)
+    context={**context,'qa_run_id':str(uuid.uuid4())}
+    execute(conn,'''INSERT INTO patient_record_qa_runs(qa_run_id,general_run_id,context_json,created_at)
+        VALUES(%s,%s,%s,%s)''',(context['qa_run_id'],run_id,json.dumps(context,ensure_ascii=False),utc_now_iso()))
+    return context,version,run
+
+
+def revalidate(conn, context, user=None, *, lock=False):
+    if context.get('general_run_id'):
+        current,version,run=start_run_context(conn,context['general_run_id'],context.get('qa_run_id'),lock=lock)
+        if any(current.get(k)!=context.get(k) for k in (*SNAPSHOT_KEYS,'qa_run_id')):
+            raise HTTPException(404,'PATIENT_RECORD_SCOPE_INVALID')
+        return current,version,run
+    # Keep chat's original ownership, revision, start and publication contract.
+    user=user or load_user(conn,context['user_id'])
+    return chat.start_context(conn,context['session_id'],user,context['revision'],context['qa_run_id'],lock_version=lock)
+
+
+def context_view(conn, context, user=None):
+    if not context.get('general_run_id'):
+        return chat.binding_view(conn,context['session_id'],user)
+    _,version,_=revalidate(conn,context)
+    return {'encounter_id':context['encounter_id'],
+            **{k:version[k] for k in ('version_id','status','upload_sequence','created_at')}}
+
+
+def receipt_context(conn, run_id, source_ref):
+    """Continuation chooses a prior QA consumer only through a host-owned receipt."""
+    row=fetch_one(conn,'''SELECT s.qa_run_id FROM patient_record_returned_sources s
+        JOIN patient_record_qa_runs q ON q.qa_run_id=s.qa_run_id
+        WHERE s.source_ref=%s AND q.general_run_id=%s''',(source_ref,run_id))
+    if not row:raise HTTPException(404,'PATIENT_RECORD_SOURCE_INVALID')
+    return start_run_context(conn,run_id,row['qa_run_id'])

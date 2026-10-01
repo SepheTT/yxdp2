@@ -102,7 +102,7 @@ class UpdateSkillRequest(BaseModel):
 class SavedVersionPreviewRequest(BaseModel):
     model_config = {"extra": "forbid"}
 
-    inputs: dict[str, str] = Field(default_factory=dict)
+    inputs: dict[str, object] = Field(default_factory=dict)
     input_files: list[str] = Field(default_factory=list, max_length=8)
     runtime_options: dict[str, object] = Field(default_factory=dict)
 
@@ -275,7 +275,7 @@ def _project_saved_version_preview(
         """
         SELECT run_id, skill_id, skill_version_id, user_id, status, runtime_mode,
                execution_protocol, run_purpose, output, error_text, error_stage,
-               output_artifacts_json, warnings_json, workflow_trace_json,
+               output_artifacts_json, output_object_json, warnings_json, workflow_trace_json,
                agent_trace_json, trace_json, trace_version,
                started_at, ended_at, duration_ms, created_at, cancel_requested_at
         FROM general_runs
@@ -290,6 +290,10 @@ def _project_saved_version_preview(
     ):
         raise HTTPException(status_code=404, detail="Preview run not found")
 
+    from app.services.patient_record_run_access import bound_run_read_access
+    _, bound_error = bound_run_read_access(conn, run_id, user_id)
+    if bound_error:
+        raise HTTPException(404, "Preview run not found")
     agent_trace, workflow_trace, trace_version, _convergence, grounding = parse_general_run_trace_view(dict(row))
 
     def _loads(field: str, fallback):
@@ -312,6 +316,7 @@ def _project_saved_version_preview(
         "output": row.get("output"),
         "error_text": row.get("error_text"),
         "error_stage": row.get("error_stage"),
+        "output_object": _loads("output_object_json", None),
         "artifacts": _loads("output_artifacts_json", []),
         "warnings": _loads("warnings_json", []),
         "started_at": row.get("started_at"),

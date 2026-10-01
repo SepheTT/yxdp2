@@ -89,12 +89,14 @@ def public_result(conn,context,answer,sources):
     result.update(kind='patient_record_qa',engine='source_qa',qa_run_id=context['qa_run_id'],
         version_id=context['version_id'],model_name=MODEL,comparison=False,semantic_review='not_performed',
         facts=[],citations=citations,notice='试验：资料问答；未执行独立模型语义核查。')
-    mark_returned(conn,context,context['qa_run_id'],result)
+    if not context.get('general_run_id'):
+        mark_returned(conn,context,context['qa_run_id'],result)
     return result
 
 
-async def execute_run(session_id,user,run_id,accepted):
+async def execute_run(session_id,user,run_id,accepted,*,execute_source_qa_fn=None):
     from app.services.source_qa_service import execute_source_qa
+    execute_source_qa=execute_source_qa_fn or execute_source_qa
     from app.services.patient_record_qa_store import write_terminal
     from app.services.patient_record_qa_service import encoded
     context,state,policy=accepted
@@ -144,7 +146,9 @@ async def execute_run(session_id,user,run_id,accepted):
             result['steps'].sort(key=lambda step:step.get('started_epoch',0))
             result['calls']=len(result['steps'])
             result['notice']='资料问答增强；语义核验仅针对本次已读资料，不代表全文穷尽或医疗适用性判断。'
-            result.update(upload_sequence=state['upload_sequence'],uploaded_at=state['uploaded_at'],binding_revision=context['revision'])
+            result.update(upload_sequence=state['upload_sequence'],uploaded_at=state['uploaded_at'])
+            if context.get('general_run_id'):result['general_run_id']=context['general_run_id']
+            else:result['binding_revision']=context['revision']
             state.update(status=result['status'],result=result,source_qa_execution=execution)
             write_terminal(conn,run_id,state);conn.commit()
     def resolve(**kwargs):
@@ -153,13 +157,17 @@ async def execute_run(session_id,user,run_id,accepted):
         with get_conn() as conn:
             reading.live(conn,frozen)
             current_policy=index.processing.processing_policy(conn)
-        return model_target(task_name=kwargs['task_name'],source_context={**kwargs['source_context'],
-            'source_kind':'patient_record','source_id':context['version_id']},policy=current_policy)
+        source_context={**kwargs['source_context'], 'source_kind':'patient_record','source_id':context['version_id']}
+        if context.get('general_run_id'):
+            from app.services.patient_record_models import skill_run_target
+
+            return skill_run_target(run_id=context['general_run_id'], source_context=source_context)
+        return model_target(task_name=kwargs['task_name'],source_context=source_context,policy=current_policy)
     try:
         with get_conn() as conn:
             reading.live(conn,frozen)
     except Exception as exc:
-        if isinstance(exc,ValueError) and str(exc) in {
+        if not context.get('general_run_id') and isinstance(exc,ValueError) and str(exc) in {
             'PATIENT_RECORD_INDEX_MISSING_OR_STALE','PATIENT_RECORD_INDEX_STRUCTURE_CHANGED'}:
             try:
                 from app.services.patient_record_sourceqa_jobs import schedule_version
@@ -177,3 +185,39 @@ async def execute_run(session_id,user,run_id,accepted):
     enhanced.save()
     await execute_source_qa(frozen,turn_id=run_id,token=token,runtime_run_id=run_id,
         checkpoint_fn=checkpoint,finish_fn=finish,resolve_target=resolve,enhanced=enhanced)
+
+
+async def execute_general_run(run_id, question, *, execute_source_qa_fn=None):
+    """QA consumer without chat acceptance, history, or message writes."""
+    from app.services.patient_record_run_context import new_qa_context, revalidate
+    with get_conn() as conn:
+        context,version,_=new_qa_context(conn,run_id)
+        state=dict(status='running',question=question,recent=[],accepted_at=time.time(),
+                   upload_sequence=version['upload_sequence'],uploaded_at=version['created_at'])
+        execute(conn,'UPDATE patient_record_qa_runs SET state_json=%s WHERE qa_run_id=%s',
+                (json.dumps(state,ensure_ascii=False),context['qa_run_id']))
+        conn.commit()
+    try:
+        await execute_run(None,None,context['qa_run_id'],(context,state,{}),execute_source_qa_fn=execute_source_qa_fn)
+    except Exception as exc:
+        # A failed adapter must leave a durable terminal QA run, never a draft.
+        with get_conn() as conn:
+            from app.services.patient_record_qa_store import write_terminal
+            state.update(status='failed',result=dict(kind='patient_record_qa',engine='source_qa',
+                status='failed',qa_run_id=context['qa_run_id'],general_run_id=run_id,
+                version_id=context['version_id'],answer_body='',facts=[],citations=[],
+                gaps=[{'reason':getattr(exc,'detail',None) or type(exc).__name__}]))
+            write_terminal(conn,context['qa_run_id'],state)
+            conn.commit()
+    with get_conn() as conn:
+        revalidate(conn,context,lock=True)  # Outer tool delivery, after QA publication.
+        row=fetch_one(conn,'SELECT state_json FROM patient_record_qa_runs WHERE qa_run_id=%s AND general_run_id=%s',
+                      (context['qa_run_id'],run_id))
+        saved=json.loads(row['state_json'])
+        if saved.get('status')=='running':raise ValueError('PATIENT_RECORD_QA_NOT_TERMINAL')
+        from app.services.patient_record_qa_evidence import mark_returned
+        mark_returned(conn,context,context['qa_run_id'],saved['result'])
+        execute(conn,'UPDATE patient_record_qa_runs SET state_json=%s WHERE qa_run_id=%s',
+                (json.dumps(saved,ensure_ascii=False),context['qa_run_id']))
+        conn.commit()
+        return saved['result']

@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { RecordRunEntry, RecordRunResults } from "@/components/patient-records/RecordRunSection";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Header } from "@/components/layout/header";
@@ -201,6 +202,9 @@ export default function PatientRecordDetailPage() {
                 {subtitle ? <p className="mt-1 break-words text-sm text-muted-foreground">{subtitle}</p> : null}
               </div>
               <div className="flex flex-wrap items-center gap-2">
+                <RecordRunEntry key={version.version_id}
+                  encounterId={encounter.resolved_encounter_id || encounter.encounter_id}
+                  versionId={version.version_id} disabled={!canWrite || version.status !== "active" || switching} />
                 <Button ref={versionTrigger} variant="outline" onClick={() => setPanelOpen(true)}>
                   上传版本 · 第 {version.upload_sequence} 版
                 </Button>
@@ -275,6 +279,8 @@ export default function PatientRecordDetailPage() {
               originalRequest={originalRequest}
               onRetry={() => setReadingRefresh((value) => value + 1)}
             />
+            <RecordRunResults key={encounter.resolved_encounter_id || encounter.encounter_id}
+              encounterId={encounter.resolved_encounter_id || encounter.encounter_id} />
           </>
         )}
       </Main>

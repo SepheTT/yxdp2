@@ -17,6 +17,7 @@ import re as _re
 import time
 import uuid
 from collections import Counter, defaultdict
+from contextlib import nullcontext
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -232,6 +233,13 @@ def _runtime_result_terminal_status(
     return "success"
 
 
+def _persisted_result_output(result: dict[str, Any]) -> str:
+    output = result.get("output", "")
+    # The encounter object is canonical; preserve its complete rendered view
+    # across stream and worker saves. Legacy general runs keep their limit.
+    return output if result.get("patient_record_report_active") is True else output[:32000]
+
+
 def _tool_runtime_allowed_for_version(version: dict) -> bool:
     settings = get_settings()
     if not settings.deep_agent_tool_runtime_enabled:
@@ -410,6 +418,9 @@ def build_skill_version_snapshot(version: dict[str, Any]) -> dict[str, Any]:
         "clinical_intent": version.get("clinical_intent"),
         "published_at": version.get("published_at"),
     }
+    from app.services.patient_record_publish_service import has_encounter_input, version_fingerprint
+    if has_encounter_input(version):
+        snapshot["encounter_trial_content_hash"] = version_fingerprint(version)
     return {key: value for key, value in snapshot.items() if value is not None}
 
 
@@ -812,6 +823,31 @@ def _create_general_task_internal(
 
     runtime_mode = version.get("runtime_mode") or "default"
     execution_protocol = _resolve_execution_protocol(version)
+    from app.services.patient_record_skill_input import parse_input
+
+    raw_inputs = payload.get("general_input") or {}
+    text_inputs, encounter_input = parse_input(
+        conn, version, raw_inputs, user_id=user_id,
+        input_files=payload.get("input_files"), case_id=payload.get("case_id"),
+    )
+    if raw_inputs:
+        from app.schemas.skill_runs import SkillRunCreateRequest
+        from app.services.skill_run_router_service import _build_general_input_text, _stringify_general_value
+        from app.services.skill_run_service import _build_input_text, validate_inputs
+
+        if encounter_input:
+            normalized = {k: _stringify_general_value(v) for k, v in text_inputs.items()}
+            missing = validate_inputs(version, normalized)
+            if missing:
+                raise ValueError("missing_required_fields: " + ", ".join(missing))
+            if not normalized and payload.get("input_text"):
+                normalized["input"] = str(payload["input_text"]).strip()
+            input_text = _build_input_text(version, normalized) or "分析本次绑定的一次就诊。"
+        else:
+            input_text = _build_general_input_text(SkillRunCreateRequest(
+                skill_id=skill_id, input_text=payload.get("input_text"), general_input=text_inputs,
+            ))
+        payload = {**payload, "input_text": input_text}
     explicit_kb_scope = _extract_explicit_kb_scope(payload.get("options"))
     explicit_data_source_scope = _extract_explicit_data_source_scope(payload.get("options"))
 
@@ -885,7 +921,7 @@ def _create_general_task_internal(
             if explicit_data_source_scope["table_ids"]
             else (skill_id,),
         ))
-        if not bound_files and not runtime_files and not has_bundle and not frc.get("has_visible_samples") and not has_data_tables:
+        if not encounter_input and not bound_files and not runtime_files and not has_bundle and not frc.get("has_visible_samples") and not has_data_tables:
             raise ValueError("NO_BOUND_FILES")
         if bound_files:
             bound_files_snapshot = freeze_bound_files_snapshot(bound_files)
@@ -927,42 +963,48 @@ def _create_general_task_internal(
             _dept_id = _u.get("department") or None
 
     skill_version_snapshot_json = dumps_json(build_skill_version_snapshot(version))
-    inputs_snapshot_json = dumps_json(
-        build_inputs_snapshot(
-            input_text=payload.get("input_text", ""),
-            input_files=payload.get("input_files", []),
-            options=task_options,
-        )
-    )
-
-    _insert_general_run(
-        conn,
-        run_id=run_id,
-        skill_id=skill_id,
-        skill_version_id=str(version.get("skill_version_id") or ""),
-        user_id=user_id,
+    inputs_snapshot = build_inputs_snapshot(
         input_text=payload.get("input_text", ""),
-        input_files=[
-            str(file_id)
-            for file_id in payload.get("input_files", [])
-            if str(file_id)
-        ],
-        task_options=task_options,
-        skill_snapshot=skill_snapshot,
-        skill_version_snapshot_json=skill_version_snapshot_json,
-        inputs_snapshot_json=inputs_snapshot_json,
-        runtime_mode=runtime_mode,
-        execution_protocol=execution_protocol,
-        bound_files_snapshot=bound_files_snapshot,
-        caller_is_admin=is_admin,
-        file_role_context_snapshot=file_role_context_snapshot,
-        department_id=_dept_id,
-        visibility_scope="user",
-        run_purpose="production_review",
-        external_run_id=external_run_id,
-        runtime_origin=runtime_origin,
-        created_at=now,
+        input_files=payload.get("input_files", []),
+        options=task_options,
     )
+    if encounter_input:
+        inputs_snapshot["general_input"] = raw_inputs
+    inputs_snapshot_json = dumps_json(inputs_snapshot)
+
+    with conn.transaction() if encounter_input else nullcontext():
+        _insert_general_run(
+            conn,
+            run_id=run_id,
+            skill_id=skill_id,
+            skill_version_id=str(version.get("skill_version_id") or ""),
+            user_id=user_id,
+            input_text=payload.get("input_text", ""),
+            input_files=[
+                str(file_id)
+                for file_id in payload.get("input_files", [])
+                if str(file_id)
+            ],
+            task_options=task_options,
+            skill_snapshot=skill_snapshot,
+            skill_version_snapshot_json=skill_version_snapshot_json,
+            inputs_snapshot_json=inputs_snapshot_json,
+            runtime_mode=runtime_mode,
+            execution_protocol=execution_protocol,
+            bound_files_snapshot=bound_files_snapshot,
+            caller_is_admin=is_admin,
+            file_role_context_snapshot=file_role_context_snapshot,
+            department_id=_dept_id,
+            visibility_scope="user",
+            run_purpose="production_review",
+            external_run_id=external_run_id,
+            runtime_origin=runtime_origin,
+            created_at=now,
+        )
+        if encounter_input:
+            from app.services.patient_record_run_context import bind_run
+
+            bind_run(conn, run_id, **encounter_input)
 
     # Critical: commit before submitting to thread pool (transaction visibility)
     conn.commit()
@@ -1884,6 +1926,7 @@ def run_skill_sync(
         # A4b: ECL write-back is gated on the runtime's explicit active flag (not
         # the shape of the result) so a non-ECL run can never pick up the branch.
         ecl_active = result.get("evidence_convergence_active") is True
+        structured_result_active = ecl_active or result.get("patient_record_report_active") is True
         run_cancel_row = fetch_one(
             conn,
             "SELECT status, cancel_requested_at FROM general_runs WHERE run_id = %s",
@@ -1917,28 +1960,26 @@ def run_skill_sync(
             # appends the terminal event. If chat.py already wrote cancelled or
             # failed, our UPDATE matches 0 rows and we skip the event so the
             # timeline doesn't show "已取消" + "执行失败" for the same run.
+            _report_set = ", output_object_json = %s" if structured_result_active else ""
+            _failed_params = [
+                _persisted_result_output(result), error_text, ended_at, duration_ms,
+                dumps_json(result.get("artifacts")), dumps_json(warnings) if warnings else None,
+                workflow_trace_json, dumps_json(unified_trace) if unified_trace is not None else None,
+                PHASE1_TRACE_VERSION if unified_trace is not None else None, "execution",
+            ]
+            if structured_result_active:
+                _failed_params.append(dumps_json(result.get("output_object")))
+            _failed_params.append(run_id)
             won = fetch_one(
                 conn,
-                """UPDATE general_runs
+                f"""UPDATE general_runs
                    SET status = 'failed', output = %s, error_text = %s, ended_at = %s,
                        duration_ms = %s, output_artifacts_json = %s,
                        warnings_json = %s, workflow_trace_json = %s, trace_json = %s,
-                       trace_version = %s, error_stage = %s
+                       trace_version = %s, error_stage = %s{_report_set}
                    WHERE run_id = %s AND status = 'running'
                    RETURNING run_id""",
-                (
-                    result.get("output", "")[:32000],
-                    error_text,
-                    ended_at,
-                    duration_ms,
-                    dumps_json(result.get("artifacts")),
-                    dumps_json(warnings) if warnings else None,
-                    workflow_trace_json,
-                    dumps_json(unified_trace) if unified_trace is not None else None,
-                    PHASE1_TRACE_VERSION if unified_trace is not None else None,
-                    "execution",
-                    run_id,
-                ),
+                tuple(_failed_params),
             )
             conn.commit()
             if won is not None:
@@ -1968,9 +2009,9 @@ def run_skill_sync(
             )
 
         if result_cancelled:
-            _ecl_set = ", output_object_json = %s" if ecl_active else ""
+            _ecl_set = ", output_object_json = %s" if structured_result_active else ""
             _cancel_params = [
-                result.get("output", "")[:32000],
+                _persisted_result_output(result),
                 "user_stop",
                 ended_at,
                 duration_ms,
@@ -1982,7 +2023,7 @@ def run_skill_sync(
                 dumps_json(unified_trace) if unified_trace is not None else None,
                 PHASE1_TRACE_VERSION if unified_trace is not None else None,
             ]
-            if ecl_active:
+            if structured_result_active:
                 _cancel_params.append(dumps_json(result.get("output_object")))
             _cancel_params.append(run_id)
             won = fetch_one(
@@ -2035,11 +2076,11 @@ def run_skill_sync(
         # AND status='running' lets us detect "did we win the race?" — only
         # the winner appends the 'completed' event. Otherwise the timeline
         # would show '已取消' followed by '执行完成' for the same run.
-        # A4b: only an ECL-active run adds the output_object_json column; a non-ECL
-        # run uses the original SQL verbatim (no extra column, no NULL written).
-        _ecl_set = ", output_object_json = %s" if ecl_active else ""
+        # Only ECL or a host-validated encounter report writes output_object_json.
+        # Other runs retain the original column set.
+        _ecl_set = ", output_object_json = %s" if structured_result_active else ""
         _success_params = [
-            result.get("output", "")[:32000],
+            _persisted_result_output(result),
             ended_at,
             duration_ms,
             dumps_json(result.get("trace")),
@@ -2050,7 +2091,7 @@ def run_skill_sync(
             dumps_json(unified_trace) if unified_trace is not None else None,
             PHASE1_TRACE_VERSION if unified_trace is not None else None,
         ]
-        if ecl_active:
+        if structured_result_active:
             _success_params.append(dumps_json(result.get("output_object")))
         try:
             _assert_required_output_artifacts(version, result.get("artifacts", []))
@@ -2530,6 +2571,10 @@ def _attach_workflow_child_grounding(
 
 def _validate_general_authoring_result_contract(version: dict[str, Any], result: dict[str, Any]) -> None:
     """Enforce only the narrow result contract written by general authoring."""
+    if result.get("patient_record_report_active") is True:
+        # The encounter gate already validated the canonical JSON. Its rendered
+        # output is prose and must not be parsed a second time as model JSON.
+        return
     authoring_meta = loads_json(version.get("authoring_meta_json"), {})
     if not isinstance(authoring_meta, dict) or authoring_meta.get("schema_version") != "general_authoring_apply_v1":
         return
@@ -4092,9 +4137,14 @@ def _call_llm_with_tools(
     max_tokens: int | None = None,
     force_tool: bool = False,
     source_context: dict[str, Any] | None = None,
+    patient_record_run_id: str | None = None,
 ) -> dict[str, Any]:
     """Call the LLM and return only a fully validated assistant response."""
     settings = get_settings()
+    if patient_record_run_id:
+        from app.services.patient_record_models import skill_run_target
+
+        target = skill_run_target(run_id=patient_record_run_id, source_context=source_context, settings=settings)
 
     if not settings.llm_enabled or settings.llm_mock_mode:
         last_user = next(
@@ -4102,7 +4152,7 @@ def _call_llm_with_tools(
             "",
         )
         return {"content": f"[mock] General task response for: {last_user[:100]}", "tool_calls": None}
-    if not settings.llm_api_key and getattr(settings, "model_registry_enabled", "false") != "true":
+    if not patient_record_run_id and not settings.llm_api_key and getattr(settings, "model_registry_enabled", "false") != "true":
         last_user = next(
             (str(msg.get("content", "")) for msg in reversed(messages) if msg.get("role") == "user"),
             "",
@@ -4117,12 +4167,13 @@ def _call_llm_with_tools(
     )
     from app.llm.request_options import apply_llm_request_options, qwen36_thinking_metadata
 
-    target = resolve_chat_completion_target(
-        task_name="general_task",
-        model_override=model,
-        source_context=source_context,
-        settings=settings,
-    )
+    if not patient_record_run_id:
+        target = resolve_chat_completion_target(
+            task_name="general_task",
+            model_override=model,
+            source_context=source_context,
+            settings=settings,
+        )
     payload: dict[str, Any] = {
         "model": target.model_name,
         "messages": messages,
@@ -4872,10 +4923,24 @@ def _execute_deep_agent(
     if execution_protocol == "tool_runtime_v1":
         from app.services.tool_runtime.run_tool_context import RunToolContext
 
+        encounter_context = None
+        if conn is not None and fetch_one(conn, "SELECT run_id FROM encounter_run_bindings WHERE run_id=%s", (run_id,)):
+            from app.services.patient_record_run_context import start_run_context
+            from app.services.patient_record_models import resolve_skill_run_model, MODEL
+
+            encounter_context, _, _ = start_run_context(conn, run_id)
+            resolve_skill_run_model(conn)
+            llm_config["model"] = MODEL
+        if encounter_context is None:
+            from app.services.patient_record_skill_input import schema_fields
+
+            if any(f.get("type") == "encounter" and f.get("required") for f in schema_fields(version)):
+                raise ValueError("PATIENT_RECORD_NOT_BOUND")
+
         # ECL input seam (A2.5 + A3.P): the parsed config is non-None only when ECL is
         # active (flag ON + version declares enabled:true). Nothing consumes it until A4;
         # _ecl_active_config is the single shared activation predicate.
-        evidence_convergence_input = _ecl_active_config(version)
+        evidence_convergence_input = None if encounter_context else _ecl_active_config(version)
         if evidence_convergence_input:
             # A3.1: divergence posture, appended onto the author prompt only when ECL active.
             system_prompt = f"{system_prompt}\n\n{_ECL_DIVERGENCE_POSTURE}"
@@ -4888,6 +4953,7 @@ def _execute_deep_agent(
             model_override=llm_config.get("model") or None,
             kb_scope=_extract_explicit_kb_scope(runtime_options),
             case_context_snapshot=case_context_snapshot,
+            encounter_context=encounter_context,
             audit_source_context=_build_tool_runtime_audit_source_context(
                 runtime_options,
                 runtime_files,
@@ -5214,6 +5280,7 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
             final_status = _runtime_result_terminal_status(result)
             # A4b: ECL write-back gated on the runtime's explicit active flag.
             ecl_active = result.get("evidence_convergence_active") is True
+            structured_result_active = ecl_active or result.get("patient_record_report_active") is True
             unified_trace = build_general_run_trace_payload(
                 runtime_mode=runtime_mode,
                 agent_trace=result.get("trace"),
@@ -5230,10 +5297,10 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
             # state (cancelled / failed from chat.py). AND status='running' +
             # RETURNING tells us whether we won — the worker's terminal event
             # only fires when our UPDATE actually transitions the row.
-            _ecl_set = ", output_object_json = %s" if ecl_active else ""
+            _ecl_set = ", output_object_json = %s" if structured_result_active else ""
             _term_params = [
                 final_status,
-                result.get("output", "")[:32000],
+                _persisted_result_output(result),
                 ended_at,
                 duration_ms,
                 (
@@ -5250,7 +5317,7 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                 dumps_json(unified_trace) if unified_trace is not None else None,
                 PHASE1_TRACE_VERSION if unified_trace is not None else None,
             ]
-            if ecl_active:
+            if structured_result_active:
                 _term_params.append(dumps_json(result.get("output_object")))
             _term_params.append(run_id)
             won = fetch_one(

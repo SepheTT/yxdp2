@@ -47,14 +47,15 @@ test("the saved general Workflow preview opts in", () => {
   assert.doesNotMatch(inlineEditorSource, /savedVersionPreview/);
 });
 
-test("the skill editor offers an explicit test target that defaults to the draft", () => {
+test("ordinary skills default to draft; encounter trials use the saved version", () => {
   assert.match(skillEditorSource, /useState<"draft" \| "saved_version">\("draft"\)/);
   assert.match(skillEditorSource, /savedVersionPreview=\{useSavedVersionRun\}/);
   assert.match(
     skillEditorSource,
-    /const useSavedVersionRun = savedVersionRunAvailable && testTarget === "saved_version";/,
+    /const useSavedVersionRun = savedVersionRunAvailable && \(testTarget === "saved_version" \|\| encounterVersion\);/,
   );
-  // Never derived from ids: availability is gated, the choice is still the user's.
+  assert.match(skillEditorSource, /const encounterVersion = baselineDraft\.input_schema\.some\(\(field\) => field\.type === "encounter"\);/);
+  assert.match(skillEditorSource, /disabled=\{encounterVersion\}/);
   assert.doesNotMatch(skillEditorSource, /savedVersionPreview=\{Boolean\(/);
   assert.doesNotMatch(skillEditorSource, /savedVersionPreview\s*$/m);
 });
@@ -80,7 +81,8 @@ test("a saved-version run fills the form from the saved input contract", () => {
     skillEditorSource,
     /const previewFields = useSavedVersionRun \? baselineDraft\.input_schema : draft\.input_schema;/,
   );
-  assert.match(skillEditorSource, /<FormPreview\s+fields=\{previewFields\}/);
+  assert.match(skillEditorSource, /fields=\{previewFields\.filter\(\(field\) => field\.type !== "encounter"\)\}/);
+  assert.match(skillEditorSource, /<EncounterSelector/);
   assert.doesNotMatch(skillEditorSource, /<FormPreview\s+fields=\{draft\.input_schema\}/);
 });
 
@@ -93,11 +95,12 @@ test("switching test target remounts the runner so the previous result cannot li
   // the previous version's test proof so it cannot be attributed to the row just
   // switched to. The external-write choice is reset by its own owner
   // (`useExternalWriteRunControl`), which that hook's DOM test covers.
-  const versionSwitchReset = /setTestTarget\("draft"\);[\s\S]{0,320}?\}, \[selectedVersionId\]\);/.exec(
+  const versionSwitchReset = /setTestTarget\("draft"\);[\s\S]{0,600}?\}, \[selectedVersionId\]\);/.exec(
     skillEditorSource,
   );
   assert.ok(versionSwitchReset, "a version switch resets the test target");
   assert.match(versionSwitchReset![0], /setWriteReadiness\(null\);/);
+  assert.match(versionSwitchReset![0], /setTrialRunId\(null\);/);
   assert.match(skillEditorSource, /versionKey: selectedVersionId/, "the write control follows it too");
 });
 

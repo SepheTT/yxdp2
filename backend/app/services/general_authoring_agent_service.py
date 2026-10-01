@@ -127,13 +127,16 @@ _FIELD_SCHEMA = _obj(
     ["key", "label", "type"],
 )
 
+_INPUT_FIELD_SCHEMA = copy.deepcopy(_FIELD_SCHEMA)
+_INPUT_FIELD_SCHEMA["properties"]["type"]["enum"].append("encounter")
+
 _SKILL_TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
     "set_skill_identity": SKILL_IDENTITY_ARGUMENT_SCHEMA,
     "set_skill_spec": _obj(
         {
             "runtime_mode": {"type": "string", "enum": ["default", "deep_agent"]},
             "input_schema": _obj(
-                {"fields": {"type": "array", "items": _FIELD_SCHEMA}},
+                {"fields": {"type": "array", "items": _INPUT_FIELD_SCHEMA}},
                 ["fields"],
             ),
             "output_schema": _obj(
@@ -154,6 +157,7 @@ _SKILL_TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
             "system_prompt": _STRING,
             "execution_protocol": {"type": "string", "enum": ["code_block_v1", "tool_runtime_v1"]},
             "use_bound_references_when_relevant": {"type": "boolean"},
+            "tool_runtime_tools": {"type": "array", "items": _STRING},
             "evidence_required": {"type": "boolean", "description": "草稿是否要求引用外部指南、规范或说明书等可核实依据；需要时必须设为 true。"},
         },
         ["runtime_mode", "input_schema", "output_schema"],
@@ -1168,6 +1172,7 @@ class SkillCandidateTools:
         runtime_mode = str(args["runtime_mode"])
         spec["runtime_mode"] = runtime_mode
         spec["evidence_required"] = args.get("evidence_required", False)
+        spec["tool_runtime_tools"] = list(args.get("tool_runtime_tools") or [])
         input_schema = dict(args["input_schema"])
         input_schema["source"] = "prompt_editor"
         spec["input_schema"] = input_schema

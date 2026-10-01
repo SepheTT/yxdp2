@@ -288,6 +288,13 @@ def import_local_skill_package(
         script_contents=script_contents,
         **_build_scan_kwargs(parse_result.frontmatter),
     )
+    from app.services.runtime_capability_catalog_service import normalize_runtime_declarations
+    if "tool_runtime_tools" in manifest or "input_schema" in manifest:
+        normalize_runtime_declarations(input_schema=manifest.get("input_schema") or {},
+            output_schema=manifest.get("output_schema") or {},
+            runtime_mode=manifest.get("runtime_mode") or parse_result.overrides.get("runtime_mode") or compatibility_report.suggested_runtime_mode,
+            execution_protocol=manifest.get("execution_protocol") or parse_result.overrides.get("execution_protocol") or compatibility_report.suggested_execution_protocol,
+            tools=manifest.get("tool_runtime_tools"), evidence_required=manifest.get("evidence_required", False))
     portable_report: dict[str, Any] | None = None
     if _is_portable_method_manifest(manifest):
         portable_report = _portable_validation_report(bundle_files)
@@ -402,6 +409,8 @@ def _apply_portable_method_payload_to_version(
     ]
     source_version = manifest.get("source_version") if isinstance(manifest.get("source_version"), dict) else {}
     method = manifest.get("method") if isinstance(manifest.get("method"), dict) else {}
+    authoring_meta = _load_bundle_json(bundle_files, "source/authoring_meta.json", {})
+    authoring_meta.pop("encounter_trial_approval", None)
 
     execute(
         conn,
@@ -435,7 +444,7 @@ def _apply_portable_method_payload_to_version(
             dumps_json(_load_bundle_json(bundle_files, "source/section_schema.json", {})),
             dumps_json(_load_bundle_json(bundle_files, "source/facts_contract.json", {})),
             dumps_json(_load_bundle_json(bundle_files, "source/report_template.json", {})),
-            dumps_json(_load_bundle_json(bundle_files, "source/authoring_meta.json", {})),
+            dumps_json(authoring_meta),
             # This path writes skill_config_json directly, so it strips the
             # package's self-reported external operation binding itself.
             dumps_json(
@@ -655,6 +664,7 @@ def materialize_local_skill_package(
             "input_schema",
             "output_schema",
             "authoring_meta",
+            "tool_runtime_tools",
         }
         unknown = set(creation_overrides) - allowed_creation_overrides
         if unknown:
@@ -671,6 +681,15 @@ def materialize_local_skill_package(
         except (ValueError, TypeError, KeyError):
             _pkg = {}
         if isinstance(_pkg, dict):
+            runtime_mode = _pkg.get("runtime_mode") or runtime_mode
+            execution_protocol = _pkg.get("execution_protocol") or execution_protocol
+            overrides["runtime_mode"] = runtime_mode
+            overrides["execution_protocol"] = execution_protocol
+            for field in ("input_schema", "output_schema"):
+                if field in _pkg:
+                    overrides[field] = _pkg[field]
+            if "evidence_required" in _pkg:
+                overrides["authoring_meta"] = {"evidence_required": _pkg["evidence_required"]}
             if "launch_contract" in _pkg:
                 overrides["launch_contract"] = _pkg.get("launch_contract")
             if "output_artifact_contract" in _pkg:

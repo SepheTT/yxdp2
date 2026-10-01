@@ -13,6 +13,7 @@ from app.services.source_qa_contract import digest
 SCOPE = 'patient_record'
 IDENTITY_KEYS = ('user_id','session_id','qa_run_id','binding_id','encounter_id','version_id',
                  'revision','version_revision','document_id','parse_run_id','page_manifest','file_sha256')
+RUN_IDENTITY_KEYS = IDENTITY_KEYS + ('general_run_id','file_id','structure_id','generation_id','directory')
 
 
 def load_user(conn, user_id):
@@ -25,14 +26,24 @@ def load_user(conn, user_id):
 
 def authorize(conn, auth, requested, *, lock=False):
     frozen = auth.patient_record_context if auth.kind == SCOPE else None
-    if not frozen or not auth.session_id or auth.actor_user_id != frozen['user_id'] or auth.session_id != frozen['session_id']:
+    if not frozen or auth.actor_user_id != frozen['user_id']:
+        raise ValueError('PATIENT_RECORD_AUTH_REQUIRED')
+    if frozen.get('general_run_id'):
+        if auth.session_id or auth.persisted_run_id != frozen['general_run_id']:
+            raise ValueError('PATIENT_RECORD_AUTH_REQUIRED')
+    elif not auth.session_id or auth.session_id != frozen.get('session_id'):
         raise ValueError('PATIENT_RECORD_AUTH_REQUIRED')
     if (requested.all_readable or requested.folder_ids or requested.document_source_run_ids or
         requested.requested_doc_ids != (frozen['document_id'],)):
         raise ValueError('PATIENT_RECORD_EXACT_SCOPE_REQUIRED')
-    user = load_user(conn, auth.actor_user_id)
-    current, version, run = chat.start_context(conn, auth.session_id, user, frozen['revision'], frozen['qa_run_id'], lock_version=lock)
-    if any(current.get(k) != frozen.get(k) for k in IDENTITY_KEYS):
+    if frozen.get('general_run_id'):
+        from app.services.patient_record_run_context import revalidate
+        current, version, run = revalidate(conn,frozen,lock=lock)
+    else:
+        user = load_user(conn, auth.actor_user_id)
+        current, version, run = chat.start_context(conn, auth.session_id, user, frozen['revision'], frozen['qa_run_id'], lock_version=lock)
+    keys=RUN_IDENTITY_KEYS if frozen.get('general_run_id') else IDENTITY_KEYS
+    if any(current.get(k) != frozen.get(k) for k in keys):
         raise ValueError('PATIENT_RECORD_SCOPE_CHANGED')
     if version['status'] != 'active':
         raise ValueError('PATIENT_RECORD_VERSION_VOIDED')
@@ -235,8 +246,9 @@ def search(conn, *, query, authorization_context, requested_scope, candidate_bud
     semantic=search_semantic_remote(query=query,query_vector=query_vector,query_vector_is_authoritative=True,**args) if semantic_enabled and query_vector else []
     merged=_merge_hybrid_hits(lexical,semantic,top_k=candidate_budget,rank_only_fusion=True)
     candidates=hydrate(conn,context,version,run,merged)
+    keys=RUN_IDENTITY_KEYS if context.get('general_run_id') else IDENTITY_KEYS
     return RetrievedContextBundle(candidates=tuple(candidates),parent_contexts=(),resolved_scope=None,
-        trace={'authorization_scope_hash':digest({k:context[k] for k in IDENTITY_KEYS}),
+        trace={'authorization_scope_hash':digest({k:context.get(k) for k in keys}),
                'patient_record_version':context['version_id'],'semantic_enabled':bool(semantic_enabled and query_vector)},
         receipt={'retrieval_status':'complete' if semantic_enabled and query_vector else 'degraded'},
         limitations=() if semantic_enabled and query_vector else ('patient_record_semantic_unavailable',))

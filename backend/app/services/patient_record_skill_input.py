@@ -1,0 +1,70 @@
+"""Parse resources before prompt rendering; identity comes from the host actor."""
+from pydantic import ValidationError
+
+from app.core.database import loads_json
+from app.schemas.skill_runs import EncounterInput
+from app.services import patient_record_run_context as contexts
+
+
+def schema_fields(version):
+    schema = version.get('input_schema')
+    if schema is None:
+        schema = loads_json(version.get('input_schema_json'), {})
+    fields = (schema.get('fields') or []) if isinstance(schema, dict) else []
+    return [f for f in fields if isinstance(f, dict)] if isinstance(fields, list) else []
+
+
+def contains_encounter(value):
+    if isinstance(value, dict):
+        return bool({'encounter_id', 'version_id'} & value.keys()) or any(
+            contains_encounter(v) for v in value.values())
+    if isinstance(value, list):
+        return any(contains_encounter(v) for v in value)
+    return False
+
+
+def validate_declaration(input_schema, output_schema):
+    fields = (input_schema.get('fields') or []) if isinstance(input_schema, dict) else []
+    declared = [f for f in fields if isinstance(f, dict) and f.get('type') == 'encounter']
+    if len(declared) > 1:
+        raise ValueError('PATIENT_RECORD_SINGLE_ENCOUNTER_REQUIRED')
+    if declared:
+        key = declared[0].get('key')
+        if not isinstance(key, str) or not key.strip() or sum(isinstance(f, dict) and f.get('key') == key for f in fields) != 1:
+            raise ValueError('PATIENT_RECORD_ENCOUNTER_FIELD_INVALID')
+    def output_has_encounter(value):
+        if isinstance(value, dict):
+            return value.get('type') == 'encounter' or any(output_has_encounter(v) for v in value.values())
+        return isinstance(value, list) and any(output_has_encounter(v) for v in value)
+    if output_has_encounter(output_schema):
+        raise ValueError('PATIENT_RECORD_ENCOUNTER_INPUT_ONLY')
+    return declared
+
+
+def parse_input(conn, version, inputs, *, user_id, input_files=None, case_id=None):
+    """Return text fields and one validated resource. Never grants from options/is_admin."""
+    fields = schema_fields(version)
+    declared = validate_declaration({'fields': fields}, {})
+    key = declared[0]['key'] if declared else None
+    resource = inputs.get(key) if key else None
+    if any(contains_encounter(value) for name, value in inputs.items() if name != key):
+        raise ValueError('PATIENT_RECORD_ENCOUNTER_NOT_DECLARED')
+    if resource is None:
+        if declared and declared[0].get('required'):
+            raise ValueError('PATIENT_RECORD_ENCOUNTER_REQUIRED')
+        return {k: v for k, v in inputs.items() if k != key}, None
+    try:
+        encounter = EncounterInput.model_validate(resource)
+    except ValidationError as exc:
+        raise ValueError('PATIENT_RECORD_ENCOUNTER_IDS_REQUIRED') from exc
+    if any(v != v.strip() for v in (encounter.encounter_id, encounter.version_id)):
+        raise ValueError('PATIENT_RECORD_ENCOUNTER_IDS_REQUIRED')
+    if input_files or case_id:
+        raise ValueError('PATIENT_RECORD_ENCOUNTER_MIXED_INPUT')
+    from app.services.launch_contract_service import validate_encounter_launch_contract
+    validate_encounter_launch_contract(version)
+    contexts.authorized_version(conn, encounter.encounter_id, encounter.version_id,
+                                contexts.load_user(conn, user_id))
+    from app.services.patient_record_models import resolve_skill_run_model
+    resolve_skill_run_model(conn)  # Missing/wrong routes fail before persistence.
+    return {k: v for k, v in inputs.items() if k != key}, encounter.model_dump()

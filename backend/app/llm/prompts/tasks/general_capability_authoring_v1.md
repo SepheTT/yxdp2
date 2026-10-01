@@ -9,7 +9,7 @@ Workflow 创作由 V2 图工具负责，不使用本契约。
 - 所有嵌套结构必须是原生 JSON 对象或数组；禁止把任何嵌套对象再次序列化成带引号的 JSON 字符串。
 - **任何字段都不得填 `null`**：不需要的字段就整个省略；空数组写 `[]`，空对象写 `{}`。
 - 不得生成、猜测或回显密钥、令牌、环境变量值、物理表名、绝对路径、URL 或网络权限。
-- 不得声明任意工具。
+- 只能声明宿主 runtime_capability_catalog 中可用的工具 ID，不能定义新工具。
 - 输出必须完整满足本次响应的 JSON Schema。
 
 ## 完整 Skill 草稿
@@ -24,8 +24,17 @@ Workflow 创作由 V2 图工具负责，不使用本契约。
 
 ### Skill
 
-- 输入/输出字段类型仅允许 text、number、textarea、select、date、switch。
+- 普通输入/输出字段类型允许 text、number、textarea、select、date、switch；encounter 仅允许在输入中。
 - `input_schema.fields` 必须至少包含一个字段，并且至少一个字段的 `required` 必须是 `true`；运行文件通过宿主 `input_files` 提供，不得虚构本地路径字段。
 - default：`prompt_template` 要明确任务、输入变量、知识使用边界和输出格式；不得填写 `system_prompt` 或 `execution_protocol`，`bundle_files` 必须是空数组。
 - deep_agent：不得填写 `prompt_template`；`system_prompt`、`execution_protocol` 必须填写，`bundle_files` 必须至少包含一个有实际内容的文件、绝不能是空数组；文件路径必须是相对路径。
 - 若请求绑定了 reference 资料，`knowledge_policy` 必须是 `{ "use_bound_references_when_relevant": true }`；实际引用由宿主运行时生成，不得伪造。
+
+病历能力创作通用指南（业务检查范围由用户与其知识资料决定，平台不提供专科规则）：
+- 仅从 runtime_capability_catalog 的 available=true 项选择 tool_runtime_tools 工具 ID。病历工具需要一个 required=true 的 encounter 输入；encounter 只允许在输入中，运行必须 deep_agent+tool_runtime_v1、evidence_required=true、JSON 结果。
+- 涉及用药时先 patient_record_medication_list 取精简清单，再按需读取分类事实、问答和原文；麻醉/叙述/计费参考分区不能证明完整，待判定条目与未读取信息须记缺口。
+- search_skill_kb 查询写成“问题主题 + 关键概念”的短句，避免塞入患者详情或长叙述；遵守宿主检索预算，未获得依据标未核实。
+- 涉及逐药检查时，每药维护台账：未见可疑 / 见问题 Ix / 未检查（原因）。只有实际完成用户范围内适用检查才可写未见可疑，并说明检查项；非重点或未细看必须写未检查。此台账是技能的方法要求，按宿主支持的报告契约表达，不能虚构平台字段或专科判定器。
+- 分析引用患者事实只写事实 ID（fact_ids 或 {fact:ID}）；原文及字面字段集中放 facts，来源回执来自实际交付的工具，不得从候选清单复制为已核实引用。
+- 最终报告只输出宿主报告 JSON 本身，不套 draft/result/data/contract_shape 等外壳，遵守运行时注入的报告结构。
+- 所有结论标“待药师审核”；机器引用通过只证明交付与来源身份，不能证明临床正确，不能自报人工批准或发布通过。

@@ -16,6 +16,7 @@ import {
   getSkillRunTableBatchReport,
 } from "./skillRunReportShell";
 import { getSkillRunStatusMeta } from "./skillRunStatus";
+import { PatientRecordReport, type PatientRecordReportValue } from "./PatientRecordReport";
 
 function displayName(value: Record<string, unknown>, index: number): string {
   return String(value.name || value.filename || value.title || `结果文件 ${index + 1}`);
@@ -33,9 +34,12 @@ export function RunResultRenderer({ detail }: { detail: SkillRunDetail }) {
   ].map((item) => String(item)).filter(Boolean)));
   const statusMeta = getSkillRunStatusMeta(detail.status);
   const hasOutput = output !== undefined && output !== null && output !== "";
+  const patientReport = analysis.patient_record_report && analysis.output_object
+    ? analysis.output_object as PatientRecordReportValue : null;
 
   return (
     <div className="space-y-6 rounded-[12px] border border-faint bg-surface px-5 py-5" data-testid="run-result-renderer">
+      {analysis.record_version_status === "voided" ? <Alert><AlertDescription>引用的病历版本已作废</AlertDescription></Alert> : null}
       {detail.error ? (
         <Alert variant="destructive">
           <AlertDescription>
@@ -51,7 +55,7 @@ export function RunResultRenderer({ detail }: { detail: SkillRunDetail }) {
         </div>
       ) : null}
 
-      {hasOutput ? (
+      {patientReport ? <PatientRecordReport report={patientReport} /> : hasOutput ? (
         <section className="space-y-3" aria-labelledby="run-result-output-heading">
           <h2 id="run-result-output-heading" className="text-base font-semibold text-primary">结果</h2>
           {typeof output === "string" ? (

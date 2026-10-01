@@ -202,6 +202,7 @@ def _degradable(exc):
     return not any(word in message for word in (
         'cancel', 'expired', 'consent', 'binding', 'forbidden', 'model_mismatch',
         'model_route', 'unauthorized', 'not_authorized', 'citation_changed', 'permission', 'offline_blocked', 'transmission',
+        'patient_record_skill_route',
     ))
 
 
@@ -259,7 +260,8 @@ class Enhanced:
             'run_id':self.frozen.get('patient_record_context',{}).get('qa_run_id'), 'role':role})
         if target.model_name != MODEL or target.qwen36_thinking_mode != 'disabled':
             raise ValueError('patient_record_enhanced_model_mismatch')
-        step = dict(role=role, task_name=task, model=target.model_name,
+        route_task = target.task_name if self.frozen.get('patient_record_context', {}).get('general_run_id') else task
+        step = dict(role=role, task_name=route_task, model=target.model_name,
                     model_source='病历专用精确 resolver，无回退', thinking='disabled',
                     thinking_source=target.qwen36_thinking_source, started_epoch=time.time(), elapsed_seconds=0, status='running')
         self.receipt['steps'].append(step)
@@ -324,7 +326,9 @@ class Enhanced:
             })
             if target.model_name != MODEL or target.qwen36_thinking_mode != 'disabled':
                 raise ValueError('patient_record_enhanced_model_mismatch')
-            step = dict(role='answerability', task_name=ANSWERABILITY_TASK, model=target.model_name,
+            route_kwargs = ({'route_task_name': target.task_name}
+                            if self.frozen.get('patient_record_context', {}).get('general_run_id') else {})
+            step = dict(role='answerability', task_name=route_kwargs.get('route_task_name', ANSWERABILITY_TASK), model=target.model_name,
                         model_source='病历专用精确 resolver，无回退', thinking='disabled',
                         thinking_source=target.qwen36_thinking_source, started_epoch=time.time(),
                         elapsed_seconds=0, status='running')
@@ -339,6 +343,7 @@ class Enhanced:
                     model_override=target.model_name, deterministic=True,
                     response_json_schema=schema, exact_resolved=target.resolved,
                     thinking_mode_override='disabled', source_context_override=target.source_context,
+                    **route_kwargs,
                 )
                 self.checkpoint()
                 if time.monotonic() >= deadline:
