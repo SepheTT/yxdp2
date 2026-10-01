@@ -157,8 +157,12 @@ async def execute_run(session_id,user,run_id,accepted,*,execute_source_qa_fn=Non
         with get_conn() as conn:
             reading.live(conn,frozen)
             current_policy=index.processing.processing_policy(conn)
-        return model_target(task_name=kwargs['task_name'],source_context={**kwargs['source_context'],
-            'source_kind':'patient_record','source_id':context['version_id']},policy=current_policy)
+        source_context={**kwargs['source_context'], 'source_kind':'patient_record','source_id':context['version_id']}
+        if context.get('general_run_id'):
+            from app.services.patient_record_models import skill_run_target
+
+            return skill_run_target(run_id=context['general_run_id'], source_context=source_context)
+        return model_target(task_name=kwargs['task_name'],source_context=source_context,policy=current_policy)
     try:
         with get_conn() as conn:
             reading.live(conn,frozen)

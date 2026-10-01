@@ -22,11 +22,35 @@ class PatientModelTests(unittest.TestCase):
         with patch.object(m,'ensure_patient_record_task_routes'), patch.object(registry,'resolve_provider_for_exact_task_route',return_value=Mock(model_name='other',api_base='http://local')):
             with self.assertRaisesRegex(ValueError,'MODEL_MISMATCH'): m.resolve_model(object(),m.IDENTITY_TASK)
 
+    def test_skill_run_exact_route_fails_closed_and_never_seeds_at_runtime(self):
+        from app.services import llm_registry_service as registry
+        target=Mock(model_name=m.MODEL,api_base='http://local',task_name=m.SKILL_RUN_TASK,capability='chat')
+        with patch.object(m,'ensure_patient_record_task_routes',side_effect=AssertionError('runtime seed')), \
+             patch.object(registry,'resolve_provider_for_task',side_effect=AssertionError('fallback')), \
+             patch.object(registry,'resolve_provider_for_exact_task_route',return_value=target) as exact:
+            for rows,code in [([], 'ROUTE_MISSING'),([{},{}], 'ROUTE_AMBIGUOUS')]:
+                with patch.object(m,'fetch_all',return_value=rows),self.assertRaisesRegex(ValueError,code):
+                    m.resolve_model(object(),m.SKILL_RUN_TASK)
+            with patch.object(m,'fetch_all',return_value=[{}]):
+                self.assertIs(m.resolve_model(object(),m.SKILL_RUN_TASK),target)
+                self.assertEqual(exact.call_args.kwargs,{'task_name':m.SKILL_RUN_TASK,'capability':'chat'})
+                target.model_name='deepseek-v4-flash'
+                with self.assertRaisesRegex(ValueError,'MODEL_MISMATCH'):m.resolve_skill_run_model(object())
+                target.model_name=m.MODEL;target.task_name='general_task'
+                with self.assertRaisesRegex(ValueError,'MODEL_MISMATCH'):m.resolve_skill_run_model(object())
+
     def test_forbidden_endpoint_rejected(self):
         from app.core.forbidden_models import ForbiddenModelError
         target=self.target(); target['api_base']='https://api.minimax.io/v1'
         with patch.object(m,'fetch_all',return_value=[target]),patch.object(m,'fetch_one',return_value=None):
             with self.assertRaises(ForbiddenModelError): m.ensure_patient_record_task_routes(object())
+
+    def test_skill_run_target_cannot_use_mock_or_disabled_transport(self):
+        from types import SimpleNamespace
+        for mock, enabled in [(True, True), (False, False)]:
+            with self.assertRaisesRegex(ValueError, 'MODEL_MOCK_REJECTED'):
+                m.skill_run_target(run_id='run', source_context={}, settings=SimpleNamespace(
+                    llm_mock_mode=mock, llm_enabled=enabled))
 
     def test_qwen38_thinking_transport_is_off_for_every_task(self):
         from app.services.system_settings_service import get_effective_qwen36_thinking_mode

@@ -373,8 +373,12 @@ def _create_general_skill_run(
     _ensure_general_engine_enabled()
     _validate_general_request(payload)
 
-    input_text = _build_general_input_text(payload)
-    if not input_text and not _has_uploaded_input_files(payload):
+    # Resource parsing needs the exact policy-selected version. Defer rendering
+    # resource-shaped input to create_general_task, before any stringification.
+    deferred_objects = any(isinstance(v, (dict, list)) for v in payload.general_input.values())
+    input_text = (str(payload.input_text or "").strip() if deferred_objects
+                  else _build_general_input_text(payload))
+    if not input_text and not _has_uploaded_input_files(payload) and not deferred_objects:
         raise SkillRunRouteError(
             422,
             _error_detail("missing_general_input", "general scope 的 /skill-runs 请求需要 input_text、general_input 或 input_files"),
@@ -402,6 +406,7 @@ def _create_general_skill_run(
         "input_files": payload.input_files,
         "options": task_options,
         "safe_mode": bool(payload.runtime_options.safe_mode),
+        "general_input": payload.general_input,
     }
 
     try:
@@ -426,6 +431,10 @@ def _create_general_skill_run(
 
 
 def _validate_case_request(payload: SkillRunCreateRequest, *, skill: dict[str, Any] | None = None) -> None:
+    from app.services.patient_record_skill_input import contains_encounter
+
+    if contains_encounter(payload.general_input):
+        raise SkillRunRouteError(422, _error_detail("encounter_not_allowed", "encounter 输入必须走 general deep_agent"))
     is_prescription_json = _skill_runtime_adapter(skill) == CLINICAL_PRESCRIPTION_JSON_RUNTIME_ADAPTER
     allows_inline_json = is_prescription_json and _has_inline_prescription_json(payload)
     if is_prescription_json and not allows_inline_json:
@@ -632,14 +641,22 @@ def _build_general_stream_inputs(
     payload: SkillRunCreateRequest,
     *,
     version: dict[str, Any] | None,
-) -> dict[str, str]:
-    inputs: dict[str, str] = {}
+) -> dict[str, Any]:
+    from app.services.patient_record_skill_input import schema_fields
+
+    encounter_keys = {f['key'] for f in schema_fields(version or {}) if f.get('type') == 'encounter'}
+    inputs: dict[str, Any] = {}
     for key, value in (payload.general_input or {}).items():
+        if isinstance(value, (dict, list)) or key in encounter_keys:
+            inputs[str(key)] = value
+            continue
         normalized = _stringify_general_value(value)
         if normalized:
             inputs[str(key)] = normalized
 
     if inputs:
+        if encounter_keys and payload.input_text and not any(k not in encounter_keys for k in inputs):
+            inputs["input"] = str(payload.input_text).strip()
         return inputs
 
     fallback_text = str(payload.input_text or "").strip()

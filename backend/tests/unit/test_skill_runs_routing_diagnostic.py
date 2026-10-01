@@ -107,3 +107,115 @@ class SkillRunsRoutingDiagnosticTests(unittest.TestCase):
         self.assertIn('Path(settings.storage_root) / "artifacts" / run_id', run_artifact_source)
         self.assertIn('Path(get_settings().storage_root) / "artifacts" / run_id', session_artifact_source)
         self.assertIn("INSERT INTO external_run_artifacts", external_source)
+
+
+class PatientRecordSkillRoutingTests(unittest.TestCase):
+    def test_outer_transport_retries_use_exact_route_and_audit_without_legacy_fallback(self):
+        from contextlib import ExitStack, nullcontext
+        from dataclasses import replace
+        from unittest.mock import MagicMock, patch
+        import httpx
+        from app.core.config import get_settings
+        from app.services import general_task_service as task, patient_record_models as models
+        from app.services import patient_record_run_context as contexts, llm_registry_service as registry
+        from app.llm import registry_runtime as transport
+        settings = replace(get_settings(), llm_enabled=True, llm_mock_mode=False, llm_api_key='',
+                           model_registry_enabled='false', llm_retry_attempts=1)
+        resolved = MagicMock(model_name=models.MODEL, task_name=models.SKILL_RUN_TASK, capability='chat',
+                             api_base='http://127.0.0.1:9999/v1', api_key='test-only')
+        response = MagicMock(status_code=200)
+        response.json.return_value = {'choices': [{'message': {'content': '完成'}, 'finish_reason': 'stop'}], 'usage': {}}
+        with ExitStack() as stack:
+            stack.enter_context(patch.object(task, 'get_settings', return_value=settings))
+            stack.enter_context(patch.object(models, 'get_conn', return_value=nullcontext(MagicMock())))
+            stack.enter_context(patch.object(models, 'fetch_all', return_value=[{'model_id': 'fixture'}]))
+            exact = stack.enter_context(patch.object(registry, 'resolve_provider_for_exact_task_route', return_value=resolved))
+            stack.enter_context(patch.object(contexts, 'start_run_context', return_value=({}, {}, {})))
+            stack.enter_context(patch('app.services.patient_record_processing.processing_policy', return_value={}))
+            stack.enter_context(patch('app.services.patient_record_identity._authorize_transmission'))
+            stack.enter_context(patch.object(transport, 'resolve_chat_completion_target', side_effect=AssertionError('fallback')))
+            client = stack.enter_context(patch.object(task.httpx, 'Client')).return_value.__enter__.return_value
+            client.post.side_effect = [httpx.ReadTimeout('offline retry'), response]
+            audit = stack.enter_context(patch.object(transport, 'record_chat_completion_attempt'))
+            stack.enter_context(patch.object(task.time, 'sleep'))
+            result = task._call_llm_with_tools([{'role': 'user', 'content': 'fixture'}], [],
+                model='wrong-model', patient_record_run_id='run', source_context={'run_id': 'run'})
+        self.assertEqual(result['content'], '完成')
+        self.assertEqual(exact.call_args.kwargs['task_name'], models.SKILL_RUN_TASK)
+        self.assertEqual(client.post.call_count, 2)
+        self.assertTrue(all(call.kwargs['json']['model'] == models.MODEL for call in client.post.call_args_list))
+        self.assertEqual([call.kwargs['retry_index'] for call in audit.call_args_list], [0, 1])
+        self.assertTrue(all(call.args[0].task_name == models.SKILL_RUN_TASK and call.args[0].exact_route for call in audit.call_args_list))
+
+    def test_nested_qa_resolver_uses_same_route_for_every_operation(self):
+        import asyncio
+        import time
+        from contextlib import ExitStack, nullcontext
+        from unittest.mock import MagicMock, patch
+        from app.services import patient_record_sourceqa_service as qa
+        from app.services import patient_record_models as models
+        from app.services import patient_record_sourceqa_reading as reading
+        context = {'general_run_id': 'run', 'qa_run_id': 'qa', 'version_id': 'version', 'user_id': 'owner'}
+        state = {'question': 'fixture', 'recent': []}
+        targets = []
+        async def probe(frozen, **kwargs):
+            for operation in ('default_agent_turn_v1', 'document_rag_answerability', 'default_agent_turn_v1'):
+                targets.append(kwargs['resolve_target'](task_name=operation, source_context={}))
+            result = await kwargs['enhanced'].before_generate({'S1': {'text': 'fixture'}}, time.monotonic() + 10)
+            self.assertEqual(result, {'answerability': 'none'})
+            self.assertTrue(all(step['task_name'] == models.SKILL_RUN_TASK for step in kwargs['enhanced'].receipt['steps']))
+        def assess(**kwargs):
+            kwargs['call_fn']({})
+            kwargs['retry_call_fn']({})
+            return {'answerability': 'none'}, {}
+        target = MagicMock(task_name=models.SKILL_RUN_TASK, model_name=models.MODEL, qwen36_thinking_mode='disabled', qwen36_thinking_source='patient_record_required')
+        with ExitStack() as stack:
+            stack.enter_context(patch.object(qa, 'get_conn', return_value=nullcontext(MagicMock())))
+            stack.enter_context(patch.object(reading, 'freeze_context', return_value={'question': 'fixture', 'deadline_seconds': 10, 'max_input_bytes': 24000, 'patient_record_context': context}))
+            stack.enter_context(patch.object(reading, 'live', return_value=(context, {}, {})))
+            stack.enter_context(patch.object(reading, 'warm_reranker'))
+            stack.enter_context(patch.object(qa, 'fetch_one', return_value={'cancel_requested': False, 'state_json': '{"status":"running"}'}))
+            stack.enter_context(patch.object(qa, 'execute'))
+            stack.enter_context(patch.object(qa.index.processing, 'processing_policy', return_value={}))
+            stack.enter_context(patch.object(qa, 'model_target', side_effect=AssertionError('old QA resolver')))
+            resolver = stack.enter_context(patch.object(models, 'skill_run_target', return_value=target))
+            stack.enter_context(patch('app.services.document_dual_layer_rag_service._assess_answerability_legacy', side_effect=assess))
+            structured = stack.enter_context(patch('app.llm.client.get_llm_client')).return_value.call_structured
+            structured.return_value = ({}, {})
+            asyncio.run(qa.execute_run(None, None, 'qa', (context, state, {}), execute_source_qa_fn=probe))
+        self.assertEqual(len(targets), 3)
+        self.assertTrue(all(t.task_name == models.SKILL_RUN_TASK for t in targets))
+        self.assertTrue(all(call.kwargs['run_id'] == 'run' for call in resolver.call_args_list))
+        self.assertEqual(resolver.call_count, 5)
+        self.assertEqual(structured.call_count, 2)
+        self.assertTrue(all(call.kwargs['route_task_name'] == models.SKILL_RUN_TASK for call in structured.call_args_list))
+
+    def test_structured_qa_keeps_prompt_but_routes_and_audits_27b_on_retry(self):
+        from contextlib import nullcontext
+        from dataclasses import replace
+        from unittest.mock import MagicMock, patch
+        import httpx
+        from app.core.config import get_settings
+        from app.llm.client import LLMClient
+        from app.services.patient_record_models import MODEL, SKILL_RUN_TASK
+        from app.services.document_dual_layer_rag_service import DocumentRagAnswerabilityResult, ANSWERABILITY_TASK
+        client = LLMClient()
+        self.addCleanup(client._http.close)
+        client.settings = replace(get_settings(), llm_retry_attempts=1)
+        resolved = MagicMock(task_name=SKILL_RUN_TASK, model_name=MODEL, capability='chat', api_base='http://127.0.0.1:9999/v1', api_key='test-only')
+        response = MagicMock(status_code=200)
+        response.json.return_value = {'choices': [{'message': {'content': '{"resolved_claims":[]}', 'tool_calls': []}}]}
+        client._http = MagicMock()
+        client._http.post.side_effect = [httpx.ReadTimeout('offline retry'), response]
+        with patch('app.llm.client.get_conn', return_value=nullcontext(MagicMock())), patch(
+                'app.llm.client.record_llm_call_with_policy') as audit, patch('app.llm.client.time.sleep'):
+            result, _ = client.call_structured(task_name=ANSWERABILITY_TASK, context={}, output_model=DocumentRagAnswerabilityResult,
+                model_override=MODEL, exact_resolved=resolved, route_task_name=SKILL_RUN_TASK,
+                thinking_mode_override='disabled', source_context_override={'run_id': 'run'})
+        self.assertIn('resolved_claims', result)
+        self.assertEqual([call.kwargs['task_name'] for call in audit.call_args_list], [SKILL_RUN_TASK, SKILL_RUN_TASK])
+        self.assertTrue(all(call.kwargs['json']['model'] == MODEL for call in client._http.post.call_args_list))
+        # A route alias cannot bypass the exact-provider contract.
+        with self.assertRaises(Exception):
+            client.call_structured(task_name=ANSWERABILITY_TASK, context={}, output_model=DocumentRagAnswerabilityResult,
+                model_override=MODEL, exact_resolved=resolved, route_task_name='general_task')

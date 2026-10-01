@@ -9,6 +9,7 @@ tasks/default-agent-child-skill-host-verified-completion-contract-plan-2026-07-3
 """
 from __future__ import annotations
 
+import json
 import logging
 from dataclasses import dataclass
 from typing import Any, Optional
@@ -922,6 +923,24 @@ def build_completion_version_meta(
         "output_object_types_json": version.get("output_object_types_json"),
         "evidence_convergence_json": version.get("evidence_convergence_json"),
     }
+
+
+def validate_encounter_launch_contract(version: dict[str, Any]) -> None:
+    """S2 resource runs use only the existing general deep_agent tool runtime."""
+    if (version.get("runtime_mode") != "deep_agent"
+            or version.get("runtime_adapter") != "deep_agent"
+            or version.get("execution_protocol") != "tool_runtime_v1"):
+        raise ValueError("PATIENT_RECORD_ENCOUNTER_RUNTIME_INVALID")
+    raw = version.get("launch_contract")
+    if raw is None:
+        raw = version.get("launch_contract_json")
+        if isinstance(raw, str) and raw:
+            raw = json.loads(raw)
+    if raw is not None:
+        contract = normalize_launch_contract_payload(raw)
+        if (contract.get("runner_scope") == "case" or contract.get("requires_upload") or contract.get("needs_case_pdf")
+                or raw.get("input_mode") in {"case", "case_pdf", "single_file", "table_batch"}):
+            raise ValueError("PATIENT_RECORD_ENCOUNTER_LAUNCH_CONTRACT_INVALID")
 
 
 def infer_launch_contract(

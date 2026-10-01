@@ -315,13 +315,16 @@ class LLMClient:
         exact_resolved: ResolvedProvider | None = None,
         thinking_mode_override: str | None = None,
         source_context_override: dict[str, Any] | None = None,
+        route_task_name: str | None = None,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         if exact_resolved is not None:
-            exact_resolved = assert_exact_resolved_provider(task_name, exact_resolved)
+            exact_resolved = assert_exact_resolved_provider(route_task_name or task_name, exact_resolved)
             if model_override != exact_resolved.model_name:
                 raise ValueError("structured_exact_model_mismatch")
             if thinking_mode_override not in {None, "disabled"}:
                 raise ValueError("structured_exact_thinking_mismatch")
+        elif route_task_name is not None:
+            raise ValueError("structured_exact_route_required")
         allowed_tools = allowed_tools or []
         system_prompt = load_prompt("system", "base")
         task_prompt = load_prompt("tasks", task_name)
@@ -1212,7 +1215,10 @@ class LLMClient:
                     user_id=source.get("user_id"),
                     run_id=source.get("run_id"),
                     qc_run_id=source.get("qc_run_id"),
-                    task_name=task_name,
+                    # Patient-record skill runs audit under their pinned route so the
+                    # 27B lock is visible; every other call keeps its caller task name.
+                    task_name=(resolved.task_name
+                               if resolved.task_name == "patient_record_skill_run" else task_name),
                     capability=resolved.capability,
                     provider_id=resolved.provider_id,
                     provider_name=resolved.provider_name,

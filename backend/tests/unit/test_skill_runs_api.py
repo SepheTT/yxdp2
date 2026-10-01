@@ -1502,3 +1502,48 @@ class TestGetSkillRuns(_SkillRunsApiBase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestEncounterRequestTransport(_SkillRunsApiBase):
+    def test_ordinary_empty_input_still_rejected_before_queuing(self):
+        from app.services import skill_run_router_service as routing
+        skill = {'skill_id': 'sk-text', 'skill_scope': 'general', 'execution_profile': 'general_flexible'}
+        with patch.object(routing, '_ensure_general_engine_enabled'), patch.object(
+                routing, '_load_skill_route_meta', return_value=skill), patch.object(routing, 'create_general_task') as create:
+            response = self.client.post('/api/v1/skill-runs', json={'skill_id': 'sk-text', 'general_input': {'query': ''}})
+            self.assertEqual(response.status_code, 422, response.text)
+            create.assert_not_called()
+
+    def test_queued_and_streaming_preserve_raw_resource_for_launch_validation(self):
+        from app.services import skill_run_router_service as routing
+        resource = {'encounter_id': 'encounter-1', 'version_id': 'version-1'}
+        skill = {'skill_id': 'sk-record', 'skill_scope': 'general', 'execution_profile': 'general_flexible'}
+        version = {'runtime_mode': 'deep_agent', 'runtime_adapter': 'deep_agent',
+                   'execution_protocol': 'tool_runtime_v1', 'input_schema_json':
+                   '{"fields":[{"key":"record","type":"encounter","required":true}]}'}
+        async def finished():
+            yield 'd:{"finishReason":"stop","usage":{"promptTokens":0,"completionTokens":0}}\n'
+        with patch.object(routing, '_ensure_general_engine_enabled'), patch.object(
+                routing, '_load_skill_route_meta', return_value=skill), patch.object(
+                routing, 'create_general_task', return_value={'run_id': 'queued', 'status': 'queued'}) as queued:
+            response = self.client.post('/api/v1/skill-runs', json={
+                'skill_id': 'sk-record', 'general_input': {'record': resource}})
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual(queued.call_args.args[1]['general_input'], {'record': resource})
+            self.assertEqual(queued.call_args.args[1]['input_text'], '')
+        with patch.object(routing, '_ensure_general_engine_enabled'), patch.object(
+                routing, '_load_skill_route_meta', return_value=skill), patch.object(
+                routing, 'resolve_public_run_target', return_value={'skill': skill, 'version': version, 'can_run': True}), patch.object(
+                routing, 'stream_skill_run', return_value=('stream', finished())) as stream:
+            response = self.client.post('/api/v1/skill-runs', json={
+                'skill_id': 'sk-record', 'general_input': {'record': resource}, 'runtime_options': {'stream': True}})
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual(stream.call_args.kwargs['inputs'], {'record': resource})
+        for stream in (False, True):
+            with patch.object(routing, '_ensure_general_engine_enabled'), patch.object(
+                    routing, '_load_skill_route_meta', return_value=skill), patch.object(
+                    routing, 'resolve_public_run_target', return_value={'skill': skill, 'version': version, 'can_run': True}):
+                response = self.client.post('/api/v1/skill-runs', json={
+                    'skill_id': 'sk-record', 'general_input': {'record': resource}, 'case_id': 'old-case',
+                    'runtime_options': {'stream': stream}})
+                self.assertEqual(response.status_code, 422, response.text)

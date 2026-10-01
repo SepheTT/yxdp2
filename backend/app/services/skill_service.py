@@ -1913,6 +1913,9 @@ def create_skill_version(
     *,
     caller_is_admin: bool = False,
 ) -> str:
+    from app.services.patient_record_skill_input import validate_declaration
+
+    validate_declaration(payload.get("input_schema", {}), payload.get("output_schema", {}))
     skill_row = fetch_one(
         conn,
         """SELECT skill_id, execution_profile, skill_scope, capability_type,

@@ -2,7 +2,14 @@ from __future__ import annotations
 
 from typing import Any, Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictStr
+
+
+class EncounterInput(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    encounter_id: StrictStr = Field(min_length=1, max_length=160)
+    version_id: StrictStr = Field(min_length=1, max_length=160)
 
 
 class SkillRunKbScope(BaseModel):

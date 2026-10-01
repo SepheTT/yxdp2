@@ -17,6 +17,7 @@ import re as _re
 import time
 import uuid
 from collections import Counter, defaultdict
+from contextlib import nullcontext
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -812,6 +813,31 @@ def _create_general_task_internal(
 
     runtime_mode = version.get("runtime_mode") or "default"
     execution_protocol = _resolve_execution_protocol(version)
+    from app.services.patient_record_skill_input import parse_input
+
+    raw_inputs = payload.get("general_input") or {}
+    text_inputs, encounter_input = parse_input(
+        conn, version, raw_inputs, user_id=user_id,
+        input_files=payload.get("input_files"), case_id=payload.get("case_id"),
+    )
+    if raw_inputs:
+        from app.schemas.skill_runs import SkillRunCreateRequest
+        from app.services.skill_run_router_service import _build_general_input_text, _stringify_general_value
+        from app.services.skill_run_service import _build_input_text, validate_inputs
+
+        if encounter_input:
+            normalized = {k: _stringify_general_value(v) for k, v in text_inputs.items()}
+            missing = validate_inputs(version, normalized)
+            if missing:
+                raise ValueError("missing_required_fields: " + ", ".join(missing))
+            if not normalized and payload.get("input_text"):
+                normalized["input"] = str(payload["input_text"]).strip()
+            input_text = _build_input_text(version, normalized) or "分析本次绑定的一次就诊。"
+        else:
+            input_text = _build_general_input_text(SkillRunCreateRequest(
+                skill_id=skill_id, input_text=payload.get("input_text"), general_input=text_inputs,
+            ))
+        payload = {**payload, "input_text": input_text}
     explicit_kb_scope = _extract_explicit_kb_scope(payload.get("options"))
     explicit_data_source_scope = _extract_explicit_data_source_scope(payload.get("options"))
 
@@ -885,7 +911,7 @@ def _create_general_task_internal(
             if explicit_data_source_scope["table_ids"]
             else (skill_id,),
         ))
-        if not bound_files and not runtime_files and not has_bundle and not frc.get("has_visible_samples") and not has_data_tables:
+        if not encounter_input and not bound_files and not runtime_files and not has_bundle and not frc.get("has_visible_samples") and not has_data_tables:
             raise ValueError("NO_BOUND_FILES")
         if bound_files:
             bound_files_snapshot = freeze_bound_files_snapshot(bound_files)
@@ -927,42 +953,48 @@ def _create_general_task_internal(
             _dept_id = _u.get("department") or None
 
     skill_version_snapshot_json = dumps_json(build_skill_version_snapshot(version))
-    inputs_snapshot_json = dumps_json(
-        build_inputs_snapshot(
-            input_text=payload.get("input_text", ""),
-            input_files=payload.get("input_files", []),
-            options=task_options,
-        )
-    )
-
-    _insert_general_run(
-        conn,
-        run_id=run_id,
-        skill_id=skill_id,
-        skill_version_id=str(version.get("skill_version_id") or ""),
-        user_id=user_id,
+    inputs_snapshot = build_inputs_snapshot(
         input_text=payload.get("input_text", ""),
-        input_files=[
-            str(file_id)
-            for file_id in payload.get("input_files", [])
-            if str(file_id)
-        ],
-        task_options=task_options,
-        skill_snapshot=skill_snapshot,
-        skill_version_snapshot_json=skill_version_snapshot_json,
-        inputs_snapshot_json=inputs_snapshot_json,
-        runtime_mode=runtime_mode,
-        execution_protocol=execution_protocol,
-        bound_files_snapshot=bound_files_snapshot,
-        caller_is_admin=is_admin,
-        file_role_context_snapshot=file_role_context_snapshot,
-        department_id=_dept_id,
-        visibility_scope="user",
-        run_purpose="production_review",
-        external_run_id=external_run_id,
-        runtime_origin=runtime_origin,
-        created_at=now,
+        input_files=payload.get("input_files", []),
+        options=task_options,
     )
+    if encounter_input:
+        inputs_snapshot["general_input"] = raw_inputs
+    inputs_snapshot_json = dumps_json(inputs_snapshot)
+
+    with conn.transaction() if encounter_input else nullcontext():
+        _insert_general_run(
+            conn,
+            run_id=run_id,
+            skill_id=skill_id,
+            skill_version_id=str(version.get("skill_version_id") or ""),
+            user_id=user_id,
+            input_text=payload.get("input_text", ""),
+            input_files=[
+                str(file_id)
+                for file_id in payload.get("input_files", [])
+                if str(file_id)
+            ],
+            task_options=task_options,
+            skill_snapshot=skill_snapshot,
+            skill_version_snapshot_json=skill_version_snapshot_json,
+            inputs_snapshot_json=inputs_snapshot_json,
+            runtime_mode=runtime_mode,
+            execution_protocol=execution_protocol,
+            bound_files_snapshot=bound_files_snapshot,
+            caller_is_admin=is_admin,
+            file_role_context_snapshot=file_role_context_snapshot,
+            department_id=_dept_id,
+            visibility_scope="user",
+            run_purpose="production_review",
+            external_run_id=external_run_id,
+            runtime_origin=runtime_origin,
+            created_at=now,
+        )
+        if encounter_input:
+            from app.services.patient_record_run_context import bind_run
+
+            bind_run(conn, run_id, **encounter_input)
 
     # Critical: commit before submitting to thread pool (transaction visibility)
     conn.commit()
@@ -4092,9 +4124,14 @@ def _call_llm_with_tools(
     max_tokens: int | None = None,
     force_tool: bool = False,
     source_context: dict[str, Any] | None = None,
+    patient_record_run_id: str | None = None,
 ) -> dict[str, Any]:
     """Call the LLM and return only a fully validated assistant response."""
     settings = get_settings()
+    if patient_record_run_id:
+        from app.services.patient_record_models import skill_run_target
+
+        target = skill_run_target(run_id=patient_record_run_id, source_context=source_context, settings=settings)
 
     if not settings.llm_enabled or settings.llm_mock_mode:
         last_user = next(
@@ -4102,7 +4139,7 @@ def _call_llm_with_tools(
             "",
         )
         return {"content": f"[mock] General task response for: {last_user[:100]}", "tool_calls": None}
-    if not settings.llm_api_key and getattr(settings, "model_registry_enabled", "false") != "true":
+    if not patient_record_run_id and not settings.llm_api_key and getattr(settings, "model_registry_enabled", "false") != "true":
         last_user = next(
             (str(msg.get("content", "")) for msg in reversed(messages) if msg.get("role") == "user"),
             "",
@@ -4117,12 +4154,13 @@ def _call_llm_with_tools(
     )
     from app.llm.request_options import apply_llm_request_options, qwen36_thinking_metadata
 
-    target = resolve_chat_completion_target(
-        task_name="general_task",
-        model_override=model,
-        source_context=source_context,
-        settings=settings,
-    )
+    if not patient_record_run_id:
+        target = resolve_chat_completion_target(
+            task_name="general_task",
+            model_override=model,
+            source_context=source_context,
+            settings=settings,
+        )
     payload: dict[str, Any] = {
         "model": target.model_name,
         "messages": messages,
@@ -4872,6 +4910,20 @@ def _execute_deep_agent(
     if execution_protocol == "tool_runtime_v1":
         from app.services.tool_runtime.run_tool_context import RunToolContext
 
+        encounter_context = None
+        if conn is not None and fetch_one(conn, "SELECT run_id FROM encounter_run_bindings WHERE run_id=%s", (run_id,)):
+            from app.services.patient_record_run_context import start_run_context
+            from app.services.patient_record_models import resolve_skill_run_model, MODEL
+
+            encounter_context, _, _ = start_run_context(conn, run_id)
+            resolve_skill_run_model(conn)
+            llm_config["model"] = MODEL
+        if encounter_context is None:
+            from app.services.patient_record_skill_input import schema_fields
+
+            if any(f.get("type") == "encounter" and f.get("required") for f in schema_fields(version)):
+                raise ValueError("PATIENT_RECORD_NOT_BOUND")
+
         # ECL input seam (A2.5 + A3.P): the parsed config is non-None only when ECL is
         # active (flag ON + version declares enabled:true). Nothing consumes it until A4;
         # _ecl_active_config is the single shared activation predicate.
@@ -4888,6 +4940,7 @@ def _execute_deep_agent(
             model_override=llm_config.get("model") or None,
             kb_scope=_extract_explicit_kb_scope(runtime_options),
             case_context_snapshot=case_context_snapshot,
+            encounter_context=encounter_context,
             audit_source_context=_build_tool_runtime_audit_source_context(
                 runtime_options,
                 runtime_files,

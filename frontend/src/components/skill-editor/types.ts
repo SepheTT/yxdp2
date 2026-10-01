@@ -3,7 +3,7 @@ import type { EntryShellPolicy, LaunchContract } from "@/lib/api";
 export type FieldSchema = {
   key: string;
   label: string;
-  type: "text" | "number" | "textarea" | "select" | "date" | "switch";
+  type: "text" | "number" | "textarea" | "select" | "date" | "switch" | "encounter";
   required?: boolean;
   placeholder?: string;
   description?: string;

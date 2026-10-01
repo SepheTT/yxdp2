@@ -24,7 +24,7 @@ class AuthoringField(BaseModel):
 
     key: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z][A-Za-z0-9_]*$")
     label: str = Field(min_length=1, max_length=80)
-    type: Literal["text", "number", "textarea", "select", "date", "switch"]
+    type: Literal["text", "number", "textarea", "select", "date", "switch", "encounter"]
     required: bool = False
     description: str | None = Field(default=None, max_length=300)
     options: list[AuthoringFieldOption] = Field(default_factory=list, max_length=50)
@@ -69,6 +69,8 @@ class AuthoringInputSchema(BaseModel):
         keys = [field.key for field in self.fields]
         if len(keys) != len(set(keys)):
             raise ValueError("input_schema field keys must be unique")
+        if sum(field.type == "encounter" for field in self.fields) > 1:
+            raise ValueError("only one encounter input may be declared")
         if not any(field.required for field in self.fields):
             raise ValueError("input_schema requires at least one required field")
         return self
@@ -81,6 +83,12 @@ class AuthoringOutputSchema(BaseModel):
     fields: list[AuthoringField] = Field(default_factory=list, max_length=32)
     model_config_values: dict[str, Any] = Field(default_factory=dict, alias="model_config")
     result_contract: ResultContract
+
+    @model_validator(mode="after")
+    def validate_output_fields(self) -> "AuthoringOutputSchema":
+        if any(field.type == "encounter" for field in self.fields):
+            raise ValueError("encounter is input only")
+        return self
 
     @field_validator("model_config_values")
     @classmethod

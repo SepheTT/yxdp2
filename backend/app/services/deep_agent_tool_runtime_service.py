@@ -3611,6 +3611,8 @@ def run_tool_runtime_agent(
         }
     if strategy.get("constrained_html_mode"):
         llm_kwargs["max_tokens"] = min(int(llm_kwargs.get("max_tokens") or _TOOL_RUNTIME_DEFAULT_MAX_TOKENS), _CONSTRAINED_HTML_MAX_TOKENS)
+    if run_tool_context and run_tool_context.encounter_context:
+        llm_kwargs["patient_record_run_id"] = run_tool_context.run_id
 
     def emit(event_type: str, status: str, label: str, *, detail: str = "", payload: dict | None = None) -> None:
         if progress_callback is None:

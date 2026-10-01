@@ -51,10 +51,22 @@ class ComparisonRouteTests(unittest.TestCase):
              patch.object(registry, 'resolve_provider_for_exact_task_route', return_value=target), \
              patch.object(models, 'fetch_all') as comparison_read:
             for task in models.TASKS:
-                if task not in models.QA_TASKS:
+                if task not in models.QA_TASKS and task != models.SKILL_RUN_TASK:
                     self.assertIs(models.resolve_model(object(), task), target)
-            self.assertEqual(ensure.call_count, len(models.TASKS) - 6)
+            self.assertEqual(ensure.call_count, len(models.TASKS) - 6 - 1)
             comparison_read.assert_not_called()
+
+    def test_skill_run_ignores_comparison_and_does_not_provision_routes(self):
+        from app.services import llm_registry_service as registry
+        target = Mock(model_name=models.MODEL, api_base='http://localhost/v1',
+                      task_name=models.SKILL_RUN_TASK, capability='chat')
+        with patch.dict(os.environ, {'PATIENT_RECORD_QA_COMPARISON_MODEL': 'deepseek-v4-flash'}), \
+             patch.object(models, 'ensure_patient_record_task_routes') as ensure, \
+             patch.object(registry, 'resolve_provider_for_exact_task_route', return_value=target), \
+             patch.object(models, 'fetch_all', return_value=[{'model_id': 'qwen'}]) as route_read:
+            self.assertIs(models.resolve_model(object(), models.SKILL_RUN_TASK), target)
+            ensure.assert_not_called()
+            self.assertEqual(route_read.call_args.args[2], (models.SKILL_RUN_TASK,))
 
     def test_invalid_values_fail_closed(self):
         for value in ('MiniMax-M2.7', 'minimax-anything', 'qwen3.6', 'deepseek-v4-flash ', 'other'):

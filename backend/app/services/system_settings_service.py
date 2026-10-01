@@ -98,7 +98,7 @@ def get_effective_qwen36_thinking_mode(
     """Resolve the task override before the global Qwen thinking default."""
     # Patient-record structured tasks use the source-QA non-thinking contract.
     # This task-only policy cannot be overridden by a global thinking switch.
-    if task_name in {'patient_record_identity_v1', 'patient_record_boundary_v1', 'patient_record_type_v1',
+    if task_name in {'patient_record_skill_run', 'patient_record_identity_v1', 'patient_record_boundary_v1', 'patient_record_type_v1',
                      'patient_record_fact_table_map_v1', 'patient_record_fact_extract_v1',
                      'patient_record_fact_clinical_v1', 'patient_record_fact_observations_v1', 'patient_record_fact_admin_v1',
                      'patient_record_qa_expand_v1', 'patient_record_qa_select_v1', 'patient_record_qa_extract_v1',
