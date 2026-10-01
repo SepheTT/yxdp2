@@ -1,0 +1,173 @@
+"""Encounter-only Studio trial proof and admin fact-check approval.
+
+All proof is read from host-owned rows. A declaration or model-generated status
+is never approval. No new workflow or registry is introduced.
+"""
+import hashlib
+import json
+import uuid
+from datetime import datetime
+from pathlib import Path
+
+from app.core.database import execute, fetch_one, loads_json, dumps_json, utc_now_iso
+
+APPROVAL_KEY = 'encounter_trial_approval'
+APPROVAL_EVENT = 'encounter_trial_fact_check_approved'
+APPROVAL_SCOPE = 'record_facts_and_source_locations'
+CONTENT_FIELDS = ('logic_notes', 'input_schema_json', 'output_schema_json', 'runtime_mode',
+    'runtime_adapter', 'execution_protocol', 'tool_runtime_tools_json', 'agent_policy_json',
+    'skill_config_json', 'evidence_convergence_json', 'launch_contract_json')
+
+
+def has_encounter_input(version):
+    schema = version.get('input_schema') or loads_json(version.get('input_schema_json'), {})
+    return isinstance(schema, dict) and any(isinstance(f, dict) and f.get('type') == 'encounter'
+                                          for f in schema.get('fields', []))
+
+
+def version_fingerprint(version):
+    """Executable content, including bundle bytes; approval/publish state excluded."""
+    content = {}
+    for key in CONTENT_FIELDS:
+        value = version.get(key)
+        if key.endswith('_json'):
+            value = loads_json(value, None) if isinstance(value, str) else value
+        content[key] = value
+    from app.services.skill_service import _refresh_launch_contract_for_publish
+    content['launch_contract_json'] = _refresh_launch_contract_for_publish(
+        {'execution_profile': 'general_flexible'}, version)
+    meta = loads_json(version.get('authoring_meta_json'), {}) or {}
+    content['evidence_required'] = meta.get('evidence_required') is True
+    root = version.get('bundle_root_path')
+    content['bundle'] = []
+    if root:
+        directory = Path(root)
+        if not directory.is_dir():
+            raise ValueError('encounter_trial_bundle_unavailable')
+        content['bundle'] = [(str(p.relative_to(directory)), hashlib.sha256(p.read_bytes()).hexdigest())
+                             for p in sorted(directory.rglob('*')) if p.is_file()]
+    return hashlib.sha256(json.dumps(content, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+
+
+def trial_proof(conn, skill_id, version_id, run_id):
+    version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s',
+                        (skill_id, version_id))
+    if not version or not has_encounter_input(version):
+        raise ValueError('encounter_trial_version_required')
+    run = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s', (run_id,)) if run_id else None
+    if not run:
+        raise ValueError('encounter_trial_run_required')
+    snapshot = loads_json(run.get('skill_version_snapshot_json'), {}) or {}
+    if (not isinstance(snapshot, dict) or run.get('run_purpose') != 'studio_eval' or run.get('skill_id') != skill_id
+            or run.get('skill_version_id') != version_id or snapshot.get('skill_version_id') != version_id
+            or snapshot.get('skill_id') != skill_id):
+        raise ValueError('encounter_trial_exact_version_required')
+    fingerprint = version_fingerprint(version)
+    if snapshot.get('encounter_trial_content_hash') != fingerprint:
+        raise ValueError('encounter_trial_version_changed')
+    # S2 forbids mock transport. Additionally require a successful remote outer
+    # call recorded by the host, so synthetic/mock historical rows fail closed.
+    from app.services.patient_record_models import SKILL_RUN_TASK, MODEL
+    audit = fetch_one(conn, '''SELECT audit_call_id FROM llm_call_audit
+        WHERE run_id=%s AND task_name=%s AND model_name=%s
+        AND source_kind='general_run' AND source_id=%s
+        AND status_code BETWEEN 200 AND 299 AND error_kind IS NULL
+        AND request_hash IS NOT NULL ORDER BY created_at DESC LIMIT 1''', (run_id, SKILL_RUN_TASK, MODEL, run_id))
+    if not audit:
+        raise ValueError('encounter_trial_real_model_required')
+    from app.services.patient_record_run_context import start_run_context
+    try:
+        context, _, _ = start_run_context(conn, run_id, lock=True)
+    except Exception as exc:
+        raise ValueError('encounter_trial_active_record_required') from exc
+    report = loads_json(run.get('output_object_json'), None)
+    trace = loads_json(run.get('trace_json'), {}) or {}
+    agent_trace = loads_json(run.get('agent_trace_json'), {}) or {}
+    report_gate = (trace.get('patient_record_report') if isinstance(trace, dict) else None) or (
+        agent_trace.get('patient_record_report') if isinstance(agent_trace, dict) else None) or {}
+    if (run.get('status') != 'success' or not isinstance(report, dict)
+            or report.get('record_evidence_status') not in ('verified', 'partial', 'not_found')
+            or report.get('encounter_ref') != {k: context[k] for k in ('encounter_id', 'version_id')}
+            or any(not isinstance(report.get(k), list) for k in ('facts', 'issues', 'gaps'))
+            or report.get('clinical_review_status') != 'pending_pharmacist_review'
+            or not isinstance(report_gate, dict)
+            or report_gate.get('step') != 'patient_record_result_contract'
+            or report_gate.get('status') != 'success'
+            or report_gate.get('record_evidence_status') != report.get('record_evidence_status')):
+        raise ValueError('encounter_trial_report_gate_required')
+    return version, {'run_id': run_id, 'skill_id': skill_id, 'skill_version_id': version_id,
+        'encounter_id': context['encounter_id'], 'record_version_id': context['version_id'],
+        'content_hash': fingerprint,
+        'report_hash': hashlib.sha256(dumps_json(report).encode()).hexdigest()}
+
+
+def _timestamp(value):
+    try:
+        return datetime.fromisoformat(str(value)).replace(tzinfo=None).isoformat()
+    except (TypeError, ValueError):
+        return None
+
+
+def encounter_publish_readiness(conn, skill_id, version_id, version):
+    """Return a reason on failure, else None. Called at every promotion boundary."""
+    run_id = version.get('last_dryrun_run_id')
+    try:
+        live_version, proof = trial_proof(conn, skill_id, version_id, run_id)
+    except ValueError as exc:
+        return str(exc)
+    meta = loads_json(live_version.get('authoring_meta_json'), {}) or {}
+    approval = meta.get(APPROVAL_KEY)
+    if not isinstance(approval, dict) or not live_version.get('dryrun_approved_at'):
+        return 'encounter_trial_fact_check_required'
+    if (any(approval.get(k) != v for k, v in proof.items())
+            or approval.get('scope') != APPROVAL_SCOPE or approval.get('approver_role') != 'admin'
+            or _timestamp(live_version['dryrun_approved_at']) != _timestamp(approval.get('approved_at'))):
+        return 'encounter_trial_approval_invalid'
+    event = fetch_one(conn, '''SELECT payload_json FROM nl_authoring_events
+        WHERE event_id=%s AND skill_version_id=%s AND event_type=%s AND success IS TRUE''',
+        (approval.get('audit_event_id'), version_id, APPROVAL_EVENT))
+    if not event or loads_json(event.get('payload_json'), {}) != approval:
+        return 'encounter_trial_approval_audit_required'
+    return None
+
+
+def assert_encounter_publish_ready(conn, version):
+    # Callers prefetch different columns. Do not silently treat omitted input
+    # schema as a non-encounter skill. Read the complete live row at this boundary.
+    if conn is None:
+        if has_encounter_input(version):
+            raise ValueError('encounter_trial_run_required')
+        return
+    if 'input_schema_json' in version and not has_encounter_input(version):
+        return
+    version_id = version.get('skill_version_id')
+    if not version_id:
+        return
+    live = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s FOR UPDATE', (version_id,))
+    if not live or not has_encounter_input(live):
+        return
+    reason = encounter_publish_readiness(conn, live['skill_id'], version_id, live)
+    if reason:
+        raise ValueError(reason)
+
+
+def approve_encounter_trial(conn, *, skill_id, version_id, run_id, user_id):
+    # Re-read role from DB; an ordinary member cannot supply is_admin=True.
+    actor = fetch_one(conn, 'SELECT role,is_active,access_profile FROM users WHERE user_id=%s FOR SHARE', (user_id,))
+    if (not actor or actor['role'] != 'admin' or actor['is_active'] is not True
+            or actor.get('access_profile') == 'chat_first'):
+        raise PermissionError('encounter_trial_admin_approval_required')
+    fetch_one(conn, 'SELECT skill_id FROM skills WHERE skill_id=%s FOR UPDATE', (skill_id,))
+    fetch_one(conn, 'SELECT skill_version_id FROM skill_versions WHERE skill_version_id=%s FOR UPDATE', (version_id,))
+    version, proof = trial_proof(conn, skill_id, version_id, run_id)
+    approval = {**proof, 'approved_by': user_id, 'approver_role': 'admin', 'approved_at': utc_now_iso(),
+                'scope': APPROVAL_SCOPE, 'audit_event_id': str(uuid.uuid4())}
+    meta = loads_json(version.get('authoring_meta_json'), {}) or {}
+    meta[APPROVAL_KEY] = approval
+    execute(conn, '''INSERT INTO nl_authoring_events(event_id,event_type,skill_version_id,payload_json,success,created_at)
+        VALUES(%s,%s,%s,%s,TRUE,%s)''', (approval['audit_event_id'], APPROVAL_EVENT, version_id,
+                                     dumps_json(approval), approval['approved_at']))
+    execute(conn, '''UPDATE skill_versions SET authoring_meta_json=%s,last_dryrun_run_id=%s,dryrun_approved_at=%s
+        WHERE skill_id=%s AND skill_version_id=%s''',
+        (dumps_json(meta), run_id, approval['approved_at'], skill_id, version_id))
+    return approval

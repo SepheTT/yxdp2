@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { RuntimeCapabilityCatalogSection } from "@/components/skill-studio/RuntimeCapabilityCatalogSection";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowRight, RefreshCw, Search, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
@@ -123,6 +124,7 @@ export default function CapabilityCatalogGovernancePage() {
       <Header breadcrumbs={[{ label: "管理", href: "/skills" }, { label: "能力目录治理" }]} />
       <Main>
         <div className="flex flex-col gap-6">
+          <RuntimeCapabilityCatalogSection />
           <PageSectionCard
             title="能力目录治理"
             description="管理员只读视图；这里展示运行能力、适用方法、输入输出和目录校验状态。"

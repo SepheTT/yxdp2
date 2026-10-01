@@ -418,6 +418,9 @@ def build_skill_version_snapshot(version: dict[str, Any]) -> dict[str, Any]:
         "clinical_intent": version.get("clinical_intent"),
         "published_at": version.get("published_at"),
     }
+    from app.services.patient_record_publish_service import has_encounter_input, version_fingerprint
+    if has_encounter_input(version):
+        snapshot["encounter_trial_content_hash"] = version_fingerprint(version)
     return {key: value for key, value in snapshot.items() if value is not None}
 
 

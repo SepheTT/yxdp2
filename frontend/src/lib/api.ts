@@ -7833,6 +7833,7 @@ export async function cancelSavedVersionPreview(runId: string): Promise<{
  * polling must use this owner-scoped Studio endpoint instead.
  */
 export type SavedVersionPreviewDetail = {
+  output_object?: import("@/components/skill-run/PatientRecordReport").PatientRecordReportValue | null;
   run_id: string;
   skill_id: string;
   skill_version_id: string;
@@ -13219,3 +13220,28 @@ export const getRerankerSettings = () => requestJson<RerankerSettings>("/setting
 export const updateRerankerSettings = (body: Pick<RerankerSettings, "backend" | "api_base" | "model_name" | "timeout_seconds" | "version"> & {api_key?: string}) =>
   requestJson<RerankerSettings>("/settings/reranker", {method: "PUT", body: JSON.stringify(body)});
 export const testRerankerSettings = () => requestJson<{ok: boolean; reason?: string; elapsed_ms?: number}>("/settings/reranker/test", {method: "POST"});
+
+
+export type RuntimeCapabilityCatalog = {
+  schema_version: string;
+  availability_scope: string;
+  input_types: { id: string; description: string; input_only: boolean; available: boolean; unavailable_reason: string | null }[];
+  tools: { id: string; label: string; description: string; required_context: string[]; required_input_types: string[];
+    effect: string; evidence_boundary: string; available: boolean; unavailable_reason: string | null }[];
+};
+export function getRuntimeCapabilityCatalog(): Promise<RuntimeCapabilityCatalog> {
+  return requestJson("/skills/runtime-capability-catalog");
+}
+export type EncounterTrialReadiness = {
+  run_id: string | null; trial_valid: boolean; reason: string | null; can_approve: boolean; approved: boolean;
+  approval: { approved_by: string; approved_at: string; scope: string } | null;
+};
+export function getEncounterTrialReadiness(skillId: string, versionId: string, runId?: string | null): Promise<EncounterTrialReadiness> {
+  const query = runId ? `?run_id=${encodeURIComponent(runId)}` : "";
+  return requestJson(`/skills/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/encounter-trial-readiness${query}`);
+}
+export function approveEncounterTrial(skillId: string, versionId: string, runId: string): Promise<unknown> {
+  return requestJson(`/skills/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/encounter-trial-approval`, {
+    method: "POST", body: JSON.stringify({ run_id: runId }),
+  });
+}

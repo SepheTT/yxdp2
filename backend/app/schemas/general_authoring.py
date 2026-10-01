@@ -38,6 +38,10 @@ class AuthoringField(BaseModel):
         return self
 
 
+class AuthoringOutputField(AuthoringField):
+    type: Literal["text", "number", "textarea", "select", "date", "switch"]
+
+
 class ResultContract(BaseModel):
     model_config = {"extra": "forbid"}
 
@@ -80,7 +84,7 @@ class AuthoringOutputSchema(BaseModel):
     model_config = {"extra": "forbid"}
 
     source: Literal["prompt_editor"] = "prompt_editor"
-    fields: list[AuthoringField] = Field(default_factory=list, max_length=32)
+    fields: list[AuthoringOutputField] = Field(default_factory=list, max_length=32)
     model_config_values: dict[str, Any] = Field(default_factory=dict, alias="model_config")
     result_contract: ResultContract
 
@@ -161,6 +165,7 @@ class SkillDraftSpec(BaseModel):
     system_prompt: str | None = Field(default=None, max_length=8000)
     execution_protocol: Literal["code_block_v1", "tool_runtime_v1"] | None = None
     bundle_files: list[BundleFile] = Field(default_factory=list, max_length=32)
+    tool_runtime_tools: list[str] = Field(default_factory=list, max_length=32)
     external_operations: list[AuthoringExternalOperation] = Field(
         default_factory=list, max_length=50
     )
@@ -188,6 +193,13 @@ class SkillDraftSpec(BaseModel):
 
     @model_validator(mode="after")
     def validate_runtime_shape(self) -> "SkillDraftSpec":
+        from app.services.runtime_capability_catalog_service import normalize_runtime_declarations
+        normalized = normalize_runtime_declarations(
+            input_schema=self.input_schema.model_dump(), output_schema=self.output_schema.model_dump(by_alias=True),
+            runtime_mode=self.runtime_mode, execution_protocol=self.execution_protocol or "",
+            tools=self.tool_runtime_tools, evidence_required=self.evidence_required,
+        )
+        self.tool_runtime_tools = (normalized or {}).get("enabled_tools", [])
         if self.runtime_mode == "default":
             if not (self.prompt_template or "").strip():
                 raise ValueError("default skill requires prompt_template")

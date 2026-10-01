@@ -28,7 +28,7 @@ class TestPublishReadinessRouter(unittest.TestCase):
 
         rows = [
             {"execution_profile": "medical_strict"},
-            {"authoring_source": "manual"},
+            {"authoring_source": "manual", "input_schema_json": "{}"},
             {
                 "sandbox_run_id": "sb1",
                 "passed": 1,
@@ -47,7 +47,7 @@ class TestPublishReadinessRouter(unittest.TestCase):
 
         rows = [
             {"execution_profile": "medical_strict"},
-            {"authoring_source": "manual"},
+            {"authoring_source": "manual", "input_schema_json": "{}"},
             {
                 "sandbox_run_id": "sb1",
                 "passed": 1,
@@ -65,7 +65,7 @@ class TestPublishReadinessRouter(unittest.TestCase):
 
         rows = [
             {"execution_profile": "medical_strict"},
-            {"authoring_source": "seed_script"},
+            {"authoring_source": "seed_script", "input_schema_json": "{}"},
         ]
         with patch("app.services.skill_normalizer.publish_readiness.fetch_one", side_effect=self._fetch_sequence(rows)):
             readiness = resolve_publish_readiness(object(), "skill-1", "version-1")
@@ -81,6 +81,7 @@ class TestPublishReadinessRouter(unittest.TestCase):
             {"execution_profile": "medical_strict"},
             {
                 "authoring_source": "manual",
+                "input_schema_json": "{}",
                 "runtime_adapter": "clinical_table_batch",
                 "package_id": "canonical-ppi-table-batch-package",
                 "method_compile_hash": "sha256:method",
@@ -101,6 +102,7 @@ class TestPublishReadinessRouter(unittest.TestCase):
             {"execution_profile": "medical_strict"},
             {
                 "authoring_source": "manual",
+                "input_schema_json": "{}",
                 "runtime_adapter": "clinical_table_batch",
                 "package_id": "canonical-ppi-table-batch-package",
                 "method_compile_hash": "sha256:method",
@@ -129,6 +131,7 @@ class TestPublishReadinessRouter(unittest.TestCase):
             {"execution_profile": "medical_strict"},
             {
                 "authoring_source": "manual",
+                "input_schema_json": "{}",
                 "runtime_adapter": "clinical_table_batch",
                 "package_id": "canonical-ppi-table-batch-package",
                 "method_compile_hash": "sha256:current",

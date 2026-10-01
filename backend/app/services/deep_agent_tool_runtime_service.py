@@ -72,6 +72,7 @@ from app.services.tool_runtime.required_coverage import (
     load_required_checks_from_bundle,
 )
 from app.services.tool_runtime.search_skill_kb_tool import (
+    SEARCH_SKILL_KB_SPEC,
     build_search_skill_kb_runtime_tool,
 )
 from app.services.default_agent_kb_scope_service import (
@@ -2430,14 +2431,7 @@ def _build_tool_runtime_tool_set(
             if evidence_tokens_enabled and dispatch_ctx.evidence_ledger is None:
                 dispatch_ctx.evidence_ledger = EvidenceTokenLedger(run_id=run_ctx.run_id)
             specs.append(
-                ToolSpec(
-                    name="search_skill_kb",
-                    realm=Realm.HOST_DB,
-                    access="read",
-                    side_effect=False,
-                    mints_evidence=True,
-                    required_context=("user_id", "is_admin"),
-                )
+                SEARCH_SKILL_KB_SPEC
             )
             catalog["search_skill_kb"] = builder
     if READ_CASE_CONTEXT_TOOL_NAME in enabled_tools:

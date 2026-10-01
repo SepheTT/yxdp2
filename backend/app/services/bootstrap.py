@@ -484,6 +484,9 @@ def _ensure_sample_skill(
     # It carries no saved-version test proof and therefore may never ship a
     # general_workflow_v2 definition — the same rule the listing route follows.
     assert_no_workflow_v2_definition(compiled_dsl, caller="bootstrap_seed_skill")
+    # Seed installation has no live-record trial or human approval proof.
+    assert_child_completion_contract(None, {"input_schema_json": dumps_json(input_schema)},
+                                     caller="bootstrap_seed_skill")
     skill_config = _compile_seed_pipeline_config(skill_config, capability_type)
     skill = fetch_one(conn, "SELECT skill_id FROM skills WHERE skill_code = %s", (skill_code,))
     if not skill:
@@ -997,6 +1000,7 @@ def _ensure_ppi_single_agentic_skill(conn, *, now: str) -> str | None:
             "runtime_mode": "deep_agent",
             "runtime_adapter": "deep_agent",
             "execution_protocol": "tool_runtime_v1",
+            "input_schema_json": dumps_json(PPI_SINGLE_AGENTIC_INPUT_SCHEMA),
             "launch_contract_json": dumps_json(launch_contract),
             "output_object_types_json": dumps_json(["ppi_single_agentic_findings_v1"]),
             "evidence_convergence_json": None,

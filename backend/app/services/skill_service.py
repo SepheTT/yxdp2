@@ -2035,6 +2035,8 @@ def create_skill_version(
     facts_contract = _resolve_structured_object("facts_contract", "facts_contract_json")
     report_template = _resolve_structured_object("report_template", "report_template_json")
     authoring_meta = _resolve_structured_object("authoring_meta", "authoring_meta_json")
+    if isinstance(authoring_meta, dict):
+        authoring_meta.pop("encounter_trial_approval", None)
     reasoning_schema = _resolve_structured_object("reasoning_schema", "reasoning_schema_json")
     # Evidence-convergence (ECL) config: the editor/API save path does NOT carry
     # evidence_convergence (it's not in CreateSkillVersionRequest), so when the
@@ -2059,6 +2061,12 @@ def create_skill_version(
         tool_runtime_tools_json = (prev_structured_version or {}).get("tool_runtime_tools_json")
     else:
         tool_runtime_tools_json = None
+    from app.services.runtime_capability_catalog_service import normalize_runtime_declarations
+    tools = normalize_runtime_declarations(input_schema=payload.get("input_schema") or {},
+        output_schema=payload.get("output_schema") or {}, runtime_mode=runtime_mode,
+        execution_protocol=execution_protocol, tools=loads_json(tool_runtime_tools_json, None),
+        evidence_required=(authoring_meta or {}).get("evidence_required", False))
+    tool_runtime_tools_json = dumps_json(tools) if tools else None
     if launch_contract is None:
         from app.services.launch_contract_service import infer_launch_contract
 
@@ -2478,6 +2486,9 @@ def _create_general_skill(
             create_payload[_pass_key] = overrides[_pass_key]
     skill_id, skill_code = _create_skill_with_retry(conn, create_payload, file_name, "general_task", user_provided_code=bool(requested_code))
 
+    from app.services.patient_record_publish_service import has_encounter_input
+    if has_encounter_input({"input_schema": overrides.get("input_schema") or {}}):
+        materialize_package = True
     # Standard markdown import auto-publishes; Package Studio materialize keeps draft.
     if not materialize_package:
         execute(conn, "UPDATE skills SET status = 'published' WHERE skill_id = %s", (skill_id,))
@@ -2631,7 +2642,21 @@ def _create_general_version(
         overrides.get("output_artifact_contract")
     )
     skill_config = normalize_skill_config("general", overrides.get("skill_config") or {})
-    output_schema = {"skill_meta": skill_meta} if skill_meta else {}
+    output_schema = dict(overrides.get("output_schema") or {})
+    if skill_meta:
+        output_schema["skill_meta"] = skill_meta
+    input_schema = dict(overrides.get("input_schema") or {"source": "skill_md"})
+    authoring_meta = dict(overrides.get("authoring_meta") or {})
+    authoring_meta.pop("encounter_trial_approval", None)
+    from app.services.runtime_capability_catalog_service import normalize_runtime_declarations
+    tool_runtime_tools = normalize_runtime_declarations(input_schema=input_schema, output_schema=output_schema,
+        runtime_mode=runtime_mode, execution_protocol=execution_protocol,
+        tools=overrides.get("tool_runtime_tools"), evidence_required=authoring_meta.get("evidence_required", False))
+    tool_runtime_tools_json = dumps_json(tool_runtime_tools) if tool_runtime_tools else None
+    from app.services.patient_record_publish_service import has_encounter_input
+    encounter_input = has_encounter_input({"input_schema": input_schema})
+    if encounter_input:
+        is_published = False
     if output_artifact_contract:
         output_schema["output_artifact_contract"] = output_artifact_contract
 
@@ -2645,8 +2670,9 @@ def _create_general_version(
           validation_result, validation_messages_json, is_published, release_note,
           pack_format, skill_md_path, skill_md_file_id,
           runtime_mode, execution_protocol, agent_policy_json, package_id,
-          launch_contract_json, evidence_convergence_json, tool_runtime_tools_json, created_at
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+          launch_contract_json, evidence_convergence_json, tool_runtime_tools_json,
+          authoring_meta_json, runtime_adapter, created_at
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             version_id,
@@ -2655,7 +2681,7 @@ def _create_general_version(
             overrides.get("clinical_intent") or overrides.get("description", ""),
             full_content,
             None,
-            dumps_json({"source": "skill_md"}),
+            dumps_json(input_schema),
             dumps_json(output_schema),
             dumps_json(skill_config),
             dumps_json([]),
@@ -2675,6 +2701,8 @@ def _create_general_version(
             dumps_json(launch_contract) if launch_contract is not None else None,
             dumps_json(overrides.get("evidence_convergence")) if overrides.get("evidence_convergence") is not None else None,
             tool_runtime_tools_json,
+            dumps_json(authoring_meta),
+            "deep_agent" if runtime_mode == "deep_agent" else "prompt",
             utc_now_iso(),
         ),
     )

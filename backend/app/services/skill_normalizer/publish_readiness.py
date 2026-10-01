@@ -10,7 +10,7 @@ from .fake_sandbox_blocklist import sandbox_response_is_fake
 
 @dataclass
 class PublishReadiness:
-    kind: Literal["sandbox_required", "dryrun_required", "general_skip", "rejected"]
+    kind: Literal["sandbox_required", "dryrun_required", "encounter_trial_required", "general_skip", "rejected"]
     approved: bool
     source_run_id: Optional[str]
     reason: Optional[str] = None
@@ -33,11 +33,19 @@ def resolve_publish_readiness(
         conn,
         """
         SELECT authoring_source, runtime_adapter, package_id, method_compile_hash,
-               last_dryrun_run_id, dryrun_approved_at
+               last_dryrun_run_id, dryrun_approved_at, input_schema_json, authoring_meta_json
           FROM skill_versions WHERE skill_version_id = %s
         """,
         (version_id,),
     ) or {}
+
+    from app.services.patient_record_publish_service import has_encounter_input, encounter_publish_readiness
+    if prefetched_version is not None and "input_schema_json" not in version:
+        version = {**version, **(fetch_one(conn, "SELECT * FROM skill_versions WHERE skill_version_id=%s", (version_id,)) or {})}
+    if has_encounter_input(version):
+        reason = encounter_publish_readiness(conn, skill_id, version_id, version)
+        return PublishReadiness(kind="encounter_trial_required", approved=reason is None,
+            source_run_id=version.get("last_dryrun_run_id"), reason=reason)
 
     if str(skill.get("execution_profile") or "").strip() == "general_flexible":
         return PublishReadiness(kind="general_skip", approved=True, source_run_id=None)

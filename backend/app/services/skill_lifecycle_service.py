@@ -249,11 +249,15 @@ def restore_skill(conn: Any, skill_id: str) -> dict:
         raise ValueError("only archived skills can be restored")
     published_version = fetch_one(
         conn,
-        "SELECT skill_version_id FROM skill_versions WHERE skill_id = %s AND is_published = 1 LIMIT 1",
+        "SELECT skill_version_id, input_schema_json FROM skill_versions WHERE skill_id = %s AND is_published = 1 LIMIT 1",
         (skill_id,),
     )
     if not published_version:
         raise ValueError("cannot restore skill without a published version")
+
+    from app.services.patient_record_publish_service import has_encounter_input, assert_encounter_publish_ready
+    if has_encounter_input(published_version):
+        assert_encounter_publish_ready(conn, published_version)
 
     now = utc_now_iso()
     execute(

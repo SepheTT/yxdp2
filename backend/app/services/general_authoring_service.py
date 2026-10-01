@@ -297,11 +297,14 @@ def generate_authoring_draft(
             llm_meta = {"model_id": provider.model_id, "provider_id": provider.provider_id,
                 "model_name": provider.model_name, "config_version": provider.config_version}
         else:
+            from app.services.runtime_capability_catalog_service import build_runtime_capability_catalog, validate_catalog_selection
+            runtime_catalog = build_runtime_capability_catalog(conn, user_id=user_id, role="admin" if is_admin else "member")
             raw, llm_meta = (llm_client or LLMClient()).call_structured_exact(
                 task_name=GENERAL_AUTHORING_TASK,
                 context={
                     "description": payload.description,
                     "object_type": payload.object_type,
+                    "runtime_capability_catalog": runtime_catalog,
                     "resources": [
                         {
                             "file_id": item["file_id"],
@@ -325,6 +328,8 @@ def generate_authoring_draft(
             if model_draft.object_type != payload.object_type:
                 raise ValueError("invalid_draft")
             model_payload = model_draft.model_dump(by_alias=True)
+            if validate_catalog_selection(model_payload, runtime_catalog):
+                raise ValueError("invalid_draft")
             if payload.object_type == "skill":
                 skill_spec = dict(model_payload.get("skill_spec") or {})
                 if (
@@ -699,6 +704,14 @@ def _validate_bundle_files(bundle_files: list[dict[str, Any]]) -> None:
         raise ValueError("bundle_too_large")
 
 
+def _normalized_draft_tools(spec):
+    from app.services.runtime_capability_catalog_service import normalize_runtime_declarations
+    return normalize_runtime_declarations(input_schema=_input_schema(spec.get("input_schema")),
+        output_schema=_output_schema(spec), runtime_mode=spec.get("runtime_mode"),
+        execution_protocol=spec.get("execution_protocol") or "", tools=spec.get("tool_runtime_tools") or [],
+        evidence_required=spec.get("evidence_required", False))
+
+
 def _apply_deep_agent_skill(conn, *, draft: dict[str, Any], user_id: str, is_admin: bool) -> dict[str, str]:
     from app.services.local_skill_package_service import (
         LocalPackageUpload,
@@ -749,6 +762,7 @@ def _apply_deep_agent_skill(conn, *, draft: dict[str, Any], user_id: str, is_adm
                 "input_schema": _input_schema(spec.get("input_schema") or {}),
                 "output_schema": _output_schema(spec),
                 "authoring_meta": _authoring_meta(draft),
+                "tool_runtime_tools": spec.get("tool_runtime_tools") or [],
             },
         )
         skill_id = str(result["skill_id"])
@@ -760,6 +774,7 @@ def _apply_deep_agent_skill(conn, *, draft: dict[str, Any], user_id: str, is_adm
             SET input_schema_json = %s,
                 output_schema_json = %s,
                 authoring_meta_json = %s,
+                tool_runtime_tools_json = %s,
                 clinical_intent = %s,
                 agent_policy_json = %s,
                 is_published = 0
@@ -769,6 +784,7 @@ def _apply_deep_agent_skill(conn, *, draft: dict[str, Any], user_id: str, is_adm
                 dumps_json(_input_schema(spec.get("input_schema") or {})),
                 dumps_json(_output_schema(spec)),
                 dumps_json(_authoring_meta(draft)),
+                dumps_json(_normalized_draft_tools(spec)),
                 draft.get("description"),
                 dumps_json(_FIXED_DEEP_AGENT_POLICY),
                 skill_id,
@@ -1209,6 +1225,7 @@ def _revise_deep_agent_skill(
                 "output_schema": _output_schema(spec),
                 "skill_config": {"external_operations": _draft_external_operations(draft)},
                 "authoring_meta": _authoring_meta(draft),
+                "tool_runtime_tools": spec.get("tool_runtime_tools") or [],
                 "runtime_mode": "deep_agent",
                 "runtime_adapter": "deep_agent",
                 "execution_protocol": spec.get("execution_protocol") or "code_block_v1",

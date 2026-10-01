@@ -84,6 +84,58 @@ from app.skill_runtime.archetypes import (
 router = APIRouter(prefix="/skills", tags=["skills"])
 
 
+@router.get("/runtime-capability-catalog")
+def runtime_capability_catalog(conn=Depends(get_db), current_user: CurrentUser = Depends(require_role("member"))):
+    from app.services.runtime_capability_catalog_service import build_runtime_capability_catalog
+    return ok(build_runtime_capability_catalog(conn, user_id=current_user.user_id, role=current_user.role,
+                                               access_profile=current_user.access_profile))
+
+
+@router.get("/{skill_id}/versions/{version_id}/encounter-trial-readiness")
+def encounter_trial_readiness(skill_id: str, version_id: str, run_id: Optional[str] = None,
+        conn=Depends(get_db), current_user: CurrentUser = Depends(require_role("member"))):
+    from app.services.patient_record_publish_service import (
+        trial_proof, encounter_publish_readiness, has_encounter_input, APPROVAL_KEY,
+    )
+    skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id=%s", (skill_id,))
+    if not skill or check_skill_edit(skill, current_user):
+        raise HTTPException(404, "Skill not found")
+    version = fetch_one(conn, "SELECT * FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s", (skill_id, version_id))
+    if not version or not has_encounter_input(version):
+        raise HTTPException(404, "encounter_trial_version_required")
+    if not run_id:
+        latest = fetch_one(conn, """SELECT run_id FROM general_runs WHERE skill_id=%s AND skill_version_id=%s
+            AND run_purpose='studio_eval' ORDER BY created_at DESC,run_id DESC LIMIT 1""", (skill_id, version_id))
+        run_id = (latest or {}).get('run_id')
+    reason = None
+    try:
+        trial_proof(conn, skill_id, version_id, run_id)
+    except ValueError as exc:
+        reason = str(exc)
+    return ok({'run_id': run_id, 'trial_valid': reason is None, 'reason': reason,
+        'can_approve': current_user.role == 'admin',
+        'approved': encounter_publish_readiness(conn, skill_id, version_id, version) is None,
+        'approval': (loads_json(version.get('authoring_meta_json'), {}) or {}).get(APPROVAL_KEY)})
+
+
+class _EncounterTrialApprovalRequest(_BaseModel):
+    model_config = {"extra": "forbid"}
+    run_id: str = Field(min_length=1, max_length=160)
+
+
+@router.post("/{skill_id}/versions/{version_id}/encounter-trial-approval")
+def encounter_trial_approval(skill_id: str, version_id: str, payload: _EncounterTrialApprovalRequest,
+        conn=Depends(get_db), current_user: CurrentUser = Depends(require_role("admin"))):
+    from app.services.patient_record_publish_service import approve_encounter_trial
+    try:
+        return ok(approve_encounter_trial(conn, skill_id=skill_id, version_id=version_id,
+            run_id=payload.run_id, user_id=current_user.user_id))
+    except PermissionError as exc:
+        raise HTTPException(403, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
 class _RemotePackageImportRequest(_BaseModel):
     url: str = Field(..., min_length=1, max_length=4096)
 
