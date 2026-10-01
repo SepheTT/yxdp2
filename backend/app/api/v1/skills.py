@@ -462,6 +462,7 @@ def get_skills(
     analysis_only: bool = Query(default=False),
     include_run_summary: bool = Query(default=False),
     active_published: bool = Query(default=False),
+    encounter_input: bool = Query(default=False),
     lifecycle_state: Optional[str] = Query(default=None),
     conn=Depends(get_db),
     current_user: CurrentUser = Depends(require_role("viewer")),
@@ -471,7 +472,7 @@ def get_skills(
     if lifecycle_state and current_user.role != "admin":
         raise HTTPException(status_code=403, detail="lifecycle_state_admin_only")
     try:
-        return ok(list_skills(
+        items = list_skills(
             conn, category=category, status=status, keyword=keyword,
             analysis_only=analysis_only,
             user_id=current_user.user_id, role=current_user.role,
@@ -486,7 +487,33 @@ def get_skills(
             tag=tag,
             sort_by=sort_by,
             sort_order=sort_order,
-        ))
+        )
+        if encounter_input:
+            if current_user.role not in {'member', 'admin'} or current_user.access_profile == 'chat_first':
+                return ok([])
+            from app.services.skill_run_service import resolve_public_run_target
+            from app.services.patient_record_skill_input import schema_fields
+            from app.services.launch_contract_service import validate_encounter_launch_contract
+            candidates = fetch_all(conn, '''SELECT skill_id,input_schema_json FROM skill_versions
+                WHERE skill_id=ANY(%s) AND is_published=1''', ([item['skill_id'] for item in items],)) if items else []
+            declared = {v['skill_id'] for v in candidates
+                        if any(f.get('type') == 'encounter' for f in schema_fields(v))}
+            runnable = []
+            for item in items:
+                if item['skill_id'] not in declared:
+                    continue
+                target = resolve_public_run_target(conn, item['skill_id'], user_id=current_user.user_id,
+                                                   is_admin=current_user.is_admin)
+                version = target.get('version') or {}
+                if target['can_run'] and any(f.get('type') == 'encounter' for f in schema_fields(version)):
+                    try:
+                        validate_encounter_launch_contract(version)
+                    except ValueError:
+                        continue
+                    runnable.append({**item, 'runnable_version_id': version['skill_version_id'],
+                                     'runnable_version_label': version['version_label']})
+            items = runnable
+        return ok(items)
     except ValueError as exc:
         if str(exc) in {"unsupported_sort_by", "unsupported_sort_order"}:
             raise HTTPException(status_code=422, detail=str(exc)) from exc

@@ -94,6 +94,12 @@ def check_object_read_access(
     Returns None on success, or an error code string on denial.
     Internally looks up user's department when needed.
     """
+    if table_name == 'general_runs' and id_column == 'run_id':
+        from app.services.patient_record_run_access import bound_run_read_access
+        bound, error = bound_run_read_access(conn, id_value, user_id)
+        if bound:
+            return error
+
     row = fetch_one(
         conn,
         f"SELECT {id_column}, {owner_column}, visibility_scope, department_id "

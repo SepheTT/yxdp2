@@ -859,6 +859,8 @@ export type CreateReviewResult = {
 };
 
 export type SkillItem = {
+  runnable_version_id?: string;
+  runnable_version_label?: string;
   skill_id: string;
   skill_name: string;
   skill_code: string;
@@ -3083,6 +3085,18 @@ export function mergePatientRecordEncounters(sourceId: string, targetId: string,
 export function listPatientRecordEncounterVersions(id: string) {
   return requestJson<{ items: PatientRecordVersion[]; total: number }>(patientRecordPath(`encounters/${recordId(id)}/versions`));
 }
+export type PatientRecordRun = {
+  run_id: string; skill_id: string; skill_version_id: string; skill_name: string;
+  version_label: string; encounter_id: string; version_id: string; upload_sequence: number;
+  status: string; report_status: string; created_at: string; ended_at: string | null;
+  record_evidence_status: string | null; basis_status: string | null;
+  clinical_review_status: "pending_pharmacist_review";
+};
+export function listPatientRecordRuns(encounterId: string, limit = 20, offset = 0) {
+  return requestJson<{ items: PatientRecordRun[]; total: number }>(
+    patientRecordPath(`encounters/${recordId(encounterId)}/runs?limit=${limit}&offset=${offset}`),
+  );
+}
 export function getPatientRecordIdentity(id: string) {
   return requestJson<PatientRecordIdentityState>(patientRecordPath(`versions/${recordId(id)}/identity-candidates`));
 }
@@ -4197,6 +4211,7 @@ export async function downloadReviewReport(runId: string, format: "pdf" | "markd
 }
 
 export async function listSkills(filters?: {
+  encounter_input?: boolean;
   category?: string;
   status?: string;
   keyword?: string;
@@ -4212,6 +4227,7 @@ export async function listSkills(filters?: {
 }): Promise<SkillItem[]> {
   return requestJson<SkillItem[]>(
     withQuery("/skills", {
+      encounter_input: filters?.encounter_input ? "true" : undefined,
       category: filters?.category,
       status: filters?.status,
       keyword: filters?.keyword,

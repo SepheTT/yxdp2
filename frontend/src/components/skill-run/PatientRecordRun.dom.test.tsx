@@ -1,0 +1,213 @@
+import assert from "node:assert/strict";
+import React from "react";
+import { JSDOM } from "jsdom";
+
+const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://127.0.0.1/" });
+for (const [key, value] of Object.entries({
+  window: dom.window,
+  self: dom.window,
+  document: dom.window.document,
+  navigator: dom.window.navigator,
+  HTMLElement: dom.window.HTMLElement,
+  Element: dom.window.Element,
+  Node: dom.window.Node,
+  NodeFilter: dom.window.NodeFilter,
+  DocumentFragment: dom.window.DocumentFragment,
+  MutationObserver: dom.window.MutationObserver,
+  Event: dom.window.Event,
+  CustomEvent: dom.window.CustomEvent,
+  File: dom.window.File,
+  ResizeObserver: class { observe() {} unobserve() {} disconnect() {} },
+  requestAnimationFrame: (callback: FrameRequestCallback) => dom.window.setTimeout(() => callback(0), 0),
+  cancelAnimationFrame: (handle: number) => dom.window.clearTimeout(handle),
+  getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
+  localStorage: { getItem: () => null, setItem: () => undefined, removeItem: () => undefined },
+})) {
+  Object.defineProperty(globalThis, key, { value, configurable: true });
+}
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+Object.defineProperty(globalThis, "React", { value: React, configurable: true });
+
+type RunConfig = import("@/lib/api").SkillRunConfigV2;
+
+/** Every host read the page makes, and every run it would submit. */
+const calls: Array<{ name: string; args: unknown[] }> = [];
+let runConfig: RunConfig;
+
+const apiPath = require.resolve("@/lib/api");
+const realApi = require("@/lib/api") as Record<string, unknown>;
+require.cache[apiPath] = {
+  id: apiPath,
+  filename: apiPath,
+  loaded: true,
+  exports: {
+    ...realApi,
+    getSkillRunConfigV2: async (...args: unknown[]) => {
+      calls.push({ name: "run-config", args });
+      return runConfig;
+    },
+    createUnifiedSkillRun: async (...args: unknown[]) => {
+      calls.push({ name: "create-run", args });
+      return { run_id: "run_1" };
+    },
+    uploadCaseFiles: async (...args: unknown[]) => {
+      calls.push({ name: "upload", args });
+      return ["file_uploaded_1"];
+    },
+    getUnifiedSkillRunDetail: async () => ({ run_id: "run_1", status: "success", events: [] }),
+    getUnifiedSkillRunProgress: async () => ({
+      run_id: "run_1",
+      runner_scope: "general",
+      status: "running",
+      current_step: null,
+      events: [],
+      next_after_seq: 0,
+      event_count: 0,
+      technical_access: false,
+    }),
+    listSkillBindings: async (...args: unknown[]) => {
+      calls.push({ name: "kb-bindings", args });
+      return [];
+    },
+    listSkillDataTables: async (...args: unknown[]) => {
+      calls.push({ name: "data-tables", args });
+      return [];
+    },
+    listRuleCollections: async (...args: unknown[]) => {
+      calls.push({ name: "rule-collections", args });
+      return [];
+    },
+    listSkills: async (...args: unknown[]) => { calls.push({ name: "skills", args }); return [{ skill_id: "skill_1", skill_name: "用药点评", runnable_version_id: "sv1", runnable_version_label: "v0.3" }]; },
+    listPatientRecordEncounters: async () => ({ items: [encounter], total: 1 }),
+    getPatientRecordEncounter: async () => encounter,
+    listPatientRecordEncounterVersions: async () => ({ items: versions, total: versions.length }),
+    listPatientRecordRuns: async () => ({ items: [
+      { run_id: "failed", skill_name: "用药点评", version_label: "v0.3", upload_sequence: 1, status: "failed", report_status: "failed", created_at: "2026-10-01", record_evidence_status: "blocked", basis_status: "not_found" },
+      { run_id: "partial", skill_name: "用药点评", version_label: "v0.3", upload_sequence: 1, status: "success", report_status: "partial", created_at: "2026-10-01", record_evidence_status: "partial", basis_status: "unverified" },
+    ], total: 2 }),
+    getSkillRunsMaintenanceStatus: async () => null,
+    getFeatureFlagsResult: async () => ({ flags: { chat: false } }),
+  },
+} as never;
+
+const authPath = require.resolve("@/lib/auth-context");
+require.cache[authPath] = {
+  id: authPath,
+  filename: authPath,
+  loaded: true,
+  exports: { useAuth: () => ({ user: { user_id: "u1", role: "admin" } }) },
+} as never;
+
+let query = new URLSearchParams();
+const pushes: string[] = [];
+const navPath = require.resolve("next/navigation");
+require.cache[navPath] = {
+  id: navPath,
+  filename: navPath,
+  loaded: true,
+  exports: { useRouter: () => ({ push: (url: string) => pushes.push(url), replace: () => undefined }), useSearchParams: () => query },
+} as never;
+
+// The app chrome needs the sidebar provider and is not what this test is about.
+const headerPath = require.resolve("@/components/layout/header");
+require.cache[headerPath] = {
+  id: headerPath,
+  filename: headerPath,
+  loaded: true,
+  exports: { Header: () => React.createElement("header") },
+} as never;
+
+
+const encounter = { encounter_id: "e1", uploaded_by: "u1", hospital: "测试医院", identifier_summary: [], version_count: 2, active_version_count: 2, default_readable_version_id: "v2" };
+const versions = [1, 2].map((n) => ({ version_id: `v${n}`, encounter_id: "e1", upload_sequence: n, status: "active", created_at: "2026-10-01" }));
+const { UnifiedSkillRunPage } = require("./UnifiedSkillRunPage");
+const { default: SkillRunEntryPage } = require("../../app/skills/[skillId]/run/page");
+const { RecordRunEntry, RecordRunResults } = require("../patient-records/RecordRunSection");
+const { RunResultRenderer } = require("./RunResultRenderer");
+const { render, screen, fireEvent, waitFor, cleanup } = require("@testing-library/react");
+const base = { skill_id: "skill_1", skill_code: "fixture", skill_category: "general", skill_name: "用药点评", skill_scope: "general", execution_profile: "general_flexible", runtime_mode: "deep_agent", selected_version_id: "sv1", selected_version_label: "v0.3", can_run: true, is_owner: true, preferred_entry_shell: "case_workspace", skill_config_json: {}, output_schema_json: {}, input_schema: { fields: [{ key: "record", label: "一次就诊", type: "encounter", required: true }, { key: "focus", label: "关注范围", type: "text" }] } } as RunConfig;
+
+async function submit() {
+  fireEvent.change(screen.getByLabelText("关注范围"), { target: { value: "关注用药" } });
+  const button = screen.getByRole("button", { name: "创建运行" });
+  fireEvent.click(button);
+  await waitFor(() => assert.equal(calls.filter((c) => c.name === "create-run").length, 1));
+  return calls.find((c) => c.name === "create-run")!.args[0] as Record<string, unknown>;
+}
+
+async function run() {
+  runConfig = base;
+  render(React.createElement(RecordRunEntry, { encounterId: "e1", versionId: "v1", disabled: false }));
+  fireEvent.click(screen.getByRole("button", { name: "运行能力" }));
+  await waitFor(() => assert.ok(screen.getByRole("option", { name: "用药点评 · v0.3" })));
+  assert.deepEqual(calls.find((c) => c.name === "skills")!.args[0], { active_published: true, encounter_input: true });
+  fireEvent.change(screen.getByLabelText("选择病历能力"), { target: { value: "skill_1" } });
+  fireEvent.click(screen.getByRole("button", { name: "填写运行输入" }));
+  query = new URLSearchParams(pushes[0].split("?")[1]);
+  assert.equal(query.get("record_version_id"), "v1");
+  assert.equal(query.get("skill_version_id"), "sv1");
+  cleanup(); calls.length = 0;
+  render(React.createElement(SkillRunEntryPage, { params: { skillId: "skill_1" } }));
+  await waitFor(() => assert.equal((screen.getByLabelText("病历版本") as HTMLSelectElement).value, "v1"));
+  assert.ok((screen.getByLabelText("病历版本") as HTMLSelectElement).disabled);
+  assert.deepEqual(calls.find((c) => c.name === "run-config")!.args, ["skill_1", "sv1"]);
+  const primary = await submit();
+  assert.deepEqual((primary.general_input as Record<string, unknown>).record, { encounter_id: "e1", version_id: "v1" });
+  assert.equal(typeof (primary.general_input as Record<string, unknown>).record, "object");
+  cleanup(); calls.length = 0; query = new URLSearchParams();
+
+  render(React.createElement(UnifiedSkillRunPage, { skillId: "skill_1", versionId: "sv1" }));
+  await waitFor(() => assert.ok(screen.getByLabelText("选择一次就诊")));
+  fireEvent.change(screen.getByLabelText("选择一次就诊"), { target: { value: "e1" } });
+  await waitFor(() => assert.ok(screen.getByRole("option", { name: "第 1 版 · 2026-10-01" })));
+  fireEvent.change(screen.getByLabelText("病历版本"), { target: { value: "v1" } });
+  const secondary = await submit();
+  assert.deepEqual(secondary, primary);
+  assert.equal(screen.queryByLabelText("附加文件"), null);
+  cleanup(); calls.length = 0;
+
+  runConfig = { ...base, runtime_mode: "default", input_schema: { fields: [{ key: "focus", label: "关注范围", type: "text" }] } };
+  render(React.createElement(UnifiedSkillRunPage, { skillId: "skill_1" }));
+  await waitFor(() => assert.ok(screen.getByLabelText("关注范围")));
+  assert.equal(screen.queryByTestId("encounter-selector"), null);
+  cleanup();
+
+  render(React.createElement(RecordRunResults, { encounterId: "e1" }));
+  await waitFor(() => assert.equal(screen.getAllByRole("link", { name: "查看结果" }).length, 2));
+  assert.ok(screen.getByText("失败"));
+  assert.match(document.body.textContent || "", /部分结果/);
+  assert.equal(screen.getAllByRole("link", { name: "查看结果" }).length, 2);
+  cleanup();
+
+  const statuses = { record_evidence_status: "partial", basis_status: "not_found", clinical_review_status: "pending_pharmacist_review" };
+  const report = { ...statuses, encounter_ref: { encounter_id: "e1", version_id: "v1" }, facts: [
+    { ...statuses, record_evidence_status: "verified", fact_id: "f1", assertion: "头孢噻肟钠2g", raw_fields: { dose: "2g" }, record_refs: [{ source_ref: "r1", page_no: 3, unit_id: "unit-3", excerpt: "头孢噻肟钠2g", scan_origin: true, page_handwriting_signal: true }] },
+    { ...statuses, record_evidence_status: "blocked", fact_id: "blocked", assertion: "被阻断的伪造事实", raw_fields: {}, record_refs: [] },
+  ], issues: [{ ...statuses, problem: "💊阿司匹林100mg", trigger: "{fact:f1}", reasoning: "请核对", recommendation: "药师审核", fact_ids: ["f1"], basis_refs: [], unreferenced_mentions: [{ field: "problem", text: "阿司匹林", start: 1, end: 5 }, { field: "problem", text: "100mg", start: 5, end: 10 }] }], gaps: [] };
+  render(React.createElement(RunResultRenderer, { detail: { run_id: "partial", status: "success", runner_scope: "general", events: [], analysis_result: { output: "未经投影的正文", output_object: report, patient_record_report: { contract: "patient_record" } } } }));
+  assert.ok(screen.getByRole("heading", { name: "已核实原文事实" }));
+  assert.ok(screen.getByRole("heading", { name: "模型分析（待药师审核）" }));
+  assert.match(document.body.textContent || "", /💊【未核实】阿司匹林【未核实】100mg/);
+  assert.equal(screen.queryByText("被阻断的伪造事实"), null);
+  assert.equal(screen.queryByText("未经投影的正文"), null);
+  assert.equal(screen.getByRole("link", { name: "原文 · 第 3 页" }).getAttribute("href"), "/patient-records/e1?version=v1&page=3&unit=unit-3");
+  assert.match(document.body.textContent || "", /扫描来源/);
+  assert.match(document.body.textContent || "", /含手写/);
+  cleanup();
+  // Source QA uses a virtual chunk as unit_id; only the excerpt's physical span is a page target.
+  const ref = report.facts[0].record_refs[0];
+  const fragmentReport = { ...report, facts: [{ ...report.facts[0], record_refs: [{ ...ref,
+    unit_id: "prqa:virtual", start: 6, end: 10,
+    physical_spans: [{ unit_id: "before-excerpt", chunk_start: 0, chunk_end: 5 },
+      { unit_id: "actual-table", chunk_start: 5, chunk_end: 12 }] }] }] };
+  render(React.createElement(RunResultRenderer, { detail: { run_id: "fragment", status: "success", runner_scope: "general", events: [], analysis_result: { output_object: fragmentReport, patient_record_report: {} } } }));
+  assert.equal(screen.getByRole("link", { name: "原文 · 第 3 页" }).getAttribute("href"), "/patient-records/e1?version=v1&page=3&unit=actual-table");
+  assert.equal(document.querySelector('a[href*="prqa"]'), null);
+  cleanup();
+  render(React.createElement(RunResultRenderer, { detail: { run_id: "ordinary", status: "success", runner_scope: "general", events: [], analysis_result: { output: "普通运行结果" } } }));
+  assert.ok(screen.getByText("普通运行结果"));
+  assert.equal(screen.queryByTestId("patient-record-report"), null);
+  cleanup();
+  console.log("S4 DOM: primary pin, secondary selector, identical object request, failed/partial list, structured report and ordinary run passed");
+}
+void run().catch((error) => { console.error(error); process.exitCode = 1; });

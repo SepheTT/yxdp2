@@ -984,6 +984,10 @@ def list_skill_runs(
         table_alias="gr",
         owner_column="user_id",
     )
+    from app.services.patient_record_run_access import bound_run_read_where
+    record_sql, record_params = bound_run_read_where(user_id=user_id)
+    general_vis_sql = f"((NOT EXISTS (SELECT 1 FROM encounter_run_bindings b WHERE b.run_id=gr.run_id) AND {general_vis_sql}) OR {record_sql})"
+    general_vis_params.extend(record_params)
 
     where_clauses = [
         f"((srv.runner_scope = 'case' AND {case_vis_sql}) OR (srv.runner_scope = 'general' AND {general_vis_sql}))",
@@ -1918,6 +1922,11 @@ def check_run_technical_access(
     role: str,
 ) -> bool:
     """Second gate applied only after the run resource ACL has passed."""
+    if base_row.get('runner_scope') == 'general':
+        from app.services.patient_record_run_access import bound_run_read_access
+        bound, error = bound_run_read_access(conn, base_row['run_id'], user_id)
+        if bound:
+            return error is None
     if str(role or "") == "admin":
         return True
     skill_id = str(base_row.get("skill_id") or "").strip()

@@ -64,6 +64,7 @@ require.cache[apiPath] = {
   filename: apiPath,
   loaded: true,
   exports: {
+    listPatientRecordRuns: async () => ({ items: [], total: 0 }),
     getPatientRecordEncounter: async () => {
       if (scenario === "missing") throw { status: 404 };
       if (scenario === "forbidden") throw { status: 403 };
