@@ -3830,6 +3830,7 @@ def run_tool_runtime_agent(
                 {"role": "user", "content": user_input},
             ]
             output_text = ""
+            patient_medication_deliveries: list[dict[str, Any]] = []
             terminal_status = "success"
             terminal_error = ""
             terminal_result_payload: dict[str, Any] | None = None
@@ -4918,6 +4919,8 @@ def run_tool_runtime_agent(
                             "content": tool_result,
                         }
                     )
+                    if patient_report_bound and tool_name == "patient_record_medication_list":
+                        patient_medication_deliveries.append(json.loads(tool_result))
                     if tool_payload.get("ok"):
                         if tool_name == "execute_command":
                             command = str(tool_args.get("command") or "")
@@ -5128,6 +5131,7 @@ def run_tool_runtime_agent(
 
                 patient_report = validate_report(
                     host_conn, run_id, output_text, dispatch_ctx.knowledge_receipt_registry,
+                    medication_deliveries=patient_medication_deliveries,
                 )
                 output_text = patient_report["output"]
                 warnings.extend(patient_report["warnings"])

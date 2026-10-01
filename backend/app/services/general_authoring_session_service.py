@@ -483,6 +483,11 @@ def _assert_skill_operations_from_catalog(
 
 def validate_skill_candidate(candidate: dict[str, Any]) -> list[str]:
     """Full host validator for a Skill candidate.  Returns blocking messages."""
+    from app.services.patient_record_result_contract import normalize_result_contract
+
+    spec = candidate.get("skill_spec")
+    if isinstance(spec, dict) and isinstance(spec.get("output_schema"), dict):
+        normalize_result_contract(spec.get("input_schema"), spec["output_schema"])
     blocking: list[str] = []
     payload = {
         "schema_version": "general_authoring_draft_v1",
@@ -513,14 +518,20 @@ def validate_skill_candidate(candidate: dict[str, Any]) -> list[str]:
 
 def candidate_validation_warnings(candidate: dict[str, Any], *, session: dict[str, Any]) -> list[dict[str, str]]:
     """Advisory only; the declaration is structured, never inferred from prose."""
+    from app.services.patient_record_result_contract import REPORT_FORMAT_NOTICE
+    from app.services.patient_record_skill_input import schema_fields
+
     spec = candidate.get("skill_spec") or {}
+    warnings = []
+    if any(f.get('type') == 'encounter' for f in schema_fields(spec)):
+        warnings.append(dict(REPORT_FORMAT_NOTICE))
     resources = candidate.get("resources")
     if not isinstance(resources, list):
         resources = session.get("resources") or []
     has_source = any(item.get("role") == "reference" and item.get("file_id") for item in resources if isinstance(item, dict))
     if spec.get("evidence_required") is True and not has_source:
-        return [{"code": "evidence_source_missing", "message": "草稿要求引用外部依据（指南、规范或说明书），但未绑定知识来源；运行时依据将无法核实"}]
-    return []
+        warnings.append({"code": "evidence_source_missing", "message": "草稿要求引用外部依据（指南、规范或说明书），但未绑定知识来源；运行时依据将无法核实"})
+    return warnings
 
 
 def candidate_workflow_format(candidate: Any) -> str:
@@ -1323,6 +1334,7 @@ _SKILL_SYSTEM_PROMPT = """你是 yxdp2 平台受控的能力构建助手。你�
 - 完成后必须调用 finalize_skill_candidate 一次；没有 finalize 就等于本轮未完成。
 
 病历能力创作通用指南（业务检查范围由用户与其知识资料决定，平台不提供专科规则）：
+- 绑定一次就诊的 skill，其最终输出由宿主报告契约规定（encounter_ref/facts/issues/ledger/gaps），skill 不自定义顶层输出字段；业务栏目写在 issues 的字段与推理中。result_contract 使用 kind=patient_record_report，required_keys 留空。
 - 仅从 runtime_capability_catalog 的 available=true 项选择 tool_runtime_tools 工具 ID。病历工具需要一个 required=true 的 encounter 输入；encounter 只允许在输入中，运行必须 deep_agent+tool_runtime_v1、evidence_required=true、JSON 结果。
 - 涉及用药时先 patient_record_medication_list 取精简清单，再按需读取分类事实、问答和原文；麻醉/叙述/计费参考分区不能证明完整，待判定条目与未读取信息须记缺口。
 - search_skill_kb 查询写成“问题主题 + 关键概念”的短句，避免塞入患者详情或长叙述；遵守宿主检索预算，未获得依据标未核实。

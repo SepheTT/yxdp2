@@ -144,7 +144,7 @@ _SKILL_TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
                     "fields": {"type": "array", "items": _FIELD_SCHEMA},
                     "result_contract": _obj(
                         {
-                            "kind": {"type": "string", "enum": ["text", "json", "file"]},
+                            "kind": {"type": "string", "enum": ["text", "json", "file", "patient_record_report"]},
                             "description": _STRING,
                             "required_keys": {"type": "array", "items": _STRING},
                         },

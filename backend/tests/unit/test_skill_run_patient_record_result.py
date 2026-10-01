@@ -236,3 +236,73 @@ class PatientReportSavingPG(unittest.TestCase):
         with patch.object(streams,'get_conn',side_effect=RuntimeError('test-only-write-failed')):
             with self.assertRaisesRegex(RuntimeError,'test-only-write-failed'):
                 streams._update_run_success('fixture',{'patient_record_report_active':True})
+
+    def test_v03_wrapper_and_partial_ledger_save_reopen_both_paths(self):
+        for stream in (True, False):
+            with self.connection() as conn:
+                run_id = self.launch(conn, stream)
+                context, registry, draft = self.draft(conn, run_id)
+                draft['facts'][0].pop('raw_fields'); draft['facts'][0].pop('assertion')
+                draft['facts'][0]['record_refs'][0].pop('excerpt')
+                draft['ledger'] = []
+                deliveries = [{**{k: context[k] for k in ('general_run_id', 'encounter_id', 'version_id', 'parse_run_id')},
+                    'ok': True, 'items': [{'entry_id': 'm1', 'name': '合成药', 'classification': 'drug', 'source_role': 'order'}]}]
+                result = gate.validate_report(conn, run_id, json.dumps({'report': draft}), registry,
+                    medication_deliveries=deliveries)
+                result.update(artifacts=[], trace={'patient_record_report': result['audit'], 'steps': [result['audit']]})
+                self.assertEqual(result['status'], 'success')
+                self.assertEqual(result['output_object']['ledger_status'], 'partial')
+                self.assertEqual(result['output_object']['facts'][0]['assertion'], '未使用阿司匹林；剂量待核对。')
+                self.assertIn('wrapped_output_unwrapped', result['warnings'])
+                conn.commit()
+            if stream:
+                with patch.object(streams, 'get_conn', self.connection):
+                    streams._update_run_success(run_id, result, runtime_mode='deep_agent')
+            else:
+                with patch.object(tasks, 'get_conn', self.connection), patch.object(tasks, '_execute_deep_agent', return_value=result):
+                    tasks._run_task(run_id, {'input_text': '分析'}, self.version)
+            self.reopen(run_id, result)
+
+    def test_runtime_collects_only_delivered_medication_pages(self):
+        from app.services import deep_agent_tool_runtime_service as agent
+        from app.services.tool_runtime.run_tool_context import RunToolContext
+        from app.services.tool_runtime.registry import ToolDispatchResult
+        with self.connection() as conn:
+            run_id = self.launch(conn, False)
+            context, registry, draft = self.draft(conn, run_id)
+            draft['facts'][0].pop('raw_fields'); draft['facts'][0].pop('assertion')
+            draft['facts'][0]['record_refs'][0].pop('excerpt')
+            draft['ledger'] = [{'entry_id': 'm1', 'verdict': 'no_concern', 'reason': '检查已完成'}]
+            page1 = {**{k: context[k] for k in ('general_run_id', 'encounter_id', 'version_id', 'parse_run_id')},
+                'ok': True, 'items': [{'entry_id': 'm1', 'source_role': 'order', 'classification': 'drug', 'name': '合成药甲'}],
+                'next_cursor': 1}
+            page2 = {**page1, 'items': [{'entry_id': 'm2', 'source_role': 'discharge_medication', 'classification': 'drug', 'name': '合成药乙'},
+                {'entry_id': 'billing', 'source_role': 'billing', 'classification': 'drug', 'name': '参考药'}], 'next_cursor': None}
+            def tool_call(cursor):
+                return {'content': '', 'tool_calls': [{'id': f'call-{cursor}', 'type': 'function',
+                    'function': {'name': 'patient_record_medication_list', 'arguments': json.dumps({'cursor': cursor})}}],
+                    'parsed_tool_args': [{'cursor': cursor}]}
+            replies = [tool_call(0), tool_call(1), {'content': json.dumps(draft), 'tool_calls': []}]
+            real_builder = agent._build_tool_runtime_tool_set
+            def build(**kwargs):
+                tool_set = real_builder(**kwargs)
+                kwargs['dispatch_ctx'].knowledge_receipt_registry = registry
+                # Keep real tool schemas/budgets/redaction; replay only host dispatch.
+                patcher = patch.object(tool_set, 'dispatch', side_effect=[ToolDispatchResult(page1), ToolDispatchResult(page2)])
+                patcher.start(); self.addCleanup(patcher.stop)
+                return tool_set
+            with patch.object(tasks, '_call_llm_with_tools', side_effect=replies) as model, \
+                 patch.object(agent, '_build_tool_runtime_tool_set', side_effect=build):
+                result = agent.run_tool_runtime_agent(run_id=run_id, system_prompt='fixture', user_input='分析',
+                    bound_files=[], agent_policy={'max_steps': 5}, version_meta={'runtime_adapter': 'deep_agent',
+                        'execution_protocol': 'tool_runtime_v1', 'tool_runtime_tools_json': json.dumps({
+                            'schema_version': 'tool_runtime_tools_v1', 'enabled_tools': ['patient_record_medication_list']})},
+                    host_conn=conn, run_tool_context=RunToolContext(run_id=run_id, user_id=self.owner,
+                        is_admin=False, encounter_context=context))
+            self.assertEqual(result['status'], 'success', result)
+            self.assertEqual(result['output_object']['ledger_status'], 'partial')
+            self.assertEqual([e['entry_id'] for e in result['output_object']['ledger_missing_entries']], ['m2'])
+            messages = model.call_args.args[0]
+            returned = [json.loads(m['content']) for m in messages if m['role'] == 'tool']
+            self.assertEqual([p['items'][0]['entry_id'] for p in returned], ['m1', 'm2'])
+            self.assertNotIn('billing', str(result['output_object']['ledger']))

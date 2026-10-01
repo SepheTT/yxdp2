@@ -4,6 +4,7 @@ import json
 import unittest
 from copy import deepcopy
 from dataclasses import replace
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 from pydantic import ValidationError
 
@@ -31,6 +32,44 @@ def draft():
 
 
 class CreationContracts(unittest.TestCase):
+    def test_catalog_and_both_prompts_declare_host_report_format(self):
+        from app.services import patient_record_result_contract as reports
+        statement = reports.authoring_format_statement()
+        self.assertIn('encounter_ref/facts/issues/ledger/gaps', statement)
+        self.assertIn('skill 不自定义顶层输出字段', statement)
+        projection = catalog.build_runtime_capability_catalog()
+        encounter = next(t for t in projection['input_types'] if t['id'] == 'encounter')
+        self.assertIn(statement, encounter['description'])
+        self.assertIn(statement, sessions._SKILL_SYSTEM_PROMPT)
+        prompt = Path(__file__).resolve().parents[2] / 'app/llm/prompts/tasks/general_capability_authoring_v1.md'
+        self.assertIn(statement, prompt.read_text())
+
+    def test_custom_report_fields_are_normalized_with_advisory(self):
+        value = draft()
+        value['skill_spec']['output_schema']['result_contract'] = {
+            'kind': 'json', 'description': '自定义报告',
+            'required_keys': ['report_title', 'encounter_summary', 'medication_ledger', 'issues', 'evidence_gaps', 'disclaimer'],
+        }
+        self.assertEqual(sessions.validate_skill_candidate(value), [])
+        contract = value['skill_spec']['output_schema']['result_contract']
+        self.assertEqual(contract['kind'], 'patient_record_report')
+        self.assertFalse(contract.get('required_keys'))
+        warnings = sessions.candidate_validation_warnings(value, session={})
+        self.assertIn('已改用系统规定的病历报告格式', [w['message'] for w in warnings])
+        self.assertIn('evidence_source_missing', [w['code'] for w in warnings])
+        parsed = GeneralAuthoringModelDraft.model_validate(draft())
+        self.assertEqual(parsed.skill_spec.output_schema.result_contract.kind, 'patient_record_report')
+
+    def test_non_encounter_contract_is_unchanged(self):
+        value = _default_model_draft()
+        value['skill_spec']['output_schema']['result_contract'] = {
+            'kind': 'json', 'description': '普通结果', 'required_keys': ['answer'],
+        }
+        before = deepcopy(value)
+        self.assertEqual(sessions.validate_skill_candidate(value), [])
+        self.assertEqual(value, before)
+        self.assertEqual(sessions.candidate_validation_warnings(value, session={}), [])
+
     def test_encounter_input_only_and_tool_context_rejection(self):
         self.assertEqual(GeneralAuthoringModelDraft.model_validate(draft()).skill_spec.tool_runtime_tools,
                          draft()['skill_spec']['tool_runtime_tools'])
@@ -125,7 +164,9 @@ class CreationApplyPG(unittest.TestCase):
         row = fetch_one(conn,'SELECT * FROM skill_versions WHERE skill_version_id=%s',(result['version_id'],))
         self.assertEqual(json.loads(row['tool_runtime_tools_json'])['enabled_tools'], draft()['skill_spec']['tool_runtime_tools'])
         self.assertEqual(json.loads(row['input_schema_json'])['fields'][0]['type'],'encounter')
-        self.assertEqual(json.loads(row['output_schema_json'])['result_contract']['kind'],'json')
+        contract = json.loads(row['output_schema_json'])['result_contract']
+        self.assertEqual(contract['kind'],'patient_record_report')
+        self.assertFalse(contract.get('required_keys'))
         self.assertTrue(json.loads(row['authoring_meta_json'])['evidence_required'])
         self.assertEqual(row['runtime_adapter'],'deep_agent')
         self.assertEqual(row['is_published'],0)
@@ -136,18 +177,26 @@ class CreationApplyPG(unittest.TestCase):
         from app.services import local_skill_package_service as packages
         import uuid
         value = draft(); value.update(draft_id=uuid.uuid4().hex,request_id='fixture',resources=[])
+        value['skill_spec']['output_schema']['result_contract']['required_keys'] = ['report_title', 'medication_ledger']
         with self.connection() as conn, patch.object(skills,
                 '_run_deep_agent_preflight',return_value=('ready',None)):
             result = service._apply_deep_agent_skill(conn,draft=value,user_id=self.owner,is_admin=False)
             studio = self.assert_version(conn,result)
             spec = value['skill_spec']
             manifest = {k:spec[k] for k in ('input_schema','output_schema','tool_runtime_tools','runtime_mode','execution_protocol','evidence_required')}
+            manifest = deepcopy(manifest)
+            manifest['output_schema']['result_contract'] = {
+                'kind': 'json', 'description': '开发包旧声明',
+                'required_keys': ['encounter_ref', 'facts', 'issues', 'ledger', 'gaps'],
+            }
             uploads = [packages.LocalPackageUpload('SKILL.md',b'---\nname: Record fixture\nexecution_profile: general_flexible\nruntime_mode: deep_agent\nexecution_protocol: tool_runtime_v1\n---\nRead record facts.') ,
                 packages.LocalPackageUpload('skill.pkg.json',json.dumps(manifest).encode()),
                 packages.LocalPackageUpload('method.md',b'User scope.',relative_path='references/method.md')]
             imported=packages.import_local_skill_package(conn,owner_user_id=self.owner,files=uploads)
             materialized=packages.materialize_local_skill_package(conn,package_id=imported['package_id'],owner_user_id=self.owner)
             development=self.assert_version(conn,materialized)
+            self.assertIn('已改用系统规定的病历报告格式',
+                          [w['message'] for w in json.loads(development['validation_messages_json'])])
             for field in ('input_schema_json','tool_runtime_tools_json','runtime_mode','execution_protocol'):
                 self.assertEqual(studio[field],development[field])
             # Unknown/contextless declarations rejected during import, before staging.
@@ -159,6 +208,32 @@ class CreationApplyPG(unittest.TestCase):
                 files=[uploads[0],packages.LocalPackageUpload('skill.pkg.json',json.dumps(payload).encode())]
                 with self.subTest(bad=bad),self.assertRaises(ValueError):
                     packages.import_local_skill_package(conn,owner_user_id=self.owner,files=files)
+
+    def test_version_creation_normalizes_custom_contract(self):
+        value = draft()['skill_spec']
+        value['output_schema']['result_contract']['required_keys'] = ['report_title']
+        value['authoring_meta'] = {'evidence_required': True}
+        value['bundle_root_path'] = str(get_settings().uploads_dir / 'fixture-bundle')
+        with self.connection() as conn:
+            version_id = skills.create_skill_version(conn, self.sid, value)
+            row = self.assert_version(conn, {'version_id': version_id})
+            self.assertIn('已改用系统规定的病历报告格式',
+                          [m.get('message') for m in json.loads(row['validation_messages_json']) if isinstance(m, dict)])
+
+    def test_step6a_development_package_import_normalizes_legacy_json(self):
+        from app.services import local_skill_package_service as packages
+        from app.core.database import fetch_one
+        root = Path(__file__).resolve().parents[3] / 'tasks/patient-record-platform/skills/inpatient-medication-review'
+        uploads = [packages.LocalPackageUpload(path.name, path.read_bytes(), relative_path=str(path.relative_to(root)))
+                   for path in sorted(root.rglob('*')) if path.is_file()]
+        with self.connection() as conn, patch.object(skills, '_run_deep_agent_preflight', return_value=('ready', None)):
+            imported = packages.import_local_skill_package(conn, owner_user_id=self.owner, files=uploads)
+            result = packages.materialize_local_skill_package(conn, package_id=imported['package_id'], owner_user_id=self.owner)
+            row = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s', (result['version_id'],))
+            contract = json.loads(row['output_schema_json'])['result_contract']
+            self.assertEqual(contract['kind'], 'patient_record_report')
+            self.assertFalse(contract.get('required_keys'))
+            self.assertEqual(row['is_published'], 0)
 
     def test_one_shot_receives_projection_and_matches_conversational_spec(self):
         from app.schemas.general_authoring import GenerateAuthoringDraftRequest

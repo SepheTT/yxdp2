@@ -206,6 +206,27 @@ async function run() {
   assert.equal(screen.getByRole("link", { name: "原文 · 第 3 页" }).getAttribute("href"), "/patient-records/e1?version=v1&page=3&unit=actual-table");
   assert.equal(document.querySelector('a[href*="prqa"]'), null);
   cleanup();
+  const ledgerReport = { ...report, ledger_status: "partial", ledger_missing_entries: [
+    { entry_id: "missing-m4", name: "缺失合成药", source_role: "order" },
+  ], ledger: [
+    { entry_id: "m1", name: "已查合成药", source_role: "order", verdict: "no_concern", reason: "已检查适应证、剂量、频次、途径" },
+    { entry_id: "m2", name: "问题合成药", source_role: "discharge_medication", verdict: "issue:I1", reason: "待审核" },
+    { entry_id: "m3", name: "未查合成药", source_role: "order", verdict: "not_checked", reason: "资料不足" },
+  ], facts: [{ ...report.facts[0], model_text_status: "unverified" }],
+    issues: [{ ...report.issues[0], issue_id: "I1" }],
+    gaps: [{ code: "coverage_incomplete", fact_ids: [], detail: "逐药检查未完整覆盖" }] };
+  render(React.createElement(RunResultRenderer, { detail: { run_id: "ledger", status: "success", runner_scope: "general", events: [], analysis_result: { output_object: ledgerReport, patient_record_report: {} } } }));
+  assert.ok(screen.getByRole("heading", { name: "逐药检查台账" }));
+  for (const name of ["未见可疑", "见问题", "未检查"]) assert.ok(screen.getByRole("table", { name }));
+  const missing = screen.getByRole("alert");
+  assert.match(missing.textContent || "", /缺失合成药（missing-m4）/);
+  assert.ok(missing.classList.contains("text-red-600"));
+  assert.ok(missing.compareDocumentPosition(screen.getByRole("table", { name: "未见可疑" })) & Node.DOCUMENT_POSITION_FOLLOWING);
+  assert.equal(screen.getByRole("link", { name: "见问题 I1" }).getAttribute("href"), "#patient-record-issue-I1");
+  assert.ok(document.getElementById("patient-record-issue-I1"));
+  assert.match(document.body.textContent || "", /模型填写的原文字段未核实/);
+  assert.match(document.body.textContent || "", /逐药检查未完整覆盖/);
+  cleanup();
   render(React.createElement(RunResultRenderer, { detail: { run_id: "ordinary", status: "success", runner_scope: "general", events: [], analysis_result: { output: "普通运行结果" } } }));
   assert.ok(screen.getByText("普通运行结果"));
   assert.equal(screen.queryByText("引用的病历版本已作废"), null);
