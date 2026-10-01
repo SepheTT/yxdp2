@@ -93,3 +93,66 @@ class BackgroundPriorityTests(unittest.TestCase):
         self.assertNotIn('priority',apply_background_priority({},task_name=m.FACT_EXTRACT_TASK,priority=None))
         self.assertEqual(apply_background_priority({},task_name=m.FACT_EXTRACT_TASK,priority=10)['priority'],10)
         self.assertNotIn('priority',apply_background_priority({},task_name='chat_answer',priority=10))
+
+
+class SkillRunUsageAuditTests(unittest.TestCase):
+    def test_stream_usage_chunk_reaches_existing_audit_columns(self):
+        self._audit_usage(stream=True, supplies_usage=True)
+
+    def test_provider_without_usage_is_not_fabricated(self):
+        self._audit_usage(stream=True, supplies_usage=False)
+
+    def test_non_stream_usage_is_preserved(self):
+        self._audit_usage(stream=False, supplies_usage=True)
+
+    def _audit_usage(self, *, stream, supplies_usage):
+        import json
+        import uuid
+        from dataclasses import replace
+        from types import SimpleNamespace
+        from app.core.config import get_settings
+        from app.core.database import get_conn
+        from app.llm.registry_runtime import ChatCompletionTarget
+        from app.services.general_task_service import _call_llm_with_tools
+        settings = replace(get_settings(), llm_enabled=True, llm_mock_mode=False)
+        run_id = str(uuid.uuid4())
+        target = ChatCompletionTarget(settings=settings, task_name=m.SKILL_RUN_TASK,
+            source_context={'source_kind': 'general_run', 'source_id': run_id, 'run_id': run_id},
+            model_name=m.MODEL, api_base='http://127.0.0.1:9999/v1', api_key='test-only',
+            registry_mode='true', qwen36_thinking_mode='disabled', qwen36_thinking_source='patient_record_required',
+            resolved=SimpleNamespace(capability='chat', provider_id='fixture', provider_name='fixture',
+                api_base_fingerprint='fixture', model_id='fixture', model_alias=m.MODEL, config_version=1))
+        usage = {'prompt_tokens': 1234, 'completion_tokens': 56}
+        def post(*args, **kwargs):
+            payload = kwargs['json']
+            response = Mock(status_code=200)
+            if stream:
+                chunks = [{'choices': [{'delta': {'content': 'fixture'}, 'finish_reason': 'stop'}]}]
+                if supplies_usage and payload.get('stream_options', {}).get('include_usage'):
+                    chunks.append({'choices': [], 'usage': usage})
+                response.text = ''.join('data: ' + json.dumps(c) + '\n\n' for c in chunks) + 'data: [DONE]\n\n'
+            else:
+                response.json.return_value = {'choices': [{'message': {'content': 'fixture'}, 'finish_reason': 'stop'}],
+                                              'usage': usage}
+            return response
+        client = Mock()
+        client.__enter__ = Mock(return_value=client)
+        client.__exit__ = Mock(return_value=False)
+        client.post.side_effect = post
+        try:
+            with patch('app.services.general_task_service.get_settings', return_value=settings), \
+                 patch.object(m, 'skill_run_target', return_value=target), \
+                 patch('app.services.general_task_service.httpx.Client', return_value=client):
+                _call_llm_with_tools([{'role': 'user', 'content': 'fixture'}],
+                    [{'type': 'function', 'function': {'name': 'patient_record_overview', 'parameters': {}}}] if stream else [],
+                    patient_record_run_id=run_id)
+            with get_conn() as conn:
+                rows = conn.execute('SELECT * FROM llm_call_audit WHERE run_id=%s', (run_id,)).fetchall()
+                self.assertEqual(len(rows), 1)
+                self.assertEqual(rows[0]['task_name'], m.SKILL_RUN_TASK)
+                self.assertEqual((rows[0]['prompt_tokens'], rows[0]['completion_tokens']),
+                                 (1234, 56) if supplies_usage else (None, None))
+                self.assertEqual(rows[0]['model_name'], m.MODEL)
+        finally:
+            with get_conn() as conn:
+                conn.execute('DELETE FROM llm_call_audit WHERE run_id=%s', (run_id,))

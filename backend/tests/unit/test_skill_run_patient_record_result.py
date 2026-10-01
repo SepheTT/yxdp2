@@ -4,6 +4,7 @@ import asyncio
 import copy
 import json
 import unittest
+import threading
 from unittest.mock import patch
 from app.services import patient_record_result_contract as gate, patient_record_run_context as contexts
 from app.services import patient_record_qa_evidence as evidence, general_task_service as tasks, skill_run_service as streams
@@ -22,6 +23,85 @@ class PatientReportSavingPG(unittest.TestCase):
     setUp = s2.EncounterInputPGContracts.setUp
     raw = s2.EncounterInputPGContracts.raw
     launch = s2.EncounterInputPGContracts.launch
+
+    def test_disconnected_preview_finalizes_after_current_step(self):
+        started, release, finished = threading.Event(), threading.Event(), threading.Event()
+        result = {'status': 'cancelled', 'output': '', 'artifacts': [],
+                  'warnings': ['tool_runtime_cancelled'],
+                  'trace': {'steps': [{'tool': 'cancel_check'}], 'cancelled': True}}
+        def execute(*args, **kwargs):
+            started.set()
+            if not release.wait(5):
+                raise AssertionError('test did not release current step')
+            return result
+        real_finish = streams._update_run_success
+        def finish(*args, **kwargs):
+            try:
+                real_finish(*args, **kwargs)
+            finally:
+                finished.set()
+        async def scenario(conn):
+            run_id, stream = await streams.stream_skill_run(conn, self.skill, self.version,
+                user_id=self.owner, is_admin=False, inputs=self.raw(), run_purpose='studio_eval')
+            consumer = asyncio.create_task(anext(stream))
+            self.assertTrue(await asyncio.to_thread(started.wait, 5))
+            with self.connection() as cancel_conn:
+                from app.api.v1.skill_test import _cancel_saved_version_preview_run
+                _cancel_saved_version_preview_run(cancel_conn, run_id, user_id=self.owner, is_admin=False)
+            consumer.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await consumer
+            with self.connection() as check:
+                self.assertEqual(check.execute('SELECT status FROM general_runs WHERE run_id=%s',
+                    (run_id,)).fetchone()['status'], 'running')
+            release.set()
+            self.assertTrue(await asyncio.to_thread(finished.wait, 5), 'thread must own terminal persistence')
+            return run_id
+        with self.connection() as conn, patch.object(streams, 'get_conn', self.connection), \
+             patch.object(streams, '_update_run_success', side_effect=finish), \
+             patch.object(tasks, '_execute_deep_agent', side_effect=execute):
+            try:
+                run_id = asyncio.run(scenario(conn))
+            finally:
+                release.set()
+        with self.connection() as conn:
+            row = conn.execute('SELECT * FROM general_runs WHERE run_id=%s', (run_id,)).fetchone()
+            self.assertEqual(row['status'], 'cancelled')
+            self.assertIsNotNone(row['ended_at'])
+            self.assertIsNotNone(row['duration_ms'])
+            self.assertTrue(json.loads(row['agent_trace_json'])['cancelled'])
+            events = conn.execute("SELECT * FROM general_run_events WHERE run_id=%s AND status='cancelled'",
+                                  (run_id,)).fetchall()
+            self.assertEqual(len(events), 1)
+            with patch.object(streams, 'get_conn', self.connection):
+                real_finish(run_id, result, runtime_mode='deep_agent')
+            self.assertEqual(conn.execute("SELECT count(*) AS n FROM general_run_events WHERE run_id=%s AND status='cancelled'",
+                (run_id,)).fetchone()['n'], 1)
+
+    def test_preview_cancel_request_wins_success_and_step_error(self):
+        for runtime_status in ('success', 'failed', 'cancelled'):
+            with self.subTest(runtime_status=runtime_status), self.connection() as conn:
+                run_id = self.launch(conn, True)
+                conn.execute('UPDATE general_runs SET cancel_requested_at=NOW() WHERE run_id=%s', (run_id,))
+                conn.commit()
+                with patch.object(streams, 'get_conn', self.connection):
+                    streams._update_run_success(run_id, {'status': runtime_status, 'trace': {'steps': []}},
+                                                runtime_mode='deep_agent')
+                row = conn.execute('SELECT status,ended_at,duration_ms,error_text FROM general_runs WHERE run_id=%s',
+                                   (run_id,)).fetchone()
+                self.assertEqual(row['status'], 'cancelled')
+                self.assertEqual(row['error_text'], 'user_stop')
+                self.assertIsNotNone(row['ended_at'])
+                self.assertIsNotNone(row['duration_ms'])
+
+    def test_host_report_without_success_receipt_is_not_saved_as_success(self):
+        with self.connection() as conn:
+            run_id = self.launch(conn, True)
+            conn.commit()
+            with patch.object(streams, 'get_conn', self.connection):
+                streams._update_run_success(run_id, {'patient_record_report_active': True}, runtime_mode='deep_agent')
+            self.assertEqual(conn.execute('SELECT status FROM general_runs WHERE run_id=%s',
+                (run_id,)).fetchone()['status'], 'failed')
 
     def draft(self, conn, run_id, *, delivered=True, eligible=True):
         context, _, _ = contexts.new_qa_context(conn, run_id)
