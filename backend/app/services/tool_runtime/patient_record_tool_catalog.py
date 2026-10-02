@@ -16,7 +16,10 @@ from app.services.patient_record_medication_tool import MedicationInput
 
 class QAInput(BaseModel):
     model_config = ConfigDict(extra='forbid')
-    question: str = Field(min_length=1,max_length=4000)
+    question: str | None = Field(None,min_length=1,max_length=4000)
+    continuation: str | None = Field(None,max_length=128)
+    cursor: int = Field(0,ge=0)
+    page_size: int = Field(100,ge=1,le=200)
 
 
 def redact_args(args):
@@ -49,7 +52,8 @@ class PatientRecordTool:
 
 def execute_general_tool(conn, run_id, name, params):
     from app.services import patient_record_run_context as contexts
-    from app.services import patient_record_tools as tools, patient_record_qa_evidence as evidence
+    from app.services import patient_record_slim_tools as tools, patient_record_qa_evidence as evidence
+    from app.services.patient_record_output_budget import check
     definition=CATALOG[name]
     if set(params)-set(definition.parameters['properties']):
         raise ValueError('PATIENT_RECORD_TOOL_ARGUMENT_INVALID')
@@ -60,14 +64,14 @@ def execute_general_tool(conn, run_id, name, params):
     else:context,version,run=contexts.new_qa_context(conn,run_id)
     call_id=str(uuid.uuid4())
     if name=='patient_record_medication_list':
-        from app.services.patient_record_medication_tool import execute
-        result=execute(context,args)
-    else:result=tools.execute_context_tool(conn,context,version,run,args,call_id)
+        from app.services.patient_record_medication_tool import bounded_list, load_list
+        result=bounded_list(load_list(context),args)
+    else:result=tools.EXECUTORS[name](conn,context,version,run,args,call_id)
+    response=check(name,{**result,'tool':name,'qa_run_id':context['qa_run_id'],'tool_call_id':call_id,
+            **{k:context[k] for k in ('general_run_id','encounter_id','version_id','parse_run_id')}})
     contexts.revalidate(conn,context,lock=True)
-    evidence.mark_returned(conn,context,call_id,result)
-    return {**result,'tool':name,'qa_run_id':context['qa_run_id'],'tool_call_id':call_id,
-            **{k:context[k] for k in ('general_run_id','encounter_id','version_id','parse_run_id')},
-            'request':params}
+    evidence.mark_returned(conn,context,call_id,response)
+    return response
 
 
 def _execute_read(run_id, name, params):
@@ -80,8 +84,40 @@ def _execute_read(run_id, name, params):
 def _execute_qa(run_id, name, params):
     from app.services.patient_record_sourceqa_service import execute_general_run
     args=QAInput(**params)
-    if not args.question.strip():raise ValueError('PATIENT_RECORD_QUESTION_REQUIRED')
-    return {**asyncio.run(execute_general_run(run_id,args.question)),'tool':name}
+    if args.continuation:
+        from app.services.patient_record_run_context import start_run_context, revalidate
+        from app.core.database import fetch_one
+        import json
+        with get_conn() as conn:
+            context,_,_=start_run_context(conn,run_id,args.continuation)
+            revalidate(conn,context,lock=True)
+            row=fetch_one(conn,'SELECT state_json FROM patient_record_qa_runs WHERE qa_run_id=%s AND general_run_id=%s',
+                          (context['qa_run_id'],run_id))
+            saved=json.loads(row['state_json'])
+            if saved.get('status')=='running':raise ValueError('PATIENT_RECORD_QA_NOT_TERMINAL')
+            result=saved['result']
+    else:
+        if not args.question or not args.question.strip():raise ValueError('PATIENT_RECORD_QUESTION_REQUIRED')
+        if args.cursor:raise ValueError('PATIENT_RECORD_QA_CONTINUATION_REQUIRED')
+        result=asyncio.run(execute_general_run(run_id,args.question))
+    return page_qa(result,args)
+
+
+def page_qa(result,args):
+    from app.services.patient_record_output_budget import paginate, size, BUDGETS, ENVELOPE_RESERVE, check
+    name='patient_record_qa'
+    if size(result)<BUDGETS[name]-ENVELOPE_RESERVE-250:
+        return check(name,{**result,'tool':name,'page':1,'page_count':1,'next_cursor':None,
+            'continuation':None,'has_more':False,'paging_notice':'第 1/1 页，没有更多','output_budget':BUDGETS[name]})
+    items=[]
+    for field,value in result.items():
+        if isinstance(value,list) and value:
+            items.extend(dict(field=field,index=i,value=part) for i,part in enumerate(value))
+        else:items.append(dict(field=field,value=value))
+    page=paginate(name,items,{k:result[k] for k in ('qa_run_id','general_run_id','status') if k in result},
+                  args.cursor,args.page_size)
+    return check(name,{**page,'tool':name,'continuation':result['qa_run_id'] if page['has_more'] else None,
+        'notice':'items 按 field/index 重组问答；json_fragment 按 item_index/fragment_index 拼接后解析。翻页复用已保存结果，不再调用模型。'})
 
 
 def _definition(name, label, description, fields, *, required=(), eligible=False):
@@ -94,18 +130,18 @@ def _definition(name, label, description, fields, *, required=(), eligible=False
 
 
 _TOOLS = (
-    _definition('patient_record_overview','病历概况','读取宿主绑定版本的概况；计数不证明完整。',()),
-    _definition('patient_record_list_records','病历分类','读取固定分类批次；候选不可引用，须回读原文。',
-                ('category','cursor','page_size'),required=('category',)),
-    _definition('patient_record_search','搜索病历','搜索本版病历；命中只是候选，须回读原文。',
+    _definition('patient_record_overview','病历概况','只返回文书目录（类型、标题、页范围、数量）与分类计数。返回有上限、可翻页；读原文请按页读。计数不证明完整。',('cursor','page_size')),
+    _definition('patient_record_list_records','病历分类','默认精简分类行与 fact_id/页号；fields 选择字段，query 匹配指定字段或默认名称，detail=true 读完整字段。返回有上限、可翻页；读原文请按页读。候选不可引用。',
+                ('category','cursor','page_size','fields','query','detail'),required=('category',)),
+    _definition('patient_record_search','搜索病历','搜索本版病历；返回有上限、可翻页；读原文请按页读。命中只是候选。',
                 ('keywords','cursor','page_size','include_other_text'),required=('keywords',)),
-    _definition('patient_record_read_original','病历原文','读取原文及 continuation；成功交付的原文可引用。',
-                ('source_ref','page_no','unit_id','representation','continuation','match_context'),eligible=True),
-    PatientRecordTool('patient_record_qa','病历问答','仅回答绑定病历的事实问题；保留增强核验、缺口和手写提示。',
+    _definition('patient_record_read_original','病历原文','读原文请按页读：page_no 读整页，start_unit_id/end_unit_id 读页内连续单元范围；unit_id 保留单单元读取。返回有上限、可翻页；优先使用 continuation，成功交付的每个 unit 区间可引用。',
+                ('source_ref','page_no','unit_id','representation','continuation','match_context','cursor','page_size','start_unit_id','end_unit_id'),eligible=True),
+    PatientRecordTool('patient_record_qa','病历问答','仅回答绑定病历事实问题；返回有上限、可翻页（continuation+cursor 复用已保存结果）；读原文请按页读。保留增强核验、缺口和手写提示。',
                       QAInput.model_json_schema(),_execute_qa,mints_evidence=True),
     PatientRecordTool('patient_record_medication_list','用药清单',
         '读取宿主固定批次的精简用药清单；默认医嘱与出院带药，其他分区仅摘要。partition 可分页读取参考分区。'
-        '条目与出处仅供导航，必须 patient_record_read_original 交付原文后才能引用；partial 不证明完整。',
+        '返回有上限、可翻页；默认仅关键字段、组、问题、出现次数和页号，detail=true 查看详情。读原文请按页读。条目与出处仅供导航，必须 patient_record_read_original 交付原文后才能引用；partial 不证明完整。',
         MedicationInput.model_json_schema(),_execute_read),
 )
 CATALOG={tool.name:tool for tool in _TOOLS}

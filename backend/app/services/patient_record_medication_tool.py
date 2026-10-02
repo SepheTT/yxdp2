@@ -25,6 +25,7 @@ class MedicationInput(BaseModel):
                        'billing', 'prior', 'planned', 'negated', 'consented'] | None = None
     cursor: int = Field(0, ge=0, strict=True)
     page_size: int = Field(50, ge=1, le=100, strict=True)
+    detail: bool = False
 
 
 def load_list(context):
@@ -118,3 +119,33 @@ def slim_list(result, args):
 
 def execute(context, args):
     return slim_list(load_list(context), args)
+
+
+def bounded_list(result, args):
+    """Catalog default: semantic values, occurrence counts/pages, no audit ledger."""
+    from app.services.patient_record_output_budget import paginate
+    total = sum(len(result[key]) for key in ('items', 'unresolved_items', 'excluded_items'))
+    full = slim_list(result, args.model_copy(update={'cursor': 0, 'page_size': max(1, total)}))
+    items = []
+    for entry in full['items']:
+        if args.detail:
+            items.append(entry)
+            continue
+        occurrences = entry['occurrences']
+        items.append({**{k: entry.get(k) for k in ('entry_id', 'name', 'dose', 'unit', 'route', 'frequency',
+            'start_time', 'stop_time', 'order_type', 'source_role', 'quality', 'issues', 'classification', 'catalog_gap')},
+            'groups': sorted({o['group_id'] for o in occurrences if o.get('group_id')}),
+            'occurrences': {'count': len(occurrences),
+                            'pages': sorted({s['page_no'] for o in occurrences for s in o['sources']})},
+            'citation_eligible': False, 'reference_only': entry['reference_only']})
+    coverage = full['coverage']
+    return paginate('patient_record_medication_list', items,
+        dict(list_id=full['list_id'], status=full['status'], partition=args.partition, total=full['total'],
+            partitions={k: {field: value for field, value in v.items() if field.endswith('count')}
+                        for k, v in full['partitions'].items()},
+            undetermined={'count': full['undetermined']['count']}, catalog_gaps={'count': full['catalog_gaps']['count']},
+            coverage={k: coverage[k] for k in ('status', 'expected_page_count', 'silent_dropping') if k in coverage},
+            risk_page_counts={k: len(v) for k, v in coverage.items() if k.endswith('_pages')},
+            limitations=[{'code': v['code'], 'count': v['count']} for v in full['limitations']],
+            citation_policy='仅供导航，必须按页读原文后引用；参考分区仅供参考，可能不全；partial 不证明完整。'),
+        args.cursor, args.page_size)

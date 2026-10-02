@@ -65,7 +65,7 @@ class CatalogTests(unittest.TestCase):
                 for item in result['items']:
                     receipt=item['source']
                     self.assertTrue(receipt['returned']);self.assertTrue(receipt['citation_eligible'])
-                    self.assertTrue(evidence.valid_subset(receipt,{'source_ref':receipt['source_ref']},
+                    self.assertTrue(evidence.valid_subset(self.receipts[receipt['source_ref']],{'source_ref':receipt['source_ref']},
                         qa_run_id='qa',user_id='owner',general_run_id='run'))
                 if not result['continuation']:break
                 params={'continuation':result['continuation']}
