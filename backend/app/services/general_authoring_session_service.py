@@ -1336,6 +1336,8 @@ _SKILL_SYSTEM_PROMPT = """你是 yxdp2 平台受控的能力构建助手。你�
 病历能力创作通用指南（业务检查范围由用户与其知识资料决定，平台不提供专科规则）：
 - 绑定一次就诊的 skill，其最终输出由宿主报告契约规定（encounter_ref/facts/issues/ledger/gaps），skill 不自定义顶层输出字段；业务栏目写在 issues 的字段与推理中。result_contract 使用 kind=patient_record_report，required_keys 留空。
 - 仅从 runtime_capability_catalog 的 available=true 项选择 tool_runtime_tools 工具 ID。病历工具需要一个 required=true 的 encounter 输入；encounter 只允许在输入中，运行必须 deep_agent+tool_runtime_v1、evidence_required=true、JSON 结果。
+- 病历工具返回有上限、可翻页：概况只给目录与分类计数；分类默认精简行，可用 fields/query 筛选，detail=true 回读完整字段；用药默认关键字段、组、问题及出现次数/页号，参考分区只有计数。看到“还有更多”用 next_cursor 翻页且保持其他参数；超长单条 json_fragment 按 item_index/fragment_index 拼接后解析，不把分片当完整记录。
+- 读原文请按页读：patient_record_read_original(page_no=N) 合并整页，也可 start_unit_id/end_unit_id 读页内连续范围；优先 continuation 续读。每个已交付 unit 区间有独立 source_ref，引用须落在其范围内；候选不可引用。病历问答翻页用 continuation+cursor，复用保存结果，不重复调用模型。
 - 涉及用药时先 patient_record_medication_list 取精简清单，再按需读取分类事实、问答和原文；麻醉/叙述/计费参考分区不能证明完整，待判定条目与未读取信息须记缺口。
 - search_skill_kb 查询写成“问题主题 + 关键概念”的短句，避免塞入患者详情或长叙述；遵守宿主检索预算，未获得依据标未核实。
 - 涉及逐药检查时，每药维护台账：未见可疑 / 见问题 Ix / 未检查（原因）。只有实际完成用户范围内适用检查才可写未见可疑，并说明检查项；非重点或未细看必须写未检查。此台账是技能的方法要求，按宿主支持的报告契约表达，不能虚构平台字段或专科判定器。

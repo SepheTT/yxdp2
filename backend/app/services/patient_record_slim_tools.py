@@ -1,0 +1,206 @@
+"""Bounded catalog projections; no changes to Chat or citation validation."""
+from fastapi import HTTPException
+from app.services import patient_record_tools as old, patient_record_qa_evidence as evidence
+from app.services import patient_record_search as search
+from app.services.patient_record_fact_schema import SCHEMAS
+from app.services.patient_record_output_budget import paginate, size, BUDGETS, ENVELOPE_RESERVE
+
+COMPACT_FIELDS = dict(
+    basic_info=('name', 'value', 'date'),
+    diagnosis=('name', 'category', 'assertion'),
+    lab_result=('name', 'result', 'unit', 'sampling_time', 'report_time', 'abnormal_flag'),
+    medication_order=('name', 'dose', 'unit', 'route', 'frequency', 'start_time', 'stop_time', 'order_type', 'assertion'),
+    exam_report=('name', 'conclusion', 'time'), vital_sign=('name', 'value', 'unit', 'time'),
+    procedure=('name', 'date', 'assertion'), billing=('name', 'quantity', 'unit', 'amount', 'date'))
+NAVIGATION_NOTICE = '仅供导航，不能引用；返回有上限、可翻页；读原文请按页读。翻页保持筛选参数和 page_size。'
+
+
+def overview(conn, ctx, version, run, args, call_id):
+    documents = [dict(document_id=d.get('document_id'), type=d.get('document_type'),
+                      title=d.get('title'), start_page=d.get('start_page'), end_page=d.get('end_page'),
+                      count=len(d.get('unit_ids', []))) for d in ctx['directory']['items']]
+    return paginate(args.tool, documents, {**old.metadata(conn, ctx), 'total': len(documents),
+                    'notice': '计数不证明完整。' + NAVIGATION_NOTICE}, args.cursor, args.page_size)
+
+
+def records(conn, ctx, version, run, args, call_id):
+    if args.category not in SCHEMAS:
+        raise HTTPException(422, 'PATIENT_RECORD_CATEGORY_REQUIRED')
+    allowed = SCHEMAS[args.category].model_fields
+    if any(field not in allowed for field in args.fields):
+        raise HTTPException(422, 'PATIENT_RECORD_FIELDS_INVALID')
+    meta = dict(status='complete' if ctx['generation_id'] else 'classification_unavailable',
+                category=args.category, generation_id=ctx['generation_id'], notice=NAVIGATION_NOTICE)
+    all_items = []; page = 1
+    if ctx['generation_id']:
+        while True:
+            batch = old.facts.list_facts(conn, version, run, args.category, page=page, page_size=200,
+                                         generation_id=ctx['generation_id'])
+            all_items.extend(batch['items'])
+            if len(all_items) >= batch['total']:
+                break
+            if not batch['items']:
+                raise HTTPException(409, 'PATIENT_RECORD_INCOMPLETE_CLASSIFICATION')
+            page += 1
+    items = []
+    selected_fields = args.fields or (tuple(allowed) if args.detail else COMPACT_FIELDS[args.category])
+    for fact in all_items:
+        fields = fact.get('fields', {})
+        # A query searches requested fields, or the item name by default.
+        if args.query and not any(args.query.casefold() in str(fields.get(k) or '').casefold()
+                                  for k in (args.fields or ['name'])):
+            continue
+        for source in fact['sources']:
+            if source.get('version_id') != ctx['version_id'] or source.get('parse_run_id') != ctx['parse_run_id']:
+                raise HTTPException(409, 'PATIENT_RECORD_SOURCE_SCOPE_INVALID')
+        row = dict(fact_id=fact.get('occurrence_id'), quality=fact.get('quality'),
+                   pages=sorted({s['page_no'] for s in fact['sources']}),
+                   fields={k: fields[k] for k in selected_fields if k in fields}, citation_eligible=False)
+        if args.detail:
+            row.update(normalized=fact.get('normalized', {}),
+                       sources=[{k: s.get(k) for k in ('page_no', 'unit_id', 'row_no', 'excerpt', 'field_spans')}
+                                for s in fact['sources']])
+        items.append(row)
+    return paginate(args.tool, items, {**meta, 'total': len(items)}, args.cursor, args.page_size)
+
+
+def search_records(conn, ctx, version, run, args, call_id):
+    if not args.keywords or any(not w.strip() or len(w) > 100 for w in args.keywords):
+        raise HTTPException(422, 'PATIENT_RECORD_KEYWORDS_INVALID')
+    documents = {uid: doc for doc in ctx['directory']['items'] for uid in doc['unit_ids']}
+    scanned = old.access.scan_search(conn, version, run, old.processing.page_rows(conn, run['parse_run_id']),
+        list(dict.fromkeys(args.keywords)), include_other_text=args.include_other_text,
+        document_by_unit=documents, physical=True, merge_windows=True)
+    items = [{k: m.get(k) for k in ('page_no', 'unit_id', 'representation', 'snippet', 'quality_grade',
+                                   'recognition', 'scan_origin', 'page_handwriting_signal')}
+             for m in scanned['items']]
+    return paginate(args.tool, items, dict(status='partial' if scanned['unsearched_pages'] else 'complete',
+        total=len(items), match_count=scanned['match_count'], unsearched_pages=scanned['unsearched_pages'],
+        citation_eligible=False, notice=NAVIGATION_NOTICE), args.cursor, args.page_size)
+
+
+PUBLIC_SOURCE_FIELDS = ('source_ref', 'qa_run_id', 'general_run_id', 'tool_call_id', 'returned_to',
+                        'page_no', 'unit_id', 'representation', 'start', 'end', 'citation_eligible', 'returned',
+                        'recognition', 'scan_origin', 'page_handwriting_signal')
+
+
+def read_original(conn, ctx, version, run, args, call_id):
+    """Merge actual unit ranges into one bounded page response.
+
+    Only delivered ranges are registered, preserving original offsets and
+    physical representations. Continuations recover the exact selection and
+    cursor from the server receipt, including legacy per-unit continuations.
+    """
+    page = args.page_no; uid = args.unit_id; start = 0; rep = args.representation
+    cursor = args.cursor; first = args.start_unit_id; last = args.end_unit_id; page_size = args.page_size
+    window_end = None; provenance = {}; source = None
+    if args.source_ref or args.continuation:
+        source = evidence.lookup(conn, ctx, args.continuation or args.source_ref)
+        if not source:
+            raise HTTPException(404, 'PATIENT_RECORD_SOURCE_INVALID')
+        page, uid = source['page_no'], source['unit_id']
+        rep = source['representation'] if source['representation'] in ('full_text', 'table_text') else 'full_text'
+        provenance = {k: source.get(k) for k in ('generation_id', 'occurrence_id', 'atom_id', 'row_no', 'cell_index', 'record_document_id')}
+        if args.page_no is not None and args.page_no != page or args.unit_id and args.unit_id != uid:
+            raise HTTPException(404, 'PATIENT_RECORD_SOURCE_INVALID')
+        if args.continuation:
+            if source.get('slim_read'):
+                saved = source['slim_read']
+                uid, start, rep = saved['unit_id'], saved['start'], saved['representation']
+                first, last, cursor = saved['first'], saved['last'], saved['cursor']
+                page_size = saved['page_size']
+                window_end = saved['window_end']
+            else:
+                location = source.get('next_location')
+                if not location:
+                    raise HTTPException(422, 'PATIENT_RECORD_CONTINUATION_INVALID')
+                page, uid, rep, start, page_mode = location
+                if page_mode:
+                    first, uid = uid, None
+                window_end = source.get('window_end')
+    if not page:
+        raise HTTPException(422, 'PATIENT_RECORD_LOCATION_REQUIRED')
+    # Keep stored physical unit identities/offsets; a UI reading projection may
+    # merge blocks into a table and change its text without changing its ID.
+    content = old.access.page_content(conn, version, run, page, view='all')
+    if content['page']['status'] not in old.processing.SUCCESS:
+        raise HTTPException(409, 'PATIENT_RECORD_PAGE_UNAVAILABLE')
+    units = content['units']
+    ids = [u['unit_id'] for u in units]
+    if uid or first or last:
+        if any(value not in ids for value in (uid, first, last) if value):
+            raise HTTPException(404, 'PATIENT_RECORD_SOURCE_INVALID')
+        a = ids.index(uid or first) if uid or first else 0
+        b = ids.index(uid or last) if uid or last else len(ids) - 1
+        if a > b:
+            raise HTTPException(422, 'PATIENT_RECORD_UNIT_RANGE_INVALID')
+        units = units[a:b + 1]
+    plans = []
+    for index, unit in enumerate(units):
+        representation = rep if uid or index == 0 else 'full_text'
+        if representation == 'table_text' and unit.get('unit_type') != 'table':
+            raise HTTPException(422, 'PATIENT_RECORD_REPRESENTATION_INVALID')
+        text = search.physical_text(unit, representation)
+        if unit.get('unit_type') == 'table' and not text:
+            representation = 'table_text'; text = search.physical_text(unit, representation)
+        lo = start if index == 0 else 0
+        hi = min(len(text), window_end) if window_end is not None else len(text)
+        if args.match_context and source and not args.continuation:
+            if source.get('match_start') is None or source.get('match_end') is None:
+                raise HTTPException(422, 'PATIENT_RECORD_MATCH_REQUIRED')
+            lo, hi = evidence.match_window(text, source['match_start'], source['match_end'])
+            window_end = hi
+        # Small units stay whole. Long units use lossless contiguous text ranges.
+        while lo < hi:
+            end = min(hi, lo + 2400)
+            item = dict(text=text[lo:end], quality=content['page']['quality_grade'],
+                        usage_restrictions=unit.get('usage_restrictions', []),
+                        structure_defect=unit.get('structure_defect'),
+                        source=dict(source_ref='0' * 36, qa_run_id=ctx['qa_run_id'], general_run_id=ctx['general_run_id'],
+                            tool_call_id=call_id, returned_to=ctx['user_id'], page_no=page, unit_id=unit['unit_id'],
+                            representation=representation, start=lo, end=end, citation_eligible=True, returned=True))
+            item['source'].update(
+                **({'recognition': 'ocr'} if old.unit_recognition(unit, content['page'], representation, physical=True) == 'ocr' else {}),
+                **({'scan_origin': True} if old.unit_scan_origin(unit, content['page'], representation, physical=True) else {}),
+                **({'page_handwriting_signal': True} if old.page_handwriting_signal(content['page']) else {}))
+            # Count JSON escaping too (e.g. control characters cost six chars).
+            limit = BUDGETS[args.tool] - ENVELOPE_RESERVE - 1000
+            if size(item) > limit:
+                left, right = lo + 1, end
+                while left <= right:
+                    middle = (left + right) // 2
+                    item['text'] = text[lo:middle]; item['source']['end'] = middle
+                    if size(item) <= limit:
+                        left = middle + 1
+                    else:
+                        right = middle - 1
+                if right <= lo:
+                    raise ValueError('PATIENT_RECORD_ORIGINAL_METADATA_TOO_LARGE')
+                end = right; item['text'] = text[lo:end]; item['source']['end'] = end
+            plans.append((item, unit, text, lo, end, representation)); lo = end
+    meta = dict(status='complete' if plans else 'empty_page', page_no=page,
+                notice='每个 source_ref 仅证明对应 unit 的已交付区间；请核对原页，扫描/手写可能漏字，表格结构有风险时不可猜测错位含义。')
+    result = paginate(args.tool, [p[0] for p in plans], meta, cursor, page_size)
+    if any(item.get('kind') for item in result['items']):
+        # Receipts cannot represent serialized fragments of an original range.
+        raise ValueError('PATIENT_RECORD_ORIGINAL_METADATA_TOO_LARGE')
+    selected = plans[cursor:cursor + len(result['items'])]
+    saved = dict(unit_id=uid, start=start, representation=rep, first=first, last=last,
+                 cursor=result['next_cursor'], window_end=window_end, page_size=page_size)
+    for item, unit, text, lo, end, representation in selected:
+        recognition = old.unit_recognition(unit, content['page'], representation, physical=True)
+        receipt = evidence.register(conn, ctx, call_id, unit_id=unit['unit_id'], page_no=page,
+            representation=representation, start=lo, end=end, text=text,
+            quality=unit.get('quality') or content['page']['quality_grade'], citation_eligible=True,
+            **provenance, **({'recognition': 'ocr'} if recognition == 'ocr' else {}),
+            **({'scan_origin': True} if old.unit_scan_origin(unit, content['page'], representation, physical=True) else {}),
+            **({'page_handwriting_signal': True} if old.page_handwriting_signal(content['page']) else {}),
+            **({'slim_read': saved, 'next_location': [page, unit['unit_id'], representation, end, uid is None]}
+               if result['has_more'] and item is selected[-1][0] else {}))
+        item['source'] = {k: receipt[k] for k in PUBLIC_SOURCE_FIELDS if k in receipt}
+    result['continuation'] = result['items'][-1]['source']['source_ref'] if result['has_more'] else None
+    return result
+
+
+EXECUTORS = dict(patient_record_overview=overview, patient_record_list_records=records,
+                 patient_record_search=search_records, patient_record_read_original=read_original)

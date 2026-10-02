@@ -69,7 +69,8 @@ class MedicationReceiptTests(unittest.TestCase):
         with patch.object(tool, 'load_list', return_value=fixture()):
             result = catalog.execute_general_tool(None, 'run', 'patient_record_medication_list', {})
         self.assertFalse(self.receipts)
-        source = result['items'][0]['occurrences'][0]['sources'][0]
+        source = {'citation_eligible': False, 'unit_id': fixture()['items'][0]['sources'][0]['unit_id'],
+                  'read_original': {'page_no': result['items'][0]['occurrences']['pages'][0]}}
         self.assertFalse(evidence.valid_subset(source, {}, qa_run_id='qa', user_id='owner', general_run_id='run'))
         self.assertFalse(evidence.validate_citation(None, self.ctx, {'source_ref':result['items'][0]['entry_id']}))
         page = {'page':{'status':'success','quality_grade':'较可靠'},

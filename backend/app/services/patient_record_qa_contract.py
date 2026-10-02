@@ -23,6 +23,11 @@ class ToolInput(BaseModel):
     representation: Literal['full_text', 'table_text'] = 'full_text'
     continuation: str | None = None
     match_context: bool = False
+    fields: list[str] = Field(default_factory=list, max_length=32)
+    query: str | None = Field(None, max_length=200)
+    detail: bool = False
+    start_unit_id: str | None = None
+    end_unit_id: str | None = None
 
 
 class BindInput(BaseModel):
