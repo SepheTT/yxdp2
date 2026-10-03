@@ -44,6 +44,7 @@ from app.services.general_workflow_v2_registry import (
     START_FIELD_TYPES,
     TYPE_BOOLEAN,
     TYPE_ENUM,
+    TYPE_ENCOUNTER,
     TYPE_FILE,
     TYPE_NUMBER,
     TYPE_TEXT,
@@ -373,6 +374,12 @@ def _coerce_start_value(spec: dict[str, Any], declared: str, value: Any, allowed
     which is the one explicit textualisation boundary in the frozen contract.
     """
 
+    if declared in (TYPE_ENCOUNTER, 'list<encounter>'):
+        from app.services.workflow_v2_encounter_input import encounter_value, encounter_list
+        try:
+            return (encounter_list if declared == 'list<encounter>' else encounter_value)(value)
+        except ValueError as exc:
+            raise NodeFailure('workflow_input_invalid', str(exc)) from exc
     label = str(spec.get("label") or spec.get("key") or "")
     if declared not in START_FIELD_TYPES:
         raise NodeFailure("workflow_input_invalid", f"{label} 使用了不支持的类型")
@@ -1534,6 +1541,9 @@ def exec_skill(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResol
     if str(frozen.get("skill_id") or "") != str(config.get("skill_id") or ""):
         raise NodeFailure("workflow_skill_version_drift", "该能力步骤的选择与冻结版本不一致")
 
+    if config.get('skill_version_id') is not None and config['skill_version_id'] != frozen['skill_version_id']:
+        raise NodeFailure('workflow_skill_version_drift', '精确版本与冻结版本不一致')
+
     mapping: dict[str, RuntimeValue] = {}
     for key, ref in (config.get("input_mapping") or {}).items():
         mapping[str(key)] = resolver.resolve(ref, field_name=f"input_mapping.{key}")
@@ -1569,52 +1579,69 @@ def exec_skill(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResol
         if not child_version:
             raise NodeFailure("workflow_skill_unavailable", "该能力当前不可用或无权调用")
 
-        from app.services.skill_run_service import _build_input_text, validate_inputs
+        from app.services.patient_record_publish_service import has_encounter_input
+        encounter_child = has_encounter_input(child_version)
+        if encounter_child:
+            from app.services.encounter_skill_run_launch import create_child, execute_child
+            try:
+                created = create_child(conn, skill_id=str(frozen['skill_id']),
+                    version_id=str(frozen['skill_version_id']), inputs={k: v.value for k, v in mapping.items()},
+                    user_id=ctx.user_id, parent_run_id=ctx.parent_run_id, content_hash=frozen.get('content_hash'),
+                    safe_mode=ctx.safe_mode, options={'_source': 'workflow_v2',
+                        'workflow_parent_run_id': ctx.parent_run_id, 'workflow_node_id': node_id})
+                child_run_id = created['run_id']
+            except Exception as exc:
+                raise NodeFailure('workflow_skill_unavailable', '该就诊或冻结能力当前不可用') from exc
+        else:
+            from app.services.skill_run_service import _build_input_text, validate_inputs
 
-        string_mapping = {
-            key: json.dumps(item.value, ensure_ascii=False)
-            if isinstance(item.value, (dict, list))
-            else ("" if item.value is None else str(item.value))
-            for key, item in mapping.items()
-        }
-        if validate_inputs(dict(child_version), string_mapping):
-            raise NodeFailure("workflow_skill_input_invalid", "传给该能力的输入不完整")
-        child_input = _build_input_text(dict(child_version), string_mapping)
+            string_mapping = {
+                key: json.dumps(item.value, ensure_ascii=False)
+                if isinstance(item.value, (dict, list))
+                else ("" if item.value is None else str(item.value))
+                for key, item in mapping.items()
+            }
+            if validate_inputs(dict(child_version), string_mapping):
+                raise NodeFailure("workflow_skill_input_invalid", "传给该能力的输入不完整")
+            child_input = _build_input_text(dict(child_version), string_mapping)
 
-        from app.services.general_task_service import run_skill_sync
+            from app.services.general_task_service import run_skill_sync
 
         # The child run id is generated up front so the parent's cancellation can
         # be forwarded to that exact row while the child is still running.
         watchdog = _ChildCancelForwarder(ctx, child_run_id=child_run_id)
         watchdog.start()
         try:
-            child = run_skill_sync(
-                conn,
-                skill_id=str(frozen["skill_id"]),
-                version=dict(child_version),
-                input_text=child_input,
-                user_id=ctx.user_id,
-                is_admin=ctx.is_admin,
-                safe_mode=ctx.safe_mode,
-                runtime_file_ids=list(ctx.runtime_file_ids),
-                run_id_override=child_run_id,
-                parent_run_id=ctx.parent_run_id,
-                # The parent froze this exact version while it was published; a
-                # later child release must not retarget or invalidate it.
-                lifecycle_enforcement="allow_non_active",
-                run_purpose=ctx.run_purpose,
-                options_override={
-                    "_source": "workflow_v2",
-                    "workflow_parent_run_id": ctx.parent_run_id,
-                    "workflow_node_id": node_id,
-                    # The parent's host-resolved test mode reaches the child, so
-                    # a sample test on the parent graph cannot let a bound child
-                    # Skill write for real.  The child runtime still re-derives
-                    # it from its own persisted run purpose, so this can never
-                    # turn a production run into a rehearsal.
-                    "external_write_test_mode": ctx.external_write_test_mode,
-                },
-            )
+            if encounter_child:
+                child = execute_child(conn, child_run_id)
+            else:
+                child = run_skill_sync(
+                    conn,
+                    skill_id=str(frozen["skill_id"]),
+                    version=dict(child_version),
+                    input_text=child_input,
+                    user_id=ctx.user_id,
+                    is_admin=ctx.is_admin,
+                    safe_mode=ctx.safe_mode,
+                    runtime_file_ids=list(ctx.runtime_file_ids),
+                    run_id_override=child_run_id,
+                    parent_run_id=ctx.parent_run_id,
+                    # The parent froze this exact version while it was published; a
+                    # later child release must not retarget or invalidate it.
+                    lifecycle_enforcement="allow_non_active",
+                    run_purpose=ctx.run_purpose,
+                    options_override={
+                        "_source": "workflow_v2",
+                        "workflow_parent_run_id": ctx.parent_run_id,
+                        "workflow_node_id": node_id,
+                        # The parent's host-resolved test mode reaches the child, so
+                        # a sample test on the parent graph cannot let a bound child
+                        # Skill write for real.  The child runtime still re-derives
+                        # it from its own persisted run purpose, so this can never
+                        # turn a production run into a rehearsal.
+                        "external_write_test_mode": ctx.external_write_test_mode,
+                    },
+                )
         except NodeFailure:
             raise
         except Exception as exc:  # noqa: BLE001 - child failure detail stays internal
@@ -1631,6 +1658,15 @@ def exec_skill(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResol
         _assert_child_writes_confirmed(ctx, conn, node_id=node_id, child_run_id=child_run_id)
         if str(child.get("status") or "success") != "success":
             raise NodeFailure("workflow_skill_run_failed", "该能力没有成功完成")
+
+        if encounter_child:
+            # Medical sources stay in the bound child's canonical report. The
+            # parent receives only an index and cannot reuse those receipts.
+            return NodeResult(outputs={
+                'text': RuntimeValue(value=None),
+                'object': RuntimeValue(value={'child_run_id': child_run_id, 'status': 'success'}),
+                'artifacts': RuntimeValue(value=[]), 'source_refs': RuntimeValue(value=[]),
+            }, trace={'child_run_id': child_run_id, 'terminal_status': 'success', 'source_ref_count': 0})
 
         from app.services.general_workflow_runtime import _remint_child_grounding
 

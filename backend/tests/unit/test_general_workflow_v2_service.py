@@ -1050,6 +1050,16 @@ class TestRestrictedJsonSchema(unittest.TestCase):
 
 # -- hashes ----------------------------------------------------------------
 class TestHashes(unittest.TestCase):
+    def test_existing_graph_hashes_match_main_before_s1(self):
+        # Captured by loading the main (3f40d2d53) hash implementation against
+        # this existing graph. New optional types/pins must not change it.
+        self.assertEqual(workflow_v2_hashes(full_graph()), {
+            'dependency_manifest_hash': '44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a',
+            'draft_etag_hash': '79e5f3db7d9cee3ab4b4c20a7e7fa6963f9a5b1c6721e18cf65f5b5273b6e50c',
+            'execution_definition_hash': 'dabdaf25f97327df257e6c3456fabd3098dc973fd84fd5fb2df943612a905fe4',
+            'input_schema_hash': '5e4501d9a255873cc6cce2f6659b4e94e0cd44d30f070ea6af7fdedcde087735',
+        })
+
     def test_position_only_changes_do_not_invalidate_the_execution_hash(self) -> None:
         original = full_graph()
         moved = deepcopy(original)

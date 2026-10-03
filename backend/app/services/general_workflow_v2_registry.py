@@ -36,6 +36,7 @@ TYPE_ENUM = "enum"
 TYPE_OBJECT = "object"
 TYPE_FILE = "file"
 TYPE_ARTIFACT = "artifact"
+TYPE_ENCOUNTER = "encounter"
 
 BASE_TYPES: frozenset[str] = frozenset({
     TYPE_TEXT,
@@ -45,6 +46,7 @@ BASE_TYPES: frozenset[str] = frozenset({
     TYPE_OBJECT,
     TYPE_FILE,
     TYPE_ARTIFACT,
+    TYPE_ENCOUNTER,
 })
 
 # ``unknown`` is not part of the authored type vocabulary.  It is the internal
@@ -60,6 +62,8 @@ START_FIELD_TYPES: frozenset[str] = frozenset({
     TYPE_ENUM,
     TYPE_FILE,
     "list<file>",
+    TYPE_ENCOUNTER,
+    "list<encounter>",
 })
 
 
@@ -538,6 +542,7 @@ _NODE_SPECS: tuple[NodeSpec, ...] = (
         user_description="调用一个已发布的能力并使用它的结果。",
         config_schema=_config(
             skill_id={"kind": "opaque_ref", "required": True},
+            skill_version_id={"kind": "opaque_ref", "required": False},
             input_mapping={"kind": "value_ref_map", "required": True, "min_items": 0, "max_items": 30},
         ),
         input_ports=(CONTROL_PORT,),

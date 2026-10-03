@@ -1204,6 +1204,7 @@ def execute_general_workflow_v2(
     from app.services.external_operation_skill_tools import resolve_external_write_test_mode
     from app.services.general_workflow_v2_service import (
         prepare_workflow_v2_run,
+        WorkflowV2Error,
         record_workflow_v2_run_proof,
         require_workflow_v2_enabled,
         resolve_workflow_v2_model,
@@ -1212,6 +1213,11 @@ def execute_general_workflow_v2(
     from app.services.managed_external_operation_executor import STUDIO_EVAL_RUN_PURPOSE
 
     require_workflow_v2_enabled()
+    from app.services.general_workflow_v2_service import workflow_v2_start_fields
+    if any(f['type'] in ('encounter', 'list<encounter>') for f in workflow_v2_start_fields(workflow_definition)):
+        if run_purpose != STUDIO_EVAL_RUN_PURPOSE and not version_is_published:
+            raise WorkflowV2Error('workflow_encounter_published_wrapper_required',
+                                  'formal encounter workflows require a published wrapper')
     definition, manifest, hashes = prepare_workflow_v2_run(
         conn,
         parent_skill_id=parent_skill_id,

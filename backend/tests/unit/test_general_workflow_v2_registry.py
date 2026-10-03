@@ -80,7 +80,7 @@ class TestTypeHelpers(unittest.TestCase):
     def test_only_frozen_base_types_are_declared(self) -> None:
         self.assertEqual(
             BASE_TYPES,
-            {"text", "number", "boolean", "enum", "object", "file", "artifact"},
+            {"text", "number", "boolean", "enum", "object", "file", "artifact", "encounter"},
         )
         self.assertFalse(is_declared_type("list<list<text>>"))
         self.assertFalse(is_declared_type("json"))
