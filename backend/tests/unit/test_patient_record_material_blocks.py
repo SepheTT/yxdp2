@@ -100,7 +100,9 @@ class AssemblyTests(base.CatalogTests):
             self.assertEqual(material['coverage']['expected_count'],material['coverage']['delivered_count']+material['coverage']['pending_count'])
             self.assertTrue(material['items'])
             if name=='record.basics':self.assertIn('过敏',str(material['gaps']))
-            if name=='record.key_labs':self.assertEqual(len(material['items']),1)
+            if name=='record.key_labs':
+                # Listed terms set priority, they do not exclude other results.
+                self.assertEqual([i['fields']['name'] for i in material['items']],['肌酐','钾'])
             if name.startswith('record.'):
                 self.assertTrue(material['source_refs']);self.assertFalse(self.delivery.ranges)
                 for item in material['items']:
@@ -133,6 +135,19 @@ class AssemblyTests(base.CatalogTests):
         self.assertTrue(ids);self.assertEqual(len(ids),len(set(ids)))
         # The report gate only accepts [\w-] fact ids, and the model copies them verbatim.
         self.assertTrue(all(re.fullmatch(r'[\w-]+',i) for i in ids),ids)
+
+    def test_labs_put_listed_terms_then_abnormal_then_the_rest(self):
+        text='脑脊液白细胞计数 12；D-二聚体 2.1↑；肌酐 30。'
+        def facts(conn,version,run,category,**kw):
+            rows=[('脑脊液白细胞计数',''),('D-二聚体','↑'),('肌酐',''),('颜色','')] if category=='lab_result' else []
+            items=[dict(occurrence_id=f'{i}:1',quality='needs_review',fields={'name':name,'result':'x','abnormal_flag':flag,'reference_range':'-'},
+                sources=[dict(version_id='v',parse_run_id='p',unit_id='unit',page_no=1,excerpt=text)]) for i,(name,flag) in enumerate(rows)]
+            return {'items':items,'total':len(items)}
+        with patch.object(old.facts,'list_facts',side_effect=facts):
+            block=BLOCKS['record.key_labs'];material=block.executor(self.preparation,block,{'terms':['肌酐']},block.max_chars)
+        # Not a whitelist: unlisted results still come, after listed and abnormal ones.
+        self.assertEqual([i['fields']['name'] for i in material['items']],['肌酐','D-二聚体','脑脊液白细胞计数','颜色'])
+        self.assertEqual(material['coverage']['expected_count'],4)
 
     def test_repeated_values_cannot_crowd_out_other_basics(self):
         text='年龄7岁；体重29kg；药物过敏：无。'+'其他记录'*60
@@ -325,12 +340,26 @@ class RuntimeTests(unittest.TestCase):
         for forged in (False,True):
             responses=[self.response(requests=[request])]
             invalid=copy.deepcopy(self.draft);invalid['facts'][0]['record_refs']=[{'source_ref':'foreign'}]
-            responses.append(self.response(invalid) if forged else {'content':'invalid JSON'})
-            result,_=self.run_agent(lambda *a,**kw:responses.pop(0))
-            if forged:self.assertEqual(result['status'],'failed')
+            # A model that keeps forging is told each time and still fails at the end.
+            later=self.response(invalid) if forged else {'content':'invalid JSON'}
+            result,steps=self.run_agent(lambda *a,**kw:responses.pop(0) if responses else later)
+            if forged:
+                self.assertEqual(result['status'],'failed')
+                checks=[s['status'] for s in steps if s['step']=='material_draft_check']
+                self.assertEqual(checks[0],'success');self.assertGreaterEqual(len(checks),3)
+                self.assertTrue(all(c=='failed' for c in checks[1:]))
             else:
                 self.assertEqual(result['output_object']['ledger'][0]['verdict'],'no_concern')
                 self.assertEqual(result['output_object']['analysis_completion'],'partial')
+
+    def test_evidence_error_is_explained_and_a_corrected_draft_passes(self):
+        invalid=copy.deepcopy(self.draft);invalid['facts'][0]['record_refs']=[{'source_ref':'foreign'}]
+        seen=[];responses=[self.response(invalid),self.response()]
+        def model(messages,schemas,**kw):seen.append(messages[-1]['content']);return responses.pop(0)
+        result,steps=self.run_agent(model)
+        self.assertEqual(result['status'],'success');self.assertEqual(len(seen),2)
+        self.assertIn('只引用材料中真实存在的',seen[1]);self.assertIn('facts[0]',seen[1])
+        self.assertEqual([s['status'] for s in steps if s['step']=='material_draft_check'],['failed','success'])
 
     def test_zero_judgement_verified_facts_all_not_checked(self):
         result,_=self.run_agent(lambda *a,**kw:{'content':'invalid JSON'});report=result['output_object']
