@@ -205,36 +205,31 @@ def assemble(preparation, block, params, max_chars):
             # subrange, keeping context and original absolute offsets.
             excerpt = source.get('excerpt')
             fields = row.get('fields') or {}
-            anchors = [a for a in (str(fields.get('name') or ''), str(row.get('name') or '')) if len(a) >= 2]
+            label = ''.join(str(fields.get('name') or row.get('name') or '').split())
             selected = []
             for original_item in original:
                 text = original_item['text']
                 position = text.find(excerpt) if isinstance(excerpt,str) and excerpt else -1
-                tail = 80
                 absolute_start = source.get('start',source.get('char_start'))
                 absolute_end = source.get('end',source.get('char_end'))
                 base = original_item['source']['start']
+                lo,hi = 0,len(text)
                 if type(absolute_start) is int and type(absolute_end) is int and absolute_start < absolute_end:
                     lo,hi = max(0,absolute_start-base-80),min(len(text),absolute_end-base+80)
-                    if lo < hi and lo < len(text) and hi > 0:
-                        original_item = deepcopy(original_item)
-                        original_item['text'] = text[lo:hi]
-                        original_item['source'].update(start=base+lo,end=base+hi)
-                        selected.append(original_item)
-                    continue
-                if position < 0 and len(text) > 300:
-                    # No literal span from the projection: centre on the item's own
-                    # label (e.g. 体重) so one long page unit cannot push it out of
-                    # the block; the window keeps the value that follows the label.
-                    for anchor in anchors:
-                        at = text.find(anchor)
-                        if at >= 0:
-                            position, excerpt, tail = at, anchor, 160
-                            break
-                if position >= 0 and len(excerpt) < len(text):
-                    lo,hi = max(0,position-80),min(len(text),position+len(excerpt)+tail)
+                    if not (lo < hi and lo < len(text) and hi > 0): continue
+                elif position >= 0 and len(excerpt) < len(text):
+                    lo,hi = max(0,position-80),min(len(text),position+len(excerpt)+80)
+                # Narrow every long selected window, including table-wide fact
+                # offsets. Map OCR whitespace matches back to original positions.
+                window = text[lo:hi]
+                if len(window) > 300 and label:
+                    positions = [i for i,c in enumerate(window) if not c.isspace()]
+                    at = ''.join(window[i] for i in positions).find(label)
+                    if at >= 0:
+                        start = lo
+                        lo,hi = start+max(0,positions[at]-80),start+min(len(window),positions[at+len(label)-1]+1+160)
+                if lo != 0 or hi != len(text):
                     original_item = deepcopy(original_item)
-                    base = original_item['source']['start']
                     original_item['text'] = text[lo:hi]
                     original_item['source'].update(start=base+lo,end=base+hi)
                 selected.append(original_item)

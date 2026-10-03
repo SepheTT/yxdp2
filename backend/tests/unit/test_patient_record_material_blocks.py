@@ -184,6 +184,45 @@ class AssemblyTests(base.CatalogTests):
         prep=Preparation(lambda *a:(_ for _ in ()).throw(HTTPException(404,'PATIENT_RECORD_SCOPE_INVALID')),RunBudget(),self.delivery)
         with self.assertRaises(HTTPException):BLOCKS['record.basics'].executor(prep,BLOCKS['record.basics'],{},4000)
 
+    def test_long_original_windows_are_centred_on_labels_after_every_selection_path(self):
+        block=BLOCKS['record.basics']
+        for label in ('体重','体 重'):
+            text='护理评估表 '+'无关记录'*160+' '+label+' 29 kg '+'其他记录'*160
+            self.assertGreater(len(text),1200)
+            for path,base in (('offsets',0),('offsets',137),('excerpt',137),('whole',137)):
+                with self.subTest(label=label,path=path,base=base):
+                    source=dict(source_ref='record',start=base,end=base+len(text),citation_eligible=True)
+                    location={'page_no':1,'unit_id':'unit'}
+                    if path=='offsets':location.update(start=base,end=base+len(text))
+                    if path=='excerpt':location['excerpt']=text[100:-100]
+                    row=dict(fact_id='weight',fields={'name':'体重','value':'29 kg'},sources=[location])
+                    prep=Preparation(None,RunBudget(),self.delivery)
+                    with patch.object(prep,'rows',return_value=iter([(row,{})])),patch.object(prep,'original',
+                        return_value=([dict(text=text,source=source)],None)):
+                        material=block.executor(prep,block,{'names':['体重']},block.max_chars)
+                    self.assertEqual([i['fields']['name'] for i in material['items']],['体重'])
+                    original=material['originals'][0];at=text.index(label)
+                    self.assertLessEqual(len(original['text']),300)
+                    lo,hi=at-80,at+len(label)+160
+                    self.assertEqual(original['text'],text[lo:hi])
+                    self.assertIn(label+' 29 kg',original['text'])
+                    self.assertEqual((original['source']['start'],original['source']['end']),(base+lo,base+hi))
+                    self.assertEqual(material['items'][0]['record_refs'][0]['subrange'],dict(start=base+lo,end=base+hi))
+                    self.assertEqual(prep.diagnostics[0]['outcome'],'added')
+
+    def test_short_windows_and_long_windows_without_labels_are_unchanged(self):
+        block=BLOCKS['record.basics'];base=137
+        for text in ('前文'*40+'体重 29 kg'+'后文'*40,'体重'+' ' * 298,'无关记录'*310):
+            with self.subTest(length=len(text)):
+                source=dict(source_ref='record',start=base,end=base+len(text),citation_eligible=True)
+                row=dict(fact_id='weight',fields={'name':'体重','value':'29 kg'},sources=[dict(
+                    page_no=1,unit_id='unit',start=base,end=base+len(text))])
+                prep=Preparation(None,RunBudget(),self.delivery)
+                with patch.object(prep,'rows',return_value=iter([(row,{})])),patch.object(prep,'original',
+                    return_value=([dict(text=text,source=source)],None)):
+                    material=block.executor(prep,block,{'names':['体重']},block.max_chars)
+                self.assertEqual(material['originals'],[dict(text=text,source=source)])
+
 
 class RuntimeTests(unittest.TestCase):
     def setUp(self):
@@ -221,10 +260,12 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(result['output_object']['ledger'][0]['entry_id'],'m1');self.assertEqual(result['output_object']['analysis_completion'],'completed')
         self.assertEqual(steps[-1]['attempts'],1);self.assertNotIn('阿司匹林',str(steps))
 
-    def test_undelivered_out_of_range_and_foreign_refs_fail(self):
-        for claim in ({'source_ref':'foreign'},{'source_ref':'record','subrange':{'start':0,'end':9999}}):
-            draft=copy.deepcopy(self.draft);draft['facts'][0]['record_refs']=[claim]
-            self.assertEqual(self.run_agent(lambda *a,**kw:self.response(draft))[0]['status'],'failed')
+    def test_foreign_fact_is_dropped_but_invalid_ranges_and_gate_still_fail(self):
+        draft=copy.deepcopy(self.draft);draft['facts'][0]['record_refs']=[{'source_ref':'foreign'}]
+        result,_=self.run_agent(lambda *a,**kw:self.response(draft))
+        self.assertEqual(result['status'],'success');self.assertEqual(result['output_object']['facts'],[])
+        draft['facts'][0]['record_refs']=[{'source_ref':'record','subrange':{'start':0,'end':9999}}]
+        self.assertEqual(self.run_agent(lambda *a,**kw:self.response(draft))[0]['status'],'failed')
         delivery=DeliverySet(self.context)
         self.assertEqual(gate.validate_report(None,'run',self.draft,self.registry,model_delivery=delivery)['status'],'failed')
         delivery.receive('original',{'source_ref':'record','start':0,'end':3})
@@ -433,11 +474,167 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(strip_code_fence('说明\n```json\n{}\n```'),'说明\n```json\n{}\n```')
         self.assertEqual(strip_code_fence('```\n{"a":1}\n```'),'{"a":1}')
 
-    def test_format_failure_is_repaired_but_forgery_still_fails(self):
-        invalid=copy.deepcopy(self.draft);invalid['facts'][0]['record_refs']=[{'source_ref':'foreign'}]
-        # A model that keeps forging is told each time and still fails when the limits run out.
-        result,steps=self.run_agent(lambda *a,**kw:self.response(invalid))
+    def issue_draft(self):
+        draft=copy.deepcopy(self.draft)
+        draft['issues']=[dict(issue_id=f'I{i}',problem=f'保留问题{i} {{fact:f1}}',trigger='{fact:f1}',
+            reasoning='核对原文',recommendation='请药师审核',fact_ids=['f1'],basis_refs=[]) for i in range(1,4)]
+        draft['ledger']=[dict(entry_id=f'm{i}',verdict=f'issue:I{i}',reason='已检查') for i in range(1,4)]
+        def medications(args):
+            payload=self.dispatch('patient_record_medication_list',args)
+            payload['items']=[{**payload['items'][0],'entry_id':f'm{i}'} for i in range(1,4)]
+            payload['total']=3
+            return ToolDispatchResult(payload)
+        self.tools.executors['patient_record_medication_list']=medications
+        return draft
+
+    def test_unverified_issue_is_dropped_after_repairs_and_ledger_is_remapped(self):
+        draft=self.issue_draft();draft['issues'][1].update(fact_ids=['missing'],problem='删除内容 {fact:missing}',trigger='{fact:missing}')
+        seen=[]
+        def model(messages,schemas,**kw):seen.append(messages[-1]['content']);return self.response(draft)
+        result,steps=self.run_agent(model);report=result['output_object']
+        self.assertEqual(result['status'],'success')
+        self.assertEqual(len(seen),5);self.assertTrue(all('只引用材料中真实存在的' in s for s in seen[1:]))
+        self.assertEqual([i['issue_id'] for i in report['issues']],['I1','I2'])
+        self.assertTrue(report['issues'][1]['problem'].startswith('保留问题3'))
+        self.assertEqual([r['verdict'] for r in report['ledger']],['issue:I1','not_checked','issue:I2'])
+        self.assertEqual(report['ledger'][1]['reason'],'相关问题因引用无法核实已删除')
+        self.assertEqual(report['removed_issue_count'],1);self.assertEqual(result['audit']['removed_issue_count'],1)
+        self.assertEqual(report['analysis_completion'],'partial')
+        disclosure='已删除 1 条无法核实引用的问题；原因：引用的病历事实未通过核对'
+        self.assertIn(disclosure,result['output']);self.assertLess(result['output'].index(disclosure),result['output'].index('已核实原文事实'))
+        self.assertNotIn('issue_fact_not_verified',result['output'])
+        self.assertNotIn('删除内容',json.dumps(result,ensure_ascii=False))
+        salvage=[s for s in steps if s['step']=='material_salvage']
+        self.assertEqual(salvage,[dict(step='material_salvage',removed_issue_count=1,removed_fact_count=0,reason_codes=['issue_fact_not_verified'])])
+
+    def test_evidence_draft_survives_topics_and_shape_failure_until_limits_exhausted(self):
+        draft=self.issue_draft();draft['issues'][1].update(fact_ids=['missing'],problem='删除内容 {fact:missing}',trigger='{fact:missing}')
+        shape=copy.deepcopy(draft);shape['extra']='invalid'
+        ledger_shape=self.issue_draft();ledger_shape['ledger'][0]['extra']='invalid'
+        for terminal in (self.response(shape),{'content':'{"facts":['},self.response(ledger_shape)):
+            with self.subTest(terminal=terminal):
+                self.meta['skill_config_json']['material_plan']['limits']={'max_outer_model_attempts':3}
+                responses=[self.response(draft),self.response({'kb_queries':['儿童剂量']}),terminal]
+                result,steps=self.run_agent(lambda *a,**kw:responses.pop(0))
+                self.assertEqual(result['status'],'success');report=result['output_object']
+                self.assertEqual([i['issue_id'] for i in report['issues']],['I1','I2'])
+                self.assertTrue(report['issues'][1]['problem'].startswith('保留问题3'))
+                self.assertEqual([r['verdict'] for r in report['ledger']],['issue:I1','not_checked','issue:I2'])
+                self.assertNotIn('删除内容',result['output'])
+                self.assertIn('已删除 1 条无法核实引用的问题；原因：引用的病历事实未通过核对',result['output'])
+                checks=[s for s in steps if s['step']=='material_draft_check']
+                self.assertEqual(len(checks),3)
+                self.assertEqual(checks[1]['rejections'],[dict(path='report',reason='topics_after_lookup')])
+                self.assertEqual(next(s for s in steps if s['step']=='material_salvage')['reason_codes'],['issue_fact_not_verified'])
+                self.assertEqual(steps[-1]['attempts'],3);self.assertEqual(steps[-1]['reason'],'outer_attempt_cap')
+
+    def test_unsalvageable_latest_evidence_failure_survives_topics_and_shape_failure(self):
+        first=self.issue_draft();first['issues'][1]['fact_ids']=['missing']
+        latest=copy.deepcopy(first);latest['facts'][0]['record_refs']=[dict(source_ref='record',subrange=dict(start=0,end=9999))]
+        self.meta['skill_config_json']['material_plan']['limits']={'max_outer_model_attempts':4}
+        responses=[self.response(first),self.response(latest),self.response({'kb_queries':[]}),self.response({'extra':'invalid'})]
+        result,steps=self.run_agent(lambda *a,**kw:responses.pop(0))
         self.assertEqual(result['status'],'failed')
+        checks=[s for s in steps if s['step']=='material_draft_check']
+        self.assertEqual(result['audit']['rejections'],checks[1]['rejections'])
+        self.assertFalse(any(s['step']=='material_salvage' for s in steps))
+
+    def test_latest_identity_or_mixed_evidence_and_ledger_shape_error_cannot_be_salvaged(self):
+        draft=self.issue_draft();draft['issues'][1]['fact_ids']=['missing']
+        identity=copy.deepcopy(draft);identity['encounter_ref']['version_id']='foreign'
+        ledger=copy.deepcopy(draft);ledger['ledger'][0]['extra']='invalid'
+        for terminal in (identity,ledger):
+            with self.subTest(terminal=terminal):
+                responses=[self.response(draft),self.response(terminal),self.response(terminal)]
+                self.meta['skill_config_json']['material_plan']['limits']={'max_outer_model_attempts':3}
+                result,steps=self.run_agent(lambda *a,**kw:responses.pop(0))
+                self.assertEqual(result['status'],'failed')
+                self.assertFalse(any(s['step']=='material_salvage' for s in steps))
+
+    def test_salvage_uses_latest_raw_draft_and_must_pass_revalidation(self):
+        first=self.issue_draft();first['issues'][1]['fact_ids']=['missing']
+        latest=self.issue_draft();latest['issues'][2]['fact_ids']=['missing']
+        self.meta['skill_config_json']['material_plan']['limits']={'max_outer_model_attempts':2}
+        responses=[self.response(first),self.response({'report':latest})]
+        result,_=self.run_agent(lambda *a,**kw:responses.pop(0))
+        self.assertEqual(result['status'],'success')
+        self.assertEqual([r['verdict'] for r in result['output_object']['ledger']],['issue:I1','issue:I2','not_checked'])
+        self.assertTrue(result['output_object']['issues'][1]['problem'].startswith('保留问题2'))
+        validate=gate.validate_report;checks=[]
+        def recheck(*args,**kwargs):
+            checks.append(args[2])
+            # Simulate the unchanged gate rejecting the reduced report.
+            if len(args[2]['issues'])==2:
+                args=(*args[:2],{**args[2],'unexpected':'shape error'},*args[3:])
+            return validate(*args,**kwargs)
+        with patch.object(gate,'validate_report',side_effect=recheck):
+            result,steps=self.run_agent(lambda *a,**kw:self.response(first))
+        self.assertEqual(len(checks),3);self.assertEqual(result['status'],'failed')
+        self.assertTrue(any(s['step']=='material_salvage' for s in steps))
+        self.assertNotIn('removed_issue_count',result['output_object'])
+
+    def test_forged_fact_and_all_dependent_issues_are_removed(self):
+        for ref in ('foreign','not_shown'):
+            with self.subTest(ref=ref):
+                draft=self.issue_draft()
+                draft['facts'].append(dict(fact_id='forged',dimension='medication',record_refs=[dict(source_ref=ref)]))
+                draft['issues'][1].update(fact_ids=['forged'],problem='删除伪造内容 {fact:forged}',trigger='{fact:forged}')
+                draft['gaps']=[dict(code='record_evidence_missing',fact_ids=['forged'])]
+                lookup=lambda *a:self.source if a[-1]=='record' else {**self.source,'source_ref':'not_shown'} if a[-1]=='not_shown' else None
+                with patch.object(gate.evidence,'lookup',side_effect=lookup):
+                    result,steps=self.run_agent(lambda *a,**kw:self.response(draft))
+                self.assertEqual(result['status'],'success');report=result['output_object']
+                self.assertEqual([f['fact_id'] for f in report['facts']],['f1'])
+                self.assertEqual([i['issue_id'] for i in report['issues']],['I1','I2'])
+                self.assertEqual([r['verdict'] for r in report['ledger']],['issue:I1','not_checked','issue:I2'])
+                self.assertEqual(report['removed_issue_count'],1)
+                self.assertEqual(next(s for s in steps if s['step']=='material_salvage')['removed_fact_count'],1)
+                self.assertNotIn('删除伪造内容',json.dumps(result,ensure_ascii=False))
+                disclosure=next(g['detail'] for g in report['gaps'] if g.get('detail','').startswith('已删除 '))
+                self.assertIn('病历原文引用不在交给模型的材料里',disclosure)
+                for code in next(s for s in steps if s['step']=='material_salvage')['reason_codes']:
+                    self.assertNotIn(code,disclosure)
+
+    def test_salvage_disclosure_uses_plain_fallback_for_unmapped_reasons(self):
+        draft=self.issue_draft();draft['issues'][1]['fact_ids']=['missing']
+        with patch.dict('app.services.material_blocks.runtime.EVIDENCE_HINTS',{},clear=True):
+            result,steps=self.run_agent(lambda *a,**kw:self.response(draft))
+        self.assertEqual(result['status'],'success')
+        disclosure=next(g['detail'] for g in result['output_object']['gaps'] if g.get('detail','').startswith('已删除 '))
+        self.assertEqual(disclosure,'已删除 1 条无法核实引用的问题；原因：引用无法核实')
+        self.assertEqual(next(s for s in steps if s['step']=='material_salvage')['reason_codes'],
+            ['issue_fact_not_verified','issue_invalid_placeholder_or_text'])
+
+    def test_bad_issue_text_or_basis_is_dropped_but_identity_failure_is_not(self):
+        basis=self.registry.receipts[0].source_ref
+        changes=[(dict(problem='{fact:unknown}'),'引用写法不对'),(dict(problem=None),'引用写法不对'),
+            (dict(basis_refs=[{}]),'引用写法不对'),
+            (dict(basis_refs=[dict(source_ref='unknown')]),'依据编号不在本次检索结果里'),
+            (dict(basis_refs=[dict(source_ref=basis)]),'依据内容没有交给模型')]
+        for change,reason in changes:
+            with self.subTest(change=change):
+                draft=self.issue_draft();draft['issues'][1].update(change)
+                result,steps=self.run_agent(lambda *a,**kw:self.response(draft))
+                self.assertEqual(result['status'],'success');self.assertEqual(result['output_object']['removed_issue_count'],1)
+                self.assertIn('已删除 1 条无法核实引用的问题；原因：'+reason,result['output'])
+                for code in next(s for s in steps if s['step']=='material_salvage')['reason_codes']:
+                    self.assertNotIn(code,result['output'])
+        draft=self.issue_draft()
+        with patch.object(gate.evidence,'lookup',return_value={**self.source,'version_id':'foreign'}):
+            result,steps=self.run_agent(lambda *a,**kw:self.response(draft))
+        self.assertEqual(result['status'],'failed');self.assertFalse(any(s['step']=='material_salvage' for s in steps))
+
+    def test_format_failure_is_repaired_and_all_forged_issues_are_disclosed(self):
+        invalid=copy.deepcopy(self.draft);invalid['facts'][0]['record_refs']=[{'source_ref':'foreign'}]
+        invalid['issues']=[dict(problem='删除内容 {fact:f1}',trigger='{fact:f1}',reasoning='核对原文',
+            recommendation='请药师审核',fact_ids=['f1'],basis_refs=[])]
+        invalid['ledger'][0]['verdict']='issue:I1'
+        # All issues can be removed if the reduced zero-issue report passes the gate.
+        result,steps=self.run_agent(lambda *a,**kw:self.response(invalid))
+        self.assertEqual(result['status'],'success');self.assertEqual(result['output_object']['issues'],[])
+        self.assertEqual(result['output_object']['facts'],[]);self.assertEqual(result['output_object']['removed_issue_count'],1)
+        self.assertEqual(result['output_object']['analysis_completion'],'not_completed')
+        self.assertIn('已删除 1 条无法核实引用的问题',result['output']);self.assertNotIn('删除内容',result['output'])
         checks=[s['status'] for s in steps if s['step']=='material_draft_check']
         self.assertGreaterEqual(len(checks),3);self.assertTrue(all(c=='failed' for c in checks))
         responses=[{'content':'invalid JSON'},self.response()];seen=[]
@@ -447,6 +644,12 @@ class RuntimeTests(unittest.TestCase):
         # The repair request says the lookup is done, so the model does not answer with topics again.
         self.assertIn('不要输出kb_queries',seen[1]);self.assertIn('重新输出完整的最终宿主报告',seen[1])
 
+    def test_legacy_forgery_still_fails(self):
+        self.meta['skill_config_json']={}
+        invalid=copy.deepcopy(self.draft);invalid['facts'][0]['record_refs']=[{'source_ref':'foreign'}]
+        result,steps=self.run_agent(lambda *a,**kw:self.response(invalid))
+        self.assertEqual(result['status'],'failed');self.assertFalse(any(s['step']=='material_salvage' for s in steps))
+
     def test_evidence_error_is_explained_and_a_corrected_draft_passes(self):
         invalid=copy.deepcopy(self.draft);invalid['facts'][0]['record_refs']=[{'source_ref':'foreign'}]
         seen=[];responses=[self.response(invalid),self.response()]
@@ -454,7 +657,10 @@ class RuntimeTests(unittest.TestCase):
         result,steps=self.run_agent(model)
         self.assertEqual(result['status'],'success');self.assertEqual(len(seen),2)
         self.assertIn('只引用材料中真实存在的',seen[1]);self.assertIn('facts[0]',seen[1])
+        self.assertIn('报告步骤',seen[1]);self.assertIn('指南已经查好',seen[1]);self.assertIn('不要输出kb_queries',seen[1])
         self.assertEqual([s['status'] for s in steps if s['step']=='material_draft_check'],['failed','success'])
+        self.assertFalse(any(s['step']=='material_salvage' for s in steps))
+        self.assertNotIn('removed_issue_count',result['output_object']);self.assertNotIn('removed_issue_count',result['audit'])
 
     def test_zero_judgement_verified_facts_all_not_checked(self):
         result,_=self.run_agent(lambda *a,**kw:{'content':'invalid JSON'});report=result['output_object']
