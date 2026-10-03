@@ -57,7 +57,7 @@ class DeclarationTests(unittest.TestCase):
     def test_catalog_generated_and_save_validation_uses_same_definition(self):
         from app.services.runtime_capability_catalog_service import build_runtime_capability_catalog, normalize_runtime_declarations
         from app.services.skill_config_service import normalize_skill_config
-        value=build_runtime_capability_catalog()
+        value=build_runtime_capability_catalog(role='admin')
         self.assertEqual({b['id'] for b in value['material_blocks']},set(BLOCKS))
         for item in value['material_blocks']:
             self.assertEqual(item['max_chars'],BLOCKS[item['id']].max_chars)
@@ -383,7 +383,7 @@ class RuntimeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'block_order:compute.medication_math'):
             validate_plan(plan([declaration('compute.medication_math',key='math'),declaration('record.medications')]),INPUT)
         from app.services.runtime_capability_catalog_service import build_runtime_capability_catalog
-        entry=next(b for b in build_runtime_capability_catalog()['material_blocks'] if b['id']=='compute.medication_math')
+        entry=next(b for b in build_runtime_capability_catalog(role='admin')['material_blocks'] if b['id']=='compute.medication_math')
         self.assertEqual((entry['category'],entry['requires_before']),('computation',['record.medications']))
         prompts={}
         for name,blocks in (('qc',[declaration('record.original_pages',{'pages':[1]})]),

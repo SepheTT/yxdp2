@@ -1,0 +1,226 @@
+"""Read-only adapters of code owners. Never dispatch or resolve live resources."""
+from __future__ import annotations
+
+from copy import deepcopy
+from typing import get_args
+
+from app.schemas.general_authoring import AuthoringField
+from app.schemas.runtime_capability_catalog import SourceKey
+from app.services.tool_runtime import patient_record_tool_catalog as patient_tools
+from app.services.tool_runtime.search_skill_kb_tool import (
+    SEARCH_SKILL_KB_SCHEMA, SEARCH_SKILL_KB_SPEC, build_search_skill_kb_runtime_tool,
+)
+
+
+INPUT_TEXT = {
+    'text': ('短文本', '填写一小段文字。', '输入名称或关注范围。', '不用于上传文件。', '填写要检查的重点。'),
+    'number': ('数字', '填写一个数值。', '输入数量等数值。', '不能把单位或说明混进数值。', '填写需要的条目数。'),
+    'textarea': ('长文本', '填写多行文字。', '输入检查说明或整理要求。', '不替代病历中心的就诊绑定。', '粘贴需要整理的普通文字。'),
+    'select': ('单项选择', '从声明的选项中选一个。', '范围事先已知时。', '不接受列表之外的值。', '选择关注剂量或疗程。'),
+    'date': ('日期', '填写日历日期。', '输入日期范围。', '不能代表病历事件的精确时间。', '选择开始日期。'),
+    'switch': ('开关', '填写是或否。', '控制一个明确的可选项。', '不能关闭宿主强制安全检查。', '选择是否附摘要。'),
+    'encounter': ('一次就诊', '绑定一次就诊的固定有效病历版本。', '读取病历中心的材料。', '不接受上传文件冒充病历绑定。', '选择一次住院就诊。'),
+}
+TOOL_TEXT = {
+    'patient_record_overview': ('需要先了解有哪些文书时。', '文书计数不能证明病历完整。', '查看本次就诊的文书目录。'),
+    'patient_record_list_records': ('需要按分类取事实候选时。', '分类行和事实编号不能直接引用。', '查看诊断分类中的记录。'),
+    'patient_record_search': ('需要按词找到相关病历位置时。', '搜索命中不能代替原文交付。', '搜索手术名称，再按页读原文。'),
+    'patient_record_read_original': ('需要核对或引用指定原文时。', '不能默认通读全部病历；只引用实际交付区间。', '读取第3页的手术记录。'),
+    'patient_record_qa': ('需要回答绑定病历的事实问题时。', '不作临床判断；缺口不代表事实不存在。', '询问病历里记录了哪些过敏信息。'),
+    'patient_record_medication_list': ('需要核对医嘱或出院带药时。', '清单只是导航，部分交付不代表完整。', '列出医嘱，随后读取对应原文。'),
+    'search_skill_kb': ('需要查找指南或说明书依据时。', '不能证明患者事实；相邻上下文不可引用。', '查询已绑定资料中的给药时机。'),
+}
+NODE_TEXT = {
+    'start_input': ('收集一次运行的表单或上传文件时。', '不提供病历中心的就诊绑定。', '让用户上传要整理的文档。'),
+    'document_extract': ('需要从已上传文件取文本时。', '抽出的文字不自动证明完整或医学正确。', '读取上传的说明文件。'),
+    'grounded_structure_extract': ('需要可回查原文的结构化事实时。', '不把普通检索自动变成结构化抽取。', '从上传文件提取带出处的字段。'),
+    'knowledge_retrieval': ('需要在所选可读资料中检索时。', '检索命中不等于已经采用或证明结论。', '从选定指南中查找相关段落。'),
+    'llm': ('需要根据已交付内容生成或判断时。', '模型生成不替代证据检查或人工临床审核。', '根据上游资料写一段说明。'),
+    'template_transform': ('需要按固定文字模板拼接结果时。', '不作新的事实判断。', '把标题和正文拼成一段文本。'),
+    'list_operator': ('需要筛选、去重或排序列表时。', '不把筛选结果当成临床判断。', '按名称排序并取前十条。'),
+    'skill': ('需要复用一个已发布且可运行的能力时。', '不能调用未发布或无权访问的能力。', '把上游内容交给已发布的整理能力。'),
+    'condition': ('需要按确定的业务条件分支时。', '条件命中不证明医学结论正确。', '按数量是否为零选择分支。'),
+    'merge': ('需要汇合多个步骤的结果时。', '汇合不会消除冲突或新增证据。', '将两个列表的结果汇总。'),
+    'iteration': ('需要对列表逐项处理时。', '不支持无上限循环或嵌套迭代。', '逐条整理列表中的文字。'),
+    'external_action': ('需要调用信息中心已配置的操作时。', '不能自填任意地址或绕过写前确认。', '使用一个已验收的外部查询操作。'),
+    'output': ('需要决定最终展示文字、结构或文件时。', '展示成功不代表业务结果通过验收。', '返回正文和生成的文件。'),
+}
+NODE_CATEGORY = {
+    'start_input': 'input', 'document_extract': 'material', 'grounded_structure_extract': 'material',
+    'knowledge_retrieval': 'knowledge', 'llm': 'judgement', 'template_transform': 'computation',
+    'list_operator': 'computation', 'skill': 'judgement', 'condition': 'judgement',
+    'merge': 'computation', 'iteration': 'computation', 'external_action': 'output', 'output': 'output',
+}
+
+
+def _definition(source, item, identity, category, kind, label, text, boundary, binding, legacy_view=None, legacy=None, **extra):
+    return dict(source_key=SourceKey(source_id=source, item_id=item), id=identity, category=category,
+                kind=kind, label=label, explanation=dict(zip(('what', 'when', 'when_not', 'example'), text)),
+                evidence_boundary=boundary, binding=binding, legacy_view=legacy_view,
+                legacy_payload=deepcopy(legacy or {}), **extra)
+
+
+def _binding(identity, *, reason=None, prerequisites=(), **fields):
+    return dict(id=identity, availability=dict(available=reason is None, reasons=[reason] if reason else [],
+                prerequisites=list(prerequisites)), **fields)
+
+
+def read_definitions(*, settings, role, access_profile, conn=None):
+    from app.services.patient_record_result_contract import authoring_format_statement
+    from app.services.patient_record_output_budget import BUDGETS
+    from app.services.tool_runtime.registry import build_runtime_tool_set
+    from app.services.tool_runtime.run_tool_context import RunToolContext
+    from app.services.tool_runtime.sandbox_dispatch_context import SandboxDispatchContext
+    from app.services.material_blocks.registry import DEFINITIONS
+    from app.services.material_blocks.templates import TEMPLATES
+    from app.services.general_workflow_v2_registry import NODE_SPECS, build_safe_node_catalog
+    from app.services.general_workflow_v2_executors import NODE_EXECUTORS
+
+    reason = ('general_engine_disabled' if not settings.feature_general_engine else
+              'tool_runtime_disabled' if not settings.deep_agent_tool_runtime_enabled else
+              'runtime_run_permission_required' if role not in ('admin', 'dev', 'member') or access_profile == 'chat_first' else None)
+    run_ctx = RunToolContext('catalog', 'catalog', False, encounter_context={
+        'general_run_id': 'catalog', 'user_id': 'catalog', 'encounter_id': 'required', 'version_id': 'required'})
+    dispatch = SandboxDispatchContext(None, [], [], lambda **_: None, {},
+        {'runtime_adapter': 'deep_agent', 'execution_protocol': 'tool_runtime_v1'}, host_conn=conn if conn is not None else object())
+    specs, builders = patient_tools.tool_specs(), patient_tools.tool_catalog()
+    kb = build_search_skill_kb_runtime_tool(conn, skill_id='catalog', user_id='catalog', is_admin=False,
+        kb_scope=None, linearrag_trace=[], bound_doc_ids=['required-readable-reference'])
+    specs.append(SEARCH_SKILL_KB_SPEC)
+    if kb:
+        builders[SEARCH_SKILL_KB_SPEC.name] = kb
+    result = []
+    for spec in specs:
+        tool = patient_tools.CATALOG.get(spec.name)
+        label = tool.label if tool else '检索能力知识库'
+        description = tool.description if tool else SEARCH_SKILL_KB_SCHEMA['function']['description']
+        params = tool.parameters if tool else SEARCH_SKILL_KB_SCHEMA['function']['parameters']
+        required = list(spec.required_context) + ([] if tool else ['readable_bound_references'])
+        boundary = description if tool else '只引用实际返回的 content 与宿主来源回执；parent_context 不可引用，来源身份不证明临床正确。'
+        item_reason = reason
+        try:
+            built = build_runtime_tool_set([spec], builders, run_ctx=run_ctx, dispatch_ctx=dispatch)
+            schema_names = [s['function']['name'] for s in built.schemas]
+            if spec.name not in schema_names or not callable(built.executors.get(spec.name)):
+                item_reason = 'runtime_handler_unavailable'
+        except ValueError:
+            item_reason = 'runtime_handler_or_authority_unavailable'
+        identity = 'tool.' + spec.name
+        legacy = dict(id=spec.name, label=label, description=description, required_context=required,
+            required_input_types=['encounter'] if tool else [], runtime_mode='deep_agent',
+            execution_protocol='tool_runtime_v1', effect=spec.access, evidence_boundary=boundary)
+        result.append(_definition('tool_runtime', spec.name, identity, 'material' if tool else 'knowledge', 'tool', label,
+            (description, *TOOL_TEXT[spec.name]), boundary,
+            _binding(identity + ':deep_agent', reason=item_reason, prerequisites=required, runtime_mode='deep_agent',
+                     protocol='tool_runtime_v1', tool_name=spec.name, effect=spec.access, required_context=required,
+                     selectable_as=['tool_runtime_tools'], gate_refs=['guarantee.tool_authority', 'guarantee.encounter_binding'] if tool else ['guarantee.tool_authority', 'guarantee.kb_citation_audit'],
+                     inputs=legacy['required_input_types'], parameters=deepcopy(params), outputs={'description': '宿主限量交付的工具结果与来源回执'},
+                     budgets={'max_output_bytes': BUDGETS[spec.name]} if tool else {}, evidence_boundary=boundary),
+            'tools', legacy, metadata_gaps=['output_schema_not_exported_by_owner']))
+    for value in get_args(AuthoringField.model_fields['type'].annotation):
+        label, *text = INPUT_TEXT[value]
+        description = ('一次就诊的固定有效病历版本，由宿主授权。' + authoring_format_statement()) if value == 'encounter' else text[0]
+        identity = 'input.' + value
+        boundary = '输入不是可引用证据；就诊由宿主授权并固定版本。' if value == 'encounter' else '用户输入不自动成为已核验的事实或证据。'
+        result.append(_definition('runtime_authoring', 'input:' + value, identity, 'input', 'input_type', label, text, boundary,
+            _binding(identity + ':authoring', reason=reason if value == 'encounter' else None,
+                     runtime_mode='deep_agent' if value == 'encounter' else None,
+                     protocol='tool_runtime_v1' if value == 'encounter' else None,
+                     gate_refs=['guarantee.encounter_binding'] if value == 'encounter' else [],
+                     selectable_as=['input_schema.fields'], inputs={'field_type': value}, outputs={'field_type': value}, evidence_boundary=boundary),
+            'input_types', dict(id=value, input_only=value == 'encounter', description=description)))
+    for block in DEFINITIONS:
+        legacy = block.catalog()
+        identity = 'material.' + block.id
+        item_reason = reason or (None if callable(block.executor) else 'runtime_handler_unavailable')
+        result.append(_definition('material_blocks', block.id, identity, legacy['category'], 'block', block.label,
+            (block.description, block.when_to_use, block.when_not_to_use, block.example), legacy['evidence_boundary'],
+            _binding(identity + ':material_plan', reason=item_reason, prerequisites=[block.input_type],
+                     runtime_mode='deep_agent', protocol='tool_runtime_v1', adapter='material_plan_v1',
+                     effect='none' if block.kind == 'computation' else 'read', required_context=[block.input_type],
+                     selectable_as=['material_plan.blocks'], gate_refs=['guarantee.patient_record_report_gate'],
+                     inputs=[block.input_type], parameters=deepcopy(block.parameters), outputs=legacy['output_shape'],
+                     budgets={'max_chars': block.max_chars}, evidence_boundary=legacy['evidence_boundary']),
+            'material_blocks', legacy, version=block.version,
+            dependencies=['tool.' + name for name in block.dependencies] + ['material.' + name for name in block.requires]))
+    for template in TEMPLATES:
+        legacy = template.catalog(privileged=True)
+        identity = 'template.' + template.id
+        binding_id = identity + ':v' + str(template.version) + ':' + template.variant
+        boundary = '仅检查实际交付材料；来源与覆盖核对不证明临床判断正确，临床提示待药师审核。'
+        result.append(_definition('material_templates', template.id + '/v' + str(template.version) + '/' + template.variant,
+            identity, 'judgement', 'template', template.label,
+            (template.description, template.when_to_use, template.when_not_to_use, template.example), boundary,
+            _binding(binding_id, reason=reason, prerequisites=['encounter'], runtime_mode='deep_agent',
+                     protocol='tool_runtime_v1', adapter='material_plan_v1', effect='read', required_context=['encounter'],
+                     selectable_as=['template'], gate_refs=['guarantee.encounter_trial_publish', 'guarantee.patient_record_report_gate'],
+                     inputs=legacy['input_schema'], outputs=legacy['output_schema'], budgets=legacy['limits'], evidence_boundary=boundary),
+            'templates', legacy, version=template.version, variant=template.variant,
+            dependencies=['material.' + block['block'] for block in template.blocks],
+            composition={'material_plan': legacy['default_material_plan'], 'judgement_instructions': legacy['judgement_instructions']}))
+    workflow_contract = deepcopy(build_safe_node_catalog())
+    for legacy in workflow_contract.pop('nodes'):
+        name = legacy['type']
+        spec = NODE_SPECS[name]
+        identity = 'workflow.' + name
+        node_reason = ('general_engine_disabled' if not settings.feature_general_engine else
+                       'workflow_v2_disabled' if not settings.feature_general_workflow_v2 else
+                       'runtime_run_permission_required' if role not in ('admin', 'dev', 'member') or access_profile == 'chat_first' else
+                       'runtime_handler_unavailable' if not callable(NODE_EXECUTORS.get(name)) else None)
+        boundary = ('返回宿主检索交付的来源；命中、结构和展示不证明临床正确。' if name in ('knowledge_retrieval', 'grounded_structure_extract') else
+                    '保留上游来源边界；本步骤不自行新增可引用原文或证明临床正确。')
+        required = {'knowledge_retrieval': ['readable_knowledge_scope'], 'skill': ['published_runnable_skill'],
+                    'external_action': ['ready_operation_binding']}.get(name, [])
+        result.append(_definition('workflow_v2', name, identity, NODE_CATEGORY[name], 'node', spec.user_label,
+            (spec.user_description, *NODE_TEXT[name]), boundary,
+            _binding(identity + ':v' + str(spec.node_version), reason=node_reason, prerequisites=required,
+                     runtime_mode='general_workflow_v2', protocol='general_workflow_v2', node_type=name,
+                     effect=spec.side_effect, required_context=required, selectable_as=['workflow_v2.nodes'],
+                     inputs={'ports': legacy['input_ports']}, parameters=legacy['config_schema'], outputs=legacy['output_schema'],
+                     budgets=legacy['limits'], gate_refs=['guarantee.knowledge_receipt'] if name in ('llm', 'knowledge_retrieval') else [], evidence_boundary=boundary),
+            'nodes', legacy, version=spec.node_version))
+    # Directory theme only: every original profile and its limits remain exact.
+    from app.services import agent_controlled_excerpt_contract_service as excerpts
+    profiles = sorted({v for k, v in vars(excerpts).items() if k.endswith('CONTRACT_VERSION') and
+                       isinstance(v, str) and v.startswith('default-agent-')}, key=lambda v: int(v.rsplit('/v', 1)[1]))
+    identity = 'guarantee.controlled_document_evidence'
+    boundary = '受控读资料保证来源交付与复核边界；不证明临床正确。各版本不可互换，普通作者不能指定旧版本。'
+    bindings = []
+    for profile in profiles:
+        bindings.append(_binding(identity + ':' + profile, prerequisites=['bound_document_chat_context'],
+            runtime_mode='default_chat_agent', profile=profile, selectable_as=[], effect='read',
+            gate_refs=['guarantee.knowledge_receipt'], required_context=['bound_document_chat_context'],
+            parameters=deepcopy(excerpts.controlled_contract_policy(profile)),
+            budgets=deepcopy(excerpts.controlled_contract_limits(profile)), evidence_boundary=boundary))
+    result.append(dict(source_key=SourceKey(source_id='source_contract_profiles', item_id=profiles[0]),
+        id=identity, category='guarantee', kind='guarantee', label='受控读资料底线',
+        explanation=dict(what='宿主限制读取量，记录实际交付的来源，并按各版本要求复核后交付。',
+            when='通过受控文档会话读取资料时。', when_not='不能用旧版本替换当前契约，也不能关闭宿主检查。',
+            example='读指定资料片段，核对来源和缺口后交付。'), evidence_boundary=boundary,
+        bindings=bindings, legacy_view=None, legacy_payload={}))
+    return result, workflow_contract
+
+
+def registered_source_keys():
+    """Unfiltered live keys. Flags and actors must never reduce coverage."""
+    from app.services.material_blocks.registry import DEFINITIONS
+    from app.services.material_blocks.templates import TEMPLATES
+    from app.services.general_workflow_v2_registry import NODE_SPECS
+    result = [SourceKey(source_id='tool_runtime', item_id=name) for name in patient_tools.CATALOG]
+    result.append(SourceKey(source_id='tool_runtime', item_id=SEARCH_SKILL_KB_SPEC.name))
+    result.extend(SourceKey(source_id='runtime_authoring', item_id='input:' + t) for t in get_args(AuthoringField.model_fields['type'].annotation))
+    result.extend(SourceKey(source_id='runtime_authoring', item_id=name) for name in [*patient_tools.CATALOG, SEARCH_SKILL_KB_SPEC.name])
+    result.extend(SourceKey(source_id='material_blocks', item_id=b.id) for b in DEFINITIONS)
+    result.extend(SourceKey(source_id='material_templates', item_id=t.id + '/v' + str(t.version) + '/' + t.variant) for t in TEMPLATES)
+    result.extend(SourceKey(source_id='workflow_v2', item_id=name) for name in NODE_SPECS)
+    from app.services import agent_controlled_excerpt_contract_service as excerpts
+    result.extend(SourceKey(source_id='source_contract_profiles', item_id=v) for k, v in vars(excerpts).items()
+                  if k.endswith('CONTRACT_VERSION') and isinstance(v, str) and v.startswith('default-agent-'))
+    return result
+
+
+def assert_source_coverage(keys, policy):
+    covered = {decision.source_key.key() for decision in policy.decisions}
+    missing = sorted(key.key() for key in keys if key.key() not in covered)
+    if missing:
+        raise ValueError('uncovered catalog source keys: ' + ', '.join(missing))

@@ -37,7 +37,7 @@ class CreationContracts(unittest.TestCase):
         statement = reports.authoring_format_statement()
         self.assertIn('encounter_ref/facts/issues/ledger/gaps', statement)
         self.assertIn('skill 不自定义顶层输出字段', statement)
-        projection = catalog.build_runtime_capability_catalog()
+        projection = catalog.build_runtime_capability_catalog(role='admin')
         encounter = next(t for t in projection['input_types'] if t['id'] == 'encounter')
         self.assertIn(statement, encounter['description'])
         self.assertIn(statement, sessions._SKILL_SYSTEM_PROMPT)
@@ -103,22 +103,22 @@ class CreationContracts(unittest.TestCase):
     def test_catalog_is_refreshed_every_turn_and_no_resource_or_secret_fields(self):
         settings = replace(get_settings(), feature_general_engine=True)
         with patch.object(catalog, 'get_settings', return_value=settings):
-            projection = catalog.build_runtime_capability_catalog()
+            projection = catalog.build_runtime_capability_catalog(role='admin')
         self.assertEqual(len(projection['tools']), 7)
         self.assertTrue(all(t['available'] for t in projection['tools']))
         self.assertEqual({t['effect'] for t in projection['tools']}, {'read'})
         for forbidden in ('endpoint', 'api_key', 'credential', 'patient_id'):
             self.assertNotIn(forbidden, json.dumps(projection))
         with patch.object(catalog, 'get_settings', return_value=replace(settings, feature_general_engine=False)):
-            self.assertTrue(all(t['unavailable_reason']=='general_engine_disabled' for t in catalog.build_runtime_capability_catalog()['tools']))
+            self.assertTrue(all(t['unavailable_reason']=='general_engine_disabled' for t in catalog.build_runtime_capability_catalog(role='admin')['tools']))
         with patch.object(catalog, 'get_settings', return_value=replace(settings, deep_agent_tool_runtime_enabled=False)):
-            self.assertTrue(all(t['unavailable_reason']=='tool_runtime_disabled' for t in catalog.build_runtime_capability_catalog()['tools']))
+            self.assertTrue(all(t['unavailable_reason']=='tool_runtime_disabled' for t in catalog.build_runtime_capability_catalog(role='admin')['tools']))
         with patch.object(catalog,'get_settings',return_value=settings):
             self.assertTrue(all(not t['available'] for t in catalog.build_runtime_capability_catalog(role='viewer')['tools']))
             builders = catalog.patient_tools.tool_catalog()
             builders.pop('patient_record_read_original')
             with patch.object(catalog.patient_tools, 'tool_catalog', return_value=builders):
-                missing = catalog.build_runtime_capability_catalog()['tools']
+                missing = catalog.build_runtime_capability_catalog(role='admin')['tools']
             self.assertFalse(next(t for t in missing if t['id']=='patient_record_read_original')['available'])
             self.assertTrue(next(t for t in missing if t['id']=='patient_record_overview')['available'])
         seen = []
@@ -134,7 +134,7 @@ class CreationContracts(unittest.TestCase):
                 sessions._run_skill_turn(MagicMock(),session={'current_valid_snapshot':draft(),'session_id':'s'},
                     message='修改',resolved=MagicMock(),llm_client=MagicMock(),user_id='u')
         self.assertEqual(read.call_count,2)
-        self.assertEqual([s['schema_version'] for s in seen], ['runtime_capability_catalog_v1','fresh'])
+        self.assertEqual([s['schema_version'] for s in seen], ['runtime_capability_catalog_v2','fresh'])
 
     def test_tool_only_change_is_reviewable(self):
         before = draft(); after = deepcopy(before); after['skill_spec']['tool_runtime_tools'] = ['patient_record_overview']
@@ -271,9 +271,11 @@ class CreationApplyPG(unittest.TestCase):
         with self.connection() as conn, patch.object(catalog,'get_settings',return_value=replace(get_settings(),feature_general_engine=True)), \
              patch.object(service,'resolve_provider_for_exact_task_route'), patch.object(service,'route_is_qualified',return_value=True), \
              patch.object(service,'_runtime_model_ready',return_value=True):
+            # Trial capabilities now require a real admin/dev actor projection.
+            conn.execute("UPDATE users SET role='admin' WHERE user_id=%s", (self.owner,))
             result=service.generate_authoring_draft(conn,payload=GenerateAuthoringDraftRequest(
                 request_id='fixture-one-shot',object_type='skill',description='用户定义病历分析'),
-                user_id=self.owner,is_admin=False,store=GeneralAuthoringDraftStore(_FakeRedis()),llm_client=client)
+                user_id=self.owner,is_admin=True,store=GeneralAuthoringDraftStore(_FakeRedis()),llm_client=client)
         context=client.call_structured_exact.call_args.kwargs['context']
         self.assertEqual(len(context['runtime_capability_catalog']['tools']),7)
         self.assertEqual(SkillDraftSpec.model_validate(result['skill_spec']).model_dump(),
