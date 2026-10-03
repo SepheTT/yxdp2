@@ -189,6 +189,9 @@ _TERMINAL_RESULT_FAILURE_TEXT = {
 }
 _TOOL_RUNTIME_DEFAULT_MAX_TOKENS = 4000
 _CONSTRAINED_HTML_MAX_TOKENS = 3000
+# One encounter report carries facts, issues and a ledger row per drug; the
+# generic 4k tool-runtime default truncated real reports (L7, sample 5).
+_PATIENT_RECORD_REPORT_MAX_TOKENS = 8192
 _MAX_CONSTRAINED_STALL_ROUNDS = 3
 _CONSTRAINED_HTML_MIN_WRITES = 2
 _MAX_CONSTRAINED_PREWRITE_ROUNDS = 3
@@ -3609,6 +3612,7 @@ def run_tool_runtime_agent(
         llm_kwargs["max_tokens"] = min(int(llm_kwargs.get("max_tokens") or _TOOL_RUNTIME_DEFAULT_MAX_TOKENS), _CONSTRAINED_HTML_MAX_TOKENS)
     if run_tool_context and run_tool_context.encounter_context:
         llm_kwargs["patient_record_run_id"] = run_tool_context.run_id
+        llm_kwargs["max_tokens"] = max(int(llm_kwargs.get("max_tokens") or 0), _PATIENT_RECORD_REPORT_MAX_TOKENS)
 
     def emit(event_type: str, status: str, label: str, *, detail: str = "", payload: dict | None = None) -> None:
         if progress_callback is None:

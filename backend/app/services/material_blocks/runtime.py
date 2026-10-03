@@ -33,13 +33,14 @@ def first_messages(prompt, user_input, materials, control=None):
     return messages
 
 
-def select_materials(materials, prompt, user_input, schemas, budget):
+def select_materials(materials, prompt, user_input, schemas, budget, extra=(), gap_code='first_input_budget'):
+    """Fit one request under the per-call cap; `extra` is the rest of that round."""
     selected = deepcopy(materials)
     # Declaration order is keep priority, so declared blocks shrink from the last
     # one backwards; files the user attached to this very run shrink only after.
     attached = lambda m: m['block_id'].startswith('supplementation.')
     order = [m for m in reversed(selected) if not attached(m)] + [m for m in reversed(selected) if attached(m)]
-    while estimate_tokens({'messages':first_messages(prompt,user_input,selected), 'tools':schemas}) > budget.limits['max_prompt_tokens'] - 512:
+    while estimate_tokens({'messages':first_messages(prompt,user_input,selected) + list(extra), 'tools':schemas}) > budget.limits['max_prompt_tokens'] - 512:
         last = next((m for m in order if m['items']), None)
         if last is None: break
         last['items'].pop()
@@ -50,8 +51,8 @@ def select_materials(materials, prompt, user_input, schemas, budget):
         if last['block_id'] == 'record.medications':
             last['drug_names'] = list(dict.fromkeys(i['name'] for i in last['items'] if i.get('name')))
         # Keep the block's own gaps (e.g. attachment medications outside the ledger).
-        last['gaps'] = [g for g in last['gaps'] if g.get('code') != 'first_input_budget'] + [
-            {'code':'first_input_budget', 'count':last['coverage']['pending_count']}]
+        last['gaps'] = [g for g in last['gaps'] if g.get('code') != gap_code] + [
+            {'code':gap_code, 'count':last['coverage']['pending_count']}]
     # Hash the final packets, not discarded private candidates.
     for material in selected:
         material['delivery']['payload_hash'] = '0'*64
@@ -164,13 +165,20 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
             if has_supplements:
                 for frozen in supplements.frozen_inputs(conn, run_id):
                     supplements.revalidate(conn, frozen, supplements.host_user(conn, run_id))
-            messages = first_messages(prompt,user_input,materials)
-            messages.extend(legacy_history)
-            if supplemental and plan: messages.append({'role':'user','content':encoded({'supplemental_materials':supplemental})})
+            extra = list(legacy_history)
+            if supplemental and plan: extra.append({'role':'user','content':encoded({'supplemental_materials':supplemental})})
             # The round's instruction goes last, after the materials it refers to.
-            if control: messages.append({'role':'user','content':encoded(control)})
+            if control: extra.append({'role':'user','content':encoded(control)})
+            tools_now = [] if final_only else schemas
+            round_materials = materials
+            if model_saw_materials:
+                # Each later round is re-assembled under the same per-call cap:
+                # declared blocks shrink (last first) to make room for the new
+                # supplements. Refs already shown to the model stay citable.
+                round_materials = select_materials(materials, prompt, user_input, tools_now, budget,
+                                                   extra=extra, gap_code='round_input_budget')
+            messages = first_messages(prompt,user_input,round_materials) + extra
             try:
-                tools_now = [] if final_only else schemas
                 admitted = budget.admit({'messages':messages,'tools':tools_now}, outer=True)
                 before = budget.attempts
                 reserved = None
@@ -219,6 +227,10 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
                 if raw is not None:
                     checked = gate.validate_report(conn,run_id,raw,registry,
                         medication_deliveries=delivery.medications, model_delivery=delivery if plan or has_supplements else None)
+                    # Reasons only, never the model text: why each draft passed or not.
+                    steps.append(dict(step='material_draft_check', round=budget.outer_attempts, final_only=final_only,
+                        status=checked['status'], content_chars=len(content),
+                        rejections=[dict(path=r['path'], reason=str(r['reason'])[:120]) for r in checked['audit']['rejections']][:10]))
                     if checked['status']=='success':
                         last_draft = deepcopy(raw)
                         last_verified = checked['output_object']
