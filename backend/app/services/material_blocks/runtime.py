@@ -56,6 +56,14 @@ def judgement_prompt(prompt, planned=False):
         '不写raw_fields和assertion（系统会补原文）；台账reason一句话、30字以内，写已查项目或未查原因。')
 
 
+def item_names(material):
+    """Basics labels only (年龄/性别/体重/过敏...), never values and never drug,
+    diagnosis or test names: shows which basic items one run actually delivered."""
+    if material.get('block_id') != 'record.basics':
+        return None
+    return [str((it.get('fields') or {}).get('name') or '')[:12] for it in material.get('items', [])][:20]
+
+
 def first_messages(prompt, user_input, materials, control=None):
     messages = [{'role':'system', 'content':prompt}, {'role':'user', 'content':user_input}]
     if materials:
@@ -197,7 +205,7 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
             input_hash=hashlib.sha256(encoded(inputs).encode()).hexdigest(),
             blocks=[dict(block_id=m['block_id'], block_version=m['block_version'],
                          material_id=m['delivery']['material_id'], chars=size(m), payload_hash=m['delivery']['payload_hash'],
-                         coverage=m['coverage']) for m in materials]))
+                         coverage=m['coverage'], item_names=item_names(m)) for m in materials]))
         if progress: progress('prepared',{'first_input_tokens_estimate':initial_tokens})
         control = None
         has_supplements = bool(supplements.frozen_inputs(conn, run_id))
