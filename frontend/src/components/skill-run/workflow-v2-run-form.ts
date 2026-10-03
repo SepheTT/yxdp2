@@ -9,11 +9,13 @@
  */
 
 import type { SkillRunConfigV2 } from "@/lib/api";
+import type { BatchResource } from './batch-check-types';
+export type WorkflowV2Resources = Record<string, BatchResource | BatchResource[] | null>;
 
 export const WORKFLOW_V2_FORMAT = "general_workflow_v2";
 
 /** The field types a flow's start step may declare. */
-export type WorkflowV2FieldType = "text" | "number" | "boolean" | "enum" | "file" | "list<file>";
+export type WorkflowV2FieldType = "text" | "number" | "boolean" | "enum" | "file" | "list<file>" | "encounter" | "list<encounter>";
 
 export type WorkflowV2RunField = {
   key: string;
@@ -24,7 +26,7 @@ export type WorkflowV2RunField = {
   options: string[];
 };
 
-const FIELD_TYPES: WorkflowV2FieldType[] = ["text", "number", "boolean", "enum", "file", "list<file>"];
+const FIELD_TYPES: WorkflowV2FieldType[] = ["text", "number", "boolean", "enum", "file", "list<file>", "encounter", "list<encounter>"];
 
 export function isWorkflowV2RunConfig(config: Pick<SkillRunConfigV2, "workflow_format"> | null | undefined): boolean {
   return String(config?.workflow_format ?? "") === WORKFLOW_V2_FORMAT;
@@ -89,10 +91,13 @@ export function workflowV2MissingFields(
   fields: WorkflowV2RunField[],
   values: WorkflowV2FormValues,
   files: WorkflowV2FileSelection,
+  resources: WorkflowV2Resources = {},
 ): WorkflowV2RunField[] {
   return fields.filter((field) => {
     if (!field.required) return false;
     if (isWorkflowV2FileField(field)) return (files[field.key] ?? []).length === 0;
+    if (field.type === 'encounter') return !resources[field.key] || Array.isArray(resources[field.key]);
+    if (field.type === 'list<encounter>') return !Array.isArray(resources[field.key]) || (resources[field.key] as BatchResource[]).length === 0;
     // A yes/no field always has an answer, including 否.
     if (field.type === "boolean") return false;
     return !String(values[field.key] ?? "").trim();
@@ -145,9 +150,14 @@ export function workflowV2RunInput(
   values: WorkflowV2FormValues,
   files: WorkflowV2FileSelection,
   uploadedFileIds: string[],
+  resources: WorkflowV2Resources = {},
 ): Record<string, unknown> {
   const input: Record<string, unknown> = {};
   for (const field of workflowV2ValueFields(fields)) {
+    if (field.type === 'encounter' || field.type === 'list<encounter>') {
+      if (resources[field.key]) input[field.key] = resources[field.key];
+      continue;
+    }
     const text = String(values[field.key] ?? "").trim();
     if (field.type === "boolean") {
       input[field.key] = text === "true" ? "true" : "false";

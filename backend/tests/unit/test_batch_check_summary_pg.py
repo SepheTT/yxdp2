@@ -1,0 +1,164 @@
+"""S5 ACL/projection contracts in the guarded random *_test schema only."""
+from tests.support import test_env  # noqa: F401
+import json
+import unittest
+from io import BytesIO
+from unittest.mock import patch
+from fastapi import HTTPException
+from openpyxl import load_workbook
+from app.services import batch_check_service as batch, workflow_v2_iteration_store as store
+from app.services.batch_check_export_service import export_batch
+from app.services.object_access_policy import check_object_read_access
+from app.services.skill_run_router_service import get_skill_run_detail
+from tests.unit import test_batch_check_s3s4_pg as fixture
+from tests.unit.test_batch_check_export import report
+
+
+class BatchSummaryPG(unittest.TestCase):
+    setUpClass = classmethod(fixture.BatchLedgerPG.setUpClass.__func__)
+    tearDownClass = classmethod(fixture.BatchLedgerPG.tearDownClass.__func__)
+    connection = fixture.BatchLedgerPG.connection
+    def client(self, *args, **kwargs):
+        client = fixture.BatchLedgerPG.client(self, *args, **kwargs)
+        from app.api.v1.skill_runs import router
+        client.app.include_router(router, prefix='/api/v1')
+        return client
+    upload = fixture.BatchLedgerPG.upload
+    encounter = fixture.BatchLedgerPG.encounter
+    readable = fixture.BatchLedgerPG.readable
+    raw = fixture.BatchLedgerPG.raw
+    setUp = fixture.BatchLedgerPG.setUp
+    freeze = fixture.BatchLedgerPG.freeze
+
+    def save_reports(self):
+        self.freeze()
+        with self.connection() as conn:
+            rows = store.items(conn, self.parent)
+            for index, row in enumerate(rows):
+                saved = report(['completed', 'partial', 'not_completed'][index], 'not_applicable' if index == 0 else 'complete')
+                saved['encounter_ref'] = {k: row[k] for k in ('encounter_id', 'version_id')}
+                conn.execute("UPDATE general_runs SET status='success',output_object_json=%s WHERE run_id=%s", (json.dumps(saved), row['child_run_id']))
+                store.update(conn, row, status='success')
+        return rows
+
+    def test_fresh_connection_reconstructs_and_xlsx_matches_canonical(self):
+        self.save_reports()
+        with self.connection() as conn:
+            # Even with a stale parent snapshot, only the ledger/reports are used.
+            conn.execute("UPDATE general_runs SET output_object_json='{}' WHERE run_id=%s", (self.parent,))
+            projection = batch.summary(conn, self.parent, user_id=self.owner)
+            self.assertEqual([i['status'] for i in projection['items']], ['success', 'partial', 'not_completed'])
+            self.assertEqual(projection['counts']['total'], 3)
+            self.assertEqual(projection['counts']['issue_count'], 3)
+            self.assertEqual(projection['counts']['blocked_issue_count'], 3)
+            self.assertEqual(projection['counts']['not_checked_count'], 4)
+            self.assertEqual(projection['counts']['ledger_not_applicable'], 1)
+            excel = load_workbook(BytesIO(export_batch(conn, self.parent, user_id=self.owner)))
+            self.assertEqual(excel['逐份汇总'].max_row, 4)
+            self.assertEqual(excel['逐份汇总']['G2'].value, projection['items'][0]['report_url'])
+            self.assertEqual(excel['逐份汇总']['Q2'].value.count('blocked detail'), 1)
+            with patch('app.services.skill_run_router_service._ensure_general_engine_enabled'):
+                detail = get_skill_run_detail(conn, self.parent, user_id=self.owner, role='member', department=None, is_department_head=False)
+            self.assertEqual(detail['analysis_result']['batch_check_summary'], projection)
+
+    def test_revoked_one_record_blocks_summary_export_parent_and_child_detail(self):
+        rows = self.save_reports()
+        with self.connection() as conn:
+            conn.execute('UPDATE encounters SET uploaded_by=%s WHERE encounter_id=%s', (self.other, rows[1]['encounter_id']))
+            conn.commit()
+        with self.connection() as conn:
+            for read in [batch.summary, export_batch]:
+                with self.assertRaises(HTTPException) as error: read(conn, self.parent, user_id=self.owner)
+                self.assertEqual(error.exception.status_code, 403)
+            for run in [self.parent, rows[1]['child_run_id']]:
+                self.assertIsNotNone(check_object_read_access(conn, table_name='general_runs', id_column='run_id', id_value=run,
+                    user_id=self.owner, role='member', owner_column='user_id'))
+        with self.client() as client, patch('app.services.skill_run_router_service._ensure_general_engine_enabled'):
+            for path in [f'/skill-runs/{self.parent}', f'/skill-runs/{self.parent}/batch-check',
+                         f'/skill-runs/{self.parent}/batch-check/export', f"/skill-runs/{rows[1]['child_run_id']}"]:
+                response = client.get('/api/v1' + path)
+                self.assertEqual(response.status_code, 403, response.text)
+                self.assertNotIn('blocked detail', response.text)
+
+    def test_parent_never_uses_shared_general_acl(self):
+        self.save_reports()
+        with self.connection() as conn:
+            conn.execute("UPDATE general_runs SET visibility_scope='shared',department_id=NULL WHERE run_id=%s", (self.parent,))
+            with self.assertRaises(HTTPException): batch.summary(conn, self.parent, user_id=self.other)
+            self.assertEqual(check_object_read_access(conn, table_name='general_runs', id_column='run_id', id_value=self.parent,
+                user_id=self.other, role='member', owner_column='user_id'), 'BATCH_RECORD_ACCESS_DENIED')
+
+    def test_live_disabled_actor_denied(self):
+        self.save_reports()
+        with self.connection() as conn:
+            conn.execute('UPDATE users SET is_active=FALSE WHERE user_id=%s', (self.owner,))
+            with self.assertRaises(HTTPException): batch.summary(conn, self.parent, user_id=self.owner)
+
+    def test_pending_and_failure_do_not_disappear_or_claim_zero(self):
+        self.freeze()
+        with self.connection() as conn:
+            rows = store.items(conn, self.parent)
+            store.update(conn, rows[1], status='failed', error_code='workflow_batch_child_failed')
+            result = batch.summary(conn, self.parent, user_id=self.owner)
+            self.assertEqual([i['status'] for i in result['items']], ['not_run', 'failed', 'not_run'])
+            self.assertEqual(result['counts']['counts_unknown'], 3)
+            self.assertTrue(result['unfinished'])
+
+    def test_export_private_no_store_and_live_search(self):
+        self.save_reports()
+        with self.client() as client:
+            response = client.get(f'/api/v1/skill-runs/{self.parent}/batch-check/export')
+            self.assertEqual(response.status_code, 200, response.text[:100] if response.status_code != 200 else '')
+            self.assertEqual(response.headers['cache-control'], 'private, no-store')
+            self.assertEqual(load_workbook(BytesIO(response.content))['逐份汇总'].max_row, 4)
+            self.assertEqual(client.get('/api/v1/patient-records/encounters?q=nonexistent').json()['data']['total'], 0)
+
+    def test_admin_trial_allows_unpublished_wrapper_but_formal_and_draft_child_are_denied(self):
+        from app.schemas.skill_runs import BatchCheckCreateRequest
+        with self.connection() as conn:
+            conn.execute('UPDATE skill_versions SET is_published=0 WHERE skill_version_id=%s', (self.wrapper_id,))
+            with self.assertRaises(HTTPException): batch.available_wrapper(conn, skill_id=self.sid, version_id=self.svid, user_id=self.owner)
+            with self.assertRaises(HTTPException): batch.available_wrapper(conn, skill_id=self.sid, version_id=self.svid, user_id=self.owner, trial=True)
+            conn.execute("UPDATE users SET role='admin' WHERE user_id=%s", (self.owner,))
+            conn.commit()
+        with self.connection() as conn:
+            selected = batch.available_wrapper(conn, skill_id=self.sid, version_id=self.svid, user_id=self.owner, trial=True)
+            self.assertEqual(selected['skill_version_id'], self.wrapper_id)
+            payload = BatchCheckCreateRequest(skill_id=self.sid, skill_version_id=self.svid, encounters=[self.raw()['record']], trial=True)
+            created = batch.create_batch(conn, payload, user_id=self.owner)
+            parent = conn.execute('SELECT run_purpose,inputs_json FROM general_runs WHERE run_id=%s', (created['run_id'],)).fetchone()
+            self.assertEqual(parent['run_purpose'], 'studio_eval')
+            self.assertFalse(json.loads(parent['inputs_json'])['_batch_check']['wrapper_published_at_launch'])
+            self.assertEqual(len(store.items(conn, created['run_id'])), 1)
+            with patch('app.services.skill_run_router_service._ensure_general_engine_enabled'):
+                detail = get_skill_run_detail(conn, created['run_id'], user_id=self.owner, role='admin', department=None, is_department_head=False)
+            self.assertEqual(detail['analysis_result']['batch_check_summary']['counts']['not_run'], 1)
+            # The trial follows the same V2 ledger coordinator (fake child only).
+            from app.services.general_workflow_v2_runtime import execute_general_workflow_v2
+            from app.services import general_task_service as tasks, general_workflow_v2_service as v2
+            def saved(child_id, *args, **kwargs):
+                value = report('partial')
+                value['encounter_ref'] = self.raw()['record']
+                return {'status': 'success', 'output': 'synthetic', 'output_object': value,
+                        'patient_record_report_active': True, 'artifacts': []}
+            conn.commit()
+            with patch.object(v2, 'require_workflow_v2_enabled'), patch.object(tasks, '_execute_deep_agent', side_effect=saved):
+                result = execute_general_workflow_v2(conn, parent_skill_id=self.sid, workflow_definition=self.definition,
+                    input_text='', user_id=self.owner, is_admin=True, parent_run_id=created['run_id'], safe_mode=False,
+                    runtime_file_ids=[], skill_version_id=self.wrapper_id, version_is_published=False,
+                    run_purpose='studio_eval', workflow_inputs={'encounters': [self.raw()['record']], 'focus': ''},
+                    conn_factory=self.connection)
+            self.assertTrue(result['batch_check_active'])
+            self.assertEqual(store.items(conn, created['run_id'])[0]['status'], 'success')
+            self.assertEqual(batch.summary(conn, created['run_id'], user_id=self.owner)['counts']['partial'], 1)
+            from app.services.skill_run_router_service import get_skill_run_progress, cancel_skill_run
+            import asyncio
+            with patch('app.services.skill_run_router_service._ensure_general_engine_enabled'):
+                progress = get_skill_run_progress(conn, created['run_id'], user_id=self.owner, role='admin', department=None, is_department_head=False, after_seq=0)
+                self.assertEqual(progress['run_id'], created['run_id'])
+                cancelled = asyncio.run(cancel_skill_run(conn, created['run_id'], user_id=self.owner, role='admin', department=None, is_department_head=False))
+                self.assertEqual(cancelled['status'], 'cancelled')
+            # An unpublished child still cannot enter either formal or trial composition.
+            conn.execute('UPDATE skill_versions SET is_published=0 WHERE skill_version_id=%s', (self.svid,))
+            with self.assertRaises((HTTPException, ValueError)):
+                batch.available_wrapper(conn, skill_id=self.sid, version_id=self.svid, user_id=self.owner, trial=True)

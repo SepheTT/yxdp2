@@ -85,6 +85,10 @@ def freeze_batch_if_eligible(conn, run_id, definition, inputs, *, user_id, safe_
     parent = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s FOR UPDATE', (run_id,))
     if not parent or parent['user_id'] != user_id:
         raise ValueError('workflow_batch_parent_invalid')
+    if parent.get('run_purpose') == 'studio_eval':
+        from app.services.patient_record_run_context import load_user
+        if load_user(conn, user_id).role != 'admin':
+            raise HTTPException(403, 'BATCH_ADMIN_TRIAL_REQUIRED')
     saved_inputs = loads_json(parent.get('inputs_json'), {})
     hashes = workflow_v2_hashes(definition)
     existing = saved_inputs.get('_batch_check')
@@ -283,10 +287,10 @@ def require_saved_report(row):
         raise NodeFailure('workflow_batch_report_missing', '成功子运行缺少已保存报告')
 
 
-def authorized_parent(conn, run_id, user_id):
+def authorized_parent(conn, run_id, user_id, *, lock=True):
     from app.services.patient_record_run_context import load_user
     actor = load_user(conn, user_id)
-    row = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s FOR UPDATE', (run_id,))
+    row = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s' + (' FOR UPDATE' if lock else ''), (run_id,))
     if not row:
         raise HTTPException(404, 'BATCH_NOT_FOUND')
     marker = loads_json(row.get('inputs_json'), {}).get('_batch_check')
@@ -297,6 +301,169 @@ def authorized_parent(conn, run_id, user_id):
     return row, marker
 
 
+def batch_read_access(conn, run_id, user_id):
+    """A batch never falls through to department/shared general-run ACL."""
+    row = fetch_one(conn, 'SELECT inputs_json FROM general_runs WHERE run_id=%s', (run_id,))
+    if not loads_json((row or {}).get('inputs_json'), {}).get('_batch_check'):
+        return False, None
+    try:
+        authorized_parent(conn, run_id, user_id, lock=False)
+        from app.services.patient_record_run_context import load_user
+        from app.services import patient_record_access as access, patient_record_versions as versions
+        from app.services.patient_record_run_access import bound_run_read_access
+        actor = load_user(conn, user_id)
+        for item in store.items(conn, run_id):
+            encounter = access.encounter(conn, item['encounter_id'], actor)
+            version = access.version(conn, item['version_id'], actor)
+            if versions.resolve(conn, encounter['encounter_id']) != versions.resolve(conn, version['encounter_id']):
+                raise HTTPException(403, 'BATCH_RECORD_ACCESS_DENIED')
+            if item['child_run_id']:
+                bound, error = bound_run_read_access(conn, item['child_run_id'], user_id)
+                if not bound or error:
+                    raise HTTPException(403, 'BATCH_RECORD_ACCESS_DENIED')
+    except (HTTPException, ValueError):
+        return True, 'BATCH_RECORD_ACCESS_DENIED'
+    return True, None
+
+
+def project_item(item, child, report, *, record_label=None):
+    """One deterministic projection; missing reports have unknown counts."""
+    result = {key: item[key] for key in ('item_index', 'encounter_id', 'version_id', 'child_run_id')}
+    result.update(execution_status=item['status'], status='not_run', record_label=record_label,
+                  report_url=None, issue_count=None, blocked_issue_count=None, not_checked_count=None,
+                  issues=[], analysis_completion=None, ledger_status=None, expected_complete=None,
+                  record_evidence_status=None, basis_status=None, clinical_review_status=None,
+                  error_code=item.get('error_code'), safe_reason=item.get('safe_reason'))
+    if item['status'] == 'failed' or (child and child['status'] in ('failed', 'cancelled')):
+        result['status'] = 'failed'
+    if not child or child['status'] != 'success' or not isinstance(report, dict):
+        if item['status'] == 'success':
+            result.update(status='failed', error_code='workflow_batch_report_missing', safe_reason='已保存报告不可用')
+        return result
+    # Report identity must agree with the ledger; no cross-record projection.
+    ref = report.get('encounter_ref')
+    if ref != {key: item[key] for key in ('encounter_id', 'version_id')}:
+        result.update(status='failed', error_code='workflow_batch_report_identity_invalid', safe_reason='报告身份不一致')
+        return result
+    completion = report.get('analysis_completion') or ('partial' if report.get('ledger_status') == 'partial' else 'completed')
+    result['status'] = {'completed': 'success', 'partial': 'partial', 'not_completed': 'not_completed'}.get(completion, 'success')
+    result['report_url'] = '/skill-runs/' + child['run_id']
+    for key in ('analysis_completion', 'ledger_status', 'record_evidence_status', 'basis_status', 'clinical_review_status'):
+        result[key] = report.get(key)
+    result['expected_complete'] = (report.get('material_coverage') or {}).get('expected_complete')
+    # Preserve all four issue fields and verification states, never infer categories.
+    result['issues'] = [{key: issue.get(key) for key in (
+        'issue_id', 'problem', 'trigger', 'reasoning', 'recommendation',
+        'record_evidence_status', 'basis_status', 'clinical_review_status')}
+        for issue in report.get('issues', [])]
+    for projected, issue in zip(result['issues'], report.get('issues', [])):
+        for field in ('problem', 'trigger', 'reasoning', 'recommendation'):
+            projected[field] = issue_detail(report, issue, field)
+    result['blocked_issue_count'] = sum(i['record_evidence_status'] == 'blocked' for i in result['issues'])
+    result['issue_count'] = len(result['issues']) - result['blocked_issue_count']
+    if result['ledger_status'] != 'not_applicable':
+        unchecked = {entry['entry_id'] for entry in report.get('ledger', []) if entry.get('verdict') == 'not_checked'}
+        unchecked.update(entry['entry_id'] for entry in report.get('ledger_missing_entries', []))
+        result['not_checked_count'] = len(unchecked)
+    return result
+
+
+def issue_detail(report, issue, field):
+    """Resolve saved placeholders only, with the single-report verification labels."""
+    from app.services.patient_record_result_contract import TOKEN
+    facts = {fact['fact_id']: fact for fact in report.get('facts', [])}
+    basis = {ref['source_ref']: ref for ref in issue.get('basis_refs', [])}
+    def replace(match):
+        kind, identity = match.groups()
+        if kind == 'fact':
+            fact = facts.get(identity)
+            return f"[{identity}] {fact.get('assertion', '')}" if fact and fact.get('record_evidence_status') == 'verified' else '【未核实】'
+        ref = basis.get(identity)
+        return (f"{ref.get('document_name', '')}（第{ref.get('page_no', '?')}页）：{ref.get('excerpt', '')}"
+                if ref else '【依据未核实】')
+    text = issue.get(field) or ''
+    for mention in sorted((m for m in issue.get('unreferenced_mentions', []) if m.get('field') == field),
+                          key=lambda m: m['start'], reverse=True):
+        text = text[:mention['start']] + '【未核实】' + text[mention['start']:]
+    return TOKEN.sub(replace, text)
+
+
+def summary(conn, run_id, *, user_id):
+    row, marker = authorized_parent(conn, run_id, user_id, lock=False)
+    _, error = batch_read_access(conn, run_id, user_id)
+    if error:
+        raise HTTPException(403, error)
+    from app.services.patient_record_run_context import load_user
+    from app.services import patient_record_access as access
+    actor = load_user(conn, user_id)
+    projected = []
+    items = store.items(conn, run_id)
+    if len(items) != len(marker['inputs']['encounters']):
+        raise HTTPException(409, 'BATCH_LEDGER_INCOMPLETE')
+    for item in items:
+        child = fetch_one(conn, 'SELECT run_id,parent_run_id,status,output_object_json FROM general_runs WHERE run_id=%s',
+                          (item['child_run_id'],)) if item['child_run_id'] else None
+        if child and child['parent_run_id'] != run_id:
+            raise HTTPException(409, 'BATCH_CHILD_IDENTITY_INVALID')
+        encounter = access.encounter(conn, item['encounter_id'], actor)
+        projected.append(project_item(item, child, loads_json((child or {}).get('output_object_json'), None),
+                                      record_label=encounter.get('display_summary') or item['encounter_id']))
+    counts = {status: sum(item['status'] == status for item in projected)
+              for status in ('success', 'partial', 'not_completed', 'failed', 'not_run')}
+    counts.update(total=len(projected), records_with_issues=sum(bool(i['issue_count']) for i in projected),
+        issue_count=sum(i['issue_count'] or 0 for i in projected),
+        blocked_issue_count=sum(i['blocked_issue_count'] or 0 for i in projected),
+        not_checked_count=sum(i['not_checked_count'] or 0 for i in projected),
+        ledger_not_applicable=sum(i['ledger_status'] == 'not_applicable' for i in projected),
+        counts_unknown=sum(i['issue_count'] is None for i in projected),
+        scope_undetermined=sum(i['expected_complete'] is False for i in projected))
+    return {'kind': 'encounter_batch_summary_v1', 'run_id': run_id, 'status': row['status'],
+            'wrapper_version_id': marker['wrapper_version_id'], 'counts': counts, 'items': projected,
+            'unfinished': row['status'] in ('queued', 'running') or bool(counts['not_run'])}
+
+
+def available_wrapper(conn, *, skill_id, version_id, user_id, trial=False):
+    """Select an already validated/published asset. Never create or publish one."""
+    from app.core.database import fetch_all
+    from app.services.skill_runtime_policy import resolve_runtime_policy
+    from app.services.patient_record_run_context import load_user
+    actor = load_user(conn, user_id)
+    if trial and actor.role != 'admin':
+        raise HTTPException(403, 'BATCH_ADMIN_TRIAL_REQUIRED')
+    try:
+        launch.eligible_child(conn, skill_id=skill_id, version_id=version_id, user_id=user_id)
+    except ValueError as exc:
+        raise HTTPException(409, 'BATCH_PUBLISHED_CHILD_REQUIRED') from exc
+    condition = "s.status<>'archived'" if trial else "sv.is_published=1 AND s.status='published'"
+    for candidate in fetch_all(conn, f'''SELECT sv.* FROM skill_versions sv JOIN skills s ON s.skill_id=sv.skill_id
+            WHERE sv.runtime_mode='workflow' AND {condition}
+            ORDER BY sv.created_at DESC,sv.skill_version_id DESC'''):
+        definition = loads_json(candidate.get('compiled_dsl_json'), {})
+        frozen = fixed_batch_child(conn, definition)
+        if not frozen or (frozen['skill_id'], frozen['skill_version_id']) != (skill_id, version_id):
+            continue
+        if trial:
+            return candidate
+        policy = resolve_runtime_policy(conn, candidate['skill_id'], user_id=user_id, is_admin=actor.role == 'admin',
+            explicit_version_id=candidate['skill_version_id'], require_general=True, purpose='general_task')
+        if policy.get('can_run'):
+            return candidate
+    raise HTTPException(409, 'BATCH_PUBLISHED_WRAPPER_REQUIRED')
+
+
+def create_batch(conn, payload, *, user_id):
+    from app.services.general_task_service import _create_general_task_internal
+    from app.services.patient_record_run_context import load_user
+    actor = load_user(conn, user_id)
+    wrapper = available_wrapper(conn, skill_id=payload.skill_id, version_id=payload.skill_version_id, user_id=user_id, trial=payload.trial)
+    try:
+        return _create_general_task_internal(conn, {'skill_id': wrapper['skill_id'],
+            'general_input': {'encounters': [item.model_dump() for item in payload.encounters], 'focus': payload.focus}},
+            user_id=user_id, is_admin=actor.role == 'admin', skill_version_id=wrapper['skill_version_id'], batch_trial=payload.trial)
+    except ValueError as exc:
+        raise HTTPException(409, 'BATCH_INPUT_OR_SKILL_UNAVAILABLE') from exc
+
+
 def continue_batch(conn, run_id, *, user_id):
     from app.services import general_task_service as tasks
     from app.services.general_workflow_v2_service import workflow_v2_hashes
@@ -304,7 +471,9 @@ def continue_batch(conn, run_id, *, user_id):
     row, marker = authorized_parent(conn, run_id, user_id)
     # Request actor and original executor actor are separately checked live.
     from app.services.patient_record_run_context import load_user
-    load_user(conn, row['user_id'])
+    original_actor = load_user(conn, row['user_id'])
+    if row.get('run_purpose') == 'studio_eval' and original_actor.role != 'admin':
+        raise HTTPException(403, 'BATCH_ADMIN_TRIAL_REQUIRED')
     version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s', (row['skill_version_id'],))
     definition = loads_json((version or {}).get('compiled_dsl_json'), {})
     from app.services.patient_record_publish_service import version_fingerprint

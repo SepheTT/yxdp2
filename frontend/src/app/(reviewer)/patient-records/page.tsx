@@ -21,6 +21,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { RecordActionDialog } from "@/components/patient-records/RecordActionDialog";
+import { BatchRecordLaunch } from '@/components/patient-records/BatchRecordLaunch';
+import type { BatchResource } from '@/components/skill-run/batch-check-types';
 import {
   changePatientRecordVersionStatus,
   getPatientRecordEncounter,
@@ -94,6 +96,7 @@ export default function PatientRecordsPage() {
   const [query, setQuery] = useState("");
   const [uploaderDraft, setUploaderDraft] = useState(filters.uploader);
   const [rows, setRows] = useState<Row[]>([]);
+  const [batchResources, setBatchResources] = useState<BatchResource[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
@@ -236,6 +239,7 @@ export default function PatientRecordsPage() {
             </Button>
           ) : null}
         </div>
+        {canWrite ? <BatchRecordLaunch resources={batchResources} /> : null}
         <div className="flex flex-wrap gap-3 rounded-lg border border-border bg-card p-4">
           <label className="min-w-56 flex-1 text-sm">
             搜索姓名、医院或号码
@@ -319,6 +323,7 @@ export default function PatientRecordsPage() {
             <Table>
               <TableHeader>
                 <TableRow>
+                  {canWrite ? <TableHead>选择</TableHead> : null}
                   <TableHead>患者</TableHead>
                   <TableHead>就诊信息</TableHead>
                   <TableHead>处理情况</TableHead>
@@ -338,6 +343,15 @@ export default function PatientRecordsPage() {
                       : null;
                   return (
                     <TableRow key={`${row.kind}:${id}`}>
+                      {canWrite ? <TableCell><input type="checkbox" aria-label={`选择病历 ${rowName(row)}`}
+                        checked={batchResources.some((v) => v.encounter_id === id)}
+                        disabled={filters.status !== 'active' || row.kind !== 'encounter' || !row.encounter.default_readable_version_id ||
+                          (batchResources.length >= 50 && !batchResources.some((v) => v.encounter_id === id))}
+                        onChange={() => {
+                          if (row.kind !== 'encounter' || !row.encounter.default_readable_version_id) return;
+                          setBatchResources((prev) => prev.some((v) => v.encounter_id === id) ? prev.filter((v) => v.encounter_id !== id)
+                            : [...prev, { encounter_id: id, version_id: row.encounter.default_readable_version_id! }]);
+                        }} /></TableCell> : null}
                       <TableCell className="font-medium">
                         <div>{rowName(row)}</div>
                         {display?.subtitle ? (

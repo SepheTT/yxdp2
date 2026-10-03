@@ -35,6 +35,10 @@ class SkillRunsRoutingDiagnosticTests(unittest.TestCase):
     def test_unified_skill_runs_endpoint_roster_matches_diagnostic(self):
         expected = [
             ("POST", ""),
+            ("GET", "/batch-check/readiness"),
+            ("POST", "/batch-check"),
+            ("GET", "/{run_id}/batch-check"),
+            ("GET", "/{run_id}/batch-check/export"),
             ("GET", "/maintenance-status"),
             ("GET", ""),
             ("GET", "/{run_id}"),
@@ -72,7 +76,7 @@ class SkillRunsRoutingDiagnosticTests(unittest.TestCase):
             "services/general_task_service.py": 1,
             "services/run_artifact_service.py": 1,
             "services/scheduled_task_service.py": 1,
-            "services/session_artifact_service.py": 1,
+            "api/v1/skill_test.py": 1,
             "services/skill_lifecycle_service.py": 1,
             "services/skill_normalizer/ops_scan.py": 1,
             "services/skill_run_router_service.py": 5,

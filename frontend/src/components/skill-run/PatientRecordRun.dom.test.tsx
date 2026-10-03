@@ -9,6 +9,7 @@ for (const [key, value] of Object.entries({
   document: dom.window.document,
   navigator: dom.window.navigator,
   HTMLElement: dom.window.HTMLElement,
+  HTMLFormElement: dom.window.HTMLFormElement,
   Element: dom.window.Element,
   Node: dom.window.Node,
   NodeFilter: dom.window.NodeFilter,

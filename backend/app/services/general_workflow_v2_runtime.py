@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 from functools import wraps
 from typing import Any, Callable
 
-from app.core.database import dumps_json, execute, fetch_one, get_conn
+from app.core.database import dumps_json, loads_json, execute, fetch_one, get_conn
 from app.services.general_workflow_v2_executors import (
     NODE_EXECUTORS,
     ExecutionContext,
@@ -1199,8 +1199,9 @@ def _exclusive_batch_execution(run):
     def exclusive(conn, **kwargs):
         from app.services.batch_check_service import fixed_batch_child
         from app.services.workflow_v2_iteration_store import executor_lock
-        if (kwargs.get('run_purpose', 'production_review') == 'production_review'
-                and kwargs.get('version_is_published')
+        parent = fetch_one(conn, 'SELECT inputs_json FROM general_runs WHERE run_id=%s', (kwargs['parent_run_id'],)) if kwargs.get('run_purpose') == 'studio_eval' else None
+        trial_batch = bool(loads_json((parent or {}).get('inputs_json'), {}).get('_batch_check'))
+        if (((kwargs.get('run_purpose', 'production_review') == 'production_review' and kwargs.get('version_is_published')) or trial_batch)
                 and fixed_batch_child(conn, kwargs['workflow_definition']) is not None):
             # Session-scoped: checkpoints may commit, but a second continue
             # cannot take over preparation, iteration or summary generation.
@@ -1270,7 +1271,9 @@ def execute_general_workflow_v2(
     )
     batch_marker = None
     run_seconds = MAX_RUN_SECONDS
-    if run_purpose == 'production_review' and version_is_published:
+    parent = fetch_one(conn, 'SELECT inputs_json FROM general_runs WHERE run_id=%s', (parent_run_id,)) if run_purpose == 'studio_eval' else None
+    trial_batch = bool(loads_json((parent or {}).get('inputs_json'), {}).get('_batch_check'))
+    if (run_purpose == 'production_review' and version_is_published) or trial_batch:
         from app.services.batch_check_service import freeze_batch_if_eligible
         batch_marker = freeze_batch_if_eligible(conn, parent_run_id, definition,
             workflow_inputs, user_id=user_id, safe_mode=safe_mode)

@@ -77,6 +77,21 @@ class SkillRunCreateResponse(BaseModel):
     primary_skill_id: str
 
 
+class BatchCheckCreateRequest(BaseModel):
+    model_config = {"extra": "forbid"}
+    skill_id: StrictStr = Field(min_length=1, max_length=160)
+    skill_version_id: StrictStr = Field(min_length=1, max_length=160)
+    encounters: list[EncounterInput] = Field(min_length=1, max_length=50)
+    focus: StrictStr = Field(default="", max_length=4000)
+    trial: StrictBool = False
+
+    @model_validator(mode="after")
+    def unique_encounters(self):
+        if len({item.encounter_id for item in self.encounters}) != len(self.encounters):
+            raise ValueError('BATCH_DUPLICATE_ENCOUNTER')
+        return self
+
+
 class SkillRunDetailResponse(BaseModel):
     run_id: str
     runner_scope: Literal["case", "general"]

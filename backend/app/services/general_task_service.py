@@ -760,6 +760,7 @@ def _create_general_task_internal(
     parent_run_id: str | None = None,
     expected_content_hash: str | None = None,
     commit_launch: bool = True,
+    batch_trial: bool = False,
 ) -> dict:
     """Validate, persist queued run, and submit background execution.
 
@@ -794,7 +795,12 @@ def _create_general_task_internal(
         raise ValueError(f"skill not found: {skill_id}")
 
     # Gate 3: active published
-    _assert_skill_active_published(skill)
+    if batch_trial:
+        from app.services.patient_record_run_context import load_user
+        if load_user(conn, user_id).role != 'admin' or skill.get('status') == 'archived':
+            raise ValueError('BATCH_ADMIN_TRIAL_REQUIRED')
+    else:
+        _assert_skill_active_published(skill)
 
     # Gate 4/5: centralized runtime policy. Current-user installs grant run
     # permission; system/default installs only pin system-distributed skills.
@@ -809,7 +815,8 @@ def _create_general_task_internal(
         prefetched_skill=skill,
         fetch_one_fn=fetch_one,
         fetch_all_fn=fetch_all,
-    )
+    ) if not batch_trial else {'can_run': True, 'skill': skill, 'version': fetch_one(conn,
+        'SELECT * FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s', (skill_id, skill_version_id))}
     if not policy.get("can_run"):
         reason = str(policy.get("reason") or "")
         if reason == "install_required":
@@ -831,6 +838,11 @@ def _create_general_task_internal(
     version = policy.get("version")
     if not version:
         raise ValueError("skill has no published version")
+
+    if batch_trial:
+        from app.services.batch_check_service import fixed_batch_child
+        if fixed_batch_child(conn, loads_json(version.get('compiled_dsl_json'), {})) is None:
+            raise ValueError('BATCH_FIXED_WRAPPER_REQUIRED')
 
     # Preserve the skill row used by policy for snapshots and downstream checks.
     skill = policy.get("skill") or skill
@@ -1038,7 +1050,7 @@ def _create_general_task_internal(
             file_role_context_snapshot=file_role_context_snapshot,
             department_id=_dept_id,
             visibility_scope="user",
-            run_purpose="production_review",
+            run_purpose="studio_eval" if batch_trial else "production_review",
             external_run_id=external_run_id,
             runtime_origin=runtime_origin,
             created_at=now,
