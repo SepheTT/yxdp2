@@ -222,6 +222,10 @@ def assemble(preparation, block, params, max_chars):
                 # Narrow every long selected window, including table-wide fact
                 # offsets. Map OCR whitespace matches back to original positions.
                 window = text[lo:hi]
+                if kind == 'basics':
+                    # Lengths and booleans only: which branch chose the window.
+                    p.diagnostics.append(dict(label=label[:12], link='window', text_chars=len(text), window_chars=len(window),
+                        offsets=[type(absolute_start).__name__, type(absolute_end).__name__], label_found=bool(label) and label in ''.join(window.split())))
                 if len(window) > 300 and label:
                     positions = [i for i,c in enumerate(window) if not c.isspace()]
                     at = ''.join(window[i] for i in positions).find(label)
