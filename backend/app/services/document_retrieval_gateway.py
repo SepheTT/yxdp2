@@ -1084,10 +1084,15 @@ def _resolve_run_constraints(
                  FROM skill_versions WHERE skill_version_id=%s""",
             (db_skill_version_id,),
         )
+        # A Studio trial run exercises one exact draft version before it may be
+        # published (the encounter publish gate requires such a run), so it reads
+        # the same frozen, actor-ACL-checked scope below. Every other skill run
+        # still requires a published version.
+        trial_run = str(run.get("run_purpose") or "").strip() == "studio_eval"
         if (
             not version
             or str(version.get("skill_id") or "").strip() != skill_id
-            or int(version.get("is_published") or 0) != 1
+            or (int(version.get("is_published") or 0) != 1 and not trial_run)
         ):
             raise DocumentRetrievalGatewayError("published_skill_version_required")
         payload = {
