@@ -1,6 +1,7 @@
 """Deterministic bounded assembly over the authorized shared tool dispatch."""
 import hashlib
 import json
+import re
 from copy import deepcopy
 from contextvars import ContextVar
 from fastapi import HTTPException
@@ -326,7 +327,9 @@ def assemble(preparation, block, params, max_chars):
                     if params.get('date_from') and date < params['date_from']: continue
                     if params.get('date_to') and date[:10] > params['date_to']: continue
                     item = dict(fields=fields, quality=row.get('quality'), citation_eligible=False)
-                    identity = kind + '_' + str(row.get('fact_id'))
+                    # Record-centre fact ids may contain ':'; the report gate only
+                    # accepts [\w-] ids, and the model copies these verbatim.
+                    identity = kind + '_' + re.sub(r'[^\w-]', '-', str(row.get('fact_id')))
                     if kind == 'procedures': result['gaps'].append(gap('exact_procedure_time_unverified', item_id=identity))
                     if kind == 'key_labs' and not fields.get('reference_range'): result['gaps'].append(gap('reference_range_missing', item_id=identity))
                 expected += 1
