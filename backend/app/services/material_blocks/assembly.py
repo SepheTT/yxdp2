@@ -83,6 +83,7 @@ class Preparation:
         self.available_tools = available_tools
         self.cancelled = cancelled
         self.original_cache = {}
+        self.computed_texts = []
 
     def call(self, name, params, *, prefetch=True):
         if self.available_tools is not None and name not in self.available_tools:
@@ -436,6 +437,10 @@ def prepare_materials(plan, inputs, preparation):
     materials = {}
     for declaration in plan['blocks']:
         block = BLOCKS[declaration['block']]
+        if block.kind == 'computation':
+            # Annotates the items already prepared above; adds no packet of its own.
+            preparation.computed_texts.extend(block.executor(list(materials.values())))
+            continue
         params = resolve_params(declaration.get('params', {}), inputs, materials)
         materials[declaration['key']] = block.executor(preparation, block, params,
             declaration.get('max_chars', block.max_chars))

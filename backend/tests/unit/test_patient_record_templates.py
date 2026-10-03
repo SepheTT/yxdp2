@@ -27,7 +27,7 @@ class Templates(unittest.TestCase):
         value = normalize_material_config({'template':{'id':'check_one_record','version':1}}, INPUT)
         self.assertEqual(value, config())
         self.assertEqual([d['block'] for d in value['material_plan']['blocks']], [
-            'record.medications','record.basics','record.diagnoses','record.procedures','record.key_labs'])
+            'record.medications','record.basics','record.diagnoses','record.procedures','record.key_labs','compute.medication_math'])
         self.assertEqual(value['material_plan']['limits'], LIMITS)
         value['material_plan']['limits']['max_prompt_tokens'] = 12000
         self.assertEqual(normalize_material_config(value, INPUT)['material_plan']['limits']['max_prompt_tokens'],12000)

@@ -61,7 +61,7 @@
     "lifecycle": "unpublished_only",
     "host_contract_compatibility": "S3_object_facts_entry_id_verdict; offline_only_real_trial_pending"
   },
-  "version": "0.3.2",
+  "version": "0.3.3",
   "template": {
     "id": "check_one_record",
     "version": 1,
@@ -116,6 +116,12 @@
             "input_ref": "focus_scope"
           }
         }
+      },
+      {
+        "key": "math",
+        "block": "compute.medication_math",
+        "version": 1,
+        "params": {}
       }
     ],
     "profiles": {

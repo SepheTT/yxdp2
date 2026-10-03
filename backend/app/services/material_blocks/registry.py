@@ -1,6 +1,7 @@
 """Definitions bind executor, budgets and catalog projection in one place."""
 from dataclasses import dataclass
 from app.services.material_blocks.assembly import assemble
+from app.services.material_blocks.compute import add_computations
 
 
 def schema(properties):
@@ -27,11 +28,19 @@ class Block:
     input_type: str = 'encounter'
     # Offline contracts qualify wiring only; L7 real-data acceptance is separate.
     acceptance: str = 'offline_contract; real_acceptance_pending_L7'
+    # 'computation' blocks fetch nothing: they annotate earlier blocks' items.
+    kind: str = 'material'
+    # Block ids that must be declared before this one.
+    requires: tuple = ()
+    # One plain line for the model, added only when this block is declared, so the
+    # shared host prompt stays free of domain wording.
+    model_note: str = ''
 
     def catalog(self):
         from app.services.material_blocks.templates import CHECK_ONE_RECORD_STATUS
         return dict(id=self.id, version=self.version, label=self.label,
-            category='knowledge' if self.id.startswith('knowledge.') else 'material',
+            category='computation' if self.kind == 'computation' else 'knowledge' if self.id.startswith('knowledge.') else 'material',
+            requires_before=list(self.requires), model_note=self.model_note,
             input_type=self.input_type, parameters=self.parameters,
             output_shape=['items', 'coverage', 'gaps', 'source_refs', 'delivery'],
             max_chars=self.max_chars, tool_dependencies=list(self.dependencies),
@@ -50,7 +59,8 @@ DEFINITIONS = (
         schema(dict(partitions={'type':'array','items':{'enum':['order','discharge_medication']},'uniqueItems':True,'minItems':1},
                     include_reference_summary={'type':'boolean'}, focus=STR)),
         '备好医嘱和出院带药，保留分组、质量、原文和未交付数量。', '逐药检查剂量、时机与疗程。',
-        '收费、麻醉叙述不代表完整医嘱；附件用药不能并入台账。', '检查本次就诊全部医嘱与出院带药。'),
+        '收费、麻醉叙述不代表完整医嘱；附件用药不能并入台账。', '检查本次就诊全部医嘱与出院带药。',
+        model_note='涉及剂量时，先在基本信息里找年龄、体重；材料里有就必须用，没有才写缺失。'),
     Block('record.basics', '基本患者信息', 6000, RECORD,
         schema(dict(names=TERMS)), '取年龄、性别、体重、过敏信息，多时间值并列，缺失明示。',
         '特殊人群或按体重剂量检查。', '不能从生日推年龄，没取到过敏不等于无过敏。', '取年龄、性别、体重、过敏。'),
@@ -80,5 +90,11 @@ DEFINITIONS = (
         '按声明主题检索已绑定可读参考资料，只交可见短原文。', '寻找指南或说明书依据。',
         '不能证明患者事实，parent_context 不能引用。', '查围手术期预防给药时机，最多3条。',
         input_type='readable_bound_references'),
+    Block('compute.medication_math', '用药时长与每公斤剂量', 2000, (), schema({}),
+        '系统按本次用药清单和体重，算好每条医嘱用了多久、同一种药前后一共用了多久、单次和每日每公斤剂量，模型直接引用。',
+        '检查疗程是否过长，或儿童、按体重给药的剂量。', '没有用药清单时不能用；只做算术，不判断剂量对不对。',
+        '放在用药清单和基本信息后面：算出头孢噻肟钠前后共用 66.2 小时、单次 51.72 mg/kg。',
+        executor=add_computations, kind='computation', requires=('record.medications',),
+        model_note='时长和每公斤剂量照抄用药清单里的computed，不要自己计算。'),
 )
 BLOCKS = {block.id: block for block in DEFINITIONS}

@@ -89,6 +89,7 @@ class AssemblyTests(base.CatalogTests):
 
     def test_seven_blocks_full_json_budgets_gaps_and_original_linkage(self):
         for name,block in BLOCKS.items():
+            if block.kind=='computation':continue  # annotates other blocks; tested on its own
             if name=='knowledge.topic_search':
                 prep=Preparation(lambda *a:{'ok':True,'results':[{'content':'指南','source_ref':'kb','page_no':1,'title':'指南'}]},RunBudget(),self.delivery)
                 params={'queries':['药物']}
@@ -364,6 +365,7 @@ class RuntimeTests(unittest.TestCase):
                 payload['items'][0].update(dose='1.5',unit='g',frequency='bid',start_time='2026-02-26 09:00',stop_time='2026-02-28 08:28')
             return payload
         self.dispatch=dispatch
+        self.meta['skill_config_json']['material_plan']=plan([declaration('record.medications'),declaration('compute.medication_math',key='math')])
         draft=copy.deepcopy(self.draft);draft['issues']=[dict(problem='疗程可能偏长',trigger='{fact:f1}',
             reasoning='本条医嘱用了 47.5 小时',recommendation='请审核',fact_ids=['f1'],basis_refs=[])]
         formats=[]
@@ -375,6 +377,23 @@ class RuntimeTests(unittest.TestCase):
         issue=result['output_object']['issues'][0]
         self.assertEqual(issue['prose_check'],'matched')
         self.assertEqual([m['matched_against'] for m in issue['prose_mentions']],['computed'])
+
+    def test_computation_block_order_catalog_and_notes_stay_with_declared_blocks(self):
+        with self.assertRaisesRegex(ValueError,'block_order:compute.medication_math'):
+            validate_plan(plan([declaration('compute.medication_math',key='math'),declaration('record.medications')]),INPUT)
+        from app.services.runtime_capability_catalog_service import build_runtime_capability_catalog
+        entry=next(b for b in build_runtime_capability_catalog()['material_blocks'] if b['id']=='compute.medication_math')
+        self.assertEqual((entry['category'],entry['requires_before']),('computation',['record.medications']))
+        prompts={}
+        for name,blocks in (('qc',[declaration('record.original_pages',{'pages':[1]})]),
+                            ('meds',[declaration('record.medications'),declaration('compute.medication_math',key='math')])):
+            self.meta['skill_config_json']['material_plan']=plan(blocks)
+            draft=copy.deepcopy(self.draft)
+            if name=='qc':draft['ledger']=[]
+            self.run_agent(lambda messages,schemas,**kw:(prompts.__setitem__(name,messages[0]['content']),{'content':json.dumps(draft,ensure_ascii=False)})[1])
+        # A record check without medications gets no dose or per-kg wording.
+        self.assertNotIn('体重',prompts['qc']);self.assertNotIn('computed',prompts['qc'])
+        self.assertIn('先在基本信息里找年龄、体重',prompts['meds']);self.assertIn('照抄用药清单里的computed',prompts['meds'])
 
     def test_model_names_topics_then_writes_the_report_without_tools(self):
         queries=[];seen=[]
