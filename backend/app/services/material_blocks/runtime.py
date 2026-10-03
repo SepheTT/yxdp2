@@ -26,6 +26,8 @@ KB_FIELDS = ('source_ref', 'doc_title', 'title', 'document_name', 'page_no', 'pa
 KB_RESERVE_TOKENS = 1200  # three hits of <=500 chars plus labels, per looked-up topic
 TOPICS_INSTRUCTION = ('第一步：先看材料，列出写报告需要查的指南或说明书主题，最多{n}个，每个写成“问题主题 + 关键概念”的短句'
     '（如“头孢噻肟 儿童 剂量”），不放患者信息。只输出JSON：{{"kb_queries":["…"]}}；不需要查就输出{{"kb_queries":[]}}。')
+TOPICS_DONE = ('指南已经查好，就在上面的looked_up_guidelines里，不能再查。现在只输出最终宿主报告JSON'
+    '（encounter_ref/facts/issues/ledger/gaps），不要再输出kb_queries。')
 REPORT_INSTRUCTION = ('第二步：根据上面的材料和查到的指南片段，直接输出最终宿主报告JSON（encounter_ref/facts/issues/ledger/gaps）；'
     '查不到依据的写依据未核实；没检查完的药写not_checked并说明原因。')
 FINAL_INSTRUCTION = ('补充次数已用完。只根据上面已交付的材料，直接输出最终宿主报告JSON'
@@ -206,7 +208,11 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
                 for frozen in supplements.frozen_inputs(conn, run_id):
                     supplements.revalidate(conn, frozen, supplements.host_user(conn, run_id))
             extra = list(legacy_history)
-            if supplemental and plan: extra.append({'role':'user','content':encoded({'supplemental_materials':supplemental})})
+            if supplemental and plan:
+                # On the planned path these are the guidelines the model asked for, so
+                # label them as finished lookups rather than open supplements.
+                key = 'looked_up_guidelines' if planned else 'supplemental_materials'
+                extra.append({'role':'user','content':encoded({key:supplemental})})
             # The round's instruction goes last, after the materials it refers to.
             if control: extra.append({'role':'user','content':encoded(control)})
             tools_now = [] if final_only or planned else schemas
@@ -295,6 +301,13 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
                         control = {'instruction': REPORT_INSTRUCTION}
                         continue
                     # A full report straight away (or anything else) is judged as a draft.
+                elif planned and isinstance(raw, dict) and set(raw) == {'kb_queries'}:
+                    # Topics again after the lookup: say plainly that the lookup is done.
+                    bounded = True
+                    steps.append(dict(step='material_draft_check', round=budget.outer_attempts, final_only=False,
+                        status='failed', content_chars=len(content), rejections=[dict(path='report', reason='topics_after_lookup')]))
+                    control = {'instruction': TOPICS_DONE}
+                    continue
                 if planned:
                     requests = []   # no tools and no supplement rounds on the planned path
                 if raw is not None:
