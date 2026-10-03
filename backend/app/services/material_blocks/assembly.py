@@ -9,6 +9,13 @@ from app.services.patient_record_output_budget import size, encoded
 from app.services.material_blocks.run_budget import BudgetExceeded
 
 MATERIAL_FETCH = ContextVar('patient_record_material_fetch', default=False)
+# Operational knowledge-search outcomes, never authorization or identity
+# failures: they become a visible gap instead of failing the whole run.
+OPERATIONAL_ERRORS = frozenset(('retrieval_deadline_exceeded', 'semantic_retrieval_failed', 'search_limit_reached'))
+
+
+def operational_failure(payload):
+    return payload.get('ok') is False and payload.get('error_code') in OPERATIONAL_ERRORS
 
 CATEGORY = dict(basics='basic_info', diagnoses='diagnosis', procedures='procedure', key_labs='lab_result')
 DIMENSION = dict(basics='other', diagnoses='diagnosis', procedures='procedure', key_labs='lab', medications='medication')
@@ -89,9 +96,11 @@ class Preparation:
             MATERIAL_FETCH.reset(token)
         payload = result.payload if hasattr(result, 'payload') else result
         if payload.get('ok') is False:
+            if operational_failure(payload):
+                return payload
             # No generic error-to-partial conversion: ACL, scope and frozen
             # identity failures remain authoritative.
-            raise ValueError('MATERIAL_DISPATCH_REJECTED:' + str(payload.get('error', 'invalid')))
+            raise ValueError('MATERIAL_DISPATCH_REJECTED:%s:%s' % (name, str(payload.get('error_code') or payload.get('error') or 'invalid')[:200]))
         if prefetch:
             self.budget.prepared_chars += size(payload)
             if self.budget.prepared_chars > self.budget.limits['max_prepared_chars']:
@@ -236,6 +245,8 @@ def assemble(preparation, block, params, max_chars):
                         pending_terms += 1
                 if pending_terms: result['gaps'].append(gap('query_context_pending', count=pending_terms))
                 payload = p.call('search_skill_kb', {'query': query, 'top_k':params.get('top_k', 3)})
+                if operational_failure(payload):
+                    result['gaps'].append(gap('basis_retrieval_failed', error_code=payload['error_code'])); continue
                 for hit in payload.get('results', []):
                     expected += 1
                     item = {k:hit[k] for k in ('title','doc_title','document_name','document_id','page','page_no','source_ref','source_type','content') if k in hit}

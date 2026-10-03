@@ -184,6 +184,32 @@ class RuntimeTests(unittest.TestCase):
         delivery.receive('original',{'source_ref':'record','start':0,'end':3})
         self.assertEqual(gate.validate_report(None,'run',self.draft,self.registry,model_delivery=delivery)['status'],'failed')
 
+    def test_operational_kb_failures_are_told_to_the_model_and_others_still_fail(self):
+        request={'tool':'search_skill_kb','args':{'query':'剂量'}};seen=[]
+        def model(messages,schemas,**kw):
+            seen.append(json.dumps(messages,ensure_ascii=False))
+            return self.response(requests=[request]) if len(seen)==1 else self.response()
+        self.tools.executors['search_skill_kb']=lambda args:ToolDispatchResult(
+            {'ok':False,'error':'知识库检索超时，请稍后重新提问。','error_code':'retrieval_deadline_exceeded'})
+        result,steps=self.run_agent(model)
+        self.assertEqual(result['status'],'success');self.assertIn('retrieval_deadline_exceeded',seen[-1])
+        self.assertEqual([s.get('failed') for s in steps if s['step']=='material_supplement'],['retrieval_deadline_exceeded'])
+        # Authorization/identity refusals carry no operational code and stay fatal.
+        seen.clear()
+        self.tools.executors['search_skill_kb']=lambda args:ToolDispatchResult(
+            {'ok':False,'error':'检索失败: persisted_run_actor_mismatch'})
+        with self.assertRaisesRegex(ValueError,'MATERIAL_SUPPLEMENT_REJECTED:search_skill_kb:检索失败: persisted_run_actor_mismatch'):
+            self.run_agent(model)
+
+    def test_prefetch_kb_timeout_becomes_a_gap(self):
+        block=BLOCKS['knowledge.topic_search']
+        prep=Preparation(lambda *a:{'ok':False,'error':'超时','error_code':'retrieval_deadline_exceeded'},RunBudget(),DeliverySet(self.context))
+        material=block.executor(prep,block,{'queries':['剂量']},block.max_chars)
+        self.assertIn('basis_retrieval_failed',[g['code'] for g in material['gaps']]);self.assertFalse(material['items'])
+        prep=Preparation(lambda *a:{'ok':False,'error':'检索失败: published_skill_version_required'},RunBudget(),DeliverySet(self.context))
+        with self.assertRaisesRegex(ValueError,'MATERIAL_DISPATCH_REJECTED:search_skill_kb:'):
+            block.executor(prep,block,{'queries':['剂量']},block.max_chars)
+
     def test_kb_excerpt_with_pdf_line_breaks_still_matches_what_the_model_saw(self):
         raw='围手术期预防\n用药  应在\n术前0.5～1小时给药。'+'后续段落\n'*200
         ref=self.registry.mint(document_id='kb',document_name='指南',chunk_id='pdf',page_no=3,excerpt=raw,
