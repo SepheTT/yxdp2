@@ -330,6 +330,15 @@ class RuntimeTests(unittest.TestCase):
                 self.assertEqual(steps[-1]['reason'],{'input':'input_cap','cumulative':'cumulative_input_cap','time':'time_cap'}[mode])
                 self.assertLessEqual(count[0],2)
 
+    def test_report_inside_one_markdown_fence_is_accepted(self):
+        from app.services.material_blocks.runtime import strip_code_fence
+        fenced={'content':'```json\n'+self.response()['content']+'\n```\n'}
+        result,steps=self.run_agent(lambda *a,**kw:fenced)
+        self.assertEqual(result['status'],'success');self.assertEqual(steps[-1]['outer_attempts'],1)
+        # Only a fence around the whole answer is removed; prose around JSON is not guessed at.
+        self.assertEqual(strip_code_fence('说明\n```json\n{}\n```'),'说明\n```json\n{}\n```')
+        self.assertEqual(strip_code_fence('```\n{"a":1}\n```'),'{"a":1}')
+
     def test_format_failure_is_repaired_but_forgery_still_fails(self):
         invalid=copy.deepcopy(self.draft);invalid['facts'][0]['record_refs']=[{'source_ref':'foreign'}]
         # A model that keeps forging is told each time and still fails when the limits run out.
