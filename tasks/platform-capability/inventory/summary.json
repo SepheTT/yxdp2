@@ -1,0 +1,184 @@
+{
+  "catalogs": 53,
+  "top_level_catalogs": 43,
+  "tool_subcatalogs": 10,
+  "capability_rows": 828,
+  "verdict_counts": {
+    "merge": 115,
+    "keep": 310,
+    "retire": 371,
+    "needs_user_decision": 32
+  },
+  "old_skills": {
+    "local": {
+      "total_db_skills": 3817,
+      "already_archived": 3,
+      "excluded_new_skill": 1,
+      "archive_candidates": 3813,
+      "system_substrate_pending": 1,
+      "published_candidates": 2274,
+      "recent_active_candidates": 8,
+      "classification": {
+        "test_smoke_named": 2008,
+        "old_business_skill": 86,
+        "known_test_fixture_name": 178,
+        "retired_chart_qc_business_or_draft": 14,
+        "system_substrate_needs_decision": 1,
+        "generic_chart_qc_fixture_candidate": 1526
+      }
+    },
+    "middle": {
+      "total_db_skills": 388,
+      "already_archived": 3,
+      "excluded_new_skill": 0,
+      "archive_candidates": 385,
+      "system_substrate_pending": 1,
+      "published_candidates": 129,
+      "recent_active_candidates": 4,
+      "classification": {
+        "old_business_skill": 58,
+        "test_smoke_named": 34,
+        "known_test_fixture_name": 28,
+        "retired_chart_qc_business_or_draft": 14,
+        "system_substrate_needs_decision": 1,
+        "generic_chart_qc_fixture_candidate": 250
+      }
+    }
+  },
+  "middle_read_succeeded": true,
+  "db_errors": {
+    "local": [],
+    "middle": []
+  },
+  "runtime_rows": 44,
+  "needs_decision_rows": [
+    {
+      "catalog": "gateway",
+      "id": "effect_probe.increment"
+    },
+    {
+      "catalog": "gateway",
+      "id": "authoring.draft.get"
+    },
+    {
+      "catalog": "gateway",
+      "id": "authoring.draft.revise"
+    },
+    {
+      "catalog": "runtime_declarations",
+      "id": "adapter:tool_runtime"
+    },
+    {
+      "catalog": "runtime_declarations",
+      "id": "adapter:default_chat_agent"
+    },
+    {
+      "catalog": "runtime_declarations",
+      "id": "adapter:consult"
+    },
+    {
+      "catalog": "runtime_declarations",
+      "id": "adapter:research"
+    },
+    {
+      "catalog": "runtime_declarations",
+      "id": "adapter:compliance"
+    },
+    {
+      "catalog": "source_contract_profiles",
+      "id": "default-agent-document-excerpt/v1"
+    },
+    {
+      "catalog": "source_contract_profiles",
+      "id": "default-agent-document-bounded-reading/v2"
+    },
+    {
+      "catalog": "source_contract_profiles",
+      "id": "default-agent-document-bounded-reading/v3"
+    },
+    {
+      "catalog": "source_contract_profiles",
+      "id": "default-agent-document-limited-explanation/v4"
+    },
+    {
+      "catalog": "source_contract_profiles",
+      "id": "default-agent-document-limited-explanation/v5"
+    },
+    {
+      "catalog": "source_contract_profiles",
+      "id": "default-agent-document-limited-explanation/v6"
+    },
+    {
+      "catalog": "source_contract_profiles",
+      "id": "default-agent-document-limited-explanation/v7"
+    },
+    {
+      "catalog": "source_contract_profiles",
+      "id": "default-agent-document-limited-explanation/v8"
+    },
+    {
+      "catalog": "source_contract_profiles",
+      "id": "default-agent-document-limited-explanation/v9"
+    },
+    {
+      "catalog": "source_contract_profiles",
+      "id": "default-agent-document-limited-explanation/v10"
+    },
+    {
+      "catalog": "source_contract_profiles",
+      "id": "default-agent-medical-document-evidence/v11"
+    },
+    {
+      "catalog": "source_contract_profiles",
+      "id": "default-agent-medical-document-structure-evidence/v12"
+    },
+    {
+      "catalog": "source_contract_profiles",
+      "id": "default-agent-medical-document-doctor-test/v13"
+    },
+    {
+      "catalog": "source_contract_profiles",
+      "id": "default-agent-composable-evidence-completion/v15"
+    },
+    {
+      "catalog": "source_contract_profiles",
+      "id": "default-agent-composable-anchored-reading/v16"
+    },
+    {
+      "catalog": "source_contract_profiles",
+      "id": "default-agent-composable-reference-contract/v17"
+    },
+    {
+      "catalog": "source_contract_profiles",
+      "id": "default-agent-composable-review-return/v18"
+    },
+    {
+      "catalog": "source_contract_profiles",
+      "id": "default-agent-composable-evidence-model-view/v19"
+    },
+    {
+      "catalog": "source_contract_profiles",
+      "id": "default-agent-composable-answer-support/v20"
+    },
+    {
+      "catalog": "source_contract_profiles",
+      "id": "default-agent-composable-joined-reading/v21"
+    },
+    {
+      "catalog": "source_contract_profiles",
+      "id": "default-agent-composable-review-decisions/v22"
+    },
+    {
+      "catalog": "source_contract_profiles",
+      "id": "default-agent-composable-review-recovery/v23"
+    },
+    {
+      "catalog": "source_contract_profiles",
+      "id": "default-agent-composable-delivery/v24"
+    },
+    {
+      "catalog": "guardrail_contracts",
+      "id": "ecl"
+    }
+  ]
+}
