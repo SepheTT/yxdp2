@@ -4,7 +4,7 @@ import json
 from copy import deepcopy
 import httpx
 from app.services.tool_call_protocol import ToolCallProtocolError
-from app.services.material_blocks.assembly import DeliverySet, Preparation, prepare_materials, prune_originals
+from app.services.material_blocks.assembly import DeliverySet, Preparation, prepare_materials, prune_originals, operational_failure
 from app.services.material_blocks.run_budget import RunBudget, BudgetExceeded, budget_scope, estimate_tokens
 from app.services.patient_record_output_budget import encoded, size
 from app.services import patient_record_result_contract as gate
@@ -270,11 +270,17 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
                     finally:
                         budget.outer = True
                     if budget.reason: raise BudgetExceeded(budget.reason)
-                    if payload.get('ok') is False: raise ValueError('MATERIAL_SUPPLEMENT_REJECTED')
+                    if payload.get('ok') is False:
+                        if not operational_failure(payload):
+                            raise ValueError('MATERIAL_SUPPLEMENT_REJECTED:%s:%s' % (request['tool'],
+                                str(payload.get('error_code') or payload.get('error') or 'invalid')[:200]))
+                        # A timed-out or exhausted search is told to the model, not fatal.
+                        payload = {k: payload[k] for k in ('ok', 'error', 'error_code') if k in payload}
                     supplemental.append(dict(tool=request['tool'],payload=payload))
                     if not plan:
                         legacy_history.append({'role':'tool','tool_call_id':calls[index]['id'],'content':encoded(payload)})
-                    steps.append(dict(step='material_supplement',tool=request['tool'],chars=size(payload)))
+                    steps.append(dict(step='material_supplement',tool=request['tool'],chars=size(payload),
+                                      **({'failed':payload['error_code']} if payload.get('ok') is False else {})))
                 # Rebuild stable material + verified draft + current supplements,
                 # without any assistant/tool protocol pairs or old navigation.
                 control = {'last_verified_draft':last_verified, 'instruction':'用新材料完成检查，或列出未检查项。'}
