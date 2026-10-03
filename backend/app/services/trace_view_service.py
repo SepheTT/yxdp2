@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 from app.core.database import loads_json
+from app.services.material_blocks.supplements import PRIVATE_KEY, public_projection
 
 
 PHASE1_TRACE_VERSION = "phase1_v2"
@@ -23,6 +24,9 @@ def build_general_run_trace_payload(
         "run_type": "general",
         "runtime_mode": runtime_mode,
     }
+    if isinstance(agent_trace, dict) and PRIVATE_KEY in agent_trace:
+        payload[PRIVATE_KEY] = agent_trace[PRIVATE_KEY]
+    agent_trace = public_projection(agent_trace)
     if agent_trace is not None:
         payload["agent_trace"] = agent_trace
     if isinstance(agent_trace, dict) and agent_trace.get("patient_record_report") is not None:
@@ -60,7 +64,7 @@ def parse_general_run_trace_view(
     projection. It is None for runs that never accessed knowledge, and for legacy
     rows that predate the field, so callers omit the field entirely.
     """
-    payload = loads_json(row.get("trace_json"), None)
+    payload = public_projection(loads_json(row.get("trace_json"), None))
     if isinstance(payload, dict):
         return (
             payload.get("agent_trace"),
@@ -70,8 +74,8 @@ def parse_general_run_trace_view(
             payload.get("knowledge_grounding"),
         )
 
-    agent_trace = loads_json(row.get("agent_trace_json"), None)
-    workflow_trace = loads_json(row.get("workflow_trace_json"), None)
+    agent_trace = public_projection(loads_json(row.get("agent_trace_json"), None))
+    workflow_trace = public_projection(loads_json(row.get("workflow_trace_json"), None))
     if agent_trace is None and workflow_trace is None:
         return None, None, row.get("trace_version"), None, None
     return (

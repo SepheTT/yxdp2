@@ -1223,6 +1223,51 @@ export type SkillRunConfigV2 = {
   effective_install_source?: "owner" | "user" | "system" | "default" | null;
 };
 
+export type SupplementaryFileInput = {
+  file_id: string;
+  role: "patient_data" | "reference";
+  association_confirmed?: true;
+};
+
+export async function uploadSupplementaryFiles(files: File[]): Promise<Array<{file_id: string; original_name: string}>> {
+  const form = new FormData();
+  for (const file of files) form.append("files", file);
+  form.append("upload_origin", "library");
+  form.append("visibility_scope", "user");
+  const result = await requestFormData<LibraryUploadResponse>("/library/files/upload", form, userHeaders());
+  if (result.failed.length) throw new Error("有资料上传失败，请重试");
+  return result.files;
+}
+
+export type SupplementSource = {
+  source_ref: string; general_run_id: string; document_name: string; excerpt: string;
+  channel: "supplemental_patient_data" | "supplement_reference";
+  location: {page_no?: number; sheet?: string; row?: number; cell?: string};
+};
+
+export async function getSupplementSource(runId: string, sourceRef: string): Promise<SupplementSource> {
+  return requestJson<SupplementSource>(`/skill-runs/${encodeURIComponent(runId)}/supplement-sources/${encodeURIComponent(sourceRef)}`, {headers: userHeaders(), cache: "no-store"});
+}
+
+export async function downloadSupplementSource(runId: string, sourceRef: string): Promise<void> {
+  return downloadKnowledgeSourceFile(`${API_BASE}/skill-runs/${encodeURIComponent(runId)}/supplement-sources/${encodeURIComponent(sourceRef)}/download`);
+}
+
+export type SavedVersionPreviewPayload = {
+  inputs: Record<string, unknown>;
+  input_files?: string[];
+  supplementary_files?: SupplementaryFileInput[];
+  runtime_options?: Record<string, unknown>;
+};
+
+export function requestSavedVersionPreviewStream(skillId: string, versionId: string,
+  payload: SavedVersionPreviewPayload, signal?: AbortSignal): Promise<Response> {
+  return fetch(`${API_BASE}/skill-editor/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/preview-stream`, {
+    method: "POST", headers: { ...userHeaders(), "Content-Type": "application/json" },
+    body: JSON.stringify(payload), signal,
+  });
+}
+
 export type SkillRunCreatePayload = {
   skill_id: string;
   /**
@@ -1234,6 +1279,7 @@ export type SkillRunCreatePayload = {
   skill_ids?: string[];
   case_id?: string;
   input_files?: string[];
+  supplementary_files?: SupplementaryFileInput[];
   general_input?: Record<string, unknown>;
   input_text?: string;
   kb_scope?: { collection_ids?: string[]; doc_ids?: string[] };

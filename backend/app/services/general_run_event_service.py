@@ -5,6 +5,7 @@ import uuid
 from typing import Any, Optional
 
 from app.core.database import dumps_json, fetch_all, utc_now_iso
+from app.services.material_blocks.supplements import public_projection
 
 
 def append_general_run_event(
@@ -25,7 +26,7 @@ def append_general_run_event(
         "status": status,
         "label": label,
         "detail": detail[:1000] if detail else "",
-        "payload": payload or {},
+        "payload": public_projection(payload or {}),
         "created_at": utc_now_iso(),
     }
     insert_sql = """
@@ -86,7 +87,7 @@ def list_general_run_events(conn: Any, run_id: str, *, after_seq: int = 0) -> li
                 "status": row["status"],
                 "label": row.get("label") or "",
                 "detail": row.get("detail") or "",
-                "payload": payload,
+                "payload": public_projection(payload),
                 "created_at": row["created_at"],
             }
         )
@@ -151,6 +152,6 @@ def _general_event_from_row(row: dict[str, Any]) -> dict[str, Any]:
         "status": row["status"],
         "label": row.get("label") or "",
         "detail": row.get("detail") or "",
-        "payload": payload,
+        "payload": public_projection(payload),
         "created_at": row["created_at"],
     }

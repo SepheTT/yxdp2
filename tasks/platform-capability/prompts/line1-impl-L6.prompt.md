@@ -99,3 +99,7 @@ Do not read or print `.env` or secrets. Do not write to the main database (DDL o
 - the frontend control (text as shown);
 - test results;
 - anything not done or any storage gap found.
+
+# Test database for this worktree
+
+The L5 engineer runs PG tests at the same time against the default `pharmacy_review_test`. In this worktree, always run backend tests with `TEST_PG_DSN=postgresql://postgres:postgres@127.0.0.1:5432/pharmacy_review_l6_test`. The variable is already exported in your environment; the bootstrap creates this loopback `*_test` database if it is missing.

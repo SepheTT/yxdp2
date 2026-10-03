@@ -41,14 +41,18 @@ def validate_declaration(input_schema, output_schema):
     return declared
 
 
-def parse_input(conn, version, inputs, *, user_id, input_files=None, case_id=None):
+def parse_input(conn, version, inputs, *, user_id, input_files=None, case_id=None, supplementary_files=None):
     """Return text fields and one validated resource. Never grants from options/is_admin."""
     fields = schema_fields(version)
     declared = validate_declaration({'fields': fields}, {})
     key = declared[0]['key'] if declared else None
     resource = inputs.get(key) if key else None
+    if declared and (input_files or case_id):
+        raise ValueError('PATIENT_RECORD_ENCOUNTER_MIXED_INPUT')
     if any(contains_encounter(value) for name, value in inputs.items() if name != key):
         raise ValueError('PATIENT_RECORD_ENCOUNTER_NOT_DECLARED')
+    if supplementary_files and resource is None:
+        raise ValueError("SUPPLEMENT_ENCOUNTER_REQUIRED")
     if resource is None:
         if declared and declared[0].get('required'):
             raise ValueError('PATIENT_RECORD_ENCOUNTER_REQUIRED')

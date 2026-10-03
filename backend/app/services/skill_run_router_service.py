@@ -407,6 +407,8 @@ def _create_general_skill_run(
         "options": task_options,
         "safe_mode": bool(payload.runtime_options.safe_mode),
         "general_input": payload.general_input,
+        "supplementary_files": [f.model_dump(exclude_none=True) for f in payload.supplementary_files],
+        "case_id": payload.case_id,
     }
 
     try:
@@ -431,6 +433,8 @@ def _create_general_skill_run(
 
 
 def _validate_case_request(payload: SkillRunCreateRequest, *, skill: dict[str, Any] | None = None) -> None:
+    if payload.supplementary_files:
+        raise SkillRunRouteError(422, "SUPPLEMENT_ENCOUNTER_REQUIRED")
     from app.services.patient_record_skill_input import contains_encounter
 
     if contains_encounter(payload.general_input):
@@ -852,6 +856,8 @@ async def create_skill_run_stream(
             is_admin=is_admin,
             inputs=inputs,
             input_files=payload.input_files,
+            supplementary_files=[f.model_dump(exclude_none=True) for f in payload.supplementary_files],
+            case_id=payload.case_id,
             source="skill_runs",
             safe_mode=bool(payload.runtime_options.safe_mode),
             runtime_options={
@@ -1801,7 +1807,7 @@ def get_skill_run_detail(
         if acl_error == "not_found":
             raise SkillRunRouteError(404, "skill run not found")
         if acl_error:
-            raise SkillRunRouteError(403, "access denied")
+            raise SkillRunRouteError(403, acl_error if str(acl_error).startswith("SUPPLEMENT_") else "access denied")
 
         detail = get_general_task(conn, run_id)
         if not detail:

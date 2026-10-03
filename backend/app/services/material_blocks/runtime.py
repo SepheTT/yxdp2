@@ -57,6 +57,8 @@ def no_judgement(context, delivery):
     used = {(ref['source_ref'],ref.get('subrange',{}).get('start'),ref.get('subrange',{}).get('end'))
             for fact in facts for ref in fact['record_refs']}
     for ref,ranges in delivery.ranges.items():
+        if ref in delivery.supplement_receipts:
+            continue
         for start,end in set(ranges):
             if (ref,start,end) not in used:
                 facts.append(dict(fact_id='r_'+hashlib.sha256(encoded([ref,start,end]).encode()).hexdigest()[:20],
@@ -127,6 +129,8 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
     with budget_scope(budget):
         if progress: progress('preparing', {'block_count':len(plan['blocks']) if plan else 0})
         if plan and not cancelled(): materials = prepare_materials(plan, inputs, preparation)
+        from app.services.material_blocks import supplements
+        if not cancelled(): materials.extend(supplements.prepare(conn, run_id, budget))
         materials = select_materials(materials, prompt, user_input, schemas, budget)
         initial_tokens = estimate_tokens({'messages':first_messages(prompt,user_input,materials), 'tools':schemas})
         steps.append(dict(step='material_prefetch', first_input_tokens_estimate=initial_tokens,
@@ -139,8 +143,12 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
                          coverage=m['coverage']) for m in materials]))
         if progress: progress('prepared',{'first_input_tokens_estimate':initial_tokens})
         control = None
+        has_supplements = bool(supplements.frozen_inputs(conn, run_id))
         for _ in range(budget.limits['max_outer_model_attempts']):
             if cancelled(): cancelled_run = True; bounded = True; break
+            if has_supplements:
+                for frozen in supplements.frozen_inputs(conn, run_id):
+                    supplements.revalidate(conn, frozen, supplements.host_user(conn, run_id))
             messages = first_messages(prompt,user_input,materials, control)
             messages.extend(legacy_history)
             if supplemental and plan: messages.append({'role':'user','content':encoded({'supplemental_materials':supplemental})})
@@ -170,7 +178,8 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
                     delivery.receive(packet['tool'], packet['payload'])
                 steps.append(dict(step='material_model_delivery',
                     medication_entry_ids=sorted({e['entry_id'] for p in delivery.medications for e in p.get('items',[]) if e.get('classification')=='drug'}),
-                    record_ranges=[dict(source_ref=ref,start=a,end=b) for ref,ranges in delivery.ranges.items() for a,b in set(ranges)],
+                    record_ranges=[dict(source_ref=ref,start=a,end=b) for ref,ranges in delivery.ranges.items() for a,b in set(ranges) if ref not in delivery.supplement_receipts],
+                    supplement_source_ids=list(delivery.supplement_receipts),
                     basis_refs=list(delivery.kb_content)))
                 if cancelled(): cancelled_run = True; bounded = True; break
                 content = response.get('content') or ''
@@ -191,7 +200,7 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
                         raw = content
                 if raw is not None:
                     checked = gate.validate_report(conn,run_id,raw,registry,
-                        medication_deliveries=delivery.medications, model_delivery=delivery if plan else None)
+                        medication_deliveries=delivery.medications, model_delivery=delivery if plan or has_supplements else None)
                     if checked['status']=='success':
                         last_draft = deepcopy(raw)
                         last_verified = checked['output_object']
@@ -257,9 +266,11 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
             bounded = True; budget.reason = 'outer_attempt_cap'
         if final is None:
             final = gate.validate_report(conn,run_id,last_draft if last_draft is not None else no_judgement(context,delivery),
-                registry, medication_deliveries=delivery.medications, model_delivery=delivery if plan else None)
-            if plan or bounded or last_draft is None:
+                registry, medication_deliveries=delivery.medications, model_delivery=delivery if plan or has_supplements else None)
+            if plan or has_supplements or bounded or last_draft is None:
                 final = annotate_report(final,delivery,materials,budget,bounded=bounded or bool(budget.reason))
     if cancelled_run: final['status'] = 'cancelled'
     steps.append(dict(step='material_run_budget', **budget.snapshot()))
+    if has_supplements:
+        final[supplements.PRIVATE_KEY] = supplements.private_area(delivery, conn, run_id)
     return final, steps

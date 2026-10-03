@@ -5792,4 +5792,7 @@ def run_tool_runtime_agent(
         result["output_object"] = patient_report["output_object"]
         result["patient_record_report_active"] = True
         result["trace"]["patient_record_report"] = patient_report["audit"]
+        from app.services.material_blocks.supplements import PRIVATE_KEY
+        if PRIVATE_KEY in patient_report:
+            result["trace"][PRIVATE_KEY] = patient_report[PRIVATE_KEY]
     return result

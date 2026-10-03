@@ -21,6 +21,7 @@ class DeliverySet:
         self.context = context
         self.ranges = {}
         self.kb_content = {}
+        self.supplement_receipts = {}
         self.medications = []
         self.expected = {}
         self.expected_complete = True
@@ -45,6 +46,11 @@ class DeliverySet:
 
     def activate(self, materials):
         for material in materials:
+            if material['block_id'].startswith('supplementation.'):
+                for item in material['items']:
+                    source = item['source']
+                    self.supplement_receipts[source['source_ref']] = deepcopy(source)
+                # Same L3 ranges, but never register references as KB content.
             self.receive('material', material)
             if material['block_id'] == 'record.medications':
                 self.receive('patient_record_medication_list', dict(ok=True,

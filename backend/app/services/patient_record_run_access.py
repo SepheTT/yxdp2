@@ -18,7 +18,8 @@ def bound_run_read_access(conn, run_id, user_id):
             return True, 'access_denied'
     except (HTTPException, ValueError):
         return True, 'access_denied'
-    return True, None
+    from app.services.material_blocks.supplements import check_report_access
+    return True, check_report_access(conn, run_id, user_id)
 
 
 def bound_run_read_where(*, user_id, run_alias='gr'):
