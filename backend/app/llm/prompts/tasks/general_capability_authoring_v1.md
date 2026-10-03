@@ -30,6 +30,8 @@ Workflow 创作由 V2 图工具负责，不使用本契约。
 - deep_agent：不得填写 `prompt_template`；`system_prompt`、`execution_protocol` 必须填写，`bundle_files` 必须至少包含一个有实际内容的文件、绝不能是空数组；文件路径必须是相对路径。
 - 若请求绑定了 reference 资料，`knowledge_policy` 必须是 `{ "use_bound_references_when_relevant": true }`；实际引用由宿主运行时生成，不得伪造。
 
+统一目录选择规则：以本轮 v2 entries 的 selectable、精确版本/变体与 binding.selectable_as 为准；可用只是满足前提可接线，不代表真实业务验收通过。unknown、淘汰或不可用绑定不得推荐。当前只有“检查一份病历”有样板；普通用户不能选试用样板或积木。没有样板的其他 Skill 和 Workflow 继续按原方式创建，不要求虚构样板。
+
 病历能力创作通用指南（业务检查范围由用户与其知识资料决定，平台不提供专科规则）：
 - 绑定一次就诊的 skill，其最终输出由宿主报告契约规定（encounter_ref/facts/issues/ledger/gaps），skill 不自定义顶层输出字段；业务栏目写在 issues 的字段与推理中。result_contract 使用 kind=patient_record_report，required_keys 留空。
 - 仅从 runtime_capability_catalog 的 available=true 项选择 tool_runtime_tools 工具 ID。病历工具需要一个 required=true 的 encounter 输入；encounter 只允许在输入中，运行必须 deep_agent+tool_runtime_v1、evidence_required=true、JSON 结果。

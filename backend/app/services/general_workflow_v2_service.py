@@ -2485,8 +2485,10 @@ def autosave_workflow_v2_draft(
 
 
 # -- member-safe catalog ---------------------------------------------------
-def build_workflow_v2_catalog() -> dict[str, Any]:
-    return build_safe_node_catalog()
+def build_workflow_v2_catalog(conn=None, *, user_id=None, role='member') -> dict[str, Any]:
+    from app.services.runtime_capability_catalog_service import build_runtime_capability_catalog
+    catalog = build_runtime_capability_catalog(conn, user_id=user_id, role=role)
+    return {**catalog['workflow_contract'], 'nodes': catalog['nodes'], 'catalog_revision': catalog['catalog_revision']}
 
 
 # -- helpers used by the format dispatchers --------------------------------
@@ -2564,6 +2566,7 @@ def build_workflow_v2_skill_catalog(
         declared, required, types = _child_schema_fields(resolved.get("input_schema"))
         entry: dict[str, Any] = {
             "skill_id": skill_id,
+            "version_id": resolved.get("skill_version_id"),
             "display_name": str(row.get("skill_name") or ""),
             "callable": True,
             "input_fields": [

@@ -1,0 +1,920 @@
+{
+  "schema_version": "runtime_capability_acceptance_v1",
+  "records": [
+    {
+      "record_id": "acceptance:template.check_one_record:v1:general_record_check",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "template.check_one_record",
+        "version": 1,
+        "variant": "general_record_check"
+      },
+      "binding_ref": "template.check_one_record:v1:general_record_check",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "limitations": [
+        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
+      ]
+    },
+    {
+      "record_id": "acceptance:template.check_one_record:v1:medication_review",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "template.check_one_record",
+        "version": 1,
+        "variant": "medication_review"
+      },
+      "binding_ref": "template.check_one_record:v1:medication_review",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "limitations": [
+        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
+      ]
+    },
+    {
+      "record_id": "acceptance:material.compute.medication_math:material_plan",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "material.compute.medication_math",
+        "version": 1,
+        "variant": null
+      },
+      "binding_ref": "material.compute.medication_math:material_plan",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "limitations": [
+        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
+      ]
+    },
+    {
+      "record_id": "acceptance:workflow.condition:v1",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "workflow.condition",
+        "version": 1,
+        "variant": null
+      },
+      "binding_ref": "workflow.condition:v1",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "limitations": [
+        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
+      ]
+    },
+    {
+      "record_id": "acceptance:guarantee.controlled_document_evidence:default-agent-composable-anchored-reading/v16",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "guarantee.controlled_document_evidence",
+        "version": "catalog_metadata_v1",
+        "variant": null
+      },
+      "binding_ref": "guarantee.controlled_document_evidence:default-agent-composable-anchored-reading/v16",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "limitations": [
+        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
+      ]
+    },
+    {
+      "record_id": "acceptance:guarantee.controlled_document_evidence:default-agent-composable-answer-support/v20",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "guarantee.controlled_document_evidence",
+        "version": "catalog_metadata_v1",
+        "variant": null
+      },
+      "binding_ref": "guarantee.controlled_document_evidence:default-agent-composable-answer-support/v20",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "limitations": [
+        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
+      ]
+    },
+    {
+      "record_id": "acceptance:guarantee.controlled_document_evidence:default-agent-composable-delivery/v24",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "guarantee.controlled_document_evidence",
+        "version": "catalog_metadata_v1",
+        "variant": null
+      },
+      "binding_ref": "guarantee.controlled_document_evidence:default-agent-composable-delivery/v24",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "limitations": [
+        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
+      ]
+    },
+    {
+      "record_id": "acceptance:guarantee.controlled_document_evidence:default-agent-composable-evidence-completion/v15",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "guarantee.controlled_document_evidence",
+        "version": "catalog_metadata_v1",
+        "variant": null
+      },
+      "binding_ref": "guarantee.controlled_document_evidence:default-agent-composable-evidence-completion/v15",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "limitations": [
+        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
+      ]
+    },
+    {
+      "record_id": "acceptance:guarantee.controlled_document_evidence:default-agent-composable-evidence-model-view/v19",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "guarantee.controlled_document_evidence",
+        "version": "catalog_metadata_v1",
+        "variant": null
+      },
+      "binding_ref": "guarantee.controlled_document_evidence:default-agent-composable-evidence-model-view/v19",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "limitations": [
+        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
+      ]
+    },
+    {
+      "record_id": "acceptance:guarantee.controlled_document_evidence:default-agent-composable-joined-reading/v21",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "guarantee.controlled_document_evidence",
+        "version": "catalog_metadata_v1",
+        "variant": null
+      },
+      "binding_ref": "guarantee.controlled_document_evidence:default-agent-composable-joined-reading/v21",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "limitations": [
+        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
+      ]
+    },
+    {
+      "record_id": "acceptance:guarantee.controlled_document_evidence:default-agent-composable-reference-contract/v17",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "guarantee.controlled_document_evidence",
+        "version": "catalog_metadata_v1",
+        "variant": null
+      },
+      "binding_ref": "guarantee.controlled_document_evidence:default-agent-composable-reference-contract/v17",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "limitations": [
+        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
+      ]
+    },
+    {
+      "record_id": "acceptance:guarantee.controlled_document_evidence:default-agent-composable-review-decisions/v22",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "guarantee.controlled_document_evidence",
+        "version": "catalog_metadata_v1",
+        "variant": null
+      },
+      "binding_ref": "guarantee.controlled_document_evidence:default-agent-composable-review-decisions/v22",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "limitations": [
+        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
+      ]
+    },
+    {
+      "record_id": "acceptance:guarantee.controlled_document_evidence:default-agent-composable-review-recovery/v23",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "guarantee.controlled_document_evidence",
+        "version": "catalog_metadata_v1",
+        "variant": null
+      },
+      "binding_ref": "guarantee.controlled_document_evidence:default-agent-composable-review-recovery/v23",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "limitations": [
+        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
+      ]
+    },
+    {
+      "record_id": "acceptance:guarantee.controlled_document_evidence:default-agent-composable-review-return/v18",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "guarantee.controlled_document_evidence",
+        "version": "catalog_metadata_v1",
+        "variant": null
+      },
+      "binding_ref": "guarantee.controlled_document_evidence:default-agent-composable-review-return/v18",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "limitations": [
+        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
+      ]
+    },
+    {
+      "record_id": "acceptance:guarantee.controlled_document_evidence:default-agent-document-bounded-reading/v2",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "guarantee.controlled_document_evidence",
+        "version": "catalog_metadata_v1",
+        "variant": null
+      },
+      "binding_ref": "guarantee.controlled_document_evidence:default-agent-document-bounded-reading/v2",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "limitations": [
+        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
+      ]
+    },
+    {
+      "record_id": "acceptance:guarantee.controlled_document_evidence:default-agent-document-bounded-reading/v3",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "guarantee.controlled_document_evidence",
+        "version": "catalog_metadata_v1",
+        "variant": null
+      },
+      "binding_ref": "guarantee.controlled_document_evidence:default-agent-document-bounded-reading/v3",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "limitations": [
+        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
+      ]
+    },
+    {
+      "record_id": "acceptance:guarantee.controlled_document_evidence:default-agent-document-excerpt/v1",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "guarantee.controlled_document_evidence",
+        "version": "catalog_metadata_v1",
+        "variant": null
+      },
+      "binding_ref": "guarantee.controlled_document_evidence:default-agent-document-excerpt/v1",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "limitations": [
+        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
+      ]
+    },
+    {
+      "record_id": "acceptance:guarantee.controlled_document_evidence:default-agent-document-limited-explanation/v10",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "guarantee.controlled_document_evidence",
+        "version": "catalog_metadata_v1",
+        "variant": null
+      },
+      "binding_ref": "guarantee.controlled_document_evidence:default-agent-document-limited-explanation/v10",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "limitations": [
+        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
+      ]
+    },
+    {
+      "record_id": "acceptance:guarantee.controlled_document_evidence:default-agent-document-limited-explanation/v4",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "guarantee.controlled_document_evidence",
+        "version": "catalog_metadata_v1",
+        "variant": null
+      },
+      "binding_ref": "guarantee.controlled_document_evidence:default-agent-document-limited-explanation/v4",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "limitations": [
+        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
+      ]
+    },
+    {
+      "record_id": "acceptance:guarantee.controlled_document_evidence:default-agent-document-limited-explanation/v5",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "guarantee.controlled_document_evidence",
+        "version": "catalog_metadata_v1",
+        "variant": null
+      },
+      "binding_ref": "guarantee.controlled_document_evidence:default-agent-document-limited-explanation/v5",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "limitations": [
+        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
+      ]
+    },
+    {
+      "record_id": "acceptance:guarantee.controlled_document_evidence:default-agent-document-limited-explanation/v6",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "guarantee.controlled_document_evidence",
+        "version": "catalog_metadata_v1",
+        "variant": null
+      },
+      "binding_ref": "guarantee.controlled_document_evidence:default-agent-document-limited-explanation/v6",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "limitations": [
+        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
+      ]
+    },
+    {
+      "record_id": "acceptance:guarantee.controlled_document_evidence:default-agent-document-limited-explanation/v7",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "guarantee.controlled_document_evidence",
+        "version": "catalog_metadata_v1",
+        "variant": null
+      },
+      "binding_ref": "guarantee.controlled_document_evidence:default-agent-document-limited-explanation/v7",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "limitations": [
+        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
+      ]
+    },
+    {
+      "record_id": "acceptance:guarantee.controlled_document_evidence:default-agent-document-limited-explanation/v8",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "guarantee.controlled_document_evidence",
+        "version": "catalog_metadata_v1",
+        "variant": null
+      },
+      "binding_ref": "guarantee.controlled_document_evidence:default-agent-document-limited-explanation/v8",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "limitations": [
+        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
+      ]
+    },
+    {
+      "record_id": "acceptance:guarantee.controlled_document_evidence:default-agent-document-limited-explanation/v9",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "guarantee.controlled_document_evidence",
+        "version": "catalog_metadata_v1",
+        "variant": null
+      },
+      "binding_ref": "guarantee.controlled_document_evidence:default-agent-document-limited-explanation/v9",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "limitations": [
+        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
+      ]
+    },
+    {
+      "record_id": "acceptance:guarantee.controlled_document_evidence:default-agent-medical-document-doctor-test/v13",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "guarantee.controlled_document_evidence",
+        "version": "catalog_metadata_v1",
+        "variant": null
+      },
+      "binding_ref": "guarantee.controlled_document_evidence:default-agent-medical-document-doctor-test/v13",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "limitations": [
+        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
+      ]
+    },
+    {
+      "record_id": "acceptance:guarantee.controlled_document_evidence:default-agent-medical-document-doctor-test/v14",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "guarantee.controlled_document_evidence",
+        "version": "catalog_metadata_v1",
+        "variant": null
+      },
+      "binding_ref": "guarantee.controlled_document_evidence:default-agent-medical-document-doctor-test/v14",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "limitations": [
+        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
+      ]
+    },
+    {
+      "record_id": "acceptance:guarantee.controlled_document_evidence:default-agent-medical-document-evidence/v11",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "guarantee.controlled_document_evidence",
+        "version": "catalog_metadata_v1",
+        "variant": null
+      },
+      "binding_ref": "guarantee.controlled_document_evidence:default-agent-medical-document-evidence/v11",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "limitations": [
+        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
+      ]
+    },
+    {
+      "record_id": "acceptance:guarantee.controlled_document_evidence:default-agent-medical-document-structure-evidence/v12",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "guarantee.controlled_document_evidence",
+        "version": "catalog_metadata_v1",
+        "variant": null
+      },
+      "binding_ref": "guarantee.controlled_document_evidence:default-agent-medical-document-structure-evidence/v12",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "limitations": [
+        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
+      ]
+    },
+    {
+      "record_id": "acceptance:workflow.document_extract:v1",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "workflow.document_extract",
+        "version": 1,
+        "variant": null
+      },
+      "binding_ref": "workflow.document_extract:v1",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "limitations": [
+        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
+      ]
+    },
+    {
+      "record_id": "acceptance:workflow.external_action:v1",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "workflow.external_action",
+        "version": 1,
+        "variant": null
+      },
+      "binding_ref": "workflow.external_action:v1",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "limitations": [
+        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
+      ]
+    },
+    {
+      "record_id": "acceptance:workflow.grounded_structure_extract:v1",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "workflow.grounded_structure_extract",
+        "version": 1,
+        "variant": null
+      },
+      "binding_ref": "workflow.grounded_structure_extract:v1",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "limitations": [
+        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
+      ]
+    },
+    {
+      "record_id": "acceptance:input.date:authoring",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "input.date",
+        "version": "catalog_metadata_v1",
+        "variant": null
+      },
+      "binding_ref": "input.date:authoring",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "limitations": [
+        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
+      ]
+    },
+    {
+      "record_id": "acceptance:input.encounter:authoring",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "input.encounter",
+        "version": "catalog_metadata_v1",
+        "variant": null
+      },
+      "binding_ref": "input.encounter:authoring",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "limitations": [
+        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
+      ]
+    },
+    {
+      "record_id": "acceptance:input.number:authoring",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "input.number",
+        "version": "catalog_metadata_v1",
+        "variant": null
+      },
+      "binding_ref": "input.number:authoring",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "limitations": [
+        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
+      ]
+    },
+    {
+      "record_id": "acceptance:input.select:authoring",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "input.select",
+        "version": "catalog_metadata_v1",
+        "variant": null
+      },
+      "binding_ref": "input.select:authoring",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "limitations": [
+        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
+      ]
+    },
+    {
+      "record_id": "acceptance:input.switch:authoring",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "input.switch",
+        "version": "catalog_metadata_v1",
+        "variant": null
+      },
+      "binding_ref": "input.switch:authoring",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "limitations": [
+        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
+      ]
+    },
+    {
+      "record_id": "acceptance:input.text:authoring",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "input.text",
+        "version": "catalog_metadata_v1",
+        "variant": null
+      },
+      "binding_ref": "input.text:authoring",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "limitations": [
+        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
+      ]
+    },
+    {
+      "record_id": "acceptance:input.textarea:authoring",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "input.textarea",
+        "version": "catalog_metadata_v1",
+        "variant": null
+      },
+      "binding_ref": "input.textarea:authoring",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "limitations": [
+        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
+      ]
+    },
+    {
+      "record_id": "acceptance:workflow.iteration:v1",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "workflow.iteration",
+        "version": 1,
+        "variant": null
+      },
+      "binding_ref": "workflow.iteration:v1",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "limitations": [
+        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
+      ]
+    },
+    {
+      "record_id": "acceptance:material.knowledge.topic_search:material_plan",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "material.knowledge.topic_search",
+        "version": 1,
+        "variant": null
+      },
+      "binding_ref": "material.knowledge.topic_search:material_plan",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "limitations": [
+        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
+      ]
+    },
+    {
+      "record_id": "acceptance:workflow.knowledge_retrieval:v1",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "workflow.knowledge_retrieval",
+        "version": 1,
+        "variant": null
+      },
+      "binding_ref": "workflow.knowledge_retrieval:v1",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "limitations": [
+        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
+      ]
+    },
+    {
+      "record_id": "acceptance:workflow.list_operator:v1",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "workflow.list_operator",
+        "version": 1,
+        "variant": null
+      },
+      "binding_ref": "workflow.list_operator:v1",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "limitations": [
+        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
+      ]
+    },
+    {
+      "record_id": "acceptance:workflow.llm:v1",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "workflow.llm",
+        "version": 1,
+        "variant": null
+      },
+      "binding_ref": "workflow.llm:v1",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "limitations": [
+        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
+      ]
+    },
+    {
+      "record_id": "acceptance:workflow.merge:v1",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "workflow.merge",
+        "version": 1,
+        "variant": null
+      },
+      "binding_ref": "workflow.merge:v1",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "limitations": [
+        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
+      ]
+    },
+    {
+      "record_id": "acceptance:workflow.output:v1",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "workflow.output",
+        "version": 1,
+        "variant": null
+      },
+      "binding_ref": "workflow.output:v1",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "limitations": [
+        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
+      ]
+    },
+    {
+      "record_id": "acceptance:tool.patient_record_list_records:deep_agent",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "tool.patient_record_list_records",
+        "version": "catalog_metadata_v1",
+        "variant": null
+      },
+      "binding_ref": "tool.patient_record_list_records:deep_agent",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "limitations": [
+        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
+      ]
+    },
+    {
+      "record_id": "acceptance:tool.patient_record_medication_list:deep_agent",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "tool.patient_record_medication_list",
+        "version": "catalog_metadata_v1",
+        "variant": null
+      },
+      "binding_ref": "tool.patient_record_medication_list:deep_agent",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "limitations": [
+        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
+      ]
+    },
+    {
+      "record_id": "acceptance:tool.patient_record_overview:deep_agent",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "tool.patient_record_overview",
+        "version": "catalog_metadata_v1",
+        "variant": null
+      },
+      "binding_ref": "tool.patient_record_overview:deep_agent",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "limitations": [
+        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
+      ]
+    },
+    {
+      "record_id": "acceptance:tool.patient_record_qa:deep_agent",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "tool.patient_record_qa",
+        "version": "catalog_metadata_v1",
+        "variant": null
+      },
+      "binding_ref": "tool.patient_record_qa:deep_agent",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "limitations": [
+        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
+      ]
+    },
+    {
+      "record_id": "acceptance:tool.patient_record_read_original:deep_agent",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "tool.patient_record_read_original",
+        "version": "catalog_metadata_v1",
+        "variant": null
+      },
+      "binding_ref": "tool.patient_record_read_original:deep_agent",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "limitations": [
+        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
+      ]
+    },
+    {
+      "record_id": "acceptance:tool.patient_record_search:deep_agent",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "tool.patient_record_search",
+        "version": "catalog_metadata_v1",
+        "variant": null
+      },
+      "binding_ref": "tool.patient_record_search:deep_agent",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "limitations": [
+        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
+      ]
+    },
+    {
+      "record_id": "acceptance:material.record.basics:material_plan",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "material.record.basics",
+        "version": 1,
+        "variant": null
+      },
+      "binding_ref": "material.record.basics:material_plan",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "limitations": [
+        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
+      ]
+    },
+    {
+      "record_id": "acceptance:material.record.diagnoses:material_plan",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "material.record.diagnoses",
+        "version": 1,
+        "variant": null
+      },
+      "binding_ref": "material.record.diagnoses:material_plan",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "limitations": [
+        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
+      ]
+    },
+    {
+      "record_id": "acceptance:material.record.key_labs:material_plan",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "material.record.key_labs",
+        "version": 1,
+        "variant": null
+      },
+      "binding_ref": "material.record.key_labs:material_plan",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "limitations": [
+        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
+      ]
+    },
+    {
+      "record_id": "acceptance:material.record.medications:material_plan",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "material.record.medications",
+        "version": 1,
+        "variant": null
+      },
+      "binding_ref": "material.record.medications:material_plan",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "limitations": [
+        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
+      ]
+    },
+    {
+      "record_id": "acceptance:material.record.original_pages:material_plan",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "material.record.original_pages",
+        "version": 1,
+        "variant": null
+      },
+      "binding_ref": "material.record.original_pages:material_plan",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "limitations": [
+        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
+      ]
+    },
+    {
+      "record_id": "acceptance:material.record.procedures:material_plan",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "material.record.procedures",
+        "version": 1,
+        "variant": null
+      },
+      "binding_ref": "material.record.procedures:material_plan",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "limitations": [
+        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
+      ]
+    },
+    {
+      "record_id": "acceptance:tool.search_skill_kb:deep_agent",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "tool.search_skill_kb",
+        "version": "catalog_metadata_v1",
+        "variant": null
+      },
+      "binding_ref": "tool.search_skill_kb:deep_agent",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "limitations": [
+        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
+      ]
+    },
+    {
+      "record_id": "acceptance:workflow.skill:v1",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "workflow.skill",
+        "version": 1,
+        "variant": null
+      },
+      "binding_ref": "workflow.skill:v1",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "limitations": [
+        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
+      ]
+    },
+    {
+      "record_id": "acceptance:workflow.start_input:v1",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "workflow.start_input",
+        "version": 1,
+        "variant": null
+      },
+      "binding_ref": "workflow.start_input:v1",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "limitations": [
+        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
+      ]
+    },
+    {
+      "record_id": "acceptance:workflow.template_transform:v1",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "workflow.template_transform",
+        "version": 1,
+        "variant": null
+      },
+      "binding_ref": "workflow.template_transform:v1",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "limitations": [
+        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
+      ]
+    }
+  ]
+}

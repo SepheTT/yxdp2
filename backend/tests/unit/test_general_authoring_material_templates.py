@@ -37,7 +37,12 @@ def declaration_bytes(config):
 class CreationPG(unittest.TestCase):
     setUpClass=classmethod(pg.EncounterInputPGContracts.setUpClass.__func__)
     tearDownClass=classmethod(pg.EncounterInputPGContracts.tearDownClass.__func__)
-    setUp=pg.EncounterInputPGContracts.setUp
+    def setUp(self):
+        pg.EncounterInputPGContracts.setUp(self)
+        fixture = patch.object(catalog, 'get_settings', return_value=replace(get_settings(), feature_general_engine=True, deep_agent_tool_runtime_enabled=True))
+        fixture.start(); self.addCleanup(fixture.stop)
+        with self.connection() as conn:
+            conn.execute("UPDATE users SET role='admin' WHERE user_id=%s", (self.owner,))
     connection=pg.EncounterInputPGContracts.connection
     upload=pg.EncounterInputPGContracts.upload
     encounter=pg.EncounterInputPGContracts.encounter

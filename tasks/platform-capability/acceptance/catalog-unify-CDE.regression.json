@@ -1,0 +1,97 @@
+{
+  "kind": "authoring_regression",
+  "scope": "offline discovery, selection, API slices and DOM; no model quality or clinical acceptance claim",
+  "catalog_revision": "9cf94dd44e982f6bebfca82544d23bf3c7b749ec32045b3d102476d75f085c1b",
+  "roles": [
+    "member",
+    "admin",
+    "dev"
+  ],
+  "source_catalog_count": 55,
+  "policy_source_key_count": 1006,
+  "static_owner_key_count": 653,
+  "uncovered_static_owner_keys": 0,
+  "baseline_counts": {
+    "keep": 310,
+    "merge": 115,
+    "needs_user_decision": 32,
+    "retire": 371
+  },
+  "confirmed_pending_counts": {
+    "keep": 2,
+    "merge": 23,
+    "retire": 7
+  },
+  "current_static_admin_entries": 38,
+  "current_static_bindings": 61,
+  "current_static_member_entries": 28,
+  "admin_views": {
+    "input_types": 7,
+    "tools": 7,
+    "material_blocks": 8,
+    "templates": 2,
+    "nodes": 13
+  },
+  "retired_selectable_bindings": [],
+  "unwired_selectable_bindings": [],
+  "real_data_accepted_entry_count": 0,
+  "current_member_template_count": 0,
+  "current_member_block_count": 0,
+  "business_acceptance_changed": false,
+  "real_model_calls": 0,
+  "tests": {
+    "catalog": 81,
+    "general_authoring": 301,
+    "skill_service": 12,
+    "local_skill_package": 13,
+    "patient_record_material": 50,
+    "workflow_v2_studio": 38
+  },
+  "frontend": [
+    "npx tsc --noEmit -p .",
+    "npm run test:workflow",
+    "npm run test:capability-matrix",
+    "npx tsx src/components/skill-studio/RuntimeCapabilityCatalogSection.dom.test.tsx"
+  ],
+  "test_pg_database": "pharmacy_review_plana_test",
+  "limitations": [
+    "No live main-DB resource inventory or real model evaluation.",
+    "Dynamic resource parity and drift use fake owner facts; ACL and resolver mechanisms are preserved.",
+    "The 100-question business-card acceptance set is deferred as specified by the plan."
+  ],
+  "code_revision": "40736977d7a130e9c4fe6c934e5fc699897be9bc",
+  "main_comparison_revision": "29bf74a5b03996726f65fb9c5a185daf24f22fc2",
+  "uncommitted": true,
+  "file_sha256": {
+    "backend/app/api/v1/general_authoring.py": "85a696df668ea3496c23c754380cff1edfb5e24b1f94195d80fb76979da1e4d8",
+    "backend/app/api/v1/skills.py": "17b339017f5852e65f112697250934ee9ce703a856d9a554ac06d95df545448c",
+    "backend/app/llm/prompts/tasks/general_capability_authoring_v1.md": "6dc50d4fde982307e4ed38d09f4e32fd4111b3922142ab6473a07c061f617896",
+    "backend/app/schemas/runtime_capability_catalog.py": "548a83e831caf224ee481494290b82469a5bd1ac5a1a7c22f2e7a216e720cc27",
+    "backend/app/services/general_authoring_service.py": "aaea7d14d75fe2e76554b5a2f70328cc96d376c84a3e262f8b2aa1efe71cb14d",
+    "backend/app/services/general_authoring_session_service.py": "a4db86d0fae4eff1b8904965e703d7ef2882d14ff49ce9fb205e864749de60ec",
+    "backend/app/services/general_workflow_v2_service.py": "8d0edb15c88c6386487fe69ee2fa417d0bc4ce6e30f1fe97d8510b94fe60e6bf",
+    "backend/app/services/general_workflow_v2_studio_projection.py": "3d541234336bfe6c9899b396d2b7d426fb3b9e28969d4d8770ff0876fabc97f3",
+    "backend/app/services/local_skill_package_service.py": "0f648564111be397eb611f15b6f1066fc84f08501ebffb1e1acfc14778c9f5bb",
+    "backend/app/services/runtime_capability_catalog_service.py": "c946f7c2ab641fc7303c1ff8348b8d63ba1029a04f703f26bfd8d732b00a114d",
+    "backend/app/services/runtime_capability_catalog_sources.py": "d1718c50c8990dc32f757067c2522d381987b47bb8bc9434f12ce83be87f15fa",
+    "backend/app/services/skill_service.py": "99726458cd2fa1062af8397af4689ff28cc134e0c691194615f03f1428e2ce39",
+    "backend/tests/unit/test_general_authoring_material_templates.py": "8098bc0144d665399bdca19a5bf637733db5b55dc59f428f461cd428ad99d068",
+    "backend/tests/unit/test_general_authoring_patient_record.py": "ed14c3049085a4005201cdd1b5dd680b6e455b1af3da412af4fa3694c469969b",
+    "backend/tests/unit/test_general_authoring_workflow_v2.py": "40520c611622cf5d1a99d309df7295072e46af2cdd60e9c981c150be731c68b6",
+    "backend/tests/unit/test_local_skill_package_service.py": "e37414f2a8161c396d22d16aee59d744d4a0938186d8bbecf0e58ad30b6548d8",
+    "backend/tests/unit/test_patient_record_material_blocks_pg.py": "5617f319da669b614abbb0d2ebbf6ec8853cdf2a892366b02a2f257a8e2708d0",
+    "backend/tests/unit/test_runtime_capability_catalog.py": "536a9a7cad1a69075825390d846e18ce53100de710f312d57078534b9c628600",
+    "backend/tests/unit/test_runtime_catalog_selection.py": "8380f1302e0ab0bcac0ea93a9ff8cac85dca72304a5013da51f6dcfbb63f56b2",
+    "backend/tests/unit/test_workflow_v2_studio_projection.py": "7638b7dbb86c764290511fec2e196d9660a84686c050f96b01ce8ae3e36e02c5",
+    "frontend/src/app/(admin)/skill-platform/capabilities/CapabilityMatrixClient.tsx": "efcd791efbf0a56fc1023e6e3f46c18d9a387a4cd9a12beb0e798a89208a2174",
+    "frontend/src/app/(admin)/skills/capability-catalog/page.tsx": "2dc3bacde59d600723acef712d589d28ef85f2dfc47127906a6fed41622df23e",
+    "frontend/src/app/(admin)/skills/type-registry/page.tsx": "a8b709b1a3681074bc7b48d331c1d1ba463963d1dfb29565b8febb9c1cfb0979",
+    "frontend/src/components/skill-editor/workflow-mode/v2/workflow-v2-catalog.test.ts": "c4548a13d1a6fc5010a49e83e861ec97afa4d80cf19371f9f55339673325f34f",
+    "frontend/src/components/skill-editor/workflow-mode/v2/workflow-v2-definition.ts": "ca258efef35319b9336514ee33d886641e39a51e22dc984f48b47c19b7099f7f",
+    "frontend/src/components/skill-studio/RuntimeCapabilityCatalogSection.dom.test.tsx": "4280292ec8c7f52058da128bcb72d64b84915103757823ae012645268972314e",
+    "frontend/src/components/skill-studio/RuntimeCapabilityCatalogSection.tsx": "46fbdddb137c64c5cb676cc93314e943f321ee46211d5e5f9f7deb2bd0dc813c",
+    "frontend/src/lib/api.ts": "fca4a063acc59b585e576dd1859e9c44c455b552aa1931727cd528eec8040f6e"
+  },
+  "question_set_sha256": "d7ca5438cd206a3dddb51168c9a2c8b557fa2cb17cfae59e71f4bb2f4db7ab2f",
+  "question_set_execution": "not executed; product-card creation and full scoring are Later"
+}

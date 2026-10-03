@@ -3318,6 +3318,8 @@ def create_skill_version_item(
             skill_id,
             payload.model_dump(exclude_unset=True),
             caller_is_admin=current_user.role == "admin",
+            catalog_privileged=current_user.role in ("admin", "dev"),
+            caller_user_id=current_user.user_id,
         )
     except ValueError as exc:
         _raise_for_value_error(exc)
@@ -3339,6 +3341,8 @@ def save_and_publish_version(
             skill_id,
             payload.model_dump(exclude_unset=True),
             caller_is_admin=current_user.role == "admin",
+            catalog_privileged=current_user.role in ("admin", "dev"),
+            caller_user_id=current_user.user_id,
         )
         warnings = publish_version(
             conn,

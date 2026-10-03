@@ -203,8 +203,19 @@ class SkillOperationCatalogContextTests(unittest.TestCase):
         self.assertEqual(payload["available_external_operations"], [])
 
 
+def _catalog_actor_fixture(test):
+    # Plan 3.2/4: mock the actor owner, not the new selection gate.
+    fixture = patch('app.services.runtime_capability_catalog_service.fetch_one',
+        return_value={'role': 'member', 'access_profile': 'standard', 'is_active': True})
+    fixture.start()
+    test.addCleanup(fixture.stop)
+
+
 class SkillOperationValidationTests(unittest.TestCase):
     """Every turn, `PUT /candidate` and Apply run the same live re-check."""
+
+    def setUp(self):
+        _catalog_actor_fixture(self)
 
     def _validate(self, candidate, *, session=None, catalog=CATALOG):
         from app.services.general_authoring_session_service import validate_candidate_for_session
@@ -341,11 +352,12 @@ class SkillOperationApplyTests(unittest.TestCase):
                 MagicMock(),
                 draft={"draft_id": "d_1", "request_id": "r_1", "display_name": "工单助手", "description": "d", "skill_spec": _spec(external_operations=[READ])},
                 base={"skill_id": "skill-1", "version_id": "ver-1"},
-                is_admin=False,
+                is_admin=False, user_id="u1",
             )
         self.assertEqual(result["version_id"], "ver-3")
         # The baseline id is never written to: a revise only ever creates.
         self.assertEqual(create.call_args[0][1], "skill-1")
+        self.assertEqual(create.call_args.kwargs['caller_user_id'], 'u1')
         self.assertEqual(create.call_args[0][2]["skill_config"], {"external_operations": [READ]})
 
     def test_removing_every_binding_is_written_explicitly(self):
@@ -356,7 +368,7 @@ class SkillOperationApplyTests(unittest.TestCase):
                 MagicMock(),
                 draft={"draft_id": "d_1", "request_id": "r_1", "display_name": "x", "description": "d", "skill_spec": _spec()},
                 base={"skill_id": "skill-1", "version_id": "ver-1"},
-                is_admin=False,
+                is_admin=False, user_id="u1",
             )
         # An empty list, not an absent key: absent means "keep the previous
         # version's binding", which would make removal impossible.
@@ -469,6 +481,9 @@ class AmbiguousOperationIdTests(unittest.TestCase):
     validator now refuse it, and the validator does so independently, because a
     baseline or a hand-written candidate never went through the tool.
     """
+
+    def setUp(self):
+        _catalog_actor_fixture(self)
 
     def _tools(self, catalog=AMBIGUOUS_CATALOG):
         from app.services.general_authoring_agent_service import SkillCandidateTools

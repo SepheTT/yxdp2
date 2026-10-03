@@ -265,7 +265,17 @@ class LifecycleTests(unittest.TestCase):
             return skill_row if "FROM skills" in str(sql) else None
 
         conn = unittest.mock.MagicMock()
-        with patch.object(projection, "fetch_one", return_value=row), \
+        # Plan 3.2/4: the real version owner now rechecks live selection.
+        from dataclasses import replace
+        from app.core.config import get_settings
+        live_settings = replace(get_settings(), feature_general_engine=True, feature_general_workflow_v2=True)
+        with patch('app.services.runtime_capability_catalog_service.get_settings', return_value=live_settings), \
+                patch('app.services.runtime_capability_catalog_service.fetch_one', return_value={
+                    'role': 'member', 'is_active': True, 'access_profile': 'standard'}), \
+                patch('app.services.general_workflow_v2_studio_projection.read_workflow_v2_resource_definitions', return_value={
+                    'documents': [{'id': doc, 'display_name': '参考资料', 'ready': True} for doc in ('doc-1', 'doc-2')],
+                    'collections': [], 'capabilities': []}), \
+                patch.object(projection, "fetch_one", return_value=row), \
                 patch("app.services.general_workflow_v2_service.require_workflow_v2_enabled"), \
                 patch.object(skill_service, "fetch_one", side_effect=_skill_fetch_one), \
                 patch.object(skill_service, "execute", side_effect=_Stop()), \

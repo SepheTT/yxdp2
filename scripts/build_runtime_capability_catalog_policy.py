@@ -1,0 +1,191 @@
+#!/usr/bin/env python3
+"""Offline compiler of the frozen inventory and the 2026-10-04 decisions.
+
+No application imports, settings, database or network. Source schemas continue
+to belong to their registries; only identity and verdict metadata deploy here.
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import hashlib
+import io
+import json
+from collections import Counter
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SNAPSHOT_SHA256 = 'ebb3e2357bc1a50602d12bc95c84d363db25bd25c1122c2cd160bdf32cc5c6d8'
+SOURCE_CATALOGS_SHA256 = 'ec67a56ee342a0bc765c949288ba6d0e1312811631f15dec4b28f00985213e95'
+DECISION_REF = 'tasks/platform-capability/catalog-unify-plan.v1.md#6; user-confirmed-2026-10-04-slices-AB'
+DYNAMIC = {'external_operations', 'live_rules', 'db_packages', 'llm_models'}
+PENDING_KEEP = {('runtime_declarations', 'adapter:default_chat_agent'), ('guardrail_contracts', 'ecl')}
+PENDING_RETIRE = {
+    ('gateway', 'effect_probe.increment'), ('gateway', 'authoring.draft.get'), ('gateway', 'authoring.draft.revise'),
+    ('runtime_declarations', 'adapter:tool_runtime'), ('runtime_declarations', 'adapter:consult'),
+    ('runtime_declarations', 'adapter:research'), ('runtime_declarations', 'adapter:compliance'),
+}
+
+# Explicitly resolved themes. A support/reference/deferred target is a ledger
+# relationship, not a newly implemented callable. No guessed Chinese slug.
+MERGE_TARGETS = {
+    '知识/可追溯规则参考资产': ('knowledge.rule_reference', 'reference'),
+    'N-6 业务样板/专业参考内容': ('composition.professional_reference', 'deferred_composition'),
+    'N-6 业务卡片 + 需求卡': ('composition.business_cards', 'deferred_composition'),
+    '异步对外调用/通用 skill 结果契约': ('output.external_skill_result', 'support'),
+    '知识/search_skill_kb': ('tool.search_skill_kb', 'implementation'),
+    '知识/文书识别参考词表': ('knowledge.document_vocabulary', 'reference'),
+    '共享文档解析（document_parse_orchestrator_service）': ('support.document_parse_orchestrator', 'support'),
+    '共享文档切块/检索投影': ('support.document_retrieval_projection', 'support'),
+    '共享文档结构（document_parsed_content_service）': ('support.document_parsed_content', 'support'),
+    '底线保证/按实际 runtime 的来源校验': ('guarantee.runtime_specific_evidence', 'support'),
+    '输出/通用 artifact 与报告契约': ('output.artifact_report_contract', 'support'),
+    '底线保证/通用宿主审计': ('guarantee.host_audit', 'support'),
+    '底线保证/CompletionReceipt': ('guarantee.completion_receipt', 'support'),
+    '输出/通用报告结果 surface': ('output.report_surface', 'support'),
+    '共享 owner/sandbox_tools': ('support.sandbox_tools', 'support'),
+    '共享 owner/ppi_bundle_local_assets': ('support.ppi_bundle_local_assets', 'support'),
+    '底线保证/required_check_command_coverage': ('guarantee.required_check_command_coverage', 'support'),
+    '共享 owner/search_skill_kb': ('tool.search_skill_kb', 'implementation'),
+    '共享 owner/evidence_token': ('guarantee.evidence_token', 'support'),
+    '共享 owner/runtime_files_tool_runtime_v1': ('support.runtime_files_tool_runtime_v1', 'support'),
+    '底线保证/weak_llm_static_readiness': ('guarantee.weak_llm_static_readiness', 'support'),
+    '底线保证/ecl_retirement': ('guarantee.ecl', 'support'),
+    '共享 Python 网关工具/query_data_table': ('migration.query_data_table', 'deferred_binding'),
+    '共享 Python 网关工具/read_reference_file': ('migration.read_reference_file', 'deferred_binding'),
+    '共享 Python 网关工具/read_uploaded_file': ('migration.read_uploaded_file', 'deferred_binding'),
+    '共享 Python 网关工具/run_script': ('migration.run_script', 'deferred_binding'),
+    'runtime_authoring/input:text': ('input.text', 'implementation'),
+    'runtime_authoring/input:number': ('input.number', 'implementation'),
+}
+
+
+def source_key(source, item, environment='code', revision=None):
+    return dict(source_id=source, item_id=item, environment=environment, contract_revision=revision)
+
+
+def canonical_identity(source, item):
+    if source == 'source_contract_profiles':
+        return 'guarantee.controlled_document_evidence', 'support'
+    if source == 'tool_runtime':
+        return 'tool.' + item, 'implementation'
+    if source == 'runtime_authoring' and item.startswith('input:'):
+        return 'input.' + item[6:], 'implementation'
+    if source == 'workflow_v2':
+        return 'workflow.' + item, 'implementation'
+    if source == 'material_blocks':
+        return 'material.' + item, 'implementation'
+    if source == 'material_templates':
+        return 'template.check_one_record', 'implementation'
+    if source == 'guardrail_contracts':
+        return 'guarantee.' + item, 'support'
+    # Scoped ledger identity; not published as a callable entry.
+    return 'source.' + source + '/' + item, 'snapshot_instance' if source in DYNAMIC else 'support'
+
+
+def resolve_merge(target, rows_by_key):
+    if target.startswith('tool_runtime/'):
+        key = ('tool_runtime', target.split('/', 1)[1])
+        row = rows_by_key.get(key)
+        if not row or row['proposed_verdict'] != 'keep':
+            raise ValueError('merge target is missing, retired or cyclic: ' + target)
+        return canonical_identity(*key)
+    if target not in MERGE_TARGETS:
+        raise ValueError('unresolved merge target: ' + target)
+    return MERGE_TARGETS[target]
+
+
+def compile_policy(snapshot: bytes):
+    if hashlib.sha256(snapshot).hexdigest() != SNAPSHOT_SHA256:
+        raise ValueError('frozen inventory SHA256 mismatch')
+    rows = list(csv.DictReader(io.StringIO(snapshot.decode('utf-8-sig'))))
+    by_key = {(r['catalog_id'], r['item_id']): r for r in rows}
+    if len(by_key) != len(rows):
+        raise ValueError('duplicate inventory key')
+    counts = Counter(r['proposed_verdict'] for r in rows)
+    if counts != {'keep': 310, 'merge': 115, 'retire': 371, 'needs_user_decision': 32}:
+        raise ValueError('frozen inventory count mismatch')
+    decisions, targets = [], {}
+    pending_counts = Counter()
+    for row in rows:
+        source, item = row['catalog_id'], row['item_id']
+        verdict = row['proposed_verdict']
+        if verdict == 'needs_user_decision':
+            key = (source, item)
+            verdict = 'keep' if key in PENDING_KEEP else 'retire' if key in PENDING_RETIRE else 'merge' if source == 'source_contract_profiles' else None
+            if verdict is None:
+                raise ValueError('unconfirmed pending key: ' + repr(key))
+            pending_counts[verdict] += 1
+        ref, scope = canonical_identity(source, item)
+        if verdict == 'merge':
+            ref, scope = (canonical_identity(source, item) if source == 'source_contract_profiles'
+                          else resolve_merge(row['merge_target'], by_key))
+        if source in DYNAMIC:
+            scope = 'snapshot_instance'
+        if verdict != 'retire':
+            targets[ref] = {'scope': scope}
+        environments = json.loads(row['asset_environment_status'] or '{}') if source in DYNAMIC else {'code': {}}
+        if not environments:
+            raise ValueError('dynamic key has no environment: ' + item)
+        for environment, metadata in environments.items():
+            # Never copy names, owner/patient IDs, URLs, authentication or usage.
+            revision_fields = {k: metadata[k] for k in ('config_revision', 'version', 'contract_revision') if k in metadata}
+            revision = hashlib.sha256(json.dumps(revision_fields, sort_keys=True).encode()).hexdigest() if revision_fields else 'snapshot_unversioned'
+            decisions.append(dict(source_key=source_key(source, item, environment, revision if source in DYNAMIC else None),
+                verdict={'keep': 'canonical', 'merge': 'merged', 'retire': 'excluded'}[verdict],
+                canonical_ref=ref if verdict != 'retire' else None,
+                excluded_reason=('confirmed_retirement; discovery_only; implementation_retained' if (source, item) in PENDING_RETIRE
+                                 else row['reason']) if verdict == 'retire' else None,
+                binding_scope=scope, decision_ref=DECISION_REF))
+    # Current additions to the frozen 828-row denominator (plan sections 2/8).
+    for source, items in (
+        ('material_blocks', ['record.medications', 'record.basics', 'record.diagnoses', 'record.procedures',
+                             'record.key_labs', 'record.original_pages', 'knowledge.topic_search', 'compute.medication_math']),
+        ('material_templates', ['check_one_record/v1/medication_review', 'check_one_record/v1/general_record_check']),
+    ):
+        for item in items:
+            ref, scope = canonical_identity(source, item)
+            targets[ref] = {'scope': scope}
+            decisions.append(dict(source_key=source_key(source, item), verdict='canonical', canonical_ref=ref,
+                                  excluded_reason=None, binding_scope=scope, decision_ref=DECISION_REF))
+    if pending_counts != {'keep': 2, 'merge': 23, 'retire': 7}:
+        raise ValueError('confirmed pending counts mismatch')
+    # Ten subcatalogs are aliases of the parent tool set, not extra executors.
+    catalog_snapshot = (ROOT / 'tasks/platform-capability/inventory/catalogs.json').read_bytes()
+    if hashlib.sha256(catalog_snapshot).hexdigest() != SOURCE_CATALOGS_SHA256:
+        raise ValueError('frozen source catalog SHA256 mismatch')
+    catalogs = json.loads(catalog_snapshot)
+    for catalog in catalogs:
+        if catalog.get('kind') != 'subcatalog':
+            continue
+        for item in catalog['item_ids']:
+            parent = next(d for d in decisions if d['source_key'] == source_key('tool_runtime', item))
+            decisions.append({**parent, 'source_key': source_key(catalog['catalog_id'], item),
+                              'verdict': 'excluded' if parent['verdict'] == 'excluded' else 'merged'})
+    return dict(schema_version='runtime_capability_catalog_policy_v1', source_snapshot_sha256=SNAPSHOT_SHA256,
+                decision_status='confirmed', confirmed_at='2026-10-04', decision_ref=DECISION_REF,
+                baseline_counts=dict(sorted(counts.items())), confirmed_pending_counts=dict(sorted(pending_counts.items())),
+                source_catalogs=sorted({c['catalog_id'] for c in catalogs} | {'material_blocks', 'material_templates'}),
+                targets=dict(sorted(targets.items())), decisions=sorted(decisions, key=lambda d: json.dumps(d['source_key'], sort_keys=True)))
+
+
+def encoded_policy(policy):
+    return json.dumps(policy, ensure_ascii=False, sort_keys=True, indent=2) + '\n'
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--check', action='store_true', help='verify deployed artifact without writing')
+    args = parser.parse_args()
+    output = ROOT / 'backend/app/services/runtime_capability_catalog_policy.json'
+    result = encoded_policy(compile_policy((ROOT / 'tasks/platform-capability/inventory/capabilities.csv').read_bytes()))
+    if args.check:
+        if output.read_text() != result:
+            raise SystemExit('deployed catalog policy differs from confirmed compiler output')
+    else:
+        output.write_text(result)
+    print('catalog policy: ' + ('verified' if args.check else 'generated'))
+
+
+if __name__ == '__main__':
+    main()

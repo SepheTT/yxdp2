@@ -646,7 +646,9 @@ class TestLocalSkillPackageService(unittest.TestCase):
     ) -> None:
         from app.services.local_skill_package_service import materialize_local_skill_package
 
-        with tempfile.TemporaryDirectory() as tmp:
+        # Storage unit: model an already eligible declaration. The catalog
+        # regression separately proves the real retired clinical_case refusal.
+        with patch('app.services.runtime_capability_catalog_service.assert_new_catalog_declarations'), tempfile.TemporaryDirectory() as tmp:
             bundle_root = Path(tmp) / "bundle"
             bundle_root.mkdir(parents=True, exist_ok=True)
             files = _portable_bundle_files()
@@ -774,7 +776,9 @@ class TestLocalSkillPackageService(unittest.TestCase):
         from app.services.local_skill_package_service import materialize_local_skill_package
         from app.services.portable_method_package_contract import PortablePackageIssue
 
-        with tempfile.TemporaryDirectory() as tmp:
+        # Storage unit: model an already eligible declaration. The catalog
+        # regression separately proves the real retired clinical_case refusal.
+        with patch('app.services.runtime_capability_catalog_service.assert_new_catalog_declarations'), tempfile.TemporaryDirectory() as tmp:
             bundle_root = Path(tmp) / "bundle"
             bundle_root.mkdir(parents=True, exist_ok=True)
             files = _portable_bundle_files()

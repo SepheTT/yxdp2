@@ -28,6 +28,15 @@ V1 = "general_workflow_v1"
 
 
 _fingerprint_fixture = None
+_catalog_fixtures = []
+
+
+def _catalog_resources(conn, *, user_id, is_admin):
+    from app.services.general_workflow_v2_service import build_workflow_v2_skill_catalog
+    return {'schema_version':1,
+        'documents':[{'id':'doc-1','display_name':'指南','ready':True}],
+        'collections':[{'id':'folder-1','display_name':'指南库','ready':True,'document_count':1}],
+        'capabilities':build_workflow_v2_skill_catalog(conn, user_id=user_id, is_admin=is_admin)}
 
 
 def setUpModule():
@@ -39,9 +48,24 @@ def setUpModule():
         return_value="isolated-test-model-fingerprint",
     )
     _fingerprint_fixture.start()
+    from dataclasses import replace
+    from app.core.config import get_settings
+    settings = replace(get_settings(), feature_general_engine=True, feature_general_workflow_v2=True, deep_agent_tool_runtime_enabled=True)
+    _catalog_fixtures.extend([
+        patch('app.services.runtime_capability_catalog_service.get_settings', return_value=settings),
+        patch('app.services.runtime_capability_catalog_service.fetch_one', return_value={'role':'member', 'is_active':True, 'access_profile':'standard'}),
+        patch('app.services.general_workflow_v2_studio_projection._document_rows', return_value=[{'doc_id':'doc-1','doc_title':'指南','is_searchable':True,'index_status':'success'}]),
+        patch('app.services.library_folder_service.list_folders', return_value=[{'folder_id':'folder-1','folder_name':'指南库'}]),
+        patch('app.services.general_workflow_v2_studio_projection.read_workflow_v2_resource_definitions', side_effect=_catalog_resources),
+    ])
+    for fixture in _catalog_fixtures:
+        fixture.start()
 
 
 def tearDownModule():
+    for fixture in reversed(_catalog_fixtures):
+        fixture.stop()
+    _catalog_fixtures.clear()
     if _fingerprint_fixture is not None:
         _fingerprint_fixture.stop()
 
@@ -1090,7 +1114,7 @@ class TestApply(unittest.TestCase):
         conn.transaction.return_value.__exit__ = lambda _s, *a: False
         recorded: dict = {}
 
-        def create_version(conn_arg, skill_id, payload, *, caller_is_admin=False):
+        def create_version(conn_arg, skill_id, payload, *, caller_is_admin=False, caller_user_id=None):
             recorded["skill_id"] = skill_id
             recorded["payload"] = payload
             (create_calls if create_calls is not None else []).append(payload)
@@ -1729,7 +1753,7 @@ class TestApplyReplayAfterACrash(unittest.TestCase):
 
         conn = conn if conn is not None else _apply_conn()
 
-        def create_version(conn_arg, skill_id, payload, *, caller_is_admin=False):
+        def create_version(conn_arg, skill_id, payload, *, caller_is_admin=False, caller_user_id=None):
             create_calls.append(payload)
             return "sv-new"
 
@@ -3048,8 +3072,10 @@ class TestChildCapabilityCatalog(unittest.TestCase):
         )
         self.assertTrue(any("unsupported_runtime_capability" in item for item in blocking))
         self.assertTrue(any("获取外部数据或写入外部系统" in item for item in blocking))
-        # Exactly one reason: the write boundary, not a duplicate catalog miss.
-        self.assertEqual(len(blocking), 1)
+        # Unified selection refuses the binding; the original M3 boundary
+        # also explains why a write-capable child must use an external action.
+        self.assertEqual(len(blocking), 2)
+        self.assertIn('workflow_skill_unavailable:sk-child', blocking)
 
     def test_a_capability_listed_but_not_callable_is_refused(self) -> None:
         blocking = self._validate(
@@ -3473,7 +3499,7 @@ class TestAdminReviseReplay(unittest.TestCase):
     def _run(self, session, *, versions, create_calls, is_admin, executed_calls=None):
         from app.services.general_authoring_service import apply_session_candidate
 
-        def create_version(conn_arg, skill_id, payload, *, caller_is_admin=False):
+        def create_version(conn_arg, skill_id, payload, *, caller_is_admin=False, caller_user_id=None):
             create_calls.append(payload)
             return f"sv-new-{len(create_calls)}"
 

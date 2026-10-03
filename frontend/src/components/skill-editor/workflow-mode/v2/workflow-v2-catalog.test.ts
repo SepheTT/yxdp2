@@ -19,6 +19,8 @@ import type { WorkflowV2NodeCatalog } from "@/lib/api";
 import rawCatalog from "./__fixtures__/workflow-v2-catalog.json";
 import {
   buildCatalogIndex,
+  canAddNode,
+  canAddIterationBodyNode,
   createWorkflowV2Node,
   defaultConfigFor,
   nodeOutputFields,
@@ -146,3 +148,11 @@ const serialized = serializeWorkflowV2Definition({
 assert.equal(serialized.frozen_dependencies, null, "the canvas never submits a frozen manifest");
 
 console.log(`workflow v2 catalog agreement tests passed (${catalog.raw.nodes.length} node types)`);
+
+// The unified compatibility slice carries current availability; stale UI choices
+// may be inspected but cannot be added as new declarations.
+const unavailableCatalog = buildCatalogIndex({ ...catalog.raw, nodes: catalog.raw.nodes.map((node) =>
+  node.type === "llm" ? { ...node, available: false, selectable: false } : node) });
+assert.equal(canAddNode({ nodes: [], edges: [], format: "general_workflow_v2" } as never, unavailableCatalog, "llm").ok, false);
+
+assert.equal(canAddIterationBodyNode({ nodes: [], edges: [], output_ref: null } as never, unavailableCatalog, "llm").ok, false);

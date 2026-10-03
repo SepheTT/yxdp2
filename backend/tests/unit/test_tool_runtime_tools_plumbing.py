@@ -63,6 +63,15 @@ def _prev_structured(**extra) -> dict:
 
 
 class TestToolRuntimeToolsPlumbing(unittest.TestCase):
+    def setUp(self):
+        # Plan 3.2/4: saving a declaration now checks live feature readiness.
+        from dataclasses import replace
+        from app.core.config import get_settings
+        settings = replace(get_settings(), feature_general_engine=True, deep_agent_tool_runtime_enabled=True)
+        fixture = patch('app.services.runtime_capability_catalog_service.get_settings', return_value=settings)
+        fixture.start()
+        self.addCleanup(fixture.stop)
+
     @patch(f"{_SKILL_SVC}.fetch_one")
     @patch(f"{_SKILL_SVC}.execute")
     def test_create_skill_version_persists_explicit_tool_runtime_tools(self, mock_exec, mock_fetch):
