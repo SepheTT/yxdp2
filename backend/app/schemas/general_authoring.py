@@ -166,6 +166,8 @@ class SkillDraftSpec(BaseModel):
     system_prompt: str | None = Field(default=None, max_length=8000)
     execution_protocol: Literal["code_block_v1", "tool_runtime_v1"] | None = None
     bundle_files: list[BundleFile] = Field(default_factory=list, max_length=32)
+    template: dict[str, Any] | None = None
+    material_plan: dict[str, Any] | None = None
     tool_runtime_tools: list[str] = Field(default_factory=list, max_length=32)
     external_operations: list[AuthoringExternalOperation] = Field(
         default_factory=list, max_length=50
@@ -205,10 +207,16 @@ class SkillDraftSpec(BaseModel):
     @model_validator(mode="after")
     def validate_runtime_shape(self) -> "SkillDraftSpec":
         from app.services.runtime_capability_catalog_service import normalize_runtime_declarations
+        from app.services.material_blocks.templates import normalize_material_config
+        config = normalize_material_config({'template':self.template, 'material_plan':self.material_plan},
+            self.input_schema.model_dump(), runtime_mode=self.runtime_mode, execution_protocol=self.execution_protocol or '')
+        self.template = config.get('template')
+        self.material_plan = config.get('material_plan')
         normalized = normalize_runtime_declarations(
             input_schema=self.input_schema.model_dump(), output_schema=self.output_schema.model_dump(by_alias=True),
             runtime_mode=self.runtime_mode, execution_protocol=self.execution_protocol or "",
             tools=self.tool_runtime_tools, evidence_required=self.evidence_required,
+            material_plan=self.material_plan, template=self.template,
         )
         self.tool_runtime_tools = (normalized or {}).get("enabled_tools", [])
         if self.runtime_mode == "default":

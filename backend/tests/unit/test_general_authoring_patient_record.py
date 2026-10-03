@@ -256,7 +256,7 @@ class CreationApplyPG(unittest.TestCase):
                    for path in sorted(root.rglob('*')) if path.is_file()]
         with self.connection() as conn, patch.object(skills, '_run_deep_agent_preflight', return_value=('ready', None)):
             imported = packages.import_local_skill_package(conn, owner_user_id=self.owner, files=uploads)
-            result = packages.materialize_local_skill_package(conn, package_id=imported['package_id'], owner_user_id=self.owner)
+            result = packages.materialize_local_skill_package(conn, package_id=imported['package_id'], owner_user_id=self.owner, is_admin=True)
             row = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s', (result['version_id'],))
             contract = json.loads(row['output_schema_json'])['result_contract']
             self.assertEqual(contract['kind'], 'patient_record_report')

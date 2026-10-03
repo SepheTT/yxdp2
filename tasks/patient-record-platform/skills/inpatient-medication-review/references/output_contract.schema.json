@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "住院用药合理性点评 v0.3（用户指定；当前 S3 不兼容）",
+  "title": "住院用药合理性点评 v0.3.1（当前 S3 模型报告）",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -32,8 +32,78 @@
     "facts": {
       "type": "array",
       "items": {
-        "type": "string",
-        "minLength": 1
+        "type": "object",
+        "required": [
+          "fact_id",
+          "dimension",
+          "record_refs"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "fact_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "dimension": {
+            "enum": [
+              "medication",
+              "diagnosis",
+              "lab",
+              "vital_sign",
+              "procedure",
+              "allergy",
+              "history",
+              "course",
+              "observation",
+              "other"
+            ]
+          },
+          "record_refs": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": [
+                "source_ref"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "source_ref": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "subrange": {
+                  "type": "object",
+                  "required": [
+                    "start",
+                    "end"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "start": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "end": {
+                      "type": "integer",
+                      "minimum": 1
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "raw_fields": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "assertion": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
       },
       "uniqueItems": true
     },
@@ -98,20 +168,20 @@
       "type": "array",
       "items": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
-          "medication_fact_id",
-          "conclusion",
+          "entry_id",
+          "verdict",
           "reason"
         ],
+        "additionalProperties": false,
         "properties": {
-          "medication_fact_id": {
+          "entry_id": {
             "type": "string",
             "minLength": 1
           },
-          "conclusion": {
+          "verdict": {
             "type": "string",
-            "pattern": "^(未见可疑|见问题 I[1-9][0-9]*|未检查（.+）)$"
+            "pattern": "^(no_concern|issue:I[1-9][0-9]*|not_checked)$"
           },
           "reason": {
             "type": "string",

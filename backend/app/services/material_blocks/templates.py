@@ -1,0 +1,125 @@
+"""Code-owned check-one-record skeletons; no alternate fetcher or publish gate."""
+from copy import deepcopy
+from dataclasses import dataclass
+from app.services.material_blocks.run_budget import LIMITS
+
+# Flip only after L7 real acceptance evidence. Versions are otherwise immutable.
+CHECK_ONE_RECORD_STATUS = 'trial'
+ORDER_GUIDANCE = '先写的材料优先保留；材料太多时，从最后一块开始减少。'
+JUDGEMENT = (
+    '只检查这次交付的材料，先看完整程度、质量和缺口；冲突并列，不替原病历作决定。',
+    '按专业要点逐项检查；系统核对来源和覆盖，不代表临床判断正确。',
+    '只在缺关键事实时申请有限补充；能回答就交报告，没有依据写“依据未核实”。',
+    '第一次就交候选报告，可附补充请求；按系统报告填事实ID和原文引用，原文、页码由系统补齐，临床提示待药师审核。',
+    '系统要求停止时交当前报告；未检查项目写清原因，不能说成“无明显问题”。',
+)
+INPUT = {'fields': [
+    {'key':'encounter', 'label':'一次就诊', 'type':'encounter', 'required':True},
+    {'key':'focus_scope', 'label':'关注范围', 'type':'text', 'required':False},
+]}
+REPORT = {'fields': [], 'result_contract': {'kind':'patient_record_report',
+    'description':'系统核对事实来源和逐项检查台账，所有临床提示待药师审核。', 'required_keys':[]}}
+
+
+def declaration(key, block, **params):
+    return dict(key=key, block=block, version=1, params=params)
+
+
+@dataclass(frozen=True)
+class Template:
+    variant: str
+    label: str
+    ledger_mode: str
+    blocks: tuple
+    description: str
+    when_to_use: str
+    when_not_to_use: str
+    example: str
+    profiles: dict = None
+    id: str = 'check_one_record'
+    version: int = 1
+
+    def reference(self):
+        return dict(id=self.id, version=self.version, variant=self.variant)
+
+    def default_plan(self):
+        return deepcopy(dict(schema_version='material_plan_v1', blocks=list(self.blocks),
+            profiles=self.profiles or {}, ledger_mode=self.ledger_mode, limits=LIMITS))
+
+    def catalog(self, *, privileged=False):
+        return dict(**self.reference(), label=self.label, status=CHECK_ONE_RECORD_STATUS,
+            available=CHECK_ONE_RECORD_STATUS == 'accepted' or privileged,
+            description=self.description, when_to_use=self.when_to_use,
+            when_not_to_use=self.when_not_to_use, example=self.example,
+            order_guidance=ORDER_GUIDANCE, input_schema=deepcopy(INPUT), output_schema=deepcopy(REPORT),
+            judgement_instructions=list(JUDGEMENT), limits=dict(LIMITS),
+            default_material_plan=self.default_plan(), ledger_mode=self.ledger_mode,
+            acceptance='real_acceptance_pending_L7')
+
+
+TEMPLATES = (
+    Template('medication_review', '检查一份病历：用药检查', 'medication_entries', (
+        declaration('medications', 'record.medications', partitions=['order','discharge_medication']),
+        declaration('basics', 'record.basics', names=['年龄','性别','体重','过敏']),
+        declaration('diagnoses', 'record.diagnoses'),
+        declaration('procedures', 'record.procedures'),
+        declaration('labs', 'record.key_labs', profile='medication_review_core', focus={'input_ref':'focus_scope'}),
+        declaration('basis', 'knowledge.topic_search', queries=['围手术期 预防用药 给药时机 疗程'],
+            drug_names_ref={'material_ref':'medications.drug_names'}, focus_ref={'input_ref':'focus_scope'}, max_queries=2, top_k=3),
+    ), '系统先备好一次就诊的用药、基本信息、诊断、手术、指定检验和参考知识，再按你填写的专业要点检查。',
+       '逐药检查一次就诊的医嘱和出院带药。', '不用于多位病人、医保费用或自动判定治疗对错。',
+       '选择一次住院就诊，检查剂量和疗程；需要指定页原文时，把它放在最后。',
+       {'medication_review_core':['肌酐','尿素','肾小球','ALT','AST','转氨酶','钾','钠','血常规','CRP','培养']}),
+    Template('general_record_check', '检查一份病历：通用病历检查', 'not_applicable', (
+        declaration('basics', 'record.basics'), declaration('diagnoses', 'record.diagnoses'),
+    ), '系统先备好一次就诊的基本信息和诊断，你可添加目录中需要的材料，再填写检查要点；没有用药台账。',
+       '核对不同文书的记载或指定检验是否有记录。', '不用于逐药检查或自动判定临床正确。',
+       '比较入院与出院诊断，添加手术和指定页原文，提示字面差异或缺时间。'),
+)
+
+
+def resolve_template(reference):
+    if not isinstance(reference, dict) or set(reference) - {'id','version','variant'}:
+        raise ValueError('material_template_invalid:shape')
+    if type(reference.get('version')) is not int:
+        raise ValueError('material_template_invalid:version')
+    variant = reference.get('variant', 'medication_review')
+    for template in TEMPLATES:
+        if (reference.get('id'), reference['version'], variant) == (template.id, template.version, template.variant):
+            return template
+    raise ValueError('material_template_invalid:unknown_template_or_version')
+
+
+def assert_template_selection(config, *, privileged):
+    if config.get('material_plan') is not None and config.get('template') is None and not privileged:
+        raise ValueError('material_blocks_trial_admin_required')
+    if config.get('template') is not None:
+        resolve_template(config['template'])
+        if CHECK_ONE_RECORD_STATUS != 'accepted' and not privileged:
+            raise ValueError('material_template_trial_admin_required')
+
+
+def normalize_material_config(config, input_schema, *, runtime_mode='deep_agent', execution_protocol='tool_runtime_v1'):
+    """Both package and Studio persist this exact declaration via skill_service."""
+    from app.services.material_blocks.contracts import validate_plan
+    result = deepcopy(config or {})
+    reference = result.get('template')
+    template = resolve_template(reference) if reference is not None else None
+    if template:
+        fields = {f.get('key'):f for f in input_schema.get('fields', [])}
+        if fields.get('encounter', {}).get('type') != 'encounter' or fields['encounter'].get('required') is not True:
+            raise ValueError('material_template_invalid:encounter_skeleton')
+        if set(fields) - {'encounter','focus_scope'} or ('focus_scope' in fields and
+                (fields['focus_scope'].get('type') not in ('text','string') or fields['focus_scope'].get('required') is True)):
+            raise ValueError('material_template_invalid:input_skeleton')
+        result['template'] = template.reference()
+    plan = result.get('material_plan')
+    if template and plan is None:
+        plan = template.default_plan()
+    if plan is not None:
+        plan = validate_plan(plan, input_schema, runtime_mode=runtime_mode, execution_protocol=execution_protocol)
+        if template and plan['ledger_mode'] != template.ledger_mode:
+            raise ValueError('material_template_invalid:ledger_mode_fixed')
+        # LIMITS is the host ceiling for every template and free declaration.
+        result['material_plan'] = plan
+    return result

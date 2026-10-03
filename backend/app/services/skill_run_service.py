@@ -583,6 +583,9 @@ async def stream_skill_run(
     )
 
     skill_id = skill["skill_id"]
+    if run_purpose == "studio_eval":
+        from app.services.material_blocks.templates import assert_template_selection
+        assert_template_selection(loads_json(version.get("skill_config_json"), {}) or {}, privileged=is_admin)
     runtime_mode = version.get("runtime_mode") or "default"
     runtime_file_ids = list(input_files or [])
     from app.services.patient_record_skill_input import parse_input

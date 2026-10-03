@@ -1,4 +1,4 @@
-"""L1-L4 sizes only: frozen file snapshots + shared tools; no DB/model calls.
+"""L5 default medication declaration sizes only: frozen file snapshots + shared tools; no DB/model calls.
 
 Run from backend: PYTHONPATH=.:.. .venv/bin/python ../tasks/platform-capability/line1-offline-replay.py
 """
@@ -27,14 +27,8 @@ SKILL=Path(__file__).parents[1]/'patient-record-platform/skills/inpatient-medica
 def replay(number, kb):
     source=Path('/tmp')/f'line1-s{number}-full-snapshot.json'
     if not source.exists(): source=ROOT/f's{number}/tool-acceptance/service-snapshot.json'
-    plan={'schema_version':'material_plan_v1','blocks':[
-        {'key':block.id.split('.')[1],'block':block.id,'version':1,'params':
-            {'terms':['肌酐','尿素','肾小球','ALT','AST','转氨酶','钾','钠']} if block.id=='record.key_labs' else
-            {'pages':[10,11] if number==1 else [59,60] if number==4 else [15,26]} if block.id=='record.original_pages' else
-            {'queries':['围手术期 预防用药 给药时机 疗程'],'max_queries':1,'top_k':3} if block.id=='knowledge.topic_search' else {}}
-        for block in BLOCKS.values()]}
-    input_schema={'fields':[{'key':'encounter','type':'encounter','required':True}]}
-    plan=validate_plan(plan,input_schema)
+    from app.services.material_blocks.templates import TEMPLATES, INPUT, JUDGEMENT
+    plan=validate_plan(TEMPLATES[0].default_plan(),INPUT)
     with frozen_dispatch(source,kb) as (context,dispatch):
         delivery=DeliverySet(context);budget=RunBudget()
         preparation=Preparation(dispatch,budget,delivery)
@@ -44,9 +38,9 @@ def replay(number, kb):
         # No live deployment, resource inventory or provider tokenizer claimed.
         with patch('app.services.sandbox_build_service.get_active_packages_for_prompt',return_value={}):
             prompt=_build_tool_runtime_prompt(base_prompt=SKILL.read_text(),bound_files=[],runtime_files=[],
-                version_meta={'required_capabilities':[]},agent_policy={'max_steps':50},
+                version_meta={'required_capabilities':[]},agent_policy={'max_steps':4},
                 tool_schemas=[deep_agent_schema(spec) for spec in CATALOG.values()]+[SEARCH_SKILL_KB_SCHEMA])
-        prompt=judgement_prompt(prompt+report_prompt(context))
+        prompt=judgement_prompt(prompt+report_prompt(context)+'\n'+'\n'.join(JUDGEMENT))
         selected=select_materials(materials,prompt,'检查本次就诊',schemas,budget)
         return dict(snapshot_sha256=hashlib.sha256(source.read_bytes()).hexdigest(),
             snapshot_version_id=context['version_id'],model_calls=0,database_calls=0,

@@ -2013,11 +2013,16 @@ def create_skill_version(
     # is how a binding is added *and* removed, always into a new version.
     if "skill_config" not in payload:
         previous_config = loads_json((prev_structured_version or {}).get("skill_config_json"), {}) or {}
-        if "material_plan" in previous_config:
-            skill_config["material_plan"] = previous_config["material_plan"]
+        for key in ("material_plan", "template"):
+            if key in previous_config:
+                skill_config[key] = previous_config[key]
         skill_config["external_operations"] = normalize_external_operation_bindings(
             previous_config.get("external_operations") if isinstance(previous_config, dict) else None
         )
+    from app.services.material_blocks.templates import normalize_material_config, assert_template_selection
+    skill_config = normalize_material_config(skill_config, payload.get('input_schema') or {},
+        runtime_mode=runtime_mode, execution_protocol=execution_protocol)
+    assert_template_selection(skill_config, privileged=caller_is_admin)
     _assert_external_operations_allowed(
         conn,
         skill_config.get("external_operations") or [],
@@ -2074,7 +2079,7 @@ def create_skill_version(
         output_schema=payload.get("output_schema") or {}, runtime_mode=runtime_mode,
         execution_protocol=execution_protocol, tools=loads_json(tool_runtime_tools_json, None),
         evidence_required=(authoring_meta or {}).get("evidence_required", False),
-        material_plan=skill_config.get("material_plan"))
+        material_plan=skill_config.get("material_plan"), template=skill_config.get("template"))
     tool_runtime_tools_json = dumps_json(tools) if tools else None
     if launch_contract is None:
         from app.services.launch_contract_service import infer_launch_contract
@@ -2466,6 +2471,13 @@ def _create_general_skill(
     caller_is_admin: bool = False,
 ) -> dict:
     """General skill path: store full SKILL.md, skip rule extraction/compilation."""
+    # Validate the declaration/selection before creating any Skill or source file.
+    from app.services.material_blocks.templates import normalize_material_config, assert_template_selection
+    config = normalize_material_config(overrides.get("skill_config") or {}, overrides.get("input_schema") or {},
+        runtime_mode=overrides.get("runtime_mode", "default"),
+        execution_protocol=overrides.get("execution_protocol", "code_block_v1"))
+    assert_template_selection(config, privileged=caller_is_admin)
+    overrides = {**overrides, "skill_config":config}
     skill_name = str(overrides.get("skill_name") or _extract_markdown_title(content, file_name)).strip()[:120]
     requested_code = str(overrides.get("skill_code") or "").strip()
     skill_code = requested_code or _safe_skill_code("general_task", file_name)
@@ -2655,6 +2667,10 @@ def _create_general_version(
         overrides.get("output_artifact_contract")
     )
     skill_config = normalize_skill_config("general", overrides.get("skill_config") or {})
+    from app.services.material_blocks.templates import normalize_material_config, assert_template_selection
+    skill_config = normalize_material_config(skill_config, overrides.get("input_schema") or {},
+        runtime_mode=runtime_mode, execution_protocol=execution_protocol)
+    assert_template_selection(skill_config, privileged=caller_is_admin)
     output_schema = dict(overrides.get("output_schema") or {})
     if skill_meta:
         output_schema["skill_meta"] = skill_meta
@@ -2665,7 +2681,7 @@ def _create_general_version(
     tool_runtime_tools = normalize_runtime_declarations(input_schema=input_schema, output_schema=output_schema,
         runtime_mode=runtime_mode, execution_protocol=execution_protocol,
         tools=overrides.get("tool_runtime_tools"), evidence_required=authoring_meta.get("evidence_required", False),
-        material_plan=skill_config.get("material_plan"))
+        material_plan=skill_config.get("material_plan"), template=skill_config.get("template"))
     tool_runtime_tools_json = dumps_json(tool_runtime_tools) if tool_runtime_tools else None
     from app.services.patient_record_publish_service import has_encounter_input
     from app.services.patient_record_result_contract import REPORT_FORMAT_NOTICE
@@ -3094,6 +3110,7 @@ def _run_deep_agent_preflight(conn, version_id: str, version: dict) -> tuple[str
                 tools=loads_json(version.get("tool_runtime_tools_json"), None),
                 evidence_required=loads_json(version.get("authoring_meta_json"), {}).get("evidence_required"),
                 material_plan=loads_json(version.get("skill_config_json"), {}).get("material_plan"),
+                template=loads_json(version.get("skill_config_json"), {}).get("template"),
             )
             compatibility = loads_json(version.get("compatibility_report_json"), {})
             capabilities = compatibility.get("required_capabilities") or []

@@ -33,11 +33,10 @@ Workflow 创作由 V2 图工具负责，不使用本契约。
 病历能力创作通用指南（业务检查范围由用户与其知识资料决定，平台不提供专科规则）：
 - 绑定一次就诊的 skill，其最终输出由宿主报告契约规定（encounter_ref/facts/issues/ledger/gaps），skill 不自定义顶层输出字段；业务栏目写在 issues 的字段与推理中。result_contract 使用 kind=patient_record_report，required_keys 留空。
 - 仅从 runtime_capability_catalog 的 available=true 项选择 tool_runtime_tools 工具 ID。病历工具需要一个 required=true 的 encounter 输入；encounter 只允许在输入中，运行必须 deep_agent+tool_runtime_v1、evidence_required=true、JSON 结果。
-- 病历工具返回有上限、可翻页：概况只给目录与分类计数；分类默认精简行，可用 fields/query 筛选，detail=true 回读完整字段；用药默认关键字段、组、问题及出现次数/页号，参考分区只有计数。看到“还有更多”用 next_cursor 翻页且保持其他参数；超长单条 json_fragment 按 item_index/fragment_index 拼接后解析，不把分片当完整记录。
-- 读原文请按页读：patient_record_read_original(page_no=N) 合并整页，也可 start_unit_id/end_unit_id 读页内连续范围；优先 continuation 续读。每个已交付 unit 区间有独立 source_ref，引用须落在其范围内；候选不可引用。病历问答翻页用 continuation+cursor，复用保存结果，不重复调用模型。
-- 涉及用药时先 patient_record_medication_list 取精简清单，再按需读取分类事实、问答和原文；麻醉/叙述/计费参考分区不能证明完整，待判定条目与未读取信息须记缺口。
-- search_skill_kb 查询写成“问题主题 + 关键概念”的短句，避免塞入患者详情或长叙述；遵守宿主检索预算，未获得依据标未核实。
-- 涉及逐药检查时，每药维护台账：未见可疑 / 见问题 Ix / 未检查（原因）。只有实际完成用户范围内适用检查才可写未见可疑，并说明检查项；非重点或未细看必须写未检查。此台账是技能的方法要求，按宿主支持的报告契约表达，不能虚构平台字段或专科判定器。
+- 用户要检查一份病历时，从本轮 runtime_capability_catalog.templates 的可选样板开始，照它填写专业要点、template 和 material_plan；系统按声明先备材料，你只写判断方法。
+- 材料只能从目录的 material_blocks 中选。没有合适材料就说明缺口，不编造积木。先写的材料优先保留；最重要的写前面，指定页原文按需放最后。
+- 知识检索主题写成“问题主题 + 关键概念”的短句，如“清洁手术 预防用抗菌药物 维持时间”，不放患者信息或长叙述。
+- 照样板带入预算，不自己编数字或改样板身份来绕过限制。试用样板仅管理员/开发人员可保存和预览，发布仍需同版本真实试跑和管理员事实核对。
 - 分析引用患者事实只写事实 ID（fact_ids 或 {fact:ID}）；原文及字面字段集中放 facts，来源回执来自实际交付的工具，不得从候选清单复制为已核实引用。
 - 最终报告只输出宿主报告 JSON 本身，不套 draft/result/data/contract_shape 等外壳，遵守运行时注入的报告结构。
 - 所有结论标“待药师审核”；机器引用通过只证明交付与来源身份，不能证明临床正确，不能自报人工批准或发布通过。

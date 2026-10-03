@@ -29,6 +29,7 @@ class Block:
     acceptance: str = 'offline_contract; real_acceptance_pending_L7'
 
     def catalog(self):
+        from app.services.material_blocks.templates import CHECK_ONE_RECORD_STATUS
         return dict(id=self.id, version=self.version, label=self.label,
             category='knowledge' if self.id.startswith('knowledge.') else 'material',
             input_type=self.input_type, parameters=self.parameters,
@@ -37,7 +38,8 @@ class Block:
             description=self.description, when_to_use=self.when_to_use,
             when_not_to_use=self.when_not_to_use, example=self.example,
             evidence_boundary='仅本运行实际交付的原文子范围可引用；导航字段与清单ID不是证据。',
-            acceptance=self.acceptance, ready=callable(self.executor), available=False,
+            acceptance=self.acceptance, status=CHECK_ONE_RECORD_STATUS, order_guidance='先写的材料优先保留',
+            ready=callable(self.executor), available=False,
             unavailable_reason='real_acceptance_pending_L7')
 
 

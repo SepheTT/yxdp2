@@ -5,7 +5,6 @@ from copy import deepcopy
 import httpx
 from app.services.tool_call_protocol import ToolCallProtocolError
 from app.services.material_blocks.assembly import DeliverySet, Preparation, prepare_materials, prune_originals
-from app.services.material_blocks.contracts import validate_plan
 from app.services.material_blocks.run_budget import RunBudget, BudgetExceeded, budget_scope, estimate_tokens
 from app.services.patient_record_output_budget import encoded, size
 from app.services import patient_record_result_contract as gate
@@ -109,9 +108,13 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
     config = json.loads(config) if isinstance(config,str) else config
     input_schema = version_meta.get('input_schema_json') or {}
     input_schema = json.loads(input_schema) if isinstance(input_schema,str) else input_schema
-    plan = validate_plan(config.get('material_plan'), input_schema,
+    from app.services.material_blocks.templates import normalize_material_config, JUDGEMENT
+    config = normalize_material_config(config, input_schema,
         runtime_mode=version_meta.get('runtime_mode') or 'deep_agent',
         execution_protocol=version_meta.get('execution_protocol') or 'tool_runtime_v1')
+    if config.get('template'):
+        prompt += '\n' + '\n'.join(JUDGEMENT)
+    plan = config.get('material_plan')
     budget = RunBudget(plan['limits'] if plan else None, started=started_at, **({'clock':clock} if clock else {}))
     # Initialise BEFORE prefetch. The delivery set is never reset after assembly.
     delivery = DeliverySet(context)

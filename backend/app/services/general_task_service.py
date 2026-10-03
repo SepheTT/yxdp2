@@ -425,6 +425,7 @@ def build_skill_version_snapshot(version: dict[str, Any]) -> dict[str, Any]:
         config = raw_config if isinstance(raw_config, dict) else loads_json(raw_config, {}) or {}
         snapshot["_material_plan_snapshot"] = {
             "plan": config.get("material_plan"),
+            "template": config.get("template"),
             "input_schema": version.get("input_schema") or loads_json(version.get("input_schema_json"), {}),
         }
     return {key: value for key, value in snapshot.items() if value is not None}
@@ -1401,6 +1402,9 @@ def run_skill_sync(
         skill_row = fetch_one(conn, "SELECT status, archived_at FROM skills WHERE skill_id = %s", (skill_id,))
         _assert_skill_active_published(skill_row)
     version = _enrich_version_with_skill_metadata(conn, version, skill_id=skill_id)
+    if effective_run_purpose == "studio_eval":
+        from app.services.material_blocks.templates import assert_template_selection
+        assert_template_selection(loads_json(version.get("skill_config_json"), {}) or {}, privileged=is_admin)
     if lifecycle_enforcement == "active_published":
         policy = resolve_runtime_policy(
             conn,
@@ -4957,7 +4961,7 @@ def _execute_deep_agent(
             if frozen_plan is not None:
                 raw_config = version_meta.get("skill_config_json")
                 config = raw_config if isinstance(raw_config, dict) else loads_json(raw_config, {}) or {}
-                version_meta["skill_config_json"] = {**config, "material_plan": frozen_plan["plan"]}
+                version_meta["skill_config_json"] = {**config, "material_plan": frozen_plan["plan"], "template": frozen_plan.get("template")}
                 version_meta["input_schema_json"] = frozen_plan["input_schema"]
 
         if encounter_context is None:

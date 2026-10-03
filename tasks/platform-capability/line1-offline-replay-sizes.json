@@ -93,47 +93,29 @@
         {
           "block_id": "record.key_labs",
           "budget": 10000,
-          "prepared_chars": 5972,
-          "first_round_chars": 5972,
+          "prepared_chars": 9272,
+          "first_round_chars": 9272,
           "coverage": {
-            "expected_count": 5,
-            "delivered_count": 5,
-            "pending_count": 0
+            "expected_count": 91,
+            "delivered_count": 6,
+            "pending_count": 85
           },
           "first_round_coverage": {
-            "expected_count": 5,
-            "delivered_count": 5,
-            "pending_count": 0
+            "expected_count": 91,
+            "delivered_count": 6,
+            "pending_count": 85
           },
           "gap_codes": [
             "source_locations_pending",
-            "reference_range_missing"
-          ]
-        },
-        {
-          "block_id": "record.original_pages",
-          "budget": 16000,
-          "prepared_chars": 15374,
-          "first_round_chars": 7355,
-          "coverage": {
-            "expected_count": 33,
-            "delivered_count": 32,
-            "pending_count": 1
-          },
-          "first_round_coverage": {
-            "expected_count": 33,
-            "delivered_count": 15,
-            "pending_count": 18
-          },
-          "gap_codes": [
-            "first_input_budget"
+            "reference_range_missing",
+            "material_pending"
           ]
         },
         {
           "block_id": "knowledge.topic_search",
           "budget": 6000,
           "prepared_chars": 1950,
-          "first_round_chars": 450,
+          "first_round_chars": 1950,
           "coverage": {
             "expected_count": 3,
             "delivered_count": 3,
@@ -141,21 +123,19 @@
           },
           "first_round_coverage": {
             "expected_count": 3,
-            "delivered_count": 0,
-            "pending_count": 3
+            "delivered_count": 3,
+            "pending_count": 0
           },
-          "gap_codes": [
-            "first_input_budget"
-          ]
+          "gap_codes": []
         }
       ],
-      "total_prepared_chars": 53016,
-      "total_first_round_material_chars": 43497,
-      "first_round_input_estimate": 29250,
+      "total_prepared_chars": 40942,
+      "total_first_round_material_chars": 40942,
+      "first_round_input_estimate": 27928,
       "prompt_scope": "complete repository reference Skill + production host/report/bounded prompts + supplement schemas; empty file/package inventories; not a live deployed prompt",
-      "skill_prompt_sha256": "de01dba0b334ee25a2586667f55800f866c3a4c225a502571e694bb580e25934",
+      "skill_prompt_sha256": "2e3e147d8d62a6f50e5c63a73e88a6b4235f10fbf77bb8a2ccdaed18bc10c0ba",
       "token_counting": "characters x 0.5 + 512, calibrated on qwen3.8-27b provider prompt_tokens (0.41-0.44/char)",
-      "prefetch_responses": 51,
+      "prefetch_responses": 53,
       "kb_mode": "replay one saved same-topic KB hit set; no new retrieval or binding/ACL assertion"
     },
     "4": {
@@ -249,46 +229,29 @@
         {
           "block_id": "record.key_labs",
           "budget": 10000,
-          "prepared_chars": 8927,
-          "first_round_chars": 8927,
+          "prepared_chars": 8494,
+          "first_round_chars": 8494,
           "coverage": {
-            "expected_count": 9,
-            "delivered_count": 8,
-            "pending_count": 1
+            "expected_count": 297,
+            "delivered_count": 11,
+            "pending_count": 286
           },
           "first_round_coverage": {
-            "expected_count": 9,
-            "delivered_count": 8,
-            "pending_count": 1
+            "expected_count": 297,
+            "delivered_count": 11,
+            "pending_count": 286
           },
           "gap_codes": [
-            "source_locations_pending",
             "reference_range_missing",
+            "source_locations_pending",
             "material_pending"
           ]
-        },
-        {
-          "block_id": "record.original_pages",
-          "budget": 16000,
-          "prepared_chars": 12583,
-          "first_round_chars": 12583,
-          "coverage": {
-            "expected_count": 22,
-            "delivered_count": 22,
-            "pending_count": 0
-          },
-          "first_round_coverage": {
-            "expected_count": 22,
-            "delivered_count": 22,
-            "pending_count": 0
-          },
-          "gap_codes": []
         },
         {
           "block_id": "knowledge.topic_search",
           "budget": 6000,
           "prepared_chars": 1950,
-          "first_round_chars": 987,
+          "first_round_chars": 1950,
           "coverage": {
             "expected_count": 3,
             "delivered_count": 3,
@@ -296,21 +259,19 @@
           },
           "first_round_coverage": {
             "expected_count": 3,
-            "delivered_count": 1,
-            "pending_count": 2
+            "delivered_count": 3,
+            "pending_count": 0
           },
-          "gap_codes": [
-            "first_input_budget"
-          ]
+          "gap_codes": []
         }
       ],
-      "total_prepared_chars": 44877,
-      "total_first_round_material_chars": 43914,
-      "first_round_input_estimate": 29348,
+      "total_prepared_chars": 31861,
+      "total_first_round_material_chars": 31861,
+      "first_round_input_estimate": 22823,
       "prompt_scope": "complete repository reference Skill + production host/report/bounded prompts + supplement schemas; empty file/package inventories; not a live deployed prompt",
-      "skill_prompt_sha256": "de01dba0b334ee25a2586667f55800f866c3a4c225a502571e694bb580e25934",
+      "skill_prompt_sha256": "2e3e147d8d62a6f50e5c63a73e88a6b4235f10fbf77bb8a2ccdaed18bc10c0ba",
       "token_counting": "characters x 0.5 + 512, calibrated on qwen3.8-27b provider prompt_tokens (0.41-0.44/char)",
-      "prefetch_responses": 51,
+      "prefetch_responses": 61,
       "kb_mode": "replay one saved same-topic KB hit set; no new retrieval or binding/ACL assertion"
     },
     "5": {
@@ -406,39 +367,21 @@
         {
           "block_id": "record.key_labs",
           "budget": 10000,
-          "prepared_chars": 409,
-          "first_round_chars": 409,
+          "prepared_chars": 8984,
+          "first_round_chars": 8984,
           "coverage": {
-            "expected_count": 0,
-            "delivered_count": 0,
-            "pending_count": 0
+            "expected_count": 21,
+            "delivered_count": 11,
+            "pending_count": 10
           },
           "first_round_coverage": {
-            "expected_count": 0,
-            "delivered_count": 0,
-            "pending_count": 0
+            "expected_count": 21,
+            "delivered_count": 11,
+            "pending_count": 10
           },
           "gap_codes": [
-            "material_empty"
-          ]
-        },
-        {
-          "block_id": "record.original_pages",
-          "budget": 16000,
-          "prepared_chars": 14989,
-          "first_round_chars": 14989,
-          "coverage": {
-            "expected_count": 32,
-            "delivered_count": 31,
-            "pending_count": 1
-          },
-          "first_round_coverage": {
-            "expected_count": 32,
-            "delivered_count": 31,
-            "pending_count": 1
-          },
-          "gap_codes": [
-            "block_budget",
+            "reference_range_missing",
+            "source_locations_pending",
             "material_pending"
           ]
         },
@@ -460,13 +403,13 @@
           "gap_codes": []
         }
       ],
-      "total_prepared_chars": 44067,
-      "total_first_round_material_chars": 44067,
-      "first_round_input_estimate": 29483,
+      "total_prepared_chars": 37653,
+      "total_first_round_material_chars": 37653,
+      "first_round_input_estimate": 26090,
       "prompt_scope": "complete repository reference Skill + production host/report/bounded prompts + supplement schemas; empty file/package inventories; not a live deployed prompt",
-      "skill_prompt_sha256": "de01dba0b334ee25a2586667f55800f866c3a4c225a502571e694bb580e25934",
+      "skill_prompt_sha256": "2e3e147d8d62a6f50e5c63a73e88a6b4235f10fbf77bb8a2ccdaed18bc10c0ba",
       "token_counting": "characters x 0.5 + 512, calibrated on qwen3.8-27b provider prompt_tokens (0.41-0.44/char)",
-      "prefetch_responses": 39,
+      "prefetch_responses": 38,
       "kb_mode": "replay one saved same-topic KB hit set; no new retrieval or binding/ACL assertion"
     }
   }

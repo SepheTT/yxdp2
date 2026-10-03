@@ -48,9 +48,10 @@ class MaterialPG(unittest.TestCase):
                 else:bad['skill_config']['material_plan']['limits']={'max_prompt_tokens':30001}
                 with self.subTest(mutation=mutation),self.assertRaises(ValueError):skills.create_skill_version(conn,self.sid,bad)
             self.assertEqual(conn.execute('SELECT count(*) AS n FROM skill_versions WHERE skill_id=%s',(self.sid,)).fetchone()['n'],before)
-            vid=skills.create_skill_version(conn,self.sid,payload)
+            vid=skills.create_skill_version(conn,self.sid,payload,caller_is_admin=True)
             saved=conn.execute('SELECT skill_config_json FROM skill_versions WHERE skill_version_id=%s',(vid,)).fetchone()
-            self.assertEqual(json.loads(saved['skill_config_json'])['material_plan'],payload['skill_config']['material_plan'])
+            from app.services.material_blocks.contracts import validate_plan
+            self.assertEqual(json.loads(saved['skill_config_json'])['material_plan'],validate_plan(payload['skill_config']['material_plan'],payload['input_schema']))
             from app.services.patient_record_publish_service import version_fingerprint
             changed={**self.version,'skill_config_json':json.dumps(payload['skill_config'])}
             self.assertNotEqual(version_fingerprint(self.version),version_fingerprint(changed))
