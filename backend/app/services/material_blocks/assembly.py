@@ -191,6 +191,8 @@ def assemble(preparation, block, params, max_chars):
         sources = row.get('sources', [])
         if kind == 'medications':
             sources = row.get('sources') or [s for o in row.get('occurrences', []) for s in o.get('sources', [])]
+        fields = row.get('fields') or {}
+        label = ''.join(str(fields.get('name') or row.get('name') or '').split())
         originals = []; used = set()
         if len(sources)>2:
             result['gaps'].append(gap('source_locations_pending',item_id=identity,count=len(sources)-2))
@@ -205,8 +207,6 @@ def assemble(preparation, block, params, max_chars):
             # Use the existing row/field literal span to choose a visible
             # subrange, keeping context and original absolute offsets.
             excerpt = source.get('excerpt')
-            fields = row.get('fields') or {}
-            label = ''.join(str(fields.get('name') or row.get('name') or '').split())
             selected = []
             for original_item in original:
                 text = original_item['text']
@@ -240,6 +240,13 @@ def assemble(preparation, block, params, max_chars):
                 selected.append(original_item)
             originals.extend(selected)
             if continuation: result['gaps'].append(gap('original_partial', item_id=identity))
+        # Once label-bearing evidence is available, long unrelated windows
+        # must not crowd the item out of the delivery budget.
+        if label and any(label in ''.join(o['text'].split()) for o in originals):
+            kept = [o for o in originals if len(o['text']) <= 300 or label in ''.join(o['text'].split())]
+            if len(kept) < len(originals):
+                result['gaps'].append(gap('original_label_absent', item_id=identity, count=len(originals)-len(kept)))
+            originals = kept
         if not originals: result['gaps'].append(gap('record_evidence_missing', item_id=identity))
         # Shared ref ranges are carried beside derived navigation fields. The
         # derived values never acquire evidence eligibility by association.

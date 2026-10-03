@@ -210,6 +210,35 @@ class AssemblyTests(base.CatalogTests):
                     self.assertEqual(material['items'][0]['record_refs'][0]['subrange'],dict(start=base+lo,end=base+hi))
                     self.assertEqual(prep.diagnostics[0]['outcome'],'added')
 
+    def test_long_labelless_original_is_dropped_when_another_source_has_the_label(self):
+        block=BLOCKS['record.basics'];base=137
+        for label in ('体重','体 \n重'):
+            text=('前'*1100+' '+label+' 29 kg ').ljust(2400,'后')
+            labelled=dict(text=text,source=dict(source_ref='labelled',start=base,end=base+len(text),citation_eligible=True))
+            labelless=dict(text='无'*994,source=dict(source_ref='labelless',start=base,end=base+994,citation_eligible=True))
+            for reverse in (False,True):
+                with self.subTest(label=label,reverse=reverse):
+                    originals=[labelled,labelless]
+                    if reverse:originals.reverse()
+                    row=dict(fact_id='weight',fields={'name':'体重','value':'29 kg'},sources=[
+                        dict(page_no=i+1,unit_id=original['source']['source_ref']) for i,original in enumerate(originals)])
+                    prep=Preparation(None,RunBudget(),self.delivery)
+                    with patch.object(prep,'rows',return_value=iter([(row,{})])),patch.object(prep,'original',
+                        side_effect=[([original],None) for original in originals]):
+                        material=block.executor(prep,block,{'names':['体重']},2200)
+                    self.assertEqual([i['fields']['name'] for i in material['items']],['体重'])
+                    self.assertEqual(len(material['originals']),1)
+                    original=material['originals'][0]
+                    self.assertLessEqual(len(original['text']),300)
+                    self.assertIn(label+' 29 kg',original['text'])
+                    self.assertEqual(material['items'][0]['record_refs'],[dict(source_ref='labelled',
+                        subrange={k:original['source'][k] for k in ('start','end')})])
+                    self.assertEqual(material['source_refs'],['labelled'])
+                    self.assertIn(dict(code='original_label_absent',item_id='basics_weight',count=1),material['gaps'])
+                    self.assertEqual(prep.diagnostics[0]['outcome'],'added')
+                    self.assertEqual(len(labelled['text']),2400)
+                    self.assertEqual(len(labelless['text']),994)
+
     def test_short_windows_and_long_windows_without_labels_are_unchanged(self):
         block=BLOCKS['record.basics'];base=137
         for text in ('前文'*40+'体重 29 kg'+'后文'*40,'体重'+' ' * 298,'无关记录'*310):
