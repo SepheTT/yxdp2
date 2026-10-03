@@ -57,9 +57,10 @@ def records(conn, ctx, version, run, args, call_id):
                    pages=sorted({s['page_no'] for s in fact['sources']}),
                    fields={k: fields[k] for k in selected_fields if k in fields}, citation_eligible=False)
         if args.detail:
-            row.update(normalized=fact.get('normalized', {}),
-                       sources=[{k: s.get(k) for k in ('page_no', 'unit_id', 'row_no', 'excerpt', 'field_spans')}
-                                for s in fact['sources']])
+            from app.services.material_blocks.assembly import MATERIAL_FETCH
+            source_fields = ('page_no','unit_id','row_no','start','end') if MATERIAL_FETCH.get() else ('page_no','unit_id','row_no','excerpt','field_spans')
+            row['sources'] = [{k:s.get(k) for k in source_fields} for s in fact['sources']]
+            if not MATERIAL_FETCH.get(): row['normalized'] = fact.get('normalized', {})
         items.append(row)
     return paginate(args.tool, items, {**meta, 'total': len(items)}, args.cursor, args.page_size)
 

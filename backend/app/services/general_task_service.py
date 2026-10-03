@@ -421,6 +421,12 @@ def build_skill_version_snapshot(version: dict[str, Any]) -> dict[str, Any]:
     from app.services.patient_record_publish_service import has_encounter_input, version_fingerprint
     if has_encounter_input(version):
         snapshot["encounter_trial_content_hash"] = version_fingerprint(version)
+        raw_config = version.get("skill_config_json")
+        config = raw_config if isinstance(raw_config, dict) else loads_json(raw_config, {}) or {}
+        snapshot["_material_plan_snapshot"] = {
+            "plan": config.get("material_plan"),
+            "input_schema": version.get("input_schema") or loads_json(version.get("input_schema_json"), {}),
+        }
     return {key: value for key, value in snapshot.items() if value is not None}
 
 
@@ -2263,6 +2269,9 @@ def get_general_task(conn: Any, run_id: str) -> Optional[dict]:
     ) = parse_general_run_trace_view(row)
 
     skill_version_snapshot = loads_json(row.get("skill_version_snapshot_json"), None)
+    if isinstance(skill_version_snapshot, dict):
+        # Internal declarations remain hidden, like the live skill config.
+        skill_version_snapshot.pop("_material_plan_snapshot", None)
     inputs_snapshot = loads_json(row.get("inputs_json"), None)
     output_object = loads_json(row.get("output_object_json"), None)
 
@@ -4210,8 +4219,15 @@ def _call_llm_with_tools(
     logical_call_id = new_logical_call_id()
     req_hash = request_hash(payload)
 
+    from app.services.material_blocks.run_budget import ACTIVE
+    material_budget = ACTIVE.get() if patient_record_run_id else None
     with httpx.Client(timeout=httpx.Timeout(settings.llm_timeout_seconds, connect=10.0)) as client:
         for attempt in range(attempts):
+            reserved = material_budget.reserve(payload, outer=True) if material_budget else None
+            request_options = {}
+            if material_budget:
+                remaining = material_budget.remaining()
+                request_options["timeout"] = httpx.Timeout(min(settings.llm_timeout_seconds, remaining), connect=min(10.0, remaining))
             started = time.monotonic()
             status_code: int | None = None
             try:
@@ -4219,6 +4235,7 @@ def _call_llm_with_tools(
                     target.url,
                     headers={"Authorization": f"Bearer {target.api_key}"} if target.api_key else {},
                     json=payload,
+                    **request_options,
                 )
                 status_code = getattr(resp, "status_code", None)
                 resp.raise_for_status()
@@ -4284,6 +4301,8 @@ def _call_llm_with_tools(
                         response=parsed_response,
                     ),
                 )
+                if material_budget:
+                    material_budget.reconcile(reserved, parsed_response.get("usage"))
                 return parsed_response
             except (
                 httpx.TimeoutException,
@@ -4863,8 +4882,8 @@ def _execute_deep_agent(
         "report_template_json": version.get("report_template_json"),
         "authoring_meta_json": version.get("authoring_meta_json"),
         "tool_runtime_tools_json": version.get("tool_runtime_tools_json"),
-        # Exact-version skill config. Only the managed external operation
-        # binding is read from it; it never grants any other host capability.
+        "input_schema_json": version.get("input_schema_json") or dumps_json(version.get("input_schema") or {}),
+        # Exact-version bindings and materials; neither grants host authority.
         "skill_config_json": version.get("skill_config_json") or (
             dumps_json(version.get("skill_config")) if isinstance(version.get("skill_config"), dict) else None
         ),
@@ -4932,6 +4951,15 @@ def _execute_deep_agent(
             encounter_context, _, _ = start_run_context(conn, run_id)
             resolve_skill_run_model(conn)
             llm_config["model"] = MODEL
+            frozen_inputs = fetch_one(conn, "SELECT inputs_json,skill_version_snapshot_json FROM general_runs WHERE run_id=%s", (run_id,))
+            version_meta["material_inputs"] = (loads_json((frozen_inputs or {}).get("inputs_json"), {}) or {}).get("general_input", {})
+            frozen_plan = (loads_json((frozen_inputs or {}).get("skill_version_snapshot_json"), {}) or {}).get("_material_plan_snapshot")
+            if frozen_plan is not None:
+                raw_config = version_meta.get("skill_config_json")
+                config = raw_config if isinstance(raw_config, dict) else loads_json(raw_config, {}) or {}
+                version_meta["skill_config_json"] = {**config, "material_plan": frozen_plan["plan"]}
+                version_meta["input_schema_json"] = frozen_plan["input_schema"]
+
         if encounter_context is None:
             from app.services.patient_record_skill_input import schema_fields
 

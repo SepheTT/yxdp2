@@ -16,7 +16,7 @@ from app.services.tool_runtime.tool_authority import normalize_tool_runtime_tool
 
 
 def normalize_runtime_declarations(*, input_schema, output_schema, runtime_mode,
-                                   execution_protocol, tools, evidence_required):
+                                   execution_protocol, tools, evidence_required, material_plan=None):
     from app.services.patient_record_skill_input import validate_declaration
     validate_declaration(input_schema, output_schema)
     inputs = input_schema.get('fields', [])
@@ -35,8 +35,19 @@ def normalize_runtime_declarations(*, input_schema, output_schema, runtime_mode,
         normalize_result_contract(input_schema, output_schema)
     elif (output_schema.get('result_contract') or {}).get('kind') == 'patient_record_report':
         raise ValueError('patient_record_report requires encounter input')
-    return normalize_tool_runtime_tools(tools, runtime_mode=runtime_mode,
+    from app.services.material_blocks.contracts import validate_plan
+    from app.services.material_blocks.registry import BLOCKS
+    plan = validate_plan(material_plan, input_schema, runtime_mode=runtime_mode, execution_protocol=execution_protocol)
+    normalized = normalize_tool_runtime_tools(tools, runtime_mode=runtime_mode,
         execution_protocol=execution_protocol, input_schema=input_schema)
+    if plan:
+        dependencies = {t for d in plan['blocks'] for t in BLOCKS[d['block']].dependencies}
+        if any(d.get('params', {}).get('document_types') for d in plan['blocks']):
+            dependencies.add('patient_record_overview')
+        # Same authority normalizer, no alternate tool grant or executor.
+        normalized = normalize_tool_runtime_tools(sorted(set((normalized or {}).get('enabled_tools', [])) | dependencies),
+            runtime_mode=runtime_mode, execution_protocol=execution_protocol, input_schema=input_schema)
+    return normalized
 
 
 def build_runtime_capability_catalog(conn=None, *, user_id=None, role='member', access_profile='standard'):
@@ -92,6 +103,7 @@ def build_runtime_capability_catalog(conn=None, *, user_id=None, role='member', 
                 '只引用实际返回的 content 与宿主来源回执；parent_context 不可引用，来源身份不证明临床正确。'),
             'available': item_reason is None, 'unavailable_reason': item_reason,
         })
+    from app.services.material_blocks.registry import DEFINITIONS
     return {
         'schema_version': 'runtime_capability_catalog_v1',
         'availability_scope': '可在满足上下文与实时资源权限时生成、执行；不授予任何资源权限',
@@ -101,6 +113,7 @@ def build_runtime_capability_catalog(conn=None, *, user_id=None, role='member', 
             'unavailable_reason': reason if t == 'encounter' else None}
             for t in get_args(AuthoringField.model_fields['type'].annotation)],
         'tools': items,
+        'material_blocks': [block.catalog() for block in DEFINITIONS],
     }
 
 

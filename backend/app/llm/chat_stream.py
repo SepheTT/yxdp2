@@ -233,6 +233,9 @@ async def stream_chat_completion_to_target(
         parallel_tool_calls=parallel_tool_calls,
         tool_choice=tool_choice,
     )
+    from app.services.material_blocks.run_budget import ACTIVE
+    material_budget = ACTIVE.get()
+    reserved = material_budget.reserve(payload, outer=False) if material_budget else None
     headers = {"Authorization": f"Bearer {target.api_key}"} if target.api_key else {}
     call_id = logical_call_id or new_logical_call_id()
     req_hash = request_hash(payload)
@@ -298,6 +301,9 @@ async def stream_chat_completion_to_target(
 
     try:
         timeout = httpx.Timeout(target.settings.chat_stream_timeout_seconds, connect=10.0)
+        if material_budget:
+            remaining = material_budget.remaining()
+            timeout = httpx.Timeout(min(target.settings.chat_stream_timeout_seconds, remaining), connect=min(10.0, remaining))
         async with httpx.AsyncClient(timeout=timeout) as client:
             if shape is not None and transport_observation is not None:
                 # This is the final transport JSON object after request_options.
@@ -484,6 +490,8 @@ async def stream_chat_completion_to_target(
     finish_observation(terminal_error)
     if stop_reason == "length" and terminal_error is None:
         terminal_error = StreamProtocolError("agent_model_output_truncated")
+    if material_budget:
+        material_budget.reconcile(reserved, usage)
     audit_call_id = record_chat_completion_attempt(
         target,
         logical_call_id=call_id,

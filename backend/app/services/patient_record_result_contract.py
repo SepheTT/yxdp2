@@ -377,7 +377,7 @@ def _validate_ledger(report, draft, deliveries, run_id, context, audit):
             'entry_ids': [e['entry_id'] for e in report['ledger_missing_entries']]})
 
 
-def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=()):
+def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(), model_delivery=None):
     """Return one safe object/output/audit for every terminal saving path."""
     audit = {'step': 'patient_record_result_contract', 'rejections': [], 'warnings': []}
     report = {'encounter_ref': {}, 'facts': [], 'issues': [], 'gaps': [],
@@ -425,6 +425,9 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
             refs, errors = [], []
             for claim in fact['record_refs']:
                 ref, reason = _record_ref(conn, run_id, claim)
+                if ref and model_delivery is not None and not model_delivery.allows(
+                        ref['source_ref'], ref['start'], ref['end']):
+                    ref, reason = None, 'ref_not_delivered_to_model'
                 if reason: errors.append(reason)
                 else: refs.append(ref)
             if not refs: errors.append('record_evidence_missing')
@@ -457,6 +460,12 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
             refs, reasons = [], []
             for claim in claims:
                 ref, reason = _basis_ref(registry, run_id, claim)
+                if ref and model_delivery is not None:
+                    visible = model_delivery.kb_content.get(ref['source_ref'])
+                    if not visible or not ref['excerpt'].startswith(visible):
+                        ref, reason = None, 'basis_not_delivered_to_model'
+                    else:
+                        ref = {**ref, 'excerpt': visible}
                 if reason: reject(path + '.basis_refs', reason)
                 else: refs.append(ref)
             basis_ids = [c.get('source_ref') for c in claims if isinstance(c, dict)]
@@ -481,12 +490,19 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
             report['gaps'].append(gap)
         if not report['facts'] and report['issues']:
             reject('issues', 'facts_required_for_issues')
-        _validate_ledger(report, draft, medication_deliveries, run_id, context, audit)
+        if model_delivery is not None and model_delivery.ledger_mode == 'not_applicable':
+            if draft.get('ledger'):
+                raise ValueError('ledger_not_applicable')
+            audit['ledger_errors'] = []
+        else:
+            _validate_ledger(report, draft, medication_deliveries, run_id, context, audit)
     except (ValueError, TypeError, HTTPException) as exc:
         reject('report', str(exc.detail) if isinstance(exc, HTTPException) else str(exc))
         report['facts'], report['issues'], report['gaps'] = [], [], []
         report.update(ledger=[], ledger_status='not_applicable', ledger_missing_entries=[])
     failed = any(not r['path'].endswith('.basis_refs') for r in audit['rejections'])
+    if model_delivery is not None and any(r['path'].endswith('.basis_refs') for r in audit['rejections']):
+        failed = True
     report['unreferenced_issue_count'] = sum(i['prose_check'] == 'unreferenced_mentions' for i in report['issues'])
     report['record_evidence_status'] = ('blocked' if failed else 'partial' if report['unreferenced_issue_count']
                                         or report['ledger_status'] == 'partial'

@@ -121,14 +121,14 @@ def execute(context, args):
     return slim_list(load_list(context), args)
 
 
-def bounded_list(result, args):
+def bounded_list(result, args, *, material_sources=False):
     """Catalog default: semantic values, occurrence counts/pages, no audit ledger."""
     from app.services.patient_record_output_budget import paginate
     total = sum(len(result[key]) for key in ('items', 'unresolved_items', 'excluded_items'))
     full = slim_list(result, args.model_copy(update={'cursor': 0, 'page_size': max(1, total)}))
     items = []
     for entry in full['items']:
-        if args.detail:
+        if args.detail and not material_sources:
             items.append(entry)
             continue
         occurrences = entry['occurrences']
@@ -138,6 +138,18 @@ def bounded_list(result, args):
             'occurrences': {'count': len(occurrences),
                             'pages': sorted({s['page_no'] for o in occurrences for s in o['sources']})},
             'citation_eligible': False, 'reference_only': entry['reference_only']})
+    if material_sources:
+        for item,entry in zip(items,full['items']):
+            # Host-only locations from the same frozen medication projection.
+            # Do not serialize the exhaustive occurrence/audit ledger merely
+            # to find a page. The model never controls this projection flag.
+            locations = {}
+            for occurrence in entry['occurrences']:
+                for source in occurrence['sources']:
+                    key = tuple(source.get(k) for k in ('page_no','unit_id','char_start','char_end'))
+                    locations.setdefault(key,{k:source[k] for k in ('page_no','unit_id','char_start','char_end') if k in source})
+            item['sources'] = list(locations.values())[:8]
+            item['source_locations_pending'] = max(0,len(locations)-8)
     coverage = full['coverage']
     return paginate('patient_record_medication_list', items,
         dict(list_id=full['list_id'], status=full['status'], partition=args.partition, total=full['total'],

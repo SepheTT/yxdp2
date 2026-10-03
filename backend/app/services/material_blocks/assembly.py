@@ -1,0 +1,388 @@
+"""Deterministic bounded assembly over the authorized shared tool dispatch."""
+import hashlib
+import json
+from copy import deepcopy
+from contextvars import ContextVar
+from fastapi import HTTPException
+from app.services.patient_record_output_budget import size, encoded
+from app.services.material_blocks.run_budget import BudgetExceeded
+
+MATERIAL_FETCH = ContextVar('patient_record_material_fetch', default=False)
+
+CATEGORY = dict(basics='basic_info', diagnoses='diagnosis', procedures='procedure', key_labs='lab_result')
+DIMENSION = dict(basics='other', diagnoses='diagnosis', procedures='procedure', key_labs='lab', medications='medication')
+MED_FIELDS = ('entry_id', 'name', 'name_raw', 'dose', 'unit', 'route', 'frequency', 'start_time', 'stop_time',
+              'source_role', 'classification', 'quality', 'issues', 'reference_only')
+
+
+class DeliverySet:
+    """Only model-visible packets activate refs. Never use mark_returned alone."""
+    def __init__(self, context):
+        self.context = context
+        self.ranges = {}
+        self.kb_content = {}
+        self.medications = []
+        self.expected = {}
+        self.expected_complete = True
+        self.facts = {}
+        self.ledger_mode = None
+
+    def receive(self, name, payload):
+        payload = deepcopy(payload)
+        if name == 'patient_record_medication_list':
+            self.medications.append(payload)
+        def walk(value):
+            if isinstance(value, dict):
+                ref = value.get('source_ref')
+                if ref and type(value.get('start')) is int and type(value.get('end')) is int:
+                    self.ranges.setdefault(ref, []).append((value['start'], value['end']))
+                if ref and isinstance(value.get('content'), str):
+                    self.kb_content[ref] = value['content']
+                for child in value.values(): walk(child)
+            elif isinstance(value, list):
+                for child in value: walk(child)
+        walk(payload)
+
+    def activate(self, materials):
+        for material in materials:
+            self.receive('material', material)
+            if material['block_id'] == 'record.medications':
+                self.receive('patient_record_medication_list', dict(ok=True,
+                    **{k:self.context[k] for k in ('general_run_id','encounter_id','version_id','parse_run_id')},
+                    items=material['items']))
+            for item in material['items']:
+                if item.get('fact_id') and item.get('record_refs'):
+                    self.facts[item['fact_id']] = {k:item[k] for k in ('fact_id','dimension','record_refs')}
+
+    def allows(self, ref, start, end):
+        return any(a <= start < end <= b for a,b in self.ranges.get(ref, []))
+
+
+class Preparation:
+    def __init__(self, dispatch, budget, delivery, profiles=None, available_tools=None, cancelled=lambda:False):
+        self.dispatch = dispatch
+        self.budget = budget
+        self.delivery = delivery
+        self.profiles = profiles or {}
+        self.available_tools = available_tools
+        self.cancelled = cancelled
+        self.original_cache = {}
+
+    def call(self, name, params, *, prefetch=True):
+        if self.available_tools is not None and name not in self.available_tools:
+            raise ValueError('MATERIAL_TOOL_NOT_AUTHORIZED:' + name)
+        if self.cancelled(): self.budget.stop('cancelled')
+        if prefetch: self.budget.prefetch()
+        self.budget.remaining()
+        if name == 'search_skill_kb': self.budget.kb()
+        token = MATERIAL_FETCH.set(prefetch)
+        try:
+            result = self.dispatch(name, params)
+        finally:
+            MATERIAL_FETCH.reset(token)
+        payload = result.payload if hasattr(result, 'payload') else result
+        if payload.get('ok') is False:
+            # No generic error-to-partial conversion: ACL, scope and frozen
+            # identity failures remain authoritative.
+            raise ValueError('MATERIAL_DISPATCH_REJECTED:' + str(payload.get('error', 'invalid')))
+        if prefetch:
+            self.budget.prepared_chars += size(payload)
+            if self.budget.prepared_chars > self.budget.limits['max_prepared_chars']:
+                self.budget.stop('prefetch_storage_cap')
+        return payload
+
+    def rows(self, name, params):
+        """Lossless reconstruction of the shared output-budget stream."""
+        cursor = 0
+        fragments = {}
+        while True:
+            payload = self.call(name, {**params, 'cursor': cursor})
+            for row in payload.get('items', []):
+                if row.get('kind') in ('json_fragment', 'metadata_fragment'):
+                    identity = (row['kind'], row['item_index'])
+                    pieces = fragments.setdefault(identity, [])
+                    if row['fragment_index'] != len(pieces): raise ValueError('MATERIAL_FRAGMENT_ORDER_INVALID')
+                    pieces.append(row['json_fragment'])
+                    if len(pieces) == row['fragment_count']:
+                        item = json.loads(''.join(pieces)); del fragments[identity]
+                        if row['kind'] == 'json_fragment': yield item, payload
+                else: yield row, payload
+            if not payload.get('has_more'):
+                if fragments: raise ValueError('MATERIAL_FRAGMENT_INCOMPLETE')
+                break
+            next_cursor = payload.get('next_cursor')
+            if type(next_cursor) is not int or next_cursor <= cursor: raise ValueError('MATERIAL_CURSOR_INVALID')
+            cursor = next_cursor
+
+    def original(self, location, max_packages=2):
+        key = encoded(location)
+        if key in self.original_cache: return self.original_cache[key]
+        items = []; continuation = None
+        for _ in range(max_packages):
+            args = {'continuation': continuation} if continuation else location
+            payload = self.call('patient_record_read_original', args)
+            for row in payload.get('items', []):
+                source = row.get('source', {})
+                if source.get('citation_eligible') is not True: raise ValueError('MATERIAL_ORIGINAL_NOT_CITABLE')
+                items.append(dict(text=row['text'], source=source, quality=row.get('quality'),
+                    usage_restrictions=row.get('usage_restrictions', []), structure_defect=row.get('structure_defect')))
+            continuation = payload.get('continuation') if payload.get('has_more') else None
+            if not continuation: break
+        result = (items, continuation)
+        self.original_cache[key] = result
+        return result
+
+
+def gap(code, **fields):
+    return dict(code=code, **fields)
+
+
+def prune_originals(material):
+    used = {(ref['source_ref'],ref.get('subrange',{}).get('start'),ref.get('subrange',{}).get('end'))
+            for item in material['items'] for ref in item.get('record_refs', [])}
+    material['originals'] = [o for o in material.get('originals', []) if tuple(o['source'][k] for k in ('source_ref','start','end')) in used]
+
+
+def assemble(preparation, block, params, max_chars):
+    p = preparation
+    kind = block.id.split('.')[1]
+    result = dict(block_id=block.id, block_version=block.version, status='partial', items=[],
+        coverage=dict(expected_count=0, delivered_count=0, pending_count=0), gaps=[], has_more=False, originals=[],
+        delivery=dict(material_id=hashlib.sha256(encoded([block.id, params]).encode()).hexdigest()[:24],
+                      payload_hash='0'*64, chars=0), source_refs=[])
+    expected = 0
+    enumeration_complete = False
+    def add(item):
+        # Whole values only; no clipping units, negation, or a returned interval.
+        item = dict(item)
+        originals = item.pop('originals', [])
+        def identity(o): return tuple(o['source'][k] for k in ('source_ref','start','end'))
+        existing = {identity(o) for o in result['originals']}
+        added = [o for o in originals if identity(o) not in existing]
+        candidate = {**result, 'items': result['items'] + [item], 'originals':result['originals'] + added}
+        if size(candidate) > max_chars - 700:
+            return False
+        result['items'].append(item)
+        result['originals'].extend(added)
+        return True
+    def linked(row, identity, dimension):
+        sources = row.get('sources', [])
+        if kind == 'medications':
+            sources = row.get('sources') or [s for o in row.get('occurrences', []) for s in o.get('sources', [])]
+        originals = []; used = set()
+        if len(sources)>2:
+            result['gaps'].append(gap('source_locations_pending',item_id=identity,count=len(sources)-2))
+        for source in sources[:2]:
+            location = {k:source[k] for k in ('page_no','unit_id') if source.get(k) is not None}
+            if not location.get('page_no'):
+                result['gaps'].append(gap('source_location_missing', item_id=identity)); continue
+            cache_key = encoded([location,source.get('start'),source.get('end'),source.get('char_start'),source.get('char_end')])
+            if cache_key in used: continue
+            used.add(cache_key)
+            original, continuation = p.original(location)
+            # Use the existing row/field literal span to choose a visible
+            # subrange, keeping context and original absolute offsets.
+            excerpt = source.get('excerpt')
+            selected = []
+            for original_item in original:
+                text = original_item['text']
+                position = text.find(excerpt) if isinstance(excerpt,str) and excerpt else -1
+                absolute_start = source.get('start',source.get('char_start'))
+                absolute_end = source.get('end',source.get('char_end'))
+                base = original_item['source']['start']
+                if type(absolute_start) is int and type(absolute_end) is int and absolute_start < absolute_end:
+                    lo,hi = max(0,absolute_start-base-80),min(len(text),absolute_end-base+80)
+                    if lo < hi and lo < len(text) and hi > 0:
+                        original_item = deepcopy(original_item)
+                        original_item['text'] = text[lo:hi]
+                        original_item['source'].update(start=base+lo,end=base+hi)
+                        selected.append(original_item)
+                    continue
+                if position >= 0 and len(excerpt) < len(text):
+                    lo,hi = max(0,position-80),min(len(text),position+len(excerpt)+80)
+                    original_item = deepcopy(original_item)
+                    base = original_item['source']['start']
+                    original_item['text'] = text[lo:hi]
+                    original_item['source'].update(start=base+lo,end=base+hi)
+                selected.append(original_item)
+            originals.extend(selected)
+            if continuation: result['gaps'].append(gap('original_partial', item_id=identity))
+        if not originals: result['gaps'].append(gap('record_evidence_missing', item_id=identity))
+        # Shared ref ranges are carried beside derived navigation fields. The
+        # derived values never acquire evidence eligibility by association.
+        return dict(fact_id=identity, dimension=dimension,
+            record_refs=[{'source_ref':o['source']['source_ref'], 'subrange':
+                          {k:o['source'][k] for k in ('start','end')}} for o in originals], originals=originals)
+    try:
+        if kind == 'topic_search':
+            queries = params.get('queries', [])
+            chosen = queries[:params.get('max_queries', 2)]
+            for query in chosen:
+                # References resolve frozen inputs/earlier blocks, never model
+                # guessed synonyms. Keep whole terms and declare omissions.
+                context_terms = ([params['focus_ref']] if params.get('focus_ref') else []) + params.get('drug_names_ref', [])
+                pending_terms = 0
+                for term in dict.fromkeys(context_terms):
+                    if term and len(query) + len(term) + 1 <= 300:
+                        query += ' ' + term
+                    elif term:
+                        pending_terms += 1
+                if pending_terms: result['gaps'].append(gap('query_context_pending', count=pending_terms))
+                payload = p.call('search_skill_kb', {'query': query, 'top_k':params.get('top_k', 3)})
+                for hit in payload.get('results', []):
+                    expected += 1
+                    item = {k:hit[k] for k in ('title','doc_title','document_name','document_id','page','page_no','source_ref','source_type','content') if k in hit}
+                    if len(item.get('content', '')) > 500: item['content'] = item['content'][:500]
+                    if not add(item): result['gaps'].append(gap('block_budget')); break
+                if not payload.get('results'): result['gaps'].append(gap('basis_not_found'))
+            if len(chosen) < len(queries): result['gaps'].append(gap('queries_pending', count=len(queries)-len(chosen)))
+        elif kind == 'original_pages':
+            locations = params.get('locations', []) + [{'page_no':page} for page in params.get('pages', [])]
+            if params.get('document_types'):
+                for doc,_ in p.rows('patient_record_overview', {}):
+                    if doc.get('type') in params['document_types']:
+                        locations.extend({'page_no':page} for page in range(doc['start_page'], doc['end_page']+1))
+            if not locations: result['gaps'].append(gap('page_selection_missing'))
+            for location in locations:
+                originals, continuation = p.original(location, params.get('max_packages', 2))
+                for item in originals:
+                    expected += 1
+                    if not add(item): result['gaps'].append(gap('block_budget')); break
+                if continuation: result['gaps'].append(gap('original_partial'))
+        else:
+            if kind == 'medications':
+                tool = 'patient_record_medication_list'; args = {'detail':True}
+            else:
+                tool = 'patient_record_list_records'; args = {'category':CATEGORY[kind], 'detail':True}
+            names = params.get('names', ['年龄','性别','体重','过敏'] if kind == 'basics' else [])
+            terms = params.get('terms', p.profiles.get(params.get('profile'), []))
+            if kind == 'key_labs' and params.get('focus'):
+                mapped = params.get('focus_areas', {}).get(params['focus'])
+                if mapped: terms = mapped
+                else: result['gaps'].append(gap('focus_mapping_missing'))
+            present = set()
+            def selected_rows():
+                words = names if kind=='basics' else terms if kind=='key_labs' else []
+                seen = set()
+                for word in words or [None]:
+                    for row,payload in p.rows(tool,{**args,**({'query':word} if word else {})}):
+                        key = row.get('fact_id',row.get('entry_id'))
+                        if key not in seen:
+                            seen.add(key); yield row,payload
+            rows = selected_rows()
+            if kind=='medications':
+                enumerated = []
+                for row,payload in rows:
+                    enumerated.append((row,payload))
+                    if row.get('classification')=='drug' and row.get('source_role') in ('order','discharge_medication'):
+                        p.delivery.expected[row['entry_id']] = {k:row.get(k) for k in MED_FIELDS}
+                enumeration_complete = True
+                rows = enumerated
+            for row, payload in rows:
+                if payload.get('status') not in ('complete', None):
+                    if not any(g['code']=='projection_partial' for g in result['gaps']):
+                        result['gaps'].append(gap('projection_partial'))
+                fields = row.get('fields', {})
+                name = str(fields.get('name') or '')
+                if kind == 'medications':
+                    if row.get('source_role') not in params.get('partitions', ['order','discharge_medication']):
+                        # Enumerate the universe regardless of author focus/partitions.
+                        if row.get('classification') == 'drug': p.delivery.expected[row['entry_id']] = {k:row.get(k) for k in MED_FIELDS}
+                        continue
+                    if row.get('classification') == 'drug': p.delivery.expected[row['entry_id']] = {k:row.get(k) for k in MED_FIELDS}
+                    item = {k:row.get(k) for k in MED_FIELDS}
+                    occurrences = row.get('occurrences', [])
+                    item['groups'] = row.get('groups',[]) if isinstance(occurrences,dict) else sorted({o['group_id'] for o in occurrences if o.get('group_id')})
+                    item['occurrence_count'] = occurrences.get('count',0) if isinstance(occurrences,dict) else len(occurrences)
+                    if row.get('source_locations_pending'):
+                        result['gaps'].append(gap('source_locations_pending',item_id=row['entry_id'],count=row['source_locations_pending']))
+                    result['list_id'] = payload.get('list_id')
+                    result['reference_summary'] = payload.get('partitions', {})
+                    if payload.get('undetermined', {}).get('count'):
+                        if not any(g['code']=='undetermined_medications' for g in result['gaps']): result['gaps'].append(gap('undetermined_medications'))
+                    identity = 'm_' + row['entry_id']
+                else:
+                    matched = [word for word in names if word.casefold() in name.casefold()]
+                    if names and not matched: continue
+                    present.update(matched)
+                    if terms and not any(word.casefold() in name.casefold() for word in terms): continue
+                    if params.get('abnormal_only'):
+                        flag = str(fields.get('abnormal_flag') or '').strip().casefold()
+                        if flag not in ('h','l','↑','↓','异常','偏高','偏低','high','low','abnormal'):
+                            if flag not in ('','正常','normal','n'):
+                                result['gaps'].append(gap('abnormal_flag_unrecognised',item_id=row.get('fact_id')))
+                            continue
+                    date = str(fields.get('date') or fields.get('sampling_time') or fields.get('report_time') or '')
+                    if (params.get('date_from') or params.get('date_to')) and not date:
+                        expected += 1
+                        result['gaps'].append(gap('date_missing_for_filter',item_id=row.get('fact_id')))
+                        continue
+                    if params.get('date_from') and date < params['date_from']: continue
+                    if params.get('date_to') and date[:10] > params['date_to']: continue
+                    item = dict(fields=fields, quality=row.get('quality'), citation_eligible=False)
+                    identity = kind + '_' + str(row.get('fact_id'))
+                    if kind == 'procedures': result['gaps'].append(gap('exact_procedure_time_unverified', item_id=identity))
+                    if kind == 'key_labs' and not fields.get('reference_range'): result['gaps'].append(gap('reference_range_missing', item_id=identity))
+                expected += 1
+                # Continue enumerating meds after the visible block fills, but
+                # never read discarded entries merely to mint receipts.
+                if size(result) + size(item) > max_chars - 1200:
+                    continue
+                item.update(linked(row, identity, DIMENSION[kind]))
+                add(item)
+            for word in names:
+                if word not in present: result['gaps'].append(gap('field_not_found', field=word))
+            if kind == 'medications': result['drug_names'] = list(dict.fromkeys(i.get('name') for i in result['items'] if i.get('name')))
+    except BudgetExceeded as exc:
+        if kind == 'medications': p.delivery.expected_complete = enumeration_complete
+        result['gaps'].append(gap(str(exc)))
+    except HTTPException as exc:
+        if exc.status_code == 409 and exc.detail in ('PATIENT_RECORD_MEDICATION_SNAPSHOT_UNAVAILABLE','PATIENT_RECORD_PAGE_UNAVAILABLE'):
+            result['gaps'].append(gap(str(exc.detail)))
+        else: raise
+    if kind == 'medications': expected = len(p.delivery.expected)
+    result['coverage'] = dict(expected_count=expected, delivered_count=len(result['items']), pending_count=max(0,expected-len(result['items'])))
+    if kind == 'medications': result['coverage']['expected_complete'] = p.delivery.expected_complete
+    if expected > len(result['items']): result['gaps'].append(gap('material_pending', count=expected-len(result['items'])))
+    if not result['items']: result['gaps'].append(gap('material_empty'))
+    # Gap descriptions are bounded too. Preserve counts when an audit would
+    # consume the block, rather than silently truncate individual fields.
+    counts = {}
+    for value in result['gaps']: counts[value['code']] = counts.get(value['code'],0)+1
+    if size(result) > max_chars - 300:
+        result['gaps'] = [dict(code=k,count=v) for k,v in counts.items()]
+    if size(result) > max_chars - 200:
+        result.pop('reference_summary',None)
+        result.pop('drug_names',None)
+    while size(result) > max_chars - 200 and result['items']:
+        result['items'].pop()
+        prune_originals(result)
+        result['coverage']['delivered_count'] -= 1
+        result['coverage']['pending_count'] += 1
+        result['gaps'] = [gap('block_budget')]
+    result['has_more'] = bool(result['coverage']['pending_count'] or result['gaps'])
+    result['status'] = 'partial' if result['has_more'] else 'complete'
+    refs = [{k:o['source'][k] for k in ('source_ref','start','end')} for o in result['originals']]
+    for item in result['items']:
+        for original in item.get('originals', [item] if 'source' in item else []):
+            source = original['source']
+            refs.append({k:source[k] for k in ('source_ref','start','end')})
+    # Per-item refs are the linkage; avoid duplicating them in a long top-level list.
+    result['source_refs'] = list(dict.fromkeys(r['source_ref'] for r in refs))[:30]
+    if size(result) > max_chars - 100: result['source_refs'] = []
+    result['delivery']['payload_hash'] = hashlib.sha256(encoded(result).encode()).hexdigest()
+    result['delivery']['chars'] = size(result)
+    assert size(result) <= max_chars
+    return result
+
+
+def prepare_materials(plan, inputs, preparation):
+    from app.services.material_blocks.registry import BLOCKS
+    from app.services.material_blocks.contracts import resolve_params
+    materials = {}
+    for declaration in plan['blocks']:
+        block = BLOCKS[declaration['block']]
+        params = resolve_params(declaration.get('params', {}), inputs, materials)
+        materials[declaration['key']] = block.executor(preparation, block, params,
+            declaration.get('max_chars', block.max_chars))
+    return list(materials.values())

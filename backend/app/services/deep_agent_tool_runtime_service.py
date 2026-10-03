@@ -3825,14 +3825,29 @@ def run_tool_runtime_agent(
                 from app.services.patient_record_result_contract import report_prompt
 
                 prompt += report_prompt(run_tool_context.encounter_context)
+                from app.services.material_blocks.runtime import run_record_agent
+
+                patient_report, material_steps = run_record_agent(
+                    conn=host_conn, run_id=run_id, context=run_tool_context.encounter_context,
+                    version_meta=version_meta, prompt=prompt, user_input=user_input,
+                    tool_set=runtime_tool_set, registry=dispatch_ctx.knowledge_receipt_registry,
+                    call_model=_call_llm_with_tools, llm_kwargs=llm_kwargs,
+                    source_context={"source_kind":"general_run", "source_id":run_id, "general_run_id":run_id, "run_id":run_id},
+                    cancelled=lambda: _general_run_cancel_requested(host_conn, run_id),
+                    started_at=total_start,
+                    progress=lambda phase, payload: emit("patient_record_materials", "running",
+                        {"preparing":"正在准备病历材料", "prepared":"病历材料已就绪", "judging":"正在检查病历"}[phase], payload=payload),
+                )
+                trace_steps.extend(material_steps)
+
             messages: list[dict[str, Any]] = [
                 {"role": "system", "content": prompt},
                 {"role": "user", "content": user_input},
             ]
-            output_text = ""
+            output_text = patient_report["output"] if patient_report else ""
             patient_medication_deliveries: list[dict[str, Any]] = []
-            terminal_status = "success"
-            terminal_error = ""
+            terminal_status = patient_report["status"] if patient_report else "success"
+            terminal_error = (patient_report.get("error") or "") if patient_report else ""
             terminal_result_payload: dict[str, Any] | None = None
             # Set only by the Default Agent citation-audit finalize block below.
             knowledge_grounding: dict[str, Any] | None = None
@@ -4099,7 +4114,7 @@ def run_tool_runtime_agent(
                     source="requested_target",
                 )
 
-            for round_idx in range(max_steps + 6):
+            for round_idx in range(0 if patient_report_bound else max_steps + 6):
                 if _general_run_cancel_requested(host_conn, run_id):
                     return _cancelled_result()
                 if budget_shadow_enabled:
@@ -5121,18 +5136,20 @@ def run_tool_runtime_agent(
                                 partial_trace=_build_partial_trace(trace_steps, dispatch_ctx),
                             )
             else:
-                raise DeepAgentError(
-                    "tool runtime exhausted without final answer",
-                    partial_trace=_build_partial_trace(trace_steps, dispatch_ctx),
-                )
+                if not patient_report_bound:
+                    raise DeepAgentError(
+                        "tool runtime exhausted without final answer",
+                        partial_trace=_build_partial_trace(trace_steps, dispatch_ctx),
+                    )
 
             if patient_report_bound:
                 from app.services.patient_record_result_contract import validate_report
 
-                patient_report = validate_report(
-                    host_conn, run_id, output_text, dispatch_ctx.knowledge_receipt_registry,
-                    medication_deliveries=patient_medication_deliveries,
-                )
+                if patient_report is None:
+                    patient_report = validate_report(
+                        host_conn, run_id, output_text, dispatch_ctx.knowledge_receipt_registry,
+                        medication_deliveries=patient_medication_deliveries,
+                    )
                 output_text = patient_report["output"]
                 warnings.extend(patient_report["warnings"])
                 trace_steps.append(patient_report["audit"])

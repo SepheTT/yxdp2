@@ -1,0 +1,316 @@
+"""L1-L4 offline contracts: shared tool executors, fake model dispatch only."""
+from tests.support import test_env  # noqa: F401
+import copy
+import json
+import unittest
+from unittest.mock import patch, Mock, MagicMock
+from types import SimpleNamespace
+import httpx
+from fastapi import HTTPException
+from app.services.material_blocks.registry import BLOCKS
+from app.services.material_blocks.contracts import validate_plan
+from app.services.material_blocks.assembly import Preparation, DeliverySet
+from app.services.material_blocks.run_budget import RunBudget, BudgetExceeded, ACTIVE, budget_scope
+from app.services.material_blocks.runtime import run_record_agent
+from app.services import patient_record_result_contract as gate
+from app.services.patient_record_output_budget import size, paginate
+from app.services.tool_runtime.registry import ToolDispatchResult, RuntimeToolSet
+from tests.unit import test_patient_record_result_contract as contract
+from tests.unit import test_patient_record_tool_catalog as base
+from tests.unit.test_patient_record_medication_tool import fixture as medications
+from app.services import patient_record_medication_tool as med, patient_record_tools as old
+from app.services.tool_runtime import patient_record_tool_catalog as catalog
+
+INPUT = {'fields':[{'key':'encounter','type':'encounter','required':True}, {'key':'focus_scope','type':'string'}]}
+
+
+def declaration(block, params=None, key=None, **kw):
+    return dict(key=key or block.split('.')[-1],block=block,version=1,params=params or {},**kw)
+
+
+def plan(blocks=None, **kw):
+    return dict(schema_version='material_plan_v1',blocks=blocks or [declaration('record.medications')],**kw)
+
+
+class DeclarationTests(unittest.TestCase):
+    def test_positive_dependency_input_and_smaller_limits(self):
+        value=plan([declaration('record.medications'),declaration('knowledge.topic_search',
+            {'queries':['用药'], 'drug_names_ref':{'material_ref':'medications.drug_names'},
+             'focus_ref':{'input_ref':'focus_scope'}})],limits={'max_prompt_tokens':10000})
+        saved=validate_plan(value,INPUT)
+        self.assertEqual(saved['limits']['max_prompt_tokens'],10000)
+        self.assertEqual(saved['ledger_mode'],'medication_entries')
+        self.assertEqual(validate_plan(plan([declaration('record.basics')]),INPUT)['ledger_mode'],'not_applicable')
+
+    def test_unknown_input_budget_cycles_profiles_and_identity_fail_closed(self):
+        values=[plan([declaration('invented')]),plan([declaration('record.basics',{'user_id':'admin'})]),
+            plan([declaration('record.basics',max_chars=4001)]),plan(limits={'max_prompt_tokens':30001}),
+            plan([declaration('record.basics',{'names':{'input_ref':'focus_scope'}})]),
+            plan([declaration('record.key_labs',{'profile':'imagined'})]),
+            plan([declaration('knowledge.topic_search',{'queries':['x'],'drug_names_ref':{'material_ref':'later.drug_names'}}),
+                declaration('record.medications',key='later')]),plan(ledger_mode='not_applicable')]
+        for value in values:
+            with self.subTest(value=value),self.assertRaises(ValueError):validate_plan(value,INPUT)
+        with self.assertRaises(ValueError):validate_plan(plan(),{'fields':[{'key':'x','type':'string'}]})
+        with self.assertRaises(ValueError):validate_plan(plan(),INPUT,runtime_mode='workflow')
+
+    def test_catalog_generated_and_save_validation_uses_same_definition(self):
+        from app.services.runtime_capability_catalog_service import build_runtime_capability_catalog, normalize_runtime_declarations
+        from app.services.skill_config_service import normalize_skill_config
+        value=build_runtime_capability_catalog()
+        self.assertEqual({b['id'] for b in value['material_blocks']},set(BLOCKS))
+        for item in value['material_blocks']:
+            self.assertEqual(item['max_chars'],BLOCKS[item['id']].max_chars)
+            for field in ('description','when_to_use','when_not_to_use','example','evidence_boundary','acceptance'):self.assertTrue(item[field])
+            self.assertTrue(callable(BLOCKS[item['id']].executor));self.assertFalse(item['available'])
+        config=normalize_skill_config('general',{'material_plan':plan()})
+        result=normalize_runtime_declarations(input_schema=INPUT,output_schema={},runtime_mode='deep_agent',
+            execution_protocol='tool_runtime_v1',tools=[],evidence_required=True,material_plan=config['material_plan'])
+        self.assertIn('patient_record_read_original',result['enabled_tools'])
+        self.assertIn('patient_record_medication_list',result['enabled_tools'])
+
+
+class AssemblyTests(base.CatalogTests):
+    def setUp(self):
+        super().setUp()
+        self.delivery=DeliverySet(self.ctx);self.budget=RunBudget()
+        self.preparation=Preparation(lambda name,args:catalog.execute_general_tool(None,'run',name,args),self.budget,self.delivery)
+        text='年龄40岁；性别女；体重60kg；过敏未记录；疑似诊断；计划手术；肌酐3.7mg/dL。'
+        self.stack.enter_context(patch.object(old.access,'page_content',return_value={
+            'page':{'status':'success','quality_grade':'needs_review'},'units':[{'page_no':1,'unit_id':uid,'full_text':text} for uid in ('unit','1:blocks:0')]}))
+        self.stack.enter_context(patch.object(med,'load_list',return_value=medications()))
+        def facts(conn,version,run,category,**kw):
+            names={'basic_info':['年龄','性别','体重'],'diagnosis':['疑似诊断'],'procedure':['计划手术'],'lab_result':['肌酐','钾']}
+            items=[dict(occurrence_id=category+str(i),quality='needs_review',fields={'name':name,
+                'value':'40','result':'3.7','unit':'mg/dL','assertion':'疑似/计划','reference_range':'0-1'},
+                sources=[dict(version_id='v',parse_run_id='p',unit_id='unit',page_no=1,excerpt=text)]) for i,name in enumerate(names[category])]
+            return {'items':items,'total':len(items)}
+        self.stack.enter_context(patch.object(old.facts,'list_facts',side_effect=facts))
+
+    def test_seven_blocks_full_json_budgets_gaps_and_original_linkage(self):
+        for name,block in BLOCKS.items():
+            if name=='knowledge.topic_search':
+                prep=Preparation(lambda *a:{'ok':True,'results':[{'content':'指南','source_ref':'kb','page_no':1,'title':'指南'}]},RunBudget(),self.delivery)
+                params={'queries':['药物']}
+            else:
+                prep=self.preparation
+                params={'pages':[1]} if name.endswith('original_pages') else {'terms':['肌酐']} if name.endswith('key_labs') else {}
+            material=block.executor(prep,block,params,block.max_chars)
+            self.assertLessEqual(size(material),block.max_chars);self.assertIn('gaps',material)
+            self.assertEqual(material['coverage']['expected_count'],material['coverage']['delivered_count']+material['coverage']['pending_count'])
+            self.assertTrue(material['items'])
+            if name=='record.basics':self.assertIn('过敏',str(material['gaps']))
+            if name=='record.key_labs':self.assertEqual(len(material['items']),1)
+            if name.startswith('record.'):
+                self.assertTrue(material['source_refs']);self.assertFalse(self.delivery.ranges)
+                for item in material['items']:
+                    if 'record_refs' in item:self.assertTrue(item['record_refs']);self.assertTrue(material['originals'])
+
+    def test_fragment_reassembly_bounded_reads_and_dedup(self):
+        item={'fact_id':'f','fields':{'name':'x','value':'💊'*20000}}
+        def dispatch(name,args):return paginate(name,[item],{},args.get('cursor',0),50)
+        prep=Preparation(dispatch,RunBudget(),self.delivery)
+        self.assertEqual(list(prep.rows('patient_record_list_records',{}))[0][0],item)
+        with self.assertRaises(BudgetExceeded):list(Preparation(dispatch,RunBudget({'max_prefetch_responses':1}),self.delivery).rows('patient_record_list_records',{}))
+        first=self.preparation.original({'page_no':1,'unit_id':'unit'});before=self.budget.responses
+        self.assertEqual(self.preparation.original({'page_no':1,'unit_id':'unit'}),first);self.assertEqual(self.budget.responses,before)
+
+    def test_expected_medications_never_shrinks_to_visible_budget(self):
+        block=BLOCKS['record.medications'];material=block.executor(self.preparation,block,{},1000)
+        self.assertEqual(len(self.delivery.expected),2);self.assertLess(len(material['items']),2)
+        self.assertTrue(material['gaps']);self.assertLessEqual(size(material),1000)
+
+    def test_permission_error_is_not_material_gap(self):
+        prep=Preparation(lambda *a:(_ for _ in ()).throw(HTTPException(404,'PATIENT_RECORD_SCOPE_INVALID')),RunBudget(),self.delivery)
+        with self.assertRaises(HTTPException):BLOCKS['record.basics'].executor(prep,BLOCKS['record.basics'],{},4000)
+
+
+class RuntimeTests(unittest.TestCase):
+    def setUp(self):
+        self.context,self.source,self.registry,self.draft=contract.fixture()
+        self.draft['facts']=[{'fact_id':'f1','dimension':'medication','record_refs':[{'source_ref':'record'}]}]
+        self.draft['issues']=[];self.draft['ledger']=[dict(entry_id='m1',verdict='no_concern',reason='已检查剂量、频次')];self.calls=[]
+        patches=[patch.object(gate.contexts,'start_run_context',return_value=(self.context,{},{})),
+            patch.object(gate.contexts,'receipt_context',return_value=(self.context,{},{})),
+            patch.object(gate.evidence,'lookup',side_effect=lambda *a:self.source if a[-1]=='record' else None)]
+        for p in patches:p.start();self.addCleanup(p.stop)
+        names=['patient_record_medication_list','patient_record_read_original','patient_record_qa','search_skill_kb']
+        self.tools=RuntimeToolSet(schemas=[catalog.deep_agent_schema(catalog.CATALOG[n]) if n in catalog.CATALOG else
+            {'type':'function','function':{'name':n,'parameters':{'type':'object'}}} for n in names],
+            executors={n:(lambda args,n=n:ToolDispatchResult(self.dispatch(n,args))) for n in names})
+        self.meta={'skill_config_json':{'material_plan':plan()},'input_schema_json':INPUT,'runtime_mode':'deep_agent','execution_protocol':'tool_runtime_v1'}
+
+    def dispatch(self,name,args):
+        self.calls.append(name)
+        if name=='patient_record_medication_list':return dict(ok=True,**self.context,total=1,status='complete',items=[dict(entry_id='m1',name='阿司匹林',
+            source_role='order',classification='drug',occurrences=[{'sources':[{'page_no':1,'unit_id':'unit'}]}])])
+        if name=='patient_record_read_original':return dict(ok=True,items=[dict(text=self.source['excerpt'],source=self.source,quality='needs_review')])
+        return {'ok':True,'results':[],'facts':[]}
+
+    def run_agent(self,model,**kw):
+        return run_record_agent(conn=None,run_id='run',context=self.context,version_meta=self.meta,prompt=gate.report_prompt(self.context),
+            user_input='检查病历',tool_set=self.tools,registry=self.registry,call_model=model,llm_kwargs={},source_context={},**kw)
+
+    def response(self,draft=None,requests=None):
+        draft=copy.deepcopy(self.draft if draft is None else draft)
+        return {'content':json.dumps(draft if requests is None else {'draft_report':draft,'supplement_requests':requests},ensure_ascii=False)}
+
+    def test_prefetch_citable_and_ledger_checked(self):
+        result,steps=self.run_agent(lambda *a,**kw:self.response())
+        self.assertEqual(result['status'],'success');self.assertEqual(result['output_object']['facts'][0]['record_evidence_status'],'verified')
+        self.assertEqual(result['output_object']['ledger'][0]['entry_id'],'m1');self.assertEqual(result['output_object']['analysis_completion'],'completed')
+        self.assertEqual(steps[-1]['attempts'],1);self.assertNotIn('阿司匹林',str(steps))
+
+    def test_undelivered_out_of_range_and_foreign_refs_fail(self):
+        for claim in ({'source_ref':'foreign'},{'source_ref':'record','subrange':{'start':0,'end':9999}}):
+            draft=copy.deepcopy(self.draft);draft['facts'][0]['record_refs']=[claim]
+            self.assertEqual(self.run_agent(lambda *a,**kw:self.response(draft))[0]['status'],'failed')
+        delivery=DeliverySet(self.context)
+        self.assertEqual(gate.validate_report(None,'run',self.draft,self.registry,model_delivery=delivery)['status'],'failed')
+        delivery.receive('original',{'source_ref':'record','start':0,'end':3})
+        self.assertEqual(gate.validate_report(None,'run',self.draft,self.registry,model_delivery=delivery)['status'],'failed')
+
+    def test_kb_visible_excerpt_only_and_undelivered_rejected(self):
+        ref=self.registry.mint(document_id='kb',document_name='指南',chunk_id='long',page_no=1,excerpt='应核对用药'+'未交付尾文'*300,
+            runtime_owner='tool_runtime',usage='citation',origin_run_id='run',channel='search_skill_kb')
+        delivery=DeliverySet(self.context);delivery.receive('read',self.source)
+        delivery.receive('search_skill_kb',{'results':[{'source_ref':ref.source_ref,'content':'应核对用药'}]})
+        draft=copy.deepcopy(self.draft);draft['issues']=[dict(problem='{fact:f1}',trigger='{fact:f1}',reasoning='{basis:'+ref.source_ref+'}',
+            recommendation='请审核',fact_ids=['f1'],basis_refs=[{'source_ref':ref.source_ref}])]
+        result=gate.validate_report(None,'run',draft,self.registry,model_delivery=delivery)
+        self.assertEqual(result['status'],'success');self.assertEqual(result['output_object']['issues'][0]['basis_refs'][0]['excerpt'],'应核对用药')
+        delivery.kb_content={};self.assertEqual(gate.validate_report(None,'run',draft,self.registry,model_delivery=delivery)['status'],'failed')
+
+    def test_reconstructed_78d2_ca152_sequence_wraps_with_gaps(self):
+        request={'tool':'patient_record_read_original','args':{'page_no':1}};counter=[0]
+        def model(*a,**kw):counter[0]+=1;return self.response(requests=[request,request])
+        result,steps=self.run_agent(model)
+        self.assertEqual(counter[0],3);self.assertEqual(result['status'],'success');self.assertEqual(result['output_object']['analysis_completion'],'partial')
+        self.assertTrue(result['output_object']['gaps']);self.assertEqual(steps[-1]['supplement_calls'],4)
+        self.assertEqual(steps[-1]['reason'],'supplement_round_cap');self.assertNotIn('max_steps',result['output'])
+
+    def test_input_cumulative_time_caps_preserve_report(self):
+        request={'tool':'patient_record_read_original','args':{'page_no':1}}
+        for mode in ('input','cumulative','time'):
+            with self.subTest(mode=mode):
+                self.meta['skill_config_json']['material_plan']=plan();times=[0.0];count=[0]
+                if mode=='input':self.meta['skill_config_json']['material_plan']['limits']={'max_prompt_tokens':1}
+                if mode=='cumulative':self.meta['skill_config_json']['material_plan']['limits']={'max_total_prompt_tokens':14000}
+                def model(*a,**kw):
+                    count[0]+=1
+                    if mode=='time':times[0]=301.0
+                    return self.response(requests=[request])
+                result,steps=self.run_agent(model,clock=lambda:times[0])
+                self.assertEqual(result['status'],'success');self.assertTrue(result['output_object']['gaps'])
+                self.assertIn(result['output_object']['analysis_completion'],('partial','not_completed'));self.assertIsNotNone(steps[-1]['reason'])
+                self.assertLessEqual(count[0],3)
+                if mode=='time':
+                    self.assertEqual(result['output_object']['ledger'][0]['verdict'],'no_concern')
+                    self.assertEqual(result['output_object']['analysis_completion'],'partial')
+
+    def test_last_valid_draft_survives_format_failure_but_not_forgery(self):
+        request={'tool':'patient_record_read_original','args':{'page_no':1}}
+        for forged in (False,True):
+            responses=[self.response(requests=[request])]
+            invalid=copy.deepcopy(self.draft);invalid['facts'][0]['record_refs']=[{'source_ref':'foreign'}]
+            responses.append(self.response(invalid) if forged else {'content':'invalid JSON'})
+            result,_=self.run_agent(lambda *a,**kw:responses.pop(0))
+            if forged:self.assertEqual(result['status'],'failed')
+            else:
+                self.assertEqual(result['output_object']['ledger'][0]['verdict'],'no_concern')
+                self.assertEqual(result['output_object']['analysis_completion'],'partial')
+
+    def test_zero_judgement_verified_facts_all_not_checked(self):
+        result,_=self.run_agent(lambda *a,**kw:{'content':'invalid JSON'});report=result['output_object']
+        self.assertEqual(result['status'],'success');self.assertEqual(report['analysis_completion'],'not_completed')
+        self.assertEqual(report['facts'][0]['record_evidence_status'],'verified');self.assertTrue(all(r['verdict']=='not_checked' for r in report['ledger']))
+
+    def test_transport_refusal_does_not_activate_prepared_sources(self):
+        def model(*a,**kw):ACTIVE.get().stop('input_cap')
+        result,steps=self.run_agent(model)
+        self.assertEqual(result['status'],'success');self.assertFalse(result['output_object']['facts'])
+        self.assertEqual(result['output_object']['analysis_completion'],'not_completed')
+        self.assertEqual(steps[-1]['attempts'],0)
+        self.assertTrue(all(row['verdict']=='not_checked' for row in result['output_object']['ledger']))
+
+    def test_no_medications_na_and_cancellation_permission_not_success(self):
+        self.meta['skill_config_json']['material_plan']=plan([declaration('record.original_pages',{'pages':[1]})])
+        draft=copy.deepcopy(self.draft);draft['ledger']=[]
+        result,_=self.run_agent(lambda *a,**kw:self.response(draft));self.assertEqual(result['status'],'success')
+        self.assertEqual(result['output_object']['ledger_status'],'not_applicable');self.assertNotIn('未取用药清单',result['output'])
+        self.assertEqual(self.run_agent(lambda *a,**kw:self.response(),cancelled=lambda:True)[0]['status'],'cancelled')
+        self.tools.executors['patient_record_read_original']=lambda args:(_ for _ in ()).throw(HTTPException(403,'forbidden'))
+        with self.assertRaises(HTTPException):self.run_agent(lambda *a,**kw:self.response())
+
+
+class BudgetTests(unittest.TestCase):
+    def test_batches_qa_and_kb_share_limits(self):
+        for names in (['search_skill_kb']*3,['patient_record_qa']*2):
+            with self.assertRaises(BudgetExceeded):RunBudget().supplement(names)
+        budget=RunBudget();budget.kb();budget.kb();budget.supplement(['search_skill_kb'])
+        with self.assertRaises(BudgetExceeded):budget.supplement(['search_skill_kb'])
+        budget=RunBudget();budget.supplement(['patient_record_qa'])
+        with self.assertRaises(BudgetExceeded):budget.supplement(['patient_record_qa'])
+
+    def test_retry_nested_attempts_and_missing_usage(self):
+        budget=RunBudget()
+        for _ in range(5):budget.reserve({'messages':['x']},outer=True)
+        with self.assertRaises(BudgetExceeded):budget.reserve({},outer=True)
+        for _ in range(6):budget.reserve({'messages':['qa']},outer=False)
+        with self.assertRaises(BudgetExceeded):budget.reserve({},outer=False)
+        self.assertEqual(budget.attempts,11);self.assertGreater(budget.total_tokens,0)
+        reserved=RunBudget();n=reserved.reserve({});reserved.reconcile(n,{})
+        self.assertEqual(reserved.total_tokens,n)
+        with budget_scope(reserved):self.assertIs(ACTIVE.get(),reserved)
+        self.assertIsNone(ACTIVE.get())
+
+
+class TransportBudgetTests(unittest.TestCase):
+    def test_outer_http_retries_count_and_refuse_before_post(self):
+        from dataclasses import replace
+        from app.core.config import get_settings
+        from app.llm.registry_runtime import ChatCompletionTarget
+        from app.services import patient_record_models as models, general_task_service as tasks
+        settings=replace(get_settings(),llm_enabled=True,llm_mock_mode=False,llm_retry_attempts=8)
+        target=ChatCompletionTarget(settings=settings,task_name=models.SKILL_RUN_TASK,
+            source_context={'source_kind':'general_run','source_id':'run','run_id':'run'},
+            model_name=models.MODEL,api_base='http://fixture/v1',api_key='test-only',registry_mode='true',
+            qwen36_thinking_mode='disabled',qwen36_thinking_source='patient_record_required',
+            resolved=SimpleNamespace(capability='chat',provider_id='fixture',provider_name='fixture',
+                api_base_fingerprint='fixture',model_id='fixture',model_alias=models.MODEL,config_version=1))
+        client=MagicMock();client.__enter__.return_value=client
+        client.post.side_effect=httpx.ReadTimeout('fixture')
+        budget=RunBudget({'max_outer_model_attempts':2})
+        with patch.object(tasks,'get_settings',return_value=settings),patch.object(models,'skill_run_target',return_value=target),\
+             patch.object(tasks.httpx,'Client',return_value=client),patch('app.llm.registry_runtime.record_chat_completion_attempt'),\
+             patch.object(tasks.time,'sleep'),budget_scope(budget):
+            with self.assertRaises(BudgetExceeded):tasks._call_llm_with_tools([{'role':'user','content':'fixture'}],[],patient_record_run_id='run')
+        self.assertEqual(client.post.call_count,2);self.assertEqual(budget.outer_attempts,2)
+        self.assertGreater(budget.total_tokens,0)
+        self.assertLessEqual(client.post.call_args.kwargs['timeout'].read,300)
+
+    def test_nested_structured_http_retry_budget_and_usage(self):
+        from app.llm.client import LLMClient
+        from app.services.document_dual_layer_rag_service import DocumentRagAnswerabilityResult
+        from app.services.llm_registry_service import ResolvedProvider
+        resolved=ResolvedProvider(provider_id='p',provider_name='fixture',api_base='http://fixture',api_key='test-only',
+            api_base_fingerprint='fixture',model_id='m',model_alias='qwen',model_name='qwen3.8-27b',
+            capability='chat',task_name='document_rag_answerability',config_version=1)
+        client=object.__new__(LLMClient)
+        client.settings=SimpleNamespace(model_registry_enabled='true',llm_max_tokens=2000,llm_reasoning_split=False,
+            llm_retry_attempts=8,llm_retry_backoff_seconds=0,llm_timeout_seconds=30,llm_enable_thinking=False,
+            default_model_version='fixture')
+        response=Mock(status_code=200)
+        response.json.return_value={'choices':[{'finish_reason':'stop','message':{'content':json.dumps({
+            'resolved_claims':[],'unresolved_claims':[]})}}],'usage':{'prompt_tokens':321}}
+        client._http=Mock();client._http.post.side_effect=[httpx.ReadTimeout('fixture'),response]
+        budget=RunBudget({'max_qa_model_attempts':2})
+        def invoke():return client.call_structured(task_name='document_rag_answerability',context={'question':'q'},
+            output_model=DocumentRagAnswerabilityResult,model_override='qwen3.8-27b',deterministic=True,
+            exact_resolved=resolved,thinking_mode_override='disabled',source_context_override={'source_kind':'patient_record','source_id':'v'})
+        with patch('app.llm.client.load_prompt',return_value='fixture'),patch.object(client,'_record_attempt_audit'),\
+             patch('app.llm.client.time.sleep'),budget_scope(budget):
+            invoke()
+            with self.assertRaises(BudgetExceeded):invoke()
+        self.assertEqual(client._http.post.call_count,2);self.assertEqual(budget.qa_attempts,2)
+        self.assertGreater(budget.total_tokens,321);self.assertEqual(budget.outer_attempts,0)

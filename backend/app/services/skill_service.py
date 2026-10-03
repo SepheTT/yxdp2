@@ -2013,6 +2013,8 @@ def create_skill_version(
     # is how a binding is added *and* removed, always into a new version.
     if "skill_config" not in payload:
         previous_config = loads_json((prev_structured_version or {}).get("skill_config_json"), {}) or {}
+        if "material_plan" in previous_config:
+            skill_config["material_plan"] = previous_config["material_plan"]
         skill_config["external_operations"] = normalize_external_operation_bindings(
             previous_config.get("external_operations") if isinstance(previous_config, dict) else None
         )
@@ -2071,7 +2073,8 @@ def create_skill_version(
     tools = normalize_runtime_declarations(input_schema=payload.get("input_schema") or {},
         output_schema=payload.get("output_schema") or {}, runtime_mode=runtime_mode,
         execution_protocol=execution_protocol, tools=loads_json(tool_runtime_tools_json, None),
-        evidence_required=(authoring_meta or {}).get("evidence_required", False))
+        evidence_required=(authoring_meta or {}).get("evidence_required", False),
+        material_plan=skill_config.get("material_plan"))
     tool_runtime_tools_json = dumps_json(tools) if tools else None
     if launch_contract is None:
         from app.services.launch_contract_service import infer_launch_contract
@@ -2661,7 +2664,8 @@ def _create_general_version(
     from app.services.runtime_capability_catalog_service import normalize_runtime_declarations
     tool_runtime_tools = normalize_runtime_declarations(input_schema=input_schema, output_schema=output_schema,
         runtime_mode=runtime_mode, execution_protocol=execution_protocol,
-        tools=overrides.get("tool_runtime_tools"), evidence_required=authoring_meta.get("evidence_required", False))
+        tools=overrides.get("tool_runtime_tools"), evidence_required=authoring_meta.get("evidence_required", False),
+        material_plan=skill_config.get("material_plan"))
     tool_runtime_tools_json = dumps_json(tool_runtime_tools) if tool_runtime_tools else None
     from app.services.patient_record_publish_service import has_encounter_input
     from app.services.patient_record_result_contract import REPORT_FORMAT_NOTICE
@@ -3089,6 +3093,7 @@ def _run_deep_agent_preflight(conn, version_id: str, version: dict) -> tuple[str
                 execution_protocol=execution_protocol,
                 tools=loads_json(version.get("tool_runtime_tools_json"), None),
                 evidence_required=loads_json(version.get("authoring_meta_json"), {}).get("evidence_required"),
+                material_plan=loads_json(version.get("skill_config_json"), {}).get("material_plan"),
             )
             compatibility = loads_json(version.get("compatibility_report_json"), {})
             capabilities = compatibility.get("required_capabilities") or []
