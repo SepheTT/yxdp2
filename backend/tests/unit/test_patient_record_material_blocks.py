@@ -164,6 +164,21 @@ class AssemblyTests(base.CatalogTests):
         self.assertEqual(delivered[:3],['年龄','体重','药物过敏'])
         self.assertEqual(material['coverage']['expected_count'],8)
 
+    def test_long_unit_original_is_centred_on_the_item_label(self):
+        long_text='护理评估表 '+'无关记录'*400+' 体重 29 kg 体位 仰卧位 '+'其他记录'*400
+        self.stack.enter_context(patch.object(old.access,'page_content',return_value={
+            'page':{'status':'success','quality_grade':'needs_review'},'units':[{'page_no':1,'unit_id':'unit','full_text':long_text}]}))
+        def facts(conn,version,run,category,**kw):
+            items=[dict(occurrence_id='0:1',quality='needs_review',fields={'name':'体重','value':'29 kg'},
+                sources=[dict(version_id='v',parse_run_id='p',unit_id='unit',page_no=1)])] if category=='basic_info' else []
+            return {'items':items,'total':len(items)}
+        with patch.object(old.facts,'list_facts',side_effect=facts):
+            block=BLOCKS['record.basics'];material=block.executor(self.preparation,block,{'names':['体重']},block.max_chars)
+        self.assertEqual([i['fields']['name'] for i in material['items']],['体重'])
+        original=material['originals'][0]['text']
+        # A short window around the label, keeping the value, instead of the whole page unit.
+        self.assertLess(len(original),400);self.assertIn('体重 29 kg',original)
+
     def test_permission_error_is_not_material_gap(self):
         prep=Preparation(lambda *a:(_ for _ in ()).throw(HTTPException(404,'PATIENT_RECORD_SCOPE_INVALID')),RunBudget(),self.delivery)
         with self.assertRaises(HTTPException):BLOCKS['record.basics'].executor(prep,BLOCKS['record.basics'],{},4000)
@@ -340,6 +355,26 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(result['status'],'success');self.assertEqual(len(seen),3)
         self.assertIn('指南已经查好',seen[2]);self.assertEqual(steps[-1]['kb_queries'],1)
         self.assertEqual([s['status'] for s in steps if s['step']=='material_draft_check'],['failed','success'])
+
+    def test_planned_calls_ask_for_json_and_computed_durations_are_matched(self):
+        base=self.dispatch
+        def dispatch(name,args):
+            payload=base(name,args)
+            if name=='patient_record_medication_list':
+                payload['items'][0].update(dose='1.5',unit='g',frequency='bid',start_time='2026-02-26 09:00',stop_time='2026-02-28 08:28')
+            return payload
+        self.dispatch=dispatch
+        draft=copy.deepcopy(self.draft);draft['issues']=[dict(problem='疗程可能偏长',trigger='{fact:f1}',
+            reasoning='本条医嘱用了 47.5 小时',recommendation='请审核',fact_ids=['f1'],basis_refs=[])]
+        formats=[]
+        def model(messages,schemas,**kw):
+            formats.append(kw.get('response_format'))
+            return {'content':json.dumps(draft,ensure_ascii=False)}
+        result,_=self.run_agent(model)
+        self.assertEqual(formats,[{'type':'json_object'}])
+        issue=result['output_object']['issues'][0]
+        self.assertEqual(issue['prose_check'],'matched')
+        self.assertEqual([m['matched_against'] for m in issue['prose_mentions']],['computed'])
 
     def test_model_names_topics_then_writes_the_report_without_tools(self):
         queries=[];seen=[]

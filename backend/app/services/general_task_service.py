@@ -4163,6 +4163,7 @@ def _call_llm_with_tools(
     force_tool: bool = False,
     source_context: dict[str, Any] | None = None,
     patient_record_run_id: str | None = None,
+    response_format: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Call the LLM and return only a fully validated assistant response."""
     settings = get_settings()
@@ -4206,6 +4207,9 @@ def _call_llm_with_tools(
         "top_p": settings.llm_top_p,
         "max_tokens": max_tokens if max_tokens is not None else settings.llm_max_tokens,
     }
+    if response_format and not tools:
+        # Tool-free calls may ask the service for syntactically valid JSON.
+        payload["response_format"] = response_format
     if tools:
         payload["tools"] = tools
         payload["tool_choice"] = "auto"
