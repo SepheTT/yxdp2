@@ -1,6 +1,7 @@
 """Encounter-only prefetch/judgement loop; generic Agent and Chat stay unchanged."""
 import hashlib
 import json
+import re
 from copy import deepcopy
 import httpx
 from app.services.tool_call_protocol import ToolCallProtocolError
@@ -27,6 +28,13 @@ REPORT_INSTRUCTION = ('第二步：根据上面的材料和查到的指南片段
     '查不到依据的写依据未核实；没检查完的药写not_checked并说明原因。')
 FINAL_INSTRUCTION = ('补充次数已用完。只根据上面已交付的材料，直接输出最终宿主报告JSON'
     '（encounter_ref/facts/issues/ledger/gaps），不要再请求补充；没检查完的药写not_checked并说明原因。')
+
+
+def strip_code_fence(content):
+    """One Markdown fence around the whole answer (```json ... ```) is a common
+    model habit, not a different answer: remove only that outer fence."""
+    match = re.fullmatch(r'\s*```[A-Za-z]*[ \t]*\n(.*?)\n?```\s*', content or '', re.S)
+    return match.group(1) if match else content
 
 
 def judgement_prompt(prompt, planned=False):
@@ -233,7 +241,7 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
                     supplement_source_ids=list(delivery.supplement_receipts),
                     basis_refs=list(delivery.kb_content)))
                 if cancelled(): cancelled_run = True; bounded = True; break
-                content = response.get('content') or ''
+                content = strip_code_fence(response.get('content') or '')
                 requests = []
                 raw = None
                 if content:
