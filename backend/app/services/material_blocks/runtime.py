@@ -18,16 +18,25 @@ EVIDENCE_REPAIR = ('上一稿有引用不在本次交付的材料里。只引用
 EVIDENCE_HINTS = {'basis_not_returned_this_run': '依据编号不在本次检索返回的结果里',
     'basis_not_delivered_to_model': '依据内容没有交给过你', 'ref_not_delivered_to_model': '病历原文引用不在交给你的材料里',
     'record_evidence_missing': '事实缺少病历原文引用', 'issue_fact_not_verified': '问题引用的事实没有通过核对'}
+# Planned encounter checks (material_plan present): no tools at all. One short
+# call names the guideline topics to look up, the host searches them, then one
+# call writes the report. L7 showed tool rounds were the main failure cause.
+TOPICS_INSTRUCTION = ('第一步：先看材料，列出写报告需要查的指南或说明书主题，最多{n}个，每个写成“问题主题 + 关键概念”的短句'
+    '（如“头孢噻肟 儿童 剂量”），不放患者信息。只输出JSON：{{"kb_queries":["…"]}}；不需要查就输出{{"kb_queries":[]}}。')
+REPORT_INSTRUCTION = ('第二步：根据上面的材料和查到的指南片段，直接输出最终宿主报告JSON（encounter_ref/facts/issues/ledger/gaps）；'
+    '查不到依据的写依据未核实；没检查完的药写not_checked并说明原因。')
 FINAL_INSTRUCTION = ('补充次数已用完。只根据上面已交付的材料，直接输出最终宿主报告JSON'
     '（encounter_ref/facts/issues/ledger/gaps），不要再请求补充；没检查完的药写not_checked并说明原因。')
 
 
-def judgement_prompt(prompt):
-    return prompt + ('\n[有界病历检查] 系统已准备材料。第一轮必须返回候选报告，可同时请求补充：'
+def judgement_prompt(prompt, planned=False):
+    steps = ('\n[有界病历检查] 系统已准备好材料，不能调用工具。先按系统要求列出需要查的指南主题，'
+             '系统查好后再一次交最终宿主报告。未检查项目必须写not_checked。') if planned else (
+        '\n[有界病历检查] 系统已准备材料。第一轮必须返回候选报告，可同时请求补充：'
         '{"draft_report":<上述宿主报告>,"supplement_requests":[{"tool":"工具名","args":{}}]}。'
         '也可直接返回宿主报告。最多两轮，每轮两次补充，共四次；QA最多一次，KB全程三次。'
-        '不要请求目录或分类导航。未检查项目必须写not_checked。'
-        '涉及剂量时，先在基本信息里找年龄、体重；材料里有就必须用，没有才写缺失。'
+        '不要请求目录或分类导航。未检查项目必须写not_checked。')
+    return prompt + steps + ('涉及剂量时，先在基本信息里找年龄、体重；材料里有就必须用，没有才写缺失。'
         '输出紧凑JSON（不缩进、不换行）；facts每项只写fact_id、dimension、record_refs，'
         '不写raw_fields和assertion（系统会补原文）；台账reason一句话、30字以内，写已查项目或未查原因。')
 
@@ -144,10 +153,12 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
     delivery.ledger_mode = plan['ledger_mode'] if plan else None
     from app.services.tool_runtime.patient_record_tool_catalog import PATIENT_RECORD_TOOL_NAMES
     allowed_tools = SUPPLEMENT_TOOLS if plan else PATIENT_RECORD_TOOL_NAMES | {'search_skill_kb'}
-    schemas = [s for s in tool_set.schemas if s['function']['name'] in allowed_tools]
+    # The planned path never offers tools, so their schemas take no input budget.
+    schemas = [] if plan else [s for s in tool_set.schemas if s['function']['name'] in allowed_tools]
     preparation = Preparation(tool_set.dispatch, budget, delivery, (plan or {}).get('profiles'), set(tool_set.executors), cancelled)
     inputs = version_meta.get('material_inputs') or {}
-    prompt = judgement_prompt(prompt)
+    planned = bool(plan)
+    prompt = judgement_prompt(prompt, planned=planned)
     materials = []; supplemental = []; legacy_history = []; last_draft = None; last_verified = None; final = None
     bounded = False; cancelled_run = False; steps = []; model_saw_materials = False; final_only = False
     evidence_failure = None
@@ -169,6 +180,11 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
         if progress: progress('prepared',{'first_input_tokens_estimate':initial_tokens})
         control = None
         has_supplements = bool(supplements.frozen_inputs(conn, run_id))
+        topics_left = (budget.limits['max_kb_queries_total'] - budget.kb_queries) if 'search_skill_kb' in tool_set.executors else 0
+        phase = 'report'
+        if planned:
+            phase = 'topics' if topics_left > 0 else 'report'
+            control = {'instruction': TOPICS_INSTRUCTION.format(n=topics_left) if phase == 'topics' else REPORT_INSTRUCTION}
         for _ in range(budget.limits['max_outer_model_attempts']):
             if cancelled(): cancelled_run = True; bounded = True; break
             if has_supplements:
@@ -178,7 +194,7 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
             if supplemental and plan: extra.append({'role':'user','content':encoded({'supplemental_materials':supplemental})})
             # The round's instruction goes last, after the materials it refers to.
             if control: extra.append({'role':'user','content':encoded(control)})
-            tools_now = [] if final_only else schemas
+            tools_now = [] if final_only or planned else schemas
             round_materials = materials
             if model_saw_materials:
                 # Each later round is re-assembled under the same per-call cap:
@@ -233,6 +249,33 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
                             requests = raw['supplement_requests']; raw = raw['draft_report']
                     except (ValueError,TypeError):
                         raw = content
+                if planned and phase == 'topics':
+                    phase = 'report'
+                    if isinstance(raw, dict) and set(raw) == {'kb_queries'}:
+                        queries = [q.strip()[:300] for q in raw['kb_queries'] if isinstance(q, str) and q.strip()] \
+                            if isinstance(raw['kb_queries'], list) else []
+                        supplemental = []
+                        for query in list(dict.fromkeys(queries))[:topics_left]:
+                            budget.kb(); budget.remaining()
+                            budget.outer = False
+                            try:
+                                payload = tool_set.dispatch('search_skill_kb', {'query': query, 'top_k': 3}).payload
+                            finally:
+                                budget.outer = True
+                            if budget.reason: raise BudgetExceeded(budget.reason)
+                            if payload.get('ok') is False:
+                                if not operational_failure(payload):
+                                    raise ValueError('MATERIAL_SUPPLEMENT_REJECTED:search_skill_kb:%s' % str(
+                                        payload.get('error_code') or payload.get('error') or 'invalid')[:200])
+                                payload = {k: payload[k] for k in ('ok', 'error', 'error_code') if k in payload}
+                            supplemental.append(dict(tool='search_skill_kb', payload=payload))
+                        steps.append(dict(step='material_kb_plan', queries=[q[:60] for q in queries[:topics_left]],
+                            failed=[p['payload'].get('error_code') for p in supplemental if p['payload'].get('ok') is False]))
+                        control = {'instruction': REPORT_INSTRUCTION}
+                        continue
+                    # A full report straight away (or anything else) is judged as a draft.
+                if planned:
+                    requests = []   # no tools and no supplement rounds on the planned path
                 if raw is not None:
                     checked = gate.validate_report(conn,run_id,raw,registry,
                         medication_deliveries=delivery.medications, model_delivery=delivery if plan or has_supplements else None)

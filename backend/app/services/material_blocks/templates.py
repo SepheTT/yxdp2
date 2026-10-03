@@ -3,14 +3,16 @@ from copy import deepcopy
 from dataclasses import dataclass
 from app.services.material_blocks.run_budget import LIMITS
 
-# Flip only after L7 real acceptance evidence. Versions are otherwise immutable.
+# Flip only after L7 real acceptance evidence. Versions are otherwise immutable;
+# v1 was revised once during L7 (2026-10-03, still trial, nothing accepted):
+# no supplement rounds, and the model picks the guideline topics itself.
 CHECK_ONE_RECORD_STATUS = 'trial'
 ORDER_GUIDANCE = '先写的材料优先保留；材料太多时，从最后一块开始减少。'
 JUDGEMENT = (
     '只检查这次交付的材料，先看完整程度、质量和缺口；冲突并列，不替原病历作决定。',
     '按专业要点逐项检查；系统核对来源和覆盖，不代表临床判断正确。',
-    '只在缺关键事实时申请有限补充；能回答就交报告，没有依据写“依据未核实”。',
-    '第一次就交候选报告，可附补充请求；按系统报告填事实ID和原文引用，原文、页码由系统补齐，临床提示待药师审核。',
+    '先列出最多三个要查的指南主题，系统查好后一次交报告；不能调用工具，没有依据写“依据未核实”。',
+    '按系统报告填事实ID和原文引用，原文、页码由系统补齐，临床提示待药师审核。',
     '系统要求停止时交当前报告；未检查项目写清原因，不能说成“无明显问题”。',
 )
 INPUT = {'fields': [
@@ -64,9 +66,7 @@ TEMPLATES = (
         declaration('diagnoses', 'record.diagnoses'),
         declaration('procedures', 'record.procedures'),
         declaration('labs', 'record.key_labs', profile='medication_review_core', focus={'input_ref':'focus_scope'}),
-        declaration('basis', 'knowledge.topic_search', queries=['围手术期 预防用药 给药时机 疗程'],
-            drug_names_ref={'material_ref':'medications.drug_names'}, focus_ref={'input_ref':'focus_scope'}, max_queries=2, top_k=3),
-    ), '系统先备好一次就诊的用药、基本信息、诊断、手术、指定检验和参考知识，再按你填写的专业要点检查。',
+    ), '系统先备好一次就诊的用药、基本信息、诊断、手术和检验，再让模型列出要查的指南主题并查好，最后按你填写的专业要点检查。',
        '逐药检查一次就诊的医嘱和出院带药。', '不用于多位病人、医保费用或自动判定治疗对错。',
        '选择一次住院就诊，检查剂量和疗程；需要指定页原文时，把它放在最后。',
        {'medication_review_core':['肌酐','尿素','肾小球','ALT','AST','转氨酶','钾','钠','血常规','CRP','培养']}),

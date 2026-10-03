@@ -53,7 +53,7 @@
     "timeout_seconds": 300
   },
   "authoring_contract": {
-    "source_draft": "skill-inpatient-medication-review-draft.md v0.3; line1 template wiring 0.3.1",
+    "source_draft": "skill-inpatient-medication-review-draft.md v0.3; line1 template wiring 0.3.2 (plan topics then report)",
     "system_prompt_file": "SKILL.md",
     "output_contract_file": "references/output_contract.md",
     "output_json_schema_file": "references/output_contract.schema.json",
@@ -61,7 +61,7 @@
     "lifecycle": "unpublished_only",
     "host_contract_compatibility": "S3_object_facts_entry_id_verdict; offline_only_real_trial_pending"
   },
-  "version": "0.3.1",
+  "version": "0.3.2",
   "template": {
     "id": "check_one_record",
     "version": 1,
@@ -115,24 +115,6 @@
           "focus": {
             "input_ref": "focus_scope"
           }
-        }
-      },
-      {
-        "key": "basis",
-        "block": "knowledge.topic_search",
-        "version": 1,
-        "params": {
-          "queries": [
-            "围手术期 预防用药 给药时机 疗程"
-          ],
-          "drug_names_ref": {
-            "material_ref": "medications.drug_names"
-          },
-          "focus_ref": {
-            "input_ref": "focus_scope"
-          },
-          "max_queries": 2,
-          "top_k": 3
         }
       }
     ],
