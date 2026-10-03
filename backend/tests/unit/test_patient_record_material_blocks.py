@@ -321,7 +321,7 @@ class RuntimeTests(unittest.TestCase):
         def model(messages,schemas,**kw):
             materials=json.loads(next(m['content'] for m in messages if 'prepared_materials' in m['content']))
             rounds.append(len(materials['prepared_materials'][0]['items']))
-            packets.extend(json.loads(m['content'])['supplemental_materials'] for m in messages if 'supplemental_materials' in m['content'])
+            packets.extend(json.loads(m['content'])['looked_up_guidelines'] for m in messages if 'looked_up_guidelines' in m['content'])
             return {'content':json.dumps({'kb_queries':['给药时机','疗程','溶媒']})} if len(rounds)==1 else self.response()
         result,steps=self.run_agent(model)
         # Room was kept for the guidelines: both calls see the same declared items.
@@ -331,6 +331,15 @@ class RuntimeTests(unittest.TestCase):
         self.assertNotIn('retrieval_trace',packets[0][0]['payload'])
         delivered=[s['round_blocks'] for s in steps if s['step']=='material_model_delivery']
         self.assertEqual(delivered[0],delivered[1])
+
+    def test_topics_again_after_the_lookup_get_a_plain_instruction(self):
+        seen=[];topics={'content':json.dumps({'kb_queries':['剂量']})}
+        responses=[topics,topics,self.response()]
+        def model(messages,schemas,**kw):seen.append(messages[-1]['content']);return responses.pop(0)
+        result,steps=self.run_agent(model)
+        self.assertEqual(result['status'],'success');self.assertEqual(len(seen),3)
+        self.assertIn('指南已经查好',seen[2]);self.assertEqual(steps[-1]['kb_queries'],1)
+        self.assertEqual([s['status'] for s in steps if s['step']=='material_draft_check'],['failed','success'])
 
     def test_model_names_topics_then_writes_the_report_without_tools(self):
         queries=[];seen=[]
