@@ -44,7 +44,7 @@ class DeclarationTests(unittest.TestCase):
 
     def test_unknown_input_budget_cycles_profiles_and_identity_fail_closed(self):
         values=[plan([declaration('invented')]),plan([declaration('record.basics',{'user_id':'admin'})]),
-            plan([declaration('record.basics',max_chars=4001)]),plan(limits={'max_prompt_tokens':30001}),
+            plan([declaration('record.basics',max_chars=6001)]),plan(limits={'max_prompt_tokens':30001}),
             plan([declaration('record.basics',{'names':{'input_ref':'focus_scope'}})]),
             plan([declaration('record.key_labs',{'profile':'imagined'})]),
             plan([declaration('knowledge.topic_search',{'queries':['x'],'drug_names_ref':{'material_ref':'later.drug_names'}}),
@@ -133,6 +133,21 @@ class AssemblyTests(base.CatalogTests):
         self.assertTrue(ids);self.assertEqual(len(ids),len(set(ids)))
         # The report gate only accepts [\w-] fact ids, and the model copies them verbatim.
         self.assertTrue(all(re.fullmatch(r'[\w-]+',i) for i in ids),ids)
+
+    def test_repeated_values_cannot_crowd_out_other_basics(self):
+        text='年龄7岁；体重29kg；药物过敏：无。'+'其他记录'*60
+        def facts(conn,version,run,category,**kw):
+            # Age is copied onto every document; weight and allergy appear once.
+            names=['年龄']*6+['体重','药物过敏'] if category=='basic_info' else []
+            items=[dict(occurrence_id=f'{i}:0',quality='needs_review',fields={'name':name,'value':'x'},
+                sources=[dict(version_id='v',parse_run_id='p',unit_id='unit',page_no=i+1,excerpt=text)]) for i,name in enumerate(names)]
+            return {'items':items,'total':len(items)}
+        with patch.object(old.facts,'list_facts',side_effect=facts):
+            block=BLOCKS['record.basics'];material=block.executor(self.preparation,block,{},block.max_chars)
+        delivered=[item['fields']['name'] for item in material['items']]
+        self.assertLess(len(delivered),8)
+        self.assertEqual(delivered[:3],['年龄','体重','药物过敏'])
+        self.assertEqual(material['coverage']['expected_count'],8)
 
     def test_permission_error_is_not_material_gap(self):
         prep=Preparation(lambda *a:(_ for _ in ()).throw(HTTPException(404,'PATIENT_RECORD_SCOPE_INVALID')),RunBudget(),self.delivery)
@@ -250,6 +265,28 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(result['status'],'success');self.assertEqual(result['output_object']['analysis_completion'],'partial')
         self.assertTrue(result['output_object']['gaps']);self.assertEqual(steps[-1]['supplement_calls'],4)
         self.assertEqual(steps[-1]['reason'],'supplement_round_cap');self.assertNotIn('max_steps',result['output'])
+
+    def test_later_round_shrinks_declared_materials_to_fit_new_supplements(self):
+        base=self.dispatch
+        def dispatch(name,args):
+            if name=='patient_record_medication_list':
+                payload=base(name,args);entry=payload['items'][0]
+                payload['items']=[{**entry,'entry_id':f'm{i}','name':f'药品{i}号'+'说明'*40} for i in range(1,41)]
+                payload['total']=40;return payload
+            if name=='search_skill_kb':return {'ok':True,'results':[{'source_ref':'kb1','content':'指南'*2500}]}
+            return base(name,args)
+        self.dispatch=dispatch
+        self.meta['skill_config_json']['material_plan']=plan(limits={'max_prompt_tokens':12000})
+        request={'tool':'search_skill_kb','args':{'query':'剂量'}};rounds=[]
+        def model(messages,schemas,**kw):
+            materials=json.loads(next(m['content'] for m in messages if 'prepared_materials' in m['content']))
+            rounds.append(len(materials['prepared_materials'][0]['items']))
+            return self.response(requests=[request]) if len(rounds)==1 else self.response()
+        result,steps=self.run_agent(model)
+        # The second request is sent (no input_cap stop) with fewer declared items.
+        self.assertEqual(len(rounds),2);self.assertLess(rounds[1],rounds[0])
+        self.assertEqual(result['status'],'success');self.assertNotEqual(steps[-1]['reason'],'input_cap')
+        self.assertEqual([s['status'] for s in steps if s['step']=='material_draft_check'],['success','success'])
 
     def test_tool_call_only_model_is_asked_once_for_a_final_report(self):
         # Real 27B shape: native tool calls and no draft until supplements run out.

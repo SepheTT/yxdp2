@@ -51,7 +51,7 @@ DEFINITIONS = (
                     include_reference_summary={'type':'boolean'}, focus=STR)),
         '备好医嘱和出院带药，保留分组、质量、原文和未交付数量。', '逐药检查剂量、时机与疗程。',
         '收费、麻醉叙述不代表完整医嘱；附件用药不能并入台账。', '检查本次就诊全部医嘱与出院带药。'),
-    Block('record.basics', '基本患者信息', 4000, RECORD,
+    Block('record.basics', '基本患者信息', 6000, RECORD,
         schema(dict(names=TERMS)), '取年龄、性别、体重、过敏信息，多时间值并列，缺失明示。',
         '特殊人群或按体重剂量检查。', '不能从生日推年龄，没取到过敏不等于无过敏。', '取年龄、性别、体重、过敏。'),
     Block('record.diagnoses', '诊断', 6000, RECORD, schema(dict(names=TERMS, **DATES)),

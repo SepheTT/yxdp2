@@ -296,6 +296,17 @@ def assemble(preparation, block, params, max_chars):
                         p.delivery.expected[row['entry_id']] = {k:row.get(k) for k in MED_FIELDS}
                 enumeration_complete = True
                 rows = enumerated
+            else:
+                # Distinct names first: one row per name before any repeat, so a
+                # value copied onto every document (e.g. age) cannot crowd out
+                # weight or allergy within the block budget. Page order is kept
+                # within each pass.
+                rows = list(rows); passes = {}; ranked = []
+                for index, pair in enumerate(rows):
+                    name = str((pair[0].get('fields') or {}).get('name') or '')
+                    passes[name] = passes.get(name, -1) + 1
+                    ranked.append((passes[name], index))
+                rows = [rows[index] for _, index in sorted(ranked)]
             for row, payload in rows:
                 if payload.get('status') not in ('complete', None):
                     if not any(g['code']=='projection_partial' for g in result['gaps']):
