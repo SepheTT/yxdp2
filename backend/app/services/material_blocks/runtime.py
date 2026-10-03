@@ -28,6 +28,9 @@ TOPICS_INSTRUCTION = ('第一步：先看材料，列出写报告需要查的指
     '（如“头孢噻肟 儿童 剂量”），不放患者信息。只输出JSON：{{"kb_queries":["…"]}}；不需要查就输出{{"kb_queries":[]}}。')
 TOPICS_DONE = ('指南已经查好，就在上面的looked_up_guidelines里，不能再查。现在只输出最终宿主报告JSON'
     '（encounter_ref/facts/issues/ledger/gaps），不要再输出kb_queries。')
+# After a broken report the model tended to answer with its topic list again.
+FORMAT_REPAIR = ('上一稿JSON格式无效（例如少了逗号或被截断）。指南已经查好，不能再查，不要输出kb_queries。'
+    '现在重新输出完整的最终宿主报告JSON（紧凑、不缩进），台账理由保持简短。')
 REPORT_INSTRUCTION = ('第二步：根据上面的材料和查到的指南片段，直接输出最终宿主报告JSON（encounter_ref/facts/issues/ledger/gaps）；'
     '查不到依据的写依据未核实；没检查完的药写not_checked并说明原因。')
 FINAL_INSTRUCTION = ('补充次数已用完。只根据上面已交付的材料，直接输出最终宿主报告JSON'
@@ -333,7 +336,7 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
                             control = {'instruction':EVIDENCE_REPAIR, 'errors':[
                                 f"{r['path']}：{EVIDENCE_HINTS.get(r['reason'], r['reason'])}" for r in checked['audit']['rejections']][:10]}
                             continue
-                        control = {'instruction':'格式无效，请交严格宿主报告JSON。'}
+                        control = {'instruction':FORMAT_REPAIR if planned else '格式无效，请交严格宿主报告JSON。'}
                         bounded = True
                         if last_draft is not None: break
                         continue
@@ -392,7 +395,7 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
                 bounded = True
                 budget.reason = 'model_format_failed'
                 if last_draft is not None: break
-                control = {'instruction':'模型响应格式无效，请交严格宿主报告JSON。'}
+                control = {'instruction':FORMAT_REPAIR if planned else '模型响应格式无效，请交严格宿主报告JSON。'}
                 continue
             except BudgetExceeded:
                 bounded = True; break

@@ -385,9 +385,12 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(result['status'],'failed')
         checks=[s['status'] for s in steps if s['step']=='material_draft_check']
         self.assertGreaterEqual(len(checks),3);self.assertTrue(all(c=='failed' for c in checks))
-        responses=[{'content':'invalid JSON'},self.response()]
-        result,_=self.run_agent(lambda *a,**kw:responses.pop(0))
+        responses=[{'content':'invalid JSON'},self.response()];seen=[]
+        def model(messages,schemas,**kw):seen.append(messages[-1]['content']);return responses.pop(0)
+        result,_=self.run_agent(model)
         self.assertEqual(result['status'],'success');self.assertEqual(result['output_object']['ledger'][0]['verdict'],'no_concern')
+        # The repair request says the lookup is done, so the model does not answer with topics again.
+        self.assertIn('不要输出kb_queries',seen[1]);self.assertIn('重新输出完整的最终宿主报告',seen[1])
 
     def test_evidence_error_is_explained_and_a_corrected_draft_passes(self):
         invalid=copy.deepcopy(self.draft);invalid['facts'][0]['record_refs']=[{'source_ref':'foreign'}]
