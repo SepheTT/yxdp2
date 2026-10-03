@@ -84,6 +84,8 @@ class Preparation:
         self.cancelled = cancelled
         self.original_cache = {}
         self.computed_texts = []
+        # Basics labels with their outcome and original length; no values.
+        self.diagnostics = []
 
     def call(self, name, params, *, prefetch=True):
         if self.available_tools is not None and name not in self.available_tools:
@@ -381,10 +383,16 @@ def assemble(preparation, block, params, max_chars):
                 expected += 1
                 # Continue enumerating meds after the visible block fills, but
                 # never read discarded entries merely to mint receipts.
+                label = str(fields.get('name') or '')[:12] if kind == 'basics' else None
                 if size(result) + size(item) > max_chars - 1200:
+                    if label is not None: p.diagnostics.append(dict(label=label, outcome='skipped_before_linking'))
                     continue
                 item.update(linked(row, identity, DIMENSION[kind]))
-                add(item)
+                added = add(item)
+                if label is not None:
+                    p.diagnostics.append(dict(label=label, outcome='added' if added else 'did_not_fit',
+                        original_chars=sum(len(o['text']) for o in item.get('originals', [])),
+                        block_chars=size(result)))
             for word in names:
                 if word not in present: result['gaps'].append(gap('field_not_found', field=word))
             if kind == 'medications': result['drug_names'] = list(dict.fromkeys(i.get('name') for i in result['items'] if i.get('name')))

@@ -357,7 +357,7 @@ class RuntimeTests(unittest.TestCase):
         self.assertIn('指南已经查好',seen[2]);self.assertEqual(steps[-1]['kb_queries'],1)
         self.assertEqual([s['status'] for s in steps if s['step']=='material_draft_check'],['failed','success'])
 
-    def test_planned_calls_ask_for_json_and_computed_durations_are_matched(self):
+    def test_planned_calls_send_no_json_mode_and_computed_durations_are_matched(self):
         base=self.dispatch
         def dispatch(name,args):
             payload=base(name,args)
@@ -373,7 +373,8 @@ class RuntimeTests(unittest.TestCase):
             formats.append(kw.get('response_format'))
             return {'content':json.dumps(draft,ensure_ascii=False)}
         result,_=self.run_agent(model)
-        self.assertEqual(formats,[{'type':'json_object'}])
+        # JSON mode stays off: it made repair answers near-empty in L7.
+        self.assertEqual(formats,[None])
         issue=result['output_object']['issues'][0]
         self.assertEqual(issue['prose_check'],'matched')
         self.assertEqual([m['matched_against'] for m in issue['prose_mentions']],['computed'])
