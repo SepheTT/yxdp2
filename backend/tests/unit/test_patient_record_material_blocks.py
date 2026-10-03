@@ -287,7 +287,8 @@ class RuntimeTests(unittest.TestCase):
                 payload=base(name,args);entry=payload['items'][0]
                 payload['items']=[{**entry,'entry_id':f'm{i}','name':f'药品{i}号'+'说明'*40} for i in range(1,41)]
                 payload['total']=40;return payload
-            if name=='search_skill_kb':return {'ok':True,'results':[{'source_ref':'kb1','content':'指南'*2500}]}
+            # Far beyond the reserved room, so the report call must still re-fit.
+            if name=='search_skill_kb':return {'ok':True,'results':[{'source_ref':'kb1','content':'指南'*2500}]*3}
             return base(name,args)
         self.dispatch=dispatch
         self.meta['skill_config_json']['material_plan']=plan(limits={'max_prompt_tokens':12000})
@@ -301,6 +302,35 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(len(rounds),2);self.assertLess(rounds[1],rounds[0])
         self.assertEqual(result['status'],'success');self.assertNotEqual(steps[-1]['reason'],'input_cap')
         self.assertEqual([s['queries'] for s in steps if s['step']=='material_kb_plan'],[['剂量']])
+
+    def test_report_call_sees_the_same_materials_and_slim_guidelines(self):
+        base=self.dispatch
+        def dispatch(name,args):
+            if name=='patient_record_medication_list':
+                payload=base(name,args);entry=payload['items'][0]
+                payload['items']=[{**entry,'entry_id':f'm{i}','name':f'药品{i}号'+'说明'*40} for i in range(1,41)]
+                payload['total']=40;return payload
+            if name=='search_skill_kb':
+                hit={'source_ref':'kb1','doc_title':'指南','page_no':9,'content':'应在术前0.5～1小时给药。'*20,
+                     'retrieval_scores':{'lexical':0.1,'semantic':0.2},'source_chunk_id':'c'*40,'version_id':'v'*36,'score':0.9}
+                return {'ok':True,'results':[hit]*3,'retrieval_trace':{'x':'y'*1500}}
+            return base(name,args)
+        self.dispatch=dispatch
+        self.meta['skill_config_json']['material_plan']=plan(limits={'max_prompt_tokens':16000})
+        rounds=[];packets=[]
+        def model(messages,schemas,**kw):
+            materials=json.loads(next(m['content'] for m in messages if 'prepared_materials' in m['content']))
+            rounds.append(len(materials['prepared_materials'][0]['items']))
+            packets.extend(json.loads(m['content'])['supplemental_materials'] for m in messages if 'supplemental_materials' in m['content'])
+            return {'content':json.dumps({'kb_queries':['给药时机','疗程','溶媒']})} if len(rounds)==1 else self.response()
+        result,steps=self.run_agent(model)
+        # Room was kept for the guidelines: both calls see the same declared items.
+        self.assertEqual(len(rounds),2);self.assertEqual(rounds[0],rounds[1]);self.assertLess(rounds[0],40)
+        hit=packets[0][0]['payload']['results'][0]
+        self.assertEqual(set(hit),{'source_ref','doc_title','page_no','content'})
+        self.assertNotIn('retrieval_trace',packets[0][0]['payload'])
+        delivered=[s['round_blocks'] for s in steps if s['step']=='material_model_delivery']
+        self.assertEqual(delivered[0],delivered[1])
 
     def test_model_names_topics_then_writes_the_report_without_tools(self):
         queries=[];seen=[]

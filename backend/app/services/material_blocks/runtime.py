@@ -22,6 +22,8 @@ EVIDENCE_HINTS = {'basis_not_returned_this_run': '依据编号不在本次检索
 # Planned encounter checks (material_plan present): no tools at all. One short
 # call names the guideline topics to look up, the host searches them, then one
 # call writes the report. L7 showed tool rounds were the main failure cause.
+KB_FIELDS = ('source_ref', 'doc_title', 'title', 'document_name', 'page_no', 'page', 'content')
+KB_RESERVE_TOKENS = 1200  # three hits of <=500 chars plus labels, per looked-up topic
 TOPICS_INSTRUCTION = ('第一步：先看材料，列出写报告需要查的指南或说明书主题，最多{n}个，每个写成“问题主题 + 关键概念”的短句'
     '（如“头孢噻肟 儿童 剂量”），不放患者信息。只输出JSON：{{"kb_queries":["…"]}}；不需要查就输出{{"kb_queries":[]}}。')
 REPORT_INSTRUCTION = ('第二步：根据上面的材料和查到的指南片段，直接输出最终宿主报告JSON（encounter_ref/facts/issues/ledger/gaps）；'
@@ -58,14 +60,15 @@ def first_messages(prompt, user_input, materials, control=None):
     return messages
 
 
-def select_materials(materials, prompt, user_input, schemas, budget, extra=(), gap_code='first_input_budget'):
-    """Fit one request under the per-call cap; `extra` is the rest of that round."""
+def select_materials(materials, prompt, user_input, schemas, budget, extra=(), gap_code='first_input_budget', reserve_tokens=0):
+    """Fit one request under the per-call cap; `extra` is the rest of that round and
+    `reserve_tokens` keeps room for content that a later round will add."""
     selected = deepcopy(materials)
     # Declaration order is keep priority, so declared blocks shrink from the last
     # one backwards; files the user attached to this very run shrink only after.
     attached = lambda m: m['block_id'].startswith('supplementation.')
     order = [m for m in reversed(selected) if not attached(m)] + [m for m in reversed(selected) if attached(m)]
-    while estimate_tokens({'messages':first_messages(prompt,user_input,selected) + list(extra), 'tools':schemas}) > budget.limits['max_prompt_tokens'] - 512:
+    while estimate_tokens({'messages':first_messages(prompt,user_input,selected) + list(extra), 'tools':schemas}) > budget.limits['max_prompt_tokens'] - 512 - reserve_tokens:
         last = next((m for m in order if m['items']), None)
         if last is None: break
         last['items'].pop()
@@ -175,7 +178,12 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
         if plan and not cancelled(): materials = prepare_materials(plan, inputs, preparation)
         from app.services.material_blocks import supplements
         if not cancelled(): materials.extend(supplements.prepare(conn, run_id, budget))
-        materials = select_materials(materials, prompt, user_input, schemas, budget)
+        topics_left = (budget.limits['max_kb_queries_total'] - budget.kb_queries) if 'search_skill_kb' in tool_set.executors else 0
+        # Planned checks add up to three slim guideline packets in the report call:
+        # keep room for them now, so both calls see the same materials and the
+        # report call never silently evicts core facts such as weight.
+        materials = select_materials(materials, prompt, user_input, schemas, budget,
+                                     reserve_tokens=KB_RESERVE_TOKENS * topics_left if planned else 0)
         initial_tokens = estimate_tokens({'messages':first_messages(prompt,user_input,materials), 'tools':schemas})
         steps.append(dict(step='material_prefetch', first_input_tokens_estimate=initial_tokens,
             expected_entry_ids=list(delivery.expected), expected_complete=delivery.expected_complete,
@@ -188,7 +196,6 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
         if progress: progress('prepared',{'first_input_tokens_estimate':initial_tokens})
         control = None
         has_supplements = bool(supplements.frozen_inputs(conn, run_id))
-        topics_left = (budget.limits['max_kb_queries_total'] - budget.kb_queries) if 'search_skill_kb' in tool_set.executors else 0
         phase = 'report'
         if planned:
             phase = 'topics' if topics_left > 0 else 'report'
@@ -239,7 +246,8 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
                     medication_entry_ids=sorted({e['entry_id'] for p in delivery.medications for e in p.get('items',[]) if e.get('classification')=='drug'}),
                     record_ranges=[dict(source_ref=ref,start=a,end=b) for ref,ranges in delivery.ranges.items() for a,b in set(ranges) if ref not in delivery.supplement_receipts],
                     supplement_source_ids=list(delivery.supplement_receipts),
-                    basis_refs=list(delivery.kb_content)))
+                    basis_refs=list(delivery.kb_content),
+                    round_blocks=[dict(block_id=m['block_id'], delivered=m['coverage']['delivered_count']) for m in round_materials]))
                 if cancelled(): cancelled_run = True; bounded = True; break
                 content = strip_code_fence(response.get('content') or '')
                 requests = []
@@ -276,6 +284,11 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
                                     raise ValueError('MATERIAL_SUPPLEMENT_REJECTED:search_skill_kb:%s' % str(
                                         payload.get('error_code') or payload.get('error') or 'invalid')[:200])
                                 payload = {k: payload[k] for k in ('ok', 'error', 'error_code') if k in payload}
+                            else:
+                                # Only what the report can cite; retrieval scores, ids and
+                                # traces cost ~4k chars per query and evicted materials.
+                                payload = dict(ok=True, query=query, results=[{k: hit[k] for k in KB_FIELDS if k in hit}
+                                                                              for hit in payload.get('results', []) if isinstance(hit, dict)])
                             supplemental.append(dict(tool='search_skill_kb', payload=payload))
                         steps.append(dict(step='material_kb_plan', queries=[q[:60] for q in queries[:topics_left]],
                             failed=[p['payload'].get('error_code') for p in supplemental if p['payload'].get('ok') is False]))
