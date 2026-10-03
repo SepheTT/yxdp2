@@ -1805,6 +1805,47 @@ class GatewayScopeTests(unittest.TestCase):
             )
 
     @patch(
+        "app.services.document_retrieval_gateway.resolve_readable_doc_ids",
+        return_value=["readable"],
+    )
+    @patch("app.services.document_retrieval_gateway.fetch_one")
+    def test_only_studio_trial_run_may_read_with_a_draft_version(
+        self,
+        fetch_row: MagicMock,
+        _readable: MagicMock,
+    ) -> None:
+        for purpose, expected in (
+            ("production_review", "published_skill_version_required"),
+            # Passes the version check, then still needs the frozen run scope.
+            ("studio_eval", "run_scope_unavailable"),
+        ):
+            fetch_row.side_effect = [
+                {"user_id": "user-1", "role": "member", "is_active": True},
+                {
+                    "run_state": {
+                        "run_id": "run-1",
+                        "user_id": "user-1",
+                        "skill_id": "skill-1",
+                        "skill_version_id": "draft-1",
+                        "run_purpose": purpose,
+                    }
+                },
+                {"skill_version_id": "draft-1", "skill_id": "skill-1", "is_published": 0},
+            ]
+            with self.subTest(purpose=purpose), self.assertRaisesRegex(
+                DocumentRetrievalGatewayError, expected
+            ):
+                resolve_retrieval_scope(
+                    object(),
+                    AuthorizationContext(
+                        kind="skill_run",
+                        actor_user_id="user-1",
+                        persisted_run_id="run-1",
+                    ),
+                    RequestedScope(requested_doc_ids=("readable",)),
+                )
+
+    @patch(
         "app.services.document_retrieval_gateway.resolve_document_version_scope"
     )
     @patch(
