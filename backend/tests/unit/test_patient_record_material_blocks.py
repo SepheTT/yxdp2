@@ -215,15 +215,15 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(gate.validate_report(None,'run',self.draft,self.registry,model_delivery=delivery)['status'],'failed')
 
     def test_operational_kb_failures_are_told_to_the_model_and_others_still_fail(self):
-        request={'tool':'search_skill_kb','args':{'query':'剂量'}};seen=[]
+        seen=[]
         def model(messages,schemas,**kw):
             seen.append(json.dumps(messages,ensure_ascii=False))
-            return self.response(requests=[request]) if len(seen)==1 else self.response()
+            return {'content':json.dumps({'kb_queries':['剂量']})} if len(seen)==1 else self.response()
         self.tools.executors['search_skill_kb']=lambda args:ToolDispatchResult(
             {'ok':False,'error':'知识库检索超时，请稍后重新提问。','error_code':'retrieval_deadline_exceeded'})
         result,steps=self.run_agent(model)
         self.assertEqual(result['status'],'success');self.assertIn('retrieval_deadline_exceeded',seen[-1])
-        self.assertEqual([s.get('failed') for s in steps if s['step']=='material_supplement'],['retrieval_deadline_exceeded'])
+        self.assertEqual([s['failed'] for s in steps if s['step']=='material_kb_plan'],[['retrieval_deadline_exceeded']])
         # Authorization/identity refusals carry no operational code and stay fatal.
         seen.clear()
         self.tools.executors['search_skill_kb']=lambda args:ToolDispatchResult(
@@ -271,17 +271,16 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(result['status'],'success');self.assertEqual(result['output_object']['issues'][0]['basis_refs'][0]['excerpt'],'应核对用药')
         delivery.kb_content={};self.assertEqual(gate.validate_report(None,'run',draft,self.registry,model_delivery=delivery)['status'],'failed')
 
-    def test_reconstructed_78d2_ca152_sequence_wraps_with_gaps(self):
-        request={'tool':'patient_record_read_original','args':{'page_no':1}};tools=[]
-        def model(messages,schemas,**kw):tools.append(schemas);return self.response(requests=[request,request])
+    def test_planned_check_offers_no_tools_and_ignores_supplement_requests(self):
+        # The 78d2/ca152 shape (a model that keeps asking for more) now ends in one report.
+        request={'tool':'patient_record_read_original','args':{'page_no':1}};seen=[]
+        def model(messages,schemas,**kw):seen.append((schemas,messages[-1]['content']));return self.response(requests=[request,request])
         result,steps=self.run_agent(model)
-        # Two supplement rounds, a refused third, then one tool-free final request.
-        self.assertEqual(len(tools),4);self.assertEqual(tools[-1],[]);self.assertTrue(all(tools[:3]))
-        self.assertEqual(result['status'],'success');self.assertEqual(result['output_object']['analysis_completion'],'partial')
-        self.assertTrue(result['output_object']['gaps']);self.assertEqual(steps[-1]['supplement_calls'],4)
-        self.assertEqual(steps[-1]['reason'],'supplement_round_cap');self.assertNotIn('max_steps',result['output'])
+        self.assertEqual([s[0] for s in seen],[[]]);self.assertIn('第一步',seen[0][1])
+        self.assertEqual(result['status'],'success');self.assertEqual(result['output_object']['ledger'][0]['verdict'],'no_concern')
+        self.assertFalse([s for s in steps if s['step']=='material_supplement']);self.assertNotIn('max_steps',result['output'])
 
-    def test_later_round_shrinks_declared_materials_to_fit_new_supplements(self):
+    def test_report_round_shrinks_declared_materials_to_fit_looked_up_guidelines(self):
         base=self.dispatch
         def dispatch(name,args):
             if name=='patient_record_medication_list':
@@ -292,65 +291,55 @@ class RuntimeTests(unittest.TestCase):
             return base(name,args)
         self.dispatch=dispatch
         self.meta['skill_config_json']['material_plan']=plan(limits={'max_prompt_tokens':12000})
-        request={'tool':'search_skill_kb','args':{'query':'剂量'}};rounds=[]
+        rounds=[]
         def model(messages,schemas,**kw):
             materials=json.loads(next(m['content'] for m in messages if 'prepared_materials' in m['content']))
             rounds.append(len(materials['prepared_materials'][0]['items']))
-            return self.response(requests=[request]) if len(rounds)==1 else self.response()
+            return {'content':json.dumps({'kb_queries':['剂量']})} if len(rounds)==1 else self.response()
         result,steps=self.run_agent(model)
-        # The second request is sent (no input_cap stop) with fewer declared items.
+        # The report request is sent (no input_cap stop) with fewer declared items.
         self.assertEqual(len(rounds),2);self.assertLess(rounds[1],rounds[0])
         self.assertEqual(result['status'],'success');self.assertNotEqual(steps[-1]['reason'],'input_cap')
-        self.assertEqual([s['status'] for s in steps if s['step']=='material_draft_check'],['success','success'])
+        self.assertEqual([s['queries'] for s in steps if s['step']=='material_kb_plan'],[['剂量']])
 
-    def test_tool_call_only_model_is_asked_once_for_a_final_report(self):
-        # Real 27B shape: native tool calls and no draft until supplements run out.
-        call={'id':'c','type':'function','function':{'name':'search_skill_kb','arguments':'{"query":"剂量"}'}}
-        seen=[]
+    def test_model_names_topics_then_writes_the_report_without_tools(self):
+        queries=[];seen=[]
+        self.tools.executors['search_skill_kb']=lambda args:(queries.append(args['query']),ToolDispatchResult({'ok':True,'results':[]}))[1]
         def model(messages,schemas,**kw):
             seen.append((schemas,messages[-1]['content']))
-            return self.response() if not schemas else {'content':'','tool_calls':[call]}
+            return {'content':json.dumps({'kb_queries':['头孢 剂量','头孢 剂量','溶媒','疗程','多余']})} if len(seen)==1 else self.response()
         result,steps=self.run_agent(model)
-        self.assertEqual(seen[-1][0],[]);self.assertIn('补充次数已用完',seen[-1][1])
-        self.assertEqual(result['status'],'success');self.assertEqual(result['output_object']['ledger'][0]['verdict'],'no_concern')
-        self.assertEqual(result['output_object']['analysis_completion'],'partial')
-        self.assertEqual(steps[-1]['reason'],'supplement_round_cap');self.assertEqual(steps[-1]['outer_attempts'],4)
+        self.assertEqual([s[0] for s in seen],[[],[]]);self.assertIn('第一步',seen[0][1]);self.assertIn('第二步',seen[1][1])
+        # Deduplicated and capped at the remaining KB budget (3 in total).
+        self.assertEqual(queries,['头孢 剂量','溶媒','疗程'])
+        self.assertEqual(result['status'],'success');self.assertEqual(steps[-1]['kb_queries'],3);self.assertEqual(steps[-1]['outer_attempts'],2)
 
-    def test_input_cumulative_time_caps_preserve_report(self):
-        request={'tool':'patient_record_read_original','args':{'page_no':1}}
+    def test_input_cumulative_time_caps_end_in_a_bounded_report(self):
         for mode in ('input','cumulative','time'):
             with self.subTest(mode=mode):
                 self.meta['skill_config_json']['material_plan']=plan();times=[0.0];count=[0]
                 if mode=='input':self.meta['skill_config_json']['material_plan']['limits']={'max_prompt_tokens':1}
-                if mode=='cumulative':self.meta['skill_config_json']['material_plan']['limits']={'max_total_prompt_tokens':14000}
+                if mode=='cumulative':self.meta['skill_config_json']['material_plan']['limits']={'max_total_prompt_tokens':1000}
                 def model(*a,**kw):
                     count[0]+=1
                     if mode=='time':times[0]=301.0
-                    return self.response(requests=[request])
+                    return {'content':json.dumps({'kb_queries':['剂量']})} if count[0]==1 else self.response()
                 result,steps=self.run_agent(model,clock=lambda:times[0])
                 self.assertEqual(result['status'],'success');self.assertTrue(result['output_object']['gaps'])
-                self.assertIn(result['output_object']['analysis_completion'],('partial','not_completed'));self.assertIsNotNone(steps[-1]['reason'])
-                self.assertLessEqual(count[0],3)
-                if mode=='time':
-                    self.assertEqual(result['output_object']['ledger'][0]['verdict'],'no_concern')
-                    self.assertEqual(result['output_object']['analysis_completion'],'partial')
+                self.assertEqual(result['output_object']['analysis_completion'],'not_completed')
+                self.assertEqual(steps[-1]['reason'],{'input':'input_cap','cumulative':'cumulative_input_cap','time':'time_cap'}[mode])
+                self.assertLessEqual(count[0],2)
 
-    def test_last_valid_draft_survives_format_failure_but_not_forgery(self):
-        request={'tool':'patient_record_read_original','args':{'page_no':1}}
-        for forged in (False,True):
-            responses=[self.response(requests=[request])]
-            invalid=copy.deepcopy(self.draft);invalid['facts'][0]['record_refs']=[{'source_ref':'foreign'}]
-            # A model that keeps forging is told each time and still fails at the end.
-            later=self.response(invalid) if forged else {'content':'invalid JSON'}
-            result,steps=self.run_agent(lambda *a,**kw:responses.pop(0) if responses else later)
-            if forged:
-                self.assertEqual(result['status'],'failed')
-                checks=[s['status'] for s in steps if s['step']=='material_draft_check']
-                self.assertEqual(checks[0],'success');self.assertGreaterEqual(len(checks),3)
-                self.assertTrue(all(c=='failed' for c in checks[1:]))
-            else:
-                self.assertEqual(result['output_object']['ledger'][0]['verdict'],'no_concern')
-                self.assertEqual(result['output_object']['analysis_completion'],'partial')
+    def test_format_failure_is_repaired_but_forgery_still_fails(self):
+        invalid=copy.deepcopy(self.draft);invalid['facts'][0]['record_refs']=[{'source_ref':'foreign'}]
+        # A model that keeps forging is told each time and still fails when the limits run out.
+        result,steps=self.run_agent(lambda *a,**kw:self.response(invalid))
+        self.assertEqual(result['status'],'failed')
+        checks=[s['status'] for s in steps if s['step']=='material_draft_check']
+        self.assertGreaterEqual(len(checks),3);self.assertTrue(all(c=='failed' for c in checks))
+        responses=[{'content':'invalid JSON'},self.response()]
+        result,_=self.run_agent(lambda *a,**kw:responses.pop(0))
+        self.assertEqual(result['status'],'success');self.assertEqual(result['output_object']['ledger'][0]['verdict'],'no_concern')
 
     def test_evidence_error_is_explained_and_a_corrected_draft_passes(self):
         invalid=copy.deepcopy(self.draft);invalid['facts'][0]['record_refs']=[{'source_ref':'foreign'}]

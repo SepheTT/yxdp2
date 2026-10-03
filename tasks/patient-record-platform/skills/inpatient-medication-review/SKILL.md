@@ -1,7 +1,7 @@
 ---
 name: 住院用药合理性点评（开发包 v0.3）
 description: 对一次固定版本住院病历逐药检查，输出有病历与知识依据的可疑问题提示，全部待药师审核。
-version: 0.3.1
+version: 0.3.2
 execution_profile: general_flexible
 runtime_mode: deep_agent
 runtime_adapter: deep_agent
@@ -26,10 +26,10 @@ runtime_adapter: deep_agent
 
 ## 工作步骤与工具
 
-1. 宿主按 check_one_record v1 用药检查变体的声明，先备好医嘱/出院带药、基本信息、诊断、手术、明确项目词检验和短主题知识。先写的材料优先保留；需要指定页原文时放最后。模型只判断本次交付的材料，不自己取清单或基本信息。
+1. 宿主按 check_one_record v1 用药检查变体的声明，先备好医嘱/出院带药、基本信息、诊断、手术和检验（重点项目优先）。先写的材料优先保留；需要指定页原文时放最后。模型只判断本次交付的材料，不能调用工具，不自己取清单或基本信息。
 2. 先看材料的完整程度、质量和 gaps；疑似、否定、计划、扫描、手写、识别不确定性及冲突并列保留。麻醉、叙述和计费参考分区不能代表完整清单；待判定条目和预算未交付项都要记缺口。只有实际交付的原文引用可作为患者事实，导航ID不是证据。
-3. 按上述八类要点判断，第一轮就交候选报告。只有缺关键事实时申请有限补充；QA 只问病历记载，不判断合理性。最多两轮、每轮两次、总共四次补充；QA 最多一次。系统要求停止时交当前报告，把未检查项写清，不能反复翻页或扩大搜索。
-4. 已备的知识不足以核对最可疑问题时，可申请短主题补充，如“清洁手术 预防用抗菌药物 维持时间”“头孢噻肟 儿童 剂量”。不加入患者详情、具体手术名称或商品名等长叙述。预取和补充合计最多三次检索，每条只用实际返回的 500 字以内 content 和 source_ref；不逐药无限检索，不引用 parent_context，不伪造指南、页码或 Evidence Token。查不到时 basis_refs 为空，写依据未核实和 basis_not_found。
+3. 分两步：第一步系统请你列出最多三个要查的指南或说明书主题；系统查好后，第二步按上述八类要点一次交最终报告。系统要求修改时只改指出的问题；未检查项写清原因。
+4. 要查的主题挑最可疑的问题，写成短句，如“清洁手术 预防用抗菌药物 维持时间”“头孢噻肟 儿童 剂量”。不加入患者详情、具体手术名称或商品名等长叙述。全程最多三次检索，每条只用实际返回的 500 字以内 content 和 source_ref；不逐药无限检索，不引用 parent_context，不伪造指南、页码或 Evidence Token。查不到时 basis_refs 为空，写依据未核实和 basis_not_found。
 5. 按八类问题逐药检查；只把可能存在问题的条目放 issues。使用“可能”及不确定原因，不写成临床定论。问题编号 Ix 为 issues 数组的一起点序号。所有患者事实只引用本运行系统提供的事实 ID，不手写患者原文、页码、剂量或日期；指南数字必须有本次实际返回的 basis_refs。算术放 reasoning 中写出算式及所用事实 ID，结果属于待复核分析，不能当成系统核验过的新事实。
 6. 医嘱和出院带药中每个药品条目一行 ledger，不合并后静默漏掉医嘱。verdict 只能是 no_concern、issue:Ix、not_checked。只有实际完成该药适用检查（至少适应证、剂量、频次/疗程、途径/溶媒）才写 no_concern，并在 reason 中说明检查项；非重点或没有细看必须写 not_checked。缺关键事实或依据、导致某个适用检查无法完成时不得装作已完成。其余 N 种未见可疑仅表示已实际检查范围内未发现明显问题；总体范围和计数可由 ledger 汇总，不另加自由摘要。
 7. 直接输出下述报告 JSON；完整约束见 references/output_contract.md 与 references/output_contract.schema.json。
@@ -42,7 +42,7 @@ facts 是对象数组，每项填 fact_id、dimension、record_refs（原文 sou
 
 ledger 每项为 entry_id、verdict、reason，每个实际交付的医嘱/出院带药 drug entry_id 恰好一行。verdict=no_concern / issue:I1 / not_checked；reason 写已完成检查项或未检查原因。宿主按完整材料清单补入预算未交付项的“未检查”，不能给未交付项 no_concern，也不能因关注范围缩小台账范围。gaps 每项只有 code、fact_ids；code 为 record_evidence_missing、basis_not_found、coverage_incomplete、recognition_uncertain。未取到事实不编造 ID，fact_ids 可为空。
 
-首次候选报告可用运行内部 {draft_report:<上述报告>,supplement_requests:[{tool:"目录允许的补充工具",args:{}}]}，也可直接交报告；最终仅交上述五字段的宿主报告。
+第一步只输出 {"kb_queries":["…"]}；第二步只交上述五字段的宿主报告。
 
 儿童剂量资料和常用药说明书未齐全时明确记录依据缺口；知识文档有绑定不代表全部内容已被检索到或适用于本例。按需读取不足、待判定药物和参考分区不完整都要保留缺口。
 
