@@ -120,6 +120,20 @@ class AssemblyTests(base.CatalogTests):
         self.assertEqual(len(self.delivery.expected),2);self.assertLess(len(material['items']),2)
         self.assertTrue(material['gaps']);self.assertLessEqual(size(material),1000)
 
+    def test_record_centre_ids_with_colons_become_gate_safe_fact_ids(self):
+        import re
+        listed=old.facts.list_facts.side_effect
+        def facts(*a,**kw):
+            result=listed(*a,**kw)
+            for i,item in enumerate(result['items']):item['occurrence_id']=f'{i}:{i+5}'
+            return result
+        with patch.object(old.facts,'list_facts',side_effect=facts):
+            block=BLOCKS['record.diagnoses'];material=block.executor(self.preparation,block,{},block.max_chars)
+        ids=[item['fact_id'] for item in material['items']]
+        self.assertTrue(ids);self.assertEqual(len(ids),len(set(ids)))
+        # The report gate only accepts [\w-] fact ids, and the model copies them verbatim.
+        self.assertTrue(all(re.fullmatch(r'[\w-]+',i) for i in ids),ids)
+
     def test_permission_error_is_not_material_gap(self):
         prep=Preparation(lambda *a:(_ for _ in ()).throw(HTTPException(404,'PATIENT_RECORD_SCOPE_INVALID')),RunBudget(),self.delivery)
         with self.assertRaises(HTTPException):BLOCKS['record.basics'].executor(prep,BLOCKS['record.basics'],{},4000)
@@ -182,12 +196,27 @@ class RuntimeTests(unittest.TestCase):
         delivery.kb_content={};self.assertEqual(gate.validate_report(None,'run',draft,self.registry,model_delivery=delivery)['status'],'failed')
 
     def test_reconstructed_78d2_ca152_sequence_wraps_with_gaps(self):
-        request={'tool':'patient_record_read_original','args':{'page_no':1}};counter=[0]
-        def model(*a,**kw):counter[0]+=1;return self.response(requests=[request,request])
+        request={'tool':'patient_record_read_original','args':{'page_no':1}};tools=[]
+        def model(messages,schemas,**kw):tools.append(schemas);return self.response(requests=[request,request])
         result,steps=self.run_agent(model)
-        self.assertEqual(counter[0],3);self.assertEqual(result['status'],'success');self.assertEqual(result['output_object']['analysis_completion'],'partial')
+        # Two supplement rounds, a refused third, then one tool-free final request.
+        self.assertEqual(len(tools),4);self.assertEqual(tools[-1],[]);self.assertTrue(all(tools[:3]))
+        self.assertEqual(result['status'],'success');self.assertEqual(result['output_object']['analysis_completion'],'partial')
         self.assertTrue(result['output_object']['gaps']);self.assertEqual(steps[-1]['supplement_calls'],4)
         self.assertEqual(steps[-1]['reason'],'supplement_round_cap');self.assertNotIn('max_steps',result['output'])
+
+    def test_tool_call_only_model_is_asked_once_for_a_final_report(self):
+        # Real 27B shape: native tool calls and no draft until supplements run out.
+        call={'id':'c','type':'function','function':{'name':'search_skill_kb','arguments':'{"query":"剂量"}'}}
+        seen=[]
+        def model(messages,schemas,**kw):
+            seen.append((schemas,messages[-1]['content']))
+            return self.response() if not schemas else {'content':'','tool_calls':[call]}
+        result,steps=self.run_agent(model)
+        self.assertEqual(seen[-1][0],[]);self.assertIn('补充次数已用完',seen[-1][1])
+        self.assertEqual(result['status'],'success');self.assertEqual(result['output_object']['ledger'][0]['verdict'],'no_concern')
+        self.assertEqual(result['output_object']['analysis_completion'],'partial')
+        self.assertEqual(steps[-1]['reason'],'supplement_round_cap');self.assertEqual(steps[-1]['outer_attempts'],4)
 
     def test_input_cumulative_time_caps_preserve_report(self):
         request={'tool':'patient_record_read_original','args':{'page_no':1}}

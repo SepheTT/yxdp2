@@ -10,6 +10,11 @@ from app.services.patient_record_output_budget import encoded, size
 from app.services import patient_record_result_contract as gate
 
 SUPPLEMENT_TOOLS = frozenset(('patient_record_read_original', 'patient_record_qa', 'search_skill_kb'))
+# Supplement limits that still leave room for one tool-free final report.
+FINAL_REPORT_REASONS = frozenset(('supplement_round_cap', 'supplement_call_cap', 'qa_call_cap',
+                                  'kb_query_cap', 'supplement_time_cap'))
+FINAL_INSTRUCTION = ('补充次数已用完。只根据上面已交付的材料，直接输出最终宿主报告JSON'
+    '（encounter_ref/facts/issues/ledger/gaps），不要再请求补充；没检查完的药写not_checked并说明原因。')
 
 
 def judgement_prompt(prompt):
@@ -135,7 +140,7 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
     inputs = version_meta.get('material_inputs') or {}
     prompt = judgement_prompt(prompt)
     materials = []; supplemental = []; legacy_history = []; last_draft = None; last_verified = None; final = None
-    bounded = False; cancelled_run = False; steps = []; model_saw_materials = False
+    bounded = False; cancelled_run = False; steps = []; model_saw_materials = False; final_only = False
     with budget_scope(budget):
         if progress: progress('preparing', {'block_count':len(plan['blocks']) if plan else 0})
         if plan and not cancelled(): materials = prepare_materials(plan, inputs, preparation)
@@ -159,17 +164,20 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
             if has_supplements:
                 for frozen in supplements.frozen_inputs(conn, run_id):
                     supplements.revalidate(conn, frozen, supplements.host_user(conn, run_id))
-            messages = first_messages(prompt,user_input,materials, control)
+            messages = first_messages(prompt,user_input,materials)
             messages.extend(legacy_history)
             if supplemental and plan: messages.append({'role':'user','content':encoded({'supplemental_materials':supplemental})})
+            # The round's instruction goes last, after the materials it refers to.
+            if control: messages.append({'role':'user','content':encoded(control)})
             try:
-                admitted = budget.admit({'messages':messages,'tools':schemas}, outer=True)
+                tools_now = [] if final_only else schemas
+                admitted = budget.admit({'messages':messages,'tools':tools_now}, outer=True)
                 before = budget.attempts
                 reserved = None
                 transport_admitted = True
                 if progress: progress('judging',{'round':budget.outer_attempts+1})
                 try:
-                    response = call_model(messages, schemas, source_context=source_context, **llm_kwargs)
+                    response = call_model(messages, tools_now, source_context=source_context, **llm_kwargs)
                 except BudgetExceeded:
                     transport_admitted = False
                     raise
@@ -234,12 +242,23 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
                 if not requests:
                     if last_draft is None: bounded = True; budget.reason = 'no_valid_judgement'
                     break
+                if final_only:
+                    # The tool-free final request gets no further supplements.
+                    break
                 if not isinstance(requests,list) or any(not isinstance(r,dict) or set(r)!={'tool','args'}
                         or r['tool'] not in allowed_tools or not isinstance(r['args'],dict) for r in requests):
                     raise ValueError('MATERIAL_SUPPLEMENT_NOT_AUTHORIZED')
                 if any(r['tool'] not in tool_set.executors for r in requests):
                     raise ValueError('MATERIAL_SUPPLEMENT_NOT_AUTHORIZED')
-                budget.supplement([r['tool'] for r in requests])
+                try:
+                    budget.supplement([r['tool'] for r in requests])
+                except BudgetExceeded:
+                    if budget.reason not in FINAL_REPORT_REASONS: raise
+                    # Supplements are used up but the run still has room: stop all
+                    # tools and ask once for the final report from what was delivered.
+                    final_only = True; bounded = True
+                    control = {'last_verified_draft':last_verified, 'instruction':FINAL_INSTRUCTION}
+                    continue
                 supplemental = []
                 if not plan and calls:
                     legacy_history.append({'role':'assistant','content':content,'tool_calls':calls})
