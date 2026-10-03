@@ -157,7 +157,8 @@ def build_runtime_capability_catalog(conn=None, *, user_id=None, role='member', 
         accepted = all(proof_passed)
         reasons = sorted({reason for b in bindings for reason in b['availability']['reasons']})
         prerequisites = sorted({p for b in bindings for p in b['availability']['prerequisites']})
-        restricted_trial = definition['kind'] in ('template', 'block') and not accepted
+        restricted_trial = not accepted and (definition['kind'] in ('template', 'block') or
+                                             definition['id'] == 'input.list<encounter>')
         if restricted_trial and not privileged:
             reasons.append('trial_admin_dev_required')
         available = any(b['availability']['available'] for b in bindings) and (not restricted_trial or privileged)
@@ -181,10 +182,18 @@ def build_runtime_capability_catalog(conn=None, *, user_id=None, role='member', 
     for entry in entries:
         if entry.legacy_view:
             available = entry.availability.available
+            selectable = entry.selectable
+            reasons = entry.availability.reasons
+            if entry.legacy_view == 'input_types':
+                # A workflow binding cannot make the Skill form input usable.
+                form_bindings = [b for b in entry.bindings if 'input_schema.fields' in b.selectable_as]
+                available = any(b.availability.available for b in form_bindings)
+                selectable = available
+                reasons = sorted({r for b in form_bindings for r in b.availability.reasons})
             views[entry.legacy_view].append({**entry.legacy_payload, 'available': available,
                 'catalog_entry_ref': entry.model_dump(include={'id', 'version', 'variant'}),
-                'selectable': entry.selectable, 'catalog_status': entry.status,
-                'unavailable_reason': entry.availability.reasons[0] if entry.availability.reasons else None,
+                'selectable': selectable, 'catalog_status': entry.status,
+                'unavailable_reason': reasons[0] if reasons else None,
                 **({'status': entry.status} if 'status' in entry.legacy_payload else {})})
     resource_views = {v: views.pop(v) for v in ('documents', 'collections', 'capabilities')}
     connections = {}
@@ -276,7 +285,14 @@ def validate_catalog_selection(candidate: dict[str, Any], catalog: dict[str, Any
             if not available('workflow.' + kind, 'workflow_v2.nodes', version=node.get('node_version', 1)):
                 errors.append('workflow_node_unavailable:' + kind)
             config_node = node.get('config') or {}
-            if kind == 'external_action':
+            if kind == 'start_input':
+                for field in config_node.get('fields') or []:
+                    value = field.get('type') if isinstance(field, dict) else None
+                    if value in ('encounter', 'list<encounter>') and not available(
+                            'input.' + value, 'workflow_v2.start_input.fields',
+                            runtime_mode='general_workflow_v2', protocol='general_workflow_v2'):
+                        errors.append('workflow_input_unavailable:' + value)
+            elif kind == 'external_action':
                 pair = (config_node.get('connection_id'), config_node.get('operation_id'))
                 if not available(operation_identity(*pair), 'external_operations'):
                     errors.append('external_operation_unavailable:' + str(pair[1]))

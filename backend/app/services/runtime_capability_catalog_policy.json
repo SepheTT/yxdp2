@@ -9273,6 +9273,19 @@
     {
       "binding_scope": "implementation",
       "canonical_ref": "input.encounter",
+      "decision_ref": "tasks/platform-capability/catalog-unify-plan.v1.md#3.2; user-requested-batch-type-registration-2026-10-04",
+      "excluded_reason": null,
+      "source_key": {
+        "contract_revision": null,
+        "environment": "code",
+        "item_id": "input:encounter",
+        "source_id": "input_value_types"
+      },
+      "verdict": "merged"
+    },
+    {
+      "binding_scope": "implementation",
+      "canonical_ref": "input.encounter",
       "decision_ref": "tasks/platform-capability/catalog-unify-plan.v1.md#6; user-confirmed-2026-10-04-slices-AB",
       "excluded_reason": null,
       "source_key": {
@@ -9305,6 +9318,19 @@
         "contract_revision": null,
         "environment": "code",
         "item_id": "input:file",
+        "source_id": "input_value_types"
+      },
+      "verdict": "canonical"
+    },
+    {
+      "binding_scope": "implementation",
+      "canonical_ref": "input.list<encounter>",
+      "decision_ref": "tasks/platform-capability/catalog-unify-plan.v1.md#3.2; user-requested-batch-type-registration-2026-10-04",
+      "excluded_reason": null,
+      "source_key": {
+        "contract_revision": null,
+        "environment": "code",
+        "item_id": "input:list<encounter>",
         "source_id": "input_value_types"
       },
       "verdict": "canonical"
@@ -12846,6 +12872,19 @@
       "verdict": "canonical"
     },
     {
+      "binding_scope": "implementation",
+      "canonical_ref": "input.encounter",
+      "decision_ref": "tasks/platform-capability/catalog-unify-plan.v1.md#3.2; user-requested-batch-type-registration-2026-10-04",
+      "excluded_reason": null,
+      "source_key": {
+        "contract_revision": null,
+        "environment": "code",
+        "item_id": "value:encounter",
+        "source_id": "input_value_types"
+      },
+      "verdict": "merged"
+    },
+    {
       "binding_scope": "support",
       "canonical_ref": "source.input_value_types/value:enum",
       "decision_ref": "tasks/platform-capability/catalog-unify-plan.v1.md#6; user-confirmed-2026-10-04-slices-AB",
@@ -13223,6 +13262,9 @@
       "scope": "implementation"
     },
     "input.encounter": {
+      "scope": "implementation"
+    },
+    "input.list<encounter>": {
       "scope": "implementation"
     },
     "input.number": {

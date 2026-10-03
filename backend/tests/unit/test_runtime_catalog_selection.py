@@ -60,6 +60,53 @@ class CatalogSelectionRegression(unittest.TestCase):
             {'type':'llm','node_version':99}, {'type':'iteration','config':{'body':{'nodes':[{'type':'unknown'}]}}}]}}
         self.assertEqual(catalog.validate_catalog_selection(payload,result),['workflow_node_unavailable:llm','workflow_node_unavailable:unknown'])
 
+    def test_fixed_batch_catalog_gate_for_trial_and_published_child(self):
+        from app.services.encounter_batch_workflow import fixed_batch_definition
+        child = {'skill_id': 'child', 'skill_version_id': 'pin', 'input_schema': {'fields': [
+            {'key': 'record', 'type': 'encounter', 'required': True}]}}
+        payload = {'runtime_mode': 'workflow', 'workflow_definition': fixed_batch_definition(child)}
+        # Both purposes use the same declaration gate. This proves catalog
+        # eligibility, not the independent wrapper/child publication gates.
+        for purpose in ('studio_eval', 'production_review'):
+            for role in ('admin', 'dev', 'member'):
+                resources = {'documents': [], 'collections': [], 'capabilities': [{
+                    'skill_id': 'child', 'version_id': 'pin', 'display_name': '已发布的病历检查',
+                    'callable': True, 'input_fields': child['input_schema']['fields']}]}
+                with self.subTest(purpose=purpose, role=role), \
+                     patch.object(catalog, 'fetch_one', return_value={'role': role, 'is_active': True, 'access_profile': 'standard'}), \
+                     patch('app.services.general_workflow_v2_studio_projection.read_workflow_v2_resource_definitions', return_value=resources), \
+                     patch('app.services.managed_external_connection_service.build_operation_catalog', return_value={'connections': []}):
+                    declaration = {**payload, 'run_purpose': purpose}
+                    if role == 'member':
+                        with self.assertRaisesRegex(ValueError, 'workflow_input_unavailable:list<encounter>'):
+                            catalog.assert_new_catalog_declarations(MagicMock(), declaration, user_id='actor')
+                    else:
+                        result = catalog.assert_new_catalog_declarations(MagicMock(), declaration,
+                            user_id='actor', privileged=True)
+                        self.assertEqual(catalog.validate_catalog_selection(declaration, result), [])
+                    resources['capabilities'][0].update(callable=False, not_callable_reason='workflow_skill_not_published')
+                    with self.assertRaisesRegex(ValueError, 'workflow_skill_unavailable:child'):
+                        catalog.assert_new_catalog_declarations(MagicMock(), declaration,
+                            user_id='actor', privileged=role != 'member')
+
+    def test_workflow_encounter_input_uses_its_own_binding(self):
+        payload = {'workflow_definition': {'format': 'general_workflow_v2', 'nodes': [
+            {'type': 'start_input', 'config': {'fields': [{'type': 'encounter'}]}}]}}
+        with patch.object(catalog, 'get_settings', return_value=replace(self.settings, deep_agent_tool_runtime_enabled=False)):
+            result = catalog.build_runtime_capability_catalog(role='admin')
+        self.assertEqual(catalog.validate_catalog_selection(payload, result), [])
+        form = next(t for t in result['input_types'] if t['id'] == 'encounter')
+        self.assertFalse(form['available'])
+        self.assertFalse(form['selectable'])
+        self.assertEqual(form['unavailable_reason'], 'tool_runtime_disabled')
+        with patch.object(catalog, 'get_settings', return_value=replace(self.settings, feature_general_workflow_v2=False)):
+            result = catalog.build_runtime_capability_catalog(role='admin')
+        self.assertIn('workflow_input_unavailable:encounter', catalog.validate_catalog_selection(payload, result))
+        form = next(t for t in result['input_types'] if t['id'] == 'encounter')
+        self.assertTrue(form['available'])
+        self.assertTrue(form['selectable'])
+        self.assertIsNone(form['unavailable_reason'])
+
     def test_features_and_missing_executor_remove_new_selection_without_runtime_mutation(self):
         from app.services.general_workflow_v2_executors import NODE_EXECUTORS
         original=dict(NODE_EXECUTORS)

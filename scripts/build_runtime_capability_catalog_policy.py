@@ -20,6 +20,12 @@ SOURCE_CATALOGS_SHA256 = 'ec67a56ee342a0bc765c949288ba6d0e1312811631f15dec4b28f0
 DECISION_REF = 'tasks/platform-capability/catalog-unify-plan.v1.md#6; user-confirmed-2026-10-04-slices-AB'
 DYNAMIC = {'external_operations', 'live_rules', 'db_packages', 'llm_models'}
 PENDING_KEEP = {('runtime_declarations', 'adapter:default_chat_agent'), ('guardrail_contracts', 'ecl')}
+# Explicit code additions after the frozen inventory; never infer a keep verdict.
+NEW_CODE_KEYS = {
+    ('input_value_types', 'input:encounter'): 'input.encounter',
+    ('input_value_types', 'value:encounter'): 'input.encounter',
+    ('input_value_types', 'input:list<encounter>'): 'input.list<encounter>',
+}
 PENDING_RETIRE = {
     ('gateway', 'effect_probe.increment'), ('gateway', 'authoring.draft.get'), ('gateway', 'authoring.draft.revise'),
     ('runtime_declarations', 'adapter:tool_runtime'), ('runtime_declarations', 'adapter:consult'),
@@ -148,6 +154,12 @@ def compile_policy(snapshot: bytes):
             targets[ref] = {'scope': scope}
             decisions.append(dict(source_key=source_key(source, item), verdict='canonical', canonical_ref=ref,
                                   excluded_reason=None, binding_scope=scope, decision_ref=DECISION_REF))
+    for (source, item), ref in NEW_CODE_KEYS.items():
+        targets[ref] = {'scope': 'implementation'}
+        decisions.append(dict(source_key=source_key(source, item),
+            verdict='merged' if ref == 'input.encounter' else 'canonical', canonical_ref=ref,
+            excluded_reason=None, binding_scope='implementation',
+            decision_ref='tasks/platform-capability/catalog-unify-plan.v1.md#3.2; user-requested-batch-type-registration-2026-10-04'))
     if pending_counts != {'keep': 2, 'merge': 23, 'retire': 7}:
         raise ValueError('confirmed pending counts mismatch')
     # Ten subcatalogs are aliases of the parent tool set, not extra executors.

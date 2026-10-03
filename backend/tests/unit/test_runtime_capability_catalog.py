@@ -205,16 +205,19 @@ class PolicyTests(unittest.TestCase):
         with (ROOT / 'tasks/platform-capability/inventory/capabilities.csv').open(encoding='utf-8-sig') as snapshot:
             rows = list(csv.DictReader(snapshot))
         current = {(k.source_id,k.item_id) for k in _static_keys()}
+        additions = set(compiler.NEW_CODE_KEYS)
         # Dynamic/synthesized inventory has no code registration array. Its
         # exact frozen keys are reconciled below, never called a live DB count.
         snapshot_only = compiler.DYNAMIC | {'guardrail_contracts'}
         self.assertEqual(current - {(r['catalog_id'],r['item_id']) for r in rows},
                          {(d.source_key.source_id,d.source_key.item_id) for d in policy.decisions
                           if d.source_key.source_id in ('material_blocks','material_templates') or
+                          (d.source_key.source_id,d.source_key.item_id) in additions or
                           d.source_key.source_id in {c['catalog_id'] for c in catalogs if c.get('kind')=='subcatalog'}})
         self.assertFalse({(r['catalog_id'],r['item_id']) for r in rows if r['catalog_id'] not in snapshot_only} - current)
         self.assertEqual({(d.source_key.source_id,d.source_key.item_id) for d in policy.decisions
                           if d.source_key.source_id not in ('material_blocks','material_templates') and
+                          (d.source_key.source_id,d.source_key.item_id) not in additions and
                           d.source_key.source_id not in {c['catalog_id'] for c in catalogs if c.get('kind')=='subcatalog'}},
                          {(r['catalog_id'],r['item_id']) for r in rows})
 
@@ -252,7 +255,8 @@ class GeneratorTests(unittest.TestCase):
                 self.assertTrue(binding['acceptance_refs'])
                 self.assertNotIn('executor', binding)
         for view, kind in (('tools','tool'),('input_types','input_type'),('material_blocks','block'),('templates','template'),('nodes','node')):
-            self.assertEqual([t['available'] for t in result[view]], [e['availability']['available'] for e in result['entries'] if e['kind']==kind])
+            self.assertEqual([t['available'] for t in result[view]], [e['availability']['available'] for e in result['entries'] if e['kind']==kind and
+                (view != 'input_types' or any('input_schema.fields' in b['selectable_as'] for b in e['bindings']))])
         self.assertIn('value_ref_contract', result['workflow_contract'])
         self.assertIn('graph_limits', result['workflow_contract'])
         self.assertEqual(result['resources']['status'], 'not_projected')
@@ -292,6 +296,24 @@ class GeneratorTests(unittest.TestCase):
             result=self.build(role='admin')
         self.assertNotIn('patient_record_search',{t['id'] for t in result['tools']})
         self.assertNotIn('tool.patient_record_search',{e['id'] for e in result['entries']})
+
+    def test_encounter_type_aliases_and_batch_trial_are_honest(self):
+        policy, _ = service._load_catalog_metadata()
+        for key, identity in compiler.NEW_CODE_KEYS.items():
+            decision = next(d for d in policy.decisions if (d.source_key.source_id, d.source_key.item_id) == key)
+            self.assertEqual(decision.canonical_ref, identity)
+        entries = self.build(role='admin')['entries']
+        single = [e for e in entries if e['id'] == 'input.encounter']
+        self.assertEqual(len(single), 1)
+        self.assertEqual({b['id'] for b in single[0]['bindings']}, {'input.encounter:authoring', 'input.encounter:workflow_v2'})
+        batch = next(e for e in entries if e['id'] == 'input.list<encounter>')
+        self.assertEqual((batch['category'], batch['status'], batch['audience'], batch['selectable']),
+                         ('input', 'trial', ['admin', 'dev'], True))
+        self.assertTrue(all(batch['explanation'].values()))
+        self.assertTrue(all(r['status'] == 'pending' for r in batch['acceptance_refs']))
+        self.assertNotIn(batch['id'], {e['id'] for e in self.build(role='member')['entries']})
+        # The plan and deployed index still have no accepted single-record proof.
+        self.assertEqual(single[0]['status'], 'trial')
 
     def test_controlled_profiles_are_exact_bindings_not_interchangeable(self):
         from app.services import agent_controlled_excerpt_contract_service as excerpts
