@@ -52,6 +52,7 @@ def judgement_prompt(prompt, planned=False):
         '也可直接返回宿主报告。最多两轮，每轮两次补充，共四次；QA最多一次，KB全程三次。'
         '不要请求目录或分类导航。未检查项目必须写not_checked。')
     return prompt + steps + ('涉及剂量时，先在基本信息里找年龄、体重；材料里有就必须用，没有才写缺失。'
+        '时长和每公斤剂量照抄用药清单里的computed，不要自己计算；等级、分类照抄原文。'
         '输出紧凑JSON（不缩进、不换行）；facts每项只写fact_id、dimension、record_refs，'
         '不写raw_fields和assertion（系统会补原文）；台账reason一句话、30字以内，写已查项目或未查原因。')
 
@@ -191,6 +192,8 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
         if plan and not cancelled(): materials = prepare_materials(plan, inputs, preparation)
         from app.services.material_blocks import supplements
         if not cancelled(): materials.extend(supplements.prepare(conn, run_id, budget))
+        from app.services.material_blocks.compute import add_computations
+        computed_texts = add_computations(materials) if planned else []
         topics_left = (budget.limits['max_kb_queries_total'] - budget.kb_queries) if 'search_skill_kb' in tool_set.executors else 0
         # Planned checks add up to three slim guideline packets in the report call:
         # keep room for them now, so both calls see the same materials and the
@@ -242,7 +245,10 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
                 transport_admitted = True
                 if progress: progress('judging',{'round':budget.outer_attempts+1})
                 try:
-                    response = call_model(messages, tools_now, source_context=source_context, **llm_kwargs)
+                    # Planned calls are tool-free: ask the service for valid JSON so a
+                    # missing comma no longer costs a whole rewrite of the report.
+                    response = call_model(messages, tools_now, source_context=source_context,
+                        **({**llm_kwargs, 'response_format': {'type': 'json_object'}} if planned else llm_kwargs))
                 except BudgetExceeded:
                     transport_admitted = False
                     raise
@@ -257,6 +263,7 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
                 # still refuse a larger final payload or fail before sending.
                 if not model_saw_materials:
                     delivery.activate(materials); model_saw_materials = True
+                    delivery.computed_texts = computed_texts
                 for packet in supplemental:
                     delivery.receive(packet['tool'], packet['payload'])
                 steps.append(dict(step='material_model_delivery',

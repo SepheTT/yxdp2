@@ -35,6 +35,7 @@ class DeliverySet:
         self.expected = {}
         self.expected_complete = True
         self.facts = {}
+        self.computed_texts = ()
         self.ledger_mode = None
 
     def receive(self, name, payload):
@@ -200,10 +201,13 @@ def assemble(preparation, block, params, max_chars):
             # Use the existing row/field literal span to choose a visible
             # subrange, keeping context and original absolute offsets.
             excerpt = source.get('excerpt')
+            fields = row.get('fields') or {}
+            anchors = [a for a in (str(fields.get('name') or ''), str(row.get('name') or '')) if len(a) >= 2]
             selected = []
             for original_item in original:
                 text = original_item['text']
                 position = text.find(excerpt) if isinstance(excerpt,str) and excerpt else -1
+                tail = 80
                 absolute_start = source.get('start',source.get('char_start'))
                 absolute_end = source.get('end',source.get('char_end'))
                 base = original_item['source']['start']
@@ -215,8 +219,17 @@ def assemble(preparation, block, params, max_chars):
                         original_item['source'].update(start=base+lo,end=base+hi)
                         selected.append(original_item)
                     continue
+                if position < 0 and len(text) > 300:
+                    # No literal span from the projection: centre on the item's own
+                    # label (e.g. 体重) so one long page unit cannot push it out of
+                    # the block; the window keeps the value that follows the label.
+                    for anchor in anchors:
+                        at = text.find(anchor)
+                        if at >= 0:
+                            position, excerpt, tail = at, anchor, 160
+                            break
                 if position >= 0 and len(excerpt) < len(text):
-                    lo,hi = max(0,position-80),min(len(text),position+len(excerpt)+80)
+                    lo,hi = max(0,position-80),min(len(text),position+len(excerpt)+tail)
                     original_item = deepcopy(original_item)
                     base = original_item['source']['start']
                     original_item['text'] = text[lo:hi]

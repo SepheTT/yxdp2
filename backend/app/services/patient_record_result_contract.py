@@ -174,6 +174,18 @@ _DATE = re.compile(r'(?<![0-9])(?:[0-9]{4}\s*年\s*[0-9]{1,2}\s*月\s*[0-9]{1,2}
 _TIME = re.compile(r'(?<![0-9:])(?:[0-9]{1,2}\s*:\s*[0-9]{2}(?:\s*:\s*[0-9]{2})?'
     r'|[0-9]{1,2}(?:时|点)[0-9]{1,2}分(?:[0-9]{1,2}秒)?)(?![0-9:])')
 _DRUG_NAME_FIELDS = {'name', 'drug', 'drug_name', 'medication', 'medication_name'}
+# Grades such as 'Ⅰ类切口' or 'II级' in prose; facts are matched on the numeral alone
+# because records write them in tables (e.g. 'Ⅱ / 甲').
+# _compact() folds 'Ⅱ' to 'ii', so prose is matched in lower case.
+_ROMAN = {'i': 'Ⅰ', 'ii': 'Ⅱ', 'iii': 'Ⅲ', 'iv': 'Ⅳ', 'v': 'Ⅴ'}
+_GRADE = re.compile(r'([ⅰⅱⅲⅳⅴⅠⅡⅢⅣⅤ]|(?<![a-z])(?:iii|ii|iv|i|v))\s*(?:类|级|度|期)')
+_NUMERAL = re.compile(r'[ⅠⅡⅢⅣⅤ]|(?<![A-Za-z])(?:III|II|IV|I|V)(?![A-Za-z])')
+
+
+def _roman(numeral):
+    import unicodedata
+    folded = unicodedata.normalize('NFKC', numeral).lower()
+    return _ROMAN.get(folded, numeral)
 
 
 @lru_cache(maxsize=1)
@@ -205,7 +217,7 @@ def _mentions(text, matcher, names, *, placeholders=False):
     normal, positions = _compact(text)
     spaced, spaced_positions = _compact(text, keep_space=True)
     spans = []
-    for kind, pattern in (('date', _DATE), ('time', _TIME), ('quantity', _QUANTITY)):
+    for kind, pattern in (('date', _DATE), ('time', _TIME), ('quantity', _QUANTITY), ('grade', _GRADE)):
         scanned, offsets = (normal, positions) if kind == 'quantity' else (spaced, spaced_positions)
         for match in pattern.finditer(scanned):
             start, end = offsets[match.start()], offsets[match.end()-1]+1
@@ -214,6 +226,8 @@ def _mentions(text, matcher, names, *, placeholders=False):
             value = _compact(match.group())[0]
             if kind == 'quantity':
                 value = _UNIT_RE.sub(lambda m: _UNIT_MAP[m.group()], value)
+            if kind == 'grade':
+                value = _roman(match.group(1))
             spans.append((start, end, kind, value))
     consumed = 0
     for start, end, value in matcher.finditer(normal):
@@ -243,11 +257,15 @@ def _issue_text(text, fact_ids, basis_refs):
     return '{' not in residue and '}' not in residue
 
 
-def _check_prose(issue, facts, refs, matcher, names):
+def _check_prose(issue, facts, refs, matcher, names, computed=()):
     patient = set()
     for fact in facts:
         for text in [ref['excerpt'] for ref in fact['record_refs']]:
             patient.update((m['type'], m['normalised']) for m in _mentions(text, matcher, names))
+            patient.update(('grade', _roman(n)) for n in _NUMERAL.findall(text))
+    # Durations and per-kg doses the host computed from delivered values.
+    host = {(m['type'], m['normalised']) for text in computed
+            for m in _mentions(text, matcher, names) if m['type'] != 'drug'}
     basis = {(m['type'], m['normalised']) for ref in refs
              for m in _mentions(ref['excerpt'], matcher, names) if m['type'] != 'drug'}
     mentions = []
@@ -255,7 +273,7 @@ def _check_prose(issue, facts, refs, matcher, names):
         for mention in _mentions(issue[field], matcher, names, placeholders=True):
             key = (mention['type'], mention['normalised'])
             # Prefer explicit basis provenance for guideline numbers shared with facts.
-            source = 'basis' if key in basis else 'fact' if key in patient else None
+            source = 'basis' if key in basis else 'fact' if key in patient else 'computed' if key in host else None
             mentions.append({**mention, 'field': field,
                 'text': issue[field][mention['start']:mention['end']], 'matched_against': source})
     return mentions, [m for m in mentions if m['matched_against'] is None]
@@ -497,7 +515,8 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
                 reasons.append('issue_invalid_placeholder_or_text')
             for reason in reasons: reject(path, reason)
             mentions, unmatched = ([], []) if reasons else _check_prose(issue,
-                [f for f in report['facts'] if f['fact_id'] in issue['fact_ids']], refs, matcher, names)
+                [f for f in report['facts'] if f['fact_id'] in issue['fact_ids']], refs, matcher, names,
+                computed=getattr(model_delivery, 'computed_texts', ()))
             # Preserve unmatched prose for pharmacist review; only structure blocks.
             report['issues'].append({**issue, 'issue_id': f'I{index+1}', **({k: '' for k in ISSUE_FIELDS} if reasons else {}),
                 'basis_refs': refs, 'record_evidence_status': 'blocked' if reasons else 'partial' if unmatched else 'verified',
