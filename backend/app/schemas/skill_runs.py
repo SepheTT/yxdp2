@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Literal, Optional
 
-from pydantic import BaseModel, Field, StrictStr
+from pydantic import BaseModel, Field, StrictStr, StrictBool, model_validator
 
 
 class EncounterInput(BaseModel):
@@ -10,6 +10,23 @@ class EncounterInput(BaseModel):
 
     encounter_id: StrictStr = Field(min_length=1, max_length=160)
     version_id: StrictStr = Field(min_length=1, max_length=160)
+
+
+class SupplementaryFileInput(BaseModel):
+    model_config = {"extra": "forbid"}
+    file_id: StrictStr = Field(min_length=1, max_length=160)
+    role: Literal["patient_data", "reference"]
+    association_confirmed: StrictBool | None = None
+
+    @model_validator(mode="after")
+    def validate_role(self):
+        if self.file_id != self.file_id.strip():
+            raise ValueError("SUPPLEMENT_FILE_ID_INVALID")
+        if self.role == "patient_data" and self.association_confirmed is not True:
+            raise ValueError("SUPPLEMENT_ASSOCIATION_CONFIRMATION_REQUIRED")
+        if self.role == "reference" and self.association_confirmed is not None:
+            raise ValueError("SUPPLEMENT_REFERENCE_ASSOCIATION_INVALID")
+        return self
 
 
 class SkillRunKbScope(BaseModel):
@@ -44,6 +61,7 @@ class SkillRunCreateRequest(BaseModel):
     skill_ids: list[str] = Field(default_factory=list)
     case_id: Optional[str] = None
     input_files: list[str] = Field(default_factory=list)
+    supplementary_files: list[SupplementaryFileInput] = Field(default_factory=list, max_length=3)
     general_input: dict[str, Any] = Field(default_factory=dict)
     input_text: Optional[str] = None
     kb_scope: SkillRunKbScope = Field(default_factory=SkillRunKbScope)

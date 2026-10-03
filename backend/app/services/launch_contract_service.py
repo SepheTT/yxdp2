@@ -1407,3 +1407,11 @@ def _positive_int(raw: Any, *, default: int) -> int:
 
 
 validate_launch_contract_v2 = validate_launch_contract
+
+
+def freeze_encounter_supplements(conn, version, raw, *, user_id, encounter):
+    """Optional materials do not weaken the encounter/main-upload contract."""
+    if raw:
+        validate_encounter_launch_contract(version)
+    from app.services.material_blocks.supplements import freeze_files
+    return freeze_files(conn,raw,user_id=user_id,encounter=encounter)

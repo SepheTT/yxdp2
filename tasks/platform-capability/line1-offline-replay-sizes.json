@@ -1,0 +1,416 @@
+{
+  "model_calls": 0,
+  "database_calls": 0,
+  "samples": {
+    "1": {
+      "snapshot_sha256": "04fe6a6fb951324793b709f13cca343dec7453e7c4c2c95972f4d439685f0352",
+      "snapshot_version_id": "6ea3cfa0-8ce0-48b3-a92b-de17d1631d59",
+      "model_calls": 0,
+      "database_calls": 0,
+      "snapshot_scope": "all dimensions from exact frozen generation; read-only export",
+      "blocks": [
+        {
+          "block_id": "record.medications",
+          "budget": 24000,
+          "prepared_chars": 16388,
+          "first_round_chars": 16388,
+          "coverage": {
+            "expected_count": 20,
+            "delivered_count": 20,
+            "pending_count": 0,
+            "expected_complete": true
+          },
+          "first_round_coverage": {
+            "expected_count": 20,
+            "delivered_count": 20,
+            "pending_count": 0,
+            "expected_complete": true
+          },
+          "gap_codes": [
+            "projection_partial",
+            "undetermined_medications"
+          ]
+        },
+        {
+          "block_id": "record.basics",
+          "budget": 4000,
+          "prepared_chars": 3372,
+          "first_round_chars": 3372,
+          "coverage": {
+            "expected_count": 7,
+            "delivered_count": 3,
+            "pending_count": 4
+          },
+          "first_round_coverage": {
+            "expected_count": 7,
+            "delivered_count": 3,
+            "pending_count": 4
+          },
+          "gap_codes": [
+            "source_locations_pending",
+            "material_pending"
+          ]
+        },
+        {
+          "block_id": "record.diagnoses",
+          "budget": 6000,
+          "prepared_chars": 5234,
+          "first_round_chars": 5234,
+          "coverage": {
+            "expected_count": 39,
+            "delivered_count": 6,
+            "pending_count": 33
+          },
+          "first_round_coverage": {
+            "expected_count": 39,
+            "delivered_count": 6,
+            "pending_count": 33
+          },
+          "gap_codes": [
+            "material_pending"
+          ]
+        },
+        {
+          "block_id": "record.procedures",
+          "budget": 6000,
+          "prepared_chars": 4726,
+          "first_round_chars": 4726,
+          "coverage": {
+            "expected_count": 31,
+            "delivered_count": 4,
+            "pending_count": 27
+          },
+          "first_round_coverage": {
+            "expected_count": 31,
+            "delivered_count": 4,
+            "pending_count": 27
+          },
+          "gap_codes": [
+            "exact_procedure_time_unverified",
+            "material_pending"
+          ]
+        },
+        {
+          "block_id": "record.key_labs",
+          "budget": 10000,
+          "prepared_chars": 9272,
+          "first_round_chars": 9272,
+          "coverage": {
+            "expected_count": 91,
+            "delivered_count": 6,
+            "pending_count": 85
+          },
+          "first_round_coverage": {
+            "expected_count": 91,
+            "delivered_count": 6,
+            "pending_count": 85
+          },
+          "gap_codes": [
+            "source_locations_pending",
+            "reference_range_missing",
+            "material_pending"
+          ]
+        },
+        {
+          "block_id": "knowledge.topic_search",
+          "budget": 6000,
+          "prepared_chars": 1950,
+          "first_round_chars": 1950,
+          "coverage": {
+            "expected_count": 3,
+            "delivered_count": 3,
+            "pending_count": 0
+          },
+          "first_round_coverage": {
+            "expected_count": 3,
+            "delivered_count": 3,
+            "pending_count": 0
+          },
+          "gap_codes": []
+        }
+      ],
+      "total_prepared_chars": 40942,
+      "total_first_round_material_chars": 40942,
+      "first_round_input_estimate": 27928,
+      "prompt_scope": "complete repository reference Skill + production host/report/bounded prompts + supplement schemas; empty file/package inventories; not a live deployed prompt",
+      "skill_prompt_sha256": "2e3e147d8d62a6f50e5c63a73e88a6b4235f10fbf77bb8a2ccdaed18bc10c0ba",
+      "token_counting": "characters x 0.5 + 512, calibrated on qwen3.8-27b provider prompt_tokens (0.41-0.44/char)",
+      "prefetch_responses": 53,
+      "kb_mode": "replay one saved same-topic KB hit set; no new retrieval or binding/ACL assertion"
+    },
+    "4": {
+      "snapshot_sha256": "fa6996b727006e4f98b109de44ea1b178b8ef83868d7b03eef0923b976a3c491",
+      "snapshot_version_id": "3ee31eea-2c07-4795-ab39-1b12b2ecb8c2",
+      "model_calls": 0,
+      "database_calls": 0,
+      "snapshot_scope": "all dimensions from exact frozen generation; read-only export",
+      "blocks": [
+        {
+          "block_id": "record.medications",
+          "budget": 24000,
+          "prepared_chars": 8371,
+          "first_round_chars": 8371,
+          "coverage": {
+            "expected_count": 8,
+            "delivered_count": 8,
+            "pending_count": 0,
+            "expected_complete": true
+          },
+          "first_round_coverage": {
+            "expected_count": 8,
+            "delivered_count": 8,
+            "pending_count": 0,
+            "expected_complete": true
+          },
+          "gap_codes": [
+            "projection_partial",
+            "undetermined_medications"
+          ]
+        },
+        {
+          "block_id": "record.basics",
+          "budget": 4000,
+          "prepared_chars": 3073,
+          "first_round_chars": 3073,
+          "coverage": {
+            "expected_count": 6,
+            "delivered_count": 2,
+            "pending_count": 4
+          },
+          "first_round_coverage": {
+            "expected_count": 6,
+            "delivered_count": 2,
+            "pending_count": 4
+          },
+          "gap_codes": [
+            "source_locations_pending",
+            "material_pending"
+          ]
+        },
+        {
+          "block_id": "record.diagnoses",
+          "budget": 6000,
+          "prepared_chars": 5253,
+          "first_round_chars": 5253,
+          "coverage": {
+            "expected_count": 86,
+            "delivered_count": 8,
+            "pending_count": 78
+          },
+          "first_round_coverage": {
+            "expected_count": 86,
+            "delivered_count": 8,
+            "pending_count": 78
+          },
+          "gap_codes": [
+            "material_pending"
+          ]
+        },
+        {
+          "block_id": "record.procedures",
+          "budget": 6000,
+          "prepared_chars": 4720,
+          "first_round_chars": 4720,
+          "coverage": {
+            "expected_count": 31,
+            "delivered_count": 4,
+            "pending_count": 27
+          },
+          "first_round_coverage": {
+            "expected_count": 31,
+            "delivered_count": 4,
+            "pending_count": 27
+          },
+          "gap_codes": [
+            "exact_procedure_time_unverified",
+            "material_pending"
+          ]
+        },
+        {
+          "block_id": "record.key_labs",
+          "budget": 10000,
+          "prepared_chars": 8494,
+          "first_round_chars": 8494,
+          "coverage": {
+            "expected_count": 297,
+            "delivered_count": 11,
+            "pending_count": 286
+          },
+          "first_round_coverage": {
+            "expected_count": 297,
+            "delivered_count": 11,
+            "pending_count": 286
+          },
+          "gap_codes": [
+            "reference_range_missing",
+            "source_locations_pending",
+            "material_pending"
+          ]
+        },
+        {
+          "block_id": "knowledge.topic_search",
+          "budget": 6000,
+          "prepared_chars": 1950,
+          "first_round_chars": 1950,
+          "coverage": {
+            "expected_count": 3,
+            "delivered_count": 3,
+            "pending_count": 0
+          },
+          "first_round_coverage": {
+            "expected_count": 3,
+            "delivered_count": 3,
+            "pending_count": 0
+          },
+          "gap_codes": []
+        }
+      ],
+      "total_prepared_chars": 31861,
+      "total_first_round_material_chars": 31861,
+      "first_round_input_estimate": 22823,
+      "prompt_scope": "complete repository reference Skill + production host/report/bounded prompts + supplement schemas; empty file/package inventories; not a live deployed prompt",
+      "skill_prompt_sha256": "2e3e147d8d62a6f50e5c63a73e88a6b4235f10fbf77bb8a2ccdaed18bc10c0ba",
+      "token_counting": "characters x 0.5 + 512, calibrated on qwen3.8-27b provider prompt_tokens (0.41-0.44/char)",
+      "prefetch_responses": 61,
+      "kb_mode": "replay one saved same-topic KB hit set; no new retrieval or binding/ACL assertion"
+    },
+    "5": {
+      "snapshot_sha256": "f270a9f4f1714d80f85f50eb09c4690ee6dba132da094daa32fb61bc318d79af",
+      "snapshot_version_id": "f5214368-dce2-46af-8822-84da1a5ef67a",
+      "model_calls": 0,
+      "database_calls": 0,
+      "snapshot_scope": "all dimensions from exact frozen generation; read-only export",
+      "blocks": [
+        {
+          "block_id": "record.medications",
+          "budget": 24000,
+          "prepared_chars": 12688,
+          "first_round_chars": 12688,
+          "coverage": {
+            "expected_count": 12,
+            "delivered_count": 12,
+            "pending_count": 0,
+            "expected_complete": true
+          },
+          "first_round_coverage": {
+            "expected_count": 12,
+            "delivered_count": 12,
+            "pending_count": 0,
+            "expected_complete": true
+          },
+          "gap_codes": [
+            "projection_partial",
+            "undetermined_medications",
+            "source_locations_pending"
+          ]
+        },
+        {
+          "block_id": "record.basics",
+          "budget": 4000,
+          "prepared_chars": 3374,
+          "first_round_chars": 3374,
+          "coverage": {
+            "expected_count": 6,
+            "delivered_count": 2,
+            "pending_count": 4
+          },
+          "first_round_coverage": {
+            "expected_count": 6,
+            "delivered_count": 2,
+            "pending_count": 4
+          },
+          "gap_codes": [
+            "source_locations_pending",
+            "field_not_found",
+            "material_pending"
+          ]
+        },
+        {
+          "block_id": "record.diagnoses",
+          "budget": 6000,
+          "prepared_chars": 5388,
+          "first_round_chars": 5388,
+          "coverage": {
+            "expected_count": 113,
+            "delivered_count": 12,
+            "pending_count": 101
+          },
+          "first_round_coverage": {
+            "expected_count": 113,
+            "delivered_count": 12,
+            "pending_count": 101
+          },
+          "gap_codes": [
+            "material_pending"
+          ]
+        },
+        {
+          "block_id": "record.procedures",
+          "budget": 6000,
+          "prepared_chars": 5269,
+          "first_round_chars": 5269,
+          "coverage": {
+            "expected_count": 10,
+            "delivered_count": 4,
+            "pending_count": 6
+          },
+          "first_round_coverage": {
+            "expected_count": 10,
+            "delivered_count": 4,
+            "pending_count": 6
+          },
+          "gap_codes": [
+            "exact_procedure_time_unverified",
+            "material_pending"
+          ]
+        },
+        {
+          "block_id": "record.key_labs",
+          "budget": 10000,
+          "prepared_chars": 8984,
+          "first_round_chars": 8984,
+          "coverage": {
+            "expected_count": 21,
+            "delivered_count": 11,
+            "pending_count": 10
+          },
+          "first_round_coverage": {
+            "expected_count": 21,
+            "delivered_count": 11,
+            "pending_count": 10
+          },
+          "gap_codes": [
+            "reference_range_missing",
+            "source_locations_pending",
+            "material_pending"
+          ]
+        },
+        {
+          "block_id": "knowledge.topic_search",
+          "budget": 6000,
+          "prepared_chars": 1950,
+          "first_round_chars": 1950,
+          "coverage": {
+            "expected_count": 3,
+            "delivered_count": 3,
+            "pending_count": 0
+          },
+          "first_round_coverage": {
+            "expected_count": 3,
+            "delivered_count": 3,
+            "pending_count": 0
+          },
+          "gap_codes": []
+        }
+      ],
+      "total_prepared_chars": 37653,
+      "total_first_round_material_chars": 37653,
+      "first_round_input_estimate": 26090,
+      "prompt_scope": "complete repository reference Skill + production host/report/bounded prompts + supplement schemas; empty file/package inventories; not a live deployed prompt",
+      "skill_prompt_sha256": "2e3e147d8d62a6f50e5c63a73e88a6b4235f10fbf77bb8a2ccdaed18bc10c0ba",
+      "token_counting": "characters x 0.5 + 512, calibrated on qwen3.8-27b provider prompt_tokens (0.41-0.44/char)",
+      "prefetch_responses": 38,
+      "kb_mode": "replay one saved same-topic KB hit set; no new retrieval or binding/ACL assertion"
+    }
+  }
+}

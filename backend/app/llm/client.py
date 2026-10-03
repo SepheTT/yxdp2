@@ -1004,7 +1004,14 @@ class LLMClient:
             json.dumps(payload, ensure_ascii=False, sort_keys=True).encode("utf-8")
         ).hexdigest()
 
+        from app.services.material_blocks.run_budget import ACTIVE
+        material_budget = ACTIVE.get()
         for attempt in range(attempts):
+            reserved = material_budget.reserve(payload, outer=False) if material_budget else None
+            request_options = {}
+            if material_budget:
+                remaining = material_budget.remaining()
+                request_options["timeout"] = httpx.Timeout(min(self.settings.llm_timeout_seconds, remaining), connect=min(10.0, remaining))
             started = time.monotonic()
             status_code: int | None = None
             usage: dict[str, Any] = {}
@@ -1015,11 +1022,14 @@ class LLMClient:
                     headers={
                         "Authorization": f"Bearer {api_key}",
                     },
+                    **request_options,
                 )
                 status_code = resp.status_code
                 resp.raise_for_status()
                 body = resp.json()
                 usage = body.get("usage") if isinstance(body.get("usage"), dict) else {}
+                if material_budget:
+                    material_budget.reconcile(reserved, usage)
                 self._record_attempt_audit(
                     source=source,
                     resolved=resolved,

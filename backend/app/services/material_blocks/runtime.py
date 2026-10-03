@@ -1,0 +1,286 @@
+"""Encounter-only prefetch/judgement loop; generic Agent and Chat stay unchanged."""
+import hashlib
+import json
+from copy import deepcopy
+import httpx
+from app.services.tool_call_protocol import ToolCallProtocolError
+from app.services.material_blocks.assembly import DeliverySet, Preparation, prepare_materials, prune_originals
+from app.services.material_blocks.run_budget import RunBudget, BudgetExceeded, budget_scope, estimate_tokens
+from app.services.patient_record_output_budget import encoded, size
+from app.services import patient_record_result_contract as gate
+
+SUPPLEMENT_TOOLS = frozenset(('patient_record_read_original', 'patient_record_qa', 'search_skill_kb'))
+
+
+def judgement_prompt(prompt):
+    return prompt + ('\n[有界病历检查] 系统已准备材料。第一轮必须返回候选报告，可同时请求补充：'
+        '{"draft_report":<上述宿主报告>,"supplement_requests":[{"tool":"工具名","args":{}}]}。'
+        '也可直接返回宿主报告。最多两轮，每轮两次补充，共四次；QA最多一次，KB全程三次。'
+        '不要请求目录或分类导航。未检查项目必须写not_checked。')
+
+
+def first_messages(prompt, user_input, materials, control=None):
+    messages = [{'role':'system', 'content':prompt}, {'role':'user', 'content':user_input}]
+    if materials:
+        # Patient content remains a data message, never elevated to instructions.
+        messages.append({'role':'user','content':encoded({'prepared_materials':materials})})
+    if control: messages.append({'role':'user','content':encoded(control)})
+    return messages
+
+
+def select_materials(materials, prompt, user_input, schemas, budget):
+    selected = deepcopy(materials)
+    # Declaration order is keep priority, so declared blocks shrink from the last
+    # one backwards; files the user attached to this very run shrink only after.
+    attached = lambda m: m['block_id'].startswith('supplementation.')
+    order = [m for m in reversed(selected) if not attached(m)] + [m for m in reversed(selected) if attached(m)]
+    while estimate_tokens({'messages':first_messages(prompt,user_input,selected), 'tools':schemas}) > budget.limits['max_prompt_tokens'] - 512:
+        last = next((m for m in order if m['items']), None)
+        if last is None: break
+        last['items'].pop()
+        prune_originals(last)
+        last['coverage']['delivered_count'] -= 1
+        last['coverage']['pending_count'] += 1
+        last.update(status='partial', has_more=True, source_refs=[])
+        if last['block_id'] == 'record.medications':
+            last['drug_names'] = list(dict.fromkeys(i['name'] for i in last['items'] if i.get('name')))
+        # Keep the block's own gaps (e.g. attachment medications outside the ledger).
+        last['gaps'] = [g for g in last['gaps'] if g.get('code') != 'first_input_budget'] + [
+            {'code':'first_input_budget', 'count':last['coverage']['pending_count']}]
+    # Hash the final packets, not discarded private candidates.
+    for material in selected:
+        material['delivery']['payload_hash'] = '0'*64
+        material['delivery']['chars'] = 0
+        material['delivery']['payload_hash'] = hashlib.sha256(encoded(material).encode()).hexdigest()
+        material['delivery']['chars'] = size(material)
+    return selected
+
+
+def no_judgement(context, delivery):
+    entries = {e['entry_id']:e for page in delivery.medications for e in page.get('items', [])
+        if e.get('classification') == 'drug' and e.get('source_role') in ('order','discharge_medication')}
+    facts = list(delivery.facts.values())
+    used = {(ref['source_ref'],ref.get('subrange',{}).get('start'),ref.get('subrange',{}).get('end'))
+            for fact in facts for ref in fact['record_refs']}
+    for ref,ranges in delivery.ranges.items():
+        if ref in delivery.supplement_receipts:
+            continue
+        for start,end in set(ranges):
+            if (ref,start,end) not in used:
+                facts.append(dict(fact_id='r_'+hashlib.sha256(encoded([ref,start,end]).encode()).hexdigest()[:20],
+                    dimension='other',record_refs=[dict(source_ref=ref,subrange=dict(start=start,end=end))]))
+    return dict(encounter_ref={k:context[k] for k in ('encounter_id','version_id')},
+        facts=facts, issues=[], ledger=[dict(entry_id=key,verdict='not_checked',
+        reason='未形成检查结论') for key in entries], gaps=[dict(code='coverage_incomplete',fact_ids=[])])
+
+
+def annotate_report(result, delivery, materials, budget, *, bounded=False):
+    """Host annotations only. Never manufacture a professional judgement."""
+    if result['status'] == 'failed': return result
+    report = result['output_object']
+    judged = bool(report['issues'] or any(r['verdict'] != 'not_checked' for r in report['ledger']))
+    rows = {r['entry_id']:r for r in report['ledger']}
+    delivered_ids = {e['entry_id'] for p in delivery.medications for e in p.get('items', [])
+        if e.get('classification')=='drug' and e.get('source_role') in ('order','discharge_medication')}
+    universe = {**{e['entry_id']:e for e in report['ledger_missing_entries']}, **delivery.expected}
+    for key,entry in universe.items():
+        if key not in rows:
+            rows[key] = dict(entry_id=key, name=entry.get('name') or entry.get('name_raw') or key,
+                source_role=entry.get('source_role'), verdict='not_checked',
+                reason='未检查：材料未交付' if key not in delivered_ids else '未检查：未完成判断')
+    report['ledger'] = list(rows.values())
+    report['ledger_missing_entries'] = []
+    material_gaps = [dict(block_id=m['block_id'], coverage=m['coverage'], gaps=m['gaps'])
+                     for m in materials if m['gaps'] or m['coverage']['pending_count']]
+    incomplete = bool(bounded or material_gaps or any(r['verdict']=='not_checked' for r in rows.values()))
+    report['analysis_completion'] = 'not_completed' if not judged else 'partial' if incomplete else 'completed'
+    if rows: report['ledger_status'] = 'partial' if any(r['verdict']=='not_checked' for r in rows.values()) else report['ledger_status']
+    report['material_coverage'] = dict(expected_count=len(universe), delivered_count=len(delivered_ids),
+                                      pending_count=len(set(universe)-delivered_ids), expected_complete=delivery.expected_complete,
+                                      blocks=material_gaps)
+    if incomplete or not judged:
+        report['gaps'].append(dict(code='coverage_incomplete',fact_ids=[],
+            detail='未形成检查结论；全部未检查' if not judged else '预算或材料范围有界，剩余项目未检查',
+            budget_reason=budget.reason))
+        report['record_evidence_status'] = 'partial' if report['facts'] else 'not_found'
+    result['audit'].update(analysis_completion=report['analysis_completion'],
+        record_evidence_status=report['record_evidence_status'], ledger=report['ledger'], ledger_status=report['ledger_status'],
+        ledger_missing_entries=[], material_coverage=report['material_coverage'])
+    result['output'] = gate.render_report(report)
+    return result
+
+
+def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input, tool_set,
+                     registry, call_model, llm_kwargs, source_context, cancelled=lambda:False,
+                     progress=None, clock=None, started_at=None):
+    config = version_meta.get('skill_config_json') or {}
+    config = json.loads(config) if isinstance(config,str) else config
+    input_schema = version_meta.get('input_schema_json') or {}
+    input_schema = json.loads(input_schema) if isinstance(input_schema,str) else input_schema
+    from app.services.material_blocks.templates import normalize_material_config, JUDGEMENT
+    config = normalize_material_config(config, input_schema,
+        runtime_mode=version_meta.get('runtime_mode') or 'deep_agent',
+        execution_protocol=version_meta.get('execution_protocol') or 'tool_runtime_v1')
+    if config.get('template'):
+        prompt += '\n' + '\n'.join(JUDGEMENT)
+    plan = config.get('material_plan')
+    budget = RunBudget(plan['limits'] if plan else None, started=started_at, **({'clock':clock} if clock else {}))
+    # Initialise BEFORE prefetch. The delivery set is never reset after assembly.
+    delivery = DeliverySet(context)
+    delivery.ledger_mode = plan['ledger_mode'] if plan else None
+    from app.services.tool_runtime.patient_record_tool_catalog import PATIENT_RECORD_TOOL_NAMES
+    allowed_tools = SUPPLEMENT_TOOLS if plan else PATIENT_RECORD_TOOL_NAMES | {'search_skill_kb'}
+    schemas = [s for s in tool_set.schemas if s['function']['name'] in allowed_tools]
+    preparation = Preparation(tool_set.dispatch, budget, delivery, (plan or {}).get('profiles'), set(tool_set.executors), cancelled)
+    inputs = version_meta.get('material_inputs') or {}
+    prompt = judgement_prompt(prompt)
+    materials = []; supplemental = []; legacy_history = []; last_draft = None; last_verified = None; final = None
+    bounded = False; cancelled_run = False; steps = []; model_saw_materials = False
+    with budget_scope(budget):
+        if progress: progress('preparing', {'block_count':len(plan['blocks']) if plan else 0})
+        if plan and not cancelled(): materials = prepare_materials(plan, inputs, preparation)
+        from app.services.material_blocks import supplements
+        if not cancelled(): materials.extend(supplements.prepare(conn, run_id, budget))
+        materials = select_materials(materials, prompt, user_input, schemas, budget)
+        initial_tokens = estimate_tokens({'messages':first_messages(prompt,user_input,materials), 'tools':schemas})
+        steps.append(dict(step='material_prefetch', first_input_tokens_estimate=initial_tokens,
+            expected_entry_ids=list(delivery.expected), expected_complete=delivery.expected_complete,
+            resource_snapshot={k:context[k] for k in ('encounter_id','version_id','parse_run_id')},
+            declaration_hash=hashlib.sha256(encoded(plan).encode()).hexdigest(),
+            input_hash=hashlib.sha256(encoded(inputs).encode()).hexdigest(),
+            blocks=[dict(block_id=m['block_id'], block_version=m['block_version'],
+                         material_id=m['delivery']['material_id'], chars=size(m), payload_hash=m['delivery']['payload_hash'],
+                         coverage=m['coverage']) for m in materials]))
+        if progress: progress('prepared',{'first_input_tokens_estimate':initial_tokens})
+        control = None
+        has_supplements = bool(supplements.frozen_inputs(conn, run_id))
+        for _ in range(budget.limits['max_outer_model_attempts']):
+            if cancelled(): cancelled_run = True; bounded = True; break
+            if has_supplements:
+                for frozen in supplements.frozen_inputs(conn, run_id):
+                    supplements.revalidate(conn, frozen, supplements.host_user(conn, run_id))
+            messages = first_messages(prompt,user_input,materials, control)
+            messages.extend(legacy_history)
+            if supplemental and plan: messages.append({'role':'user','content':encoded({'supplemental_materials':supplemental})})
+            try:
+                admitted = budget.admit({'messages':messages,'tools':schemas}, outer=True)
+                before = budget.attempts
+                reserved = None
+                transport_admitted = True
+                if progress: progress('judging',{'round':budget.outer_attempts+1})
+                try:
+                    response = call_model(messages, schemas, source_context=source_context, **llm_kwargs)
+                except BudgetExceeded:
+                    transport_admitted = False
+                    raise
+                finally:
+                    if budget.attempts == before and transport_admitted:
+                        reserved = budget.reserve_admitted(admitted, outer=True)
+                # Fake dispatch exercises the same admission without a transport.
+                if reserved is not None:
+                    budget.reconcile(reserved,response.get('usage'))
+                # A response confirms this request was delivered. Admission
+                # alone cannot mint citations: the actual HTTP boundary may
+                # still refuse a larger final payload or fail before sending.
+                if not model_saw_materials:
+                    delivery.activate(materials); model_saw_materials = True
+                for packet in supplemental:
+                    delivery.receive(packet['tool'], packet['payload'])
+                steps.append(dict(step='material_model_delivery',
+                    medication_entry_ids=sorted({e['entry_id'] for p in delivery.medications for e in p.get('items',[]) if e.get('classification')=='drug'}),
+                    record_ranges=[dict(source_ref=ref,start=a,end=b) for ref,ranges in delivery.ranges.items() for a,b in set(ranges) if ref not in delivery.supplement_receipts],
+                    supplement_source_ids=list(delivery.supplement_receipts),
+                    basis_refs=list(delivery.kb_content)))
+                if cancelled(): cancelled_run = True; bounded = True; break
+                content = response.get('content') or ''
+                requests = []
+                raw = None
+                if content:
+                    try:
+                        def pairs(values):
+                            obj = {}
+                            for key,value in values:
+                                if key in obj: raise ValueError('duplicate_json_key')
+                                obj[key] = value
+                            return obj
+                        raw = json.loads(content, object_pairs_hook=pairs)
+                        if isinstance(raw,dict) and set(raw)=={'draft_report','supplement_requests'}:
+                            requests = raw['supplement_requests']; raw = raw['draft_report']
+                    except (ValueError,TypeError):
+                        raw = content
+                if raw is not None:
+                    checked = gate.validate_report(conn,run_id,raw,registry,
+                        medication_deliveries=delivery.medications, model_delivery=delivery if plan or has_supplements else None)
+                    if checked['status']=='success':
+                        last_draft = deepcopy(raw)
+                        last_verified = checked['output_object']
+                    else:
+                        # Shape repair may preserve an earlier valid draft.
+                        # Evidence/identity rejections never use degradation.
+                        if any(r['path'] != 'report' or r['reason'] not in ('report_shape_invalid','duplicate_json_key','report_arrays_required',
+                            'fact_shape_invalid','issue_shape_invalid','gap_shape_invalid','ledger_shape_invalid')
+                            and not r['reason'].startswith(('Expecting','Extra data','Unterminated','Invalid control','Invalid ')) for r in checked['audit']['rejections']):
+                            final = checked; break
+                        control = {'instruction':'格式无效，请交严格宿主报告JSON。'}
+                        bounded = True
+                        if last_draft is not None: break
+                        continue
+                calls = response.get('tool_calls') or []
+                if not isinstance(requests,list): raise ValueError('MATERIAL_SUPPLEMENT_INVALID')
+                for call in calls:
+                    function = call.get('function', {})
+                    args = function.get('arguments') or '{}'
+                    requests.append(dict(tool=function.get('name'),args=json.loads(args) if isinstance(args,str) else args))
+                if not requests:
+                    if last_draft is None: bounded = True; budget.reason = 'no_valid_judgement'
+                    break
+                if not isinstance(requests,list) or any(not isinstance(r,dict) or set(r)!={'tool','args'}
+                        or r['tool'] not in allowed_tools or not isinstance(r['args'],dict) for r in requests):
+                    raise ValueError('MATERIAL_SUPPLEMENT_NOT_AUTHORIZED')
+                if any(r['tool'] not in tool_set.executors for r in requests):
+                    raise ValueError('MATERIAL_SUPPLEMENT_NOT_AUTHORIZED')
+                budget.supplement([r['tool'] for r in requests])
+                supplemental = []
+                if not plan and calls:
+                    legacy_history.append({'role':'assistant','content':content,'tool_calls':calls})
+                for index,request in enumerate(requests):
+                    budget.remaining()
+                    budget.outer = False
+                    try:
+                        payload = tool_set.dispatch(request['tool'],request['args']).payload
+                    finally:
+                        budget.outer = True
+                    if budget.reason: raise BudgetExceeded(budget.reason)
+                    if payload.get('ok') is False: raise ValueError('MATERIAL_SUPPLEMENT_REJECTED')
+                    supplemental.append(dict(tool=request['tool'],payload=payload))
+                    if not plan:
+                        legacy_history.append({'role':'tool','tool_call_id':calls[index]['id'],'content':encoded(payload)})
+                    steps.append(dict(step='material_supplement',tool=request['tool'],chars=size(payload)))
+                # Rebuild stable material + verified draft + current supplements,
+                # without any assistant/tool protocol pairs or old navigation.
+                control = {'last_verified_draft':last_verified, 'instruction':'用新材料完成检查，或列出未检查项。'}
+            except ToolCallProtocolError:
+                bounded = True
+                budget.reason = 'model_format_failed'
+                if last_draft is not None: break
+                control = {'instruction':'模型响应格式无效，请交严格宿主报告JSON。'}
+                continue
+            except BudgetExceeded:
+                bounded = True; break
+            except httpx.HTTPStatusError as exc:
+                if exc.response.status_code < 500: raise
+                bounded = True; budget.reason = 'model_transport_failed'; break
+            except (httpx.TimeoutException,httpx.ConnectError,httpx.RemoteProtocolError,httpx.ReadError):
+                bounded = True; budget.reason = 'model_transport_failed'; break
+        else:
+            bounded = True; budget.reason = 'outer_attempt_cap'
+        if final is None:
+            final = gate.validate_report(conn,run_id,last_draft if last_draft is not None else no_judgement(context,delivery),
+                registry, medication_deliveries=delivery.medications, model_delivery=delivery if plan or has_supplements else None)
+            if plan or has_supplements or bounded or last_draft is None:
+                final = annotate_report(final,delivery,materials,budget,bounded=bounded or bool(budget.reason))
+    if cancelled_run: final['status'] = 'cancelled'
+    steps.append(dict(step='material_run_budget', **budget.snapshot()))
+    if has_supplements:
+        final[supplements.PRIVATE_KEY] = supplements.private_area(delivery, conn, run_id)
+    return final, steps

@@ -1,0 +1,483 @@
+[
+  {
+    "catalog_id": "runtime_authoring",
+    "name": "Skill Studio 可用运行能力投影",
+    "owner": "backend/app/services/runtime_capability_catalog_service.py:45",
+    "consumers": "general_authoring_service 创建每轮 / RuntimeCapabilityCatalogSection / validate_catalog_selection",
+    "overlap": "共享 patient_record_tool_catalog 与 search_skill_kb；不是第二个实现",
+    "kind": "projection"
+  },
+  {
+    "catalog_id": "workflow_v2",
+    "name": "Workflow V2 节点闭集",
+    "owner": "backend/app/services/general_workflow_v2_registry.py:252",
+    "consumers": "创建助手 / V2 画布 / validator / NODE_EXECUTORS",
+    "overlap": "检索、LLM、沙箱、文件、外部操作与工具轨重叠",
+    "kind": "definition"
+  },
+  {
+    "catalog_id": "clinical_steps",
+    "name": "临床方法能力链",
+    "owner": "backend/app/services/skill_normalizer/capability_catalog.py:63",
+    "consumers": "/skills/capability-catalog / normalizer planner / capability_chain validator",
+    "overlap": "pipeline_contracts 的子集；包含退休病例与质控轨",
+    "kind": "definition"
+  },
+  {
+    "catalog_id": "pipeline_contracts",
+    "name": "临床 pipeline block 契约",
+    "owner": "backend/app/skills_runtime/pipeline_contracts.py:23",
+    "consumers": "skills_runtime 执行编译校验",
+    "overlap": "覆盖临床能力链并扩展额外内部步骤",
+    "kind": "definition"
+  },
+  {
+    "catalog_id": "method_types",
+    "name": "临床方法类型/变体注册表",
+    "owner": "backend/app/services/skill_normalizer/registry.py:370",
+    "consumers": "/skills/type-registry / normalize / publish gate",
+    "overlap": "与 product registry 及临床能力链重叠",
+    "kind": "definition"
+  },
+  {
+    "catalog_id": "products",
+    "name": "产品创建注册表",
+    "owner": "backend/app/services/skill_normalizer/product_registry_v1.py:9",
+    "consumers": "skill-platform/products / capability matrix / planner / draft creation",
+    "overlap": "把方法、adapter、preset、创建入口打包；不是原子能力",
+    "kind": "definition"
+  },
+  {
+    "catalog_id": "tool_runtime",
+    "name": "工具 authority / schema / executor 集合",
+    "owner": "backend/app/services/tool_runtime/registry.py:16",
+    "consumers": "deep_agent tool set / Python dispatch / Pi 共用工具网关",
+    "overlap": "部分工具投影到 runtime_authoring；与 V2 steps 同业务职责",
+    "kind": "definition"
+  },
+  {
+    "catalog_id": "gateway",
+    "name": "Pi 网关工具规格与 legacy domain dispatch",
+    "owner": "backend/app/services/agent_default_tool_spec_service.py:490",
+    "consumers": "Pi tool bridge / grants / receipts",
+    "overlap": "共享 tool_runtime 执行器；document_source_quote 增加受控读文档；effect_probe 仅测试",
+    "kind": "definition"
+  },
+  {
+    "catalog_id": "workflow_v1_general",
+    "name": "general_workflow_v1 节点",
+    "owner": "backend/app/services/general_workflow_service.py:11",
+    "consumers": "旧工作流 validator / general_workflow_runtime",
+    "overlap": "V2 对应节点替代；决策 E/K/N 淘汰",
+    "kind": "definition"
+  },
+  {
+    "catalog_id": "workflow_v1_legacy",
+    "name": "workflow_v1 节点",
+    "owner": "backend/app/services/workflow_service.py:1",
+    "consumers": "旧 workflow validator / general_task_service:_run_workflow",
+    "overlap": "start/skill/condition/end 被 V2 替代",
+    "kind": "definition"
+  },
+  {
+    "catalog_id": "frontend_navigation",
+    "name": "产品页面/权限/导航注册表",
+    "owner": "frontend/src/lib/product-capability-registry.json:1",
+    "consumers": "sidebar / search / AuthGuard / capability route compatibility",
+    "overlap": "页面导航条目，不能视为可调用积木",
+    "kind": "definition"
+  },
+  {
+    "catalog_id": "policy_references",
+    "name": "前后端权限审计引用目录",
+    "owner": "backend/app/security/product_capability_policy_catalog.py:8",
+    "consumers": "product capability parity 测试（生产授权不导入）",
+    "overlap": "仅审计引用；真实 require_role/ACL 独立执行",
+    "kind": "definition"
+  },
+  {
+    "catalog_id": "authoring_checkpoint",
+    "name": "历史开发侧能力 checkpoint",
+    "owner": "docs/skill-authoring/CAPABILITIES.md:39",
+    "consumers": "开发侧 author；院内创建助手不读取",
+    "overlap": "历史 snapshot，部分 future/out_of_scope，不是当前运行目录",
+    "kind": "snapshot"
+  },
+  {
+    "catalog_id": "runtime_declarations",
+    "name": "runtime mode / adapter / protocol allowlist",
+    "owner": "backend/app/services/skill_service.py:470",
+    "consumers": "schema / normalize adapter / runtime routing",
+    "overlap": "schemas.skills 少列 clinical_prescription_json；枚举不等于有执行器",
+    "kind": "definition"
+  },
+  {
+    "catalog_id": "authoring_presets",
+    "name": "事实/报告/章节 preset 文件资产",
+    "owner": "backend/app/services/skill_authoring_service.py:1",
+    "consumers": "临床 bundle author / normalizer / product defaults",
+    "overlap": "临床专用；不能替代平台病历分类数据",
+    "kind": "definition"
+  },
+  {
+    "catalog_id": "qc_rule_library",
+    "name": "QC YAML 规则/兼容目录",
+    "owner": "backend/app/services/skill_normalizer/chart_qc_catalog_library.py:1",
+    "consumers": "QC runtime / clinical authoring / compatibility check",
+    "overlap": "与 live rule_assets 不同资产路径；决策 K 明确淘汰 QC",
+    "kind": "definition"
+  },
+  {
+    "catalog_id": "repo_packages",
+    "name": "repo method package 资产",
+    "owner": "backend/app/services/skill_package_service.py:176",
+    "consumers": "skill_package_service / materialize / product registry",
+    "overlap": "与 DB skill_packages 和 storage templates 是不同来源",
+    "kind": "asset"
+  },
+  {
+    "catalog_id": "repo_templates",
+    "name": "repo authoring template 资产",
+    "owner": "backend/app/services/local_skill_package_service.py:1",
+    "consumers": "创建模板 / local package import / historical authoring examples",
+    "overlap": "与 method packages、DB skill versions 重叠",
+    "kind": "asset"
+  },
+  {
+    "catalog_id": "workflow_resources",
+    "name": "V2 可引用 skill/知识资源投影",
+    "owner": "backend/app/services/general_workflow_v2_studio_projection.py:58",
+    "consumers": "V2 knowledge picker / child skill picker / _assert_v2_refs_from_catalog",
+    "overlap": "复用 DbDependencyResolver；不增加节点",
+    "kind": "projection"
+  },
+  {
+    "catalog_id": "capability_library",
+    "name": "能力库 skill/workflow 资产投影",
+    "owner": "backend/app/services/capability_library_service.py:358",
+    "consumers": "/capabilities / member capability discovery",
+    "overlap": "同 skills / published versions，经用户 ACL 筛选",
+    "kind": "projection"
+  },
+  {
+    "catalog_id": "agent_catalog",
+    "name": "Agent 产品资产投影",
+    "owner": "backend/app/services/agent_catalog_service.py:121",
+    "consumers": "/agents / Chat agent selector",
+    "overlap": "同 skills 子集，复用 exposure gate",
+    "kind": "projection"
+  },
+  {
+    "catalog_id": "agent_exposure",
+    "name": "Agent 曝光诊断投影",
+    "owner": "backend/app/services/agent_exposure_service.py:259",
+    "consumers": "/skills/agent-exposure / agent catalog",
+    "overlap": "诊断每个 skill 的 agent profile、ACL、发布/路由，不登记新工具",
+    "kind": "projection"
+  },
+  {
+    "catalog_id": "external_operations",
+    "name": "外部连接操作目录",
+    "owner": "backend/app/services/managed_external_connection_service.py:1048",
+    "consumers": "创建每轮 / operation picker / workflow external_operation / tool_runtime 外部读写",
+    "overlap": "同一 managed connection executor，多入口投影",
+    "kind": "asset"
+  },
+  {
+    "catalog_id": "live_rules",
+    "name": "数据库规则集合/规则资产",
+    "owner": "backend/app/services/rule_asset_service.py:334",
+    "consumers": "rule asset page / clinical/table runtime / bound skill export",
+    "overlap": "collection 是容器；rule 是内容，只有 published 规则可证明发布",
+    "kind": "asset"
+  },
+  {
+    "catalog_id": "db_packages",
+    "name": "数据库 package 注册资产",
+    "owner": "backend/app/services/skill_package_service.py:1",
+    "consumers": "packages page / materialize / source provenance",
+    "overlap": "与 repo packages / templates / skill versions 不是四套执行器",
+    "kind": "asset"
+  },
+  {
+    "catalog_id": "legacy_chat_tools",
+    "name": "旧 Chat 工具目录",
+    "owner": "backend/app/llm/chat_tools.py:50",
+    "consumers": "旧 chat tool dispatcher / tool role gate",
+    "overlap": "run_skill / KB / skill discovery 与 tool_runtime 重叠；K 旧 chat 路径淘汰",
+    "kind": "definition"
+  },
+  {
+    "catalog_id": "qc_checkers",
+    "name": "QC 确定性 checker 注册表",
+    "owner": "backend/app/qc_rules/checkers/__init__.py:306",
+    "consumers": "QC rule validator / checker dispatch",
+    "overlap": "QC rules 引用 checker 类型；K 已淘汰",
+    "kind": "definition"
+  },
+  {
+    "catalog_id": "clinical_blueprints",
+    "name": "临床 artifact blueprint 注册表",
+    "owner": "backend/app/skill_runtime/blueprints/__init__.py:10",
+    "consumers": "临床 artifact 工具 / plan validation",
+    "overlap": "与临床 report template/output object 重叠；病例轨已淘汰",
+    "kind": "definition"
+  },
+  {
+    "catalog_id": "clinical_domain_profiles",
+    "name": "临床疾病 domain profile 注册表",
+    "owner": "backend/app/graph/domain_profile.py:86",
+    "consumers": "graph / method distillation 默认疾病上下文",
+    "overlap": "与 method variant 重叠；旧 graph 退役",
+    "kind": "definition"
+  },
+  {
+    "catalog_id": "facts_extensions",
+    "name": "临床扩展事实 registry",
+    "owner": "backend/app/chart_platform/presets/facts/registry.json:1",
+    "consumers": "build_extension_facts / facts_contract_validator",
+    "overlap": "临床方法与 preset 共用；需用病历新事实数据替代",
+    "kind": "definition"
+  },
+  {
+    "catalog_id": "output_contracts",
+    "name": "通用输出格式/宿主 verifier 目录",
+    "owner": "backend/app/services/artifact_file_validation.py:255",
+    "consumers": "publish gate / child completion / artifact validator",
+    "overlap": "格式 verifier 不等于医学结果正确，FAMILY_COMPLETION_VALIDATORS 空",
+    "kind": "definition"
+  },
+  {
+    "catalog_id": "source_contract_profiles",
+    "name": "Pi 受控读资料 contract 版本目录",
+    "owner": "backend/app/services/agent_controlled_excerpt_contract_service.py:243",
+    "consumers": "session enrollment / tool schema projection / source reading/review gate",
+    "overlap": "document_source_quote 同一个工具的 v1-v24 策略，不能算 24 个引擎",
+    "kind": "definition"
+  },
+  {
+    "catalog_id": "document_vocabulary",
+    "name": "chart_parser 文书词表（仅参考素材）",
+    "owner": "backend/app/chart_parser/subtype_router.py:97",
+    "consumers": "旧 subtype router / 新文书识别参考",
+    "overlap": "K 允许词表作参考，不允许把 chart runtime 留下来",
+    "kind": "definition"
+  },
+  {
+    "catalog_id": "llm_models",
+    "name": "模型/任务路由注册表（支撑目录）",
+    "owner": "backend/app/services/llm_registry_service.py:1",
+    "consumers": "Model Gateway / settings / route qualification",
+    "overlap": "不是业务积木；不能据健康状态推断业务能力，禁止模型规则继续适用",
+    "kind": "support"
+  },
+  {
+    "catalog_id": "rag_dependencies",
+    "name": "Document RAG reset 依赖登记（支撑目录）",
+    "owner": "backend/app/services/document_rag_reset_service.py:92",
+    "consumers": "reset preflight / restore coverage audit",
+    "overlap": "管理数据依赖，不提供 authoring capability",
+    "kind": "support"
+  },
+  {
+    "catalog_id": "authoring_fixtures",
+    "name": "normalizer 测试 fixture 注册表（支撑目录）",
+    "owner": "backend/app/services/skill_normalizer/fixtures_registry.py:100",
+    "consumers": "authoring harness / fixture selection",
+    "overlap": "仅测试资产，不作为可用业务能力",
+    "kind": "support"
+  },
+  {
+    "catalog_id": "prompt_runtime_tools",
+    "name": "Python default/prompt 运行工具目录",
+    "owner": "backend/app/services/general_task_service.py:3250",
+    "consumers": "旧 default general model loop / clinical_event",
+    "overlap": "查参考表、读文件、脚本应迁到网关；loop 本身退休，工具保留",
+    "kind": "definition"
+  },
+  {
+    "catalog_id": "external_adapters",
+    "name": "异步对外 Skill API 适配器 registry",
+    "owner": "backend/app/external/adapters.py:1267",
+    "consumers": "external runs / artifact projection / facade readiness",
+    "overlap": "接口能力保留；临床输出 adapter 与 graph 绑定需解除（K）",
+    "kind": "definition"
+  },
+  {
+    "catalog_id": "external_interface_profiles",
+    "name": "对外接口 profile 支持矩阵",
+    "owner": "backend/app/services/external_interface_profile_service.py:1",
+    "consumers": "接口 author / readiness / adapter resolver",
+    "overlap": "与 external adapters 复用；支持声明不是真实运行证明",
+    "kind": "definition"
+  },
+  {
+    "catalog_id": "clinical_graph_nodes",
+    "name": "LangGraph 审方已注册节点",
+    "owner": "backend/app/graph/workflow.py:1",
+    "consumers": "clinical_case / PPI table/single workflows",
+    "overlap": "pipeline contracts 复用部分 graph nodes；K 旧 graph 退休",
+    "kind": "definition"
+  },
+  {
+    "catalog_id": "guardrail_contracts",
+    "name": "现行强制门禁/证据契约 owner",
+    "owner": "backend/app/services/tool_runtime/registry.py:220",
+    "consumers": "各运行轨/创建/发布/CompletionVerifier",
+    "overlap": "约束范围不同；不能把全部 guardrail 合成一个万能证据 gate",
+    "kind": "definition"
+  },
+  {
+    "catalog_id": "sandbox_tools",
+    "name": "tool_runtime 子目录：沙箱",
+    "owner": "backend/app/services/deep_agent_tool_runtime_service.py:2009",
+    "consumers": "build_runtime_tool_set / Pi 根据 profile 选用",
+    "overlap": "tool_runtime 的组成子表；本表不增加独立执行器",
+    "kind": "subcatalog",
+    "parent": "tool_runtime",
+    "item_ids": [
+      "read_file",
+      "write_file",
+      "list_files",
+      "execute_command"
+    ]
+  },
+  {
+    "catalog_id": "kb_tools",
+    "name": "tool_runtime 子目录：知识检索",
+    "owner": "backend/app/services/tool_runtime/search_skill_kb_tool.py:11",
+    "consumers": "build_runtime_tool_set / Pi 根据 profile 选用",
+    "overlap": "tool_runtime 的组成子表；本表不增加独立执行器",
+    "kind": "subcatalog",
+    "parent": "tool_runtime",
+    "item_ids": [
+      "search_skill_kb"
+    ]
+  },
+  {
+    "catalog_id": "case_tools",
+    "name": "tool_runtime 子目录：旧病例上下文",
+    "owner": "backend/app/services/tool_runtime/case_context_tool.py:12",
+    "consumers": "build_runtime_tool_set / Pi 根据 profile 选用",
+    "overlap": "tool_runtime 的组成子表；本表不增加独立执行器",
+    "kind": "subcatalog",
+    "parent": "tool_runtime",
+    "item_ids": [
+      "read_case_context"
+    ]
+  },
+  {
+    "catalog_id": "patient_tools",
+    "name": "tool_runtime 子目录：病历",
+    "owner": "backend/app/services/tool_runtime/patient_record_tool_catalog.py:132",
+    "consumers": "build_runtime_tool_set / Pi 根据 profile 选用",
+    "overlap": "tool_runtime 的组成子表；本表不增加独立执行器",
+    "kind": "subcatalog",
+    "parent": "tool_runtime",
+    "item_ids": [
+      "patient_record_overview",
+      "patient_record_list_records",
+      "patient_record_search",
+      "patient_record_read_original",
+      "patient_record_qa",
+      "patient_record_medication_list"
+    ]
+  },
+  {
+    "catalog_id": "network_tools",
+    "name": "tool_runtime 子目录：网络",
+    "owner": "backend/app/services/tool_runtime/network_tools.py:86",
+    "consumers": "build_runtime_tool_set / Pi 根据 profile 选用",
+    "overlap": "tool_runtime 的组成子表；本表不增加独立执行器",
+    "kind": "subcatalog",
+    "parent": "tool_runtime",
+    "item_ids": [
+      "web_fetch",
+      "web_search"
+    ]
+  },
+  {
+    "catalog_id": "orchestration_tools",
+    "name": "tool_runtime 子目录：调用子能力",
+    "owner": "backend/app/services/tool_runtime/orchestration_tools.py:1203",
+    "consumers": "build_runtime_tool_set / Pi 根据 profile 选用",
+    "overlap": "tool_runtime 的组成子表；本表不增加独立执行器",
+    "kind": "subcatalog",
+    "parent": "tool_runtime",
+    "item_ids": [
+      "list_skills",
+      "request_skill_selection",
+      "run_skill"
+    ]
+  },
+  {
+    "catalog_id": "task_tools",
+    "name": "tool_runtime 子目录：任务台账",
+    "owner": "backend/app/services/tool_runtime/task_tools.py:208",
+    "consumers": "build_runtime_tool_set / Pi 根据 profile 选用",
+    "overlap": "tool_runtime 的组成子表；本表不增加独立执行器",
+    "kind": "subcatalog",
+    "parent": "tool_runtime",
+    "item_ids": [
+      "task_create",
+      "task_update",
+      "task_list",
+      "task_get"
+    ]
+  },
+  {
+    "catalog_id": "file_tools",
+    "name": "tool_runtime 子目录：SQLite/schema 文件助手",
+    "owner": "backend/app/services/tool_runtime/file_tools.py:101",
+    "consumers": "build_runtime_tool_set / Pi 根据 profile 选用",
+    "overlap": "tool_runtime 的组成子表；本表不增加独立执行器",
+    "kind": "subcatalog",
+    "parent": "tool_runtime",
+    "item_ids": [
+      "query_sqlite_readonly",
+      "validate_json_schema"
+    ]
+  },
+  {
+    "catalog_id": "rich_output_tools",
+    "name": "tool_runtime 子目录：富文档/产物",
+    "owner": "backend/app/services/tool_runtime/rich_artifact_tools.py:181",
+    "consumers": "build_runtime_tool_set / Pi 根据 profile 选用",
+    "overlap": "tool_runtime 的组成子表；本表不增加独立执行器",
+    "kind": "subcatalog",
+    "parent": "tool_runtime",
+    "item_ids": [
+      "create_rich_artifact",
+      "update_rich_document_draft"
+    ]
+  },
+  {
+    "catalog_id": "external_tools",
+    "name": "tool_runtime 子目录：外部读写",
+    "owner": "backend/app/services/tool_runtime/external_operation_tools.py:31",
+    "consumers": "build_runtime_tool_set / Pi 根据 profile 选用",
+    "overlap": "tool_runtime 的组成子表；本表不增加独立执行器",
+    "kind": "subcatalog",
+    "parent": "tool_runtime",
+    "item_ids": [
+      "read_external_data",
+      "write_external_data"
+    ]
+  },
+  {
+    "catalog_id": "input_value_types",
+    "name": "Workflow/authoring 输入与连线值类型",
+    "owner": "backend/app/services/general_workflow_v2_registry.py:32",
+    "consumers": "start form / port type checker / file inputs",
+    "overlap": "text/number 与 runtime_authoring 同职责；file/list<file> 不在其当前字段枚举中",
+    "kind": "definition"
+  },
+  {
+    "catalog_id": "launch_surfaces",
+    "name": "LaunchContract 启动与结果 surface allowlist",
+    "owner": "backend/app/services/launch_contract_service.py:33",
+    "consumers": "输入预检 / launch UI / child completion / publish readiness",
+    "overlap": "job/chat/workspace 是产品交付入口，不是 runtime_mode；review/table surface 是旧临床输出绑定",
+    "kind": "definition"
+  }
+]

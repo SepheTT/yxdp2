@@ -33,15 +33,9 @@
     "source": "prompt_editor",
     "fields": [],
     "result_contract": {
-      "kind": "json",
-      "description": "v0.3 报告 JSON 直接输出，facts 只填系统事实 ID，issues 为提示，ledger 逐药台账，gaps 记缺口；当前 S3 宿主形状存在已记录差异，未试跑。",
-      "required_keys": [
-        "encounter_ref",
-        "facts",
-        "issues",
-        "ledger",
-        "gaps"
-      ]
+      "kind": "patient_record_report",
+      "description": "系统核对事实来源和逐项检查台账，所有临床提示待药师审核。",
+      "required_keys": []
     }
   },
   "tool_runtime_tools": [
@@ -55,16 +49,125 @@
   ],
   "evidence_required": true,
   "agent_policy": {
-    "max_steps": 50,
+    "max_steps": 4,
     "timeout_seconds": 300
   },
   "authoring_contract": {
-    "source_draft": "skill-inpatient-medication-review-draft.md v0.3",
+    "source_draft": "skill-inpatient-medication-review-draft.md v0.3; line1 template wiring 0.3.1",
     "system_prompt_file": "SKILL.md",
     "output_contract_file": "references/output_contract.md",
     "output_json_schema_file": "references/output_contract.schema.json",
     "kb_binding_file": "kb-bindings.json",
     "lifecycle": "unpublished_only",
-    "host_contract_compatibility": "known_mismatch_id_only_facts_and_ledger"
+    "host_contract_compatibility": "S3_object_facts_entry_id_verdict; offline_only_real_trial_pending"
+  },
+  "version": "0.3.1",
+  "template": {
+    "id": "check_one_record",
+    "version": 1,
+    "variant": "medication_review"
+  },
+  "material_plan": {
+    "schema_version": "material_plan_v1",
+    "blocks": [
+      {
+        "key": "medications",
+        "block": "record.medications",
+        "version": 1,
+        "params": {
+          "partitions": [
+            "order",
+            "discharge_medication"
+          ]
+        }
+      },
+      {
+        "key": "basics",
+        "block": "record.basics",
+        "version": 1,
+        "params": {
+          "names": [
+            "年龄",
+            "性别",
+            "体重",
+            "过敏"
+          ]
+        }
+      },
+      {
+        "key": "diagnoses",
+        "block": "record.diagnoses",
+        "version": 1,
+        "params": {}
+      },
+      {
+        "key": "procedures",
+        "block": "record.procedures",
+        "version": 1,
+        "params": {}
+      },
+      {
+        "key": "labs",
+        "block": "record.key_labs",
+        "version": 1,
+        "params": {
+          "profile": "medication_review_core",
+          "focus": {
+            "input_ref": "focus_scope"
+          }
+        }
+      },
+      {
+        "key": "basis",
+        "block": "knowledge.topic_search",
+        "version": 1,
+        "params": {
+          "queries": [
+            "围手术期 预防用药 给药时机 疗程"
+          ],
+          "drug_names_ref": {
+            "material_ref": "medications.drug_names"
+          },
+          "focus_ref": {
+            "input_ref": "focus_scope"
+          },
+          "max_queries": 2,
+          "top_k": 3
+        }
+      }
+    ],
+    "profiles": {
+      "medication_review_core": [
+        "肌酐",
+        "尿素",
+        "肾小球",
+        "ALT",
+        "AST",
+        "转氨酶",
+        "钾",
+        "钠",
+        "血常规",
+        "CRP",
+        "培养"
+      ]
+    },
+    "ledger_mode": "medication_entries",
+    "limits": {
+      "max_supplement_rounds": 2,
+      "max_supplement_calls": 4,
+      "max_calls_per_round": 2,
+      "max_qa_calls": 1,
+      "max_kb_queries_total": 3,
+      "max_prompt_tokens": 30000,
+      "max_total_prompt_tokens": 120000,
+      "max_outer_model_attempts": 5,
+      "max_model_attempts_total": 12,
+      "max_qa_model_attempts": 6,
+      "max_run_seconds": 300,
+      "stop_supplement_seconds": 240,
+      "max_prefetch_seconds": 45,
+      "max_prefetch_responses": 128,
+      "max_prepared_chars": 1000000
+    }
   }
 }

@@ -81,6 +81,8 @@ def trial_proof(conn, skill_id, version_id, run_id):
     except Exception as exc:
         raise ValueError('encounter_trial_active_record_required') from exc
     report = loads_json(run.get('output_object_json'), None)
+    if isinstance(report, dict) and report.get('analysis_completion') == 'not_completed':
+        raise ValueError('encounter_trial_analysis_not_completed')
     trace = loads_json(run.get('trace_json'), {}) or {}
     agent_trace = loads_json(run.get('agent_trace_json'), {}) or {}
     report_gate = (trace.get('patient_record_report') if isinstance(trace, dict) else None) or (

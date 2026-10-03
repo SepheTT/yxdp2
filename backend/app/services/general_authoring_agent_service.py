@@ -157,6 +157,8 @@ _SKILL_TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
             "system_prompt": _STRING,
             "execution_protocol": {"type": "string", "enum": ["code_block_v1", "tool_runtime_v1"]},
             "use_bound_references_when_relevant": {"type": "boolean"},
+            "template": {"type":"object", "properties":{"id":_STRING,"version":{"type":"integer"},"variant":_STRING}, "required":["id","version"], "additionalProperties":False},
+            "material_plan": {"type":"object"},
             "tool_runtime_tools": {"type": "array", "items": _STRING},
             "evidence_required": {"type": "boolean", "description": "草稿是否要求引用外部指南、规范或说明书等可核实依据；需要时必须设为 true。"},
         },
@@ -1173,6 +1175,11 @@ class SkillCandidateTools:
         spec["runtime_mode"] = runtime_mode
         spec["evidence_required"] = args.get("evidence_required", False)
         spec["tool_runtime_tools"] = list(args.get("tool_runtime_tools") or [])
+        for key in ("template", "material_plan"):
+            if key in args:
+                spec[key] = copy.deepcopy(args[key])
+            else:
+                spec.pop(key, None)
         input_schema = dict(args["input_schema"])
         input_schema["source"] = "prompt_editor"
         spec["input_schema"] = input_schema

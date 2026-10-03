@@ -1,0 +1,38 @@
+{
+  "checks": {
+    "requested_files_exist": true,
+    "capability_unique_catalog_keys": true,
+    "all_categories_valid": true,
+    "verdict_counts_match": true,
+    "catalog_count_match": true,
+    "every_capability_has_catalog": true,
+    "every_capability_has_four_criteria_and_owner": true,
+    "all_owner_file_line_anchors_exist": true,
+    "local_old_skill_complete": true,
+    "local_no_duplicate_old_skill": true,
+    "local_read_only_and_final_counts_stable": true,
+    "local_no_unresolved_query_errors": true,
+    "middle_old_skill_complete": true,
+    "middle_no_duplicate_old_skill": true,
+    "middle_read_only_and_final_counts_stable": true,
+    "middle_no_unresolved_query_errors": true,
+    "new_skill_package_kept": true,
+    "deep_agent_retained": true,
+    "all_saved_queries_read_only_prefix": true,
+    "no_literal_credentials_in_artifacts": true,
+    "head_unchanged": true,
+    "no_tracked_file_changes": true
+  },
+  "invalid_owner_anchors": [],
+  "counts": {
+    "catalogs": 53,
+    "capability_items": 828,
+    "skills_local": 3813,
+    "skills_middle": 385,
+    "runtimes": 44,
+    "queries": 66
+  },
+  "application_tests_executed": false,
+  "model_calls_made": false,
+  "note": "Artifact consistency verification only; no application code/database/runtime mutation or patient-content selection."
+}

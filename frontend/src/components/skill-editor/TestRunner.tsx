@@ -1,5 +1,6 @@
 "use client";
 
+import SupplementaryFilesControl, { supplementaryRequest, type SupplementarySelection } from "../skill-run/SupplementaryFilesControl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,6 +11,8 @@ import {
 import {
   cancelSavedVersionPreview,
   getSavedVersionPreview,
+  requestSavedVersionPreviewStream,
+  type SavedVersionPreviewPayload,
   userHeaders,
   type SavedVersionPreviewDetail,
 } from "@/lib/api";
@@ -168,6 +171,11 @@ export default function TestRunner({
   suppressDetailPolling = false,
   onSavedVersionRunChange,
 }: TestRunnerProps) {
+  const [supplementaryBusy, setSupplementaryBusy] = useState(false);
+  const [supplementaryFiles, setSupplementaryFiles] = useState<SupplementarySelection[]>([]);
+  const hasEncounter = Object.values(inputs).some((v) => v && typeof v === "object" && "encounter_id" in v && "version_id" in v);
+  const encounterKey = JSON.stringify(Object.values(inputs).filter((v) => v && typeof v === "object" && "encounter_id" in v));
+  useEffect(() => { setSupplementaryFiles((files) => files.map((f) => ({...f,association_confirmed:false}))); }, [encounterKey]);
   const [output, setOutput] = useState("");
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -214,6 +222,7 @@ export default function TestRunner({
     // saved-version run of a Skill bound to a write operation must not start
     // until the user has said whether this is a sample or a real write.
     if (beforeRun && beforeRun() === false) return;
+    if (supplementaryBusy) { setError("补充资料正在上传，请稍候再运行"); return; }
     // Reset state
     setOutput("");
     setError(null);
@@ -261,7 +270,7 @@ export default function TestRunner({
       }
 
       const requestBody: Record<string, unknown> = savedVersionPreview
-        ? { inputs, input_files: inputFiles, runtime_options: { ...(runtimeOptions ?? {}) } }
+        ? { inputs, input_files: hasEncounter ? [] : inputFiles, ...(hasEncounter ? { supplementary_files: supplementaryRequest(supplementaryFiles) } : {}), runtime_options: { ...(runtimeOptions ?? {}) } }
         : {
             prompt_template: promptTemplate,
             inputs,
@@ -305,7 +314,9 @@ export default function TestRunner({
       const previewUrl = savedVersionPreview
         ? `${API_BASE}/skill-editor/${encodeURIComponent(skillId!)}/versions/${encodeURIComponent(skillVersionId!)}/preview-stream`
         : `${API_BASE}/skill-editor/test-prompt`;
-      const response = await fetch(previewUrl, {
+      const response = savedVersionPreview
+        ? await requestSavedVersionPreviewStream(skillId!, skillVersionId!, requestBody as SavedVersionPreviewPayload, controller.signal)
+        : await fetch(previewUrl, {
         method: "POST",
         headers,
         body: JSON.stringify(requestBody),
@@ -459,6 +470,9 @@ export default function TestRunner({
     promptTemplate,
     inputs,
     inputFiles,
+    hasEncounter,
+    supplementaryFiles,
+    supplementaryBusy,
     modelConfig,
     skillId,
     skillVersionId,
@@ -524,6 +538,7 @@ export default function TestRunner({
 
   return (
     <div className="space-y-3">
+      {savedVersionPreviewEnabled && hasEncounter && <SupplementaryFilesControl value={supplementaryFiles} onChange={setSupplementaryFiles} onBusyChange={setSupplementaryBusy} disabled={running} />}
       <div className="flex items-center gap-2">
         {running ? (
           <Button

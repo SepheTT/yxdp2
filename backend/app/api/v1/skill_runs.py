@@ -842,3 +842,26 @@ def set_case_skill_run_visibility_endpoint(
     except SkillRunRouteError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
     return ok(result)
+
+
+@router.get("/{run_id}/supplement-sources/{source_ref}")
+def get_supplement_source(run_id: str, source_ref: str, conn=Depends(get_db),
+                          current_user: CurrentUser = Depends(require_role("viewer"))):
+    from app.services.material_blocks.supplements import source_for_viewer
+    try:
+        source, _ = source_for_viewer(conn,run_id,source_ref,current_user.user_id)
+    except ValueError as exc:
+        raise HTTPException(409,str(exc)) from exc
+    return ok(source)
+
+
+@router.get("/{run_id}/supplement-sources/{source_ref}/download")
+def download_supplement_source(run_id: str, source_ref: str, conn=Depends(get_db),
+                               current_user: CurrentUser = Depends(require_role("viewer"))):
+    from fastapi.responses import FileResponse
+    from app.services.material_blocks.supplements import source_for_viewer
+    try:
+        source, path = source_for_viewer(conn,run_id,source_ref,current_user.user_id)
+    except ValueError as exc:
+        raise HTTPException(409,str(exc)) from exc
+    return FileResponse(path,filename=source['document_name'],headers={"Cache-Control":"private, no-store"})

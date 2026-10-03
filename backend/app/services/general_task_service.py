@@ -69,6 +69,7 @@ from app.services.skill_runtime_policy import (
     published_ready_pin_version_sql,
     resolve_runtime_policy,
 )
+from app.services.material_blocks.supplements import public_projection
 from app.services.trace_view_service import (
     PHASE1_TRACE_VERSION,
     build_general_run_trace_payload,
@@ -421,6 +422,13 @@ def build_skill_version_snapshot(version: dict[str, Any]) -> dict[str, Any]:
     from app.services.patient_record_publish_service import has_encounter_input, version_fingerprint
     if has_encounter_input(version):
         snapshot["encounter_trial_content_hash"] = version_fingerprint(version)
+        raw_config = version.get("skill_config_json")
+        config = raw_config if isinstance(raw_config, dict) else loads_json(raw_config, {}) or {}
+        snapshot["_material_plan_snapshot"] = {
+            "plan": config.get("material_plan"),
+            "template": config.get("template"),
+            "input_schema": version.get("input_schema") or loads_json(version.get("input_schema_json"), {}),
+        }
     return {key: value for key, value in snapshot.items() if value is not None}
 
 
@@ -829,6 +837,7 @@ def _create_general_task_internal(
     text_inputs, encounter_input = parse_input(
         conn, version, raw_inputs, user_id=user_id,
         input_files=payload.get("input_files"), case_id=payload.get("case_id"),
+        supplementary_files=payload.get("supplementary_files"),
     )
     if raw_inputs:
         from app.schemas.skill_runs import SkillRunCreateRequest
@@ -973,6 +982,13 @@ def _create_general_task_internal(
     inputs_snapshot_json = dumps_json(inputs_snapshot)
 
     with conn.transaction() if encounter_input else nullcontext():
+        from app.services.launch_contract_service import freeze_encounter_supplements
+        frozen_supplements = freeze_encounter_supplements(conn, version, payload.get("supplementary_files"),
+                                         user_id=user_id, encounter=encounter_input)
+        if frozen_supplements:
+            inputs_snapshot["supplementary_files"] = frozen_supplements
+            inputs_snapshot_json = dumps_json(inputs_snapshot)
+        actual_file_ids = list(payload.get("input_files") or []) + [f["file_id"] for f in frozen_supplements]
         _insert_general_run(
             conn,
             run_id=run_id,
@@ -982,7 +998,7 @@ def _create_general_task_internal(
             input_text=payload.get("input_text", ""),
             input_files=[
                 str(file_id)
-                for file_id in payload.get("input_files", [])
+                for file_id in actual_file_ids
                 if str(file_id)
             ],
             task_options=task_options,
@@ -1395,6 +1411,9 @@ def run_skill_sync(
         skill_row = fetch_one(conn, "SELECT status, archived_at FROM skills WHERE skill_id = %s", (skill_id,))
         _assert_skill_active_published(skill_row)
     version = _enrich_version_with_skill_metadata(conn, version, skill_id=skill_id)
+    if effective_run_purpose == "studio_eval":
+        from app.services.material_blocks.templates import assert_template_selection
+        assert_template_selection(loads_json(version.get("skill_config_json"), {}) or {}, privileged=is_admin)
     if lifecycle_enforcement == "active_published":
         policy = resolve_runtime_policy(
             conn,
@@ -2015,7 +2034,7 @@ def run_skill_sync(
                 "user_stop",
                 ended_at,
                 duration_ms,
-                dumps_json(result.get("trace")),
+                dumps_json(public_projection(result.get("trace"))),
                 dumps_json(result.get("artifacts")),
                 result.get("sandbox_session_id"),
                 dumps_json(warnings) if warnings else None,
@@ -2083,7 +2102,7 @@ def run_skill_sync(
             _persisted_result_output(result),
             ended_at,
             duration_ms,
-            dumps_json(result.get("trace")),
+            dumps_json(public_projection(result.get("trace"))),
             dumps_json(result.get("artifacts")),
             result.get("sandbox_session_id"),
             dumps_json(warnings) if warnings else None,
@@ -2217,6 +2236,7 @@ def get_general_task(conn: Any, run_id: str) -> Optional[dict]:
                gr.error_stage,
                gr.output_artifacts_json,
                gr.warnings_json,
+               gr.trace_json,
                gr.agent_trace_json,
                gr.workflow_trace_json,
                gr.skill_version_snapshot_json,
@@ -2263,7 +2283,12 @@ def get_general_task(conn: Any, run_id: str) -> Optional[dict]:
     ) = parse_general_run_trace_view(row)
 
     skill_version_snapshot = loads_json(row.get("skill_version_snapshot_json"), None)
+    if isinstance(skill_version_snapshot, dict):
+        # Internal declarations remain hidden, like the live skill config.
+        skill_version_snapshot.pop("_material_plan_snapshot", None)
     inputs_snapshot = loads_json(row.get("inputs_json"), None)
+    if isinstance(inputs_snapshot, dict) and inputs_snapshot.get("supplementary_files"):
+        inputs_snapshot["supplementary_files"] = [{k:f[k] for k in ("file_id", "role", "file_sha256", "association_confirmed") if k in f} for f in inputs_snapshot["supplementary_files"]]
     output_object = loads_json(row.get("output_object_json"), None)
 
     output_file: dict[str, Any] | None = None
@@ -4210,8 +4235,15 @@ def _call_llm_with_tools(
     logical_call_id = new_logical_call_id()
     req_hash = request_hash(payload)
 
+    from app.services.material_blocks.run_budget import ACTIVE
+    material_budget = ACTIVE.get() if patient_record_run_id else None
     with httpx.Client(timeout=httpx.Timeout(settings.llm_timeout_seconds, connect=10.0)) as client:
         for attempt in range(attempts):
+            reserved = material_budget.reserve(payload, outer=True) if material_budget else None
+            request_options = {}
+            if material_budget:
+                remaining = material_budget.remaining()
+                request_options["timeout"] = httpx.Timeout(min(settings.llm_timeout_seconds, remaining), connect=min(10.0, remaining))
             started = time.monotonic()
             status_code: int | None = None
             try:
@@ -4219,6 +4251,7 @@ def _call_llm_with_tools(
                     target.url,
                     headers={"Authorization": f"Bearer {target.api_key}"} if target.api_key else {},
                     json=payload,
+                    **request_options,
                 )
                 status_code = getattr(resp, "status_code", None)
                 resp.raise_for_status()
@@ -4284,6 +4317,8 @@ def _call_llm_with_tools(
                         response=parsed_response,
                     ),
                 )
+                if material_budget:
+                    material_budget.reconcile(reserved, parsed_response.get("usage"))
                 return parsed_response
             except (
                 httpx.TimeoutException,
@@ -4863,8 +4898,8 @@ def _execute_deep_agent(
         "report_template_json": version.get("report_template_json"),
         "authoring_meta_json": version.get("authoring_meta_json"),
         "tool_runtime_tools_json": version.get("tool_runtime_tools_json"),
-        # Exact-version skill config. Only the managed external operation
-        # binding is read from it; it never grants any other host capability.
+        "input_schema_json": version.get("input_schema_json") or dumps_json(version.get("input_schema") or {}),
+        # Exact-version bindings and materials; neither grants host authority.
         "skill_config_json": version.get("skill_config_json") or (
             dumps_json(version.get("skill_config")) if isinstance(version.get("skill_config"), dict) else None
         ),
@@ -4932,6 +4967,15 @@ def _execute_deep_agent(
             encounter_context, _, _ = start_run_context(conn, run_id)
             resolve_skill_run_model(conn)
             llm_config["model"] = MODEL
+            frozen_inputs = fetch_one(conn, "SELECT inputs_json,skill_version_snapshot_json FROM general_runs WHERE run_id=%s", (run_id,))
+            version_meta["material_inputs"] = (loads_json((frozen_inputs or {}).get("inputs_json"), {}) or {}).get("general_input", {})
+            frozen_plan = (loads_json((frozen_inputs or {}).get("skill_version_snapshot_json"), {}) or {}).get("_material_plan_snapshot")
+            if frozen_plan is not None:
+                raw_config = version_meta.get("skill_config_json")
+                config = raw_config if isinstance(raw_config, dict) else loads_json(raw_config, {}) or {}
+                version_meta["skill_config_json"] = {**config, "material_plan": frozen_plan["plan"], "template": frozen_plan.get("template")}
+                version_meta["input_schema_json"] = frozen_plan["input_schema"]
+
         if encounter_context is None:
             from app.services.patient_record_skill_input import schema_fields
 
@@ -5028,7 +5072,7 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
             # Load caller identity, lifecycle state, run purpose, and frozen file-role context.
             run_row = fetch_one(
                 conn,
-                """SELECT gr.bound_files_snapshot_json, gr.input_files_json, gr.user_id,
+                """SELECT gr.bound_files_snapshot_json, gr.input_files_json, gr.inputs_json, gr.user_id,
                           gr.caller_is_admin, gr.department_id, gr.file_role_context_snapshot,
                           gr.run_purpose, gr.external_run_id, gr.runtime_origin,
                           s.status AS skill_status, s.archived_at AS skill_archived_at
@@ -5121,6 +5165,11 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                 except (ValueError, TypeError):
                     runtime_file_ids = []
 
+            # Supplement IDs are audited in input_files_json, but their only model
+            # delivery path is the bounded role adapter. Never mount/flatten them
+            # into the generic file context (the stream path does not do that).
+            supplement_ids = {f["file_id"] for f in (loads_json((run_row or {}).get("inputs_json"), {}) or {}).get("supplementary_files", [])}
+            runtime_file_ids = [f for f in runtime_file_ids if f not in supplement_ids]
             runtime_files: list[dict[str, Any]] = []
             runtime_file_warnings: list[str] = []
             resolved_runtime_file_ids = list(runtime_file_ids)
@@ -5310,7 +5359,7 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                     else str(result.get("error") or "user_stop")[:500]
                 ),
                 "execution" if final_status == "failed" else None,
-                dumps_json(result.get("trace")),
+                dumps_json(public_projection(result.get("trace"))),
                 dumps_json(result.get("artifacts")),
                 result.get("sandbox_session_id"),
                 dumps_json(warnings) if warnings else None,

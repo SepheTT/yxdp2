@@ -62,6 +62,8 @@ def report_prompt(context):
         'ledger 每个实际交付的医嘱/出院带药 drug entry_id 恰好一行，verdict 只能为 no_concern、issue:I1 或 not_checked。'
         'no_concern 的 reason 必须非空，说明已检查项；未完成检查用 not_checked 并说明原因。不要编造 entry_id 或问题编号。'
         'raw_fields 字段名仅为英文标识符；dimension 可选：' + ','.join(DIMENSIONS) + '。'
+        '补充病人资料 refs 使用交付的 sup_ 回执，facts 来源由宿主标为 supplemental_patient_data；参考附件只能进 basis_refs。'
+        '补充资料与病历中心的事实冲突时并列列出，不覆盖、不自行裁决。附件用药不得写入主 ledger。'
         'gaps 只允许 code/fact_ids，code 可选：' + ','.join(GAP_CODES) + '。不输出附件草稿。'
     )
 
@@ -268,10 +270,14 @@ def render_report(report):
             continue
         lines.append(f"[{fact['fact_id']}] {fact['assertion']}")
         for ref in fact['record_refs']:
-            lines.append(f"原文：第{ref['page_no']}页 {ref['original_page_url']}\n引文：{ref['excerpt']}")
+            locator = ref.get('location')
+            label = ('补充病人资料 ' + ref['document_name'] + ' ' + json.dumps(locator,ensure_ascii=False)) if locator else f"第{ref['page_no']}页"
+            lines.append(f"原文：{label} {ref['original_page_url']}\n引文：{ref['excerpt']}")
             for key in ('quality', 'recognition', 'scan_origin', 'page_handwriting_signal'):
                 if ref.get(key) is not None:
                     lines.append(f"{key}：{ref[key]}")
+    for conflict in report.get('supplement_conflicts', []):
+        lines.append(f"冲突待人工核对：{conflict['field']}；病历中心 [{conflict['record_fact_id']}] {conflict['record_value']}；补充资料 [{conflict['supplement_fact_id']}] {conflict['supplement_value']}")
     lines.append('模型分析（待药师审核）')
     lines.append(f"含未核实提及的问题：{report['unreferenced_issue_count']} 项")
     facts = {f['fact_id']: f for f in report['facts']}
@@ -286,7 +292,7 @@ def render_report(report):
                 if kind == 'fact':
                     return f"[{ref}] {facts[ref]['assertion']}"
                 source = basis.get(ref)
-                return (f"{source['document_name']}（第{source['page_no']}页）：{source['excerpt']}"
+                return (f"{source['document_name']}（{json.dumps(source['location'],ensure_ascii=False) if source.get('location') else '第'+str(source['page_no'])+'页'}）：{source['excerpt']}"
                         if source else '[依据未核实]')
             text = issue[key]
             # Insert against raw offsets before placeholder expansion changes lengths.
@@ -377,7 +383,7 @@ def _validate_ledger(report, draft, deliveries, run_id, context, audit):
             'entry_ids': [e['entry_id'] for e in report['ledger_missing_entries']]})
 
 
-def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=()):
+def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(), model_delivery=None):
     """Return one safe object/output/audit for every terminal saving path."""
     audit = {'step': 'patient_record_result_contract', 'rejections': [], 'warnings': []}
     report = {'encounter_ref': {}, 'facts': [], 'issues': [], 'gaps': [],
@@ -424,9 +430,18 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
             path = f'facts[{index}]'
             refs, errors = [], []
             for claim in fact['record_refs']:
-                ref, reason = _record_ref(conn, run_id, claim)
+                from app.services.material_blocks.supplements import resolve_ref
+                if isinstance(claim, dict) and str(claim.get('source_ref', '')).startswith('sup_'):
+                    ref, reason = resolve_ref(conn,run_id,claim,'patient_data',model_delivery)
+                else:
+                    ref, reason = _record_ref(conn, run_id, claim)
+                if ref and model_delivery is not None and not model_delivery.allows(
+                        ref['source_ref'], ref['start'], ref['end']):
+                    ref, reason = None, 'ref_not_delivered_to_model'
                 if reason: errors.append(reason)
                 else: refs.append(ref)
+            source_types = {r.get('channel') == 'supplemental_patient_data' for r in refs}
+            if len(source_types) > 1: errors.append('supplement_role_mixed_fact')
             if not refs: errors.append('record_evidence_missing')
             model_text_valid = bool(refs) and any(
                 ('assertion' not in fact or fact['assertion'] == r['excerpt']) and
@@ -437,6 +452,7 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
             for reason in errors: reject(path, reason)
             # Blocked draft facts remain auditable, but never enter verified prose.
             report['facts'].append({**fact, 'record_refs': refs,
+                **({'source_type': 'supplemental_patient_data'} if source_types == {True} else {}),
                 'assertion': '\n'.join(r['excerpt'] for r in refs),
                 'raw_fields': {k: v for k, v in fact.get('raw_fields', {}).items()
                                if any(_literal_field(v, r['excerpt']) for r in refs)},
@@ -456,7 +472,18 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
             claims = issue['basis_refs']
             refs, reasons = [], []
             for claim in claims:
-                ref, reason = _basis_ref(registry, run_id, claim)
+                from app.services.material_blocks.supplements import resolve_ref
+                is_supplement = isinstance(claim, dict) and str(claim.get('source_ref', '')).startswith('sup_')
+                if is_supplement:
+                    ref, reason = resolve_ref(conn,run_id,claim,'reference',model_delivery)
+                else:
+                    ref, reason = _basis_ref(registry, run_id, claim)
+                if ref and model_delivery is not None and not is_supplement:
+                    visible = model_delivery.kb_content.get(ref['source_ref'])
+                    if not visible or not ref['excerpt'].startswith(visible):
+                        ref, reason = None, 'basis_not_delivered_to_model'
+                    else:
+                        ref = {**ref, 'excerpt': visible}
                 if reason: reject(path + '.basis_refs', reason)
                 else: refs.append(ref)
             basis_ids = [c.get('source_ref') for c in claims if isinstance(c, dict)]
@@ -481,12 +508,42 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
             report['gaps'].append(gap)
         if not report['facts'] and report['issues']:
             reject('issues', 'facts_required_for_issues')
-        _validate_ledger(report, draft, medication_deliveries, run_id, context, audit)
+        if model_delivery is not None and model_delivery.ledger_mode == 'not_applicable':
+            if draft.get('ledger'):
+                raise ValueError('ledger_not_applicable')
+            audit['ledger_errors'] = []
+        else:
+            _validate_ledger(report, draft, medication_deliveries, run_id, context, audit)
     except (ValueError, TypeError, HTTPException) as exc:
         reject('report', str(exc.detail) if isinstance(exc, HTTPException) else str(exc))
         report['facts'], report['issues'], report['gaps'] = [], [], []
         report.update(ledger=[], ledger_status='not_applicable', ledger_missing_entries=[])
+    supplemental = [f for f in report['facts'] if f.get('source_type') == 'supplemental_patient_data']
+    if supplemental:
+        # Values remain in separate facts; a conflict is a review prompt, never a write.
+        conflicts = []
+        for attachment in supplemental:
+            for main in report['facts']:
+                if main.get('source_type', 'encounter_center') != 'encounter_center' or main['dimension'] != attachment['dimension']:
+                    continue
+                a, b = attachment['raw_fields'], main['raw_fields']
+                if a.get('name') and b.get('name') and a['name'] != b['name']: continue
+                for key in a.keys() & b.keys():
+                    if a[key] != b[key]:
+                        conflicts.append(dict(field=key,record_fact_id=main['fact_id'],record_value=b[key],
+                            supplement_fact_id=attachment['fact_id'],supplement_value=a[key],status='manual_review'))
+        report['supplement_conflicts'] = conflicts
+        report['gaps'].append(dict(code='coverage_incomplete',fact_ids=[f['fact_id'] for f in supplemental],
+            detail='本次附件中的用药不在主清单完整性承诺内。补充资料独立列出，冲突需人工核对。'))
+    cited = [r for f in report['facts'] for r in f['record_refs']] + [r for i in report['issues'] for r in i['basis_refs']]
+    supplement_files = sorted({r['file_id'] for r in cited if r.get('channel') in ('supplemental_patient_data','supplement_reference')})
+    from app.services.material_blocks.supplements import frozen_inputs
+    frozen_supplements = frozen_inputs(conn,run_id)
+    if frozen_supplements: audit['supplement_file_ids'] = sorted({f['file_id'] for f in frozen_supplements})
+    elif supplement_files: audit['supplement_file_ids'] = supplement_files
     failed = any(not r['path'].endswith('.basis_refs') for r in audit['rejections'])
+    if model_delivery is not None and any(r['path'].endswith('.basis_refs') for r in audit['rejections']):
+        failed = True
     report['unreferenced_issue_count'] = sum(i['prose_check'] == 'unreferenced_mentions' for i in report['issues'])
     report['record_evidence_status'] = ('blocked' if failed else 'partial' if report['unreferenced_issue_count']
                                         or report['ledger_status'] == 'partial'

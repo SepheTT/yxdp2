@@ -101,6 +101,10 @@ async def execute_run(session_id,user,run_id,accepted,*,execute_source_qa_fn=Non
     from app.services.patient_record_qa_service import encoded
     context,state,policy=accepted
     frozen=reading.freeze_context(context,state['question'],state['recent'])
+    from app.services.material_blocks.run_budget import ACTIVE
+    material_budget = ACTIVE.get()
+    if material_budget:
+        frozen['deadline_seconds'] = min(frozen['deadline_seconds'], material_budget.remaining())
     state['source_qa_context']=frozen
     execution={'deadline_epoch':time.time()+frozen['deadline_seconds'],'sources':{},'calls':0}
     token=run_id
@@ -179,7 +183,7 @@ async def execute_run(session_id,user,run_id,accepted,*,execute_source_qa_fn=Non
         finish(run_id,token,None,error=type(exc).__name__+':'+str(exc)[:160])
         return
     await asyncio.to_thread(reading.warm_reranker)
-    execution['deadline_epoch']=time.time()+frozen['deadline_seconds']
+    execution['deadline_epoch']=time.time()+(min(frozen['deadline_seconds'],material_budget.remaining()) if material_budget else frozen['deadline_seconds'])
     enhanced=Enhanced(frozen=frozen,resolve_target=resolve,
         checkpoint=lambda **values: checkpoint(run_id,token,audit_only=bool(values),**values))
     enhanced.save()

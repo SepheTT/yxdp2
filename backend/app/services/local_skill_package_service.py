@@ -289,12 +289,13 @@ def import_local_skill_package(
         **_build_scan_kwargs(parse_result.frontmatter),
     )
     from app.services.runtime_capability_catalog_service import normalize_runtime_declarations
-    if "tool_runtime_tools" in manifest or "input_schema" in manifest:
+    if any(k in manifest for k in ("tool_runtime_tools", "input_schema", "template", "material_plan")):
         normalize_runtime_declarations(input_schema=manifest.get("input_schema") or {},
             output_schema=manifest.get("output_schema") or {},
             runtime_mode=manifest.get("runtime_mode") or parse_result.overrides.get("runtime_mode") or compatibility_report.suggested_runtime_mode,
             execution_protocol=manifest.get("execution_protocol") or parse_result.overrides.get("execution_protocol") or compatibility_report.suggested_execution_protocol,
-            tools=manifest.get("tool_runtime_tools"), evidence_required=manifest.get("evidence_required", False))
+            tools=manifest.get("tool_runtime_tools"), evidence_required=manifest.get("evidence_required", False),
+            template=manifest.get("template"), material_plan=manifest.get("material_plan"))
     portable_report: dict[str, Any] | None = None
     if _is_portable_method_manifest(manifest):
         portable_report = _portable_validation_report(bundle_files)
@@ -665,6 +666,7 @@ def materialize_local_skill_package(
             "output_schema",
             "authoring_meta",
             "tool_runtime_tools",
+            "skill_config",
         }
         unknown = set(creation_overrides) - allowed_creation_overrides
         if unknown:
@@ -688,6 +690,8 @@ def materialize_local_skill_package(
             for field in ("input_schema", "output_schema"):
                 if field in _pkg:
                     overrides[field] = _pkg[field]
+            declarations = {k:_pkg[k] for k in ("template", "material_plan") if k in _pkg}
+            overrides["skill_config"] = {**(overrides.get("skill_config") or {}), **declarations}
             if "evidence_required" in _pkg:
                 overrides["authoring_meta"] = {"evidence_required": _pkg["evidence_required"]}
             if "launch_contract" in _pkg:

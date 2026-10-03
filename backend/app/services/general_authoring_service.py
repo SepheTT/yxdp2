@@ -672,7 +672,7 @@ def _apply_default_skill(conn, *, draft: dict[str, Any], user_id: str, is_admin:
             # The one write path for a managed binding: `create_skill_version`
             # re-resolves every operation and re-derives runtime eligibility
             # before it stores this, so nothing here is taken on trust.
-            "skill_config": {"external_operations": _draft_external_operations(draft)},
+            "skill_config": _draft_skill_config(draft),
             "authoring_meta": _authoring_meta(draft),
             "runtime_mode": "default",
             "runtime_adapter": "prompt",
@@ -708,12 +708,22 @@ def _validate_bundle_files(bundle_files: list[dict[str, Any]]) -> None:
         raise ValueError("bundle_too_large")
 
 
+def _draft_skill_config(draft):
+    spec = draft.get("skill_spec") or {}
+    from app.services.material_blocks.templates import normalize_material_config
+    config = {k:spec[k] for k in ("template", "material_plan") if spec.get(k) is not None}
+    config["external_operations"] = _draft_external_operations(draft)
+    return normalize_material_config(config, _input_schema(spec.get("input_schema")),
+        runtime_mode=spec.get("runtime_mode"), execution_protocol=spec.get("execution_protocol") or "")
+
+
 def _normalized_draft_tools(spec):
     from app.services.runtime_capability_catalog_service import normalize_runtime_declarations
     return normalize_runtime_declarations(input_schema=_input_schema(spec.get("input_schema")),
         output_schema=_output_schema(spec), runtime_mode=spec.get("runtime_mode"),
         execution_protocol=spec.get("execution_protocol") or "", tools=spec.get("tool_runtime_tools") or [],
-        evidence_required=spec.get("evidence_required", False))
+        evidence_required=spec.get("evidence_required", False),
+        template=spec.get("template"), material_plan=spec.get("material_plan"))
 
 
 def _apply_deep_agent_skill(conn, *, draft: dict[str, Any], user_id: str, is_admin: bool) -> dict[str, str]:
@@ -767,6 +777,7 @@ def _apply_deep_agent_skill(conn, *, draft: dict[str, Any], user_id: str, is_adm
                 "output_schema": _output_schema(spec),
                 "authoring_meta": _authoring_meta(draft),
                 "tool_runtime_tools": spec.get("tool_runtime_tools") or [],
+                "skill_config": _draft_skill_config(draft),
             },
         )
         skill_id = str(result["skill_id"])
@@ -1190,7 +1201,7 @@ def _revise_default_skill(conn, *, draft: dict[str, Any], base: dict[str, Any], 
             # The one write path for a managed binding: `create_skill_version`
             # re-resolves every operation and re-derives runtime eligibility
             # before it stores this, so nothing here is taken on trust.
-            "skill_config": {"external_operations": _draft_external_operations(draft)},
+            "skill_config": _draft_skill_config(draft),
             "authoring_meta": _authoring_meta(draft),
             "runtime_mode": "default",
             "runtime_adapter": "prompt",
@@ -1226,7 +1237,7 @@ def _revise_deep_agent_skill(
                 "logic_notes": spec.get("system_prompt"),
                 "input_schema": _input_schema(spec.get("input_schema") or {}),
                 "output_schema": _output_schema(spec),
-                "skill_config": {"external_operations": _draft_external_operations(draft)},
+                "skill_config": _draft_skill_config(draft),
                 "authoring_meta": _authoring_meta(draft),
                 "tool_runtime_tools": spec.get("tool_runtime_tools") or [],
                 "runtime_mode": "deep_agent",

@@ -65,7 +65,8 @@ def execute_general_tool(conn, run_id, name, params):
     call_id=str(uuid.uuid4())
     if name=='patient_record_medication_list':
         from app.services.patient_record_medication_tool import bounded_list, load_list
-        result=bounded_list(load_list(context),args)
+        from app.services.material_blocks.assembly import MATERIAL_FETCH
+        result=bounded_list(load_list(context),args,material_sources=MATERIAL_FETCH.get())
     else:result=tools.EXECUTORS[name](conn,context,version,run,args,call_id)
     response=check(name,{**result,'tool':name,'qa_run_id':context['qa_run_id'],'tool_call_id':call_id,
             **{k:context[k] for k in ('general_run_id','encounter_id','version_id','parse_run_id')}})

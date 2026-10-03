@@ -16,7 +16,7 @@ from app.services.tool_runtime.tool_authority import normalize_tool_runtime_tool
 
 
 def normalize_runtime_declarations(*, input_schema, output_schema, runtime_mode,
-                                   execution_protocol, tools, evidence_required):
+                                   execution_protocol, tools, evidence_required, material_plan=None, template=None):
     from app.services.patient_record_skill_input import validate_declaration
     validate_declaration(input_schema, output_schema)
     inputs = input_schema.get('fields', [])
@@ -35,8 +35,20 @@ def normalize_runtime_declarations(*, input_schema, output_schema, runtime_mode,
         normalize_result_contract(input_schema, output_schema)
     elif (output_schema.get('result_contract') or {}).get('kind') == 'patient_record_report':
         raise ValueError('patient_record_report requires encounter input')
-    return normalize_tool_runtime_tools(tools, runtime_mode=runtime_mode,
+    from app.services.material_blocks.registry import BLOCKS
+    from app.services.material_blocks.templates import normalize_material_config
+    plan = normalize_material_config({'template':template, 'material_plan':material_plan}, input_schema,
+        runtime_mode=runtime_mode, execution_protocol=execution_protocol).get('material_plan')
+    normalized = normalize_tool_runtime_tools(tools, runtime_mode=runtime_mode,
         execution_protocol=execution_protocol, input_schema=input_schema)
+    if plan:
+        dependencies = {t for d in plan['blocks'] for t in BLOCKS[d['block']].dependencies}
+        if any(d.get('params', {}).get('document_types') for d in plan['blocks']):
+            dependencies.add('patient_record_overview')
+        # Same authority normalizer, no alternate tool grant or executor.
+        normalized = normalize_tool_runtime_tools(sorted(set((normalized or {}).get('enabled_tools', [])) | dependencies),
+            runtime_mode=runtime_mode, execution_protocol=execution_protocol, input_schema=input_schema)
+    return normalized
 
 
 def build_runtime_capability_catalog(conn=None, *, user_id=None, role='member', access_profile='standard'):
@@ -56,7 +68,7 @@ def build_runtime_capability_catalog(conn=None, *, user_id=None, role='member', 
     enabled = settings.feature_general_engine
     reason = ('general_engine_disabled' if not enabled else
               'tool_runtime_disabled' if not settings.deep_agent_tool_runtime_enabled else
-              'runtime_run_permission_required' if role not in ('admin', 'member') or access_profile == 'chat_first' else None)
+              'runtime_run_permission_required' if role not in ('admin', 'dev', 'member') or access_profile == 'chat_first' else None)
     # Symbolic prerequisites, never real patient identities. Exercise the same
     # schema/executor/authority assembly that the selected runtime consumes.
     run_ctx = RunToolContext('catalog', 'catalog', False, encounter_context={
@@ -92,6 +104,9 @@ def build_runtime_capability_catalog(conn=None, *, user_id=None, role='member', 
                 '只引用实际返回的 content 与宿主来源回执；parent_context 不可引用，来源身份不证明临床正确。'),
             'available': item_reason is None, 'unavailable_reason': item_reason,
         })
+    from app.services.material_blocks.registry import DEFINITIONS
+    from app.services.material_blocks.templates import TEMPLATES
+    privileged = role in ('admin', 'dev')
     return {
         'schema_version': 'runtime_capability_catalog_v1',
         'availability_scope': '可在满足上下文与实时资源权限时生成、执行；不授予任何资源权限',
@@ -101,6 +116,10 @@ def build_runtime_capability_catalog(conn=None, *, user_id=None, role='member', 
             'unavailable_reason': reason if t == 'encounter' else None}
             for t in get_args(AuthoringField.model_fields['type'].annotation)],
         'tools': items,
+        'material_blocks': [{**block.catalog(), 'available': reason is None and (privileged or block.catalog()['status'] == 'accepted')} for block in DEFINITIONS],
+        'templates': [{**template.catalog(privileged=privileged),
+                       'available': reason is None and template.catalog(privileged=privileged)['available']} for template in TEMPLATES
+                      if privileged or template.catalog()['status'] == 'accepted'],
     }
 
 
@@ -111,4 +130,16 @@ def validate_catalog_selection(candidate: dict[str, Any], catalog: dict[str, Any
     if any(f.get('type') == 'encounter' for f in (spec.get('input_schema') or {}).get('fields', [])):
         if not any(t['id'] == 'encounter' and t['available'] for t in catalog['input_types']):
             errors.append('encounter_input_unavailable')
+    reference = spec.get('template')
+    if reference is not None:
+        from app.services.material_blocks.templates import resolve_template
+        try:
+            resolved = resolve_template(reference).reference()
+            if not any(all(t.get(k) == v for k,v in resolved.items()) and t.get('available') for t in catalog.get('templates', [])):
+                errors.append('material_template_unavailable')
+        except ValueError as exc:
+            errors.append(str(exc))
+    plan = spec.get('material_plan') or {}
+    allowed_blocks = {b['id'] for b in catalog.get('material_blocks', []) if b.get('available')}
+    errors.extend('material_block_unavailable:' + d['block'] for d in plan.get('blocks', []) if d['block'] not in allowed_blocks)
     return errors

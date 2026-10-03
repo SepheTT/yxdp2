@@ -58,6 +58,8 @@ class SkillRunsRoutingDiagnosticTests(unittest.TestCase):
             ("POST", "/{run_id}/retry"),
             ("POST", "/{run_id}/case-skill-runs/{case_skill_run_id}/retry"),
             ("PATCH", "/{run_id}/visibility"),
+            ("GET", "/{run_id}/supplement-sources/{source_ref}"),
+            ("GET", "/{run_id}/supplement-sources/{source_ref}/download"),
         ]
 
         self.assertEqual(expected, _router_endpoints("app/api/v1/skill_runs.py"))

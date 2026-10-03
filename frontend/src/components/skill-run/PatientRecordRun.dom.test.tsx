@@ -50,6 +50,7 @@ require.cache[apiPath] = {
       calls.push({ name: "create-run", args });
       return { run_id: "run_1" };
     },
+    listLibraryFilesForChat: async () => ({items:[{file_id:"supplement_1",original_name:"化验单.csv"}],total:1}),
     uploadCaseFiles: async (...args: unknown[]) => {
       calls.push({ name: "upload", args });
       return ["file_uploaded_1"];
@@ -135,6 +136,14 @@ async function submit() {
   return calls.find((c) => c.name === "create-run")!.args[0] as Record<string, unknown>;
 }
 
+async function addSupplement() {
+  fireEvent.click(screen.getByRole("button", { name: "从资料库选择" }));
+  await waitFor(() => assert.ok(screen.getByRole("button", { name: "化验单.csv" })));
+  fireEvent.click(screen.getByRole("button", { name: "化验单.csv" }));
+  fireEvent.change(screen.getByLabelText("化验单.csv的资料用途"), {target:{value:"patient_data"}});
+  fireEvent.click(screen.getByLabelText("我确认这份资料属于当前这位病人"));
+}
+
 async function run() {
   runConfig = base;
   render(React.createElement(RecordRunEntry, { encounterId: "e1", versionId: "v1", disabled: false }));
@@ -151,7 +160,9 @@ async function run() {
   await waitFor(() => assert.equal((screen.getByLabelText("病历版本") as HTMLSelectElement).value, "v1"));
   assert.ok((screen.getByLabelText("病历版本") as HTMLSelectElement).disabled);
   assert.deepEqual(calls.find((c) => c.name === "run-config")!.args, ["skill_1", "sv1"]);
+  await addSupplement();
   const primary = await submit();
+  assert.deepEqual(primary.supplementary_files,[{file_id:"supplement_1",role:"patient_data",association_confirmed:true}]);
   assert.deepEqual((primary.general_input as Record<string, unknown>).record, { encounter_id: "e1", version_id: "v1" });
   assert.equal(typeof (primary.general_input as Record<string, unknown>).record, "object");
   cleanup(); calls.length = 0; query = new URLSearchParams();
@@ -161,6 +172,7 @@ async function run() {
   fireEvent.change(screen.getByLabelText("选择一次就诊"), { target: { value: "e1" } });
   await waitFor(() => assert.ok(screen.getByRole("option", { name: "第 1 版 · 2026-10-01" })));
   fireEvent.change(screen.getByLabelText("病历版本"), { target: { value: "v1" } });
+  await addSupplement();
   const secondary = await submit();
   assert.deepEqual(secondary, primary);
   assert.equal(screen.queryByLabelText("附加文件"), null);
@@ -226,6 +238,15 @@ async function run() {
   assert.ok(document.getElementById("patient-record-issue-I1"));
   assert.match(document.body.textContent || "", /模型填写的原文字段未核实/);
   assert.match(document.body.textContent || "", /逐药检查未完整覆盖/);
+  cleanup();
+  const supplementReport = {...report, facts:[{...report.facts[0],source_type:"supplemental_patient_data",record_refs:[{
+    source_ref:"sup_1",excerpt:"体重60 kg",general_run_id:"supplement_run",channel:"supplemental_patient_data",document_name:"化验单.csv",location:{sheet:"Sheet1",row:2,cell:"B2"},page_no:null,
+  }]}],issues:[],supplement_conflicts:[{field:"weight",record_fact_id:"m1",record_value:"70 kg",supplement_fact_id:"s1",supplement_value:"60 kg"}]};
+  render(React.createElement(RunResultRenderer,{detail:{run_id:"supplement_run",status:"success",runner_scope:"general",events:[],analysis_result:{output_object:supplementReport,patient_record_report:{contract:"patient_record"}}}}));
+  assert.ok(screen.getByRole("button",{name:"查看补充原文"}));
+  assert.match(document.body.textContent || "",/Sheet1 · 第2行 · B2/);
+  assert.match(document.body.textContent || "",/冲突待人工核对/);
+  assert.equal(document.querySelector('a[href^="/patient-records/"]'),null);
   cleanup();
   render(React.createElement(RunResultRenderer, { detail: { run_id: "ordinary", status: "success", runner_scope: "general", events: [], analysis_result: { output: "普通运行结果" } } }));
   assert.ok(screen.getByText("普通运行结果"));

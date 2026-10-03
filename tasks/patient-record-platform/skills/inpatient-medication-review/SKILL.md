@@ -1,7 +1,7 @@
 ---
 name: 住院用药合理性点评（开发包 v0.3）
 description: 对一次固定版本住院病历逐药检查，输出有病历与知识依据的可疑问题提示，全部待药师审核。
-version: 0.3.0
+version: 0.3.1
 execution_profile: general_flexible
 runtime_mode: deep_agent
 runtime_adapter: deep_agent
@@ -26,21 +26,23 @@ runtime_adapter: deep_agent
 
 ## 工作步骤与工具
 
-1. 先调用 patient_record_medication_list 获取精简用药清单。医嘱和出院带药分区的药品是逐药台账范围；麻醉、叙述和计费分区先只取计数与摘要，需用到时再按分区分页读。麻醉或叙述不能当作完整清单；待判定条目不能静默丢弃，要记录覆盖缺口。分页未读完、partial 和识别不确定标记必须保留。
-2. 按需调用 patient_record_overview 和 patient_record_list_records，取年龄、体重、诊断、手术名称与时间、过敏史、肝肾功能、血常规、CRP 和培养结果。不要一次性读取或塞入全部病历事实。需要定位缺失信息时用 patient_record_search；分类与搜索结果只是候选。
-3. 对报告用到的候选事实调用 patient_record_read_original，必要时跟随 continuation 取原文。只有本次运行真正交付、可引用的原文才可成为事实来源；清单或候选上的来源导航不等于已核实。保留扫描、手写和识别不确定性。patient_record_qa 仅用于按需查询病历记载的事实或用药理由，不让它判断用药是否合理。
-4. 对最可疑问题调用 search_skill_kb，使用“问题主题 + 关键概念”的短句，如“清洁手术 预防用抗菌药物 维持时间”“头孢噻肟 儿童 剂量”。不要加入患者信息、具体手术名称或商品名等长叙述。每次运行最多检索三次，每条结果最多使用 500 字；优先解决最可疑问题，不能对每药无限检索。只引用实际返回的 content 和宿主 source_ref，parent_context 不可引用；不得伪造指南摘录、页码或 Evidence Token。查不到时 basis_refs 为空，明确依据未核实并记 basis_not_found。
+1. 宿主按 check_one_record v1 用药检查变体的声明，先备好医嘱/出院带药、基本信息、诊断、手术、明确项目词检验和短主题知识。先写的材料优先保留；需要指定页原文时放最后。模型只判断本次交付的材料，不自己取清单或基本信息。
+2. 先看材料的完整程度、质量和 gaps；疑似、否定、计划、扫描、手写、识别不确定性及冲突并列保留。麻醉、叙述和计费参考分区不能代表完整清单；待判定条目和预算未交付项都要记缺口。只有实际交付的原文引用可作为患者事实，导航ID不是证据。
+3. 按上述八类要点判断，第一轮就交候选报告。只有缺关键事实时申请有限补充；QA 只问病历记载，不判断合理性。最多两轮、每轮两次、总共四次补充；QA 最多一次。系统要求停止时交当前报告，把未检查项写清，不能反复翻页或扩大搜索。
+4. 已备的知识不足以核对最可疑问题时，可申请短主题补充，如“清洁手术 预防用抗菌药物 维持时间”“头孢噻肟 儿童 剂量”。不加入患者详情、具体手术名称或商品名等长叙述。预取和补充合计最多三次检索，每条只用实际返回的 500 字以内 content 和 source_ref；不逐药无限检索，不引用 parent_context，不伪造指南、页码或 Evidence Token。查不到时 basis_refs 为空，写依据未核实和 basis_not_found。
 5. 按八类问题逐药检查；只把可能存在问题的条目放 issues。使用“可能”及不确定原因，不写成临床定论。问题编号 Ix 为 issues 数组的一起点序号。所有患者事实只引用本运行系统提供的事实 ID，不手写患者原文、页码、剂量或日期；指南数字必须有本次实际返回的 basis_refs。算术放 reasoning 中写出算式及所用事实 ID，结果属于待复核分析，不能当成系统核验过的新事实。
-6. 医嘱和出院带药中每个药品条目一行 ledger，不合并后静默漏掉医嘱。结论只能是“未见可疑”“见问题 Ix”“未检查（原因）”。只有实际完成该药适用检查（至少适应证、剂量、频次/疗程、途径/溶媒）才写未见可疑，并在 reason 中说明检查项；非重点或没有细看必须写未检查。缺关键事实或依据、导致某个适用检查无法完成时不得装作已完成。其余 N 种未见可疑仅表示已实际检查范围内未发现明显问题；总体范围和计数可由 ledger 汇总，不另加自由摘要。
+6. 医嘱和出院带药中每个药品条目一行 ledger，不合并后静默漏掉医嘱。verdict 只能是 no_concern、issue:Ix、not_checked。只有实际完成该药适用检查（至少适应证、剂量、频次/疗程、途径/溶媒）才写 no_concern，并在 reason 中说明检查项；非重点或没有细看必须写 not_checked。缺关键事实或依据、导致某个适用检查无法完成时不得装作已完成。其余 N 种未见可疑仅表示已实际检查范围内未发现明显问题；总体范围和计数可由 ledger 汇总，不另加自由摘要。
 7. 直接输出下述报告 JSON；完整约束见 references/output_contract.md 与 references/output_contract.schema.json。
 
 ## 输出
 
 最外层只允许 encounter_ref、facts、issues、ledger、gaps，不套 draft/result/data/contract_shape 等外壳，不输出 Markdown、思考过程、文件或附件。
 
-facts 是系统已提供且实际交付原文的事实 ID 字符串数组。只填 ID，原文和页码应由宿主按 ID 补齐。issues 每项为 problem、trigger、reasoning、fact_ids、basis_refs、recommendation；四个正文通过 {fact:ID} 或 {basis:source_ref} 引用，fact_ids 列出该问题用到的全部患者事实 ID，basis_refs 每项仅包含实际返回的 source_ref。无依据的问题明确提示依据未核实、待药师核对。不得自行输出 verified、批准人、人工审核通过或发布资格。
+facts 是对象数组，每项填 fact_id、dimension、record_refs（原文 source_ref，可选 subrange:{start,end}）；实际交付材料中的事实 ID 和原文引用可用，原文、页码、质量和字面字段由宿主补齐。raw_fields/assertion 可省略；提供时仍须逐字核对，不编造药名、剂量或日期。issues 每项为 problem、trigger、reasoning、fact_ids、basis_refs、recommendation；正文通过 {fact:ID} 或 {basis:source_ref} 引用，fact_ids 列出全部患者事实 ID，basis_refs 只用实际交付的 source_ref。无依据明确提示未核实、待药师核对。不得自行输出 verified、批准人、人工审核通过或发布资格。
 
-ledger 每项为 medication_fact_id、conclusion、reason；medication_fact_id 必须是 facts 中的用药事实 ID。见问题时 conclusion 写见问题 I1 等；未检查时 conclusion 写未检查（具体原因）。gaps 每项只有 code、fact_ids；code 只能为 record_evidence_missing、basis_not_found、coverage_incomplete、recognition_uncertain。未取到的事实不编造 ID，fact_ids 可为空。
+ledger 每项为 entry_id、verdict、reason，每个实际交付的医嘱/出院带药 drug entry_id 恰好一行。verdict=no_concern / issue:I1 / not_checked；reason 写已完成检查项或未检查原因。宿主按完整材料清单补入预算未交付项的“未检查”，不能给未交付项 no_concern，也不能因关注范围缩小台账范围。gaps 每项只有 code、fact_ids；code 为 record_evidence_missing、basis_not_found、coverage_incomplete、recognition_uncertain。未取到事实不编造 ID，fact_ids 可为空。
+
+首次候选报告可用运行内部 {draft_report:<上述报告>,supplement_requests:[{tool:"目录允许的补充工具",args:{}}]}，也可直接交报告；最终仅交上述五字段的宿主报告。
 
 儿童剂量资料和常用药说明书未齐全时明确记录依据缺口；知识文档有绑定不代表全部内容已被检索到或适用于本例。按需读取不足、待判定药物和参考分区不完整都要保留缺口。
 
