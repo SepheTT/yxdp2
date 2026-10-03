@@ -281,8 +281,12 @@ def _check_prose(issue, facts, refs, matcher, names, computed=()):
 
 def render_report(report):
     lines = ['病历分析报告', '临床状态：待药师审核',
-             '病历引用状态：' + report['record_evidence_status'],
-             '已核实原文事实（仅字面来源校验）']
+             '病历引用状态：' + report['record_evidence_status']]
+    if 'removed_issue_count' in report:
+        lines.extend('信息缺口：' + gap['detail'] for gap in report['gaps']
+                     if gap.get('code') == 'coverage_incomplete'
+                     and gap.get('detail', '').startswith('已删除 '))
+    lines.append('已核实原文事实（仅字面来源校验）')
     for fact in report['facts']:
         if fact['record_evidence_status'] != 'verified':
             continue

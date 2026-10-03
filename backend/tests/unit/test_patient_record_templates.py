@@ -148,7 +148,16 @@ class Q1(unittest.TestCase):
         self.assertNotIn('patient_record_medication_list',[n for n,_ in self.calls])
         self.assertIn('N/A',result['output'])
 
-    def test_q1_foreign_page_rejected_and_no_difference_does_not_invent_issue(self):
-        self.assertEqual(self.run_q1(foreign=True)['status'],'failed')
+    def test_q1_foreign_fact_and_dependent_issue_removed_and_no_difference_does_not_invent_issue(self):
+        salvaged=self.run_q1(foreign=True)
+        self.assertEqual(salvaged['status'],'success')
+        self.assertEqual([f['fact_id'] for f in salvaged['output_object']['facts']],['d'])
+        self.assertEqual(salvaged['output_object']['issues'],[])
+        self.assertEqual(salvaged['output_object']['removed_issue_count'],1)
+        self.assertEqual(salvaged['output_object']['analysis_completion'],'not_completed')
+        self.assertIn('已删除 1 条无法核实引用的问题；原因：',salvaged['output'])
+        self.assertIn('病历原文引用不在交给模型的材料里',salvaged['output'])
+        self.assertNotIn('PATIENT_RECORD_SOURCE_INVALID',salvaged['output'])
+        self.assertNotIn('issue_fact_not_verified',salvaged['output'])
         result=self.run_q1(no_difference=True)
         self.assertEqual(result['status'],'success');self.assertEqual(result['output_object']['issues'],[])

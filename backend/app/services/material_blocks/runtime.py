@@ -16,9 +16,13 @@ FINAL_REPORT_REASONS = frozenset(('supplement_round_cap', 'supplement_call_cap',
                                   'kb_query_cap', 'supplement_time_cap'))
 EVIDENCE_REPAIR = ('上一稿有引用不在本次交付的材料里。只引用材料中真实存在的事实编号和依据编号；'
     '找不到依据就删掉该依据并写依据未核实，不要编造。改正后输出完整的最终宿主报告JSON。')
-EVIDENCE_HINTS = {'basis_not_returned_this_run': '依据编号不在本次检索返回的结果里',
-    'basis_not_delivered_to_model': '依据内容没有交给过你', 'ref_not_delivered_to_model': '病历原文引用不在交给你的材料里',
-    'record_evidence_missing': '事实缺少病历原文引用', 'issue_fact_not_verified': '问题引用的事实没有通过核对'}
+EVIDENCE_HINTS = {'basis_not_returned_this_run': '依据编号不在本次检索结果里',
+    'basis_not_delivered_to_model': '依据内容没有交给模型',
+    'ref_not_delivered_to_model': '病历原文引用不在交给模型的材料里',
+    'ref_not_delivered': '病历原文引用不在交给模型的材料里',
+    'record_evidence_missing': '事实缺少病历原文引用', 'issue_fact_not_verified': '引用的病历事实未通过核对',
+    'issue_invalid_placeholder_or_text': '引用写法不对', 'invalid_basis_ref': '引用写法不对',
+    'supplement_ref_invalid': '引用写法不对'}
 # Planned encounter checks (material_plan present): no tools at all. One short
 # call names the guideline topics to look up, the host searches them, then one
 # call writes the report. L7 showed tool rounds were the main failure cause.
@@ -157,6 +161,85 @@ def annotate_report(result, delivery, materials, budget, *, bounded=False):
     return result
 
 
+def salvage_report(conn, run_id, raw, failed, registry, delivery, steps):
+    """Drop only local evidence failures, then reapply the unchanged report gate."""
+    issue_reasons = {'issue_fact_not_verified', 'issue_invalid_placeholder_or_text',
+        'basis_not_returned_this_run', 'basis_not_delivered_to_model', 'invalid_basis_ref',
+        'supplement_ref_invalid', 'supplement_ref_not_delivered', 'supplement_range_not_delivered'}
+    fact_reasons = {'ref_not_delivered', 'ref_not_delivered_to_model',
+        'PATIENT_RECORD_SOURCE_INVALID', 'record_evidence_missing',
+        'supplement_ref_not_delivered', 'supplement_range_not_delivered'}
+    rejections = failed['audit']['rejections']
+    if not isinstance(raw, dict) or not rejections:
+        return None
+    # Use the same single-wrapper interpretation as validate_report.
+    if len(raw) == 1 and gate._report_shape(next(iter(raw.values()))):
+        raw = next(iter(raw.values()))
+    removed_issues, removed_facts = set(), set()
+    for rejection in rejections:
+        path, reason = rejection['path'], rejection['reason']
+        issue = re.fullmatch(r'issues\[(\d+)\](?:\.basis_refs)?', path)
+        fact = re.fullmatch(r'facts\[(\d+)\]', path)
+        if issue and reason in issue_reasons:
+            removed_issues.add(int(issue[1]))
+        elif fact and reason in fact_reasons:
+            removed_facts.add(int(fact[1]))
+        else:
+            return None  # Report, identity and shape failures stay fatal.
+    # Missing evidence alone is not proof of an undelivered/foreign reference.
+    for index in removed_facts:
+        if not any(r['path'] == f'facts[{index}]' and r['reason'] != 'record_evidence_missing'
+                   for r in rejections):
+            return None
+    removed_ids = {raw['facts'][i]['fact_id'] for i in removed_facts}
+    for index, issue in enumerate(raw['issues']):
+        placeholder_ids = {ref for field in gate.ISSUE_FIELDS
+                           for kind, ref in gate.TOKEN.findall(issue[field] if isinstance(issue[field], str) else '')
+                           if kind == 'fact'}
+        if removed_ids.intersection(set(issue['fact_ids']) | placeholder_ids):
+            removed_issues.add(index)
+    # The gate reports issue_blocked in the ledger for an issue being removed.
+    # Other ledger errors must not be hidden by remapping.
+    for error in failed['audit'].get('ledger_errors', []):
+        if error['reason'] != 'issue_blocked':
+            return None
+    reduced = deepcopy(raw)
+    reduced['facts'] = [f for i, f in enumerate(reduced['facts']) if i not in removed_facts]
+    numbering = {}
+    kept = []
+    for index, issue in enumerate(reduced['issues']):
+        if index in removed_issues:
+            continue
+        numbering[f'issue:I{index+1}'] = f'issue:I{len(kept)+1}'
+        if 'issue_id' in issue:
+            issue['issue_id'] = f'I{len(kept)+1}'
+        kept.append(issue)
+    reduced['issues'] = kept
+    removed_verdicts = {f'issue:I{i+1}' for i in removed_issues}
+    for row in reduced.get('ledger', []):
+        if row['verdict'] in removed_verdicts:
+            row.update(verdict='not_checked', reason='相关问题因引用无法核实已删除')
+        elif row['verdict'] in numbering:
+            row['verdict'] = numbering[row['verdict']]
+    for gap in reduced['gaps']:
+        gap['fact_ids'] = [f for f in gap['fact_ids'] if f not in removed_ids]
+    checked = gate.validate_report(conn, run_id, reduced, registry,
+        medication_deliveries=delivery.medications, model_delivery=delivery)
+    reasons = sorted({r['reason'] for r in rejections})
+    count = len(removed_issues)
+    steps.append(dict(step='material_salvage', removed_issue_count=count,
+        removed_fact_count=len(removed_facts), reason_codes=reasons))
+    if checked['status'] != 'success':
+        return None
+    report = checked['output_object']
+    report['removed_issue_count'] = count
+    report['gaps'].append(dict(code='coverage_incomplete', fact_ids=[],
+        detail=f'已删除 {count} 条无法核实引用的问题；原因：' + '、'.join(dict.fromkeys(
+            EVIDENCE_HINTS.get(reason, '引用无法核实') for reason in reasons))))
+    checked['audit'].update(removed_issue_count=count)
+    return checked
+
+
 def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input, tool_set,
                      registry, call_model, llm_kwargs, source_context, cancelled=lambda:False,
                      progress=None, clock=None, started_at=None):
@@ -188,7 +271,7 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
         prompt += ''.join(dict.fromkeys(BLOCKS[d['block']].model_note for d in plan['blocks'] if BLOCKS[d['block']].model_note))
     materials = []; supplemental = []; legacy_history = []; last_draft = None; last_verified = None; final = None
     bounded = False; cancelled_run = False; steps = []; model_saw_materials = False; final_only = False
-    evidence_failure = None
+    evidence_failure = None; failing_draft = None
     with budget_scope(budget):
         if progress: progress('preparing', {'block_count':len(plan['blocks']) if plan else 0})
         if plan and not cancelled(): materials = prepare_materials(plan, inputs, preparation)
@@ -340,16 +423,18 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
                         last_draft = deepcopy(raw)
                         last_verified = checked['output_object']
                         evidence_failure = None
+                        failing_draft = None
                     else:
                         # Shape repair may preserve an earlier valid draft.
-                        # Evidence/identity rejections never use degradation:
-                        # the model is told what is wrong and may fix it while
-                        # the run's own limits last; otherwise the run fails.
+                        # Always give the model its repair chances before host salvage.
                         if any(r['path'] != 'report' or r['reason'] not in ('report_shape_invalid','duplicate_json_key','report_arrays_required',
                             'fact_shape_invalid','issue_shape_invalid','gap_shape_invalid','ledger_shape_invalid')
                             and not r['reason'].startswith(('Expecting','Extra data','Unterminated','Invalid control','Invalid ')) for r in checked['audit']['rejections']):
                             evidence_failure = checked; bounded = True
-                            control = {'instruction':EVIDENCE_REPAIR, 'errors':[
+                            # Keep the latest evidence-repair draft paired with its
+                            # failure; topics and shape-only failures cannot replace it.
+                            if planned: failing_draft = deepcopy(raw)
+                            control = {'instruction':('现在是报告步骤，指南已经查好，不能再查，不要输出kb_queries。' if planned else '') + EVIDENCE_REPAIR, 'errors':[
                                 f"{r['path']}：{EVIDENCE_HINTS.get(r['reason'], r['reason'])}" for r in checked['audit']['rejections']][:10]}
                             continue
                         control = {'instruction':FORMAT_REPAIR if planned else '格式无效，请交严格宿主报告JSON。'}
@@ -423,7 +508,8 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
         else:
             bounded = True; budget.reason = 'outer_attempt_cap'
         if final is None and evidence_failure is not None:
-            final = evidence_failure
+            salvaged = salvage_report(conn,run_id,failing_draft,evidence_failure,registry,delivery,steps) if planned else None
+            final = annotate_report(salvaged,delivery,materials,budget,bounded=True) if salvaged else evidence_failure
         if final is None:
             final = gate.validate_report(conn,run_id,last_draft if last_draft is not None else no_judgement(context,delivery),
                 registry, medication_deliveries=delivery.medications, model_delivery=delivery if plan or has_supplements else None)
