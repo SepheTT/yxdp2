@@ -1315,6 +1315,10 @@ async def cancel_skill_run(
         raise SkillRunRouteError(404, "skill run not found")
 
     if str(base_row.get("runner_scope") or "") == "general":
+        from app.services.batch_check_service import cancel_batch
+        batch_row = fetch_one(conn, 'SELECT inputs_json FROM general_runs WHERE run_id=%s', (run_id,))
+        if loads_json((batch_row or {}).get('inputs_json'), {}).get('_batch_check'):
+            return cancel_batch(conn, run_id, user_id=user_id)
         acl_error = check_object_read_access(
             conn,
             table_name="general_runs",

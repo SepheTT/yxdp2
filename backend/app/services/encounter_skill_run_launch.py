@@ -45,7 +45,7 @@ def eligible_child(conn, *, skill_id, version_id, user_id, require_published=Tru
 
 
 def create_child(conn, *, skill_id, version_id, inputs, user_id, parent_run_id,
-                 content_hash, options=None, safe_mode=False):
+                 content_hash, options=None, safe_mode=False, commit_launch=True):
     from app.services.patient_record_publish_service import version_fingerprint
     from app.services.general_task_service import _create_general_task_internal
     version = eligible_child(conn, skill_id=skill_id, version_id=version_id, user_id=user_id)
@@ -59,7 +59,8 @@ def create_child(conn, *, skill_id, version_id, inputs, user_id, parent_run_id,
     return _create_general_task_internal(conn, {'skill_id': skill_id, 'general_input': inputs,
         'safe_mode': safe_mode, 'options': dict(options or {})}, user_id=actor.user_id,
         is_admin=actor.role == 'admin', skill_version_id=version_id,
-        defer_execution=True, parent_run_id=parent_run_id, expected_content_hash=content_hash)
+        defer_execution=True, parent_run_id=parent_run_id, expected_content_hash=content_hash,
+        commit_launch=commit_launch)
 
 
 def load_frozen_child(conn, run_id):
@@ -87,7 +88,50 @@ def load_frozen_child(conn, run_id):
 
 def execute_child(conn, run_id):
     from app.services.general_task_service import run_skill_sync
+    from app.services.workflow_v2_iteration_store import executor_lock
     # All arguments that affect execution are replaced by persisted host data.
-    return run_skill_sync(conn, skill_id='', version={}, input_text='',
-        lifecycle_enforcement='active_published', run_purpose='production_review',
-        frozen_encounter_run_id=run_id)
+    with executor_lock(conn, run_id) as acquired:
+        if not acquired:
+            raise ValueError('workflow_encounter_child_already_running')
+        return run_skill_sync(conn, skill_id='', version={}, input_text='',
+            lifecycle_enforcement='active_published', run_purpose='production_review',
+            frozen_encounter_run_id=run_id)
+
+
+def retry_child(conn, run_id):
+    from app.services.workflow_v2_iteration_store import executor_lock
+    from app.services.general_workflow_v2_executors import NodeFailure
+    with executor_lock(conn, run_id) as free:
+        if not free:
+            raise NodeFailure('workflow_batch_child_still_running', '旧子执行者尚未确认停止')
+        return _retry_child(conn, run_id)
+
+
+def _retry_child(conn, run_id):
+    """Clone the original host freeze; never bind against a newer parse/plan."""
+    import uuid
+    from app.core.database import execute, dumps_json, utc_now_iso
+    row = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s FOR UPDATE', (run_id,))
+    if not row or row['status'] not in ('failed', 'cancelled'):
+        raise ValueError('workflow_encounter_child_not_terminal')
+    context, _, _ = contexts.start_run_context(conn, run_id, lock=True)
+    version = eligible_child(conn, skill_id=row['skill_id'], version_id=row['skill_version_id'],
+                             user_id=row['user_id'], require_published=False)
+    from app.services.patient_record_publish_service import version_fingerprint
+    snapshot = loads_json(row['skill_version_snapshot_json'], {})
+    if snapshot.get('encounter_trial_content_hash') != version_fingerprint(version):
+        raise ValueError('workflow_skill_version_drift')
+    identity = str(uuid.uuid4())
+    columns = ('skill_id', 'skill_version_id', 'user_id', 'engine_profile', 'input_text',
+        'input_files_json', 'inputs_json', 'options_json', 'skill_snapshot_json',
+        'skill_version_snapshot_json', 'runtime_mode', 'execution_protocol',
+        'bound_files_snapshot_json', 'caller_is_admin', 'file_role_context_snapshot',
+        'parent_run_id', 'department_id', 'visibility_scope', 'run_purpose')
+    execute(conn, f'''INSERT INTO general_runs(run_id,status,created_at,{','.join(columns)})
+        SELECT %s,'queued',%s,{','.join(columns)} FROM general_runs WHERE run_id=%s''',
+        (identity, utc_now_iso(), run_id))
+    context['general_run_id'] = identity
+    execute(conn, '''INSERT INTO encounter_run_bindings(run_id,encounter_id,version_id,context_json,created_at)
+        VALUES(%s,%s,%s,%s,%s)''', (identity, context['encounter_id'], context['version_id'],
+                                  dumps_json(context), utc_now_iso()))
+    return identity

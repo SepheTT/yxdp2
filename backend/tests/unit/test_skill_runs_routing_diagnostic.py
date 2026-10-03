@@ -42,6 +42,7 @@ class SkillRunsRoutingDiagnosticTests(unittest.TestCase):
             ("GET", "/{run_id}/progress"),
             ("GET", "/{run_id}/chart-qc-0603/recognition"),
             ("POST", "/{run_id}/cancel"),
+            ("POST", "/{run_id}/continue"),
             ("GET", "/{run_id}/case-processing/summary"),
             ("GET", "/{run_id}/case-processing/pages"),
             ("GET", "/{run_id}/case-processing/document-sections"),

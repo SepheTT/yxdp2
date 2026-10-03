@@ -302,6 +302,15 @@ async def cancel_skill_run_endpoint(
     return ok(result)
 
 
+@router.post("/{run_id}/continue")
+def continue_batch_check_endpoint(
+    run_id: str, conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    from app.services.batch_check_service import continue_batch
+    return ok(continue_batch(conn, run_id, user_id=current_user.user_id))
+
+
 @router.get("/{run_id}/case-processing/summary")
 def get_case_processing_summary_endpoint(
     run_id: str,

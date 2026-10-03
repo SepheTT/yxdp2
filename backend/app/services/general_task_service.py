@@ -500,7 +500,8 @@ def janitor_cleanup_stale_general_runs(conn: Any | None = None, *, max_age_hours
     cutoff_iso = (datetime.now(timezone.utc) - timedelta(hours=max_age_hours)).isoformat()
     stale_rows = fetch_all(
         conn,
-        """SELECT run_id, status, scheduled_task_id, COALESCE(started_at, created_at) AS activity_at
+        """SELECT run_id, status, scheduled_task_id, started_at, inputs_json, last_heartbeat_at,
+                  COALESCE(started_at, created_at) AS activity_at
            FROM general_runs
            WHERE status IN ('queued', 'running')
              AND COALESCE(started_at, created_at) < %s""",
@@ -512,6 +513,9 @@ def janitor_cleanup_stale_general_runs(conn: Any | None = None, *, max_age_hours
     now = utc_now_iso()
     cleaned = 0
     for row in stale_rows:
+        from app.services.batch_check_service import active_long_batch
+        if active_long_batch(row):
+            continue
         run_id = str(row.get("run_id") or "").strip()
         if not run_id:
             continue
@@ -755,6 +759,7 @@ def _create_general_task_internal(
     defer_execution: bool = False,
     parent_run_id: str | None = None,
     expected_content_hash: str | None = None,
+    commit_launch: bool = True,
 ) -> dict:
     """Validate, persist queued run, and submit background execution.
 
@@ -837,6 +842,8 @@ def _create_general_task_internal(
     execution_protocol = _resolve_execution_protocol(version)
     from app.services.patient_record_skill_input import parse_input
 
+    resource_workflow = False
+    batch_marker = None
     raw_inputs = payload.get("general_input") or {}
     text_inputs, encounter_input = parse_input(
         conn, version, raw_inputs, user_id=user_id,
@@ -999,7 +1006,8 @@ def _create_general_task_internal(
 
     from app.services.encounter_skill_run_launch import freeze_run
     with freeze_run(conn, run_id, encounter_input, version=version,
-                    expected_content_hash=expected_content_hash) if encounter_input else nullcontext():
+                    expected_content_hash=expected_content_hash) if encounter_input else (
+                        conn.transaction() if resource_workflow else nullcontext()):
         from app.services.launch_contract_service import freeze_encounter_supplements
         frozen_supplements = freeze_encounter_supplements(conn, version, payload.get("supplementary_files"),
                                          user_id=user_id, encounter=encounter_input)
@@ -1037,9 +1045,14 @@ def _create_general_task_internal(
         )
         if parent_run_id:
             execute(conn, 'UPDATE general_runs SET parent_run_id=%s WHERE run_id=%s', (parent_run_id, run_id))
+        if resource_workflow and not parent_run_id:
+            from app.services.batch_check_service import freeze_batch_if_eligible
+            batch_marker = freeze_batch_if_eligible(conn, run_id, definition, workflow_inputs, user_id=user_id,
+                                                    safe_mode=safe_mode)
 
-    # Critical: commit before submitting to thread pool (transaction visibility)
-    conn.commit()
+    # Batch children participate in the parent's freeze transaction.
+    if commit_launch:
+        conn.commit()
 
     append_general_run_event(
         conn,
@@ -1049,7 +1062,8 @@ def _create_general_task_internal(
         label="排队中",
         payload={"runtime_mode": runtime_mode, "execution_protocol": execution_protocol},
     )
-    conn.commit()
+    if commit_launch:
+        conn.commit()
 
     if defer_execution:
         return {'run_id': run_id, 'status': 'queued', 'runtime_mode': runtime_mode,
@@ -1069,6 +1083,8 @@ def _create_general_task_internal(
             conn.commit()
         except Exception:
             logger.exception("Failed to mark run %s as failed after submit error", run_id)
+        if batch_marker:
+            raise
 
     return {
         "run_id": run_id,
@@ -2000,7 +2016,8 @@ def run_skill_sync(
         # A4b: ECL write-back is gated on the runtime's explicit active flag (not
         # the shape of the result) so a non-ECL run can never pick up the branch.
         ecl_active = result.get("evidence_convergence_active") is True
-        structured_result_active = ecl_active or result.get("patient_record_report_active") is True
+        structured_result_active = (ecl_active or result.get("patient_record_report_active") is True
+                                    or result.get('batch_check_active') is True)
         run_cancel_row = fetch_one(
             conn,
             "SELECT status, cancel_requested_at FROM general_runs WHERE run_id = %s",
@@ -2150,7 +2167,7 @@ def run_skill_sync(
         # AND status='running' lets us detect "did we win the race?" — only
         # the winner appends the 'completed' event. Otherwise the timeline
         # would show '已取消' followed by '执行完成' for the same run.
-        # Only ECL or a host-validated encounter report writes output_object_json.
+        # Persist ECL, host-validated encounter reports and host batch indexes.
         # Other runs retain the original column set.
         _ecl_set = ", output_object_json = %s" if structured_result_active else ""
         _success_params = [
@@ -5311,6 +5328,10 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
 
                     require_workflow_v2_enabled()
                     task_options = payload.get("options") if isinstance(payload.get("options"), dict) else {}
+                    frozen_batch = (loads_json((run_row or {}).get('inputs_json'), {}) or {}).get('_batch_check') or {}
+                    wrapper_was_published = (frozen_batch.get('kind') == 'encounter_batch_v1'
+                        and frozen_batch.get('wrapper_published_at_launch') is True
+                        and frozen_batch.get('wrapper_version_id') == version.get('skill_version_id'))
                     result = execute_general_workflow_v2(
                         conn,
                         parent_skill_id=str(version.get("skill_id") or (run_row or {}).get("skill_id") or ""),
@@ -5323,7 +5344,7 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                         runtime_file_ids=resolved_runtime_file_ids,
                         runtime_files=runtime_files,
                         skill_version_id=str(version.get("skill_version_id") or ""),
-                        version_is_published=bool(int(version.get("is_published") or 0)),
+                        version_is_published=bool(int(version.get("is_published") or 0)) or wrapper_was_published,
                         lifecycle_enforcement=lifecycle_enforcement,
                         run_purpose=run_purpose,
                         workflow_inputs=task_options.get("_workflow_inputs")
@@ -5387,9 +5408,13 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
             warnings.extend(runtime_file_warnings)
             workflow_trace_json = dumps_json(result.get("workflow_trace")) if result.get("workflow_trace") is not None else None
             final_status = _runtime_result_terminal_status(result)
+            if result.get('batch_check_active') is True:
+                stop = fetch_one(conn, 'SELECT cancel_requested_at FROM general_runs WHERE run_id=%s', (run_id,))
+                final_status = _runtime_result_terminal_status(result, cancel_requested=bool((stop or {}).get('cancel_requested_at')))
             # A4b: ECL write-back gated on the runtime's explicit active flag.
             ecl_active = result.get("evidence_convergence_active") is True
-            structured_result_active = ecl_active or result.get("patient_record_report_active") is True
+            structured_result_active = (ecl_active or result.get("patient_record_report_active") is True
+                                        or result.get('batch_check_active') is True)
             unified_trace = build_general_run_trace_payload(
                 runtime_mode=runtime_mode,
                 agent_trace=result.get("trace"),
