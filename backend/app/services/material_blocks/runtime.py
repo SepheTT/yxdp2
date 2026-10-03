@@ -293,7 +293,7 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
             blocks=[dict(block_id=m['block_id'], block_version=m['block_version'],
                          material_id=m['delivery']['material_id'], chars=size(m), payload_hash=m['delivery']['payload_hash'],
                          coverage=m['coverage'], item_names=item_names(m)) for m in materials],
-            basics_outcomes=preparation.diagnostics))
+            basics_outcomes=preparation.diagnostics, basics_windows=preparation.window_diagnostics))
         if progress: progress('prepared',{'first_input_tokens_estimate':initial_tokens})
         control = None
         has_supplements = bool(supplements.frozen_inputs(conn, run_id))

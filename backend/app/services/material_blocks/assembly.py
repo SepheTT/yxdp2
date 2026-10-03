@@ -86,6 +86,7 @@ class Preparation:
         self.computed_texts = []
         # Basics labels with their outcome and original length; no values.
         self.diagnostics = []
+        self.window_diagnostics = []
 
     def call(self, name, params, *, prefetch=True):
         if self.available_tools is not None and name not in self.available_tools:
@@ -224,7 +225,7 @@ def assemble(preparation, block, params, max_chars):
                 window = text[lo:hi]
                 if kind == 'basics':
                     # Lengths and booleans only: which branch chose the window.
-                    p.diagnostics.append(dict(label=label[:12], link='window', text_chars=len(text), window_chars=len(window),
+                    p.window_diagnostics.append(dict(label=label[:12], text_chars=len(text), window_chars=len(window),
                         offsets=[type(absolute_start).__name__, type(absolute_end).__name__], label_found=bool(label) and label in ''.join(window.split())))
                 if len(window) > 300 and label:
                     positions = [i for i,c in enumerate(window) if not c.isspace()]
