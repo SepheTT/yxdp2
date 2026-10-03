@@ -1,25 +1,54 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
+import { getSupplementSource, downloadSupplementSource, type SupplementSource } from "@/lib/api";
 import { recordReportStatus } from "@/lib/patient-record-report";
 
 type Statuses = { record_evidence_status: string; basis_status: string; clinical_review_status: string };
-type RecordRef = { source_ref: string; excerpt: string; page_no: number; unit_id: string;
+type RecordRef = Partial<SupplementSource> & { source_ref: string; excerpt: string; page_no: number; unit_id: string;
   start?: number; end?: number;
   physical_spans?: { unit_id: string; chunk_start: number; chunk_end: number }[];
-  quality?: string; recognition?: string; scan_origin?: boolean; page_handwriting_signal?: boolean };
-type Fact = Statuses & { fact_id: string; dimension: string; assertion: string; raw_fields: Record<string, string>; record_refs: RecordRef[]; model_text_status?: string };
-type BasisRef = { source_ref: string; document_name: string; page_no: number; excerpt: string };
+  quality?: string | Record<string, unknown>; recognition?: string; scan_origin?: boolean; page_handwriting_signal?: boolean };
+type Fact = Statuses & { fact_id: string; dimension: string; assertion: string; raw_fields: Record<string, string>; record_refs: RecordRef[]; model_text_status?: string; source_type?: string };
+type BasisRef = Partial<SupplementSource> & { source_ref: string; document_name: string; page_no: number; excerpt: string };
 type Mention = { field: string; start: number; end: number; text: string };
 type Issue = Statuses & { issue_id?: string; problem: string; trigger: string; reasoning: string; recommendation: string;
   fact_ids: string[]; basis_refs: BasisRef[]; unreferenced_mentions: Mention[] };
 export type PatientRecordReportValue = Statuses & {
   encounter_ref: { encounter_id: string; version_id: string };
   facts: Fact[]; issues: Issue[]; gaps: { code: string; fact_ids: string[]; detail?: string; entry_ids?: string[] }[];
+  supplement_conflicts?: {field: string; record_fact_id: string; record_value: string; supplement_fact_id: string; supplement_value: string}[];
   ledger_status?: string;
   ledger?: { entry_id: string; name: string; source_role: string; verdict: string; reason: string }[];
   ledger_missing_entries?: { entry_id: string; name: string; source_role: string }[];
 };
+
+function sourceLocation(ref: Partial<SupplementSource> & {page_no?: number}) {
+  const loc = ref.location;
+  return loc?.sheet ? `${loc.sheet} · 第${loc.row}行 · ${loc.cell}` : `第${loc?.page_no ?? ref.page_no}页`;
+}
+
+function SupplementSourceControl({ source }: { source: Partial<SupplementSource> & {source_ref: string} }) {
+  const [visible, setVisible] = useState<SupplementSource | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function read(download = false) {
+    if (!source.general_run_id) return;
+    setBusy(true); setError("");
+    try {
+      if (download) await downloadSupplementSource(source.general_run_id, source.source_ref);
+      else setVisible(await getSupplementSource(source.general_run_id, source.source_ref));
+    } catch (caught) { setVisible(null); setError(caught instanceof Error ? caught.message : "您无权读取这份补充资料"); }
+    finally { setBusy(false); }
+  }
+  return <div className="space-y-1">
+    <p>{source.channel === "supplement_reference" ? "参考资料（只作依据）" : "病人补充资料"} · {source.document_name} · {sourceLocation(source)}</p>
+    <button className="mr-3 text-primary underline" type="button" disabled={busy} onClick={() => void read()}>查看补充原文</button>
+    <button className="text-primary underline" type="button" disabled={busy} onClick={() => void read(true)}>下载原文件</button>
+    {visible && <blockquote className="whitespace-pre-wrap">{visible.excerpt}</blockquote>}
+    {error && <p role="alert">{error}</p>}
+  </div>;
+}
 
 function StatusLine({ value }: { value: Statuses }) {
   return <p className="text-sm text-muted-foreground">病历引用：{recordReportStatus(value.record_evidence_status)} · 依据：{recordReportStatus(value.basis_status)} · 临床：待药师审核</p>;
@@ -37,7 +66,7 @@ function issueText(report: PatientRecordReportValue, issue: Issue, field: "probl
       return fact ? `[${id}] ${fact.assertion}` : "【未核实】";
     }
     const basis = issue.basis_refs.find((r) => r.source_ref === id);
-    return basis ? `${basis.document_name}（第${basis.page_no}页）：${basis.excerpt}` : "【未核实】依据";
+    return basis ? `${basis.document_name}（${sourceLocation(basis)}）：${basis.excerpt}` : "【未核实】依据";
   });
 }
 
@@ -54,7 +83,11 @@ export function PatientRecordReport({ report }: { report: PatientRecordReportVal
         <p className="whitespace-pre-wrap">[{fact.fact_id}] {fact.assertion}</p>
         {fact.model_text_status === "unverified" ? <p className="text-amber-700">模型填写的原文字段未核实；这里展示宿主补齐的原文。</p> : null}
         <dl className="space-y-1">{Object.entries(fact.raw_fields).map(([key, value]) => <div key={key}><dt className="inline font-medium">{key}：</dt><dd className="inline">{value}</dd></div>)}</dl>
+        {fact.source_type === "supplemental_patient_data" && <p>补充病人事实（独立列出，未合并病历中心）</p>}
         {fact.record_refs.map((ref, index) => {
+          if (ref.channel === "supplemental_patient_data") return <div key={ref.source_ref}>
+            <SupplementSourceControl source={ref} /><blockquote className="whitespace-pre-wrap">{ref.excerpt}</blockquote>
+          </div>;
           const spans = (ref.physical_spans || []).filter((span) =>
             (ref.end === undefined || span.chunk_start < ref.end) &&
             (ref.start === undefined || span.chunk_end > ref.start));
@@ -69,13 +102,18 @@ export function PatientRecordReport({ report }: { report: PatientRecordReportVal
               </a>;
             })}
             <blockquote className="whitespace-pre-wrap border-l-2 border-border pl-3">{ref.excerpt}</blockquote>
-            {ref.quality || ref.recognition ? <p className="text-muted-foreground">识别质量：{ref.quality} {ref.recognition}</p> : null}
+            {ref.quality || ref.recognition ? <p className="text-muted-foreground">识别质量：{typeof ref.quality === "object" ? JSON.stringify(ref.quality) : ref.quality} {ref.recognition}</p> : null}
             {ref.scan_origin ? <p>扫描来源，请核对原页。</p> : null}
             {ref.page_handwriting_signal ? <p>含手写内容，请人工核对。</p> : null}
           </div>;
         })}
       </article>)}
     </section>
+    {(report.supplement_conflicts || []).map((conflict, index) => <div key={index} role="status" className="rounded border p-3 text-sm">
+      <p>冲突待人工核对：{conflict.field}</p>
+      <p>病历中心 [{conflict.record_fact_id}]：{conflict.record_value}</p>
+      <p>补充资料 [{conflict.supplement_fact_id}]：{conflict.supplement_value}</p>
+    </div>)}
     <section className="space-y-3" aria-label="模型分析（待药师审核）">
       <h2 className="text-base font-semibold text-primary">模型分析（待药师审核）</h2>
       {!issues.length ? <p>暂无可展示的模型分析。</p> : issues.map((issue, index) => <article key={index} id={`patient-record-issue-${issue.issue_id || `I${index + 1}`}`} className="space-y-2 rounded-md border border-border p-3 text-sm">
@@ -84,7 +122,9 @@ export function PatientRecordReport({ report }: { report: PatientRecordReportVal
         {([['problem', '问题点'], ['trigger', '触发条件'], ['reasoning', '推理链路'], ['recommendation', '建议动作']] as const).map(([field, label]) =>
           <p key={field} className="whitespace-pre-wrap"><span className="font-medium">{label}：</span>{issueText(report, issue, field)}</p>)}
         <p>事实引用：{issue.fact_ids.join('、')}</p>
-        {issue.basis_refs.map((ref) => <p key={ref.source_ref}>依据：{ref.document_name}（第 {ref.page_no} 页） · {ref.excerpt}</p>)}
+        {issue.basis_refs.map((ref) => ref.channel === "supplement_reference" ? <div key={ref.source_ref}>
+          <SupplementSourceControl source={ref} /><p>依据：{ref.excerpt}</p>
+        </div> : <p key={ref.source_ref}>依据：{ref.document_name}（第 {ref.page_no} 页） · {ref.excerpt}</p>)}
       </article>)}
     </section>
     <section className="space-y-3" aria-label="逐药检查台账">

@@ -7,6 +7,7 @@ Semantics intentionally aligned with general_task_service.create_general_task,
 NOT with skill_test.py (editor-only test interface).
 """
 from __future__ import annotations
+from app.services.material_blocks.supplements import public_projection
 
 from contextlib import nullcontext
 
@@ -558,6 +559,8 @@ async def stream_skill_run(
     is_admin: bool,
     inputs: dict[str, Any],
     input_files: list[str] | None = None,
+    supplementary_files: list[dict] | None = None,
+    case_id: str | None = None,
     source: str = "public_run",
     safe_mode: bool = False,
     runtime_options: dict[str, Any] | None = None,
@@ -592,6 +595,7 @@ async def stream_skill_run(
 
     text_inputs, encounter_input = parse_input(
         conn, version, inputs, user_id=user_id, input_files=runtime_file_ids,
+        supplementary_files=supplementary_files, case_id=case_id,
     )
     runtime_payload = dict(runtime_options) if isinstance(runtime_options, dict) else {}
     skill_run_context = runtime_payload.get("skill_run_context") if isinstance(runtime_payload.get("skill_run_context"), dict) else {}
@@ -753,6 +757,12 @@ async def stream_skill_run(
     inputs_snapshot_json = json.dumps(inputs_snapshot, ensure_ascii=False)
 
     with conn.transaction() if encounter_input else nullcontext():
+        from app.services.launch_contract_service import freeze_encounter_supplements
+        frozen_supplements = freeze_encounter_supplements(conn, version, supplementary_files, user_id=user_id, encounter=encounter_input)
+        if frozen_supplements:
+            inputs_snapshot["supplementary_files"] = frozen_supplements
+            inputs_snapshot_json = json.dumps(inputs_snapshot, ensure_ascii=False)
+        actual_file_ids = runtime_file_ids + [f["file_id"] for f in frozen_supplements]
         execute(
             conn,
             """INSERT INTO general_runs
@@ -770,7 +780,7 @@ async def stream_skill_run(
                 version.get("skill_version_id"),
                 user_id,
                 input_text[:2000],
-                json.dumps(runtime_file_ids, ensure_ascii=False),
+                json.dumps(actual_file_ids, ensure_ascii=False),
                 json.dumps(options_payload, ensure_ascii=False),
                 json.dumps(skill_snapshot, ensure_ascii=False),
                 skill_version_snapshot_json,
@@ -1197,7 +1207,7 @@ def _update_run_success(
                     now, str(output) if output is not None else None,
                     json.dumps(artifacts, ensure_ascii=False) if artifacts else None,
                     json.dumps(warnings, ensure_ascii=False) if warnings else None,
-                    json.dumps(agent_trace, ensure_ascii=False) if agent_trace is not None else None,
+                    json.dumps(public_projection(agent_trace), ensure_ascii=False) if agent_trace is not None else None,
                     json.dumps(workflow_trace, ensure_ascii=False) if workflow_trace is not None else None,
                     json.dumps(unified_trace, ensure_ascii=False) if unified_trace is not None else None,
                     PHASE1_TRACE_VERSION if unified_trace is not None else None,

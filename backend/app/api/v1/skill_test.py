@@ -1,5 +1,6 @@
 """Skill editor endpoints: test-prompt, models, metadata update."""
 from __future__ import annotations
+from app.schemas.skill_runs import SupplementaryFileInput
 
 import asyncio
 import json
@@ -103,6 +104,7 @@ class SavedVersionPreviewRequest(BaseModel):
     model_config = {"extra": "forbid"}
 
     inputs: dict[str, object] = Field(default_factory=dict)
+    supplementary_files: list[SupplementaryFileInput] = Field(default_factory=list, max_length=3)
     input_files: list[str] = Field(default_factory=list, max_length=8)
     runtime_options: dict[str, object] = Field(default_factory=dict)
 
@@ -293,6 +295,7 @@ def _project_saved_version_preview(
     from app.services.patient_record_run_access import bound_run_read_access
     _, bound_error = bound_run_read_access(conn, run_id, user_id)
     if bound_error:
+        if str(bound_error).startswith("SUPPLEMENT_"): raise HTTPException(403, bound_error)
         raise HTTPException(404, "Preview run not found")
     agent_trace, workflow_trace, trace_version, _convergence, grounding = parse_general_run_trace_view(dict(row))
 
@@ -500,6 +503,7 @@ async def api_preview_saved_version(
             is_admin=current_user.role == "admin",
             inputs=req.inputs,
             input_files=req.input_files,
+            supplementary_files=[f.model_dump(exclude_none=True) for f in req.supplementary_files],
             source="skill_studio_preview",
             runtime_options=req.runtime_options,
             lifecycle_enforcement="allow_non_active",

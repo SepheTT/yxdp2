@@ -1,5 +1,6 @@
 "use client";
 
+import SupplementaryFilesControl, { supplementaryRequest, type SupplementarySelection } from "./SupplementaryFilesControl";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type ChangeEvent, useCallback, useEffect, useMemo, useState } from "react";
@@ -464,6 +465,8 @@ export function UnifiedSkillRunPage({
   const [safeMode, setSafeMode] = useState(false);
   const [rebuildMedicalRecordMap, setRebuildMedicalRecordMap] = useState(false);
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
+  const [supplementaryBusy, setSupplementaryBusy] = useState(false);
+  const [supplementaryFiles, setSupplementaryFiles] = useState<SupplementarySelection[]>([]);
   const [workflowValues, setWorkflowValues] = useState<WorkflowV2FormValues>({});
   const [workflowFiles, setWorkflowFiles] = useState<WorkflowV2FileSelection>({});
   const [ruleCollections, setRuleCollections] = useState<RuleCollectionOption[]>([]);
@@ -666,6 +669,7 @@ export function UnifiedSkillRunPage({
       setRunEvents([]);
       setActiveRunId(null);
       setSelectedFiles([]);
+      setSupplementaryFiles([]);
       setSelectedRuleCollectionIds([]);
       setRuleIdsText("");
       setSelectedKbCollectionIds([]);
@@ -968,6 +972,7 @@ export function UnifiedSkillRunPage({
   }, [acceptsFileTypes, isTableBatchLaunch, maxFileSizeMb, maxFilesPerRun]);
 
   const updateGeneralInput = useCallback((field: FieldSchema, value: GeneralInputValue) => {
+    if (field.type === "encounter") setSupplementaryFiles((files) => files.map((f) => ({ ...f, association_confirmed: false })));
     setGeneralInputs((current) => ({
       ...current,
       [field.key]: value,
@@ -1020,6 +1025,7 @@ export function UnifiedSkillRunPage({
   ]);
 
   const buildGeneralPayload = useCallback(async () => {
+    if (hasEncounterInput && supplementaryBusy) throw new Error("补充资料正在上传，请稍候再运行");
     validateFilesForLaunchContract(selectedFiles);
 
     if (missingGeneralFields.length > 0) {
@@ -1047,6 +1053,7 @@ export function UnifiedSkillRunPage({
       skill_version_id: pinnedVersionId ?? undefined,
       input_files: uploadedFileIds.length > 0 ? uploadedFileIds : undefined,
       general_input: hasNormalizedInputs ? normalizedInputs : undefined,
+      supplementary_files: hasEncounterInput ? supplementaryRequest(supplementaryFiles) : undefined,
       input_text: !hasNormalizedInputs && trimmedFallbackText ? trimmedFallbackText : undefined,
       kb_scope: selectedKbCollectionIds.length > 0 || selectedKbDocIds.length > 0
         ? {
@@ -1068,7 +1075,7 @@ export function UnifiedSkillRunPage({
         options: {},
       },
     };
-  }, [generalFallbackText, generalFields, generalInputs, missingGeneralFields, pinnedVersionId, requiresRuntimeUpload, safeMode, selectedFiles, selectedKbCollectionIds, selectedKbDocIds, selectedRuleCollectionIds, selectedRuleIds, selectedTableIds, skillId, validateFilesForLaunchContract]);
+  }, [hasEncounterInput, supplementaryBusy, supplementaryFiles, generalFallbackText, generalFields, generalInputs, missingGeneralFields, pinnedVersionId, requiresRuntimeUpload, safeMode, selectedFiles, selectedKbCollectionIds, selectedKbDocIds, selectedRuleCollectionIds, selectedRuleIds, selectedTableIds, skillId, validateFilesForLaunchContract]);
 
   const buildCasePayload = useCallback(async () => {
     const normalizedInputs = supportsInlineCaseInput
@@ -2083,6 +2090,7 @@ export function UnifiedSkillRunPage({
                       </div>
                     )}
 
+                    {hasEncounterInput ? <SupplementaryFilesControl value={supplementaryFiles} onChange={setSupplementaryFiles} onBusyChange={setSupplementaryBusy} disabled={submitting} /> : null}
                     {!hasEncounterInput ? <div className="space-y-2">
                       <Label htmlFor="general-files">
                         {requiresRuntimeUpload || generalInputCanUseFile ? "输入文件" : "附加文件"}
