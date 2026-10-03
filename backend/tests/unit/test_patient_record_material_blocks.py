@@ -184,6 +184,26 @@ class RuntimeTests(unittest.TestCase):
         delivery.receive('original',{'source_ref':'record','start':0,'end':3})
         self.assertEqual(gate.validate_report(None,'run',self.draft,self.registry,model_delivery=delivery)['status'],'failed')
 
+    def test_kb_excerpt_with_pdf_line_breaks_still_matches_what_the_model_saw(self):
+        raw='围手术期预防\n用药  应在\n术前0.5～1小时给药。'+'后续段落\n'*200
+        ref=self.registry.mint(document_id='kb',document_name='指南',chunk_id='pdf',page_no=3,excerpt=raw,
+            runtime_owner='tool_runtime',usage='citation',origin_run_id='run',channel='search_skill_kb')
+        draft=copy.deepcopy(self.draft);draft['issues']=[dict(problem='{fact:f1}',trigger='{fact:f1}',reasoning='{basis:'+ref.source_ref+'}',
+            recommendation='请审核',fact_ids=['f1'],basis_refs=[{'source_ref':ref.source_ref}])]
+        for content,status in ((raw[:500],'success'),('完全不同的内容','failed')):
+            delivery=DeliverySet(self.context);delivery.receive('read',self.source)
+            delivery.receive('search_skill_kb',{'results':[{'source_ref':ref.source_ref,'content':content}]})
+            result=gate.validate_report(None,'run',draft,self.registry,model_delivery=delivery)
+            self.assertEqual(result['status'],status)
+        shown=gate.validate_report(None,'run',draft,self.registry,model_delivery=self._delivered(ref,raw[:500]))
+        excerpt=shown['output_object']['issues'][0]['basis_refs'][0]['excerpt']
+        self.assertTrue(excerpt.startswith('围手术期预防 用药 应在 术前'));self.assertNotIn('\n',excerpt)
+
+    def _delivered(self,ref,content):
+        delivery=DeliverySet(self.context);delivery.receive('read',self.source)
+        delivery.receive('search_skill_kb',{'results':[{'source_ref':ref.source_ref,'content':content}]})
+        return delivery
+
     def test_kb_visible_excerpt_only_and_undelivered_rejected(self):
         ref=self.registry.mint(document_id='kb',document_name='指南',chunk_id='long',page_no=1,excerpt='应核对用药'+'未交付尾文'*300,
             runtime_owner='tool_runtime',usage='citation',origin_run_id='run',channel='search_skill_kb')

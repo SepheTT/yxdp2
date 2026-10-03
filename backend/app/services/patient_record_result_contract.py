@@ -479,11 +479,15 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
                 else:
                     ref, reason = _basis_ref(registry, run_id, claim)
                 if ref and model_delivery is not None and not is_supplement:
-                    visible = model_delivery.kb_content.get(ref['source_ref'])
-                    if not visible or not ref['excerpt'].startswith(visible):
+                    # Receipts store whitespace-collapsed text (<=600 chars) while
+                    # the model sees the raw content (<=500/800 chars): compare
+                    # both collapsed, and show only the span both of them cover.
+                    visible = ' '.join(str(model_delivery.kb_content.get(ref['source_ref']) or '').split())
+                    excerpt = ' '.join(str(ref['excerpt'] or '').split())
+                    if not visible or not excerpt or not (excerpt.startswith(visible) or visible.startswith(excerpt)):
                         ref, reason = None, 'basis_not_delivered_to_model'
                     else:
-                        ref = {**ref, 'excerpt': visible}
+                        ref = {**ref, 'excerpt': min(visible, excerpt, key=len)}
                 if reason: reject(path + '.basis_refs', reason)
                 else: refs.append(ref)
             basis_ids = [c.get('source_ref') for c in claims if isinstance(c, dict)]
