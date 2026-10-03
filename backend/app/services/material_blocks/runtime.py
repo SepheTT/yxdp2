@@ -51,8 +51,7 @@ def judgement_prompt(prompt, planned=False):
         '{"draft_report":<上述宿主报告>,"supplement_requests":[{"tool":"工具名","args":{}}]}。'
         '也可直接返回宿主报告。最多两轮，每轮两次补充，共四次；QA最多一次，KB全程三次。'
         '不要请求目录或分类导航。未检查项目必须写not_checked。')
-    return prompt + steps + ('涉及剂量时，先在基本信息里找年龄、体重；材料里有就必须用，没有才写缺失。'
-        '时长和每公斤剂量照抄用药清单里的computed，不要自己计算；等级、分类照抄原文。'
+    return prompt + steps + ('等级、分类照抄原文。'
         '输出紧凑JSON（不缩进、不换行）；facts每项只写fact_id、dimension、record_refs，'
         '不写raw_fields和assertion（系统会补原文）；台账reason一句话、30字以内，写已查项目或未查原因。')
 
@@ -184,6 +183,9 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
     inputs = version_meta.get('material_inputs') or {}
     planned = bool(plan)
     prompt = judgement_prompt(prompt, planned=planned)
+    if plan:
+        from app.services.material_blocks.registry import BLOCKS
+        prompt += ''.join(dict.fromkeys(BLOCKS[d['block']].model_note for d in plan['blocks'] if BLOCKS[d['block']].model_note))
     materials = []; supplemental = []; legacy_history = []; last_draft = None; last_verified = None; final = None
     bounded = False; cancelled_run = False; steps = []; model_saw_materials = False; final_only = False
     evidence_failure = None
@@ -192,8 +194,7 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
         if plan and not cancelled(): materials = prepare_materials(plan, inputs, preparation)
         from app.services.material_blocks import supplements
         if not cancelled(): materials.extend(supplements.prepare(conn, run_id, budget))
-        from app.services.material_blocks.compute import add_computations
-        computed_texts = add_computations(materials) if planned else []
+        computed_texts = list(preparation.computed_texts)
         topics_left = (budget.limits['max_kb_queries_total'] - budget.kb_queries) if 'search_skill_kb' in tool_set.executors else 0
         # Planned checks add up to three slim guideline packets in the report call:
         # keep room for them now, so both calls see the same materials and the

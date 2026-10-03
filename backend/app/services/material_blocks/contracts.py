@@ -18,7 +18,7 @@ def validate_plan(plan, input_schema, *, runtime_mode='deep_agent', execution_pr
         fail('one_required_encounter')
     if runtime_mode != 'deep_agent' or execution_protocol != 'tool_runtime_v1': fail('runtime_mismatch')
     declarations = plan.get('blocks')
-    if not isinstance(declarations, list) or not declarations or len(declarations) > 7: fail('blocks')
+    if not isinstance(declarations, list) or not declarations or len(declarations) > len(BLOCKS): fail('blocks')
     profiles = plan.get('profiles', {})
     if not isinstance(profiles, dict) or any(not isinstance(k, str) or not isinstance(v, list)
         or not v or len(v) > 30 or any(not isinstance(t, str) or not t or len(t) > 100 for t in v) for k,v in profiles.items()):
@@ -49,6 +49,7 @@ def validate_plan(plan, input_schema, *, runtime_mode='deep_agent', execution_pr
         if not isinstance(decl.get('block'),str) or type(decl.get('version')) is not int: fail('block_id_version_type')
         block = BLOCKS.get(decl.get('block'))
         if block is None or decl.get('version') != block.version or not callable(block.executor): fail('unknown_block_or_version')
+        if any(required not in seen.values() for required in block.requires): fail('block_order:' + block.id)
         params = decl.get('params', {})
         if not isinstance(params, dict): fail('params')
         expanded = refs(params)
