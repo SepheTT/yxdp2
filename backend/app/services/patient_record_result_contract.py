@@ -407,7 +407,7 @@ def _validate_ledger(report, draft, deliveries, run_id, context, audit):
 
 def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(), model_delivery=None):
     """Return one safe object/output/audit for every terminal saving path."""
-    audit = {'step': 'patient_record_result_contract', 'rejections': [], 'warnings': []}
+    audit = {'step': 'patient_record_result_contract', 'rejections': [], 'warnings': [], 'gaps_normalised': 0}
     report = {'encounter_ref': {}, 'facts': [], 'issues': [], 'gaps': [],
               'record_evidence_status': 'blocked', 'basis_status': 'not_found',
               'clinical_review_status': CLINICAL_STATUS, 'unreferenced_issue_count': 0,
@@ -528,11 +528,25 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
                 'prose_mentions': mentions, 'unreferenced_mentions': unmatched,
                 'basis_status': 'not_found' if not claims else ('source_verified' if len(refs) == len(claims) else 'unverified'),
                 'clinical_review_status': CLINICAL_STATUS})
+        # Model gaps disclose omissions; they are not evidence or coverage proof.
+        fact_ids = set(ids)
         for gap in draft['gaps']:
-            if (not _keys(gap, ('code', 'fact_ids')) or gap['code'] not in GAP_CODES
-                    or not _strings(gap['fact_ids']) or not set(gap['fact_ids']) <= set(ids)):
-                raise ValueError('gap_shape_invalid')
-            report['gaps'].append(gap)
+            if isinstance(gap, str):
+                code, claimed_ids = gap, []
+            elif isinstance(gap, dict):
+                code, claimed_ids = gap.get('code'), gap.get('fact_ids', [])
+            else:
+                audit['gaps_normalised'] += 1
+                continue
+            if not isinstance(code, str) or code not in GAP_CODES:
+                code = 'coverage_incomplete'
+            if not isinstance(claimed_ids, list):
+                claimed_ids = []
+            normalised = {'code': code, 'fact_ids': list(dict.fromkeys(
+                ref for ref in claimed_ids if isinstance(ref, str) and ref in fact_ids))}
+            if normalised != gap:
+                audit['gaps_normalised'] += 1
+            report['gaps'].append(normalised)
         if not report['facts'] and report['issues']:
             reject('issues', 'facts_required_for_issues')
         if model_delivery is not None and model_delivery.ledger_mode == 'not_applicable':

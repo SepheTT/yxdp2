@@ -173,7 +173,7 @@ class PatientRecordResultContracts(unittest.TestCase):
         self.assertEqual(issue['prose_check'],'unreferenced_mentions')
         self.assertEqual({m['text'] for m in issue['unreferenced_mentions']},{'合成测试药乙','3mg'})
 
-    def test_structural_errors_still_block_and_gap_codes_remain_closed(self):
+    def test_structural_errors_still_block(self):
         for prose in ('{fact:missing}', '{fact:f1', '{fact: f1}', '{basis:}', '{basis:missing}', '{unknown:f1}'):
             draft=copy.deepcopy(self.report); draft['issues'][0]['problem']=prose
             result=self.validate(draft)
@@ -182,8 +182,68 @@ class PatientRecordResultContracts(unittest.TestCase):
             self.assertEqual(result['output_object']['issues'][0]['problem'],'')
         draft=copy.deepcopy(self.report); draft['issues'][0]['fact_ids']=['missing']
         self.assertEqual(self.validate(draft)['status'],'failed')
-        draft=copy.deepcopy(self.report); draft['gaps']=[{'code':'患者肌酐999','fact_ids':[]}]
-        self.assertEqual(self.validate(draft)['status'],'failed')
+
+    def test_model_gaps_are_normalised_without_report_rejection(self):
+        cases = [
+            ({'code': 'basis_not_found', 'fact_ids': ['f1'], 'detail': '模型说明'},
+             {'code': 'basis_not_found', 'fact_ids': ['f1']}),
+            ({'code': '患者肌酐999', 'fact_ids': []}, {'code': 'coverage_incomplete', 'fact_ids': []}),
+            ('recognition_uncertain', {'code': 'recognition_uncertain', 'fact_ids': []}),
+            ('unknown', {'code': 'coverage_incomplete', 'fact_ids': []}),
+            ({'code': 'record_evidence_missing', 'fact_ids': ['missing', 'f1']},
+             {'code': 'record_evidence_missing', 'fact_ids': ['f1']}),
+            ({'fact_ids': ['f1']}, {'code': 'coverage_incomplete', 'fact_ids': ['f1']}),
+            ({'code': None, 'fact_ids': []}, {'code': 'coverage_incomplete', 'fact_ids': []}),
+            ({'code': [], 'fact_ids': []}, {'code': 'coverage_incomplete', 'fact_ids': []}),
+            ({'code': 'basis_not_found'}, {'code': 'basis_not_found', 'fact_ids': []}),
+            ({'code': 'basis_not_found', 'fact_ids': ['f1', 'f1', '', None, 1, {}, []]},
+             {'code': 'basis_not_found', 'fact_ids': ['f1']}),
+            *[({'code': 'coverage_incomplete', 'fact_ids': value},
+               {'code': 'coverage_incomplete', 'fact_ids': []}) for value in (None, 'f1', 1, {})],
+            *[(value, None) for value in (1, None, [], True)],
+        ]
+        for gap, expected in cases:
+            with self.subTest(gap=gap):
+                draft = copy.deepcopy(self.report); draft['gaps'] = [gap]
+                result = self.validate(draft)
+                self.assertEqual(result['status'], 'success', result['audit'])
+                model_gaps = [g for g in result['output_object']['gaps'] if 'detail' not in g]
+                self.assertEqual(model_gaps, [] if expected is None else [expected])
+                self.assertEqual(result['audit']['gaps_normalised'], 1)
+                self.assertEqual(result['audit']['rejections'], [])
+                self.assertEqual(result['output_object']['record_evidence_status'], 'verified')
+                self.assertEqual(draft['gaps'], [gap])
+                self.assertNotIn('患者肌酐999', result['output'])
+
+    def test_gap_normalisation_count_excludes_valid_and_host_gaps(self):
+        self.assertEqual(self.validate()['audit']['gaps_normalised'], 0)
+        valid = [{'code': code, 'fact_ids': ['f1']} for code in gate.GAP_CODES]
+        draft = copy.deepcopy(self.report)
+        draft['gaps'] = [*valid, 'basis_not_found', {'code': 'unknown'}, 42]
+        result = self.validate(draft)
+        self.assertEqual(result['status'], 'success')
+        self.assertEqual(result['audit']['gaps_normalised'], 3)
+        self.assertEqual(result['output_object']['gaps'], [*valid,
+            {'code': 'basis_not_found', 'fact_ids': []},
+            {'code': 'coverage_incomplete', 'fact_ids': []},
+            {'code': 'coverage_incomplete', 'fact_ids': [], 'detail': '未取用药清单'}])
+
+    def test_other_report_shapes_remain_strict_with_malformed_gaps(self):
+        for key, reason in [('facts', 'fact_shape_invalid'), ('issues', 'issue_shape_invalid'),
+                            ('ledger', 'ledger_shape_invalid')]:
+            with self.subTest(key=key):
+                draft = copy.deepcopy(self.report); draft['gaps'] = ['basis_not_found', 42]
+                draft[key] = [{}]
+                result = self.validate(draft)
+                self.assertEqual(result['status'], 'failed')
+                self.assertIn({'path': 'report', 'reason': reason}, result['audit']['rejections'])
+                self.assertEqual(result['output_object']['facts'], [])
+        for key in ('facts', 'issues', 'ledger', 'gaps'):
+            with self.subTest(array=key):
+                draft = copy.deepcopy(self.report); draft[key] = {}
+                result = self.validate(draft)
+                self.assertEqual(result['status'], 'failed')
+                self.assertIn({'path': 'report', 'reason': 'report_arrays_required'}, result['audit']['rejections'])
 
     def test_dates_times_lab_units_and_placeholder_offsets(self):
         text='阿司匹林100mg；2026年10月1日 08:30:15；5×10^9/L；3.7mmol/L；36.5℃；80次/分。'

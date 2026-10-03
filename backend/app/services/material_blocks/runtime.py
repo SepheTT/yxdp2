@@ -221,8 +221,7 @@ def salvage_report(conn, run_id, raw, failed, registry, delivery, steps):
             row.update(verdict='not_checked', reason='相关问题因引用无法核实已删除')
         elif row['verdict'] in numbering:
             row['verdict'] = numbering[row['verdict']]
-    for gap in reduced['gaps']:
-        gap['fact_ids'] = [f for f in gap['fact_ids'] if f not in removed_ids]
+    # The report gate normalises model gaps against the remaining facts.
     checked = gate.validate_report(conn, run_id, reduced, registry,
         medication_deliveries=delivery.medications, model_delivery=delivery)
     reasons = sorted({r['reason'] for r in rejections})

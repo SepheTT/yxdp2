@@ -536,6 +536,22 @@ class RuntimeTests(unittest.TestCase):
         salvage=[s for s in steps if s['step']=='material_salvage']
         self.assertEqual(salvage,[dict(step='material_salvage',removed_issue_count=1,removed_fact_count=0,reason_codes=['issue_fact_not_verified'])])
 
+    def test_malformed_gaps_allow_issue_salvage_after_repeated_drafts(self):
+        draft=self.issue_draft()
+        draft['issues'][1].update(fact_ids=['missing'],problem='删除内容 {fact:missing}',trigger='{fact:missing}')
+        draft['gaps']=['basis_not_found',42,{'code':'unknown','fact_ids':['f1','missing'],'detail':'模型说明'}]
+        result,steps=self.run_agent(lambda *a,**kw:self.response(draft))
+        self.assertEqual(result['status'],'success')
+        self.assertEqual(result['output_object']['removed_issue_count'],1)
+        self.assertEqual(len(result['output_object']['issues']),2)
+        self.assertEqual(result['audit']['gaps_normalised'],3)
+        self.assertEqual(result['output_object']['gaps'][:2],[
+            {'code':'basis_not_found','fact_ids':[]}, {'code':'coverage_incomplete','fact_ids':['f1']}])
+        checks=[s for s in steps if s['step']=='material_draft_check']
+        self.assertEqual(len(checks),5)
+        self.assertTrue(all(r['path']!='report' for s in checks for r in s['rejections']))
+        self.assertTrue(any(s['step']=='material_salvage' for s in steps))
+
     def test_evidence_draft_survives_topics_and_shape_failure_until_limits_exhausted(self):
         draft=self.issue_draft();draft['issues'][1].update(fact_ids=['missing'],problem='删除内容 {fact:missing}',trigger='{fact:missing}')
         shape=copy.deepcopy(draft);shape['extra']='invalid'
