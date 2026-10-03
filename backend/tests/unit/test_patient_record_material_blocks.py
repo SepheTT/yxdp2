@@ -264,6 +264,26 @@ class BudgetTests(unittest.TestCase):
         with budget_scope(reserved):self.assertIs(ACTIVE.get(),reserved)
         self.assertIsNone(ACTIVE.get())
 
+    def test_first_input_trims_declared_blocks_before_attached_files(self):
+        from app.services.material_blocks.runtime import select_materials
+        def packet(block_id, n, gaps=()):
+            return dict(block_id=block_id, items=[dict(text='药'*400) for _ in range(n)], originals=[],
+                coverage=dict(expected_count=n, delivered_count=n, pending_count=0), gaps=list(gaps),
+                delivery=dict(material_id=block_id, payload_hash='0'*64, chars=0), source_refs=[])
+        outside = dict(code='supplement_medications_outside_ledger')
+        materials = [packet('record.medications', 4), packet('knowledge.topic_search', 4),
+                     packet('supplementation.patient_data', 4, [outside])]
+        meds, basis, attached = select_materials(materials, 'p', 'u', [], RunBudget(dict(max_prompt_tokens=3000)))
+        # Declaration order is keep priority; the attached file shrinks last.
+        self.assertLess(len(basis['items']), 4)
+        self.assertEqual(len(attached['items']), 4)
+        self.assertNotIn('drug_names', basis)
+        meds, basis, attached = select_materials(materials, 'p', 'u', [], RunBudget(dict(max_prompt_tokens=1300)))
+        self.assertEqual((len(meds['items']), len(basis['items'])), (0, 0))
+        self.assertLess(len(attached['items']), 4)
+        self.assertIn(outside, attached['gaps'])
+        self.assertEqual(attached['gaps'][-1]['code'], 'first_input_budget')
+
 
 class TransportBudgetTests(unittest.TestCase):
     def test_outer_http_retries_count_and_refuse_before_post(self):

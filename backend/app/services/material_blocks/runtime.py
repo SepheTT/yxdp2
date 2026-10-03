@@ -30,16 +30,23 @@ def first_messages(prompt, user_input, materials, control=None):
 
 def select_materials(materials, prompt, user_input, schemas, budget):
     selected = deepcopy(materials)
+    # Declaration order is keep priority, so declared blocks shrink from the last
+    # one backwards; files the user attached to this very run shrink only after.
+    attached = lambda m: m['block_id'].startswith('supplementation.')
+    order = [m for m in reversed(selected) if not attached(m)] + [m for m in reversed(selected) if attached(m)]
     while estimate_tokens({'messages':first_messages(prompt,user_input,selected), 'tools':schemas}) > budget.limits['max_prompt_tokens'] - 512:
-        last = next((m for m in reversed(selected) if m['items']), None)
+        last = next((m for m in order if m['items']), None)
         if last is None: break
         last['items'].pop()
         prune_originals(last)
         last['coverage']['delivered_count'] -= 1
         last['coverage']['pending_count'] += 1
         last.update(status='partial', has_more=True, source_refs=[])
-        last['drug_names'] = list(dict.fromkeys(i['name'] for i in last['items'] if i.get('name')))
-        last['gaps'] = [{'code':'first_input_budget', 'count':last['coverage']['pending_count']}]
+        if last['block_id'] == 'record.medications':
+            last['drug_names'] = list(dict.fromkeys(i['name'] for i in last['items'] if i.get('name')))
+        # Keep the block's own gaps (e.g. attachment medications outside the ledger).
+        last['gaps'] = [g for g in last['gaps'] if g.get('code') != 'first_input_budget'] + [
+            {'code':'first_input_budget', 'count':last['coverage']['pending_count']}]
     # Hash the final packets, not discarded private candidates.
     for material in selected:
         material['delivery']['payload_hash'] = '0'*64
