@@ -209,7 +209,8 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
             input_hash=hashlib.sha256(encoded(inputs).encode()).hexdigest(),
             blocks=[dict(block_id=m['block_id'], block_version=m['block_version'],
                          material_id=m['delivery']['material_id'], chars=size(m), payload_hash=m['delivery']['payload_hash'],
-                         coverage=m['coverage'], item_names=item_names(m)) for m in materials]))
+                         coverage=m['coverage'], item_names=item_names(m)) for m in materials],
+            basics_outcomes=preparation.diagnostics))
         if progress: progress('prepared',{'first_input_tokens_estimate':initial_tokens})
         control = None
         has_supplements = bool(supplements.frozen_inputs(conn, run_id))
@@ -246,10 +247,9 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
                 transport_admitted = True
                 if progress: progress('judging',{'round':budget.outer_attempts+1})
                 try:
-                    # Planned calls are tool-free: ask the service for valid JSON so a
-                    # missing comma no longer costs a whole rewrite of the report.
-                    response = call_model(messages, tools_now, source_context=source_context,
-                        **({**llm_kwargs, 'response_format': {'type': 'json_object'}} if planned else llm_kwargs))
+                    # No response_format: in L7 the service's JSON mode made the model
+                    # answer repair requests with near-empty JSON (2026-10-04).
+                    response = call_model(messages, tools_now, source_context=source_context, **llm_kwargs)
                 except BudgetExceeded:
                     transport_admitted = False
                     raise
