@@ -9,6 +9,7 @@ from app.services.patient_record_output_budget import size, encoded
 from app.services.material_blocks.run_budget import BudgetExceeded
 
 MATERIAL_FETCH = ContextVar('patient_record_material_fetch', default=False)
+ABNORMAL_FLAGS = ('h', 'l', '↑', '↓', '异常', '偏高', '偏低', 'high', 'low', 'abnormal')
 # Operational knowledge-search outcomes, never authorization or identity
 # failures: they become a visible gap instead of failing the whole run.
 OPERATIONAL_ERRORS = frozenset(('retrieval_deadline_exceeded', 'semantic_retrieval_failed', 'search_limit_reached'))
@@ -280,7 +281,8 @@ def assemble(preparation, block, params, max_chars):
                 else: result['gaps'].append(gap('focus_mapping_missing'))
             present = set()
             def selected_rows():
-                words = names if kind=='basics' else terms if kind=='key_labs' else []
+                # Labs are read in full: listed terms only set priority below.
+                words = names if kind=='basics' else []
                 seen = set()
                 for word in words or [None]:
                     for row,payload in p.rows(tool,{**args,**({'query':word} if word else {})}):
@@ -301,12 +303,21 @@ def assemble(preparation, block, params, max_chars):
                 # value copied onto every document (e.g. age) cannot crowd out
                 # weight or allergy within the block budget. Page order is kept
                 # within each pass.
+                # Labs: listed terms are priority, not a whitelist; then results
+                # flagged abnormal, then the rest, until the block is full.
                 rows = list(rows); passes = {}; ranked = []
                 for index, pair in enumerate(rows):
-                    name = str((pair[0].get('fields') or {}).get('name') or '')
+                    fields = pair[0].get('fields') or {}
+                    name = str(fields.get('name') or '')
                     passes[name] = passes.get(name, -1) + 1
-                    ranked.append((passes[name], index))
-                rows = [rows[index] for _, index in sorted(ranked)]
+                    rank, term_index = 0, 0
+                    if kind == 'key_labs':
+                        flag = str(fields.get('abnormal_flag') or '').strip().casefold()
+                        listed = [i for i, t in enumerate(terms) if t.casefold() in name.casefold()]
+                        # Listed terms keep the author's order (e.g. creatinine first).
+                        rank, term_index = (0, listed[0]) if listed else (1 if flag in ABNORMAL_FLAGS else 2, 0)
+                    ranked.append((rank, passes[name], term_index, index))
+                rows = [rows[index] for *_, index in sorted(ranked)]
             for row, payload in rows:
                 if payload.get('status') not in ('complete', None):
                     if not any(g['code']=='projection_partial' for g in result['gaps']):
@@ -334,10 +345,9 @@ def assemble(preparation, block, params, max_chars):
                     matched = [word for word in names if word.casefold() in name.casefold()]
                     if names and not matched: continue
                     present.update(matched)
-                    if terms and not any(word.casefold() in name.casefold() for word in terms): continue
                     if params.get('abnormal_only'):
                         flag = str(fields.get('abnormal_flag') or '').strip().casefold()
-                        if flag not in ('h','l','↑','↓','异常','偏高','偏低','high','low','abnormal'):
+                        if flag not in ABNORMAL_FLAGS:
                             if flag not in ('','正常','normal','n'):
                                 result['gaps'].append(gap('abnormal_flag_unrecognised',item_id=row.get('fact_id')))
                             continue

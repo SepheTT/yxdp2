@@ -13,6 +13,11 @@ SUPPLEMENT_TOOLS = frozenset(('patient_record_read_original', 'patient_record_qa
 # Supplement limits that still leave room for one tool-free final report.
 FINAL_REPORT_REASONS = frozenset(('supplement_round_cap', 'supplement_call_cap', 'qa_call_cap',
                                   'kb_query_cap', 'supplement_time_cap'))
+EVIDENCE_REPAIR = ('上一稿有引用不在本次交付的材料里。只引用材料中真实存在的事实编号和依据编号；'
+    '找不到依据就删掉该依据并写依据未核实，不要编造。改正后输出完整的最终宿主报告JSON。')
+EVIDENCE_HINTS = {'basis_not_returned_this_run': '依据编号不在本次检索返回的结果里',
+    'basis_not_delivered_to_model': '依据内容没有交给过你', 'ref_not_delivered_to_model': '病历原文引用不在交给你的材料里',
+    'record_evidence_missing': '事实缺少病历原文引用', 'issue_fact_not_verified': '问题引用的事实没有通过核对'}
 FINAL_INSTRUCTION = ('补充次数已用完。只根据上面已交付的材料，直接输出最终宿主报告JSON'
     '（encounter_ref/facts/issues/ledger/gaps），不要再请求补充；没检查完的药写not_checked并说明原因。')
 
@@ -21,7 +26,10 @@ def judgement_prompt(prompt):
     return prompt + ('\n[有界病历检查] 系统已准备材料。第一轮必须返回候选报告，可同时请求补充：'
         '{"draft_report":<上述宿主报告>,"supplement_requests":[{"tool":"工具名","args":{}}]}。'
         '也可直接返回宿主报告。最多两轮，每轮两次补充，共四次；QA最多一次，KB全程三次。'
-        '不要请求目录或分类导航。未检查项目必须写not_checked。')
+        '不要请求目录或分类导航。未检查项目必须写not_checked。'
+        '涉及剂量时，先在基本信息里找年龄、体重；材料里有就必须用，没有才写缺失。'
+        '输出紧凑JSON（不缩进、不换行）；facts每项只写fact_id、dimension、record_refs，'
+        '不写raw_fields和assertion（系统会补原文）；台账reason一句话、30字以内，写已查项目或未查原因。')
 
 
 def first_messages(prompt, user_input, materials, control=None):
@@ -142,6 +150,7 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
     prompt = judgement_prompt(prompt)
     materials = []; supplemental = []; legacy_history = []; last_draft = None; last_verified = None; final = None
     bounded = False; cancelled_run = False; steps = []; model_saw_materials = False; final_only = False
+    evidence_failure = None
     with budget_scope(budget):
         if progress: progress('preparing', {'block_count':len(plan['blocks']) if plan else 0})
         if plan and not cancelled(): materials = prepare_materials(plan, inputs, preparation)
@@ -234,13 +243,19 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
                     if checked['status']=='success':
                         last_draft = deepcopy(raw)
                         last_verified = checked['output_object']
+                        evidence_failure = None
                     else:
                         # Shape repair may preserve an earlier valid draft.
-                        # Evidence/identity rejections never use degradation.
+                        # Evidence/identity rejections never use degradation:
+                        # the model is told what is wrong and may fix it while
+                        # the run's own limits last; otherwise the run fails.
                         if any(r['path'] != 'report' or r['reason'] not in ('report_shape_invalid','duplicate_json_key','report_arrays_required',
                             'fact_shape_invalid','issue_shape_invalid','gap_shape_invalid','ledger_shape_invalid')
                             and not r['reason'].startswith(('Expecting','Extra data','Unterminated','Invalid control','Invalid ')) for r in checked['audit']['rejections']):
-                            final = checked; break
+                            evidence_failure = checked; bounded = True
+                            control = {'instruction':EVIDENCE_REPAIR, 'errors':[
+                                f"{r['path']}：{EVIDENCE_HINTS.get(r['reason'], r['reason'])}" for r in checked['audit']['rejections']][:10]}
+                            continue
                         control = {'instruction':'格式无效，请交严格宿主报告JSON。'}
                         bounded = True
                         if last_draft is not None: break
@@ -311,6 +326,8 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
                 bounded = True; budget.reason = 'model_transport_failed'; break
         else:
             bounded = True; budget.reason = 'outer_attempt_cap'
+        if final is None and evidence_failure is not None:
+            final = evidence_failure
         if final is None:
             final = gate.validate_report(conn,run_id,last_draft if last_draft is not None else no_judgement(context,delivery),
                 registry, medication_deliveries=delivery.medications, model_delivery=delivery if plan or has_supplements else None)
