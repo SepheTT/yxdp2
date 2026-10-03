@@ -224,3 +224,53 @@ def assert_source_coverage(keys, policy):
     missing = sorted(key.key() for key in keys if key.key() not in covered)
     if missing:
         raise ValueError('uncovered catalog source keys: ' + ', '.join(missing))
+
+
+def read_resource_definitions(conn, *, user_id, role):
+    """Actor-safe live instances, not a frozen snapshot allowlist or new grant."""
+    from app.services.general_workflow_v2_studio_projection import read_workflow_v2_resource_definitions
+    from app.services.managed_external_connection_service import build_operation_catalog
+    from app.services.runtime_capability_catalog_service import operation_identity
+
+    if role not in ('admin', 'dev', 'member'):
+        return []
+    resources = read_workflow_v2_resource_definitions(conn, user_id=user_id, is_admin=role == 'admin')
+    result = []
+    for view, kind in (('documents', 'document'), ('collections', 'collection'), ('capabilities', 'skill')):
+        for item in resources[view]:
+            resource_id = item['skill_id'] if kind == 'skill' else item['id']
+            identity = 'resource.' + kind + '.' + resource_id
+            ready = item.get('callable') if kind == 'skill' else item.get('ready')
+            reason = None if ready else item.get('reason_code') or item.get('not_callable_reason') or 'resource_not_ready'
+            boundary = '只能使用当前有权读取且已就绪的资源；可选不代表已读取、已引用或临床正确。'
+            definition = _definition('workflow_resources', kind + ':' + resource_id, identity,
+                'judgement' if kind == 'skill' else 'knowledge', 'resource', item['display_name'],
+                ('调用已发布能力。' if kind == 'skill' else '读取或检索选定资料。',
+                 '需要复用这个资源时。', '未就绪、权限撤回或内容不适用时不可使用。',
+                 '从目录中选择这个资源，再由宿主核对当前版本与权限。'), boundary,
+                _binding(identity + ':live', reason=reason, runtime_mode='general_workflow_v2',
+                    protocol='general_workflow_v2', resource_ref={'kind': kind, 'id': resource_id},
+                    selectable_as=['workflow_v2.skill' if kind == 'skill' else 'workflow_v2.knowledge'],
+                    inputs=item.get('input_fields', {}), outputs={'description': '宿主按当前资源版本交付的结果'},
+                    evidence_boundary=boundary), view, item,
+                version=item.get('version_id') or 'live_resource_contract_v1',
+                metadata_gaps=['real_data_acceptance_not_registered'])
+            definition['source_key'] = SourceKey(source_id='workflow_resources', item_id=kind + ':' + resource_id, environment='actor_live')
+            result.append(definition)
+    for connection in build_operation_catalog(conn).get('connections', []):
+        for operation in connection['operations']:
+            connection_id, operation_id = connection['connection_id'], operation['operation_id']
+            identity = operation_identity(connection_id, operation_id)
+            boundary = '外部结果来自已配置的连接；写入仍需原授权与确认，返回字段不自动成为临床证据。'
+            definition = _definition('workflow_resources', identity, identity,
+                'material' if operation['effect'] == 'read' else 'output', 'resource', operation['display_name'],
+                ('执行信息中心配置的外部操作。', '需要获取外部资料或交付结果时。',
+                 '连接未就绪或缺少写入授权时不可使用。', '从已检查的连接中选择一个操作。'), boundary,
+                _binding(identity + ':live', runtime_mode=None, connection_id=connection_id,
+                    operation_id=operation_id, effect=operation['effect'], selectable_as=['external_operations'],
+                    inputs=operation.get('request_fields', []), outputs=operation.get('response_fields', []), evidence_boundary=boundary),
+                'operations', dict(**operation, connection_id=connection_id, connection_display_name=connection['display_name']),
+                metadata_gaps=['real_data_acceptance_not_registered'])
+            definition['source_key'] = SourceKey(source_id='workflow_resources', item_id=identity, environment='actor_live')
+            result.append(definition)
+    return result

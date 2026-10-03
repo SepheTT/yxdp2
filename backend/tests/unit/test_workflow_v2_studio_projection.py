@@ -100,10 +100,21 @@ class ResourceCatalogTests(unittest.TestCase):
                 patch(
                     "app.services.general_workflow_v2_service.build_workflow_v2_skill_catalog",
                     return_value=capabilities,
-                ):
-            return projection.build_workflow_v2_resource_catalog(
+                ), patch('app.services.runtime_capability_catalog_service.fetch_one',
+                    return_value={'role':'member','is_active':True,'access_profile':'standard'}), \
+                patch('app.services.managed_external_connection_service.build_operation_catalog', return_value={'connections':[]}):
+            result = projection.build_workflow_v2_resource_catalog(
                 object(), user_id="member-1", is_admin=False
             )
+            # Assert the new shared identity separately, then keep checking the
+            # original business projection and its confidentiality contract.
+            for view in ('documents','collections','capabilities'):
+                for item in result[view]:
+                    self.assertIn('catalog_entry_ref', item)
+                    self.assertIn('selectable', item)
+                    for field in ('catalog_entry_ref','selectable','available','unavailable_reason','catalog_status'):
+                        item.pop(field, None)
+            return result
 
     def test_documents_carry_business_facts_and_readiness(self):
         catalog = self._catalog(

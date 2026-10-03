@@ -132,6 +132,9 @@ class Binding(CatalogModel):
     node_type: str | None = None
     adapter: str | None = None
     profile: str | None = None
+    resource_ref: dict[str, str] | None = None
+    connection_id: str | None = None
+    operation_id: str | None = None
     effect: str = 'none'
     required_context: list[str] = Field(default_factory=list)
     selectable_as: list[str] = Field(default_factory=list)
@@ -184,9 +187,11 @@ class RuntimeCapabilityCatalog(CatalogModel):
     schema_version: Literal['runtime_capability_catalog_v2']
     catalog_revision: str
     availability_scope: str
+    selection_policy: dict[str, Any]
     categories: list[Category]
     entries: list[dict[str, Any]]
     resources: dict[str, Any]
+    operations: dict[str, Any]
     input_types: list[dict[str, Any]]
     tools: list[dict[str, Any]]
     material_blocks: list[dict[str, Any]]

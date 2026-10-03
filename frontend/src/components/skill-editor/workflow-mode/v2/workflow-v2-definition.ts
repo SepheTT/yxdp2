@@ -332,6 +332,8 @@ export function canConnectWorkflowV2(
 }
 
 export function canAddNode(definition: WorkflowV2Definition, catalog: WorkflowV2Catalog, type: WorkflowV2NodeType): ConnectCheck {
+  const selected = catalog.byType.get(type);
+  if (!selected || selected.available === false || selected.selectable === false) return { ok: false, reason: "该步骤当前不可选择" };
   const maxNodes = catalog.limits.max_nodes ?? 20;
   if (definition.nodes.length >= maxNodes) return { ok: false, reason: `一个流程最多 ${maxNodes} 个步骤` };
   if (type === "start_input") return { ok: false, reason: "一个流程只能有一个开始步骤" };
@@ -541,6 +543,8 @@ export function canAddIterationBodyNode(
         : "逐项处理里不能放开始或输出步骤",
     };
   }
+  const selected = catalog.byType.get(type);
+  if (!selected || selected.available === false || selected.selectable === false) return { ok: false, reason: "该步骤当前不可选择" };
   const max = catalog.limits.max_iteration_body_nodes ?? 10;
   if (body.nodes.length >= max) return { ok: false, reason: `逐项处理最多 ${max} 个内部步骤` };
   return { ok: true };

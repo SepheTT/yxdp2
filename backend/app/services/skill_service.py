@@ -1912,6 +1912,8 @@ def create_skill_version(
     payload: dict,
     *,
     caller_is_admin: bool = False,
+    caller_user_id: str | None = None,
+    catalog_privileged: bool | None = None,
 ) -> str:
     from app.services.patient_record_skill_input import validate_declaration
     from app.services.patient_record_result_contract import normalize_result_contract, REPORT_FORMAT_NOTICE
@@ -2133,6 +2135,12 @@ def create_skill_version(
             "authoring_meta": authoring_meta,
             "reasoning_schema": reasoning_schema,
         }
+    from app.services.runtime_capability_catalog_service import assert_new_catalog_declarations
+    assert_new_catalog_declarations(conn,
+        {**payload, 'runtime_mode': runtime_mode, 'execution_protocol': execution_protocol,
+         'tool_runtime_tools': tools, 'skill_config': skill_config},
+        privileged=caller_is_admin if catalog_privileged is None else catalog_privileged,
+        user_id=caller_user_id or payload.get('updated_by'))
     compiled_dsl = {}
     workflow_validation_result: str | None = None
     # V1 emits plain strings; V2 emits structured {code, message, node_id, field}.
@@ -2477,6 +2485,9 @@ def _create_general_skill(
         runtime_mode=overrides.get("runtime_mode", "default"),
         execution_protocol=overrides.get("execution_protocol", "code_block_v1"))
     assert_template_selection(config, privileged=caller_is_admin)
+    from app.services.runtime_capability_catalog_service import assert_new_catalog_declarations
+    assert_new_catalog_declarations(conn, {**overrides, 'skill_config': config}, privileged=caller_is_admin,
+        user_id=overrides.get('updated_by') or overrides.get('owner_user_id'))
     overrides = {**overrides, "skill_config":config}
     skill_name = str(overrides.get("skill_name") or _extract_markdown_title(content, file_name)).strip()[:120]
     requested_code = str(overrides.get("skill_code") or "").strip()
@@ -2683,6 +2694,11 @@ def _create_general_version(
         tools=overrides.get("tool_runtime_tools"), evidence_required=authoring_meta.get("evidence_required", False),
         material_plan=skill_config.get("material_plan"), template=skill_config.get("template"))
     tool_runtime_tools_json = dumps_json(tool_runtime_tools) if tool_runtime_tools else None
+    from app.services.runtime_capability_catalog_service import assert_new_catalog_declarations
+    assert_new_catalog_declarations(conn, {**overrides, 'input_schema': input_schema,
+        'runtime_mode': runtime_mode, 'execution_protocol': execution_protocol,
+        'tool_runtime_tools': tool_runtime_tools, 'skill_config': skill_config}, privileged=caller_is_admin,
+        user_id=overrides.get('updated_by') or overrides.get('owner_user_id'))
     from app.services.patient_record_publish_service import has_encounter_input
     from app.services.patient_record_result_contract import REPORT_FORMAT_NOTICE
     encounter_input = has_encounter_input({"input_schema": input_schema})

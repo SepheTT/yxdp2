@@ -126,8 +126,8 @@ export default function CapabilityCatalogGovernancePage() {
         <div className="flex flex-col gap-6">
           <RuntimeCapabilityCatalogSection />
           <PageSectionCard
-            title="能力目录治理"
-            description="管理员只读视图；这里展示运行能力、适用方法、输入输出和目录校验状态。"
+            title="历史能力 · 临床方法能力链"
+            description="历史能力，仅供兼容与审计查阅；当前平台能力以本页上方统一清单为准。"
             action={(
               <div className="flex flex-wrap gap-2">
                 <Button asChild variant="outline" size="sm">

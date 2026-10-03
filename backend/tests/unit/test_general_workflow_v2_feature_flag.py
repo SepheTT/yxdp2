@@ -87,7 +87,13 @@ class TestCatalogEndpointGate(unittest.TestCase):
         from app.api.v1.general_authoring import get_workflow_v2_catalog_endpoint
 
         with patch("app.api.v1.general_authoring.workflow_v2_enabled", return_value=True):
-            payload = get_workflow_v2_catalog_endpoint(_current_user=MagicMock())
+            # Plan 4: this endpoint now receives an injected DB and live actor.
+            from app.schemas.auth import CurrentUser
+            actor = CurrentUser('catalog-test', 'member', 'Catalog Test', 'jwt')
+            with patch('app.services.runtime_capability_catalog_service.fetch_one', return_value={
+                    'role': 'member', 'access_profile': 'standard', 'is_active': True}), \
+                 patch('app.services.runtime_capability_catalog_sources.read_resource_definitions', return_value=[]):
+                payload = get_workflow_v2_catalog_endpoint(conn=MagicMock(), _current_user=actor)
         catalog = payload["data"] if "data" in payload else payload
         self.assertEqual(len(catalog["nodes"]), 13)
 

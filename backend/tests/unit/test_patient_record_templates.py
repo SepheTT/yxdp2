@@ -68,7 +68,7 @@ class Templates(unittest.TestCase):
             member=catalog.build_runtime_capability_catalog(role='member')
             admin=catalog.build_runtime_capability_catalog(role='admin')
             self.assertFalse(member['templates'])
-            self.assertTrue(all(not b['available'] and b['status']=='trial' for b in member['material_blocks']))
+            self.assertFalse(member['material_blocks'])  # Plan 3.1/7.2 hides trial blocks.
             self.assertEqual(len(admin['templates']),2)
             for t in admin['templates']:
                 self.assertTrue(t['available']);self.assertEqual(t['status'],'trial')
@@ -79,15 +79,15 @@ class Templates(unittest.TestCase):
             added_block=replace(registry.DEFINITIONS[1],id='record.fixture')
             added_template=replace(TEMPLATES[1],variant='fixture')
             with patch.object(registry,'DEFINITIONS',(*registry.DEFINITIONS,added_block)),patch.object(templates,'TEMPLATES',(*TEMPLATES,added_template)):
-                current=catalog.build_runtime_capability_catalog(role='admin')
-                self.assertIn('record.fixture',[b['id'] for b in current['material_blocks']])
-                self.assertIn('fixture',[t['variant'] for t in current['templates']])
+                # Plan 3.2 and 7.1: unregistered sources fail closed.
+                with self.assertRaisesRegex(ValueError,'uncovered catalog source keys'):
+                    catalog.build_runtime_capability_catalog(role='admin')
+            # Plan 7.2: a legacy switch is not exact-binding real-data proof.
             with patch.object(templates,'CHECK_ONE_RECORD_STATUS','accepted'):
-                accepted=catalog.build_runtime_capability_catalog(role='member')
-                self.assertEqual(len(accepted['templates']),2)
-                self.assertTrue(all(b['available'] for b in accepted['material_blocks']))
-                self.assertFalse(catalog.validate_catalog_selection({'skill_spec':config()},accepted))
-                templates.assert_template_selection(config(),privileged=False)
+                unproven=catalog.build_runtime_capability_catalog(role='member')
+                self.assertFalse(unproven['templates'])
+                self.assertFalse(unproven['material_blocks'])
+                self.assertIn('material_template_unavailable',catalog.validate_catalog_selection({'skill_spec':config()},unproven))
         with self.assertRaisesRegex(ValueError,'trial_admin_required'):
             templates.assert_template_selection(config(),privileged=False)
         with self.assertRaisesRegex(ValueError,'trial_admin_required'):

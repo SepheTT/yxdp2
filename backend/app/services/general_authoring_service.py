@@ -680,6 +680,7 @@ def _apply_default_skill(conn, *, draft: dict[str, Any], user_id: str, is_admin:
             "risk_mapping_rules": [],
         },
         caller_is_admin=is_admin,
+        caller_user_id=user_id,
     )
     _bind_resources(conn, skill_id=skill_id, draft=draft, user_id=user_id, is_admin=is_admin)
     return {"skill_id": skill_id, "version_id": version_id}
@@ -1027,6 +1028,7 @@ def apply_general_workflow_v2_draft(
         skill_id,
         _v2_version_payload(draft, label="authoring-draft-v1", frozen=frozen),
         caller_is_admin=is_admin,
+        caller_user_id=user_id,
     )
     execute(
         conn,
@@ -1118,6 +1120,7 @@ def revise_general_workflow_v2_version(
         skill_id,
         _v2_version_payload(draft, label="authoring-revise", frozen=frozen),
         caller_is_admin=is_admin,
+        caller_user_id=user_id,
     )
     execute(
         conn,
@@ -1184,7 +1187,7 @@ def _stage_deep_agent_package(
     return package_id, bundle_root
 
 
-def _revise_default_skill(conn, *, draft: dict[str, Any], base: dict[str, Any], is_admin: bool) -> dict[str, str]:
+def _revise_default_skill(conn, *, draft: dict[str, Any], base: dict[str, Any], is_admin: bool, user_id: str) -> dict[str, str]:
     from app.services.skill_service import create_skill_version
 
     spec = dict(draft.get("skill_spec") or {})
@@ -1209,6 +1212,7 @@ def _revise_default_skill(conn, *, draft: dict[str, Any], base: dict[str, Any], 
             "risk_mapping_rules": [],
         },
         caller_is_admin=is_admin,
+        caller_user_id=user_id,
     )
     return {"skill_id": skill_id, "version_id": version_id}
 
@@ -1251,6 +1255,7 @@ def _revise_deep_agent_skill(
                 "risk_mapping_rules": [],
             },
             caller_is_admin=is_admin,
+            caller_user_id=user_id,
         )
         version = fetch_one(
             conn,
@@ -1316,9 +1321,10 @@ def apply_session_candidate(
         # The write boundary re-runs the host validator instead of trusting the
         # Redis snapshot: a revise session's revision 1 is a projection that no
         # turn has validated, and a stale session could outlive a contract change.
-        from app.services.general_authoring_session_service import validate_skill_candidate
+        from app.services.general_authoring_session_service import validate_candidate_for_session
 
-        blocking = validate_skill_candidate(draft)
+        blocking = validate_candidate_for_session(conn, session=session, candidate=draft,
+            user_id=user_id, is_admin=is_admin)
         if blocking:
             raise ValueError("candidate_invalid: " + "; ".join(blocking[:5]))
     base_for_replay = session.get("base") if isinstance(session.get("base"), dict) else {}
@@ -1384,7 +1390,7 @@ def apply_session_candidate(
                     conn, draft=draft, base=base, user_id=user_id, is_admin=is_admin
                 )
             else:
-                result = _revise_default_skill(conn, draft=draft, base=base, is_admin=is_admin)
+                result = _revise_default_skill(conn, draft=draft, base=base, is_admin=is_admin, user_id=user_id)
     return {
         **result,
         **_editor_contract(

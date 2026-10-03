@@ -158,6 +158,10 @@ class CreationApplyPG(unittest.TestCase):
 
     def setUp(self):
         s2.EncounterInputPGContracts.setUp(self)
+        fixture = patch.object(catalog, 'get_settings', return_value=replace(get_settings(), feature_general_engine=True, deep_agent_tool_runtime_enabled=True))
+        fixture.start(); self.addCleanup(fixture.stop)
+        with self.connection() as conn:
+            conn.execute("UPDATE users SET role='admin' WHERE user_id=%s", (self.owner,))
 
     def test_apply_host_record_candidate_without_sandbox_uses_real_preflight(self):
         import uuid
@@ -169,7 +173,7 @@ class CreationApplyPG(unittest.TestCase):
         value['skill_spec']['bundle_files'] = [
             {'path': 'execution_protocol.md', 'content': 'Read host record tools and return the host report.'}]
         with self.connection() as conn, patch('subprocess.run', return_value=MagicMock(returncode=1)):
-            result = service._apply_deep_agent_skill(conn, draft=value, user_id=self.owner, is_admin=False)
+            result = service._apply_deep_agent_skill(conn, draft=value, user_id=self.owner, is_admin=True)
             row = conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s',
                                (result['version_id'],)).fetchone()
             self.assertEqual(row['runtime_status'], 'ready')
@@ -185,7 +189,7 @@ class CreationApplyPG(unittest.TestCase):
         value['skill_spec']['bundle_files'].append({'path': 'scripts/check.py', 'content': 'print(1)'})
         with self.connection() as conn, patch('subprocess.run', return_value=MagicMock(returncode=1)):
             with self.assertRaisesRegex(ValueError, 'deep_agent_preflight_failed:.*sandbox'):
-                service._apply_deep_agent_skill(conn, draft=value, user_id=self.owner, is_admin=False)
+                service._apply_deep_agent_skill(conn, draft=value, user_id=self.owner, is_admin=True)
 
     def assert_version(self, conn, result):
         from app.core.database import fetch_one
@@ -208,7 +212,7 @@ class CreationApplyPG(unittest.TestCase):
         value['skill_spec']['output_schema']['result_contract']['required_keys'] = ['report_title', 'medication_ledger']
         with self.connection() as conn, patch.object(skills,
                 '_run_deep_agent_preflight',return_value=('ready',None)):
-            result = service._apply_deep_agent_skill(conn,draft=value,user_id=self.owner,is_admin=False)
+            result = service._apply_deep_agent_skill(conn,draft=value,user_id=self.owner,is_admin=True)
             studio = self.assert_version(conn,result)
             spec = value['skill_spec']
             manifest = {k:spec[k] for k in ('input_schema','output_schema','tool_runtime_tools','runtime_mode','execution_protocol','evidence_required')}
@@ -221,7 +225,7 @@ class CreationApplyPG(unittest.TestCase):
                 packages.LocalPackageUpload('skill.pkg.json',json.dumps(manifest).encode()),
                 packages.LocalPackageUpload('method.md',b'User scope.',relative_path='references/method.md')]
             imported=packages.import_local_skill_package(conn,owner_user_id=self.owner,files=uploads)
-            materialized=packages.materialize_local_skill_package(conn,package_id=imported['package_id'],owner_user_id=self.owner)
+            materialized=packages.materialize_local_skill_package(conn,package_id=imported['package_id'],owner_user_id=self.owner,is_admin=True)
             development=self.assert_version(conn,materialized)
             self.assertIn('已改用系统规定的病历报告格式',
                           [w['message'] for w in json.loads(development['validation_messages_json'])])
@@ -243,7 +247,7 @@ class CreationApplyPG(unittest.TestCase):
         value['authoring_meta'] = {'evidence_required': True}
         value['bundle_root_path'] = str(get_settings().uploads_dir / 'fixture-bundle')
         with self.connection() as conn:
-            version_id = skills.create_skill_version(conn, self.sid, value)
+            version_id = skills.create_skill_version(conn, self.sid, value, caller_is_admin=True)
             row = self.assert_version(conn, {'version_id': version_id})
             self.assertIn('已改用系统规定的病历报告格式',
                           [m.get('message') for m in json.loads(row['validation_messages_json']) if isinstance(m, dict)])

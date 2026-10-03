@@ -270,7 +270,10 @@ class GeneratorTests(unittest.TestCase):
         self.assertEqual(admin['catalog_revision'], member['catalog_revision'])
         self.assertFalse(member['templates'])
         self.assertFalse(member['material_blocks'])
-        self.assertTrue(all(e['status']=='accepted' for e in member['entries']))
+        self.assertTrue(all(e['kind'] not in ('template', 'block') for e in member['entries']))
+        self.assertEqual(len(member['nodes']), 13)
+        self.assertEqual(len(member['input_types']), 7)
+        self.assertTrue(all(e['status']=='trial' for e in member['entries']))
 
     def test_retired_entries_never_leak_to_public_entries(self):
         result = self.build(role='admin',include_source_coverage=True)
@@ -307,7 +310,7 @@ class GeneratorTests(unittest.TestCase):
                 value=service.build_runtime_capability_catalog(role='admin')
             self.assertTrue(all(not t['available'] and t['unavailable_reason']==reason for t in value['tools']))
         with patch.object(service,'fetch_one',return_value={'role':'member','is_active':True,'access_profile':'standard'}) as read:
-            result=self.build(conn=object(),user_id='synthetic-actor',role='admin')
+            result=self.build(conn=object(),user_id='synthetic-actor',role='admin',include_resources=False)
         read.assert_called_once()
         self.assertFalse(result['templates'])
         for role, profile in (('inactive','standard'),('viewer','standard'),('admin','chat_first')):

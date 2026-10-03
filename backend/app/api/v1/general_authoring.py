@@ -263,6 +263,7 @@ def get_authoring_readiness(
 
 @router.get("/workflow-v2/catalog")
 def get_workflow_v2_catalog_endpoint(
+    conn=Depends(get_db),
     _current_user: CurrentUser = Depends(require_role("member")),
 ):
     """Member-safe projection of the V2 node registry.
@@ -273,7 +274,7 @@ def get_workflow_v2_catalog_endpoint(
     """
     if not workflow_v2_enabled():
         raise HTTPException(status_code=404, detail="workflow_v2_disabled")
-    return ok(build_workflow_v2_catalog())
+    return ok(build_workflow_v2_catalog(conn, user_id=_current_user.user_id, role=_current_user.role))
 
 
 @router.get("/external-operation-catalog")
@@ -290,7 +291,8 @@ def get_external_operation_catalog_endpoint(
     a member cannot read the information centre's credentials configuration.
     """
 
-    return ok(build_operation_catalog(conn))
+    from app.services.runtime_capability_catalog_service import catalog_operation_view
+    return ok(catalog_operation_view(conn, user_id=_current_user.user_id, role=_current_user.role))
 
 
 @router.post("/sessions")

@@ -137,8 +137,8 @@ export default function TypeRegistryGovernancePage() {
       <Main>
         <div className="flex flex-col gap-6">
           <PageSectionCard
-            title="类型注册表"
-            description="管理员只读视图；这里展示方法类型、领域变体、发布门禁与试跑断言状态。"
+            title="历史能力 · 临床类型注册表"
+            description="历史能力，仅供兼容与审计查阅；当前平台能力请查看统一能力清单。"
             action={(
               <div className="flex flex-wrap gap-2">
                 <Button asChild variant="outline" size="sm">
@@ -175,7 +175,7 @@ export default function TypeRegistryGovernancePage() {
           </PageSectionCard>
 
           <PageSectionCard
-            title="门禁矩阵"
+            title="历史能力 · 临床门禁矩阵"
             description="按方法类型审计当前注册表状态；普通作者界面不会显示这些原始字段。"
           >
             <div className="flex flex-col gap-3 border-b border-[rgba(226,232,240,0.5)] px-6 py-4 xl:flex-row xl:items-end">

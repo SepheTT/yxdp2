@@ -1340,6 +1340,8 @@ _SKILL_SYSTEM_PROMPT = """你是 yxdp2 平台受控的能力构建助手。你�
 - 若用户要求违反硬性规则，保持候选不变。新建且尚无有效候选时，直接用普通文本说明拒绝原因并停止，不调用工具；平台会阻断本轮，不生成草稿。不得为了让空候选通过校验而新建替代能力。已有有效候选时才可以直接 finalize，在 summary 中说明拒绝原因。
 - 完成后必须调用 finalize_skill_candidate 一次；没有 finalize 就等于本轮未完成。
 
+统一目录选择规则：以本轮 v2 entries 的 selectable、精确版本/变体与 binding.selectable_as 为准；可用只是满足前提可接线，不代表真实业务验收通过。unknown、淘汰或不可用绑定不得推荐。当前只有“检查一份病历”有样板；普通用户不能选试用样板或积木。没有样板的其他 Skill 和 Workflow 继续按原方式创建，不要求虚构样板。
+
 病历能力创作通用指南（业务检查范围由用户与其知识资料决定，平台不提供专科规则）：
 - 绑定一次就诊的 skill，其最终输出由宿主报告契约规定（encounter_ref/facts/issues/ledger/gaps），skill 不自定义顶层输出字段；业务栏目写在 issues 的字段与推理中。result_contract 使用 kind=patient_record_report，required_keys 留空。
 - 仅从 runtime_capability_catalog 的 available=true 项选择 tool_runtime_tools 工具 ID。病历工具需要一个 required=true 的 encounter 输入；encounter 只允许在输入中，运行必须 deep_agent+tool_runtime_v1、evidence_required=true、JSON 结果。
@@ -1433,12 +1435,18 @@ def validate_candidate_for_session(
     natural-language turn, ``PUT /candidate`` and Apply — comes through this
     function, so there is one place where the two can disagree.
     """
+    from app.services.runtime_capability_catalog_service import build_runtime_capability_catalog, validate_catalog_selection, catalog_requires_resources
+    catalog = build_runtime_capability_catalog(conn, user_id=user_id, role='admin' if is_admin else 'member',
+        include_resources=catalog_requires_resources(candidate))
+    from app.services.runtime_capability_catalog_service import catalog_for_authoring_session
+    catalog = catalog_for_authoring_session(catalog, session)
+    selection_errors = validate_catalog_selection(candidate, catalog)
     if str(session.get("object_type") or "") == "skill":
         # Shape first (it is the same pure validator the model's own
         # `validate_skill_candidate` tool calls), then the live facts a pure
         # validator cannot know: whether the bound operations still exist and
         # whether this runtime may hold them at all.
-        blocking = validate_skill_candidate(candidate)
+        blocking = selection_errors + validate_skill_candidate(candidate)
         blocking.extend(_assert_skill_operations_from_catalog(conn, candidate, session=session))
         return blocking[:20]
     session_format = session_workflow_format(session)
@@ -1451,14 +1459,14 @@ def validate_candidate_for_session(
             f"（{declared} != {session_format}）"
         ]
     if session_format == GENERAL_WORKFLOW_V2_FORMAT:
-        return validate_workflow_v2_candidate(
+        return (selection_errors + validate_workflow_v2_candidate(
             conn,
             candidate,
             session=session,
             parent_skill=_parent_skill_for_validation(session, user_id),
             user_id=user_id,
             is_admin=is_admin,
-        )
+        ))[:20]
 
 
 
@@ -1657,9 +1665,9 @@ def _run_skill_turn(
     }
     from app.services.managed_external_connection_service import build_operation_catalog
 
-    operation_catalog = build_operation_catalog(conn)
     from app.services.runtime_capability_catalog_service import build_runtime_capability_catalog, validate_catalog_selection
     runtime_catalog = build_runtime_capability_catalog(conn, user_id=user_id)
+    operation_catalog = runtime_catalog['operations']
     def validate(candidate):
         return validate_skill_candidate(candidate) + validate_catalog_selection(candidate, runtime_catalog)
     tools = SkillCandidateTools(
@@ -1731,6 +1739,7 @@ def _workflow_v2_context_message(
     node_catalog: dict[str, Any],
     skill_catalog: list[dict[str, Any]],
     operation_catalog: dict[str, Any],
+    runtime_catalog: dict[str, Any] | None = None,
 ) -> str:
     """The whole model context for a V2 turn.
 
@@ -1748,6 +1757,7 @@ def _workflow_v2_context_message(
         "current_display_name": (current or {}).get("display_name") if current else None,
         "current_description": (current or {}).get("description") if current else None,
         "current_graph": definition,
+        "runtime_capability_catalog": runtime_catalog,
         "node_catalog": node_catalog,
         "available_skills": skill_catalog,
         "available_documents": [
@@ -1931,15 +1941,20 @@ def _run_workflow_v2_turn(
         # sequence off mid-way. Same hard bound, same wall clock, same cancel.
         max_model_rounds=workflow_v2_max_model_rounds(),
     )
+    from app.services.runtime_capability_catalog_service import build_runtime_capability_catalog
+    runtime_catalog = build_runtime_capability_catalog(conn, user_id=user_id, role='admin' if is_admin else 'member')
+    from app.services.runtime_capability_catalog_service import catalog_for_authoring_session
+    runtime_catalog = catalog_for_authoring_session(runtime_catalog, session)
     try:
         result = loop.run(
             system_prompt=_WORKFLOW_V2_SYSTEM_PROMPT,
             user_message=_workflow_v2_context_message(
                 session,
                 message,
-                node_catalog=build_workflow_v2_catalog(),
-                skill_catalog=build_workflow_v2_skill_catalog(conn, user_id=user_id, is_admin=is_admin),
-                operation_catalog=build_operation_catalog(conn),
+                node_catalog={**runtime_catalog['workflow_contract'], 'nodes': runtime_catalog['nodes']},
+                skill_catalog=runtime_catalog['resources']['capabilities'],
+                operation_catalog=runtime_catalog['operations'],
+                runtime_catalog=runtime_catalog,
             ),
             tool_names=list(schemas),
             schemas=schemas,
