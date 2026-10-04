@@ -119,9 +119,11 @@ class AssemblyTests(base.CatalogTests):
         self.assertEqual(self.preparation.original({'page_no':1,'unit_id':'unit'}),first);self.assertEqual(self.budget.responses,before)
 
     def test_expected_medications_never_shrinks_to_visible_budget(self):
-        block=BLOCKS['record.medications'];material=block.executor(self.preparation,block,{},1000)
-        self.assertEqual(len(self.delivery.expected),2);self.assertLess(len(material['items']),2)
-        self.assertTrue(material['gaps']);self.assertLessEqual(size(material),1000)
+        block=BLOCKS['record.medications']
+        material=block.executor(self.preparation,block,{},1000)
+        self.assertEqual(len(self.delivery.expected),2)
+        self.assertEqual({i['entry_id'] for i in material['items']},set(self.delivery.expected))
+        self.assertFalse(material['originals'])
 
     def test_record_centre_ids_with_colons_become_gate_safe_fact_ids(self):
         import re
@@ -373,19 +375,19 @@ class RuntimeTests(unittest.TestCase):
                 payload=base(name,args);entry=payload['items'][0]
                 payload['items']=[{**entry,'entry_id':f'm{i}','name':f'药品{i}号'+'说明'*40} for i in range(1,41)]
                 payload['total']=40;return payload
-            # Far beyond the reserved room, so the report call must still re-fit.
-            if name=='search_skill_kb':return {'ok':True,'results':[{'source_ref':'kb1','content':'指南'*2500}]*3}
+            # At most 500 chars per hit; all 40 drug rows must survive re-fitting.
+            if name=='search_skill_kb':return {'ok':True,'results':[{'source_ref':'kb1','content':'指南'*250}]*3}
             return base(name,args)
         self.dispatch=dispatch
-        self.meta['skill_config_json']['material_plan']=plan(limits={'max_prompt_tokens':12000})
+        self.meta['skill_config_json']['material_plan']=plan(limits={'max_prompt_tokens':16000})
         rounds=[]
         def model(messages,schemas,**kw):
             materials=json.loads(next(m['content'] for m in messages if 'prepared_materials' in m['content']))
             rounds.append(len(materials['prepared_materials'][0]['items']))
-            return {'content':json.dumps({'kb_queries':['剂量']})} if len(rounds)==1 else self.response()
+            return {'content':json.dumps({'kb_queries':['剂量']})} if len(rounds)==1 else self.response(dict(encounter_ref=self.draft['encounter_ref'], facts=[], issues=[], ledger=[dict(entry_id=f'm{i}', verdict='no_concern', reason='已查适用项') for i in range(1,41)], gaps=[]))
         result,steps=self.run_agent(model)
-        # The report request is sent (no input_cap stop) with fewer declared items.
-        self.assertEqual(len(rounds),2);self.assertLess(rounds[1],rounds[0])
+        # Both calls retain every medication; evidence and other blocks may shrink.
+        self.assertEqual(len(rounds),2);self.assertEqual(rounds,[40,40])
         self.assertEqual(result['status'],'success');self.assertNotEqual(steps[-1]['reason'],'input_cap')
         self.assertEqual([s['queries'] for s in steps if s['step']=='material_kb_plan'],[['剂量']])
 
@@ -408,10 +410,10 @@ class RuntimeTests(unittest.TestCase):
             materials=json.loads(next(m['content'] for m in messages if 'prepared_materials' in m['content']))
             rounds.append(len(materials['prepared_materials'][0]['items']))
             packets.extend(json.loads(m['content'])['looked_up_guidelines'] for m in messages if 'looked_up_guidelines' in m['content'])
-            return {'content':json.dumps({'kb_queries':['给药时机','疗程','溶媒']})} if len(rounds)==1 else self.response()
+            return {'content':json.dumps({'kb_queries':['给药时机','疗程','溶媒']})} if len(rounds)==1 else self.response(dict(encounter_ref=self.draft['encounter_ref'], facts=[], issues=[], ledger=[dict(entry_id=f'm{i}', verdict='no_concern', reason='已查适用项') for i in range(1,41)], gaps=[]))
         result,steps=self.run_agent(model)
         # Room was kept for the guidelines: both calls see the same declared items.
-        self.assertEqual(len(rounds),2);self.assertEqual(rounds[0],rounds[1]);self.assertLess(rounds[0],40)
+        self.assertEqual(len(rounds),2);self.assertEqual(rounds,[40,40])
         hit=packets[0][0]['payload']['results'][0]
         self.assertEqual(set(hit),{'source_ref','doc_title','page_no','content'})
         self.assertNotIn('retrieval_trace',packets[0][0]['payload'])
@@ -427,7 +429,95 @@ class RuntimeTests(unittest.TestCase):
         self.assertIn('指南已经查好',seen[2]);self.assertEqual(steps[-1]['kb_queries'],1)
         self.assertEqual([s['status'] for s in steps if s['step']=='material_draft_check'],['failed','success'])
 
-    def test_planned_calls_send_no_json_mode_and_computed_durations_are_matched(self):
+    def test_report_phase_replaces_topics_instruction_and_keeps_kb_receipt_citable(self):
+        basis=self.registry.receipts[0].source_ref
+        hit=dict(source_ref=basis,doc_title='指南',page_no=2,content='应核对用药')
+        self.tools.executors['search_skill_kb']=lambda args:ToolDispatchResult({'ok':True,'results':[hit]})
+        draft=copy.deepcopy(self.draft)
+        draft['issues']=[dict(problem='请核对 {fact:f1}',trigger='{fact:f1}',
+            reasoning='参考 {basis:'+basis+'}',recommendation='请药师审核',
+            fact_ids=['f1'],basis_refs=[dict(source_ref=basis)])]
+        draft['ledger'][0]['verdict']='issue:I1'
+        seen=[]
+        def model(messages,schemas,**kw):
+            seen.append(copy.deepcopy(messages))
+            self.assertEqual(schemas,[])
+            # Reproduce obeying the stale higher-priority topics instruction.
+            if '先按系统要求列出需要查的指南主题' in messages[0]['content']:
+                return self.response({'kb_queries':['剂量']})
+            return self.response(draft)
+        result,steps=self.run_agent(model)
+        self.assertEqual(len(seen),2)
+        self.assertEqual([m['role'] for m in seen[1]],['system','user','user','user','user'])
+        self.assertNotIn('先按系统要求列出需要查的指南主题',seen[1][0]['content'])
+        self.assertIn('现在是报告步骤',seen[1][0]['content'])
+        self.assertEqual(seen[0][2],seen[1][2])
+        self.assertEqual(json.loads(seen[1][-2]['content'])['looked_up_guidelines'][0]['payload']['results'],[hit])
+        self.assertIn('第二步',seen[1][-1]['content'])
+        self.assertEqual(result['status'],'success')
+        issue=result['output_object']['issues'][0]
+        self.assertEqual(issue['basis_status'],'source_verified')
+        self.assertEqual(issue['basis_refs'][0]['source_ref'],basis)
+        self.assertEqual(steps[-1]['outer_attempts'],2)
+
+    def test_repeated_topics_after_lookup_stop_before_budget_exhaustion(self):
+        seen=[]
+        def model(messages,schemas,**kw):
+            seen.append(copy.deepcopy(messages))
+            return self.response({'kb_queries':['剂量']})
+        result,steps=self.run_agent(model)
+        self.assertEqual(len(seen),3)  # topics, report, one report correction
+        self.assertEqual(steps[-1]['reason'],'topics_after_lookup')
+        self.assertEqual(steps[-1]['kb_queries'],1)
+        self.assertEqual(self.calls.count('search_skill_kb'),1)
+        self.assertEqual(result['status'],'success')
+        report=result['output_object']
+        self.assertEqual(report['analysis_completion'],'not_completed')
+        self.assertEqual(report['issues'],[])
+        self.assertTrue(all(r['verdict']=='not_checked' for r in report['ledger']))
+        self.assertTrue(any(g.get('budget_reason')=='topics_after_lookup' and
+            '报告阶段重复返回检索主题' in g.get('detail','') for g in report['gaps']))
+        self.assertTrue(all('先按系统要求列出需要查的指南主题' not in m[0]['content'] for m in seen[1:]))
+
+    def test_report_format_repair_keeps_report_phase_in_system_prompt(self):
+        responses=[self.response({'kb_queries':[]}),{'content':'{"facts":['},self.response()]
+        seen=[]
+        def model(messages,schemas,**kw):
+            seen.append(copy.deepcopy(messages))
+            return responses.pop(0)
+        result,steps=self.run_agent(model)
+        self.assertEqual(result['status'],'success')
+        self.assertEqual(len(seen),3)
+        for messages in seen[1:]:
+            self.assertIn('现在是报告步骤',messages[0]['content'])
+            self.assertNotIn('先按系统要求列出需要查的指南主题',messages[0]['content'])
+        self.assertIn('重新输出完整的最终宿主报告',seen[2][-1]['content'])
+
+    def test_template_report_phase_removes_template_topics_instruction(self):
+        from app.services.material_blocks.templates import TEMPLATES, JUDGEMENT
+        self.meta['skill_config_json']['template']=TEMPLATES[0].reference()
+        seen=[]
+        def model(messages,schemas,**kw):
+            seen.append(copy.deepcopy(messages))
+            if '先列出最多三个要查的指南主题' in messages[0]['content']:
+                return self.response({'kb_queries':['剂量']})
+            return self.response()
+        result,steps=self.run_agent(model)
+        self.assertEqual(len(seen),2)
+        self.assertIn('先列出最多三个要查的指南主题',seen[0][0]['content'])
+        self.assertNotIn('先列出最多三个要查的指南主题',seen[1][0]['content'])
+        self.assertIn('现在是报告步骤',seen[1][0]['content'])
+        for instruction in JUDGEMENT:
+            if '先列出最多三个要查的指南主题' not in instruction:
+                self.assertIn(instruction,seen[1][0]['content'])
+        self.assertEqual(result['status'],'success')
+        self.assertEqual(steps[-1]['outer_attempts'],2)
+
+    def test_planned_calls_send_schema_and_computed_durations_are_matched(self):
+        from dataclasses import replace
+        from app.core.config import get_settings
+        patcher=patch('app.core.config.get_settings',return_value=replace(get_settings(),patient_record_report_json_schema=True))
+        patcher.start(); self.addCleanup(patcher.stop)
         base=self.dispatch
         def dispatch(name,args):
             payload=base(name,args)
@@ -441,10 +531,13 @@ class RuntimeTests(unittest.TestCase):
         formats=[]
         def model(messages,schemas,**kw):
             formats.append(kw.get('response_format'))
+            if len(formats)==1:
+                return {'content':json.dumps({'kb_queries':[]})}
             return {'content':json.dumps(draft,ensure_ascii=False)}
         result,_=self.run_agent(model)
-        # JSON mode stays off: it made repair answers near-empty in L7.
-        self.assertEqual(formats,[None])
+        # json_object stays off; json_schema only constrains the shared shape.
+        self.assertEqual([fmt['type'] for fmt in formats],['json_schema','json_schema'])
+        self.assertEqual(formats[1]['json_schema']['schema'],gate.report_json_schema())
         issue=result['output_object']['issues'][0]
         self.assertEqual(issue['prose_check'],'matched')
         self.assertEqual([m['matched_against'] for m in issue['prose_mentions']],['computed'])
@@ -754,19 +847,19 @@ class BudgetTests(unittest.TestCase):
     def test_first_input_trims_declared_blocks_before_attached_files(self):
         from app.services.material_blocks.runtime import select_materials
         def packet(block_id, n, gaps=()):
-            return dict(block_id=block_id, items=[dict(text='药'*400) for _ in range(n)], originals=[],
+            return dict(block_id=block_id, items=[dict(entry_id=f'm{i}', name='药品', source_role='order', classification='drug', text='药'*400) if block_id == 'record.medications' else dict(text='药'*400) for i in range(n)], originals=[],
                 coverage=dict(expected_count=n, delivered_count=n, pending_count=0), gaps=list(gaps),
                 delivery=dict(material_id=block_id, payload_hash='0'*64, chars=0), source_refs=[])
         outside = dict(code='supplement_medications_outside_ledger')
         materials = [packet('record.medications', 4), packet('knowledge.topic_search', 4),
                      packet('supplementation.patient_data', 4, [outside])]
-        meds, basis, attached = select_materials(materials, 'p', 'u', [], RunBudget(dict(max_prompt_tokens=3000)))
+        meds, basis, attached = select_materials(materials, 'p', 'u', [], RunBudget(dict(max_prompt_tokens=4000)))
         # Declaration order is keep priority; the attached file shrinks last.
         self.assertLess(len(basis['items']), 4)
         self.assertEqual(len(attached['items']), 4)
         self.assertNotIn('drug_names', basis)
         meds, basis, attached = select_materials(materials, 'p', 'u', [], RunBudget(dict(max_prompt_tokens=1300)))
-        self.assertEqual((len(meds['items']), len(basis['items'])), (0, 0))
+        self.assertEqual((len(meds['items']), len(basis['items'])), (4, 0))
         self.assertLess(len(attached['items']), 4)
         self.assertIn(outside, attached['gaps'])
         self.assertEqual(attached['gaps'][-1]['code'], 'first_input_budget')

@@ -13,6 +13,7 @@ ISSUE_FIELDS = ('problem', 'trigger', 'reasoning', 'recommendation')
 TOKEN = re.compile(r'\{(fact|basis):([^{}\s]+)\}')
 DIMENSIONS = ('medication', 'diagnosis', 'lab', 'vital_sign', 'procedure', 'allergy', 'history', 'course', 'observation', 'other')
 GAP_CODES = ('record_evidence_missing', 'basis_not_found', 'coverage_incomplete', 'recognition_uncertain')
+NOT_APPLICABLE_CATEGORIES = ('solvent_or_carrier', 'basic_infusion', 'contrast_agent', 'topical_disinfectant')
 REPORT_CONTRACT_KIND = 'patient_record_report'
 REPORT_FORMAT_NOTICE = {'code': 'patient_record_report_normalized', 'message': '已改用系统规定的病历报告格式'}
 
@@ -33,7 +34,25 @@ def report_shape(context):
 
 def authoring_format_statement():
     fields = '/'.join(report_shape({'encounter_id': '', 'version_id': ''}))
-    return f'绑定一次就诊的 skill，其最终输出由宿主报告契约规定（{fields}），skill 不自定义顶层输出字段；业务栏目写在 issues 的字段与推理中'
+    return f'绑定一次就诊的 skill，其最终输出由宿主报告契约规定（{fields}），skill 不自定义顶层输出字段；业务栏目写在 issues 的字段与推理中。逐药台账支持 not_applicable，必须给固定 category_code 和短 reason，单列不适用，不计已查或未查'
+
+
+def report_json_schema():
+    """Project the shared model-facing example to syntax constraints, not evidence.
+
+    Empty example arrays are ID lists. Example strings are types, never enums
+    or patient identifiers. The host remains responsible for all semantics.
+    """
+    def shape(value):
+        if isinstance(value, dict):
+            properties = {key: shape(item) for key, item in value.items()}
+            return dict(type='object', properties=properties, required=list(properties), additionalProperties=False)
+        if isinstance(value, list):
+            return dict(type='array', items=shape(value[0]) if value else {'type': 'string'})
+        if isinstance(value, str):
+            return {'type': 'string'}
+        raise TypeError('unsupported_report_shape_type')
+    return shape(report_shape({'encounter_id': '', 'version_id': ''}))
 
 
 def normalize_result_contract(input_schema, output_schema):
@@ -59,7 +78,8 @@ def report_prompt(context):
         '指南中的数字、日期必须引用 basis_refs，且来自本运行实际返回的 KB 段落。'
         'fact_ids 必须列出全部患者事实引用。无依据用空 basis_refs。'
         '问题按数组顺序编号 I1、I2…（可选 issue_id 必须等于该编号）。'
-        'ledger 每个实际交付的医嘱/出院带药 drug entry_id 恰好一行，verdict 只能为 no_concern、issue:I1 或 not_checked。'
+        'ledger 每个实际交付的医嘱/出院带药 drug entry_id 恰好一行，verdict 只能为 no_concern、issue:I1 、not_checked 或 not_applicable。'
+        'not_applicable 必须有 category_code（solvent_or_carrier/basic_infusion/contrast_agent/topical_disinfectant）及1–100字非空reason，不计已检查或未检查。'
         'no_concern 的 reason 必须非空，说明已检查项；未完成检查用 not_checked 并说明原因。不要编造 entry_id 或问题编号。'
         'raw_fields 字段名仅为英文标识符；dimension 可选：' + ','.join(DIMENSIONS) + '。'
         '补充病人资料 refs 使用交付的 sup_ 回执，facts 来源由宿主标为 supplemental_patient_data；参考附件只能进 basis_refs。'
@@ -332,8 +352,14 @@ def render_report(report):
     for entry in report.get('ledger_missing_entries', []):
         lines.append(f"【缺失台账】{entry['name']}（{entry['entry_id']}）")
     for row in report.get('ledger', []):
+        if row['verdict'] == 'not_applicable': continue
         verdict = {'no_concern': '未见可疑', 'not_checked': '未检查'}.get(row['verdict'], '见问题 ' + row['verdict'][6:])
         lines.append(f"{row['name']}（{row['entry_id']}）：{verdict}；{row['reason']}")
+    exempt = [row for row in report.get('ledger', []) if row['verdict'] == 'not_applicable']
+    if exempt:
+        lines.append('不适用（溶媒/造影剂等）')
+        for row in exempt:
+            lines.append(f"{row['name']}（{row['entry_id']}）：不适用；{row['reason']}")
     for gap in report['gaps']:
         lines.append('信息缺口：' + gap.get('detail', gap['code']))
     return '\n\n'.join(lines)
@@ -348,7 +374,7 @@ def _validate_ledger(report, draft, deliveries, run_id, context, audit):
     """Use host tool envelopes delivered to the model, never model coverage claims."""
     rows = draft.get('ledger', [])
     for row in rows:
-        if (not _keys(row, ('entry_id', 'verdict', 'reason')) or
+        if (not (_keys(row, ('entry_id', 'verdict', 'reason')) or _keys(row, ('entry_id', 'verdict', 'reason', 'category_code'))) or
                 not all(isinstance(row[k], str) for k in ('entry_id', 'verdict', 'reason'))):
             raise ValueError('ledger_shape_invalid')
     entries, delivered = {}, False
@@ -377,7 +403,12 @@ def _validate_ledger(report, draft, deliveries, run_id, context, audit):
         errors = []
         if entry_id not in entries: errors.append('unknown_entry_id')
         if entry_id in seen: errors.append('duplicate_entry_id')
-        if verdict not in ('no_concern', 'not_checked'):
+        if verdict == 'not_applicable':
+            if row.get('category_code') not in NOT_APPLICABLE_CATEGORIES: errors.append('not_applicable_category_invalid')
+            if not 1 <= len(row['reason'].strip()) <= 100: errors.append('not_applicable_reason_required')
+        elif 'category_code' in row:
+            errors.append('category_code_not_applicable_only')
+        if verdict not in ('no_concern', 'not_checked', 'not_applicable'):
             if not verdict.startswith('issue:'): errors.append('invalid_verdict')
             elif verdict[6:] not in issue_ids: errors.append('issue_not_found')
             elif next(i for i in report['issues'] if i['issue_id'] == verdict[6:])['record_evidence_status'] == 'blocked':
@@ -393,7 +424,8 @@ def _validate_ledger(report, draft, deliveries, run_id, context, audit):
         if entry_id not in seen:
             report['ledger_missing_entries'].append(host)
             continue
-        row = seen[entry_id]
+        row = dict(seen[entry_id])
+        if entry_id in invalid: row.pop('category_code', None)
         report['ledger'].append({**row, **host, **({'verdict': 'not_checked', 'reason': '台账校验未通过，需补查'}
                                                 if entry_id in invalid else {})})
     partial = bool(not delivered or audit['ledger_errors'] or report['ledger_missing_entries'] or

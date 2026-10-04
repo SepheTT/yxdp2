@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from typing import Any
+import httpx
 
 # The Chocwell Qwen3.6 gateway only disables thinking when the flag is passed
 # through chat_template_kwargs. The current qwen3.8-27b route uses the top-level
@@ -35,6 +36,15 @@ def is_qwen38_model(model_name: str | None) -> bool:
     if "/" in name:
         name = name.rsplit("/", 1)[-1]
     return name == "qwen3.8-27b"
+
+
+def patient_record_schema_enabled(settings: Any, model_name: str) -> bool:
+    """Only the qualified patient-record model opts in by default."""
+    return bool(getattr(settings, "patient_record_report_json_schema", True)) and is_qwen38_model(model_name)
+
+
+def response_format_rejected(error: httpx.HTTPStatusError) -> bool:
+    return 400 <= error.response.status_code < 500 and 'response_format' in error.response.text.lower()
 
 
 def is_qwen_thinking_model(model_name: str | None) -> bool:

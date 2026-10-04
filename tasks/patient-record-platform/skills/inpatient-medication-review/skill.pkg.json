@@ -53,15 +53,16 @@
     "timeout_seconds": 300
   },
   "authoring_contract": {
-    "source_draft": "skill-inpatient-medication-review-draft.md v0.3; line1 template wiring 0.3.2 (plan topics then report)",
+    "source_draft": "inpatient medication review 0.3.4; not_applicable ledger and discharge documentation rule",
     "system_prompt_file": "SKILL.md",
     "output_contract_file": "references/output_contract.md",
     "output_json_schema_file": "references/output_contract.schema.json",
     "kb_binding_file": "kb-bindings.json",
     "lifecycle": "unpublished_only",
-    "host_contract_compatibility": "S3_object_facts_entry_id_verdict; offline_only_real_trial_pending"
+    "host_contract_compatibility": "S3_object_facts_entry_id_verdict; offline_only_real_trial_pending",
+    "discharge_rule_file": "references/discharge_rule.md"
   },
-  "version": "0.3.3",
+  "version": "0.3.4",
   "template": {
     "id": "check_one_record",
     "version": 1,
@@ -157,5 +158,6 @@
       "max_prefetch_responses": 128,
       "max_prepared_chars": 1000000
     }
-  }
+  },
+  "package_hash": "sha256:658ce0fe451ad1e9ef1c05ab5db1af53c74cbf2e8a29d68be27449bcb4f7c8dd"
 }

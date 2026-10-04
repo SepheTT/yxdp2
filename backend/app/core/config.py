@@ -129,6 +129,7 @@ class Settings:
     # vLLM priority for patient-record model calls (larger = later). Unset = not sent;
     # only set when vLLM runs with --scheduling-policy priority.
     patient_record_fact_request_priority: Optional[int]
+    patient_record_report_json_schema: bool
     patient_record_max_file_size_bytes: int
     content_environment_key: str
     build_git_commit: str
@@ -663,6 +664,7 @@ def _get_settings_cached() -> Settings:
         patient_record_fact_concurrency=_strict_bounded_int_env("PATIENT_RECORD_FACT_CONCURRENCY", 4, minimum=1, maximum=128),
         patient_record_fact_request_priority=(int(os.environ["PATIENT_RECORD_FACT_REQUEST_PRIORITY"])
             if os.getenv("PATIENT_RECORD_FACT_REQUEST_PRIORITY", "").strip() else None),
+        patient_record_report_json_schema=_parse_strict_bool_env("PATIENT_RECORD_REPORT_JSON_SCHEMA", False),
         patient_record_fact_run_seconds=_strict_bounded_int_env("PATIENT_RECORD_FACT_RUN_SECONDS", 840, minimum=1, maximum=840),
         patient_record_max_file_size_bytes=int(os.getenv("PATIENT_RECORD_MAX_FILE_SIZE_BYTES", str(1024 * 1024 * 1024))),
         content_environment_key=os.getenv("CONTENT_ENVIRONMENT_KEY", "local-dev").strip() or "local-dev",
