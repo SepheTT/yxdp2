@@ -502,6 +502,7 @@ def validate_skill_candidate(candidate: dict[str, Any]) -> list[str]:
         "description": candidate.get("description") or "",
         "skill_spec": candidate.get("skill_spec"),
         "environment_requirements": candidate.get("environment_requirements") or [],
+        "open_questions": candidate.get("open_questions", []),
     }
     try:
         GeneralAuthoringModelDraft.model_validate(payload)
@@ -529,6 +530,8 @@ def candidate_validation_warnings(candidate: dict[str, Any], *, session: dict[st
 
     spec = candidate.get("skill_spec") or {}
     warnings = []
+    warnings.extend({"code": "authoring_optional_detail", "message": q}
+                    for q in candidate.get("open_questions") or [] if isinstance(q, str) and q.strip())
     if any(f.get('type') == 'encounter' for f in schema_fields(spec)):
         warnings.append(dict(REPORT_FORMAT_NOTICE))
     resources = candidate.get("resources")
@@ -1355,7 +1358,7 @@ _SKILL_SYSTEM_PROMPT = """你是 yxdp2 平台受控的能力构建助手。你�
 - 所有结论标“待药师审核”；机器引用通过只证明交付与来源身份，不能证明临床正确，不能自报人工批准或发布通过。
 """
 
-_SKILL_SYSTEM_PROMPT += AUTHORING_REPLY_RULES
+_SKILL_SYSTEM_PROMPT = AUTHORING_REPLY_RULES + _SKILL_SYSTEM_PROMPT
 
 
 def _refuse_unavailable_selection(candidate: dict[str, Any], catalog: dict[str, Any]) -> None:
@@ -1729,7 +1732,15 @@ def _run_skill_turn(
     operation_catalog = runtime_catalog['operations']
     def validate(candidate):
         _refuse_unavailable_selection(candidate, runtime_catalog)
-        return validate_skill_candidate(candidate) + validate_catalog_selection(candidate, runtime_catalog)
+        blocking = validate_skill_candidate(candidate) + validate_catalog_selection(candidate, runtime_catalog)
+        # The assistant is told to start new single-record skills from a
+        # selectable template. Admin free-form authoring remains available via
+        # manual candidates/revise; a dropped template is repairable here.
+        spec = candidate.get("skill_spec") or {}
+        encounter = any(f.get("type") == "encounter" for f in (spec.get("input_schema") or {}).get("fields", []) if isinstance(f, dict))
+        if session.get("operation") == "create" and encounter and not spec.get("template"):
+            blocking.append("material_template_required: 请从本轮可选的单份病历样板开始，并保留 template 的精确身份；不能只在文字中声称使用样板。")
+        return blocking
     tools = SkillCandidateTools(
         candidate=base_candidate,
         operation=str(session.get("operation") or "create"),
@@ -1766,6 +1777,10 @@ def _run_skill_turn(
     )
     candidate = tools.candidate
     candidate["object_type"] = "skill"
+    if result.get("open_questions"):
+        candidate["open_questions"] = result["open_questions"]
+    else:
+        candidate.pop("open_questions", None)
     if str(session.get("operation")) == "revise":
         # skill-level bindings are never part of a revise candidate.
         candidate.pop("resources", None)
@@ -2073,6 +2088,10 @@ def _run_workflow_v2_turn(
     workflow_spec["workflow_definition"] = graph.definition
     candidate["workflow_spec"] = workflow_spec
     candidate["object_type"] = "workflow"
+    if result.get("open_questions"):
+        candidate["open_questions"] = result["open_questions"]
+    else:
+        candidate.pop("open_questions", None)
     trace = list(result.get("trace") or [])
     # ``result["summary"]`` is the model's own prose and is deliberately dropped
     # here: a graph that passes validation says nothing about whether the
@@ -2187,7 +2206,8 @@ def run_turn(
             conversation_entries=[
                 {"role": "user", "content": message[:2000]},
                 {"role": "system", "content": f"turn_failed:{reason}"},
-            ],
+            ] + ([{"role": "assistant", "content": exc.assistant_text[:2000]}]
+                 if isinstance(exc, AuthoringTurnError) and exc.assistant_text else []),
         )
         return _public_session(updated)
     except Exception as exc:  # noqa: BLE001

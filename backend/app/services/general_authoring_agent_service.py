@@ -47,12 +47,21 @@ class AuthoringReply(Exception):
 
 
 AUTHORING_REPLY_RULES = """
-先判断本轮应提问、拒绝还是生成草稿：
-- 若有会改变构建内容的歧义（哪份记录或范围、单份还是批量、输出是什么、材料是检查对象还是判断依据），先问一个最关键的短问题，使用日常语言，不只问“是否确认”。调用 respond_authoring_turn(turn_type=ask, text=问题)，本轮不修改或完成候选。用户回答后结合此前对话继续。
-- 若用户要求依赖统一目录没有、已淘汰或当前用户不可选的能力，调用 respond_authoring_turn(turn_type=refuse, text=说明)。直说哪项要求不支持；有最接近的可选能力时说明它能做什么及差距，等待用户选择，不生成替代草稿、不悄悄缩小目标。配置外部操作也不能冒充已支持。
-- 需求已明确且目录支持时，立即按原工具生成候选，不为取名、措辞或可在运行时填写的输入额外确认；缺少尚未绑定的依据资料应说明缺口，不一概当作平台不支持。
-- 有未解决问题时不得 finalize；若 finalize 中 open_questions 非空，宿主只显示第一个问题并丢弃本轮候选。
-- 提问和拒绝用业务语言，不回显地址、路径、凭据或内部错误。
+本轮先做创建决策，优先于后面的工具与样板细节：
+- 这是创建可复用助手，口语“这份/这次/能列出来吗”也是创建需求。只用本轮和本会话已说的信息，不借用其他用户或其他问法的条件。
+- 按实际被处理对象与目标选路，不按任务名字或“审核/质控/接口/药历”等词选路。设备表、科室统计表、收费汇总表、接口样本、系统说明都不是病历；用户已说病历另做时不得混入。
+- 只有缺失的答案会改变执行轨、单份/批量、材料角色、专业判断方法或输出用途，且无法留作安全的运行时输入时，才用 respond_authoring_turn(ask) 问一个关键问题。用户已经指定的受众、单份住院、数据角色、核对项目不再问。
+- 运行时资料不等于创建决策：已有表/文档默认运行时上传或提供，不问“上传还是连系统/固定绑定”；规则、说明书、质控标准、违规通知、接口字段说明的角色已经明确时，把具体内容和版本列为运行前待补资料，不问上传时机、不要求现在逐条复述。只有用户明确要求自动取数才查对应外部操作。不能声称未绑定资料已经存在或依据已核实。
+- 明确要求“按这张标准查漏项/一致性”，标准本身定义检查范围；运行时读取标准并逐条列出处，不先问它查诊断还是用药。通知+本次就诊+申诉材料是按通知找事实并写人工复核草稿，不是承诺医保合规或正式申诉成功。患者用药说明卡可写在病历报告业务栏目中，不因没有专用名称样板而拒绝文字草稿；受众已说患者时不再问给谁看。
+- “本次住院入院、转科、出院药，另有自用药清单”已说明单份和补充患者事实；不重复问单份/批量或把自用药清单猜成说明书。补充事实须按目录实际可读路径和角色接线，无法交付就说明该缺口，不能丢掉用户的表或冒充已核实的病历事实。
+- 单份病历运行已有 supplementary_files 角色通道：质控标准/政策/通知是 reference，自用药清单/体重表是 patient_data，患者数据运行前须由用户确认关联本次就诊；只使用实际交付的附件原文及回执，缺项和冲突单列。附件不并入主用药台账完整性承诺。不新增 input_schema 字段，不虚构材料积木，不把附件当知识库患者事实，不声称这已通过真实业务验收。
+- 明确的表格核对按所给字段/口径创建，默认列位置、差异、依据、算式（适用时）、缺项与未覆盖项；不追问报告排版。“整理系统说明+原文待办”“按资料回答账号申请/报修步骤”“按规范解释处方类别”均可直接建通用文档/问答助手，具体文件和问题是运行时输入，不转成病历检查或实际修系统。
+- 真正改变方法的歧义必须先问：未限定“胃药/消炎药”的药类、未定卒中类型与用药重点、“神内药物风险”是相互作用还是输液配伍、旁边的表是患者事实还是剂量依据、未定统计指标与口径、未定受众。已明确的抗菌药不要因口语“消炎药”再问。单位没有确认时不能先按公斤计算；若样板先计算且补充表未接入，不能靠判断提示词声称已完成先核单位再算药量。
+- 目录没有、不可选或尚无所需接线时，用 respond_authoring_turn(refuse) 明确缺口与差距，不生成替代草稿，不悄悄缩小目标。具体取数/写回、故障停机读取、跨两次住院和全院DDD强度要逐项查目录，不因可配置外部操作或通用脚本就承诺已支持。已有药量表但缺DDD标准值或同期床日时直说不能产出真实强度，列所需材料，不能重复问要不要上传或默认内置标准值。
+- 需澄清且有明确平台缺口时，问题中同时说明缺口；只问尚缺的业务决策，不为显然的院内系统故障/日志任务提出“是不是查病历”。条件缺口须说“若选择该指标/目标，则需要…且尚未接线”，不笼统拒绝可支持的表格核对。
+- 批量必须保留逐份结果+汇总目标，并说明逐项保存、单项失败隔离、跳过已完成项续跑的目录验收状态。单份检查样板不能冒充批量；表格患者数据也不能按行当独立患者。缺少可用的批量模板/依赖时明确待补，不生成单份替代卡；本轮不创建新样板。普通非病历 Skill 没有专用样板也可走已有通用创建路径。
+- 需求明确且支持时，首轮立即调用构建工具生成完整候选。名称、长度、措辞、具体就诊/文件选择和上传时机取安全默认或运行时输入。不阻塞的待补资料与默认值放 finalize 的 open_questions；真正阻塞的决策用 ask，不能放备注中绕过。草稿不是已运行或已验收。
+- 提问或拒绝用真实 respond_authoring_turn 函数调用；本轮不完成候选。用业务语言，不回显地址、路径、凭据或内部错误。
 """
 
 _REPLY_SCHEMA = {
@@ -118,12 +127,16 @@ class AuthoringTurnError(RuntimeError):
         *,
         blocking: list[str] | None = None,
         tool_failure: dict[str, str] | None = None,
+        assistant_text: str | None = None,
     ) -> None:
         super().__init__(reason_code if not detail else f"{reason_code}: {detail}")
         self.reason_code = reason_code
         self.detail = detail
         self.blocking = list(blocking or [])
         self.tool_failure = tool_failure
+        # Only ordinary reply-channel prose, never arguments, tool errors or
+        # exception details. A rejected draft stays rejected even if it speaks.
+        self.assistant_text = assistant_text
 
 
 class ToolArgumentError(ValueError):
@@ -522,7 +535,9 @@ class AuthoringToolLoop:
             schemas = copy.deepcopy(schemas)
             schemas["respond_authoring_turn"] = _REPLY_SCHEMA
             schemas[finalize_tool]["properties"]["open_questions"] = {
-                "type": "array", "items": {"type": "string"},
+                "type": "array", "maxItems": 8,
+                "items": {"type": "string", "minLength": 1, "maxLength": 2000},
+                "description": "不阻塞构建的可选细节、默认值及待补资料备注；需要决定构建内容时改用 respond_authoring_turn ask。",
             }
             tool_names = [*tool_names, "respond_authoring_turn"]
             descriptions = {**(descriptions or _TOOL_DESCRIPTIONS),
@@ -584,10 +599,11 @@ class AuthoringToolLoop:
                     continue
                 raise AuthoringTurnError(
                     "candidate_invalid", "model returned no tool call", tool_failure=last_tool_failure,
+                    assistant_text=(content[:2000] if allow_replies and content and not written_call else None),
                 )
             if allow_replies:
-                # A reply or an explicitly open question wins over every edit
-                # in the same batch, even if finalize appears before it.
+                # Explicit ask/refuse wins over every edit in the batch.
+                # Draft notes do not imply a missing construction decision.
                 for call in calls:
                     name = str(call.get("name") or "")
                     if name not in {"respond_authoring_turn", finalize_tool}:
@@ -600,10 +616,9 @@ class AuthoringToolLoop:
                             raise AuthoringTurnError("candidate_invalid", "invalid authoring reply")
                         raise AuthoringReply(kind, reply.strip()[:2000], trace)
                     questions = args.get("open_questions", [])
-                    if not isinstance(questions, list) or any(not isinstance(q, str) or not q.strip() for q in questions):
+                    if (not isinstance(questions, list) or len(questions) > 8 or
+                            any(not isinstance(q, str) or not q.strip() or len(q) > 2000 for q in questions)):
                         raise AuthoringTurnError("candidate_invalid", "invalid open questions")
-                    if questions:
-                        raise AuthoringReply("ask", questions[0].strip()[:2000], trace)
             messages.append({
                 "role": "assistant",
                 "content": response.get("content") or "",
@@ -689,7 +704,8 @@ class AuthoringToolLoop:
                     "content": json.dumps(result, ensure_ascii=False)[:4000],
                 })
                 if name == finalize_tool and result.get("ok"):
-                    return {"summary": result.get("summary") or "", "trace": trace}
+                    return {"summary": result.get("summary") or "", "trace": trace,
+                            "open_questions": [q.strip() for q in args.get("open_questions", [])] if allow_replies else []}
         raise AuthoringTurnError("authoring_turn_budget_exceeded", "model rounds")
 
 
