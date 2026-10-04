@@ -68,7 +68,7 @@ export function AppSidebar({
   const role = user?.role || 'member'
 
   const [data, setData] = useState<SidebarData>(() =>
-    buildSidebarData({ chatEnabled: false, studioEnabled: false, role })
+    buildSidebarData({ chatEnabled: false, studioEnabled: false, role, isClinicalReviewer: user?.is_clinical_reviewer, accessProfile: user?.access_profile })
   )
   const [featureStatusUnknown, setFeatureStatusUnknown] = useState(false)
   const [productShellEnabled, setProductShellEnabled] = useState(false)
@@ -92,6 +92,7 @@ export function AppSidebar({
             agentCatalogEnabled: flags.agent_catalog_v1,
             accessProfile: user?.access_profile,
             role,
+            isClinicalReviewer: user?.is_clinical_reviewer,
           })
         )
       })
@@ -99,9 +100,9 @@ export function AppSidebar({
         setFeatureStatusUnknown(true)
         setProductShellEnabled(false)
         setChatEnabled(false)
-        setData(buildSidebarData({ chatEnabled: false, studioEnabled: false, role }))
+        setData(buildSidebarData({ chatEnabled: false, studioEnabled: false, role, isClinicalReviewer: user?.is_clinical_reviewer, accessProfile: user?.access_profile }))
       })
-  }, [role, user?.access_profile])
+  }, [role, user?.access_profile, user?.is_clinical_reviewer])
 
   function handleSidebarModeToggle() {
     if (isMobile) {

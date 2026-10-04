@@ -9766,6 +9766,19 @@
     },
     {
       "binding_scope": "support",
+      "canonical_ref": "source.frontend_navigation/knowledge_admin.vocabulary",
+      "decision_ref": "tasks/platform-capability/vocabulary/vocabulary-plan.v1.md#7; user-approved-S5-2026-10-05",
+      "excluded_reason": null,
+      "source_key": {
+        "contract_revision": null,
+        "environment": "code",
+        "item_id": "knowledge_admin.vocabulary",
+        "source_id": "frontend_navigation"
+      },
+      "verdict": "canonical"
+    },
+    {
+      "binding_scope": "support",
       "canonical_ref": "source.rag_dependencies/knowledge_items.source_refs",
       "decision_ref": "tasks/platform-capability/catalog-unify-plan.v1.md#6; user-confirmed-2026-10-04-slices-AB",
       "excluded_reason": null,
@@ -12769,6 +12782,19 @@
     },
     {
       "binding_scope": "support",
+      "canonical_ref": "source.policy_references/terminology_admin_or_clinical_source_acl",
+      "decision_ref": "tasks/platform-capability/vocabulary/vocabulary-plan.v1.md#7; user-approved-S5-2026-10-05",
+      "excluded_reason": null,
+      "source_key": {
+        "contract_revision": null,
+        "environment": "code",
+        "item_id": "terminology_admin_or_clinical_source_acl",
+        "source_id": "policy_references"
+      },
+      "verdict": "canonical"
+    },
+    {
+      "binding_scope": "support",
       "canonical_ref": null,
       "decision_ref": "tasks/platform-capability/catalog-unify-plan.v1.md#6; user-confirmed-2026-10-04-slices-AB",
       "excluded_reason": "K：临床 graph、chart/QC 及病例事实轨退役；这些是旧轨专用资产。",
@@ -13549,6 +13575,9 @@
     "source.frontend_navigation/knowledge_admin.kb": {
       "scope": "support"
     },
+    "source.frontend_navigation/knowledge_admin.vocabulary": {
+      "scope": "support"
+    },
     "source.frontend_navigation/operations.api_readiness": {
       "scope": "support"
     },
@@ -13904,6 +13933,9 @@
       "scope": "support"
     },
     "source.policy_references/public": {
+      "scope": "support"
+    },
+    "source.policy_references/terminology_admin_or_clinical_source_acl": {
       "scope": "support"
     },
     "source.policy_references/viewer_resource_acl": {

@@ -13379,3 +13379,18 @@ export async function downloadTableReview(runId: string): Promise<Blob> {
   if (!response.ok) throw new Error('处方导出失败');
   return response.blob();
 }
+
+// Hospital terminology review (human decisions only).
+export type VocabularyAlias = { text: string; dimension: 'frequency' | 'route'; concept_id: string; reason: string; active?: boolean; override_public?: boolean; status?: string };
+export type VocabularyScope = { scope_id: string; kind: 'public' | 'hospital'; hospital_name_raw: string | null; approval_basis: string | null; revision: number; active_release_id: string | null };
+export type VocabularyConcept = { concept_id: string; dimension: 'frequency' | 'route'; label: string; broader_only?: boolean };
+export type VocabularyDetail = VocabularyScope & { draft_json: { base_public_release_id: string; aliases: VocabularyAlias[] }; concepts: VocabularyConcept[]; diff: { dimension: string; text: string; change: string; before: VocabularyAlias | null; after: VocabularyAlias | null }[]; draft_hash: string; base_outdated: boolean };
+export type VocabularyCandidate = { candidate_id: string; scope_id: string; dimension: string; raw_text: string; revision: number; status: string; decision: string | null; reason: string | null; count: number; sources: { href: string; source_ref: { page_no?: number; row_no?: number; coordinate?: string; anchor?: string; sheet?: string } }[] };
+export const listVocabularyScopes = () => requestJson<{ items: VocabularyScope[] }>('/vocabulary/scopes', { cache: 'no-store' });
+export const getVocabularyScope = (id: string) => requestJson<VocabularyDetail>(`/vocabulary/scopes/${encodeURIComponent(id)}`, { cache: 'no-store' });
+export const listVocabularyCandidates = (scope: string, status: string, offset: number) => requestJson<{ items: VocabularyCandidate[]; total: number }>(withQuery('/vocabulary/candidates', { scope_id: scope, status, offset }), { cache: 'no-store' });
+export const createVocabularyScope = (hospital_name: string, approval_basis: string) => requestJson<VocabularyScope>('/vocabulary/scopes', { method: 'POST', body: JSON.stringify({ hospital_name, approval_basis }) });
+export const renameVocabularyHospital = (id: string, revision: number, hospital_name: string, approval_basis: string) => requestJson<VocabularyScope>(`/vocabulary/scopes/${encodeURIComponent(id)}/hospital`, { method: 'PATCH', body: JSON.stringify({ revision, hospital_name, approval_basis }) });
+export const saveVocabularyDraft = (id: string, revision: number, draft: VocabularyDetail['draft_json']) => requestJson<VocabularyScope>(`/vocabulary/scopes/${encodeURIComponent(id)}/draft`, { method: 'PUT', body: JSON.stringify({ revision, draft }) });
+export const reviewVocabularyCandidates = (payload: { items: { candidate_id: string; revision: number }[]; action: 'confirm' | 'reject' | 'ambiguous'; reason: string; scope_id?: string; scope_revision?: number; concept_id?: string; override_public?: boolean }) => requestJson<{ reviewed: number; scope_revision: number | null }>('/vocabulary/candidates/batch', { method: 'POST', body: JSON.stringify(payload) });
+export const publishVocabularyScope = (id: string, revision: number, draft_hash: string) => requestJson<{ release_id: string }>(`/vocabulary/scopes/${encodeURIComponent(id)}/publish`, { method: 'POST', body: JSON.stringify({ revision, draft_hash }) });
