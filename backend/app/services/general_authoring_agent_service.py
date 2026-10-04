@@ -48,10 +48,12 @@ class AuthoringReply(Exception):
 
 AUTHORING_REPLY_RULES = """
 先判断本轮应提问、拒绝还是生成草稿：
-- 若有会改变构建内容的歧义（哪份记录或范围、单份还是批量、输出是什么、材料是检查对象还是判断依据），先问一个最关键的短问题，使用日常语言，不只问“是否确认”。调用 respond_authoring_turn(turn_type=ask, text=问题)，本轮不修改或完成候选。用户回答后结合此前对话继续。
+- 这里是在创建可复用助手，不是在执行检查；口语“这次住院/这张表/能列出来吗”也按创建需求理解，不追问“建助手还是现在检查”。
+- 只在缺失答案会改变所建卡片/样板、单份还是批量、输入类型、材料角色、检查范围或输出时追问。先检查本轮及此前对话：已说清的内容不重复问，业务语境已明确的表格/系统说明不再问是不是病历；用户没要求自动取数时，已有表/文档默认由运行时提供，不主动问是否对接系统。
+- 真正缺失上述构建决策时，先问一个最关键的短问题，使用日常语言，不只问“是否确认”。调用 respond_authoring_turn(turn_type=ask, text=问题)，本轮不修改或完成候选。用户回答后结合此前对话继续。不要为“消炎药”含义、材料是患者数据还是规则、未定统计口径等改变检查方法的歧义猜默认值。
 - 若用户要求依赖统一目录没有、已淘汰或当前用户不可选的能力，调用 respond_authoring_turn(turn_type=refuse, text=说明)。直说哪项要求不支持；有最接近的可选能力时说明它能做什么及差距，等待用户选择，不生成替代草稿、不悄悄缩小目标。配置外部操作也不能冒充已支持。
-- 需求已明确且目录支持时，立即按原工具生成候选，不为取名、措辞或可在运行时填写的输入额外确认；缺少尚未绑定的依据资料应说明缺口，不一概当作平台不支持。
-- 有未解决问题时不得 finalize；若 finalize 中 open_questions 非空，宿主只显示第一个问题并丢弃本轮候选。
+- 需求已明确且目录支持时，首轮立即按原工具生成候选。取名、措辞、回答长短、具体就诊/文件的选择和上传时机采用安全默认值或运行时输入；未绑定的规则、说明书、通知等按已说明的角色列入材料需求和缺口，不要求先上传才出草稿，不声称已有资料或依据已核实。资料问答的主题/用途已定时，具体问题留作运行时输入；连主题/用途尚未确定时先问要回答哪类问题。
+- finalize 的 open_questions 仅放不改变构建内容的可选细节、采用的默认值及待补资料备注；宿主保留草稿并显示备注。真正阻塞构建的决策必须用 respond_authoring_turn(turn_type=ask)，不能放在草稿备注中。备注不授权虚构能力、跨就诊或缩小目标，候选仍需通过原校验。
 - 提问和拒绝用业务语言，不回显地址、路径、凭据或内部错误。
 """
 
@@ -522,7 +524,9 @@ class AuthoringToolLoop:
             schemas = copy.deepcopy(schemas)
             schemas["respond_authoring_turn"] = _REPLY_SCHEMA
             schemas[finalize_tool]["properties"]["open_questions"] = {
-                "type": "array", "items": {"type": "string"},
+                "type": "array", "maxItems": 8,
+                "items": {"type": "string", "minLength": 1, "maxLength": 2000},
+                "description": "不阻塞构建的可选细节、默认值及待补资料备注；需要决定构建内容时改用 respond_authoring_turn ask。",
             }
             tool_names = [*tool_names, "respond_authoring_turn"]
             descriptions = {**(descriptions or _TOOL_DESCRIPTIONS),
@@ -586,8 +590,8 @@ class AuthoringToolLoop:
                     "candidate_invalid", "model returned no tool call", tool_failure=last_tool_failure,
                 )
             if allow_replies:
-                # A reply or an explicitly open question wins over every edit
-                # in the same batch, even if finalize appears before it.
+                # Explicit ask/refuse wins over every edit in the batch.
+                # Draft notes do not imply a missing construction decision.
                 for call in calls:
                     name = str(call.get("name") or "")
                     if name not in {"respond_authoring_turn", finalize_tool}:
@@ -600,10 +604,9 @@ class AuthoringToolLoop:
                             raise AuthoringTurnError("candidate_invalid", "invalid authoring reply")
                         raise AuthoringReply(kind, reply.strip()[:2000], trace)
                     questions = args.get("open_questions", [])
-                    if not isinstance(questions, list) or any(not isinstance(q, str) or not q.strip() for q in questions):
+                    if (not isinstance(questions, list) or len(questions) > 8 or
+                            any(not isinstance(q, str) or not q.strip() or len(q) > 2000 for q in questions)):
                         raise AuthoringTurnError("candidate_invalid", "invalid open questions")
-                    if questions:
-                        raise AuthoringReply("ask", questions[0].strip()[:2000], trace)
             messages.append({
                 "role": "assistant",
                 "content": response.get("content") or "",
@@ -689,7 +692,8 @@ class AuthoringToolLoop:
                     "content": json.dumps(result, ensure_ascii=False)[:4000],
                 })
                 if name == finalize_tool and result.get("ok"):
-                    return {"summary": result.get("summary") or "", "trace": trace}
+                    return {"summary": result.get("summary") or "", "trace": trace,
+                            "open_questions": [q.strip() for q in args.get("open_questions", [])] if allow_replies else []}
         raise AuthoringTurnError("authoring_turn_budget_exceeded", "model rounds")
 
 

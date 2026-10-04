@@ -502,6 +502,7 @@ def validate_skill_candidate(candidate: dict[str, Any]) -> list[str]:
         "description": candidate.get("description") or "",
         "skill_spec": candidate.get("skill_spec"),
         "environment_requirements": candidate.get("environment_requirements") or [],
+        "open_questions": candidate.get("open_questions", []),
     }
     try:
         GeneralAuthoringModelDraft.model_validate(payload)
@@ -529,6 +530,8 @@ def candidate_validation_warnings(candidate: dict[str, Any], *, session: dict[st
 
     spec = candidate.get("skill_spec") or {}
     warnings = []
+    warnings.extend({"code": "authoring_optional_detail", "message": q}
+                    for q in candidate.get("open_questions") or [] if isinstance(q, str) and q.strip())
     if any(f.get('type') == 'encounter' for f in schema_fields(spec)):
         warnings.append(dict(REPORT_FORMAT_NOTICE))
     resources = candidate.get("resources")
@@ -1766,6 +1769,10 @@ def _run_skill_turn(
     )
     candidate = tools.candidate
     candidate["object_type"] = "skill"
+    if result.get("open_questions"):
+        candidate["open_questions"] = result["open_questions"]
+    else:
+        candidate.pop("open_questions", None)
     if str(session.get("operation")) == "revise":
         # skill-level bindings are never part of a revise candidate.
         candidate.pop("resources", None)
@@ -2073,6 +2080,10 @@ def _run_workflow_v2_turn(
     workflow_spec["workflow_definition"] = graph.definition
     candidate["workflow_spec"] = workflow_spec
     candidate["object_type"] = "workflow"
+    if result.get("open_questions"):
+        candidate["open_questions"] = result["open_questions"]
+    else:
+        candidate.pop("open_questions", None)
     trace = list(result.get("trace") or [])
     # ``result["summary"]`` is the model's own prose and is deliberately dropped
     # here: a graph that passes validation says nothing about whether the
