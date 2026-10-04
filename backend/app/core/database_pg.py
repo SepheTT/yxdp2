@@ -636,6 +636,53 @@ terminology_scopes.append_constraint(ForeignKeyConstraint(
     name="fk_terminology_active_release", use_alter=True,
 ))
 
+# S4 inventory queue. Collection never changes a decision or publishes an alias.
+terminology_candidates = Table(
+    "terminology_candidates", metadata,
+    Column("candidate_id", String, primary_key=True),
+    Column("scope_id", String, nullable=False),  # approved scope or unknown-source
+    Column("dimension", String, nullable=False),
+    Column("raw_text", Text, nullable=False),
+    Column("raw_hash", String, nullable=False),
+    Column("match_key", Text, nullable=False),
+    Column("status", String, nullable=False, server_default="pending"),
+    Column("suggestion_json", JSONB, nullable=False, server_default=text("'{}'::jsonb")),
+    Column("revision", Integer, nullable=False, server_default="1"),
+    Column("reviewed_by", String),
+    Column("reviewed_at", String),
+    Column("decision", String),
+    Column("reason", Text),
+    Column("draft_alias_id", String),
+    Column("release_id", String, ForeignKey("terminology_releases.release_id")),
+    Column("created_at", String, nullable=False),
+    UniqueConstraint("scope_id", "dimension", "raw_hash", name="uq_terminology_candidate_raw"),
+    CheckConstraint("dimension IN ('frequency','route','unclassified')", name="ck_terminology_candidate_dimension"),
+    CheckConstraint("status IN ('pending','approved','rejected','draft','published') AND revision>0", name="ck_terminology_candidate_review"),
+    CheckConstraint("length(raw_text) BETWEEN 1 AND 80 AND length(raw_hash)=64 AND suggestion_json='{}'::jsonb", name="ck_terminology_candidate_minimal"),
+)
+
+terminology_occurrences = Table(
+    "terminology_occurrences", metadata,
+    Column("occurrence_key", String, primary_key=True),
+    Column("candidate_id", String, ForeignKey("terminology_candidates.candidate_id")),
+    Column("scope_id", String, nullable=False),
+    Column("dimension", String, nullable=False),
+    Column("raw_text", Text, nullable=False),
+    Column("raw_hash", String, nullable=False),
+    Column("owner_id", String, nullable=False),
+    Column("source_kind", String, nullable=False),
+    Column("version_id", String, ForeignKey("encounter_versions.version_id")),
+    Column("parse_run_id", String, ForeignKey("document_parse_runs.parse_run_id")),
+    Column("generation_id", String, ForeignKey("encounter_fact_generations.generation_id")),
+    Column("source_ref_json", JSONB, nullable=False),
+    Column("observations_json", JSONB, nullable=False),
+    Column("created_at", String, nullable=False),
+    CheckConstraint("dimension IN ('frequency','route','unclassified')", name="ck_terminology_occurrence_dimension"),
+    CheckConstraint("source_kind IN ('patient_record','table_material')", name="ck_terminology_occurrence_source"),
+    CheckConstraint("length(raw_text) BETWEEN 1 AND 80 AND length(raw_hash)=64", name="ck_terminology_occurrence_minimal"),
+    Index("idx_terminology_occurrence_candidate", "candidate_id", "version_id"),
+)
+
 encounter_identity_confirmations = Table(
     "encounter_identity_confirmations", metadata,
     Column("confirmation_id", String, primary_key=True),
