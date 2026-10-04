@@ -83,6 +83,47 @@ class TableLedgerPG(unittest.TestCase):
             self.assertEqual(prescription['terminology_ref'], marker['terminology_ref'])
             self.assertEqual(prescription['medications'][0]['supply_days']['terminology_ref'], marker['terminology_ref'])
 
+    def test_hospital_release_freeze_publish_rebuild_and_resume(self):
+        from app.services import terminology_store as terminology
+        from openpyxl import load_workbook
+        self.ctx.parent_run_id = self.parent = uuid.uuid4().hex
+        with self.connection() as conn:
+            conn.execute("UPDATE users SET role='admin' WHERE user_id=%s", (self.owner,))
+            scope = terminology.create_hospital_scope(conn, hospital_name='合成账本医院-' + self.parent,
+                approval_basis='合成管理员名称审批', user_id=self.owner)
+            draft = dict(scope['draft_json'], aliases=[dict(text='院频', dimension='frequency',
+                concept_id='bid', reason='合成审批')])
+            scope = terminology.save_draft(conn, scope['scope_id'], expected_revision=1, draft=draft, user_id=self.owner)
+            old = terminology.publish(conn, scope['scope_id'], expected_revision=2, user_id=self.owner)
+            conn.execute("""INSERT INTO general_runs(run_id,skill_id,skill_version_id,user_id,input_text,status,
+                created_at,started_at,inputs_json) VALUES(%s,%s,%s,%s,'','running','fixture',%s,'{}')""",
+                (self.parent,self.sid,self.svid,self.owner,datetime.now(timezone.utc).isoformat()))
+        wb = load_workbook(self.path)
+        for row in range(2, 5): wb.active[f'I{row}'] = '院频'
+        wb.save(self.path); wb.close()
+        self.material = prepare_table_prescriptions(self.path, file_id='synthetic', sheet='synthetic',
+            header_rows=[1], data_start_row=2, column_mapping=MAPPING, terminology_snapshot=old)
+        table.freeze(self.ctx, self.material)
+        with self.connection() as conn:
+            scope = terminology.get_scope(conn, scope['scope_id'])
+            draft['aliases'][0]['concept_id'] = 'qd'
+            scope = terminology.save_draft(conn, scope['scope_id'], expected_revision=scope['revision'], draft=draft, user_id=self.owner)
+            new = terminology.publish(conn, scope['scope_id'], expected_revision=scope['revision'], user_id=self.owner)
+            self.assertNotEqual(old.ref, new.ref)
+        self.read.side_effect = ORIGINAL_READ_MATERIAL
+        with patch('app.services.general_task_service._resolve_runtime_files', return_value=[{'stored_path': str(self.path)}]):
+            with self.connection() as conn:
+                row, marker = table.marker_for(conn, self.parent)
+                self.assertEqual(marker['terminology_ref'], old.ref)
+                rebuilt = ORIGINAL_READ_MATERIAL(conn, marker['inputs'], self.owner, marker)
+                self.assertEqual(rebuilt, self.material)
+                table.revalidate(conn, row, marker)
+                for saved in store.items(conn, self.parent):
+                    frozen = loads_json(saved['frozen_input_json'], {})
+                    self.assertEqual(frozen['terminology_ref'], old.ref)
+                    self.assertEqual(frozen['medications'][0]['supply_days']['days'], '7')
+            self.assertEqual([r['status'] for r in table.execute_items(self.ctx, self.callback)], ['success'] * 3)
+
     def test_terminology_revalidate_rebuild_uses_marker_not_new_default(self):
         from app.services.terminology_vocabulary import load_seed
         from app.services import table_prescription_material as material_owner
