@@ -1,0 +1,544 @@
+{
+  "ppi": {
+    "format": "general_workflow_v2",
+    "schema_version": 1,
+    "nodes": [
+      {
+        "id": "start",
+        "type": "start_input",
+        "node_version": 1,
+        "config": {
+          "fields": [
+            {
+              "key": "file",
+              "label": "处方表",
+              "type": "file",
+              "required": true
+            },
+            {
+              "key": "mapping",
+              "label": "已确认列对应",
+              "type": "text",
+              "required": true
+            }
+          ]
+        },
+        "error_policy": {
+          "mode": "stop",
+          "max_attempts": 1
+        }
+      },
+      {
+        "id": "prepare",
+        "type": "table_prepare",
+        "node_version": 1,
+        "config": {
+          "file_ref": {
+            "scope": "node",
+            "node_id": "start",
+            "output_key": "file",
+            "path": []
+          },
+          "mapping_ref": {
+            "scope": "node",
+            "node_id": "start",
+            "output_key": "mapping",
+            "path": []
+          }
+        },
+        "error_policy": {
+          "mode": "stop",
+          "max_attempts": 1
+        }
+      },
+      {
+        "id": "review_prescriptions",
+        "type": "iteration",
+        "node_version": 1,
+        "config": {
+          "items_ref": {
+            "scope": "node",
+            "node_id": "prepare",
+            "output_key": "items",
+            "path": []
+          },
+          "max_concurrency": 1,
+          "body": {
+            "nodes": [
+              {
+                "id": "query",
+                "type": "template_transform",
+                "node_version": 1,
+                "config": {
+                  "template": "{{query}}",
+                  "inputs": {
+                    "query": {
+                      "scope": "iteration",
+                      "output_key": "item",
+                      "path": [
+                        "query"
+                      ]
+                    }
+                  }
+                },
+                "error_policy": {
+                  "mode": "stop",
+                  "max_attempts": 1
+                }
+              },
+              {
+                "id": "guidelines",
+                "type": "knowledge_retrieval",
+                "node_version": 1,
+                "config": {
+                  "query_ref": {
+                    "scope": "node",
+                    "node_id": "query",
+                    "output_key": "text",
+                    "path": []
+                  },
+                  "scope_refs": [
+                    {
+                      "kind": "document",
+                      "id": "synthetic-guideline"
+                    }
+                  ]
+                },
+                "error_policy": {
+                  "mode": "stop",
+                  "max_attempts": 1
+                }
+              },
+              {
+                "id": "judge",
+                "type": "llm",
+                "node_version": 1,
+                "config": {
+                  "inputs": {
+                    "prescription": {
+                      "scope": "iteration",
+                      "output_key": "item",
+                      "path": [
+                        "judgement"
+                      ]
+                    },
+                    "guidelines": {
+                      "scope": "node",
+                      "node_id": "guidelines",
+                      "output_key": "text",
+                      "path": []
+                    }
+                  },
+                  "prompt_template": "按本处方字段、全部药品、本处方供药天数和本次交付指南逐维度作模型初评。诊断含糊或事实/依据不足需人工；不得凭关键词缺失判无指征。2020指导原则优先；指南冲突必须列出并需人工。溶媒按同处方药品检查。不合理逐问题必须绑定本项交付source_ref及原文quote，未核实写依据未核实。checks_json是JSON数组字符串，每项字段为check_key,issue_type(同check_key),assessability(checked/missing/not_applicable/not_checked),verdict(合理/不合理/需人工),reason,recommendation,medication_ids(数组),fact_refs([{ref_id,quote}，quote为该单元格值的原文子串]),basis([{source_ref,quote}]),gap_reason,conflict(布尔)。必须覆盖这些检查：indication,gastroprotection,drug_choice,dose,frequency,route,duration,diluent_admin,duplicate,ddi_clopidogrel,ddi_other,pediatric_special,conditional_indication\n处方：{{prescription}}\n指南：{{guidelines}}",
+                  "output": {
+                    "mode": "object",
+                    "json_schema": {
+                      "type": "object",
+                      "properties": {
+                        "item_key": {
+                          "type": "string"
+                        },
+                        "checks_json": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "item_key",
+                        "checks_json"
+                      ]
+                    }
+                  },
+                  "generation": {
+                    "temperature": 0,
+                    "max_tokens": 4096
+                  }
+                },
+                "error_policy": {
+                  "mode": "stop",
+                  "max_attempts": 1
+                }
+              },
+              {
+                "id": "result",
+                "type": "table_review_result",
+                "node_version": 1,
+                "config": {
+                  "prescription_ref": {
+                    "scope": "iteration",
+                    "output_key": "item",
+                    "path": [
+                      "prescription"
+                    ]
+                  },
+                  "result_ref": {
+                    "scope": "node",
+                    "node_id": "judge",
+                    "output_key": "object",
+                    "path": []
+                  }
+                },
+                "error_policy": {
+                  "mode": "stop",
+                  "max_attempts": 1
+                }
+              }
+            ],
+            "edges": [
+              {
+                "id": "query_guidelines",
+                "source": "query",
+                "target": "guidelines",
+                "source_port": "default",
+                "target_port": "control"
+              },
+              {
+                "id": "guidelines_judge",
+                "source": "guidelines",
+                "target": "judge",
+                "source_port": "default",
+                "target_port": "control"
+              },
+              {
+                "id": "judge_result",
+                "source": "judge",
+                "target": "result",
+                "source_port": "default",
+                "target_port": "control"
+              }
+            ],
+            "output_ref": {
+              "scope": "node",
+              "node_id": "result",
+              "output_key": "object",
+              "path": []
+            }
+          }
+        },
+        "error_policy": {
+          "mode": "stop",
+          "max_attempts": 1
+        }
+      },
+      {
+        "id": "output",
+        "type": "output",
+        "node_version": 1,
+        "config": {
+          "fields": [
+            {
+              "key": "reports",
+              "label": "逐处方结果",
+              "value_ref": {
+                "scope": "node",
+                "node_id": "review_prescriptions",
+                "output_key": "items",
+                "path": []
+              },
+              "primary": true,
+              "nullable": false
+            }
+          ]
+        },
+        "error_policy": {
+          "mode": "stop",
+          "max_attempts": 1
+        }
+      }
+    ],
+    "edges": [
+      {
+        "id": "start_prepare",
+        "source": "start",
+        "target": "prepare",
+        "source_port": "default",
+        "target_port": "control"
+      },
+      {
+        "id": "prepare_review_prescriptions",
+        "source": "prepare",
+        "target": "review_prescriptions",
+        "source_port": "default",
+        "target_port": "control"
+      },
+      {
+        "id": "review_prescriptions_output",
+        "source": "review_prescriptions",
+        "target": "output",
+        "source_port": "default",
+        "target_port": "control"
+      }
+    ]
+  },
+  "batch": {
+    "format": "general_workflow_v2",
+    "schema_version": 1,
+    "nodes": [
+      {
+        "id": "start",
+        "type": "start_input",
+        "node_version": 1,
+        "config": {
+          "fields": [
+            {
+              "key": "encounters",
+              "label": "就诊清单",
+              "type": "list<encounter>",
+              "required": true
+            },
+            {
+              "key": "focus",
+              "label": "关注范围",
+              "type": "text",
+              "required": false
+            }
+          ]
+        },
+        "error_policy": {
+          "mode": "stop",
+          "max_attempts": 1
+        }
+      },
+      {
+        "id": "check_records",
+        "type": "iteration",
+        "node_version": 1,
+        "config": {
+          "items_ref": {
+            "scope": "node",
+            "node_id": "start",
+            "output_key": "encounters",
+            "path": []
+          },
+          "max_concurrency": 1,
+          "body": {
+            "nodes": [
+              {
+                "id": "check_record",
+                "type": "skill",
+                "node_version": 1,
+                "config": {
+                  "skill_id": "synthetic-child",
+                  "skill_version_id": "synthetic-version",
+                  "input_mapping": {
+                    "record": {
+                      "scope": "iteration",
+                      "output_key": "item",
+                      "path": []
+                    }
+                  }
+                },
+                "error_policy": {
+                  "mode": "stop",
+                  "max_attempts": 1
+                }
+              }
+            ],
+            "edges": [],
+            "output_ref": {
+              "scope": "node",
+              "node_id": "check_record",
+              "output_key": "object",
+              "path": []
+            }
+          }
+        },
+        "error_policy": {
+          "mode": "stop",
+          "max_attempts": 1
+        }
+      },
+      {
+        "id": "output",
+        "type": "output",
+        "node_version": 1,
+        "config": {
+          "fields": [
+            {
+              "key": "reports",
+              "label": "逐份报告索引",
+              "value_ref": {
+                "scope": "node",
+                "node_id": "check_records",
+                "output_key": "items",
+                "path": []
+              },
+              "primary": true,
+              "nullable": false
+            }
+          ]
+        },
+        "error_policy": {
+          "mode": "stop",
+          "max_attempts": 1
+        }
+      }
+    ],
+    "edges": [
+      {
+        "id": "start_checks",
+        "source": "start",
+        "source_port": "default",
+        "target": "check_records",
+        "target_port": "control"
+      },
+      {
+        "id": "checks_output",
+        "source": "check_records",
+        "source_port": "default",
+        "target": "output",
+        "target_port": "control"
+      }
+    ]
+  },
+  "source": "Generated from general_workflow_v2_registry.build_safe_node_catalog, ppi_review_workflow.fixed_definition, encounter_batch_workflow.fixed_batch_definition on 2026-10-05; synthetic IDs only.",
+  "fixedNodes": [
+    {
+      "type": "table_prepare",
+      "node_version": 1,
+      "category": "material",
+      "user_label": "准备处方表",
+      "user_description": "确定性还原整张处方与供药天数。",
+      "config_schema": {
+        "type": "object",
+        "additional_fields": false,
+        "fields": {
+          "file_ref": {
+            "kind": "value_ref",
+            "required": true
+          },
+          "mapping_ref": {
+            "kind": "value_ref",
+            "required": true
+          }
+        }
+      },
+      "input_ports": [
+        "control"
+      ],
+      "output_ports": [
+        "default"
+      ],
+      "dynamic_output_ports": false,
+      "output_schema": [
+        {
+          "key": "items",
+          "type": "list<object>",
+          "nullable": false,
+          "user_label": "条目列表"
+        },
+        {
+          "key": "preview",
+          "type": "object",
+          "nullable": false,
+          "user_label": "结果"
+        }
+      ],
+      "output_resolution": "static",
+      "output_key_labels": {
+        "text": "文本内容",
+        "object": "结构化结果",
+        "data": "返回的数据",
+        "status": "执行结果",
+        "operation_record": "操作记录",
+        "hits": "找到的资料",
+        "source_refs": "可引用的来源",
+        "used_source_refs": "实际采用的来源",
+        "artifacts": "生成的文件",
+        "matched_case": "命中的分支",
+        "matched": "是否命中",
+        "items": "条目列表",
+        "item_statuses": "每条的结果",
+        "first": "第一条",
+        "last": "最后一条",
+        "count": "条目数量",
+        "values": "各步骤的结果",
+        "selected_key": "采用的分支",
+        "value": "采用的内容",
+        "metadata": "文件信息",
+        "records": "事实记录",
+        "coverage": "抽取覆盖",
+        "unresolved": "待处理项"
+      },
+      "side_effect": "read",
+      "side_effect_from_config": false,
+      "supports_sample_test": true,
+      "retryable_error_codes": [],
+      "error_codes": [
+        "workflow_table_input_invalid",
+        "workflow_table_freeze_drift"
+      ],
+      "limits": {}
+    },
+    {
+      "type": "table_review_result",
+      "node_version": 1,
+      "category": "transform",
+      "user_label": "核验处方初评",
+      "user_description": "核验逐问题本项指南交付与事实绑定；无依据降为需人工。",
+      "config_schema": {
+        "type": "object",
+        "additional_fields": false,
+        "fields": {
+          "prescription_ref": {
+            "kind": "value_ref",
+            "required": true
+          },
+          "result_ref": {
+            "kind": "value_ref",
+            "required": true
+          }
+        }
+      },
+      "input_ports": [
+        "control"
+      ],
+      "output_ports": [
+        "default"
+      ],
+      "dynamic_output_ports": false,
+      "output_schema": [
+        {
+          "key": "object",
+          "type": "object",
+          "nullable": false,
+          "user_label": "结构化结果"
+        }
+      ],
+      "output_resolution": "static",
+      "output_key_labels": {
+        "text": "文本内容",
+        "object": "结构化结果",
+        "data": "返回的数据",
+        "status": "执行结果",
+        "operation_record": "操作记录",
+        "hits": "找到的资料",
+        "source_refs": "可引用的来源",
+        "used_source_refs": "实际采用的来源",
+        "artifacts": "生成的文件",
+        "matched_case": "命中的分支",
+        "matched": "是否命中",
+        "items": "条目列表",
+        "item_statuses": "每条的结果",
+        "first": "第一条",
+        "last": "最后一条",
+        "count": "条目数量",
+        "values": "各步骤的结果",
+        "selected_key": "采用的分支",
+        "value": "采用的内容",
+        "metadata": "文件信息",
+        "records": "事实记录",
+        "coverage": "抽取覆盖",
+        "unresolved": "待处理项"
+      },
+      "side_effect": "none",
+      "side_effect_from_config": false,
+      "supports_sample_test": true,
+      "retryable_error_codes": [],
+      "error_codes": [
+        "workflow_table_input_invalid",
+        "workflow_table_freeze_drift"
+      ],
+      "limits": {}
+    }
+  ]
+}
