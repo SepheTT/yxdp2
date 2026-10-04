@@ -1152,6 +1152,7 @@ class PrescriptionRecordFindingsProjectionTests(unittest.TestCase):
 
 class ExternalPrescriptionReviewHelperTests(unittest.TestCase):
     def test_submit_external_prescription_json_review_writes_inline_input(self):
+        from app.services.terminology_vocabulary import load_seed
         from app.services.review_service import submit_external_prescription_json_review
 
         conn = MagicMock()
@@ -1180,7 +1181,7 @@ class ExternalPrescriptionReviewHelperTests(unittest.TestCase):
             "runtime_bundle_json": "{}",
             "launch_contract_json": None,
         }
-        with patch("app.services.review_service._resolve_review_input", return_value=(["ppi_medication_review"], ["ppi-single-skill"])), patch(
+        with patch("app.services.terminology_store.select_for_version", return_value={"snapshot": load_seed(), "identity": {"selection_reason": "source_unknown"}}), patch("app.services.review_service._resolve_review_input", return_value=(["ppi_medication_review"], ["ppi-single-skill"])), patch(
             "app.services.review_service.fetch_one",
             return_value=skill_version_row,
         ), patch("app.services.review_service._validate_review_launch_input"), patch(

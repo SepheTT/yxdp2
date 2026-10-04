@@ -641,22 +641,19 @@ class PrescriptionReviewEngineV0Tests(unittest.TestCase):
                 file_name="ppi-duration-route-mismatch.xlsx",
                 parser_preset={},
             )
+        # "注射" is an upper-level concept, not a definite disallowed route.
+        # New runs retain the unjudged gap; pre-S6 replay retains its old result.
         patients, _ = build_table_patient_facts(sheet)
-
-        findings, _ = run_ppi_rule_engine({
-            "table_patient_facts": patients,
-            "skill_dsl_bundle": {
-                "ppi_medication_review": {
-                    "rules": rule_pack["rules"],
-                },
-            },
-        })
-
-        dose_hit = [finding for finding in findings if finding["rule_id"] == "ppi_dose_route_frequency_required_v1"][0]
+        findings, _ = run_ppi_rule_engine({"table_patient_facts": patients,
+            "skill_dsl_bundle": {"ppi_medication_review": {"rules": rule_pack["rules"]}}})
+        self.assertFalse(any(f["rule_id"] == "ppi_dose_route_frequency_required_v1" for f in findings))
+        self.assertIn("medications.route", patients[0]["insufficient_facts"])
+        self.assertTrue(any(g["op"] == "duration_outside_range" for g in patients[0]["not_judged"]))
+        legacy_patients, _ = build_table_patient_facts(sheet, legacy=True)
+        legacy_findings, _ = run_ppi_rule_engine({"table_patient_facts": legacy_patients,
+            "skill_dsl_bundle": {"ppi_medication_review": {"rules": rule_pack["rules"]}}})
+        dose_hit = [f for f in legacy_findings if f["rule_id"] == "ppi_dose_route_frequency_required_v1"][0]
         expected_vs_actual = dose_hit["payload"]["expected_vs_actual"]
-        ops = {item["op"] for item in expected_vs_actual["violations"]}
-        self.assertIn("route_not_allowed", ops)
-        self.assertIn("duration_outside_range", ops)
         self.assertIn("实际疗程840天，长于推荐疗程56天", expected_vs_actual["reason"])
         self.assertIn("实际给药途径为注射", expected_vs_actual["reason"])
 

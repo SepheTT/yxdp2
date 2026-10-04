@@ -31,16 +31,24 @@ def _clinical_dictionaries_from_state(state: GraphState) -> dict[str, Any] | Non
     return dictionaries if isinstance(dictionaries, dict) else None
 
 
-def extract_table_facts(state: GraphState) -> GraphState:
+def extract_table_facts(state: GraphState, conn=None) -> GraphState:
     """Normalize parsed table rows into patient-level prescription facts."""
     sheet = state.get("expanded_table_sheet")
     if not isinstance(sheet, dict) or not sheet:
         return _block(state, message="expanded_table_sheet_missing")
 
     try:
+        ref = state.get("terminology_ref")
+        snapshot = None
+        if ref is not None:
+            from app.services.terminology_store import resolve_snapshot
+
+            snapshot = resolve_snapshot(conn, ref)
         patients, metrics = build_table_patient_facts(
             sheet,
             clinical_dictionaries=_clinical_dictionaries_from_state(state),
+            terminology_snapshot=snapshot,
+            legacy=ref is None,
         )
     except Exception as exc:  # noqa: BLE001 - graph node must fail closed
         return _block(

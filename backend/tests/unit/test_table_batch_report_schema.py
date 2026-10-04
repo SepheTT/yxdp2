@@ -102,7 +102,9 @@ class TableBatchReportSchemaTests(unittest.TestCase):
         self.assertEqual(report["human_facing_views"]["business_summary"]["reviewed_prescription_count"], 1)
         self.assertEqual(report["human_facing_views"]["business_summary"]["rule_hit_prescription_count"], 1)
         self.assertEqual(report["human_facing_views"]["business_summary"]["rule_hit_patient_count"], 1)
-        self.assertEqual(report["human_facing_views"]["prescription_screening_table"][0]["screening_status"], "规则命中，需药师复核")
+        screening = report["human_facing_views"]["prescription_screening_table"][0]
+        self.assertEqual(screening["screening_status"], "规则命中，需药师复核；部分规则未判断（信息不足）")
+        self.assertEqual(screening["insufficient_facts"], ["medications.frequency"])
         self.assertIn("相互作用 DDI", report["human_facing_views"]["prescription_screening_table"][0]["issue_summary"])
         self.assertIn("药品组合", report["human_facing_views"]["prescription_screening_table"][0]["issue_summary"])
         self.assertTrue(report["human_facing_views"]["prescription_screening_table"][0]["issue_details"])
@@ -116,6 +118,10 @@ class TableBatchReportSchemaTests(unittest.TestCase):
         self.assertEqual(ddi_hit["clinical_action"], None)
         self.assertEqual(ddi_hit["recommendation"], None)
         self.assertTrue(ddi_hit["needs_pharmacist_review"])
+        no_hits = self._state()
+        no_hits["findings"] = []
+        no_hit_report = generate_table_batch_report(no_hits)["table_batch_report"]
+        self.assertEqual(no_hit_report["human_facing_views"]["prescription_screening_table"][0]["screening_status"], "未判断（信息不足）")
 
     def test_generate_table_batch_report_emits_five_dimension_counters_and_issue_only_view(self) -> None:
         from app.graph.nodes.generate_table_batch_report import generate_table_batch_report

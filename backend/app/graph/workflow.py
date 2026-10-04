@@ -479,7 +479,7 @@ class ReviewWorkflow:
         graph.add_node("blocked_table", _node_set_blocked_table)
         graph.add_node("parse_table", _wrap("parse_table", parse_table))
         graph.add_node("parse_prescription_json", _wrap("parse_prescription_json", parse_prescription_json))
-        graph.add_node("extract_table_facts", _wrap("extract_table_facts", extract_table_facts))
+        graph.add_node("extract_table_facts", _wrap("extract_table_facts", lambda state: extract_table_facts(state, conn=conn)))
         graph.add_node(
             "synth_clinical_facts_for_table",
             _wrap("synth_clinical_facts_for_table", synth_clinical_facts_for_table),

@@ -792,6 +792,11 @@ def project_prescription_review_to_record_findings(
         if patient:
             meta = _as_dict(patient.get("patient_meta"))
             output["patient_id"] = _text(meta.get("patient_external_id")) or output.get("patient_id")
+            if "not_judged" in patient:
+                # completed is a job status, not clinical approval. Preserve
+                # the old-engine rule gaps in the JSON report projection too.
+                output["insufficient_facts"] = _as_list(patient.get("insufficient_facts"))
+                output["not_judged"] = _as_list(patient.get("not_judged"))
         else:
             output.update(
                 {
