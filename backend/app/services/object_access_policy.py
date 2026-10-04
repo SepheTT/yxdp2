@@ -95,6 +95,10 @@ def check_object_read_access(
     Internally looks up user's department when needed.
     """
     if table_name == 'general_runs' and id_column == 'run_id':
+        from app.services.table_review_service import read_access as table_read_access
+        table, error = table_read_access(conn, id_value, user_id)
+        if table:
+            return error
         from app.services.batch_check_service import batch_read_access
         batch, error = batch_read_access(conn, id_value, user_id)
         if batch:

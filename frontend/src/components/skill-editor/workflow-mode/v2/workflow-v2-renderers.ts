@@ -4,9 +4,8 @@
  * The backend safe catalog is the capability fact source; this file is only the
  * frontend's half of the前后端一致性门: which node types this build can draw
  * and configure. If the catalog ever returns a type that is not in this map the
- * editor is disabled with a stable message — it must never fall back to a
- * generic JSON form, because that would hand a normal user a contract they
- * cannot read and the host would reject anyway.
+ * editing is disabled — the graph can still be projected as read-only cards.
+ * It must never fall back to a generic JSON editing form.
  */
 
 import type { WorkflowV2Catalog, WorkflowV2NodeType } from "./workflow-v2-definition";
@@ -19,6 +18,28 @@ const INSPECTOR_SET = new Set<string>(WORKFLOW_V2_INSPECTOR_TYPES);
 
 export function nodeIsRenderable(type: string): boolean {
   return INSPECTOR_SET.has(type);
+}
+
+/** Inspect the stored graph before the editable normalizer can drop a type.
+ * No second fixed-node list: use the host catalog and this build's inspector
+ * coverage, including iteration bodies. Resource encounter lists use the
+ * existing controlled batch composition and have no ordinary form editor.
+ */
+export function workflowRequiresReadOnlyView(raw: unknown, catalog: WorkflowV2Catalog): boolean {
+  if (!raw || typeof raw !== "object") return true;
+  const graph = raw as Record<string, unknown>;
+  if (!Array.isArray(graph.nodes)) return true;
+  return graph.nodes.some((rawNode) => {
+    if (!rawNode || typeof rawNode !== "object") return true;
+    const node = rawNode as Record<string, unknown>;
+    const type = typeof node.type === "string" ? node.type : "";
+    const entry = catalog.byType.get(type);
+    if (!nodeIsRenderable(type) || !entry || entry.selectable === false) return true;
+    const config = node.config as Record<string, unknown> | undefined;
+    if (type === "start_input" && Array.isArray(config?.fields)
+      && config.fields.some((field) => field?.type === "list<encounter>")) return true;
+    return Boolean(config?.body && workflowRequiresReadOnlyView(config.body, catalog));
+  });
 }
 
 export type RendererCoverage = {

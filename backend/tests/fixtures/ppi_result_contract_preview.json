@@ -1,0 +1,217 @@
+{
+  "description": "Historical synthetic run: only 400-character serialized object preview persisted; full checks_json unavailable. No reconstructed tail is historical evidence.",
+  "run_id": "cf290b88-7f94-49ce-bbae-1945f776e2f6",
+  "output_preview": "{\"item_key\": \"9396be85bba7cc0dbffc8dbd43aae8e4bc4d4c5e2eb61835778c08e8a6aa1296\", \"checks_json\": \"[{\\\"check_key\\\": \\\"indication\\\", \\\"issue_type\\\": \\\"indication\\\", \\\"assessability\\\": \\\"checked\\\", \\\"verdict\\\": \\\"合理\\\", \\\"reason\\\": \\\"诊断为胃食管反流病，奥美拉唑为PPI类药物，适用于该诊断的治疗。\\\", \\\"recommendation\\\": \\\"无\\\", \\\"medication_ids\\\": [\\\"9396be85bba7cc0dbffc8dbd43aae8e4bc4d4c5e2eb61835778c08e8a6aa1296:r2\\\"], \\\"fact_refs\\\"",
+  "prescription": {
+    "item_key": "9396be85bba7cc0dbffc8dbd43aae8e4bc4d4c5e2eb61835778c08e8a6aa1296",
+    "fields": {
+      "age": "40",
+      "diagnoses": "合成胃食管反流诊断"
+    },
+    "medications": [
+      {
+        "medication_id": "9396be85bba7cc0dbffc8dbd43aae8e4bc4d4c5e2eb61835778c08e8a6aa1296:r2",
+        "fields": {
+          "raw_name": "奥美拉唑肠溶片",
+          "specification": "20mg",
+          "quantity": "7粒",
+          "dose": "20mg",
+          "frequency": "qd",
+          "route": "口服"
+        },
+        "cell_refs": {
+          "raw_name": {
+            "ref_id": "dae380a9c8a9d3316eb633599d2bfed962aea7852eb94fc9194d249196d88f55",
+            "file_id": "2ec8329d-9389-4cea-b78c-a12d33d6486b",
+            "file_hash": "acf66e1e3892bd7e8907579e4cfa8f480c8ea82f7b071980813ca983ae98a547",
+            "sheet": "synthetic",
+            "coordinate": "D2",
+            "anchor": "D2",
+            "merged_range": "D2:D2",
+            "value": "奥美拉唑肠溶片",
+            "field": "medications.raw_name"
+          },
+          "specification": {
+            "ref_id": "69ab10218a8c90fd9f352375c84c3a7c6c8fb418918d2c3d923e4f9322048802",
+            "file_id": "2ec8329d-9389-4cea-b78c-a12d33d6486b",
+            "file_hash": "acf66e1e3892bd7e8907579e4cfa8f480c8ea82f7b071980813ca983ae98a547",
+            "sheet": "synthetic",
+            "coordinate": "E2",
+            "anchor": "E2",
+            "merged_range": "E2:E2",
+            "value": "20mg",
+            "field": "medications.specification"
+          },
+          "quantity": {
+            "ref_id": "de192ec7f0d8c74f187d7ece465e3d0bfee9333b8decf049fabeb17d69a8b47a",
+            "file_id": "2ec8329d-9389-4cea-b78c-a12d33d6486b",
+            "file_hash": "acf66e1e3892bd7e8907579e4cfa8f480c8ea82f7b071980813ca983ae98a547",
+            "sheet": "synthetic",
+            "coordinate": "F2",
+            "anchor": "F2",
+            "merged_range": "F2:F2",
+            "value": "7粒",
+            "field": "medications.quantity"
+          },
+          "dose": {
+            "ref_id": "86d61c3fd69b734b13ac526822bd1c9636527df77ab7934b493989366eedbc70",
+            "file_id": "2ec8329d-9389-4cea-b78c-a12d33d6486b",
+            "file_hash": "acf66e1e3892bd7e8907579e4cfa8f480c8ea82f7b071980813ca983ae98a547",
+            "sheet": "synthetic",
+            "coordinate": "G2",
+            "anchor": "G2",
+            "merged_range": "G2:G2",
+            "value": "20mg",
+            "field": "medications.dose"
+          },
+          "frequency": {
+            "ref_id": "92b1a90046e18df0ef30b67c6f329ad46351002cfd85fe6f73d22420a942f35e",
+            "file_id": "2ec8329d-9389-4cea-b78c-a12d33d6486b",
+            "file_hash": "acf66e1e3892bd7e8907579e4cfa8f480c8ea82f7b071980813ca983ae98a547",
+            "sheet": "synthetic",
+            "coordinate": "H2",
+            "anchor": "H2",
+            "merged_range": "H2:H2",
+            "value": "qd",
+            "field": "medications.frequency"
+          },
+          "route": {
+            "ref_id": "67327b2c5b6b16602b9a1016a3c640b921763139559ce5d37531b42de31a1ae6",
+            "file_id": "2ec8329d-9389-4cea-b78c-a12d33d6486b",
+            "file_hash": "acf66e1e3892bd7e8907579e4cfa8f480c8ea82f7b071980813ca983ae98a547",
+            "sheet": "synthetic",
+            "coordinate": "I2",
+            "anchor": "I2",
+            "merged_range": "I2:I2",
+            "value": "口服",
+            "field": "medications.route"
+          }
+        },
+        "drug_identity": {
+          "class": "PPI",
+          "canonical_name": "奥美拉唑",
+          "matched_alias": "奥美拉唑肠溶片",
+          "vocabulary_version": "ppi-vocabulary/v1"
+        },
+        "supply_days": {
+          "version": "supply-days/v1",
+          "status": "computed",
+          "days": "7",
+          "reason": "",
+          "formula": "specification * quantity / (single_dose * doses_per_day)",
+          "input_refs": [
+            "69ab10218a8c90fd9f352375c84c3a7c6c8fb418918d2c3d923e4f9322048802",
+            "de192ec7f0d8c74f187d7ece465e3d0bfee9333b8decf049fabeb17d69a8b47a",
+            "86d61c3fd69b734b13ac526822bd1c9636527df77ab7934b493989366eedbc70",
+            "92b1a90046e18df0ef30b67c6f329ad46351002cfd85fe6f73d22420a942f35e"
+          ],
+          "normalized": {
+            "strength": "20",
+            "quantity": "7",
+            "pack_factor": "1",
+            "single_dose": "20",
+            "doses_per_day": "1",
+            "dimension": "mass",
+            "quantity_unit": "粒"
+          },
+          "meaning": "本处方供药天数，不代表实际服药或总疗程"
+        }
+      }
+    ],
+    "cell_refs": {
+      "07d85a8f79d381986c9000d5cd8e5f93b656fc8aa39d22c721645f7109022c0a": {
+        "ref_id": "07d85a8f79d381986c9000d5cd8e5f93b656fc8aa39d22c721645f7109022c0a",
+        "file_id": "2ec8329d-9389-4cea-b78c-a12d33d6486b",
+        "file_hash": "acf66e1e3892bd7e8907579e4cfa8f480c8ea82f7b071980813ca983ae98a547",
+        "sheet": "synthetic",
+        "coordinate": "C2",
+        "anchor": "C2",
+        "merged_range": "C2:C2",
+        "value": "40",
+        "field": "age"
+      },
+      "3b547bc07e200e227a1c29b44a7ce7df540fa719cb992e1d8fa27f7d7e5edda0": {
+        "ref_id": "3b547bc07e200e227a1c29b44a7ce7df540fa719cb992e1d8fa27f7d7e5edda0",
+        "file_id": "2ec8329d-9389-4cea-b78c-a12d33d6486b",
+        "file_hash": "acf66e1e3892bd7e8907579e4cfa8f480c8ea82f7b071980813ca983ae98a547",
+        "sheet": "synthetic",
+        "coordinate": "B2",
+        "anchor": "B2",
+        "merged_range": "B2:B2",
+        "value": "合成胃食管反流诊断",
+        "field": "diagnoses"
+      },
+      "dae380a9c8a9d3316eb633599d2bfed962aea7852eb94fc9194d249196d88f55": {
+        "ref_id": "dae380a9c8a9d3316eb633599d2bfed962aea7852eb94fc9194d249196d88f55",
+        "file_id": "2ec8329d-9389-4cea-b78c-a12d33d6486b",
+        "file_hash": "acf66e1e3892bd7e8907579e4cfa8f480c8ea82f7b071980813ca983ae98a547",
+        "sheet": "synthetic",
+        "coordinate": "D2",
+        "anchor": "D2",
+        "merged_range": "D2:D2",
+        "value": "奥美拉唑肠溶片",
+        "field": "medications.raw_name"
+      },
+      "69ab10218a8c90fd9f352375c84c3a7c6c8fb418918d2c3d923e4f9322048802": {
+        "ref_id": "69ab10218a8c90fd9f352375c84c3a7c6c8fb418918d2c3d923e4f9322048802",
+        "file_id": "2ec8329d-9389-4cea-b78c-a12d33d6486b",
+        "file_hash": "acf66e1e3892bd7e8907579e4cfa8f480c8ea82f7b071980813ca983ae98a547",
+        "sheet": "synthetic",
+        "coordinate": "E2",
+        "anchor": "E2",
+        "merged_range": "E2:E2",
+        "value": "20mg",
+        "field": "medications.specification"
+      },
+      "de192ec7f0d8c74f187d7ece465e3d0bfee9333b8decf049fabeb17d69a8b47a": {
+        "ref_id": "de192ec7f0d8c74f187d7ece465e3d0bfee9333b8decf049fabeb17d69a8b47a",
+        "file_id": "2ec8329d-9389-4cea-b78c-a12d33d6486b",
+        "file_hash": "acf66e1e3892bd7e8907579e4cfa8f480c8ea82f7b071980813ca983ae98a547",
+        "sheet": "synthetic",
+        "coordinate": "F2",
+        "anchor": "F2",
+        "merged_range": "F2:F2",
+        "value": "7粒",
+        "field": "medications.quantity"
+      },
+      "86d61c3fd69b734b13ac526822bd1c9636527df77ab7934b493989366eedbc70": {
+        "ref_id": "86d61c3fd69b734b13ac526822bd1c9636527df77ab7934b493989366eedbc70",
+        "file_id": "2ec8329d-9389-4cea-b78c-a12d33d6486b",
+        "file_hash": "acf66e1e3892bd7e8907579e4cfa8f480c8ea82f7b071980813ca983ae98a547",
+        "sheet": "synthetic",
+        "coordinate": "G2",
+        "anchor": "G2",
+        "merged_range": "G2:G2",
+        "value": "20mg",
+        "field": "medications.dose"
+      },
+      "92b1a90046e18df0ef30b67c6f329ad46351002cfd85fe6f73d22420a942f35e": {
+        "ref_id": "92b1a90046e18df0ef30b67c6f329ad46351002cfd85fe6f73d22420a942f35e",
+        "file_id": "2ec8329d-9389-4cea-b78c-a12d33d6486b",
+        "file_hash": "acf66e1e3892bd7e8907579e4cfa8f480c8ea82f7b071980813ca983ae98a547",
+        "sheet": "synthetic",
+        "coordinate": "H2",
+        "anchor": "H2",
+        "merged_range": "H2:H2",
+        "value": "qd",
+        "field": "medications.frequency"
+      },
+      "67327b2c5b6b16602b9a1016a3c640b921763139559ce5d37531b42de31a1ae6": {
+        "ref_id": "67327b2c5b6b16602b9a1016a3c640b921763139559ce5d37531b42de31a1ae6",
+        "file_id": "2ec8329d-9389-4cea-b78c-a12d33d6486b",
+        "file_hash": "acf66e1e3892bd7e8907579e4cfa8f480c8ea82f7b071980813ca983ae98a547",
+        "sheet": "synthetic",
+        "coordinate": "I2",
+        "anchor": "I2",
+        "merged_range": "I2:I2",
+        "value": "口服",
+        "field": "medications.route"
+      }
+    },
+    "ppi_medication_ids": [
+      "9396be85bba7cc0dbffc8dbd43aae8e4bc4d4c5e2eb61835778c08e8a6aa1296:r2"
+    ],
+    "status": "ready",
+    "gaps": []
+  }
+}

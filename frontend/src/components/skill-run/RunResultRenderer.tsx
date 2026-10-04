@@ -17,6 +17,7 @@ import {
 } from "./skillRunReportShell";
 import { getSkillRunStatusMeta } from "./skillRunStatus";
 import { PatientRecordReport, type PatientRecordReportValue } from "./PatientRecordReport";
+import { TableReviewSummary } from './TableReviewSummary';
 import { BatchCheckSummary } from './BatchCheckSummary';
 
 function displayName(value: Record<string, unknown>, index: number): string {
@@ -37,6 +38,10 @@ export function RunResultRenderer({ detail }: { detail: SkillRunDetail }) {
   const hasOutput = output !== undefined && output !== null && output !== "";
   const patientReport = analysis.patient_record_report && analysis.output_object
     ? analysis.output_object as PatientRecordReportValue : null;
+
+  if ((analysis.table_review_summary as Record<string, unknown> | undefined)?.kind === 'ppi_table_review/v1') {
+    return <TableReviewSummary runId={detail.run_id} />;
+  }
 
   if ((analysis.batch_check_summary as Record<string, unknown> | undefined)?.kind === 'encounter_batch_summary_v1') {
     return <BatchCheckSummary runId={detail.run_id} />;

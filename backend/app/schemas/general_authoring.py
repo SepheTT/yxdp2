@@ -306,6 +306,11 @@ AuthoringEnvironmentList = Annotated[
     list[EnvironmentRequirement], Field(default_factory=list, max_length=32)
 ]
 AuthoringResourceList = Annotated[list[AuthoringResource], Field(default_factory=list, max_length=8)]
+AuthoringOptionalNotes = Annotated[
+    list[Annotated[str, Field(min_length=1, max_length=2000)]],
+    Field(default_factory=list, max_length=8,
+          description="草稿的可选细节、默认值及待补资料备注，不阻塞构建；构建决策缺失时应返回 ask。"),
+]
 
 
 class GeneralAuthoringModelDraft(BaseModel):
@@ -321,7 +326,7 @@ class GeneralAuthoringModelDraft(BaseModel):
     object_type: Literal["skill"]
     turn_type: Literal["draft", "ask", "refuse"] = "draft"
     assistant_text: str = Field(default="", max_length=2000)
-    open_questions: list[str] = Field(default_factory=list, max_length=8)
+    open_questions: AuthoringOptionalNotes
     display_name: str | None = Field(default=None, min_length=1, max_length=120)
     description: str | None = Field(default=None, min_length=1, max_length=1000)
     skill_spec: SkillDraftSpec | None = None
@@ -334,7 +339,7 @@ class GeneralAuthoringModelDraft(BaseModel):
                 raise ValueError("ask/refuse requires assistant_text")
             if self.skill_spec is not None:
                 raise ValueError("ask/refuse cannot carry a draft")
-        elif not self.open_questions and (self.skill_spec is None or not self.display_name or not self.description):
+        elif self.skill_spec is None or not self.display_name or not self.description:
             raise ValueError("skill draft requires identity and skill_spec")
         if any(not q.strip() for q in self.open_questions):
             raise ValueError("open questions must be nonempty")
@@ -492,6 +497,7 @@ class WorkflowV2ManualCandidate(BaseModel):
     workflow_spec: WorkflowV2DraftSpec
     environment_requirements: AuthoringEnvironmentList
     resources: AuthoringResourceList
+    open_questions: AuthoringOptionalNotes
 
 
 class AuthoringCandidateRequest(BaseModel):

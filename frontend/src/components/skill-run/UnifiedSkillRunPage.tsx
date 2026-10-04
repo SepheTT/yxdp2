@@ -1,6 +1,7 @@
 "use client";
 
 import SupplementaryFilesControl, { supplementaryRequest, type SupplementarySelection } from "./SupplementaryFilesControl";
+import { TableReviewPrepare } from './TableReviewPrepare';
 import { BatchCheckLauncher } from './BatchCheckLauncher';
 import { BatchEncounterSelector } from './BatchEncounterSelector';
 import type { WorkflowV2Resources } from './workflow-v2-run-form';
@@ -1746,6 +1747,15 @@ export function UnifiedSkillRunPage({
         </Main>
       </>
     );
+  }
+
+  if (config.table_review_profile === 'ppi_table_review/v1') {
+    return <><Header fixed /><Main><SkillRunsMaintenanceNotice status={maintenanceStatus} />
+      <h1 className="mb-4 text-xl font-semibold">{config.skill_name}</h1>
+      {config.can_run === false ? <p role="alert">{config.block_message}</p> : null}
+      <TableReviewPrepare key={config.selected_version_id} skillId={skillId} versionId={config.selected_version_id || ''}
+        canRun={config.can_run !== false && Boolean(config.selected_version_id) && maintenanceStatus?.create_accept !== false} />
+    </Main></>;
   }
 
   return (

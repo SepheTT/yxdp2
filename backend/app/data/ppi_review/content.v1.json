@@ -1,0 +1,556 @@
+{
+  "schema_version": "ppi-review-content/v1",
+  "checklist_version": "ppi-checklist/v1",
+  "clinical_status": "draft_unverified_pages",
+  "vocabulary": {
+    "version": "ppi-vocabulary/v1",
+    "source": "content migrated from ppi_table_batch_v1; runtime not reused",
+    "classes": {
+      "PPI": {
+        "Losec": "奥美拉唑",
+        "Nexium": "艾司奥美拉唑",
+        "esomeprazole": "艾司奥美拉唑",
+        "ilaprazole": "艾普拉唑",
+        "lansoprazole": "兰索拉唑",
+        "omeprazole": "奥美拉唑",
+        "pantoprazole": "泮托拉唑",
+        "rabeprazole": "雷贝拉唑",
+        "兰索拉唑": "兰索拉唑",
+        "兰索拉唑口崩片": "兰索拉唑",
+        "兰索拉唑肠溶片": "兰索拉唑",
+        "兰索拉唑肠溶胶囊": "兰索拉唑",
+        "埃索美拉唑": "艾司奥美拉唑",
+        "埃索美拉唑镁": "艾司奥美拉唑",
+        "壹丽安": "艾普拉唑",
+        "奥维加": "兰索拉唑",
+        "奥美拉唑": "奥美拉唑",
+        "奥美拉唑肠溶片": "奥美拉唑",
+        "奥美拉唑肠溶胶囊": "奥美拉唑",
+        "奥美拉唑钠": "奥美拉唑",
+        "奥美拉唑镁": "奥美拉唑",
+        "奥美拉唑镁肠溶片": "奥美拉唑",
+        "波利特": "雷贝拉唑",
+        "注射用兰索拉唑": "兰索拉唑",
+        "注射用奥美拉唑钠": "奥美拉唑",
+        "注射用泮托拉唑钠": "泮托拉唑",
+        "注射用艾司奥美拉唑钠": "艾司奥美拉唑",
+        "注射用艾普拉唑钠": "艾普拉唑",
+        "注射用雷贝拉唑钠": "雷贝拉唑",
+        "泮托拉唑": "泮托拉唑",
+        "泮托拉唑钠": "泮托拉唑",
+        "泮托拉唑钠肠溶片": "泮托拉唑",
+        "洛赛克": "奥美拉唑",
+        "洛赛克MUPS": "奥美拉唑",
+        "潘妥洛克": "泮托拉唑",
+        "耐信": "艾司奥美拉唑",
+        "艾司奥美拉唑": "艾司奥美拉唑",
+        "艾司奥美拉唑镁": "艾司奥美拉唑",
+        "艾司奥美拉唑镁肠溶片": "艾司奥美拉唑",
+        "艾普拉唑": "艾普拉唑",
+        "艾普拉唑肠溶片": "艾普拉唑",
+        "艾普拉唑钠": "艾普拉唑",
+        "达克普隆": "兰索拉唑",
+        "雷贝拉唑": "雷贝拉唑",
+        "雷贝拉唑钠": "雷贝拉唑",
+        "雷贝拉唑钠肠溶片": "雷贝拉唑"
+      },
+      "P-CAB": {
+        "tegoprazan": "替戈拉生",
+        "vonoprazan": "伏诺拉生",
+        "伏诺拉生": "伏诺拉生",
+        "富马酸伏诺拉生": "伏诺拉生",
+        "富马酸伏诺拉生片": "伏诺拉生",
+        "替戈拉生": "替戈拉生"
+      }
+    }
+  },
+  "documents": [
+    {
+      "document_key": "g2020",
+      "title": "质子泵抑制剂临床应用指导原则(2020年版)",
+      "priority": "primary",
+      "identity_status": "requires_current_kb_identity",
+      "pages_status": "lead_to_verify"
+    },
+    {
+      "document_key": "review",
+      "title": "质子泵抑制剂审方规则专家共识",
+      "priority": "supplement",
+      "identity_status": "requires_current_kb_identity",
+      "pages_status": "lead_to_verify"
+    },
+    {
+      "document_key": "optimization",
+      "title": "质子泵抑制剂优化应用专家共识",
+      "priority": "supplement",
+      "identity_status": "requires_current_kb_identity",
+      "pages_status": "lead_to_verify"
+    },
+    {
+      "document_key": "children",
+      "title": "儿童质子泵抑制剂合理使用专家共识(2019年版)",
+      "priority": "supplement",
+      "identity_status": "requires_current_kb_identity",
+      "pages_status": "lead_to_verify"
+    },
+    {
+      "document_key": "laryngeal",
+      "title": "咽喉反流性疾病诊断与治疗专家共识",
+      "priority": "supplement",
+      "identity_status": "requires_current_kb_identity",
+      "pages_status": "lead_to_verify"
+    },
+    {
+      "document_key": "antiplatelet",
+      "title": "抗血小板药物消化道损伤的预防和治疗中国专家共识(2012更新版)",
+      "priority": "supplement",
+      "identity_status": "requires_current_kb_identity",
+      "pages_status": "lead_to_verify"
+    },
+    {
+      "document_key": "antithrombotic",
+      "title": "口服抗栓药物相关消化道损伤防治专家共识",
+      "priority": "supplement",
+      "identity_status": "requires_current_kb_identity",
+      "pages_status": "lead_to_verify"
+    }
+  ],
+  "excluded_sources": [
+    "PPI 表格批量规则筛查参考依据"
+  ],
+  "conflict_policy": "2020指导原则优先；场景或具体药品依据冲突显式列出并需人工",
+  "supply_days_policy": "host-computed only; no inferred units",
+  "prescription_quantity_basis": {
+    "title": "处方管理办法",
+    "pages_status": "lead_to_verify",
+    "availability": "not_in_confirmed_kb_list",
+    "instruction": "疗程判断需另取得本次有效条款；不得从本草案补运行证据"
+  },
+  "checks": [
+    {
+      "check_key": "indication",
+      "issue_type": "indication",
+      "title": "治疗指征",
+      "required": true,
+      "instruction": "每张含PPI处方必须以诊断和全部药品判断指征；不得因无胃字或普通关键词未命中认定无指征。缺失、含糊或矛盾诊断才保留适应证需人工。",
+      "fact_fields": [
+        "diagnoses"
+      ],
+      "page_leads": [
+        {
+          "document_key": "g2020",
+          "pages": [
+            1,
+            2,
+            6,
+            7
+          ],
+          "status": "lead_to_verify",
+          "runtime_evidence": false
+        },
+        {
+          "document_key": "review",
+          "pages": [
+            1,
+            9
+          ],
+          "status": "lead_to_verify",
+          "runtime_evidence": false
+        }
+      ]
+    },
+    {
+      "check_key": "gastroprotection",
+      "issue_type": "gastroprotection",
+      "title": "预防性保护",
+      "required": true,
+      "instruction": "结合抗栓/NSAID和出血、溃疡风险；风险信息未提供不能放行或直接判无指征。",
+      "fact_fields": [
+        "diagnoses",
+        "medications"
+      ],
+      "page_leads": [
+        {
+          "document_key": "antithrombotic",
+          "pages": [
+            2,
+            3,
+            5,
+            6
+          ],
+          "status": "lead_to_verify",
+          "runtime_evidence": false
+        },
+        {
+          "document_key": "antiplatelet",
+          "pages": [
+            1,
+            2,
+            3,
+            4
+          ],
+          "status": "lead_to_verify",
+          "runtime_evidence": false
+        },
+        {
+          "document_key": "g2020",
+          "pages": [
+            6
+          ],
+          "status": "lead_to_verify",
+          "runtime_evidence": false
+        }
+      ]
+    },
+    {
+      "check_key": "drug_choice",
+      "issue_type": "drug_choice",
+      "title": "药物剂型选择",
+      "required": true,
+      "instruction": "核具体药名、剂型和适应证；未知剂型或必要特殊背景记缺口。",
+      "fact_fields": [
+        "medications",
+        "diagnoses"
+      ],
+      "page_leads": [
+        {
+          "document_key": "g2020",
+          "pages": [
+            3,
+            7
+          ],
+          "status": "lead_to_verify",
+          "runtime_evidence": false
+        },
+        {
+          "document_key": "children",
+          "pages": [
+            2,
+            3
+          ],
+          "status": "lead_to_verify",
+          "runtime_evidence": false
+        },
+        {
+          "document_key": "optimization",
+          "pages": [
+            8
+          ],
+          "status": "lead_to_verify",
+          "runtime_evidence": false
+        }
+      ]
+    },
+    {
+      "check_key": "dose",
+      "issue_type": "dose",
+      "title": "单次剂量",
+      "required": true,
+      "instruction": "带单位核对，片粒只有明确规格和单位映射才换算；对照本次具体药物和指征段落，不用旧全药类阈值。",
+      "fact_fields": [
+        "medications"
+      ],
+      "page_leads": [
+        {
+          "document_key": "g2020",
+          "pages": [
+            3,
+            4
+          ],
+          "status": "lead_to_verify",
+          "runtime_evidence": false
+        },
+        {
+          "document_key": "optimization",
+          "pages": [
+            3
+          ],
+          "status": "lead_to_verify",
+          "runtime_evidence": false
+        }
+      ]
+    },
+    {
+      "check_key": "frequency",
+      "issue_type": "frequency",
+      "title": "给药频次",
+      "required": true,
+      "instruction": "按实际处方频次和场景判断；按需或不可解析频次记缺口。",
+      "fact_fields": [
+        "medications"
+      ],
+      "page_leads": [
+        {
+          "document_key": "g2020",
+          "pages": [
+            3,
+            4
+          ],
+          "status": "lead_to_verify",
+          "runtime_evidence": false
+        },
+        {
+          "document_key": "optimization",
+          "pages": [
+            3
+          ],
+          "status": "lead_to_verify",
+          "runtime_evidence": false
+        }
+      ]
+    },
+    {
+      "check_key": "route",
+      "issue_type": "route",
+      "title": "给药途径",
+      "required": true,
+      "instruction": "门诊静脉不能一概判不合理；结合诊断判断必要性，缺口服耐受、活动性出血等必要背景时记缺口。",
+      "fact_fields": [
+        "diagnoses",
+        "medications"
+      ],
+      "page_leads": [
+        {
+          "document_key": "g2020",
+          "pages": [
+            3,
+            4,
+            7
+          ],
+          "status": "lead_to_verify",
+          "runtime_evidence": false
+        },
+        {
+          "document_key": "review",
+          "pages": [
+            5
+          ],
+          "status": "lead_to_verify",
+          "runtime_evidence": false
+        }
+      ]
+    },
+    {
+      "check_key": "duration",
+      "issue_type": "duration",
+      "title": "供药天数和疗程",
+      "required": true,
+      "instruction": "引用宿主每药品供药天数及原始单元格，对照门诊处方用量与疾病疗程；供药天数不等于既往累计或实际服药时长。",
+      "fact_fields": [
+        "medications"
+      ],
+      "page_leads": [
+        {
+          "document_key": "g2020",
+          "pages": [
+            6,
+            7
+          ],
+          "status": "lead_to_verify",
+          "runtime_evidence": false
+        },
+        {
+          "document_key": "laryngeal",
+          "pages": [
+            11,
+            12
+          ],
+          "status": "lead_to_verify",
+          "runtime_evidence": false
+        }
+      ]
+    },
+    {
+      "check_key": "diluent_admin",
+      "issue_type": "diluent_admin",
+      "title": "溶媒配液输注",
+      "required": true,
+      "instruction": "静脉药按同处方其他药品核对候选溶媒和规格；候选并存不能凭空绑定同瓶；多候选、无配制关系或缺输注条件则记缺口。口服可说明不适用。",
+      "fact_fields": [
+        "medications"
+      ],
+      "page_leads": [
+        {
+          "document_key": "g2020",
+          "pages": [
+            4,
+            7
+          ],
+          "status": "lead_to_verify",
+          "runtime_evidence": false
+        },
+        {
+          "document_key": "children",
+          "pages": [
+            3
+          ],
+          "status": "lead_to_verify",
+          "runtime_evidence": false
+        }
+      ]
+    },
+    {
+      "check_key": "duplicate",
+      "issue_type": "duplicate",
+      "title": "重复抑酸",
+      "required": true,
+      "instruction": "按真实药品行识别多PPI及H2RA/P-CAB组合；最长别名只算一个实例，组合需场景证据，不能一律判不合理。",
+      "fact_fields": [
+        "medications"
+      ],
+      "page_leads": [
+        {
+          "document_key": "review",
+          "pages": [
+            1,
+            9
+          ],
+          "status": "lead_to_verify",
+          "runtime_evidence": false
+        },
+        {
+          "document_key": "g2020",
+          "pages": [
+            1,
+            3
+          ],
+          "status": "lead_to_verify",
+          "runtime_evidence": false
+        }
+      ]
+    },
+    {
+      "check_key": "ddi_clopidogrel",
+      "issue_type": "ddi_clopidogrel",
+      "title": "氯吡格雷相互作用",
+      "required": true,
+      "instruction": "分别核具体PPI，奥美拉唑/艾司奥美拉唑不泛化到全PPI；冲突或缺风险背景记需人工。",
+      "fact_fields": [
+        "medications"
+      ],
+      "page_leads": [
+        {
+          "document_key": "review",
+          "pages": [
+            3
+          ],
+          "status": "lead_to_verify",
+          "runtime_evidence": false
+        },
+        {
+          "document_key": "antithrombotic",
+          "pages": [
+            4
+          ],
+          "status": "lead_to_verify",
+          "runtime_evidence": false
+        },
+        {
+          "document_key": "laryngeal",
+          "pages": [
+            12
+          ],
+          "status": "lead_to_verify",
+          "runtime_evidence": false
+        }
+      ]
+    },
+    {
+      "check_key": "ddi_other",
+      "issue_type": "ddi_other",
+      "title": "其他相互作用",
+      "required": true,
+      "instruction": "保留同方所有药：TKI、华法林、甲氨蝶呤、抗病毒药按具体药查；华法林并存不等于禁忌，甲氨蝶呤不默认高剂量。",
+      "fact_fields": [
+        "medications"
+      ],
+      "page_leads": [
+        {
+          "document_key": "review",
+          "pages": [
+            3,
+            5
+          ],
+          "status": "lead_to_verify",
+          "runtime_evidence": false
+        },
+        {
+          "document_key": "optimization",
+          "pages": [
+            8
+          ],
+          "status": "lead_to_verify",
+          "runtime_evidence": false
+        },
+        {
+          "document_key": "children",
+          "pages": [
+            4
+          ],
+          "status": "lead_to_verify",
+          "runtime_evidence": false
+        }
+      ]
+    },
+    {
+      "check_key": "pediatric_special",
+      "issue_type": "pediatric_special",
+      "title": "特殊人群",
+      "required": true,
+      "instruction": "年龄触发适用性，儿童无体重不能核mg/kg；未列妊娠、肝肾等不等于不存在。",
+      "fact_fields": [
+        "age",
+        "medications"
+      ],
+      "page_leads": [
+        {
+          "document_key": "children",
+          "pages": [
+            2,
+            3
+          ],
+          "status": "lead_to_verify",
+          "runtime_evidence": false
+        },
+        {
+          "document_key": "g2020",
+          "pages": [
+            3,
+            7
+          ],
+          "status": "lead_to_verify",
+          "runtime_evidence": false
+        },
+        {
+          "document_key": "optimization",
+          "pages": [
+            8
+          ],
+          "status": "lead_to_verify",
+          "runtime_evidence": false
+        }
+      ]
+    },
+    {
+      "check_key": "conditional_indication",
+      "issue_type": "conditional_indication",
+      "title": "条件性指征",
+      "required": true,
+      "instruction": "化疗本身不自动放行；按实际症状和风险判断，不把住院SRMD套门诊。",
+      "fact_fields": [
+        "diagnoses",
+        "medications"
+      ],
+      "page_leads": [
+        {
+          "document_key": "g2020",
+          "pages": [
+            8
+          ],
+          "status": "lead_to_verify",
+          "runtime_evidence": false
+        }
+      ]
+    }
+  ]
+}

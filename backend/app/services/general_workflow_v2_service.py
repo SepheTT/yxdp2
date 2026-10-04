@@ -782,7 +782,7 @@ class _Validator:
                 field=field,
             )
             return TYPE_UNKNOWN
-        if owner_node_id not in (scope.iteration_roots or set()):
+        if owner_node_id not in (scope.iteration_roots or set()) and not getattr(self, "table_profile", False):
             self.fail(
                 CODE_VALUE_REF_INVALID,
                 "only body steps without a control upstream may read the current item",
@@ -1471,6 +1471,12 @@ def validate_general_workflow_v2_definition(
         if dead:
             validator.fail(CODE_GRAPH_INVALID, f"steps cannot reach 输出: {', '.join(dead)}")
 
+    from app.services.ppi_review_workflow import qualified_definition
+    validator.table_profile = qualified_definition(workflow)
+    if (any(n.get('type') in ('table_prepare', 'table_review_result') for n in node_map.values())
+            or any(c.get('type') in ('table_prepare', 'table_review_result') for n in node_map.values()
+                   for c in ((n.get('config') or {}).get('body') or {}).get('nodes', []))) and not validator.table_profile:
+        validator.fail(CODE_GRAPH_INVALID, 'table bindings require the exact controlled PPI composition')
     scope = _Scope(name="top", node_map=node_map, outputs={}, upstream=upstream)
     validator.node_execution_estimate = len(node_map)
     for node_id in topo:
@@ -1701,8 +1707,8 @@ def _v_llm(validator, node, spec, config, scope) -> dict[str, OutputField]:
         max_tokens = generation.get("max_tokens")
         if isinstance(temperature, bool) or not isinstance(temperature, (int, float)) or not 0 <= temperature <= 2:
             validator.fail(CODE_NODE_INVALID, "temperature must be between 0 and 2", node_id=node_id, field="generation")
-        if isinstance(max_tokens, bool) or not isinstance(max_tokens, int) or not 200 <= max_tokens <= 4096:
-            validator.fail(CODE_NODE_INVALID, "max_tokens must be between 200 and 4096", node_id=node_id, field="generation")
+        if isinstance(max_tokens, bool) or not isinstance(max_tokens, int) or not 200 <= max_tokens <= 8192:
+            validator.fail(CODE_NODE_INVALID, "max_tokens must be between 200 and 8192", node_id=node_id, field="generation")
 
     if validator.resolver is not None:
         try:
@@ -2113,7 +2119,7 @@ def _v_iteration(validator, node, spec, config, scope) -> dict[str, OutputField]
         iteration_item_type=element,
         iteration_roots=roots,
     )
-    validator.node_execution_estimate += len(body_map) * MAX_ITERATION_ITEMS
+    validator.node_execution_estimate += len(body_map) * (60 if getattr(validator, "table_profile", False) else MAX_ITERATION_ITEMS)
     for child_id in topo:
         child = body_map[child_id]
         child_spec = get_node_spec(child.get("type"))
@@ -2287,7 +2293,22 @@ def _v_output(validator, node, spec, config, scope) -> dict[str, OutputField]:
     return {}
 
 
+def _v_table_prepare(validator, node, spec, config, scope):
+    for key, expected in (("file_ref", TYPE_FILE), ("mapping_ref", TYPE_TEXT)):
+        actual = validator.value_ref_type(config.get(key), scope=scope, owner_node_id=node['id'], field=key)
+        validator.expect_type(actual, expected, node_id=node['id'], field=key)
+    return _static_outputs(spec)
+
+
+def _v_table_review_result(validator, node, spec, config, scope):
+    for key in ("prescription_ref", "result_ref"):
+        actual = validator.value_ref_type(config.get(key), scope=scope, owner_node_id=node['id'], field=key)
+        validator.expect_type(actual, TYPE_OBJECT, node_id=node['id'], field=key)
+    return _static_outputs(spec)
+
+
 _NODE_VALIDATORS = {
+    "table_prepare": _v_table_prepare, "table_review_result": _v_table_review_result,
     "start_input": _v_start_input,
     "document_extract": _v_document_extract,
     "grounded_structure_extract": _v_grounded_structure_extract,
@@ -3398,9 +3419,24 @@ def match_workflow_v2_proof_runs(
     hashes = workflow_v2_hashes(workflow_definition)
     required_write_skills = workflow_v2_write_capable_skill_node_ids(workflow_definition)
     allowed_users = {value for value in (str(owner_user_id or "").strip(),) if value}
-    _, current_model_snapshot = resolve_workflow_v2_model(
-        workflow_definition, run_id=f"publish:{version_id}"
-    )
+    from app.services.ppi_review_workflow import qualified_definition
+    if qualified_definition(workflow_definition):
+        # Compare the same profile-local target that the executor actually used.
+        from app.services.table_review_service import resolve_model
+        from app.services.general_workflow_v2_executors import NodeFailure
+        try:
+            _, current_model_snapshot = resolve_model(conn, f'publish:{version_id}')
+        except NodeFailure as exc:
+            if exc.code != 'workflow_table_model_unqualified':
+                raise
+            # All publish entrypoints map business ValueErrors to 4xx. Keep
+            # executor failures inside the runtime, not at this gate boundary.
+            raise ValueError(f'cannot publish: {exc.code} — {exc}; '
+                             '请配置路由并通过健康检查，再对当前版本完成一次完整测试') from exc
+    else:
+        _, current_model_snapshot = resolve_workflow_v2_model(
+            workflow_definition, run_id=f"publish:{version_id}"
+        )
 
     rows = fetch_all(
         conn,

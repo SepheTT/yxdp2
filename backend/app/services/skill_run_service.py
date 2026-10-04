@@ -422,6 +422,9 @@ def get_run_config_v2(
             block_reason = WORKFLOW_V2_DISABLED_BLOCK_REASON
             block_message = "流程运行已暂时关闭，这个版本现在不能运行；已发布的内容仍然可以查看。"
 
+    from app.services.ppi_review_workflow import qualified_definition, PROFILE
+    table_profile = PROFILE if version and qualified_definition(loads_json(version.get('compiled_dsl_json'), {})) else None
+
     return {
         "skill_id": skill["skill_id"],
         "skill_name": skill.get("skill_name"),
@@ -451,6 +454,7 @@ def get_run_config_v2(
         "runtime_adapter": skill.get("runtime_adapter"),
         "output_object_types": skill.get("output_object_types"),
         "workflow_format": workflow_format,
+        "table_review_profile": table_profile,
         "input_schema": _parse_input_schema(version) if version else None,
         "can_run": can_run,
         "block_reason": block_reason,

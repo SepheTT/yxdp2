@@ -1047,7 +1047,8 @@ export function SkillRunDetailPage({ runId }: SkillRunDetailPageProps): JSX.Elem
     );
   }
 
-  if (executionViewEnabled) {
+  const tableReview = (getSkillRunAnalysisResult(detail).table_review_summary as Record<string, unknown> | undefined)?.kind === 'ppi_table_review/v1';
+  if (executionViewEnabled || tableReview) {
     return (
       <GeneralRunWorkbenchView
         detail={detail}

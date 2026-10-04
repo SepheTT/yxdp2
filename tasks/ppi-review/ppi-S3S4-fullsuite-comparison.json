@@ -1,0 +1,1616 @@
+{
+  "branch_head": "37905b3bd027e25687a2d5da1ff4279869d20d2a",
+  "origin_main": "8067d08287299ab90065c86463e2e0486db9b7f6",
+  "base": "00613f9ed948bfb4590dc863ca0abc7c4bf84484",
+  "test_database": "pharmacy_review_ppi_test",
+  "suite_command": "python -m unittest discover -s tests -p 'test_*.py'",
+  "branch": {
+    "path": "/private/tmp/ppi-full-final.log",
+    "tests": 11636,
+    "seconds": 322.898,
+    "failures": 90,
+    "errors": 272,
+    "skipped": 66
+  },
+  "main": {
+    "path": "/private/tmp/ppi-full-main-final.log",
+    "tests": 11568,
+    "seconds": 312.119,
+    "failures": 90,
+    "errors": 272,
+    "skipped": 66
+  },
+  "branch_only_failures": {},
+  "main_only_failures": {},
+  "changed_failure_reasons": {},
+  "common_failures": {
+    "ERROR: test_resolve_alert_rolls_back_to_previous_version (integration.test_alert_resolve_to_rollback.TestAlertResolveToRollback.test_resolve_alert_rolls_back_to_previous_version)": {
+      "status": "ERROR",
+      "reason": "app.services.skill_normalizer.publish_gate_errors.PublishGateError: internal_transition_requires_explicit_review"
+    },
+    "ERROR: test_rollback_never_publishes_newer_unapproved_draft (integration.test_alert_resolve_to_rollback.TestAlertResolveToRollback.test_rollback_never_publishes_newer_unapproved_draft)": {
+      "status": "ERROR",
+      "reason": "app.services.skill_normalizer.publish_gate_errors.PublishGateError: internal_transition_requires_explicit_review"
+    },
+    "ERROR: integration.test_capability_action_fresh_task_pg (unittest.loader._FailedTest.integration.test_capability_action_fresh_task_pg)": {
+      "status": "ERROR",
+      "reason": "ModuleNotFoundError: No module named 'backend'"
+    },
+    "ERROR: integration.test_default_agent_kb_retrieval_deadline_pg (unittest.loader._FailedTest.integration.test_default_agent_kb_retrieval_deadline_pg)": {
+      "status": "ERROR",
+      "reason": "ImportError: cannot import name '_run_retrieval_adapter_with_deadline' from 'app.services.document_dual_layer_rag_service' (<repo>/backend/app/services/document_dual_layer_rag_service.py)"
+    },
+    "ERROR: integration.test_figure_text_consumer_boundaries (unittest.loader._FailedTest.integration.test_figure_text_consumer_boundaries)": {
+      "status": "ERROR",
+      "reason": "ModuleNotFoundError: No module named 'backend'"
+    },
+    "ERROR: test_mirrors_v1_except_identity (integration.test_ppi_v2_registration.TestPpiV2BundleClone.test_mirrors_v1_except_identity)": {
+      "status": "ERROR",
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: 'storage/skill-templates/ppi-single-agentic-v2/skill.pkg.json'"
+    },
+    "ERROR: test_skill_md_is_divergent_not_a_fixed_flowchart (integration.test_ppi_v2_registration.TestPpiV2BundleClone.test_skill_md_is_divergent_not_a_fixed_flowchart)": {
+      "status": "ERROR",
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: 'storage/skill-templates/ppi-single-agentic-v2/SKILL.md'"
+    },
+    "ERROR: test_publish_cleans_orphan_snapshot_on_failure (integration.test_ppi_v2_registration.TestPpiV2Registration.test_publish_cleans_orphan_snapshot_on_failure)": {
+      "status": "ERROR",
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: 'storage/skill-templates/ppi-single-agentic-v2'"
+    },
+    "ERROR: test_publish_runtime_seed_deployable (integration.test_ppi_v2_registration.TestPpiV2Registration.test_publish_runtime_seed_deployable)": {
+      "status": "ERROR",
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: 'storage/skill-templates/ppi-single-agentic-v2'"
+    },
+    "ERROR: test_publish_snapshots_immutably (integration.test_ppi_v2_registration.TestPpiV2Registration.test_publish_snapshots_immutably)": {
+      "status": "ERROR",
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: 'storage/skill-templates/ppi-single-agentic-v2'"
+    },
+    "ERROR: test_republish_after_edit_creates_distinct_immutable_version (integration.test_ppi_v2_registration.TestPpiV2Registration.test_republish_after_edit_creates_distinct_immutable_version)": {
+      "status": "ERROR",
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: 'storage/skill-templates/ppi-single-agentic-v2'"
+    },
+    "ERROR: test_lead_id_unique_full_table (integration.test_ppi_v2_search_kb.TestSearchKbLike.test_lead_id_unique_full_table)": {
+      "status": "ERROR",
+      "reason": "sqlite3.OperationalError: unable to open database file"
+    },
+    "ERROR: integration.test_source_qa_figure_text_pg (unittest.loader._FailedTest.integration.test_source_qa_figure_text_pg)": {
+      "status": "ERROR",
+      "reason": "ModuleNotFoundError: No module named 'backend'"
+    },
+    "ERROR: test_external_artifact_failure_refuses_report (skill_templates.yibao_audit.test_assemble.TestAssemble.test_external_artifact_failure_refuses_report)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_invalid_refuses (skill_templates.yibao_audit.test_assemble.TestAssemble.test_invalid_refuses)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_report_generated (skill_templates.yibao_audit.test_assemble.TestAssemble.test_report_generated)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_collects_for_clinical_and_skips_compliant (skill_templates.yibao_audit.test_collect_evidence.TestCollectEvidence.test_collects_for_clinical_and_skips_compliant)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_external_artifact_failure_refuses_report (skill_templates.yibao_audit.test_comprehensive_report.TestComprehensiveReport.test_external_artifact_failure_refuses_report)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_insufficient_info_without_evidence_adds_simulated_training_argument (skill_templates.yibao_audit.test_comprehensive_report.TestComprehensiveReport.test_insufficient_info_without_evidence_adds_simulated_training_argument)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_invalid_refuses (skill_templates.yibao_audit.test_comprehensive_report.TestComprehensiveReport.test_invalid_refuses)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_report_has_three_sections (skill_templates.yibao_audit.test_comprehensive_report.TestComprehensiveReport.test_report_has_three_sections)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_same_incision_discount_does_not_add_generic_simulated_argument (skill_templates.yibao_audit.test_comprehensive_report.TestComprehensiveReport.test_same_incision_discount_does_not_add_generic_simulated_argument)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_same_incision_discount_report_overrides_wrong_model_wording (skill_templates.yibao_audit.test_comprehensive_report.TestComprehensiveReport.test_same_incision_discount_report_overrides_wrong_model_wording)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_simulated_argument_not_rendered_when_real_evidence_exists (skill_templates.yibao_audit.test_comprehensive_report.TestComprehensiveReport.test_simulated_argument_not_rendered_when_real_evidence_exists)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_string_policy_basis_does_not_crash_report (skill_templates.yibao_audit.test_comprehensive_report.TestComprehensiveReport.test_string_policy_basis_does_not_crash_report)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_addon_repeat_degraded_to_needs_review (skill_templates.yibao_audit.test_evaluate.TestEvaluate.test_addon_repeat_degraded_to_needs_review)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_age_degraded_to_needs_review (skill_templates.yibao_audit.test_evaluate.TestEvaluate.test_age_degraded_to_needs_review)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_clinical_needs_review (skill_templates.yibao_audit.test_evaluate.TestEvaluate.test_clinical_needs_review)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_drug_child_forbidden_rule_confirmed_from_order_item (skill_templates.yibao_audit.test_evaluate.TestEvaluate.test_drug_child_forbidden_rule_confirmed_from_order_item)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_eval_gender_helper (skill_templates.yibao_audit.test_evaluate.TestEvaluate.test_eval_gender_helper)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_gender_confirmed_for_male (skill_templates.yibao_audit.test_evaluate.TestEvaluate.test_gender_confirmed_for_male)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_price_ambiguity_degrades_to_needs_review (skill_templates.yibao_audit.test_evaluate.TestEvaluate.test_price_ambiguity_degrades_to_needs_review)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_price_compliant_and_confirmed (skill_templates.yibao_audit.test_evaluate.TestEvaluate.test_price_compliant_and_confirmed)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_repeat_confirmed (skill_templates.yibao_audit.test_evaluate.TestEvaluate.test_repeat_confirmed)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_appeal_conclusion_success_maps_to_strong_support (skill_templates.yibao_audit.test_external_result_artifact.TestExternalResultArtifact.test_appeal_conclusion_success_maps_to_strong_support)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_appeal_item_uses_nested_evaluation_status_and_strategy (skill_templates.yibao_audit.test_external_result_artifact.TestExternalResultArtifact.test_appeal_item_uses_nested_evaluation_status_and_strategy)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_charge_summary_discrepancy_does_not_hide_count_support_check (skill_templates.yibao_audit.test_external_result_artifact.TestExternalResultArtifact.test_charge_summary_discrepancy_does_not_hide_count_support_check)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_comprehensive_report_writes_structured_external_artifact (skill_templates.yibao_audit.test_external_result_artifact.TestExternalResultArtifact.test_comprehensive_report_writes_structured_external_artifact)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_count_without_policy_basis_does_not_promote_to_strong_support (skill_templates.yibao_audit.test_external_result_artifact.TestExternalResultArtifact.test_count_without_policy_basis_does_not_promote_to_strong_support)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_empty_business_result_refuses_success_artifact (skill_templates.yibao_audit.test_external_result_artifact.TestExternalResultArtifact.test_empty_business_result_refuses_success_artifact)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_external_result_normalizes_model_field_drift (skill_templates.yibao_audit.test_external_result_artifact.TestExternalResultArtifact.test_external_result_normalizes_model_field_drift)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_fully_reversed_charge_summary_softens_risk_for_appeal (skill_templates.yibao_audit.test_external_result_artifact.TestExternalResultArtifact.test_fully_reversed_charge_summary_softens_risk_for_appeal)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_missing_drug_policy_rule_does_not_promote_to_support (skill_templates.yibao_audit.test_external_result_artifact.TestExternalResultArtifact.test_missing_drug_policy_rule_does_not_promote_to_support)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_non_discrepant_count_policy_detail_beats_existence_fallback (skill_templates.yibao_audit.test_external_result_artifact.TestExternalResultArtifact.test_non_discrepant_count_policy_detail_beats_existence_fallback)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_partial_support_backfills_missing_suggested_argument (skill_templates.yibao_audit.test_external_result_artifact.TestExternalResultArtifact.test_partial_support_backfills_missing_suggested_argument)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_reconciliation_absence_proof_promotes_insufficient_info_to_support (skill_templates.yibao_audit.test_external_result_artifact.TestExternalResultArtifact.test_reconciliation_absence_proof_promotes_insufficient_info_to_support)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_risk_for_appeal_uses_derived_next_action_and_reconciliation_evidence (skill_templates.yibao_audit.test_external_result_artifact.TestExternalResultArtifact.test_risk_for_appeal_uses_derived_next_action_and_reconciliation_evidence)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_same_incision_discount_external_artifact_uses_authoritative_wording (skill_templates.yibao_audit.test_external_result_artifact.TestExternalResultArtifact.test_same_incision_discount_external_artifact_uses_authoritative_wording)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_simulated_argument_is_isolated_from_suggested_argument (skill_templates.yibao_audit.test_external_result_artifact.TestExternalResultArtifact.test_simulated_argument_is_isolated_from_suggested_argument)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_build_enc_has_cases (skill_templates.yibao_audit.test_fixtures.TestFixtures.test_build_enc_has_cases)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_build_rules_has_duplicate_and_sibling_rules (skill_templates.yibao_audit.test_fixtures.TestFixtures.test_build_rules_has_duplicate_and_sibling_rules)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_rules'"
+    },
+    "ERROR: test_matches_all_fixture_codes (skill_templates.yibao_audit.test_match_rules.TestMatchRules.test_matches_all_fixture_codes)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_count_limit_does_not_parse_price_limit_as_frequency (skill_templates.yibao_audit.test_notice_points.TestNoticePoints.test_count_limit_does_not_parse_price_limit_as_frequency)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_count_limit_parses_bare_limit_in_frequency_context (skill_templates.yibao_audit.test_notice_points.TestNoticePoints.test_count_limit_parses_bare_limit_in_frequency_context)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_ct_not_found (skill_templates.yibao_audit.test_notice_points.TestNoticePoints.test_ct_not_found)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_drug_child_forbidden_notice_matches_order_item (skill_templates.yibao_audit.test_notice_points.TestNoticePoints.test_drug_child_forbidden_notice_matches_order_item)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_drug_indication_notice_is_parsed_and_mapped (skill_templates.yibao_audit.test_notice_points.TestNoticePoints.test_drug_indication_notice_is_parsed_and_mapped)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_every_point_has_status_keys (skill_templates.yibao_audit.test_notice_points.TestNoticePoints.test_every_point_has_status_keys)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_explicit_runtime_notice_text_is_trusted_without_keyword_score (skill_templates.yibao_audit.test_notice_points.TestNoticePoints.test_explicit_runtime_notice_text_is_trusted_without_keyword_score)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_freeform_age_notice_extracts_age_limited_item (skill_templates.yibao_audit.test_notice_points.TestNoticePoints.test_freeform_age_notice_extracts_age_limited_item)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_freeform_count_notice_extracts_bracket_item (skill_templates.yibao_audit.test_notice_points.TestNoticePoints.test_freeform_count_notice_extracts_bracket_item)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_notice_picked_up_from_uploaded_input_file (skill_templates.yibao_audit.test_notice_points.TestNoticePoints.test_notice_picked_up_from_uploaded_input_file)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_rdup_matched_with_count_and_date (skill_templates.yibao_audit.test_notice_points.TestNoticePoints.test_rdup_matched_with_count_and_date)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_roman_grade_notice_matches_chinese_grade_fee_item (skill_templates.yibao_audit.test_notice_points.TestNoticePoints.test_roman_grade_notice_matches_chinese_grade_fee_item)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_rule_match_status_can_be_none (skill_templates.yibao_audit.test_notice_points.TestNoticePoints.test_rule_match_status_can_be_none)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_same_incision_discount_kept_as_combo_point (skill_templates.yibao_audit.test_notice_points.TestNoticePoints.test_same_incision_discount_kept_as_combo_point)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_same_type_repeated_items_are_kept_as_involved_items (skill_templates.yibao_audit.test_notice_points.TestNoticePoints.test_same_type_repeated_items_are_kept_as_involved_items)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_three_points_parsed (skill_templates.yibao_audit.test_notice_points.TestNoticePoints.test_three_points_parsed)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_uploaded_notice_wins_over_generic_input_text (skill_templates.yibao_audit.test_notice_points.TestNoticePoints.test_uploaded_notice_wins_over_generic_input_text)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_billed_items_dedup (skill_templates.yibao_audit.test_patient_db.TestPatientDb.test_billed_items_dedup)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_daily_count_is_fee_lines (skill_templates.yibao_audit.test_patient_db.TestPatientDb.test_daily_count_is_fee_lines)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_demographic_evidence_falls_back_to_structured_patient_row (skill_templates.yibao_audit.test_patient_db.TestPatientDb.test_demographic_evidence_falls_back_to_structured_patient_row)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_demographics (skill_templates.yibao_audit.test_patient_db.TestPatientDb.test_demographics)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_fee_amount_summary_includes_negative_reversals (skill_templates.yibao_audit.test_patient_db.TestPatientDb.test_fee_amount_summary_includes_negative_reversals)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_fee_amount_summary_matches_roman_and_chinese_grade_variants (skill_templates.yibao_audit.test_patient_db.TestPatientDb.test_fee_amount_summary_matches_roman_and_chinese_grade_variants)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_over_limit_lines (skill_templates.yibao_audit.test_patient_db.TestPatientDb.test_over_limit_lines)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_overlap_summary_reports_same_day_overlap_and_net_amounts (skill_templates.yibao_audit.test_patient_db.TestPatientDb.test_overlap_summary_reports_same_day_overlap_and_net_amounts)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_appeal_items_evidence_present (skill_templates.yibao_audit.test_phase2_collect.TestPhase2Collect.test_appeal_items_evidence_present)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_count_lines (skill_templates.yibao_audit.test_phase2_fixtures.TestPhase2Fixtures.test_count_lines)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_fee_item_ids (skill_templates.yibao_audit.test_phase2_fixtures.TestPhase2Fixtures.test_fee_item_ids)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_notice_text_present (skill_templates.yibao_audit.test_phase2_fixtures.TestPhase2Fixtures.test_notice_text_present)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_write_notice (skill_templates.yibao_audit.test_phase2_fixtures.TestPhase2Fixtures.test_write_notice)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_comprehensive_pipeline (skill_templates.yibao_audit.test_phase2_pipeline_smoke.TestPhase2Smoke.test_comprehensive_pipeline)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_same_incision_notice_to_report_uses_authoritative_discount_fact (skill_templates.yibao_audit.test_phase2_pipeline_smoke.TestPhase2Smoke.test_same_incision_notice_to_report_uses_authoritative_discount_fact)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_comprehensive_when_notice_present (skill_templates.yibao_audit.test_phase2_resolve.TestPhase2Resolve.test_comprehensive_when_notice_present)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_explicit_runtime_notice_meta_trusts_input_text_channel (skill_templates.yibao_audit.test_phase2_resolve.TestPhase2Resolve.test_explicit_runtime_notice_meta_trusts_input_text_channel)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_generic_input_text_is_not_notice (skill_templates.yibao_audit.test_phase2_resolve.TestPhase2Resolve.test_generic_input_text_is_not_notice)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_invalid_sqlite_error_code (skill_templates.yibao_audit.test_phase2_resolve.TestPhase2Resolve.test_invalid_sqlite_error_code)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_non_enc_named_sqlite_is_accepted (skill_templates.yibao_audit.test_phase2_resolve.TestPhase2Resolve.test_non_enc_named_sqlite_is_accepted)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_self_audit_when_no_notice (skill_templates.yibao_audit.test_phase2_resolve.TestPhase2Resolve.test_self_audit_when_no_notice)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_appeal_evidence_required (skill_templates.yibao_audit.test_phase2_validate.TestPhase2Validate.test_appeal_evidence_required)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_appeal_nested_evaluation_reasoning_counts_as_reasoning (skill_templates.yibao_audit.test_phase2_validate.TestPhase2Validate.test_appeal_nested_evaluation_reasoning_counts_as_reasoning)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_appeal_nested_evaluation_status_and_structured_table_evidence_pass (skill_templates.yibao_audit.test_phase2_validate.TestPhase2Validate.test_appeal_nested_evaluation_status_and_structured_table_evidence_pass)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_drug_child_risk_requires_policy_or_label_evidence (skill_templates.yibao_audit.test_phase2_validate.TestPhase2Validate.test_drug_child_risk_requires_policy_or_label_evidence)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_empty_notice_blocks_notice_unparsed (skill_templates.yibao_audit.test_phase2_validate.TestPhase2Validate.test_empty_notice_blocks_notice_unparsed)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_findings_status_field_is_accepted_for_legacy_agent_output (skill_templates.yibao_audit.test_phase2_validate.TestPhase2Validate.test_findings_status_field_is_accepted_for_legacy_agent_output)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_low_confidence_point_strong_support_blocked (skill_templates.yibao_audit.test_phase2_validate.TestPhase2Validate.test_low_confidence_point_strong_support_blocked)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_model_named_reconciliation_evidence_matches_db_proof (skill_templates.yibao_audit.test_phase2_validate.TestPhase2Validate.test_model_named_reconciliation_evidence_matches_db_proof)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_reconciliation_absence_proof_accepted (skill_templates.yibao_audit.test_phase2_validate.TestPhase2Validate.test_reconciliation_absence_proof_accepted)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_reconciliation_check_evidence_is_bound_to_check_id (skill_templates.yibao_audit.test_phase2_validate.TestPhase2Validate.test_reconciliation_check_evidence_is_bound_to_check_id)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_reconciliation_db_proof_accepted (skill_templates.yibao_audit.test_phase2_validate.TestPhase2Validate.test_reconciliation_db_proof_accepted)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_reconciliation_ref_must_exist (skill_templates.yibao_audit.test_phase2_validate.TestPhase2Validate.test_reconciliation_ref_must_exist)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_structured_patient_demographics_evidence_is_validated_against_ctx (skill_templates.yibao_audit.test_phase2_validate.TestPhase2Validate.test_structured_patient_demographics_evidence_is_validated_against_ctx)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_valid_comprehensive_passes (skill_templates.yibao_audit.test_phase2_validate.TestPhase2Validate.test_valid_comprehensive_passes)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_unreferenced_authoritative_discrepancy_still_rendered (skill_templates.yibao_audit.test_phase2_validate_negatives.TestAssembleRendersAllAuthoritative.test_unreferenced_authoritative_discrepancy_still_rendered)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_missing_patient_table_clean_error (skill_templates.yibao_audit.test_phase2_validate_negatives.TestResolveSchemaNegatives.test_missing_patient_table_clean_error)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_rules'"
+    },
+    "ERROR: test_comprehensive_ctx_with_payload_appeal_text_does_not_bypass (skill_templates.yibao_audit.test_phase2_validate_negatives.TestValidateModeNegatives.test_comprehensive_ctx_with_payload_appeal_text_does_not_bypass)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_dropped_point_uncovered (skill_templates.yibao_audit.test_phase2_validate_negatives.TestValidateTextNegatives.test_dropped_point_uncovered)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_injected_findings_rejected (skill_templates.yibao_audit.test_phase2_validate_negatives.TestValidateTextNegatives.test_injected_findings_rejected)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_injected_reconciliation_rejected (skill_templates.yibao_audit.test_phase2_validate_negatives.TestValidateTextNegatives.test_injected_reconciliation_rejected)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_unknown_point_id_rejected (skill_templates.yibao_audit.test_phase2_validate_negatives.TestValidateTextNegatives.test_unknown_point_id_rejected)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_full_pipeline_until_evidence (skill_templates.yibao_audit.test_pipeline_smoke.TestPipelineSmoke.test_full_pipeline_until_evidence)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_min_e2e_validate_then_assemble (skill_templates.yibao_audit.test_pipeline_smoke.TestPipelineSmoke.test_min_e2e_validate_then_assemble)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_age_limit_reconciliation_materializes_demographic_evidence (skill_templates.yibao_audit.test_reconcile.TestReconcile.test_age_limit_reconciliation_materializes_demographic_evidence)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_all_checks_have_required_fields (skill_templates.yibao_audit.test_reconcile.TestReconcile.test_all_checks_have_required_fields)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_ambiguous_not_treated_as_absence (skill_templates.yibao_audit.test_reconcile.TestReconcile.test_ambiguous_not_treated_as_absence)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_child_surcharge_alias_materializes_charge_summary (skill_templates.yibao_audit.test_reconcile.TestReconcile.test_child_surcharge_alias_materializes_charge_summary)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_count_check_flags_actual_over_policy_limit_when_claimed_matches_actual (skill_templates.yibao_audit.test_reconcile.TestReconcile.test_count_check_flags_actual_over_policy_limit_when_claimed_matches_actual)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_count_check_preserves_missing_policy_basis (skill_templates.yibao_audit.test_reconcile.TestReconcile.test_count_check_preserves_missing_policy_basis)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_count_policy_basis_ignores_non_frequency_candidate_rule (skill_templates.yibao_audit.test_reconcile.TestReconcile.test_count_policy_basis_ignores_non_frequency_candidate_rule)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_ct_existence_accepted_via_absence_proof (skill_templates.yibao_audit.test_reconcile.TestReconcile.test_ct_existence_accepted_via_absence_proof)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_ct_existence_discrepancy (skill_templates.yibao_audit.test_reconcile.TestReconcile.test_ct_existence_discrepancy)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_drug_child_forbidden_with_rule_materializes_rule_evidence (skill_templates.yibao_audit.test_reconcile.TestReconcile.test_drug_child_forbidden_with_rule_materializes_rule_evidence)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_drug_child_forbidden_without_rule_needs_materials_not_discrepancy (skill_templates.yibao_audit.test_reconcile.TestReconcile.test_drug_child_forbidden_without_rule_needs_materials_not_discrepancy)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_pok_rule_applicability_not_applicable (skill_templates.yibao_audit.test_reconcile.TestReconcile.test_pok_rule_applicability_not_applicable)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_rdup_count_discrepancy (skill_templates.yibao_audit.test_reconcile.TestReconcile.test_rdup_count_discrepancy)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_same_incision_discount_already_discounted_is_authoritative_discrepancy (skill_templates.yibao_audit.test_reconcile.TestReconcile.test_same_incision_discount_already_discounted_is_authoritative_discrepancy)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_same_incision_discount_date_mismatch_needs_review (skill_templates.yibao_audit.test_reconcile.TestReconcile.test_same_incision_discount_date_mismatch_needs_review)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_same_incision_discount_full_price_not_discounted (skill_templates.yibao_audit.test_reconcile.TestReconcile.test_same_incision_discount_full_price_not_discounted)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_same_incision_discount_single_item_needs_review (skill_templates.yibao_audit.test_reconcile.TestReconcile.test_same_incision_discount_single_item_needs_review)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_same_type_overlap_materializes_charge_summary (skill_templates.yibao_audit.test_reconcile.TestReconcile.test_same_type_overlap_materializes_charge_summary)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_structured_self_audit (skill_templates.yibao_audit.test_resolve_context.TestResolveContext.test_structured_self_audit)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_applicable_rules_union_city_and_national (skill_templates.yibao_audit.test_rule_db.TestRuleDb.test_applicable_rules_union_city_and_national)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_item_meta_deterministic_on_duplicate_code (skill_templates.yibao_audit.test_rule_db.TestRuleDb.test_item_meta_deterministic_on_duplicate_code)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_price_limit_from_rule_content (skill_templates.yibao_audit.test_rule_db.TestRuleDb.test_price_limit_from_rule_content)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_bundled_rule_export_matches_and_collects_evidence (skill_templates.yibao_audit.test_rule_export_aligned_fixture.TestRuleExportAlignedFixture.test_bundled_rule_export_matches_and_collects_evidence)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_rule_export_aligned_enc'"
+    },
+    "ERROR: test_collect_text_evidence (skill_templates.yibao_audit.test_text_appeal.TestTextAppeal.test_collect_text_evidence)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_notice_points_text_only (skill_templates.yibao_audit.test_text_appeal.TestTextAppeal.test_notice_points_text_only)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_text_pipeline (skill_templates.yibao_audit.test_text_pipeline_smoke.TestTextSmoke.test_text_pipeline)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_resolve_text_mode (skill_templates.yibao_audit.test_text_source.TestTextSource.test_resolve_text_mode)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_text_index_search (skill_templates.yibao_audit.test_text_source.TestTextSource.test_text_index_search)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_assemble_text_header (skill_templates.yibao_audit.test_text_validate_assemble.TestTextValidateAssemble.test_assemble_text_header)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_assemble_text_insufficient_info_adds_simulated_training_argument (skill_templates.yibao_audit.test_text_validate_assemble.TestTextValidateAssemble.test_assemble_text_insufficient_info_adds_simulated_training_argument)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_reconcile_skipped_in_text (skill_templates.yibao_audit.test_text_validate_assemble.TestTextValidateAssemble.test_reconcile_skipped_in_text)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_text_low_confidence_point_strong_support_blocked (skill_templates.yibao_audit.test_text_validate_assemble.TestTextValidateAssemble.test_text_low_confidence_point_strong_support_blocked)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_text_notice_present_zero_points_blocked (skill_templates.yibao_audit.test_text_validate_assemble.TestTextValidateAssemble.test_text_notice_present_zero_points_blocked)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_text_source_without_appeal_text_mode_blocked (skill_templates.yibao_audit.test_text_validate_assemble.TestTextValidateAssemble.test_text_source_without_appeal_text_mode_blocked)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_validate_text_appeal_binds_text_evidence (skill_templates.yibao_audit.test_text_validate_assemble.TestTextValidateAssemble.test_validate_text_appeal_binds_text_evidence)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_addon_repeat_confirmed_rejected (skill_templates.yibao_audit.test_validate_result.TestValidate.test_addon_repeat_confirmed_rejected)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_bound_real_excerpt_passes (skill_templates.yibao_audit.test_validate_result.TestValidate.test_bound_real_excerpt_passes)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_clinical_type_cannot_be_confirmed (skill_templates.yibao_audit.test_validate_result.TestValidate.test_clinical_type_cannot_be_confirmed)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_confirmed_missing_or_unknown_rule_id_blocked (skill_templates.yibao_audit.test_validate_result.TestValidate.test_confirmed_missing_or_unknown_rule_id_blocked)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_confirmed_price_passes (skill_templates.yibao_audit.test_validate_result.TestValidate.test_confirmed_price_passes)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_drug_age_strong_support_requires_policy_or_label_basis (skill_templates.yibao_audit.test_validate_result.TestValidate.test_drug_age_strong_support_requires_policy_or_label_basis)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_excerpt_from_wrong_evidence_id_blocked (skill_templates.yibao_audit.test_validate_result.TestValidate.test_excerpt_from_wrong_evidence_id_blocked)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_fabricated_excerpt_blocked (skill_templates.yibao_audit.test_validate_result.TestValidate.test_fabricated_excerpt_blocked)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_gender_confirmed_recomputed_passes (skill_templates.yibao_audit.test_validate_result.TestValidate.test_gender_confirmed_recomputed_passes)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_multi_threshold_confirmed_rejected (skill_templates.yibao_audit.test_validate_result.TestValidate.test_multi_threshold_confirmed_rejected)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_numeric_recompute_mismatch_blocked (skill_templates.yibao_audit.test_validate_result.TestValidate.test_numeric_recompute_mismatch_blocked)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_work_audit_result_is_normalized_to_output (skill_templates.yibao_audit.test_validate_result.TestValidate.test_work_audit_result_is_normalized_to_output)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: unit.test_active_kb_snapshot (unittest.loader._FailedTest.unit.test_active_kb_snapshot)": {
+      "status": "ERROR",
+      "reason": "ModuleNotFoundError: No module named 'scripts.active_kb_snapshot'"
+    },
+    "ERROR: unit.test_agent_capability_composable_finalization (unittest.loader._FailedTest.unit.test_agent_capability_composable_finalization)": {
+      "status": "ERROR",
+      "reason": "ModuleNotFoundError: No module named 'backend'"
+    },
+    "ERROR: unit.test_agent_composable_completion_loop (unittest.loader._FailedTest.unit.test_agent_composable_completion_loop)": {
+      "status": "ERROR",
+      "reason": "ModuleNotFoundError: No module named 'backend'"
+    },
+    "ERROR: unit.test_agent_exposure_resolver_parity (unittest.loader._FailedTest.unit.test_agent_exposure_resolver_parity)": {
+      "status": "ERROR",
+      "reason": "ModuleNotFoundError: No module named 'backend'"
+    },
+    "ERROR: unit.test_approved_source_grounding (unittest.loader._FailedTest.unit.test_approved_source_grounding)": {
+      "status": "ERROR",
+      "reason": "ModuleNotFoundError: No module named 'backend'"
+    },
+    "ERROR: test_contains_inline_css_rule (unit.test_artifact_prompts.TestChatArtifactInstruction.test_contains_inline_css_rule)": {
+      "status": "ERROR",
+      "reason": "ImportError: cannot import name '_ARTIFACT_INSTRUCTION' from 'app.api.v1.chat' (<repo>/backend/app/api/v1/chat.py)"
+    },
+    "ERROR: test_contains_no_external_url_rule (unit.test_artifact_prompts.TestChatArtifactInstruction.test_contains_no_external_url_rule)": {
+      "status": "ERROR",
+      "reason": "ImportError: cannot import name '_ARTIFACT_INSTRUCTION' from 'app.api.v1.chat' (<repo>/backend/app/api/v1/chat.py)"
+    },
+    "ERROR: test_contains_slide_protocol (unit.test_artifact_prompts.TestChatArtifactInstruction.test_contains_slide_protocol)": {
+      "status": "ERROR",
+      "reason": "ImportError: cannot import name '_ARTIFACT_INSTRUCTION' from 'app.api.v1.chat' (<repo>/backend/app/api/v1/chat.py)"
+    },
+    "ERROR: unit.test_asset_evidence_chain (unittest.loader._FailedTest.unit.test_asset_evidence_chain)": {
+      "status": "ERROR",
+      "reason": "ModuleNotFoundError: No module named 'backend'"
+    },
+    "ERROR: unit.test_asset_golden_baseline (unittest.loader._FailedTest.unit.test_asset_golden_baseline)": {
+      "status": "ERROR",
+      "reason": "ModuleNotFoundError: No module named 'backend'"
+    },
+    "ERROR: unit.test_asset_loader (unittest.loader._FailedTest.unit.test_asset_loader)": {
+      "status": "ERROR",
+      "reason": "ModuleNotFoundError: No module named 'backend'"
+    },
+    "ERROR: unit.test_asset_materialization (unittest.loader._FailedTest.unit.test_asset_materialization)": {
+      "status": "ERROR",
+      "reason": "ModuleNotFoundError: No module named 'backend'"
+    },
+    "ERROR: unit.test_asset_mode_db_wiring (unittest.loader._FailedTest.unit.test_asset_mode_db_wiring)": {
+      "status": "ERROR",
+      "reason": "ModuleNotFoundError: No module named 'backend'"
+    },
+    "ERROR: unit.test_asset_mode_end_to_end_smoke (unittest.loader._FailedTest.unit.test_asset_mode_end_to_end_smoke)": {
+      "status": "ERROR",
+      "reason": "ModuleNotFoundError: No module named 'backend'"
+    },
+    "ERROR: unit.test_asset_mode_golden_diff (unittest.loader._FailedTest.unit.test_asset_mode_golden_diff)": {
+      "status": "ERROR",
+      "reason": "ModuleNotFoundError: No module named 'backend'"
+    },
+    "ERROR: unit.test_asset_preflight (unittest.loader._FailedTest.unit.test_asset_preflight)": {
+      "status": "ERROR",
+      "reason": "ModuleNotFoundError: No module named 'backend'"
+    },
+    "ERROR: unit.test_asset_review_loop (unittest.loader._FailedTest.unit.test_asset_review_loop)": {
+      "status": "ERROR",
+      "reason": "ModuleNotFoundError: No module named 'backend'"
+    },
+    "ERROR: test_400_when_not_chat_scoped (unit.test_cancel_chat_run.TestCancelChatRun.test_400_when_not_chat_scoped)": {
+      "status": "ERROR",
+      "reason": "app.services.agent_runtime_node_client.AgentRuntimeNodeError: agent_runtime_node_service_token_invalid"
+    },
+    "ERROR: test_400_when_options_json_empty (unit.test_cancel_chat_run.TestCancelChatRun.test_400_when_options_json_empty)": {
+      "status": "ERROR",
+      "reason": "app.services.agent_runtime_node_client.AgentRuntimeNodeError: agent_runtime_node_service_token_invalid"
+    },
+    "ERROR: test_403_when_other_user (unit.test_cancel_chat_run.TestCancelChatRun.test_403_when_other_user)": {
+      "status": "ERROR",
+      "reason": "app.services.agent_runtime_node_client.AgentRuntimeNodeError: agent_runtime_node_service_token_invalid"
+    },
+    "ERROR: test_cancel_already_terminal_run_returns_unchanged (unit.test_cancel_chat_run.TestCancelChatRun.test_cancel_already_terminal_run_returns_unchanged)": {
+      "status": "ERROR",
+      "reason": "app.services.agent_runtime_node_client.AgentRuntimeNodeError: agent_runtime_node_service_token_invalid"
+    },
+    "ERROR: test_cancel_running_run (unit.test_cancel_chat_run.TestCancelChatRun.test_cancel_running_run)": {
+      "status": "ERROR",
+      "reason": "app.services.agent_runtime_node_client.AgentRuntimeNodeError: agent_runtime_node_service_token_invalid"
+    },
+    "ERROR: test_search_kb_accepts_context_none (unit.test_chat_skill_tool.TestExecutorSignatureCompat.test_search_kb_accepts_context_none)": {
+      "status": "ERROR",
+      "reason": "AttributeError: <module 'app.llm.chat_tools' from '<repo>/backend/app/llm/chat_tools.py'> does not have the attribute '_get_readable_kb_doc_ids'"
+    },
+    "ERROR: test_search_kb_accepts_no_context (unit.test_chat_skill_tool.TestExecutorSignatureCompat.test_search_kb_accepts_no_context)": {
+      "status": "ERROR",
+      "reason": "AttributeError: <module 'app.llm.chat_tools' from '<repo>/backend/app/llm/chat_tools.py'> does not have the attribute '_get_readable_kb_doc_ids'"
+    },
+    "ERROR: test_clinical_event_round_trip_create_publish_and_run (unit.test_clinical_event_smoke.ClinicalEventSmokeTests.test_clinical_event_round_trip_create_publish_and_run)": {
+      "status": "ERROR",
+      "reason": "AttributeError: 'object' object has no attribute 'execute'"
+    },
+    "ERROR: unit.test_default_agent_chat_failure_projection (unittest.loader._FailedTest.unit.test_default_agent_chat_failure_projection)": {
+      "status": "ERROR",
+      "reason": "ImportError: cannot import name '_restore_default_agent_recorded_failure' from 'app.api.v1.chat' (<repo>/backend/app/api/v1/chat.py)"
+    },
+    "ERROR: test_validator_rejects_receipt_hash_mismatch_same_session_review_and_bad_accepted_quote (unit.test_document_distillation_distillation0_real_run.DocumentDistillation0RealRunTests.test_validator_rejects_receipt_hash_mismatch_same_session_review_and_bad_accepted_quote)": {
+      "status": "ERROR",
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: '<repo>/tasks/document-distillation-distillation0-real-run-local-only'"
+    },
+    "ERROR: test_status_next_action_file_states_are_fail_closed (unit.test_document_distillation_operator.DocumentDistillationOperatorTests.test_status_next_action_file_states_are_fail_closed) (name='missing_raw')": {
+      "status": "ERROR",
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: '<repo>/tasks/document-distillation-distillation0-anti-seizure-adr-real-run-local-only'"
+    },
+    "ERROR: test_status_next_action_file_states_are_fail_closed (unit.test_document_distillation_operator.DocumentDistillationOperatorTests.test_status_next_action_file_states_are_fail_closed) (name='missing_receipt')": {
+      "status": "ERROR",
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: '<repo>/tasks/document-distillation-distillation0-anti-seizure-adr-real-run-local-only'"
+    },
+    "ERROR: test_status_next_action_file_states_are_fail_closed (unit.test_document_distillation_operator.DocumentDistillationOperatorTests.test_status_next_action_file_states_are_fail_closed) (name='stale_receipt')": {
+      "status": "ERROR",
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: '<repo>/tasks/document-distillation-distillation0-anti-seizure-adr-real-run-local-only'"
+    },
+    "ERROR: test_status_next_action_file_states_are_fail_closed (unit.test_document_distillation_operator.DocumentDistillationOperatorTests.test_status_next_action_file_states_are_fail_closed) (name='missing_reviewer_decisions')": {
+      "status": "ERROR",
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: '<repo>/tasks/document-distillation-distillation0-anti-seizure-adr-real-run-local-only'"
+    },
+    "ERROR: test_status_next_action_file_states_are_fail_closed (unit.test_document_distillation_operator.DocumentDistillationOperatorTests.test_status_next_action_file_states_are_fail_closed) (name='go_qualified_false')": {
+      "status": "ERROR",
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: '<repo>/tasks/document-distillation-distillation0-anti-seizure-adr-real-run-local-only'"
+    },
+    "ERROR: test_status_next_action_file_states_are_fail_closed (unit.test_document_distillation_operator.DocumentDistillationOperatorTests.test_status_next_action_file_states_are_fail_closed) (name='valid_not_imported')": {
+      "status": "ERROR",
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: '<repo>/tasks/document-distillation-distillation0-anti-seizure-adr-real-run-local-only'"
+    },
+    "ERROR: test_cli_fails_closed_for_missing_raw_missing_receipt_and_same_session_review (unit.test_document_distillation_workbench.DocumentDistillationWorkbenchTests.test_cli_fails_closed_for_missing_raw_missing_receipt_and_same_session_review)": {
+      "status": "ERROR",
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: '<repo>/tasks/document-distillation-distillation0-real-run-local-only'"
+    },
+    "ERROR: test_cli_run_validates_ppi_and_non_ppi_runs_with_redacted_provenance (unit.test_document_distillation_workbench.DocumentDistillationWorkbenchTests.test_cli_run_validates_ppi_and_non_ppi_runs_with_redacted_provenance) (run_dir='document-distillation-distillation0-real-run-local-only')": {
+      "status": "ERROR",
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: '<repo>/tasks/document-distillation-distillation0-real-run-local-only'"
+    },
+    "ERROR: test_cli_run_validates_ppi_and_non_ppi_runs_with_redacted_provenance (unit.test_document_distillation_workbench.DocumentDistillationWorkbenchTests.test_cli_run_validates_ppi_and_non_ppi_runs_with_redacted_provenance) (run_dir='document-distillation-distillation0-anti-seizure-adr-real-run-local-only')": {
+      "status": "ERROR",
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: '<repo>/tasks/document-distillation-distillation0-anti-seizure-adr-real-run-local-only'"
+    },
+    "ERROR: test_ensure_parsed_artifacts_reparses_when_sealed_raw_hash_changes (unit.test_document_distillation_workbench.DocumentDistillationWorkbenchTests.test_ensure_parsed_artifacts_reparses_when_sealed_raw_hash_changes)": {
+      "status": "ERROR",
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: '<repo>/tasks/document-distillation-distillation0-real-run-local-only'"
+    },
+    "ERROR: test_seal_computes_receipt_hashes_from_files (unit.test_document_distillation_workbench.DocumentDistillationWorkbenchTests.test_seal_computes_receipt_hashes_from_files)": {
+      "status": "ERROR",
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: '<repo>/tasks/document-distillation-distillation0-real-run-local-only'"
+    },
+    "ERROR: test_support_only_hard_finding_violation_prevents_go_qualified (unit.test_document_distillation_workbench.DocumentDistillationWorkbenchTests.test_support_only_hard_finding_violation_prevents_go_qualified)": {
+      "status": "ERROR",
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: '<repo>/tasks/document-distillation-distillation0-anti-seizure-adr-real-run-local-only'"
+    },
+    "ERROR: test_validate_fails_if_raw_changes_after_seal (unit.test_document_distillation_workbench.DocumentDistillationWorkbenchTests.test_validate_fails_if_raw_changes_after_seal)": {
+      "status": "ERROR",
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: '<repo>/tasks/document-distillation-distillation0-real-run-local-only'"
+    },
+    "ERROR: test_complete_unicode_cross_page_text_and_position_binding (unit.test_document_source_json_review.JsonReviewTests.test_complete_unicode_cross_page_text_and_position_binding)": {
+      "status": "ERROR",
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: 'agent-runtime/src/test/fixtures/host-review-v22.json'"
+    },
+    "ERROR: test_correct_span_identity_is_not_semantic_support_or_permission_to_expand_refs (unit.test_document_source_json_review.JsonReviewTests.test_correct_span_identity_is_not_semantic_support_or_permission_to_expand_refs)": {
+      "status": "ERROR",
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: 'agent-runtime/src/test/fixtures/host-review-v22.json'"
+    },
+    "ERROR: setUpClass (unit.test_patient_record_facts_fix1.ParallelDiagnosisReplayTests)": {
+      "status": "ERROR",
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: '<repo>/tasks/patient-record-platform/evidence/emr-probe-2026-09-26/s1_mineru_table_first.json'"
+    },
+    "ERROR: setUpClass (unit.test_patient_record_facts_replay.FactReplayTests)": {
+      "status": "ERROR",
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: '<repo>/tasks/patient-record-platform/evidence/emr-probe-2026-09-26/s1_mineru_table_first.json'"
+    },
+    "ERROR: setUpClass (unit.test_patient_record_pages.PatientRecordPagesTests)": {
+      "status": "ERROR",
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: '<repo>/tasks/patient-record-platform/evidence/emr-probe-2026-09-26/s1_mineru_table_first.json'"
+    },
+    "ERROR: test_byte_limit_split_keeps_physical_page_mapping (unit.test_patient_record_processing.PatientRecordProcessingTests.test_byte_limit_split_keeps_physical_page_mapping)": {
+      "status": "ERROR",
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: '<repo>/tasks/patient-record-platform/evidence/emr-probe-2026-09-26/s2_mineru_table_first.json'"
+    },
+    "ERROR: test_empty_page_singleton_retry_and_exhaustion (unit.test_patient_record_processing.PatientRecordProcessingTests.test_empty_page_singleton_retry_and_exhaustion)": {
+      "status": "ERROR",
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: '<repo>/tasks/patient-record-platform/evidence/emr-probe-2026-09-26/s2_mineru_table_first.json'"
+    },
+    "ERROR: test_expired_lease_fences_old_writer_and_recovers (unit.test_patient_record_processing.PatientRecordProcessingTests.test_expired_lease_fences_old_writer_and_recovers)": {
+      "status": "ERROR",
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: '<repo>/tasks/patient-record-platform/evidence/emr-probe-2026-09-26/s2_mineru_table_first.json'"
+    },
+    "ERROR: test_long_record_resume_duplicate_and_complete_units (unit.test_patient_record_processing.PatientRecordProcessingTests.test_long_record_resume_duplicate_and_complete_units)": {
+      "status": "ERROR",
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: '<repo>/tasks/patient-record-platform/evidence/emr-probe-2026-09-26/s3_mineru_table_first.json'"
+    },
+    "ERROR: test_manual_retry_scope_and_permissions (unit.test_patient_record_processing.PatientRecordProcessingTests.test_manual_retry_scope_and_permissions)": {
+      "status": "ERROR",
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: '<repo>/tasks/patient-record-platform/evidence/emr-probe-2026-09-26/s2_mineru_table_first.json'"
+    },
+    "ERROR: test_page_text_without_layout_is_still_a_full_text_unit (unit.test_patient_record_processing.PatientRecordProcessingTests.test_page_text_without_layout_is_still_a_full_text_unit)": {
+      "status": "ERROR",
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: '<repo>/tasks/patient-record-platform/evidence/emr-probe-2026-09-26/s2_mineru_table_first.json'"
+    },
+    "ERROR: test_repeated_worker_exit_is_visible_failure_and_manual_recoverable (unit.test_patient_record_processing.PatientRecordProcessingTests.test_repeated_worker_exit_is_visible_failure_and_manual_recoverable)": {
+      "status": "ERROR",
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: '<repo>/tasks/patient-record-platform/evidence/emr-probe-2026-09-26/s2_mineru_table_first.json'"
+    },
+    "ERROR: test_transaction_failure_does_not_publish_partial_progress (unit.test_patient_record_processing.PatientRecordProcessingTests.test_transaction_failure_does_not_publish_partial_progress)": {
+      "status": "ERROR",
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: '<repo>/tasks/patient-record-platform/evidence/emr-probe-2026-09-26/s2_mineru_table_first.json'"
+    },
+    "ERROR: test_uploads_without_parse_run_are_backfilled_active_only (unit.test_patient_record_processing.PatientRecordProcessingTests.test_uploads_without_parse_run_are_backfilled_active_only)": {
+      "status": "ERROR",
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: '<repo>/tasks/patient-record-platform/evidence/emr-probe-2026-09-26/s2_mineru_table_first.json'"
+    },
+    "ERROR: test_version_binding_void_restore_and_artifact_integrity (unit.test_patient_record_processing.PatientRecordProcessingTests.test_version_binding_void_restore_and_artifact_integrity)": {
+      "status": "ERROR",
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: '<repo>/tasks/patient-record-platform/evidence/emr-probe-2026-09-26/s2_mineru_table_first.json'"
+    },
+    "ERROR: setUpClass (unit.test_patient_record_reading.PatientRecordReadingTests)": {
+      "status": "ERROR",
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: '<repo>/tasks/patient-record-platform/evidence/emr-probe-2026-09-26/s3_mineru_table_first.json'"
+    },
+    "ERROR: setUpClass (unit.test_patient_record_search_table.SearchTableTests)": {
+      "status": "ERROR",
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: '<repo>/tasks/patient-record-platform/evidence/emr-probe-2026-09-26/s3_mineru_table_first.json'"
+    },
+    "ERROR: test_saved_real_answer_bodies (unit.test_patient_record_sourceqa_degrade_fix1.BoundedCandidate.test_saved_real_answer_bodies) (name='Q05-r1')": {
+      "status": "ERROR",
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: '<repo>/tasks/patient-record-platform/evidence/p2-sourceqa-degrade/results/Q05-r1.json'"
+    },
+    "ERROR: test_saved_real_answer_bodies (unit.test_patient_record_sourceqa_degrade_fix1.BoundedCandidate.test_saved_real_answer_bodies) (name='Q05-r2')": {
+      "status": "ERROR",
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: '<repo>/tasks/patient-record-platform/evidence/p2-sourceqa-degrade/results/Q05-r2.json'"
+    },
+    "ERROR: test_saved_real_answer_bodies (unit.test_patient_record_sourceqa_degrade_fix1.BoundedCandidate.test_saved_real_answer_bodies) (name='Q07-r1')": {
+      "status": "ERROR",
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: '<repo>/tasks/patient-record-platform/evidence/p2-sourceqa-degrade/results/Q07-r1.json'"
+    },
+    "ERROR: test_saved_real_answer_bodies (unit.test_patient_record_sourceqa_degrade_fix1.BoundedCandidate.test_saved_real_answer_bodies) (name='Q07-r2')": {
+      "status": "ERROR",
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: '<repo>/tasks/patient-record-platform/evidence/p2-sourceqa-degrade/results/Q07-r2.json'"
+    },
+    "ERROR: test_saved_real_answer_bodies (unit.test_patient_record_sourceqa_degrade_fix1.BoundedCandidate.test_saved_real_answer_bodies) (name='Q10-r1')": {
+      "status": "ERROR",
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: '<repo>/tasks/patient-record-platform/evidence/p2-sourceqa-degrade/results/Q10-r1.json'"
+    },
+    "ERROR: test_saved_real_answer_bodies (unit.test_patient_record_sourceqa_degrade_fix1.BoundedCandidate.test_saved_real_answer_bodies) (name='Q10-r2')": {
+      "status": "ERROR",
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: '<repo>/tasks/patient-record-platform/evidence/p2-sourceqa-degrade/results/Q10-r2.json'"
+    },
+    "ERROR: test_saved_real_answer_bodies (unit.test_patient_record_sourceqa_degrade_fix1.BoundedCandidate.test_saved_real_answer_bodies) (name='Q24-r1')": {
+      "status": "ERROR",
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: '<repo>/tasks/patient-record-platform/evidence/p2-sourceqa-degrade/results/Q24-r1.json'"
+    },
+    "ERROR: test_saved_real_answer_bodies (unit.test_patient_record_sourceqa_degrade_fix1.BoundedCandidate.test_saved_real_answer_bodies) (name='Q24-r2')": {
+      "status": "ERROR",
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: '<repo>/tasks/patient-record-platform/evidence/p2-sourceqa-degrade/results/Q24-r2.json'"
+    },
+    "ERROR: test_saved_real_answer_bodies (unit.test_patient_record_sourceqa_degrade_fix1.BoundedCandidate.test_saved_real_answer_bodies) (name='Q20-r2')": {
+      "status": "ERROR",
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: '<repo>/tasks/patient-record-platform/evidence/p2-sourceqa-degrade/results/Q20-r2.json'"
+    },
+    "ERROR: setUpClass (unit.test_patient_record_structure.RealReplayStructureTests)": {
+      "status": "ERROR",
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: '<repo>/tasks/patient-record-platform/evidence/emr-probe-2026-09-26/s1_mineru_table_first.json'"
+    },
+    "ERROR: setUpClass (unit.test_patient_record_structure_fix1.RealHeaderRegressionTests)": {
+      "status": "ERROR",
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: '<repo>/tasks/patient-record-platform/evidence/emr-probe-2026-09-26/s1_mineru_table_first.json'"
+    },
+    "ERROR: setUpClass (unit.test_patient_record_structure_fix2.BlankPageAndFormTests)": {
+      "status": "ERROR",
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: '<repo>/tasks/patient-record-platform/evidence/m2a-real/s3.json'"
+    },
+    "ERROR: test_success_normal_outcome (unit.test_phase1_workflow.Phase1WorkflowTests.test_success_normal_outcome)": {
+      "status": "ERROR",
+      "reason": "psycopg.errors.ForeignKeyViolation: update or delete on table \"review_runs\" violates foreign key constraint \"case_document_sections_source_run_id_fkey\" on table \"case_document_sections\""
+    },
+    "ERROR: test_hybrid_falls_back_to_llm_when_bge_has_no_scores (unit.test_phase_b_rerank_router.TestRerankRouter.test_hybrid_falls_back_to_llm_when_bge_has_no_scores)": {
+      "status": "ERROR",
+      "reason": "AttributeError: <module 'app.graph.nodes.retrieve_evidence' from '<repo>/backend/app/graph/nodes/retrieve_evidence.py'> does not have the attribute 'choose_retrieval_path'"
+    },
+    "ERROR: test_hybrid_prefers_bge_and_skips_llm (unit.test_phase_b_rerank_router.TestRerankRouter.test_hybrid_prefers_bge_and_skips_llm)": {
+      "status": "ERROR",
+      "reason": "AttributeError: <module 'app.graph.nodes.retrieve_evidence' from '<repo>/backend/app/graph/nodes/retrieve_evidence.py'> does not have the attribute 'choose_retrieval_path'"
+    },
+    "ERROR: test_hybrid_uses_passthrough_when_bge_missing_and_llm_fallback_disabled (unit.test_phase_b_rerank_router.TestRerankRouter.test_hybrid_uses_passthrough_when_bge_missing_and_llm_fallback_disabled)": {
+      "status": "ERROR",
+      "reason": "AttributeError: <module 'app.graph.nodes.retrieve_evidence' from '<repo>/backend/app/graph/nodes/retrieve_evidence.py'> does not have the attribute 'choose_retrieval_path'"
+    },
+    "ERROR: test_case_fallback_search_used_when_primary_case_query_misses (unit.test_phase_d_evidence_consistency.TestEvidenceCoverageWarning.test_case_fallback_search_used_when_primary_case_query_misses)": {
+      "status": "ERROR",
+      "reason": "AttributeError: <module 'app.graph.nodes.retrieve_evidence' from '<repo>/backend/app/graph/nodes/retrieve_evidence.py'> does not have the attribute 'choose_retrieval_path'"
+    },
+    "ERROR: test_no_warning_when_kb_hits_exist (unit.test_phase_d_evidence_consistency.TestEvidenceCoverageWarning.test_no_warning_when_kb_hits_exist)": {
+      "status": "ERROR",
+      "reason": "AttributeError: <module 'app.graph.nodes.retrieve_evidence' from '<repo>/backend/app/graph/nodes/retrieve_evidence.py'> does not have the attribute 'choose_retrieval_path'"
+    },
+    "ERROR: test_warns_when_bindings_exist_but_no_kb_hits (unit.test_phase_d_evidence_consistency.TestEvidenceCoverageWarning.test_warns_when_bindings_exist_but_no_kb_hits)": {
+      "status": "ERROR",
+      "reason": "AttributeError: <module 'app.graph.nodes.retrieve_evidence' from '<repo>/backend/app/graph/nodes/retrieve_evidence.py'> does not have the attribute 'choose_retrieval_path'"
+    },
+    "ERROR: test_retrieve_evidence_backfills_missing_finding_id (unit.test_phase_d_evidence_consistency.TestFindingIdResilience.test_retrieve_evidence_backfills_missing_finding_id)": {
+      "status": "ERROR",
+      "reason": "AttributeError: <module 'app.graph.nodes.retrieve_evidence' from '<repo>/backend/app/graph/nodes/retrieve_evidence.py'> does not have the attribute 'choose_retrieval_path'"
+    },
+    "ERROR: test_bound_reference_docs_take_precedence_over_seed_ppi_rule_source (unit.test_prescription_review_engine_v0.PrescriptionReviewEngineV0Tests.test_bound_reference_docs_take_precedence_over_seed_ppi_rule_source)": {
+      "status": "ERROR",
+      "reason": "AttributeError: <module 'app.graph.nodes.retrieve_evidence' from '<repo>/backend/app/graph/nodes/retrieve_evidence.py'> does not have the attribute 'choose_retrieval_path'"
+    },
+    "ERROR: test_chart_qc_v2_retrieve_prefetches_rule_refs_before_long_retrieval (unit.test_prescription_review_engine_v0.PrescriptionReviewEngineV0Tests.test_chart_qc_v2_retrieve_prefetches_rule_refs_before_long_retrieval)": {
+      "status": "ERROR",
+      "reason": "AttributeError: <module 'app.graph.nodes.retrieve_evidence' from '<repo>/backend/app/graph/nodes/retrieve_evidence.py'> does not have the attribute 'choose_retrieval_path'"
+    },
+    "ERROR: test_retrieve_evidence_prefers_rule_asset_source_docs_for_rule_refs (unit.test_prescription_review_engine_v0.PrescriptionReviewEngineV0Tests.test_retrieve_evidence_prefers_rule_asset_source_docs_for_rule_refs)": {
+      "status": "ERROR",
+      "reason": "AttributeError: <module 'app.graph.nodes.retrieve_evidence' from '<repo>/backend/app/graph/nodes/retrieve_evidence.py'> does not have the attribute 'choose_retrieval_path'"
+    },
+    "ERROR: test_rule_asset_doc_ids_respect_readable_scope (unit.test_prescription_review_engine_v0.PrescriptionReviewEngineV0Tests.test_rule_asset_doc_ids_respect_readable_scope)": {
+      "status": "ERROR",
+      "reason": "AttributeError: <module 'app.graph.nodes.retrieve_evidence' from '<repo>/backend/app/graph/nodes/retrieve_evidence.py'> does not have the attribute 'choose_retrieval_path'"
+    },
+    "ERROR: test_run_skill_sync_threads_tool_runtime_context_to_execute_deep_agent (unit.test_run_tool_context_wiring.TestRunToolContextWiring.test_run_skill_sync_threads_tool_runtime_context_to_execute_deep_agent)": {
+      "status": "ERROR",
+      "reason": "StopIteration"
+    },
+    "ERROR: test_real_host_freeze_uses_resolved_scope_not_file_display_names (unit.test_selected_copy_title.BuilderAndFrozenTests.test_real_host_freeze_uses_resolved_scope_not_file_display_names)": {
+      "status": "ERROR",
+      "reason": "app.services.agent_runtime_phase6_host_service.AgentHostPolicyError: agent_host_frozen_target_invalid"
+    },
+    "ERROR: test_the_tool_runtime_assembly_does_not_swallow_it_into_a_warning (unit.test_skill_external_operation_tools.TestBothRuntimesShareTheAllOrNothingContract.test_the_tool_runtime_assembly_does_not_swallow_it_into_a_warning)": {
+      "status": "ERROR",
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: 'backend/app/services/deep_agent_tool_runtime_service.py'"
+    },
+    "ERROR: test_the_runtime_really_decides_on_this_key (unit.test_skill_external_operation_tools.TestToolRuntimeStatusContractAdapter.test_the_runtime_really_decides_on_this_key)": {
+      "status": "ERROR",
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: 'backend/app/services/deep_agent_tool_runtime_service.py'"
+    },
+    "ERROR: test_list_skills_includes_package_summary_from_best_version (unit.test_skill_package_read_path.TestSkillPackageReadPath.test_list_skills_includes_package_summary_from_best_version)": {
+      "status": "ERROR",
+      "reason": "StopIteration"
+    },
+    "ERROR: test_eval_tool_description_mentions_all_runtime_modes (unit.test_skill_studio_api.TestStudioToolSchemas.test_eval_tool_description_mentions_all_runtime_modes)": {
+      "status": "ERROR",
+      "reason": "StopIteration"
+    },
+    "ERROR: test_update_tool_exposes_runtime_fields (unit.test_skill_studio_api.TestStudioToolSchemas.test_update_tool_exposes_runtime_fields)": {
+      "status": "ERROR",
+      "reason": "StopIteration"
+    },
+    "ERROR: test_server_accept_host_hash_and_tool_consume (unit.test_source_continuation_freeze.ContinuationFreezeTests.test_server_accept_host_hash_and_tool_consume)": {
+      "status": "ERROR",
+      "reason": "app.services.agent_runtime_phase6_host_service.AgentHostPolicyError: agent_host_frozen_target_invalid"
+    },
+    "ERROR: test_actual_accept_and_host_share_lifecycle_both_conditions (unit.test_source_read_lifecycle.ConsumptionTests.test_actual_accept_and_host_share_lifecycle_both_conditions)": {
+      "status": "ERROR",
+      "reason": "app.services.agent_runtime_phase6_host_service.AgentHostPolicyError: agent_host_frozen_target_invalid"
+    },
+    "ERROR: test_blocked_column_parity (unit.test_v2_ab_compare.V1V2SamePayloadParityTests.test_blocked_column_parity)": {
+      "status": "ERROR",
+      "reason": "AttributeError: 'object' object has no attribute 'execute'"
+    },
+    "ERROR: test_evidence_status_breakdown_parity (unit.test_v2_ab_compare.V1V2SamePayloadParityTests.test_evidence_status_breakdown_parity)": {
+      "status": "ERROR",
+      "reason": "AttributeError: 'object' object has no attribute 'execute'"
+    },
+    "ERROR: test_finding_type_and_source_parity (unit.test_v2_ab_compare.V1V2SamePayloadParityTests.test_finding_type_and_source_parity)": {
+      "status": "ERROR",
+      "reason": "AttributeError: 'object' object has no attribute 'execute'"
+    },
+    "ERROR: test_empty_evidence_dict_does_not_count_as_anchored (unit.test_v2_persistence.PersistV2FindingsTests.test_empty_evidence_dict_does_not_count_as_anchored)": {
+      "status": "ERROR",
+      "reason": "AttributeError: 'object' object has no attribute 'execute'"
+    },
+    "ERROR: test_evidence_without_source_scope_does_not_count_as_anchored (unit.test_v2_persistence.PersistV2FindingsTests.test_evidence_without_source_scope_does_not_count_as_anchored)": {
+      "status": "ERROR",
+      "reason": "AttributeError: 'object' object has no attribute 'execute'"
+    },
+    "ERROR: test_explicit_blocked_flag_persists_blocked_status (unit.test_v2_persistence.PersistV2FindingsTests.test_explicit_blocked_flag_persists_blocked_status)": {
+      "status": "ERROR",
+      "reason": "AttributeError: 'object' object has no attribute 'execute'"
+    },
+    "ERROR: test_finding_id_is_namespaced_to_case_skill_run (unit.test_v2_persistence.PersistV2FindingsTests.test_finding_id_is_namespaced_to_case_skill_run)": {
+      "status": "ERROR",
+      "reason": "AttributeError: 'object' object has no attribute 'execute'"
+    },
+    "ERROR: test_finding_with_evidence_is_anchored (unit.test_v2_persistence.PersistV2FindingsTests.test_finding_with_evidence_is_anchored)": {
+      "status": "ERROR",
+      "reason": "AttributeError: 'object' object has no attribute 'execute'"
+    },
+    "ERROR: test_idempotent_clear_before_insert (unit.test_v2_persistence.PersistV2FindingsTests.test_idempotent_clear_before_insert)": {
+      "status": "ERROR",
+      "reason": "AttributeError: 'object' object has no attribute 'execute'"
+    },
+    "ERROR: test_insufficient_info_without_evidence_marked_needs_evidence (unit.test_v2_persistence.PersistV2FindingsTests.test_insufficient_info_without_evidence_marked_needs_evidence)": {
+      "status": "ERROR",
+      "reason": "AttributeError: 'object' object has no attribute 'execute'"
+    },
+    "ERROR: test_invalid_evidence_rows_skipped_at_insert (unit.test_v2_persistence.PersistV2FindingsTests.test_invalid_evidence_rows_skipped_at_insert)": {
+      "status": "ERROR",
+      "reason": "AttributeError: 'object' object has no attribute 'execute'"
+    },
+    "ERROR: test_non_insufficient_finding_without_evidence_is_blocked (unit.test_v2_persistence.PersistV2FindingsTests.test_non_insufficient_finding_without_evidence_is_blocked)": {
+      "status": "ERROR",
+      "reason": "AttributeError: 'object' object has no attribute 'execute'"
+    },
+    "ERROR: test_observation_unanchored_is_not_blocked (unit.test_v2_persistence.PersistV2FindingsTests.test_observation_unanchored_is_not_blocked)": {
+      "status": "ERROR",
+      "reason": "AttributeError: 'object' object has no attribute 'execute'"
+    },
+    "ERROR: test_bad_item_quote_hash_fails_before_import_rows (unit.test_workbench_knowledge_staging_import.WorkbenchKnowledgeStagingImportTests.test_bad_item_quote_hash_fails_before_import_rows)": {
+      "status": "ERROR",
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: '<repo>/tasks/document-distillation-distillation0-anti-seizure-adr-real-run-local-only'"
+    },
+    "ERROR: test_merge_workbench_decisions_are_skipped_not_imported_pending (unit.test_workbench_knowledge_staging_import.WorkbenchKnowledgeStagingImportTests.test_merge_workbench_decisions_are_skipped_not_imported_pending)": {
+      "status": "ERROR",
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: '<repo>/tasks/document-distillation-distillation0-anti-seizure-adr-real-run-local-only'"
+    },
+    "ERROR: test_not_go_qualified_workbench_pack_writes_nothing (unit.test_workbench_knowledge_staging_import.WorkbenchKnowledgeStagingImportTests.test_not_go_qualified_workbench_pack_writes_nothing)": {
+      "status": "ERROR",
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: '<repo>/tasks/document-distillation-distillation0-anti-seizure-adr-real-run-local-only'"
+    },
+    "ERROR: test_receipt_hash_mismatch_writes_nothing (unit.test_workbench_knowledge_staging_import.WorkbenchKnowledgeStagingImportTests.test_receipt_hash_mismatch_writes_nothing)": {
+      "status": "ERROR",
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: '<repo>/tasks/document-distillation-distillation0-anti-seizure-adr-real-run-local-only'"
+    },
+    "ERROR: test_rejected_workbench_decisions_are_skipped_not_imported_pending (unit.test_workbench_knowledge_staging_import.WorkbenchKnowledgeStagingImportTests.test_rejected_workbench_decisions_are_skipped_not_imported_pending)": {
+      "status": "ERROR",
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: '<repo>/tasks/document-distillation-distillation0-anti-seizure-adr-real-run-local-only'"
+    },
+    "ERROR: test_same_session_review_fails_before_import_rows (unit.test_workbench_knowledge_staging_import.WorkbenchKnowledgeStagingImportTests.test_same_session_review_fails_before_import_rows)": {
+      "status": "ERROR",
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: '<repo>/tasks/document-distillation-distillation0-anti-seizure-adr-real-run-local-only'"
+    },
+    "ERROR: test_source_manifest_id_formula_uses_workbench_provenance (unit.test_workbench_knowledge_staging_import.WorkbenchKnowledgeStagingImportTests.test_source_manifest_id_formula_uses_workbench_provenance)": {
+      "status": "ERROR",
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: '<repo>/tasks/document-distillation-distillation0-anti-seizure-adr-real-run-local-only/source_manifest.json'"
+    },
+    "ERROR: test_secure_live_compatible_sqlite_runs_and_stays_deidentified (unit.test_yibao_appeal_regression.YibaoAppealRegressionRunnerTests.test_secure_live_compatible_sqlite_runs_and_stays_deidentified)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_enc'"
+    },
+    "ERROR: test_secure_live_schema_unmatched_is_reported_without_crashing (unit.test_yibao_appeal_regression.YibaoAppealRegressionRunnerTests.test_secure_live_schema_unmatched_is_reported_without_crashing)": {
+      "status": "ERROR",
+      "reason": "AttributeError: module 'fixtures' has no attribute 'build_rules'"
+    },
+    "FAIL: test_restricted_publish_requires_and_consumes_token (integration.test_alert_resolve_to_rollback.TestAlertResolveToRollback.test_restricted_publish_requires_and_consumes_token)": {
+      "status": "FAIL",
+      "reason": "AssertionError: 'publish_restricted_requires_approval_token' not found in <actual>"
+    },
+    "FAIL: test_two_worktrees_resolve_disjoint_worker_settings_and_live_receipts (integration.test_document_distillation_runtime_queue_e2e.DocumentDistillationRuntimeQueueE2ETests.test_two_worktrees_resolve_disjoint_worker_settings_and_live_receipts)": {
+      "status": "FAIL",
+      "reason": "AssertionError: False is not true : a: ['receipt_start_time_missing']"
+    },
+    "FAIL: test_fabricated_quote_against_real_kb_blocked (integration.test_ecl_convergence_e2e.TestCanonicalRealKbGate.test_fabricated_quote_against_real_kb_blocked)": {
+      "status": "FAIL",
+      "reason": "AssertionError: 'invalid_citation' != 'G2_quote_mismatch'"
+    },
+    "FAIL: test_kb_sqlite_present_and_git_tracked (integration.test_ppi_v2_registration.TestPpiV2BundleClone.test_kb_sqlite_present_and_git_tracked)": {
+      "status": "FAIL",
+      "reason": "AssertionError: False is not true : v2 KB sqlite missing from working tree"
+    },
+    "FAIL: test_long_query_keeps_tail_intent (integration.test_ppi_v2_search_kb.TestSearchKbLike.test_long_query_keeps_tail_intent)": {
+      "status": "FAIL",
+      "reason": "AssertionError: 2 != 0 : <repo>/backend/.venv/bin/python: can't open file '<repo>/backend/storage/skill-templates/ppi-single-agentic-v2/scripts/ppi_review_tools.py': [Errno 2] No such file or directory"
+    },
+    "FAIL: test_natural_phrases_recall (integration.test_ppi_v2_search_kb.TestSearchKbLike.test_natural_phrases_recall)": {
+      "status": "FAIL",
+      "reason": "AssertionError: 2 != 0 : <repo>/backend/.venv/bin/python: can't open file '<repo>/backend/storage/skill-templates/ppi-single-agentic-v2/scripts/ppi_review_tools.py': [Errno 2] No such file or directory"
+    },
+    "FAIL: test_never_crashes_on_pathological_query (integration.test_ppi_v2_search_kb.TestSearchKbLike.test_never_crashes_on_pathological_query)": {
+      "status": "FAIL",
+      "reason": "AssertionError: 2 != 0 : <repo>/backend/.venv/bin/python: can't open file '<repo>/backend/storage/skill-templates/ppi-single-agentic-v2/scripts/ppi_review_tools.py': [Errno 2] No such file or directory"
+    },
+    "FAIL: test_pinned_angle_terms_recall (integration.test_ppi_v2_search_kb.TestSearchKbLike.test_pinned_angle_terms_recall)": {
+      "status": "FAIL",
+      "reason": "AssertionError: 2 != 0 : <repo>/backend/.venv/bin/python: can't open file '<repo>/backend/storage/skill-templates/ppi-single-agentic-v2/scripts/ppi_review_tools.py': [Errno 2] No such file or directory"
+    },
+    "FAIL: test_resolve_lead_stamps_resolved (integration.test_ppi_v2_search_kb.TestSearchKbLike.test_resolve_lead_stamps_resolved)": {
+      "status": "FAIL",
+      "reason": "AssertionError: 2 != 0 : <repo>/backend/.venv/bin/python: can't open file '<repo>/backend/storage/skill-templates/ppi-single-agentic-v2/scripts/ppi_review_tools.py': [Errno 2] No such file or directory"
+    },
+    "FAIL: test_search_kb_runs_inside_sandbox_image (integration.test_ppi_v2_search_kb.TestSearchKbLike.test_search_kb_runs_inside_sandbox_image)": {
+      "status": "FAIL",
+      "reason": "AssertionError: 1 != 0 : Cannot connect to the Docker daemon at unix:///Users/ryan/.colima/default/docker.sock. Is the docker daemon running?"
+    },
+    "FAIL: test_top_lead_ranking_is_relevant (integration.test_ppi_v2_search_kb.TestSearchKbLike.test_top_lead_ranking_is_relevant)": {
+      "status": "FAIL",
+      "reason": "AssertionError: 2 != 0 : <repo>/backend/.venv/bin/python: can't open file '<repo>/backend/storage/skill-templates/ppi-single-agentic-v2/scripts/ppi_review_tools.py': [Errno 2] No such file or directory"
+    },
+    "FAIL: test_validate_rejects_unresolved_lead_evidence (integration.test_ppi_v2_search_kb.TestSearchKbLike.test_validate_rejects_unresolved_lead_evidence) (extra={'provenance': {'channel': 'search_kb_lead', 'ref_id': 'r1'}})": {
+      "status": "FAIL",
+      "reason": "AssertionError: 'search_kb_lead' not found in <actual>"
+    },
+    "FAIL: test_validate_rejects_unresolved_lead_evidence (integration.test_ppi_v2_search_kb.TestSearchKbLike.test_validate_rejects_unresolved_lead_evidence) (extra={'channel': 'search_kb_lead', 'lead_id': 'lead:abc'})": {
+      "status": "FAIL",
+      "reason": "AssertionError: 'search_kb_lead' not found in <actual>"
+    },
+    "FAIL: test_validate_rejects_unresolved_lead_evidence (integration.test_ppi_v2_search_kb.TestSearchKbLike.test_validate_rejects_unresolved_lead_evidence) (extra={'lead_id': 'lead:abc'})": {
+      "status": "FAIL",
+      "reason": "AssertionError: 'search_kb_lead' not found in <actual>"
+    },
+    "FAIL: test_view_uses_only_production_runs_and_computes_ratio (integration.test_v_nl_authoring_evidence_link_monitor.TestNLAuthoringEvidenceLinkMonitor.test_view_uses_only_production_runs_and_computes_ratio)": {
+      "status": "FAIL",
+      "reason": "AssertionError: unexpectedly None"
+    },
+    "FAIL: test_tool_endpoint_keeps_grant_in_transport_and_commits_the_receipt_transaction (unit.test_agent_runtime_phase4_api.AgentRuntimePhase4ApiTests.test_tool_endpoint_keeps_grant_in_transport_and_commits_the_receipt_transaction)": {
+      "status": "FAIL",
+      "reason": "AssertionError: <coroutine object tool_invoke at <address>> != {'receipt_id': 'tool-receipt-1'}"
+    },
+    "FAIL: test_tool_endpoint_preserves_missing_grant_as_403 (unit.test_agent_runtime_phase4_api.AgentRuntimePhase4ApiTests.test_tool_endpoint_preserves_missing_grant_as_403)": {
+      "status": "FAIL",
+      "reason": "AssertionError: HTTPException not raised"
+    },
+    "FAIL: test_publish_chart_skill_validates_runtime_bundle_when_legacy_fields_empty (unit.test_chart_studio_phase5.ChartStudioPhase5Tests.test_publish_chart_skill_validates_runtime_bundle_when_legacy_fields_empty)": {
+      "status": "FAIL",
+      "reason": "AssertionError: expected call not found."
+    },
+    "FAIL: test_requested_target_rejects_selection_and_different_skill (unit.test_default_agent_capability_decision_protocol.CapabilityDecisionOrchestrationTests.test_requested_target_rejects_selection_and_different_skill)": {
+      "status": "FAIL",
+      "reason": "AssertionError: 'requested_skill_target_required' != 'requested_skill_target_mismatch'"
+    },
+    "FAIL: test_linearrag_graph_hits_pass_through_shared_strict_filter (unit.test_distilled_skill_hybrid_retrieval.DistilledHybridRoutingTest.test_linearrag_graph_hits_pass_through_shared_strict_filter)": {
+      "status": "FAIL",
+      "reason": "AssertionError: Expected 'search_kb_hybrid' to have been called once. Called 2 times."
+    },
+    "FAIL: test_local_only_real_run_validates_and_summary_is_redacted (unit.test_document_distillation_distillation0_real_run.DocumentDistillation0RealRunTests.test_local_only_real_run_validates_and_summary_is_redacted) (run_dir='document-distillation-distillation0-real-run-local-only')": {
+      "status": "FAIL",
+      "reason": "AssertionError: missing source manifest: <repo>/tasks/document-distillation-distillation0-real-run-local-only/source_manifest.json"
+    },
+    "FAIL: test_local_only_real_run_validates_and_summary_is_redacted (unit.test_document_distillation_distillation0_real_run.DocumentDistillation0RealRunTests.test_local_only_real_run_validates_and_summary_is_redacted) (run_dir='document-distillation-distillation0-anti-seizure-adr-real-run-local-only')": {
+      "status": "FAIL",
+      "reason": "AssertionError: missing source manifest: <repo>/tasks/document-distillation-distillation0-anti-seizure-adr-real-run-local-only/source_manifest.json"
+    },
+    "FAIL: test_apply_review_dry_run_writes_no_rows (unit.test_document_distillation_operator.DocumentDistillationOperatorTests.test_apply_review_dry_run_writes_no_rows)": {
+      "status": "FAIL",
+      "reason": "AssertionError: missing source manifest: <repo>/tasks/document-distillation-distillation0-anti-seizure-adr-real-run-local-only/source_manifest.json"
+    },
+    "FAIL: test_cli_status_handles_ppi_and_non_ppi_without_ppi_specific_branch (unit.test_document_distillation_operator.DocumentDistillationOperatorTests.test_cli_status_handles_ppi_and_non_ppi_without_ppi_specific_branch) (run_dir='document-distillation-distillation0-real-run-local-only')": {
+      "status": "FAIL",
+      "reason": "AssertionError: 'create_source_manifest' != 'import_staging'"
+    },
+    "FAIL: test_cli_status_handles_ppi_and_non_ppi_without_ppi_specific_branch (unit.test_document_distillation_operator.DocumentDistillationOperatorTests.test_cli_status_handles_ppi_and_non_ppi_without_ppi_specific_branch) (run_dir='document-distillation-distillation0-anti-seizure-adr-real-run-local-only')": {
+      "status": "FAIL",
+      "reason": "AssertionError: 'create_source_manifest' != 'import_staging'"
+    },
+    "FAIL: test_import_staging_dry_run_writes_no_rows_and_apply_uses_temp_schema (unit.test_document_distillation_operator.DocumentDistillationOperatorTests.test_import_staging_dry_run_writes_no_rows_and_apply_uses_temp_schema)": {
+      "status": "FAIL",
+      "reason": "AssertionError: missing source manifest: <repo>/tasks/document-distillation-distillation0-anti-seizure-adr-real-run-local-only/source_manifest.json"
+    },
+    "FAIL: test_query_source_grounding_and_reports_are_redacted (unit.test_document_distillation_operator.DocumentDistillationOperatorTests.test_query_source_grounding_and_reports_are_redacted)": {
+      "status": "FAIL",
+      "reason": "AssertionError: missing source manifest: <repo>/tasks/document-distillation-distillation0-anti-seizure-adr-real-run-local-only/source_manifest.json"
+    },
+    "FAIL: test_status_for_imported_pending_and_reviewed_source_ready_states (unit.test_document_distillation_operator.DocumentDistillationOperatorTests.test_status_for_imported_pending_and_reviewed_source_ready_states)": {
+      "status": "FAIL",
+      "reason": "AssertionError: missing source manifest: <repo>/tasks/document-distillation-distillation0-anti-seizure-adr-real-run-local-only/source_manifest.json"
+    },
+    "FAIL: test_status_is_read_only (unit.test_document_distillation_operator.DocumentDistillationOperatorTests.test_status_is_read_only)": {
+      "status": "FAIL",
+      "reason": "AssertionError: missing source manifest: <repo>/tasks/document-distillation-distillation0-anti-seizure-adr-real-run-local-only/source_manifest.json"
+    },
+    "FAIL: test_receipt_written_by_a_fresh_subprocess_binds_to_that_process (unit.test_document_distillation_process_identity.LiveSubprocessBindingTests.test_receipt_written_by_a_fresh_subprocess_binds_to_that_process)": {
+      "status": "FAIL",
+      "reason": "AssertionError: False is not true : ['receipt_start_time_missing']"
+    },
+    "FAIL: test_a_live_self_written_receipt_verifies (unit.test_document_distillation_process_identity.ReceiptVerificationTests.test_a_live_self_written_receipt_verifies)": {
+      "status": "FAIL",
+      "reason": "AssertionError: False is not true : ['receipt_start_time_missing']"
+    },
+    "FAIL: test_pid_reuse_is_caught_by_the_recorded_start_time (unit.test_document_distillation_process_identity.ReceiptVerificationTests.test_pid_reuse_is_caught_by_the_recorded_start_time)": {
+      "status": "FAIL",
+      "reason": "AssertionError: True is not false"
+    },
+    "FAIL: test_receipt_written_before_the_process_started_is_rejected (unit.test_document_distillation_process_identity.ReceiptVerificationTests.test_receipt_written_before_the_process_started_is_rejected)": {
+      "status": "FAIL",
+      "reason": "AssertionError: 'receipt_older_than_process' not found in <actual>"
+    },
+    "FAIL: test_each_writing_stage_is_fenced_immediately_before_it_writes (unit.test_document_ingest_lease.CanonicalIngestFenceWiringTests.test_each_writing_stage_is_fenced_immediately_before_it_writes)": {
+      "status": "FAIL",
+      "reason": "AssertionError: 'fenced' != 'success'"
+    },
+    "FAIL: test_lost_lease_stops_the_run_before_any_stage_write_or_activation (unit.test_document_ingest_lease.CanonicalIngestFenceWiringTests.test_lost_lease_stops_the_run_before_any_stage_write_or_activation)": {
+      "status": "FAIL",
+      "reason": "AssertionError: Lists differ: ['heartbeat:start', 'resolve_parse_run', 'heartbeat:stop'] != ['heartbeat:start', 'resolve_parse_run', 'fence', 'heartbeat:stop']"
+    },
+    "FAIL: test_direct_retrieval_tables_have_only_exact_nonquery_owners (unit.test_document_retrieval_boundary.DocumentRetrievalBoundaryTests.test_direct_retrieval_tables_have_only_exact_nonquery_owners)": {
+      "status": "FAIL",
+      "reason": "AssertionError: Items in the first set but not the second:"
+    },
+    "FAIL: test_build_document_scan_bundle_matches_legacy_summary_contract (unit.test_document_runtime_service.DocumentRuntimeServiceTests.test_build_document_scan_bundle_matches_legacy_summary_contract)": {
+      "status": "FAIL",
+      "reason": "AssertionError: Lists differ: [{'fi[63 chars]section_count': 1, 'total_chars': 1278, 'checklist_items': 45}] != [{'fi[63 chars]section_count': 1, 'total_chars': 1279, 'checklist_items': 45}]"
+    },
+    "FAIL: test_ambiguous_and_unresolved_anchors_fail_closed (unit.test_document_structural_exhaustive_service.DocumentStructuralExhaustiveServiceTests.test_ambiguous_and_unresolved_anchors_fail_closed)": {
+      "status": "FAIL",
+      "reason": "AssertionError: 'structural_anchor_not_found' != 'structural_anchor_not_exhaustive'"
+    },
+    "FAIL: test_exact_section_anchor_walks_closed_span_without_search_evidence (unit.test_document_structural_exhaustive_service.DocumentStructuralExhaustiveServiceTests.test_exact_section_anchor_walks_closed_span_without_search_evidence)": {
+      "status": "FAIL",
+      "reason": "AssertionError: 6 != 4"
+    },
+    "FAIL: test_activation_exception_falls_back (unit.test_drug_normalization_router.TestFallbackStability.test_activation_exception_falls_back)": {
+      "status": "FAIL",
+      "reason": "AssertionError: Expected 'search_kb_hybrid' to have been called once. Called 2 times."
+    },
+    "FAIL: test_empty_passages_falls_back (unit.test_drug_normalization_router.TestFallbackStability.test_empty_passages_falls_back)": {
+      "status": "FAIL",
+      "reason": "AssertionError: Expected 'search_kb_hybrid' to have been called once. Called 2 times."
+    },
+    "FAIL: test_generic_query_falls_back_to_hybrid (unit.test_drug_normalization_router.TestRouterIntegration.test_generic_query_falls_back_to_hybrid)": {
+      "status": "FAIL",
+      "reason": "AssertionError: Expected 'search_kb_hybrid' to have been called once. Called 2 times."
+    },
+    "FAIL: test_hook_gates_and_rewrites_result (unit.test_ecl_gate.TestEclFinalizeHook.test_hook_gates_and_rewrites_result)": {
+      "status": "FAIL",
+      "reason": "AssertionError: 'blocked' != 'needs_review'"
+    },
+    "FAIL: test_readiness_list_uses_list_query_and_batches_tenant_setup (unit.test_external_batch_readiness_prJ.ExternalBatchReadinessServiceTests.test_readiness_list_uses_list_query_and_batches_tenant_setup)": {
+      "status": "FAIL",
+      "reason": "AssertionError: 'setup_required' != 'ready'"
+    },
+    "FAIL: test_production_skill_runs_view_consumers_are_classified (unit.test_external_skill_facade_pr1.ProductionSkillRunsViewConsumerRosterTests.test_production_skill_runs_view_consumers_are_classified)": {
+      "status": "FAIL",
+      "reason": "AssertionError: {'api/v1/chat.py': 1, 'services/audit_service.py':[246 chars]': 5} != {'api/v1/skill_test.py': 1, 'api/v1/chat.py': 1, '[273 chars]': 1}"
+    },
+    "FAIL: test_sync_projects_successful_review_detail (unit.test_external_skill_facade_pr4.CaseReviewPdfAdapterTests.test_sync_projects_successful_review_detail)": {
+      "status": "FAIL",
+      "reason": "AssertionError: '不符合' not found in <actual>"
+    },
+    "FAIL: test_fallback_to_disk_when_no_inline_context (unit.test_ingest_service.TestChatFastPathConsumption.test_fallback_to_disk_when_no_inline_context)": {
+      "status": "FAIL",
+      "reason": "AssertionError: expected call not found."
+    },
+    "FAIL: test_inline_context_ignored_when_searchable (unit.test_ingest_service.TestChatFastPathConsumption.test_inline_context_ignored_when_searchable)": {
+      "status": "FAIL",
+      "reason": "AssertionError: expected call not found."
+    },
+    "FAIL: test_direct_engine_needle_hits_ddi_finding (unit.test_knowledge_asset_v3a0_ddi_projection.KnowledgeAssetV3a0DdiProjectionTests.test_direct_engine_needle_hits_ddi_finding)": {
+      "status": "FAIL",
+      "reason": "AssertionError: 'needs_plan' != 'issue'"
+    },
+    "FAIL: test_document_registry_routes_target_the_configured_qwen38_model_name (unit.test_llm_model_switch_settings.TestLlmModelSwitchSettings.test_document_registry_routes_target_the_configured_qwen38_model_name)": {
+      "status": "FAIL",
+      "reason": "AssertionError: 'qwen3.8-27b' != 'Qwen3.8-27B-FP8'"
+    },
+    "FAIL: test_returns_none_when_only_draft_exists (unit.test_load_skill_route_meta_no_draft_fallback.TestLoadSkillRouteMetaNoDraftFallback.test_returns_none_when_only_draft_exists)": {
+      "status": "FAIL",
+      "reason": "AssertionError: {'skill_id': 'skill-1', 'skill_scope': 'case', 'capability_type': 'chart_qc', 'execution_profile': 'medical_strict', 'domain_engine': 'clinical', 'runtime_adapter': 'clinical_case', 'runtime_mode': None, '_launch_contract': {'contract_schema_version': 'v2', 'mode': 'job', 'entry_label': '开始分析', 'result_surface': 'review_detail', 'supports_inline_edit': False, 'export_formats': [], 'history_mode': 'runs', 'runner_scope': 'case', 'accepts_file_types': ['pdf'], 'requires_upload': True, 'max_files_per_run': 1, 'max_file_size_mb': 50, 'needs_kb_docs': False, 'needs_rule_assets': False, 'generates_rule_assets': False, 'uses_legacy_rule_reasoner': True, 'needs_case_pdf': True}} is not None"
+    },
+    "FAIL: test_upload_file_cleans_up_blob_when_insert_fails (unit.test_mcp_upload_file.TestUploadFileTool.test_upload_file_cleans_up_blob_when_insert_fails)": {
+      "status": "FAIL",
+      "reason": "AssertionError: False is not true"
+    },
+    "FAIL: test_upload_file_uses_file_size_bytes_and_owner (unit.test_mcp_upload_file.TestUploadFileTool.test_upload_file_uses_file_size_bytes_and_owner)": {
+      "status": "FAIL",
+      "reason": "AssertionError: 'available' != 'uploader-1'"
+    },
+    "FAIL: test_complete_and_truncated_standard_arguments_distinguished_without_repair (unit.test_model_response_observation.ResponseObservationTests.test_complete_and_truncated_standard_arguments_distinguished_without_repair)": {
+      "status": "FAIL",
+      "reason": "AssertionError: True != False"
+    },
+    "FAIL: test_init_pg_tables_normalizes_removed_strategy_aliases (unit.test_pdf_strategy_alias_migration.TestPdfStrategyAliasMigration.test_init_pg_tables_normalizes_removed_strategy_aliases)": {
+      "status": "FAIL",
+      "reason": "AssertionError: \"setting_key = 'kb_default_pdf_parse_strategy'\" not found in <actual>"
+    },
+    "FAIL: test_infer_version_patch_sets_workflow_runtime_and_artifacts (unit.test_phase1_skill_backfill.TestPhase1SkillBackfill.test_infer_version_patch_sets_workflow_runtime_and_artifacts)": {
+      "status": "FAIL",
+      "reason": "AssertionError: 'chat_session' != 'artifact_preview'"
+    },
+    "FAIL: test_success_insufficient_outcome (unit.test_phase1_workflow.Phase1WorkflowTests.test_success_insufficient_outcome)": {
+      "status": "FAIL",
+      "reason": "AssertionError: 'failed' != 'success'"
+    },
+    "FAIL: test_success_normal_outcome (unit.test_phase1_workflow.Phase1WorkflowTests.test_success_normal_outcome)": {
+      "status": "FAIL",
+      "reason": "AssertionError: 'failed' != 'success'"
+    },
+    "FAIL: test_sentinel_prevents_retry (unit.test_phase_b_guardrails_and_contextual.TestRerankerFailureSentinel.test_sentinel_prevents_retry)": {
+      "status": "FAIL",
+      "reason": "AssertionError: Expected 'get_settings' to not have been called. Called 1 times."
+    },
+    "FAIL: test_ppi_rule_engine_emits_duplicate_and_ddi_with_table_cell_candidates (unit.test_prescription_review_engine_v0.PrescriptionReviewEngineV0Tests.test_ppi_rule_engine_emits_duplicate_and_ddi_with_table_cell_candidates)": {
+      "status": "FAIL",
+      "reason": "AssertionError: 'needs_plan' != 'issue'"
+    },
+    "FAIL: test_ppi_table_batch_demo_json_is_retired (unit.test_product_registry_v1.ProductRegistryV1Tests.test_ppi_table_batch_demo_json_is_retired)": {
+      "status": "FAIL",
+      "reason": "AssertionError: 'ppi_table_batch_v1.json' unexpectedly found in ['chart_qc_platform_v2.json', 'neurology_med_risk_v1.json', 'ppi_analysis_v1.json', 'ppi_table_batch_v1.json', 'ppi_single_json_v1.json']"
+    },
+    "FAIL: test_products_endpoint_returns_v1_entries_when_enabled (unit.test_product_registry_v1.ProductRegistryV1Tests.test_products_endpoint_returns_v1_entries_when_enabled)": {
+      "status": "FAIL",
+      "reason": "AssertionError: 11 != 10"
+    },
+    "FAIL: test_registry_has_ten_three_axis_consistent_entries (unit.test_product_registry_v1.ProductRegistryV1Tests.test_registry_has_ten_three_axis_consistent_entries)": {
+      "status": "FAIL",
+      "reason": "AssertionError: 11 != 10"
+    },
+    "FAIL: test_run_reasoning_units_records_provider_1008_from_http_response_without_findings (unit.test_reasoning_unit_workbench_fixes.ReasoningUnitWorkbenchFixTests.test_run_reasoning_units_records_provider_1008_from_http_response_without_findings)": {
+      "status": "FAIL",
+      "reason": "AssertionError: 'llm_call_failed' != 'llm_provider_insufficient_balance'"
+    },
+    "FAIL: test_list_models (unit.test_skill_editor_backend.TestApiListModels.test_list_models)": {
+      "status": "FAIL",
+      "reason": "AssertionError: 401 != 200"
+    },
+    "FAIL: test_deep_agent_rejects_image_without_node_for_js_skill (unit.test_skill_editor_backend.TestApiTestPromptDeepAgent.test_deep_agent_rejects_image_without_node_for_js_skill)": {
+      "status": "FAIL",
+      "reason": "AssertionError: 401 != 422"
+    },
+    "FAIL: test_deep_agent_requires_skill_id (unit.test_skill_editor_backend.TestApiTestPromptDeepAgent.test_deep_agent_requires_skill_id)": {
+      "status": "FAIL",
+      "reason": "AssertionError: 401 != 422"
+    },
+    "FAIL: test_deep_agent_threads_required_capabilities (unit.test_skill_editor_backend.TestApiTestPromptDeepAgent.test_deep_agent_threads_required_capabilities)": {
+      "status": "FAIL",
+      "reason": "AssertionError: 401 != 200"
+    },
+    "FAIL: test_deep_agent_uses_bound_files_in_runtime_test (unit.test_skill_editor_backend.TestApiTestPromptDeepAgent.test_deep_agent_uses_bound_files_in_runtime_test)": {
+      "status": "FAIL",
+      "reason": "AssertionError: 401 != 200"
+    },
+    "FAIL: test_deep_agent_without_bound_files_returns_conflict (unit.test_skill_editor_backend.TestApiTestPromptDeepAgent.test_deep_agent_without_bound_files_returns_conflict)": {
+      "status": "FAIL",
+      "reason": "AssertionError: 401 != 409"
+    },
+    "FAIL: test_tool_runtime_test_prompt_does_not_require_allow_code_execution (unit.test_skill_editor_backend.TestApiTestPromptDeepAgent.test_tool_runtime_test_prompt_does_not_require_allow_code_execution)": {
+      "status": "FAIL",
+      "reason": "AssertionError: 401 != 200"
+    },
+    "FAIL: test_tool_runtime_test_prompt_threads_unsaved_authoring_overrides (unit.test_skill_editor_backend.TestApiTestPromptDeepAgent.test_tool_runtime_test_prompt_threads_unsaved_authoring_overrides)": {
+      "status": "FAIL",
+      "reason": "AssertionError: 401 != 200"
+    },
+    "FAIL: test_update_skill_name (unit.test_skill_editor_backend.TestApiUpdateSkill.test_update_skill_name)": {
+      "status": "FAIL",
+      "reason": "AssertionError: 401 != 200"
+    },
+    "FAIL: test_update_skill_no_fields (unit.test_skill_editor_backend.TestApiUpdateSkill.test_update_skill_no_fields)": {
+      "status": "FAIL",
+      "reason": "AssertionError: 401 != 422"
+    },
+    "FAIL: test_update_skill_not_found (unit.test_skill_editor_backend.TestApiUpdateSkill.test_update_skill_not_found)": {
+      "status": "FAIL",
+      "reason": "AssertionError: 401 != 404"
+    },
+    "FAIL: test_execute_create_skill_fails_closed_when_data_source_import_returns_empty (unit.test_skill_studio_api.TestStudioToolExecutors.test_execute_create_skill_fails_closed_when_data_source_import_returns_empty)": {
+      "status": "FAIL",
+      "reason": "AssertionError: '未导入任何数据表' not found in <actual>"
+    },
+    "FAIL: test_execute_create_skill_imports_data_source_file (unit.test_skill_studio_api.TestStudioToolExecutors.test_execute_create_skill_imports_data_source_file)": {
+      "status": "FAIL",
+      "reason": "AssertionError: False is not true"
+    },
+    "FAIL: test_execute_create_skill_returns_publish_warnings (unit.test_skill_studio_api.TestStudioToolExecutors.test_execute_create_skill_returns_publish_warnings)": {
+      "status": "FAIL",
+      "reason": "AssertionError: False is not true"
+    },
+    "FAIL: test_execute_create_skill_workflow_returns_flow_editor_url (unit.test_skill_studio_api.TestStudioToolExecutors.test_execute_create_skill_workflow_returns_flow_editor_url)": {
+      "status": "FAIL",
+      "reason": "AssertionError: False is not true"
+    },
+    "FAIL: test_literal_schema_golden_matches_prompt_contract (unit.test_tool_runtime_schema_golden.TestToolRuntimeSchemaGolden.test_literal_schema_golden_matches_prompt_contract)": {
+      "status": "FAIL",
+      "reason": "AssertionError: Lists differ: [{'ty[755 chars]ring', 'maxLength': 4000, 'description': 'UTF-[1052 chars]]}}}] != [{'ty[755 chars]ring'}, 'overwrite': {'type': 'boolean', 'defa[907 chars]]}}}]"
+    },
+    "FAIL: test_registry_schema_matches_existing_tool_schema_exactly (unit.test_tool_runtime_schema_golden.TestToolRuntimeSchemaGolden.test_registry_schema_matches_existing_tool_schema_exactly)": {
+      "status": "FAIL",
+      "reason": "AssertionError: Lists differ: [{'ty[755 chars]ring', 'maxLength': 4000, 'description': 'UTF-[1052 chars]]}}}] != [{'ty[755 chars]ring'}, 'overwrite': {'type': 'boolean', 'defa[907 chars]]}}}]"
+    },
+    "FAIL: test_dry_run_rolls_back_without_rows (unit.test_workbench_knowledge_staging_import.WorkbenchKnowledgeStagingImportTests.test_dry_run_rolls_back_without_rows)": {
+      "status": "FAIL",
+      "reason": "AssertionError: missing source manifest: <repo>/tasks/document-distillation-distillation0-anti-seizure-adr-real-run-local-only/source_manifest.json"
+    },
+    "FAIL: test_imports_non_ppi_workbench_run_to_pending_support_only_staging (unit.test_workbench_knowledge_staging_import.WorkbenchKnowledgeStagingImportTests.test_imports_non_ppi_workbench_run_to_pending_support_only_staging)": {
+      "status": "FAIL",
+      "reason": "AssertionError: missing source manifest: <repo>/tasks/document-distillation-distillation0-anti-seizure-adr-real-run-local-only/source_manifest.json"
+    },
+    "FAIL: test_imports_ppi_with_source_doc_type_and_item_type_mapping (unit.test_workbench_knowledge_staging_import.WorkbenchKnowledgeStagingImportTests.test_imports_ppi_with_source_doc_type_and_item_type_mapping)": {
+      "status": "FAIL",
+      "reason": "AssertionError: missing source manifest: <repo>/tasks/document-distillation-distillation0-real-run-local-only/source_manifest.json"
+    },
+    "FAIL: test_reimport_preserves_manual_review_status_and_is_idempotent (unit.test_workbench_knowledge_staging_import.WorkbenchKnowledgeStagingImportTests.test_reimport_preserves_manual_review_status_and_is_idempotent)": {
+      "status": "FAIL",
+      "reason": "AssertionError: missing source manifest: <repo>/tasks/document-distillation-distillation0-anti-seizure-adr-real-run-local-only/source_manifest.json"
+    },
+    "FAIL: test_same_collection_source_refs_hash_change_fails_closed (unit.test_workbench_knowledge_staging_import.WorkbenchKnowledgeStagingImportTests.test_same_collection_source_refs_hash_change_fails_closed)": {
+      "status": "FAIL",
+      "reason": "AssertionError: missing source manifest: <repo>/tasks/document-distillation-distillation0-anti-seizure-adr-real-run-local-only/source_manifest.json"
+    },
+    "FAIL: test_tracked_local_only_artifacts_fail_before_import_rows (unit.test_workbench_knowledge_staging_import.WorkbenchKnowledgeStagingImportTests.test_tracked_local_only_artifacts_fail_before_import_rows)": {
+      "status": "FAIL",
+      "reason": "AssertionError: missing source manifest: <repo>/tasks/document-distillation-distillation0-anti-seizure-adr-real-run-local-only/source_manifest.json"
+    },
+    "FAIL: test_external_smoke_missing_token_is_skipped_without_failing_fixture (unit.test_yibao_appeal_regression.YibaoAppealRegressionRunnerTests.test_external_smoke_missing_token_is_skipped_without_failing_fixture)": {
+      "status": "FAIL",
+      "reason": "AssertionError: False is not true"
+    },
+    "FAIL: test_fixture_only_enforces_product_assertions_and_not_clinical (unit.test_yibao_appeal_regression.YibaoAppealRegressionRunnerTests.test_fixture_only_enforces_product_assertions_and_not_clinical)": {
+      "status": "FAIL",
+      "reason": "AssertionError: False is not true"
+    },
+    "FAIL: test_output_file_is_machine_readable (unit.test_yibao_appeal_regression.YibaoAppealRegressionRunnerTests.test_output_file_is_machine_readable)": {
+      "status": "FAIL",
+      "reason": "AssertionError: False is not true"
+    }
+  },
+  "resolved_original_failures": [
+    "test_active_model_thread_prevents_continue_late_cost_cannot_overwrite_attempt (unit.test_table_review_pg.TableLedgerPG.test_active_model_thread_prevents_continue_late_cost_cannot_overwrite_attempt)",
+    "test_all_node_types_can_be_built_and_edited (unit.test_general_authoring_workflow_v2.TestGraphToolsAndHostIds.test_all_node_types_can_be_built_and_edited)",
+    "test_atomic_commit_fault_stops_before_next_item_and_unknown_retry (unit.test_table_review_pg.TableLedgerPG.test_atomic_commit_fault_stops_before_next_item_and_unknown_retry)",
+    "test_budget_and_attempt_limit_reject_continue_no_sleep (unit.test_table_review_pg.TableLedgerPG.test_budget_and_attempt_limit_reject_continue_no_sleep)",
+    "test_cancel_before_second_preserves_first_and_pending (unit.test_table_review_pg.TableLedgerPG.test_cancel_before_second_preserves_first_and_pending)",
+    "test_double_continue_has_single_submit_and_busy_items_lock (unit.test_table_review_pg.TableLedgerPG.test_double_continue_has_single_submit_and_busy_items_lock)",
+    "test_fail_second_complete_third_immediate_save_success_not_rerun (unit.test_table_review_pg.TableLedgerPG.test_fail_second_complete_third_immediate_save_success_not_rerun)",
+    "test_full_v2_composition_fake_guidelines_one_call_each_and_resume (unit.test_table_review_pg.TableLedgerPG.test_full_v2_composition_fake_guidelines_one_call_each_and_resume)",
+    "test_lost_parent_checkpoint_saved_result_repairs_without_callback (unit.test_table_review_pg.TableLedgerPG.test_lost_parent_checkpoint_saved_result_repairs_without_callback)",
+    "test_no_ppi_saved_skipped_and_zero_calls (unit.test_table_review_pg.TableLedgerPG.test_no_ppi_saved_skipped_and_zero_calls)",
+    "test_real_update_commit_fault_rolls_back_result_and_stops (unit.test_table_review_pg.TableLedgerPG.test_real_update_commit_fault_rolls_back_result_and_stops)",
+    "test_saved_items_repair_parent_after_lost_output_no_submit_or_calls (unit.test_table_review_pg.TableLedgerPG.test_saved_items_repair_parent_after_lost_output_no_submit_or_calls)",
+    "test_the_node_catalog_the_model_sees_carries_no_host_only_field (unit.test_general_authoring_workflow_v2.TestSafeCatalogAndModelContext.test_the_node_catalog_the_model_sees_carries_no_host_only_field)",
+    "test_the_turn_context_only_carries_safe_projections (unit.test_general_authoring_workflow_v2.TestSafeCatalogAndModelContext.test_the_turn_context_only_carries_safe_projections)",
+    "test_timed_out_live_model_stops_next_dispatch_preserving_seriality (unit.test_table_review_pg.TableLedgerPG.test_timed_out_live_model_stops_next_dispatch_preserving_seriality)",
+    "test_unified_skill_runs_endpoint_roster_matches_diagnostic (unit.test_skill_runs_routing_diagnostic.SkillRunsRoutingDiagnosticTests.test_unified_skill_runs_endpoint_roster_matches_diagnostic)"
+  ],
+  "test_inventory_difference": {
+    "branch_only": [
+      "unit.test_general_authoring_clarify_refuse.OneShotDecisions.test_open_questions_block_one_shot_draft",
+      "unit.test_general_authoring_clarify_refuse.SessionDecisions.test_finalize_with_open_questions_cannot_promote_candidate",
+      "unit.test_general_authoring_clarify_refuse.WorkflowDecisions.test_workflow_ask_refuse_and_open_question_cannot_create_graph",
+      "unit.test_ppi_review_s1s2.ContentTests.test_all_pages_are_unverified_leads_and_seven_documents_present",
+      "unit.test_ppi_review_s1s2.ContentTests.test_nested_alias_is_single_ppi_and_pcab_separate",
+      "unit.test_ppi_review_s1s2.ReviewContractTests.test_all_checks_bound_and_host_pages_returned",
+      "unit.test_ppi_review_s1s2.ReviewContractTests.test_cross_prescription_fact_and_medication_refs_downgrade",
+      "unit.test_ppi_review_s1s2.ReviewContractTests.test_definite_diagnosis_cannot_be_omitted_and_vague_stays_manual",
+      "unit.test_ppi_review_s1s2.ReviewContractTests.test_delivery_must_use_current_canonical_receipt_and_scope",
+      "unit.test_ppi_review_s1s2.ReviewContractTests.test_dimension_facts_cannot_be_replaced_by_unrelated_patient_cells",
+      "unit.test_ppi_review_s1s2.ReviewContractTests.test_duration_uses_host_days_and_binds_all_input_cells",
+      "unit.test_ppi_review_s1s2.ReviewContractTests.test_fact_quote_must_match_actual_cell",
+      "unit.test_ppi_review_s1s2.ReviewContractTests.test_fake_page_is_never_adopted",
+      "unit.test_ppi_review_s1s2.ReviewContractTests.test_fake_ref_old_run_other_item_and_undelivered_quote",
+      "unit.test_ppi_review_s1s2.ReviewContractTests.test_interactions_require_all_other_drugs_in_check",
+      "unit.test_ppi_review_s1s2.ReviewContractTests.test_malformed_protocol_is_technical_failure",
+      "unit.test_ppi_review_s1s2.ReviewContractTests.test_missing_basis_downgrades_unreasonable",
+      "unit.test_ppi_review_s1s2.ReviewContractTests.test_model_material_removes_identity_and_retains_other_drugs",
+      "unit.test_ppi_review_s1s2.ReviewContractTests.test_no_diagnosis_and_indication_not_applicable_are_manual",
+      "unit.test_ppi_review_s1s2.ReviewContractTests.test_non_ppi_is_skipped_without_model_or_receipts",
+      "unit.test_ppi_review_s1s2.ReviewContractTests.test_not_applicable_requires_reason_and_fact_and_core_cannot_opt_out",
+      "unit.test_ppi_review_s1s2.ReviewContractTests.test_seed_and_wrong_origin_receipts_cannot_bind_guidelines",
+      "unit.test_ppi_review_s1s2.ReviewContractTests.test_supply_gap_and_guideline_conflict_require_manual",
+      "unit.test_ppi_review_s1s2.ReviewContractTests.test_valid_unreasonable_has_priority_over_other_gaps",
+      "unit.test_ppi_review_s1s2.SupplyDaysTests.test_export_packaging_column_is_explicit_quantity_unit",
+      "unit.test_ppi_review_s1s2.SupplyDaysTests.test_formula_decimal_mass_conversion_and_partial_days",
+      "unit.test_ppi_review_s1s2.SupplyDaysTests.test_gaps_never_guessed",
+      "unit.test_ppi_review_s1s2.SupplyDaysTests.test_input_cell_refs_are_preserved",
+      "unit.test_ppi_review_s1s2.SupplyDaysTests.test_pack_and_count_units_only_when_explicit",
+      "unit.test_ppi_review_s1s2.SupplyDaysTests.test_total_volume_and_mass_specification_choose_dose_dimension",
+      "unit.test_ppi_review_s1s2.SupplyDaysTests.test_volume_does_not_need_unproven_mass_concentration",
+      "unit.test_ppi_review_s1s2.TableMaterialTests.test_bare_class_label_is_not_silently_skipped",
+      "unit.test_ppi_review_s1s2.TableMaterialTests.test_conflicting_date_or_department_blocks_contiguous_key",
+      "unit.test_ppi_review_s1s2.TableMaterialTests.test_csv_requires_explicit_keys_and_retains_unknown_drugs",
+      "unit.test_ppi_review_s1s2.TableMaterialTests.test_explicit_sheet_isolated_from_same_key_on_other_sheet",
+      "unit.test_ppi_review_s1s2.TableMaterialTests.test_formula_values_rejected_without_using_cached_guess",
+      "unit.test_ppi_review_s1s2.TableMaterialTests.test_horizontal_data_merge_cannot_fake_two_fields",
+      "unit.test_ppi_review_s1s2.TableMaterialTests.test_invalid_mapping_headers_sheet_and_out_of_bounds",
+      "unit.test_ppi_review_s1s2.TableMaterialTests.test_legacy_parser_results_unchanged_after_new_owner",
+      "unit.test_ppi_review_s1s2.TableMaterialTests.test_merge_crosses_data_boundary_or_drug_rows",
+      "unit.test_ppi_review_s1s2.TableMaterialTests.test_one_to_five_rows_and_same_patient_keeps_prescriptions_separate",
+      "unit.test_ppi_review_s1s2.TableMaterialTests.test_orphan_empty_key_is_never_filled_from_previous",
+      "unit.test_ppi_review_s1s2.TableMaterialTests.test_repeat_key_does_not_silently_join",
+      "unit.test_ppi_review_s1s2.TableMaterialTests.test_sixty_122_two_headers_and_merged_provenance",
+      "unit.test_ppi_review_s1s2.TableMaterialTests.test_structure_preview_excludes_patient_values",
+      "unit.test_ppi_review_s3s4.FixedGraphTests.test_27b_route_requires_same_model_config_latest_health",
+      "unit.test_ppi_review_s3s4.FixedGraphTests.test_bounded_budget_above_600_no_sleep",
+      "unit.test_ppi_review_s3s4.FixedGraphTests.test_catalog_keys_trial_restricted_and_not_accepted",
+      "unit.test_ppi_review_s3s4.FixedGraphTests.test_exact_graph_passes_normal_schema_and_244_node_estimate",
+      "unit.test_ppi_review_s3s4.FixedGraphTests.test_local_exact_registry_route_no_fallback_or_writes",
+      "unit.test_ppi_review_s3s4.FixedGraphTests.test_structural_and_policy_mutations_cannot_claim_profile",
+      "unit.test_ppi_review_s3s4.FixedGraphTests.test_table_60_normal_50_and_61_rejected",
+      "unit.test_ppi_review_s3s4.JudgementBindingTests.test_fabricated_envelope_ref_reaches_per_issue_downgrade",
+      "unit.test_ppi_review_s3s4.JudgementBindingTests.test_model_wrapper_has_single_attempt_usage_time_no_tools",
+      "unit.test_ppi_review_s3s4.JudgementBindingTests.test_receipt_catalog_actually_delivered_is_bound_no_tools_and_no_identity",
+      "unit.test_ppi_review_s3s4.JudgementBindingTests.test_unserved_tail_and_cross_item_receipt_cannot_support_issue",
+      "unit.test_ppi_review_s3s4.SupplyFixTests.test_nightly_morning_alternate_and_nonfixed",
+      "unit.test_ppi_review_s3s4.SupplyFixTests.test_single_use_container_and_multiple_containers",
+      "unit.test_table_review_pg.TableLedgerPG.test_active_model_thread_prevents_continue_late_cost_cannot_overwrite_attempt",
+      "unit.test_table_review_pg.TableLedgerPG.test_atomic_commit_fault_stops_before_next_item_and_unknown_retry",
+      "unit.test_table_review_pg.TableLedgerPG.test_attempt_cas_rejects_late_saved_result",
+      "unit.test_table_review_pg.TableLedgerPG.test_budget_and_attempt_limit_reject_continue_no_sleep",
+      "unit.test_table_review_pg.TableLedgerPG.test_cancel_before_second_preserves_first_and_pending",
+      "unit.test_table_review_pg.TableLedgerPG.test_double_continue_has_single_submit_and_busy_items_lock",
+      "unit.test_table_review_pg.TableLedgerPG.test_fail_second_complete_third_immediate_save_success_not_rerun",
+      "unit.test_table_review_pg.TableLedgerPG.test_freeze_transaction_failure_has_no_partial_rows",
+      "unit.test_table_review_pg.TableLedgerPG.test_full_v2_composition_fake_guidelines_one_call_each_and_resume",
+      "unit.test_table_review_pg.TableLedgerPG.test_lost_parent_checkpoint_saved_result_repairs_without_callback",
+      "unit.test_table_review_pg.TableLedgerPG.test_no_ppi_saved_skipped_and_zero_calls",
+      "unit.test_table_review_pg.TableLedgerPG.test_original_file_access_owner_revocation_checks_existing_file_resolver",
+      "unit.test_table_review_pg.TableLedgerPG.test_owner_only_acl_source_file_mapping_and_version_drift",
+      "unit.test_table_review_pg.TableLedgerPG.test_real_update_commit_fault_rolls_back_result_and_stops",
+      "unit.test_table_review_pg.TableLedgerPG.test_saved_items_repair_parent_after_lost_output_no_submit_or_calls",
+      "unit.test_table_review_pg.TableLedgerPG.test_sixty_items_no_fake_encounters_sixty_one_rejected",
+      "unit.test_table_review_pg.TableLedgerPG.test_timed_out_live_model_stops_next_dispatch_preserving_seriality"
+    ],
+    "main_only": [
+      "unit.test_general_authoring_clarify_refuse.OneShotDecisions.test_optional_questions_are_notes_on_one_shot_draft",
+      "unit.test_general_authoring_clarify_refuse.SessionDecisions.test_malformed_or_unbounded_notes_cannot_promote_candidate",
+      "unit.test_general_authoring_clarify_refuse.SessionDecisions.test_notes_do_not_bypass_candidate_validation",
+      "unit.test_general_authoring_clarify_refuse.SessionDecisions.test_optional_detail_keeps_draft_and_visible_note",
+      "unit.test_general_authoring_clarify_refuse.SessionDecisions.test_refusal_wins_over_optional_notes_in_same_batch",
+      "unit.test_general_authoring_clarify_refuse.WorkflowDecisions.test_workflow_ask_and_refuse_cannot_create_graph",
+      "unit.test_general_authoring_clarify_refuse.WorkflowDecisions.test_workflow_optional_notes_keep_valid_graph"
+    ]
+  },
+  "final_input_sha256": {
+    "backend/app/api/v1/skill_runs.py": "a40313c7b607f0d8f563b3a03a1d9103fa73436df739ff345a402318b593308e",
+    "backend/app/core/database_pg.py": "a4b58379c2ef615d59c8dfaa6572c7833b794cc7fe2d89937700fb0302c6a754",
+    "backend/app/services/general_run_lifecycle_service.py": "4d2b099032b0eee092647418f2b4e04436d4e974752a894f68346171e0406366",
+    "backend/app/services/general_task_service.py": "5fb1473528de979d6732b56910d476c7aaa9c2696bd9cbcc622074075ed8b2f5",
+    "backend/app/services/general_workflow_v2_executors.py": "8515c4ce68979d253383b1f0f6944ed153c2b14cd87ed07de51824b1a2fae3e8",
+    "backend/app/services/general_workflow_v2_registry.py": "1b4501180a278f59442034b1489a86ba072a9c563a0946d1336b7d51f4f8b434",
+    "backend/app/services/general_workflow_v2_runtime.py": "8ab4926e073c36180479e26724cda3cc88b15f88f412e68860486b6dd9373fb9",
+    "backend/app/services/general_workflow_v2_service.py": "6b0a27e286cb3be06291e0040875aff8aa2cd287c991a49bc872dccbaa2bc0d7",
+    "backend/app/services/object_access_policy.py": "b098e293b581c9e68c9fa96c42a9d1d406dffc209288369a31f524ae9468a9d2",
+    "backend/app/services/ppi_review_workflow.py": "47f1d769d7b2dac8f2278401a2636d38538494f60378a9e8dd5a961e54aa4bfa",
+    "backend/app/services/runtime_capability_acceptance.json": "4c97810921b8097ebee1f010ec4ad4e922651836c499ad7adf206d14cb2f68f8",
+    "backend/app/services/runtime_capability_catalog_policy.json": "bb208837bc7495acfc1fc12507301a64ebc49043ad4eb8bf6154718f2e993afa",
+    "backend/app/services/runtime_capability_catalog_sources.py": "037fd289424a3be4c6d848fb9dc50f41e70d485391ca6e74adccb016f8f6bef8",
+    "backend/app/services/skill_run_router_service.py": "87fe387fab3007122044ca9247e2d6285f06ea7fb09eb54e675b988b8213042b",
+    "backend/app/services/table_review_service.py": "ad49fae09abc4a46188a437f2a669e99433e3f8fd448e9e7e9afc02462c84ade",
+    "backend/app/services/table_supply_days.py": "d7bd5015d4a19714254d509fe33b75d897bf6481103ba362bf2f3e1be2942165",
+    "backend/app/services/workflow_v2_iteration_store.py": "220d44447a8df9436680f0d46f182a437248546fd8da1905b09fc20028fd4e0c",
+    "backend/tests/unit/test_general_authoring_workflow_v2.py": "6ca73202b5f18e519a3bc4d14cb037287003d5409ab3f3cc1f8beb92a086286c",
+    "backend/tests/unit/test_general_workflow_v2_feature_flag.py": "f981a99963a9a82ffba28ebbe38f490de68c342c640c4bd3934304fe6ee47a4c",
+    "backend/tests/unit/test_general_workflow_v2_node_contract_snapshots.py": "da2c9419975adc6e14579371e2e8c279780797e2929f3c6dabb12bfb46741a3c",
+    "backend/tests/unit/test_general_workflow_v2_registry.py": "71b5f2fb5aef019a552c56e930ac9eff9ade7553389d712c2039599f9ce203ea",
+    "backend/tests/unit/test_ppi_review_s3s4.py": "04138fee733b9744f2391e7bf83541c226dacdecbff68c8a6e49503afb57f475",
+    "backend/tests/unit/test_runtime_capability_catalog.py": "00389e5f66a02569b75b60cf9482f73e4c5f5c0cec41b3457eb8c00a6e536715",
+    "backend/tests/unit/test_runtime_catalog_selection.py": "1646390c1bfe63f47b8fa93554c86e969b49539d3b8305ea22d0fa4e0508d99f",
+    "backend/tests/unit/test_skill_runs_routing_diagnostic.py": "032d5cb6a8350e79d6d7a25437d2aaf7937d0bd9cc910ff91b12ce459e8723de",
+    "backend/tests/unit/test_table_review_pg.py": "4440ff85c9212bdb69dfa53c5e4a6ddb2f40be2a1a4f0b322480674a36723014",
+    "scripts/build_runtime_capability_catalog_policy.py": "ff2ccc8848ba4b5d39051730de1a413eb1f4d5fcb17e001031a06ebe7708828a"
+  },
+  "initial_run_uuid_flake": {
+    "test": "unit.test_skill_run_patient_record_result.PatientReportSavingPG.test_stream_save_reopen_success_and_failed_without_raw_draft",
+    "reason": "The assertion rejects 999 anywhere in serialized output; random version UUID 999f2d5d-a4e1-4f1a-ac9e-2252424cd0ca triggered it in the first run. No production leak; final runs compared separately.",
+    "log": "/private/tmp/ppi-full-before.log"
+  }
+}

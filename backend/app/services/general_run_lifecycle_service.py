@@ -373,6 +373,7 @@ async def run_heartbeat(
 def run_heartbeat_sync(
     run_id: str,
     interval_s: float = HEARTBEAT_INTERVAL_SECONDS,
+    *, conn_factory=None,
 ) -> Iterator[None]:
     """Sync variant of run_heartbeat for code that runs in a thread pool
     (e.g. general_task_service.run_skill_sync / _run_task).
@@ -390,7 +391,12 @@ def run_heartbeat_sync(
     def _beat() -> None:
         while not stop_event.is_set():
             try:
-                _update_heartbeat_sync(run_id)
+                if conn_factory is None:
+                    _update_heartbeat_sync(run_id)
+                else:
+                    with conn_factory() as conn:
+                        _update_heartbeat_sync(run_id, conn)
+                        conn.commit()
             except Exception:
                 logger.debug("heartbeat write failed for run_id=%s", run_id, exc_info=True)
             # Returns True if stop was signaled, False if timed out — we use

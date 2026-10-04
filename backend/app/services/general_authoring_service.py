@@ -333,9 +333,9 @@ def generate_authoring_draft(
                 raise ValueError("invalid_draft")
             if model_draft.turn_type != "draft":
                 raise AuthoringReply(model_draft.turn_type, model_draft.assistant_text.strip())
-            if model_draft.open_questions:
-                raise AuthoringReply("ask", model_draft.open_questions[0].strip())
             model_payload = model_draft.model_dump(by_alias=True, exclude={"turn_type", "assistant_text", "open_questions"})
+            if model_draft.open_questions:
+                model_payload["open_questions"] = [q.strip() for q in model_draft.open_questions]
             _refuse_unavailable_selection(model_payload, runtime_catalog)
             if validate_catalog_selection(model_payload, runtime_catalog):
                 raise ValueError("invalid_draft")
