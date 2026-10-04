@@ -641,6 +641,12 @@ async def stream_skill_run(
     # Build input_text from user inputs (concatenate all values)
     from app.services.skill_run_router_service import _stringify_general_value
 
+    resources = set()
+    if runtime_mode == 'workflow' and _compiled_definition(version).get('format') == 'general_workflow_v2':
+        from app.services.general_workflow_v2_service import workflow_v2_start_fields
+        resources = {f['key'] for f in workflow_v2_start_fields(_compiled_definition(version))
+                     if f['type'] in ('encounter', 'list<encounter>')}
+        text_inputs = {k: v for k, v in text_inputs.items() if k not in resources}
     if encounter_input or any(isinstance(v, (dict, list)) for v in text_inputs.values()):
         text_inputs = {k: _stringify_general_value(v) for k, v in text_inputs.items()}
     input_text = _build_input_text(version, text_inputs)
@@ -752,11 +758,12 @@ async def stream_skill_run(
         input_files=runtime_file_ids,
         options=options_payload,
     )
-    if encounter_input:
+    if encounter_input or (runtime_mode == "workflow" and resources):
         inputs_snapshot["general_input"] = inputs
     inputs_snapshot_json = json.dumps(inputs_snapshot, ensure_ascii=False)
 
-    with conn.transaction() if encounter_input else nullcontext():
+    from app.services.encounter_skill_run_launch import freeze_run
+    with freeze_run(conn, run_id, encounter_input) if encounter_input else nullcontext():
         from app.services.launch_contract_service import freeze_encounter_supplements
         frozen_supplements = freeze_encounter_supplements(conn, version, supplementary_files, user_id=user_id, encounter=encounter_input)
         if frozen_supplements:
@@ -796,10 +803,6 @@ async def stream_skill_run(
                 now,
             ),
         )
-        if encounter_input:
-            from app.services.patient_record_run_context import bind_run
-
-            bind_run(conn, run_id, **encounter_input)
     conn.commit()
 
     async def generate() -> AsyncGenerator[str, None]:

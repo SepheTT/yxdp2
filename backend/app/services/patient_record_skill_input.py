@@ -43,6 +43,16 @@ def validate_declaration(input_schema, output_schema):
 
 def parse_input(conn, version, inputs, *, user_id, input_files=None, case_id=None, supplementary_files=None):
     """Return text fields and one validated resource. Never grants from options/is_admin."""
+    definition = version.get('compiled_dsl') or loads_json(version.get('compiled_dsl_json'), {}) or {}
+    if version.get('runtime_mode') == 'workflow' and definition.get('format') == 'general_workflow_v2':
+        if supplementary_files:
+            raise ValueError('SUPPLEMENT_ENCOUNTER_REQUIRED')
+        from app.services.workflow_v2_encounter_input import resource_start_inputs
+        from app.services.patient_record_versions import resolve
+        values = resource_start_inputs(definition, inputs, resolve_id=lambda eid: resolve(conn, eid))
+        if contains_encounter(values) and (input_files or case_id):
+            raise ValueError('PATIENT_RECORD_ENCOUNTER_MIXED_INPUT')
+        return values, None
     fields = schema_fields(version)
     declared = validate_declaration({'fields': fields}, {})
     key = declared[0]['key'] if declared else None

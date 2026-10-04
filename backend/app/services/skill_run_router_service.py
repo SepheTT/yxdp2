@@ -994,6 +994,9 @@ def list_skill_runs(
     record_sql, record_params = bound_run_read_where(user_id=user_id)
     general_vis_sql = f"((NOT EXISTS (SELECT 1 FROM encounter_run_bindings b WHERE b.run_id=gr.run_id) AND {general_vis_sql}) OR {record_sql})"
     general_vis_params.extend(record_params)
+    # Batch lists expose only private parent status; detail has the live item ACL.
+    general_vis_sql = f"({general_vis_sql} AND (NOT EXISTS (SELECT 1 FROM workflow_v2_iteration_items bi WHERE bi.parent_run_id=gr.run_id) OR gr.user_id=%s OR %s='admin'))"
+    general_vis_params.extend([user_id, role])
 
     where_clauses = [
         f"((srv.runner_scope = 'case' AND {case_vis_sql}) OR (srv.runner_scope = 'general' AND {general_vis_sql}))",
@@ -1312,9 +1315,15 @@ async def cancel_skill_run(
 ) -> dict[str, Any]:
     base_row = _load_skill_run_base_row(conn, run_id)
     if not base_row:
+        base_row = _batch_trial_base(conn, run_id)
+    if not base_row:
         raise SkillRunRouteError(404, "skill run not found")
 
     if str(base_row.get("runner_scope") or "") == "general":
+        from app.services.batch_check_service import cancel_batch
+        batch_row = fetch_one(conn, 'SELECT inputs_json FROM general_runs WHERE run_id=%s', (run_id,))
+        if loads_json((batch_row or {}).get('inputs_json'), {}).get('_batch_check'):
+            return cancel_batch(conn, run_id, user_id=user_id)
         acl_error = check_object_read_access(
             conn,
             table_name="general_runs",
@@ -1772,6 +1781,13 @@ def get_chart_qc_0603_recognition_detail(
     }
 
 
+def _batch_trial_base(conn, run_id):
+    row = fetch_one(conn, "SELECT * FROM general_runs WHERE run_id=%s AND run_purpose='studio_eval'", (run_id,))
+    if row and loads_json(row.get('inputs_json'), {}).get('_batch_check'):
+        return {**row, 'runner_scope': 'general'}
+    return None
+
+
 def get_skill_run_detail(
     conn: Any,
     run_id: str,
@@ -1791,6 +1807,8 @@ def get_skill_run_detail(
         (run_id,),
     )
     if not base_row:
+        base_row = _batch_trial_base(conn, run_id)
+    if not base_row:
         raise SkillRunRouteError(404, "skill run not found")
 
     if str(base_row.get("runner_scope") or "") == "general":
@@ -1809,11 +1827,15 @@ def get_skill_run_detail(
         if acl_error:
             raise SkillRunRouteError(403, acl_error if str(acl_error).startswith("SUPPLEMENT_") else "access denied")
 
-        detail = get_general_task(conn, run_id)
+        detail = ({**base_row, 'inputs': loads_json(base_row['inputs_json'], {})}
+                  if base_row.get('inputs_json') else get_general_task(conn, run_id))
         if not detail:
             raise SkillRunRouteError(404, "skill run not found")
         skill_meta = _load_skill_route_meta(conn, str(detail.get("skill_id") or ""))
         normalized = _normalize_general_run_detail(detail, skill_meta)
+        if (detail.get('inputs') or {}).get('_batch_check'):
+            from app.services.batch_check_service import summary
+            normalized['analysis_result'] = {'batch_check_summary': summary(conn, run_id, user_id=user_id)}
         from app.services.patient_record_run_access import bound_run_version_status
         version_status = bound_run_version_status(conn, run_id)
         if version_status:
@@ -2161,6 +2183,8 @@ def get_skill_run_progress(
         """,
         (run_id,),
     )
+    if not base_row:
+        base_row = _batch_trial_base(conn, run_id)
     if not base_row:
         raise SkillRunRouteError(404, "skill run not found")
 

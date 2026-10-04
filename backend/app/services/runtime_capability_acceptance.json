@@ -915,6 +915,36 @@
       "limitations": [
         "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
       ]
+    },
+    {
+      "record_id": "acceptance:input.encounter:workflow_v2",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "input.encounter",
+        "version": "catalog_metadata_v1",
+        "variant": null
+      },
+      "binding_ref": "input.encounter:workflow_v2",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "limitations": [
+        "当前缺少此工作流输入绑定的完整真实数据验收与审批；单份病历的使用记录不能代替批量组合验收。"
+      ]
+    },
+    {
+      "record_id": "acceptance:input.list<encounter>:workflow_v2",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "input.list<encounter>",
+        "version": "catalog_metadata_v1",
+        "variant": null
+      },
+      "binding_ref": "input.list<encounter>:workflow_v2",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "limitations": [
+        "当前缺少此工作流输入绑定的完整真实数据验收与审批；单份病历的使用记录不能代替批量组合验收。"
+      ]
     }
   ]
 }

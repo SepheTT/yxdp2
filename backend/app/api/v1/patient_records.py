@@ -71,6 +71,8 @@ def _version_view(row: dict, *, page_count: int | None = None, conn=None, defaul
         "parse_run_id": row.get("parse_run_id"),
         "processing_status": "awaiting_identity_confirmation" if row["encounter_id"] is None else "received",
     }
+    if 'layer2_readable' in row:
+        result['is_readable'] = bool(row['layer2_readable'])
     if conn is not None:
         if row['encounter_id']:
             resolved = versioning.resolve(conn, row['encounter_id'])
@@ -283,6 +285,7 @@ def render_page(version_id: str, page_no: int, user: CurrentUser = Depends(_read
 def list_encounters(
     status: Literal["active", "voided"] = "active", uploaded_by: str | None = None,
     limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0),
+    q: str = Query('', max_length=200),
     user: CurrentUser = Depends(_reader), conn=Depends(get_db),
 ):
     owner = _scope(user, uploaded_by)
@@ -297,6 +300,14 @@ def list_encounters(
     if owner:
         condition += " AND e.uploaded_by=%s"
         params.append(owner)
+    if q.strip():
+        literal = '%' + q.strip().replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_') + '%'
+        condition += """ AND (e.display_summary ILIKE %s OR e.hospital ILIKE %s OR EXISTS (
+            WITH RECURSIVE family(encounter_id) AS (SELECT e.encounter_id UNION
+                SELECT m.source_encounter_id FROM encounter_merges m JOIN family f ON m.target_encounter_id=f.encounter_id)
+            SELECT 1 FROM encounter_identifiers i WHERE i.encounter_id IN (SELECT encounter_id FROM family)
+            AND i.raw_value ILIKE %s))"""
+        params.extend([literal, literal, literal])
     total = fetch_one(conn, "SELECT count(*) AS n FROM encounters e WHERE " + condition, tuple(params))["n"]
     rows = fetch_all(conn, "SELECT e.* FROM encounters e WHERE " + condition +
                      " ORDER BY e.created_at DESC,e.encounter_id DESC LIMIT %s OFFSET %s",

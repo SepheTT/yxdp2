@@ -393,9 +393,10 @@ class TestSafeCatalogAndModelContext(unittest.TestCase):
         add = schemas["add_workflow_node"]
         self.assertFalse(add.get("additionalProperties"))
         self.assertEqual(set(add["properties"]), {"type", "client_ref", "label", "config"})
-        # No tool can name a node id, a version, a publish state or a manifest.
+        # The optional child version pin is a request validated by the host;
+        # no tool can assert node identity, publish state or frozen dependencies.
         blob = json.dumps(schemas)
-        for forbidden in ("frozen_dependencies", "skill_version_id", "is_published", "node_version"):
+        for forbidden in ("frozen_dependencies", "is_published", "node_version"):
             self.assertNotIn(forbidden, blob)
 
     def test_the_host_strips_a_frozen_manifest_a_model_tries_to_carry_in(self) -> None:

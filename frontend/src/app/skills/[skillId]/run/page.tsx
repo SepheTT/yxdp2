@@ -17,5 +17,6 @@ export default function SkillRunEntryPage({
   const encounterId = searchParams.get("encounter_id");
   const recordVersionId = searchParams.get("record_version_id");
   return <UnifiedSkillRunPage skillId={params.skillId} versionId={versionId}
+    batchSelectionKey={searchParams.get('batch_selection')}
     fixedEncounter={encounterId && recordVersionId ? { encounter_id: encounterId, version_id: recordVersionId } : null} />;
 }

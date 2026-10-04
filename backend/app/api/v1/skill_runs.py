@@ -22,7 +22,7 @@ from app.llm.data_stream_format import data_stream_headers
 from app.schemas.auth import CurrentUser
 from app.schemas.common import ok
 from app.schemas.reviews import RetryReviewRequest
-from app.schemas.skill_runs import SkillRunCreateRequest
+from app.schemas.skill_runs import SkillRunCreateRequest, BatchCheckCreateRequest
 from app.services.skill_run_router_service import (
     SkillRunRouteError,
     approve_case_skill_run,
@@ -158,6 +158,40 @@ async def create_skill_run_endpoint(
     return ok(result)
 
 
+@router.get("/batch-check/readiness")
+def batch_check_readiness(skill_id: str, skill_version_id: str, trial: bool = False, conn=Depends(get_db),
+                          current_user: CurrentUser = Depends(require_role('member'))):
+    from app.services.batch_check_service import available_wrapper
+    try:
+        wrapper = available_wrapper(conn, skill_id=skill_id, version_id=skill_version_id, user_id=current_user.user_id, trial=trial)
+        result = {'ready': True, 'wrapper_version_id': wrapper['skill_version_id']}
+    except (HTTPException, ValueError):
+        result = {'ready': False, 'reason': '需已发布的检查能力及匹配的已发布批量流程；发布前须由管理员人工事实验收。'}
+    return JSONResponse(ok(result), headers={'Cache-Control': 'private, no-store'})
+
+
+@router.post("/batch-check")
+def create_batch_check(payload: BatchCheckCreateRequest, conn=Depends(get_db),
+                       current_user: CurrentUser = Depends(require_role('member'))):
+    from app.services.batch_check_service import create_batch
+    return ok(create_batch(conn, payload, user_id=current_user.user_id))
+
+
+@router.get("/{run_id}/batch-check")
+def read_batch_check(run_id: str, conn=Depends(get_db), current_user: CurrentUser = Depends(require_role('viewer'))):
+    from app.services.batch_check_service import summary
+    return JSONResponse(ok(summary(conn, run_id, user_id=current_user.user_id)), headers={'Cache-Control': 'private, no-store'})
+
+
+@router.get("/{run_id}/batch-check/export")
+def export_batch_check(run_id: str, conn=Depends(get_db), current_user: CurrentUser = Depends(require_role('viewer'))):
+    from app.services.batch_check_export_service import export_batch
+    return Response(export_batch(conn, run_id, user_id=current_user.user_id),
+        media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        headers={'Cache-Control': 'private, no-store',
+                 'Content-Disposition': _build_download_disposition('batch-check.xlsx')})
+
+
 @router.get("/maintenance-status")
 def get_skill_runs_maintenance_status_endpoint(
     current_user: CurrentUser = Depends(require_role("viewer")),
@@ -215,7 +249,7 @@ def get_skill_run_endpoint(
         )
     except SkillRunRouteError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
-    return ok(result)
+    return JSONResponse(ok(result), headers={'Cache-Control': 'private, no-store'})
 
 
 @router.get("/{run_id}/events")
@@ -300,6 +334,15 @@ async def cancel_skill_run_endpoint(
     except SkillRunRouteError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
     return ok(result)
+
+
+@router.post("/{run_id}/continue")
+def continue_batch_check_endpoint(
+    run_id: str, conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    from app.services.batch_check_service import continue_batch
+    return ok(continue_batch(conn, run_id, user_id=current_user.user_id))
 
 
 @router.get("/{run_id}/case-processing/summary")

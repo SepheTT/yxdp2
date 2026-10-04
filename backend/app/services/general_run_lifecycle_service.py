@@ -128,15 +128,14 @@ DOCKER_CLI_TIMEOUT_SECONDS = 10
 MAX_CANCEL_CASCADE_DEPTH = 20
 
 
-def _update_heartbeat_sync(run_id: str) -> None:
+def _update_heartbeat_sync(run_id: str, conn: Any | None = None) -> None:
     """Bump last_heartbeat_at for a running general_run. No-op for terminal runs."""
-    with get_conn() as conn:
-        execute(
-            conn,
-            "UPDATE general_runs SET last_heartbeat_at = NOW() "
-            "WHERE run_id = %s AND status = 'running'",
-            (run_id,),
-        )
+    if conn is None:
+        with get_conn() as managed:
+            _update_heartbeat_sync(run_id, managed)
+        return
+    execute(conn, "UPDATE general_runs SET last_heartbeat_at = NOW() "
+            "WHERE run_id = %s AND status = 'running'", (run_id,))
 
 
 def _docker_run(args: list[str], *, timeout: int = DOCKER_CLI_TIMEOUT_SECONDS) -> subprocess.CompletedProcess[str]:

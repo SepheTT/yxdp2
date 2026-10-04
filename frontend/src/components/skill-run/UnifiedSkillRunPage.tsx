@@ -1,6 +1,9 @@
 "use client";
 
 import SupplementaryFilesControl, { supplementaryRequest, type SupplementarySelection } from "./SupplementaryFilesControl";
+import { BatchCheckLauncher } from './BatchCheckLauncher';
+import { BatchEncounterSelector } from './BatchEncounterSelector';
+import type { WorkflowV2Resources } from './workflow-v2-run-form';
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type ChangeEvent, useCallback, useEffect, useMemo, useState } from "react";
@@ -435,6 +438,7 @@ export function UnifiedSkillRunPage({
   skillId,
   versionId = null,
   fixedEncounter = null,
+  batchSelectionKey = null,
 }: {
   skillId: string;
   /**
@@ -444,6 +448,7 @@ export function UnifiedSkillRunPage({
    */
   versionId?: string | null;
   fixedEncounter?: EncounterInput | null;
+  batchSelectionKey?: string | null;
 }): JSX.Element {
   const router = useRouter();
   const { user } = useAuth();
@@ -468,6 +473,7 @@ export function UnifiedSkillRunPage({
   const [supplementaryBusy, setSupplementaryBusy] = useState(false);
   const [supplementaryFiles, setSupplementaryFiles] = useState<SupplementarySelection[]>([]);
   const [workflowValues, setWorkflowValues] = useState<WorkflowV2FormValues>({});
+  const [workflowResources, setWorkflowResources] = useState<WorkflowV2Resources>({});
   const [workflowFiles, setWorkflowFiles] = useState<WorkflowV2FileSelection>({});
   const [ruleCollections, setRuleCollections] = useState<RuleCollectionOption[]>([]);
   const [ruleCollectionsLoading, setRuleCollectionsLoading] = useState(false);
@@ -530,8 +536,8 @@ export function UnifiedSkillRunPage({
   const workflowValueFields = useMemo(() => workflowV2ValueFields(workflowFields), [workflowFields]);
   const workflowFileFields = useMemo(() => workflowV2FileFields(workflowFields), [workflowFields]);
   const workflowMissingFields = useMemo(
-    () => workflowV2MissingFields(workflowFields, workflowValues, workflowFiles),
-    [workflowFields, workflowFiles, workflowValues],
+    () => workflowV2MissingFields(workflowFields, workflowValues, workflowFiles, workflowResources),
+    [workflowFields, workflowFiles, workflowValues, workflowResources],
   );
   const workflowInvalidNumberFields = useMemo(
     () => workflowV2InvalidNumberFields(workflowFields, workflowValues),
@@ -664,6 +670,7 @@ export function UnifiedSkillRunPage({
       setGeneralInputs(defaults);
       setWorkflowValues(workflowV2DefaultValues(workflowV2RunFields(v2)));
       setWorkflowFiles({});
+      setWorkflowResources({});
       setGeneralFallbackText("");
       setRunDetail(null);
       setRunEvents([]);
@@ -1011,7 +1018,7 @@ export function UnifiedSkillRunPage({
       skill_id: skillId,
       skill_version_id: pinnedVersionId ?? undefined,
       input_files: uploadedFileIds.length > 0 ? uploadedFileIds : undefined,
-      general_input: workflowV2RunInput(workflowFields, workflowValues, workflowFiles, uploadedFileIds),
+      general_input: workflowV2RunInput(workflowFields, workflowValues, workflowFiles, uploadedFileIds, workflowResources),
       runtime_options: { safe_mode: false, options: {} },
     };
   }, [
@@ -1022,6 +1029,7 @@ export function UnifiedSkillRunPage({
     workflowInvalidNumberFields,
     workflowMissingFields,
     workflowValues,
+    workflowResources,
   ]);
 
   const buildGeneralPayload = useCallback(async () => {
@@ -1746,6 +1754,8 @@ export function UnifiedSkillRunPage({
       <Main>
         <div className="space-y-6" data-testid="unified-skill-run-page">
           <SkillRunsMaintenanceNotice status={maintenanceStatus} />
+          {hasEncounterInput ? <BatchCheckLauncher skillId={skillId}
+            versionId={config.selected_version_id || null} selectionKey={batchSelectionKey} /> : null}
           <section className="rounded-md border border-faint bg-surface px-6 py-6">
             <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
               <div className="space-y-3">
@@ -1938,7 +1948,13 @@ export function UnifiedSkillRunPage({
                           {field.label}
                           {field.required ? " *" : ""}
                         </Label>
-                        {field.type === "boolean" ? (
+                        {field.type === 'encounter' ? <EncounterSelector id={`workflow-input-${field.key}`}
+                          value={workflowResources[field.key] as EncounterInput | null || null} fixed={fixedEncounter}
+                          onChange={(value) => setWorkflowResources((prev) => ({ ...prev, [field.key]: value }))} />
+                        : field.type === 'list<encounter>' ? <BatchEncounterSelector
+                          value={Array.isArray(workflowResources[field.key]) ? workflowResources[field.key] as EncounterInput[] : []}
+                          onChange={(value) => setWorkflowResources((prev) => ({ ...prev, [field.key]: value }))} />
+                        : field.type === "boolean" ? (
                           <Select
                             value={workflowValues[field.key] ?? "false"}
                             onValueChange={(value) =>

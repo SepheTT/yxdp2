@@ -422,6 +422,7 @@ def build_skill_version_snapshot(version: dict[str, Any]) -> dict[str, Any]:
     from app.services.patient_record_publish_service import has_encounter_input, version_fingerprint
     if has_encounter_input(version):
         snapshot["encounter_trial_content_hash"] = version_fingerprint(version)
+        snapshot["encounter_published_at_launch"] = bool(int(version.get("is_published") or 0))
         raw_config = version.get("skill_config_json")
         config = raw_config if isinstance(raw_config, dict) else loads_json(raw_config, {}) or {}
         snapshot["_material_plan_snapshot"] = {
@@ -499,7 +500,8 @@ def janitor_cleanup_stale_general_runs(conn: Any | None = None, *, max_age_hours
     cutoff_iso = (datetime.now(timezone.utc) - timedelta(hours=max_age_hours)).isoformat()
     stale_rows = fetch_all(
         conn,
-        """SELECT run_id, status, scheduled_task_id, COALESCE(started_at, created_at) AS activity_at
+        """SELECT run_id, status, scheduled_task_id, started_at, inputs_json, last_heartbeat_at,
+                  COALESCE(started_at, created_at) AS activity_at
            FROM general_runs
            WHERE status IN ('queued', 'running')
              AND COALESCE(started_at, created_at) < %s""",
@@ -511,6 +513,9 @@ def janitor_cleanup_stale_general_runs(conn: Any | None = None, *, max_age_hours
     now = utc_now_iso()
     cleaned = 0
     for row in stale_rows:
+        from app.services.batch_check_service import active_long_batch
+        if active_long_batch(row):
+            continue
         run_id = str(row.get("run_id") or "").strip()
         if not run_id:
             continue
@@ -751,6 +756,11 @@ def _create_general_task_internal(
     external_run_id: str | None = None,
     skill_version_id: str | None = None,
     runtime_origin: str = _INTERNAL_RUNTIME_ORIGIN,
+    defer_execution: bool = False,
+    parent_run_id: str | None = None,
+    expected_content_hash: str | None = None,
+    commit_launch: bool = True,
+    batch_trial: bool = False,
 ) -> dict:
     """Validate, persist queued run, and submit background execution.
 
@@ -785,7 +795,12 @@ def _create_general_task_internal(
         raise ValueError(f"skill not found: {skill_id}")
 
     # Gate 3: active published
-    _assert_skill_active_published(skill)
+    if batch_trial:
+        from app.services.patient_record_run_context import load_user
+        if load_user(conn, user_id).role != 'admin' or skill.get('status') == 'archived':
+            raise ValueError('BATCH_ADMIN_TRIAL_REQUIRED')
+    else:
+        _assert_skill_active_published(skill)
 
     # Gate 4/5: centralized runtime policy. Current-user installs grant run
     # permission; system/default installs only pin system-distributed skills.
@@ -800,7 +815,8 @@ def _create_general_task_internal(
         prefetched_skill=skill,
         fetch_one_fn=fetch_one,
         fetch_all_fn=fetch_all,
-    )
+    ) if not batch_trial else {'can_run': True, 'skill': skill, 'version': fetch_one(conn,
+        'SELECT * FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s', (skill_id, skill_version_id))}
     if not policy.get("can_run"):
         reason = str(policy.get("reason") or "")
         if reason == "install_required":
@@ -823,6 +839,11 @@ def _create_general_task_internal(
     if not version:
         raise ValueError("skill has no published version")
 
+    if batch_trial:
+        from app.services.batch_check_service import fixed_batch_child
+        if fixed_batch_child(conn, loads_json(version.get('compiled_dsl_json'), {})) is None:
+            raise ValueError('BATCH_FIXED_WRAPPER_REQUIRED')
+
     # Preserve the skill row used by policy for snapshots and downstream checks.
     skill = policy.get("skill") or skill
 
@@ -833,6 +854,8 @@ def _create_general_task_internal(
     execution_protocol = _resolve_execution_protocol(version)
     from app.services.patient_record_skill_input import parse_input
 
+    resource_workflow = False
+    batch_marker = None
     raw_inputs = payload.get("general_input") or {}
     text_inputs, encounter_input = parse_input(
         conn, version, raw_inputs, user_id=user_id,
@@ -844,7 +867,19 @@ def _create_general_task_internal(
         from app.services.skill_run_router_service import _build_general_input_text, _stringify_general_value
         from app.services.skill_run_service import _build_input_text, validate_inputs
 
-        if encounter_input:
+        definition = version.get('compiled_dsl') or loads_json(version.get('compiled_dsl_json'), {}) or {}
+        from app.services.general_workflow_v2_service import workflow_v2_start_fields
+        resource_workflow = (runtime_mode == 'workflow' and definition.get('format') == 'general_workflow_v2'
+            and any(f['type'] in ('encounter', 'list<encounter>') for f in workflow_v2_start_fields(definition)))
+        if resource_workflow:
+            from app.services.general_workflow_v2_service import coerce_workflow_v2_start_inputs, workflow_v2_start_fields
+            resources = {f['key'] for f in workflow_v2_start_fields(definition)
+                         if f['type'] in ('encounter', 'list<encounter>')}
+            workflow_inputs = coerce_workflow_v2_start_inputs(definition, text_inputs)
+            input_text = _build_input_text(version, {k: _stringify_general_value(v)
+                for k, v in text_inputs.items() if k not in resources}) or '执行固定流程。'
+            payload = {**payload, 'options': {**(payload.get('options') or {}), '_workflow_inputs': workflow_inputs}}
+        elif encounter_input:
             normalized = {k: _stringify_general_value(v) for k, v in text_inputs.items()}
             missing = validate_inputs(version, normalized)
             if missing:
@@ -977,11 +1012,14 @@ def _create_general_task_internal(
         input_files=payload.get("input_files", []),
         options=task_options,
     )
-    if encounter_input:
+    if encounter_input or (raw_inputs and resource_workflow):
         inputs_snapshot["general_input"] = raw_inputs
     inputs_snapshot_json = dumps_json(inputs_snapshot)
 
-    with conn.transaction() if encounter_input else nullcontext():
+    from app.services.encounter_skill_run_launch import freeze_run
+    with freeze_run(conn, run_id, encounter_input, version=version,
+                    expected_content_hash=expected_content_hash) if encounter_input else (
+                        conn.transaction() if resource_workflow else nullcontext()):
         from app.services.launch_contract_service import freeze_encounter_supplements
         frozen_supplements = freeze_encounter_supplements(conn, version, payload.get("supplementary_files"),
                                          user_id=user_id, encounter=encounter_input)
@@ -1012,18 +1050,21 @@ def _create_general_task_internal(
             file_role_context_snapshot=file_role_context_snapshot,
             department_id=_dept_id,
             visibility_scope="user",
-            run_purpose="production_review",
+            run_purpose="studio_eval" if batch_trial else "production_review",
             external_run_id=external_run_id,
             runtime_origin=runtime_origin,
             created_at=now,
         )
-        if encounter_input:
-            from app.services.patient_record_run_context import bind_run
+        if parent_run_id:
+            execute(conn, 'UPDATE general_runs SET parent_run_id=%s WHERE run_id=%s', (parent_run_id, run_id))
+        if resource_workflow and not parent_run_id:
+            from app.services.batch_check_service import freeze_batch_if_eligible
+            batch_marker = freeze_batch_if_eligible(conn, run_id, definition, workflow_inputs, user_id=user_id,
+                                                    safe_mode=safe_mode)
 
-            bind_run(conn, run_id, **encounter_input)
-
-    # Critical: commit before submitting to thread pool (transaction visibility)
-    conn.commit()
+    # Batch children participate in the parent's freeze transaction.
+    if commit_launch:
+        conn.commit()
 
     append_general_run_event(
         conn,
@@ -1033,7 +1074,12 @@ def _create_general_task_internal(
         label="排队中",
         payload={"runtime_mode": runtime_mode, "execution_protocol": execution_protocol},
     )
-    conn.commit()
+    if commit_launch:
+        conn.commit()
+
+    if defer_execution:
+        return {'run_id': run_id, 'status': 'queued', 'runtime_mode': runtime_mode,
+                'execution_protocol': execution_protocol}
 
     # Submit background execution with failure fallback
     try:
@@ -1049,6 +1095,8 @@ def _create_general_task_internal(
             conn.commit()
         except Exception:
             logger.exception("Failed to mark run %s as failed after submit error", run_id)
+        if batch_marker:
+            raise
 
     return {
         "run_id": run_id,
@@ -1395,15 +1443,33 @@ def run_skill_sync(
     tool_runtime_context: Optional[dict[str, Any]] = None,
     parent_run_id: str | None = None,
     transient_event_callback: Any | None = None,
+    frozen_encounter_run_id: str | None = None,
 ) -> dict:
     """Synchronous skill execution with mandatory audit record.
 
     Used by chat tools (run_skill). Always writes a general_runs record.
     When run_id_override is provided and already exists, the same run row is
     reset to running so callers can reuse a stable run_id across retries.
+    Frozen encounter children instead claim one queued row and preserve all
+    launch snapshots; a terminal child cannot be sent through that path.
     Returns dict with output, runtime_mode, artifacts, warnings.
     """
     _ensure_skill_runs_create_accept()
+    frozen_row = None
+    if frozen_encounter_run_id:
+        from app.services.encounter_skill_run_launch import load_frozen_child
+        frozen_row, version = load_frozen_child(conn, frozen_encounter_run_id)
+        from app.services.patient_record_run_context import load_user
+        actor = load_user(conn, frozen_row['user_id'])
+        inputs_snapshot = loads_json(frozen_row['inputs_json'], {}) or {}
+        skill_id, user_id = frozen_row['skill_id'], frozen_row['user_id']
+        is_admin = actor.role == 'admin'
+        input_text = inputs_snapshot['input_text']
+        options_override = loads_json(frozen_row.get('options_json'), {}) or {}
+        runtime_file_ids = loads_json(frozen_row.get('input_files_json'), []) or []
+        run_id_override, parent_run_id = frozen_row['run_id'], frozen_row['parent_run_id']
+        run_purpose = frozen_row['run_purpose']
+        lifecycle_enforcement = 'active_published'
     effective_run_purpose = str(run_purpose or "").strip()
     if not effective_run_purpose:
         raise ValueError("run_purpose_required")
@@ -1422,6 +1488,7 @@ def run_skill_sync(
             is_admin=is_admin,
             purpose=run_purpose or "run_skill_sync",
             explicit_version_id=str(version.get("skill_version_id") or "").strip() or None,
+            require_published_version=frozen_row is None,
             require_general=True,
             fetch_one_fn=fetch_one,
             fetch_all_fn=fetch_all,
@@ -1478,303 +1545,319 @@ def run_skill_sync(
     now = utc_now_iso()
     run_id = run_id_override or str(uuid.uuid4())
 
-    has_bundle = bool(version.get("bundle_root_path"))
-    bound_files_snapshot = None
-    if runtime_mode == "deep_agent":
-        from app.services.general_agent_runtime_service import (
-            freeze_bound_files_snapshot,
-            resolve_bound_files,
+    if frozen_row is not None:
+        bound_files_snapshot = frozen_row.get('bound_files_snapshot_json')
+        frc = loads_json(frozen_row.get('file_role_context_snapshot'), {}) or {}
+        file_role_context, sample_data_context = frc.get('system', ''), frc.get('data', '')
+        sample_safety_warnings = _file_role_safety_warning_codes(frc)
+        runtime_files, runtime_file_warnings = [], []
+        if runtime_file_ids:
+            runtime_files, runtime_file_warnings = _resolve_runtime_files_with_warnings(
+                conn, runtime_file_ids, user_id, is_admin=is_admin)
+        prev_artifact_dir = None
+        _run_dept_id = frozen_row.get('department_id')
+        claimed = fetch_one(conn, """UPDATE general_runs SET status='running', started_at=%s
+            WHERE run_id=%s AND status='queued' AND cancel_requested_at IS NULL RETURNING run_id""", (now, run_id))
+        if not claimed:
+            raise ValueError('workflow_encounter_child_not_queued')
+    else:
+        has_bundle = bool(version.get("bundle_root_path"))
+        bound_files_snapshot = None
+        if runtime_mode == "deep_agent":
+            from app.services.general_agent_runtime_service import (
+                freeze_bound_files_snapshot,
+                resolve_bound_files,
+            )
+            bound_files = resolve_bound_files(
+                conn,
+                skill_id,
+                user_id=user_id,
+                is_admin=is_admin,
+                selected_doc_ids=explicit_kb_scope["doc_ids"],
+                selected_collection_ids=explicit_kb_scope["collection_ids"],
+            )
+            runtime_files: list[dict] = []
+            runtime_file_warnings: list[str] = []
+            if runtime_file_ids:
+                runtime_files, runtime_file_warnings = _resolve_runtime_files_with_warnings(
+                    conn,
+                    runtime_file_ids,
+                    user_id,
+                    is_admin=is_admin,
+                )
+            if isinstance(host_artifact_input, dict):
+                runtime_files.append(dict(host_artifact_input))
+
+        # For non-deep_agent mode, resolve runtime_files for read_uploaded_file tool
+        if runtime_mode != "deep_agent":
+            runtime_file_warnings = []
+            if runtime_file_ids:
+                runtime_files, runtime_file_warnings = _resolve_runtime_files_with_warnings(
+                    conn,
+                    runtime_file_ids,
+                    user_id,
+                    is_admin=is_admin,
+                )
+            else:
+                runtime_files = []
+
+        # Build file role context (system metadata + sample data).
+        # Built before the NO_BOUND_FILES gate so the visibility-checked sample
+        # list can satisfy the gate without a separate unchecked query.
+        frc = _build_file_role_context(
+            conn, skill_id, user_id=user_id, is_admin=is_admin,
+            include_data_tables=(runtime_mode != "deep_agent"),
+            selected_doc_ids=explicit_kb_scope["doc_ids"],
+            selected_doc_collection_ids=explicit_kb_scope["collection_ids"],
+            selected_table_ids=explicit_data_source_scope["table_ids"],
         )
-        bound_files = resolve_bound_files(
+        file_role_context = frc.get("system", "") if isinstance(frc, dict) else frc
+        sample_data_context = frc.get("data", "") if isinstance(frc, dict) else ""
+        sample_safety_warnings = _file_role_safety_warning_codes(frc)
+
+        if runtime_mode == "deep_agent":
+            has_data_tables = bool(fetch_one(
+                conn,
+                (
+                    "SELECT 1 FROM skill_data_tables WHERE skill_id = %s AND enabled = TRUE"
+                    + (" AND table_id = ANY(%s)" if explicit_data_source_scope["table_ids"] else "")
+                    + " LIMIT 1"
+                ),
+                (skill_id, explicit_data_source_scope["table_ids"])
+                if explicit_data_source_scope["table_ids"]
+                else (skill_id,),
+            ))
+            if not bound_files and not runtime_files and not has_bundle and not frc.get("has_visible_samples") and not has_data_tables:
+                raise ValueError("NO_BOUND_FILES")
+            if bound_files:
+                bound_files_snapshot = freeze_bound_files_snapshot(bound_files)
+
+        skill_snapshot = {
+            "skill_id": skill_id,
+            "skill_version_id": version.get("skill_version_id"),
+            "execution_protocol": execution_protocol,
+        }
+
+        # Build input_files_json for audit (runtime files uploaded by the user)
+        input_files_json = None
+        if runtime_file_ids:
+            input_files_json = dumps_json(runtime_file_ids)
+
+        # Freeze the actual readable binding scope into the persisted run. On
+        # retries the previous doc_ids become the requested scope, so current ACL
+        # may only retain or narrow it; it can never expand to a newly bound doc.
+        from app.services.tool_runtime.search_skill_kb_tool import _resolve_bound_doc_ids
+
+        frozen_kb_doc_ids = _resolve_bound_doc_ids(
             conn,
-            skill_id,
+            skill_id=skill_id,
             user_id=user_id,
             is_admin=is_admin,
-            selected_doc_ids=explicit_kb_scope["doc_ids"],
-            selected_collection_ids=explicit_kb_scope["collection_ids"],
+            kb_scope=explicit_kb_scope,
         )
-        runtime_files: list[dict] = []
-        runtime_file_warnings: list[str] = []
-        if runtime_file_ids:
-            runtime_files, runtime_file_warnings = _resolve_runtime_files_with_warnings(
-                conn,
-                runtime_file_ids,
-                user_id,
-                is_admin=is_admin,
+        if options_override is None:
+            options_override = {}
+        options_override["kb_scope"] = {
+            "doc_ids": list(dict.fromkeys(frozen_kb_doc_ids)),
+            "collection_ids": [],
+        }
+
+        # Extract carry-over artifact dir before serializing options
+        prev_artifact_dir = (options_override or {}).pop("_prev_artifact_dir", None)
+        options_json = dumps_json(options_override) if options_override else None
+
+        skill_version_snapshot_json = dumps_json(build_skill_version_snapshot(version))
+        inputs_snapshot_json = dumps_json(
+            build_inputs_snapshot(
+                input_text=input_text,
+                input_files=runtime_file_ids,
+                options=options_override,
             )
-        if isinstance(host_artifact_input, dict):
-            runtime_files.append(dict(host_artifact_input))
+        )
 
-    # For non-deep_agent mode, resolve runtime_files for read_uploaded_file tool
-    if runtime_mode != "deep_agent":
-        runtime_file_warnings = []
-        if runtime_file_ids:
-            runtime_files, runtime_file_warnings = _resolve_runtime_files_with_warnings(
-                conn,
-                runtime_file_ids,
-                user_id,
-                is_admin=is_admin,
+        # Phase 2: snapshot user department for access control
+        _run_dept_id = None
+        if user_id and user_id != "system":
+            from app.services.auth_service import get_user_by_id as _get_user_dept
+            _u_dept = _get_user_dept(conn, user_id)
+            if _u_dept:
+                _run_dept_id = _u_dept.get("department") or None
+
+        existing = fetch_one(conn, "SELECT run_id FROM general_runs WHERE run_id = %s", (run_id,))
+        parent_agent_invocation_id = str(
+            (options_override or {}).get("parent_agent_invocation_id") or ""
+        ).strip()
+        parent_agent_run_id = str(
+            (options_override or {}).get("parent_agent_run_id") or ""
+        ).strip()
+        if parent_agent_invocation_id:
+            from app.services.general_run_lifecycle_service import (
+                lock_agent_tool_child_cancel_binding,
             )
-        else:
-            runtime_files = []
 
-    # Build file role context (system metadata + sample data).
-    # Built before the NO_BOUND_FILES gate so the visibility-checked sample
-    # list can satisfy the gate without a separate unchecked query.
-    frc = _build_file_role_context(
-        conn, skill_id, user_id=user_id, is_admin=is_admin,
-        include_data_tables=(runtime_mode != "deep_agent"),
-        selected_doc_ids=explicit_kb_scope["doc_ids"],
-        selected_doc_collection_ids=explicit_kb_scope["collection_ids"],
-        selected_table_ids=explicit_data_source_scope["table_ids"],
-    )
-    file_role_context = frc.get("system", "") if isinstance(frc, dict) else frc
-    sample_data_context = frc.get("data", "") if isinstance(frc, dict) else ""
-    sample_safety_warnings = _file_role_safety_warning_codes(frc)
-
-    if runtime_mode == "deep_agent":
-        has_data_tables = bool(fetch_one(
-            conn,
-            (
-                "SELECT 1 FROM skill_data_tables WHERE skill_id = %s AND enabled = TRUE"
-                + (" AND table_id = ANY(%s)" if explicit_data_source_scope["table_ids"] else "")
-                + " LIMIT 1"
-            ),
-            (skill_id, explicit_data_source_scope["table_ids"])
-            if explicit_data_source_scope["table_ids"]
-            else (skill_id,),
-        ))
-        if not bound_files and not runtime_files and not has_bundle and not frc.get("has_visible_samples") and not has_data_tables:
-            raise ValueError("NO_BOUND_FILES")
-        if bound_files:
-            bound_files_snapshot = freeze_bound_files_snapshot(bound_files)
-
-    skill_snapshot = {
-        "skill_id": skill_id,
-        "skill_version_id": version.get("skill_version_id"),
-        "execution_protocol": execution_protocol,
-    }
-
-    # Build input_files_json for audit (runtime files uploaded by the user)
-    input_files_json = None
-    if runtime_file_ids:
-        input_files_json = dumps_json(runtime_file_ids)
-
-    # Freeze the actual readable binding scope into the persisted run. On
-    # retries the previous doc_ids become the requested scope, so current ACL
-    # may only retain or narrow it; it can never expand to a newly bound doc.
-    from app.services.tool_runtime.search_skill_kb_tool import _resolve_bound_doc_ids
-
-    frozen_kb_doc_ids = _resolve_bound_doc_ids(
-        conn,
-        skill_id=skill_id,
-        user_id=user_id,
-        is_admin=is_admin,
-        kb_scope=explicit_kb_scope,
-    )
-    if options_override is None:
-        options_override = {}
-    options_override["kb_scope"] = {
-        "doc_ids": list(dict.fromkeys(frozen_kb_doc_ids)),
-        "collection_ids": [],
-    }
-
-    # Extract carry-over artifact dir before serializing options
-    prev_artifact_dir = (options_override or {}).pop("_prev_artifact_dir", None)
-    options_json = dumps_json(options_override) if options_override else None
-
-    skill_version_snapshot_json = dumps_json(build_skill_version_snapshot(version))
-    inputs_snapshot_json = dumps_json(
-        build_inputs_snapshot(
-            input_text=input_text,
-            input_files=runtime_file_ids,
-            options=options_override,
-        )
-    )
-
-    # Phase 2: snapshot user department for access control
-    _run_dept_id = None
-    if user_id and user_id != "system":
-        from app.services.auth_service import get_user_by_id as _get_user_dept
-        _u_dept = _get_user_dept(conn, user_id)
-        if _u_dept:
-            _run_dept_id = _u_dept.get("department") or None
-
-    existing = fetch_one(conn, "SELECT run_id FROM general_runs WHERE run_id = %s", (run_id,))
-    parent_agent_invocation_id = str(
-        (options_override or {}).get("parent_agent_invocation_id") or ""
-    ).strip()
-    parent_agent_run_id = str(
-        (options_override or {}).get("parent_agent_run_id") or ""
-    ).strip()
-    if parent_agent_invocation_id:
-        from app.services.general_run_lifecycle_service import (
-            lock_agent_tool_child_cancel_binding,
-        )
-
-        lock_agent_tool_child_cancel_binding(conn, parent_agent_invocation_id)
-    if existing:
-        execute(
-            conn,
-            """UPDATE general_runs
-               SET skill_id = %s,
-                   skill_version_id = %s,
-                   user_id = %s,
-                   engine_profile = 'general_flexible',
-                   input_text = %s,
-                   input_files_json = %s,
-                   options_json = %s,
-                   skill_snapshot_json = %s,
-                   skill_version_snapshot_json = %s,
-                   inputs_json = %s,
-                   output = NULL,
-                   output_object_json = NULL,
-                   output_file_id = NULL,
-                   output_file_name = NULL,
-                   output_file_size_bytes = NULL,
-                   output_file_sha256 = NULL,
-                   output_file_storage_key = NULL,
-                   output_file_content_type = NULL,
-                   output_file_storage_backend = NULL,
-                   status = 'running',
-                   error_text = NULL,
-                   runtime_mode = %s,
-                   execution_protocol = %s,
-                   sandbox_session_id = NULL,
-                   bound_files_snapshot_json = %s,
-                   caller_is_admin = %s,
-                   agent_trace_json = NULL,
-                   output_artifacts_json = NULL,
-                   warnings_json = NULL,
-                   workflow_trace_json = NULL,
-                   trace_json = NULL,
-                   trace_version = NULL,
-                   error_stage = NULL,
-                   department_id = %s,
-                   visibility_scope = 'user',
-                   parent_run_id = %s,
-                   started_at = %s,
-                   ended_at = NULL,
-                   duration_ms = NULL
-               WHERE run_id = %s""",
-            (
-                skill_id,
-                version.get("skill_version_id"),
-                user_id,
-                input_text[:2000],
-                input_files_json,
-                options_json,
-                dumps_json(skill_snapshot),
-                skill_version_snapshot_json,
-                inputs_snapshot_json,
-                runtime_mode,
-                execution_protocol,
-                bound_files_snapshot,
-                1 if is_admin else 0,
-                _run_dept_id,
-                parent_run_id,
-                now,
-                run_id,
-            ),
-        )
-        if scheduled_task_id:
-            execute(
-                conn,
-                "UPDATE general_runs SET scheduled_task_id = %s WHERE run_id = %s AND scheduled_task_id IS NULL",
-                (scheduled_task_id, run_id),
-            )
-    elif scheduled_task_id:
-        execute(
-            conn,
-            """INSERT INTO general_runs
-               (run_id, skill_id, skill_version_id, user_id, engine_profile,
-                input_text, input_files_json, options_json,
-                skill_snapshot_json, skill_version_snapshot_json, inputs_json,
-                status, runtime_mode, execution_protocol,
-                bound_files_snapshot_json, caller_is_admin,
-                scheduled_task_id, department_id, visibility_scope, parent_run_id, run_purpose, started_at, created_at)
-               VALUES (%s, %s, %s, %s, 'general_flexible',
-                       %s, %s, %s, %s, %s, %s, 'running', %s,
-                       %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
-            (
-                run_id,
-                skill_id,
-                version.get("skill_version_id"),
-                user_id,
-                input_text[:2000],
-                input_files_json,
-                options_json,
-                dumps_json(skill_snapshot),
-                skill_version_snapshot_json,
-                inputs_snapshot_json,
-                runtime_mode,
-                execution_protocol,
-                bound_files_snapshot,
-                1 if is_admin else 0,
-                scheduled_task_id,
-                _run_dept_id,
-                "user",
-                parent_run_id,
-                effective_run_purpose,
-                now,
-                now,
-            ),
-        )
-    else:
-        execute(
-            conn,
-            """INSERT INTO general_runs
-               (run_id, skill_id, skill_version_id, user_id, engine_profile,
-                input_text, input_files_json, options_json,
-                skill_snapshot_json, skill_version_snapshot_json, inputs_json,
-                status, runtime_mode, execution_protocol,
-                bound_files_snapshot_json, caller_is_admin,
-                department_id, visibility_scope, parent_run_id, run_purpose, started_at, created_at)
-               VALUES (%s, %s, %s, %s, 'general_flexible',
-                       %s, %s, %s, %s, %s, %s, 'running', %s,
-                       %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
-            (
-                run_id,
-                skill_id,
-                version.get("skill_version_id"),
-                user_id,
-                input_text[:2000],
-                input_files_json,
-                options_json,
-                dumps_json(skill_snapshot),
-                skill_version_snapshot_json,
-                inputs_snapshot_json,
-                runtime_mode,
-                execution_protocol,
-                bound_files_snapshot,
-                1 if is_admin else 0,
-                _run_dept_id,
-                "user",
-                parent_run_id,
-                effective_run_purpose,
-                now,
-                now,
-            ),
-        )
-    if parent_agent_invocation_id:
-        parent_cancel = fetch_one(
-            conn,
-            """SELECT job.cancel_requested_at
-                 FROM domain_tool_jobs job
-                 JOIN domain_tool_invocations invocation
-                   ON invocation.invocation_id=job.invocation_id
-                WHERE job.invocation_id=%s
-                  AND (%s='' OR invocation.run_id=%s)""",
-            (parent_agent_invocation_id, parent_agent_run_id, parent_agent_run_id),
-        )
-        if parent_cancel and parent_cancel.get("cancel_requested_at") is not None:
+            lock_agent_tool_child_cancel_binding(conn, parent_agent_invocation_id)
+        if existing:
             execute(
                 conn,
                 """UPDATE general_runs
-                      SET cancel_requested_at=COALESCE(cancel_requested_at,%s)
-                    WHERE run_id=%s AND status IN ('queued','running')""",
-                (utc_now_iso(), run_id),
+                   SET skill_id = %s,
+                       skill_version_id = %s,
+                       user_id = %s,
+                       engine_profile = 'general_flexible',
+                       input_text = %s,
+                       input_files_json = %s,
+                       options_json = %s,
+                       skill_snapshot_json = %s,
+                       skill_version_snapshot_json = %s,
+                       inputs_json = %s,
+                       output = NULL,
+                       output_object_json = NULL,
+                       output_file_id = NULL,
+                       output_file_name = NULL,
+                       output_file_size_bytes = NULL,
+                       output_file_sha256 = NULL,
+                       output_file_storage_key = NULL,
+                       output_file_content_type = NULL,
+                       output_file_storage_backend = NULL,
+                       status = 'running',
+                       error_text = NULL,
+                       runtime_mode = %s,
+                       execution_protocol = %s,
+                       sandbox_session_id = NULL,
+                       bound_files_snapshot_json = %s,
+                       caller_is_admin = %s,
+                       agent_trace_json = NULL,
+                       output_artifacts_json = NULL,
+                       warnings_json = NULL,
+                       workflow_trace_json = NULL,
+                       trace_json = NULL,
+                       trace_version = NULL,
+                       error_stage = NULL,
+                       department_id = %s,
+                       visibility_scope = 'user',
+                       parent_run_id = %s,
+                       started_at = %s,
+                       ended_at = NULL,
+                       duration_ms = NULL
+                   WHERE run_id = %s""",
+                (
+                    skill_id,
+                    version.get("skill_version_id"),
+                    user_id,
+                    input_text[:2000],
+                    input_files_json,
+                    options_json,
+                    dumps_json(skill_snapshot),
+                    skill_version_snapshot_json,
+                    inputs_snapshot_json,
+                    runtime_mode,
+                    execution_protocol,
+                    bound_files_snapshot,
+                    1 if is_admin else 0,
+                    _run_dept_id,
+                    parent_run_id,
+                    now,
+                    run_id,
+                ),
             )
+            if scheduled_task_id:
+                execute(
+                    conn,
+                    "UPDATE general_runs SET scheduled_task_id = %s WHERE run_id = %s AND scheduled_task_id IS NULL",
+                    (scheduled_task_id, run_id),
+                )
+        elif scheduled_task_id:
+            execute(
+                conn,
+                """INSERT INTO general_runs
+                   (run_id, skill_id, skill_version_id, user_id, engine_profile,
+                    input_text, input_files_json, options_json,
+                    skill_snapshot_json, skill_version_snapshot_json, inputs_json,
+                    status, runtime_mode, execution_protocol,
+                    bound_files_snapshot_json, caller_is_admin,
+                    scheduled_task_id, department_id, visibility_scope, parent_run_id, run_purpose, started_at, created_at)
+                   VALUES (%s, %s, %s, %s, 'general_flexible',
+                           %s, %s, %s, %s, %s, %s, 'running', %s,
+                           %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+                (
+                    run_id,
+                    skill_id,
+                    version.get("skill_version_id"),
+                    user_id,
+                    input_text[:2000],
+                    input_files_json,
+                    options_json,
+                    dumps_json(skill_snapshot),
+                    skill_version_snapshot_json,
+                    inputs_snapshot_json,
+                    runtime_mode,
+                    execution_protocol,
+                    bound_files_snapshot,
+                    1 if is_admin else 0,
+                    scheduled_task_id,
+                    _run_dept_id,
+                    "user",
+                    parent_run_id,
+                    effective_run_purpose,
+                    now,
+                    now,
+                ),
+            )
+        else:
+            execute(
+                conn,
+                """INSERT INTO general_runs
+                   (run_id, skill_id, skill_version_id, user_id, engine_profile,
+                    input_text, input_files_json, options_json,
+                    skill_snapshot_json, skill_version_snapshot_json, inputs_json,
+                    status, runtime_mode, execution_protocol,
+                    bound_files_snapshot_json, caller_is_admin,
+                    department_id, visibility_scope, parent_run_id, run_purpose, started_at, created_at)
+                   VALUES (%s, %s, %s, %s, 'general_flexible',
+                           %s, %s, %s, %s, %s, %s, 'running', %s,
+                           %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+                (
+                    run_id,
+                    skill_id,
+                    version.get("skill_version_id"),
+                    user_id,
+                    input_text[:2000],
+                    input_files_json,
+                    options_json,
+                    dumps_json(skill_snapshot),
+                    skill_version_snapshot_json,
+                    inputs_snapshot_json,
+                    runtime_mode,
+                    execution_protocol,
+                    bound_files_snapshot,
+                    1 if is_admin else 0,
+                    _run_dept_id,
+                    "user",
+                    parent_run_id,
+                    effective_run_purpose,
+                    now,
+                    now,
+                ),
+            )
+        if parent_agent_invocation_id:
+            parent_cancel = fetch_one(
+                conn,
+                """SELECT job.cancel_requested_at
+                     FROM domain_tool_jobs job
+                     JOIN domain_tool_invocations invocation
+                       ON invocation.invocation_id=job.invocation_id
+                    WHERE job.invocation_id=%s
+                      AND (%s='' OR invocation.run_id=%s)""",
+                (parent_agent_invocation_id, parent_agent_run_id, parent_agent_run_id),
+            )
+            if parent_cancel and parent_cancel.get("cancel_requested_at") is not None:
+                execute(
+                    conn,
+                    """UPDATE general_runs
+                          SET cancel_requested_at=COALESCE(cancel_requested_at,%s)
+                        WHERE run_id=%s AND status IN ('queued','running')""",
+                    (utc_now_iso(), run_id),
+                )
     conn.commit()
 
     append_general_run_event(
@@ -1945,7 +2028,8 @@ def run_skill_sync(
         # A4b: ECL write-back is gated on the runtime's explicit active flag (not
         # the shape of the result) so a non-ECL run can never pick up the branch.
         ecl_active = result.get("evidence_convergence_active") is True
-        structured_result_active = ecl_active or result.get("patient_record_report_active") is True
+        structured_result_active = (ecl_active or result.get("patient_record_report_active") is True
+                                    or result.get('batch_check_active') is True)
         run_cancel_row = fetch_one(
             conn,
             "SELECT status, cancel_requested_at FROM general_runs WHERE run_id = %s",
@@ -2095,7 +2179,7 @@ def run_skill_sync(
         # AND status='running' lets us detect "did we win the race?" — only
         # the winner appends the 'completed' event. Otherwise the timeline
         # would show '已取消' followed by '执行完成' for the same run.
-        # Only ECL or a host-validated encounter report writes output_object_json.
+        # Persist ECL, host-validated encounter reports and host batch indexes.
         # Other runs retain the original column set.
         _ecl_set = ", output_object_json = %s" if structured_result_active else ""
         _success_params = [
@@ -5256,6 +5340,10 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
 
                     require_workflow_v2_enabled()
                     task_options = payload.get("options") if isinstance(payload.get("options"), dict) else {}
+                    frozen_batch = (loads_json((run_row or {}).get('inputs_json'), {}) or {}).get('_batch_check') or {}
+                    wrapper_was_published = (frozen_batch.get('kind') == 'encounter_batch_v1'
+                        and frozen_batch.get('wrapper_published_at_launch') is True
+                        and frozen_batch.get('wrapper_version_id') == version.get('skill_version_id'))
                     result = execute_general_workflow_v2(
                         conn,
                         parent_skill_id=str(version.get("skill_id") or (run_row or {}).get("skill_id") or ""),
@@ -5268,7 +5356,7 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                         runtime_file_ids=resolved_runtime_file_ids,
                         runtime_files=runtime_files,
                         skill_version_id=str(version.get("skill_version_id") or ""),
-                        version_is_published=bool(int(version.get("is_published") or 0)),
+                        version_is_published=bool(int(version.get("is_published") or 0)) or wrapper_was_published,
                         lifecycle_enforcement=lifecycle_enforcement,
                         run_purpose=run_purpose,
                         workflow_inputs=task_options.get("_workflow_inputs")
@@ -5332,9 +5420,13 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
             warnings.extend(runtime_file_warnings)
             workflow_trace_json = dumps_json(result.get("workflow_trace")) if result.get("workflow_trace") is not None else None
             final_status = _runtime_result_terminal_status(result)
+            if result.get('batch_check_active') is True:
+                stop = fetch_one(conn, 'SELECT cancel_requested_at FROM general_runs WHERE run_id=%s', (run_id,))
+                final_status = _runtime_result_terminal_status(result, cancel_requested=bool((stop or {}).get('cancel_requested_at')))
             # A4b: ECL write-back gated on the runtime's explicit active flag.
             ecl_active = result.get("evidence_convergence_active") is True
-            structured_result_active = ecl_active or result.get("patient_record_report_active") is True
+            structured_result_active = (ecl_active or result.get("patient_record_report_active") is True
+                                        or result.get('batch_check_active') is True)
             unified_trace = build_general_run_trace_payload(
                 runtime_mode=runtime_mode,
                 agent_trace=result.get("trace"),

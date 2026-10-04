@@ -1,0 +1,72 @@
+"""XLSX of the same live, ACL-checked projection used by the business UI."""
+from io import BytesIO
+
+from fastapi import HTTPException
+from openpyxl import Workbook
+from openpyxl.styles import Alignment, Font
+
+from app.services.batch_check_service import summary
+
+
+STATUS_LABELS = {'success': '成功', 'partial': '部分完成', 'not_completed': '未完成检查',
+                 'failed': '失败', 'not_run': '未运行'}
+
+
+def text_cell(value):
+    if not isinstance(value, str):
+        return value
+    # Include leading whitespace/control characters; force text as well as escaping.
+    if value.lstrip().startswith(('=', '+', '-', '@')) or value.startswith(('\t', '\r', '\n')):
+        value = "'" + value
+    if len(value) > 32767:
+        raise HTTPException(409, 'BATCH_EXPORT_CELL_TOO_LONG')
+    return value
+
+
+def workbook_bytes(projection):
+    book = Workbook()
+    records = book.active
+    records.title = '逐份汇总'
+    records.append(['序号', '就诊', '就诊ID', '病历版本', '状态', '执行状态', '子报告链接',
+        '问题提示数', '阻断问题数', '未检查数', '台账状态', '范围是否确定', '病历引用状态',
+        '依据状态', '药师审核状态', '安全原因', '问题点', '触发条件', '推理链路', '建议动作'])
+    for item in projection['items']:
+        def issue_text(key):
+            return '\n\n'.join(f"{i['issue_id']} [{i['record_evidence_status']} / {i['basis_status']}]\n{i.get(key) or ''}"
+                               for i in item['issues'])
+        values = [item['item_index'] + 1, item['record_label'], item['encounter_id'], item['version_id'],
+            STATUS_LABELS[item['status']], item['execution_status'], item['report_url'],
+            item['issue_count'], item['blocked_issue_count'],
+            '不适用' if item['ledger_status'] == 'not_applicable' else item['not_checked_count'],
+            item['ledger_status'], {True: '是', False: '范围未全确定', None: '未知'}[item['expected_complete']],
+            item['record_evidence_status'], item['basis_status'], item['clinical_review_status'], item['safe_reason'],
+            *[issue_text(key) for key in ('problem', 'trigger', 'reasoning', 'recommendation')]]
+        records.append([text_cell(v) for v in values])
+    totals = book.create_sheet('总体计数')
+    totals.append(['统计项', '数量'])
+    labels = {**STATUS_LABELS, 'total': '提交份数', 'records_with_issues': '含问题提示的就诊数',
+        'issue_count': '问题提示总数', 'blocked_issue_count': '阻断问题总数', 'not_checked_count': '已知未检查条目数',
+        'ledger_not_applicable': '台账不适用份数', 'counts_unknown': '问题数未知份数', 'scope_undetermined': '范围未全确定份数'}
+    for key, value in projection['counts'].items():
+        totals.append([labels[key], value])
+    totals.append(['批次状态', projection['status']])
+    totals.append(['尚未完成', '是' if projection['unfinished'] else '否'])
+    for sheet in book:
+        sheet.freeze_panes = 'A2'
+        sheet.auto_filter.ref = sheet.dimensions
+        for cell in sheet[1]:
+            cell.font = Font(bold=True)
+        for row in sheet:
+            for cell in row:
+                if isinstance(cell.value, str):
+                    cell.data_type = 's'
+                cell.alignment = Alignment(wrap_text=True, vertical='top')
+        for column in sheet.columns:
+            sheet.column_dimensions[column[0].column_letter].width = 24
+    stream = BytesIO()
+    book.save(stream)
+    return stream.getvalue()
+
+
+def export_batch(conn, run_id, *, user_id):
+    return workbook_bytes(summary(conn, run_id, user_id=user_id))

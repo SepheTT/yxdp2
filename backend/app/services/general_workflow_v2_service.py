@@ -49,6 +49,7 @@ from app.services.general_workflow_v2_registry import (
     START_FIELD_TYPES,
     TYPE_BOOLEAN,
     TYPE_ENUM,
+    TYPE_ENCOUNTER,
     TYPE_FILE,
     TYPE_NUMBER,
     TYPE_OBJECT,
@@ -947,7 +948,7 @@ class WorkflowV2DependencyResolver(Protocol):
     guessing; a manifest never claims an unproven dependency.
     """
 
-    def resolve_skill(self, *, node_id: str, skill_id: str) -> dict[str, Any]:
+    def resolve_skill(self, *, node_id: str, skill_id: str, skill_version_id: str | None = None) -> dict[str, Any]:
         ...
 
     def resolve_knowledge_scope(self, *, node_id: str, scope_refs: list[dict[str, Any]]) -> dict[str, Any]:
@@ -996,7 +997,7 @@ class DbDependencyResolver:
         self.skill_id = str(skill_id or "")
         self.ensure_bindings = bool(ensure_bindings)
 
-    def resolve_skill(self, *, node_id: str, skill_id: str) -> dict[str, Any]:
+    def resolve_skill(self, *, node_id: str, skill_id: str, skill_version_id: str | None = None) -> dict[str, Any]:
         """Freeze the exact child Version this step will really be able to run.
 
         The conditions mirror what ``_accessible_frozen_child`` and
@@ -1007,23 +1008,23 @@ class DbDependencyResolver:
         lets the scheduler treat it as a write instead of a concurrent read.
         """
 
+        pin_clause = "AND sv.skill_version_id = %s" if skill_version_id else ""
         row = fetch_one(
             self.conn,
-            """
+            f"""
             SELECT s.skill_id, s.skill_name, s.visibility_scope, s.owner_user_id, s.updated_by,
                    s.execution_profile, s.status,
-                   sv.skill_version_id, sv.version_label, sv.runtime_mode, sv.input_schema_json,
-                   sv.execution_protocol, sv.runtime_adapter, sv.runtime_status,
-                   sv.skill_config_json
+                   sv.*
             FROM skills s
             JOIN skill_versions sv ON sv.skill_id = s.skill_id
             WHERE s.skill_id = %s
               AND s.status = 'published'
               AND sv.is_published = 1
+              {pin_clause}
             ORDER BY sv.created_at DESC, sv.skill_version_id DESC
             LIMIT 1
             """,
-            (skill_id,),
+            (skill_id, skill_version_id) if skill_version_id else (skill_id,),
         )
         if not row:
             raise DependencyUnavailable("workflow_skill_unavailable", f"skill {skill_id} has no published version")
@@ -1050,8 +1051,24 @@ class DbDependencyResolver:
         )
         if not visible:
             raise DependencyUnavailable("workflow_skill_unavailable", "skill is not accessible")
+        from app.services.patient_record_publish_service import has_encounter_input, version_fingerprint
+        content = {}
+        if has_encounter_input(row):
+            from app.services.encounter_skill_run_launch import eligible_child
+            try:
+                eligible_child(self.conn, skill_id=skill_id, version_id=str(row['skill_version_id']),
+                               user_id=self.user_id)
+            except Exception as exc:
+                raise DependencyUnavailable("workflow_skill_unavailable", "encounter capability is not eligible") from exc
+            if not skill_version_id:
+                raise DependencyUnavailable("workflow_skill_pin_required", "encounter capability requires an exact version pin")
+            content['content_hash'] = version_fingerprint(row)
+            content['published_at_freeze'] = True
         bindings = child_external_binding_snapshot(self.conn, dict(row))
+        if content and any(item.get('effect') == SIDE_EFFECT_WRITE for item in bindings):
+            raise DependencyUnavailable("workflow_skill_unavailable", "encounter capability cannot write externally")
         return {
+            **content,
             "skill_id": str(row.get("skill_id") or ""),
             "skill_version_id": str(row.get("skill_version_id") or ""),
             "version_label": str(row.get("version_label") or ""),
@@ -1840,9 +1857,18 @@ def _v_skill(validator, node, spec, config, scope) -> dict[str, OutputField]:
     mapping = validator.value_ref_map(
         config.get("input_mapping"), scope=scope, node_id=node_id, field="input_mapping", min_items=0, max_items=30,
     )
+    pin = config.get('skill_version_id')
+    if pin is not None and (not isinstance(pin, str) or not pin.strip() or pin != pin.strip()):
+        validator.fail('workflow_skill_pin_invalid', 'invalid exact version pin', node_id=node_id, field='skill_version_id')
+        return _static_outputs(spec)
     if skill_id and validator.resolver is not None:
         try:
-            resolved = validator.resolver.resolve_skill(node_id=node_id, skill_id=skill_id.strip())
+            kwargs = {'node_id': node_id, 'skill_id': skill_id.strip()}
+            if pin is not None:
+                kwargs['skill_version_id'] = pin
+            resolved = validator.resolver.resolve_skill(**kwargs)
+            if pin is not None and (resolved.get('skill_version_id') != pin or resolved.get('skill_id') != skill_id):
+                raise DependencyUnavailable("workflow_skill_pin_invalid", "resolved version differs from exact pin")
         except DependencyUnavailable as exc:
             validator.fail(CODE_DEPENDENCY_UNRESOLVED, f"{exc.code}: {exc.message}", node_id=node_id, field="skill_id")
         else:
@@ -1870,7 +1896,7 @@ def _v_skill(validator, node, spec, config, scope) -> dict[str, OutputField]:
                 key: resolved[key]
                 for key in (
                     "skill_id", "skill_version_id", "version_label",
-                    "runtime_mode", "external_write_capable",
+                    "runtime_mode", "external_write_capable", "content_hash", "published_at_freeze",
                 )
                 if key in resolved
             }
@@ -1891,6 +1917,8 @@ _CHILD_INPUT_TYPE_MAP = {
     "boolean": TYPE_BOOLEAN,
     "checkbox": TYPE_BOOLEAN,
     "file": TYPE_FILE,
+    "encounter": TYPE_ENCOUNTER,
+    "list<encounter>": list_of(TYPE_ENCOUNTER),
 }
 
 
@@ -2044,6 +2072,10 @@ def _v_iteration(validator, node, spec, config, scope) -> dict[str, OutputField]
             node_id=node_id,
             field="max_concurrency",
         )
+
+    if items_type == 'list<encounter>' and concurrency != 1:
+        validator.fail('workflow_iteration_body_invalid', 'encounter batches must be serial',
+                       node_id=node_id, field='max_concurrency')
 
     body = config.get("body")
     if not isinstance(body, dict) or set(body) != {"nodes", "edges", "output_ref"}:
@@ -2662,6 +2694,13 @@ def _value_matches_type(value: Any, declared: str) -> bool:
 
     if declared in (TYPE_UNKNOWN, ""):
         return True
+    if declared in (TYPE_ENCOUNTER, "list<encounter>"):
+        from app.services.workflow_v2_encounter_input import encounter_value, encounter_list
+        try:
+            (encounter_list if is_list_type(declared) else encounter_value)(value)
+            return True
+        except ValueError:
+            return False
     if is_list_type(declared):
         if not isinstance(value, list):
             return False
@@ -3005,6 +3044,18 @@ def _assert_frozen_manifest_still_runnable(
         # A bare boolean would let a contract or revision change go unnoticed
         # and be scheduled as a concurrent read.
         child_version_id = str((entry or {}).get("skill_version_id") or "")
+        if config.get('skill_version_id') is not None and config['skill_version_id'] != child_version_id:
+            raise _identity_error(f"step {node_id} has a different exact version pin")
+        if entry.get('content_hash'):
+            from app.services.encounter_skill_run_launch import eligible_child
+            from app.services.patient_record_publish_service import version_fingerprint
+            try:
+                live = eligible_child(conn, skill_id=entry['skill_id'], version_id=child_version_id, user_id=user_id,
+                                      require_published=entry.get('published_at_freeze') is not True)
+                if version_fingerprint(live) != entry['content_hash']:
+                    raise ValueError('content changed')
+            except Exception as exc:
+                raise WorkflowV2Error('workflow_skill_version_drift', 'frozen encounter capability changed or is unavailable') from exc
         child_row = child_version_row(conn, child_version_id) if child_version_id else None
         if child_row is None:
             raise WorkflowV2Error(

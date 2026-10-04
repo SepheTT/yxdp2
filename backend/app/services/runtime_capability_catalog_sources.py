@@ -19,7 +19,8 @@ INPUT_TEXT = {
     'select': ('单项选择', '从声明的选项中选一个。', '范围事先已知时。', '不接受列表之外的值。', '选择关注剂量或疗程。'),
     'date': ('日期', '填写日历日期。', '输入日期范围。', '不能代表病历事件的精确时间。', '选择开始日期。'),
     'switch': ('开关', '填写是或否。', '控制一个明确的可选项。', '不能关闭宿主强制安全检查。', '选择是否附摘要。'),
-    'encounter': ('一次就诊', '绑定一次就诊的固定有效病历版本。', '读取病历中心的材料。', '不接受上传文件冒充病历绑定。', '选择一次住院就诊。'),
+    'encounter': ('一次就诊', '选择病历中心里的一次就诊，系统按选定的那一版病历检查。', '需要检查一份门诊或住院病历时。', '不能用上传的文件代替，也不能靠这项输入认定治疗对错。', '选择一次住院就诊，交给“检查一份病历”处理。'),
+    'list<encounter>': ('就诊清单', '选择多次就诊，系统把每一份病历依次交给同一个检查能力。', '管理员或开发人员试用批量病历检查时；最多选择50次就诊。', '还没有完成真实批量验收，暂不供普通用户选择；不能同时并行检查多份病历。', '管理员选择三次住院就诊，使用一个已发布的检查能力，分别取得三份报告。'),
 }
 TOOL_TEXT = {
     'patient_record_overview': ('需要先了解有哪些文书时。', '文书计数不能证明病历完整。', '查看本次就诊的文书目录。'),
@@ -73,12 +74,15 @@ def read_definitions(*, settings, role, access_profile, conn=None):
     from app.services.tool_runtime.sandbox_dispatch_context import SandboxDispatchContext
     from app.services.material_blocks.registry import DEFINITIONS
     from app.services.material_blocks.templates import TEMPLATES
-    from app.services.general_workflow_v2_registry import NODE_SPECS, build_safe_node_catalog
+    from app.services.general_workflow_v2_registry import NODE_SPECS, MAX_ITERATION_ITEMS, build_safe_node_catalog
     from app.services.general_workflow_v2_executors import NODE_EXECUTORS
 
     reason = ('general_engine_disabled' if not settings.feature_general_engine else
               'tool_runtime_disabled' if not settings.deep_agent_tool_runtime_enabled else
               'runtime_run_permission_required' if role not in ('admin', 'dev', 'member') or access_profile == 'chat_first' else None)
+    workflow_reason = ('general_engine_disabled' if not settings.feature_general_engine else
+                       'workflow_v2_disabled' if not settings.feature_general_workflow_v2 else
+                       'runtime_run_permission_required' if role not in ('admin', 'dev', 'member') or access_profile == 'chat_first' else None)
     run_ctx = RunToolContext('catalog', 'catalog', False, encounter_context={
         'general_run_id': 'catalog', 'user_id': 'catalog', 'encounter_id': 'required', 'version_id': 'required'})
     dispatch = SandboxDispatchContext(None, [], [], lambda **_: None, {},
@@ -129,6 +133,25 @@ def read_definitions(*, settings, role, access_profile, conn=None):
                      gate_refs=['guarantee.encounter_binding'] if value == 'encounter' else [],
                      selectable_as=['input_schema.fields'], inputs={'field_type': value}, outputs={'field_type': value}, evidence_boundary=boundary),
             'input_types', dict(id=value, input_only=value == 'encounter', description=description)))
+        if value == 'encounter':
+            # One identity, two runtime bindings; the new input/value keys are
+            # aliases, not another accepted copy of the single-record input.
+            result[-1]['bindings'] = [result[-1].pop('binding'), _binding(
+                identity + ':workflow_v2', reason=workflow_reason,
+                runtime_mode='general_workflow_v2', protocol='general_workflow_v2',
+                selectable_as=['workflow_v2.start_input.fields', 'workflow_v2.value_types'],
+                gate_refs=['guarantee.encounter_binding'],
+                inputs={'field_type': value}, outputs={'value_type': value}, evidence_boundary=boundary)]
+    value = 'list<encounter>'
+    identity = 'input.' + value
+    label, *text = INPUT_TEXT[value]
+    boundary = '选择清单不代表已检查病历；每次就诊仍须核对访问权限和选定的病历版本，报告仍待药师审核。'
+    result.append(_definition('input_value_types', 'input:' + value, identity, 'input', 'input_type', label, text, boundary,
+        _binding(identity + ':workflow_v2', reason=workflow_reason,
+                 runtime_mode='general_workflow_v2', protocol='general_workflow_v2',
+                 selectable_as=['workflow_v2.start_input.fields'], gate_refs=['guarantee.encounter_binding'],
+                 inputs={'field_type': value}, outputs={'value_type': value},
+                 budgets={'max_items': MAX_ITERATION_ITEMS}, evidence_boundary=boundary)))
     for block in DEFINITIONS:
         legacy = block.catalog()
         identity = 'material.' + block.id
@@ -163,10 +186,7 @@ def read_definitions(*, settings, role, access_profile, conn=None):
         name = legacy['type']
         spec = NODE_SPECS[name]
         identity = 'workflow.' + name
-        node_reason = ('general_engine_disabled' if not settings.feature_general_engine else
-                       'workflow_v2_disabled' if not settings.feature_general_workflow_v2 else
-                       'runtime_run_permission_required' if role not in ('admin', 'dev', 'member') or access_profile == 'chat_first' else
-                       'runtime_handler_unavailable' if not callable(NODE_EXECUTORS.get(name)) else None)
+        node_reason = workflow_reason or ('runtime_handler_unavailable' if not callable(NODE_EXECUTORS.get(name)) else None)
         boundary = ('返回宿主检索交付的来源；命中、结构和展示不证明临床正确。' if name in ('knowledge_retrieval', 'grounded_structure_extract') else
                     '保留上游来源边界；本步骤不自行新增可引用原文或证明临床正确。')
         required = {'knowledge_retrieval': ['readable_knowledge_scope'], 'skill': ['published_runnable_skill'],
@@ -205,7 +225,7 @@ def registered_source_keys():
     """Unfiltered live keys. Flags and actors must never reduce coverage."""
     from app.services.material_blocks.registry import DEFINITIONS
     from app.services.material_blocks.templates import TEMPLATES
-    from app.services.general_workflow_v2_registry import NODE_SPECS
+    from app.services.general_workflow_v2_registry import NODE_SPECS, BASE_TYPES, START_FIELD_TYPES
     result = [SourceKey(source_id='tool_runtime', item_id=name) for name in patient_tools.CATALOG]
     result.append(SourceKey(source_id='tool_runtime', item_id=SEARCH_SKILL_KB_SPEC.name))
     result.extend(SourceKey(source_id='runtime_authoring', item_id='input:' + t) for t in get_args(AuthoringField.model_fields['type'].annotation))
@@ -213,6 +233,8 @@ def registered_source_keys():
     result.extend(SourceKey(source_id='material_blocks', item_id=b.id) for b in DEFINITIONS)
     result.extend(SourceKey(source_id='material_templates', item_id=t.id + '/v' + str(t.version) + '/' + t.variant) for t in TEMPLATES)
     result.extend(SourceKey(source_id='workflow_v2', item_id=name) for name in NODE_SPECS)
+    result.extend(SourceKey(source_id='input_value_types', item_id='input:' + t) for t in START_FIELD_TYPES)
+    result.extend(SourceKey(source_id='input_value_types', item_id='value:' + t) for t in BASE_TYPES)
     from app.services import agent_controlled_excerpt_contract_service as excerpts
     result.extend(SourceKey(source_id='source_contract_profiles', item_id=v) for k, v in vars(excerpts).items()
                   if k.endswith('CONTRACT_VERSION') and isinstance(v, str) and v.startswith('default-agent-'))

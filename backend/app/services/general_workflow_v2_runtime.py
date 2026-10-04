@@ -23,9 +23,10 @@ import queue
 import threading
 import time
 from dataclasses import dataclass, field
+from functools import wraps
 from typing import Any, Callable
 
-from app.core.database import dumps_json, execute, fetch_one, get_conn
+from app.core.database import dumps_json, loads_json, execute, fetch_one, get_conn
 from app.services.general_workflow_v2_executors import (
     NODE_EXECUTORS,
     ExecutionContext,
@@ -253,6 +254,7 @@ class _RunState:
     # Studio-only: persist each successful top-level node's output values in the
     # checkpointed trace so a later run can reuse them instead of re-executing.
     capture_resume_outputs: bool = False
+    batch_check_active: bool = False
 
 
 # -- cancellation ----------------------------------------------------------
@@ -326,7 +328,8 @@ def _make_cancel_probe(state: _RunState) -> Callable[[], bool]:
 def _make_budget_check(state: _RunState) -> Callable[[], None]:
     def check() -> None:
         if state.ctx.deadline and time.monotonic() > state.ctx.deadline:
-            raise NodeFailure(CODE_BUDGET_EXCEEDED, "运行超过 600 秒预算")
+            raise NodeFailure(CODE_BUDGET_EXCEEDED, "运行超过批次时间预算" if getattr(state, 'batch_check_active', False)
+                              else "运行超过 600 秒预算")
 
     return check
 
@@ -383,7 +386,9 @@ def _checkpoint(state: _RunState) -> None:
             (dumps_json(payload), state.run_id),
         )
         state.conn.commit()
-    except Exception:  # noqa: BLE001 - a checkpoint must not fail the run
+    except Exception:  # ordinary trace checkpoints retain the existing best-effort contract
+        if state.batch_check_active:
+            raise NodeFailure('workflow_batch_store_failed', '批次运行状态保存失败，已停止派发')
         logger.warning("workflow_v2 checkpoint failed for run %s", state.run_id)
 
 
@@ -767,6 +772,10 @@ def _run_graph(
             node_id for node_id in ready
             if _effective_side_effect(graph.node_map[node_id], state.manifest) == SIDE_EFFECT_WRITE
         ]
+        # The fixed batch owns durable dispatch and confirms child termination
+        # itself. Never abandon its coordinator in a generic node future.
+        if state.batch_check_active and 'check_records' in ready and 'check_records' not in writes:
+            writes.append('check_records')
         write_set = set(writes)
         others = [node_id for node_id in ready if node_id not in write_set]
         writes.sort(key=lambda item: (position.get(item, 0), item))
@@ -1008,6 +1017,8 @@ def _run_batch(
 
 def _node_timeout(state: _RunState, node_type: str) -> float:
     remaining = max(1.0, state.ctx.deadline - time.monotonic()) if state.ctx.deadline else MAX_RUN_SECONDS
+    if state.batch_check_active and node_type == 'iteration':
+        return remaining
     return min(float(NODE_TIMEOUT_SECONDS.get(node_type, MAX_RUN_SECONDS)), remaining)
 
 
@@ -1021,6 +1032,17 @@ def _make_iteration_runner(state: _RunState) -> Callable[..., NodeResult]:
         item_refs: list[frozenset[str]],
         parent_resolver: ValueResolver,
     ) -> NodeResult:
+        if state.batch_check_active and node_id == 'check_records':
+            from app.services.batch_check_service import execute_iteration
+            values = execute_iteration(state.ctx, control_conn=state.conn)
+            return NodeResult(outputs={
+                'items': RuntimeValue(value=values),
+                'item_statuses': RuntimeValue(value=[{'index': i, 'status': v['status'],
+                    **({'error_code': v['error_code']} if v.get('error_code') else {})}
+                    for i, v in enumerate(values)]),
+                'count': RuntimeValue(value=len(values)),
+            }, trace={'item_count': len(values), 'max_concurrency': 1,
+                      'item_statuses': [{'index': i, 'status': v['status']} for i, v in enumerate(values)]})
         config = node.get("config") or {}
         body = config.get("body") if isinstance(config.get("body"), dict) else {}
         graph = _build_graph(body.get("nodes"), body.get("edges"))
@@ -1172,6 +1194,26 @@ def _default_conn_factory() -> Any:
     return get_conn()
 
 
+def _exclusive_batch_execution(run):
+    @wraps(run)
+    def exclusive(conn, **kwargs):
+        from app.services.batch_check_service import fixed_batch_child
+        from app.services.workflow_v2_iteration_store import executor_lock
+        parent = fetch_one(conn, 'SELECT inputs_json FROM general_runs WHERE run_id=%s', (kwargs['parent_run_id'],)) if kwargs.get('run_purpose') == 'studio_eval' else None
+        trial_batch = bool(loads_json((parent or {}).get('inputs_json'), {}).get('_batch_check'))
+        if (((kwargs.get('run_purpose', 'production_review') == 'production_review' and kwargs.get('version_is_published')) or trial_batch)
+                and fixed_batch_child(conn, kwargs['workflow_definition']) is not None):
+            # Session-scoped: checkpoints may commit, but a second continue
+            # cannot take over preparation, iteration or summary generation.
+            with executor_lock(conn, kwargs['parent_run_id']) as acquired:
+                if not acquired:
+                    raise WorkflowV2RunError('workflow_batch_executor_busy', '该批次已有执行者')
+                return run(conn, **kwargs)
+        return run(conn, **kwargs)
+    return exclusive
+
+
+@_exclusive_batch_execution
 def execute_general_workflow_v2(
     conn: Any,
     *,
@@ -1204,6 +1246,7 @@ def execute_general_workflow_v2(
     from app.services.external_operation_skill_tools import resolve_external_write_test_mode
     from app.services.general_workflow_v2_service import (
         prepare_workflow_v2_run,
+        WorkflowV2Error,
         record_workflow_v2_run_proof,
         require_workflow_v2_enabled,
         resolve_workflow_v2_model,
@@ -1212,6 +1255,11 @@ def execute_general_workflow_v2(
     from app.services.managed_external_operation_executor import STUDIO_EVAL_RUN_PURPOSE
 
     require_workflow_v2_enabled()
+    from app.services.general_workflow_v2_service import workflow_v2_start_fields
+    if any(f['type'] in ('encounter', 'list<encounter>') for f in workflow_v2_start_fields(workflow_definition)):
+        if run_purpose != STUDIO_EVAL_RUN_PURPOSE and not version_is_published:
+            raise WorkflowV2Error('workflow_encounter_published_wrapper_required',
+                                  'formal encounter workflows require a published wrapper')
     definition, manifest, hashes = prepare_workflow_v2_run(
         conn,
         parent_skill_id=parent_skill_id,
@@ -1221,6 +1269,18 @@ def execute_general_workflow_v2(
         skill_version_id=skill_version_id,
         version_is_published=version_is_published,
     )
+    batch_marker = None
+    run_seconds = MAX_RUN_SECONDS
+    parent = fetch_one(conn, 'SELECT inputs_json FROM general_runs WHERE run_id=%s', (parent_run_id,)) if run_purpose == 'studio_eval' else None
+    trial_batch = bool(loads_json((parent or {}).get('inputs_json'), {}).get('_batch_check'))
+    if (run_purpose == 'production_review' and version_is_published) or trial_batch:
+        from app.services.batch_check_service import freeze_batch_if_eligible
+        batch_marker = freeze_batch_if_eligible(conn, parent_run_id, definition,
+            workflow_inputs, user_id=user_id, safe_mode=safe_mode)
+        if batch_marker:
+            from app.services.batch_check_service import remaining_parent_budget
+            run_seconds = remaining_parent_budget(conn, parent_run_id, batch_marker['budget_seconds'])
+            conn.commit()
     # Studio test scope. Host-owned in exactly the same way as the external
     # write test mode: a production run always executes the whole graph no
     # matter what a caller puts in its options, and a narrowed Studio run that
@@ -1261,7 +1321,7 @@ def execute_general_workflow_v2(
         runtime_options=options,
         external_write_test_mode=resolve_external_write_test_mode(options, run_purpose=run_purpose),
         conn_factory=conn_factory or _default_conn_factory,
-        deadline=time.monotonic() + MAX_RUN_SECONDS,
+        deadline=time.monotonic() + run_seconds,
     )
     state = _RunState(
         conn=conn,
@@ -1270,6 +1330,7 @@ def execute_general_workflow_v2(
         progress_callback=progress_callback,
         manifest=manifest,
         hashes=hashes,
+        batch_check_active=bool(batch_marker),
     )
     ctx.cancel_check = _make_cancel_check(state)
     ctx.cancel_probe = _make_cancel_probe(state)
@@ -1401,6 +1462,11 @@ def execute_general_workflow_v2(
         "warnings": list(state.warnings),
         "workflow_trace": _trace_payload(state),
     }
+    if batch_marker:
+        reports = result['output_object']['reports']
+        result['batch_check_active'] = True
+        result['output_object']['batch_status'] = ('all_succeeded' if all(v['status'] == 'success' for v in reports)
+                                                   else 'completed_with_failures')
     grounded_sets = _grounded_fact_sets_from_outputs(graph, resolver)
     if grounded_sets:
         result["grounded_fact_sets"] = grounded_sets

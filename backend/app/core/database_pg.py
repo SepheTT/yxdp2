@@ -3238,6 +3238,27 @@ permission_grant_audit = Table(
 
 # ─── PR1: New Tables ─────────────────────────────────────────────────
 
+workflow_v2_iteration_items = Table(
+    "workflow_v2_iteration_items",
+    metadata,
+    Column("parent_run_id", String, ForeignKey("general_runs.run_id"), primary_key=True),
+    Column("iteration_node_id", String, primary_key=True),
+    Column("item_index", Integer, primary_key=True),
+    Column("encounter_id", String, nullable=False),
+    Column("version_id", String, nullable=False),
+    Column("child_run_id", String, ForeignKey("general_runs.run_id")),
+    Column("status", String, nullable=False),
+    Column("attempt", Integer, nullable=False, server_default="0"),
+    Column("attempts_json", Text, nullable=False, server_default="[]"),
+    Column("error_code", String),
+    Column("safe_reason", Text),
+    Column("created_at", String, nullable=False),
+    Column("updated_at", String, nullable=False),
+    CheckConstraint("item_index >= 0 AND item_index < 50"),
+    CheckConstraint("status IN ('pending','running','success','failed')"),
+    UniqueConstraint("child_run_id"),
+)
+
 general_runs = Table(
     "general_runs",
     metadata,

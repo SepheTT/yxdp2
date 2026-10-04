@@ -2901,7 +2901,7 @@ export function userHeaders(): Record<string, string> {
 export type PatientRecordVersion = {
   version_id: string; encounter_id: string | null; uploaded_by: string; upload_sequence: number;
   original_name: string; file_size_bytes: number; created_at: string; status: RecordStatus;
-  revision: number; processing_status: string; voided?: boolean; is_valid?: boolean;
+  revision: number; processing_status: string; voided?: boolean; is_valid?: boolean; is_readable?: boolean;
   is_default?: boolean; resolved_encounter_id?: string;
   processing?: {
     recognition?: { status: string; total_pages?: number; processed_pages?: number };
@@ -3087,9 +3087,10 @@ export function retryPatientRecordPages(id: string, pageNumbers: number[]) {
     method: "POST", body: JSON.stringify({ page_numbers: pageNumbers }),
   });
 }
-export function listPatientRecordEncounters(status: RecordStatus, uploadedBy?: string, limit = 200, offset = 0) {
+export function listPatientRecordEncounters(status: RecordStatus, uploadedBy?: string, limit = 200, offset = 0, query = "") {
   const params = new URLSearchParams({ status, limit: String(limit), offset: String(offset) });
   if (uploadedBy) params.set("uploaded_by", uploadedBy);
+  if (query.trim()) params.set("q", query.trim());
   return requestJson<{ items: PatientRecordEncounter[]; total: number }>(patientRecordPath(`encounters?${params}`));
 }
 export function getPatientRecordEncounter(id: string) {
@@ -13332,4 +13333,27 @@ export function approveEncounterTrial(skillId: string, versionId: string, runId:
   return requestJson(`/skills/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/encounter-trial-approval`, {
     method: "POST", body: JSON.stringify({ run_id: runId }),
   });
+}
+
+// Fixed encounter batch: the server owns wrapper selection and all ACL checks.
+export function getBatchCheckReadiness(skillId: string, versionId: string, trial = false) {
+  return requestJson<{ ready: boolean; reason?: string; wrapper_version_id?: string }>(
+    withQuery('/skill-runs/batch-check/readiness', { skill_id: skillId, skill_version_id: versionId, trial: String(trial) }));
+}
+export function createBatchCheck(payload: { skill_id: string; skill_version_id: string;
+  encounters: import('@/components/skill-run/batch-check-types').BatchResource[]; focus: string; trial?: boolean }) {
+  return requestJson<{ run_id: string }>('/skill-runs/batch-check', { method: 'POST', body: JSON.stringify(payload) });
+}
+export function getBatchCheckSummary(runId: string) {
+  return requestJson<import('@/components/skill-run/batch-check-types').BatchSummary>(`/skill-runs/${encodeURIComponent(runId)}/batch-check`);
+}
+export function continueBatchCheck(runId: string) {
+  return requestJson<{ status: string }>(`/skill-runs/${encodeURIComponent(runId)}/continue`, { method: 'POST' });
+}
+export async function downloadBatchCheck(runId: string): Promise<Blob> {
+  const response = await fetch(`${API_BASE}/skill-runs/${encodeURIComponent(runId)}/batch-check/export`, {
+    headers: userHeaders(), cache: 'no-store',
+  });
+  if (!response.ok) throw new Error(response.status === 403 ? '病历访问权限已变化，无法导出。' : 'Excel 下载失败。');
+  return response.blob();
 }
