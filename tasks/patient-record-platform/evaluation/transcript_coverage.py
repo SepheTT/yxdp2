@@ -29,10 +29,10 @@ def norm(value) -> str:
     return "".join(ch for ch in unicodedata.normalize("NFKC", str(value or "")) if not ch.isspace())
 
 
-def page_texts(sample: str, electronic_v2: bool = False) -> tuple[dict[int, str], dict[int, str], dict[int, set[str]]]:
+def page_texts(sample: str, electronic_v2: bool = False, fixtures: Path = FIXTURES) -> tuple[dict[int, str], dict[int, str], dict[int, set[str]]]:
     texts: dict[int, list[str]] = {}
     methods: dict[int, set[str]] = {}
-    with open(FIXTURES / sample / "content_units.csv", encoding="utf-8") as handle:
+    with open(fixtures / sample / "content_units.csv", encoding="utf-8") as handle:
         for row in csv.DictReader(handle):
             page = int(row["page_no"])
             texts.setdefault(page, []).append(row["full_text"] or "")
@@ -50,7 +50,6 @@ def page_texts(sample: str, electronic_v2: bool = False) -> tuple[dict[int, str]
             kind[page] = "electronic"
         elif any("ocr" in value for value in values):
             kind[page] = "scan" if electronic_v2 else "scan_or_mixed"
-            kind[page] = "scan_or_mixed"
         elif values == {"text_layer"}:
             kind[page] = "electronic"
         else:
@@ -63,14 +62,18 @@ def main() -> None:
     parser.add_argument("--samples", nargs="+", choices=("s1", "s2", "s3", "s4", "s5"), default=("s1", "s2", "s3"))
     parser.add_argument("--output-file", type=Path, default=BASE / "transcript-coverage-current.json")
     parser.add_argument("--electronic-v2", action="store_true", help="classify text_layer+ocr as electronic; OCR-only as scan")
+    parser.add_argument("--evaluation-dir", type=Path, required=True, help="external gold-candidates directory")
+    parser.add_argument("--fixtures-dir", type=Path, default=Path.home()/".yxdp2/prp-repo-archive/fixtures/patient_record_facts/eval_pages")
     args = parser.parse_args()
+    if BASE.parents[2] in args.output_file.resolve().parents:
+        parser.error("patient coverage output must be outside the repository")
     if args.output_file.resolve() == (BASE / "transcript-coverage.json").resolve():
         parser.error("the frozen transcript-coverage.json must not be overwritten")
     result = {}
     for sample in args.samples:
-        texts, kinds, methods = page_texts(sample, args.electronic_v2)
+        texts, kinds, methods = page_texts(sample, args.electronic_v2, args.fixtures_dir)
         pages = {}
-        for path in sorted((BASE / "gold-candidates" / sample).glob("p*.json")):
+        for path in sorted((args.evaluation_dir / "gold-candidates" / sample).glob("p*.json")):
             doc = json.loads(path.read_text(encoding="utf-8"))
             page, text = doc["page"], texts.get(doc["page"], "")
             found = missing = 0
