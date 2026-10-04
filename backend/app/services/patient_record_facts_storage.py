@@ -154,8 +154,8 @@ def publish(job,work_results=None,cache=None,*,finalize=True):
             if [facts.encode(w) for w in work]!=[r['input_json'] for r in rows]: raise ValueError('COVERAGE_INVALID')
             results=[json.loads(r['result_json']) for r in rows]
             coverage=facts.coverage(work,results)
-            failures=[{**o,'message':facts.REASONS.get(o['reason_code'],'需要核对原页')} for r in results
-                      for o in r['outcomes'] if o['reason_code'] and o['status']!='no_fact']
+            from app.services.patient_record_fact_items import review_failures
+            failures=review_failures(results)
             failures += [{'page_no':p,'reason_code':'PAGE_PARSE_FAILED','message':facts.REASONS['PAGE_PARSE_FAILED']} for p in snapshot['failed_pages']]
             # Revalidate persisted candidates, not just the model's coverage claim.
             checked_entries=[]
