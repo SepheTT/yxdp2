@@ -13,6 +13,7 @@ from app.core.config import get_settings
 from app.core.private_file_sources import exclude_private_source_channels
 from app.core.database import dumps_json, execute, fetch_all, fetch_one, loads_json
 from app.llm.client import LLMClient
+from app.services.general_authoring_agent_service import AuthoringReply
 from app.schemas.general_authoring import (
     GeneralAuthoringModelDraft,
     GenerateAuthoringDraftRequest,
@@ -298,6 +299,7 @@ def generate_authoring_draft(
                 "model_name": provider.model_name, "config_version": provider.config_version}
         else:
             from app.services.runtime_capability_catalog_service import build_runtime_capability_catalog, validate_catalog_selection
+            from app.services.general_authoring_session_service import _refuse_unavailable_selection
             runtime_catalog = build_runtime_capability_catalog(conn, user_id=user_id, role="admin" if is_admin else "member")
             raw, llm_meta = (llm_client or LLMClient()).call_structured_exact(
                 task_name=GENERAL_AUTHORING_TASK,
@@ -324,10 +326,17 @@ def generate_authoring_draft(
                 resolved=provider,
                 deterministic=True,
             )
+            if isinstance(raw, dict):
+                _refuse_unavailable_selection(raw, runtime_catalog)
             model_draft = GeneralAuthoringModelDraft.model_validate(raw)
             if model_draft.object_type != payload.object_type:
                 raise ValueError("invalid_draft")
-            model_payload = model_draft.model_dump(by_alias=True)
+            if model_draft.turn_type != "draft":
+                raise AuthoringReply(model_draft.turn_type, model_draft.assistant_text.strip())
+            if model_draft.open_questions:
+                raise AuthoringReply("ask", model_draft.open_questions[0].strip())
+            model_payload = model_draft.model_dump(by_alias=True, exclude={"turn_type", "assistant_text", "open_questions"})
+            _refuse_unavailable_selection(model_payload, runtime_catalog)
             if validate_catalog_selection(model_payload, runtime_catalog):
                 raise ValueError("invalid_draft")
             if payload.object_type == "skill":
@@ -370,6 +379,12 @@ def generate_authoring_draft(
             user_id=user_id,
             request_id=payload.request_id,
             draft=draft,
+        )
+    except AuthoringReply as reply:
+        return draft_store.fail_request(
+            user_id=user_id, request_id=payload.request_id,
+            reason_code="needs_clarification" if reply.turn_type == "ask" else "unsupported_request",
+            assistant_text=reply.text[:2000], turn_type=reply.turn_type,
         )
     except DraftConflict:
         # A concurrent cancel won the CAS after the remote model returned.  Its

@@ -223,7 +223,8 @@ class GeneralAuthoringDraftStore:
                 raise DraftStoreUnavailable("draft_store_unavailable") from exc
         raise DraftConflict("concurrent_update")
 
-    def fail_request(self, *, user_id: str, request_id: str, reason_code: str) -> dict[str, Any]:
+    def fail_request(self, *, user_id: str, request_id: str, reason_code: str,
+                     assistant_text: str | None = None, turn_type: str | None = None) -> dict[str, Any]:
         key = self.request_key(user_id, request_id)
 
         def mutate(current: dict[str, Any]) -> dict[str, Any]:
@@ -232,6 +233,9 @@ class GeneralAuthoringDraftStore:
             if current.get("state") != "generating":
                 raise DraftConflict("request_not_generating")
             current.update({"state": "failed", "reason_code": reason_code})
+            if assistant_text is not None:
+                current.update(assistant_text=assistant_text, turn_type=turn_type)
+                current.pop("draft_id", None)
             return current
 
         return self._watch_update(key=key, mutate=mutate)
@@ -508,6 +512,25 @@ class GeneralAuthoringDraftStore:
                 current["conversation"] = (conversation + conversation_entries)[-AUTHORING_MAX_CONVERSATION_ENTRIES:]
             if provenance:
                 current["authoring_model_provenance"] = provenance
+            return current
+
+        return self._session_update(user_id=user_id, session_id=session_id, mutate=mutate)
+
+    def complete_reply_turn(
+        self, *, user_id: str, session_id: str, turn_id: str,
+        turn_type: str, conversation_entries: list[dict[str, Any]],
+        reason_code: str | None = None, turn_validation: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Finish a question/refusal without changing draft or Apply eligibility."""
+        def mutate(current: dict[str, Any]) -> dict[str, Any]:
+            active = current.get("active_turn") or {}
+            if active.get("turn_id") != turn_id or active.get("state") != "running":
+                raise DraftConflict("cancelled_by_user")
+            current["state"] = "ready"
+            current["active_turn"] = {**active, "state": "failed" if reason_code else "succeeded", "reason_code": reason_code, "turn_type": turn_type}
+            if turn_validation is not None:
+                current["active_turn"]["validation"] = turn_validation
+            current["conversation"] = ((current.get("conversation") or []) + conversation_entries)[-AUTHORING_MAX_CONVERSATION_ENTRIES:]
             return current
 
         return self._session_update(user_id=user_id, session_id=session_id, mutate=mutate)

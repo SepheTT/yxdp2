@@ -218,7 +218,9 @@ def _general_authoring_tool_schema(
     properties["object_type"] = object_type_schema
     expanded["properties"] = properties
     required = [str(item) for item in expanded.get("required") or []]
-    if selected_spec not in required:
+    # The same function carries ask/refuse turns, which must omit the draft.
+    # GeneralAuthoringModelDraft still requires a complete spec for draft turns.
+    if "turn_type" not in properties and selected_spec not in required:
         required.append(selected_spec)
     expanded["required"] = [
         item for item in required if item in properties
