@@ -32,6 +32,7 @@ import { cn } from "@/lib/utils";
 
 import WorkflowV2BusinessView from "./WorkflowV2BusinessView";
 import WorkflowV2Canvas from "./WorkflowV2Canvas";
+import { WorkflowV2FixedView } from "./WorkflowV2FixedView";
 import WorkflowV2ConversationDrawer from "./WorkflowV2ConversationDrawer";
 import WorkflowV2Inspector from "./WorkflowV2Inspector";
 import WorkflowV2IterationDialog from "./WorkflowV2IterationDialog";
@@ -66,7 +67,7 @@ import {
   type WorkflowV2Definition,
   type WorkflowV2Node,
 } from "./workflow-v2-definition";
-import { catalogRendererCoverage, RENDERER_COVERAGE_BLOCKED_MESSAGE } from "./workflow-v2-renderers";
+import { workflowRequiresReadOnlyView } from "./workflow-v2-renderers";
 import type { WorkflowV2NodeType } from "./workflow-v2-definition";
 import type { RunStepStatus } from "./workflow-v2-copy";
 
@@ -132,8 +133,8 @@ export function GeneralWorkflowV2EditorPage({ skillId }: { skillId?: string }) {
   saveRef.current = save;
 
   const version = versions.find((item) => item.skill_version_id === versionId) ?? null;
-  const coverage = catalog ? catalogRendererCoverage(catalog) : null;
-  const readOnly = Boolean(version?.is_published) || pendingSuggestion || Boolean(coverage && !coverage.ok);
+  const fixedView = Boolean(catalog && version && workflowRequiresReadOnlyView(version.compiled_dsl, catalog));
+  const readOnly = !catalog || !version || fixedView || Boolean(version.is_published) || pendingSuggestion;
 
   // -- load ------------------------------------------------------------------
   useEffect(() => {
@@ -310,26 +311,27 @@ export function GeneralWorkflowV2EditorPage({ skillId }: { skillId?: string }) {
   }, [flush, save]);
 
   const update = useCallback((next: WorkflowV2Definition) => {
+    if (readOnly) return;
     setDefinition(next);
     // An edited draft has no run: showing the previous run's step states here
     // would read as "this draft passed".
     setRunStatuses({});
-    if (readOnly) return;
     setSave((current) => autosaveReducer(current, { type: "edited", definition: next }));
   }, [readOnly]);
 
   const takeServerDraft = useCallback(() => {
+    if (readOnly) return;
     const current = normalizeWorkflowV2Definition(save.conflictDefinition);
     if (current) setDefinition(current);
     setSave((state) => autosaveReducer(state, { type: "conflict_reloaded", etag: state.etag ?? "" }));
     setRunStatuses({});
-  }, [save.conflictDefinition]);
+  }, [readOnly, save.conflictDefinition]);
 
   const keepLocalDraft = useCallback(() => {
-    if (!definition) return;
+    if (readOnly || !definition) return;
     // Re-queue the local draft against the server's current ETag.
     setSave((state) => autosaveReducer(state, { type: "edited", definition }));
-  }, [definition]);
+  }, [definition, readOnly]);
 
   // -- derived ---------------------------------------------------------------
   const issues = useMemo(
@@ -499,7 +501,7 @@ export function GeneralWorkflowV2EditorPage({ skillId }: { skillId?: string }) {
   }
 
   async function publish(note: string) {
-    if (!skillId || !versionId) return;
+    if (fixedView || !skillId || !versionId) return;
     setPublishing(true);
     try {
       await publishSkillVersion(skillId, versionId, note || "流程发布");
@@ -531,12 +533,16 @@ export function GeneralWorkflowV2EditorPage({ skillId }: { skillId?: string }) {
     );
   }
 
-  if (coverage && !coverage.ok) {
+  if (fixedView) {
     return (
-      <Main>
-        <div className="mx-auto mt-20 max-w-xl rounded-xl border border-destructive/30 bg-destructive/5 p-6 text-sm text-destructive">
-          {RENDERER_COVERAGE_BLOCKED_MESSAGE}
-        </div>
+      <Main className="px-4 py-4">
+        <WorkflowV2FixedView
+          definition={version.compiled_dsl}
+          catalog={catalog}
+          name={skill?.skill_name ?? "流程"}
+          versionLabel={version.version_label}
+          runHref={`/skills/${encodeURIComponent(skillId)}/run?version_id=${encodeURIComponent(versionId)}`}
+        />
       </Main>
     );
   }
