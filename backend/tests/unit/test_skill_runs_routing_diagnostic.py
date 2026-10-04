@@ -65,6 +65,7 @@ class SkillRunsRoutingDiagnosticTests(unittest.TestCase):
             ("PATCH", "/{run_id}/visibility"),
             ("GET", "/{run_id}/supplement-sources/{source_ref}"),
             ("GET", "/{run_id}/supplement-sources/{source_ref}/download"),
+            ("GET", "/{run_id}/table-review/summary"),
         ]
 
         self.assertEqual(expected, _router_endpoints("app/api/v1/skill_runs.py"))

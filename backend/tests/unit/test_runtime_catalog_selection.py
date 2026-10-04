@@ -27,7 +27,9 @@ class CatalogSelectionRegression(unittest.TestCase):
         workflow = {'workflow_spec': {'workflow_definition': {'format':'general_workflow_v2',
             'nodes':[{'type':kind,'node_version':1,'config':{}} for kind in ('start_input','llm','output')]}}}
         self.assertEqual(catalog.validate_catalog_selection(workflow, result), [])
-        self.assertEqual(len(result['nodes']), 13)
+        from app.services.general_workflow_v2_registry import NODE_SPECS
+        self.assertEqual(len(result['nodes']), len(NODE_SPECS))
+        self.assertEqual({node['type'] for node in result['nodes']}, set(NODE_SPECS))
         self.assertFalse(result['templates']); self.assertFalse(result['material_blocks'])
 
     def test_member_cannot_bypass_templated_kind_with_tools_or_free_blocks(self):

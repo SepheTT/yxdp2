@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import re
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, ROUND_CEILING
 
 NUMBER = r"(?:\d+(?:\.\d+)?|\.\d+)"
 UNITS = {"mg": ("mass", Decimal(1)), "毫克": ("mass", Decimal(1)),
@@ -12,7 +12,7 @@ UNITS = {"mg": ("mass", Decimal(1)), "毫克": ("mass", Decimal(1)),
          "ml": ("volume", Decimal(1)), "毫升": ("volume", Decimal(1)),
          "l": ("volume", Decimal(1000)), "升": ("volume", Decimal(1000))}
 COUNTS = {"片", "粒", "支", "袋", "丸", "瓶", "枚"}
-FREQUENCIES = {"qd": "1", "bid": "2", "tid": "3", "qid": "4",
+FREQUENCIES = {"qd": "1", "qn": "1", "qm": "1", "qod": "0.5", "bid": "2", "tid": "3", "qid": "4",
                "q24h": "1", "q12h": "2", "q8h": "3", "q6h": "4",
                "每日一次": "1", "每日两次": "2", "每日三次": "3", "每日四次": "4",
                "每天一次": "1", "每天两次": "2", "一天一次": "1"}
@@ -107,9 +107,12 @@ def compute_supply_days(fields: dict, cell_refs: dict | None = None) -> dict:
             return gap("quantity_pack_unit_ambiguous")
     elif qty_unit and qty_unit not in COUNTS:
         return gap("quantity_unit_unsupported")
+    injection = (bool(re.search(r"静脉|静滴|静推|肌[肉内]|肌注|皮下|注射|输注|^(?:iv|ivgtt|im|ih|sc)$", _text(fields.get("route")).replace(".", "")))
+                 or bool(re.search(r"注射|针剂", _text(fields.get("raw_name")) + _text(fields.get("dosage_form")))))
+    container = count_unit or qty_unit
     if dose_unit in COUNTS:
         # A bare strength does not prove whether one dose unit is a pill or vial.
-        if not count_unit or count_unit != dose_unit:
+        if (not count_unit or count_unit != dose_unit) and not (injection and dose_unit == container and container in {"支", "瓶"}):
             return gap("dose_count_unit_unverified")
         normalized_dose = strength * UNITS[strength_unit][1] * single
     elif dose_unit in UNITS and UNITS[dose_unit][0] == UNITS[strength_unit][0]:
@@ -118,7 +121,16 @@ def compute_supply_days(fields: dict, cell_refs: dict | None = None) -> dict:
         return gap("dose_specification_unit_mismatch")
     try:
         normalized_strength = strength * UNITS[strength_unit][1]
-        days = normalized_strength * qty * pack_factor / (normalized_dose * daily)
+        if injection and container in {"支", "瓶"}:
+            containers_per_dose = (normalized_dose / normalized_strength).to_integral_value(rounding=ROUND_CEILING)
+            days = qty * pack_factor / (containers_per_dose * daily)
+            result["formula"] = "containers / (ceil(single_dose / container_strength) * doses_per_day)"
+            result["container_rule"] = "注射支/瓶一次性使用；每次用量按整容器向上取整，余量不跨次使用"
+            for field in ("route", "raw_name"):
+                if field in refs and refs[field]["ref_id"] not in result["input_refs"]:
+                    result["input_refs"].append(refs[field]["ref_id"])
+        else:
+            days = normalized_strength * qty * pack_factor / (normalized_dose * daily)
     except (InvalidOperation, ZeroDivisionError):
         return gap("arithmetic_invalid")
     result.update(status="computed", days=format(days.normalize(), "f"),

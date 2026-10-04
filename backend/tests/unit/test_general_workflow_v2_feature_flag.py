@@ -95,7 +95,9 @@ class TestCatalogEndpointGate(unittest.TestCase):
                  patch('app.services.runtime_capability_catalog_sources.read_resource_definitions', return_value=[]):
                 payload = get_workflow_v2_catalog_endpoint(conn=MagicMock(), _current_user=actor)
         catalog = payload["data"] if "data" in payload else payload
-        self.assertEqual(len(catalog["nodes"]), 13)
+        from app.services.general_workflow_v2_registry import NODE_SPECS
+        self.assertEqual(len(catalog['nodes']), len(NODE_SPECS))
+        self.assertEqual({node['type'] for node in catalog['nodes']}, set(NODE_SPECS))
 
 
 class TestCompileGate(unittest.TestCase):

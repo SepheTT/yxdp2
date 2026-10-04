@@ -30,6 +30,7 @@ import hashlib
 import logging
 import re
 import threading
+import time
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -187,6 +188,15 @@ class ExecutionContext:
     # Every external write in the run is serialised behind this lock, so a
     # fan-out or an iteration body can never interleave two outbound writes.
     write_lock: threading.Lock = field(default_factory=threading.Lock)
+    table_definition: dict | None = None
+    table_marker: dict | None = None
+    table_model_snapshot: dict | None = None
+    table_item: dict | None = None
+    table_item_deadline: float = 0.0
+    table_cost: dict = field(default_factory=dict)
+    table_deliveries: tuple = ()
+    table_guideline_refs: frozenset = frozenset()
+    table_store_failed: bool = False
     deadline: float = 0.0
     # One immutable chat target for the whole run; see ``llm_invoke``.
     llm_invoke: Callable[..., str] | None = None
@@ -927,6 +937,7 @@ def _grounded_source_units_for_file(
 
 # -- 3. knowledge_retrieval ------------------------------------------------
 def exec_knowledge_retrieval(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResolver) -> NodeResult:
+    retrieval_started = time.monotonic()
     node_id = str(node.get("id") or "")
     config = node.get("config") or {}
     query = resolver.resolve(config.get("query_ref"), field_name="query_ref")
@@ -988,6 +999,9 @@ def exec_knowledge_retrieval(ctx: ExecutionContext, node: dict[str, Any], resolv
             texts.append(content)
     refs = frozenset({ref for group in element_refs for ref in group})
     joined = "\n\n".join(texts)[:MAX_RETRIEVAL_TEXT_CHARS]
+    if ctx.table_item is not None:
+        ctx.table_guideline_refs = refs
+        ctx.table_cost['retrieval_duration_ms'] = int((time.monotonic() - retrieval_started) * 1000)
     return NodeResult(
         outputs={
             # ``text`` is what a downstream LLM reads; its refs are candidates,
@@ -1042,6 +1056,21 @@ def exec_llm(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResolve
     catalog = _source_catalog(ctx.registry, candidate_refs)
     prompt = _append_source_protocol(prompt, catalog, mode=mode, schema=output_spec.get("json_schema"))
 
+    if ctx.table_item is not None:
+        from app.services.table_review_result_contract import bind_guideline_delivery, TableReviewProtocolError
+        allowed = frozenset((ctx.manifest.get('knowledge_scopes', {}).get('guidelines') or {}).get('resolved_doc_ids', []))
+        deliveries = []
+        for entry in catalog:
+            if entry['source_ref'] not in ctx.table_guideline_refs or not entry['excerpt'] or json.dumps(entry, ensure_ascii=False) not in prompt:
+                continue
+            try:
+                deliveries.append(bind_guideline_delivery(registry=ctx.registry, run_id=ctx.parent_run_id,
+                    item_key=ctx.table_item['item_key'], source_ref=entry['source_ref'],
+                    delivered_text=entry['excerpt'], allowed_document_ids=allowed))
+            except TableReviewProtocolError:
+                pass  # invalid receipt cannot support a verdict; S2 downgrades the claim
+        ctx.table_deliveries = tuple(deliveries)
+
     if ctx.llm_invoke is None:  # pragma: no cover - always wired by the Coordinator
         raise NodeFailure("workflow_llm_route_unavailable", "模型路由不可用")
     try:
@@ -1060,7 +1089,7 @@ def exec_llm(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResolve
         raise NodeFailure("workflow_llm_failed", "模型调用失败", retryable=True) from exc
 
     text, obj, claimed, declared_refs = _parse_llm_output(raw, mode=mode, has_sources=bool(catalog))
-    if declared_refs and claimed is None:
+    if declared_refs and claimed is None and ctx.table_item is None:
         # The model answered with a used_source_refs field the host cannot read
         # as a list of refs.  That is a broken claim, not "no citation".
         raise NodeFailure("workflow_llm_source_ref_invalid", "模型返回的引用声明格式不合法")
@@ -1070,14 +1099,14 @@ def exec_llm(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResolve
             ref for ref in claimed
             if ref not in candidate_refs or ctx.registry.get(ref) is None
         ]
-        if unknown:
+        if unknown and ctx.table_item is None:
             # An explicit claim on a source this node was never given is a
             # fabricated citation, which must fail rather than be dropped.
             raise NodeFailure(
                 "workflow_llm_source_ref_invalid",
                 "模型引用了本步骤没有提供的资料",
             )
-        adopted = frozenset(claimed)
+        adopted = frozenset(ref for ref in claimed if ref in candidate_refs and ctx.registry.get(ref) is not None)
 
     if mode == "object":
         _assert_object_matches_schema(obj, output_spec.get("json_schema"))
@@ -1826,10 +1855,11 @@ def exec_iteration(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueR
     source = resolver.resolve(config.get("items_ref"), field_name="items_ref")
     if not isinstance(source.value, list):
         raise NodeFailure("workflow_iteration_input_invalid", "逐项处理需要一个列表输入")
-    if len(source.value) > MAX_ITERATION_ITEMS:
+    limit = 60 if ctx.table_definition is not None and node_id == 'review_prescriptions' else MAX_ITERATION_ITEMS
+    if len(source.value) > limit:
         raise NodeFailure(
             "workflow_iteration_limit_exceeded",
-            f"逐项处理一次最多 {MAX_ITERATION_ITEMS} 项",
+            f"逐项处理一次最多 {limit} 项",
         )
     if ctx.run_iteration_body is None:  # pragma: no cover - wired by the coordinator
         raise NodeFailure("workflow_iteration_body_invalid", "逐项处理不可用")
@@ -2023,7 +2053,40 @@ def exec_output(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueReso
     )
 
 
+def exec_table_prepare(ctx, node, resolver):
+    from app.services.table_review_service import read_material, freeze
+    inputs = {'file': resolver.resolve(node['config']['file_ref'], field_name='file_ref').value,
+              'mapping': resolver.resolve(node['config']['mapping_ref'], field_name='mapping_ref').value}
+    if ctx.table_definition is None or inputs != ctx.workflow_inputs:
+        raise NodeFailure('workflow_table_input_invalid', '需要受控表格流程及已确认列对应')
+    try:
+        with ctx.conn_factory() as conn:
+            material = read_material(conn, inputs, ctx.user_id)
+        values = freeze(ctx, material)
+    except (ValueError, TypeError, KeyError) as exc:
+        raise NodeFailure('workflow_table_input_invalid', '表格结构或列对应不可用') from exc
+    return NodeResult(outputs={'items': RuntimeValue(values), 'preview': RuntimeValue(material['structure_preview'])},
+                      trace={'item_count': len(values)})
+
+
+def exec_table_review_result(ctx, node, resolver):
+    from app.services.table_review_result_contract import validate_table_review_result, TableReviewProtocolError
+    prescription = resolver.resolve(node['config']['prescription_ref'], field_name='prescription_ref').value
+    result = resolver.resolve(node['config']['result_ref'], field_name='result_ref').value
+    try:
+        if not isinstance(result, dict) or set(result) != {'item_key', 'checks_json'} or len(result['checks_json']) > 120000:
+            raise TableReviewProtocolError('result_envelope_invalid')
+        decoded = {'item_key': result['item_key'], 'checks': json.loads(result['checks_json'])}
+        canonical = validate_table_review_result(prescription, decoded, run_id=ctx.parent_run_id,
+            registry=ctx.registry, deliveries=ctx.table_deliveries,
+            allowed_document_ids=frozenset((ctx.manifest.get('knowledge_scopes', {}).get('guidelines') or {}).get('resolved_doc_ids', [])))
+    except (ValueError, TypeError, KeyError) as exc:
+        raise NodeFailure('workflow_table_result_invalid', '处方初评协议不可用') from exc
+    return NodeResult(outputs={'object': RuntimeValue(canonical)}, trace={'item_count': 1})
+
+
 NODE_EXECUTORS: dict[str, Callable[..., NodeResult]] = {
+    "table_prepare": exec_table_prepare, "table_review_result": exec_table_review_result,
     "start_input": exec_start_input,
     "document_extract": exec_document_extract,
     "grounded_structure_extract": exec_grounded_structure_extract,

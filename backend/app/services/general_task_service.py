@@ -514,7 +514,8 @@ def janitor_cleanup_stale_general_runs(conn: Any | None = None, *, max_age_hours
     cleaned = 0
     for row in stale_rows:
         from app.services.batch_check_service import active_long_batch
-        if active_long_batch(row):
+        from app.services.table_review_service import active_long_table
+        if active_long_batch(row) or active_long_table(row):
             continue
         run_id = str(row.get("run_id") or "").strip()
         if not run_id:
@@ -869,13 +870,19 @@ def _create_general_task_internal(
 
         definition = version.get('compiled_dsl') or loads_json(version.get('compiled_dsl_json'), {}) or {}
         from app.services.general_workflow_v2_service import workflow_v2_start_fields
+        from app.services.ppi_review_workflow import qualified_definition
+        table_workflow = qualified_definition(definition)
         resource_workflow = (runtime_mode == 'workflow' and definition.get('format') == 'general_workflow_v2'
-            and any(f['type'] in ('encounter', 'list<encounter>') for f in workflow_v2_start_fields(definition)))
+            and (table_workflow or any(f['type'] in ('encounter', 'list<encounter>') for f in workflow_v2_start_fields(definition))))
         if resource_workflow:
             from app.services.general_workflow_v2_service import coerce_workflow_v2_start_inputs, workflow_v2_start_fields
             resources = {f['key'] for f in workflow_v2_start_fields(definition)
-                         if f['type'] in ('encounter', 'list<encounter>')}
+                         if f['type'] in ('encounter', 'list<encounter>', 'file')}
             workflow_inputs = coerce_workflow_v2_start_inputs(definition, text_inputs)
+            if table_workflow:
+                if set(payload.get('input_files') or []) - {workflow_inputs['file']} or payload.get('case_id'):
+                    raise ValueError('TABLE_REVIEW_SINGLE_FILE_REQUIRED')
+                payload = {**payload, 'input_files': [workflow_inputs['file']]}
             input_text = _build_input_text(version, {k: _stringify_general_value(v)
                 for k, v in text_inputs.items() if k not in resources}) or '执行固定流程。'
             payload = {**payload, 'options': {**(payload.get('options') or {}), '_workflow_inputs': workflow_inputs}}
@@ -1059,8 +1066,9 @@ def _create_general_task_internal(
             execute(conn, 'UPDATE general_runs SET parent_run_id=%s WHERE run_id=%s', (parent_run_id, run_id))
         if resource_workflow and not parent_run_id:
             from app.services.batch_check_service import freeze_batch_if_eligible
-            batch_marker = freeze_batch_if_eligible(conn, run_id, definition, workflow_inputs, user_id=user_id,
-                                                    safe_mode=safe_mode)
+            if not qualified_definition(definition):
+                batch_marker = freeze_batch_if_eligible(conn, run_id, definition, workflow_inputs, user_id=user_id,
+                                                        safe_mode=safe_mode)
 
     # Batch children participate in the parent's freeze transaction.
     if commit_launch:
@@ -2029,7 +2037,7 @@ def run_skill_sync(
         # the shape of the result) so a non-ECL run can never pick up the branch.
         ecl_active = result.get("evidence_convergence_active") is True
         structured_result_active = (ecl_active or result.get("patient_record_report_active") is True
-                                    or result.get('batch_check_active') is True)
+                                    or result.get('batch_check_active') is True or result.get('table_review_active') is True)
         run_cancel_row = fetch_one(
             conn,
             "SELECT status, cancel_requested_at FROM general_runs WHERE run_id = %s",
@@ -5430,13 +5438,13 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
             warnings.extend(runtime_file_warnings)
             workflow_trace_json = dumps_json(result.get("workflow_trace")) if result.get("workflow_trace") is not None else None
             final_status = _runtime_result_terminal_status(result)
-            if result.get('batch_check_active') is True:
+            if result.get('batch_check_active') is True or result.get('table_review_active') is True:
                 stop = fetch_one(conn, 'SELECT cancel_requested_at FROM general_runs WHERE run_id=%s', (run_id,))
                 final_status = _runtime_result_terminal_status(result, cancel_requested=bool((stop or {}).get('cancel_requested_at')))
             # A4b: ECL write-back gated on the runtime's explicit active flag.
             ecl_active = result.get("evidence_convergence_active") is True
             structured_result_active = (ecl_active or result.get("patient_record_report_active") is True
-                                        or result.get('batch_check_active') is True)
+                                        or result.get('batch_check_active') is True or result.get('table_review_active') is True)
             unified_trace = build_general_run_trace_payload(
                 runtime_mode=runtime_mode,
                 agent_trace=result.get("trace"),

@@ -32,6 +32,8 @@ TOOL_TEXT = {
     'search_skill_kb': ('需要查找指南或说明书依据时。', '不能证明患者事实；相邻上下文不可引用。', '查询已绑定资料中的给药时机。'),
 }
 NODE_TEXT = {
+    'table_prepare': ('已确认列对应的处方表需要按整张处方准备时。', '不能把药品物理行当处方；结构冲突须核对。', '还原多行处方并计算本处方供药天数。'),
+    'table_review_result': ('核验固定PPI流程的逐处方初评时。', '不能用未交付指南或跨处方来源支持不合理。', '缺少指南回执时降为需人工并注明依据未核实。'),
     'start_input': ('收集一次运行的表单或上传文件时。', '不提供病历中心的就诊绑定。', '让用户上传要整理的文档。'),
     'document_extract': ('需要从已上传文件取文本时。', '抽出的文字不自动证明完整或医学正确。', '读取上传的说明文件。'),
     'grounded_structure_extract': ('需要可回查原文的结构化事实时。', '不把普通检索自动变成结构化抽取。', '从上传文件提取带出处的字段。'),
@@ -47,6 +49,7 @@ NODE_TEXT = {
     'output': ('需要决定最终展示文字、结构或文件时。', '展示成功不代表业务结果通过验收。', '返回正文和生成的文件。'),
 }
 NODE_CATEGORY = {
+    'table_prepare': 'material', 'table_review_result': 'computation',
     'start_input': 'input', 'document_extract': 'material', 'grounded_structure_extract': 'material',
     'knowledge_retrieval': 'knowledge', 'llm': 'judgement', 'template_transform': 'computation',
     'list_operator': 'computation', 'skill': 'judgement', 'condition': 'judgement',
@@ -199,6 +202,21 @@ def read_definitions(*, settings, role, access_profile, conn=None):
                      inputs={'ports': legacy['input_ports']}, parameters=legacy['config_schema'], outputs=legacy['output_schema'],
                      budgets=legacy['limits'], gate_refs=['guarantee.knowledge_receipt'] if name in ('llm', 'knowledge_retrieval') else [], evidence_boundary=boundary),
             'nodes', legacy, version=spec.node_version))
+    from app.services.ppi_review_workflow import PROFILE, MAX_ITEMS
+    identity = 'template.ppi_table_review'
+    boundary = '模型初评待药师终审；每个不合理问题必须绑定本项实际交付的指南回执，否则需人工。'
+    result.append(_definition('workflow_v2', PROFILE, identity, 'judgement', 'template', 'PPI处方表初评',
+        ('上传表格、确认列对应后逐张处方初评。', '管理员或开发人员试用60张以内处方表时。',
+         '未完成真实验收；不能跳过结构核对或当药师终审。', '按药名和诊断备指南，每处方一次无工具判断并保存。'), boundary,
+        _binding(identity + ':v1:ppi', reason=workflow_reason, runtime_mode='general_workflow_v2',
+                 protocol='general_workflow_v2', profile=PROFILE, selectable_as=['template'],
+                 prerequisites=['confirmed_table_mapping', 'readable_knowledge_scope', 'qualified_27b_route'],
+                 inputs={'file': 'file', 'mapping': 'text'}, outputs={'reports': 'list<object>'},
+                 budgets={'max_items': MAX_ITEMS, 'max_concurrency': 1, 'max_node_executions': 500},
+                 evidence_boundary=boundary), version=1, variant='ppi',
+        dependencies=['workflow.table_prepare', 'workflow.knowledge_retrieval', 'workflow.llm', 'workflow.table_review_result'],
+        composition={'asset_owner': 'app.services.ppi_review_workflow.fixed_definition',
+                     'knowledge_scope': 'caller_selected_readable_documents'}))
     # Directory theme only: every original profile and its limits remain exact.
     from app.services import agent_controlled_excerpt_contract_service as excerpts
     profiles = sorted({v for k, v in vars(excerpts).items() if k.endswith('CONTRACT_VERSION') and
@@ -232,6 +250,7 @@ def registered_source_keys():
     result.extend(SourceKey(source_id='runtime_authoring', item_id=name) for name in [*patient_tools.CATALOG, SEARCH_SKILL_KB_SPEC.name])
     result.extend(SourceKey(source_id='material_blocks', item_id=b.id) for b in DEFINITIONS)
     result.extend(SourceKey(source_id='material_templates', item_id=t.id + '/v' + str(t.version) + '/' + t.variant) for t in TEMPLATES)
+    result.append(SourceKey(source_id='workflow_v2', item_id='ppi_table_review/v1'))
     result.extend(SourceKey(source_id='workflow_v2', item_id=name) for name in NODE_SPECS)
     result.extend(SourceKey(source_id='input_value_types', item_id='input:' + t) for t in START_FIELD_TYPES)
     result.extend(SourceKey(source_id='input_value_types', item_id='value:' + t) for t in BASE_TYPES)

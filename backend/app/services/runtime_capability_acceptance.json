@@ -945,6 +945,51 @@
       "limitations": [
         "当前缺少此工作流输入绑定的完整真实数据验收与审批；单份病历的使用记录不能代替批量组合验收。"
       ]
+    },
+    {
+      "record_id": "acceptance:workflow.table_prepare:v1",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "workflow.table_prepare",
+        "version": 1,
+        "variant": null
+      },
+      "binding_ref": "workflow.table_prepare:v1",
+      "status": "pending",
+      "protocol_ref": "tasks/ppi-review/ppi-review-workflow-plan.v1.md#6.3",
+      "limitations": [
+        "仅合成fixture验证，未进行真实处方表或临床验收。"
+      ]
+    },
+    {
+      "record_id": "acceptance:workflow.table_review_result:v1",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "workflow.table_review_result",
+        "version": 1,
+        "variant": null
+      },
+      "binding_ref": "workflow.table_review_result:v1",
+      "status": "pending",
+      "protocol_ref": "tasks/ppi-review/ppi-review-workflow-plan.v1.md#6.3",
+      "limitations": [
+        "仅合成fixture验证，未进行真实处方表或临床验收。"
+      ]
+    },
+    {
+      "record_id": "acceptance:template.ppi_table_review:v1",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "template.ppi_table_review",
+        "version": 1,
+        "variant": "ppi"
+      },
+      "binding_ref": "template.ppi_table_review:v1:ppi",
+      "status": "pending",
+      "protocol_ref": "tasks/ppi-review/ppi-review-workflow-plan.v1.md#6.3",
+      "limitations": [
+        "仅合成fixture验证，未进行真实处方表或临床验收。"
+      ]
     }
   ]
 }

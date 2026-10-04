@@ -486,6 +486,10 @@ class TestGraphToolsAndHostIds(unittest.TestCase):
             tools.execute(*_call(call))
         built = {node["type"] for node in tools.definition["nodes"]}
         self.assertEqual(built, set(NODE_SPECS))
+        for call in _NODE_CALLS:
+            ref = call["arguments"]["client_ref"]
+            tools.execute("update_workflow_node", {"node_ref": ref, "label": f"edited-{ref}"})
+        self.assertTrue(all(node["label"].startswith("edited-") for node in tools.definition["nodes"]))
         # The iteration body is materialised by the host too, with its own ids.
         iteration = next(node for node in tools.definition["nodes"] if node["type"] == "iteration")
         body_ids = [child["id"] for child in iteration["config"]["body"]["nodes"]]
@@ -535,6 +539,12 @@ _NODE_CALLS = [
         "schema_ref": "clinical_fact/v1",
         "scope": "medication",
         "exact_only": True,
+    }),
+    _add("table_prepare", "table", {
+        "file_ref": _ref("s", "files", [0]), "mapping_ref": _ref("s", "question"),
+    }),
+    _add("table_review_result", "table_result", {
+        "prescription_ref": _ref("table", "items", [0]), "result_ref": _ref("table", "preview"),
     }),
     _add("list_operator", "lst", {"list_ref": _ref("doc", "items"), "slice": {"offset": 0, "limit": 50}}),
     _add("iteration", "iter", {

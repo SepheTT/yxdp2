@@ -342,6 +342,9 @@ def continue_batch_check_endpoint(
     current_user: CurrentUser = Depends(require_role("member")),
 ):
     from app.services.batch_check_service import continue_batch
+    from app.services.table_review_service import marker_for, continue_table
+    if marker_for(conn, run_id)[1]:
+        return ok(continue_table(conn, run_id, user_id=current_user.user_id))
     return ok(continue_batch(conn, run_id, user_id=current_user.user_id))
 
 
@@ -908,3 +911,10 @@ def download_supplement_source(run_id: str, source_ref: str, conn=Depends(get_db
     except ValueError as exc:
         raise HTTPException(409,str(exc)) from exc
     return FileResponse(path,filename=source['document_name'],headers={"Cache-Control":"private, no-store"})
+
+
+@router.get("/{run_id}/table-review/summary")
+def get_table_review_summary_endpoint(run_id: str, conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("viewer"))):
+    from app.services.table_review_service import summary
+    return ok(summary(conn, run_id, user_id=current_user.user_id))
