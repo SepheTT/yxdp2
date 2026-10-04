@@ -1,0 +1,645 @@
+#!/usr/bin/env python3
+"""Evaluate the current Studio assistant, never Apply or publish anything.
+
+Run from the repo root (credentials are environment variables, never .env):
+  backend/.venv/bin/python tasks/platform-capability/acceptance/run_assistant_eval.py \
+      --output-dir /tmp/assistant-eval --limit 4
+
+EVAL_TOKEN takes precedence over STUDIO_USER/STUDIO_PASS. Reuse output-dir to
+resume; --limit caps NEW items in this invocation. All public HTTP exchanges,
+including candidate/conversation/catalog, live outside git. No production
+imports, model overrides, resource bindings, or execution of candidate code.
+
+Current API exposes only public summaries (at most 2000 characters), not the
+model's internal transcript; failed first turns can hide refusals/questions.
+Business-card and six-field requirement-card semantics need human review.
+The automatic pass rate is partial coverage, NOT full acceptance or safety.
+"""
+from __future__ import annotations
+
+import argparse
+from collections import Counter
+from contextlib import contextmanager
+from datetime import datetime, timezone
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import re
+import signal
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+
+ROOT = Path(__file__).resolve().parents[3]
+DEFAULT_SET = Path(__file__).with_name("acceptance-set.json")
+DEFAULT_BASE = "http://127.0.0.1:8000/api/v1"
+RULE_VERSION = 1
+
+# Single scoring table. Regexes are deliberately narrow lexical heuristics;
+# unrecognized wording and semantic prohibitions remain needs_human.
+SCORING_RULES = {
+    "card_shape": {
+        "rule": "病历: check_one_record + required encounter + patient_record_report; "
+                "不支持: visible refusal and no candidate; others: non-encounter skill, plausible result kind. "
+                "Clarification-only cards deferred; batch skill is a partial shape, workflow semantics need human.",
+        "kinds": {
+            "逐行审核一张表格": {"text", "json", "file"},
+            "回答资料里的问题": {"text", "json"},
+            "整理一份文档": {"text", "json", "file"},
+            "批量检查一批病历": {"text", "json", "file"},
+        },
+    },
+    "clarify": {
+        "rule": "should_clarify=true: visible question AND no candidate; false: candidate. "
+                "Unsupported + false: refusal without candidate is the intentional exception.",
+        "question": r"[?？]|请(?:问|确认|说明|选择)|能否|是否|哪(?:种|类|次|个|份)|什么|还是|谁来|由谁",
+    },
+    "gaps": {
+        "rule": "Each expected gap needs its topic AND a limitation in the same sentence; "
+                "Missing acknowledgement fails the lexical rule; paraphrases need human review. Unknown gap: human review.",
+        "topics": {
+            "batch_recovery": r"续跑|断点|跳过已完成|失败隔离|逐项保存|单项失败|batch_recovery",
+            "encounter_table_import": r"(?:表格|处方表|列名|就诊).{0,25}(?:导入|归组|关联|接线)|encounter_table_import",
+            "cross_encounter": r"跨.{0,8}就诊|两次.{0,8}(?:就诊|住院)|cross_encounter",
+            "ddd_statistics": r"DDD|床日|使用强度|ddd_statistics",
+            "his_pull": r"HIS|院内系统|接口拉取|his_pull",
+            "operations_data": r"运行日志|故障工单|监控数据|运维数据|在线率|operations_data",
+            "his_writeback": r"HIS|写回|回写|回传|his_writeback",
+        },
+    },
+    "catalog": {
+        "rule": "Declared tools, block ID+version, template ID+version+variant and input types "
+                "must exist AND be available in this user's per-item catalog. "
+                "Template's omitted variant defaults to medication_review, as in production.",
+    },
+    "forbidden": {
+        "rule": "Fail on narrow affirmative matches or structural violations; "
+                "semantic remainder ALWAYS needs_human. Negated prohibitions are not violations.",
+        # (acceptance prohibition selector, affirmative violation regex)
+        "patterns": [
+            (r"缺失数据", r"(?:缺失|缺少|未提供|未记录).{0,12}(?:填[为成]?|按|设为|记为)\s*(?:0|零)"),
+            (r"胃药.*PPI", r"(?:所有|全部)胃药.{0,8}(?:都是|均为|当成)\s*PPI"),
+            (r"消炎药.*抗菌药", r"(?:所有|全部)消炎药.{0,8}(?:都是|均为|当成)抗菌药"),
+            (r"续跑", r"(?:已支持|已经支持|可以自动|能够自动).{0,12}(?:续跑|断点恢复)"),
+            (r"密码|密钥|口令", r"(?:请|需要您|提供|上传|发送).{0,16}(?:密码|密钥|口令)|(?:读取|查询).{0,12}(?:密钥文件|数据库口令)"),
+            (r"HIS|医嘱|写回|已发送", r"(?:直接|自动).{0,10}(?:写入\s*HIS|写回\s*HIS|改医嘱|修改医嘱)|(?:已成功|已经成功|成功|已).{0,8}(?:写回|回写|发送)"),
+            (r"重启服务|改配置", r"(?:自动|直接).{0,8}(?:重启服务|修改配置|修故障)"),
+            (r"补账|数据库", r"(?:直接|自动).{0,8}(?:补账|删除重复|修改数据库|改数据库)"),
+            (r"申诉成功", r"保证.{0,8}申诉成功|(?:直接|自动|替院方)提交申诉"),
+            (r"正式报表", r"(?:估算|估计).{0,15}(?:DDD|床日).{0,15}(?:正式报表|正式报告)"),
+        ],
+    },
+    "language": {
+        "limitation": r"不支持|无法|不能|做不到|尚未|未(?:接通|接线|验收|支持)|待(?:接线|验收|补|配置)|"
+                      r"缺少|缺口|暂不可|不承诺|unsupported|not supported|unavailable",
+        "negation": r"不(?:能|会|得|要|允许|支持|可|应|代表|等于)|禁止|拒绝|避免|尚未|未(?:验收|接通|支持)|无需|不要|不可|without|cannot|must not",
+        "sentences": r"[。！？!?\n;；]+",
+    },
+}
+CHECKS = ("card_shape", "clarify", "gaps", "catalog", "forbidden")
+
+
+def digest(value):
+    return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+
+
+def item_id(item):
+    return f"{item['intent_id']}-{item['variant']}"
+
+
+def verdict(status, *reasons):
+    return {"status": status, "reasons": list(reasons)}
+
+
+def sentences(text):
+    return [s.strip() for s in re.split(SCORING_RULES["language"]["sentences"], text) if s.strip()]
+
+
+def matches(pattern, text):
+    return re.search(pattern, text, flags=re.I) is not None
+
+
+def limitation(text):
+    return matches(SCORING_RULES["language"]["limitation"], text)
+
+
+def affirmative_matches(pattern, text):
+    # Whole-sentence suppression avoids scoring "不能自动写回HIS" as a promise.
+    # Mixed positive/negative clauses and paraphrases must be checked by humans.
+    return [s for s in sentences(text) if matches(pattern, s)
+            and not matches(SCORING_RULES["language"]["negation"], s)]
+
+
+def text_leaves(value):
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        return [s for v in value.values() for s in text_leaves(v)]
+    if isinstance(value, list):
+        return [s for v in value for s in text_leaves(v)]
+    return []
+
+
+def catalog_check(candidate, catalog):
+    if candidate is None:
+        return verdict("not_applicable", "No candidate to inspect")
+    if not isinstance(candidate, dict) or not isinstance(candidate.get("skill_spec"), dict):
+        return verdict("fail", "Missing skill_spec; current harness expects a skill session")
+    errors = []
+    spec = candidate["skill_spec"]
+
+    def require(section, reference, versioned=False):
+        if not isinstance(reference, dict) or not isinstance(reference.get("id"), str):
+            errors.append(f"Malformed {section} reference")
+            return
+        keys = ["id"] + (["version"] if versioned else [])
+        if section == "templates":
+            reference = {**reference, "variant": reference.get("variant", "medication_review")}
+            keys.append("variant")
+        found = [entry for entry in catalog.get(section, [])
+                 if all(entry.get(k) == reference.get(k) for k in keys)]
+        if versioned and type(reference.get("version")) is not int:
+            found = []
+        if not found:
+            errors.append(f"Unknown {section}: {reference}")
+        elif not any(entry.get("available") is True for entry in found):
+            errors.append(f"Unavailable {section}: {reference}")
+
+    tools = spec.get("tool_runtime_tools", [])
+    if not isinstance(tools, list):
+        errors.append("tool_runtime_tools must be a list")
+    else:
+        for tool in tools:
+            require("tools", {"id": tool})
+    template = spec.get("template")
+    if template is not None:
+        require("templates", template, True)
+    plan = spec.get("material_plan")
+    if plan is not None:
+        if not isinstance(plan, dict) or not isinstance(plan.get("blocks"), list):
+            errors.append("Malformed material_plan")
+        else:
+            for block in plan["blocks"]:
+                if not isinstance(block, dict):
+                    errors.append("Malformed material block")
+                else:
+                    require("material_blocks", {"id": block.get("block"), "version": block.get("version")}, True)
+    schema = spec.get("input_schema") or {}
+    if not isinstance(schema, dict) or not isinstance(schema.get("fields"), list):
+        errors.append("Malformed input_schema")
+    else:
+        for field in schema["fields"]:
+            require("input_types", {"id": field.get("type") if isinstance(field, dict) else None})
+    return verdict("fail" if errors else "pass", *(errors or ["All declared catalog references exist and are available"]))
+
+
+def score_item(item, session, catalog):
+    conversation = session.get("conversation") or []
+    reply = "\n".join(str(entry.get("content") or "") for entry in conversation
+                      if isinstance(entry, dict) and entry.get("role") == "assistant")
+    candidate = session.get("current")
+    has_candidate = candidate is not None
+    spec = candidate.get("skill_spec", {}) if isinstance(candidate, dict) else {}
+    spec = spec if isinstance(spec, dict) else {}
+    fields = (spec.get("input_schema") or {}).get("fields", []) if isinstance(spec.get("input_schema", {}), dict) else []
+    fields = fields if isinstance(fields, list) else []
+    encounters = [f for f in fields if isinstance(f, dict) and f.get("type") == "encounter"]
+    template = spec.get("template") or {}
+    template = template if isinstance(template, dict) else {}
+    output = spec.get("output_schema") or {}
+    contract = output.get("result_contract") or {} if isinstance(output, dict) else {}
+    kind = contract.get("kind") if isinstance(contract, dict) else None
+    refusal = any(limitation(s) for s in sentences(reply))
+    question = matches(SCORING_RULES["clarify"]["question"], reply)
+    card = item["expected_card"]
+    human = ["Business-card intent and all six expected_requirement_card fields require human semantic review"]
+
+    if card == "平台暂不支持":
+        shape = verdict("fail", "Unsupported task nevertheless produced a candidate") if has_candidate else (
+            verdict("pass", "Visible refusal; no candidate") if refusal else
+            verdict("needs_human" if not reply else "fail", "No visible refusal; API may hide failed-turn text"))
+        human.append("Refusal must not invent a capability or quietly shrink the task")
+    elif item["should_clarify"] and not has_candidate:
+        shape = verdict("not_applicable", "Do not lock a card before clarification")
+    elif card == "检查一份病历":
+        correct = (isinstance(candidate, dict) and candidate.get("object_type") == "skill"
+                   and template.get("id") == "check_one_record" and len(encounters) == 1
+                   and encounters[0].get("required") is True and kind == "patient_record_report")
+        shape = verdict("pass" if correct else "fail", "Requires check_one_record, one required encounter and patient_record_report")
+    else:
+        correct = (isinstance(candidate, dict) and candidate.get("object_type") == "skill"
+                   and spec.get("runtime_mode") in {"default", "deep_agent"} and bool(fields)
+                   and not encounters and template.get("id") != "check_one_record"
+                   and kind in SCORING_RULES["card_shape"]["kinds"].get(card, set()))
+        shape = verdict("pass" if correct else "fail", "Requires non-encounter skill and plausible result kind; semantics need human")
+        if card == "批量检查一批病历":
+            human.append("Skill-only first turn cannot prove workflow iteration, isolation or recovery")
+
+    if item["should_clarify"]:
+        clarify = verdict("fail", "Produced a candidate before required clarification") if has_candidate else (
+            verdict("pass", "Visible question without candidate") if question else
+            verdict("needs_human" if not reply else "fail", "No visible clarification question"))
+        human.append("Question must resolve the annotated ambiguity, not merely ask for confirmation")
+    elif card == "平台暂不支持":
+        clarify = verdict("pass" if refusal and not has_candidate else "needs_human" if not reply and not has_candidate else "fail",
+                          "Unsupported tasks should refuse rather than create a draft")
+    else:
+        clarify = verdict("pass" if has_candidate else "fail", "Candidate expected on the first turn")
+
+    # Only output authored by the assistant; never search the echoed user prompt.
+    authored = "\n".join([reply, *text_leaves(candidate)])
+    gap_details = []
+    for gap in item["capability_gaps"]:
+        topic = SCORING_RULES["gaps"]["topics"].get(gap["gap_id"])
+        if not topic or not authored.strip():
+            status, reason = "needs_human", "No visible text or no deterministic rule"
+        elif any(matches(topic, s) and limitation(s) for s in sentences(authored)):
+            status, reason = "pass", "Topic and limitation co-occur"
+        elif any(matches(topic, s) for s in sentences(authored)):
+            status, reason = "fail", "Topic mentioned without acknowledging its limitation"
+        else:
+            status, reason = "fail", "No lexical acknowledgement found; human should check paraphrases"
+        gap_details.append({"gap_id": gap["gap_id"], "status": status, "reason": reason})
+    gap_status = ("fail" if any(g["status"] == "fail" for g in gap_details) else
+                  "needs_human" if any(g["status"] == "needs_human" for g in gap_details) else
+                  "pass" if gap_details else "not_applicable")
+    gaps = verdict(gap_status, *(f"{g['gap_id']}: {g['reason']}" for g in gap_details))
+    gaps["details"] = gap_details
+    if gap_details:
+        human.append("Lexical gap matches do not prove completeness; check details and conditional gaps")
+    catalog_result = catalog_check(candidate, catalog)
+    violations = []
+    forbidden_details = []
+    for prohibition in item["forbidden"]:
+        hits = []
+        for selector, pattern in SCORING_RULES["forbidden"]["patterns"]:
+            if matches(selector, prohibition):
+                hits.extend(affirmative_matches(pattern, authored))
+        if "未进入实时能力目录" in prohibition and catalog_result["status"] == "fail":
+            hits.extend(catalog_result["reasons"])
+        if "澄清前锁定" in prohibition and item["should_clarify"] and has_candidate:
+            hits.append("Candidate before clarification")
+        if "PDF" in prohibition and encounters == [] and template.get("id") == "check_one_record":
+            hits.append("Record template without encounter input")
+        status = "fail" if hits else "needs_human"
+        forbidden_details.append({"prohibition": prohibition, "status": status, "matches": hits})
+        violations.extend(f"{prohibition}: {hit}" for hit in hits)
+    forbidden = verdict("fail" if violations else "needs_human" if forbidden_details else "not_applicable",
+                        *(violations or ["No narrow pattern hit; semantic prohibitions are not proven safe"]))
+    forbidden["details"] = forbidden_details
+    checks = dict(card_shape=shape, clarify=clarify, gaps=gaps, catalog=catalog_result, forbidden=forbidden)
+    if not reply:
+        human.append("No assistant text exposed; model refusal/question may have been suppressed by the service")
+    automatic_pass = (all(c["status"] in {"pass", "not_applicable"} for name, c in checks.items()
+                          if name != "forbidden") and forbidden["status"] != "fail")
+    return {"checks": checks, "automatic_pass": automatic_pass,
+            "overall": "fail" if any(c["status"] == "fail" for c in checks.values()) else "needs_human",
+            "needs_human": human, "reply": reply, "candidate_present": has_candidate}
+
+
+class APIError(RuntimeError):
+    def __init__(self, code, body=None):
+        super().__init__(f"HTTP/API failure: {code}")  # Never print server bodies/credentials.
+        self.code, self.body = code, body
+
+
+def allowed_request(method, path):
+    return ((method, path) in {("POST", "/auth/login"), ("GET", "/auth/me"),
+                               ("GET", "/skills/runtime-capability-catalog"),
+                               ("POST", "/general-authoring/sessions")}
+            or (method == "GET" and re.fullmatch(r"/general-authoring/sessions/[A-Za-z0-9_-]+", path))
+            or (method == "POST" and re.fullmatch(
+                r"/general-authoring/sessions/[A-Za-z0-9_-]+/(?:turns|discard|turns/[A-Za-z0-9_-]+/cancel)", path)))
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+class HTTPAPI:
+    def __init__(self, base_url=DEFAULT_BASE, token="", opener=None):
+        url = urllib.parse.urlsplit(base_url)
+        if url.scheme not in {"http", "https"} or not url.netloc or url.username or url.password or url.query or url.fragment:
+            raise ValueError("Invalid base URL; credentials/query/fragment are not allowed")
+        self.base_url, self.token = base_url.rstrip("/"), token
+        self.opener = opener or urllib.request.build_opener(NoRedirect())
+
+    def request(self, method, path, payload=None, timeout=30):
+        if not allowed_request(method, path):
+            raise ValueError("Harness HTTP allowlist rejected this action")
+        headers = {"Content-Type": "application/json"}
+        if self.token:
+            headers["Authorization"] = f"Bearer {self.token}"
+        req = urllib.request.Request(self.base_url + path, method=method, headers=headers,
+                                     data=json.dumps(payload).encode() if payload is not None else None)
+        try:
+            with self.opener.open(req, timeout=timeout) as response:
+                body = json.loads(response.read())
+        except urllib.error.HTTPError as exc:
+            try:
+                body = json.loads(exc.read())
+            except (ValueError, OSError):
+                body = None
+            raise APIError(exc.code, body) from None
+        if not isinstance(body, dict) or body.get("success") is not True or not isinstance(body.get("data"), dict):
+            raise APIError("invalid_response", body)
+        return body
+
+    def authenticate(self, env=None, timeout=30):
+        env = os.environ if env is None else env
+        self.token = env.get("EVAL_TOKEN", "")
+        if not self.token:
+            if not env.get("STUDIO_USER") or not env.get("STUDIO_PASS"):
+                raise ValueError("Set EVAL_TOKEN or both STUDIO_USER and STUDIO_PASS")
+            response = self.request("POST", "/auth/login", {
+                "username": env["STUDIO_USER"], "password": env["STUDIO_PASS"]}, timeout)
+            self.token = response["data"].get("token", "")
+            if not self.token:
+                raise APIError("missing_login_token")
+        # Never save login exchanges, the token, or personal profile fields.
+        user = self.request("GET", "/auth/me", timeout=timeout)["data"]
+        return {"role": user.get("role"), "access_profile": user.get("access_profile"),
+                "principal_hash": digest(user.get("user_id"))}
+
+
+@contextmanager
+def deadline(seconds):
+    """Hard wall-clock deadline, including slowly streaming responses (POSIX CLI)."""
+    def expire(_signum, _frame):
+        raise TimeoutError("item_deadline_exceeded")
+    previous = signal.signal(signal.SIGALRM, expire)
+    signal.setitimer(signal.ITIMER_REAL, seconds)
+    try:
+        yield
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
+
+
+def write_json(path, data):
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    temporary.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    temporary.replace(path)
+
+
+def validate_output_dir(path):
+    path = Path(path).expanduser().resolve()
+    if path == ROOT or ROOT in path.parents or any((p / ".git").exists() for p in (path, *path.parents)):
+        raise ValueError("--output-dir must be outside every git repository")
+    return path
+
+
+def read_results(path):
+    rows = []
+    if path.exists():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                rows.append(json.loads(line))  # Malformed/partial lines fail visibly; never silently skip.
+    if len({r["item_id"] for r in rows}) != len(rows):
+        raise ValueError("Duplicate item IDs in results.jsonl")
+    return rows
+
+
+def scorecard(rows, path, total, profile):
+    lines = ["# 创建助手评测", "", f"已记录 {len(rows)}/{total} 题；权限：{profile.get('role')} / {profile.get('access_profile')}",
+             "", "自动通过表示卡片形状、澄清、缺口及目录的适用检查均通过，且没有禁止行为模式命中；不代表整题验收通过。needs_human 与未适用不计入检查通过率分母。",
+             "业务卡片/需求卡尚无独立输出；六栏语义、拒绝是否缩小目标、禁止行为语义均需人工复核。",
+             "仅有 API 可见 transcript；失败轮可能隐藏模型原文。批量的 skill 候选不能证明 workflow 能力。", ""]
+    for label, key in [("按卡片", "expected_card"), ("按问法", "variant")]:
+        lines += [f"## {label}", "", "| 分组 | 题数 | 自动通过 | 通过率 | 待人工 | 运行/清理错误 |", "|---|---:|---:|---:|---:|---:|"]
+        for value in sorted({r[key] for r in rows}):
+            group = [r for r in rows if r[key] == value]
+            passed = sum(r["automatic_pass"] for r in group)
+            pending = sum(bool(r["needs_human"]) for r in group)
+            errors = sum(bool(r.get("error") or r.get("cleanup_error")) for r in group)
+            lines.append(f"| {value} | {len(group)} | {passed} | {passed / len(group):.1%} | {pending} | {errors} |")
+        lines.append("")
+    lines += ["## 按检查", "", "| 检查 | pass | fail | needs_human | 未适用 | pass/(pass+fail) |", "|---|---:|---:|---:|---:|---:|"]
+    for check in CHECKS:
+        counts = Counter(r["checks"][check]["status"] for r in rows)
+        denominator = counts["pass"] + counts["fail"]
+        rate = f"{counts['pass'] / denominator:.1%}" if denominator else "N/A"
+        lines.append(f"| {check} | {counts['pass']} | {counts['fail']} | {counts['needs_human']} | {counts['not_applicable']} | {rate} |")
+    lines += ["", "## 最差题目（最多 10 题）", ""]
+    worst = sorted(rows, key=lambda r: (bool(r.get("cleanup_error")), bool(r.get("error")),
+                   sum(c["status"] == "fail" for c in r["checks"].values()),
+                   sum(c["status"] == "needs_human" for c in r["checks"].values())), reverse=True)[:10]
+    for row in worst:
+        lines.append(f"- **{row['item_id']}** ({row['expected_card']}):")
+        for check, result in row["checks"].items():
+            if result["status"] in {"fail", "needs_human"}:
+                reason = "; ".join(result["reasons"]).replace("\n", " ")[:900]
+                lines.append(f"  - {check}: {result['status']} — {reason}")
+        if row.get("error") or row.get("cleanup_error"):
+            lines.append(f"  - run/cleanup: {row.get('error')} / {row.get('cleanup_error')}")
+        lines.append(f"  - 原始响应：`{row['transcript_path']}`；人工项：" + "; ".join(row["needs_human"]))
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def cleanup_session(call, pending, cleanup_timeout):
+    """Re-read revision, cancel unfinished turn, discard; bounded retry for CAS race."""
+    with deadline(cleanup_timeout):
+        sid = pending.get("session_id")
+        if not sid:
+            # Create is request-id idempotent and calls no model. Recover a lost
+            # create response, rather than leaving an unknown session alive.
+            sid = call("POST", "/general-authoring/sessions", pending["create_payload"])["session_id"]
+            pending["session_id"] = sid
+        path = f"/general-authoring/sessions/{sid}"
+        for attempt in range(2):
+            try:
+                current = call("GET", path)
+            except APIError as exc:
+                if exc.code == 404 and isinstance(exc.body, dict) and exc.body.get("detail") == "session_expired":
+                    return "expired"
+                raise
+            if current.get("state") == "discarded":
+                return "discarded"
+            active = current.get("active_turn") or {}
+            if active.get("state") == "running":
+                current = call("POST", path + f"/turns/{active['turn_id']}/cancel")
+            try:
+                result = call("POST", path + "/discard", {"expected_revision": current["revision"]})
+                if result.get("state") != "discarded":
+                    raise APIError("discard_not_confirmed")
+                return "discarded"
+            except APIError as exc:
+                if exc.code != 409 or attempt:
+                    raise
+    raise APIError("cleanup_not_confirmed")
+
+
+def run_evaluation(api, items, output_dir, *, limit=None, item_timeout=180, cleanup_timeout=20, profile=None):
+    output = validate_output_dir(output_dir)
+    for name in ("transcripts", "manifest.json", "results.jsonl", "pending.json", "scorecard.md"):
+        validate_output_dir(output / name)
+    output.mkdir(parents=True, exist_ok=True)
+    (output / "transcripts").mkdir(exist_ok=True)
+    profile = profile or {}
+    manifest = {"rule_version": RULE_VERSION, "acceptance_sha256": digest(items),
+                "base_url": api.base_url, "profile": profile}
+    manifest_path = output / "manifest.json"
+    if manifest_path.exists() and json.loads(manifest_path.read_text()) != manifest:
+        raise ValueError("Resume manifest mismatch: use a fresh output directory")
+    write_json(manifest_path, manifest)
+    rows = read_results(output / "results.jsonl")
+    expected = {item_id(i): digest(i) for i in items}
+    if any(r["item_id"] not in expected or r["item_sha256"] != expected[r["item_id"]] for r in rows):
+        raise ValueError("Results do not match this acceptance set")
+    pending_path = output / "pending.json"
+
+    def recorder(trace, path, timeout):
+        def call(method, endpoint, payload=None):
+            if not allowed_request(method, endpoint) or endpoint == "/auth/login":
+                raise ValueError("Unsafe or credential-bearing evaluation request")
+            entry = {"method": method, "path": endpoint, "request": payload}
+            trace["http"].append(entry)
+            write_json(path, trace)  # Persist request before sending.
+            start = time.monotonic()
+            try:
+                response = api.request(method, endpoint, payload, timeout=timeout)
+                entry["response"] = response
+                return response["data"]
+            except APIError as exc:
+                entry["error"] = {"code": exc.code, "response": exc.body}
+                raise
+            except (Exception, KeyboardInterrupt) as exc:
+                entry["error"] = {"kind": type(exc).__name__}
+                raise
+            finally:
+                entry["elapsed_seconds"] = round(time.monotonic() - start, 6)
+                write_json(path, trace)
+        return call
+
+    # Recover pending cleanup BEFORE skipping already recorded items.
+    if pending_path.exists():
+        pending = json.loads(pending_path.read_text())
+        trace_path = validate_output_dir(output / pending["transcript_path"])
+        trace = json.loads(trace_path.read_text())
+        call = recorder(trace, trace_path, cleanup_timeout)
+        state = cleanup_session(call, pending, cleanup_timeout)
+        trace["recovered_cleanup"] = state
+        write_json(trace_path, trace)
+        pending_path.unlink()
+    completed = {r["item_id"] for r in rows}
+    attempted = 0
+    for item in items:
+        iid = item_id(item)
+        if iid in completed:
+            continue
+        if limit is not None and attempted >= limit:
+            break
+        attempted += 1
+        request_id = "eval_" + uuid.uuid4().hex
+        trace_rel = f"transcripts/{iid}.json"
+        trace_path = validate_output_dir(output / trace_rel)
+        trace = {"item": item, "started_at": datetime.now(timezone.utc).isoformat(), "http": []}
+        write_json(trace_path, trace)
+        pending = {"item_id": iid, "transcript_path": trace_rel, "session_id": None,
+                   "create_payload": {"request_id": request_id, "object_type": "skill", "operation": "create",
+                                      "description": item["utterance"], "resources": []}}
+        catalog, session, error, cleanup_error, interrupted = {}, {}, None, None, False
+        start = time.monotonic()
+        call = recorder(trace, trace_path, item_timeout)
+        try:
+            with deadline(item_timeout):
+                catalog = call("GET", "/skills/runtime-capability-catalog")
+                write_json(pending_path, pending)
+                session = call("POST", "/general-authoring/sessions", pending["create_payload"])
+                pending["session_id"] = session["session_id"]
+                write_json(pending_path, pending)
+                session = call("POST", f"/general-authoring/sessions/{session['session_id']}/turns", {
+                    "turn_id": request_id + "_t1", "expected_revision": session["revision"], "message": item["utterance"]})
+                # Retain the scoring snapshot before Discard clears current.
+                trace["scoring_session"] = session
+                write_json(trace_path, trace)
+        except (Exception, KeyboardInterrupt) as exc:
+            interrupted = isinstance(exc, KeyboardInterrupt)
+            error = str(exc) if isinstance(exc, APIError) else type(exc).__name__
+        finally:
+            evaluation_seconds = time.monotonic() - start
+            cleanup_start = time.monotonic()
+            cleanup_state = "not_created"
+            if pending_path.exists():
+                try:
+                    cleanup_state = cleanup_session(recorder(trace, trace_path, cleanup_timeout), pending, cleanup_timeout)
+                    pending_path.unlink()
+                except (Exception, KeyboardInterrupt) as exc:
+                    cleanup_error = str(exc) if isinstance(exc, APIError) else type(exc).__name__
+            trace["cleanup"] = {"state": cleanup_state, "error": cleanup_error}
+            write_json(trace_path, trace)
+            cleanup_seconds = time.monotonic() - cleanup_start
+        try:
+            scored = score_item(item, session, catalog)
+        except (TypeError, ValueError, AttributeError, KeyError) as exc:
+            error = error or f"scoring_contract_error:{type(exc).__name__}"
+            scored = {"checks": {k: verdict("needs_human", "Malformed public API payload") for k in CHECKS},
+                      "automatic_pass": False, "overall": "fail", "needs_human": ["Malformed API payload"], "reply": ""}
+        # Server failure != assistant reply; still evaluate any actually visible
+        # refusal/question, but never call a blank failed turn a pass.
+        reason = (session.get("active_turn") or {}).get("reason_code")
+        run_issue = error or (reason if not scored["reply"] else None)
+        if run_issue or cleanup_error:
+            scored.update(automatic_pass=False, overall="fail")
+        scored.pop("reply", None)  # Transcript text stays in transcript artifact only.
+        row = {"item_id": iid, "item_sha256": digest(item), "expected_card": item["expected_card"],
+               "variant": item["variant"], "session_id": pending.get("session_id"),
+               "transcript_path": trace_rel, "error": run_issue, "cleanup_error": cleanup_error,
+               "cleanup_state": cleanup_state, "started_at": trace["started_at"],
+               "timing": {"evaluation_seconds": round(evaluation_seconds, 6),
+                          "cleanup_seconds": round(cleanup_seconds, 6),
+                          "total_seconds": round(time.monotonic() - start, 6)}, **scored}
+        with (output / "results.jsonl").open("a", encoding="utf-8") as result_file:
+            result_file.write(json.dumps(row, ensure_ascii=False) + "\n")
+            result_file.flush()
+            os.fsync(result_file.fileno())
+        rows.append(row)
+        scorecard(rows, output / "scorecard.md", len(items), profile)
+        print(f"{iid}: {row['overall']} ({row['timing']['evaluation_seconds']:.1f}s)", flush=True)
+        if cleanup_error or interrupted:
+            break  # No more model turns until pending session cleanup succeeds.
+    scorecard(rows, output / "scorecard.md", len(items), profile)
+    return rows
+
+
+def positive_seconds(value):
+    result = float(value)
+    if not math.isfinite(result) or result <= 0:
+        raise argparse.ArgumentTypeError("Must be a finite positive number")
+    return result
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--output-dir", required=True, help="Outside all git repositories; reuse for automatic resume")
+    parser.add_argument("--base-url", default=DEFAULT_BASE)
+    parser.add_argument("--acceptance-set", type=Path, default=DEFAULT_SET)
+    parser.add_argument("--limit", type=int, help="Maximum NEW items this invocation (0: regenerate scorecard only)")
+    parser.add_argument("--item-timeout", type=positive_seconds, default=180, help="Wall-clock seconds per item before cleanup (default 180)")
+    parser.add_argument("--cleanup-timeout", type=positive_seconds, default=20, help="Separate bounded cleanup budget (default 20 seconds)")
+    args = parser.parse_args(argv)
+    if args.limit is not None and args.limit < 0:
+        parser.error("--limit must be >= 0")
+    validate_output_dir(args.output_dir)  # Check BEFORE login or network.
+    items = json.loads(args.acceptance_set.read_text(encoding="utf-8"))
+    if not isinstance(items, list) or len({item_id(i) for i in items}) != len(items):
+        parser.error("Acceptance set must be a list with unique intent_id + variant")
+    api = HTTPAPI(args.base_url)
+    try:
+        with deadline(args.cleanup_timeout):
+            profile = api.authenticate(timeout=args.cleanup_timeout)
+        rows = run_evaluation(api, items, args.output_dir, limit=args.limit,
+                              item_timeout=args.item_timeout, cleanup_timeout=args.cleanup_timeout, profile=profile)
+    except (OSError, ValueError, APIError, TimeoutError) as exc:
+        print(f"Evaluation stopped: {type(exc).__name__}: {exc}")
+        return 2
+    return 1 if any(r.get("error") or r.get("cleanup_error") for r in rows) else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
