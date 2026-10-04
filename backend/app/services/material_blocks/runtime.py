@@ -9,6 +9,7 @@ from app.services.material_blocks.assembly import DeliverySet, Preparation, prep
 from app.services.material_blocks.run_budget import RunBudget, BudgetExceeded, budget_scope, estimate_tokens
 from app.services.patient_record_output_budget import encoded, size
 from app.services import patient_record_result_contract as gate
+from app.services.material_blocks import report_json
 
 SUPPLEMENT_TOOLS = frozenset(('patient_record_read_original', 'patient_record_qa', 'search_skill_kb'))
 # Supplement limits that still leave room for one tool-free final report.
@@ -282,6 +283,18 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
     preparation = Preparation(tool_set.dispatch, budget, delivery, (plan or {}).get('profiles'), set(tool_set.executors), cancelled)
     inputs = version_meta.get('material_inputs') or {}
     planned = bool(plan)
+    from app.core.config import get_settings
+    from app.llm.request_options import patient_record_schema_enabled, response_format_rejected
+    from app.services.patient_record_models import MODEL
+    schema_enabled = planned and patient_record_schema_enabled(get_settings(), MODEL)
+    report_format = dict(type='json_schema', json_schema=dict(
+        name='patient_record_report', strict=True, schema=gate.report_json_schema())) if schema_enabled else None
+    topics_format = dict(type='json_schema', json_schema=dict(name='patient_record_topics', strict=True,
+        schema=dict(type='object', properties={'kb_queries': dict(type='array', items={'type': 'string'})},
+                    required=['kb_queries'], additionalProperties=False))) if schema_enabled else None
+    # Reserve only the extra request size, using the existing material keep order.
+    schema_tokens = max((estimate_tokens({'response_format': fmt}) - 512 for fmt in
+                        (report_format, topics_format) if fmt), default=0)
     prompt = judgement_prompt(prompt, planned=planned)
     if plan:
         from app.services.material_blocks.registry import BLOCKS
@@ -289,6 +302,7 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
     materials = []; supplemental = []; legacy_history = []; last_draft = None; last_verified = None; final = None
     bounded = False; cancelled_run = False; steps = []; model_saw_materials = False; final_only = False
     evidence_failure = None; failing_draft = None
+    repaired_rounds = []
     with budget_scope(budget):
         if progress: progress('preparing', {'block_count':len(plan['blocks']) if plan else 0})
         if plan and not cancelled(): materials = prepare_materials(plan, inputs, preparation)
@@ -300,7 +314,7 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
         # keep room for them now, so both calls see the same materials and the
         # report call never silently evicts core facts such as weight.
         materials = select_materials(materials, prompt, user_input, schemas, budget,
-                                     reserve_tokens=KB_RESERVE_TOKENS * topics_left if planned else 0)
+                                     reserve_tokens=(KB_RESERVE_TOKENS * topics_left if planned else 0) + schema_tokens)
         initial_tokens = estimate_tokens({'messages':first_messages(prompt,user_input,materials), 'tools':schemas})
         steps.append(dict(step='material_prefetch', first_input_tokens_estimate=initial_tokens,
             expected_entry_ids=list(delivery.expected), expected_complete=delivery.expected_complete,
@@ -332,33 +346,56 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
             # The round's instruction goes last, after the materials it refers to.
             if control: extra.append({'role':'user','content':encoded(control)})
             tools_now = [] if final_only or planned else schemas
+            call_kwargs = dict(llm_kwargs)
+            if planned:
+                call_kwargs.pop('response_format', None)
+                if schema_enabled:
+                    call_kwargs['response_format'] = topics_format if phase == 'topics' else report_format
             round_materials = materials
             if model_saw_materials:
                 # Each later round is re-assembled under the same per-call cap:
                 # declared blocks shrink (last first) to make room for the new
                 # supplements. Refs already shown to the model stay citable.
                 round_materials = select_materials(materials, prompt, user_input, tools_now, budget,
-                                                   extra=extra, gap_code='round_input_budget')
+                                                   extra=extra, gap_code='round_input_budget',
+                                                   reserve_tokens=schema_tokens if schema_enabled else 0)
             messages = first_messages(prompt,user_input,round_materials) + extra
             try:
-                admitted = budget.admit({'messages':messages,'tools':tools_now}, outer=True)
-                before = budget.attempts
-                reserved = None
-                transport_admitted = True
                 if progress: progress('judging',{'round':budget.outer_attempts+1})
+                def invoke(options):
+                    payload = {'messages':messages, 'tools':tools_now}
+                    if options.get('response_format'):
+                        payload['response_format'] = options['response_format']
+                    admitted = budget.admit(payload, outer=True)
+                    before = budget.attempts
+                    reserved = None
+                    transport_admitted = True
+                    try:
+                        answer = call_model(messages, tools_now, source_context=source_context, **options)
+                    except BudgetExceeded:
+                        transport_admitted = False
+                        raise
+                    finally:
+                        if budget.attempts == before and transport_admitted:
+                            reserved = budget.reserve_admitted(admitted, outer=True)
+                    if reserved is not None:
+                        budget.reconcile(reserved, answer.get('usage'))
+                    return answer
                 try:
-                    # No response_format: in L7 the service's JSON mode made the model
-                    # answer repair requests with near-empty JSON (2026-10-04).
-                    response = call_model(messages, tools_now, source_context=source_context, **llm_kwargs)
-                except BudgetExceeded:
-                    transport_admitted = False
-                    raise
-                finally:
-                    if budget.attempts == before and transport_admitted:
-                        reserved = budget.reserve_admitted(admitted, outer=True)
-                # Fake dispatch exercises the same admission without a transport.
-                if reserved is not None:
-                    budget.reconcile(reserved,response.get('usage'))
+                    response = invoke(call_kwargs)
+                except httpx.HTTPStatusError as exc:
+                    if not (schema_enabled and response_format_rejected(exc)):
+                        raise
+                    # Disable for the rest of this run; never retry another 4xx
+                    # here, and never save the provider's body (it may echo PHI).
+                    schema_enabled = False
+                    steps.append(dict(step='material_json_schema_fallback', status_code=exc.response.status_code,
+                                      reason='response_format_rejected'))
+                    call_kwargs.pop('response_format', None)
+                    response = invoke(call_kwargs)
+                if planned:
+                    steps.append(dict(step='material_json_format', phase=phase,
+                                      response_format='json_schema' if call_kwargs.get('response_format') else 'unconstrained'))
                 # A response confirms this request was delivered. Admission
                 # alone cannot mint citations: the actual HTTP boundary may
                 # still refuse a larger final payload or fail before sending.
@@ -377,17 +414,22 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
                 content = strip_code_fence(response.get('content') or '')
                 requests = []
                 raw = None
+                json_repaired = False
                 if content:
                     try:
-                        def pairs(values):
-                            obj = {}
-                            for key,value in values:
-                                if key in obj: raise ValueError('duplicate_json_key')
-                                obj[key] = value
-                            return obj
-                        raw = json.loads(content, object_pairs_hook=pairs)
+                        raw = report_json.parse(content) if planned else json.loads(content, object_pairs_hook=report_json.unique_pairs)
                         if isinstance(raw,dict) and set(raw)=={'draft_report','supplement_requests'}:
                             requests = raw['supplement_requests']; raw = raw['draft_report']
+                    except json.JSONDecodeError as exc:
+                        if planned:
+                            steps.append(dict(step='material_json_parse_error', **report_json.diagnostics(content, exc)))
+                        raw = report_json.repair(content) if planned else None
+                        json_repaired = raw is not None
+                        if json_repaired:
+                            repaired_rounds.append(budget.outer_attempts)
+                            steps.append(dict(step='material_json_repair', json_repaired=True))
+                        else:
+                            raw = content
                     except (ValueError,TypeError):
                         raw = content
                 if planned and phase == 'topics':
@@ -432,9 +474,11 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
                 if raw is not None:
                     checked = gate.validate_report(conn,run_id,raw,registry,
                         medication_deliveries=delivery.medications, model_delivery=delivery if plan or has_supplements else None)
+                    if json_repaired:
+                        checked['audit']['json_repaired'] = True
                     # Reasons only, never the model text: why each draft passed or not.
                     steps.append(dict(step='material_draft_check', round=budget.outer_attempts, final_only=final_only,
-                        status=checked['status'], content_chars=len(content),
+                        status=checked['status'], content_chars=len(content), json_repaired=json_repaired,
                         rejections=[dict(path=r['path'], reason=str(r['reason'])[:120]) for r in checked['audit']['rejections']][:10]))
                     if checked['status']=='success':
                         last_draft = deepcopy(raw)
@@ -533,6 +577,8 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
             if plan or has_supplements or bounded or last_draft is None:
                 final = annotate_report(final,delivery,materials,budget,bounded=bounded or bool(budget.reason))
     if cancelled_run: final['status'] = 'cancelled'
+    if repaired_rounds:
+        final['audit'].update(json_repaired=True, json_repaired_rounds=repaired_rounds)
     steps.append(dict(step='material_run_budget', **budget.snapshot()))
     if has_supplements:
         final[supplements.PRIVATE_KEY] = supplements.private_area(delivery, conn, run_id)

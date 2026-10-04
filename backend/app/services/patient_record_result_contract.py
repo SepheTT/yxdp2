@@ -37,6 +37,24 @@ def authoring_format_statement():
     return f'绑定一次就诊的 skill，其最终输出由宿主报告契约规定（{fields}），skill 不自定义顶层输出字段；业务栏目写在 issues 的字段与推理中。逐药台账支持 not_applicable，必须给固定 category_code 和短 reason，单列不适用，不计已查或未查'
 
 
+def report_json_schema():
+    """Project the shared model-facing example to syntax constraints, not evidence.
+
+    Empty example arrays are ID lists. Example strings are types, never enums
+    or patient identifiers. The host remains responsible for all semantics.
+    """
+    def shape(value):
+        if isinstance(value, dict):
+            properties = {key: shape(item) for key, item in value.items()}
+            return dict(type='object', properties=properties, required=list(properties), additionalProperties=False)
+        if isinstance(value, list):
+            return dict(type='array', items=shape(value[0]) if value else {'type': 'string'})
+        if isinstance(value, str):
+            return {'type': 'string'}
+        raise TypeError('unsupported_report_shape_type')
+    return shape(report_shape({'encounter_id': '', 'version_id': ''}))
+
+
 def normalize_result_contract(input_schema, output_schema):
     """Replace encounter output declarations in place; ordinary skills are untouched."""
     from app.services.patient_record_skill_input import schema_fields
