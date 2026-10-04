@@ -100,11 +100,37 @@ class SessionDecisions(unittest.TestCase):
                 self.assertIsNone(raw["previous_valid_snapshot"])
                 self.assertIsNone(raw["last_diff"])
 
-    def test_finalize_with_open_questions_cannot_promote_candidate(self):
+    def test_optional_detail_keeps_draft_and_visible_note(self):
+        note = "未指定回答长短，默认简短回答；可在草稿中调整。"
         result = self.run_turn(Model(draft_rounds()[0], [call("finalize_skill_candidate",
-            summary="完成", open_questions=["说明给患者还是药师看？", "用哪份资料？"])]))
+            summary="完成", open_questions=[note])]), message="输入问题，输出文字回答。")
+        self.assertEqual(result["revision"], 1)
+        self.assertEqual(result["current"]["open_questions"], [note])
+        self.assertIn({"code": "authoring_optional_detail", "message": note}, result["validation"]["warnings"])
+        self.assertEqual(result["validation"]["blocking"], [])
+
+    def test_notes_do_not_bypass_candidate_validation(self):
+        result = self.run_turn(Model([call("finalize_skill_candidate",
+            summary="完成", open_questions=["名称以后再改。"])]))
         self.assertIsNone(result["current"])
-        self.assertEqual(result["conversation"][-1]["content"], "说明给患者还是药师看？")
+        self.assertEqual(result["revision"], 0)
+
+    def test_malformed_or_unbounded_notes_cannot_promote_candidate(self):
+        for notes in ([" "], [None], ["x" * 2001], ["备注"] * 9):
+            with self.subTest(notes=notes):
+                self.setUp()
+                result = self.run_turn(Model(draft_rounds()[0], [call("finalize_skill_candidate",
+                    summary="完成", open_questions=notes)]))
+                self.assertIsNone(result["current"])
+                self.assertEqual(result["revision"], 0)
+                self.assertEqual(result["active_turn"]["state"], "failed")
+
+    def test_refusal_wins_over_optional_notes_in_same_batch(self):
+        result = self.run_turn(Model(draft_rounds()[0], [
+            call("finalize_skill_candidate", summary="完成", open_questions=["名称以后再改。"]),
+            call("respond_authoring_turn", turn_type="refuse", text="当前不支持自动写回院内系统。")]))
+        self.assertIsNone(result["current"])
+        self.assertEqual(result["active_turn"]["turn_type"], "refuse")
 
     def test_answer_to_clarification_reaches_next_model_turn_and_drafts(self):
         first = self.run_turn(Model([call("respond_authoring_turn", turn_type="ask", text="这张表是依据还是对象？")]))
@@ -170,13 +196,14 @@ class SessionDecisions(unittest.TestCase):
 
 
 class WorkflowDecisions(unittest.TestCase):
-    def test_workflow_ask_refuse_and_open_question_cannot_create_graph(self):
+    def test_workflow_ask_and_refuse_cannot_create_graph(self):
         from tests.unit.test_general_authoring_workflow_v2 import _session, _TurnHarness, _run_turn
         for actions, expected in (
             ([call("respond_authoring_turn", turn_type="ask", text="单份文件还是一批文件？")], "ask"),
             ([call("respond_authoring_turn", turn_type="refuse", text="当前不支持自动写回；可以生成报告供人工处理。")], "refuse"),
             ([call("set_workflow_identity", display_name="草稿", description="不应保留"),
-              call("finalize_workflow_candidate", summary="完成", open_questions=["要输出表格还是文档？"])], "ask"),
+              call("finalize_workflow_candidate", summary="完成"),
+              call("respond_authoring_turn", turn_type="ask", text="要输出表格还是文档？")], "ask"),
         ):
             with self.subTest(expected=expected):
                 store = _store()
@@ -187,6 +214,31 @@ class WorkflowDecisions(unittest.TestCase):
                 self.assertEqual(result["revision"], 0)
                 self.assertIsNone(result["current"])
                 self.assertTrue(result["conversation"][-1]["content"])
+
+    def test_workflow_optional_notes_keep_valid_graph(self):
+        from dataclasses import replace
+        from app.core.config import get_settings
+        from tests.unit.test_general_authoring_workflow_v2 import _session, _TurnHarness, _run_turn, MINIMAL_ROUNDS
+        store = _store()
+        _session(store)
+        rounds = deepcopy(MINIMAL_ROUNDS)
+        note = "默认简短回答；可调整措辞。"
+        rounds[-1][-1]["arguments"]["open_questions"] = [note]
+        settings = replace(get_settings(), feature_general_engine=True, feature_general_workflow_v2=True,
+                           deep_agent_tool_runtime_enabled=True)
+        with patch.object(catalog, "get_settings", return_value=settings), \
+             patch.object(catalog, "fetch_one", return_value={"role": "member", "is_active": True, "access_profile": "standard"}), \
+             patch.object(svc, "route_provenance", return_value={"model_id": "offline"}), \
+             _TurnHarness(rounds) as model:
+            result = _run_turn(store, model, message="输入问题，输出文字回答。")
+        self.assertEqual(result["revision"], 1)
+        self.assertIsNotNone(result["current"]["workflow_spec"])
+        self.assertEqual(result["current"]["open_questions"], [note])
+        self.assertIn({"code": "authoring_optional_detail", "message": note}, result["validation"]["warnings"])
+        # The existing canvas submits the current envelope with its graph edit.
+        # Notes must survive that strict contract as well.
+        from app.schemas.general_authoring import WorkflowV2ManualCandidate
+        self.assertEqual(WorkflowV2ManualCandidate.model_validate(result["current"]).open_questions, [note])
 
 
 class CatalogRefusals(unittest.TestCase):
@@ -235,12 +287,14 @@ class OneShotDecisions(unittest.TestCase):
                 self.assertNotIn("draft_id", first)
                 self.assertEqual(self.generate(raw, store), first)
 
-    def test_open_questions_block_one_shot_draft(self):
+    def test_optional_questions_are_notes_on_one_shot_draft(self):
         raw = _default_model_draft()
-        raw["open_questions"] = ["表格是什么角色？"]
+        note = "指定的制度资料尚未绑定；运行前需补齐，不声称已有依据。"
+        raw["open_questions"] = [note]
         result = self.generate(raw, _store())
-        self.assertEqual(result["turn_type"], "ask")
-        self.assertNotIn("draft_id", result)
+        self.assertIn("draft_id", result)
+        self.assertEqual(result["open_questions"], [note])
+        self.assertIn({"code": "authoring_optional_detail", "message": note}, result["validation"]["warnings"])
 
     def test_clear_request_retains_existing_one_shot_contract(self):
         result = self.generate(_default_model_draft(), _store())
@@ -251,6 +305,7 @@ class OneShotDecisions(unittest.TestCase):
     def test_draft_still_requires_spec_and_identity_and_reply_cannot_carry_spec(self):
         from pydantic import ValidationError
         for raw in ({"schema_version":"general_authoring_draft_v1", "object_type":"skill"},
+                    {"schema_version":"general_authoring_draft_v1", "object_type":"skill", "open_questions":["名称待定"]},
                     {**_default_model_draft(), "turn_type":"ask", "assistant_text":"范围？"}):
             with self.assertRaises(ValidationError):
                 GeneralAuthoringModelDraft.model_validate(raw)
