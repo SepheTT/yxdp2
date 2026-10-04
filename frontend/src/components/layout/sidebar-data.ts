@@ -92,6 +92,8 @@ export const RUNTIME_DIAGNOSTICS_ITEM = capabilityItem('operations.runtime_diagn
 
 export const DOCUMENT_DISTILLATION_ITEM = capabilityItem('knowledge_admin.distillation', FileCheck2)
 
+export const VOCABULARY_ITEM = capabilityItem('knowledge_admin.vocabulary', BookOpen)
+
 export const RULE_ASSETS_ITEM = capabilityItem('knowledge.rule_assets', Shield)
 export const KB_SUBMISSIONS_ITEM = capabilityItem('knowledge.submissions', ClipboardCheck)
 
@@ -119,6 +121,7 @@ export const ADMIN_ITEMS = [
   capabilityItem('agent_admin.sandbox_settings', Settings),
   capabilityItem('knowledge_admin.kb', BookOpen),
   RULE_ASSETS_ITEM,
+  VOCABULARY_ITEM,
   EXTERNAL_APIS_ITEM,
   EXTERNAL_TENANTS_ITEM,
   capabilityItem('platform.branding', Settings),
@@ -182,11 +185,13 @@ export function buildSidebarData(flags: {
   productShellEnabled?: boolean
   agentCatalogEnabled?: boolean
   accessProfile?: string
+  isClinicalReviewer?: boolean
   role?: string  // "admin" | "member" | "viewer"
 }): SidebarData {
   const role = flags.role || 'member'
   const isAdmin = role === 'admin'
   const isMember = role === 'member' || isAdmin
+  const vocabularyVisible = flags.accessProfile !== 'chat_first' && (isAdmin || (role === 'member' && flags.isClinicalReviewer === true))
 
   if (flags.productShellEnabled && flags.accessProfile !== 'chat_first') {
     return {
@@ -200,6 +205,7 @@ export function buildSidebarData(flags: {
             PRODUCT_PATIENT_RECORDS_ITEM,
             ...(isMember && flags.schedulerEnabled ? [SCHEDULED_TASKS_ITEM] : []),
             PRODUCT_RUNS_ITEM,
+            ...(vocabularyVisible ? [VOCABULARY_ITEM] : []),
             ...(isAdmin ? [MANAGEMENT_CENTER_ITEM] : []),
           ],
         },
@@ -240,12 +246,12 @@ export function buildSidebarData(flags: {
   if (isMember) {
     groups.push({
       title: '职责与治理',
-      items: MEMBER_MGMT_ITEMS,
+      items: [...MEMBER_MGMT_ITEMS, ...(vocabularyVisible ? [VOCABULARY_ITEM] : [])],
     })
   }
 
   if (isAdmin) {
-    const responsibilityRoutes = new Set(MEMBER_MGMT_ITEMS.map((item) => item.url))
+    const responsibilityRoutes = new Set([...MEMBER_MGMT_ITEMS, VOCABULARY_ITEM].map((item) => item.url))
     groups.push({
       title: '管理',
       items: [

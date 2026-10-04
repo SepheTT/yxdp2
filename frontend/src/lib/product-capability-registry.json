@@ -583,6 +583,34 @@
       "backendPolicyRef": "member_owner_clinical_acl"
     },
     {
+      "id": "knowledge_admin.vocabulary",
+      "label": "用药写法词库",
+      "description": "核对医院用药频次和给药途径的写法，审核草稿并发布",
+      "route": "/vocabulary",
+      "sourceFile": "src/app/(admin)/vocabulary/page.tsx",
+      "ownerDomain": "knowledge_admin",
+      "audience": [
+        "member",
+        "admin"
+      ],
+      "requiredCapabilities": [],
+      "accessProfiles": [
+        "standard"
+      ],
+      "searchableKeywords": [
+        "词库",
+        "医院写法",
+        "频次",
+        "给药途径"
+      ],
+      "showInPrimaryNav": false,
+      "showInManagementDirectory": true,
+      "managementGroup": "knowledge_admin",
+      "showInGlobalSearch": true,
+      "entrySurface": "sidebar",
+      "backendPolicyRef": "terminology_admin_or_clinical_source_acl"
+    },
+    {
       "id": "people.users",
       "label": "用户管理",
       "description": "管理用户、角色、工作模式和职责授权",

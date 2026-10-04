@@ -118,6 +118,7 @@ export function canAccessProductCapability(
   context: ProductAccessContext,
 ): boolean {
   if (!entry.audience.includes(context.role)) return false;
+  if (entry.id === "knowledge_admin.vocabulary" && context.role !== "admin" && !context.isClinicalReviewer) return false;
   if (context.featureFlags && entry.featureFlag && context.featureFlags[entry.featureFlag] !== true) {
     return false;
   }
