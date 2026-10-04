@@ -4800,7 +4800,7 @@ export type ExternalOperationCatalogField = {
   required?: boolean;
 };
 
-export type ExternalOperationCatalogOperation = {
+export type ExternalOperationCatalogOperation = CatalogSliceMetadata & {
   operation_id: string;
   display_name: string;
   effect: ExternalOperationEffect;
@@ -4816,6 +4816,7 @@ export type ExternalOperationCatalogConnection = {
 
 export type ExternalOperationCatalog = {
   schema_version: number;
+  catalog_revision?: string;
   connections: ExternalOperationCatalogConnection[];
 };
 
@@ -4827,7 +4828,7 @@ export async function getExternalOperationCatalog(): Promise<ExternalOperationCa
 // The backend node registry is the capability fact source. The frontend keeps
 // only a renderer map; it never re-declares a node's config contract.
 
-export type WorkflowV2NodeCatalogEntry = {
+export type WorkflowV2NodeCatalogEntry = CatalogSliceMetadata & {
   type: string;
   node_version: number;
   category: string;
@@ -4867,7 +4868,7 @@ export async function getWorkflowV2NodeCatalog(): Promise<WorkflowV2NodeCatalog>
   return requestJson<WorkflowV2NodeCatalog>("/general-authoring/workflow-v2/catalog");
 }
 
-export type WorkflowV2KnowledgeDocument = {
+export type WorkflowV2KnowledgeDocument = CatalogSliceMetadata & {
   id: string;
   display_name: string;
   ready: boolean;
@@ -4878,7 +4879,7 @@ export type WorkflowV2KnowledgeCollection = WorkflowV2KnowledgeDocument & {
   document_count: number;
 };
 
-export type WorkflowV2CapabilityEntry = {
+export type WorkflowV2CapabilityEntry = CatalogSliceMetadata & {
   skill_id: string;
   display_name: string;
   callable: boolean;
@@ -4888,6 +4889,7 @@ export type WorkflowV2CapabilityEntry = {
 
 export type WorkflowV2ResourceCatalog = {
   schema_version: number;
+  catalog_revision?: string;
   documents: WorkflowV2KnowledgeDocument[];
   collections: WorkflowV2KnowledgeCollection[];
   capabilities: WorkflowV2CapabilityEntry[];
@@ -13268,12 +13270,52 @@ export const updateRerankerSettings = (body: Pick<RerankerSettings, "backend" | 
 export const testRerankerSettings = () => requestJson<{ok: boolean; reason?: string; elapsed_ms?: number}>("/settings/reranker/test", {method: "POST"});
 
 
+export type CatalogCategory = "input" | "material" | "knowledge" | "computation" | "judgement" | "output" | "guarantee";
+export type CatalogEntryRef = { id: string; version: string | number; variant?: string | null };
+export type CatalogAvailability = { available: boolean; reasons: string[]; prerequisites: string[] };
+export type CatalogAcceptanceRef = {
+  record_id: string; kind: "offline_contract" | "real_data" | "business_review" | "authoring_regression" | "consistency";
+  entry_ref: CatalogEntryRef; binding_ref: string; status: "passed" | "failed" | "pending" | "stale";
+  code_revision?: string; implementation_hash?: string; dependencies: Record<string, string>;
+  dataset_ref?: string; protocol_ref?: string; result_ref?: string; result_hash?: string;
+  metrics: Record<string, unknown>; limitations: string[]; approved_by?: string; approved_at?: string;
+};
+export type CatalogBinding = {
+  id: string; implementation_hash?: string; runtime_mode?: string; protocol?: string; tool_name?: string;
+  node_type?: string; adapter?: string; profile?: string; resource_ref?: { kind: string; id: string };
+  connection_id?: string; operation_id?: string; effect: string; required_context: string[];
+  selectable_as: string[]; gate_refs: string[]; inputs: unknown; parameters: Record<string, unknown>;
+  outputs: unknown; budgets: Record<string, unknown>; evidence_boundary: string; availability: CatalogAvailability;
+  acceptance_refs: CatalogAcceptanceRef[]; consistency_refs: CatalogAcceptanceRef[];
+};
+export type CatalogEntry = CatalogEntryRef & {
+  category: CatalogCategory; kind: "input_type" | "block" | "tool" | "node" | "template" | "resource" | "guarantee";
+  label: string; explanation: { what: string; when: string; when_not: string; example: string };
+  inputs: unknown; parameters: Record<string, unknown>; outputs: unknown; evidence_boundary: string;
+  dependencies: string[]; composition: Record<string, unknown>; bindings: CatalogBinding[];
+  status: "trial" | "accepted" | "unavailable"; audience: string[]; visibility: "public" | "admin_dev";
+  selectable: boolean; availability: CatalogAvailability; acceptance_refs: CatalogAcceptanceRef[];
+  consistency_refs: CatalogAcceptanceRef[]; metadata_gaps: string[];
+};
+export type CatalogSliceMetadata = {
+  catalog_entry_ref?: CatalogEntryRef; available?: boolean; selectable?: boolean;
+  catalog_status?: CatalogEntry["status"]; unavailable_reason?: string | null;
+};
 export type RuntimeCapabilityCatalog = {
-  schema_version: string;
-  availability_scope: string;
-  input_types: { id: string; description: string; input_only: boolean; available: boolean; unavailable_reason: string | null }[];
-  tools: { id: string; label: string; description: string; required_context: string[]; required_input_types: string[];
-    effect: string; evidence_boundary: string; available: boolean; unavailable_reason: string | null }[];
+  schema_version: "runtime_capability_catalog_v2"; catalog_revision: string; availability_scope: string;
+  selection_policy: { template_required_for: string[] };
+  categories: CatalogCategory[]; entries: CatalogEntry[];
+  input_types: (CatalogSliceMetadata & { id: string; description: string; input_only: boolean; available: boolean })[];
+  tools: (CatalogSliceMetadata & { id: string; label: string; description: string; required_context: string[];
+    required_input_types: string[]; effect: string; evidence_boundary: string; available: boolean })[];
+  material_blocks: (CatalogSliceMetadata & Record<string, unknown>)[];
+  templates: (CatalogSliceMetadata & CatalogEntryRef & Record<string, unknown>)[];
+  nodes: (CatalogSliceMetadata & WorkflowV2NodeCatalogEntry)[];
+  workflow_contract: Omit<WorkflowV2NodeCatalog, "nodes">;
+  resources: WorkflowV2ResourceCatalog & { catalog_revision: string; status: "projected" | "not_projected" };
+  operations: ExternalOperationCatalog & { catalog_revision: string };
+  source_coverage?: { source_key: { source_id: string; item_id: string; environment: string; contract_revision?: string };
+    verdict: string; canonical_ref?: string; excluded_reason?: string; binding_scope: string; decision_ref: string }[];
 };
 export function getRuntimeCapabilityCatalog(): Promise<RuntimeCapabilityCatalog> {
   return requestJson("/skills/runtime-capability-catalog");

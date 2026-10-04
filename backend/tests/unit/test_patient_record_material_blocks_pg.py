@@ -1,6 +1,9 @@
 """Exact material declarations and host reports survive both existing PG paths."""
 from tests.support import test_env  # noqa: F401
 import asyncio
+from dataclasses import replace
+from app.core.config import get_settings
+from app.services import runtime_capability_catalog_service as catalog
 import copy
 import json
 import unittest
@@ -39,7 +42,7 @@ class MaterialPG(unittest.TestCase):
         payload['input_schema']=json.loads(self.version['input_schema_json'])
         payload['authoring_meta']={'evidence_required':True}
         payload['skill_config']={'material_plan':plan([declaration('record.original_pages',{'pages':[1]})])}
-        with self.connection() as conn,patch.object(skills,'_run_deep_agent_preflight',return_value=('ready',None)):
+        with self.connection() as conn,patch.object(skills,'_run_deep_agent_preflight',return_value=('ready',None)), patch.object(catalog,'get_settings',return_value=replace(get_settings(),feature_general_engine=True,deep_agent_tool_runtime_enabled=True)):
             before=conn.execute('SELECT count(*) AS n FROM skill_versions WHERE skill_id=%s',(self.sid,)).fetchone()['n']
             for mutation in ('unknown','type','budget'):
                 bad=copy.deepcopy(payload)

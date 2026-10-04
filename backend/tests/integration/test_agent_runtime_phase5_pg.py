@@ -75,6 +75,12 @@ class AgentRuntimePhase5PostgresTests(unittest.TestCase):
         )
         self.conn.execute(
             """
+            -- Plan 3.2/4: authoring validation now resolves its live actor.
+            CREATE TABLE users (
+              user_id TEXT PRIMARY KEY, role TEXT NOT NULL,
+              access_profile TEXT NOT NULL, is_active BOOLEAN NOT NULL
+            );
+            INSERT INTO users VALUES ('user-1', 'member', 'standard', TRUE);
             CREATE TABLE agent_session_bindings (
               session_id TEXT PRIMARY KEY, request_id TEXT NOT NULL UNIQUE,
               subject_user_id TEXT NOT NULL, department_id TEXT NOT NULL,

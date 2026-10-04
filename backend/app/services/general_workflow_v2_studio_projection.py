@@ -55,7 +55,7 @@ def _document_rows(conn: Any, *, user_id: str, is_admin: bool) -> list[dict[str,
     )
 
 
-def build_workflow_v2_resource_catalog(
+def read_workflow_v2_resource_definitions(
     conn: Any, *, user_id: str, is_admin: bool
 ) -> dict[str, Any]:
     """Everything a V2 step may point at, as business facts only.
@@ -112,6 +112,12 @@ def build_workflow_v2_resource_catalog(
         "collections": collections,
         "capabilities": build_workflow_v2_skill_catalog(conn, user_id=user_id, is_admin=is_admin),
     }
+
+
+def build_workflow_v2_resource_catalog(conn: Any, *, user_id: str, is_admin: bool) -> dict[str, Any]:
+    from app.services.runtime_capability_catalog_service import build_runtime_capability_catalog
+    return build_runtime_capability_catalog(conn, user_id=user_id,
+        role='admin' if is_admin else 'member')['resources']
 
 
 def read_workflow_v2_draft(
@@ -373,6 +379,7 @@ def upgrade_workflow_v1_version_to_v2(
             "workflow_definition": upgraded,
         },
         caller_is_admin=is_admin,
+        caller_user_id=user_id,
     )
     conn.commit()
     return {

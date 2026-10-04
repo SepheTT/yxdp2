@@ -296,6 +296,10 @@ def import_local_skill_package(
             execution_protocol=manifest.get("execution_protocol") or parse_result.overrides.get("execution_protocol") or compatibility_report.suggested_execution_protocol,
             tools=manifest.get("tool_runtime_tools"), evidence_required=manifest.get("evidence_required", False),
             template=manifest.get("template"), material_plan=manifest.get("material_plan"))
+    from app.services.runtime_capability_catalog_service import assert_new_catalog_declarations
+    assert_new_catalog_declarations(conn, {**parse_result.overrides, **manifest,
+        'runtime_mode': manifest.get('runtime_mode') or parse_result.overrides.get('runtime_mode') or compatibility_report.suggested_runtime_mode,
+        'execution_protocol': manifest.get('execution_protocol') or parse_result.overrides.get('execution_protocol') or compatibility_report.suggested_execution_protocol}, user_id=owner_user_id)
     portable_report: dict[str, Any] | None = None
     if _is_portable_method_manifest(manifest):
         portable_report = _portable_validation_report(bundle_files)
@@ -531,6 +535,17 @@ def materialize_local_skill_package(
         if blocking:
             codes = ",".join(issue.code for issue in blocking)
             raise ValueError(f"portable package validation failed: {codes}")
+        # Recheck declarations at materialization too; clinical package bindings
+        # retain their compatibility while retired discovery entries stay hidden.
+        from app.services.runtime_capability_catalog_service import assert_new_catalog_declarations
+        from app.services.skill_service import _normalize_runtime_adapter
+        adapter = _normalize_runtime_adapter((manifest.get('method') or {}).get('runtime_adapter') or 'clinical_case')
+        assert_new_catalog_declarations(conn, {
+            **manifest,
+            'runtime_adapter': adapter,
+            'input_schema': _load_bundle_json(bundle_files, 'source/input_schema.json', manifest.get('input_schema') or {}),
+            'skill_config': _load_bundle_json(bundle_files, 'source/skill_config.json', {}),
+        }, user_id=owner_user_id, privileged=is_admin)
     compatibility_report = item.get("compatibility_report") if isinstance(item.get("compatibility_report"), dict) else {}
     compatibility_status = str(item.get("compatibility_status") or "").strip().lower()
 

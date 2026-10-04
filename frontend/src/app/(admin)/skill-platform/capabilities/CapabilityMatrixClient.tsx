@@ -293,10 +293,10 @@ export function CapabilityMatrixClient() {
         <header className="flex flex-col gap-4 border-b border-border pb-5 md:flex-row md:items-end md:justify-between">
           <div className="space-y-2">
             <h1 className="text-page-title font-semibold tracking-normal text-foreground">
-              能力矩阵
+              历史能力 · 临床能力矩阵
             </h1>
             <p className="max-w-3xl text-body text-muted-foreground">
-              当前 ProductRegistry V1 暴露的产物类型、运行时、输入形态和能力缺口。
+              历史能力，仅供兼容与审计查阅；当前平台能力请查看统一能力清单。
             </p>
           </div>
           <Button
