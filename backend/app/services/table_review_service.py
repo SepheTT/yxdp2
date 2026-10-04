@@ -71,8 +71,16 @@ def read_material(conn, inputs, user_id, marker=None):
     ref = (marker.get('terminology_ref', LEGACY_REF) if marker is not None else None)
     if marker is not None and not isinstance(ref, dict):
         raise ValueError('terminology_ref_invalid')
+    from app.services.terminology_store import resolve_snapshot, select_for_version
+    snapshot = None
+    if marker is None:
+        # PPI uploads have no hospital identity chain: public only. A host with
+        # an approved version identity can pass its release to the pure builder.
+        snapshot = select_for_version(conn)['snapshot']
+    elif ref.get('mode') == 'release':
+        snapshot = resolve_snapshot(conn, ref)
     return prepare_table_prescriptions(files[0]['stored_path'], file_id=inputs['file'],
-                                       terminology_ref=ref, **mapping)
+                                       terminology_ref=ref, terminology_snapshot=snapshot, **mapping)
 
 
 def source_snapshot(conn, definition, user_id):
@@ -165,6 +173,9 @@ def revalidate(conn, row, marker, *, material=None, check_model=True):
     try:
         if ref.get('mode') == 'legacy':
             validate_legacy_ref(ref)
+        elif ref.get('mode') == 'release':
+            from app.services.terminology_store import resolve_snapshot
+            resolve_snapshot(conn, ref)
         else:
             load_seed(ref)
     except (ValueError, TypeError, AttributeError) as exc:

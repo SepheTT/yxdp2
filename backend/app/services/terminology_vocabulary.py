@@ -1,4 +1,4 @@
-"""S1 immutable public seed and whole-cell semantics. No DB or release pointer.
+"""Immutable seed/release snapshots and whole-cell semantics. No DB queries.
 
 Callers supply one source cell, never joined rows/cells. Offsets address the
 original cell; normalization cannot remove digits, punctuation or conditions.
@@ -46,9 +46,17 @@ def match_key(text: str) -> str:
 class VocabularySnapshot:
     payload: object
     content_hash: str
+    release_id: str | None = None
+    base_public_release_id: str | None = None
 
     @property
     def ref(self) -> dict:
+        if self.release_id is not None:
+            return {'mode': 'release', 'release_id': self.release_id,
+                    'base_public_release_id': self.base_public_release_id,
+                    'schema_version': self.payload['schema_version'],
+                    'matcher_version': self.payload['matcher_version'],
+                    'scope_id': self.payload['scope_id'], 'content_hash': self.content_hash}
         return {'mode': 'seed', 'schema_version': self.payload['schema_version'],
                 'seed_version': self.payload['seed_version'],
                 'matcher_version': self.payload['matcher_version'],

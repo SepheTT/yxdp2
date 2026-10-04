@@ -11,7 +11,7 @@ from openpyxl.utils.cell import column_index_from_string, get_column_letter
 
 from app.services.ppi_review_content import identify_drug, load_content
 from app.services.table_supply_days import compute_supply_days
-from app.services.terminology_vocabulary import load_seed, validate_legacy_ref
+from app.services.terminology_vocabulary import VocabularySnapshot, load_seed, validate_legacy_ref
 
 PRESCRIPTION_FIELDS = {"serial", "prescription_id", "prescription_date", "patient_id",
                        "patient_name", "gender", "age", "department", "doctor_id", "diagnoses"}
@@ -39,11 +39,18 @@ def prepare_table_prescriptions(path: Path | str, *, file_id: str, sheet: str,
                                 header_rows: list[int], data_start_row: int,
                                 column_mapping: dict[str, str],
                                 mapping_version: str = "coordinates/v1",
-                                terminology_ref: dict | None = None) -> dict:
+                                terminology_ref: dict | None = None,
+                                terminology_snapshot: VocabularySnapshot | None = None) -> dict:
     legacy = terminology_ref is not None and terminology_ref.get('mode') == 'legacy'
     if legacy:
+        if terminology_snapshot is not None:
+            raise ValueError('terminology_legacy_snapshot_conflict')
         validate_legacy_ref(terminology_ref)
         snapshot = None
+    elif terminology_snapshot is not None:
+        snapshot = terminology_snapshot
+        if terminology_ref is not None and terminology_ref != snapshot.ref:
+            raise ValueError('terminology_ref_unavailable')
     else:
         snapshot = load_seed(terminology_ref)
     path = Path(path)

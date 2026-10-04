@@ -107,7 +107,8 @@ class MaterialPinTests(unittest.TestCase):
         tmp=tempfile.TemporaryDirectory();self.addCleanup(tmp.cleanup);self.path=Path(tmp.name)/'synthetic.xlsx';workbook(self.path,(1,))
         self.inputs=dict(file='synthetic',mapping=json.dumps(dict(sheet='synthetic',header_rows=[1],data_start_row=2,column_mapping=MAPPING)))
     def read(self,marker=None):
-        with patch('app.services.patient_record_run_context.load_user',return_value=SimpleNamespace(role='member')), patch('app.services.general_task_service._resolve_runtime_files',return_value=[{'stored_path':str(self.path)}]):
+        # S1 is an offline seed fixture; S2 tests the real DB pointer separately.
+        with patch('app.services.terminology_store.select_for_version', return_value={'snapshot': load_seed()}), patch('app.services.patient_record_run_context.load_user',return_value=SimpleNamespace(role='member')), patch('app.services.general_task_service._resolve_runtime_files',return_value=[{'stored_path':str(self.path)}]):
             return read_material(None,self.inputs,'synthetic',marker)
     def test_new_material_pins_all_prescriptions(self):
         material=self.read();ref=material['terminology_ref'];self.assertEqual(ref,load_seed().ref);self.assertNotEqual(material['vocabulary_version'],ref['seed_version'])
