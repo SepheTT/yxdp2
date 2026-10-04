@@ -556,6 +556,8 @@ def _run_node_slot(
         record = getattr(exc, "operation_record", None)
         if isinstance(record, dict):
             entry["operation_record"] = record
+        if exc.code == 'workflow_table_result_invalid':
+            entry['rejection_diagnostics'] = getattr(exc, 'rejection_diagnostics', [])
         return entry
     except Exception as exc:  # noqa: BLE001 - internal faults get a stable code
         logger.exception(
@@ -633,7 +635,7 @@ def _finished_event(entry: dict[str, Any]) -> dict[str, Any]:
                 for key in (
                     "node_id", "type", "label", "status", "attempts", "duration_ms",
                     "iteration_index", "matched_case", "child_run_id",
-                    "error_code", "effect", "test_mode",
+                    "error_code", "effect", "test_mode", "rejection_diagnostics",
                     # Which control ports really opened. The incremental
                     # (`after_seq`) read projects step status from this exactly like
                     # the checkpointed trace does, so a branch that was not taken

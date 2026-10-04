@@ -80,7 +80,8 @@ def insert_table(conn, parent_run_id, index, prescription):
         (parent_run_id, index, prescription['item_key'], dumps_json(prescription), now, now))
 
 
-def update_table(conn, item, *, status, retry=False, result=None, cost=None, error_code=None):
+def update_table(conn, item, *, status, retry=False, result=None, cost=None, error_code=None,
+                 rejection_diagnostics=None):
     """Canonical result + terminal state share one commit; late attempt CAS fails."""
     attempt = item['attempt'] + int(retry)
     history = loads_json(item['attempts_json'], [])
@@ -93,6 +94,8 @@ def update_table(conn, item, *, status, retry=False, result=None, cost=None, err
         history.append({'attempt': attempt, 'status': status})
     elif history:
         history[-1].update(status=status, error_code=error_code, cost=cost or loads_json(item['cost_json'], {}))
+        if rejection_diagnostics is not None:
+            history[-1]['rejection_diagnostics'] = rejection_diagnostics
     row = fetch_one(conn, '''UPDATE workflow_v2_iteration_items SET status=%s,attempt=%s,
         attempts_json=%s,result_json=COALESCE(%s,result_json),cost_json=COALESCE(%s,cost_json),
         error_code=%s,updated_at=%s WHERE parent_run_id=%s AND iteration_node_id=%s

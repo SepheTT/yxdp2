@@ -2,15 +2,13 @@
 from copy import deepcopy
 import json
 from app.services.ppi_review_content import load_content
+from app.services.table_review_result_contract import RESULT_SCHEMA
 
 PROFILE = 'ppi_table_review/v1'
 MAX_ITEMS = 60
 ITERATION_ID = 'review_prescriptions'
 # The ordinary object schema remains depth <=4. A bounded JSON string carries
 # the existing S2 nested checks; the deterministic binding decodes and checks it.
-RESULT_SCHEMA = {'type': 'object', 'properties': {
-    'item_key': {'type': 'string'}, 'checks_json': {'type': 'string'}},
-    'required': ['item_key', 'checks_json']}
 
 
 def ref(node_id, key, path=None):
