@@ -106,7 +106,13 @@ class SyntaxTests(unittest.TestCase):
 
 
 class RuntimeTests(unittest.TestCase):
-    setUp = base.RuntimeTests.setUp
+    def setUp(self):
+        # The schema is opt-in (default off since the L7 A/B, 2026-10-04); these
+        # tests exercise the opted-in path.
+        enabled = replace(get_settings(), patient_record_report_json_schema=True)
+        patcher = patch('app.core.config.get_settings', return_value=enabled)
+        patcher.start(); self.addCleanup(patcher.stop)
+        base.RuntimeTests.setUp(self)
     dispatch = base.RuntimeTests.dispatch
     run_agent = base.RuntimeTests.run_agent
     response = base.RuntimeTests.response

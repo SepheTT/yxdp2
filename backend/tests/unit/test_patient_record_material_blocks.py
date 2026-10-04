@@ -428,6 +428,10 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual([s['status'] for s in steps if s['step']=='material_draft_check'],['failed','success'])
 
     def test_planned_calls_send_schema_and_computed_durations_are_matched(self):
+        from dataclasses import replace
+        from app.core.config import get_settings
+        patcher=patch('app.core.config.get_settings',return_value=replace(get_settings(),patient_record_report_json_schema=True))
+        patcher.start(); self.addCleanup(patcher.stop)
         base=self.dispatch
         def dispatch(name,args):
             payload=base(name,args)
