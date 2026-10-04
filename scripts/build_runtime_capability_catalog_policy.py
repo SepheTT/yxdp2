@@ -22,6 +22,9 @@ DYNAMIC = {'external_operations', 'live_rules', 'db_packages', 'llm_models'}
 PENDING_KEEP = {('runtime_declarations', 'adapter:default_chat_agent'), ('guardrail_contracts', 'ecl')}
 # Explicit code additions after the frozen inventory; never infer a keep verdict.
 NEW_CODE_KEYS = {
+    ('workflow_v2', 'table_prepare'): 'workflow.table_prepare',
+    ('workflow_v2', 'table_review_result'): 'workflow.table_review_result',
+    ('workflow_v2', 'ppi_table_review/v1'): 'template.ppi_table_review',
     ('input_value_types', 'input:encounter'): 'input.encounter',
     ('input_value_types', 'value:encounter'): 'input.encounter',
     ('input_value_types', 'input:list<encounter>'): 'input.list<encounter>',
@@ -159,7 +162,8 @@ def compile_policy(snapshot: bytes):
         decisions.append(dict(source_key=source_key(source, item),
             verdict='merged' if ref == 'input.encounter' else 'canonical', canonical_ref=ref,
             excluded_reason=None, binding_scope='implementation',
-            decision_ref='tasks/platform-capability/catalog-unify-plan.v1.md#3.2; user-requested-batch-type-registration-2026-10-04'))
+            decision_ref=('tasks/ppi-review/ppi-review-workflow-plan.v1.md#8; user-authorized-S3S4' if source == 'workflow_v2' else
+                          'tasks/platform-capability/catalog-unify-plan.v1.md#3.2; user-requested-batch-type-registration-2026-10-04')))
     if pending_counts != {'keep': 2, 'merge': 23, 'retire': 7}:
         raise ValueError('confirmed pending counts mismatch')
     # Ten subcatalogs are aliases of the parent tool set, not extra executors.

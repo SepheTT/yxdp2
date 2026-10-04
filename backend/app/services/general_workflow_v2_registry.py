@@ -778,11 +778,30 @@ _NODE_SPECS: tuple[NodeSpec, ...] = (
     ),
 )
 
+_NODE_SPECS += tuple(NodeSpec(
+    type=kind, node_version=1, category=category, user_label=label,
+    user_description=description, config_schema=_config(**fields),
+    input_ports=(CONTROL_PORT,), output_ports=(DEFAULT_OUTPUT_PORT,),
+    output_schema=outputs, output_resolution="static", validator=kind, executor=kind,
+    side_effect=effect, supports_sample_test=True, retryable_error_codes=(),
+    error_codes=("workflow_table_input_invalid", "workflow_table_freeze_drift"),
+    trace_projection=("item_count",),
+) for kind, category, label, description, fields, outputs, effect in (
+    ("table_prepare", "material", "准备处方表", "确定性还原整张处方与供药天数。",
+     {"file_ref": {"kind": "value_ref", "required": True},
+      "mapping_ref": {"kind": "value_ref", "required": True}},
+     (OutputField("items", "list<object>"), OutputField("preview", TYPE_OBJECT)), SIDE_EFFECT_READ),
+    ("table_review_result", "transform", "核验处方初评", "核验逐问题本项指南交付与事实绑定；无依据降为需人工。",
+     {"prescription_ref": {"kind": "value_ref", "required": True},
+      "result_ref": {"kind": "value_ref", "required": True}},
+     (OutputField("object", TYPE_OBJECT),), SIDE_EFFECT_NONE),
+))
+
 NODE_SPECS: dict[str, NodeSpec] = {spec.type: spec for spec in _NODE_SPECS}
 NODE_TYPES: frozenset[str] = frozenset(NODE_SPECS)
 # Types that may never appear inside an iteration body (node contract §2.10).
 ITERATION_FORBIDDEN_TYPES: frozenset[str] = frozenset(
-    {"start_input", "output", "iteration", "grounded_structure_extract"}
+    {"start_input", "output", "iteration", "grounded_structure_extract", "table_prepare"}
 )
 
 

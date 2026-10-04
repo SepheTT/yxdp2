@@ -243,9 +243,9 @@ class GeneratorTests(unittest.TestCase):
     def test_exact_current_definitions_and_compatibility_slices(self):
         result = self.build(role='admin')
         self.assertEqual(result['schema_version'], 'runtime_capability_catalog_v2')
-        for view, count in (('tools',7),('input_types',7),('material_blocks',8),('templates',2),('nodes',13)):
+        for view, count in (('tools',7),('input_types',7),('material_blocks',8),('templates',2),('nodes',15)):
             self.assertEqual(len(result[view]), count)
-        self.assertEqual({e['variant'] for e in result['entries'] if e['kind']=='template'}, {'medication_review','general_record_check'})
+        self.assertEqual({e['variant'] for e in result['entries'] if e['kind']=='template'}, {'medication_review','general_record_check','ppi'})
         self.assertEqual(set(result['categories']), {'input','material','knowledge','computation','judgement','output','guarantee'})
         for entry in result['entries']:
             self.assertTrue(all(entry['explanation'].values()))
@@ -255,7 +255,7 @@ class GeneratorTests(unittest.TestCase):
                 self.assertTrue(binding['acceptance_refs'])
                 self.assertNotIn('executor', binding)
         for view, kind in (('tools','tool'),('input_types','input_type'),('material_blocks','block'),('templates','template'),('nodes','node')):
-            self.assertEqual([t['available'] for t in result[view]], [e['availability']['available'] for e in result['entries'] if e['kind']==kind and
+            self.assertEqual([t['available'] for t in result[view]], [e['availability']['available'] for e in result['entries'] if e['kind']==kind and (view != 'templates' or e['id'] != 'template.ppi_table_review') and
                 (view != 'input_types' or any('input_schema.fields' in b['selectable_as'] for b in e['bindings']))])
         self.assertIn('value_ref_contract', result['workflow_contract'])
         self.assertIn('graph_limits', result['workflow_contract'])
@@ -275,7 +275,9 @@ class GeneratorTests(unittest.TestCase):
         self.assertFalse(member['templates'])
         self.assertFalse(member['material_blocks'])
         self.assertTrue(all(e['kind'] not in ('template', 'block') for e in member['entries']))
-        self.assertEqual(len(member['nodes']), 13)
+        from app.services.general_workflow_v2_registry import NODE_SPECS
+        self.assertEqual(len(member['nodes']), len(NODE_SPECS))
+        self.assertEqual({node['type'] for node in member['nodes']}, set(NODE_SPECS))
         self.assertEqual(len(member['input_types']), 7)
         self.assertTrue(all(e['status']=='trial' for e in member['entries']))
 

@@ -1017,6 +1017,9 @@ def _run_batch(
 
 def _node_timeout(state: _RunState, node_type: str) -> float:
     remaining = max(1.0, state.ctx.deadline - time.monotonic()) if state.ctx.deadline else MAX_RUN_SECONDS
+    item_deadline = getattr(state.ctx, 'table_item_deadline', 0)
+    if item_deadline and node_type != 'iteration':
+        remaining = min(remaining, max(0.0, item_deadline - time.monotonic()))
     if state.batch_check_active and node_type == 'iteration':
         return remaining
     return min(float(NODE_TIMEOUT_SECONDS.get(node_type, MAX_RUN_SECONDS)), remaining)
@@ -1081,6 +1084,13 @@ def _make_iteration_runner(state: _RunState) -> Callable[..., NodeResult]:
                 return index, None, frozenset(), failure
             resolved = resolver.resolve(output_ref, field_name="body.output_ref")
             return index, resolved.value, resolved.all_refs(), {}
+
+        if state.ctx.table_definition is not None and node_id == 'review_prescriptions':
+            from app.services.table_review_service import execute_items
+            values = execute_items(state.ctx, run_item)
+            return NodeResult(outputs={'items': RuntimeValue(values),
+                'item_statuses': RuntimeValue([{'index': i, 'status': v['status']} for i, v in enumerate(values)]),
+                'count': RuntimeValue(len(values))}, trace={'item_count': len(values), 'max_concurrency': 1})
 
         results: list[tuple[int, Any, frozenset[str], dict[str, Any]]] = []
         if concurrency == 1 or len(items) <= 1:
@@ -1201,6 +1211,14 @@ def _exclusive_batch_execution(run):
         from app.services.workflow_v2_iteration_store import executor_lock
         parent = fetch_one(conn, 'SELECT inputs_json FROM general_runs WHERE run_id=%s', (kwargs['parent_run_id'],)) if kwargs.get('run_purpose') == 'studio_eval' else None
         trial_batch = bool(loads_json((parent or {}).get('inputs_json'), {}).get('_batch_check'))
+        from app.services.ppi_review_workflow import qualified_definition
+        if qualified_definition(kwargs['workflow_definition']):
+            with executor_lock(conn, kwargs['parent_run_id']) as acquired:
+                if not acquired:
+                    raise WorkflowV2RunError('workflow_table_executor_busy', '该批次已有执行者')
+                from app.services.general_run_lifecycle_service import run_heartbeat_sync
+                with run_heartbeat_sync(kwargs['parent_run_id'], conn_factory=kwargs.get('conn_factory') or _default_conn_factory):
+                    return run(conn, **kwargs)
         if (((kwargs.get('run_purpose', 'production_review') == 'production_review' and kwargs.get('version_is_published')) or trial_batch)
                 and fixed_batch_child(conn, kwargs['workflow_definition']) is not None):
             # Session-scoped: checkpoints may commit, but a second continue
@@ -1269,6 +1287,8 @@ def execute_general_workflow_v2(
         skill_version_id=skill_version_id,
         version_is_published=version_is_published,
     )
+    from app.services.ppi_review_workflow import qualified_definition
+    table_active = qualified_definition(definition)
     batch_marker = None
     run_seconds = MAX_RUN_SECONDS
     parent = fetch_one(conn, 'SELECT inputs_json FROM general_runs WHERE run_id=%s', (parent_run_id,)) if run_purpose == 'studio_eval' else None
@@ -1298,6 +1318,8 @@ def execute_general_workflow_v2(
         is_admin=is_admin,
     )
 
+    if table_active and scope_plan.test_scope != 'full_workflow':
+        raise WorkflowV2Error('workflow_table_full_scope_required', '固定处方流程必须完整运行')
     registry = WorkflowReceiptRegistry(
         request_id=f"workflow_v2:{parent_run_id}",
         run_id=parent_run_id,
@@ -1321,6 +1343,7 @@ def execute_general_workflow_v2(
         runtime_options=options,
         external_write_test_mode=resolve_external_write_test_mode(options, run_purpose=run_purpose),
         conn_factory=conn_factory or _default_conn_factory,
+        table_definition=definition if table_active else None,
         deadline=time.monotonic() + run_seconds,
     )
     state = _RunState(
@@ -1330,7 +1353,7 @@ def execute_general_workflow_v2(
         progress_callback=progress_callback,
         manifest=manifest,
         hashes=hashes,
-        batch_check_active=bool(batch_marker),
+        batch_check_active=bool(batch_marker) or table_active,
     )
     ctx.cancel_check = _make_cancel_check(state)
     ctx.cancel_probe = _make_cancel_probe(state)
@@ -1338,8 +1361,13 @@ def execute_general_workflow_v2(
     ctx.run_iteration_body = _make_iteration_runner(state)
     # One immutable chat target for the whole run: the snapshot recorded in the
     # proof is the target every ``llm`` node actually calls.
-    chat_target, model_snapshot = resolve_workflow_v2_model(definition, run_id=parent_run_id)
-    ctx.llm_invoke = _make_llm_invoke(chat_target, parent_run_id)
+    if table_active:
+        from app.services.table_review_service import resolve_model
+        chat_target, model_snapshot = resolve_model(conn, parent_run_id)
+        ctx.table_model_snapshot = model_snapshot
+    else:
+        chat_target, model_snapshot = resolve_workflow_v2_model(definition, run_id=parent_run_id)
+    ctx.llm_invoke = _make_llm_invoke(chat_target, parent_run_id, table_ctx=ctx if table_active else None)
 
     record_workflow_v2_run_proof(
         conn,
@@ -1462,6 +1490,10 @@ def execute_general_workflow_v2(
         "warnings": list(state.warnings),
         "workflow_trace": _trace_payload(state),
     }
+    if table_active:
+        result["table_review_active"] = True
+        reports = result["output_object"]["reports"]
+        result["output_object"]["batch_status"] = "all_succeeded" if all(v["status"] == "success" for v in reports) else "completed_with_failures"
     if batch_marker:
         reports = result['output_object']['reports']
         result['batch_check_active'] = True
@@ -1487,7 +1519,7 @@ def _grounded_fact_sets_from_outputs(graph: Any, resolver: ValueResolver) -> lis
     return results
 
 
-def _make_llm_invoke(target: Any, run_id: str) -> Callable[..., str]:
+def _make_llm_invoke(target: Any, run_id: str, *, table_ctx=None) -> Callable[..., str]:
     """Bind every ``llm`` node in this run to one already-resolved chat target.
 
     A run therefore cannot record snapshot A in its proof and then call B.
@@ -1509,6 +1541,8 @@ def _make_llm_invoke(target: Any, run_id: str) -> Callable[..., str]:
         }
         if target is None:
             # Mock / disabled LLM: the existing helper owns that contract.
+            if table_ctx is not None:
+                table_ctx.table_cost.update(logical_calls=1, http_attempts=0, prompt_tokens=None, completion_tokens=None)
             return _call_llm_raw(
                 system_prompt,
                 user_message,
@@ -1521,15 +1555,26 @@ def _make_llm_invoke(target: Any, run_id: str) -> Callable[..., str]:
         from app.llm.registry_runtime import post_chat_completion_to_target
 
         settings = get_settings()
-        data = post_chat_completion_to_target(
-            target,
-            messages=[
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_message},
-            ],
-            temperature=temperature,
-            max_tokens=max_tokens,
-        )
+        def request():
+            request_target = target
+            if table_ctx is not None:
+                from dataclasses import replace, is_dataclass
+                if is_dataclass(target):
+                    request_target = replace(target, source_context={**target.source_context,
+                        'workflow_item_key': table_ctx.table_item['item_key'],
+                        'workflow_item_index': table_ctx.table_item['item_index'],
+                        'workflow_item_attempt': table_ctx.table_item['attempt']})
+            return post_chat_completion_to_target(
+                request_target,
+                messages=[{'role': 'system', 'content': system_prompt},
+                          {'role': 'user', 'content': user_message}],
+                temperature=temperature, max_tokens=max_tokens,
+                **({'max_attempts': 1, 'timeout': 180} if table_ctx is not None else {}))
+        if table_ctx is not None:
+            from app.services.table_review_service import invoke_model
+            data = invoke_model(table_ctx, request)
+        else:
+            data = request()
         text = data["choices"][0]["message"]["content"] or ""
         return sanitize_llm_text(text, strip_think=settings.llm_reasoning_split).strip()
 

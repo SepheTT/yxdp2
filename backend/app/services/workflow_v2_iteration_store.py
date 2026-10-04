@@ -69,3 +69,56 @@ def index_projection(conn, parent_run_id):
     return [{'child_run_id': row['child_run_id'], 'status': row['status'],
              **({'error_code': row['error_code'], 'safe_reason': row['safe_reason']}
                 if row['error_code'] else {})} for row in rows]
+
+
+def insert_table(conn, parent_run_id, index, prescription):
+    now = utc_now_iso()
+    execute(conn, '''INSERT INTO workflow_v2_iteration_items
+        (parent_run_id,iteration_node_id,item_index,profile,item_key,frozen_input_json,
+         status,attempt,attempts_json,created_at,updated_at)
+        VALUES(%s,'review_prescriptions',%s,'ppi_table_review/v1',%s,%s,'pending',0,'[]',%s,%s)''',
+        (parent_run_id, index, prescription['item_key'], dumps_json(prescription), now, now))
+
+
+def update_table(conn, item, *, status, retry=False, result=None, cost=None, error_code=None):
+    """Canonical result + terminal state share one commit; late attempt CAS fails."""
+    attempt = item['attempt'] + int(retry)
+    history = loads_json(item['attempts_json'], [])
+    if retry:
+        if history:
+            history[-1]['cost'] = loads_json(item['cost_json'], {})
+            if item['status'] == 'running' and item['result_json'] is None:
+                history[-1]['outcome_unknown'] = True
+                history[-1]['cost']['duration_ms'] = None
+        history.append({'attempt': attempt, 'status': status})
+    elif history:
+        history[-1].update(status=status, error_code=error_code, cost=cost or loads_json(item['cost_json'], {}))
+    row = fetch_one(conn, '''UPDATE workflow_v2_iteration_items SET status=%s,attempt=%s,
+        attempts_json=%s,result_json=COALESCE(%s,result_json),cost_json=COALESCE(%s,cost_json),
+        error_code=%s,updated_at=%s WHERE parent_run_id=%s AND iteration_node_id=%s
+        AND item_index=%s AND attempt=%s AND status=%s RETURNING *''',
+        (status, attempt, dumps_json(history), dumps_json(result) if result is not None else None,
+         dumps_json(cost) if cost is not None else None, error_code, utc_now_iso(),
+         item['parent_run_id'], item['iteration_node_id'], item['item_index'], item['attempt'], item['status']))
+    if not row:
+        raise RuntimeError('workflow_table_attempt_conflict')
+    conn.commit()
+    return row
+
+
+def table_projection(conn, parent_run_id):
+    return [{'item_index': r['item_index'], 'item_key': r['item_key'], 'status': r['status'],
+             'attempt': r['attempt'], 'result': loads_json(r['result_json'], None),
+             'cost': loads_json(r['cost_json'], {}), 'total_cost': table_cost_total(r), 'attempts': loads_json(r['attempts_json'], []), 'error_code': r['error_code']}
+            for r in items(conn, parent_run_id) if r['profile'] == 'ppi_table_review/v1']
+
+
+def table_cost_total(row):
+    current = loads_json(row['cost_json'], {})
+    previous = [h.get('cost', {}) for h in loads_json(row['attempts_json'], []) if h['attempt'] < row['attempt']]
+    costs = previous + [current]
+    result = {}
+    for key in ('logical_calls', 'http_attempts', 'prompt_tokens', 'completion_tokens', 'duration_ms', 'model_duration_ms', 'retrieval_duration_ms'):
+        values = [c.get(key) for c in costs]
+        result[key] = sum(values) if all(isinstance(v, (int, float)) for v in values) else None
+    return result

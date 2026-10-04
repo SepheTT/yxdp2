@@ -1202,6 +1202,7 @@ export type SkillRunConfigV2 = {
    * compiled definition it stored. Null for anything that is not a workflow.
    */
   workflow_format?: string | null;
+  table_review_profile?: string | null;
   input_schema?: { source?: string; fields?: Array<Record<string, unknown>> } | null;
   skill_config_json: Record<string, unknown>;
   output_schema_json: Record<string, unknown>;
@@ -13355,5 +13356,26 @@ export async function downloadBatchCheck(runId: string): Promise<Blob> {
     headers: userHeaders(), cache: 'no-store',
   });
   if (!response.ok) throw new Error(response.status === 403 ? '病历访问权限已变化，无法导出。' : 'Excel 下载失败。');
+  return response.blob();
+}
+
+export function inspectTableReview(payload: { skill_id: string; skill_version_id: string; file_id: string; sheet?: string }) {
+  return requestJson<import('@/components/skill-run/table-review-types').TableInspection>('/skill-runs/table-review/inspect', { method: 'POST', body: JSON.stringify(payload) });
+}
+export function previewTableReview(payload: { skill_id: string; skill_version_id: string; file_id: string; mapping: import('@/components/skill-run/table-review-types').TableMapping }) {
+  return requestJson<import('@/components/skill-run/table-review-types').TablePreview>('/skill-runs/table-review/preview', { method: 'POST', body: JSON.stringify(payload) });
+}
+export function startTableReview(payload: { skill_id: string; skill_version_id: string; file_id: string; mapping: import('@/components/skill-run/table-review-types').TableMapping; material_hash: string }) {
+  return requestJson<{ run_id: string }>('/skill-runs/table-review/start', { method: 'POST', body: JSON.stringify(payload) });
+}
+export function getTableReviewSummary(runId: string) {
+  return requestJson<import('@/components/skill-run/table-review-types').TableSummary>(`/skill-runs/${encodeURIComponent(runId)}/table-review/summary`);
+}
+export function reuseTableReviewMapping(runId: string) {
+  return requestJson<import('@/components/skill-run/table-review-types').TableMapping>(`/skill-runs/${encodeURIComponent(runId)}/table-review/mapping`);
+}
+export async function downloadTableReview(runId: string): Promise<Blob> {
+  const response = await fetch(`${API_BASE}/skill-runs/${encodeURIComponent(runId)}/table-review/export`, { headers: userHeaders(), cache: 'no-store' });
+  if (!response.ok) throw new Error('处方导出失败');
   return response.blob();
 }

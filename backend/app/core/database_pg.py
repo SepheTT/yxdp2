@@ -3244,9 +3244,14 @@ workflow_v2_iteration_items = Table(
     Column("parent_run_id", String, ForeignKey("general_runs.run_id"), primary_key=True),
     Column("iteration_node_id", String, primary_key=True),
     Column("item_index", Integer, primary_key=True),
-    Column("encounter_id", String, nullable=False),
-    Column("version_id", String, nullable=False),
+    Column("encounter_id", String),
+    Column("version_id", String),
     Column("child_run_id", String, ForeignKey("general_runs.run_id")),
+    Column("profile", String, nullable=False, server_default="encounter_batch_v1"),
+    Column("item_key", String),
+    Column("frozen_input_json", Text),
+    Column("result_json", Text),
+    Column("cost_json", Text, nullable=False, server_default="{}"),
     Column("status", String, nullable=False),
     Column("attempt", Integer, nullable=False, server_default="0"),
     Column("attempts_json", Text, nullable=False, server_default="[]"),
@@ -3254,7 +3259,7 @@ workflow_v2_iteration_items = Table(
     Column("safe_reason", Text),
     Column("created_at", String, nullable=False),
     Column("updated_at", String, nullable=False),
-    CheckConstraint("item_index >= 0 AND item_index < 50"),
+    CheckConstraint("item_index >= 0 AND ((profile='encounter_batch_v1' AND item_index<50 AND encounter_id IS NOT NULL AND version_id IS NOT NULL) OR (profile='ppi_table_review/v1' AND item_index<60 AND item_key IS NOT NULL AND frozen_input_json IS NOT NULL AND encounter_id IS NULL AND version_id IS NULL))", name="workflow_iteration_profile_check"),
     CheckConstraint("status IN ('pending','running','success','failed')"),
     UniqueConstraint("child_run_id"),
 )
@@ -4747,6 +4752,29 @@ class _StartupMigrationConnection:
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._connection, name)
+
+
+def _ensure_workflow_iteration_table_profile(conn):
+    for name, definition in (("profile", "VARCHAR NOT NULL DEFAULT 'encounter_batch_v1'"),
+                             ("item_key", "VARCHAR"), ("frozen_input_json", "TEXT"),
+                             ("result_json", "TEXT"), ("cost_json", "TEXT NOT NULL DEFAULT '{}'")):
+        _ensure_schema_ddl(conn, f"ALTER TABLE workflow_v2_iteration_items ADD COLUMN {name} {definition}",
+                           kind="column", relation="workflow_v2_iteration_items", name=name)
+    conn.execute(text("ALTER TABLE workflow_v2_iteration_items ALTER COLUMN encounter_id DROP NOT NULL"))
+    conn.execute(text("ALTER TABLE workflow_v2_iteration_items ALTER COLUMN version_id DROP NOT NULL"))
+    # Remove only the legacy index-bound check; preserve every other constraint.
+    rows = conn.execute(text("""SELECT conname FROM pg_constraint WHERE conrelid='workflow_v2_iteration_items'::regclass
+        AND contype='c' AND pg_get_constraintdef(oid) LIKE '%item_index%'
+        AND pg_get_constraintdef(oid) LIKE '%50%'
+        AND pg_get_constraintdef(oid) NOT LIKE '%profile%'""")).fetchall()
+    for row in rows:
+        name = row[0].replace('"', '""')
+        conn.execute(text(f'ALTER TABLE workflow_v2_iteration_items DROP CONSTRAINT "{name}"'))
+    _ensure_schema_ddl(conn, """ALTER TABLE workflow_v2_iteration_items ADD CONSTRAINT workflow_iteration_profile_check
+        CHECK (item_index >= 0 AND ((profile='encounter_batch_v1' AND item_index<50 AND encounter_id IS NOT NULL AND version_id IS NOT NULL)
+        OR (profile='ppi_table_review/v1' AND item_index<60 AND item_key IS NOT NULL AND frozen_input_json IS NOT NULL
+        AND encounter_id IS NULL AND version_id IS NULL)))""",
+        kind="constraint", relation="workflow_v2_iteration_items", name="workflow_iteration_profile_check")
 
 
 def init_pg_tables() -> None:
@@ -6648,6 +6676,7 @@ def init_pg_tables() -> None:
         metadata.create_all(conn)
         _ensure_patient_record_sourceqa_schema(conn)
         _ensure_patient_record_run_schema(conn)
+        _ensure_workflow_iteration_table_profile(conn)
         _ensure_schema_ddl(conn, "ALTER TABLE chat_patient_record_bindings ADD COLUMN is_bound BOOLEAN NOT NULL DEFAULT true",
                            kind="column", relation="chat_patient_record_bindings", name="is_bound")
         _ensure_schema_ddl(conn, "ALTER TABLE patient_record_qa_runs ADD COLUMN state_json TEXT NOT NULL DEFAULT '{}'",

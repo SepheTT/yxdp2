@@ -17,6 +17,7 @@ from app.services.general_workflow_v2_registry import (
 )
 
 EXPECTED_TYPES = {
+    "table_prepare", "table_review_result",
     "start_input",
     "document_extract",
     "grounded_structure_extract",
