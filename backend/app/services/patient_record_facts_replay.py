@@ -64,8 +64,9 @@ class Recorder:
 
 
 class Replay:
-    def __init__(self,path):
+    def __init__(self,path,*,recorded_responses=False):
         self.records={}; self.positions={}; self.missing=[]; self.work_index=None; self.used=0
+        self.recorded_responses=recorded_responses; self.contract_drift=[]
         for line in Path(path).read_text(encoding='utf-8').splitlines():
             try:
                 row=json.loads(line); expected=row.pop('record_hash')
@@ -80,6 +81,19 @@ class Replay:
     def __call__(self,task,context,schema,version,policy):
         key=request_key(task,context,schema,version)
         lookup=tuple(key.values())
+        if self.recorded_responses and lookup not in self.records:
+            # Explicit diagnostic mode only: replay the original answers with
+            # identical source inputs, ignoring new inventory hints/task prose.
+            # Strict Replay remains the default and still checks both hashes.
+            original={**context}
+            if 'units' in original:
+                original['units']=[{k:v for k,v in u.items() if k!='source_items'} for u in original['units']]
+            original_hash=sha({**original,'source_kind':'patient_record','source_id':version})
+            matches=[k for k in self.records if k[:2]==(task,original_hash)]
+            if len(matches)==1:
+                lookup=matches[0]
+                self.contract_drift.append({'work_index':self.work_index,'current':key,
+                    'recorded_request_hash':lookup[1],'recorded_prompt_hash':lookup[2]})
         sequence=self.records.get(lookup,[])
         position=self.positions.get(lookup,0)
         if position>=len(sequence):
@@ -94,12 +108,12 @@ class Replay:
         return copy.deepcopy(payload['result']),copy.deepcopy(payload['meta'])
 
 
-def replay(snapshot,recording):
+def replay(snapshot,recording,*,recorded_responses=False):
     from app.services import patient_record_facts as facts
     if 'snapshot_json' in snapshot:
         snapshot=snapshot['snapshot_json']
         if isinstance(snapshot,str): snapshot=json.loads(snapshot)
-    engine=Replay(recording); work=facts.build_work(copy.deepcopy(snapshot)); cache={}; results=[]; entries=[]
+    engine=Replay(recording,recorded_responses=recorded_responses); work=facts.build_work(copy.deepcopy(snapshot)); cache={}; results=[]; entries=[]
     for w in work:
         # Workers consume persisted canonical JSON, not build_work's in-memory
         # dictionaries. Include that boundary so replay catches ordering bugs.
@@ -124,6 +138,8 @@ def replay(snapshot,recording):
                     'unit_ids':atom.get('owned_unit_ids',[atom['unit_id']]),
                     'dimensions':sorted({d for g in gaps for d in g['dimensions']}) if gaps else list(facts.SCHEMAS)})
     return {'facts':output,'stats':{'ruleset':facts.RULESET,'matched_calls':engine.used,
+        'mode':'recorded-responses-diagnostic' if recorded_responses else 'strict',
+        'contract_drift_count':len(engine.contract_drift),'contract_drift':engine.contract_drift,
         'missing_request_count':len(engine.missing),'missing_requests':engine.missing,
         'unreplayed_units':unreplayed,'unreplayed_unit_count':len(unreplayed),
         'coverage':facts.coverage(work,results)},'results':results}
