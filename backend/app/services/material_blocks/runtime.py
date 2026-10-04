@@ -5,7 +5,7 @@ import re
 from copy import deepcopy
 import httpx
 from app.services.tool_call_protocol import ToolCallProtocolError
-from app.services.material_blocks.assembly import DeliverySet, Preparation, prepare_materials, prune_originals, operational_failure
+from app.services.material_blocks.assembly import DeliverySet, Preparation, prepare_materials, prune_originals, operational_failure, compact_medication
 from app.services.material_blocks.run_budget import RunBudget, BudgetExceeded, budget_scope, estimate_tokens
 from app.services.patient_record_output_budget import encoded, size
 from app.services import patient_record_result_contract as gate
@@ -87,8 +87,26 @@ def select_materials(materials, prompt, user_input, schemas, budget, extra=(), g
     attached = lambda m: m['block_id'].startswith('supplementation.')
     order = [m for m in reversed(selected) if not attached(m)] + [m for m in reversed(selected) if attached(m)]
     while estimate_tokens({'messages':first_messages(prompt,user_input,selected) + list(extra), 'tools':schemas}) > budget.limits['max_prompt_tokens'] - 512 - reserve_tokens:
-        last = next((m for m in order if m['items']), None)
-        if last is None: break
+        # Medication navigation is mandatory; evidence/enrichment is expendable first.
+        medication = next((m for m in selected if m['block_id'] == 'record.medications'
+                           and (m.get('originals') or any(i != compact_medication(i) for i in m['items']))), None)
+        if medication is not None:
+            medication['items'] = [compact_medication(i) for i in medication['items']]
+            medication.update(originals=[], source_refs=[], status='partial', has_more=True)
+            medication.pop('drug_names', None)
+            medication.pop('reference_summary', None)
+            medication['gaps'].append({'code': 'record_evidence_missing', 'detail': gap_code})
+            continue
+        last = next((m for m in order if m['items'] and m['block_id'] != 'record.medications'), None)
+        if last is None:
+            required = estimate_tokens({'messages':first_messages(prompt,user_input,selected) + list(extra), 'tools':schemas})
+            # Actual admission remains authoritative. If even the compact minimum
+            # cannot fit, no transport occurs; keep the required/limit numbers.
+            for m in selected:
+                if m['block_id'] == 'record.medications':
+                    m['gaps'].append(dict(code='medication_compact_input_budget', required_tokens=required,
+                        available_tokens=budget.limits['max_prompt_tokens'] - 512 - reserve_tokens))
+            break
         last['items'].pop()
         prune_originals(last)
         last['coverage']['delivered_count'] -= 1
@@ -130,7 +148,7 @@ def annotate_report(result, delivery, materials, budget, *, bounded=False):
     """Host annotations only. Never manufacture a professional judgement."""
     if result['status'] == 'failed': return result
     report = result['output_object']
-    judged = bool(report['issues'] or any(r['verdict'] != 'not_checked' for r in report['ledger']))
+    judged = bool(report['issues'] or any(r['verdict'] == 'no_concern' or r['verdict'].startswith('issue:') for r in report['ledger']))
     rows = {r['entry_id']:r for r in report['ledger']}
     delivered_ids = {e['entry_id'] for p in delivery.medications for e in p.get('items', [])
         if e.get('classification')=='drug' and e.get('source_role') in ('order','discharge_medication')}
@@ -152,7 +170,7 @@ def annotate_report(result, delivery, materials, budget, *, bounded=False):
                                       blocks=material_gaps)
     if incomplete or not judged:
         report['gaps'].append(dict(code='coverage_incomplete',fact_ids=[],
-            detail='未形成检查结论；全部未检查' if not judged else '预算或材料范围有界，剩余项目未检查',
+            detail=('未形成治疗用药检查结论' if any(r['verdict']=='not_applicable' for r in rows.values()) else '未形成检查结论；全部未检查') if not judged else '预算或材料范围有界，剩余项目未检查',
             budget_reason=budget.reason))
         report['record_evidence_status'] = 'partial' if report['facts'] else 'not_found'
     result['audit'].update(analysis_completion=report['analysis_completion'],

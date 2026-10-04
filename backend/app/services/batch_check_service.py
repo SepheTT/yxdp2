@@ -330,7 +330,7 @@ def project_item(item, child, report, *, record_label=None):
     """One deterministic projection; missing reports have unknown counts."""
     result = {key: item[key] for key in ('item_index', 'encounter_id', 'version_id', 'child_run_id')}
     result.update(execution_status=item['status'], status='not_run', record_label=record_label,
-                  report_url=None, issue_count=None, blocked_issue_count=None, not_checked_count=None,
+                  report_url=None, issue_count=None, blocked_issue_count=None, not_checked_count=None, not_applicable_count=None, checked_ok_count=None,
                   issues=[], analysis_completion=None, ledger_status=None, expected_complete=None,
                   record_evidence_status=None, basis_status=None, clinical_review_status=None,
                   error_code=item.get('error_code'), safe_reason=item.get('safe_reason'))
@@ -365,6 +365,8 @@ def project_item(item, child, report, *, record_label=None):
         unchecked = {entry['entry_id'] for entry in report.get('ledger', []) if entry.get('verdict') == 'not_checked'}
         unchecked.update(entry['entry_id'] for entry in report.get('ledger_missing_entries', []))
         result['not_checked_count'] = len(unchecked)
+        for verdict, field in (('not_applicable', 'not_applicable_count'), ('no_concern', 'checked_ok_count')):
+            result[field] = len({entry['entry_id'] for entry in report.get('ledger', []) if entry.get('verdict') == verdict})
     return result
 
 
@@ -414,6 +416,8 @@ def summary(conn, run_id, *, user_id):
         issue_count=sum(i['issue_count'] or 0 for i in projected),
         blocked_issue_count=sum(i['blocked_issue_count'] or 0 for i in projected),
         not_checked_count=sum(i['not_checked_count'] or 0 for i in projected),
+        not_applicable_count=sum(i['not_applicable_count'] or 0 for i in projected),
+        checked_ok_count=sum(i['checked_ok_count'] or 0 for i in projected),
         ledger_not_applicable=sum(i['ledger_status'] == 'not_applicable' for i in projected),
         counts_unknown=sum(i['issue_count'] is None for i in projected),
         scope_undetermined=sum(i['expected_complete'] is False for i in projected))

@@ -41,6 +41,16 @@ class BatchSummaryContracts(unittest.TestCase):
         self.assertFalse(result['expected_complete'])
         self.assertNotIn('category', result['issues'][0])
 
+    def test_not_applicable_counts_are_separate_in_projection_and_export(self):
+        saved=report();saved['ledger'] += [dict(entry_id='na',verdict='not_applicable'),
+            dict(entry_id='ok',verdict='no_concern')]
+        result=project_item(item(), {'run_id':'c','status':'success'}, saved)
+        self.assertEqual((result['not_checked_count'],result['not_applicable_count'],result['checked_ok_count']),(2,1,1))
+        book=load_workbook(BytesIO(workbook_bytes(dict(items=[result],counts=dict(not_applicable_count=1,checked_ok_count=1),status='success',unfinished=False))))
+        self.assertEqual(book['逐份汇总']['U2'].value,1)
+        self.assertEqual(book['逐份汇总']['V2'].value,1)
+        self.assertEqual(book['总体计数']['A2'].value,'不适用条目数')
+
     def test_no_ledger_is_na_and_no_report_is_unknown(self):
         result = project_item(item(), {'run_id': 'c', 'status': 'success'}, report(ledger_status='not_applicable'))
         self.assertIsNone(result['not_checked_count'])

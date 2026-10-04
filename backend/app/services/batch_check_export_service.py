@@ -29,7 +29,7 @@ def workbook_bytes(projection):
     records.title = '逐份汇总'
     records.append(['序号', '就诊', '就诊ID', '病历版本', '状态', '执行状态', '子报告链接',
         '问题提示数', '阻断问题数', '未检查数', '台账状态', '范围是否确定', '病历引用状态',
-        '依据状态', '药师审核状态', '安全原因', '问题点', '触发条件', '推理链路', '建议动作'])
+        '依据状态', '药师审核状态', '安全原因', '问题点', '触发条件', '推理链路', '建议动作', '不适用条目数', '未见可疑条目数'])
     for item in projection['items']:
         def issue_text(key):
             return '\n\n'.join(f"{i['issue_id']} [{i['record_evidence_status']} / {i['basis_status']}]\n{i.get(key) or ''}"
@@ -40,12 +40,14 @@ def workbook_bytes(projection):
             '不适用' if item['ledger_status'] == 'not_applicable' else item['not_checked_count'],
             item['ledger_status'], {True: '是', False: '范围未全确定', None: '未知'}[item['expected_complete']],
             item['record_evidence_status'], item['basis_status'], item['clinical_review_status'], item['safe_reason'],
-            *[issue_text(key) for key in ('problem', 'trigger', 'reasoning', 'recommendation')]]
+            *[issue_text(key) for key in ('problem', 'trigger', 'reasoning', 'recommendation')],
+            item.get('not_applicable_count'), item.get('checked_ok_count')]
         records.append([text_cell(v) for v in values])
     totals = book.create_sheet('总体计数')
     totals.append(['统计项', '数量'])
     labels = {**STATUS_LABELS, 'total': '提交份数', 'records_with_issues': '含问题提示的就诊数',
         'issue_count': '问题提示总数', 'blocked_issue_count': '阻断问题总数', 'not_checked_count': '已知未检查条目数',
+        'not_applicable_count': '不适用条目数', 'checked_ok_count': '未见可疑条目数',
         'ledger_not_applicable': '台账不适用份数', 'counts_unknown': '问题数未知份数', 'scope_undetermined': '范围未全确定份数'}
     for key, value in projection['counts'].items():
         totals.append([labels[key], value])
