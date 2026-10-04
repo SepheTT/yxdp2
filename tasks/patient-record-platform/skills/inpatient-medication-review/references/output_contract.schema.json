@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "住院用药合理性点评 v0.3.1（当前 S3 模型报告）",
+  "title": "住院用药合理性点评 v0.3.4（当前 S3 模型报告）",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -181,13 +181,52 @@
           },
           "verdict": {
             "type": "string",
-            "pattern": "^(no_concern|issue:I[1-9][0-9]*|not_checked)$"
+            "pattern": "^(no_concern|issue:I[1-9][0-9]*|not_checked|not_applicable)$"
           },
           "reason": {
             "type": "string",
             "minLength": 1
+          },
+          "category_code": {
+            "enum": [
+              "solvent_or_carrier",
+              "basic_infusion",
+              "contrast_agent",
+              "topical_disinfectant"
+            ]
           }
-        }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "verdict": {
+                  "const": "not_applicable"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "category_code"
+              ],
+              "properties": {
+                "reason": {
+                  "type": "string",
+                  "pattern": "\\S",
+                  "minLength": 1,
+                  "maxLength": 100
+                }
+              }
+            },
+            "else": {
+              "not": {
+                "required": [
+                  "category_code"
+                ]
+              }
+            }
+          }
+        ]
       }
     },
     "gaps": {

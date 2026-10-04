@@ -58,7 +58,7 @@ DEFINITIONS = (
         ('patient_record_medication_list', 'patient_record_read_original'),
         schema(dict(partitions={'type':'array','items':{'enum':['order','discharge_medication']},'uniqueItems':True,'minItems':1},
                     include_reference_summary={'type':'boolean'}, focus=STR)),
-        '备好医嘱和出院带药，保留分组、质量、原文和未交付数量。', '逐药检查剂量、时机与疗程。',
+        '医嘱和出院带药每个药品先交紧凑字段，再交原文；台账不适用须固定类别码和短理由，单列且不计已查/未查。', '逐药检查剂量、时机与疗程。',
         '收费、麻醉叙述不代表完整医嘱；附件用药不能并入台账。', '检查本次就诊全部医嘱与出院带药。',
         model_note='涉及剂量时，先在基本信息里找年龄、体重；材料里有就必须用，没有才写缺失。'),
     Block('record.basics', '基本患者信息', 6000, RECORD,

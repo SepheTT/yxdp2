@@ -21,7 +21,17 @@ def operational_failure(payload):
 CATEGORY = dict(basics='basic_info', diagnoses='diagnosis', procedures='procedure', key_labs='lab_result')
 DIMENSION = dict(basics='other', diagnoses='diagnosis', procedures='procedure', key_labs='lab', medications='medication')
 MED_FIELDS = ('entry_id', 'name', 'name_raw', 'dose', 'unit', 'route', 'frequency', 'start_time', 'stop_time',
-              'source_role', 'classification', 'quality', 'issues', 'reference_only')
+              'order_type', 'source_role', 'classification', 'quality', 'issues', 'reference_only')
+
+
+def compact_medication(row):
+    """Whole navigation fields only; this projection never mints evidence."""
+    fields = ('entry_id', 'name', 'dose', 'unit', 'frequency', 'route', 'start_time', 'stop_time',
+              'order_type', 'source_role', 'classification', 'quality', 'issues', 'reference_only')
+    item = {k: row.get(k) for k in fields}
+    if not item['name']: item['name_raw'] = row.get('name_raw')
+    item.update(fact_id='m_' + row['entry_id'], dimension='medication', record_refs=[])
+    return item
 
 
 class DeliverySet:
@@ -181,10 +191,14 @@ def assemble(preparation, block, params, max_chars):
         def identity(o): return tuple(o['source'][k] for k in ('source_ref','start','end'))
         existing = {identity(o) for o in result['originals']}
         added = [o for o in originals if identity(o) not in existing]
-        candidate = {**result, 'items': result['items'] + [item], 'originals':result['originals'] + added}
+        existing_index = next((i for i, old in enumerate(result['items']) if kind == 'medications' and old.get('entry_id') == item.get('entry_id')), None)
+        candidate_items = list(result['items'])
+        if existing_index is None: candidate_items.append(item)
+        else: candidate_items[existing_index] = item
+        candidate = {**result, 'items': candidate_items, 'originals':result['originals'] + added}
         if size(candidate) > max_chars - 700:
             return False
-        result['items'].append(item)
+        result['items'] = candidate_items
         result['originals'].extend(added)
         return True
     def linked(row, identity, dimension):
@@ -320,6 +334,12 @@ def assemble(preparation, block, params, max_chars):
                     if row.get('classification')=='drug' and row.get('source_role') in ('order','discharge_medication'):
                         p.delivery.expected[row['entry_id']] = {k:row.get(k) for k in MED_FIELDS}
                 enumeration_complete = True
+                # Reserve every ledger row before admitting any original text.
+                result['items'] = [compact_medication(row) for row, _ in enumerated
+                    if row['entry_id'] in p.delivery.expected]
+                # The block cap bounds optional enrichment, never the mandatory ledger.
+                # A larger compact minimum still faces the unchanged per-call cap.
+                max_chars = max(max_chars, size(result) + 700)
                 rows = enumerated
             else:
                 # Distinct names first: one row per name before any repeat, so a
@@ -348,7 +368,7 @@ def assemble(preparation, block, params, max_chars):
                 fields = row.get('fields', {})
                 name = str(fields.get('name') or '')
                 if kind == 'medications':
-                    if row.get('source_role') not in params.get('partitions', ['order','discharge_medication']):
+                    if row.get('source_role') not in ('order','discharge_medication'):
                         # Enumerate the universe regardless of author focus/partitions.
                         if row.get('classification') == 'drug': p.delivery.expected[row['entry_id']] = {k:row.get(k) for k in MED_FIELDS}
                         continue
@@ -391,11 +411,13 @@ def assemble(preparation, block, params, max_chars):
                 # Continue enumerating meds after the visible block fills, but
                 # never read discarded entries merely to mint receipts.
                 label = str(fields.get('name') or '')[:12] if kind == 'basics' else None
-                if size(result) + size(item) > max_chars - 1200:
+                if kind != 'medications' and size(result) + size(item) > max_chars - 1200:
                     if label is not None: p.diagnostics.append(dict(label=label, outcome='skipped_before_linking'))
                     continue
                 item.update(linked(row, identity, DIMENSION[kind]))
                 added = add(item)
+                if kind == 'medications' and not added:
+                    result['gaps'].append(gap('record_evidence_missing', item_id=identity))
                 if label is not None:
                     p.diagnostics.append(dict(label=label, outcome='added' if added else 'did_not_fit',
                         original_chars=sum(len(o['text']) for o in item.get('originals', [])),
@@ -424,7 +446,7 @@ def assemble(preparation, block, params, max_chars):
     if size(result) > max_chars - 200:
         result.pop('reference_summary',None)
         result.pop('drug_names',None)
-    while size(result) > max_chars - 200 and result['items']:
+    while kind != 'medications' and size(result) > max_chars - 200 and result['items']:
         result['items'].pop()
         prune_originals(result)
         result['coverage']['delivered_count'] -= 1

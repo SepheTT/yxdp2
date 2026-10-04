@@ -1,0 +1,29 @@
+{
+  "schema_version": "portable-package-checksums/v1",
+  "files": [
+    {
+      "path": "SKILL.md",
+      "sha256": "sha256:f877517565ac74bf94dcbb0525e2c7db95e188a8c39e3bfd9c8174d5f710dfaf"
+    },
+    {
+      "path": "kb-bindings.json",
+      "sha256": "sha256:e6a9908ae223d15d8c4cc6e2079a579701d8bb7ebc21dd313b19e6535bd488b4"
+    },
+    {
+      "path": "references/discharge_rule.md",
+      "sha256": "sha256:ec4847cd02374cec429dd67b0e09263fb5c60021ff36da55ae73eb4fb0eb216c"
+    },
+    {
+      "path": "references/output_contract.md",
+      "sha256": "sha256:166556fb8db7b034c1b1f0e31df1aacad55c993183f6d0116c0e23a52f750a33"
+    },
+    {
+      "path": "references/output_contract.schema.json",
+      "sha256": "sha256:8df19fc90ea56fd72b7309317b012c53e99e4baac42bb5241820ed8c854b94b5"
+    },
+    {
+      "path": "skill.pkg.json",
+      "sha256": "sha256:daeda795cdf42a3938162bb9da07819e0289d847c08eced0abfef5e7f31fc30d"
+    }
+  ]
+}
