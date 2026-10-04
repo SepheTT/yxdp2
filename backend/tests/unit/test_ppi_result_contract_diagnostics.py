@@ -28,6 +28,38 @@ class ResultDiagnosticsTests(unittest.TestCase):
         self.assertIn('checked', prompt)
         self.assertIn('supply_days.input_refs', prompt)
 
+    def test_compact_prose_limits_accept_boundary_and_reject_one_more_character(self):
+        properties = contract.model_result_schema()['properties']['checks']['items']['properties']
+        for field, limit in [('reason', 60), ('recommendation', 40)]:
+            with self.subTest(field=field):
+                self.assertEqual(properties[field]['maxLength'], limit)
+                self.f.model['checks'][0][field] = '字' * limit
+                self.assertEqual(self.f.run_contract()['verdict'], '合理')
+                self.f.model['checks'][0][field] += '字'
+                with self.assertRaises(contract.TableReviewProtocolError) as caught:
+                    self.f.run_contract()
+                self.assertIn({'code': 'maxLength', 'path': '/checks/0/' + field},
+                              caught.exception.diagnostics)
+                self.f.model['checks'][0][field] = '合成短句'
+
+    def test_reasonable_verdict_allows_empty_recommendation_and_prompt_is_compact(self):
+        self.f.model['checks'][0]['recommendation'] = ''
+        self.assertEqual(self.f.run_contract()['verdict'], '合理')
+        prompt = contract.table_review_result_prompt()
+        for instruction in ['reason不超过60字', 'recommendation不超过40字',
+                            '合理时recommendation可为空字符串', '最短必要原文子串',
+                            '不得在reason或recommendation中复述处方事实']:
+            self.assertIn(instruction, prompt)
+
+    def test_judge_uses_8192_and_old_budget_definition_is_unqualified(self):
+        from app.services.ppi_review_workflow import fixed_definition, qualified_definition
+        definition = fixed_definition(['synthetic-guideline'])
+        judge = definition['nodes'][2]['config']['body']['nodes'][2]
+        self.assertEqual(judge['config']['generation']['max_tokens'], 8192)
+        self.assertTrue(qualified_definition(definition))
+        judge['config']['generation']['max_tokens'] = 4096
+        self.assertFalse(qualified_definition(definition))
+
     def test_all_protocol_rules_report_content_free_paths(self):
         cases = [
             ('verdict', 'secret-patient', 'enum'),
@@ -110,6 +142,7 @@ class ResultDiagnosticsTests(unittest.TestCase):
             iteration_vars={'item': ex.RuntimeValue(clinical_item(self.f.prescription))})
         ex.exec_llm(ctx, node, resolver)
         self.assertEqual(invoke.call_count, 1)
+        self.assertEqual(invoke.call_args.kwargs['max_tokens'], 8192)
         self.assertIn(contract.table_review_result_prompt(), invoke.call_args.kwargs['user_message'])
         self.assertTrue(qualified_definition(definition))
 

@@ -45,8 +45,8 @@ def model_result_schema():
         'issue_type': {'type': 'string', 'description': '必须等于本项check_key'},
         'assessability': {'type': 'string', 'enum': sorted(ASSESSABILITIES)},
         'verdict': {'type': 'string', 'enum': sorted(VERDICTS)},
-        'reason': {'type': 'string', 'maxLength': 4000},
-        'recommendation': {'type': 'string', 'maxLength': 4000},
+        'reason': {'type': 'string', 'maxLength': 60},
+        'recommendation': {'type': 'string', 'maxLength': 40},
         'medication_ids': {'type': 'array', 'maxItems': 100, 'items': {'type': 'string'}},
         # Claim shapes are checked separately: bad evidence downgrades a check
         # rather than converting the entire prescription into protocol failure.
@@ -70,6 +70,8 @@ def table_review_result_prompt():
         '\n上述结构为checks_json解码后的对象：item_key必须与本处方相同，checks中的check_key不得重复。'
         '传输时只返回item_key和checks_json；checks_json用JSON序列化checks数组一次，不重复转义。'
         '仅使用结构中的字段，gap_reason可省略或写字符串，conflict可省略或写布尔值，不写null。'
+        'reason不超过60字；recommendation不超过40字，合理时recommendation可为空字符串。'
+        'quote仅取支撑本项判断的最短必要原文子串，不摘录整段；不得在reason或recommendation中复述处方事实。'
         '必须覆盖check_key枚举的全部维度，漏项由宿主标为未检查、需人工。'
         '每项必须含全部PPI的medication_ids；重复、相互作用、溶媒检查须覆盖同处方全部药品及药名单元格。'
         '每项须绑定本处方fact_refs；适应证checked须绑定诊断；剂量、频次、途径、药物选择checked须绑定对应药品字段；儿童检查checked须绑定年龄。'

@@ -1707,8 +1707,8 @@ def _v_llm(validator, node, spec, config, scope) -> dict[str, OutputField]:
         max_tokens = generation.get("max_tokens")
         if isinstance(temperature, bool) or not isinstance(temperature, (int, float)) or not 0 <= temperature <= 2:
             validator.fail(CODE_NODE_INVALID, "temperature must be between 0 and 2", node_id=node_id, field="generation")
-        if isinstance(max_tokens, bool) or not isinstance(max_tokens, int) or not 200 <= max_tokens <= 4096:
-            validator.fail(CODE_NODE_INVALID, "max_tokens must be between 200 and 4096", node_id=node_id, field="generation")
+        if isinstance(max_tokens, bool) or not isinstance(max_tokens, int) or not 200 <= max_tokens <= 8192:
+            validator.fail(CODE_NODE_INVALID, "max_tokens must be between 200 and 8192", node_id=node_id, field="generation")
 
     if validator.resolver is not None:
         try:
