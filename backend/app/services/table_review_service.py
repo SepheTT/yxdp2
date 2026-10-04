@@ -43,7 +43,7 @@ def read_access(conn, run_id, user_id):
         return False, None
     try:
         authorize(conn, run_id, user_id)
-        read_material(conn, marker['inputs'], user_id)
+        read_material(conn, marker['inputs'], user_id, marker)
         from app.services.general_workflow_v2_service import DbDependencyResolver
         from app.services.patient_record_run_context import load_user
         actor = load_user(conn, user_id)
@@ -55,7 +55,7 @@ def read_access(conn, run_id, user_id):
     return True, None
 
 
-def read_material(conn, inputs, user_id):
+def read_material(conn, inputs, user_id, marker=None):
     from app.services.general_task_service import _resolve_runtime_files
     from app.services.patient_record_run_context import load_user
     from app.services.table_prescription_material import prepare_table_prescriptions
@@ -66,7 +66,13 @@ def read_material(conn, inputs, user_id):
     allowed = {'sheet', 'header_rows', 'data_start_row', 'column_mapping', 'mapping_version'}
     if not isinstance(mapping, dict) or not set(mapping) <= allowed:
         raise ValueError('workflow_table_mapping_invalid')
-    return prepare_table_prescriptions(files[0]['stored_path'], file_id=inputs['file'], **mapping)
+    from app.services.terminology_vocabulary import LEGACY_REF
+    # No marker means a new preview/run. An existing unmarked run is legacy.
+    ref = (marker.get('terminology_ref', LEGACY_REF) if marker is not None else None)
+    if marker is not None and not isinstance(ref, dict):
+        raise ValueError('terminology_ref_invalid')
+    return prepare_table_prescriptions(files[0]['stored_path'], file_id=inputs['file'],
+                                       terminology_ref=ref, **mapping)
 
 
 def source_snapshot(conn, definition, user_id):
@@ -114,6 +120,8 @@ def freeze(ctx, material):
                        'content_hash': digest(load_content()),
                        'sources': source_snapshot(conn, definition, row['user_id']),
                        'budget_seconds': seconds, 'started_at': utc_now_iso(), 'item_count': count}
+            if 'terminology_ref' in material:
+                current['terminology_ref'] = dict(material['terminology_ref'])
             for index, prescription in enumerate(material['prescriptions']):
                 store.insert_table(conn, ctx.parent_run_id, index, prescription)
             inputs['_table_review'] = current
@@ -152,7 +160,19 @@ def revalidate(conn, row, marker, *, material=None, check_model=True):
             or (check_model and resolve_model(conn, row['run_id'])[1] != marker['model_snapshot'])
             or marker['budget_seconds'] != budget(marker['item_count'])):
         raise NodeFailure('workflow_table_freeze_drift', '流程或知识来源已变化，请新建运行')
-    material = material or read_material(conn, marker['inputs'], row['user_id'])
+    from app.services.terminology_vocabulary import LEGACY_REF, load_seed, validate_legacy_ref
+    ref = marker.get('terminology_ref', LEGACY_REF)
+    try:
+        if ref.get('mode') == 'legacy':
+            validate_legacy_ref(ref)
+        else:
+            load_seed(ref)
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise NodeFailure('workflow_table_freeze_drift', '固定术语版本不可用，请核查原版本') from exc
+    material = material or read_material(conn, marker['inputs'], row['user_id'], marker)
+    expected_ref = None if ref == LEGACY_REF else ref
+    if material.get('terminology_ref') != expected_ref:
+        raise NodeFailure('workflow_table_freeze_drift', '固定术语版本不一致')
     if digest(material) != marker['material_hash']:
         raise NodeFailure('workflow_table_freeze_drift', '文件或列对应已变化，请新建运行')
     rows = store.items(conn, row['run_id'])

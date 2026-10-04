@@ -24,6 +24,9 @@ from tests.unit.test_ppi_review_s1s2 import workbook, MAPPING
 from app.services.table_prescription_material import prepare_table_prescriptions
 
 
+ORIGINAL_READ_MATERIAL = table.read_material
+
+
 class TableLedgerPG(unittest.TestCase):
     setUpClass = classmethod(fixture.PatientRecordApiTests.setUpClass.__func__)
     tearDownClass = classmethod(fixture.PatientRecordApiTests.tearDownClass.__func__)
@@ -68,6 +71,68 @@ class TableLedgerPG(unittest.TestCase):
             side_effect=lambda conn, **kw: (kw['workflow_definition'], {},
                 v2.workflow_v2_hashes(kw['workflow_definition']))))
         table.freeze(self.ctx,self.material)
+
+    def test_terminology_marker_and_frozen_prescriptions_pin_seed(self):
+        from app.services.terminology_vocabulary import load_seed
+        with self.connection() as conn:
+            row, marker = table.marker_for(conn, self.parent)
+            self.assertEqual(marker['terminology_ref'], load_seed().ref)
+            table.revalidate(conn, row, marker)
+        for saved in self.rows():
+            prescription = loads_json(saved['frozen_input_json'], {})
+            self.assertEqual(prescription['terminology_ref'], marker['terminology_ref'])
+            self.assertEqual(prescription['medications'][0]['supply_days']['terminology_ref'], marker['terminology_ref'])
+
+    def test_terminology_revalidate_rebuild_uses_marker_not_new_default(self):
+        from app.services.terminology_vocabulary import load_seed
+        from app.services import table_prescription_material as material_owner
+        def pinned_only(ref=None):
+            self.assertIsNotNone(ref, 'rebuild must not choose a new default')
+            return load_seed(ref)
+        self.read.side_effect = ORIGINAL_READ_MATERIAL
+        with patch('app.services.general_task_service._resolve_runtime_files',
+                   return_value=[{'stored_path': str(self.path)}]), \
+             patch.object(material_owner, 'load_seed', side_effect=pinned_only), self.connection() as conn:
+            row, marker = table.marker_for(conn, self.parent)
+            table.revalidate(conn, row, marker)
+        self.assertEqual(self.read.call_args.args[3], marker)
+
+    def test_terminology_unknown_hash_and_legacy_version_fail_closed(self):
+        from copy import deepcopy
+        from app.services.terminology_vocabulary import LEGACY_REF
+        with self.connection() as conn:
+            row, marker = table.marker_for(conn, self.parent)
+            for ref in [dict(marker['terminology_ref'], content_hash='wrong'),
+                        dict(LEGACY_REF, version='supply-days/unavailable')]:
+                changed = deepcopy(marker)
+                changed['terminology_ref'] = ref
+                with self.assertRaises(NodeFailure):
+                    table.revalidate(conn, row, changed)
+        self.assertTrue(all(r['attempt'] == 0 for r in self.rows()))
+
+    def test_terminology_old_marker_rebuild_and_resume_v1_without_drift(self):
+        from app.services.terminology_vocabulary import LEGACY_REF
+        legacy = prepare_table_prescriptions(self.path, file_id='synthetic', sheet='synthetic',
+            header_rows=[1], data_start_row=2, column_mapping=MAPPING, terminology_ref=LEGACY_REF)
+        # Install a synthetic historical ledger with its original v1 JSON/hash.
+        with self.connection() as conn:
+            row, marker = table.marker_for(conn, self.parent)
+            marker.pop('terminology_ref')
+            marker['material_hash'] = table.digest(legacy)
+            conn.execute('UPDATE general_runs SET inputs_json=%s WHERE run_id=%s',
+                         (json.dumps({'_table_review': marker}), self.parent))
+            for saved, prescription in zip(store.items(conn, self.parent), legacy['prescriptions']):
+                conn.execute('UPDATE workflow_v2_iteration_items SET frozen_input_json=%s WHERE parent_run_id=%s AND item_index=%s AND iteration_node_id=%s',
+                             (json.dumps(prescription), self.parent, saved['item_index'], saved['iteration_node_id']))
+        self.read.side_effect = ORIGINAL_READ_MATERIAL
+        with patch('app.services.general_task_service._resolve_runtime_files',
+                   return_value=[{'stored_path': str(self.path)}]):
+            with self.connection() as conn:
+                row, marker = table.marker_for(conn, self.parent)
+                table.revalidate(conn, row, marker)
+            result = table.execute_items(self.ctx, self.callback)
+            self.assertEqual([r['status'] for r in result], ['success'] * 3)
+        self.assertTrue(all('terminology_ref' not in loads_json(r['frozen_input_json'], {}) for r in self.rows()))
 
     def rows(self):
         with self.connection() as conn: return store.items(conn,self.parent)

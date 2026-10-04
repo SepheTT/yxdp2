@@ -1,0 +1,1984 @@
+{
+  "schema_version": "terminology/v1",
+  "seed_version": "frequency-route/v1",
+  "matcher_version": "whole-cell/v1",
+  "scope_id": "public",
+  "concepts": [
+    {
+      "concept_id": "bid",
+      "dimension": "frequency",
+      "label": "bid",
+      "standard_mappings": [
+        {
+          "system": "CV06.00.228",
+          "version": "WS/T 364.12-2023",
+          "code": "01",
+          "relationship": "exact",
+          "source_ref": "national_frequencies"
+        }
+      ],
+      "source_refs": [
+        "national_frequencies"
+      ],
+      "timing": {
+        "kind": "count_per_day",
+        "count": "2"
+      }
+    },
+    {
+      "concept_id": "biw",
+      "dimension": "frequency",
+      "label": "biw",
+      "standard_mappings": [
+        {
+          "system": "CV06.00.228",
+          "version": "WS/T 364.12-2023",
+          "code": "02",
+          "relationship": "exact",
+          "source_ref": "national_frequencies"
+        }
+      ],
+      "source_refs": [
+        "national_frequencies"
+      ],
+      "timing": {
+        "kind": "cross_day",
+        "count": "2",
+        "period_days": "7"
+      }
+    },
+    {
+      "concept_id": "hs",
+      "dimension": "frequency",
+      "label": "Hs",
+      "standard_mappings": [
+        {
+          "system": "CV06.00.228",
+          "version": "WS/T 364.12-2023",
+          "code": "03",
+          "relationship": "exact",
+          "source_ref": "national_frequencies"
+        }
+      ],
+      "source_refs": [
+        "national_frequencies"
+      ],
+      "timing": {
+        "kind": "daily_event",
+        "event": "bedtime",
+        "count": "1"
+      }
+    },
+    {
+      "concept_id": "q12h",
+      "dimension": "frequency",
+      "label": "q12h",
+      "standard_mappings": [
+        {
+          "system": "CV06.00.228",
+          "version": "WS/T 364.12-2023",
+          "code": "04",
+          "relationship": "exact",
+          "source_ref": "national_frequencies"
+        }
+      ],
+      "source_refs": [
+        "national_frequencies"
+      ],
+      "timing": {
+        "kind": "interval_hours",
+        "hours": "12"
+      }
+    },
+    {
+      "concept_id": "q1h",
+      "dimension": "frequency",
+      "label": "q1h",
+      "standard_mappings": [
+        {
+          "system": "CV06.00.228",
+          "version": "WS/T 364.12-2023",
+          "code": "05",
+          "relationship": "exact",
+          "source_ref": "national_frequencies"
+        }
+      ],
+      "source_refs": [
+        "national_frequencies"
+      ],
+      "timing": {
+        "kind": "interval_hours",
+        "hours": "1"
+      }
+    },
+    {
+      "concept_id": "q3h",
+      "dimension": "frequency",
+      "label": "q3h",
+      "standard_mappings": [
+        {
+          "system": "CV06.00.228",
+          "version": "WS/T 364.12-2023",
+          "code": "06",
+          "relationship": "exact",
+          "source_ref": "national_frequencies"
+        }
+      ],
+      "source_refs": [
+        "national_frequencies"
+      ],
+      "timing": {
+        "kind": "interval_hours",
+        "hours": "3"
+      }
+    },
+    {
+      "concept_id": "q6h",
+      "dimension": "frequency",
+      "label": "q6h",
+      "standard_mappings": [
+        {
+          "system": "CV06.00.228",
+          "version": "WS/T 364.12-2023",
+          "code": "07",
+          "relationship": "exact",
+          "source_ref": "national_frequencies"
+        }
+      ],
+      "source_refs": [
+        "national_frequencies"
+      ],
+      "timing": {
+        "kind": "interval_hours",
+        "hours": "6"
+      }
+    },
+    {
+      "concept_id": "q8h",
+      "dimension": "frequency",
+      "label": "q8h",
+      "standard_mappings": [
+        {
+          "system": "CV06.00.228",
+          "version": "WS/T 364.12-2023",
+          "code": "08",
+          "relationship": "exact",
+          "source_ref": "national_frequencies"
+        }
+      ],
+      "source_refs": [
+        "national_frequencies"
+      ],
+      "timing": {
+        "kind": "interval_hours",
+        "hours": "8"
+      }
+    },
+    {
+      "concept_id": "qd",
+      "dimension": "frequency",
+      "label": "qd",
+      "standard_mappings": [
+        {
+          "system": "CV06.00.228",
+          "version": "WS/T 364.12-2023",
+          "code": "09",
+          "relationship": "exact",
+          "source_ref": "national_frequencies"
+        }
+      ],
+      "source_refs": [
+        "national_frequencies"
+      ],
+      "timing": {
+        "kind": "count_per_day",
+        "count": "1"
+      }
+    },
+    {
+      "concept_id": "qid",
+      "dimension": "frequency",
+      "label": "qid",
+      "standard_mappings": [
+        {
+          "system": "CV06.00.228",
+          "version": "WS/T 364.12-2023",
+          "code": "10",
+          "relationship": "exact",
+          "source_ref": "national_frequencies"
+        }
+      ],
+      "source_refs": [
+        "national_frequencies"
+      ],
+      "timing": {
+        "kind": "count_per_day",
+        "count": "4"
+      }
+    },
+    {
+      "concept_id": "qod",
+      "dimension": "frequency",
+      "label": "qod",
+      "standard_mappings": [
+        {
+          "system": "CV06.00.228",
+          "version": "WS/T 364.12-2023",
+          "code": "11",
+          "relationship": "exact",
+          "source_ref": "national_frequencies"
+        }
+      ],
+      "source_refs": [
+        "national_frequencies"
+      ],
+      "timing": {
+        "kind": "cross_day",
+        "count": "1",
+        "period_days": "2"
+      }
+    },
+    {
+      "concept_id": "qw",
+      "dimension": "frequency",
+      "label": "qw",
+      "standard_mappings": [
+        {
+          "system": "CV06.00.228",
+          "version": "WS/T 364.12-2023",
+          "code": "12",
+          "relationship": "exact",
+          "source_ref": "national_frequencies"
+        }
+      ],
+      "source_refs": [
+        "national_frequencies"
+      ],
+      "timing": {
+        "kind": "cross_day",
+        "count": "1",
+        "period_days": "7"
+      }
+    },
+    {
+      "concept_id": "st",
+      "dimension": "frequency",
+      "label": "st",
+      "standard_mappings": [
+        {
+          "system": "CV06.00.228",
+          "version": "WS/T 364.12-2023",
+          "code": "13",
+          "relationship": "exact",
+          "source_ref": "national_frequencies"
+        }
+      ],
+      "source_refs": [
+        "national_frequencies"
+      ],
+      "timing": {
+        "kind": "event",
+        "event": "immediate"
+      }
+    },
+    {
+      "concept_id": "frequency_other",
+      "dimension": "frequency",
+      "label": "其他",
+      "standard_mappings": [
+        {
+          "system": "CV06.00.228",
+          "version": "WS/T 364.12-2023",
+          "code": "99",
+          "relationship": "exact",
+          "source_ref": "national_frequencies"
+        }
+      ],
+      "source_refs": [
+        "national_frequencies"
+      ],
+      "timing": {
+        "kind": "unspecified"
+      }
+    },
+    {
+      "concept_id": "oral",
+      "dimension": "route",
+      "label": "口服",
+      "standard_mappings": [
+        {
+          "system": "CV06.00.102",
+          "version": "WS/T 364.12-2023",
+          "code": "1",
+          "relationship": "exact",
+          "source_ref": "national_routes"
+        }
+      ],
+      "source_refs": [
+        "national_routes"
+      ],
+      "is_injection": false,
+      "broader_only": false
+    },
+    {
+      "concept_id": "rectal",
+      "dimension": "route",
+      "label": "直肠用药",
+      "standard_mappings": [
+        {
+          "system": "CV06.00.102",
+          "version": "WS/T 364.12-2023",
+          "code": "2",
+          "relationship": "exact",
+          "source_ref": "national_routes"
+        }
+      ],
+      "source_refs": [
+        "national_routes"
+      ],
+      "is_injection": false,
+      "broader_only": false
+    },
+    {
+      "concept_id": "sublingual",
+      "dimension": "route",
+      "label": "舌下用药",
+      "standard_mappings": [
+        {
+          "system": "CV06.00.102",
+          "version": "WS/T 364.12-2023",
+          "code": "3",
+          "relationship": "exact",
+          "source_ref": "national_routes"
+        }
+      ],
+      "source_refs": [
+        "national_routes"
+      ],
+      "is_injection": false,
+      "broader_only": false
+    },
+    {
+      "concept_id": "injection",
+      "dimension": "route",
+      "label": "注射用药",
+      "standard_mappings": [
+        {
+          "system": "CV06.00.102",
+          "version": "WS/T 364.12-2023",
+          "code": "4",
+          "relationship": "exact",
+          "source_ref": "national_routes"
+        }
+      ],
+      "source_refs": [
+        "national_routes"
+      ],
+      "is_injection": false,
+      "broader_only": true
+    },
+    {
+      "concept_id": "subcutaneous",
+      "dimension": "route",
+      "label": "皮下注射",
+      "standard_mappings": [
+        {
+          "system": "CV06.00.102",
+          "version": "WS/T 364.12-2023",
+          "code": "401",
+          "relationship": "exact",
+          "source_ref": "national_routes"
+        }
+      ],
+      "source_refs": [
+        "national_routes"
+      ],
+      "is_injection": true,
+      "broader_only": false
+    },
+    {
+      "concept_id": "intradermal",
+      "dimension": "route",
+      "label": "皮内注射",
+      "standard_mappings": [
+        {
+          "system": "CV06.00.102",
+          "version": "WS/T 364.12-2023",
+          "code": "402",
+          "relationship": "exact",
+          "source_ref": "national_routes"
+        }
+      ],
+      "source_refs": [
+        "national_routes"
+      ],
+      "is_injection": true,
+      "broader_only": false
+    },
+    {
+      "concept_id": "intramuscular",
+      "dimension": "route",
+      "label": "肌肉注射",
+      "standard_mappings": [
+        {
+          "system": "CV06.00.102",
+          "version": "WS/T 364.12-2023",
+          "code": "403",
+          "relationship": "exact",
+          "source_ref": "national_routes"
+        }
+      ],
+      "source_refs": [
+        "national_routes"
+      ],
+      "is_injection": true,
+      "broader_only": false
+    },
+    {
+      "concept_id": "intravenous",
+      "dimension": "route",
+      "label": "静脉注射或静脉滴注",
+      "standard_mappings": [
+        {
+          "system": "CV06.00.102",
+          "version": "WS/T 364.12-2023",
+          "code": "404",
+          "relationship": "exact",
+          "source_ref": "national_routes"
+        }
+      ],
+      "source_refs": [
+        "national_routes"
+      ],
+      "is_injection": false,
+      "broader_only": true
+    },
+    {
+      "concept_id": "intrathecal",
+      "dimension": "route",
+      "label": "鞘内注射",
+      "standard_mappings": [
+        {
+          "system": "CV06.00.102",
+          "version": "WS/T 364.12-2023",
+          "code": "405",
+          "relationship": "exact",
+          "source_ref": "national_routes"
+        }
+      ],
+      "source_refs": [
+        "national_routes"
+      ],
+      "is_injection": true,
+      "broader_only": false
+    },
+    {
+      "concept_id": "inhalation",
+      "dimension": "route",
+      "label": "吸入用药",
+      "standard_mappings": [
+        {
+          "system": "CV06.00.102",
+          "version": "WS/T 364.12-2023",
+          "code": "5",
+          "relationship": "exact",
+          "source_ref": "national_routes"
+        }
+      ],
+      "source_refs": [
+        "national_routes"
+      ],
+      "is_injection": false,
+      "broader_only": false
+    },
+    {
+      "concept_id": "local",
+      "dimension": "route",
+      "label": "局部用药",
+      "standard_mappings": [
+        {
+          "system": "CV06.00.102",
+          "version": "WS/T 364.12-2023",
+          "code": "6",
+          "relationship": "exact",
+          "source_ref": "national_routes"
+        }
+      ],
+      "source_refs": [
+        "national_routes"
+      ],
+      "is_injection": false,
+      "broader_only": true
+    },
+    {
+      "concept_id": "intraspinal",
+      "dimension": "route",
+      "label": "椎管内用药",
+      "standard_mappings": [
+        {
+          "system": "CV06.00.102",
+          "version": "WS/T 364.12-2023",
+          "code": "601",
+          "relationship": "exact",
+          "source_ref": "national_routes"
+        }
+      ],
+      "source_refs": [
+        "national_routes"
+      ],
+      "is_injection": false,
+      "broader_only": false
+    },
+    {
+      "concept_id": "intraarticular",
+      "dimension": "route",
+      "label": "关节腔内用药",
+      "standard_mappings": [
+        {
+          "system": "CV06.00.102",
+          "version": "WS/T 364.12-2023",
+          "code": "602",
+          "relationship": "exact",
+          "source_ref": "national_routes"
+        }
+      ],
+      "source_refs": [
+        "national_routes"
+      ],
+      "is_injection": false,
+      "broader_only": false
+    },
+    {
+      "concept_id": "intrapleural",
+      "dimension": "route",
+      "label": "胸膜腔用药",
+      "standard_mappings": [
+        {
+          "system": "CV06.00.102",
+          "version": "WS/T 364.12-2023",
+          "code": "603",
+          "relationship": "exact",
+          "source_ref": "national_routes"
+        }
+      ],
+      "source_refs": [
+        "national_routes"
+      ],
+      "is_injection": false,
+      "broader_only": false
+    },
+    {
+      "concept_id": "intraperitoneal",
+      "dimension": "route",
+      "label": "腹腔用药",
+      "standard_mappings": [
+        {
+          "system": "CV06.00.102",
+          "version": "WS/T 364.12-2023",
+          "code": "604",
+          "relationship": "exact",
+          "source_ref": "national_routes"
+        }
+      ],
+      "source_refs": [
+        "national_routes"
+      ],
+      "is_injection": false,
+      "broader_only": false
+    },
+    {
+      "concept_id": "vaginal",
+      "dimension": "route",
+      "label": "阴道用药",
+      "standard_mappings": [
+        {
+          "system": "CV06.00.102",
+          "version": "WS/T 364.12-2023",
+          "code": "605",
+          "relationship": "exact",
+          "source_ref": "national_routes"
+        }
+      ],
+      "source_refs": [
+        "national_routes"
+      ],
+      "is_injection": false,
+      "broader_only": false
+    },
+    {
+      "concept_id": "intratracheal",
+      "dimension": "route",
+      "label": "气管内用药",
+      "standard_mappings": [
+        {
+          "system": "CV06.00.102",
+          "version": "WS/T 364.12-2023",
+          "code": "606",
+          "relationship": "exact",
+          "source_ref": "national_routes"
+        }
+      ],
+      "source_refs": [
+        "national_routes"
+      ],
+      "is_injection": false,
+      "broader_only": false
+    },
+    {
+      "concept_id": "eye",
+      "dimension": "route",
+      "label": "滴眼",
+      "standard_mappings": [
+        {
+          "system": "CV06.00.102",
+          "version": "WS/T 364.12-2023",
+          "code": "607",
+          "relationship": "exact",
+          "source_ref": "national_routes"
+        }
+      ],
+      "source_refs": [
+        "national_routes"
+      ],
+      "is_injection": false,
+      "broader_only": false
+    },
+    {
+      "concept_id": "nose",
+      "dimension": "route",
+      "label": "滴鼻",
+      "standard_mappings": [
+        {
+          "system": "CV06.00.102",
+          "version": "WS/T 364.12-2023",
+          "code": "608",
+          "relationship": "exact",
+          "source_ref": "national_routes"
+        }
+      ],
+      "source_refs": [
+        "national_routes"
+      ],
+      "is_injection": false,
+      "broader_only": false
+    },
+    {
+      "concept_id": "throat",
+      "dimension": "route",
+      "label": "喷喉",
+      "standard_mappings": [
+        {
+          "system": "CV06.00.102",
+          "version": "WS/T 364.12-2023",
+          "code": "609",
+          "relationship": "exact",
+          "source_ref": "national_routes"
+        }
+      ],
+      "source_refs": [
+        "national_routes"
+      ],
+      "is_injection": false,
+      "broader_only": false
+    },
+    {
+      "concept_id": "buccal",
+      "dimension": "route",
+      "label": "含化",
+      "standard_mappings": [
+        {
+          "system": "CV06.00.102",
+          "version": "WS/T 364.12-2023",
+          "code": "610",
+          "relationship": "exact",
+          "source_ref": "national_routes"
+        }
+      ],
+      "source_refs": [
+        "national_routes"
+      ],
+      "is_injection": false,
+      "broader_only": false
+    },
+    {
+      "concept_id": "wound",
+      "dimension": "route",
+      "label": "敷伤口",
+      "standard_mappings": [
+        {
+          "system": "CV06.00.102",
+          "version": "WS/T 364.12-2023",
+          "code": "611",
+          "relationship": "exact",
+          "source_ref": "national_routes"
+        }
+      ],
+      "source_refs": [
+        "national_routes"
+      ],
+      "is_injection": false,
+      "broader_only": false
+    },
+    {
+      "concept_id": "skin",
+      "dimension": "route",
+      "label": "擦皮肤",
+      "standard_mappings": [
+        {
+          "system": "CV06.00.102",
+          "version": "WS/T 364.12-2023",
+          "code": "612",
+          "relationship": "exact",
+          "source_ref": "national_routes"
+        }
+      ],
+      "source_refs": [
+        "national_routes"
+      ],
+      "is_injection": false,
+      "broader_only": false
+    },
+    {
+      "concept_id": "local_other",
+      "dimension": "route",
+      "label": "其他局部用药途径",
+      "standard_mappings": [
+        {
+          "system": "CV06.00.102",
+          "version": "WS/T 364.12-2023",
+          "code": "699",
+          "relationship": "exact",
+          "source_ref": "national_routes"
+        }
+      ],
+      "source_refs": [
+        "national_routes"
+      ],
+      "is_injection": false,
+      "broader_only": false
+    },
+    {
+      "concept_id": "transdermal",
+      "dimension": "route",
+      "label": "经皮用药",
+      "standard_mappings": [
+        {
+          "system": "CV06.00.102",
+          "version": "WS/T 364.12-2023",
+          "code": "7",
+          "relationship": "exact",
+          "source_ref": "national_routes"
+        }
+      ],
+      "source_refs": [
+        "national_routes"
+      ],
+      "is_injection": false,
+      "broader_only": false
+    },
+    {
+      "concept_id": "route_other",
+      "dimension": "route",
+      "label": "其他用药途径",
+      "standard_mappings": [
+        {
+          "system": "CV06.00.102",
+          "version": "WS/T 364.12-2023",
+          "code": "9",
+          "relationship": "exact",
+          "source_ref": "national_routes"
+        }
+      ],
+      "source_refs": [
+        "national_routes"
+      ],
+      "is_injection": false,
+      "broader_only": false
+    },
+    {
+      "concept_id": "q2h",
+      "dimension": "frequency",
+      "label": "q2h",
+      "standard_mappings": [],
+      "source_refs": [
+        "hl7_timing_codes"
+      ],
+      "timing": {
+        "kind": "interval_hours",
+        "hours": "2"
+      }
+    },
+    {
+      "concept_id": "q4h",
+      "dimension": "frequency",
+      "label": "q4h",
+      "standard_mappings": [],
+      "source_refs": [
+        "hl7_timing_codes"
+      ],
+      "timing": {
+        "kind": "interval_hours",
+        "hours": "4"
+      }
+    },
+    {
+      "concept_id": "q24h",
+      "dimension": "frequency",
+      "label": "q24h",
+      "standard_mappings": [],
+      "source_refs": [
+        "code_baseline"
+      ],
+      "timing": {
+        "kind": "interval_hours",
+        "hours": "24"
+      }
+    },
+    {
+      "concept_id": "qm",
+      "dimension": "frequency",
+      "label": "qm",
+      "standard_mappings": [],
+      "source_refs": [
+        "code_baseline"
+      ],
+      "timing": {
+        "kind": "daily_event",
+        "event": "morning",
+        "count": "1"
+      }
+    },
+    {
+      "concept_id": "qn",
+      "dimension": "frequency",
+      "label": "qn",
+      "standard_mappings": [],
+      "source_refs": [
+        "code_baseline"
+      ],
+      "timing": {
+        "kind": "daily_event",
+        "event": "night",
+        "count": "1"
+      }
+    },
+    {
+      "concept_id": "tid",
+      "dimension": "frequency",
+      "label": "每日三次",
+      "standard_mappings": [],
+      "source_refs": [
+        "publisher_medical_abbreviations"
+      ],
+      "timing": {
+        "kind": "count_per_day",
+        "count": "3"
+      }
+    },
+    {
+      "concept_id": "prn",
+      "dimension": "frequency",
+      "label": "prn",
+      "standard_mappings": [],
+      "source_refs": [
+        "approved_plan"
+      ],
+      "timing": {
+        "kind": "event",
+        "event": "as_needed"
+      }
+    },
+    {
+      "concept_id": "preoperative",
+      "dimension": "frequency",
+      "label": "preoperative",
+      "standard_mappings": [],
+      "source_refs": [
+        "approved_plan"
+      ],
+      "timing": {
+        "kind": "event",
+        "event": "preoperative"
+      }
+    },
+    {
+      "concept_id": "intraoperative",
+      "dimension": "frequency",
+      "label": "intraoperative",
+      "standard_mappings": [],
+      "source_refs": [
+        "approved_plan"
+      ],
+      "timing": {
+        "kind": "event",
+        "event": "intraoperative"
+      }
+    },
+    {
+      "concept_id": "iv_drip",
+      "dimension": "route",
+      "label": "静脉滴注",
+      "standard_mappings": [
+        {
+          "system": "CV06.00.102",
+          "version": "WS/T 364.12-2023",
+          "code": "404",
+          "relationship": "broader",
+          "source_ref": "national_routes"
+        }
+      ],
+      "source_refs": [
+        "approved_plan"
+      ],
+      "is_injection": true,
+      "broader_only": false
+    },
+    {
+      "concept_id": "iv_injection",
+      "dimension": "route",
+      "label": "静脉注射",
+      "standard_mappings": [
+        {
+          "system": "CV06.00.102",
+          "version": "WS/T 364.12-2023",
+          "code": "404",
+          "relationship": "broader",
+          "source_ref": "national_routes"
+        }
+      ],
+      "source_refs": [
+        "approved_plan"
+      ],
+      "is_injection": true,
+      "broader_only": false
+    }
+  ],
+  "aliases": [
+    {
+      "text": "bid",
+      "dimension": "frequency",
+      "concept_id": "bid",
+      "status": "matched",
+      "source_refs": [
+        "national_frequencies"
+      ]
+    },
+    {
+      "text": "2次/天",
+      "dimension": "frequency",
+      "concept_id": "bid",
+      "status": "matched",
+      "source_refs": [
+        "national_frequencies"
+      ]
+    },
+    {
+      "text": "biw",
+      "dimension": "frequency",
+      "concept_id": "biw",
+      "status": "matched",
+      "source_refs": [
+        "national_frequencies"
+      ]
+    },
+    {
+      "text": "2次/周",
+      "dimension": "frequency",
+      "concept_id": "biw",
+      "status": "matched",
+      "source_refs": [
+        "national_frequencies"
+      ]
+    },
+    {
+      "text": "Hs",
+      "dimension": "frequency",
+      "concept_id": "hs",
+      "status": "matched",
+      "source_refs": [
+        "national_frequencies"
+      ]
+    },
+    {
+      "text": "睡前服用",
+      "dimension": "frequency",
+      "concept_id": "hs",
+      "status": "matched",
+      "source_refs": [
+        "national_frequencies"
+      ]
+    },
+    {
+      "text": "q12h",
+      "dimension": "frequency",
+      "concept_id": "q12h",
+      "status": "matched",
+      "source_refs": [
+        "national_frequencies"
+      ]
+    },
+    {
+      "text": "1次/12小时",
+      "dimension": "frequency",
+      "concept_id": "q12h",
+      "status": "matched",
+      "source_refs": [
+        "national_frequencies"
+      ]
+    },
+    {
+      "text": "q1h",
+      "dimension": "frequency",
+      "concept_id": "q1h",
+      "status": "matched",
+      "source_refs": [
+        "national_frequencies"
+      ]
+    },
+    {
+      "text": "1次/小时",
+      "dimension": "frequency",
+      "concept_id": "q1h",
+      "status": "matched",
+      "source_refs": [
+        "national_frequencies"
+      ]
+    },
+    {
+      "text": "q3h",
+      "dimension": "frequency",
+      "concept_id": "q3h",
+      "status": "matched",
+      "source_refs": [
+        "national_frequencies"
+      ]
+    },
+    {
+      "text": "1次/3小时",
+      "dimension": "frequency",
+      "concept_id": "q3h",
+      "status": "matched",
+      "source_refs": [
+        "national_frequencies"
+      ]
+    },
+    {
+      "text": "q6h",
+      "dimension": "frequency",
+      "concept_id": "q6h",
+      "status": "matched",
+      "source_refs": [
+        "national_frequencies"
+      ]
+    },
+    {
+      "text": "1次/6小时",
+      "dimension": "frequency",
+      "concept_id": "q6h",
+      "status": "matched",
+      "source_refs": [
+        "national_frequencies"
+      ]
+    },
+    {
+      "text": "q8h",
+      "dimension": "frequency",
+      "concept_id": "q8h",
+      "status": "matched",
+      "source_refs": [
+        "national_frequencies"
+      ]
+    },
+    {
+      "text": "1次/8小时",
+      "dimension": "frequency",
+      "concept_id": "q8h",
+      "status": "matched",
+      "source_refs": [
+        "national_frequencies"
+      ]
+    },
+    {
+      "text": "qd",
+      "dimension": "frequency",
+      "concept_id": "qd",
+      "status": "matched",
+      "source_refs": [
+        "national_frequencies"
+      ]
+    },
+    {
+      "text": "1次/天",
+      "dimension": "frequency",
+      "concept_id": "qd",
+      "status": "matched",
+      "source_refs": [
+        "national_frequencies"
+      ]
+    },
+    {
+      "text": "qid",
+      "dimension": "frequency",
+      "concept_id": "qid",
+      "status": "matched",
+      "source_refs": [
+        "national_frequencies"
+      ]
+    },
+    {
+      "text": "4次/天",
+      "dimension": "frequency",
+      "concept_id": "qid",
+      "status": "matched",
+      "source_refs": [
+        "national_frequencies"
+      ]
+    },
+    {
+      "text": "qod",
+      "dimension": "frequency",
+      "concept_id": "qod",
+      "status": "matched",
+      "source_refs": [
+        "national_frequencies"
+      ]
+    },
+    {
+      "text": "隔天1次",
+      "dimension": "frequency",
+      "concept_id": "qod",
+      "status": "matched",
+      "source_refs": [
+        "national_frequencies"
+      ]
+    },
+    {
+      "text": "qw",
+      "dimension": "frequency",
+      "concept_id": "qw",
+      "status": "matched",
+      "source_refs": [
+        "national_frequencies"
+      ]
+    },
+    {
+      "text": "1次/周",
+      "dimension": "frequency",
+      "concept_id": "qw",
+      "status": "matched",
+      "source_refs": [
+        "national_frequencies"
+      ]
+    },
+    {
+      "text": "st",
+      "dimension": "frequency",
+      "concept_id": "st",
+      "status": "matched",
+      "source_refs": [
+        "national_frequencies"
+      ]
+    },
+    {
+      "text": "立即服用",
+      "dimension": "frequency",
+      "concept_id": "st",
+      "status": "matched",
+      "source_refs": [
+        "national_frequencies"
+      ]
+    },
+    {
+      "text": "其他",
+      "dimension": "frequency",
+      "concept_id": "frequency_other",
+      "status": "matched",
+      "source_refs": [
+        "national_frequencies"
+      ]
+    },
+    {
+      "text": "口服",
+      "dimension": "route",
+      "concept_id": "oral",
+      "status": "matched",
+      "source_refs": [
+        "national_routes"
+      ]
+    },
+    {
+      "text": "直肠用药",
+      "dimension": "route",
+      "concept_id": "rectal",
+      "status": "matched",
+      "source_refs": [
+        "national_routes"
+      ]
+    },
+    {
+      "text": "舌下用药",
+      "dimension": "route",
+      "concept_id": "sublingual",
+      "status": "matched",
+      "source_refs": [
+        "national_routes"
+      ]
+    },
+    {
+      "text": "注射用药",
+      "dimension": "route",
+      "concept_id": "injection",
+      "status": "broader_only",
+      "source_refs": [
+        "national_routes"
+      ]
+    },
+    {
+      "text": "皮下注射",
+      "dimension": "route",
+      "concept_id": "subcutaneous",
+      "status": "matched",
+      "source_refs": [
+        "national_routes"
+      ]
+    },
+    {
+      "text": "皮内注射",
+      "dimension": "route",
+      "concept_id": "intradermal",
+      "status": "matched",
+      "source_refs": [
+        "national_routes"
+      ]
+    },
+    {
+      "text": "肌肉注射",
+      "dimension": "route",
+      "concept_id": "intramuscular",
+      "status": "matched",
+      "source_refs": [
+        "national_routes"
+      ]
+    },
+    {
+      "text": "静脉注射或静脉滴注",
+      "dimension": "route",
+      "concept_id": "intravenous",
+      "status": "broader_only",
+      "source_refs": [
+        "national_routes"
+      ]
+    },
+    {
+      "text": "鞘内注射",
+      "dimension": "route",
+      "concept_id": "intrathecal",
+      "status": "matched",
+      "source_refs": [
+        "national_routes"
+      ]
+    },
+    {
+      "text": "吸入用药",
+      "dimension": "route",
+      "concept_id": "inhalation",
+      "status": "matched",
+      "source_refs": [
+        "national_routes"
+      ]
+    },
+    {
+      "text": "局部用药",
+      "dimension": "route",
+      "concept_id": "local",
+      "status": "broader_only",
+      "source_refs": [
+        "national_routes"
+      ]
+    },
+    {
+      "text": "椎管内用药",
+      "dimension": "route",
+      "concept_id": "intraspinal",
+      "status": "matched",
+      "source_refs": [
+        "national_routes"
+      ]
+    },
+    {
+      "text": "关节腔内用药",
+      "dimension": "route",
+      "concept_id": "intraarticular",
+      "status": "matched",
+      "source_refs": [
+        "national_routes"
+      ]
+    },
+    {
+      "text": "胸膜腔用药",
+      "dimension": "route",
+      "concept_id": "intrapleural",
+      "status": "matched",
+      "source_refs": [
+        "national_routes"
+      ]
+    },
+    {
+      "text": "腹腔用药",
+      "dimension": "route",
+      "concept_id": "intraperitoneal",
+      "status": "matched",
+      "source_refs": [
+        "national_routes"
+      ]
+    },
+    {
+      "text": "阴道用药",
+      "dimension": "route",
+      "concept_id": "vaginal",
+      "status": "matched",
+      "source_refs": [
+        "national_routes"
+      ]
+    },
+    {
+      "text": "气管内用药",
+      "dimension": "route",
+      "concept_id": "intratracheal",
+      "status": "matched",
+      "source_refs": [
+        "national_routes"
+      ]
+    },
+    {
+      "text": "滴眼",
+      "dimension": "route",
+      "concept_id": "eye",
+      "status": "matched",
+      "source_refs": [
+        "national_routes"
+      ]
+    },
+    {
+      "text": "滴鼻",
+      "dimension": "route",
+      "concept_id": "nose",
+      "status": "matched",
+      "source_refs": [
+        "national_routes"
+      ]
+    },
+    {
+      "text": "喷喉",
+      "dimension": "route",
+      "concept_id": "throat",
+      "status": "matched",
+      "source_refs": [
+        "national_routes"
+      ]
+    },
+    {
+      "text": "含化",
+      "dimension": "route",
+      "concept_id": "buccal",
+      "status": "matched",
+      "source_refs": [
+        "national_routes"
+      ]
+    },
+    {
+      "text": "敷伤口",
+      "dimension": "route",
+      "concept_id": "wound",
+      "status": "matched",
+      "source_refs": [
+        "national_routes"
+      ]
+    },
+    {
+      "text": "擦皮肤",
+      "dimension": "route",
+      "concept_id": "skin",
+      "status": "matched",
+      "source_refs": [
+        "national_routes"
+      ]
+    },
+    {
+      "text": "其他局部用药途径",
+      "dimension": "route",
+      "concept_id": "local_other",
+      "status": "matched",
+      "source_refs": [
+        "national_routes"
+      ]
+    },
+    {
+      "text": "经皮用药",
+      "dimension": "route",
+      "concept_id": "transdermal",
+      "status": "matched",
+      "source_refs": [
+        "national_routes"
+      ]
+    },
+    {
+      "text": "其他用药途径",
+      "dimension": "route",
+      "concept_id": "route_other",
+      "status": "matched",
+      "source_refs": [
+        "national_routes"
+      ]
+    },
+    {
+      "text": "q2h",
+      "dimension": "frequency",
+      "concept_id": "q2h",
+      "status": "matched",
+      "source_refs": [
+        "hl7_timing_codes"
+      ]
+    },
+    {
+      "text": "q4h",
+      "dimension": "frequency",
+      "concept_id": "q4h",
+      "status": "matched",
+      "source_refs": [
+        "hl7_timing_codes"
+      ]
+    },
+    {
+      "text": "q24h",
+      "dimension": "frequency",
+      "concept_id": "q24h",
+      "status": "matched",
+      "source_refs": [
+        "code_baseline"
+      ]
+    },
+    {
+      "text": "qm",
+      "dimension": "frequency",
+      "concept_id": "qm",
+      "status": "matched",
+      "source_refs": [
+        "code_baseline"
+      ]
+    },
+    {
+      "text": "qn",
+      "dimension": "frequency",
+      "concept_id": "qn",
+      "status": "matched",
+      "source_refs": [
+        "code_baseline"
+      ]
+    },
+    {
+      "text": "tid",
+      "dimension": "frequency",
+      "concept_id": "tid",
+      "status": "matched",
+      "source_refs": [
+        "publisher_medical_abbreviations"
+      ]
+    },
+    {
+      "text": "prn",
+      "dimension": "frequency",
+      "concept_id": "prn",
+      "status": "matched",
+      "source_refs": [
+        "approved_plan"
+      ]
+    },
+    {
+      "text": "必要时",
+      "dimension": "frequency",
+      "concept_id": "prn",
+      "status": "matched",
+      "source_refs": [
+        "approved_plan"
+      ]
+    },
+    {
+      "text": "按需",
+      "dimension": "frequency",
+      "concept_id": "prn",
+      "status": "matched",
+      "source_refs": [
+        "approved_plan"
+      ]
+    },
+    {
+      "text": "术前",
+      "dimension": "frequency",
+      "concept_id": "preoperative",
+      "status": "matched",
+      "source_refs": [
+        "approved_plan"
+      ]
+    },
+    {
+      "text": "术中",
+      "dimension": "frequency",
+      "concept_id": "intraoperative",
+      "status": "matched",
+      "source_refs": [
+        "approved_plan"
+      ]
+    },
+    {
+      "text": "每日一次",
+      "dimension": "frequency",
+      "concept_id": "qd",
+      "status": "matched",
+      "source_refs": [
+        "code_baseline"
+      ]
+    },
+    {
+      "text": "每天一次",
+      "dimension": "frequency",
+      "concept_id": "qd",
+      "status": "matched",
+      "source_refs": [
+        "code_baseline"
+      ]
+    },
+    {
+      "text": "一天一次",
+      "dimension": "frequency",
+      "concept_id": "qd",
+      "status": "matched",
+      "source_refs": [
+        "code_baseline"
+      ]
+    },
+    {
+      "text": "一日一次",
+      "dimension": "frequency",
+      "concept_id": "qd",
+      "status": "matched",
+      "source_refs": [
+        "code_baseline"
+      ]
+    },
+    {
+      "text": "每日二次",
+      "dimension": "frequency",
+      "concept_id": "bid",
+      "status": "matched",
+      "source_refs": [
+        "code_baseline"
+      ]
+    },
+    {
+      "text": "每日两次",
+      "dimension": "frequency",
+      "concept_id": "bid",
+      "status": "matched",
+      "source_refs": [
+        "code_baseline"
+      ]
+    },
+    {
+      "text": "每天二次",
+      "dimension": "frequency",
+      "concept_id": "bid",
+      "status": "matched",
+      "source_refs": [
+        "code_baseline"
+      ]
+    },
+    {
+      "text": "每天两次",
+      "dimension": "frequency",
+      "concept_id": "bid",
+      "status": "matched",
+      "source_refs": [
+        "code_baseline"
+      ]
+    },
+    {
+      "text": "一天二次",
+      "dimension": "frequency",
+      "concept_id": "bid",
+      "status": "matched",
+      "source_refs": [
+        "code_baseline"
+      ]
+    },
+    {
+      "text": "一天两次",
+      "dimension": "frequency",
+      "concept_id": "bid",
+      "status": "matched",
+      "source_refs": [
+        "code_baseline"
+      ]
+    },
+    {
+      "text": "一日二次",
+      "dimension": "frequency",
+      "concept_id": "bid",
+      "status": "matched",
+      "source_refs": [
+        "code_baseline"
+      ]
+    },
+    {
+      "text": "一日两次",
+      "dimension": "frequency",
+      "concept_id": "bid",
+      "status": "matched",
+      "source_refs": [
+        "code_baseline"
+      ]
+    },
+    {
+      "text": "每日三次",
+      "dimension": "frequency",
+      "concept_id": "tid",
+      "status": "matched",
+      "source_refs": [
+        "code_baseline"
+      ]
+    },
+    {
+      "text": "每天三次",
+      "dimension": "frequency",
+      "concept_id": "tid",
+      "status": "matched",
+      "source_refs": [
+        "code_baseline"
+      ]
+    },
+    {
+      "text": "一天三次",
+      "dimension": "frequency",
+      "concept_id": "tid",
+      "status": "matched",
+      "source_refs": [
+        "code_baseline"
+      ]
+    },
+    {
+      "text": "一日三次",
+      "dimension": "frequency",
+      "concept_id": "tid",
+      "status": "matched",
+      "source_refs": [
+        "code_baseline"
+      ]
+    },
+    {
+      "text": "每日四次",
+      "dimension": "frequency",
+      "concept_id": "qid",
+      "status": "matched",
+      "source_refs": [
+        "code_baseline"
+      ]
+    },
+    {
+      "text": "每天四次",
+      "dimension": "frequency",
+      "concept_id": "qid",
+      "status": "matched",
+      "source_refs": [
+        "code_baseline"
+      ]
+    },
+    {
+      "text": "一天四次",
+      "dimension": "frequency",
+      "concept_id": "qid",
+      "status": "matched",
+      "source_refs": [
+        "code_baseline"
+      ]
+    },
+    {
+      "text": "一日四次",
+      "dimension": "frequency",
+      "concept_id": "qid",
+      "status": "matched",
+      "source_refs": [
+        "code_baseline"
+      ]
+    },
+    {
+      "text": "1/日",
+      "dimension": "frequency",
+      "concept_id": "qd",
+      "status": "matched",
+      "source_refs": [
+        "code_baseline"
+      ]
+    },
+    {
+      "text": "隔日",
+      "dimension": "frequency",
+      "concept_id": "qod",
+      "status": "matched",
+      "source_refs": [
+        "code_baseline"
+      ]
+    },
+    {
+      "text": "每隔一日",
+      "dimension": "frequency",
+      "concept_id": "qod",
+      "status": "matched",
+      "source_refs": [
+        "code_baseline"
+      ]
+    },
+    {
+      "text": "睡前",
+      "dimension": "frequency",
+      "concept_id": "hs",
+      "status": "matched",
+      "source_refs": [
+        "approved_plan"
+      ]
+    },
+    {
+      "text": "静脉滴注",
+      "dimension": "route",
+      "concept_id": "iv_drip",
+      "status": "matched",
+      "source_refs": [
+        "code_baseline"
+      ]
+    },
+    {
+      "text": "静滴",
+      "dimension": "route",
+      "concept_id": "iv_drip",
+      "status": "matched",
+      "source_refs": [
+        "code_baseline"
+      ]
+    },
+    {
+      "text": "静点",
+      "dimension": "route",
+      "concept_id": "iv_drip",
+      "status": "matched",
+      "source_refs": [
+        "code_baseline"
+      ]
+    },
+    {
+      "text": "iv drip",
+      "dimension": "route",
+      "concept_id": "iv_drip",
+      "status": "matched",
+      "source_refs": [
+        "code_baseline"
+      ]
+    },
+    {
+      "text": "ivdrip",
+      "dimension": "route",
+      "concept_id": "iv_drip",
+      "status": "matched",
+      "source_refs": [
+        "code_baseline"
+      ]
+    },
+    {
+      "text": "ivgtt",
+      "dimension": "route",
+      "concept_id": "iv_drip",
+      "status": "matched",
+      "source_refs": [
+        "publisher_medical_abbreviations"
+      ]
+    },
+    {
+      "text": "静脉注射",
+      "dimension": "route",
+      "concept_id": "iv_injection",
+      "status": "matched",
+      "source_refs": [
+        "code_baseline"
+      ]
+    },
+    {
+      "text": "静注",
+      "dimension": "route",
+      "concept_id": "iv_injection",
+      "status": "matched",
+      "source_refs": [
+        "code_baseline"
+      ]
+    },
+    {
+      "text": "静推",
+      "dimension": "route",
+      "concept_id": "iv_injection",
+      "status": "matched",
+      "source_refs": [
+        "code_baseline"
+      ]
+    },
+    {
+      "text": "iv",
+      "dimension": "route",
+      "concept_id": null,
+      "status": "ambiguous",
+      "source_refs": [
+        "approved_plan"
+      ],
+      "candidates": [
+        "iv_injection",
+        "iv_drip"
+      ]
+    },
+    {
+      "text": "po",
+      "dimension": "route",
+      "concept_id": "oral",
+      "status": "matched",
+      "source_refs": [
+        "publisher_medical_abbreviations"
+      ]
+    },
+    {
+      "text": "im",
+      "dimension": "route",
+      "concept_id": "intramuscular",
+      "status": "matched",
+      "source_refs": [
+        "publisher_medical_abbreviations"
+      ]
+    },
+    {
+      "text": "肌内注射",
+      "dimension": "route",
+      "concept_id": "intramuscular",
+      "status": "matched",
+      "source_refs": [
+        "publisher_medical_abbreviations"
+      ]
+    },
+    {
+      "text": "ih",
+      "dimension": "route",
+      "concept_id": "subcutaneous",
+      "status": "matched",
+      "source_refs": [
+        "publisher_medical_abbreviations"
+      ]
+    },
+    {
+      "text": "oral",
+      "dimension": "route",
+      "concept_id": "oral",
+      "status": "matched",
+      "source_refs": [
+        "code_baseline"
+      ]
+    },
+    {
+      "text": "sc",
+      "dimension": "route",
+      "concept_id": "subcutaneous",
+      "status": "matched",
+      "source_refs": [
+        "code_baseline"
+      ]
+    },
+    {
+      "text": "吸入",
+      "dimension": "route",
+      "concept_id": "inhalation",
+      "status": "matched",
+      "source_refs": [
+        "code_baseline"
+      ]
+    },
+    {
+      "text": "外用",
+      "dimension": "route",
+      "concept_id": "local",
+      "status": "broader_only",
+      "source_refs": [
+        "code_baseline"
+      ]
+    },
+    {
+      "text": "局部应用",
+      "dimension": "route",
+      "concept_id": "local",
+      "status": "broader_only",
+      "source_refs": [
+        "code_baseline"
+      ]
+    }
+  ],
+  "grammars": [
+    "interval_q_hours",
+    "interval_chinese_hours",
+    "count_chinese_per_day",
+    "count_per_day",
+    "preoperative_event"
+  ],
+  "sources": {
+    "national_frequencies": {
+      "file": "national_frequencies.csv",
+      "sha256": "97a93508689d123f0b6933106c28f69fc874ecb9c8b83b5de1cbf3ba01af6e0b",
+      "rows": 14,
+      "source_file": "ws-t-364.12-2023.pdf",
+      "clause": "4.2.28 表48；CV06.00.228；印刷页21/PDF页24；空白排版已压缩",
+      "licence_note": "官方公开标准；未发现开放再利用许可；保留署名及版权，不代表可再分发全文",
+      "url": "https://www.nhc.gov.cn/fzs/c100048/202310/16a32e2b1c0b42e99480b945ef10c0dc.shtml"
+    },
+    "national_routes": {
+      "file": "national_routes.csv",
+      "sha256": "fba2ab7bd217237a90eebc8f4e182dc23e44a202a91fdbaad29425894743b7e5",
+      "rows": 26,
+      "source_file": "ws-t-364.12-2023.pdf",
+      "clause": "4.1.2 表2；CV06.00.102；印刷页2/PDF页5",
+      "licence_note": "官方公开标准；未发现开放再利用许可；保留署名及版权，不代表可再分发全文",
+      "url": "https://www.nhc.gov.cn/fzs/c100048/202310/16a32e2b1c0b42e99480b945ef10c0dc.shtml"
+    },
+    "hl7_timing_codes": {
+      "file": "hl7_timing_codes.csv",
+      "sha256": "c3c8ecd95c4aa2337ba86838a208d4b03405cbdaeca390ae5c9b381ef954dbe8",
+      "rows": 16,
+      "source_file": "hl7-gts-abbreviation.json",
+      "clause": "CodeSystem/v3-GTSAbbreviation; version 5.0.0; selected Q2H/Q4H/TID facts",
+      "licence_note": "HL7自有术语 CC0；第三方术语许可不包含在内",
+      "url": "https://terminology.hl7.org/CodeSystem-v3-GTSAbbreviation.json"
+    },
+    "publisher_medical_abbreviations": {
+      "file": "publisher_medical_abbreviations.csv",
+      "sha256": "8eb408a0fb9b4aba3fb5a07552d4218dd878e193213cacd5ae4a30e61c3570bd",
+      "rows": 10,
+      "source_file": "cn-pharmacovigilance-abbreviations.html",
+      "clause": "投稿指南；四、文字格式；4.国际代号与缩写（原文确列）",
+      "licence_note": "中国药物警戒官网公开作者指南；未发现开放再利用许可；仅记录明确列举的术语事实",
+      "url": "https://zgywjj.magtechjournal.com/CN/column/item53.shtml"
+    },
+    "approved_plan": {
+      "file": "tasks/platform-capability/vocabulary/vocabulary-plan.v1.md",
+      "version": "2026-10-05 approved S1",
+      "licence_note": "本项目人工审核的术语事实与兼容写法；不赋予外部标准全文许可"
+    },
+    "code_baseline": {
+      "commit": "9b63a25259dc2739593be001e7417bb63e284010",
+      "files": [
+        "backend/app/services/table_supply_days.py",
+        "backend/app/services/patient_record_medication_vocabulary.py",
+        "backend/app/skills_runtime/prescription_review_engine/facts.py"
+      ],
+      "licence_note": "现有项目写法，仅保留经本次安全审查的频次与途径；不迁移消费者"
+    }
+  }
+}
