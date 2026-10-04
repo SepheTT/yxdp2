@@ -377,6 +377,7 @@ class TestSafeCatalogAndModelContext(unittest.TestCase):
         self.assertEqual(offered, [
             "add_workflow_node", "connect_workflow_nodes", "delete_workflow_node",
             "disconnect_workflow_nodes", "finalize_workflow_candidate",
+            "respond_authoring_turn",
             "set_workflow_identity", "update_workflow_node", "validate_workflow_candidate",
         ])
         self.assertEqual(context["workflow_format"], V2)

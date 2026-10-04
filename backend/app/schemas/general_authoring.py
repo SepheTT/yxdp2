@@ -319,15 +319,25 @@ class GeneralAuthoringModelDraft(BaseModel):
 
     schema_version: Literal["general_authoring_draft_v1"]
     object_type: Literal["skill"]
-    display_name: AuthoringDisplayName
-    description: AuthoringDescription
+    turn_type: Literal["draft", "ask", "refuse"] = "draft"
+    assistant_text: str = Field(default="", max_length=2000)
+    open_questions: list[str] = Field(default_factory=list, max_length=8)
+    display_name: str | None = Field(default=None, min_length=1, max_length=120)
+    description: str | None = Field(default=None, min_length=1, max_length=1000)
     skill_spec: SkillDraftSpec | None = None
-    environment_requirements: AuthoringEnvironmentList
+    environment_requirements: AuthoringEnvironmentList = Field(default_factory=list)
 
     @model_validator(mode="after")
     def validate_object_spec(self) -> "GeneralAuthoringModelDraft":
-        if self.skill_spec is None:
-            raise ValueError("skill draft requires skill_spec")
+        if self.turn_type != "draft":
+            if not self.assistant_text.strip():
+                raise ValueError("ask/refuse requires assistant_text")
+            if self.skill_spec is not None:
+                raise ValueError("ask/refuse cannot carry a draft")
+        elif not self.open_questions and (self.skill_spec is None or not self.display_name or not self.description):
+            raise ValueError("skill draft requires identity and skill_spec")
+        if any(not q.strip() for q in self.open_questions):
+            raise ValueError("open questions must be nonempty")
         return self
 
 
