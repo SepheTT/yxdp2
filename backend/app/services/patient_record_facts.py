@@ -12,7 +12,7 @@ from app.services.patient_record_fact_schema import SCHEMAS, FactCandidate, Extr
 from app.services.patient_record_models import validate_meta, FACT_MAP_TASK, FACT_EXTRACT_TASK, FACT_GROUPS
 from app.services.patient_record_search import _Cells
 
-RULESET = 'patient_record_facts/22'
+RULESET = 'patient_record_facts/23'
 TEXT_CHARS, ROW_WINDOW = 4000, 40
 TERMINAL = {'extracted','no_fact','needs_review','failed'}
 REASONS = {
@@ -732,7 +732,12 @@ def _extract(atoms,version,policy,call,audits,task=FACT_EXTRACT_TASK):
         # value is on the primary row. Such a ref is context, not evidence.
         # Keep all refs needed for any field; their coverage conflicts still fail.
         primary=refs[item['ref']]
-        values={ws(v) for v in item['fields'].values() if v and ws(v)}
+        classification=CLASSIFICATIONS.get(item['dimension'])
+        context_keys={classification[0]} if classification else set()
+        # Classification is selected from a fixed vocabulary, not a literal
+        # value whose heading must be cited. All actual values still need the
+        # primary source before a no_fact context reference can be removed.
+        values={ws(v) for k,v in item['fields'].items() if k not in context_keys and v and ws(v)}
         primary_text=ws(primary.get('source_text',primary['text']))
         if values and all(v in primary_text for v in values):
             item['additional_sources']=[s for s in item['additional_sources'] if s['ref'] not in data['no_fact']]
@@ -793,6 +798,45 @@ def _extract_adaptive(atoms,version,policy,call,audits,task=FACT_EXTRACT_TASK):
         result={'facts':result['facts']+extra['facts'],'outcomes':result['outcomes']+extra['outcomes']}
     return result
 
+def split_order_dose(fields):
+    """Parse a complete administration suffix in the mapped name cell only."""
+    name=fields.get('name','').strip()
+    glyph=r'[┐┘┌└┓┛┏┗│┃¬|↓]+'
+    frequency=r'qd|bid|tid|qid|qod|qn|prn|st|q\d+h|术中|术前|必要时'
+    match=re.fullmatch(r'(.+?)\s+([0-9]+(?:\.[0-9]+)?)\s*(mg|g|ml|μg|ug|IU|U|毫克|微克|毫升|克|升)(.*)',name,re.I|re.S)
+    if not match:
+        # Non-drug orders can have an explicit frequency without any dose.
+        suffix=re.fullmatch(r'(.+?)\s+('+frequency+r')(?:\s+('+glyph+r'))?',name,re.I|re.S)
+        if suffix:
+            drug,freq,combination=suffix.groups()
+            parsed={'frequency':freq,**({'combination':combination} if combination else {})}
+            if all(k not in fields or ws(fields[k])==ws(v) for k,v in parsed.items()):
+                fields['name']=drug; fields.update(parsed)
+        return False
+    drug,dose,unit,tail=match.groups()
+    route=(r'iv\s*(?:'+glyph+r'\s*)?drip|iv|im|po|ih|sc|静脉输液\(泵入|'
+           r'皮内注射|静脉滴注|皮下注射|瘤体内注射|经皮注射|管路冲洗|喷口腔|'
+           r'造影用|静注|口服|静滴|外用|肛塞|灌肠|穴位注\s*射|涂患处')
+    token=re.compile(r'(?P<route>'+route+r')|(?P<frequency>'+frequency+r')|(?P<combination>'+glyph+r')',re.I)
+    parsed={'dose':dose,'unit':unit}; unclear=False
+    rest=tail.strip()
+    while rest:
+        part=token.match(rest)
+        if not part: return False
+        key,value=part.lastgroup,part.group()
+        # A glyph interrupting "iv drip" is literal combination evidence;
+        # joining the two route fragments would invent an unquoted value.
+        if key=='route' and re.search(glyph,value):
+            key,value='combination',re.search(glyph,value).group(); unclear=True
+        if key in parsed: return False
+        parsed[key]=value
+        rest=rest[part.end():].strip()
+    if any(k in fields and ws(fields[k])!=ws(v) for k,v in parsed.items()): return False
+    fields['name']=drug
+    fields.update(parsed)
+    return unclear
+
+
 def enrich_cells(dimension,fields):
     """Split explicit lexical components; flag unparsed administration adjuncts."""
     unclear=False
@@ -826,9 +870,10 @@ def enrich_cells(dimension,fields):
         dose=re.fullmatch(r'([0-9]+(?:\.[0-9]+)?)\s*(mg|g|ml|mL|μg|ug|IU|U|毫克|微克|毫升|克|升)',fields.get('dose',''),re.I)
         if dose and ('unit' not in fields or fields['unit']==dose.group(2)):
             fields['dose'],fields['unit']=dose.groups()
+        unclear=split_order_dose(fields) or unclear
         name=fields.get('name','').strip()
         # Split only complete lexical suffixes. Symbols stay as combination evidence.
-        route=r'(?:iv\s*drip|iv|im|po|ih|sc|静脉输液\(泵入|皮内注射|静脉滴注|皮下注射|瘤体内注射|经皮注射|管路冲洗|喷口腔|造影用|静注|口服|静滴|外用|肛塞|灌肠)'
+        route=r'(?:iv\s*drip|iv|im|po|ih|sc|静脉输液\(泵入|皮内注射|静脉滴注|皮下注射|瘤体内注射|经皮注射|管路冲洗|喷口腔|造影用|静注|口服|静滴|外用|肛塞|灌肠|穴位注\s*射|涂患处)'
         frequency=r'(?:qd|bid|tid|qid|qod|qn|prn|st|q\d+h|术中|术前|必要时)'
         reverse=re.search(r'\s+('+route+r')\s+('+frequency+r')$',name,re.I)
         if reverse:
