@@ -807,6 +807,9 @@ def _run_graph(
                     state.warnings.extend(result.warnings or [])
                 activate(node_id, result.active_ports, ambient | result.control_refs)
                 entry["outputs_summary"] = outputs_summary(result.outputs)
+                if getattr(state.ctx, 'table_item', None) is not None and entry['type'] == 'llm':
+                    for summary in entry['outputs_summary'].values():
+                        summary.pop('preview', None)
                 if state.capture_resume_outputs and owner is None:
                     entry["resume_outputs"] = _resume_snapshot(result.outputs)
             else:
@@ -1545,13 +1548,17 @@ def _make_llm_invoke(target: Any, run_id: str, *, table_ctx=None) -> Callable[..
             # Mock / disabled LLM: the existing helper owns that contract.
             if table_ctx is not None:
                 table_ctx.table_cost.update(logical_calls=1, http_attempts=0, prompt_tokens=None, completion_tokens=None)
-            return _call_llm_raw(
+            text = _call_llm_raw(
                 system_prompt,
                 user_message,
                 temperature=temperature,
                 max_tokens=max_tokens,
                 source_context=source_context,
             )
+            if table_ctx is not None:
+                from app.services.table_review_service import persist_model_response
+                persist_model_response(table_ctx, dict(table_ctx.table_item), text)
+            return text
         from app.core.config import get_settings
         from app.llm.output_sanitizer import sanitize_llm_text
         from app.llm.registry_runtime import post_chat_completion_to_target
