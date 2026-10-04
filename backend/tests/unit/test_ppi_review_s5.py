@@ -211,7 +211,11 @@ class ExportACLPGTests(unittest.TestCase):
             skill = conn.execute('SELECT * FROM skills WHERE skill_id=%s', (result['skill_id'],)).fetchone()
             version = conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s', (result['skill_version_id'],)).fetchone()
             self.assertEqual((skill['status'], skill['visibility_scope'], version['is_published']), ('draft', 'user', 0))
-            self.assertTrue(qualified_definition(json.loads(version['compiled_dsl_json'])))
+            definition = json.loads(version['compiled_dsl_json'])
+            self.assertTrue(qualified_definition(definition))
+            judge = definition['nodes'][2]['config']['body']['nodes'][2]
+            self.assertEqual(judge['config']['generation']['max_tokens'], 8192)
+            self.assertEqual(version['validation_result'], 'pass')
             self.assertFalse(result['published'])
             self.assertIn('/skill-studio/flow/', result['editor_url'])
 

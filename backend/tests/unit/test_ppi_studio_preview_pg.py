@@ -99,6 +99,7 @@ class PpiStudioPreviewPG(unittest.TestCase):
 
     def mock_answer(self, system, prompt, **kwargs):
         self.assertTrue(get_settings().llm_mock_mode)
+        self.assertEqual(kwargs['max_tokens'], 8192)
         material = json.loads(prompt.split('处方：', 1)[1].split('\n指南：', 1)[0])
         # Missing guideline evidence must yield manual review, never a clinical
         # positive. The real table result validator fills all missing checks.

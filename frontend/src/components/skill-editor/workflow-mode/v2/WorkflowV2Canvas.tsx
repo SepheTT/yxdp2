@@ -38,7 +38,7 @@ import { paletteGroups, searchPalette } from "./workflow-v2-renderers";
 import { RUN_STATUS_TONE, nodeVisual } from "./workflow-v2-node-visuals";
 import { RUN_STEP_STATUS_LABELS, type RunStepStatus } from "./workflow-v2-copy";
 
-type CanvasNodeData = {
+export type CanvasNodeData = {
   nodeType: string;
   label: string;
   subtitle: string;
@@ -46,6 +46,8 @@ type CanvasNodeData = {
   diffChange?: "added" | "modified" | "removed";
   ports: Array<{ port: string; label: string }>;
   hasInput: boolean;
+  readOnly?: boolean;
+  typeLabel?: string;
 };
 
 type CanvasNode = Node<CanvasNodeData>;
@@ -72,7 +74,7 @@ const DIFF_TONE: Record<string, { className: string; label: string }> = {
  */
 export const WORKFLOW_V2_NODE_WIDTH = { min: 208, max: 256 } as const;
 
-function WorkflowV2NodeCard({ data, selected }: NodeProps<CanvasNode>) {
+export function WorkflowV2NodeCard({ data, selected }: NodeProps<CanvasNode>) {
   const visual = nodeVisual(data.nodeType);
   const Icon = visual.icon;
   const diff = data.diffChange ? DIFF_TONE[data.diffChange] : null;
@@ -87,7 +89,7 @@ function WorkflowV2NodeCard({ data, selected }: NodeProps<CanvasNode>) {
       )}
     >
       {data.hasInput ? (
-        <Handle type="target" position={Position.Top} id={CONTROL_PORT} className="!size-2.5 !bg-primary" />
+        <Handle type="target" position={Position.Top} id={CONTROL_PORT} isConnectable={!data.readOnly} className="!size-2.5 !bg-primary" />
       ) : null}
       <div className="flex items-start gap-2">
         <span className={cn("flex size-7 shrink-0 items-center justify-center rounded-md border", visual.tone)}>
@@ -98,6 +100,7 @@ function WorkflowV2NodeCard({ data, selected }: NodeProps<CanvasNode>) {
           <span className="mt-0.5 block truncate text-xs text-muted-foreground">{data.subtitle}</span>
         </span>
       </div>
+      {data.readOnly ? <Badge variant="outline" className="mt-2">只读{data.typeLabel ? ` · ${data.typeLabel}` : ""}</Badge> : null}
       {data.runStatus || diff ? (
         <div className="mt-2 flex flex-wrap gap-1">
           {data.runStatus ? (
@@ -115,6 +118,7 @@ function WorkflowV2NodeCard({ data, selected }: NodeProps<CanvasNode>) {
           type="source"
           position={Position.Bottom}
           id={data.ports[0].port}
+          isConnectable={!data.readOnly}
           className="!size-2.5 !bg-primary"
         />
       ) : (
@@ -126,6 +130,7 @@ function WorkflowV2NodeCard({ data, selected }: NodeProps<CanvasNode>) {
                 type="source"
                 position={Position.Bottom}
                 id={port.port}
+                isConnectable={!data.readOnly}
                 style={{ left: `${((index + 0.5) / Math.max(1, data.ports.length)) * 100}%` }}
                 className="!size-2.5 !bg-primary"
               />
@@ -251,12 +256,13 @@ export function WorkflowV2Canvas({
   useEffect(() => { setEdges(flowEdges); }, [flowEdges, setEdges]);
 
   const commitPositions = useCallback(() => {
+    if (readOnly) return;
     const byId = new Map(nodes.map((node) => [node.id, node.position]));
     onChange({
       ...definition,
       nodes: definition.nodes.map((node) => ({ ...node, position: byId.get(node.id) ?? node.position })),
     });
-  }, [definition, nodes, onChange]);
+  }, [definition, nodes, onChange, readOnly]);
 
   const connect = useCallback((connection: Connection) => {
     if (readOnly) return;

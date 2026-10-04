@@ -254,6 +254,19 @@ class StubResolver:
 
 # -- happy path ------------------------------------------------------------
 class TestHappyPath(unittest.TestCase):
+    def test_llm_token_budget_accepts_8192_and_keeps_integer_boundaries(self) -> None:
+        for budget in (200, 4096, 8192, 199, 8193, True, 8192.0):
+            with self.subTest(budget=budget):
+                config = llm_config({'question': ref('start', 'question')})
+                config['generation']['max_tokens'] = budget
+                definition = linear_graph(node('gen', 'llm', config), ref('gen', 'text'))
+                status, issues, _ = validate(definition)
+                if type(budget) is int and 200 <= budget <= 8192:
+                    self.assertEqual((status, codes(issues)), ('pass', []))
+                else:
+                    self.assertEqual(status, 'error')
+                    self.assertIn('workflow_node_invalid', codes(issues))
+
     def test_full_twelve_node_graph_validates(self) -> None:
         status, issues, normalized = validate(full_graph())
         self.assertEqual((status, codes(issues)), ("pass", []))
