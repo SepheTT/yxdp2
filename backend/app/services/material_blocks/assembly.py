@@ -30,7 +30,6 @@ def compact_medication(row):
               'order_type', 'source_role', 'classification', 'quality', 'issues', 'reference_only')
     item = {k: row.get(k) for k in fields}
     if not item['name']: item['name_raw'] = row.get('name_raw')
-    item.update(fact_id='m_' + row['entry_id'], dimension='medication', record_refs=[])
     return item
 
 

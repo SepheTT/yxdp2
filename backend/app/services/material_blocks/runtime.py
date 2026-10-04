@@ -82,23 +82,38 @@ def select_materials(materials, prompt, user_input, schemas, budget, extra=(), g
     """Fit one request under the per-call cap; `extra` is the rest of that round and
     `reserve_tokens` keeps room for content that a later round will add."""
     selected = deepcopy(materials)
-    # Declaration order is keep priority, so declared blocks shrink from the last
-    # one backwards; files the user attached to this very run shrink only after.
+    # Non-medication blocks retain the existing priority: reverse declaration
+    # order, then attached files. Medication evidence is trimmed only after both.
     attached = lambda m: m['block_id'].startswith('supplementation.')
     order = [m for m in reversed(selected) if not attached(m)] + [m for m in reversed(selected) if attached(m)]
     while estimate_tokens({'messages':first_messages(prompt,user_input,selected) + list(extra), 'tools':schemas}) > budget.limits['max_prompt_tokens'] - 512 - reserve_tokens:
-        # Medication navigation is mandatory; evidence/enrichment is expendable first.
-        medication = next((m for m in selected if m['block_id'] == 'record.medications'
-                           and (m.get('originals') or any(i != compact_medication(i) for i in m['items']))), None)
-        if medication is not None:
-            medication['items'] = [compact_medication(i) for i in medication['items']]
-            medication.update(originals=[], source_refs=[], status='partial', has_more=True)
-            medication.pop('drug_names', None)
-            medication.pop('reference_summary', None)
-            medication['gaps'].append({'code': 'record_evidence_missing', 'detail': gap_code})
-            continue
         last = next((m for m in order if m['items'] and m['block_id'] != 'record.medications'), None)
         if last is None:
+            # Keep every medication row. Only after the existing non-medication
+            # order is exhausted, remove one entry's originals, last entry first.
+            # Shared originals survive while another entry still links to them.
+            medication = next((m for m in order if m['block_id'] == 'record.medications'
+                               and any(i.get('record_refs') for i in m['items'])), None)
+            if medication is not None:
+                item = next(i for i in reversed(medication['items']) if i.get('record_refs'))
+                for key in ('fact_id', 'dimension', 'record_refs'):
+                    item.pop(key, None)
+                prune_originals(medication)
+                medication['source_refs'] = list(dict.fromkeys(o['source']['source_ref']
+                    for o in medication['originals']))[:30]
+                medication.update(status='partial', has_more=True)
+                medication['gaps'].append(dict(code='record_evidence_missing', item_id=item['entry_id'], detail=gap_code))
+                continue
+            # Once all originals are gone, shed optional enrichment one row at
+            # a time too. Plain ledger fields remain the mandatory minimum.
+            medication = next((m for m in order if m['block_id'] == 'record.medications'
+                               and any(i != compact_medication(i) for i in m['items'])), None)
+            if medication is not None:
+                index = next(n for n in reversed(range(len(medication['items'])))
+                             if medication['items'][n] != compact_medication(medication['items'][n]))
+                medication['items'][index] = compact_medication(medication['items'][index])
+                medication.update(status='partial', has_more=True)
+                continue
             required = estimate_tokens({'messages':first_messages(prompt,user_input,selected) + list(extra), 'tools':schemas})
             # Actual admission remains authoritative. If even the compact minimum
             # cannot fit, no transport occurs; keep the required/limit numbers.
@@ -112,8 +127,6 @@ def select_materials(materials, prompt, user_input, schemas, budget, extra=(), g
         last['coverage']['delivered_count'] -= 1
         last['coverage']['pending_count'] += 1
         last.update(status='partial', has_more=True, source_refs=[])
-        if last['block_id'] == 'record.medications':
-            last['drug_names'] = list(dict.fromkeys(i['name'] for i in last['items'] if i.get('name')))
         # Keep the block's own gaps (e.g. attachment medications outside the ledger).
         last['gaps'] = [g for g in last['gaps'] if g.get('code') != gap_code] + [
             {'code':gap_code, 'count':last['coverage']['pending_count']}]

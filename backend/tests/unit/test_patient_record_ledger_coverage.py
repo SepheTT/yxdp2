@@ -106,6 +106,7 @@ class CompactTests(unittest.TestCase):
 
     def test_round_pressure_preserves_all_compact_fields_and_drops_evidence_eligibility(self):
         rows = [{**compact_medication(i), 'computed':{'large':'算'*500},
+                 'fact_id':i['entry_id'], 'dimension':'medication',
                  'record_refs':[dict(source_ref='hidden', subrange=dict(start=0,end=5000))]} for i in self.rows()]
         material = self.packet('record.medications', rows, [dict(text='长'*5000,
             source=dict(source_ref='hidden',start=0,end=5000))])
@@ -119,6 +120,7 @@ class CompactTests(unittest.TestCase):
                 for field in ('name','dose','unit','frequency','route','start_time','stop_time','entry_id'):
                     self.assertEqual(old[field],new[field])
             self.assertEqual(meds['coverage']['pending_count'],0)
+            self.assertTrue(all({'fact_id','dimension','record_refs'}.isdisjoint(i) for i in meds['items']))
             delivery=DeliverySet(dict(general_run_id='r',encounter_id='e',version_id='v',parse_run_id='p'))
             delivery.activate(selected)
             self.assertFalse(delivery.allows('hidden',0,10))
