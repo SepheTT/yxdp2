@@ -34,6 +34,37 @@ logger = logging.getLogger(__name__)
 
 GENERAL_AUTHORING_TASK = "general_capability_authoring_v1"
 
+
+class AuthoringReply(Exception):
+    """A conversational result, never a signal to promote the candidate."""
+
+    def __init__(self, turn_type: str, text: str, trace=None, reason_code=None):
+        self.turn_type = turn_type
+        self.text = text
+        self.trace = list(trace or [])
+        self.reason_code = reason_code
+        super().__init__(turn_type)
+
+
+AUTHORING_REPLY_RULES = """
+先判断本轮应提问、拒绝还是生成草稿：
+- 若有会改变构建内容的歧义（哪份记录或范围、单份还是批量、输出是什么、材料是检查对象还是判断依据），先问一个最关键的短问题，使用日常语言，不只问“是否确认”。调用 respond_authoring_turn(turn_type=ask, text=问题)，本轮不修改或完成候选。用户回答后结合此前对话继续。
+- 若用户要求依赖统一目录没有、已淘汰或当前用户不可选的能力，调用 respond_authoring_turn(turn_type=refuse, text=说明)。直说哪项要求不支持；有最接近的可选能力时说明它能做什么及差距，等待用户选择，不生成替代草稿、不悄悄缩小目标。配置外部操作也不能冒充已支持。
+- 需求已明确且目录支持时，立即按原工具生成候选，不为取名、措辞或可在运行时填写的输入额外确认；缺少尚未绑定的依据资料应说明缺口，不一概当作平台不支持。
+- 有未解决问题时不得 finalize；若 finalize 中 open_questions 非空，宿主只显示第一个问题并丢弃本轮候选。
+- 提问和拒绝用业务语言，不回显地址、路径、凭据或内部错误。
+"""
+
+_REPLY_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "turn_type": {"type": "string", "enum": ["ask", "refuse"]},
+        "text": {"type": "string", "minLength": 1, "maxLength": 2000},
+    },
+    "required": ["turn_type", "text"],
+    "additionalProperties": False,
+}
+
 #: The one thing the host says back when a response arrives with no tool call.
 #:
 #: Host-authored and fixed: the model's prose is never parsed, never executed and
@@ -461,6 +492,7 @@ class AuthoringToolLoop:
         strict_tool_failures: bool = False,
         protocol_correction: bool = False,
         argument_correction: bool = False,
+        allow_replies: bool = False,
     ) -> dict[str, Any]:
         """Drive one turn.
 
@@ -486,6 +518,15 @@ class AuthoringToolLoop:
         keys. No executor has run at that point. Executor failures and batches
         remain strict; the failed preflight consumes a tool call and a round.
         """
+        if allow_replies:
+            schemas = copy.deepcopy(schemas)
+            schemas["respond_authoring_turn"] = _REPLY_SCHEMA
+            schemas[finalize_tool]["properties"]["open_questions"] = {
+                "type": "array", "items": {"type": "string"},
+            }
+            tool_names = [*tool_names, "respond_authoring_turn"]
+            descriptions = {**(descriptions or _TOOL_DESCRIPTIONS),
+                "respond_authoring_turn": "提一个解决歧义的短问题，或说明不支持；结束本轮，不生成候选。"}
         tools = _tool_definitions(tool_names, schemas, descriptions)
         messages: list[dict[str, Any]] = [
             {"role": "system", "content": system_prompt},
@@ -497,6 +538,7 @@ class AuthoringToolLoop:
         corrections_used = 0
         argument_corrections_used = 0
         last_tool_failure: dict[str, str] | None = None
+        candidate_rejected = False
 
         for _round in range(self._max_model_rounds):
             if should_continue is not None:
@@ -522,6 +564,12 @@ class AuthoringToolLoop:
                 raise AuthoringTurnError("authoring_turn_budget_exceeded", "time budget")
             calls = response.get("tool_calls") or []
             if not calls:
+                content = str(response.get("content") or "").strip()
+                written_call = any(re.search(r"\b" + re.escape(name) + r"\s*\(", content) for name in tool_names)
+                if allow_replies and content and not written_call and not candidate_rejected:
+                    # Preserve prose questions/refusals without inferring intent
+                    # from keywords and without executing written-out tool calls.
+                    raise AuthoringReply("message", content[:2000], trace)
                 # No tool call and no finalize: the model answered in prose, which
                 # is never a commit signal. Prose is never parsed or executed.
                 if protocol_correction and corrections_used == 0:
@@ -537,6 +585,25 @@ class AuthoringToolLoop:
                 raise AuthoringTurnError(
                     "candidate_invalid", "model returned no tool call", tool_failure=last_tool_failure,
                 )
+            if allow_replies:
+                # A reply or an explicitly open question wins over every edit
+                # in the same batch, even if finalize appears before it.
+                for call in calls:
+                    name = str(call.get("name") or "")
+                    if name not in {"respond_authoring_turn", finalize_tool}:
+                        continue
+                    args = _parse_arguments(call.get("arguments"))
+                    _check_arguments(name, schemas[name], args)
+                    if name == "respond_authoring_turn":
+                        kind, reply = args.get("turn_type"), args.get("text")
+                        if kind not in {"ask", "refuse"} or not isinstance(reply, str) or not reply.strip():
+                            raise AuthoringTurnError("candidate_invalid", "invalid authoring reply")
+                        raise AuthoringReply(kind, reply.strip()[:2000], trace)
+                    questions = args.get("open_questions", [])
+                    if not isinstance(questions, list) or any(not isinstance(q, str) or not q.strip() for q in questions):
+                        raise AuthoringTurnError("candidate_invalid", "invalid open questions")
+                    if questions:
+                        raise AuthoringReply("ask", questions[0].strip()[:2000], trace)
             messages.append({
                 "role": "assistant",
                 "content": response.get("content") or "",
@@ -570,6 +637,7 @@ class AuthoringToolLoop:
                                         "arguments 必须是合法的 JSON 对象；请检查 JSON 括号、逗号和字符串转义。")[:400],
                         }
                         last_tool_failure = failure
+                        candidate_rejected = True
                         if argument_correction and argument_corrections_used == 0 and len(calls) == 1:
                             # Parsing failed before an executor could mutate the
                             # graph. Never retry a rejected mutation or a batch
@@ -611,6 +679,10 @@ class AuthoringToolLoop:
                             ) from exc
                         result = {"ok": False, "error": str(exc)}
                 trace.append({"tool": name, "ok": bool(result.get("ok"))})
+                if not result.get("ok") or result.get("valid") is False:
+                    candidate_rejected = True
+                elif result.get("valid") is True:
+                    candidate_rejected = False
                 messages.append({
                     "role": "tool",
                     "tool_call_id": str(call.get("id") or name),

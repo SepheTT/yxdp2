@@ -173,7 +173,8 @@ class TestExactAuthoringRoute(unittest.TestCase):
         self.assertTrue(client._remote_response.call_args.kwargs["force_audit"])
         schema = client._remote_response.call_args.kwargs["response_json_schema"]
         self.assertNotIn("$defs", schema)
-        self.assertIn("skill_spec", schema["required"])
+        self.assertNotIn("skill_spec", schema["required"])
+        self.assertEqual(schema["properties"]["turn_type"]["enum"], ["draft", "ask", "refuse"])
         self.assertNotIn("workflow_spec", schema["properties"])
         self.assertEqual(schema["properties"]["object_type"]["const"], "skill")
 

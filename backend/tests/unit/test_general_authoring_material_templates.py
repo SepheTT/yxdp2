@@ -145,9 +145,11 @@ class CreationPG(unittest.TestCase):
                 result=service.generate_authoring_draft(conn,payload=GenerateAuthoringDraftRequest(request_id='l5-known',object_type='skill',description='检查一份病历'),
                     user_id=self.owner,is_admin=True,store=GeneralAuthoringDraftStore(_FakeRedis()),llm_client=Fake())
                 self.assertEqual(result['skill_spec']['template'],TEMPLATES[0].reference())
-                with self.assertRaises(ValueError):
-                    service.generate_authoring_draft(conn,payload=GenerateAuthoringDraftRequest(request_id='l5-unknown',object_type='skill',description='未知材料需求'),
-                        user_id=self.owner,is_admin=True,store=GeneralAuthoringDraftStore(_FakeRedis()),llm_client=Fake())
+                refused=service.generate_authoring_draft(conn,payload=GenerateAuthoringDraftRequest(request_id='l5-unknown',object_type='skill',description='未知材料需求'),
+                    user_id=self.owner,is_admin=True,store=GeneralAuthoringDraftStore(_FakeRedis()),llm_client=Fake())
+                self.assertEqual(refused['turn_type'],'refuse')
+                self.assertIn('不支持',refused['assistant_text'])
+                self.assertNotIn('draft_id',refused)
             self.assertEqual(observed[0]['templates'][0]['default_material_plan'],TEMPLATES[0].default_plan())
 
 

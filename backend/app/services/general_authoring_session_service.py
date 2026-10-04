@@ -35,6 +35,8 @@ from app.schemas.general_authoring import (
     GeneralAuthoringModelDraft,
 )
 from app.services.general_authoring_agent_service import (
+    AUTHORING_REPLY_RULES,
+    AuthoringReply,
     _SKILL_TOOL_SCHEMAS,
     AuthoringToolLoop,
     AuthoringTurnError,
@@ -1337,8 +1339,8 @@ _SKILL_SYSTEM_PROMPT = """你是 yxdp2 平台受控的能力构建助手。你�
 - 只修改用户本轮要求变更的内容，其余字段保持原样。
 - set_skill_spec 是整个 skill_spec 的替换操作，不是局部 patch；修改既有候选时必须复制 current_candidate.skill_spec 的完整现有值，只改用户点名的字段，并且只调用一次。
 - validate_skill_candidate 返回 valid=true 后立即调用 finalize_skill_candidate，不要重复写入或重复校验。
-- 若用户要求违反硬性规则，保持候选不变。新建且尚无有效候选时，直接用普通文本说明拒绝原因并停止，不调用工具；平台会阻断本轮，不生成草稿。不得为了让空候选通过校验而新建替代能力。已有有效候选时才可以直接 finalize，在 summary 中说明拒绝原因。
-- 完成后必须调用 finalize_skill_candidate 一次；没有 finalize 就等于本轮未完成。
+- 若用户要求违反硬性规则，保持候选不变，调用 respond_authoring_turn 说明拒绝原因。不得为了让空候选通过校验而新建替代能力。
+- 仅生成草稿时必须调用 finalize_skill_candidate 一次；提问或拒绝时不调用 finalize。
 
 统一目录选择规则：以本轮 v2 entries 的 selectable、精确版本/变体与 binding.selectable_as 为准；可用只是满足前提可接线，不代表真实业务验收通过。unknown、淘汰或不可用绑定不得推荐。当前只有“检查一份病历”有样板；普通用户不能选试用样板或积木。没有样板的其他 Skill 和 Workflow 继续按原方式创建，不要求虚构样板。
 
@@ -1352,6 +1354,58 @@ _SKILL_SYSTEM_PROMPT = """你是 yxdp2 平台受控的能力构建助手。你�
 - 最终报告只输出宿主报告 JSON 本身，不套 draft/result/data/contract_shape 等外壳，遵守运行时注入的报告结构。
 - 所有结论标“待药师审核”；机器引用通过只证明交付与来源身份，不能证明临床正确，不能自报人工批准或发布通过。
 """
+
+_SKILL_SYSTEM_PROMPT += AUTHORING_REPLY_RULES
+
+
+def _refuse_unavailable_selection(candidate: dict[str, Any], catalog: dict[str, Any]) -> None:
+    """Unavailable catalog bindings are terminal; malformed drafts can be repaired.
+
+    Never echo the validator's candidate-controlled IDs, URLs or error text.
+    A missing mandatory declaration is a shape error, not an unsupported goal.
+    """
+    from app.services.runtime_capability_catalog_service import validate_catalog_selection
+
+    labels = {
+        "runtime_adapter_unavailable": "所选运行方式",
+        "runtime_tool_unavailable": "所选工具能力",
+        "encounter_input_unavailable": "读取所选就诊病历",
+        "material_template_unavailable": "所选病历检查样板（当前用户不可选）",
+        "material_block_unavailable": "所选材料",
+        "workflow_format_unavailable": "所选流程格式",
+        "workflow_node_unavailable": "所选流程步骤",
+        "workflow_input_unavailable": "所选流程输入",
+        "external_operation_unavailable": "所选外部系统操作（需先由信息中心配置）",
+        "workflow_skill_unavailable": "所选能力",
+        "workflow_resource_unavailable": "所选资料（当前用户不可用）",
+    }
+    errors = validate_catalog_selection(candidate, catalog)
+    missing = list(dict.fromkeys(labels[e.split(":", 1)[0]] for e in errors if e.split(":", 1)[0] in labels))
+    if "material_template_invalid:unknown_template_or_version" in errors:
+        missing.append("所选样板或版本")
+    if missing:
+        codes = {e.split(":", 1)[0] for e in errors}
+        reason = ("needs_configuration" if "external_operation_unavailable" in codes else
+                  "resource_access_denied" if codes & {"workflow_resource_unavailable", "workflow_skill_unavailable"} else
+                  "unsupported_runtime_capability")
+        # Recommend only the same catalog identity in a supported binding or
+        # version. Choosing a merely similar label would silently change intent.
+        spec = candidate.get("skill_spec") or candidate
+        config = spec.get("skill_config") or spec
+        reference = config.get("template")
+        identities = {"tool." + t for t in spec.get("tool_runtime_tools", []) if isinstance(t, str)}
+        if isinstance(reference, dict) and isinstance(reference.get("id"), str):
+            identities.add("template." + reference["id"])
+        alternatives = list(dict.fromkeys(
+            e["label"] for e in catalog.get("entries", [])
+            if e.get("id") in identities and e.get("selectable") and e.get("label")
+        ))
+        text = "当前平台不支持" + "、".join(missing) + "，本轮未生成草稿。"
+        if alternatives:
+            text += "最接近的可选方案是“" + "、".join(alternatives[:2]) + "”，需要按目录支持的版本和使用条件重新创建；请先确定是否改用。"
+        else:
+            text += "请调整这项要求后再创建。"
+        raise AuthoringReply("refuse", text, reason_code=reason)
 
 def _turn_source_context(session_id: str, user_id: str) -> dict[str, Any]:
     return {
@@ -1384,6 +1438,7 @@ def _skill_context_message(
         "operation": session.get("operation"),
         "user_request": message,
         "initial_description": session.get("initial_description"),
+        "conversation": _public_conversation(session.get("conversation"))[-16:],
         "current_candidate": normalize_snapshot(current) if current else None,
         "available_resources": [
             {"file_id": item.get("file_id"), "role": item.get("role"), "display_name": item.get("display_name")}
@@ -1426,6 +1481,7 @@ def validate_candidate_for_session(
     candidate: dict[str, Any],
     user_id: str,
     is_admin: bool,
+    refuse_unavailable: bool = False,
 ) -> list[str]:
     """One dispatch point for Skill and V2 candidates.
 
@@ -1440,6 +1496,8 @@ def validate_candidate_for_session(
         include_resources=catalog_requires_resources(candidate))
     from app.services.runtime_capability_catalog_service import catalog_for_authoring_session
     catalog = catalog_for_authoring_session(catalog, session)
+    if refuse_unavailable:
+        _refuse_unavailable_selection(candidate, catalog)
     selection_errors = validate_catalog_selection(candidate, catalog)
     if str(session.get("object_type") or "") == "skill":
         # Shape first (it is the same pure validator the model's own
@@ -1645,6 +1703,7 @@ def _run_skill_turn(
     resolved: Any,
     llm_client: LLMClient,
     user_id: str,
+    is_admin: bool = False,
     should_continue: Callable[[], None] | None = None,
 ) -> tuple[dict[str, Any], str, list[dict[str, Any]]]:
     base_candidate = deepcopy(session.get("current_valid_snapshot")) or {
@@ -1666,9 +1725,10 @@ def _run_skill_turn(
     from app.services.managed_external_connection_service import build_operation_catalog
 
     from app.services.runtime_capability_catalog_service import build_runtime_capability_catalog, validate_catalog_selection
-    runtime_catalog = build_runtime_capability_catalog(conn, user_id=user_id)
+    runtime_catalog = build_runtime_capability_catalog(conn, user_id=user_id, role="admin" if is_admin else "member")
     operation_catalog = runtime_catalog['operations']
     def validate(candidate):
+        _refuse_unavailable_selection(candidate, runtime_catalog)
         return validate_skill_candidate(candidate) + validate_catalog_selection(candidate, runtime_catalog)
     tools = SkillCandidateTools(
         candidate=base_candidate,
@@ -1682,12 +1742,24 @@ def _run_skill_turn(
         resolved=resolved,
         source_context=_turn_source_context(str(session.get("session_id")), user_id),
     )
+    def execute(name, args):
+        if name == "set_external_operations":
+            probe = deepcopy(tools.candidate)
+            probe["skill_spec"] = dict(probe.get("skill_spec") or {})
+            probe["skill_spec"]["external_operations"] = args["operations"]
+            _refuse_unavailable_selection(probe, runtime_catalog)
+        result = tools.execute(name, args)
+        if result.get("ok") and name.startswith("set_"):
+            _refuse_unavailable_selection(tools.candidate, runtime_catalog)
+        return result
+
     result = loop.run(
         system_prompt=_SKILL_SYSTEM_PROMPT,
         user_message=_skill_context_message(session, message, operation_catalog, runtime_catalog),
         tool_names=tools.tool_names,
         schemas=_SKILL_TOOL_SCHEMAS,
-        executor=tools.execute,
+        executor=execute,
+        allow_replies=True,
         argument_correction=True,
         should_continue=should_continue,
         finalize_tool="finalize_skill_candidate",
@@ -1706,7 +1778,7 @@ _WORKFLOW_V2_SYSTEM_PROMPT = """你是 yxdp2 平台受控的流程编辑助手�
 - 可用步骤类型、每种步骤的配置字段、端口和限制，全部以本轮消息里的 node_catalog 为准；不要发明目录之外的步骤或字段。config 只填写对应 config_schema.fields 中的字段；目录同层的 output_schema/output_resolution 等是平台说明，不是 config 字段。
 - 选择满足用户要求的最短流程。列表输入仅需要逐项文本分析并统一输出表格、且没有逐项调用工具/独立重试要求时，可直接用 start_input → llm → output，在提示词中明确逐项处理、每项一行和完整覆盖；不要仅因为输入是列表就增加 iteration。输入是文件时先按 document_extract 的目录契约读取内容，不能把文件引用当成正文。
 - 对文件列表的逐项文本分析并汇总表格，最短结构是 start_input（list<file>）→ document_extract（input_mode=list）→ llm（inputs 引用读取步骤的 items，output.mode=text）→ output（引用 llm.text）。LLM 提示词遍历所有已读取正文并每项一行，不要额外创建 iteration，也不要让 LLM 直接读取文件引用。只有用户明确要求逐项工具调用或独立重试时才用 iteration。
-- 首轮必须先调用 set_workflow_identity 给这个流程起一个业务名称和一句说明；用户后续要求改名或改说明时，也用这个工具。
+- 首轮生成草稿时先调用 set_workflow_identity 给这个流程起一个业务名称和一句说明；提问或拒绝时不修改候选。用户后续要求改名或改说明时，也用这个工具。
 - 步骤与连线的真实 ID 由平台生成，你只使用 client_ref。
 - 引用上游步骤的输出必须写成对象，形如 {"scope":"node","node_id":"<client_ref 或平台已给出的步骤 ID>","output_key":"<该步骤 output_schema 里的 key>","path":[]}；不深入取值时 path 写 []。不要写成 "{{步骤.输出}}" 这样的字符串。完整规则见本轮消息里的 value_ref_contract。
 - iteration body 内部引用当前项时写 {"scope":"iteration","output_key":"item","path":[]}（或 output_key 为 index）。
@@ -1727,9 +1799,11 @@ _WORKFLOW_V2_SYSTEM_PROMPT = """你是 yxdp2 平台受控的流程编辑助手�
 - 你不能设置 ID、owner、权限、凭据、冻结依赖、版本号或发布状态；这些由平台注入。
 - 只修改用户本轮要求变更的部分。
 - validate_workflow_candidate 返回 valid=true 后立即调用 finalize_workflow_candidate，不要重复编辑或重复校验。
-- 完成后必须调用 finalize_workflow_candidate 一次。
+- 仅生成草稿时必须调用 finalize_workflow_candidate 一次。
 
 """
+
+_WORKFLOW_V2_SYSTEM_PROMPT += AUTHORING_REPLY_RULES
 
 
 def _workflow_v2_context_message(
@@ -1753,6 +1827,7 @@ def _workflow_v2_context_message(
         "operation": session.get("operation"),
         "workflow_format": GENERAL_WORKFLOW_V2_FORMAT,
         "user_request": message,
+        "conversation": _public_conversation(session.get("conversation"))[-16:],
         "initial_description": session.get("initial_description"),
         "current_display_name": (current or {}).get("display_name") if current else None,
         "current_description": (current or {}).get("description") if current else None,
@@ -1870,7 +1945,10 @@ def _run_workflow_v2_turn(
     from app.services.general_workflow_v2_service import (
         build_workflow_v2_catalog,
         build_workflow_v2_skill_catalog,
+        workflow_v2_enabled,
     )
+    if not workflow_v2_enabled():
+        raise AuthoringTurnError("workflow_v2_disabled")
     from app.services.managed_external_connection_service import build_operation_catalog
 
     current = session.get("current_valid_snapshot")
@@ -1914,6 +1992,7 @@ def _run_workflow_v2_turn(
             candidate["description"] = description[:1000]
             return {"ok": True}
         if name in {"validate_workflow_candidate", "finalize_workflow_candidate"}:
+            _refuse_unavailable_selection(probe(), runtime_catalog)
             blocking = validate_candidate_for_session(
                 conn, session=session, candidate=probe(), user_id=user_id, is_admin=is_admin,
             )
@@ -1925,7 +2004,10 @@ def _run_workflow_v2_turn(
                 # repair the graph inside this round.
                 return {"ok": False, "error": "candidate_invalid", "blocking": blocking}
             return {"ok": True, "summary": str(args.get("summary") or "")}
-        return graph.execute(name, args)
+        result = graph.execute(name, args)
+        if result.get("ok"):
+            _refuse_unavailable_selection(probe(), runtime_catalog)
+        return result
 
     schemas = workflow_v2_tool_schemas()
     loop = AuthoringToolLoop(
@@ -1970,6 +2052,7 @@ def _run_workflow_v2_turn(
             # correction. Both stay inside every existing budget.
             protocol_correction=True,
             argument_correction=True,
+            allow_replies=True,
         )
     except AuthoringTurnError as exc:
         if exc.reason_code == "candidate_invalid" and not exc.blocking and not exc.tool_failure and last_blocking:
@@ -2037,7 +2120,7 @@ def run_turn(
         client = llm_client or LLMClient()
         if str(session.get("object_type")) == "skill":
             candidate, summary, trace = _run_skill_turn(
-                conn, session=session, message=message, resolved=resolved, llm_client=client, user_id=user_id, should_continue=should_continue
+                conn, session=session, message=message, resolved=resolved, llm_client=client, user_id=user_id, is_admin=is_admin, should_continue=should_continue
             )
         elif session_workflow_format(session) == GENERAL_WORKFLOW_V2_FORMAT:
             candidate, summary, trace = _run_workflow_v2_turn(
@@ -2054,12 +2137,24 @@ def run_turn(
             raise AuthoringError("workflow_v1_authoring_unsupported", LEGACY_WORKFLOW_MESSAGE)
         should_continue()
         blocking = validate_candidate_for_session(
-            conn, session=session, candidate=candidate, user_id=user_id, is_admin=is_admin,
+            conn, session=session, candidate=candidate, user_id=user_id, is_admin=is_admin, refuse_unavailable=True,
         )
         if blocking:
             raise AuthoringTurnError(
                 _stable_turn_reason(blocking), "; ".join(blocking[:5]), blocking=blocking
             )
+    except AuthoringReply as reply:
+        should_continue()
+        updated = session_store.complete_reply_turn(
+            user_id=user_id, session_id=session_id, turn_id=turn_id, turn_type=reply.turn_type,
+            reason_code=reply.reason_code,
+            turn_validation=({"reason_code": reply.reason_code, "blocking": _public_blocking(reply.reason_code, [reply.reason_code]), "checked": "turn"} if reply.reason_code else None),
+            conversation_entries=[
+                {"role": "user", "content": message[:2000]},
+                {"role": "assistant", "content": reply.text[:2000], "tool_trace": reply.trace[:32]},
+            ],
+        )
+        return _public_session(updated)
     except (AuthoringTurnError, AuthoringError) as exc:
         reason = getattr(exc, "reason_code", "candidate_invalid")
         detail = getattr(exc, "detail", None)
