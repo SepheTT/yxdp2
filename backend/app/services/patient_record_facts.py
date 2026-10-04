@@ -12,7 +12,7 @@ from app.services.patient_record_fact_schema import SCHEMAS, FactCandidate, Extr
 from app.services.patient_record_models import validate_meta, FACT_MAP_TASK, FACT_EXTRACT_TASK, FACT_GROUPS
 from app.services.patient_record_search import _Cells
 
-RULESET = 'patient_record_facts/24'
+RULESET = 'patient_record_facts/25'
 TEXT_CHARS, ROW_WINDOW = 4000, 40
 TERMINAL = {'extracted','no_fact','needs_review','failed'}
 REASONS = {
@@ -783,10 +783,12 @@ def _extract(atoms,version,policy,call,audits,task=FACT_EXTRACT_TASK):
             'combination_unclear':item['combination_unclear'],
             'additional_sources':[{**{k:refs[source['ref']][k] for k in ('atom_id','unit_id','page_no','row_no')},
                 'excerpt':source['excerpt'],'field_spans':spans[index]} for index,source in enumerate(sources[1:],1)]})
-    return {'facts':output,'outcomes':[{'atom_id':a['atom_id'],'status':'failed','reason_code':'COVERAGE_INVALID'}
+    result = {'facts':output,'outcomes':[{'atom_id':a['atom_id'],'status':'failed','reason_code':'COVERAGE_INVALID'}
         if ref in conflicts else {'atom_id':a['atom_id'],'status':used[ref],
             **({'reason_code':'MODEL_DECLARED_UNREADABLE'} if used[ref]=='failed' else {})}
         for ref,a in refs.items() if ref in used]}
+    from app.services.patient_record_fact_admin_rules import repair
+    return repair(result, refs, dimensions)
 
 def _extract_bounded(atoms,version,policy,call,audits,task=FACT_EXTRACT_TASK):
     try:

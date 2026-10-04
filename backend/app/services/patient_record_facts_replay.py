@@ -85,11 +85,12 @@ class Replay:
             # Explicit diagnostic mode only: replay the original answers with
             # identical source inputs, ignoring new inventory hints/task prose.
             # Strict Replay remains the default and still checks both hashes.
+            matches=[k for k in self.records if k[:2]==(task,key['request_hash'])]
             original={**context}
-            if 'units' in original:
+            if not matches and 'units' in original:
                 original['units']=[{k:v for k,v in u.items() if k!='source_items'} for u in original['units']]
-            original_hash=sha({**original,'source_kind':'patient_record','source_id':version})
-            matches=[k for k in self.records if k[:2]==(task,original_hash)]
+                original_hash=sha({**original,'source_kind':'patient_record','source_id':version})
+                matches=[k for k in self.records if k[:2]==(task,original_hash)]
             if len(matches)==1:
                 lookup=matches[0]
                 self.contract_drift.append({'work_index':self.work_index,'current':key,
