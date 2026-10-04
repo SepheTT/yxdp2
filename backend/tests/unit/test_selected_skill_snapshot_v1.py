@@ -48,7 +48,9 @@ class SelectedSkillSnapshotV1Tests(unittest.TestCase):
         mock_get_settings.return_value.feature_selected_skill_snapshot_v1 = True
         mock_fetch_all.return_value = [self._row()]
 
-        snapshots = _resolve_selected_skill_snapshots(MagicMock(), ["skill-1"])
+        from app.services.terminology_vocabulary import load_seed
+        with patch("app.services.terminology_store.select_for_version", return_value={"snapshot": load_seed(), "identity": {"selection_reason": "source_unknown"}}):
+            snapshots = _resolve_selected_skill_snapshots(MagicMock(), ["skill-1"])
 
         self.assertEqual(len(snapshots), 1)
         item = snapshots[0]
@@ -56,6 +58,7 @@ class SelectedSkillSnapshotV1Tests(unittest.TestCase):
         self.assertEqual(item["product_id"], "clinical_table_batch_review")
         self.assertEqual(item["runtime_adapter"], "clinical_table_batch")
         self.assertEqual(item["skill_version_id"], "sv-1")
+        self.assertEqual(item["terminology_ref"], load_seed().ref)
         bundle = item["authoring_bundle_snapshot"]
         self.assertEqual(bundle["facts_contract_preset"], "ppi_prescription_facts_v1")
         self.assertEqual(bundle["report_template_preset"], "table_batch_report_v1")
@@ -106,7 +109,9 @@ class SelectedSkillSnapshotV1Tests(unittest.TestCase):
             )
         ]
 
-        snapshots = _resolve_selected_skill_snapshots(MagicMock(), ["skill-1"])
+        from app.services.terminology_vocabulary import load_seed
+        with patch("app.services.terminology_store.select_for_version", return_value={"snapshot": load_seed(), "identity": {"selection_reason": "source_unknown"}}):
+            snapshots = _resolve_selected_skill_snapshots(MagicMock(), ["skill-1"])
 
         item = snapshots[0]
         self.assertEqual(item["snapshot_schema_version"], "v1")

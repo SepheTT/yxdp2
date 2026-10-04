@@ -78,6 +78,8 @@ class GraphState(TypedDict, total=False):
     resolved_data_sources: list[dict[str, Any]]
     resolved_data_sources_bundle: dict[str, list[dict[str, Any]]]
     expanded_table_sheet: dict[str, Any]
+    terminology_ref: dict[str, Any] | None
+    terminology_identity: dict[str, Any] | None
     table_patient_facts: list[dict[str, Any]]
     per_patient_summary: dict[str, Any]
     table_batch_report: dict[str, Any]

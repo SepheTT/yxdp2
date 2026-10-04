@@ -120,7 +120,7 @@ def _dose_text(drug: dict[str, Any]) -> str:
 def _frequency_text(drug: dict[str, Any]) -> str:
     frequency = _text(drug.get("frequency"))
     if frequency:
-        return frequency
+        return str(drug["frequency"])
     per_day = _text(drug.get("freq_per_day"))
     return f"{per_day}/day" if per_day else ""
 
@@ -150,7 +150,7 @@ def _row_mapped_values(record: dict[str, Any], drug: dict[str, Any], *, record_i
         "medications.specification": _text(drug.get("spec") or drug.get("specification")),
         "medications.dose": _dose_text(drug),
         "medications.frequency": _frequency_text(drug),
-        "medications.route": _text(drug.get("route")),
+        "medications.route": str(drug["route"]) if drug.get("route") is not None else "",
         "medications.duration": _duration_text(drug),
         "medications.quantity": _text(drug.get("quantity")),
         "medications.diluent": _text(_drug_value(drug, "diluent", raw_drug)),
@@ -208,6 +208,10 @@ def parse_prescription_json_payload(payload: Any) -> dict[str, Any]:
     """
     parsed = _load_payload(payload)
     records, job_id, parser_warnings = _records_from_payload(parsed)
+    original_records = (parsed if isinstance(parsed, list) else parsed.get("records")
+                        if isinstance(parsed.get("records"), list) else parsed.get("record")
+                        if isinstance(parsed.get("record"), list) else [parsed.get("record")])
+    record_indices = [i for i, record in enumerate(original_records) if isinstance(record, dict)]
 
     rows: list[dict[str, Any]] = []
     provenance_items: list[dict[str, Any]] = []
@@ -245,6 +249,31 @@ def parse_prescription_json_payload(payload: Any) -> dict[str, Any]:
                 )
                 for key, value in mapped_values.items()
             }
+            # N/day is a derived matcher input, not an original JSON spelling.
+            # Retain the numeric value and its actual path as primary evidence.
+            for dimension in ("frequency", "route"):
+                evidence = cell_evidence.get(f"medications.{dimension}")
+                if evidence is None:
+                    continue
+                source_key = dimension
+                if dimension == "frequency" and not _text(drug.get("frequency")):
+                    source_key = "freq_per_day"
+                    evidence["provenance"]["derived_text"] = mapped_values["medications.frequency"]
+                original = drug.get(source_key)
+                if isinstance(parsed, list):
+                    record_path = [record_indices[record_index]]
+                elif isinstance(parsed.get("records"), list):
+                    record_path = ["records", record_indices[record_index]]
+                elif isinstance(parsed.get("record"), list):
+                    record_path = ["record", record_indices[record_index]]
+                else:
+                    record_path = ["record"]
+                evidence["provenance"].update(
+                    json_path=_json_path(*record_path, "drugs", drug_index, source_key),
+                    input_value=original,
+                    raw_value=str(original),
+                )
+                evidence["quote_text"] = str(original)[:320]
             rows.append(
                 {
                     "row_idx": row_idx,

@@ -161,6 +161,8 @@ def _prescription_fact(raw: dict[str, Any], patient_id: str, index: int) -> dict
         "source_row_idx": source_row_idx,
         "raw_columns": {
             "raw_name": str(raw_columns.get("raw_name") or raw.get("raw_name") or raw.get("medication_name") or ""),
+            "medication_frequency": str(raw_columns.get("medication_frequency") or ""),
+            "medication_route": str(raw_columns.get("medication_route") or ""),
             "medication_grade": str(raw_columns.get("medication_grade") or raw.get("medication_grade") or ""),
             "medication_specification": str(raw_columns.get("medication_specification") or raw.get("medication_specification") or ""),
             "medication_quantity": str(raw_columns.get("medication_quantity") or raw.get("medication_quantity") or ""),
@@ -179,6 +181,9 @@ def _prescription_fact(raw: dict[str, Any], patient_id: str, index: int) -> dict
             "indication_tags": _as_strings(normalized.get("indication_tags") or raw.get("indication_tags")),
         },
         "triggered_rule_finding_ids": _as_strings(raw.get("triggered_rule_finding_ids")),
+        "terminology": _as_record(raw.get("terminology")),
+        "terminology_ref": _as_record(raw.get("terminology_ref")),
+        "terminology_mode": str(raw.get("terminology_mode") or ""),
     }
 
 
@@ -385,6 +390,7 @@ def _patient_report(
             },
         },
         "insufficient_facts": _as_strings(raw.get("insufficient_facts") or raw.get("missing_fields")),
+        "not_judged": _as_records(raw.get("not_judged")),
     }
 
 
@@ -429,8 +435,8 @@ def _prescription_text(prescription: dict[str, Any]) -> str:
     dose_unit = str(normalized.get("dose_unit") or "")
     if isinstance(dose_value, (int, float)):
         parts.append(f"{dose_value:g}{dose_unit}")
-    route = str(normalized.get("route_normalized") or "")
-    frequency = str(normalized.get("frequency_normalized") or "")
+    route = str(raw_columns.get("medication_route") or normalized.get("route_normalized") or "")
+    frequency = str(raw_columns.get("medication_frequency") or normalized.get("frequency_normalized") or "")
     if route:
         parts.append(route)
     if frequency:
@@ -745,10 +751,14 @@ def _business_rows(patient_reports: list[dict[str, Any]]) -> tuple[list[dict[str
             "department": str(meta.get("department") or ""),
             "diagnoses": _patient_diagnoses(prescriptions),
             "ppi_medications": _ppi_medication_summary(prescriptions),
-            "screening_status": "规则命中，需药师复核" if hit_count else "未命中规则",
+            "screening_status": (("规则命中，需药师复核；部分规则未判断（信息不足）" if hit_count else "未判断（信息不足）")
+                                 if patient.get("insufficient_facts") or patient.get("not_judged")
+                                 else "规则命中，需药师复核" if hit_count else "未命中规则"),
             "issue_summary": issue_text,
             "issue_details": issue_details,
             "rule_hit_count": hit_count,
+            "insufficient_facts": patient.get("insufficient_facts") or [],
+            "not_judged": patient.get("not_judged") or [],
         }
         all_rows.append(row)
         if hit_count:
@@ -930,6 +940,8 @@ def generate_table_batch_report(state: GraphState) -> GraphState:
         "generated_at": utc_now_iso(),
         "run_id": str(state.get("run_id") or ""),
         "source_file_id": source_file_id,
+        "terminology_ref": _as_record(state.get("terminology_ref")),
+        "terminology_identity": _as_record(state.get("terminology_identity")),
         "watermark": _PILOT_WATERMARK,
         "summary": {
             "total_patients": len(patient_reports),

@@ -1933,6 +1933,24 @@ def _resolve_selected_skill_snapshots(
                     attempt_no=1,
                 )
             )
+    return _pin_prescription_terminology(conn, snapshots)
+
+
+def _pin_prescription_terminology(conn: Any, snapshots: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """New old-engine runs select once; retries retain selected_skills_json.
+
+    These table/JSON inputs have no confirmed encounter hospital. Never infer
+    a hospital from the uploader or a skill/version ID.
+    """
+    targets = [item for item in snapshots
+               if item.get("runtime_adapter") in _SNAPSHOT_V1_REQUIRED_RUNTIME_ADAPTERS]
+    if targets:
+        from app.services.terminology_store import select_for_version
+
+        selected = select_for_version(conn)
+        for item in targets:
+            item["terminology_ref"] = selected["snapshot"].ref
+            item["terminology_identity"] = selected["identity"]
     return snapshots
 
 
@@ -2560,14 +2578,14 @@ def _external_selected_skill_snapshots(
                 attempt_no=1,
             )
         ]
-    return [
+    return _pin_prescription_terminology(conn, [
         _selected_skill_snapshot_from_row(
             dict(row),
             skill_id=str(row.get("skill_id") or selected_skill_ids[0]),
             sequence_no=0,
             attempt_no=1,
         )
-    ]
+    ])
 
 
 def _external_case_review_kb_docs_required(conn: Any, skill_version_id: str) -> bool:
@@ -3059,6 +3077,8 @@ def _build_workflow_state(conn: Any, run_id: str) -> GraphState:
         product_id=str(primary_snapshot.get("product_id") or ""),
         runtime_adapter=str(primary_snapshot.get("runtime_adapter") or ""),
         preloaded_skill_config=preloaded_skill_config,
+        terminology_ref=primary_snapshot.get("terminology_ref"),
+        terminology_identity=primary_snapshot.get("terminology_identity"),
         runtime_options=rt_opts,
         patient_context=loads_json(case["patient_context_json"], {}),
         files=case_files,

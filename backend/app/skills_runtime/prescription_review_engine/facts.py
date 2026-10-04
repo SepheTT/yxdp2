@@ -7,6 +7,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from app.services.terminology_vocabulary import VocabularySnapshot, load_seed, match_term
+
 CLINICAL_DICTIONARY_FILES = {
     "drug_classes": "drug_classes.json",
     "drug_master": "drug_master.json",
@@ -206,7 +208,7 @@ def parse_dose(value: Any) -> tuple[float | None, str | None]:
     return number, unit
 
 
-def normalize_frequency(value: Any) -> str | None:
+def _legacy_normalize_frequency(value: Any) -> str | None:
     text = _lower(value)
     if not text:
         return None
@@ -255,7 +257,7 @@ def normalize_frequency(value: Any) -> str | None:
     return text[:40]
 
 
-def normalize_route(value: Any) -> str | None:
+def _legacy_normalize_route(value: Any) -> str | None:
     text = _lower(value)
     if not text:
         return None
@@ -266,6 +268,22 @@ def normalize_route(value: Any) -> str | None:
     if any(token in text for token in ["静推", "静脉注射", "iv"]):
         return "iv"
     return text[:40]
+
+
+def clinical_term_code(match: dict[str, Any]) -> str | None:
+    """Only a definite concept may cross the old clinical-code boundary."""
+    if match.get("status") != "matched":
+        return None
+    concept = match.get("concept_id")
+    return "iv" if concept == "iv_injection" else concept
+
+
+def normalize_frequency(value: Any, snapshot: VocabularySnapshot | None = None) -> str | None:
+    return clinical_term_code(match_term(value, "frequency", snapshot or load_seed()))
+
+
+def normalize_route(value: Any, snapshot: VocabularySnapshot | None = None) -> str | None:
+    return clinical_term_code(match_term(value, "route", snapshot or load_seed()))
 
 
 def parse_duration_days(value: Any) -> float | None:
@@ -790,6 +808,11 @@ def _field(row: dict[str, Any], key: str) -> str:
     return _text(mapped.get(key))
 
 
+def _raw_field(row: dict[str, Any], key: str) -> str:
+    value = (row.get("mapped_values") or {}).get(key)
+    return "" if value is None else str(value)
+
+
 def _cell(row: dict[str, Any], key: str) -> dict[str, Any] | None:
     cells = row.get("cell_evidence") if isinstance(row.get("cell_evidence"), dict) else {}
     value = cells.get(key)
@@ -800,7 +823,10 @@ def build_table_patient_facts(
     sheet: dict[str, Any],
     *,
     clinical_dictionaries: dict[str, Any] | None = None,
+    terminology_snapshot: VocabularySnapshot | None = None,
+    legacy: bool = False,
 ) -> tuple[list[dict[str, Any]], dict[str, float]]:
+    snapshot = None if legacy else (terminology_snapshot or load_seed())
     rows = [row for row in sheet.get("rows") or [] if isinstance(row, dict)]
     grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for row in rows:
@@ -822,8 +848,16 @@ def build_table_patient_facts(
             raw_name = _field(row, "medications.raw_name")
             diagnoses = _field(row, "diagnoses")
             dose_value, dose_unit = parse_dose(_field(row, "medications.dose"))
-            frequency = normalize_frequency(_field(row, "medications.frequency"))
-            route = normalize_route(_field(row, "medications.route"))
+            terminology = {}
+            for dimension in ("frequency", "route"):
+                if snapshot is not None:
+                    result = match_term(_raw_field(row, f"medications.{dimension}"), dimension, snapshot)
+                    result["source_span_ref"] = _cell(row, f"medications.{dimension}")
+                    terminology[dimension] = result
+            frequency = (clinical_term_code(terminology["frequency"]) if snapshot is not None
+                         else _legacy_normalize_frequency(_field(row, "medications.frequency")))
+            route = (clinical_term_code(terminology["route"]) if snapshot is not None
+                     else _legacy_normalize_route(_field(row, "medications.route")))
             duration_days = parse_duration_days(_field(row, "medications.duration"))
             infusion_minutes = parse_minutes(_field(row, "medications.infusion_minutes"))
             reconstitution_elapsed_hours = parse_hours(_field(row, "medications.reconstitution_elapsed_hours"))
@@ -859,6 +893,8 @@ def build_table_patient_facts(
                     "sheet_name": row.get("sheet_name"),
                     "raw_columns": {
                         "raw_name": raw_name,
+                        "medication_frequency": _raw_field(row, "medications.frequency"),
+                        "medication_route": _raw_field(row, "medications.route"),
                         "medication_specification": _field(row, "medications.specification"),
                         "medication_quantity": _field(row, "medications.quantity"),
                         "medication_diluent": _field(row, "medications.diluent"),
@@ -901,6 +937,8 @@ def build_table_patient_facts(
                         if (value := _cell(row, key))
                     },
                     "triggered_rule_finding_ids": [],
+                    **({"terminology": terminology, "terminology_ref": snapshot.ref} if snapshot is not None
+                       else {"terminology_mode": "legacy"}),
                 }
             )
 

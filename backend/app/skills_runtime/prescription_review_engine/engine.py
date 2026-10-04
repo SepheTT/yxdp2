@@ -7,6 +7,8 @@ from typing import Any
 
 import yaml
 
+from app.services.terminology_vocabulary import load_seed, match_term, project_per_day
+
 from app.skills_runtime.prescription_review_engine.asset_loader import evidence_candidates_from_rule_source_refs
 from app.skills_runtime.prescription_review_engine.facts import (
     canonical_drug_name,
@@ -43,7 +45,7 @@ _ROUTE_DISPLAY_LABELS = {
     "po": "口服",
     "iv_drip": "静脉滴注",
     "ivdrip": "静脉滴注",
-    "iv": "静脉给药",
+    "iv": "静脉注射",
 }
 
 
@@ -746,7 +748,7 @@ def _ddi_aliases_for_drugs(clinical_dictionaries: dict[str, Any], drugs: set[str
     return aliases
 
 
-def _frequency_multiplier(value: str) -> float | None:
+def _legacy_frequency_multiplier(value: str) -> float | None:
     return {
         "qd": 1.0,
         "qn": 1.0,
@@ -755,6 +757,70 @@ def _frequency_multiplier(value: str) -> float | None:
         "tid": 3.0,
         "qod": 0.5,
     }.get(_text(value))
+
+
+def _frequency_multiplier(value: str) -> float | None:
+    # Clinical recommendations are canonical asset values, never hospital aliases.
+    projection = project_per_day(match_term(value, "frequency", load_seed()))
+    return float(projection["doses_per_day"]) if projection["status"] == "computed" else None
+
+
+def _patient_frequency_multiplier(rx: dict[str, Any]) -> float | None:
+    terminology = rx.get("terminology")
+    if not isinstance(terminology, dict):
+        return _legacy_frequency_multiplier(_normalized_value(rx, "frequency_normalized"))
+    projection = project_per_day(terminology["frequency"])
+    return float(projection["doses_per_day"]) if projection["status"] == "computed" else None
+
+
+def _condition_terminology_gaps(condition, prescriptions, clinical_dictionaries):
+    """Gate only consumers of uncertain semantics; retain per-rule gaps."""
+    op = _text(condition.get("op"))
+    args = condition.get("args") or {}
+    dependencies = {
+        "dose_outside_range": ("route",),
+        "daily_dose_outside_range": ("route", "frequency"),
+        "duration_outside_range": ("route",),
+        "administration_constraint_violation": ("route",),
+        "route_not_allowed": ("route",),
+        "frequency_not_allowed": ("frequency",),
+    }.get(op, ())
+    if op == "dose_outside_range" and any(isinstance(args.get(k), (int, float)) for k in ("min", "max")):
+        dependencies = ()
+    if not dependencies:
+        return []
+    selected = _select_rx(prescriptions, {"drug_class": args.get("drug_class") or "PPI"},
+                          clinical_dictionaries=clinical_dictionaries)
+    gaps = []
+    for rx in selected:
+        terms = rx.get("terminology")
+        if not isinstance(terms, dict):
+            continue  # Explicit pre-S6 facts retain historical interpretation.
+        for dimension in dependencies:
+            term = terms[dimension]
+            reason = None
+            if term["status"] != "matched":
+                reason = term["status"]
+            elif dimension == "frequency" and op == "daily_dose_outside_range":
+                projection = project_per_day(term)
+                if projection["status"] != "computed":
+                    reason = projection.get("basis") or "no_fixed_daily_dose"
+            elif dimension == "frequency" and op == "frequency_not_allowed":
+                # Interval/count grammars must have an actual clinical code;
+                # equal arithmetic rates do not grant q24h the qd allowance.
+                code = term.get("concept_id")
+                if (term.get("timing") or {}).get("kind") == "interval_hours" or code == "count_per_day":
+                    codes = set(args.get("allowed") or [])
+                    for regimen in _dose_regimen_entries(clinical_dictionaries):
+                        codes.update((regimen.get("frequency") or {}).get("normalized") or [])
+                    if code not in codes:
+                        reason = "clinical_code_unsupported"
+            if reason:
+                gaps.append({"prescription_id": rx.get("prescription_id"), "source_row_idx": rx.get("source_row_idx"),
+                             "op": op, "field": f"medications.{dimension}", "status": "not_judged",
+                             "match_status": term["status"], "reason": reason, "raw_text": term["raw_text"],
+                             "terminology_ref": term["terminology_ref"]})
+    return gaps
 
 
 def _dose_regimen_entries(clinical_dictionaries: dict[str, Any]) -> list[dict[str, Any]]:
@@ -923,10 +989,12 @@ def _regimen_daily_dose_limits_for_rx(
             continue
         dose = regimen.get("single_dose") if isinstance(regimen.get("single_dose"), dict) else {}
         frequencies = regimen.get("frequency") if isinstance(regimen.get("frequency"), dict) else {}
+        recommendation_multiplier = (_frequency_multiplier if isinstance(rx.get("terminology"), dict)
+                                     else _legacy_frequency_multiplier)
         multipliers = [
             multiplier
             for item in frequencies.get("normalized") or []
-            if isinstance((multiplier := _frequency_multiplier(_text(item))), (int, float))
+            if isinstance((multiplier := recommendation_multiplier(_text(item))), (int, float))
         ]
         dose_min = dose.get("min")
         dose_max = dose.get("max")
@@ -1281,6 +1349,10 @@ def _condition_detail(
         "matched": bool(matched),
         "matched_prescription_ids": [_text(rx.get("prescription_id")) for rx in matched if _text(rx.get("prescription_id"))],
     }
+    gaps = _condition_terminology_gaps(condition, prescriptions, clinical_dictionaries)
+    if gaps:
+        detail["status"] = "partially_judged" if matched else "not_judged"
+        detail["not_judged"] = gaps
     if not matched:
         return detail
 
@@ -1397,7 +1469,7 @@ def _condition_detail(
             )
         elif op == "daily_dose_outside_range":
             dose = normalized.get("dose_value")
-            multiplier = _frequency_multiplier(_normalized_value(rx, "frequency_normalized"))
+            multiplier = _patient_frequency_multiplier(rx)
             daily = float(dose) * float(multiplier) if isinstance(dose, (int, float)) and isinstance(multiplier, (int, float)) else None
             min_value, max_value = _regimen_daily_dose_limits_for_rx(rx, patient, clinical_dictionaries=clinical_dictionaries)
             expected = {"daily_dose": _range_text(min_value, max_value, _text(normalized.get("dose_unit")))}
@@ -1643,6 +1715,11 @@ def _condition_match(
     prescriptions: list[dict[str, Any]],
     clinical_dictionaries: dict[str, Any],
 ) -> list[dict[str, Any]]:
+    gaps = _condition_terminology_gaps(condition, prescriptions, clinical_dictionaries)
+    if gaps:
+        excluded = {(gap["prescription_id"], gap["source_row_idx"]) for gap in gaps}
+        prescriptions = [rx for rx in prescriptions
+                         if (rx.get("prescription_id"), rx.get("source_row_idx")) not in excluded]
     op = _text(condition.get("op"))
     args = condition.get("args") if isinstance(condition.get("args"), dict) else {}
     if op == "has_drug_class":
@@ -1712,7 +1789,7 @@ def _condition_match(
         for rx in selected:
             normalized = rx.get("normalized") if isinstance(rx.get("normalized"), dict) else {}
             dose = normalized.get("dose_value")
-            multiplier = _frequency_multiplier(_normalized_value(rx, "frequency_normalized"))
+            multiplier = _patient_frequency_multiplier(rx)
             if not isinstance(dose, (int, float)) or not isinstance(multiplier, (int, float)):
                 continue
             min_value, max_value = _regimen_daily_dose_limits_for_rx(
@@ -1930,8 +2007,15 @@ def run_ppi_rule_engine(state: dict[str, Any]) -> tuple[list[dict[str, Any]], di
     findings: list[dict[str, Any]] = []
     for patient in patients:
         prescriptions = _as_records(patient.get("prescriptions") or [])
+        patient["not_judged"] = []
         for rule_id in sorted(rules):
             rule = rules[rule_id]
+            if _rule_evaluation(rule) is not None and rule.get("runtime_enabled") is not False and rule.get("emits_finding") is not False:
+                for condition in _rule_conditions(rule):
+                    patient["not_judged"].extend(
+                        {"rule_id": rule_id, **gap}
+                        for gap in _condition_terminology_gaps(condition, prescriptions, clinical_dictionaries)
+                    )
             involved = _evaluate_rule(
                 rule,
                 patient=patient,
@@ -1969,6 +2053,9 @@ def run_ppi_rule_engine(state: dict[str, Any]) -> tuple[list[dict[str, Any]], di
                 findings.append(finding)
                 _mark_triggered(patient, finding)
 
+        patient["insufficient_facts"] = sorted(set(patient.get("insufficient_facts") or []) |
+                                               {gap["field"] for gap in patient["not_judged"]})
+
     summary = {
         "schema_version": "per_patient_summary_v1",
         "patient_count": len(patients),
@@ -1979,7 +2066,9 @@ def run_ppi_rule_engine(state: dict[str, Any]) -> tuple[list[dict[str, Any]], di
                 "rule_hit_count": sum(
                     1 for finding in findings if finding.get("patient_id") == (patient.get("patient_id") or patient.get("patient_key"))
                 ),
-                "summary_status": "deterministic_screened",
+                "summary_status": "insufficient_info" if patient.get("insufficient_facts") else "deterministic_screened",
+                "insufficient_facts": patient.get("insufficient_facts") or [],
+                "not_judged": patient.get("not_judged") or [],
                 "indication_tags": [_text(item) for item in patient.get("indication_tags") or [] if _text(item)],
                 # Internal audit-only payload — explains WHY each indication tag was added or
                 # withheld (including negative_blocked boundaries surfaced by the guideline).
