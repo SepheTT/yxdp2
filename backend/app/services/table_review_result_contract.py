@@ -7,6 +7,8 @@ from __future__ import annotations
 
 from copy import deepcopy
 from dataclasses import dataclass
+import json
+from jsonschema import Draft202012Validator
 
 from app.services.ppi_review_content import load_content
 
@@ -21,10 +23,104 @@ ALWAYS_APPLICABLE = frozenset({"indication", "drug_choice", "dose", "frequency",
 CHECK_FIELDS = frozenset({"check_key", "issue_type", "assessability", "verdict", "reason",
                           "recommendation", "medication_ids", "fact_refs", "basis", "gap_reason",
                           "conflict"})
+REQUIRED_CHECK_FIELDS = CHECK_FIELDS - {"gap_reason", "conflict"}
+# Keep the published workflow's shallow transport shape unchanged. The nested
+# contract is delivered by the host at invocation, including for frozen assets.
+RESULT_SCHEMA = {'type': 'object', 'properties': {
+    'item_key': {'type': 'string'}, 'checks_json': {'type': 'string'}},
+    'required': ['item_key', 'checks_json']}
+MAX_CHECKS_JSON_CHARS = 120000
+
+
+def _claim_schema(reference):
+    return {'type': 'object', 'additionalProperties': False,
+            'required': [reference, 'quote'], 'properties': {
+                reference: {'type': 'string'}, 'quote': {'type': 'string', 'minLength': 1}}}
+
+
+def model_result_schema():
+    """One syntax owner for the host prompt and validation; no clinical truth."""
+    properties = {
+        'check_key': {'type': 'string', 'enum': [c['check_key'] for c in load_content()['checks']]},
+        'issue_type': {'type': 'string', 'description': '必须等于本项check_key'},
+        'assessability': {'type': 'string', 'enum': sorted(ASSESSABILITIES)},
+        'verdict': {'type': 'string', 'enum': sorted(VERDICTS)},
+        'reason': {'type': 'string', 'maxLength': 4000},
+        'recommendation': {'type': 'string', 'maxLength': 4000},
+        'medication_ids': {'type': 'array', 'maxItems': 100, 'items': {'type': 'string'}},
+        # Claim shapes are checked separately: bad evidence downgrades a check
+        # rather than converting the entire prescription into protocol failure.
+        'fact_refs': {'type': 'array', 'maxItems': 100, 'items': _claim_schema('ref_id'),
+                      'description': 'quote是本处方单元格值的原文子串；引用无效则本检查降为需人工'},
+        'basis': {'type': 'array', 'maxItems': 100, 'items': _claim_schema('source_ref'),
+                  'description': 'quote来自本项实际交付原文；引用无效则本检查降为需人工'},
+        'gap_reason': {'type': 'string'}, 'conflict': {'type': 'boolean'},
+    }
+    return {'type': 'object', 'additionalProperties': False,
+            'required': ['item_key', 'checks'], 'properties': {
+                'item_key': {'type': 'string'},
+                'checks': {'type': 'array', 'maxItems': 20, 'items': {
+                    'type': 'object', 'additionalProperties': False,
+                    'required': sorted(REQUIRED_CHECK_FIELDS), 'properties': properties}}}}
+
+
+def table_review_result_prompt():
+    """Generated at the host boundary, without changing frozen skill hashes."""
+    return '\n[处方初评宿主契约]\n' + json.dumps(model_result_schema(), ensure_ascii=False) + (
+        '\n上述结构为checks_json解码后的对象：item_key必须与本处方相同，checks中的check_key不得重复。'
+        '传输时只返回item_key和checks_json；checks_json用JSON序列化checks数组一次，不重复转义。'
+        '仅使用结构中的字段，gap_reason可省略或写字符串，conflict可省略或写布尔值，不写null。'
+        '必须覆盖check_key枚举的全部维度，漏项由宿主标为未检查、需人工。'
+        '每项必须含全部PPI的medication_ids；重复、相互作用、溶媒检查须覆盖同处方全部药品及药名单元格。'
+        '每项须绑定本处方fact_refs；适应证checked须绑定诊断；剂量、频次、途径、药物选择checked须绑定对应药品字段；儿童检查checked须绑定年龄。'
+        '疗程checked须绑定supply_days.input_refs全部输入；供药天数不等于实际服药或总疗程。'
+        'checked须有本项已交付且原文匹配的basis（包括合理结论）；未核实需人工。'
+        '适应证、药物选择、剂量、频次、途径、疗程、重复用药不得用not_applicable跳过。'
+        '其他维度not_applicable须有非空reason及事实绑定，verdict为合理；missing/not_checked或指南冲突需人工。'
+        '宿主校验只证明格式与引用，不代表临床判断已被药师批准。')
 
 
 class TableReviewProtocolError(ValueError):
     """Unusable model envelope is technical failure, not a clinical verdict."""
+
+    def __init__(self, code, *, path='/', diagnostics=None):
+        super().__init__(code)
+        self.diagnostics = diagnostics if diagnostics is not None else [{'code': code, 'path': path}]
+
+
+def _syntax_diagnostics(value, schema, *, downgrade_claims=False):
+    diagnostics = []
+    for error in Draft202012Validator(schema).iter_errors(value):
+        parts = list(error.absolute_path)
+        if downgrade_claims and len(parts) > 3 and parts[0] == 'checks' and parts[2] in {'fact_refs', 'basis'}:
+            continue
+        # Schema-owned property names and numeric offsets only. Never emit
+        # ValidationError.message, instance values or unrecognized object keys.
+        path = ''.join('/' + str(p) for p in error.absolute_path
+                                if isinstance(p, int) or p in CHECK_FIELDS | {'item_key', 'checks', 'checks_json'})
+        if error.validator == 'required':
+            for name in error.validator_value:
+                if name not in error.instance:
+                    diagnostics.append({'code': 'required', 'path': path + '/' + name})
+        else:
+            diagnostics.append({'code': error.validator, 'path': path or '/'})
+        if len(diagnostics) >= 64:
+            break
+    return diagnostics[:64]
+
+
+def decode_table_review_result(result):
+    schema = deepcopy(RESULT_SCHEMA)
+    schema['additionalProperties'] = False
+    schema['properties']['checks_json']['maxLength'] = MAX_CHECKS_JSON_CHARS
+    diagnostics = _syntax_diagnostics(result, schema)
+    if diagnostics:
+        raise TableReviewProtocolError('result_envelope_invalid', diagnostics=diagnostics)
+    try:
+        checks = json.loads(result['checks_json'])
+    except (ValueError, RecursionError):
+        raise TableReviewProtocolError('checks_json_invalid', path='/checks_json') from None
+    return {'item_key': result['item_key'], 'checks': checks}
 
 
 def _normalized(text: str) -> str:
@@ -93,32 +189,22 @@ def validate_table_review_result(prescription: dict, model_result: dict, *, run_
     if not prescription["ppi_medication_ids"]:
         output["execution_status"] = "skipped_no_ppi"
         return output
-    if (not isinstance(model_result, dict) or set(model_result) != {"item_key", "checks"}
-            or model_result["item_key"] != prescription["item_key"]
-            or not isinstance(model_result["checks"], list) or len(model_result["checks"]) > 20):
-        raise TableReviewProtocolError("result_envelope_invalid")
+    diagnostics = _syntax_diagnostics(model_result, model_result_schema(), downgrade_claims=True)
+    if diagnostics:
+        raise TableReviewProtocolError("result_protocol_invalid", diagnostics=diagnostics)
+    if model_result["item_key"] != prescription["item_key"]:
+        raise TableReviewProtocolError("item_key_mismatch", path="/item_key")
     content = load_content()
-    keys = {check["check_key"] for check in content["checks"]}
     by_key = {}
-    for check in model_result["checks"]:
-        if (not isinstance(check, dict) or not set(check) <= CHECK_FIELDS
-                or not {"check_key", "issue_type", "assessability", "verdict", "reason",
-                         "recommendation", "medication_ids", "fact_refs", "basis"} <= check.keys()
-                or any(not isinstance(check[k], str) for k in
-                       ("check_key", "issue_type", "assessability", "verdict"))
-                or check["check_key"] not in keys or check["check_key"] in by_key
-                or check["issue_type"] != check["check_key"]
-                or check["assessability"] not in ASSESSABILITIES
-                or check["verdict"] not in VERDICTS
-                or any(not isinstance(check[k], str) or len(check[k]) > 4000
-                       for k in ("reason", "recommendation"))
-                or any(not isinstance(check[k], list) or len(check[k]) > 100
-                       for k in ("medication_ids", "fact_refs", "basis"))
-                or any(not isinstance(mid, str) for mid in check["medication_ids"])
-                or any(not isinstance(check.get(k, ""), str) for k in ("gap_reason",))
-                or type(check.get("conflict", False)) is not bool):
-            raise TableReviewProtocolError("check_protocol_invalid")
+    diagnostics = []
+    for index, check in enumerate(model_result["checks"]):
+        if check["check_key"] in by_key:
+            diagnostics.append({"code": "duplicate_check_key", "path": f"/checks/{index}/check_key"})
+        if check["issue_type"] != check["check_key"]:
+            diagnostics.append({"code": "issue_type_mismatch", "path": f"/checks/{index}/issue_type"})
         by_key[check["check_key"]] = check
+    if diagnostics:
+        raise TableReviewProtocolError("check_protocol_invalid", diagnostics=diagnostics)
     material = build_judgement_material(prescription)
     facts = material["cell_refs"]
     med_ids = {d["medication_id"] for d in prescription["medications"]}
@@ -155,7 +241,7 @@ def validate_table_review_result(prescription: dict, model_result: dict, *, run_
             reasons.append("same_prescription_drugs_not_covered")
         fact_bindings = []
         for claim in candidate["fact_refs"]:
-            if not isinstance(claim, dict) or set(claim) != {"ref_id", "quote"}:
+            if not Draft202012Validator(_claim_schema('ref_id')).is_valid(claim):
                 reasons.append("fact_claim_invalid")
                 continue
             ref = facts.get(claim["ref_id"]) if isinstance(claim["ref_id"], str) else None
@@ -194,9 +280,8 @@ def validate_table_review_result(prescription: dict, model_result: dict, *, run_
                 reasons.append("diagnosis_fact_binding_missing")
         basis = []
         for claim in candidate["basis"]:
-            if (not isinstance(claim, dict) or set(claim) != {"source_ref", "quote"}
-                    or not isinstance(claim["source_ref"], str)
-                    or not isinstance(claim["quote"], str) or not claim["quote"].strip()):
+            if (not Draft202012Validator(_claim_schema('source_ref')).is_valid(claim)
+                    or not claim["quote"].strip()):
                 reasons.append("basis_claim_invalid")
                 continue
             ref, quote = claim["source_ref"], claim["quote"]

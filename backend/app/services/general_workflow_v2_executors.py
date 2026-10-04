@@ -1053,6 +1053,9 @@ def exec_llm(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResolve
         resolved,
         code="workflow_llm_failed",
     )
+    if ctx.table_item is not None:
+        from app.services.table_review_result_contract import table_review_result_prompt
+        prompt += table_review_result_prompt()
     catalog = _source_catalog(ctx.registry, candidate_refs)
     prompt = _append_source_protocol(prompt, catalog, mode=mode, schema=output_spec.get("json_schema"))
 
@@ -2070,18 +2073,24 @@ def exec_table_prepare(ctx, node, resolver):
 
 
 def exec_table_review_result(ctx, node, resolver):
-    from app.services.table_review_result_contract import validate_table_review_result, TableReviewProtocolError
+    from app.services.table_review_result_contract import (
+        validate_table_review_result, decode_table_review_result, TableReviewProtocolError,
+    )
     prescription = resolver.resolve(node['config']['prescription_ref'], field_name='prescription_ref').value
     result = resolver.resolve(node['config']['result_ref'], field_name='result_ref').value
     try:
-        if not isinstance(result, dict) or set(result) != {'item_key', 'checks_json'} or len(result['checks_json']) > 120000:
-            raise TableReviewProtocolError('result_envelope_invalid')
-        decoded = {'item_key': result['item_key'], 'checks': json.loads(result['checks_json'])}
+        decoded = decode_table_review_result(result)
         canonical = validate_table_review_result(prescription, decoded, run_id=ctx.parent_run_id,
             registry=ctx.registry, deliveries=ctx.table_deliveries,
             allowed_document_ids=frozenset((ctx.manifest.get('knowledge_scopes', {}).get('guidelines') or {}).get('resolved_doc_ids', [])))
-    except (ValueError, TypeError, KeyError) as exc:
-        raise NodeFailure('workflow_table_result_invalid', '处方初评协议不可用') from exc
+    except TableReviewProtocolError as exc:
+        failure = NodeFailure('workflow_table_result_invalid', '处方初评协议不可用')
+        failure.rejection_diagnostics = exc.diagnostics
+        raise failure from exc
+    except (ValueError, TypeError, KeyError, RecursionError) as exc:
+        failure = NodeFailure('workflow_table_result_invalid', '处方初评协议不可用')
+        failure.rejection_diagnostics = [{'code': 'contract_internal_invalid', 'path': '/'}]
+        raise failure from exc
     return NodeResult(outputs={'object': RuntimeValue(canonical)}, trace={'item_count': 1})
 
 

@@ -93,6 +93,33 @@ class TableLedgerPG(unittest.TestCase):
         self.assertEqual([r['attempt'] for r in self.rows()],[1,2,1])
         self.assertEqual(result[0]['cost']['prompt_tokens'],10)
 
+    def test_contract_diagnostics_durable_for_failed_attempt_and_cleared_on_retry(self):
+        diagnostics = [{'code': 'type', 'path': '/checks/0/gap_reason'}]
+        def run(index):
+            self.ctx.table_cost.update(logical_calls=1, http_attempts=1)
+            return index, None, frozenset(), {'error_code': 'workflow_table_result_invalid',
+                                            'rejection_diagnostics': diagnostics}
+        result = table.execute_items(self.ctx, run)
+        self.assertEqual(result[0]['attempts'][-1]['rejection_diagnostics'], diagnostics)
+        self.assertEqual(loads_json(self.rows()[0]['attempts_json'], [])[-1]['rejection_diagnostics'], diagnostics)
+        result = table.execute_items(self.ctx, self.callback)
+        self.assertEqual(result[0]['status'], 'success')
+        self.assertEqual(result[0]['attempts'][0]['rejection_diagnostics'], diagnostics)
+        self.assertNotIn('rejection_diagnostics', result[0]['attempts'][-1])
+
+    def test_contract_exception_diagnostics_durable_without_retry_call(self):
+        diagnostics = [{'code': 'checks_json_invalid', 'path': '/checks_json'}]
+        calls = []
+        def run(index):
+            calls.append(index)
+            failure = NodeFailure('workflow_table_result_invalid', '处方初评协议不可用')
+            failure.rejection_diagnostics = diagnostics
+            raise failure
+        result = table.execute_items(self.ctx, run)
+        self.assertEqual(calls, [0, 1, 2])
+        self.assertEqual(result[0]['attempts'][-1]['rejection_diagnostics'], diagnostics)
+        self.assertEqual([r['attempt'] for r in result], [1, 1, 1])
+
     def test_lost_parent_checkpoint_saved_result_repairs_without_callback(self):
         table.execute_items(self.ctx,self.callback)
         with self.connection() as conn:

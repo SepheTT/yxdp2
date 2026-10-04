@@ -227,7 +227,8 @@ def execute_items(ctx, run_item):
                 if failure:
                     ctx.table_cost['outcome_unknown'] = bool(ctx.table_cost.get('inflight'))
                     store.update_table(conn, saved, status='failed', cost=ctx.table_cost,
-                                       error_code=failure.get('error_code', 'workflow_table_item_failed'))
+                                       error_code=failure.get('error_code', 'workflow_table_item_failed'),
+                                       rejection_diagnostics=failure.get('rejection_diagnostics'))
                 else:
                     snapshot = {'result': value, 'deliveries': [d.__dict__ for d in ctx.table_deliveries]}
                     store.update_table(conn, saved, status='success', result=snapshot, cost=ctx.table_cost)
@@ -241,7 +242,8 @@ def execute_items(ctx, run_item):
                     raise
                 ctx.table_cost['duration_ms'] = int((time.monotonic() - started) * 1000)
                 ctx.table_cost['outcome_unknown'] = bool(ctx.table_cost['logical_calls'])
-                store.update_table(conn, saved, status='failed', cost=ctx.table_cost, error_code=exc.code)
+                store.update_table(conn, saved, status='failed', cost=ctx.table_cost, error_code=exc.code,
+                                   rejection_diagnostics=getattr(exc, 'rejection_diagnostics', None))
                 if exc.code in ('workflow_run_budget_exceeded', 'workflow_table_freeze_drift'):
                     raise
             finally:
