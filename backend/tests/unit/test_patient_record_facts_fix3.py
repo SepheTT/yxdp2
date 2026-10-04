@@ -100,6 +100,6 @@ class Fix3Tests(unittest.TestCase):
 
     def test_ruleset_and_dimensions(self):
         from app.services.patient_record_fact_schema import DIMENSIONS
-        self.assertEqual(f.RULESET,'patient_record_facts/25')
+        self.assertEqual(f.RULESET,'patient_record_facts/26')
         self.assertEqual(len(DIMENSIONS),8)
         self.assertIn('billing',DIMENSIONS)
