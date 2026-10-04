@@ -3423,7 +3423,16 @@ def match_workflow_v2_proof_runs(
     if qualified_definition(workflow_definition):
         # Compare the same profile-local target that the executor actually used.
         from app.services.table_review_service import resolve_model
-        _, current_model_snapshot = resolve_model(conn, f'publish:{version_id}')
+        from app.services.general_workflow_v2_executors import NodeFailure
+        try:
+            _, current_model_snapshot = resolve_model(conn, f'publish:{version_id}')
+        except NodeFailure as exc:
+            if exc.code != 'workflow_table_model_unqualified':
+                raise
+            # All publish entrypoints map business ValueErrors to 4xx. Keep
+            # executor failures inside the runtime, not at this gate boundary.
+            raise ValueError(f'cannot publish: {exc.code} — {exc}; '
+                             '请配置路由并通过健康检查，再对当前版本完成一次完整测试') from exc
     else:
         _, current_model_snapshot = resolve_workflow_v2_model(
             workflow_definition, run_id=f"publish:{version_id}"
