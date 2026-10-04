@@ -4310,6 +4310,8 @@ def _call_llm_with_tools(
         "temperature": payload.get("temperature"),
         "top_p": payload.get("top_p"),
         "max_tokens": payload.get("max_tokens"),
+        **({"response_format": payload["response_format"].get("type")}
+           if patient_record_run_id and payload.get("response_format") else {}),
         "stream": bool(payload.get("stream")),
         **qwen36_thinking_metadata(
             model_name=target.model_name,
@@ -4432,6 +4434,14 @@ def _call_llm_with_tools(
                 time.sleep(min(backoff, 4.0))
             except httpx.HTTPStatusError as exc:
                 status_code = exc.response.status_code
+                audit_error = exc
+                if patient_record_run_id and payload.get('response_format', {}).get('type') == 'json_schema':
+                    from app.llm.request_options import response_format_rejected
+                    if response_format_rejected(exc):
+                        # This new compatibility branch must not persist a
+                        # provider error body that may echo patient messages.
+                        audit_error = httpx.HTTPStatusError('response_format_rejected', request=exc.request,
+                            response=httpx.Response(status_code, request=exc.request))
                 record_chat_completion_attempt(
                     target,
                     logical_call_id=logical_call_id,
@@ -4440,7 +4450,7 @@ def _call_llm_with_tools(
                     status_code=status_code,
                     elapsed_ms=int((time.monotonic() - started) * 1000),
                     usage={},
-                    error=exc,
+                    error=audit_error,
                     generation_params=generation_params,
                 )
                 if exc.response.status_code >= 500:

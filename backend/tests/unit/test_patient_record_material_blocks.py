@@ -427,7 +427,7 @@ class RuntimeTests(unittest.TestCase):
         self.assertIn('指南已经查好',seen[2]);self.assertEqual(steps[-1]['kb_queries'],1)
         self.assertEqual([s['status'] for s in steps if s['step']=='material_draft_check'],['failed','success'])
 
-    def test_planned_calls_send_no_json_mode_and_computed_durations_are_matched(self):
+    def test_planned_calls_send_schema_and_computed_durations_are_matched(self):
         base=self.dispatch
         def dispatch(name,args):
             payload=base(name,args)
@@ -441,10 +441,13 @@ class RuntimeTests(unittest.TestCase):
         formats=[]
         def model(messages,schemas,**kw):
             formats.append(kw.get('response_format'))
+            if len(formats)==1:
+                return {'content':json.dumps({'kb_queries':[]})}
             return {'content':json.dumps(draft,ensure_ascii=False)}
         result,_=self.run_agent(model)
-        # JSON mode stays off: it made repair answers near-empty in L7.
-        self.assertEqual(formats,[None])
+        # json_object stays off; json_schema only constrains the shared shape.
+        self.assertEqual([fmt['type'] for fmt in formats],['json_schema','json_schema'])
+        self.assertEqual(formats[1]['json_schema']['schema'],gate.report_json_schema())
         issue=result['output_object']['issues'][0]
         self.assertEqual(issue['prose_check'],'matched')
         self.assertEqual([m['matched_against'] for m in issue['prose_mentions']],['computed'])
