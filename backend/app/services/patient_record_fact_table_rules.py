@@ -2,8 +2,29 @@
 import re
 
 
+def composite_homepage(header, document_type):
+    labels=[re.sub(r'\s+', '', h) for h in header]
+    return ('病案首页' in document_type and labels ==
+            ['疾出院诊断编', '病入院码病情', '出院诊断', '疾病编码', '入院病情'])
+
+
 def literal_mapping(header,document_type=""):
     labels=[re.sub(r'\s+','',h) for h in header]
+    if composite_homepage(header, document_type):
+        # First diagnosis/code heading was interleaved with the condition label.
+        # Do not guess a disease code. A sole printed condition selector in
+        # column 1 can be copied; compound values fall back to semantic input.
+        return {'series':[
+            {'dimension':'diagnosis','columns':{'name':0},'constants':{'category':'出院'}},
+            {'dimension':'basic_info','columns':{'value':1},'constants':{'name':'入院病情'}},
+            {'dimension':'diagnosis','columns':{'name':2,'code':3},'constants':{'category':'出院'}},
+            {'dimension':'basic_info','columns':{'value':4},'constants':{'name':'入院病情'}}],
+            'ignored_columns':[], 'semantic_columns':[]}
+    # A repeated parent diagnosis label can be joined to the column's child
+    # label by build_work. Recognize only this exact composite structure.
+    if '病案首页' in document_type:
+        labels=[re.sub(r'^出院诊断(?=(?:出院诊断|疾病编码|入院病情)$)', '', h)
+                if h != '出院诊断' else h for h in labels]
     # Repeated discharge-diagnosis groups: disease code and admission-condition
     # code are separate facts even when both literal values are "1".
     conditions=[i for i,h in enumerate(labels) if h=='入院病情']

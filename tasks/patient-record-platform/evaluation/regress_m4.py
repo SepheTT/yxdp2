@@ -86,6 +86,8 @@ def main():
     parser.add_argument('--output-dir', type=Path, required=True, help='new external directory')
     parser.add_argument('--evaluation-dir', type=Path, required=True, help='external revised gold + coverage')
     parser.add_argument('--baseline-dir', type=Path, required=True)
+    parser.add_argument('--recorded-responses', action='store_true',
+                        help='diagnostic only: old answers on identical source input; cannot measure new prompts')
     args = parser.parse_args()
     manifest = json.loads(external(args.manifest).read_text())
     if set(manifest) != {'s1', 's4', 's5'}:
@@ -100,10 +102,12 @@ def main():
         def source(key):
             p = Path(inputs[key])
             return external(p if p.is_absolute() else args.manifest.resolve().parent/p)
-        result = replay(json.loads(source('snapshot').read_text()), source('recording'))
+        result = replay(json.loads(source('snapshot').read_text()), source('recording'),
+                        recorded_responses=args.recorded_responses)
         stats[sample] = result['stats']
         write(system/f'{sample}.json', result['facts'])
         write(system/f'{sample}.replay.json', result['stats'])
+        write(system/f'{sample}.results.json', result['results'])
     scorer = scorer_module()
     for label, folder in [('current', system), ('baseline', baseline)]:
         scorer.SYSTEM_DIR = str(folder)
