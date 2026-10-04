@@ -45,7 +45,7 @@ def fixed_definition(doc_ids):
               'scope_refs': [{'kind': 'document', 'id': d} for d in sorted(set(doc_ids))]}),
         node('judge', 'llm', {'inputs': {'prescription': item(['judgement']), 'guidelines': ref('guidelines', 'text')},
               'prompt_template': prompt, 'output': {'mode': 'object', 'json_schema': deepcopy(RESULT_SCHEMA)},
-              'generation': {'temperature': 0, 'max_tokens': 4096}}),
+              'generation': {'temperature': 0, 'max_tokens': 8192}}),
         node('result', 'table_review_result', {'prescription_ref': item(['prescription']),
               'result_ref': ref('judge', 'object')})]
     return {'format': 'general_workflow_v2', 'schema_version': 1, 'nodes': [

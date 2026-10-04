@@ -429,7 +429,7 @@ _NODE_SPECS: tuple[NodeSpec, ...] = (
                 "required": True,
                 "item_fields": {
                     "temperature": {"kind": "number", "required": True, "minimum": 0, "maximum": 2},
-                    "max_tokens": {"kind": "integer", "required": True, "minimum": 200, "maximum": 4096},
+                    "max_tokens": {"kind": "integer", "required": True, "minimum": 200, "maximum": 8192},
                 },
             },
         ),
