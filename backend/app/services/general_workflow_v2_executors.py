@@ -2098,14 +2098,15 @@ def exec_output(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueReso
 
 
 def exec_table_prepare(ctx, node, resolver):
-    from app.services.table_review_service import read_material, freeze
+    from app.services.table_review_service import read_material, freeze, marker_for
     inputs = {'file': resolver.resolve(node['config']['file_ref'], field_name='file_ref').value,
               'mapping': resolver.resolve(node['config']['mapping_ref'], field_name='mapping_ref').value}
     if ctx.table_definition is None or inputs != ctx.workflow_inputs:
         raise NodeFailure('workflow_table_input_invalid', '需要受控表格流程及已确认列对应')
     try:
         with ctx.conn_factory() as conn:
-            material = read_material(conn, inputs, ctx.user_id)
+            _, marker = marker_for(conn, ctx.parent_run_id)
+            material = read_material(conn, inputs, ctx.user_id, marker)
         values = freeze(ctx, material)
     except (ValueError, TypeError, KeyError) as exc:
         raise NodeFailure('workflow_table_input_invalid', '表格结构或列对应不可用') from exc

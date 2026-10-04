@@ -74,6 +74,7 @@ include = ["app*"]
 
 [tool.setuptools.package-data]
 app = [
+  "data/terminology/*.json",
   "llm/prompts/system/*.md",
   "llm/prompts/tasks/*.md",
   "llm/prompts/templates/*.md",

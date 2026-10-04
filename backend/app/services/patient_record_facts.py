@@ -12,10 +12,11 @@ from app.services.patient_record_fact_schema import SCHEMAS, FactCandidate, Extr
 from app.services.patient_record_models import validate_meta, FACT_MAP_TASK, FACT_EXTRACT_TASK, FACT_GROUPS
 from app.services.patient_record_search import _Cells
 
-RULESET = 'patient_record_facts/23'
+RULESET = 'patient_record_facts/25'
 TEXT_CHARS, ROW_WINDOW = 4000, 40
 TERMINAL = {'extracted','no_fact','needs_review','failed'}
 REASONS = {
+    'ITEM_OMITTED':'来源清单中的项目未返回有效事实，请逐项核对',
     'REPLAY_MISSING':'该单元缺少模型录制，未重放',
     'NOT_COUNTED_BY_RULE':'按事实粒度规则不计入',
     'REPEATED_PAGE_HEADER':'相同页面装饰已在首次出现时整理',
@@ -469,6 +470,8 @@ def merge_identity_facts(entries):
 def not_counted(fact,atom):
     name=ws(fact['fields'].get('name',''))
     from app.services.patient_record_fact_text_rules import SIGNATURE
+    from app.services.patient_record_fact_items import ADMIN_LABELS, discharge_advice
+    if discharge_advice(fact, atom): return True
     if fact['dimension']=='basic_info' and SIGNATURE.fullmatch(name): return True
     if fact['dimension']=='basic_info' and re.fullmatch(r'.*记录(?:时间|日期)',name): return True
     if fact['dimension'] not in {'basic_info','vital_sign'}: return False
@@ -485,7 +488,7 @@ def not_counted(fact,atom):
     # Explicit scale labels/documents only; orders for assessments still count.
     scale_document=bool(re.search(r'评估量表|评分表',atom.get('document_type') or ''))
     return bool(re.fullmatch(r'.*(?:评分|量表总分|量表得分)',name) or
-                (scale_document and fact['dimension']=='basic_info' and name not in IDENTITY_NAMES|MEASUREMENT_NAMES))
+                (scale_document and fact['dimension']=='basic_info' and name not in IDENTITY_NAMES|MEASUREMENT_NAMES|ADMIN_LABELS))
 
 
 def revalidate_stored_fact(fact,atoms):
@@ -561,6 +564,10 @@ def validate_fact(candidate,atom,lookup=None):
                 all(is_placeholder(fields.get(k),'billing') for k in ('quantity','amount'))):
             raise ValueError('missing billing quantity or amount')
     except (ValidationError,KeyError,ValueError) as exc: raise ValueError('FACT_SCHEMA_INVALID') from exc
+    if c['dimension']=='medication_order' and atom.get('row_no') is not None and '出院带药' in fields.get('order_type',''):
+        from app.services.patient_record_fact_items import discharge_drug
+        if not discharge_drug({'fields':fields},atom):
+            fields['order_type']='其他'; c['uncertain']=True
     if c['dimension']=='lab_result' and len(re.findall(
             r'(?<![\w])[一-鿿][一-鿿A-Za-z*+（）()·-]{1,23}\s*[<>≤≥]?\d+(?:\.\d+)?',
             fields['result']))>=2:
@@ -700,12 +707,16 @@ def _model(task,context,schema,version,policy,call,audits):
 
 def _extract(atoms,version,policy,call,audits,task=FACT_EXTRACT_TASK):
     refs={'u'+str(i):a for i,a in enumerate(atoms,1)}
+    from app.services.patient_record_fact_items import enumerate_items
+    dimensions=dict(FACT_GROUPS).get(task)
     data=_model(task,{'units':[{'ref':ref,'text':a['text'],
         'document_type':a['document_type'],'header':a.get('header_columns',[]),
-        'report_fields':a.get('report_fields',{})} for ref,a in refs.items()]},
+        'report_fields':a.get('report_fields',{}),
+        'source_items':[{'dimension':i['dimension'],'fields':i['fields'],
+                         'excerpt':i['excerpt']} for i in enumerate_items(a,dimensions)]}
+        for ref,a in refs.items()]},
         Extraction,version,policy,call,audits)
     from app.services.patient_record_fact_text_rules import repair_items
-    dimensions=dict(FACT_GROUPS).get(task)
     # Out-of-group candidates cannot enter this group's fact gate.
     if dimensions:
         rejected={x['ref'] for x in data['facts'] if x['dimension'] not in dimensions}
@@ -751,6 +762,9 @@ def _extract(atoms,version,policy,call,audits,task=FACT_EXTRACT_TASK):
     items=[item for item in items if not conflicts&{item['ref'],*(s['ref'] for s in item['additional_sources'])}]
     output=[]
     for item in items:
+        if item['dimension']=='lab_result':
+            from app.services.patient_record_fact_text_rules import restore_lab_qualifier
+            restore_lab_qualifier(item['fields'],refs[item['ref']]['text'])
         if enrich_cells(item['dimension'],item['fields']): item['uncertain']=True
         sources=[{'ref':item['ref']}]+item['additional_sources']
         spans=[{} for _ in sources]
@@ -769,10 +783,12 @@ def _extract(atoms,version,policy,call,audits,task=FACT_EXTRACT_TASK):
             'combination_unclear':item['combination_unclear'],
             'additional_sources':[{**{k:refs[source['ref']][k] for k in ('atom_id','unit_id','page_no','row_no')},
                 'excerpt':source['excerpt'],'field_spans':spans[index]} for index,source in enumerate(sources[1:],1)]})
-    return {'facts':output,'outcomes':[{'atom_id':a['atom_id'],'status':'failed','reason_code':'COVERAGE_INVALID'}
+    result = {'facts':output,'outcomes':[{'atom_id':a['atom_id'],'status':'failed','reason_code':'COVERAGE_INVALID'}
         if ref in conflicts else {'atom_id':a['atom_id'],'status':used[ref],
             **({'reason_code':'MODEL_DECLARED_UNREADABLE'} if used[ref]=='failed' else {})}
         for ref,a in refs.items() if ref in used]}
+    from app.services.patient_record_fact_admin_rules import repair
+    return repair(result, refs, dimensions)
 
 def _extract_bounded(atoms,version,policy,call,audits,task=FACT_EXTRACT_TASK):
     try:
@@ -980,6 +996,19 @@ def _table(work,cache,version,policy,call,audits):
                 empty_series+=1; continue
             fields={k:v for k,v in fields.items() if not is_placeholder(v,series['dimension'])}
             fields.update(series['constants'])
+            from app.services.patient_record_fact_table_rules import composite_homepage
+            if (series['dimension']=='diagnosis' and series['columns']=={'name':0}
+                    and composite_homepage(header,a['document_type'])):
+                fields['name']=re.sub(r'^(?:主要诊断|其他诊断)\s*[:：]\s*','',fields.get('name',''))
+                if is_placeholder(fields['name'],'diagnosis'):
+                    empty_series+=1; continue
+            composite_condition=(series['dimension']=='basic_info' and series['columns']=={'value':1}
+                and composite_homepage(header,a['document_type']))
+            if composite_condition and fields.get('value') and not re.fullmatch(r'[12349]',fields['value']):
+                semantic.append(a); break
+            if series['dimension']=='lab_result':
+                from app.services.patient_record_fact_text_rules import restore_lab_qualifier
+                restore_lab_qualifier(fields,a['text'])
             lexical_unclear=enrich_cells(series['dimension'],fields)
             if series['dimension']=='lab_result':
                 for key,value in a.get('report_fields',{}).items(): fields.setdefault(key,value)
@@ -992,6 +1021,12 @@ def _table(work,cache,version,policy,call,audits):
                 'dimension':series['dimension'],'uncertain':lexical_unclear,'field_columns':{k:indices(v) for k,v in series['columns'].items()},'excerpt':a.get('context_text',a['text']) if series['constants'] or a.get('report_fields') else a['text'],'fields':fields,'field_spans':fields,
                 'combination_unclear':series['dimension']=='medication_order' and
                     bool(fields.get('combination') or any(symbol in part['text'] for part in parts for symbol in '┐┘┌└│¬')) and not a.get('combination_group')})
+            if composite_condition:
+                # The name is a label proven by the exact composite header,
+                # not a contiguous value span. Use the existing label gate;
+                # the value remains bound to this physical row and column.
+                facts[-1]['field_spans']={k:v for k,v in fields.items() if k!='name'}
+                facts[-1]['uncertain']=True
             if len(parts)>1:
                 candidate=facts[-1]
                 spans=[{} for _ in parts]
@@ -1064,6 +1099,7 @@ def _grouped(work,cache,version,policy,call):
             'excluded_facts':[x for _,r in results for x in r.get('excluded_facts',[])],
             'recovery_attempts':[{'dimensions':list(dims),**attempt}
                 for dims,r in results for attempt in r.get('recovery_attempts',[])],
+            'item_outcomes':[item for _,r in results for item in r.get('item_outcomes',[])],
             # Do not overwrite another group's verified facts with a later
             # whole-work retry. Publish its explicit dimension gaps instead.
             'retryable':not any(r['facts'] for _,r in results) and any(r.get('retryable',False) for _,r in results)}
@@ -1076,6 +1112,14 @@ RECOVERY_WINDOW = 10
 
 
 def advance(work,cache,version,policy,call,*,_task=None):
+    result=_advance_with_recovery(work,cache,version,policy,call,_task=_task)
+    if work['kind'] in {'text','table'} and not (work['kind']=='text' and _task is None):
+        from app.services.patient_record_fact_items import check_items
+        result=check_items(work,result,dict(FACT_GROUPS).get(_task))
+    return result
+
+
+def _advance_with_recovery(work,cache,version,policy,call,*,_task=None):
     if work['kind']=='text' and _task is None:
         return _grouped(work,cache,version,policy,call)
     result=_advance_once(work,cache,version,policy,call,_task=_task)

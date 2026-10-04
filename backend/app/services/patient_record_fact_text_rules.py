@@ -43,17 +43,41 @@ def form_fields(text):
         if raw and not re.fullmatch(r'[-/—－\s]+(?:克)?',raw):
             result.append({'name':name,'value':raw})
     if '护理级别' in text:
-        for m in re.finditer(r'(?<![IVⅠⅡⅢ])((?:III|II|I|Ⅲ|Ⅱ|Ⅰ)级护理)\s*(\d+\s*天)',text):
+        for m in re.finditer(r'(?<![IVⅠⅡⅢ])((?:特|III|II|I|Ⅲ|Ⅱ|Ⅰ)级护理)\s*(\d+\s*天)',text):
             result.append({'name':m[1],'value':m[2]})
     return result
 
 
+def restore_lab_qualifier(fields, text):
+    """Restore a misplaced suffix from one local literal lab pair, never join values."""
+    name = fields.get('name'); result = fields.get('result'); flag = fields.get('abnormal_flag')
+    if not all(isinstance(v, str) and v for v in (name, result, flag)):
+        return
+    if not re.fullmatch(r'[（(]?(?:非)?反应(?:性)?[）)]?', flag.strip()):
+        return
+    pattern = re.compile(re.escape(name) + r'\s*[:：]?\s*(' + re.escape(result) +
+                         r'\s*[（(](?:非)?反应(?:性)?[）)]?)')
+    matches = list(pattern.finditer(text))
+    if len(matches) != 1 or flag.strip('()（）') not in matches[0][1]:
+        return
+    fields['result'] = matches[0][1]
+    del fields['abnormal_flag']
+
+
 def annotate_sections(jobs):
     """Only explicit diagnosis headings and numbered continuation lists carry scope."""
-    state={}
+    state={}; advice={}
     for job in jobs:
         for a in job['atoms']:
             key=(a['document_id'],a['page_no']); text=a['text']
+            heading=re.search(r'出院医嘱|出院建议',text)
+            if heading and a.get('row_no') is None:
+                advice[key]=True
+                a['discharge_advice_section']=True
+                a['discharge_advice_start']=heading.end()
+            elif advice.get(key) and re.match(r'^\s*\d+[.、]',text) and a.get('row_no') is None:
+                a['discharge_advice_section']=True
+            elif text.strip():advice.pop(key,None)
             m=re.search(r'(入院诊断|初步诊断|出院诊断|门诊诊断|术前诊断|术后诊断)\s*[:：]',text)
             if m:
                 state[key]='入院' if m[1]=='初步诊断' else m[1][:2]
