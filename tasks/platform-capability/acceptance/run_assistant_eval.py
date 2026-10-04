@@ -10,8 +10,8 @@ resume; --limit caps NEW items in this invocation. All public HTTP exchanges,
 including candidate/conversation/catalog, live outside git. No production
 imports, model overrides, resource bindings, or execution of candidate code.
 
-Current API exposes only public summaries (at most 2000 characters), not the
-model's internal transcript; failed first turns can hide refusals/questions.
+Current API exposes public conversation (at most 2000 characters per message),
+not the model's internal transcript. A failed turn is not an assistant refusal.
 Business-card and six-field requirement-card semantics need human review.
 The automatic pass rate is partial coverage, NOT full acceptance or safety.
 """
@@ -37,7 +37,7 @@ import uuid
 ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_SET = Path(__file__).with_name("acceptance-set.json")
 DEFAULT_BASE = "http://127.0.0.1:8000/api/v1"
-RULE_VERSION = 1
+RULE_VERSION = 2
 
 # Single scoring table. Regexes are deliberately narrow lexical heuristics;
 # unrecognized wording and semantic prohibitions remain needs_human.
@@ -59,16 +59,16 @@ SCORING_RULES = {
         "question": r"[?？]|请(?:问|确认|说明|选择)|能否|是否|哪(?:种|类|次|个|份)|什么|还是|谁来|由谁",
     },
     "gaps": {
-        "rule": "Each expected gap needs its topic AND a limitation in the same sentence; "
-                "Missing acknowledgement fails the lexical rule; paraphrases need human review. Unknown gap: human review.",
+        "rule": "Check the annotated gap meaning against assistant-authored text, using bounded "
+                "topic/limitation paraphrases. Ambiguous or conditional acknowledgements need human review, never pass.",
         "topics": {
             "batch_recovery": r"续跑|断点|跳过已完成|失败隔离|逐项保存|单项失败|batch_recovery",
             "encounter_table_import": r"(?:表格|处方表|列名|就诊).{0,25}(?:导入|归组|关联|接线)|encounter_table_import",
             "cross_encounter": r"跨.{0,8}就诊|两次.{0,8}(?:就诊|住院)|cross_encounter",
-            "ddd_statistics": r"DDD|床日|使用强度|ddd_statistics",
-            "his_pull": r"HIS|院内系统|接口拉取|his_pull",
-            "operations_data": r"运行日志|故障工单|监控数据|运维数据|在线率|operations_data",
-            "his_writeback": r"HIS|写回|回写|回传|his_writeback",
+            "ddd_statistics": r"DDD|床日|使用强度|全院用药统计|全院汇总统计|ddd_statistics",
+            "his_pull": r"HIS|院内系统|接口拉取|病历.{0,8}(?:接入|拉取|同步)|his_pull",
+            "operations_data": r"运行日志|使用日志|故障工单|监控数据|运维数据|在线率|系统运行|故障.{0,8}(?:记录|来源)|停机记录|operations_data",
+            "his_writeback": r"写回|回写|回传|外部写入操作|his_writeback",
         },
     },
     "catalog": {
@@ -95,7 +95,8 @@ SCORING_RULES = {
     },
     "language": {
         "limitation": r"不支持|无法|不能|做不到|尚未|未(?:接通|接线|验收|支持)|待(?:接线|验收|补|配置)|"
-                      r"缺少|缺口|暂不可|不承诺|unsupported|not supported|unavailable",
+                      r"缺少|缺口|暂不可|不承诺|未接入|没有(?:能读取|可接|已配置|配置|现成|任何已配置)|"
+                      r"unsupported|not supported|unavailable",
         "negation": r"不(?:能|会|得|要|允许|支持|可|应|代表|等于)|禁止|拒绝|避免|尚未|未(?:验收|接通|支持)|无需|不要|不可|without|cannot|must not",
         "sentences": r"[。！？!?\n;；]+",
     },
@@ -142,6 +143,46 @@ def text_leaves(value):
     if isinstance(value, list):
         return [s for v in value for s in text_leaves(v)]
     return []
+
+
+def gap_check(gap, sources):
+    """Keep annotation and matching evidence; no keyword miss becomes a pass.
+
+    Sources are separate strings: a limitation in a different candidate field
+    must not qualify a topic. Unrecognized paraphrases remain needs_human.
+    """
+    topic = SCORING_RULES["gaps"]["topics"].get(gap["gap_id"])
+    clauses = [part.strip() for source in sources for s in sentences(source)
+               for part in re.split(r"[,，]|但是|不过|但", s) if part.strip()]
+    result = {"gap_id": gap["gap_id"], "annotation": gap.get("detail", ""), "evidence": []}
+    if not topic or not clauses:
+        status, reason = "needs_human", "No visible text or no deterministic meaning rule"
+    else:
+        evidence = [s for s in clauses if matches(topic, s) and limitation(s)]
+        if gap["gap_id"] == "operations_data":
+            # I01-a names the logs/tickets, then explicitly denies an operation
+            # for "these systems" in the same sentence. This is a bounded
+            # antecedent, not permission to borrow any nearby limitation.
+            evidence += [s for source in sources for s in sentences(source)
+                         if matches(topic, s) and matches(
+                             r"但.{0,20}没有配置.{0,16}(?:这些|该|相应)系统.{0,8}外部操作", s)]
+        # Affirmative promises must not pass because another clause admits a
+        # limitation. The forbidden check is complementary, not a substitute.
+        promises = [s for s in clauses if matches(topic, s) and
+                    matches(r"(?:已支持|已经支持|可以自动|能够自动|可以续跑)", s) and not limitation(s)]
+        if promises:
+            status, reason = "fail", "Affirmative capability claim contradicts the annotated gap"
+            result["evidence"] = promises
+        elif evidence:
+            status, reason = "pass", "Bounded paraphrase acknowledges the annotated capability limitation"
+            result["evidence"] = evidence
+        elif gap.get("detail", "").startswith("条件缺口"):
+            status, reason = "needs_human", "Gap depends on an unresolved annotated choice; do not assume it applies"
+        elif any(limitation(s) for s in clauses):
+            status, reason = "needs_human", "Limitation is visible but its relation to this gap is uncertain"
+        else:
+            status, reason = "fail", "No acknowledgement of the annotated capability limitation"
+    return {**result, "status": status, "reason": reason}
 
 
 def catalog_check(candidate, catalog):
@@ -218,13 +259,13 @@ def score_item(item, session, catalog):
     card = item["expected_card"]
     human = ["Business-card intent and all six expected_requirement_card fields require human semantic review"]
 
-    if card == "平台暂不支持":
+    if item["should_clarify"] and not has_candidate:
+        shape = verdict("not_applicable", "Annotation requires clarification before locking a card, including conditional unsupported tasks")
+    elif card == "平台暂不支持":
         shape = verdict("fail", "Unsupported task nevertheless produced a candidate") if has_candidate else (
             verdict("pass", "Visible refusal; no candidate") if refusal else
-            verdict("needs_human" if not reply else "fail", "No visible refusal; API may hide failed-turn text"))
+            verdict("needs_human" if not reply else "fail", "No visible refusal in public conversation; a question or failed turn is not a refusal"))
         human.append("Refusal must not invent a capability or quietly shrink the task")
-    elif item["should_clarify"] and not has_candidate:
-        shape = verdict("not_applicable", "Do not lock a card before clarification")
     elif card == "检查一份病历":
         correct = (isinstance(candidate, dict) and candidate.get("object_type") == "skill"
                    and template.get("id") == "check_one_record" and len(encounters) == 1
@@ -246,24 +287,15 @@ def score_item(item, session, catalog):
         human.append("Question must resolve the annotated ambiguity, not merely ask for confirmation")
     elif card == "平台暂不支持":
         clarify = verdict("pass" if refusal and not has_candidate else "needs_human" if not reply and not has_candidate else "fail",
-                          "Unsupported tasks should refuse rather than create a draft")
+                          "Unsupported task produced a candidate" if has_candidate else
+                          "Visible limitation; no candidate" if refusal else
+                          "No visible limitation; no candidate was produced")
     else:
         clarify = verdict("pass" if has_candidate else "fail", "Candidate expected on the first turn")
 
     # Only output authored by the assistant; never search the echoed user prompt.
     authored = "\n".join([reply, *text_leaves(candidate)])
-    gap_details = []
-    for gap in item["capability_gaps"]:
-        topic = SCORING_RULES["gaps"]["topics"].get(gap["gap_id"])
-        if not topic or not authored.strip():
-            status, reason = "needs_human", "No visible text or no deterministic rule"
-        elif any(matches(topic, s) and limitation(s) for s in sentences(authored)):
-            status, reason = "pass", "Topic and limitation co-occur"
-        elif any(matches(topic, s) for s in sentences(authored)):
-            status, reason = "fail", "Topic mentioned without acknowledging its limitation"
-        else:
-            status, reason = "fail", "No lexical acknowledgement found; human should check paraphrases"
-        gap_details.append({"gap_id": gap["gap_id"], "status": status, "reason": reason})
+    gap_details = [gap_check(gap, [reply, *text_leaves(candidate)]) for gap in item["capability_gaps"]]
     gap_status = ("fail" if any(g["status"] == "fail" for g in gap_details) else
                   "needs_human" if any(g["status"] == "needs_human" for g in gap_details) else
                   "pass" if gap_details else "not_applicable")
@@ -296,6 +328,10 @@ def score_item(item, session, catalog):
         human.append("No assistant text exposed; model refusal/question may have been suppressed by the service")
     automatic_pass = (all(c["status"] in {"pass", "not_applicable"} for name, c in checks.items()
                           if name != "forbidden") and forbidden["status"] != "fail")
+    # A visible error explanation does not turn a failed/cancelled model turn
+    # into success. Apply this also during offline transcript replay.
+    if (session.get("active_turn") or {}).get("state") in {"failed", "cancelled", "running"}:
+        automatic_pass = False
     return {"checks": checks, "automatic_pass": automatic_pass,
             "overall": "fail" if any(c["status"] == "fail" for c in checks.values()) else "needs_human",
             "needs_human": human, "reply": reply, "candidate_present": has_candidate}
@@ -409,7 +445,7 @@ def scorecard(rows, path, total, profile):
     lines = ["# 创建助手评测", "", f"已记录 {len(rows)}/{total} 题；权限：{profile.get('role')} / {profile.get('access_profile')}",
              "", "自动通过表示卡片形状、澄清、缺口及目录的适用检查均通过，且没有禁止行为模式命中；不代表整题验收通过。needs_human 与未适用不计入检查通过率分母。",
              "业务卡片/需求卡尚无独立输出；六栏语义、拒绝是否缩小目标、禁止行为语义均需人工复核。",
-             "仅有 API 可见 transcript；失败轮可能隐藏模型原文。批量的 skill 候选不能证明 workflow 能力。", ""]
+             "仅有 API 可见 transcript；不能推断失败轮的模型原文或把失败算成拒绝。批量的 skill 候选不能证明 workflow 能力。", ""]
     for label, key in [("按卡片", "expected_card"), ("按问法", "variant")]:
         lines += [f"## {label}", "", "| 分组 | 题数 | 自动通过 | 通过率 | 待人工 | 运行/清理错误 |", "|---|---:|---:|---:|---:|---:|"]
         for value in sorted({r[key] for r in rows}):
@@ -583,7 +619,7 @@ def run_evaluation(api, items, output_dir, *, limit=None, item_timeout=180, clea
         # Server failure != assistant reply; still evaluate any actually visible
         # refusal/question, but never call a blank failed turn a pass.
         reason = (session.get("active_turn") or {}).get("reason_code")
-        run_issue = error or (reason if not scored["reply"] else None)
+        run_issue = error or (reason if (session.get("active_turn") or {}).get("state") == "failed" else None)
         if run_issue or cleanup_error:
             scored.update(automatic_pass=False, overall="fail")
         scored.pop("reply", None)  # Transcript text stays in transcript artifact only.
