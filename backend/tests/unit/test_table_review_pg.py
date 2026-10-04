@@ -120,6 +120,58 @@ class TableLedgerPG(unittest.TestCase):
         self.assertEqual(result[0]['attempts'][-1]['rejection_diagnostics'], diagnostics)
         self.assertEqual([r['attempt'] for r in result], [1, 1, 1])
 
+    def test_model_response_durable_before_rejection_and_excluded_from_projection(self):
+        raw = 'synthetic-private-invalid-json'
+        def run(index):
+            table.invoke_model(self.ctx, lambda: {'choices': [{'message': {'content': raw}}],
+                                               'usage': {'prompt_tokens': 2, 'completion_tokens': 1}})
+            raise NodeFailure('workflow_llm_output_invalid', '模型没有返回结构化结果')
+        projection = table.execute_items(self.ctx, run)
+        for row in self.rows():
+            self.assertIsNone(row['result_json'])
+            self.assertEqual(loads_json(row['attempts_json'], [])[-1]['model_response']['content'], raw)
+        self.assertNotIn(raw, json.dumps(projection))
+        self.assertNotIn('model_response', json.dumps(projection))
+
+    def test_response_trim_stale_scheduler_success_and_new_attempt_cas(self):
+        with self.connection() as conn:
+            saved = store.update_table(conn, store.items(conn, self.parent)[0], status='running', retry=True)
+            raw = '字' * (store.MAX_TABLE_MODEL_RESPONSE_CHARS + 10)
+            self.assertTrue(store.save_table_model_response(conn, saved, raw))
+            # saved is intentionally the pre-response row held by the scheduler.
+            completed = store.update_table(conn, saved, status='success', result={
+                'result': {'item_key': saved['item_key'], 'run_id': self.parent}})
+            response = loads_json(completed['result_json'], {})['model_response']
+            self.assertEqual(len(response['content']), store.MAX_TABLE_MODEL_RESPONSE_CHARS)
+            self.assertEqual(response['original_chars'], len(raw))
+            self.assertTrue(response['truncated'])
+            projection = store.table_projection(conn, self.parent)
+            self.assertNotIn('model_response', json.dumps(projection))
+            self.assertFalse(store.save_table_model_response(conn, {**saved, 'attempt': 0}, 'late response'))
+
+    def test_failed_response_retained_across_retry_without_inheriting_it(self):
+        with self.connection() as conn:
+            saved = store.update_table(conn, store.items(conn, self.parent)[0], status='running', retry=True)
+            store.save_table_model_response(conn, saved, 'synthetic-old-response')
+            failed = store.update_table(conn, saved, status='failed', error_code='workflow_llm_output_invalid')
+            current = store.update_table(conn, failed, status='running', retry=True)
+            self.assertFalse(store.save_table_model_response(conn, saved, 'late-old-response'))
+            history = loads_json(current['attempts_json'], [])
+            self.assertEqual(history[0]['model_response']['content'], 'synthetic-old-response')
+            self.assertNotIn('model_response', history[-1])
+
+    def test_response_store_failure_stops_dispatch_and_has_no_response_in_error(self):
+        calls = []
+        def run(index):
+            calls.append(index)
+            return table.invoke_model(self.ctx, lambda: {'choices': [{'message': {'content': 'synthetic-private'}}]})
+        with patch.object(store, 'save_table_model_response', side_effect=RuntimeError('synthetic-private')):
+            with self.assertRaises(NodeFailure) as caught:
+                table.execute_items(self.ctx, run)
+        self.assertEqual(caught.exception.code, 'workflow_table_store_failed')
+        self.assertNotIn('synthetic-private', str(caught.exception))
+        self.assertEqual(calls, [0])
+
     def test_lost_parent_checkpoint_saved_result_repairs_without_callback(self):
         table.execute_items(self.ctx,self.callback)
         with self.connection() as conn:
@@ -285,6 +337,9 @@ class TableLedgerPG(unittest.TestCase):
                     runtime_file_ids=['synthetic'],runtime_files=[{'file_id':'synthetic'}],skill_version_id=self.svid,
                     version_is_published=True,workflow_inputs=self.inputs,conn_factory=self.connection)
         result=execute()
+        self.assertNotIn('model_response', json.dumps(result))
+        for row in self.rows():
+            self.assertIn('model_response', loads_json(row['result_json'], {}))
         self.assertEqual(len(calls),3)
         self.assertTrue(result['table_review_active'])
         self.assertEqual([i['result']['result']['verdict'] for i in result['output_object']['reports']],['需人工']*3)

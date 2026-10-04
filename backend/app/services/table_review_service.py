@@ -199,6 +199,8 @@ def execute_items(ctx, run_item):
             saved = store.update_table(conn, saved, status='running', retry=True, cost={})
             ctx.table_item = saved
             ctx.table_deliveries = ()
+            ctx.table_guideline_refs = frozenset()
+            ctx.table_guideline_passages = None
             ctx.table_cost = {'logical_calls': 0, 'http_attempts': 0, 'prompt_tokens': 0,
                               'completion_tokens': 0, 'duration_ms': 0, 'model_duration_ms': 0,
                               'retrieval_cost': 'unknown', 'inflight': False}
@@ -286,6 +288,15 @@ def persist_cost(ctx, item, cost):
         conn.commit()
 
 
+def persist_model_response(ctx, item, content):
+    try:
+        with ctx.conn_factory() as conn:
+            store.save_table_model_response(conn, item, content)
+    except Exception:
+        ctx.table_store_failed = True
+        raise NodeFailure('workflow_table_store_failed', '模型响应保存失败，已停止派发') from None
+
+
 def invoke_model(ctx, invoke):
     saved = dict(ctx.table_item)
     cost = ctx.table_cost  # capture; later items cannot receive this call's cost
@@ -304,6 +315,7 @@ def invoke_model(ctx, invoke):
         data = invoke()
         usage = data.get('usage') or {}
         cost.update(http_attempts=1, prompt_tokens=usage.get('prompt_tokens'), completion_tokens=usage.get('completion_tokens'))
+        persist_model_response(ctx, saved, data['choices'][0]['message'].get('content'))
         return data
     finally:
         cost.update(inflight=False, model_duration_ms=int((time.monotonic() - started) * 1000))

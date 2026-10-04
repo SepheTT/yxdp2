@@ -77,11 +77,24 @@ def clinical_item(prescription):
     from app.services.table_review_result_contract import build_judgement_material
     safe = build_judgement_material(prescription)
     safe.update(status=prescription['status'], gaps=deepcopy(prescription['gaps']))
-    query = ' '.join([safe['fields'].get('diagnoses', '')] +
-                     [m['fields'].get('raw_name', '') for m in safe['medications']] +
-                     ['PPI 适应证 剂量 频次 给药途径 疗程 门诊处方用量 溶媒 重复用药 相互作用 特殊人群'])
+    names = list(dict.fromkeys(m['drug_identity'].get('canonical_name') or m['fields'].get('raw_name', '')
+                              for m in safe['medications'] if m['medication_id'] in safe['ppi_medication_ids']))
+    query = ' '.join([safe['fields'].get('diagnoses', '')] + names + ['PPI 适应证 用法用量 疗程'])
     return {'item_key': safe['item_key'], 'prescription': safe,
             'judgement': json.dumps(build_judgement_material(safe), ensure_ascii=False), 'query': query}
+
+
+def supplementary_queries(prescription):
+    """Separate co-medication safety and dispensing limits from clinical recall.
+
+    Only query construction changes; every drug remains in judgement material,
+    and all searches use the same host-frozen readable document scope.
+    """
+    safe = clinical_item(prescription)['prescription']
+    names = list(dict.fromkeys(m['drug_identity'].get('canonical_name') or m['fields'].get('raw_name', '')
+                              for m in safe['medications']))
+    return [' '.join(names + ['PPI 相互作用 重复用药 溶媒 配伍 特殊人群']),
+            '处方一般不得超过七日用量 急诊处方一般不得超过三日用量']
 
 
 def compile_fixed_ppi(conn, *, parent_skill, doc_ids, user_id):

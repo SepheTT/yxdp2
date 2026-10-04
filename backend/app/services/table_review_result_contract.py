@@ -74,9 +74,15 @@ def table_review_result_prompt():
         'quote仅取支撑本项判断的最短必要原文子串，不摘录整段；不得在reason或recommendation中复述处方事实。'
         '必须覆盖check_key枚举的全部维度，漏项由宿主标为未检查、需人工。'
         '每项必须含全部PPI的medication_ids；重复、相互作用、溶媒检查须覆盖同处方全部药品及药名单元格。'
+        'duplicate、ddi_clopidogrel、ddi_other、diluent_admin的fact_refs须逐药复制'
+        '{"ref_id":该药cell_refs.raw_name.ref_id,"quote":该药fields.raw_name}，包括非PPI和溶媒；'
+        'medication_ids不能替代这些药名事实引用，not_applicable也不能省略。'
         '每项须绑定本处方fact_refs；适应证checked须绑定诊断；剂量、频次、途径、药物选择checked须绑定对应药品字段；儿童检查checked须绑定年龄。'
         '疗程checked须绑定supply_days.input_refs全部输入；供药天数不等于实际服药或总疗程。'
         'checked须有本项已交付且原文匹配的basis（包括合理结论）；未核实需人工。'
+        '指南按[G1]、[G2]编号；basis使用{"source_ref":"[G1]","quote":"该编号原文的最短子串"}，'
+        '宿主将本项编号映射到真实receipt；也可复制同段source_ref。编号只在本处方有效；'
+        '不得引用其他编号、目录、模型记忆或未交付原文。不要返回used_source_refs外层包装。'
         '适应证、药物选择、剂量、频次、途径、疗程、重复用药不得用not_applicable跳过。'
         '其他维度not_applicable须有非空reason及事实绑定，verdict为合理；missing/not_checked或指南冲突需人工。'
         '宿主校验只证明格式与引用，不代表临床判断已被药师批准。')
@@ -136,11 +142,12 @@ class GuidelineDelivery:
     registry_id: str
     source_ref: str
     text: str
+    citation_id: str = ''
 
 
 def bind_guideline_delivery(*, registry, run_id: str, item_key: str,
                             source_ref: str, delivered_text: str,
-                            allowed_document_ids: frozenset[str]) -> GuidelineDelivery:
+                            allowed_document_ids: frozenset[str], citation_id: str = '') -> GuidelineDelivery:
     """Host-only; catalogue entries/parent context cannot extend a receipt."""
     receipt = registry.get(source_ref)
     if (not run_id or not item_key or registry.run_id != run_id or receipt is None
@@ -155,7 +162,30 @@ def bind_guideline_delivery(*, registry, run_id: str, item_key: str,
     if (not isinstance(delivered_text, str) or not delivered_text.strip()
             or _normalized(delivered_text) not in _normalized(receipt.excerpt)):
         raise TableReviewProtocolError("guideline_delivery_outside_receipt")
-    return GuidelineDelivery(run_id, item_key, registry.registry_id, source_ref, delivered_text)
+    return GuidelineDelivery(run_id, item_key, registry.registry_id, source_ref, delivered_text, citation_id)
+
+
+def render_guideline_passages(*, registry, run_id, item_key, hits, allowed_document_ids, max_chars):
+    """Label only returned, receipt-covered text; truncate between whole entries.
+
+    The exact JSON objects rendered here are checked again in the final judge
+    prompt. Receipt catalog tails and retrieved-but-discarded hits are excluded.
+    """
+    passages = []
+    for hit in hits:
+        ref, text = hit['source_ref'], hit['excerpt']
+        try:
+            bind_guideline_delivery(registry=registry, run_id=run_id, item_key=item_key,
+                source_ref=ref, delivered_text=text, allowed_document_ids=allowed_document_ids)
+        except TableReviewProtocolError:
+            continue
+        receipt = registry.get(ref)
+        entry = {'citation_id': f'[G{len(passages) + 1}]', 'source_ref': ref,
+                 'document_name': receipt.document_name, 'page_no': receipt.page_no, 'excerpt': text}
+        if len(json.dumps(passages + [entry], ensure_ascii=False)) > max_chars:
+            break
+        passages.append(entry)
+    return tuple(passages), json.dumps(passages, ensure_ascii=False)
 
 
 def build_judgement_material(prescription: dict) -> dict:
@@ -212,6 +242,7 @@ def validate_table_review_result(prescription: dict, model_result: dict, *, run_
     med_ids = {d["medication_id"] for d in prescription["medications"]}
     ppi_ids = set(prescription["ppi_medication_ids"])
     served = {}
+    citation_refs = {}
     for delivery in deliveries:
         if not isinstance(delivery, GuidelineDelivery):
             raise TableReviewProtocolError("delivery_must_be_host_bound")
@@ -219,11 +250,14 @@ def validate_table_review_result(prescription: dict, model_result: dict, *, run_
         try:
             checked = bind_guideline_delivery(registry=registry, run_id=run_id,
                 item_key=prescription["item_key"], source_ref=delivery.source_ref,
-                delivered_text=delivery.text, allowed_document_ids=allowed_document_ids)
+                delivered_text=delivery.text, allowed_document_ids=allowed_document_ids,
+                citation_id=delivery.citation_id)
         except TableReviewProtocolError:
             continue
         if delivery == checked:
             served.setdefault(delivery.source_ref, []).append(delivery.text)
+            if delivery.citation_id:
+                citation_refs.setdefault(delivery.citation_id, set()).add(delivery.source_ref)
     for specification in content["checks"]:
         key = specification["check_key"]
         candidate = by_key.get(key)
@@ -287,6 +321,9 @@ def validate_table_review_result(prescription: dict, model_result: dict, *, run_
                 reasons.append("basis_claim_invalid")
                 continue
             ref, quote = claim["source_ref"], claim["quote"]
+            mapped = citation_refs.get(ref, set())
+            if len(mapped) == 1:
+                ref = next(iter(mapped))
             if not any(_normalized(quote) in _normalized(text) for text in served.get(ref, [])):
                 reasons.append("basis_not_delivered_this_item")
                 continue
