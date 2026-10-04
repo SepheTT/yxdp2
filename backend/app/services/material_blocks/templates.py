@@ -8,10 +8,11 @@ from app.services.material_blocks.run_budget import LIMITS
 # no supplement rounds, and the model picks the guideline topics itself.
 CHECK_ONE_RECORD_STATUS = 'trial'
 ORDER_GUIDANCE = '先写的材料优先保留；材料太多时，从最后一块开始减少。'
+TOPICS_JUDGEMENT = '先列出最多三个要查的指南主题，系统查好后一次交报告；不能调用工具，没有依据写“依据未核实”。'
 JUDGEMENT = (
     '只检查这次交付的材料，先看完整程度、质量和缺口；冲突并列，不替原病历作决定。',
     '按专业要点逐项检查；系统核对来源和覆盖，不代表临床判断正确。',
-    '先列出最多三个要查的指南主题，系统查好后一次交报告；不能调用工具，没有依据写“依据未核实”。',
+    TOPICS_JUDGEMENT,
     '按系统报告填事实ID和原文引用，原文、页码由系统补齐，临床提示待药师审核。',
     '系统要求停止时交当前报告；未检查项目写清原因，不能说成“无明显问题”。',
 )

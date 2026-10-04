@@ -49,8 +49,10 @@ def strip_code_fence(content):
     return match.group(1) if match else content
 
 
-def judgement_prompt(prompt, planned=False):
-    steps = ('\n[有界病历检查] 系统已准备好材料，不能调用工具。先按系统要求列出需要查的指南主题，'
+def judgement_prompt(prompt, planned=False, phase='topics'):
+    steps = ('\n[有界病历检查] 现在是报告步骤，材料和指南已交付，不能调用工具或再列检索主题。'
+             '只输出最终宿主报告JSON；未检查项目必须写not_checked。') if planned and phase == 'report' else (
+        '\n[有界病历检查] 系统已准备好材料，不能调用工具。先按系统要求列出需要查的指南主题，'
              '系统查好后再一次交最终宿主报告。未检查项目必须写not_checked。') if planned else (
         '\n[有界病历检查] 系统已准备材料。第一轮必须返回候选报告，可同时请求补充：'
         '{"draft_report":<上述宿主报告>,"supplement_requests":[{"tool":"工具名","args":{}}]}。'
@@ -183,7 +185,8 @@ def annotate_report(result, delivery, materials, budget, *, bounded=False):
                                       blocks=material_gaps)
     if incomplete or not judged:
         report['gaps'].append(dict(code='coverage_incomplete',fact_ids=[],
-            detail=('未形成治疗用药检查结论' if any(r['verdict']=='not_applicable' for r in rows.values()) else '未形成检查结论；全部未检查') if not judged else '预算或材料范围有界，剩余项目未检查',
+            detail=('报告阶段重复返回检索主题，未完成报告。' if budget.reason == 'topics_after_lookup' else '') +
+                (('未形成治疗用药检查结论' if any(r['verdict']=='not_applicable' for r in rows.values()) else '未形成检查结论；全部未检查') if not judged else '预算或材料范围有界，剩余项目未检查'),
             budget_reason=budget.reason))
         report['record_evidence_status'] = 'partial' if report['facts'] else 'not_found'
     result['audit'].update(analysis_completion=report['analysis_completion'],
@@ -278,12 +281,14 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
     config = json.loads(config) if isinstance(config,str) else config
     input_schema = version_meta.get('input_schema_json') or {}
     input_schema = json.loads(input_schema) if isinstance(input_schema,str) else input_schema
-    from app.services.material_blocks.templates import normalize_material_config, JUDGEMENT
+    from app.services.material_blocks.templates import normalize_material_config, JUDGEMENT, TOPICS_JUDGEMENT
     config = normalize_material_config(config, input_schema,
         runtime_mode=version_meta.get('runtime_mode') or 'deep_agent',
         execution_protocol=version_meta.get('execution_protocol') or 'tool_runtime_v1')
+    report_base_prompt = prompt
     if config.get('template'):
         prompt += '\n' + '\n'.join(JUDGEMENT)
+        report_base_prompt += '\n' + '\n'.join(note for note in JUDGEMENT if note != TOPICS_JUDGEMENT)
     plan = config.get('material_plan')
     budget = RunBudget(plan['limits'] if plan else None, started=started_at, **({'clock':clock} if clock else {}))
     # Initialise BEFORE prefetch. The delivery set is never reset after assembly.
@@ -308,13 +313,17 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
     # Reserve only the extra request size, using the existing material keep order.
     schema_tokens = max((estimate_tokens({'response_format': fmt}) - 512 for fmt in
                         (report_format, topics_format) if fmt), default=0)
+    report_prompt = judgement_prompt(report_base_prompt, planned=True, phase='report') if planned else None
     prompt = judgement_prompt(prompt, planned=planned)
     if plan:
         from app.services.material_blocks.registry import BLOCKS
-        prompt += ''.join(dict.fromkeys(BLOCKS[d['block']].model_note for d in plan['blocks'] if BLOCKS[d['block']].model_note))
+        notes = ''.join(dict.fromkeys(BLOCKS[d['block']].model_note for d in plan['blocks'] if BLOCKS[d['block']].model_note))
+        prompt += notes
+        report_prompt += notes
     materials = []; supplemental = []; legacy_history = []; last_draft = None; last_verified = None; final = None
     bounded = False; cancelled_run = False; steps = []; model_saw_materials = False; final_only = False
     evidence_failure = None; failing_draft = None
+    report_topics_attempts = 0
     repaired_rounds = []
     with budget_scope(budget):
         if progress: progress('preparing', {'block_count':len(plan['blocks']) if plan else 0})
@@ -364,15 +373,18 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
                 call_kwargs.pop('response_format', None)
                 if schema_enabled:
                     call_kwargs['response_format'] = topics_format if phase == 'topics' else report_format
+            # The report has its own system instruction, not the finished topics
+            # phase's instruction. Guideline packets/receipts stay data messages.
+            round_prompt = report_prompt if planned and phase == 'report' else prompt
             round_materials = materials
             if model_saw_materials:
                 # Each later round is re-assembled under the same per-call cap:
                 # declared blocks shrink (last first) to make room for the new
                 # supplements. Refs already shown to the model stay citable.
-                round_materials = select_materials(materials, prompt, user_input, tools_now, budget,
+                round_materials = select_materials(materials, round_prompt, user_input, tools_now, budget,
                                                    extra=extra, gap_code='round_input_budget',
                                                    reserve_tokens=schema_tokens if schema_enabled else 0)
-            messages = first_messages(prompt,user_input,round_materials) + extra
+            messages = first_messages(round_prompt,user_input,round_materials) + extra
             try:
                 if progress: progress('judging',{'round':budget.outer_attempts+1})
                 def invoke(options):
@@ -476,10 +488,15 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
                         continue
                     # A full report straight away (or anything else) is judged as a draft.
                 elif planned and isinstance(raw, dict) and set(raw) == {'kb_queries'}:
-                    # Topics again after the lookup: say plainly that the lookup is done.
+                    # One correction chance; a second topics answer cannot spend
+                    # the remaining report budget repeating the same request.
                     bounded = True
+                    report_topics_attempts += 1
                     steps.append(dict(step='material_draft_check', round=budget.outer_attempts, final_only=False,
                         status='failed', content_chars=len(content), rejections=[dict(path='report', reason='topics_after_lookup')]))
+                    if report_topics_attempts >= 2:
+                        budget.reason = 'topics_after_lookup'
+                        break
                     control = {'instruction': TOPICS_DONE}
                     continue
                 if planned:

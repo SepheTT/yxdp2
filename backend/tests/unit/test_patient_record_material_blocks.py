@@ -429,6 +429,90 @@ class RuntimeTests(unittest.TestCase):
         self.assertIn('指南已经查好',seen[2]);self.assertEqual(steps[-1]['kb_queries'],1)
         self.assertEqual([s['status'] for s in steps if s['step']=='material_draft_check'],['failed','success'])
 
+    def test_report_phase_replaces_topics_instruction_and_keeps_kb_receipt_citable(self):
+        basis=self.registry.receipts[0].source_ref
+        hit=dict(source_ref=basis,doc_title='指南',page_no=2,content='应核对用药')
+        self.tools.executors['search_skill_kb']=lambda args:ToolDispatchResult({'ok':True,'results':[hit]})
+        draft=copy.deepcopy(self.draft)
+        draft['issues']=[dict(problem='请核对 {fact:f1}',trigger='{fact:f1}',
+            reasoning='参考 {basis:'+basis+'}',recommendation='请药师审核',
+            fact_ids=['f1'],basis_refs=[dict(source_ref=basis)])]
+        draft['ledger'][0]['verdict']='issue:I1'
+        seen=[]
+        def model(messages,schemas,**kw):
+            seen.append(copy.deepcopy(messages))
+            self.assertEqual(schemas,[])
+            # Reproduce obeying the stale higher-priority topics instruction.
+            if '先按系统要求列出需要查的指南主题' in messages[0]['content']:
+                return self.response({'kb_queries':['剂量']})
+            return self.response(draft)
+        result,steps=self.run_agent(model)
+        self.assertEqual(len(seen),2)
+        self.assertEqual([m['role'] for m in seen[1]],['system','user','user','user','user'])
+        self.assertNotIn('先按系统要求列出需要查的指南主题',seen[1][0]['content'])
+        self.assertIn('现在是报告步骤',seen[1][0]['content'])
+        self.assertEqual(seen[0][2],seen[1][2])
+        self.assertEqual(json.loads(seen[1][-2]['content'])['looked_up_guidelines'][0]['payload']['results'],[hit])
+        self.assertIn('第二步',seen[1][-1]['content'])
+        self.assertEqual(result['status'],'success')
+        issue=result['output_object']['issues'][0]
+        self.assertEqual(issue['basis_status'],'source_verified')
+        self.assertEqual(issue['basis_refs'][0]['source_ref'],basis)
+        self.assertEqual(steps[-1]['outer_attempts'],2)
+
+    def test_repeated_topics_after_lookup_stop_before_budget_exhaustion(self):
+        seen=[]
+        def model(messages,schemas,**kw):
+            seen.append(copy.deepcopy(messages))
+            return self.response({'kb_queries':['剂量']})
+        result,steps=self.run_agent(model)
+        self.assertEqual(len(seen),3)  # topics, report, one report correction
+        self.assertEqual(steps[-1]['reason'],'topics_after_lookup')
+        self.assertEqual(steps[-1]['kb_queries'],1)
+        self.assertEqual(self.calls.count('search_skill_kb'),1)
+        self.assertEqual(result['status'],'success')
+        report=result['output_object']
+        self.assertEqual(report['analysis_completion'],'not_completed')
+        self.assertEqual(report['issues'],[])
+        self.assertTrue(all(r['verdict']=='not_checked' for r in report['ledger']))
+        self.assertTrue(any(g.get('budget_reason')=='topics_after_lookup' and
+            '报告阶段重复返回检索主题' in g.get('detail','') for g in report['gaps']))
+        self.assertTrue(all('先按系统要求列出需要查的指南主题' not in m[0]['content'] for m in seen[1:]))
+
+    def test_report_format_repair_keeps_report_phase_in_system_prompt(self):
+        responses=[self.response({'kb_queries':[]}),{'content':'{"facts":['},self.response()]
+        seen=[]
+        def model(messages,schemas,**kw):
+            seen.append(copy.deepcopy(messages))
+            return responses.pop(0)
+        result,steps=self.run_agent(model)
+        self.assertEqual(result['status'],'success')
+        self.assertEqual(len(seen),3)
+        for messages in seen[1:]:
+            self.assertIn('现在是报告步骤',messages[0]['content'])
+            self.assertNotIn('先按系统要求列出需要查的指南主题',messages[0]['content'])
+        self.assertIn('重新输出完整的最终宿主报告',seen[2][-1]['content'])
+
+    def test_template_report_phase_removes_template_topics_instruction(self):
+        from app.services.material_blocks.templates import TEMPLATES, JUDGEMENT
+        self.meta['skill_config_json']['template']=TEMPLATES[0].reference()
+        seen=[]
+        def model(messages,schemas,**kw):
+            seen.append(copy.deepcopy(messages))
+            if '先列出最多三个要查的指南主题' in messages[0]['content']:
+                return self.response({'kb_queries':['剂量']})
+            return self.response()
+        result,steps=self.run_agent(model)
+        self.assertEqual(len(seen),2)
+        self.assertIn('先列出最多三个要查的指南主题',seen[0][0]['content'])
+        self.assertNotIn('先列出最多三个要查的指南主题',seen[1][0]['content'])
+        self.assertIn('现在是报告步骤',seen[1][0]['content'])
+        for instruction in JUDGEMENT:
+            if '先列出最多三个要查的指南主题' not in instruction:
+                self.assertIn(instruction,seen[1][0]['content'])
+        self.assertEqual(result['status'],'success')
+        self.assertEqual(steps[-1]['outer_attempts'],2)
+
     def test_planned_calls_send_schema_and_computed_durations_are_matched(self):
         from dataclasses import replace
         from app.core.config import get_settings
