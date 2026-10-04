@@ -1,0 +1,59 @@
+{
+  "schema_version": "terminology-seed-manifest/v1",
+  "seed_version": "frequency-route/v1",
+  "matcher_version": "whole-cell/v1",
+  "file": "frequency-route.v1.json",
+  "content_hash": "3ab5e613354972fa9517a7ea56f50459b22e88aad5fc7b89702deb6849f713b0",
+  "sources": {
+    "national_frequencies": {
+      "file": "national_frequencies.csv",
+      "sha256": "97a93508689d123f0b6933106c28f69fc874ecb9c8b83b5de1cbf3ba01af6e0b",
+      "rows": 14,
+      "source_file": "ws-t-364.12-2023.pdf",
+      "clause": "4.2.28 表48；CV06.00.228；印刷页21/PDF页24；空白排版已压缩",
+      "licence_note": "官方公开标准；未发现开放再利用许可；保留署名及版权，不代表可再分发全文",
+      "url": "https://www.nhc.gov.cn/fzs/c100048/202310/16a32e2b1c0b42e99480b945ef10c0dc.shtml"
+    },
+    "national_routes": {
+      "file": "national_routes.csv",
+      "sha256": "fba2ab7bd217237a90eebc8f4e182dc23e44a202a91fdbaad29425894743b7e5",
+      "rows": 26,
+      "source_file": "ws-t-364.12-2023.pdf",
+      "clause": "4.1.2 表2；CV06.00.102；印刷页2/PDF页5",
+      "licence_note": "官方公开标准；未发现开放再利用许可；保留署名及版权，不代表可再分发全文",
+      "url": "https://www.nhc.gov.cn/fzs/c100048/202310/16a32e2b1c0b42e99480b945ef10c0dc.shtml"
+    },
+    "hl7_timing_codes": {
+      "file": "hl7_timing_codes.csv",
+      "sha256": "c3c8ecd95c4aa2337ba86838a208d4b03405cbdaeca390ae5c9b381ef954dbe8",
+      "rows": 16,
+      "source_file": "hl7-gts-abbreviation.json",
+      "clause": "CodeSystem/v3-GTSAbbreviation; version 5.0.0; selected Q2H/Q4H/TID facts",
+      "licence_note": "HL7自有术语 CC0；第三方术语许可不包含在内",
+      "url": "https://terminology.hl7.org/CodeSystem-v3-GTSAbbreviation.json"
+    },
+    "publisher_medical_abbreviations": {
+      "file": "publisher_medical_abbreviations.csv",
+      "sha256": "8eb408a0fb9b4aba3fb5a07552d4218dd878e193213cacd5ae4a30e61c3570bd",
+      "rows": 10,
+      "source_file": "cn-pharmacovigilance-abbreviations.html",
+      "clause": "投稿指南；四、文字格式；4.国际代号与缩写（原文确列）",
+      "licence_note": "中国药物警戒官网公开作者指南；未发现开放再利用许可；仅记录明确列举的术语事实",
+      "url": "https://zgywjj.magtechjournal.com/CN/column/item53.shtml"
+    },
+    "approved_plan": {
+      "file": "tasks/platform-capability/vocabulary/vocabulary-plan.v1.md",
+      "version": "2026-10-05 approved S1",
+      "licence_note": "本项目人工审核的术语事实与兼容写法；不赋予外部标准全文许可"
+    },
+    "code_baseline": {
+      "commit": "9b63a25259dc2739593be001e7417bb63e284010",
+      "files": [
+        "backend/app/services/table_supply_days.py",
+        "backend/app/services/patient_record_medication_vocabulary.py",
+        "backend/app/skills_runtime/prescription_review_engine/facts.py"
+      ],
+      "licence_note": "现有项目写法，仅保留经本次安全审查的频次与途径；不迁移消费者"
+    }
+  }
+}

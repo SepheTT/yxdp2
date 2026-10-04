@@ -4,6 +4,8 @@ from __future__ import annotations
 import re
 from decimal import Decimal, InvalidOperation, ROUND_CEILING
 
+from app.services.terminology_vocabulary import VocabularySnapshot, load_seed, match_term, project_per_day
+
 NUMBER = r"(?:\d+(?:\.\d+)?|\.\d+)"
 UNITS = {"mg": ("mass", Decimal(1)), "毫克": ("mass", Decimal(1)),
          "g": ("mass", Decimal(1000)), "克": ("mass", Decimal(1000)),
@@ -12,10 +14,6 @@ UNITS = {"mg": ("mass", Decimal(1)), "毫克": ("mass", Decimal(1)),
          "ml": ("volume", Decimal(1)), "毫升": ("volume", Decimal(1)),
          "l": ("volume", Decimal(1000)), "升": ("volume", Decimal(1000))}
 COUNTS = {"片", "粒", "支", "袋", "丸", "瓶", "枚"}
-FREQUENCIES = {"qd": "1", "qn": "1", "qm": "1", "qod": "0.5", "bid": "2", "tid": "3", "qid": "4",
-               "q24h": "1", "q12h": "2", "q8h": "3", "q6h": "4",
-               "每日一次": "1", "每日两次": "2", "每日三次": "3", "每日四次": "4",
-               "每天一次": "1", "每天两次": "2", "一天一次": "1"}
 
 
 def _text(value: object) -> str:
@@ -29,26 +27,31 @@ def _amount(text: str) -> tuple[Decimal, str] | None:
     return Decimal(match[1]), match[2] or ""
 
 
-def _daily(text: str) -> Decimal | None:
-    if text in FREQUENCIES:
-        return Decimal(FREQUENCIES[text])
-    for pattern in (r"(?:每日|每天|一天)(" + NUMBER + r")次", r"(" + NUMBER + r")次/(?:日|天|d)"):
-        match = re.fullmatch(pattern, text)
-        if match:
-            return Decimal(match[1])
-    match = re.fullmatch(r"q(" + NUMBER + r")h", text)
-    if match and Decimal(match[1]) > 0:
-        return Decimal(24) / Decimal(match[1])
-    return None
-
-
-def compute_supply_days(fields: dict, cell_refs: dict | None = None) -> dict:
+def compute_supply_days(fields: dict, cell_refs: dict | None = None, *,
+                        snapshot: VocabularySnapshot | None = None,
+                        legacy: bool = False) -> dict:
+    if legacy:
+        if snapshot is not None:
+            raise ValueError('terminology_legacy_snapshot_conflict')
+        from app.services._table_supply_days_legacy import compute_supply_days as legacy_compute
+        return legacy_compute(fields, cell_refs)
+    snapshot = snapshot or load_seed()
     refs = cell_refs or {}
+    raw_frequency = refs.get('frequency', {}).get('raw_text', fields.get('frequency'))
+    raw_route = refs.get('route', {}).get('raw_text', fields.get('route'))
+    frequency = match_term(raw_frequency, 'frequency', snapshot)
+    route = match_term(raw_route, 'route', snapshot)
+    per_day = project_per_day(frequency, allow_cross_day_average=True)
     inputs = {key: fields.get(key, "") for key in ("specification", "quantity", "dose", "frequency")}
-    result = {"version": "supply-days/v1", "status": "gap", "days": None,
+    result = {"version": "supply-days/v2", "status": "gap", "days": None,
               "reason": "", "formula": "specification * quantity / (single_dose * doses_per_day)",
               "input_refs": [refs[k]["ref_id"] for k in inputs if k in refs],
-              "normalized": {}, "meaning": "本处方供药天数，不代表实际服药或总疗程"}
+              "normalized": {}, "terminology_ref": snapshot.ref,
+              "terminology": {"frequency": frequency, "route": route},
+              "frequency_projection": per_day,
+              "raw_inputs": {key: refs.get(key, {}).get("raw_text", fields.get(key, "")) for key in
+                             ("specification", "quantity", "dose", "frequency", "route", "packaging", "raw_name", "dosage_form")},
+              "meaning": "本处方供药天数，不代表实际服药或总疗程"}
 
     def gap(reason: str) -> dict:
         result["reason"] = reason
@@ -71,7 +74,7 @@ def compute_supply_days(fields: dict, cell_refs: dict | None = None) -> dict:
             dimensions = [UNITS[part[1]][0] for part in components]
             if len(set(dimensions)) == 2 and dose[1] in UNITS:
                 amount = next((part for part in components if UNITS[part[1]][0] == UNITS[dose[1]][0]), None)
-    daily = _daily(_text(inputs["frequency"]))
+    daily = Decimal(per_day["doses_per_day"]) if per_day["status"] == "computed" else None
     if amount is None:
         return gap("specification_ambiguous_or_unsupported")
     if quantity is None or dose is None:
@@ -107,9 +110,16 @@ def compute_supply_days(fields: dict, cell_refs: dict | None = None) -> dict:
             return gap("quantity_pack_unit_ambiguous")
     elif qty_unit and qty_unit not in COUNTS:
         return gap("quantity_unit_unsupported")
-    injection = (bool(re.search(r"静脉|静滴|静推|肌[肉内]|肌注|皮下|注射|输注|^(?:iv|ivgtt|im|ih|sc)$", _text(fields.get("route")).replace(".", "")))
-                 or bool(re.search(r"注射|针剂", _text(fields.get("raw_name")) + _text(fields.get("dosage_form")))))
+    injection_from_product = bool(re.search(r"注射|针剂", _text(fields.get("raw_name")) + _text(fields.get("dosage_form"))))
+    injection = (route['status'] == 'matched' and route.get('is_injection', False)) or injection_from_product
     container = count_unit or qty_unit
+    if container in {"支", "瓶"} and (route['status'] != 'matched' or route['concept_id'] == 'route_other') and not injection_from_product:
+        return gap("route_ambiguous_or_unsupported_for_container")
+    # A confirmed non-injection route also selects the fractional-content
+    # branch, so its original cell must be bound by duration checks.
+    if container in {"支", "瓶"} and route['status'] == 'matched' and 'route' in refs:
+        if refs['route']['ref_id'] not in result['input_refs']:
+            result['input_refs'].append(refs['route']['ref_id'])
     if dose_unit in COUNTS:
         # A bare strength does not prove whether one dose unit is a pill or vial.
         if (not count_unit or count_unit != dose_unit) and not (injection and dose_unit == container and container in {"支", "瓶"}):
@@ -126,13 +136,15 @@ def compute_supply_days(fields: dict, cell_refs: dict | None = None) -> dict:
             days = qty * pack_factor / (containers_per_dose * daily)
             result["formula"] = "containers / (ceil(single_dose / container_strength) * doses_per_day)"
             result["container_rule"] = "注射支/瓶一次性使用；每次用量按整容器向上取整，余量不跨次使用"
-            for field in ("route", "raw_name"):
+            for field in ("route", "raw_name", "dosage_form"):
                 if field in refs and refs[field]["ref_id"] not in result["input_refs"]:
                     result["input_refs"].append(refs[field]["ref_id"])
         else:
             days = normalized_strength * qty * pack_factor / (normalized_dose * daily)
     except (InvalidOperation, ZeroDivisionError):
         return gap("arithmetic_invalid")
+    if per_day['basis'] == 'cross_day_average':
+        result['meaning'] += "；频次按跨日平均次数折算，不代表某日实际给药次数"
     result.update(status="computed", days=format(days.normalize(), "f"),
                   normalized={"strength": str(normalized_strength), "quantity": str(qty),
                               "pack_factor": str(pack_factor), "single_dose": str(normalized_dose),
