@@ -87,6 +87,55 @@ class SessionDecisions(unittest.TestCase):
                 self.assertEqual(result["conversation"][-1]["content"], text)
                 self.assertEqual(len(model.seen), 1)
 
+    def test_prose_after_rejected_draft_is_visible_but_turn_stays_failed(self):
+        # Previously candidate_rejected suppressed the ordinary reply channel.
+        # No raw tool errors/arguments are made public, and no candidate commits.
+        text = "当前不支持自动写回。请先说明要返回哪个位置？"
+        model = Model([call("finalize_skill_candidate", summary="无效候选")], text)
+        result = self.run_turn(model)
+        self.assertIsNone(result["current"])
+        self.assertEqual(result["revision"], 0)
+        self.assertEqual(result["active_turn"]["state"], "failed")
+        self.assertEqual(result["conversation"][-1]["content"], text)
+        reread = svc.get_session(MagicMock(), session_id="gas_test", user_id="u1", store=self.store)
+        self.assertEqual(reread["conversation"], result["conversation"])
+        scored = harness.score_item(item("平台暂不支持"), result, CATALOG)
+        self.assertFalse(scored["automatic_pass"])
+
+    def test_written_tool_call_after_rejection_is_not_public_reply(self):
+        result = self.run_turn(Model([call("finalize_skill_candidate", summary="无效候选")],
+            'set_skill_spec(runtime_mode="default")'))
+        self.assertEqual(result["active_turn"]["state"], "failed")
+        self.assertFalse(any(e["role"] == "assistant" for e in result["conversation"]))
+
+    def test_new_encounter_draft_missing_template_is_repairable_before_commit(self):
+        from dataclasses import replace
+        from app.core.config import get_settings
+        from tests.unit.test_general_authoring_material_templates import template_draft
+        settings = replace(get_settings(), feature_general_engine=True, deep_agent_tool_runtime_enabled=True)
+        with patch.object(catalog, "get_settings", return_value=settings):
+            self.catalog = catalog.build_runtime_capability_catalog(None, role="admin")
+        spec = deepcopy(template_draft()["skill_spec"])
+        files = spec.pop("bundle_files")
+        spec["input_schema"].pop("source")
+        spec["output_schema"].pop("source")
+        spec["output_schema"].pop("model_config", None)
+        missing = deepcopy(spec)
+        missing.pop("template")
+        model = Model([
+            call("set_skill_identity", display_name="本次用药", description="本次用药检查"),
+            call("set_skill_spec", **missing),
+            *[call("put_bundle_file", **f) for f in files]],
+            [call("validate_skill_candidate")],
+            [call("set_skill_spec", **spec)],
+            [call("finalize_skill_candidate", summary="完成")])
+        result = self.run_turn(model)
+        self.assertEqual(result["revision"], 1)
+        self.assertEqual(result["current"]["skill_spec"]["template"], spec["template"])
+        validation = model.seen[2]["messages"][-1]["content"]
+        self.assertIn("material_template_required", validation)
+        self.assertEqual(result["active_turn"]["state"], "succeeded")
+
     def test_reply_wins_over_finalize_and_mutations_in_same_batch(self):
         for kind in ("ask", "refuse"):
             with self.subTest(kind=kind):

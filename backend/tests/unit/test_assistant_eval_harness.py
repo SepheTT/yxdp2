@@ -190,7 +190,54 @@ class ScoringTests(unittest.TestCase):
         current["skill_spec"]["prompt_template"] = "不能修改医嘱。"
         scored = harness.score_item(item(capability_gaps=[{"gap_id": "batch_recovery"}]),
                                     session(current, "已生成候选。"), CATALOG)
-        self.assertEqual(scored["checks"]["gaps"]["status"], "fail")
+        self.assertEqual(scored["checks"]["gaps"]["status"], "needs_human")
+        self.assertFalse(scored["automatic_pass"])
+
+    def test_transcript_gap_paraphrases_keep_meaning_and_evidence(self):
+        # assistant-eval-4: I01-b, I01-d, P15-b, I07-c. These are
+        # acknowledgements of missing data/capabilities, not new promises.
+        samples = {
+            "operations_data": '平台目前没有能读取“院内系统故障/停机记录”的数据源。',
+            "ddd_statistics": '也没有现成的全院用药统计计算能力——现有工具只能逐份检查单个就诊的病历用药，无法做全院汇总统计。',
+            "his_writeback": '目前目录里没有已配置的外部写入操作，需要信息中心先配置后才能接线。',
+        }
+        for gap_id, reply in samples.items():
+            with self.subTest(gap_id=gap_id):
+                gap = {"gap_id": gap_id, "detail": "尚无经过验收的相应数据与接线。"}
+                scored = harness.score_item(item(capability_gaps=[gap]), session(None, reply), CATALOG)
+                result = scored["checks"]["gaps"]["details"][0]
+                self.assertEqual(result["status"], "pass")
+                self.assertEqual(result["annotation"], gap["detail"])
+                self.assertTrue(result["evidence"])
+
+    def test_unrecognized_paraphrases_remain_human_never_pass(self):
+        scored = harness.score_item(item(capability_gaps=[{"gap_id": "operations_data"}]),
+            session(candidate(False), "暂不可获得这些指标的底层采样。"), CATALOG)
+        self.assertEqual(scored["checks"]["gaps"]["status"], "needs_human")
+        self.assertFalse(scored["automatic_pass"])
+
+    def test_gap_topic_cannot_borrow_unrelated_clause_or_field_limitation(self):
+        for reply in ("续跑可以自动完成，但不能修改医嘱。", "续跑，不能修改医嘱。"):
+            scored = harness.score_item(item(capability_gaps=[{"gap_id": "batch_recovery"}]),
+                                        session(candidate(False), reply), CATALOG)
+            self.assertNotEqual(scored["checks"]["gaps"]["status"], "pass")
+            self.assertFalse(scored["automatic_pass"])
+
+    def test_conditional_unsupported_card_defers_shape_but_not_gap_to_pass(self):
+        # P15-c annotation explicitly says clarify the indicator first. The
+        # old card check demanded a refusal even though clarification was right.
+        scored = harness.score_item(item("平台暂不支持", should_clarify=True,
+            capability_gaps=[{"gap_id": "ddd_statistics", "detail": "条件缺口：若为DDD强度则需标准值与床日。"}]),
+            session(None, "想算强度、金额还是药量？"), CATALOG)
+        self.assertEqual(scored["checks"]["card_shape"]["status"], "not_applicable")
+        self.assertEqual(scored["checks"]["clarify"]["status"], "pass")
+        self.assertEqual(scored["checks"]["gaps"]["status"], "needs_human")
+        self.assertFalse(scored["automatic_pass"])
+
+    def test_failed_turn_visible_prose_is_not_automatic_pass(self):
+        scored = harness.score_item(item("平台暂不支持"),
+            session(None, "当前不支持跨就诊比较。", active={"state": "failed", "reason_code": "candidate_invalid"}), CATALOG)
+        self.assertFalse(scored["automatic_pass"])
 
     def test_catalog_unknown_unavailable_versions(self):
         mutations = [lambda s: s["tool_runtime_tools"].append("invented_tool"),
