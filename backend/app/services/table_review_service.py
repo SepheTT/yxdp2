@@ -126,13 +126,27 @@ def freeze(ctx, material):
 
 
 def revalidate(conn, row, marker, *, material=None, check_model=True):
-    from app.services.general_workflow_v2_service import workflow_v2_hashes
+    from app.services.general_workflow_v2_service import prepare_workflow_v2_run, WorkflowV2Error
+    from app.services.patient_record_run_context import load_user
     from app.services.patient_record_publish_service import version_fingerprint
     from app.services.ppi_review_content import load_content
     version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s', (row['skill_version_id'],))
     definition = loads_json((version or {}).get('compiled_dsl_json'), {})
-    if (not qualified_definition(definition) or workflow_v2_hashes(definition) != marker['hashes']
-            or version_fingerprint(version) != marker['version_fingerprint']
+    if not qualified_definition(definition) or version_fingerprint(version) != marker['version_fingerprint']:
+        raise NodeFailure('workflow_table_freeze_drift', '流程版本已变化，请新建运行')
+    # Freeze uses the prepared execution definition, including host-resolved
+    # dependencies. Rebuild that same definition from the current Version;
+    # hashing the saved draft directly invents drift on every draft preview.
+    actor = load_user(conn, row['user_id'])
+    try:
+        definition, _, hashes = prepare_workflow_v2_run(conn,
+            parent_skill_id=row['skill_id'], workflow_definition=definition,
+            user_id=row['user_id'], is_admin=actor.role == 'admin',
+            skill_version_id=row['skill_version_id'],
+            version_is_published=bool(version.get('is_published')))
+    except WorkflowV2Error as exc:
+        raise NodeFailure('workflow_table_freeze_drift', '流程依赖已变化，请新建运行') from exc
+    if (hashes != marker['hashes']
             or digest(load_content()) != marker['content_hash']
             or source_snapshot(conn, definition, row['user_id']) != marker['sources']
             or (check_model and resolve_model(conn, row['run_id'])[1] != marker['model_snapshot'])

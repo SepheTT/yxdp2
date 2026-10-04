@@ -61,6 +61,12 @@ class TableLedgerPG(unittest.TestCase):
             registry=WorkflowReceiptRegistry(run_id=self.parent,request_id='synthetic'))
         self.sources=self.enterContext(patch.object(table,'source_snapshot',return_value=[{'doc_id':'synthetic-guideline','active_parse_run_id':'synthetic-parse'}]))
         self.read=self.enterContext(patch.object(table,'read_material',side_effect=lambda *args:self.material))
+        # This ledger-only fixture has fake sources, not a compiled workflow.
+        # The preview API regression separately exercises the real preparer.
+        from app.services import general_workflow_v2_service as v2
+        self.enterContext(patch.object(v2, 'prepare_workflow_v2_run',
+            side_effect=lambda conn, **kw: (kw['workflow_definition'], {},
+                v2.workflow_v2_hashes(kw['workflow_definition']))))
         table.freeze(self.ctx,self.material)
 
     def rows(self):
