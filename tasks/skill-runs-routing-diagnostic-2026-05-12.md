@@ -31,6 +31,8 @@ PR47a does not change schemas, DB views, or user-facing routes. It freezes the c
 | GET | `/skill-runs/{run_id}` | unified detail; branches on `runner_scope` |
 | GET | `/skill-runs/{run_id}/events` | unified events |
 | POST | `/skill-runs/{run_id}/cancel` | cancel |
+| POST | `/skill-runs/{run_id}/continue` | continue recoverable run |
+| GET | `/skill-runs/{run_id}/table-review/summary` | owner-only frozen prescription ledger summary (PPI S3/S4, 2026-10-04) |
 | GET | `/skill-runs/{run_id}/case-processing/summary` | case-processing inspector |
 | GET | `/skill-runs/{run_id}/case-processing/pages` | case-processing inspector |
 | GET | `/skill-runs/{run_id}/case-processing/document-sections` | case-processing inspector |
@@ -125,4 +127,3 @@ Run:
 ```bash
 PYTHONPYCACHEPREFIX=/tmp/pycache backend/.venv/bin/python -m unittest backend.tests.unit.test_skill_runs_routing_diagnostic -v
 ```
-

@@ -918,3 +918,79 @@ def get_table_review_summary_endpoint(run_id: str, conn=Depends(get_db),
     current_user: CurrentUser = Depends(require_role("viewer"))):
     from app.services.table_review_service import summary
     return ok(summary(conn, run_id, user_id=current_user.user_id))
+
+
+class TableReviewInspectRequest(BaseModel):
+    model_config = {'extra': 'forbid'}
+    skill_id: str
+    skill_version_id: str
+    file_id: str
+    sheet: str | None = None
+
+
+class TableReviewPreviewRequest(TableReviewInspectRequest):
+    mapping: dict
+
+
+class TableReviewStartRequest(TableReviewPreviewRequest):
+    material_hash: str
+
+
+@router.post("/table-review/inspect")
+def inspect_table_review_endpoint(payload: TableReviewInspectRequest, conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role('member'))):
+    from app.services.table_review_entry_service import require_workflow, file_path, inspect_table
+    require_workflow(conn, payload.skill_id, payload.skill_version_id, current_user.user_id, current_user.role == 'admin')
+    try:
+        return ok(inspect_table(file_path(conn, payload.file_id, current_user.user_id, current_user.role == 'admin'), payload.sheet))
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@router.post("/table-review/preview")
+def preview_table_review_endpoint(payload: TableReviewPreviewRequest, conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role('member'))):
+    from app.services.table_review_entry_service import require_workflow, preview
+    require_workflow(conn, payload.skill_id, payload.skill_version_id, current_user.user_id, current_user.role == 'admin')
+    try:
+        return ok(preview(conn, file_id=payload.file_id, mapping=payload.mapping, user_id=current_user.user_id))
+    except (ValueError, TypeError, KeyError) as exc:
+        raise HTTPException(422, 'TABLE_MAPPING_INVALID') from exc
+
+
+@router.post("/table-review/start")
+async def start_table_review_endpoint(payload: TableReviewStartRequest, conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role('member'))):
+    import json
+    from app.services.table_review_entry_service import require_workflow, preview
+    require_workflow(conn, payload.skill_id, payload.skill_version_id, current_user.user_id, current_user.role == 'admin')
+    try:
+        prepared = preview(conn, file_id=payload.file_id, mapping=payload.mapping, user_id=current_user.user_id)
+    except (ValueError, TypeError, KeyError) as exc:
+        raise HTTPException(422, 'TABLE_MAPPING_INVALID') from exc
+    if not prepared['ready'] or prepared['material_hash'] != payload.material_hash:
+        raise HTTPException(409, 'TABLE_PREVIEW_RECONFIRM_REQUIRED')
+    request = SkillRunCreateRequest(skill_id=payload.skill_id, skill_version_id=payload.skill_version_id,
+        general_input={'file': payload.file_id, 'mapping': json.dumps(payload.mapping, ensure_ascii=False)},
+        input_files=[payload.file_id], runtime_options={'options': {'table_material_hash': payload.material_hash}})
+    try:
+        return ok(await create_skill_run(conn, request, user_id=current_user.user_id,
+            is_admin=current_user.role == 'admin', role=current_user.role))
+    except SkillRunRouteError as exc:
+        raise HTTPException(exc.status_code, exc.detail) from exc
+
+
+@router.get("/{run_id}/table-review/mapping")
+def reuse_table_review_mapping_endpoint(run_id: str, conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role('member'))):
+    from app.services.table_review_entry_service import reuse_mapping
+    return ok(reuse_mapping(conn, run_id, current_user.user_id))
+
+
+@router.get("/{run_id}/table-review/export")
+def export_table_review_endpoint(run_id: str, conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role('viewer'))):
+    from app.services.table_review_export_service import export_table
+    return Response(export_table(conn, run_id, user_id=current_user.user_id),
+        media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        headers={'Cache-Control': 'private, no-store', 'Content-Disposition': _build_download_disposition('ppi-review.xlsx')})

@@ -1839,6 +1839,9 @@ def get_skill_run_detail(
         if (detail.get('inputs') or {}).get('_batch_check'):
             from app.services.batch_check_service import summary
             normalized['analysis_result'] = {'batch_check_summary': summary(conn, run_id, user_id=user_id)}
+        if (detail.get('inputs') or {}).get('_table_review'):
+            from app.services.table_review_service import summary as table_summary
+            normalized['analysis_result'] = {'table_review_summary': table_summary(conn, run_id, user_id=user_id)}
         from app.services.patient_record_run_access import bound_run_version_status
         version_status = bound_run_version_status(conn, run_id)
         if version_status:

@@ -1,0 +1,47 @@
+#!/usr/bin/env python3
+"""Explicit admin draft import. Does not publish, run models, or configure routes."""
+import argparse
+import json
+from app.core.database import get_conn, fetch_one
+from app.services.patient_record_run_context import load_user
+from app.services.skill_service import create_skill, create_skill_version
+from app.services.ppi_review_workflow import fixed_definition
+from app.services.general_workflow_v2_service import DbDependencyResolver
+from app.services.kb_service import bind_existing_doc
+
+
+def import_draft(conn, *, user_id, doc_ids, skill_code):
+    actor = load_user(conn, user_id)
+    if actor.role != 'admin': raise ValueError('admin_required')
+    if fetch_one(conn, 'SELECT skill_id FROM skills WHERE skill_code=%s', (skill_code,)):
+        raise ValueError('skill_code_exists_choose_another')
+    definition = fixed_definition(doc_ids)
+    resolver = DbDependencyResolver(conn, user_id=user_id, is_admin=True)
+    for doc_id in doc_ids: resolver._readable_document(doc_id)
+    sid = create_skill(conn, {'skill_name': 'PPI处方表点评（模型初评）', 'skill_code': skill_code,
+        'skill_category': 'workflow', 'applicable_review_type': 'general', 'execution_profile': 'general_flexible',
+        'skill_scope': 'general', 'skill_kind': 'workflow', 'domain_engine': 'general',
+        'owner_user_id': user_id, 'updated_by': user_id, 'visibility_scope': 'user'})
+    for doc_id in sorted(set(doc_ids)): bind_existing_doc(conn, sid, doc_id)
+    vid = create_skill_version(conn, sid, {'version_label': 'ppi-v1', 'runtime_mode': 'workflow',
+        'workflow_definition': definition, 'clinical_intent': '逐处方PPI模型初评，待药师审核',
+        'input_schema': {'fields': definition['nodes'][0]['config']['fields']},
+        'output_schema': {}, 'updated_by': user_id}, caller_is_admin=True, caller_user_id=user_id)
+    return {'skill_id': sid, 'skill_version_id': vid, 'published': False,
+        'editor_url': f'/skill-studio/flow/{sid}?format=general_workflow_v2&version_id={vid}',
+        'run_url_after_publish': f'/skills/{sid}/run?version_id={vid}'}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--admin-user-id', required=True)
+    parser.add_argument('--doc-id', action='append', required=True)
+    parser.add_argument('--skill-code', default='ppi_review_workflow_v1')
+    args = parser.parse_args()
+    with get_conn() as conn:
+        result = import_draft(conn, user_id=args.admin_user_id, doc_ids=args.doc_id, skill_code=args.skill_code)
+        conn.commit()
+    print(json.dumps(result, ensure_ascii=False))
+
+
+if __name__ == '__main__': main()

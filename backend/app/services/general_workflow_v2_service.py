@@ -3419,9 +3419,15 @@ def match_workflow_v2_proof_runs(
     hashes = workflow_v2_hashes(workflow_definition)
     required_write_skills = workflow_v2_write_capable_skill_node_ids(workflow_definition)
     allowed_users = {value for value in (str(owner_user_id or "").strip(),) if value}
-    _, current_model_snapshot = resolve_workflow_v2_model(
-        workflow_definition, run_id=f"publish:{version_id}"
-    )
+    from app.services.ppi_review_workflow import qualified_definition
+    if qualified_definition(workflow_definition):
+        # Compare the same profile-local target that the executor actually used.
+        from app.services.table_review_service import resolve_model
+        _, current_model_snapshot = resolve_model(conn, f'publish:{version_id}')
+    else:
+        _, current_model_snapshot = resolve_workflow_v2_model(
+            workflow_definition, run_id=f"publish:{version_id}"
+        )
 
     rows = fetch_all(
         conn,

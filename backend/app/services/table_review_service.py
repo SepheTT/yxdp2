@@ -90,6 +90,9 @@ def freeze(ctx, material):
     definition = ctx.table_definition
     if not qualified_definition(definition):
         raise NodeFailure('workflow_table_profile_invalid', '处方表流程结构未通过固定组合校验')
+    expected = (getattr(ctx, 'runtime_options', {}) or {}).get('table_material_hash')
+    if expected and expected != digest(material):
+        raise NodeFailure('workflow_table_preview_drift', '表格已变化，请重新预览确认')
     count = len(material['prescriptions'])
     seconds = budget(count)
     with ctx.conn_factory() as conn:
@@ -352,8 +355,9 @@ def summary(conn, run_id, *, user_id):
     _, error = read_access(conn, run_id, user_id)
     if error:
         raise HTTPException(403, error)
+    from app.services.table_review_projection import project
     return {'kind': PROFILE, 'run_id': run_id, 'status': row['status'],
-            'items': store.table_projection(conn, run_id), 'budget_seconds': marker['budget_seconds']}
+            **project(store.items(conn, run_id)), 'budget_seconds': marker['budget_seconds']}
 
 
 def cancel_table(conn, run_id, *, user_id):
