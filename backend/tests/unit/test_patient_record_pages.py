@@ -13,18 +13,11 @@ import fitz
 from app.services import patient_record_pages as service
 
 ROOT = Path(__file__).resolve().parents[3]
-FIXTURES = ROOT / 'tasks/patient-record-platform/evidence/emr-probe-2026-09-26'
-S1 = ROOT / 'docs/病历导出/山东省_济南市儿童医院_1217263_20260301.pdf'
-
+from tests.support.real_recording import REAL_EVIDENCE, require_real_recording
+FIXTURES = REAL_EVIDENCE / 'emr-probe-2026-09-26'
 
 def sample(number):
-    if number == 1:
-        return S1
-    suffix = '_590905_1_*.pdf' if number == 2 else '_124010052_1_*.pdf'
-    paths = list((Path.home() / 'Downloads/病历').glob('*' + suffix))
-    if len(paths) != 1:
-        raise AssertionError(f'Required real sample {number} unavailable; do not substitute synthetic PDF')
-    return paths[0]
+    return require_real_recording(REAL_EVIDENCE / 'samples' / f's{number}.pdf')
 
 
 def policy():
@@ -40,7 +33,7 @@ class PatientRecordPagesTests(unittest.TestCase):
         with patch('httpx.Client.post', side_effect=AssertionError('network forbidden')), patch(
                 'app.services.patient_record_identity.get_conn', side_effect=AssertionError('DB forbidden')):
             for n in (1, 2, 3):
-                replay = service.ReplayOCR(FIXTURES / f's{n}_mineru_table_first.json')
+                replay = service.ReplayOCR(require_real_recording(FIXTURES / f's{n}_mineru_table_first.json'))
                 with patch.object(service, 'parse_ocr_batch', side_effect=replay):
                     cls.results[n] = service.parse_patient_record(sample(n), policy=policy())
 
@@ -176,7 +169,7 @@ class PatientRecordPagesTests(unittest.TestCase):
         self.assertTrue(all(p.status == 'failed' and 'OCR 未授权' in p.failure_reason for p in result.pages))
 
     def test_reversed_batch_and_response_order_mapping(self):
-        replay = service.ReplayOCR(FIXTURES / 's2_mineru_table_first.json', reverse=True)
+        replay = service.ReplayOCR(require_real_recording(FIXTURES / 's2_mineru_table_first.json'), reverse=True)
         with patch.object(service, 'parse_ocr_batch', side_effect=replay), patch.object(
                 service, '_batch_indices', side_effect=lambda indices, limit: [indices[9:], indices[:9]]):
             result = service.parse_patient_record(sample(2), policy=policy())
@@ -184,7 +177,7 @@ class PatientRecordPagesTests(unittest.TestCase):
             self.assertEqual((actual.page_no, actual.ocr_raw), (expected.page_no, expected.ocr_raw))
 
     def test_missing_duplicate_and_nested_wrong_page_fail_closed(self):
-        replay = service.ReplayOCR(FIXTURES / 's2_mineru_table_first.json')
+        replay = service.ReplayOCR(require_real_recording(FIXTURES / 's2_mineru_table_first.json'))
         for mutation in ('missing', 'duplicate', 'nested'):
             def broken(path, *, physical_pages):
                 result = replay(path, physical_pages=physical_pages)
@@ -202,7 +195,7 @@ class PatientRecordPagesTests(unittest.TestCase):
                                 for p in result.pages for s in p.quality_signals))
 
     def test_failed_page_does_not_poison_other_pages(self):
-        replay = service.ReplayOCR(FIXTURES / 's2_mineru_table_first.json')
+        replay = service.ReplayOCR(require_real_recording(FIXTURES / 's2_mineru_table_first.json'))
         def fail_one(path, *, physical_pages):
             result = replay(path, physical_pages=physical_pages)
             for page in result.pages:
@@ -214,7 +207,7 @@ class PatientRecordPagesTests(unittest.TestCase):
         self.assertEqual([p.page_no for p in result.pages if p.status == 'failed'], [3])
 
     def test_numeric_conflict_never_replaces_native_values(self):
-        replay = service.ReplayOCR(FIXTURES / 's1_mineru_table_first.json')
+        replay = service.ReplayOCR(require_real_recording(FIXTURES / 's1_mineru_table_first.json'))
         def conflict(path, *, physical_pages):
             result = replay(path, physical_pages=physical_pages)
             for p in result.pages:
@@ -231,7 +224,7 @@ class PatientRecordPagesTests(unittest.TestCase):
 
     def test_original_response_and_every_structured_item_retained(self):
         for n, result in self.results.items():
-            source = json.loads((FIXTURES / f's{n}_mineru_table_first.json').read_text())
+            source = json.loads((require_real_recording(FIXTURES / f's{n}_mineru_table_first.json')).read_text())
             for page in result.pages:
                 if not page.needs_ocr:
                     continue
@@ -271,7 +264,7 @@ class PatientRecordPagesTests(unittest.TestCase):
             self.assertEqual(blank.status, 'suspected_blank')
 
     def test_transport_failure_isolates_bad_page(self):
-        replay = service.ReplayOCR(FIXTURES / 's2_mineru_table_first.json')
+        replay = service.ReplayOCR(require_real_recording(FIXTURES / 's2_mineru_table_first.json'))
         def fail_one(path, *, physical_pages):
             if 3 in physical_pages:
                 raise RuntimeError('failed page')
@@ -281,7 +274,7 @@ class PatientRecordPagesTests(unittest.TestCase):
         self.assertEqual([p.page_no for p in result.pages if p.status == 'failed'], [3])
 
     def test_batch_limit_is_not_document_limit_and_actual_subpdf(self):
-        replay = service.ReplayOCR(FIXTURES / 's2_mineru_table_first.json')
+        replay = service.ReplayOCR(require_real_recording(FIXTURES / 's2_mineru_table_first.json'))
         settings = SimpleNamespace(vlm_ocr_max_pages=3, vlm_ocr_api_base='https://offline.invalid')
         seen = []
         def inspect(path, *, physical_pages):
@@ -299,7 +292,7 @@ class PatientRecordPagesTests(unittest.TestCase):
         self.assertFalse(any(p.status == 'failed' for p in result.pages))
 
     def test_missing_structure_and_bad_bbox_are_visible(self):
-        replay = service.ReplayOCR(FIXTURES / 's2_mineru_table_first.json')
+        replay = service.ReplayOCR(require_real_recording(FIXTURES / 's2_mineru_table_first.json'))
         def broken(path, *, physical_pages):
             r = replay(path, physical_pages=physical_pages)
             r.metadata['structured_content']['pages'].pop(0)
@@ -313,7 +306,7 @@ class PatientRecordPagesTests(unittest.TestCase):
     def test_batch_transport_raw_retention_is_opt_in(self):
         import httpx
         from app.parsing import vlm_ocr_parser as parser
-        recorded = json.loads((FIXTURES / 's2_mineru_table_first.json').read_text())
+        recorded = json.loads((require_real_recording(FIXTURES / 's2_mineru_table_first.json')).read_text())
         raw = {'md_results': recorded['text'], 'data_info': {'num_pages': 17},
                'layout_details': [[{'content': p['text'], 'index': 0}] for p in recorded['pages']],
                'structured_content': recorded['metadata']['structured_content']}

@@ -31,6 +31,21 @@ PPI_RUN_DIR = ROOT / "tasks" / "document-distillation-distillation0-real-run-loc
 ANTI_SEIZURE_RUN_DIR = ROOT / "tasks" / "document-distillation-distillation0-anti-seizure-adr-real-run-local-only"
 
 
+
+_fixture_root = None
+
+def setUpModule():
+    global _fixture_root, PPI_RUN_DIR, ANTI_SEIZURE_RUN_DIR
+    from tests.support.workbench_fixture import build_run
+    _fixture_root = tempfile.TemporaryDirectory(prefix="testdebt-workbench-")
+    root = Path(_fixture_root.name)
+    PPI_RUN_DIR = build_run(root / "ppi", doc_type="expert_consensus")
+    ANTI_SEIZURE_RUN_DIR = build_run(root / "guideline", doc_type="guideline")
+
+def tearDownModule():
+    if _fixture_root is not None:
+        _fixture_root.cleanup()
+
 class DocumentDistillationOperatorTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -89,7 +104,8 @@ class DocumentDistillationOperatorTests(unittest.TestCase):
         self.assertEqual(pending_status["items_by_review_status"], {"pending": 10})
         self.assertEqual(pending_status["next_action"], "export_db_reviewer_pack")
 
-        approved_collection, _approved_ids = _import_and_approve(approve_count=2)
+        # A source owns globally stable item ids; approve the same collection.
+        approved_collection, _approved_ids = _import_and_approve(approve_count=2, collection_id=pending_collection)
         with get_conn() as conn:
             ready_status = inspect_distillation_run(ANTI_SEIZURE_RUN_DIR, collection_id=approved_collection, conn=conn)
             conn.rollback()
@@ -233,8 +249,8 @@ def _force_support_only_hard_finding_violation(run_dir: Path) -> None:
     routes_path.write_text(json.dumps(routes, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def _import_and_approve(*, approve_count: int) -> tuple[str, list[str]]:
-    collection_id = f"workbench-v3b1d-{uuid.uuid4().hex}"
+def _import_and_approve(*, approve_count: int, collection_id: str | None = None) -> tuple[str, list[str]]:
+    collection_id = collection_id or f"workbench-v3b1d-{uuid.uuid4().hex}"
     with get_conn() as conn:
         import_workbench_run_to_knowledge_staging(conn, ANTI_SEIZURE_RUN_DIR, collection_id=collection_id)
         pack = export_knowledge_item_reviewer_pack(conn, collection_id)

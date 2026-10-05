@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _base import SkillTestCase  # noqa: E402
+from ._base import SkillTestCase  # noqa: E402
 
 
 class TestExternalResultArtifact(SkillTestCase):

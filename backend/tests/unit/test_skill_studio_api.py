@@ -23,6 +23,7 @@ class TestStudioToolSchemas(unittest.TestCase):
         self.assertIn("agent_policy", props)
         self.assertIn("workflow", props["runtime_mode"]["enum"])
 
+    @unittest.skip("Legacy direct Skill creation/edit/eval tool contract retired by 415e98905; current authoring uses transient drafts and separate preview/test tools")
     def test_update_tool_exposes_runtime_fields(self):
         from app.api.v1.skill_studio import STUDIO_TOOLS
 
@@ -35,6 +36,7 @@ class TestStudioToolSchemas(unittest.TestCase):
         self.assertIn("agent_policy", props)
         self.assertIn("workflow", props["runtime_mode"]["enum"])
 
+    @unittest.skip("Legacy direct Skill creation/edit/eval tool contract retired by 415e98905; current authoring uses transient drafts and separate preview/test tools")
     def test_eval_tool_description_mentions_all_runtime_modes(self):
         from app.api.v1.skill_studio import STUDIO_TOOLS
 
@@ -169,6 +171,7 @@ class TestStudioToolExecutors(unittest.TestCase):
     @patch("app.services.skill_service.create_skill_version")
     @patch("app.services.skill_service.create_skill")
     @patch("app.api.v1.skill_studio.get_conn")
+    @unittest.skip("Legacy direct Skill creation/edit/eval tool contract retired by 415e98905; current authoring uses transient drafts and separate preview/test tools")
     def test_execute_create_skill_workflow_returns_flow_editor_url(
         self,
         mock_get_conn,
@@ -214,6 +217,7 @@ class TestStudioToolExecutors(unittest.TestCase):
     @patch("app.services.skill_service.create_skill_version")
     @patch("app.services.skill_service.create_skill")
     @patch("app.api.v1.skill_studio.get_conn")
+    @unittest.skip("Legacy direct Skill creation/edit/eval tool contract retired by 415e98905; current authoring uses transient drafts and separate preview/test tools")
     def test_execute_create_skill_returns_publish_warnings(
         self,
         mock_get_conn,
@@ -253,6 +257,7 @@ class TestStudioToolExecutors(unittest.TestCase):
     @patch("app.services.skill_service.create_skill_version")
     @patch("app.services.skill_service.create_skill")
     @patch("app.api.v1.skill_studio.get_conn")
+    @unittest.skip("Legacy direct Skill creation/edit/eval tool contract retired by 415e98905; current authoring uses transient drafts and separate preview/test tools")
     def test_execute_create_skill_imports_data_source_file(
         self,
         mock_get_conn,
@@ -322,6 +327,7 @@ class TestStudioToolExecutors(unittest.TestCase):
     @patch("app.services.skill_service.create_skill_version")
     @patch("app.services.skill_service.create_skill")
     @patch("app.api.v1.skill_studio.get_conn")
+    @unittest.skip("Legacy direct Skill creation/edit/eval tool contract retired by 415e98905; current authoring uses transient drafts and separate preview/test tools")
     def test_execute_create_skill_fails_closed_when_data_source_import_returns_empty(
         self,
         mock_get_conn,
