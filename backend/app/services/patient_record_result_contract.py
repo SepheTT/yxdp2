@@ -550,8 +550,12 @@ def _validate_ledger(report, draft, deliveries, run_id, context, audit):
             'entry_ids': [e['entry_id'] for e in report['ledger_missing_entries']]})
 
 
-def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(), model_delivery=None):
+def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(), model_delivery=None,
+                    local_review=False):
     """Return one safe object/output/audit for every terminal saving path."""
+    if local_review:
+        from app.services.material_blocks.l7_report import validate
+        return validate(conn, run_id, raw, registry, medication_deliveries, model_delivery)
     audit = {'step': 'patient_record_result_contract', 'rejections': [], 'warnings': [], 'gaps_normalised': 0}
     report = {'encounter_ref': {}, 'facts': [], 'issues': [], 'gaps': [],
               'record_evidence_status': 'blocked', 'basis_status': 'not_found',

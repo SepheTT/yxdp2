@@ -53,16 +53,16 @@
     "timeout_seconds": 900
   },
   "authoring_contract": {
-    "source_draft": "inpatient medication review 0.3.7; sparse dimensions, delivered fact binding and host per-drug lookup",
+    "source_draft": "inpatient medication review 0.3.8; locatable delivered evidence, host repairs and item-local omissions",
     "system_prompt_file": "SKILL.md",
     "output_contract_file": "references/output_contract.md",
     "output_json_schema_file": "references/output_contract.schema.json",
     "kb_binding_file": "kb-bindings.json",
     "lifecycle": "unpublished_only",
-    "host_contract_compatibility": "S3_delivered_id_binding_sparse_dimensions; 0.3.5_readable; offline_only_real_trial_pending",
+    "host_contract_compatibility": "S3_receipt_validation_L7_local_review; historical_0.3.5_readable; offline_only_real_trial_pending",
     "discharge_rule_file": "references/discharge_rule.md"
   },
-  "version": "0.3.7",
+  "version": "0.3.8",
   "template": {
     "id": "check_one_record",
     "version": 1,
@@ -160,5 +160,5 @@
     },
     "medication_kb_lookup": true
   },
-  "package_hash": "sha256:da1e5cfe30cb5a56927e1de6612d3ad3ec8236fefb4d291c28702660648ccda9"
+  "package_hash": "sha256:e1fab883a910340ca426469b934855847d61cf6bda370356b1994b37c39516f4"
 }

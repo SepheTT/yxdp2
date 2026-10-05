@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "住院用药合理性点评 v0.3.6（逐维度报告，兼容0.3.5）",
+  "title": "住院用药合理性点评 v0.3.8（宿主修复，问题独立核验）",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -322,5 +322,6 @@
         }
       }
     }
-  }
+  },
+  "description": "模型生成建议；格式错误由L7宿主归一修复，证据按实际交付核验，仅未核实单项受影响。"
 }
