@@ -3,7 +3,7 @@
   "files": [
     {
       "path": "SKILL.md",
-      "sha256": "sha256:810b001b6303ae420b7f82a0e8549514be178babdfb18c42b0b968f0e6c8d308"
+      "sha256": "sha256:34ac70060a82acbe1c51aa16da84fcb8758e02cc92d7d302729a23a1ad5ef356"
     },
     {
       "path": "kb-bindings.json",
@@ -15,15 +15,15 @@
     },
     {
       "path": "references/output_contract.md",
-      "sha256": "sha256:53e8600c507e9bd2f589bc99748822fd0fc6cbf0815502835042200f7636ccce"
+      "sha256": "sha256:1cb7724e7f8d59f0a686f1cb93ec4c8cef8de87887d6fbe8d921b8e7e99c3edb"
     },
     {
       "path": "references/output_contract.schema.json",
-      "sha256": "sha256:3c69902dc7b0828e96a1302a5327af53351d092a27d514f888624a70c1782430"
+      "sha256": "sha256:5c1c42204e76fc7170d7befc38a218e5c5f88793752186edbf364d3bfcd1619d"
     },
     {
       "path": "skill.pkg.json",
-      "sha256": "sha256:8f1812cacf405d8b8fc76eb76ef4b20c94c68470fc0d82838da2b74be2367d1e"
+      "sha256": "sha256:f789c0bcb0f7d0449008951b25254dbacb510081c43d47a5d7dfa3e998889e95"
     }
   ]
 }

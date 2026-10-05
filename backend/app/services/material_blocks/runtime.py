@@ -370,6 +370,9 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
         report_prompt += ('宿主已按药检索，不列检索主题。facts可用仅含fact_id的对象；issues.fact_ids引用的'
             '已交付事实可由宿主补入facts，再执行原文核验。只使用材料中带record_refs的fact_id；导航entry_id不是证据。'
             '不得为没有record_refs的药编造m_事实或原文范围。')
+        report_prompt += ('格式、编号、占位标点及台账小错由宿主修复并保留具体诊断；不因格式重写整份报告。'
+            '病历出处只须在本次交付原文中可定位，错ref或范围由宿主重新定位；不能定位的事实及依赖问题仅单项未完成。'
+            '临床问题须有本次交付的真实指南或说明书依据；出院记录完整性提示以病历原文为依据。')
     materials = []; supplemental = []; legacy_history = []; last_draft = None; last_verified = None; final = None
     bounded = False; cancelled_run = False; steps = []; model_saw_materials = False; final_only = False
     evidence_failure = None; failing_draft = None
@@ -586,7 +589,8 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
                     if per_medication:
                         raw = medication_lookup.bind_delivered_facts(raw, delivery)
                     checked = gate.validate_report(conn,run_id,raw,registry,
-                        medication_deliveries=delivery.medications, model_delivery=delivery if plan or has_supplements else None)
+                        medication_deliveries=delivery.medications, model_delivery=delivery if plan or has_supplements else None,
+                        local_review=per_medication)
                     if json_repaired:
                         checked['audit']['json_repaired'] = True
                     # Reasons only, never the model text: why each draft passed or not.
@@ -594,8 +598,12 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
                         status=checked['status'], content_chars=len(content), json_repaired=json_repaired,
                         rejections=[dict(path=r['path'], reason=str(r['reason'])[:120]) for r in checked['audit']['rejections']],
                         ledger_diagnostics=checked['audit'].get('ledger_shape_diagnostics', []),
+                        repairs=checked['audit'].get('repairs', []),
+                        local_rejections=checked['audit'].get('local_rejections', []),
+                        removed_issue_count=checked['audit'].get('removed_issue_count', 0),
+                        removed_fact_count=checked['audit'].get('removed_fact_count', 0),
                         **medication_lookup.binding_summary(raw, delivery)))
-                    if checked['status']=='success' and checked['audit'].get('ledger_shape_diagnostics'):
+                    if checked['status']=='success' and checked['audit'].get('ledger_shape_diagnostics') and not per_medication:
                         # Semantically invalid enum rows already degrade safely
                         # in the gate; give the model a precise correction chance.
                         last_draft = deepcopy(raw); last_verified = checked['output_object']
@@ -608,6 +616,10 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
                         last_verified = checked['output_object']
                         evidence_failure = None
                         failing_draft = None
+                        if per_medication:
+                            final = annotate_report(checked,delivery,materials,budget,
+                                bounded=bool(checked['audit'].get('removed_issue_count') or checked['audit'].get('removed_fact_count')))
+                            break
                     else:
                         # Shape repair may preserve an earlier valid draft.
                         # Always give the model its repair chances before host salvage.
@@ -699,7 +711,8 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
             final = annotate_report(salvaged,delivery,materials,budget,bounded=True) if salvaged else evidence_failure
         if final is None:
             final = gate.validate_report(conn,run_id,last_draft if last_draft is not None else no_judgement(context,delivery),
-                registry, medication_deliveries=delivery.medications, model_delivery=delivery if plan or has_supplements else None)
+                registry, medication_deliveries=delivery.medications, model_delivery=delivery if plan or has_supplements else None,
+                local_review=per_medication)
             if plan or has_supplements or bounded or last_draft is None:
                 final = annotate_report(final,delivery,materials,budget,bounded=bounded or bool(budget.reason))
     if cancelled_run: final['status'] = 'cancelled'

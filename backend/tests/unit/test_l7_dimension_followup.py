@@ -1,4 +1,4 @@
-"""0.3.7 synthetic replay: no real model, patient snapshot or live DB mutation."""
+"""0.3.8 synthetic replay: no real model, patient snapshot or live DB mutation."""
 from tests.support import test_env  # noqa: F401
 import asyncio
 import copy
@@ -62,15 +62,17 @@ class DimensionFollowupTests(unittest.TestCase):
         self.assertEqual(r['status'],'success')
         diagnostic=dict(path='ledger[0].dimensions.route.reason',rule='required_field_missing')
         self.assertIn(diagnostic,[s for s in steps if s['step']=='material_draft_check'][0]['ledger_diagnostics'])
-        self.assertIn(diagnostic,json.loads(calls[1][-1]['content'])['errors'])
+        self.assertEqual(len(calls),1)
+        self.assertIn('模型未说明',r['output_object']['ledger'][0]['dimensions']['route']['reason'])
 
     def test_bad_enum_has_precise_repair_path(self):
         broken=copy.deepcopy(self.draft);broken['ledger'][0]['dimensions']['route']['verdict']='invalid'
         responses=iter([self.runtime.response(broken),self.runtime.response(self.draft)])
         r,steps=self.runtime.run_agent(lambda *a,**kw:next(responses))
-        self.assertEqual(r['output_object']['ledger'][0]['dimensions']['route']['verdict'],'checked')
+        self.assertEqual(r['output_object']['ledger'][0]['dimensions']['route']['verdict'],'not_checked')
+        self.assertEqual(next(s for s in steps if s['step']=='material_run_budget')['outer_attempts'],1)
         self.assertIn(dict(path='ledger[0].dimensions.route.verdict',rule='dimension_verdict_invalid'),
-            [s for s in steps if s['step']=='material_draft_check'][0]['ledger_diagnostics'])
+            [{k:r[k] for k in ('path','rule')} for r in [s for s in steps if s['step']=='material_draft_check'][0]['repairs']])
 
     def test_delivered_id_only_facts_rebind_through_same_gate(self):
         self.draft['facts']=[dict(fact_id='m_m1')]
@@ -99,7 +101,7 @@ class DimensionFollowupTests(unittest.TestCase):
         from app.services.portable_method_package_contract import compute_package_hash, build_checksums_manifest
         root=Path(__file__).resolve().parents[3]/'tasks/patient-record-platform/skills/inpatient-medication-review'
         files={p.relative_to(root).as_posix():p.read_bytes() for p in root.rglob('*') if p.is_file()}
-        manifest=json.loads(files['skill.pkg.json']); self.assertEqual(manifest['version'],'0.3.7')
+        manifest=json.loads(files['skill.pkg.json']); self.assertEqual(manifest['version'],'0.3.8')
         self.assertEqual(manifest['package_hash'],compute_package_hash(files))
         self.assertEqual(json.loads(files['checksums.json']),build_checksums_manifest(files))
         schema=json.loads(files['references/output_contract.schema.json'])

@@ -1,7 +1,7 @@
 ---
 name: 住院用药合理性点评（开发包 v0.3）
 description: 对一次固定版本住院病历逐药检查，输出有病历与知识依据的可疑问题提示，全部待药师审核。
-version: 0.3.7
+version: 0.3.8
 execution_profile: general_flexible
 runtime_mode: deep_agent
 runtime_adapter: deep_agent
@@ -30,7 +30,7 @@ runtime_adapter: deep_agent
 2. 先看材料的完整程度、质量和 gaps；疑似、否定、计划、扫描、手写、识别不确定性及冲突并列保留。麻醉、叙述和计费参考分区不能代表完整清单；待判定条目和预算未交付项都要记缺口。只有实际交付的原文引用可作为患者事实，导航ID不是证据。
 3. 宿主已经按不同药名逐个检索说明书／指南。直接根据实际交付材料和 looked_up_guidelines 按上述八类要点一次交最终报告，不列检索主题，不调用工具。系统要求修改时按 errors 的 path/rule 修正，保留已形成结论。
 4. 宿主查询药名加“儿童 用法用量 说明书 指南”，优先该药说明书／对应指南，每药最多交付最相关的两段；先公平交付第一段，再分配第二段。检索次数由完整药名清单确定，不是模型工具轮次。总输入遵守宿主预算；截断有标记，未完整交付的药有公开清单，不假装已经读到。只引用实际交付的 content 和 source_ref，不引用 parent_context，不伪造指南、页码或 Evidence Token。查不到时 basis_refs 为空，写依据未核实和该维度 basis_not_found。
-5. 按八类问题逐药检查；只把可能存在问题的条目放 issues。使用“可能”及不确定原因，不写成临床定论。问题编号 Ix 为 issues 数组的一起点序号。所有患者事实只引用本运行系统提供的事实 ID，不手写患者原文、页码、剂量或日期；指南数字必须有本次实际返回的 basis_refs。算术放 reasoning 中写出算式及所用事实 ID，结果属于待复核分析，不能当成系统核验过的新事实。
+5. 按八类问题逐药检查；只把可能存在问题的条目放 issues。使用“可能”及不确定原因，不写成临床定论。问题按数组顺序编号，宿主修复编号，不因编号或展示写法拒绝报告。所有患者事实只引用本运行系统提供的事实 ID，不手写患者原文、页码、剂量或日期；指南数字必须有本次实际返回的 basis_refs。算术放 reasoning 中写出算式及所用事实 ID，结果属于待复核分析，不能当成系统核验过的新事实。
 6. 医嘱和出院带药中有结论的药品条目一行 ledger，不合并后静默漏掉已有结论。逐维度独立检查，dimensions 使用十个允许的可选键：indication（适应证）、dose（剂量）、frequency（频次）、duration（疗程/时长）、route（途径）、solvent（溶媒）、duplication（重复用药）、interaction（相互作用/配伍）、contraindication（禁忌/特殊人群）、antimicrobial（抗菌药物专项）。每项 verdict 为 checked（已查未见可疑）、issue:Ix（有问题）、not_applicable（不适用）、not_checked（未检查），每项 reason 说明结论或未查原因。只写已经形成结论的维度（checked / issue:Ix / 明确 not_applicable），每项保留 reason；省略的维度由宿主补 not_checked，原因“模型未判断”。明确缺事实或缺依据的维度仍写 not_checked 和具体原因／basis_not_found，不能丢失已知缺口。缺儿童剂量依据或缺体重仅阻断依赖该事实/依据的剂量检查，不能把频次、途径、重复用药、相互作用、适应证、疗程或溶媒一起改为未检查；这些维度仍按实际交付事实和依据分别检查，缺自身依据才单独保留缺口。依据没查到时，在该维度加 basis_not_found 写清缺哪类资料，例如“儿童单次剂量/每日剂量说明书资料”；宿主汇总药品名和资料类型作为公开缺口，便于补知识库。缺体重属于事实缺口，不冒充 basis_not_found。
    药级 verdict 由维度汇总：任一维度 issue:Ix ⇒ issue:Ix；全部适用维度 checked、其余不适用且没有问题 ⇒ no_concern；已有已查维度但部分未查 ⇒ partial_checked，列出未查维度和原因；所有维度未查 ⇒ not_checked。不能因缺一种依据而撤销其他维度结论，也不能把部分检查写成全药合理。治疗目标范围外的维度都写 not_checked。非治疗目标的溶媒/载体、基础输液、造影剂、外用消毒剂可用整药 not_applicable，此时不填 dimensions，必须提供 category_code（solvent_or_carrier/basic_infusion/contrast_agent/topical_disinfectant）和非空 reason（建议简短）；单列不适用，不计已检查或未检查。不得用它掩盖真实药物未检查；已发现的问题优先写 issue:Ix。no_concern 仅表示已实际检查范围内未发现明显问题，仍待药师审核，不是临床安全认证。
    途径和频次以 route_raw/frequency_raw 原文为准。system_normalization 是宿主词库覆盖说明：“未收录该写法”“多义匹配”“宽泛概念”均不等于原文数据缺失或未解析，不能因此拒绝其他检查。仅宿主每日量/每日剂量换算受标准化状态限制；没有 computed.daily_per_kg 不等于途径、频次缺失，不自行补算。
@@ -51,7 +51,7 @@ runtime_adapter: deep_agent
 
 最外层只允许 encounter_ref、facts、issues、ledger、gaps，不套 draft/result/data/contract_shape 等外壳，不输出 Markdown、思考过程、文件或附件。
 
-facts 是对象数组，可以只填 {"fact_id":"实际交付的事实ID"}，宿主按实际交付目录补齐 dimension/record_refs 后再通过原证据门；issues.fact_ids 所引用的已交付事实可由宿主补入 facts，不必重复抄写。未交付事实不会获得绑定；显式提供的 record_refs 仍须原样核验，不能用 ID 自动覆盖错误引用。旧完整格式每项填 fact_id、dimension、record_refs（原文 source_ref，可选 subrange:{start,end}）；实际交付材料中的事实 ID 和原文引用可用，原文、页码、质量和字面字段由宿主补齐。raw_fields/assertion 可省略；提供时仍须逐字核对，不编造药名、剂量或日期。issues 每项为 problem、trigger、reasoning、fact_ids、basis_refs、recommendation；正文通过 {fact:ID} 或 {basis:source_ref} 引用，fact_ids 列出全部患者事实 ID，basis_refs 只用实际交付的 source_ref。无依据明确提示未核实、待药师核对。不得自行输出 verified、批准人、人工审核通过或发布资格。
+facts 是对象数组，可以只填 {"fact_id":"实际交付的事实ID"}，宿主按实际交付目录补齐 dimension/record_refs 后再通过原证据门；issues.fact_ids 所引用的已交付事实可由宿主补入 facts，不必重复抄写。未交付事实不会获得绑定；显式提供的 record_refs 若编号或范围写错，宿主仅在本次交付原文中通过已有事实绑定或原文宽松匹配重新定位；找不到原文的事实及依赖它的问题单独移除，其他结论保留。旧完整格式每项填 fact_id、dimension、record_refs（原文 source_ref，可选 subrange:{start,end}）；实际交付材料中的事实 ID 和原文引用可用，原文、页码、质量和字面字段由宿主补齐。raw_fields/assertion 可省略；提供时由宿主核对并补回真实原文；不编造药名、剂量或日期。issues 每项为 problem、trigger、reasoning、fact_ids、basis_refs、recommendation；正文通过 {fact:ID} 或 {basis:source_ref} 引用，fact_ids 列出全部患者事实 ID，basis_refs 只用实际交付的 source_ref。临床问题须有本次实际交付的指南/说明书依据；查不到依据仅该项未完成，不撤销其他结论。出院记录完整性问题以真实病历为依据。不得自行输出 verified、批准人、人工审核通过或发布资格。
 
 逐维度 ledger 每项只需 entry_id、dimensions，药级 verdict/reason 由宿主汇总，可省略；整药 not_applicable 省略 dimensions 并必填 category_code。可省略完全未判断的药行，宿主补该药所有维度为 not_checked／模型未判断；有结论的药行不可合并或漏掉。verdict=no_concern / issue:I1 / partial_checked / not_checked / not_applicable；逐维度格式和药级汇总按步骤6。宿主按完整材料清单补入预算未交付项的“未检查”，不能给未交付项 no_concern，也不能因关注范围缩小台账范围。gaps 每项只有 code、fact_ids；code 为 record_evidence_missing、basis_not_found、coverage_incomplete、recognition_uncertain。未取到事实不编造 ID，fact_ids 可为空。维度中的 basis_not_found 由宿主汇总为含药品、维度、缺失资料类型的公开 gaps，不另造顶层字段。
 
@@ -60,3 +60,9 @@ facts 是对象数组，可以只填 {"fact_id":"实际交付的事实ID"}，宿
 儿童剂量资料和常用药说明书未齐全时明确记录依据缺口；知识文档有绑定不代表全部内容已被检索到或适用于本例。按需读取不足、待判定药物和参考分区不完整都要保留缺口。
 
 不输出思考过程。本包不修改思考模式或模型路由；实际模式由平台控制。创建、导入与来源核验不证明临床正确，不得宣称已试跑或获得药师批准。
+
+## 0.3.8 宿主处理原则
+
+优先保留有事实与依据的正确结论。外壳、额外字段、单对象/数组、缺口写法、问题编号、占位标点与台账形状由宿主修复并记录具体路径。缺检查原因补提示；未知枚举或找不到对应问题仅把该维度标未查，保留其他维度。
+
+事实出处只要求在本次已交付病历中可定位，不要求逐字逐 ref 逐区间复制。匹配允许空白、换行、Unicode 拼写归一，不替换数字、单位或否定含义；定位后回填宿主真实原文及页码。不得把未交付导航项、其他运行或其他就诊中的内容当成证据。无法定位的事实、无原文或无依据的问题单独留缺口，不要求整份报告重写。药师仍须审核临床推理；词法扫描发现未核实分析只标注提示，不冒充医学裁判。
