@@ -147,7 +147,7 @@ class CitationLinkageTests(unittest.TestCase):
         result, prompt, _ = self.judge()
         checked = next(c for c in result['checks'] if c['check_key'] == 'ddi_other')
         self.assertIn('same_prescription_drug_facts_not_bound', checked['gap_reasons'])
-        self.assertIn('溶媒须用fact_refs覆盖同处方全部药名', prompt)
+        self.assertIn('适用的溶媒须用fact_refs覆盖同处方全部药名', prompt)
 
     def test_queries_separate_ppi_core_from_co_medications_and_dispensing(self):
         from app.services.ppi_review_workflow import supplementary_queries
