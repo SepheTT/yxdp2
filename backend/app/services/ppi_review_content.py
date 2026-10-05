@@ -1,11 +1,13 @@
 """Versioned PPI content, independent of the retired table runtime.
 
-Page numbers are navigation leads, never runtime evidence. No clinical verdict
-is computed from this module; the host checks identity and delivery separately.
+Page numbers are navigation leads, never runtime evidence. Versioned institution
+policy constrains indication assessments; final negatives still require the
+host's separate identity, delivery and evidence checks.
 """
 from __future__ import annotations
 
 from copy import deepcopy
+from decimal import Decimal
 import json
 import re
 from pathlib import Path
@@ -13,8 +15,10 @@ from pathlib import Path
 CONTENT_ROOT = Path(__file__).resolve().parents[1] / "data" / "ppi_review"
 
 
-def load_content() -> dict:
-    return json.loads((CONTENT_ROOT / "content.v1.json").read_text(encoding="utf-8"))
+def load_content(version="v1") -> dict:
+    if version not in {"v1", "v2"}:
+        raise ValueError("ppi_content_version_invalid")
+    return json.loads((CONTENT_ROOT / f"content.{version}.json").read_text(encoding="utf-8"))
 
 
 def identify_drug(name: str, vocabulary: dict | None = None) -> dict:
@@ -46,7 +50,7 @@ def identify_drug(name: str, vocabulary: dict | None = None) -> dict:
             "vocabulary_version": vocabulary["version"]}
 
 
-def prescription_partner_presence(prescription: dict) -> dict:
+def prescription_drug_classes(prescription: dict) -> set:
     """Drug-list applicability only; curated aliases are not clinical rules.
 
     Reuse the existing class/master assets without invoking the retired runtime.
@@ -65,7 +69,6 @@ def prescription_partner_presence(prescription: dict) -> dict:
 
     names = [str(d['fields'].get('raw_name', '')) for d in prescription['medications']]
     present = set()
-    clopidogrel = False
     for name in names:
         for category, payload in classes.items():
             aliases = list(payload.get('canonical_aliases', {})) + payload.get('aliases', [])
@@ -74,13 +77,115 @@ def prescription_partner_presence(prescription: dict) -> dict:
         for entry in master:
             if any(matches(a, name) for a in entry.get('aliases', []) + entry.get('brand_names', [])):
                 present.update(entry.get('class_ids', [entry.get('class_id')]))
-                if entry.get('canonical_name') == '氯吡格雷':
-                    clopidogrel = True
+    return present
+
+
+def prescription_partner_presence(prescription: dict) -> dict:
+    present = prescription_drug_classes(prescription)
     return {'duplicate': len(prescription['ppi_medication_ids']) > 1 or bool(present & {'H2RA', 'P-CAB'}),
-            'ddi_clopidogrel': clopidogrel,
+            'ddi_clopidogrel': bool(clopidogrel_medication_ids(prescription)),
             'ddi_other': any(d['medication_id'] not in prescription['ppi_medication_ids']
                              for d in prescription['medications']),
             'gastroprotection': bool(present & {'NSAID', 'antiplatelet', 'anticoagulant', 'glucocorticoid'})}
+
+
+def clinical_policy_facts(prescription, content_version):
+    """Frozen institution terms classify facts, never supply runtime evidence."""
+    policy = load_content(content_version).get('institution_policy')
+    if not policy:
+        return None
+    syntax = policy['diagnosis_syntax']
+    raw = str(prescription.get('fields', {}).get('diagnoses', ''))
+    diagnoses = [d.strip() for d in re.split(syntax['separators'], raw) if d.strip()]
+    excluded, eligible = [], []
+    for diagnosis in diagnoses:
+        markers = [m for m in syntax['uncertainty_markers'] if m in diagnosis]
+        if markers:
+            excluded.append({'text': diagnosis, 'certainty': 'uncertain', 'markers': markers})
+        else:
+            eligible.append(diagnosis)
+    classes = prescription_drug_classes(prescription)
+    pci = any(re.search(pattern, d, re.IGNORECASE)
+              for d in eligible for pattern in syntax['pci_patterns'])
+    duration = duration_policy_facts(prescription, eligible, classes, pci, policy)
+    other = [d for d in eligible if not any(re.search(p, d, re.I) for p in syntax['pci_patterns'])]
+    # Unrecognized possible indications stay with the model; known unrelated
+    # comorbidities cannot override the institution's indication constraint.
+    unrelated = policy['duration_classification']['non_indication_comorbidities']
+    classified = duration['matched_diagnoses']['acute'] + duration['matched_diagnoses']['chronic']
+    possible_other = [d for d in other if d in classified or not any(t in d for t in unrelated)]
+    triggered = []
+    if pci and 'antiplatelet' not in classes:
+        triggered.append('pci_without_antiplatelet')
+    if excluded:
+        triggered.append('uncertain_diagnosis_excluded')
+    required = bool(triggered) and not possible_other and not (
+        pci and 'antiplatelet' in classes)
+    if duration['required_verdict']:
+        triggered.append('duration_limit_exceeded')
+    return {'policy_version': policy['version'], 'source': deepcopy(policy['source']),
+            'eligible_diagnoses': eligible, 'excluded_diagnoses': excluded,
+            'pci_postoperative': pci, 'antiplatelet_present': 'antiplatelet' in classes,
+            'anticoagulant_present': 'anticoagulant' in classes,
+            'other_possible_indications': possible_other,
+            'triggered_rules': triggered, 'required_verdict': '不合理' if required else None,
+            'duration_policy': duration}
+
+
+def duration_policy_facts(prescription, eligible, classes, pci, policy):
+    """Compare each host-computed PPI supply with the applicable course, exactly.
+
+    No unrelated chronic illness establishes a chronic PPI course. Unbounded
+    maintenance or an unrecognized chronic course remains model-owned.
+    """
+    terms = policy['duration_classification']
+    def matches(term, diagnosis):
+        return bool(re.search(r'(?<![a-z])' + re.escape(term) + r'(?![a-z])', diagnosis, re.I)) if term.isascii() else term in diagnosis
+    matched = {kind: [d for d in eligible if any(matches(t, d) for t in terms[kind + '_terms'])]
+               for kind in ('acute', 'chronic')}
+    preventive = bool(classes & {'antiplatelet', 'anticoagulant'}) and (pci or any(
+        '长期' in d and ('抗血小板' in d or '抗凝' in d) for d in eligible))
+    if preventive:
+        matched['chronic'].append('host_confirmed_antithrombotic_context')
+    classification = ('mixed' if all(matched.values()) else 'chronic' if matched['chronic']
+                      else 'acute' if matched['acute'] else 'unknown')
+    courses = []
+    for entry in policy['guideline_courses']:
+        if not any(matches(t, d) for t in entry['terms'] for d in eligible):
+            continue
+        course = deepcopy(entry)
+        if any(t in d for t in entry.get('exception_terms', []) for d in eligible):
+            course['max_days'] = entry['exception_max_days']
+            course['exception_applied'] = True
+        courses.append(course)
+    emergency = bool(re.search(terms['emergency_pattern'], str(prescription.get('fields', {}).get('department', ''))))
+    limit = terms['emergency_limit_days'] if emergency else terms['outpatient_limit_days']
+    chronic = classification in {'chronic', 'mixed'}
+    # GERD may be maintenance and ulcer guidance has explicit extensions.
+    # Those decisions require the delivered passage and clinical interpretation.
+    bounded = courses and not preventive and all(any(matches(t, d) for c in courses for t in c['terms'])
+        for d in matched['chronic']) and not any('维持' in d or 'Barrett' in d or '巴雷特' in d for d in eligible)
+    upper = max(c['max_days'] for c in courses) if chronic and bounded and all(
+        c['max_days'] is not None for c in courses) else None
+    supplies = []
+    for drug in prescription['medications']:
+        if drug['medication_id'] not in prescription['ppi_medication_ids']:
+            continue
+        supply = drug['supply_days']
+        exceeded = supply['status'] == 'computed' and ((classification == 'acute' and Decimal(supply['days']) > limit)
+            or (upper is not None and Decimal(supply['days']) > upper))
+        supplies.append({'medication_id': drug['medication_id'], 'supply_days': supply['days'],
+            'supply_status': supply['status'], 'input_refs': deepcopy(supply['input_refs']),
+            'limit_exceeded': bool(exceeded)})
+    return {'classification_version': terms['version'], 'classification': classification,
+            'effective_classification': 'chronic' if chronic else classification,
+            'matched_diagnoses': matched, 'emergency': emergency,
+            'emergency_source_refs': [r['ref_id'] for r in prescription.get('cell_refs', {}).values()
+                                      if r['field'] == 'department'] if emergency else [],
+            'outpatient_limit_days': limit, 'guideline_courses': courses,
+            'guideline_upper_days': upper, 'ppi_supplies': supplies,
+            'required_verdict': '不合理' if any(s['limit_exceeded'] for s in supplies) else None,
+            'physician_reason_column': terms['physician_reason_column']}
 
 
 def clopidogrel_medication_ids(prescription):

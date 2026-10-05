@@ -23,7 +23,7 @@ def import_draft(conn, *, user_id, doc_ids, skill_code):
         'skill_scope': 'general', 'skill_kind': 'workflow', 'domain_engine': 'general',
         'owner_user_id': user_id, 'updated_by': user_id, 'visibility_scope': 'user'})
     for doc_id in sorted(set(doc_ids)): bind_existing_doc(conn, sid, doc_id)
-    vid = create_skill_version(conn, sid, {'version_label': 'ppi-v1', 'runtime_mode': 'workflow',
+    vid = create_skill_version(conn, sid, {'version_label': 'ppi-clinical-policy-20261005', 'runtime_mode': 'workflow',
         'workflow_definition': definition, 'clinical_intent': '逐处方PPI模型初评，待药师审核',
         'input_schema': {'fields': definition['nodes'][0]['config']['fields']},
         'output_schema': {}, 'updated_by': user_id}, caller_is_admin=True, caller_user_id=user_id)

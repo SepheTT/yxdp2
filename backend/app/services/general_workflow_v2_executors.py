@@ -983,12 +983,14 @@ def exec_knowledge_retrieval(ctx: ExecutionContext, node: dict[str, Any], resolv
             )
         try:
             queries = [query_text]
+            content_version = 'v1'
             if ctx.table_item is not None:
-                from app.services.ppi_review_workflow import retrieval_query_groups
+                from app.services.ppi_review_workflow import retrieval_query_groups, definition_content_version
                 prescription = loads_json(ctx.table_item['frozen_input_json'], {})
-                query_groups = retrieval_query_groups(prescription, query_text)
+                content_version = definition_content_version(getattr(ctx, 'table_definition', None)) or 'v1'
+                query_groups = retrieval_query_groups(prescription, query_text, content_version=content_version)
                 queries = [q for q, _ in query_groups]
-            payloads = [loads_json(search({"query": q}, _run_id=ctx.parent_run_id), {}) or {}
+            payloads = [loads_json(search({"query": q, **({'top_k': 12} if content_version == 'v2' else {})}, _run_id=ctx.parent_run_id), {}) or {}
                         for q in queries]
         except Exception as exc:  # noqa: BLE001 - stack details stay host-internal
             if find_quota_error(exc): raise find_quota_error(exc)
@@ -1003,8 +1005,12 @@ def exec_knowledge_retrieval(ctx: ExecutionContext, node: dict[str, Any], resolv
     seen_refs = set()
     # Reserve space for every query. Blind concatenation can fill all twelve
     # slots before the dispensing query's relevant passage is even considered.
-    returned = [(payload.get('results') or [])[:limit] for payload, limit in
-                zip(payloads, [limit for _, limit in query_groups])] if ctx.table_item is not None else [payloads[0].get('results') or []]
+    if ctx.table_item is not None:
+        from app.services.ppi_review_workflow import select_policy_retrieval_hits
+        returned = select_policy_retrieval_hits(payloads, query_groups, registry=ctx.registry,
+                                               content_version=content_version)
+    else:
+        returned = [payloads[0].get('results') or []]
     for item in [hit for group in returned for hit in group]:
         if not isinstance(item, dict):
             continue
@@ -1108,6 +1114,19 @@ def exec_llm(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResolve
                 required_names[key] = [aliases[d['cell_refs']['raw_name']['ref_id']]
                                       for d in frozen['medications'] if d['medication_id'] in ids]
             prompt += '\n宿主各维度必需药名fact_refs（全部绑定）：' + json.dumps(required_names, ensure_ascii=False)
+            from app.services.ppi_review_workflow import definition_content_version
+            from app.services.ppi_review_content import clinical_policy_facts
+            content_version = definition_content_version(getattr(ctx, 'table_definition', None))
+            if content_version:
+                policy_facts = clinical_policy_facts(frozen, content_version)
+                if policy_facts:
+                    for supply in policy_facts['duration_policy']['ppi_supplies']:
+                        supply['input_refs'] = [aliases[r] for r in supply['input_refs']]
+                    policy_facts['duration_policy'].pop('emergency_source_refs', None)
+                    prompt += '\n[宿主机构口径事实，优先于一般含糊诊断提示；仍须遵守证据门]\n' + json.dumps(policy_facts, ensure_ascii=False)
+                    if 'pci_without_antiplatelet' in policy_facts['triggered_rules']:
+                        prompt += '\nPCI无抗血小板药的indication须绑定全部药名fact_refs：' + json.dumps(
+                            [aliases[d['cell_refs']['raw_name']['ref_id']] for d in frozen['medications']], ensure_ascii=False)
     if ctx.table_item is not None:
         from app.services.table_review_result_contract import bind_guideline_delivery, TableReviewProtocolError
         passages = getattr(ctx, 'table_guideline_passages', None)
@@ -2160,12 +2179,18 @@ def exec_table_review_result(ctx, node, resolver):
     from app.services.table_review_result_contract import (
         validate_table_review_result, decode_table_review_result, TableReviewProtocolError,
     )
+    from app.services.ppi_review_workflow import definition_content_version
     prescription = resolver.resolve(node['config']['prescription_ref'], field_name='prescription_ref').value
     result = resolver.resolve(node['config']['result_ref'], field_name='result_ref').value
     try:
+        definition = getattr(ctx, 'table_definition', None)
+        content_version = definition_content_version(definition) if definition is not None else 'v1'
+        if content_version is None:
+            raise TableReviewProtocolError('ppi_content_definition_invalid')
         decoded = decode_table_review_result(result)
         canonical = validate_table_review_result(prescription, decoded, run_id=ctx.parent_run_id,
             registry=ctx.registry, deliveries=ctx.table_deliveries,
+            content_version=content_version,
             allowed_document_ids=frozenset((ctx.manifest.get('knowledge_scopes', {}).get('guidelines') or {}).get('resolved_doc_ids', [])))
     except TableReviewProtocolError as exc:
         failure = NodeFailure('workflow_table_result_invalid', '处方初评协议不可用')

@@ -1,4 +1,4 @@
-"""Per-prescription host contract; evidence identity/delivery, not medical truth.
+"""Per-prescription host contract; evidence delivery and frozen policy constraints.
 
 The S3 binding must build deliveries from the actual downstream prompt, after
 truncation, using this run's HostReceiptRegistry. Model JSON is never a receipt.
@@ -8,10 +8,12 @@ from __future__ import annotations
 from copy import deepcopy
 from dataclasses import dataclass
 import json
+import re
 from jsonschema import Draft202012Validator
 
 from app.services.ppi_review_content import (load_content, prescription_partner_presence,
-                                           host_not_applicable_checks, clopidogrel_medication_ids)
+                                           host_not_applicable_checks, clopidogrel_medication_ids,
+                                           clinical_policy_facts)
 
 VERDICTS = frozenset({"合理", "不合理", "需人工"})
 ASSESSABILITIES = frozenset({"checked", "missing", "not_applicable", "not_checked"})
@@ -260,14 +262,14 @@ def required_medication_ids(prescription, key):
 
 def validate_table_review_result(prescription: dict, model_result: dict, *, run_id: str,
                                  registry, deliveries: tuple[GuidelineDelivery, ...],
-                                 allowed_document_ids: frozenset[str]) -> dict:
+                                 allowed_document_ids: frozenset[str], content_version='v1') -> dict:
     """Invalid claims downgrade a check; malformed protocol raises item failure."""
     if prescription["status"] != "ready":
         raise TableReviewProtocolError("prescription_structure_blocked")
     output = {"schema_version": "table-review-result/v1", "run_id": run_id,
               "item_key": prescription["item_key"], "review_kind": "model_preliminary",
               "pharmacist_review_status": "pending", "verdict": None, "assessability": None,
-              "checklist_version": load_content()["checklist_version"],
+              "checklist_version": load_content(content_version)["checklist_version"],
               "medications": deepcopy(prescription["medications"]), "checks": []}
     if not prescription["ppi_medication_ids"]:
         output["execution_status"] = "skipped_no_ppi"
@@ -281,7 +283,10 @@ def validate_table_review_result(prescription: dict, model_result: dict, *, run_
         raise TableReviewProtocolError("result_protocol_invalid", diagnostics=diagnostics)
     if model_result.get("item_key", prescription["item_key"]) != prescription["item_key"]:
         raise TableReviewProtocolError("item_key_mismatch", path="/item_key")
-    content = load_content()
+    content = load_content(content_version)
+    policy_facts = clinical_policy_facts(prescription, content_version)
+    if policy_facts:
+        output['institution_policy_facts'] = policy_facts
     by_key = {}
     diagnostics = []
     for index, check in enumerate(model_result["checks"]):
@@ -381,6 +386,15 @@ def validate_table_review_result(prescription: dict, model_result: dict, *, run_
                 reasons.append("indication_must_be_assessed")
             if candidate["assessability"] == "checked" and not any(r["field"] == "diagnoses" for r in fact_bindings):
                 reasons.append("diagnosis_fact_binding_missing")
+            if policy_facts and policy_facts['required_verdict']:
+                # Do not promote a reasonable model answer using its unrelated
+                # citations. Only a model's evidence-backed negative may pass.
+                if candidate['verdict'] != '不合理':
+                    reasons.append('institution_policy_requires_unreasonable_assessment')
+                if 'pci_without_antiplatelet' in policy_facts['triggered_rules']:
+                    if not all(d['cell_refs']['raw_name']['ref_id'] in {r['ref_id'] for r in fact_bindings}
+                               for d in prescription['medications']):
+                        reasons.append('policy_partner_drug_facts_not_bound')
         basis = []
         for claim in candidate["basis"]:
             if (not Draft202012Validator(_claim_schema('source_ref')).is_valid(claim)
@@ -405,11 +419,29 @@ def validate_table_review_result(prescription: dict, model_result: dict, *, run_
             reasons.append("required_dimension_not_applicable_invalid")
         if candidate["verdict"] == "不合理" and not basis:
             reasons.append("依据未核实")
+        if key == 'indication' and policy_facts and policy_facts['required_verdict'] and not basis:
+            reasons.append('依据未核实')
+        if key == 'indication' and policy_facts and policy_facts['required_verdict']:
+            pattern = content['institution_policy']['indication_list_pattern']
+            if not any(re.search(pattern, text, re.I) for texts in served.values() for text in texts):
+                reasons.extend(['indication_list_not_delivered', '依据未核实'])
+            elif candidate['verdict'] == '不合理' and not any(re.search(pattern, b['quote'], re.I) for b in basis):
+                reasons.extend(['indication_list_not_cited', '依据未核实'])
         if assessment in {"missing", "not_checked"}:
             reasons.append(candidate.get("gap_reason") or "necessary_data_or_assessment_missing")
         if assessment == "not_applicable" and candidate["verdict"] != "合理":
             reasons.append("not_applicable_verdict_invalid")
-        if candidate.get("conflict"):
+        conflict = candidate.get('conflict', False)
+        unsupported_policy_conflict = False
+        if conflict and key == 'indication' and policy_facts and policy_facts['required_verdict']:
+            # A positive recommendation alone is no contradiction to excluding
+            # absent indications. The claim must quote an explicit permission.
+            pattern = content['institution_policy']['explicit_allowance_pattern']
+            negative = content['institution_policy']['explicit_allowance_negative_pattern']
+            conflict = any(re.search(pattern, sentence, re.I) and not re.search(negative, sentence)
+                for b in basis for sentence in re.split(r'[。；;]', b['quote'].replace('\n', '')))
+            unsupported_policy_conflict = not conflict
+        if conflict:
             reasons.append("guideline_conflict_requires_manual")
         if key == "duration" and assessment == "checked":
             for drug in prescription["medications"]:
@@ -419,9 +451,28 @@ def validate_table_review_result(prescription: dict, model_result: dict, *, run_
                         reasons.append("supply_days_gap:" + supply["reason"])
                     elif not set(supply["input_refs"]) <= {r["ref_id"] for r in fact_bindings}:
                         reasons.append("supply_days_inputs_not_bound")
+            if policy_facts:
+                duration = policy_facts['duration_policy']
+                if not any(r['field'] == 'diagnoses' for r in fact_bindings):
+                    reasons.append('duration_diagnosis_fact_binding_missing')
+                if duration['required_verdict']:
+                    if candidate['verdict'] != '不合理':
+                        reasons.append('institution_duration_requires_unreasonable_assessment')
+                    if duration['effective_classification'] == 'acute':
+                        valid_course = any(b['document_id'] == content['prescription_quantity_basis']['navigation']['document_id']
+                            and re.search(r'(?:第十九条|处方一般不得超过)[\s\S]*(?:7|七)日[\s\S]*(?:3|三)日', b['quote']) for b in basis)
+                    else:
+                        valid_course = any(re.search(r'(?:溃疡|GERD|食管炎|反流)[\s\S]*(?:疗程|治疗)[\s\S]*周', b['quote'], re.I) for b in basis)
+                    if not valid_course:
+                        reasons.extend(['duration_limit_basis_not_verified', '依据未核实'])
         checked = {k: deepcopy(v) for k, v in candidate.items() if k not in {"fact_refs", "basis"}}
+        if unsupported_policy_conflict:
+            checked.update(conflict=False, unsupported_policy_conflict_ignored=True)
         basis_status = "已引用指南" if basis else "未引用指南"
-        if not basis and (candidate["verdict"] == "不合理" or any(r.startswith("basis_") for r in reasons)):
+        if '依据未核实' in reasons:
+            basis_status = '依据未核实'
+        if not basis and (candidate["verdict"] == "不合理" or '依据未核实' in reasons
+                          or any(r.startswith("basis_") for r in reasons)):
             basis_status = "依据未核实"
         checked.update(fact_refs=fact_bindings, basis=basis, basis_status=basis_status,
                        gap_reasons=sorted(set(reasons)))
@@ -429,6 +480,10 @@ def validate_table_review_result(prescription: dict, model_result: dict, *, run_
             checked.update(verdict="需人工", assessability="missing")
             if any(r.startswith("basis_") or r == "依据未核实" for r in reasons):
                 checked["reason"] = "依据未核实；" + checked["reason"]
+            if 'indication_list_not_delivered' in reasons:
+                checked['reason'] += '；缺本次交付的PPI治疗适应证/预防危险因素清单段落（2020指导原则第2、6、9页导航）'
+            if 'duration_limit_basis_not_verified' in reasons:
+                checked['reason'] += '；缺本次交付的第十九条用量限制或适用疾病疗程上限原文'
         # Presentation guard only, after all evidence/verdict decisions. Keep
         # the raw attempt untouched and never reject an item for text length.
         for field in ('reason', 'recommendation'):
