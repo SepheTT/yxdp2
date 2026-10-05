@@ -569,6 +569,7 @@ def _environment_requirements_for_meta(draft: dict[str, Any]) -> list[dict[str, 
 def _authoring_meta(draft: dict[str, Any]) -> dict[str, Any]:
     model = draft.get("authoring_model") if isinstance(draft.get("authoring_model"), dict) else {}
     return {
+        **({"brief": draft["brief"], "coverage": draft.get("coverage")} if draft.get("brief") else {}),
         "schema_version": GENERAL_AUTHORING_SCHEMA,
         "general_authoring_draft_id": draft["draft_id"],
         "general_authoring_session_id": draft.get("general_authoring_session_id"),
@@ -888,6 +889,7 @@ def _session_draft_payload(session: dict[str, Any]) -> dict[str, Any]:
             "prompt_hash": None,
         },
         "general_authoring_session_id": str(session.get("session_id") or ""),
+        **({"brief": session["brief"], "coverage": session.get("coverage")} if session.get("brief") else {}),
     }
 
 

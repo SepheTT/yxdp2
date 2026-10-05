@@ -41,6 +41,7 @@ import {
 
 export type AuthoringSessionPanelProps = {
   session: GeneralAuthoringSession;
+  briefDirty?: boolean;
   onSessionChange: (session: GeneralAuthoringSession) => void;
   onApplied?: (session: GeneralAuthoringSession) => void;
   onDiscarded?: () => void;
@@ -69,11 +70,13 @@ function newId(prefix: string): string {
 
 export function AuthoringSessionPanel({
   session,
+  briefDirty = false,
   onSessionChange,
   onApplied,
   onDiscarded,
   renderCandidate,
 }: AuthoringSessionPanelProps) {
+  const [briefReviewed, setBriefReviewed] = useState(false);
   const [message, setMessage] = useState("");
   const messageChars = Array.from(message).length;
   const [showAllDiff, setShowAllDiff] = useState(false);
@@ -110,7 +113,8 @@ export function AuthoringSessionPanel({
   // clobber the report the child just made — child effects run first.
   useEffect(() => {
     setCandidateDirty(false);
-  }, [session.session_id, session.revision, session.object_type]);
+    setBriefReviewed(false);
+  }, [session.session_id, session.revision, session.object_type, session.brief?.content_hash]);
 
   const labels = useMemo(() => authoringPrimaryActionLabels(session.operation), [session.operation]);
   const view = useMemo(
@@ -129,7 +133,8 @@ export function AuthoringSessionPanel({
   );
   const notice = useMemo(() => authoringTurnNotice(view), [view]);
   const applyEnabled =
-    canApplyAuthoringSession(view, busy !== null) && !candidateDirty && !candidateApplyBlocker;
+    canApplyAuthoringSession(view, busy !== null) && !candidateDirty && !candidateApplyBlocker && !briefDirty &&
+    (!session.brief || (briefReviewed && !!session.brief.confirmation && session.coverage?.structural_check === "passed" && session.coverage.brief_hash === session.brief.content_hash));
   const undoEnabled = canUndoAuthoringSession(view, busy !== null);
 
   const guard = useCallback(
@@ -177,10 +182,11 @@ export function AuthoringSessionPanel({
       applyGeneralAuthoringSession(session.session_id, {
         expected_revision: session.revision,
         apply_request_id: newId("apply"),
+        ...(session.brief && session.coverage ? { brief_review_hash: session.coverage.candidate_hash } : {}),
       }),
     );
     if (next?.apply_result) onApplied?.(next);
-  }, [guard, onApplied, session.revision, session.session_id]);
+  }, [guard, onApplied, session.revision, session.session_id, session.brief, session.coverage]);
 
   const discard = useCallback(async () => {
     const next = await guard("discard", () =>
@@ -237,6 +243,7 @@ export function AuthoringSessionPanel({
           {error ? <p className="text-xs text-destructive">{error}</p> : null}
         </div>
         <div className="space-y-2 border-t border-border px-4 py-3">
+          {session.brief ? <p className="text-xs text-muted-foreground">要改专业要求，请在上方需求卡里直接修改并重新确认。这里保留生成记录供你核对。</p> : <>
           <textarea
             className="h-20 w-full resize-none rounded-md border border-input bg-background px-3 py-2 text-sm"
             value={message}
@@ -255,6 +262,7 @@ export function AuthoringSessionPanel({
               </Button>
             ) : null}
           </div>
+          </>}
         </div>
       </section>
 
@@ -394,6 +402,8 @@ export function AuthoringSessionPanel({
               运行模型未配置，暂时无法应用。请先在模型配置中启用运行模型。
             </p>
           ) : null}
+          {session.brief ? <label className="flex items-start gap-2 text-xs text-muted-foreground"><input type="checkbox" className="mt-0.5 accent-primary" checked={briefReviewed} disabled={busy !== null || briefDirty || !session.brief.confirmation} onChange={e => setBriefReviewed(e.target.checked)} /><span>我已对照需求逐项核对执行说明、脚本和流程。保留原文不代表专业判断正确，应用后仍需试跑和发布检查。</span></label> : null}
+          {briefDirty || (session.brief && !session.brief.confirmation) ? <p className="text-xs text-warning-fg">需求有修改或尚未确认，请先在需求卡保存并重新确认。</p> : null}
           {candidateDirty ? (
             <p className="text-xs text-amber-700" data-testid="authoring-apply-dirty">
               画布上还有没保存的修改。先点「保存到草稿」，校验通过后才能应用。
