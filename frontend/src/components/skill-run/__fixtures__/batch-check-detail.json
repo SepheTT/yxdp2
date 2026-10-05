@@ -1,0 +1,252 @@
+{
+  "run_id": "fixture-id-1",
+  "runner_scope": "general",
+  "status": "success",
+  "primary_skill_id": "fixture-id-2",
+  "skill_scope": "general",
+  "ability_kind": "workflow",
+  "capability_type": "general_prompt",
+  "result_schema_version": null,
+  "case_snapshot_version": null,
+  "analysis_result": {
+    "batch_check_summary": {
+      "kind": "encounter_batch_summary_v1",
+      "run_id": "fixture-id-1",
+      "status": "success",
+      "wrapper_version_id": "fixture-id-3",
+      "counts": {
+        "success": 0,
+        "not_applicable": 1,
+        "partial": 1,
+        "not_completed": 1,
+        "failed": 0,
+        "not_run": 0,
+        "total": 3,
+        "records_with_issues": 1,
+        "issue_count": 5,
+        "blocked_issue_count": 0,
+        "not_checked_count": 16,
+        "not_applicable_count": 27,
+        "checked_ok_count": 0,
+        "ledger_not_applicable": 0,
+        "counts_unknown": 0,
+        "scope_undetermined": 1
+      },
+      "items": [
+        {
+          "item_index": 0,
+          "encounter_id": "fixture-id-4",
+          "version_id": "fixture-id-5",
+          "child_run_id": "fixture-id-6",
+          "execution_status": "success",
+          "status": "partial",
+          "record_label": "合成病历",
+          "report_url": "/skill-runs/fixture-id-6",
+          "issue_count": 5,
+          "blocked_issue_count": 0,
+          "not_checked_count": 0,
+          "not_applicable_count": 6,
+          "checked_ok_count": 0,
+          "issues": [
+            {
+              "issue_id": "fixture-id-7",
+              "problem": "合成数据",
+              "trigger": "合成数据",
+              "reasoning": "合成数据",
+              "recommendation": "合成数据",
+              "record_evidence_status": "partial",
+              "basis_status": "source_verified",
+              "clinical_review_status": "pending_pharmacist_review"
+            },
+            {
+              "issue_id": "fixture-id-8",
+              "problem": "合成数据",
+              "trigger": "合成数据",
+              "reasoning": "合成数据",
+              "recommendation": "合成数据",
+              "record_evidence_status": "partial",
+              "basis_status": "source_verified",
+              "clinical_review_status": "pending_pharmacist_review"
+            },
+            {
+              "issue_id": "fixture-id-9",
+              "problem": "合成数据",
+              "trigger": "合成数据",
+              "reasoning": "合成数据",
+              "recommendation": "合成数据",
+              "record_evidence_status": "verified",
+              "basis_status": "source_verified",
+              "clinical_review_status": "pending_pharmacist_review"
+            },
+            {
+              "issue_id": "fixture-id-10",
+              "problem": "合成数据",
+              "trigger": "合成数据",
+              "reasoning": "合成数据",
+              "recommendation": "合成数据",
+              "record_evidence_status": "partial",
+              "basis_status": "not_found",
+              "clinical_review_status": "pending_pharmacist_review"
+            },
+            {
+              "issue_id": "fixture-id-11",
+              "problem": "合成数据",
+              "trigger": "合成数据",
+              "reasoning": "合成数据",
+              "recommendation": "合成数据",
+              "record_evidence_status": "verified",
+              "basis_status": "source_verified",
+              "clinical_review_status": "pending_pharmacist_review"
+            }
+          ],
+          "analysis_completion": "partial",
+          "ledger_status": "partial",
+          "expected_complete": true,
+          "record_evidence_status": "partial",
+          "basis_status": "unverified",
+          "clinical_review_status": "pending_pharmacist_review",
+          "error_code": null,
+          "safe_reason": null
+        },
+        {
+          "item_index": 1,
+          "encounter_id": "fixture-id-12",
+          "version_id": "fixture-id-13",
+          "child_run_id": "fixture-id-14",
+          "execution_status": "success",
+          "status": "not_applicable",
+          "record_label": "合成病历",
+          "report_url": "/skill-runs/fixture-id-14",
+          "issue_count": 0,
+          "blocked_issue_count": 0,
+          "not_checked_count": 0,
+          "not_applicable_count": 21,
+          "checked_ok_count": 0,
+          "issues": [],
+          "analysis_completion": "not_completed",
+          "ledger_status": "complete",
+          "expected_complete": true,
+          "record_evidence_status": "partial",
+          "basis_status": "not_found",
+          "clinical_review_status": "pending_pharmacist_review",
+          "error_code": null,
+          "safe_reason": null
+        },
+        {
+          "item_index": 2,
+          "encounter_id": "fixture-id-15",
+          "version_id": "fixture-id-16",
+          "child_run_id": "fixture-id-17",
+          "execution_status": "success",
+          "status": "not_completed",
+          "record_label": "合成病历",
+          "report_url": "/skill-runs/fixture-id-17",
+          "issue_count": 0,
+          "blocked_issue_count": 0,
+          "not_checked_count": 16,
+          "not_applicable_count": 0,
+          "checked_ok_count": 0,
+          "issues": [],
+          "analysis_completion": "not_completed",
+          "ledger_status": "partial",
+          "expected_complete": false,
+          "record_evidence_status": "partial",
+          "basis_status": "not_found",
+          "clinical_review_status": "pending_pharmacist_review",
+          "error_code": null,
+          "safe_reason": null
+        }
+      ],
+      "unfinished": false
+    }
+  },
+  "skill_version_snapshot": null,
+  "inputs": {
+    "input_text": "合成数据",
+    "input_files": [],
+    "options": {
+      "_workflow_inputs": {
+        "encounters": [
+          {
+            "encounter_id": "fixture-id-4",
+            "version_id": "fixture-id-5"
+          },
+          {
+            "encounter_id": "fixture-id-12",
+            "version_id": "fixture-id-13"
+          },
+          {
+            "encounter_id": "fixture-id-15",
+            "version_id": "fixture-id-16"
+          }
+        ],
+        "focus": ""
+      },
+      "_match_method": "合成数据",
+      "kb_scope": {
+        "doc_ids": [],
+        "collection_ids": []
+      }
+    },
+    "general_input": {
+      "encounters": [
+        {
+          "encounter_id": "fixture-id-4",
+          "version_id": "fixture-id-5"
+        },
+        {
+          "encounter_id": "fixture-id-12",
+          "version_id": "fixture-id-13"
+        },
+        {
+          "encounter_id": "fixture-id-15",
+          "version_id": "fixture-id-16"
+        }
+      ],
+      "focus": ""
+    },
+    "_batch_check": {
+      "kind": "encounter_batch_v1",
+      "inputs": {
+        "encounters": [
+          {
+            "encounter_id": "fixture-id-4",
+            "version_id": "fixture-id-5"
+          },
+          {
+            "encounter_id": "fixture-id-12",
+            "version_id": "fixture-id-13"
+          },
+          {
+            "encounter_id": "fixture-id-15",
+            "version_id": "fixture-id-16"
+          }
+        ],
+        "focus": ""
+      },
+      "hashes": {
+        "draft_etag_hash": "合成数据",
+        "execution_definition_hash": "合成数据",
+        "input_schema_hash": "合成数据",
+        "dependency_manifest_hash": "合成数据"
+      },
+      "wrapper_content_hash": "合成数据",
+      "budget_seconds": 1500,
+      "wrapper_version_id": "fixture-id-3",
+      "wrapper_published_at_launch": false
+    }
+  },
+  "derived_views": null,
+  "derived_views_status": "skipped",
+  "error": null,
+  "error_stage": null,
+  "created_at": "2026-10-06T00:00:00+00:00",
+  "started_at": "2026-10-06T00:00:00+00:00",
+  "ended_at": "2026-10-06T00:00:00+00:00",
+  "duration_ms": 99941,
+  "warnings": [],
+  "trace": null,
+  "workflow_trace": null,
+  "trace_version": "phase1_v2",
+  "events": []
+}
