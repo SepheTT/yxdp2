@@ -116,7 +116,7 @@ def body_grid(rows,header_end,width):
     return output
 
 
-def mark_continuations(atoms,header):
+def mark_continuations(atoms,header,terminology_snapshot=None):
     mapping=literal_mapping(header)
     if not mapping or len(mapping['series'])!=1 or mapping['series'][0]['dimension']!='medication_order': return
     columns=mapping['series'][0]['columns']
@@ -132,6 +132,10 @@ def mark_continuations(atoms,header):
         # suffix, optionally a previously empty stop column, continues a row.
         suffix=re.fullmatch(r'[┐┘┌└│¬|↓]*\s*(?:(?:qd|bid|tid|qid|qod|qn|prn|st|q\d+h)\s*)?'
                             r'(?:(?:iv\s*drip|iv|im|po|ih|sc|静滴|口服)\s*)?',text,re.I)
+        if terminology_snapshot is not None:
+            from app.services.patient_record_terminology import patterns
+            route,frequency=patterns(terminology_snapshot)
+            suffix=re.fullmatch(r'[┐┘┌└│¬|↓]*\s*(?:'+frequency+r'\s*)?(?:'+route+r'\s*)?',text,re.I)
         allowed=set(names)|({stop} if stop is not None else set())
         if (previous and not cells[time] and text and suffix and
                 not any(v for i,v in enumerate(cells) if i not in allowed) and

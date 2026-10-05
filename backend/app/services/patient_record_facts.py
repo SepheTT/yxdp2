@@ -267,7 +267,9 @@ def build_work(snapshot):
                     a['context_text']=a['text']+'\n'+'\n'.join(b['full_text'] for b in sources)
             combination_groups(atoms)
             from app.services.patient_record_fact_table_rules import mark_continuations
-            if reliable: mark_continuations(atoms,header_columns)
+            if reliable:
+                from app.services.patient_record_terminology import restore
+                mark_continuations(atoms,header_columns,restore(snapshot.get('terminology_context')))
             jobs.append({'kind':'table' if reliable else 'text','atoms':atoms,
                          'header':header_columns, 'signature':digest([doc['document_type'],header_columns])})
         else:
@@ -312,6 +314,17 @@ def build_work(snapshot):
                     current={k:v for k,v in job.items() if k!='atoms'}; current['atoms']=[]; packed.append(current); size=0
                 current['atoms'].extend(bundle); size+=length
     jobs=packed
+    if snapshot.get('terminology_context') is not None:
+        from app.services.patient_record_terminology import restore
+        restore(snapshot['terminology_context'])
+        for job in jobs:
+            for atom in job['atoms']:
+                atom['terminology_context']=snapshot['terminology_context']
+                # Captured before any cell/name/route split. Not evidence by itself.
+                atom['raw_cells']=[{'raw_text':text,'column':i,
+                    **{k:atom[k] for k in ('atom_id','unit_id','page_no','row_no')},
+                    'source_refs':atom.get('cell_sources',[])[i] if i<len(atom.get('cell_sources',[])) else []}
+                    for i,text in enumerate(atom.get('cells',[atom['text']]))]
     for i,job in enumerate(jobs): job.update(work_index=i,input_hash=digest(job))
     ids=[a['atom_id'] for j in jobs for a in j['atoms']]
     if len(ids)!=len(set(ids)): raise ValueError('COVERAGE_INVALID')
@@ -578,6 +591,11 @@ def validate_fact(candidate,atom,lookup=None):
             r'[┐┘┌└│¬|↓]*\s*(?:(?:qd|bid|tid|qid|qod|qn|prn|st|q\d+h)\s*)?'
             r'(?:(?:iv\s*drip|iv|im|po|ih|sc)\s*)?',fields['name'],re.I):
         raise ValueError('TABLE_ROW_UNMAPPED')
+    if c['dimension']=='medication_order' and atom.get('terminology_context') is not None:
+        from app.services.patient_record_terminology import restore, patterns
+        route,frequency=patterns(restore(atom['terminology_context']))
+        if re.fullmatch(r'[┐┘┌└│¬|↓]*\s*(?:'+frequency+r'\s*)?(?:'+route+r'\s*)?',fields['name'],re.I):
+            raise ValueError('TABLE_ROW_UNMAPPED')
     if 'horizontal_fields' in atom:
         from app.services.patient_record_fact_horizontal import validate as validate_horizontal
         validate_horizontal(c, atom)
@@ -676,13 +694,29 @@ def validate_fact(candidate,atom,lookup=None):
             a=lookup[x['atom_id']]
             if a.get('table_id'): table_groups.setdefault(a['table_id'],set()).add(a.get('report_group'))
         if any(len(groups)>1 for groups in table_groups.values()): raise ValueError('SOURCE_MEMBERSHIP_INVALID')
-    return {'fact_id':digest([c['dimension'],atom['unit_id'],atom['row_no'],fields] + ([atom['cell_index']] if 'cell_index' in atom else []) + ([c['field_columns']] if c['dimension']=='basic_info' and atom['row_no'] is not None else [])),'dimension':c['dimension'],
+    fact={'fact_id':digest([c['dimension'],atom['unit_id'],atom['row_no'],fields] + ([atom['cell_index']] if 'cell_index' in atom else []) + ([c['field_columns']] if c['dimension']=='basic_info' and atom['row_no'] is not None else [])),'dimension':c['dimension'],
             'fields':fields,'field_columns':c['field_columns'],'normalized':normalized,'time_precision':precision,
             'quality':'needs_review' if review else 'confirmed','combination_unclear':c['combination_unclear'],
             'combination_group':atom.get('combination_group'),
             'source':sources[0],'sources':sources,'atom_id':atom['atom_id'],
             'report_group':digest([atom['unit_id'],fields.get('report_id'),fields.get('report_time')])
                 if fields.get('report_id') or fields.get('report_time') else atom.get('report_group',atom['atom_id'])}
+    from app.services.patient_record_terminology import restore, annotate, require_single_cell
+    vocabulary=restore(atom.get('terminology_context'))
+    if c['dimension']=='medication_order' and vocabulary is not None:
+        field_sources={key:[s for s in sources if key in s['field_spans']] for key in ('route','frequency')}
+        fact['terminology']=annotate(fields,vocabulary,field_sources)
+        if (fields.get('frequency') and fields.get('route') and
+                fields['frequency'] in fields['route'] and fact['terminology']['route']['status']=='unknown'):
+            # Frequency split from an unresolved mixed cell is not a successful
+            # semantic substring (it may carry a condition in the retained tail).
+            fact['terminology']['frequency']=annotate(
+                {**fields,'frequency_raw':fields['route']},vocabulary,field_sources)['frequency']
+        fact['terminology_ref']=vocabulary.ref
+        fact['raw_cells']=[cell for fragment in fragments for cell in lookup[fragment['atom_id']].get('raw_cells',[])]
+        for match in fact['terminology'].values():
+            require_single_cell(match,[c['raw_text'] for c in fact['raw_cells']],vocabulary)
+    return fact
 
 def safe_error(exc):
     from app.core.forbidden_models import ForbiddenModelError
@@ -782,7 +816,8 @@ def _extract(atoms,version,policy,call,audits,task=FACT_EXTRACT_TASK):
         if item['dimension']=='lab_result':
             from app.services.patient_record_fact_text_rules import restore_lab_qualifier
             restore_lab_qualifier(item['fields'],refs[item['ref']]['text'])
-        if enrich_cells(item['dimension'],item['fields']): item['uncertain']=True
+        from app.services.patient_record_terminology import restore
+        if enrich_cells(item['dimension'],item['fields'],restore(refs[item['ref']].get('terminology_context'))): item['uncertain']=True
         sources=[{'ref':item['ref']}]+item['additional_sources']
         from app.services.patient_record_fact_assembly import native, pieces
         if all(native(refs[s['ref']]) for s in sources):
@@ -858,11 +893,14 @@ def _extract_adaptive(atoms,version,policy,call,audits,task=FACT_EXTRACT_TASK):
         result={'facts':result['facts']+extra['facts'],'outcomes':result['outcomes']+extra['outcomes']}
     return result
 
-def split_order_dose(fields):
+def split_order_dose(fields,terminology_snapshot=None):
     """Parse a complete administration suffix in the mapped name cell only."""
     name=fields.get('name','').strip()
     glyph=r'[┐┘┌└┓┛┏┗│┃¬|↓]+'
     frequency=r'qd|bid|tid|qid|qod|qn|prn|st|q\d+h|术中|术前|必要时'
+    if terminology_snapshot is not None:
+        from app.services.patient_record_terminology import patterns
+        _,frequency=patterns(terminology_snapshot)
     match=re.fullmatch(r'(.+?)\s+([0-9]+(?:\.[0-9]+)?)\s*(mg|g|ml|μg|ug|IU|U|毫克|微克|毫升|克|升)(.*)',name,re.I|re.S)
     if not match:
         # Non-drug orders can have an explicit frequency without any dose.
@@ -877,6 +915,10 @@ def split_order_dose(fields):
     route=(r'iv\s*(?:'+glyph+r'\s*)?drip|iv|im|po|ih|sc|静脉输液\(泵入|'
            r'皮内注射|静脉滴注|皮下注射|瘤体内注射|经皮注射|管路冲洗|喷口腔|'
            r'造影用|静注|口服|静滴|外用|肛塞|灌肠|穴位注\s*射|涂患处')
+    if terminology_snapshot is not None:
+        from app.services.patient_record_terminology import patterns
+        new_route,_=patterns(terminology_snapshot)
+        route=r'(?:iv\s*'+glyph+r'\s*drip|'+new_route+'|(?:'+route+r')(?![A-Za-z0-9_]))'
     token=re.compile(r'(?P<route>'+route+r')|(?P<frequency>'+frequency+r')|(?P<combination>'+glyph+r')',re.I)
     parsed={'dose':dose,'unit':unit}; unclear=False
     rest=tail.strip()
@@ -897,7 +939,7 @@ def split_order_dose(fields):
     return unclear
 
 
-def enrich_cells(dimension,fields):
+def enrich_cells(dimension,fields,terminology_snapshot=None):
     """Split explicit lexical components; flag unparsed administration adjuncts."""
     unclear=False
     # Model output may carry explicit nulls; they state nothing and would block setdefault.
@@ -930,11 +972,15 @@ def enrich_cells(dimension,fields):
         dose=re.fullmatch(r'([0-9]+(?:\.[0-9]+)?)\s*(mg|g|ml|mL|μg|ug|IU|U|毫克|微克|毫升|克|升)',fields.get('dose',''),re.I)
         if dose and ('unit' not in fields or fields['unit']==dose.group(2)):
             fields['dose'],fields['unit']=dose.groups()
-        unclear=split_order_dose(fields) or unclear
+        unclear=split_order_dose(fields,terminology_snapshot) or unclear
         name=fields.get('name','').strip()
         # Split only complete lexical suffixes. Symbols stay as combination evidence.
         route=r'(?:iv\s*drip|iv|im|po|ih|sc|静脉输液\(泵入|皮内注射|静脉滴注|皮下注射|瘤体内注射|经皮注射|管路冲洗|喷口腔|造影用|静注|口服|静滴|外用|肛塞|灌肠|穴位注\s*射|涂患处)'
         frequency=r'(?:qd|bid|tid|qid|qod|qn|prn|st|q\d+h|术中|术前|必要时)'
+        if terminology_snapshot is not None:
+            from app.services.patient_record_terminology import patterns
+            new_route,frequency=patterns(terminology_snapshot)
+            route=r'(?:'+new_route+'|'+route+r'(?![A-Za-z0-9_]))'
         reverse=re.search(r'\s+('+route+r')\s+('+frequency+r')$',name,re.I)
         if reverse:
             name=name[:reverse.start()]
@@ -960,7 +1006,11 @@ def enrich_cells(dimension,fields):
             administration=re.search('('+route+r')$',rest,re.I)
             if administration:
                 fields['route']=administration.group(1); rest=rest[:administration.start()].strip()
-            if rest: unclear=True
+            if rest:
+                unclear=True
+                if terminology_snapshot is not None:
+                    # Keep unexplained adjuncts as raw route, never first-match semantics.
+                    fields['route']=combined
 
     if dimension=='lab_result':
         if 'abnormal_flag' in fields and fields['abnormal_flag'].strip() not in {'↑','↓','H','L','高','低','偏高','偏低','阳性','阴性','+','-','阳性(+)','阴性(-)'}:
@@ -1053,7 +1103,8 @@ def _table(work,cache,version,policy,call,audits):
             if series['dimension']=='lab_result':
                 from app.services.patient_record_fact_text_rules import restore_lab_qualifier
                 restore_lab_qualifier(fields,a['text'])
-            lexical_unclear=enrich_cells(series['dimension'],fields)
+            from app.services.patient_record_terminology import restore
+            lexical_unclear=enrich_cells(series['dimension'],fields,restore(a.get('terminology_context')))
             if series['dimension']=='lab_result':
                 for key,value in a.get('report_fields',{}).items(): fields.setdefault(key,value)
             required={k for k,v in SCHEMAS[series['dimension']].model_fields.items() if v.is_required()}

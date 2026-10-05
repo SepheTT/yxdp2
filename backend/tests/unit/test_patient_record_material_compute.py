@@ -52,3 +52,30 @@ class ProseCheck(unittest.TestCase):
         excerpt = '左颌下淋巴结切除活检术 二级 限期 Ⅱ / 甲 全身麻醉'
         self.assertEqual([m['text'] for m in self.check('该手术为Ⅰ类切口', excerpt)], ['Ⅰ类'])
         self.assertEqual(self.check('切口为Ⅱ类，愈合甲级', excerpt), [])
+
+
+class VocabularyS3Computation(unittest.TestCase):
+    def test_daily_dose_uses_matched_timing_and_never_cross_day_average(self):
+        from app.services.terminology_vocabulary import load_seed,match_term
+        vocab=load_seed()
+        for raw,expected in [('每日两次','每日 103.45 mg/kg'),('q12h','每日 103.45 mg/kg'),
+                             ('q24h','每日 51.72 mg/kg'),('每日3次','每日 155.17 mg/kg'),
+                             ('qod',None),('q48h',None),('prn',None),('st',None),('术前30min',None),
+                             ('未知频次',None),('bid prn',None),('每周一次',None),('Hs',None),('qm',None),('qn','每日 51.72 mg/kg')]:
+            with self.subTest(raw=raw):
+                m=materials();item=m[0]['items'][1]
+                item.update(frequency=raw,frequency_raw=raw,terminology_ref=vocab.ref,
+                    terminology={'frequency':match_term(raw,'frequency',vocab)})
+                add_computations(m)
+                self.assertEqual(item['computed'].get('daily_per_kg'),expected)
+                self.assertEqual(item['computed']['dose_per_kg'],'单次 51.72 mg/kg（体重 29 kg）')
+                self.assertEqual(item['computed']['duration'],'本条医嘱 47.5 小时（约 2.0 天）')
+        m=materials();m[0]['items'][1]['terminology_ref']=vocab.ref
+        add_computations(m);self.assertNotIn('daily_per_kg',m[0]['items'][1]['computed'])
+
+    def test_unknown_status_cannot_fall_back_to_written_bid_and_volume_unchanged(self):
+        from app.services.terminology_vocabulary import load_seed,match_term
+        vocab=load_seed();m=materials();item=m[0]['items'][1]
+        item.update(terminology_ref=vocab.ref,terminology={'frequency':match_term('未知','frequency',vocab)})
+        add_computations(m)
+        self.assertNotIn('daily_per_kg',item['computed']);self.assertNotIn('computed',m[0]['items'][2])

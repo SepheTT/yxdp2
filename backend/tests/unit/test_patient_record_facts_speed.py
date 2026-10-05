@@ -158,8 +158,8 @@ class PipelineTests(storage_tests.FactStorageTests):
         _,_,gid=self.create_facts(); job=s.claim(gid)
         original=s.manifest
         with patch.object(s.time,'time',return_value=job['lease_until']-1) as clock:
-            def slow_manifest(*args):
-                result=original(*args)
+            def slow_manifest(*args,**kwargs):
+                result=original(*args,**kwargs)
                 clock.return_value=job['lease_until']+1
                 return result
             with patch.object(s,'manifest',side_effect=slow_manifest):

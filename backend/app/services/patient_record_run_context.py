@@ -11,7 +11,7 @@ from app.services import patient_record_structure_storage as structures, patient
 
 SNAPSHOT_KEYS = ('user_id', 'general_run_id', 'encounter_id', 'version_id', 'document_id',
                  'file_id', 'file_sha256', 'parse_run_id', 'version_revision', 'page_manifest',
-                 'structure_id', 'generation_id', 'directory')
+                 'structure_id', 'generation_id', 'directory', 'terminology_ref')
 
 
 def load_user(conn, user_id):
@@ -55,6 +55,9 @@ def bind_run(conn, run_id, encounter_id, version_id):
         generation_id=generation['generation_id'] if generation else None,
         structure_id=directory.get('structure_id') or next((d['document_id'].split(':')[0] for d in directory['items']),None),
         directory=directory)
+    from app.services.patient_record_terminology import restore, LEGACY_REF
+    vocabulary=restore(json.loads(generation.get('snapshot_json') or '{}').get('terminology_context')) if generation else None
+    context['terminology_ref']=vocabulary.ref if vocabulary else dict(LEGACY_REF)
     execute(conn,'''INSERT INTO encounter_run_bindings(run_id,encounter_id,version_id,context_json,created_at)
         VALUES(%s,%s,%s,%s,%s)''',(run_id,encounter_id,version_id,json.dumps(context,ensure_ascii=False),utc_now_iso()))
     return context
