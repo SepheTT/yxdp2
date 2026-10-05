@@ -21,6 +21,36 @@ class CatalogSelectionRegression(unittest.TestCase):
         fixture = patch.object(catalog, 'get_settings', return_value=self.settings)
         fixture.start(); self.addCleanup(fixture.stop)
 
+    def test_skill_turn_model_sees_only_session_authorized_documents(self):
+        import json
+        from app.services.general_authoring_agent_service import AuthoringReply
+
+        raw = catalog.build_runtime_capability_catalog(role='admin')
+        raw['resources']['documents'] = [{'id': 'chosen'}, {'id': 'unselected'}]
+        for doc in ('chosen', 'unselected'):
+            raw['entries'].append({'id': 'resource.document.' + doc, 'bindings': [
+                {'resource_ref': {'kind': 'document', 'id': doc}}]})
+        for authorized in ([], [{'file_id': 'f', 'doc_id': 'chosen', 'role': 'reference'}]):
+            with self.subTest(authorized=authorized):
+                def inspect(**kwargs):
+                    payload = json.loads(kwargs['user_message'])
+                    visible = payload['runtime_capability_catalog']
+                    expected = ['chosen'] if authorized else []
+                    self.assertEqual([d['id'] for d in visible['resources']['documents']], expected)
+                    self.assertNotIn('resource.document.unselected', [e['id'] for e in visible['entries']])
+                    self.assertEqual(visible['templates'], raw['templates'])
+                    self.assertEqual(visible['operations'], raw['operations'])
+                    raise AuthoringReply('ask', '请选择资料')
+
+                with patch.object(catalog, 'build_runtime_capability_catalog', return_value=raw), \
+                     patch.object(sessions, 'AuthoringToolLoop') as loop:
+                    loop.return_value.run.side_effect = inspect
+                    with self.assertRaises(AuthoringReply):
+                        sessions._run_skill_turn(MagicMock(), session={'session_id': 'test', 'operation': 'create',
+                            'resources': authorized}, message='创建资料问答', resolved=MagicMock(),
+                            llm_client=MagicMock(), user_id='actor', is_admin=True)
+        self.assertEqual(len(raw['resources']['documents']), 2)
+
     def test_member_ordinary_skill_and_workflow_have_no_template_requirement(self):
         result = catalog.build_runtime_capability_catalog(role='member')
         self.assertEqual(catalog.validate_catalog_selection(_default_model_draft(), result), [])

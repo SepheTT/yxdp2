@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+
 import json
 import sys
 import tempfile
@@ -379,6 +381,11 @@ def _pilot_smoke_fixture(*, passed: bool = True) -> dict:
     }
 
 
+
+def _scrub_timestamps(text):
+    """generated_at microseconds can contain a forbidden sentinel such as 105."""
+    return re.sub(r"\d{4}-\d{2}-\d{2}T[\d:.]+(?:\+00:00|Z)?", "<timestamp>", text)
+
 class PharmacyReadinessScriptTests(unittest.TestCase):
     def test_proxy_measurement_reports_aggregate_launch_fact_coverage(self) -> None:
         rows = [
@@ -439,7 +446,7 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
         self.assertEqual(report["coverage_by_source"]["legacy_proxy"]["has_source_backed_complete_order_core"]["cases"], 0)
         self.assertEqual(report["evidence_summary"]["medication_orders_without_source_refs"], 1)
 
-        serialized = json.dumps(report, ensure_ascii=False)
+        serialized = _scrub_timestamps(json.dumps(report, ensure_ascii=False))
         markdown = render_markdown(report)
         self.assertNotIn("奥美拉唑", serialized)
         self.assertNotIn("阿司匹林", serialized)
@@ -490,7 +497,7 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
         markdown = render_closure_markdown(report)
         self.assertIn("Pilot Run Closure", markdown)
         self.assertIn("DB creation executed: `False`", markdown)
-        self.assertNotIn("synthetic-drug-a", json.dumps(report, ensure_ascii=False))
+        self.assertNotIn("synthetic-drug-a", _scrub_timestamps(json.dumps(report, ensure_ascii=False)))
 
     def test_real_case_readiness_report_is_sanitized_and_checkpoint_specific(self) -> None:
         report = build_readiness_report(
@@ -575,7 +582,7 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
         self.assertEqual(report["checkpoint_reason_counts"][RENAL_CP_ID]["missing_weight"], 1)
         self.assertEqual(report["checkpoint_reason_counts"][RENAL_CP_ID]["missing_source_backed_renal_function_lab"], 1)
 
-        serialized = json.dumps(report, ensure_ascii=False)
+        serialized = _scrub_timestamps(json.dumps(report, ensure_ascii=False))
         markdown = render_real_case_markdown(report)
         self.assertNotIn("奥美拉唑", serialized)
         self.assertNotIn("阿司匹林", serialized)
@@ -593,7 +600,7 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
         default_report = build_readiness_report([patient_facts])
         manual_report = build_readiness_report([patient_facts], manual_weight_kg=105)
 
-        serialized = json.dumps(manual_report, ensure_ascii=False)
+        serialized = _scrub_timestamps(json.dumps(manual_report, ensure_ascii=False))
         markdown = render_real_case_markdown(manual_report)
         self.assertEqual(
             default_report["checkpoint_status_counts"][RENAL_CP_ID],
@@ -611,7 +618,7 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
         self.assertIn("Manual renal weight provided: `True`", markdown)
         for forbidden in ("105", "奥美拉唑", "阿司匹林", "肌酐", "source_refs", "raw text"):
             self.assertNotIn(forbidden, serialized)
-            self.assertNotIn(forbidden, markdown)
+            self.assertNotIn(forbidden, _scrub_timestamps(markdown))
 
     def test_real_case_readiness_cli_accepts_manual_weight_without_leaking_value(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -644,8 +651,8 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
             self.assertTrue(report["manual_renal_context"]["manual_weight_provided"])
             self.assertIn("Manual renal weight provided: `True`", markdown)
             for forbidden in ("105", "奥美拉唑", "阿司匹林", "肌酐", "source_refs", "raw text"):
-                self.assertNotIn(forbidden, json.dumps(report, ensure_ascii=False))
-                self.assertNotIn(forbidden, markdown)
+                self.assertNotIn(forbidden, _scrub_timestamps(json.dumps(report, ensure_ascii=False)))
+                self.assertNotIn(forbidden, _scrub_timestamps(markdown))
 
     def test_real_case_readiness_cli_accepts_manual_context_sidecar_without_leaking_value(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -679,8 +686,8 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
             )
             self.assertTrue(report["manual_renal_context"]["manual_weight_provided"])
             for forbidden in ("105", "manual-context.json", "奥美拉唑", "阿司匹林", "肌酐", "\"quote\"", "raw text"):
-                self.assertNotIn(forbidden, json.dumps(report, ensure_ascii=False))
-                self.assertNotIn(forbidden, markdown)
+                self.assertNotIn(forbidden, _scrub_timestamps(json.dumps(report, ensure_ascii=False)))
+                self.assertNotIn(forbidden, _scrub_timestamps(markdown))
 
     def test_manual_context_sidecar_rejects_extra_fields(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -753,7 +760,7 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
             parse_strategy="fast",
         )
 
-        serialized = json.dumps(report, ensure_ascii=False)
+        serialized = _scrub_timestamps(json.dumps(report, ensure_ascii=False))
         markdown = render_real_case_closure_markdown(report)
         self.assertEqual(report["schema_version"], "medication_order_safety_real_case_closure/v5")
         self.assertEqual(report["extraction_summary"]["parse_error_nodes"], {"parse_pdf": 1})
@@ -805,7 +812,7 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
         self.assertIn("Order missing field counts", markdown)
         for forbidden in ("测试患者", "奥美拉唑", "阿司匹林", "secret-file-name.pdf", "raw page text"):
             self.assertNotIn(forbidden, serialized)
-            self.assertNotIn(forbidden, markdown)
+            self.assertNotIn(forbidden, _scrub_timestamps(markdown))
 
     def test_real_case_closure_renal_gap_uses_shared_unknown_values(self) -> None:
         report = build_real_case_closure_report(
@@ -828,7 +835,7 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
     def test_source_availability_audit_classifies_explicit_weight_without_raw_values(self) -> None:
         report = _source_availability_audit("生命体征记录：体重 105kg。")
 
-        serialized = json.dumps(report, ensure_ascii=False)
+        serialized = _scrub_timestamps(json.dumps(report, ensure_ascii=False))
         self.assertEqual(report["counts"]["explicit_weight_value_context_lines"], 1)
         self.assertEqual(report["counts"]["unknown_weight_context_lines"], 0)
         self.assertEqual(report["weight_source_status"], "explicit_value_present")
@@ -838,7 +845,7 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
     def test_source_availability_audit_does_not_treat_mg_per_kg_as_weight(self) -> None:
         report = _source_availability_audit("给药剂量按 5 mg/kg/day 计算。")
 
-        serialized = json.dumps(report, ensure_ascii=False)
+        serialized = _scrub_timestamps(json.dumps(report, ensure_ascii=False))
         self.assertEqual(report["counts"]["weight_context_lines"], 1)
         self.assertEqual(report["counts"]["explicit_weight_value_context_lines"], 0)
         self.assertEqual(report["weight_source_status"], "no_explicit_value_detected")
@@ -856,7 +863,7 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
             manual_weight_kg=105,
         )
 
-        serialized = json.dumps(report, ensure_ascii=False)
+        serialized = _scrub_timestamps(json.dumps(report, ensure_ascii=False))
         markdown = render_real_case_closure_markdown(report)
         self.assertTrue(report["pilot_gate"]["pilot_ready"])
         self.assertTrue(report["pilot_gate"]["renal_ready"])
@@ -876,7 +883,7 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
         self.assertIn("Manual weight provided: `True`", markdown)
         for forbidden in ("105", "测试患者", "奥美拉唑", "阿司匹林", "肌酐", "体重未见", "raw text", "quote"):
             self.assertNotIn(forbidden, serialized)
-            self.assertNotIn(forbidden, markdown)
+            self.assertNotIn(forbidden, _scrub_timestamps(markdown))
 
     def test_batch_preflight_cli_writes_sanitized_aggregate_matrix(self) -> None:
         def fake_report(*, manual_weight: bool) -> dict:
@@ -978,8 +985,8 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
                 "raw text",
                 "quote",
             ):
-                self.assertNotIn(forbidden, json.dumps(report, ensure_ascii=False))
-                self.assertNotIn(forbidden, markdown)
+                self.assertNotIn(forbidden, _scrub_timestamps(json.dumps(report, ensure_ascii=False)))
+                self.assertNotIn(forbidden, _scrub_timestamps(markdown))
 
     def test_batch_preflight_markdown_omits_raw_report_content(self) -> None:
         markdown = render_batch_preflight_markdown(
@@ -1064,7 +1071,7 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
                 manual_context_mode="source_backed_only",
             )
 
-        serialized = json.dumps(report, ensure_ascii=False)
+        serialized = _scrub_timestamps(json.dumps(report, ensure_ascii=False))
         markdown = render_batch_preflight_markdown(report)
         self.assertEqual(report["runtime"]["manual_context_mode"], "source_backed_only")
         self.assertEqual(report["summary"]["manual_context_declared_cases"], 1)
@@ -1075,7 +1082,7 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
         self.assertIn("Manual context ignored cases: `1`", markdown)
         for forbidden in ("does-not-exist-manual-context.json", "case-a.pdf", "105", "raw text", "\"quote\""):
             self.assertNotIn(forbidden, serialized)
-            self.assertNotIn(forbidden, markdown)
+            self.assertNotIn(forbidden, _scrub_timestamps(markdown))
 
     def test_batch_preflight_summarizes_strict_order_and_renal_gap_counts(self) -> None:
         def fake_run_pdf_closure(_case_pdf: Path, **_kwargs: object) -> dict:
@@ -1122,7 +1129,7 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
                 allow_external_llm=False,
             )
 
-        serialized = json.dumps(report, ensure_ascii=False)
+        serialized = _scrub_timestamps(json.dumps(report, ensure_ascii=False))
         markdown = render_batch_preflight_markdown(report)
         self.assertEqual(report["summary"]["order_core_gap_totals"]["orders_total"], 4)
         self.assertEqual(report["summary"]["order_core_gap_totals"]["complete_source_backed_orders"], 2)
@@ -1136,7 +1143,7 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
         self.assertIn("Complete source-backed orders: `2`", markdown)
         for forbidden in ("case-a.pdf", "case-b.pdf", "raw text", "\"quote\""):
             self.assertNotIn(forbidden, serialized)
-            self.assertNotIn(forbidden, markdown)
+            self.assertNotIn(forbidden, _scrub_timestamps(markdown))
 
     def test_batch_preflight_omits_unrecognized_gap_count_keys(self) -> None:
         def fake_run_pdf_closure(_case_pdf: Path, **_kwargs: object) -> dict:
@@ -1187,7 +1194,7 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
                 allow_external_llm=False,
             )
 
-        serialized = json.dumps(report, ensure_ascii=False)
+        serialized = _scrub_timestamps(json.dumps(report, ensure_ascii=False))
         self.assertEqual(
             report["cases"][0]["order_core_gap"]["missing_field_counts"],
             {"frequency": 1, "unrecognized_field_omitted": 5},
@@ -1262,7 +1269,7 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
                 allow_external_llm=False,
             )
 
-        serialized = json.dumps(report, ensure_ascii=False)
+        serialized = _scrub_timestamps(json.dumps(report, ensure_ascii=False))
         markdown = render_batch_preflight_markdown(report)
         self.assertEqual(report["cases"][0]["source_availability"]["weight_source_status"], "no_explicit_value_detected")
         self.assertEqual(
@@ -1273,12 +1280,12 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
         self.assertIn('Weight source status counts: `{"no_explicit_value_detected": 1}`', markdown)
         for forbidden in ("case-a-secret-name.pdf", "韩吉华", "/Users/ryan", "raw text", "\"quote\""):
             self.assertNotIn(forbidden, serialized)
-            self.assertNotIn(forbidden, markdown)
+            self.assertNotIn(forbidden, _scrub_timestamps(markdown))
 
     def test_pilot_acceptance_all_ready_batch_can_enter_pilot_smoke(self) -> None:
         report = build_acceptance_report(_sanitized_batch_preflight_fixture(all_ready=True))
 
-        serialized = json.dumps(report, ensure_ascii=False)
+        serialized = _scrub_timestamps(json.dumps(report, ensure_ascii=False))
         markdown = render_pilot_acceptance_markdown(report)
         self.assertEqual(report["schema_version"], "medication_order_safety_pilot_acceptance/v1")
         self.assertTrue(report["decision"]["can_enter_pilot_smoke"])
@@ -1289,7 +1296,7 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
         self.assertIn("Can enter pilot smoke: `True`", markdown)
         for forbidden in ("105", "奥美拉唑", "阿司匹林", "肌酐", "/Users/ryan", "raw text", "\"quote\""):
             self.assertNotIn(forbidden, serialized)
-            self.assertNotIn(forbidden, markdown)
+            self.assertNotIn(forbidden, _scrub_timestamps(markdown))
 
     def test_pilot_acceptance_blocks_current_renal_gap_batch(self) -> None:
         report = build_acceptance_report(_sanitized_batch_preflight_fixture(all_ready=False))
@@ -1348,15 +1355,15 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
         self.assertIn("Pilot Acceptance", markdown)
         self.assertTrue(report["input"]["batch_preflight_path_omitted"])
         for forbidden in ("韩吉华", "脑卒中0447210", str(input_path), "105", "raw text", "\"quote\""):
-            self.assertNotIn(forbidden, json.dumps(report, ensure_ascii=False))
-            self.assertNotIn(forbidden, markdown)
+            self.assertNotIn(forbidden, _scrub_timestamps(json.dumps(report, ensure_ascii=False)))
+            self.assertNotIn(forbidden, _scrub_timestamps(markdown))
 
     def test_pilot_acceptance_omits_unrecognized_case_blocking_reason(self) -> None:
         source = _sanitized_batch_preflight_fixture(all_ready=False)
         source["cases"][0]["blocking_reasons"] = ["secret path /Users/ryan/Downloads/脑卒中0447210_韩吉华.pdf"]
 
         report = build_acceptance_report(source)
-        serialized = json.dumps(report, ensure_ascii=False)
+        serialized = _scrub_timestamps(json.dumps(report, ensure_ascii=False))
 
         self.assertIn(
             "unrecognized_blocking_reason_omitted",
@@ -1368,7 +1375,7 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
     def test_pilot_outcome_matrix_reports_accepted_subset_without_raw_content(self) -> None:
         report = build_outcome_matrix(_sanitized_batch_preflight_fixture(all_ready=False))
 
-        serialized = json.dumps(report, ensure_ascii=False)
+        serialized = _scrub_timestamps(json.dumps(report, ensure_ascii=False))
         markdown = render_pilot_outcome_matrix_markdown(report)
         self.assertEqual(report["schema_version"], "medication_order_safety_pilot_outcome_matrix/v1")
         self.assertEqual(report["summary"]["case_count"], 2)
@@ -1387,7 +1394,7 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
         self.assertIn("Accepted for pilot smoke: `1`", markdown)
         for forbidden in ("105", "奥美拉唑", "阿司匹林", "肌酐", "/Users/ryan", "raw text", "\"quote\""):
             self.assertNotIn(forbidden, serialized)
-            self.assertNotIn(forbidden, markdown)
+            self.assertNotIn(forbidden, _scrub_timestamps(markdown))
 
     def test_pilot_outcome_matrix_blocks_acceptance_when_sentinels_missing(self) -> None:
         report = build_outcome_matrix(_sanitized_batch_preflight_fixture(all_ready=True, missing_sentinel=True))
@@ -1421,8 +1428,8 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
             self.assertTrue(report["input"]["batch_preflight_path_omitted"])
             self.assertEqual(report["summary"]["accepted_for_pilot_smoke_cases"], 1)
             for forbidden in ("韩吉华", "脑卒中0447210", str(input_path), "105", "raw text", "\"quote\""):
-                self.assertNotIn(forbidden, json.dumps(report, ensure_ascii=False))
-                self.assertNotIn(forbidden, markdown)
+                self.assertNotIn(forbidden, _scrub_timestamps(json.dumps(report, ensure_ascii=False)))
+                self.assertNotIn(forbidden, _scrub_timestamps(markdown))
 
     def test_pilot_operations_pack_reports_candidate_smoke_batch_hold(self) -> None:
         batch = _sanitized_batch_preflight_fixture(all_ready=False)
@@ -1430,7 +1437,7 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
         outcome = build_outcome_matrix(batch)
 
         report = build_operations_pack(acceptance, outcome)
-        serialized = json.dumps(report, ensure_ascii=False)
+        serialized = _scrub_timestamps(json.dumps(report, ensure_ascii=False))
         markdown = render_pilot_operations_pack_markdown(report)
 
         self.assertEqual(report["schema_version"], "medication_order_safety_pilot_operations_pack/v1")
@@ -1446,7 +1453,7 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
         self.assertIn("Decision: `candidate_smoke_allowed_batch_hold`", markdown)
         for forbidden in ("105", "奥美拉唑", "阿司匹林", "肌酐", "/Users/ryan", "raw text", "\"quote\""):
             self.assertNotIn(forbidden, serialized)
-            self.assertNotIn(forbidden, markdown)
+            self.assertNotIn(forbidden, _scrub_timestamps(markdown))
 
     def test_pilot_operations_pack_blocks_when_artifacts_are_unsanitized_or_inconsistent(self) -> None:
         batch = _sanitized_batch_preflight_fixture(all_ready=True, missing_sentinel=True)
@@ -1504,8 +1511,8 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
                 "raw text",
                 "\"quote\"",
             ):
-                self.assertNotIn(forbidden, json.dumps(report, ensure_ascii=False))
-                self.assertNotIn(forbidden, markdown)
+                self.assertNotIn(forbidden, _scrub_timestamps(json.dumps(report, ensure_ascii=False)))
+                self.assertNotIn(forbidden, _scrub_timestamps(markdown))
 
     def test_pilot_candidate_smoke_runs_only_accepted_indexes(self) -> None:
         batch = _sanitized_batch_preflight_fixture(all_ready=False)
@@ -1527,7 +1534,7 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
                 allow_external_llm=False,
             )
 
-        serialized = json.dumps(report, ensure_ascii=False)
+        serialized = _scrub_timestamps(json.dumps(report, ensure_ascii=False))
         markdown = render_pilot_candidate_smoke_markdown(report)
         self.assertEqual(report["schema_version"], "medication_order_safety_pilot_candidate_smoke/v1")
         self.assertEqual(report["decision"]["decision"], "candidate_smoke_passed")
@@ -1542,7 +1549,7 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
         self.assertIn("Decision: `candidate_smoke_passed`", markdown)
         for forbidden in ("韩吉华", "脑卒中0447210", "/tmp", "105", "raw text", "\"quote\""):
             self.assertNotIn(forbidden, serialized)
-            self.assertNotIn(forbidden, markdown)
+            self.assertNotIn(forbidden, _scrub_timestamps(markdown))
 
     def test_pilot_candidate_smoke_blocks_when_operations_pack_is_not_candidate_runnable(self) -> None:
         batch = _sanitized_batch_preflight_fixture(all_ready=True, missing_sentinel=True)
@@ -1625,8 +1632,8 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
                 "raw text",
                 "\"quote\"",
             ):
-                self.assertNotIn(forbidden, json.dumps(report, ensure_ascii=False))
-                self.assertNotIn(forbidden, markdown)
+                self.assertNotIn(forbidden, _scrub_timestamps(json.dumps(report, ensure_ascii=False)))
+                self.assertNotIn(forbidden, _scrub_timestamps(markdown))
 
     def test_pilot_artifact_guard_reports_hits_without_leaking_values(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -1640,7 +1647,7 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
             report = build_artifact_guard_report([artifact_path])
             markdown = render_pilot_artifact_guard_markdown(report)
 
-        serialized = json.dumps(report, ensure_ascii=False)
+        serialized = _scrub_timestamps(json.dumps(report, ensure_ascii=False))
         self.assertEqual(report["schema_version"], "medication_order_safety_pilot_artifact_guard/v1")
         self.assertFalse(report["decision"]["passed"])
         self.assertIn("forbidden_content_hits_present", report["decision"]["blocking_reasons"])
@@ -1650,7 +1657,7 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
         self.assertGreater(report["summary"]["raw_marker_hits"], 0)
         for forbidden in ("韩吉华", "脑卒中0447210", str(artifact_path), "/Users/ryan", "105", "raw text"):
             self.assertNotIn(forbidden, serialized)
-            self.assertNotIn(forbidden, markdown)
+            self.assertNotIn(forbidden, _scrub_timestamps(markdown))
 
     def test_pilot_artifact_guard_cli_writes_sanitized_pass_artifact(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -1668,8 +1675,8 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
         self.assertTrue(report["decision"]["passed"])
         self.assertTrue(report["input"]["artifact_paths_omitted"])
         for forbidden in ("韩吉华", "脑卒中0447210", str(artifact_path), "raw text", "\"quote\""):
-            self.assertNotIn(forbidden, json.dumps(report, ensure_ascii=False))
-            self.assertNotIn(forbidden, markdown)
+            self.assertNotIn(forbidden, _scrub_timestamps(json.dumps(report, ensure_ascii=False)))
+            self.assertNotIn(forbidden, _scrub_timestamps(markdown))
 
     def test_pilot_candidate_smoke_source_backed_only_ignores_manual_context_sidecar(self) -> None:
         batch = _sanitized_batch_preflight_fixture(all_ready=True)
@@ -1699,7 +1706,7 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
                 manual_context_mode="source_backed_only",
             )
 
-        serialized = json.dumps(report, ensure_ascii=False)
+        serialized = _scrub_timestamps(json.dumps(report, ensure_ascii=False))
         markdown = render_pilot_candidate_smoke_markdown(report)
         self.assertEqual(report["runtime"]["manual_context_mode"], "source_backed_only")
         self.assertEqual(report["summary"]["manual_context_declared_cases"], 1)
@@ -1708,7 +1715,7 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
         self.assertTrue(report["cases"][1]["manual_context_ignored"])
         for forbidden in ("does-not-exist-manual-context.json", "/tmp", "105", "raw text", "\"quote\""):
             self.assertNotIn(forbidden, serialized)
-            self.assertNotIn(forbidden, markdown)
+            self.assertNotIn(forbidden, _scrub_timestamps(markdown))
 
     def test_pilot_current_status_indexes_canonical_ready_snapshot(self) -> None:
         batch = _sanitized_batch_preflight_fixture(all_ready=True)
@@ -1739,7 +1746,7 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
             artifact_guard=guard,
         )
         markdown = render_pilot_current_status_markdown(report)
-        serialized = json.dumps(report, ensure_ascii=False)
+        serialized = _scrub_timestamps(json.dumps(report, ensure_ascii=False))
 
         self.assertEqual(report["schema_version"], "medication_order_safety_pilot_current_status/v1")
         self.assertEqual(report["decision"]["decision"], "current_pilot_closeout_ready")
@@ -1767,7 +1774,7 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
         self.assertIn("Canonical artifact set", markdown)
         for forbidden in ("105", "奥美拉唑", "阿司匹林", "肌酐", "/Users/ryan", "raw text", "\"quote\""):
             self.assertNotIn(forbidden, serialized)
-            self.assertNotIn(forbidden, markdown)
+            self.assertNotIn(forbidden, _scrub_timestamps(markdown))
 
     def test_pilot_current_status_marks_ready_without_manual_context_tier(self) -> None:
         batch = _sanitized_batch_preflight_fixture(all_ready=True)
@@ -1877,7 +1884,7 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
             artifact_guard=guard,
         )
 
-        serialized = json.dumps(report, ensure_ascii=False)
+        serialized = _scrub_timestamps(json.dumps(report, ensure_ascii=False))
         self.assertEqual(
             report["readiness_dependency"]["order_core_gap_totals"]["missing_field_counts"],
             {"frequency": 1, "unrecognized_field_omitted": 3},
@@ -1950,8 +1957,8 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
         self.assertTrue(report["input"]["artifact_paths_omitted"])
         self.assertEqual(report["decision"]["decision"], "current_pilot_closeout_ready")
         for forbidden in ("韩吉华", "脑卒中0447210", str(paths["batch"]), "105", "raw text", "\"quote\""):
-            self.assertNotIn(forbidden, json.dumps(report, ensure_ascii=False))
-            self.assertNotIn(forbidden, markdown)
+            self.assertNotIn(forbidden, _scrub_timestamps(json.dumps(report, ensure_ascii=False)))
+            self.assertNotIn(forbidden, _scrub_timestamps(markdown))
 
     def test_source_backed_closeout_discloses_manual_context_and_subset_dependencies(self) -> None:
         batch = _sanitized_batch_preflight_fixture(all_ready=True)
@@ -1991,7 +1998,7 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
             artifact_guard=guard,
         )
         markdown = render_pilot_source_backed_closeout_markdown(report)
-        serialized = json.dumps(report, ensure_ascii=False)
+        serialized = _scrub_timestamps(json.dumps(report, ensure_ascii=False))
 
         self.assertEqual(report["schema_version"], "medication_order_safety_source_backed_closeout/v1")
         self.assertEqual(report["decision"]["decision"], "pilot_smoke_ready_with_disclosed_dependencies")
@@ -2007,7 +2014,7 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
         self.assertIn("Source-backed closeout ready: `False`", markdown)
         for forbidden in ("105", "奥美拉唑", "阿司匹林", "肌酐", "/Users/ryan", "raw text", "\"quote\""):
             self.assertNotIn(forbidden, serialized)
-            self.assertNotIn(forbidden, markdown)
+            self.assertNotIn(forbidden, _scrub_timestamps(markdown))
 
     def test_source_backed_closeout_blocks_bad_pilot_smoke_schema_and_current_summary_drift(self) -> None:
         batch = _sanitized_batch_preflight_fixture(all_ready=True)
@@ -2106,7 +2113,7 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
             artifact_guard=guard,
         )
 
-        serialized = json.dumps(report, ensure_ascii=False)
+        serialized = _scrub_timestamps(json.dumps(report, ensure_ascii=False))
         markdown = render_pilot_source_backed_closeout_markdown(report)
         self.assertEqual(report["summary"]["manual_context_mode"], "source_backed_only")
         self.assertIn("renal_checkpoint_not_closed_for_all_cases", report["decision"]["blocking_reasons"])
@@ -2124,7 +2131,7 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
         self.assertIn("Source blocker reasons", markdown)
         for forbidden in ("105", "韩吉华", "脑卒中0447210", "/Users/ryan", "raw text", "\"quote\""):
             self.assertNotIn(forbidden, serialized)
-            self.assertNotIn(forbidden, markdown)
+            self.assertNotIn(forbidden, _scrub_timestamps(markdown))
 
     def test_source_backed_closeout_classifies_weight_source_gap_branches(self) -> None:
         requirements = {
@@ -2318,8 +2325,8 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
         self.assertTrue(report["decision"]["can_run_pilot_smoke"])
         self.assertTrue(report["input"]["artifact_paths_omitted"])
         for forbidden in ("韩吉华", "脑卒中0447210", str(paths["batch"]), "105", "raw text", "\"quote\""):
-            self.assertNotIn(forbidden, json.dumps(report, ensure_ascii=False))
-            self.assertNotIn(forbidden, markdown)
+            self.assertNotIn(forbidden, _scrub_timestamps(json.dumps(report, ensure_ascii=False)))
+            self.assertNotIn(forbidden, _scrub_timestamps(markdown))
 
     def test_pilot_closeout_cli_runs_sanitized_chain_with_mocked_pdf_steps(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -2364,7 +2371,7 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
         self.assertEqual(report["decision"]["decision"], "current_pilot_closeout_ready")
         self.assertTrue(guard["decision"]["passed"])
         for forbidden in ("韩吉华", "脑卒中0447210", str(manifest_path), "105", "raw text", "\"quote\""):
-            self.assertNotIn(forbidden, json.dumps(report, ensure_ascii=False))
+            self.assertNotIn(forbidden, _scrub_timestamps(json.dumps(report, ensure_ascii=False)))
             self.assertNotIn(forbidden, json.dumps(guard, ensure_ascii=False))
 
 

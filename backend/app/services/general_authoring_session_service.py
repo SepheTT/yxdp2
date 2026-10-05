@@ -1814,8 +1814,11 @@ def _run_skill_turn(
     }
     from app.services.managed_external_connection_service import build_operation_catalog
 
-    from app.services.runtime_capability_catalog_service import build_runtime_capability_catalog, validate_catalog_selection
+    from app.services.runtime_capability_catalog_service import (
+        build_runtime_capability_catalog, catalog_for_authoring_session, validate_catalog_selection,
+    )
     runtime_catalog = build_runtime_capability_catalog(conn, user_id=user_id, role="admin" if is_admin else "member")
+    runtime_catalog = catalog_for_authoring_session(runtime_catalog, session)
     operation_catalog = runtime_catalog['operations']
     def validate(candidate):
         _refuse_unavailable_selection(candidate, runtime_catalog)
