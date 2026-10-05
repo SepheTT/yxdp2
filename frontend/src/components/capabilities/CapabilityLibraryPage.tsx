@@ -210,6 +210,18 @@ function CapabilityCard({
   const detailHref = item.agent_detail_available
     ? `/agents/${encodeURIComponent(item.skill_id)}?returnTo=${encodeURIComponent(returnTo)}`
     : null;
+  // Skills: owners already see "not mine" / "published, no draft" from the status line,
+  // so only surface the reasons that would otherwise be a silent dead end.
+  const editBlockedReason = item.authoring.blocked_reason
+    && (item.ability_kind === "workflow" || !["not_owner", "no_editable_draft"].includes(item.authoring.blocked_reason))
+    ? item.authoring.blocked_reason : null;
+  const editBlockedLabel = editBlockedReason ? ({
+    fixed_workflow_read_only: "这是固定流程，当前编辑器无法完整修改其步骤，只能查看。",
+    not_owner: "仅创建者或管理员可以编辑。",
+    admin_editor_only: "该类型需管理员编辑。",
+    no_editable_draft: "暂无可编辑版本。",
+    workflow_format_unsupported: "当前编辑器不支持此流程格式。",
+  }[editBlockedReason] ?? "当前无法编辑此能力。") : null;
   const showEditorAction = Boolean(
     item.authoring.editor_url
     && (!item.lifecycle.has_published_version || item.lifecycle.has_unpublished_changes),
@@ -246,19 +258,20 @@ function CapabilityCard({
 
       <p className="mt-2 min-h-10 line-clamp-2 text-sm leading-5 text-muted-foreground">{item.display.description || "暂无说明"}</p>
 
-      <div className="mt-2.5 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
+      <div className="mt-2.5 grid items-center gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
         <div className="flex min-w-0 items-center gap-1.5 overflow-hidden whitespace-nowrap text-[11px] text-muted-foreground" title={metadataLabel}>
           <Badge variant="outline" className="shrink-0 px-1.5 py-0 text-[10px] leading-4">{kindLabel}</Badge>
           {item.presentation === "agent" ? <Badge variant="info" className="shrink-0 px-1.5 py-0 text-[10px] leading-4">智能体</Badge> : null}
           <span className="min-w-0 truncate">{statusLabel(item)} · {formatUpdatedAt(item.updated_at)}</span>
         </div>
-        <div className="flex shrink-0 flex-nowrap gap-2">
+        <div className="flex shrink-0 flex-wrap gap-2">
           {detailHref ? (
             <Button asChild size="sm" variant="ghost" className="h-8 px-2 text-xs"><Link href={detailHref} onClick={storeScroll}>查看详情<ArrowRight className="size-3.5" /></Link></Button>
           ) : null}
           {item.availability.can_launch ? (
             <Button asChild size="sm" variant="outline" className="h-8 rounded-md bg-transparent px-3 text-xs text-foreground shadow-none hover:border-primary/30 hover:bg-accent hover:text-primary" onClick={storeScroll}><Link href={launchHref}><Play className="size-3.5 text-primary" />运行</Link></Button>
           ) : null}
+          {item.authoring.view_url ? <Button asChild size="sm" variant="outline" className="h-8 px-3 text-xs"><Link href={item.authoring.view_url} onClick={storeScroll}>查看</Link></Button> : null}
           {showEditorAction && item.authoring.editor_url ? (
             <Button asChild size="sm" variant="outline" className="h-8 rounded-md bg-transparent px-3 text-xs text-foreground shadow-none"><Link href={item.authoring.editor_url} onClick={storeScroll}><Pencil className="size-3.5" />继续编辑</Link></Button>
           ) : null}
@@ -269,6 +282,7 @@ function CapabilityCard({
           ) : null}
         </div>
       </div>
+      {editBlockedLabel ? <p className="mt-2 text-xs leading-5 text-muted-foreground">{editBlockedLabel}</p> : null}
     </Card>
   );
 }

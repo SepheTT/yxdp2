@@ -307,7 +307,7 @@ function summarizeSolidifyDerivation(
 export default function AICreatePage() {
   return (
     <>
-      <Main fixed className="gap-6">
+      <Main fixed className="gap-6 overflow-y-auto">
         <Suspense
           fallback={
             <div className="flex min-h-[40vh] items-center justify-center text-caption-light text-muted-foreground">

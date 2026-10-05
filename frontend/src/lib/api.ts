@@ -1073,6 +1073,7 @@ export type CapabilityLibraryItem = {
   authoring: {
     editor_kind: "conversation" | "workflow_v2" | "workflow_legacy" | "chart_studio" | "package_report" | "none";
     editor_url?: string | null;
+    view_url?: string | null;
     blocked_reason?: string | null;
   };
   launch_contract: LaunchContract | Record<string, unknown>;

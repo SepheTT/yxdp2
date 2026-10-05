@@ -19,12 +19,13 @@ function object(value: unknown): Record<string, unknown> {
  * It deliberately has no onChange/save API and never uses the editor's
  * normalizer (which only accepts types that have editable inspectors).
  */
-export function WorkflowV2FixedView({ definition, catalog, name, versionLabel, runHref }: {
+export function WorkflowV2FixedView({ definition, catalog, name, versionLabel, runHref, readOnlyReason }: {
   definition: unknown;
   catalog: WorkflowV2Catalog;
   name: string;
   versionLabel: string;
   runHref: string;
+  readOnlyReason?: string;
 }) {
   return (
     <div className="space-y-4" data-testid="workflow-v2-fixed-view">
@@ -35,7 +36,7 @@ export function WorkflowV2FixedView({ definition, catalog, name, versionLabel, r
         <Button asChild className="ml-auto"><Link href={runHref}>前往运行页</Link></Button>
       </div>
       <div role="status" className="rounded-lg border border-warning-border bg-warning-bg px-4 py-3 text-sm text-warning-fg">
-        这是固定流程，只能查看，不能修改
+        {readOnlyReason ?? "这是固定流程，只能查看，不能修改"}
       </div>
       <ReadOnlyGraph definition={definition} catalog={catalog} title="流程图" />
     </div>

@@ -268,6 +268,9 @@ async function run() {
       canLaunch,
       editorUrl,
       agentDetail = false,
+      viewUrl,
+      blockedReason,
+      workflow = false,
     }: {
       id: string;
       name: string;
@@ -276,9 +279,12 @@ async function run() {
       canLaunch: boolean;
       editorUrl?: string;
       agentDetail?: boolean;
+      viewUrl?: string;
+      blockedReason?: string;
+      workflow?: boolean;
     }) => ({
       skill_id: id,
-      ability_kind: "skill",
+      ability_kind: workflow ? "workflow" : "skill",
       presentation: agentDetail ? "agent" : "skill",
       updated_at: "2026-08-12T00:00:00Z",
       display: { name, description: `${name} 的能力说明`, category: "general_productivity", tags: [] },
@@ -297,7 +303,7 @@ async function run() {
         can_delete: false,
         can_uninstall: false,
       },
-      authoring: { editor_kind: editorUrl ? "conversation" : "none", editor_url: editorUrl ?? null, blocked_reason: null },
+      authoring: { editor_kind: editorUrl ? "conversation" : "none", editor_url: editorUrl ?? null, view_url: viewUrl ?? null, blocked_reason: blockedReason ?? null },
       launch_contract: { mode: "workspace" },
       resolved_version_id: hasPublishedVersion ? `${id}-published` : null,
       execution_route: "entry_shell",
@@ -310,6 +316,9 @@ async function run() {
       item({ id: "published", name: "普通已发布能力", hasPublishedVersion: true, hasUnpublishedChanges: false, canLaunch: true, editorUrl: "/edit/published" }),
       item({ id: "changed", name: "存在未发布修改", hasPublishedVersion: true, hasUnpublishedChanges: true, canLaunch: true, editorUrl: "/edit/changed" }),
       item({ id: "draft", name: "个人草稿能力", hasPublishedVersion: false, hasUnpublishedChanges: false, canLaunch: false, editorUrl: "/edit/draft" }),
+      item({ id: "fixed", name: "PPI固定流程", hasPublishedVersion: true, hasUnpublishedChanges: false, canLaunch: true, workflow: true, viewUrl: "/skill-studio/flow/fixed?format=general_workflow_v2&version_id=v1&view=readonly", blockedReason: "fixed_workflow_read_only" }),
+      item({ id: "other", name: "共享流程", hasPublishedVersion: true, hasUnpublishedChanges: false, canLaunch: true, workflow: true, viewUrl: "/view/other", blockedReason: "not_owner" }),
+      item({ id: "chart", name: "本人临床能力", hasPublishedVersion: true, hasUnpublishedChanges: false, canLaunch: true, blockedReason: "admin_editor_only" }),
       item({ id: "agent", name: "产品化智能体", hasPublishedVersion: true, hasUnpublishedChanges: false, canLaunch: true, agentDetail: true }),
     ];
     const view = await mount("member", true);
@@ -328,6 +337,13 @@ async function run() {
     assert.equal(card("个人草稿能力").getByText("继续编辑").closest("a")?.getAttribute("href"), "/edit/draft");
     assert.equal(card("产品化智能体").getByText("查看详情").closest("a")?.getAttribute("href"), "/agents/agent?returnTo=%2Fmy-skills");
     assert.equal(card("普通已发布能力").queryByText("查看详情"), null, "ordinary Skill has no fake detail entry");
+    assert.equal(card("PPI固定流程").getByText("查看").closest("a")?.getAttribute("href"), "/skill-studio/flow/fixed?format=general_workflow_v2&version_id=v1&view=readonly");
+    assert.ok(card("PPI固定流程").getByText("这是固定流程，当前编辑器无法完整修改其步骤，只能查看。"));
+    assert.equal(card("PPI固定流程").queryByText("继续编辑"), null);
+    assert.ok(card("PPI固定流程").getByText("运行"));
+    assert.ok(card("共享流程").getByText("仅创建者或管理员可以编辑。"));
+    assert.ok(card("本人临床能力").getByText("该类型需管理员编辑。"), "edit restriction is visible even when runnable");
+    assert.equal(card("普通已发布能力").queryByText(/编辑|可编辑/), null, "ordinary Skill cards stay free of routine edit notes");
     capabilityItems = [];
     cleanup();
   }
