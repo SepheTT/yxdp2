@@ -163,7 +163,7 @@ def host_conclusion_drafts(prescription, content, policy_facts, served):
     duration = policy_facts['duration_policy']
     risk = policy_facts.get('gastroprotection_risk')
     dose = policy_facts.get('dose_policy')
-    if dose and dose['required_verdict']:
+    if dose and dose['required_verdict'] and not policy_facts.get('lprd', {}).get('matched_diagnoses'):
         reasons = []
         for drug in dose['ppi_daily_doses']:
             source = drug['policy_basis']
@@ -254,6 +254,26 @@ def host_conclusion_drafts(prescription, content, policy_facts, served):
             recommendation='由药师核实适应证。' if verdict == '需人工' else '',
             medication_ids=[], fact_refs=[], basis=basis, conflict=False,
             determination_source='host_institution_gastritis_policy')
+    lprd = policy_facts.get('lprd')
+    if content_at_least(content.get('content_version'), 10) and lprd and lprd['required_verdict']:
+        basis = policy_basis(['lprd_treatment'])
+        reasons = {
+            'indication': '按机构口径，咽喉反流性疾病视为PPI治疗适应证，可疑/疑似按确诊；不因表1-1未列排除。',
+            'dose': '按机构口径不抓用少；宿主计算口服PPI单次未超过表3-1标准剂量，同品种每日总量未超过其2倍。',
+            'frequency': '按机构口径不抓频次不足；宿主计算同品种固定每日次数为1~2次且不超过共识推荐每日2次。餐前30~60 min服用仍须遵循共识。'}
+        for key, verdict in [('indication', lprd['required_verdict']),
+                             ('dose', lprd['dose_verdict']), ('frequency', lprd['frequency_verdict'])]:
+            if not verdict:
+                continue
+            reason = reasons[key]
+            reason += '共识原文：' + basis[0]['quote'] if basis else '缺本处方本次交付的共识6.3.1原文，依据未核实。'
+            drafts[key] = dict(check_key=key, issue_type=key, assessability='checked',
+                verdict=verdict if basis else '需人工', reason=reason,
+                recommendation='' if basis else '由药师核实共识依据。',
+                medication_ids=[], fact_refs=[], basis=basis, conflict=False,
+                determination_source='host_institution_lprd_policy')
+            if key == 'dose':
+                drafts[key]['policy_basis'] = [deepcopy(d['policy_basis']) for d in lprd['ppi_daily_doses']]
     if content_at_least(content['checklist_version'].rsplit('/', 1)[-1], 5):
         if 'gastroprotection' in drafts:
             drafts['conditional_indication'] = deepcopy(drafts['gastroprotection'])
@@ -280,7 +300,8 @@ def required_policy_evidence(policy_facts, content):
         ids.add('renal_sup')
     if risk['nsaid_present']:
         ids.update({'nsaid_low_risk', 'nsaid_risks'})
-    if risk['oral_anticoagulant_present']:
+    if (risk.get('antithrombotic_present') if content_at_least(content.get('content_version'), 10)
+            else risk['oral_anticoagulant_present']):
         ids.update({'antithrombotic_risks', 'antithrombotic_ppi'})
     gastritis = policy_facts.get('gastritis')
     if gastritis and gastritis['delivery_required']:
@@ -288,6 +309,8 @@ def required_policy_evidence(policy_facts, content):
         ids.update('gastritis_dose_' + name for name in gastritis['ppi_names'])
         if gastritis['pediatric']:
             ids.update({'gastritis_child_table16', 'gastritis_child_endoscopy'})
+    if content_at_least(content.get('content_version'), 10) and policy_facts.get('lprd', {}).get('matched_diagnoses'):
+        ids.update({'lprd_treatment', 'lprd_trial', 'lprd_course'})
     return [e for e in content['institution_policy']['deterministic_evidence_queries'] if e['id'] in ids]
 
 

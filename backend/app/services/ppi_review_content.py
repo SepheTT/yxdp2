@@ -15,7 +15,7 @@ from pathlib import Path
 CONTENT_ROOT = Path(__file__).resolve().parents[1] / "data" / "ppi_review"
 
 
-CONTENT_VERSIONS = tuple(f"v{n}" for n in range(1, 10))
+CONTENT_VERSIONS = tuple(f"v{n}" for n in range(1, 11))
 
 
 def content_at_least(version, minimum: int) -> bool:
@@ -219,6 +219,68 @@ def clinical_policy_facts(prescription, content_version):
                      diagnosis_semantics='不确定诊断按确诊；症状不等于疾病或功能性消化不良诊断。' + facts['diagnosis_semantics'])
     if content_at_least(content_version, 8):
         facts['dose_policy'] = reflux_dose_policy_facts(prescription, eligible, policy)
+    if content_at_least(content_version, 10):
+        facts['gastroprotection_risk']['antithrombotic_present'] = bool(classes & {'antiplatelet', 'anticoagulant'})
+        facts['lprd'] = lprd_policy_facts(prescription, eligible, policy)
+    return facts
+
+
+def lprd_policy_facts(prescription, diagnoses, policy):
+    """Institution LPRD scope; the original consensus must still be delivered."""
+    from app.services.table_supply_days import computed_daily_dose_mg
+    rule = policy['lprd_policy']
+    matched = [d for d in diagnoses if any(
+        bool(re.search(r'(?<![a-z0-9])' + re.escape(t) + r'(?![a-z0-9])', d, re.I))
+        if t.isascii() else t in d for t in rule['diagnosis_terms'])]
+    facts = {'version': rule['version'], 'source': deepcopy(rule['source']),
+             'matched_diagnoses': matched, 'required_verdict': '合理' if matched else None,
+             'ppi_daily_doses': [], 'dose_verdict': None, 'frequency_verdict': None}
+    if not matched:
+        return facts
+    table = json.loads((CONTENT_ROOT / rule['table_asset']).read_text(encoding='utf-8'))
+    entries = {e['canonical_name']: e for e in table['entries']}
+    groups = {}
+    for drug in prescription['medications']:
+        if drug['medication_id'] not in prescription['ppi_medication_ids']:
+            continue
+        name = drug['drug_identity'].get('canonical_name')
+        entry = entries.get(name)
+        supply = drug.get('supply_days', {})
+        route = supply.get('terminology', {}).get('route', {})
+        if not entry or route.get('status') != 'matched' or route.get('concept_id') != 'oral':
+            return facts
+        daily = computed_daily_dose_mg(drug['fields'], supply)
+        if daily is None:
+            return facts
+        frequency = Decimal(supply['frequency_projection']['doses_per_day'])
+        # Cross-day supply averages are arithmetic, not an empiric daily
+        # treatment schedule. Do not approve weekly/intermittent regimens.
+        if frequency < 1:
+            return facts
+        single = daily / frequency
+        group = groups.setdefault(name, {'entry': entry, 'total': Decimal(0),
+            'frequency': Decimal(0), 'single_in_range': True, 'medication_ids': []})
+        group['total'] += daily
+        group['frequency'] += frequency
+        group['single_in_range'] &= single <= entry['standard_mg_per_day']
+        group['medication_ids'].append(drug['medication_id'])
+    for name, group in groups.items():
+        entry = group['entry']
+        facts['ppi_daily_doses'].append({
+            'canonical_name': name, 'medication_ids': group['medication_ids'],
+            'daily_mg': format(group['total'].normalize(), 'f'),
+            'doses_per_day': format(group['frequency'].normalize(), 'f'),
+            'standard_mg': entry['standard_mg_per_day'],
+            'dose_in_range': group['single_in_range'] and group['total'] <= 2 * entry['standard_mg_per_day'],
+            'frequency_in_range': 0 < group['frequency'] <= 2,
+            'policy_basis': {**deepcopy(entry['source']),
+                **{k: table[k] for k in ('version', 'document_id', 'document_name', 'page_no', 'table')},
+                'footnote': deepcopy(table['footnote'])}})
+    if facts['ppi_daily_doses']:
+        if all(d['dose_in_range'] for d in facts['ppi_daily_doses']):
+            facts['dose_verdict'] = '合理'
+        if all(d['frequency_in_range'] for d in facts['ppi_daily_doses']):
+            facts['frequency_verdict'] = '合理'
     return facts
 
 

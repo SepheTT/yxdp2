@@ -59,6 +59,8 @@ def fixed_definition(doc_ids, *, content_version='v2', max_concurrency=None):
             policy = {k: policy[k] for k in ('version', 'source', 'rules', 'evidence_instruction', 'gastritis_policy')}
         if content_at_least(content_version, 8):
             policy = {**policy, 'reflux_dose_policy': content['institution_policy']['reflux_dose_policy']}
+        if content_at_least(content_version, 10):
+            policy = {**policy, 'lprd_policy': content['institution_policy']['lprd_policy']}
         prompt += '\n[版本冻结机构点评口径]\n' + json.dumps(policy, ensure_ascii=False, sort_keys=True, **options)
     if content.get('terminology_matcher_version'):
         prompt += '\n[版本冻结术语匹配] ' + content['terminology_matcher_version']
