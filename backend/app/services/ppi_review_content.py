@@ -16,7 +16,7 @@ CONTENT_ROOT = Path(__file__).resolve().parents[1] / "data" / "ppi_review"
 
 
 def load_content(version="v1") -> dict:
-    if version not in {"v1", "v2", "v3"}:
+    if version not in {"v1", "v2", "v3", "v4"}:
         raise ValueError("ppi_content_version_invalid")
     return json.loads((CONTENT_ROOT / f"content.{version}.json").read_text(encoding="utf-8"))
 
@@ -123,13 +123,81 @@ def clinical_policy_facts(prescription, content_version):
         pci and 'antiplatelet' in classes)
     if duration['required_verdict']:
         triggered.append('duration_limit_exceeded')
-    return {'policy_version': policy['version'], 'source': deepcopy(policy['source']),
+    facts = {'policy_version': policy['version'], 'source': deepcopy(policy['source']),
             'eligible_diagnoses': eligible, 'excluded_diagnoses': excluded,
             'pci_postoperative': pci, 'antiplatelet_present': 'antiplatelet' in classes,
             'anticoagulant_present': 'anticoagulant' in classes,
             'other_possible_indications': possible_other,
             'triggered_rules': triggered, 'required_verdict': '不合理' if required else None,
             'duration_policy': duration}
+    if content_version == 'v4':
+        facts['certain_diagnoses'] = facts.pop('eligible_diagnoses')
+        facts['diagnosis_semantics'] = '确定诊断≠PPI适应证，须对照治疗及预防适应证清单。'
+        risks = gastroprotection_policy_facts(prescription, eligible, policy)
+        facts['gastroprotection_risk'] = risks
+        renal = any(any(t in d for t in ('慢性肾功能不全', '慢性肾脏病')) for d in eligible)
+        if renal:
+            facts['triggered_rules'].append('chronic_renal_not_sup')
+        # Positive prophylaxis is an alternative indication. Unclassified
+        # diagnoses and unassessed prevention stay model-owned.
+        renal_replacement = any(any(t in d for t in ('透析', '肾脏替代', '急性肾衰', '急性肾功能衰竭')) for d in eligible)
+        no_alternative = bool(diagnoses) and not possible_other and not renal_replacement and not (pci and 'antiplatelet' in classes)
+        prevention_closed = not classes & {'NSAID', 'antiplatelet', 'anticoagulant', 'glucocorticoid'} or risks['required_verdict'] == '不合理'
+        facts['required_verdict'] = '不合理' if no_alternative and prevention_closed and (required or renal or risks['required_verdict'] == '不合理') else None
+    return facts
+
+
+def gastroprotection_policy_facts(prescription, diagnoses, policy):
+    """Recorded risk factors only, under the explicit institution table policy."""
+    model = policy['risk_model']
+    classes = prescription_drug_classes(prescription)
+    drugs = prescription['medications']
+    age = re.fullmatch(r'(\d{1,3}(?:\.\d+)?)\s*(?:周岁|岁|years?|yrs?)?',
+                      str(prescription['fields'].get('age', '')).strip(), re.I)
+    factors = []
+    if age and Decimal(age[1]) >= model['age_threshold_years']:
+        factors.append('age_ge_65')
+    def positive(term, diagnosis):
+        pattern = r'(?<![a-z])' + re.escape(term) + r'(?![a-z])' if term.isascii() else re.escape(term)
+        return bool(re.search(pattern, diagnosis, re.I)) and not any(m in diagnosis for m in model['negative_markers'])
+    if any(positive(t, d) for t in model['ulcer_bleeding_terms'] for d in diagnoses):
+        factors.append('recorded_ulcer_or_gi_bleeding')
+    if 'glucocorticoid' in classes:
+        factors.append('concomitant_glucocorticoid')
+    nsaid = 'NSAID' in classes
+    oral_anticoagulant = any(any(positive(t, str(d['fields'].get('raw_name', ''))) for t in model['oral_anticoagulant_terms']) for d in drugs)
+    nsaid_factors = factors + (['concomitant_anticoagulant'] if 'anticoagulant' in classes else []) + (['concomitant_antiplatelet'] if 'antiplatelet' in classes else [])
+    # Count distinct canonical agents, not aliases or duplicate dosage rows.
+    antithrombotics = set()
+    root = CONTENT_ROOT.parents[1] / 'skills_runtime/prescription_review_engine/data/clinical_dictionaries'
+    master = json.loads((root / 'drug_master.json').read_text())['entries']
+    for d in drugs:
+        one = {'medications': [d]}
+        if prescription_drug_classes(one) & {'antiplatelet', 'anticoagulant'}:
+            name = str(d['fields'].get('raw_name', ''))
+            aliases = [(len(t), e['canonical_name']) for e in master
+                       for t in [e['canonical_name']] + e.get('aliases', []) + e.get('brand_names', []) if positive(t, name)]
+            identity = identify_drug(name)
+            antithrombotics.add(max(aliases)[1] if aliases else identity['canonical_name'] or name.casefold())
+    anticoagulant_factors = factors + (['multiple_antithrombotic_agents'] if len(antithrombotics) >= 2 else []) + (['concomitant_nsaid'] if nsaid else [])
+    if any(positive(t, d) for t in model['antithrombotic_additional_terms'] for d in diagnoses):
+        anticoagulant_factors.append('recorded_consensus_gi_risk')
+    nsaid_drugs = [d for d in drugs if 'NSAID' in prescription_drug_classes({'medications': [d]})]
+    ordinary = nsaid and not any(positive(t, str(d['fields'].get('raw_name', ''))) for t in model['cox2_terms'] for d in nsaid_drugs)
+    short = bool(nsaid_drugs) and all(d['supply_days']['status'] == 'computed' and Decimal(d['supply_days']['days']) <= model['short_course_max_days'] for d in nsaid_drugs)
+    nsaid_verdict = ('合理' if nsaid_factors else '不合理' if age and ordinary and short else None) if nsaid else None
+    anticoagulant_verdict = ('合理' if anticoagulant_factors else '不合理' if age else None) if oral_anticoagulant else None
+    # Other antiplatelet-only / parenteral prevention contexts are not covered
+    # by these new institution decisions.
+    open_context = (('antiplatelet' in classes or 'anticoagulant' in classes) and not (nsaid or oral_anticoagulant)) or ('glucocorticoid' in classes and not (nsaid or oral_anticoagulant))
+    verdicts = [v for present, v in ((nsaid, nsaid_verdict), (oral_anticoagulant, anticoagulant_verdict)) if present]
+    verdict = '合理' if '合理' in verdicts else '不合理' if verdicts and all(v == '不合理' for v in verdicts) and not open_context else None
+    return {'version': model['version'], 'facts_scope': model['facts_scope'], 'age_known': bool(age),
+            'nsaid_present': nsaid, 'oral_anticoagulant_present': oral_anticoagulant,
+            'nsaid_risk_factors': sorted(set(nsaid_factors)), 'anticoagulant_risk_factors': sorted(set(anticoagulant_factors)),
+            'ordinary_nsaid': bool(ordinary), 'short_course_nsaid': short,
+            'nsaid_verdict': nsaid_verdict, 'anticoagulant_verdict': anticoagulant_verdict,
+            'required_verdict': verdict, 'age_boundary_source': model['age_boundary_source']}
 
 
 def duration_policy_facts(prescription, eligible, classes, pci, policy):
