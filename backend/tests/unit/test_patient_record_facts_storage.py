@@ -301,7 +301,7 @@ class IdentityMergePublicationTests(FactStorageTests):
         self.assertEqual(merged['fact_id'],originals[0]['fact_id'])
         self.assertEqual(len(merged['sources']),sum(len(f['sources']) for f in originals))
 
-    def test_duplicate_with_forged_source_aborts_publication_before_merge(self):
+    def test_duplicate_with_forged_source_is_isolated_before_merge(self):
         v,run,gid=self.create_facts(); job=store.claim(gid)
         with self.connection() as conn:
             rows=conn.execute('SELECT * FROM encounter_fact_work_items WHERE generation_id=%s ORDER BY work_index',(gid,)).fetchall()
@@ -315,12 +315,19 @@ class IdentityMergePublicationTests(FactStorageTests):
             results.append((row['work_index'],result))
         all_facts=[f for _,r in results for f in r['facts']]
         self.assertGreater(len(all_facts),1)
+        valid_sources={(s['unit_id'],s['page_no']) for f in all_facts[:-1] for s in f['sources']}
+        rejected_unit=all_facts[-1]['source']['unit_id']
         all_facts[-1]['sources'][0]['unit_id']='forged'
-        with self.assertRaisesRegex(ValueError,'SOURCE_MEMBERSHIP_INVALID'):
-            store.publish(job,results,{})
+        self.assertTrue(store.publish(job,results,{}))
         with self.connection() as conn:
-            self.assertEqual(conn.execute('SELECT count(*) AS n FROM encounter_facts WHERE generation_id=%s',(gid,)).fetchone()['n'],0)
-            self.assertIsNone(conn.execute('SELECT current_fact_generation_id FROM encounter_versions WHERE version_id=%s',(v,)).fetchone()['current_fact_generation_id'])
+            self.assertEqual(conn.execute('SELECT count(*) AS n FROM encounter_facts WHERE generation_id=%s',(gid,)).fetchone()['n'],1)
+            self.assertEqual(conn.execute('SELECT current_fact_generation_id FROM encounter_versions WHERE version_id=%s',(v,)).fetchone()['current_fact_generation_id'],gid)
+            sources=conn.execute('SELECT unit_id,page_no FROM encounter_fact_sources WHERE generation_id=%s',(gid,)).fetchall()
+            self.assertEqual({(s['unit_id'],s['page_no']) for s in sources},valid_sources)
+            generation=conn.execute('SELECT * FROM encounter_fact_generations WHERE generation_id=%s',(gid,)).fetchone()
+            self.assertEqual(generation['status'],'published')
+            self.assertEqual(json.loads(generation['coverage_json'])['units'][rejected_unit],'needs_review')
+            self.assertTrue(any(x['reason_code']=='SOURCE_MEMBERSHIP_INVALID' for x in json.loads(generation['failures_json'])))
 
 for name in dir(FactStorageTests):
     if name.startswith('test_'): setattr(IdentityMergePublicationTests,name,None)

@@ -166,18 +166,20 @@ def publish(job,work_results=None,cache=None,*,finalize=True):
             snapshot=json.loads(current['snapshot_json']); work=facts.build_work(snapshot)
             if [facts.encode(w) for w in work]!=[r['input_json'] for r in rows]: raise ValueError('COVERAGE_INVALID')
             results=[json.loads(r['result_json']) for r in rows]
+            # Revalidate before computing coverage/review receipts. One rejected
+            # candidate must not roll back verified siblings or the generation.
+            checked_entries=[]
+            for w,result in zip(work,results):
+                checked_entries.extend(facts.revalidate_result(w,result))
+                if result.get('revalidation_failures'):
+                    execute(conn,"""UPDATE encounter_fact_work_items SET status=%s,result_json=%s,error_code=%s
+                        WHERE generation_id=%s AND work_index=%s""",
+                        (result['status'],facts.encode(result),result['revalidation_failures'][0]['reason_code'],
+                         job['generation_id'],w['work_index']))
             coverage=facts.coverage(work,results)
             from app.services.patient_record_fact_items import review_failures
             failures=review_failures(results)
             failures += [{'page_no':p,'reason_code':'PAGE_PARSE_FAILED','message':facts.REASONS['PAGE_PARSE_FAILED']} for p in snapshot['failed_pages']]
-            # Revalidate persisted candidates, not just the model's coverage claim.
-            checked_entries=[]
-            for w,result in zip(work,results):
-                atoms={a['atom_id']:a for a in w['atoms']}
-                for index,f in enumerate(result['facts']):
-                    f=facts.revalidate_stored_fact(f,atoms)
-                    occurrence=str(w['work_index'])+':'+str(index)
-                    checked_entries.append((occurrence,f))
             for occurrence,f in facts.merge_identity_facts(checked_entries):
                 execute(conn,'INSERT INTO encounter_facts VALUES(%s,%s,%s,%s,%s,%s)',
                         (job['generation_id'],occurrence,f['fact_id'],f['dimension'],f['quality'],facts.encode({k:v for k,v in f.items() if k not in {'source','sources'}})))

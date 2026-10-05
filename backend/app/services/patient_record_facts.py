@@ -13,7 +13,7 @@ from app.services.patient_record_fact_schema import SCHEMAS, FactCandidate, Extr
 from app.services.patient_record_models import validate_meta, FACT_MAP_TASK, FACT_EXTRACT_TASK, FACT_GROUPS
 from app.services.patient_record_search import _Cells
 
-RULESET = 'patient_record_facts/27'
+RULESET = 'patient_record_facts/30'
 TEXT_CHARS, ROW_WINDOW = 4000, 40
 TERMINAL = {'extracted','no_fact','needs_review','failed'}
 REASONS = {
@@ -21,7 +21,7 @@ REASONS = {
     'REPLAY_MISSING':'该单元缺少模型录制，未重放',
     'NOT_COUNTED_BY_RULE':'按事实粒度规则不计入',
     'REPEATED_PAGE_HEADER':'相同页面装饰已在首次出现时整理',
-    'SOURCE_MEMBERSHIP_INVALID':'来源单元、页号或行号不匹配',
+    'SOURCE_MEMBERSHIP_INVALID':'来源单元、页号或行号不匹配，或合并来源之间夹有其他原文行，请核对原页',
     'EXCERPT_NOT_SUBSTRING':'摘录与来源原文不一致',
     'FIELD_NOT_IN_EXCERPT':'字段原值不在摘录中',
     'NORMALIZATION_INVALID':'标准化值不能从原值推出',
@@ -519,6 +519,47 @@ def revalidate_stored_fact(fact,atoms):
     if not_counted(checked,atom): raise ValueError('NOT_COUNTED_BY_RULE')
     if checked['fact_id']!=fact['fact_id']: raise ValueError('COVERAGE_INVALID')
     return checked
+
+
+def revalidate_result(work,result):
+    """Drop only invalid persisted facts; retain explicit unit/item review receipts.
+
+    All publication/replay entrypoints use this boundary and the original work's
+    complete source universe. Occurrence indexes refer to the incoming list.
+    """
+    atoms={a['atom_id']:a for a in work['atoms']}; entries=[]; failures=[]
+    for index,fact in enumerate(result['facts']):
+        try:
+            checked=revalidate_stored_fact(fact,atoms)
+            if fact.get('item_id'): checked['item_id']=fact['item_id']
+            entries.append((f"{work['work_index']}:{index}",checked))
+        except (ValueError,KeyError,TypeError) as exc:
+            code=safe_error(exc)
+            if isinstance(exc,(KeyError,TypeError)): code='FACT_SCHEMA_INVALID'
+            source_ids={s.get('atom_id') for s in fact.get('sources',[]) if isinstance(s,dict)}
+            source_ids.add(fact.get('atom_id'))
+            source_ids.discard(None)
+            failures.append({'fact_id':fact.get('fact_id'),'atom_ids':sorted(source_ids),
+                             'item_id':fact.get('item_id'),'reason_code':code})
+            for outcome in result['outcomes']:
+                if outcome['atom_id'] in source_ids:
+                    outcome.update(status='needs_review',reason_code=code)
+                    if 'dimension_gaps' in outcome:
+                        gap={'dimensions':[fact['dimension']],'reason_code':code}
+                        if gap not in outcome['dimension_gaps']: outcome['dimension_gaps'].append(gap)
+            for item in result.get('item_outcomes',[]):
+                linked=(item['item_id']==fact['item_id']) if fact.get('item_id') else (
+                    fact.get('fact_id') in item.get('fact_ids',[item.get('fact_id')]) and
+                    item['source']['atom_id'] in source_ids and item['dimension']==fact.get('dimension'))
+                if linked:
+                    item.update(status='needs_review',reason_code=code)
+                    item.pop('fact_id',None)
+                    item['fact_ids']=[fid for fid in item.get('fact_ids',[]) if fid!=fact.get('fact_id')]
+    result['facts']=[fact for _,fact in entries]
+    if failures:
+        result.setdefault('revalidation_failures',[]).extend(failures)
+        result['status']='failed' if any(o['status']=='failed' for o in result['outcomes']) else 'complete'
+    return entries
 
 
 MEASUREMENT_NAMES={'意识','入量','出量','体温','脉搏','呼吸','血压','心率','血氧','血氧饱和度'}
@@ -1210,6 +1251,9 @@ RECOVERY_WINDOW = 10
 
 
 def advance(work,cache,version,policy,call,*,_task=None):
+    # Model retries may narrow atoms, but evidence checks never narrow their
+    # source universe. This is runtime-only context, not part of model input.
+    work={**work,'_source_atoms':work.get('_source_atoms',work['atoms'])}
     result=_advance_with_recovery(work,cache,version,policy,call,_task=_task)
     if work['kind'] in {'text','table'} and not (work['kind']=='text' and _task is None):
         from app.services.patient_record_fact_items import check_items
@@ -1247,7 +1291,8 @@ def _advance_with_recovery(work,cache,version,policy,call,*,_task=None):
                 for p in primaries)]
             selected={a['atom_id'] for a in atoms+extra}
             atoms=[a for a in work['atoms'] if a['atom_id'] in selected]
-        smaller={**work,'kind':'text','atoms':atoms}
+        smaller={**work,'kind':'text','atoms':atoms,
+                 '_source_atoms':work.get('_source_atoms',work['atoms'])}
         retry=_advance_once(smaller,cache,version,policy,call,_task=_task or FACT_EXTRACT_TASK)
         result['audits']+=retry['audits']
         attempts.append({'atom_ids':sorted(target),'input_atom_ids':[a['atom_id'] for a in atoms],
@@ -1300,11 +1345,12 @@ def _advance_once(work,cache,version,policy,call,*,_task=None):
         else:
             data=_table(work,cache,version,policy,call,audits) if work['kind']=='table' else _extract_adaptive(work['atoms'],version,policy,call,audits,_task or FACT_EXTRACT_TASK)
         lookup={a['atom_id']:a for a in work['atoms']}
+        source_lookup={a['atom_id']:a for a in work.get('_source_atoms',work['atoms'])}
         # Deterministic assertion evidence can live on a line the model called
         # no_fact (no standalone diagnosis there). Bind it before coverage checks;
         # an explicit failed/unreadable receipt is never promoted.
         from app.services.patient_record_fact_assertions import protect
-        data['facts']=[protect(c,lookup[c['atom_id']],lookup) if c['atom_id'] in lookup else c for c in data['facts']]
+        data['facts']=[protect(c,lookup[c['atom_id']],source_lookup) if c['atom_id'] in lookup else c for c in data['facts']]
         assertion_sources={x['atom_id'] for c in data['facts'] for x in c.get('additional_sources',[])
                            if x.get('field_spans',{}).get('assertion')==c['fields'].get('assertion')
                            and x.get('field_spans',{}).get('assertion')}
@@ -1317,7 +1363,7 @@ def _advance_once(work,cache,version,policy,call,*,_task=None):
         validated={}; errors={}
         for index,c in enumerate(data['facts']):
             try:
-                validated[index]=validate_fact(c,lookup[c['atom_id']],lookup)
+                validated[index]=validate_fact(c,lookup[c['atom_id']],source_lookup)
                 if _task in dict(FACT_GROUPS) and validated[index]['dimension'] not in dict(FACT_GROUPS)[_task]:
                     raise ValueError('WRONG_DIMENSION')
             except ValueError as exc: errors[index]=safe_error(exc)
@@ -1363,7 +1409,7 @@ def _advance_once(work,cache,version,policy,call,*,_task=None):
         final_status={o['atom_id']:o['status'] for o in outcomes}
         facts=[c for c in facts if all(final_status[x['atom_id']] in {'extracted','needs_review'} for x in c['sources'])]
         from app.services.patient_record_fact_aggregates import expand
-        facts=expand(facts,lookup)
+        facts=expand(facts,source_lookup)
         supported={x['atom_id'] for c in facts for x in c['sources']}
         for o in outcomes:
             if o['status']=='extracted' and o['atom_id'] not in supported:
