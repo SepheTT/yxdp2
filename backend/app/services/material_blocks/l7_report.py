@@ -120,7 +120,8 @@ def _placeholder(text, fact_ids, basis_ids):
     return gate.TOKEN.sub(render, text)
 
 
-def _repair_ledger(rows, repairs):
+def _repair_ledger(rows, repairs, deliveries=()):
+    known = {e["entry_id"]: e for p in deliveries if p.get("ok") is True for e in p.get("items", [])}
     repaired = []
     for n, raw in enumerate(rows):
         path = f'ledger[{n}]'
@@ -131,6 +132,18 @@ def _repair_ledger(rows, repairs):
         for key in ('verdict', 'reason', 'category_code'):
             if key in row:
                 row[key] = _text(row[key])
+        if not row.get('verdict') and not row.get('dimensions'):
+            host_category = known.get(row['entry_id'], {}).get('category_code')
+            category = host_category or row.get('category_code')
+            reason = row.get('reason', '')
+            explicit_carrier = bool(re.search(r'(?:为|作为|用于|属|系|是).{0,8}(?:溶媒|载体)|^(?:溶媒|载体)(?:用药|药物|，|；|$)', reason)) and not re.search(r'非溶媒|不是.{0,4}(?:溶媒|载体)|不属于.{0,4}(?:溶媒|载体)', reason)
+            if category in gate.NOT_APPLICABLE_CATEGORIES or explicit_carrier:
+                row.update(verdict='not_applicable', category_code=category if category in gate.NOT_APPLICABLE_CATEGORIES else 'solvent_or_carrier',
+                           reason=reason or '宿主已分类：' + str(category))
+                row.pop('dimensions', None)
+                repairs.append(dict(path=path + '.verdict', rule='required_field_missing', action='not_applicable_from_category'))
+            else:
+                row['verdict'] = 'not_checked'
         row.setdefault('verdict', 'not_checked')
         row.setdefault('reason', '模型未说明该项检查原因')
         if not row['reason']:
@@ -149,8 +162,12 @@ def _repair_ledger(rows, repairs):
                     repairs.append(dict(path=path + '.dimensions.' + key + '.verdict', rule='dimension_verdict_invalid', action='not_checked'))
                     state, reason = 'not_checked', '该维度结论写法不明，需补查'
                 if missing:
-                    state = 'not_checked'
-                    reason = reason or '该维度缺依据'
+                    if state.startswith('issue:'):
+                        reason = (reason + '；' if reason else '') + '依据未核实：' + missing
+                        missing = ''  # Issue warning retains the claim; never certify it.
+                    else:
+                        state = 'not_checked'
+                        reason = reason or '该维度缺依据'
                 clean[key] = dict(verdict=state, reason=reason or '模型未说明该维度检查原因')
                 if missing:
                     clean[key]['basis_not_found'] = missing
@@ -182,41 +199,6 @@ def _number_issues(draft, numbering):
                     value.update(verdict='not_checked', reason='对应问题未核实，需补查')
     for n, issue in enumerate(draft['issues']):
         issue.pop('issue_id', None)
-
-
-def _record_gap_only(issue, draft, result, deliveries, delivery):
-    """Existing discharge completeness rule is a record claim, not a dose verdict."""
-    title = gate._compact(gate.TOKEN.sub('', issue['problem']))[0].strip('。.:：')
-    if title != '出院带药用法用量记录缺失':
-        return False
-    facts = {f['fact_id']: f for f in result['output_object']['facts'] if f['record_evidence_status'] == 'verified'}
-    ids = set(issue['fact_ids'])
-    if not ids or not ids <= facts.keys():
-        return False
-    for payload in deliveries:
-        if payload.get('ok') is not True:
-            continue
-        if any(payload.get(k) != delivery.context.get(k) for k in ('general_run_id', 'encounter_id', 'version_id', 'parse_run_id')):
-            continue
-        for entry in payload.get('items', []):
-            if entry.get('source_role') != 'discharge_medication' and entry.get('order_type') not in ('出院带药', 'discharge'):
-                continue
-            fid = entry.get('fact_id')
-            if fid not in ids or not (not entry.get('dose') or not entry.get('frequency')):
-                continue
-            # The selected original must itself be delivered, not just a navigation row.
-            if entry.get('record_refs') and all(facts[f]['record_refs'] for f in ids):
-                text = facts[fid]['assertion']
-                name = entry.get('name') or entry.get('name_raw')
-                if not name or not _contains(text, name):
-                    continue
-                # Navigation field absence alone cannot prove a record gap if
-                # the delivered original actually states a dose/frequency.
-                dose_present = gate._QUANTITY.search(gate._compact(text)[0])
-                frequency_present = re.search(r'每日|每天|每晚|每次|每\d+小时|一天|一日|qd|bid|tid|qid|q\d+h|顿服|必要时', text, re.I)
-                if (not entry.get('dose') and not dose_present) or (not entry.get('frequency') and not frequency_present):
-                    return True
-    return False
 
 
 def validate(conn, run_id, raw, registry, deliveries, delivery):
@@ -359,7 +341,7 @@ def validate(conn, run_id, raw, registry, deliveries, delivery):
     draft = medication_lookup.bind_delivered_facts(draft, delivery)
     diagnostics = gate.ledger_shape_diagnostics(draft['ledger'])
     repairs.extend(dict(**d, action='host_normalize') for d in diagnostics)
-    draft['ledger'] = _repair_ledger(draft['ledger'], repairs)
+    draft['ledger'] = _repair_ledger(draft['ledger'], repairs, deliveries)
     initial_map = {pair[0]: f'I{n+1}' for n, pair in enumerate(original_numbers)}
     # A model's optional label cannot steal another issue's array identity.
     for n, (_, label) in enumerate(original_numbers):
@@ -377,12 +359,14 @@ def validate(conn, run_id, raw, registry, deliveries, delivery):
     removed_issues = set()
     for n, issue in enumerate(first['output_object']['issues']):
         path = f'issues[{n}]'
-        if issue['record_evidence_status'] == 'blocked' or set(issue['fact_ids']) & removed_ids or any(
-                r['path'] == path + '.basis_refs' for r in rejections):
+        if issue['record_evidence_status'] == 'blocked' or set(issue['fact_ids']) & removed_ids:
             removed_issues.add(n)
-        elif not issue['basis_refs'] and not _record_gap_only(draft['issues'][n], draft, first, deliveries, delivery):
-            removed_issues.add(n)
-            rejections.append(dict(path=path, reason='issue_basis_required'))
+        # Invalid/undelivered KB references do not prove the patient issue was
+        # invented. Remove only the unusable citation, retain its warning status.
+        good_refs = {r['source_ref'] for r in issue['basis_refs']}
+        draft['issues'][n]['basis_refs'] = [r for r in draft['issues'][n]['basis_refs'] if r.get('source_ref') in good_refs]
+        for field in gate.ISSUE_FIELDS:
+            draft['issues'][n][field] = gate.TOKEN.sub(lambda m: m[0] if m[1] != 'basis' or m[2] in good_refs else '【依据未核实】', draft['issues'][n][field])
         # The lexical prose scan is not a clinical judge: calculations and
         # recommendations can legitimately introduce new words/numbers. Keep
         # its existing explicit unverified annotation, never use it as a gate.
@@ -401,6 +385,12 @@ def validate(conn, run_id, raw, registry, deliveries, delivery):
             row.pop('category_code')
     final = gate.validate_report(conn, run_id, reduced, registry, medication_deliveries=deliveries, model_delivery=delivery)
     report = final['output_object']
+    for old, new in numbering.items():
+        original = first['output_object']['issues'][int(old[1:])-1]
+        if original['basis_status'] == 'unverified':
+            report['issues'][int(new[1:])-1]['basis_status'] = 'unverified'
+    if any(i['basis_status'] == 'unverified' for i in report['issues']):
+        report['basis_status'] = final['audit']['basis_status'] = 'unverified'
     removed_count = len(removed_issues) + sum(r['path'].startswith('issues[') for r in dropped)
     local = [*dropped, *rejections]
     final['audit'].update(repairs=repairs, local_rejections=local, ledger_shape_diagnostics=diagnostics,

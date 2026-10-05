@@ -1,7 +1,7 @@
 ---
 name: 住院用药合理性点评（开发包 v0.3）
 description: 对一次固定版本住院病历逐药检查，输出有病历与知识依据的可疑问题提示，全部待药师审核。
-version: 0.3.8
+version: 0.3.9
 execution_profile: general_flexible
 runtime_mode: deep_agent
 runtime_adapter: deep_agent
@@ -51,18 +51,21 @@ runtime_adapter: deep_agent
 
 最外层只允许 encounter_ref、facts、issues、ledger、gaps，不套 draft/result/data/contract_shape 等外壳，不输出 Markdown、思考过程、文件或附件。
 
-facts 是对象数组，可以只填 {"fact_id":"实际交付的事实ID"}，宿主按实际交付目录补齐 dimension/record_refs 后再通过原证据门；issues.fact_ids 所引用的已交付事实可由宿主补入 facts，不必重复抄写。未交付事实不会获得绑定；显式提供的 record_refs 若编号或范围写错，宿主仅在本次交付原文中通过已有事实绑定或原文宽松匹配重新定位；找不到原文的事实及依赖它的问题单独移除，其他结论保留。旧完整格式每项填 fact_id、dimension、record_refs（原文 source_ref，可选 subrange:{start,end}）；实际交付材料中的事实 ID 和原文引用可用，原文、页码、质量和字面字段由宿主补齐。raw_fields/assertion 可省略；提供时由宿主核对并补回真实原文；不编造药名、剂量或日期。issues 每项为 problem、trigger、reasoning、fact_ids、basis_refs、recommendation；正文通过 {fact:ID} 或 {basis:source_ref} 引用，fact_ids 列出全部患者事实 ID，basis_refs 只用实际交付的 source_ref。临床问题须有本次实际交付的指南/说明书依据；查不到依据仅该项未完成，不撤销其他结论。出院记录完整性问题以真实病历为依据。不得自行输出 verified、批准人、人工审核通过或发布资格。
+facts 是对象数组，可以只填 {"fact_id":"实际交付的事实ID"}，宿主按实际交付目录补齐 dimension/record_refs 后再通过原证据门；issues.fact_ids 所引用的已交付事实可由宿主补入 facts，不必重复抄写。未交付事实不会获得绑定；显式提供的 record_refs 若编号或范围写错，宿主仅在本次交付原文中通过已有事实绑定或原文宽松匹配重新定位；找不到原文的事实及依赖它的问题单独移除，其他结论保留。旧完整格式每项填 fact_id、dimension、record_refs（原文 source_ref，可选 subrange:{start,end}）；实际交付材料中的事实 ID 和原文引用可用，原文、页码、质量和字面字段由宿主补齐。raw_fields/assertion 可省略；提供时由宿主核对并补回真实原文；不编造药名、剂量或日期。issues 每项为 problem、trigger、reasoning、fact_ids、basis_refs、recommendation；正文通过 {fact:ID} 或 {basis:source_ref} 引用，fact_ids 列出全部患者事实 ID，basis_refs 只用实际交付的 source_ref。临床问题以本次实际交付病历事实为基础；缺指南/说明书依据仍保留问题并标“依据未核实，需药师确认”，不得伪造依据或声称已核实，不撤销其他结论。出院记录完整性问题以真实病历为依据。不得自行输出 verified、批准人、人工审核通过或发布资格。
 
 逐维度 ledger 每项只需 entry_id、dimensions，药级 verdict/reason 由宿主汇总，可省略；整药 not_applicable 省略 dimensions 并必填 category_code。可省略完全未判断的药行，宿主补该药所有维度为 not_checked／模型未判断；有结论的药行不可合并或漏掉。verdict=no_concern / issue:I1 / partial_checked / not_checked / not_applicable；逐维度格式和药级汇总按步骤6。宿主按完整材料清单补入预算未交付项的“未检查”，不能给未交付项 no_concern，也不能因关注范围缩小台账范围。gaps 每项只有 code、fact_ids；code 为 record_evidence_missing、basis_not_found、coverage_incomplete、recognition_uncertain。未取到事实不编造 ID，fact_ids 可为空。维度中的 basis_not_found 由宿主汇总为含药品、维度、缺失资料类型的公开 gaps，不另造顶层字段。
 
-宿主已按不同药名逐个检索说明书／指南，先给每药一段、再分配第二段。根据 looked_up_guidelines 直接交上述五字段报告，不输出 kb_queries，不要求模型调用检索工具。未交付清单是宿主公开的依据缺口，不能声称已经阅读。
+宿主优先按药名/别名、医嘱剂型/途径匹配绑定说明书，交付用法用量/儿童用药原文小节，再按预算补禁忌/相互作用；选择有歧义时交付多份并标剂型。完整性由 section_complete 标记，缺失或不可靠时回退按药检索。根据 looked_up_guidelines 直接交上述五字段报告，不输出 kb_queries，不要求模型调用检索工具。未交付清单是宿主公开的依据缺口，不能声称已经阅读。
 
 儿童剂量资料和常用药说明书未齐全时明确记录依据缺口；知识文档有绑定不代表全部内容已被检索到或适用于本例。按需读取不足、待判定药物和参考分区不完整都要保留缺口。
 
 不输出思考过程。本包不修改思考模式或模型路由；实际模式由平台控制。创建、导入与来源核验不证明临床正确，不得宣称已试跑或获得药师批准。
 
-## 0.3.8 宿主处理原则
+## 0.3.9 宿主处理原则
 
 优先保留有事实与依据的正确结论。外壳、额外字段、单对象/数组、缺口写法、问题编号、占位标点与台账形状由宿主修复并记录具体路径。缺检查原因补提示；未知枚举或找不到对应问题仅把该维度标未查，保留其他维度。
 
-事实出处只要求在本次已交付病历中可定位，不要求逐字逐 ref 逐区间复制。匹配允许空白、换行、Unicode 拼写归一，不替换数字、单位或否定含义；定位后回填宿主真实原文及页码。不得把未交付导航项、其他运行或其他就诊中的内容当成证据。无法定位的事实、无原文或无依据的问题单独留缺口，不要求整份报告重写。药师仍须审核临床推理；词法扫描发现未核实分析只标注提示，不冒充医学裁判。
+事实出处只要求在本次已交付病历中可定位，不要求逐字逐 ref 逐区间复制。匹配允许空白、换行、Unicode 拼写归一，不替换数字、单位或否定含义；定位后回填宿主真实原文及页码。不得把未交付导航项、其他运行或其他就诊中的内容当成证据。无法定位的事实及依赖编造病历内容的问题单项移除并留缺口；仅缺指南的问题保留并标依据未核实，不要求整份报告重写。药师仍须审核临床推理；词法扫描发现未核实分析只标注提示，不冒充医学裁判。
+
+
+0.3.9：仅因缺指南不得删除问题。无指南为 basis_status=not_found，无效或未交付引用为 unverified，均公开“依据未核实，需药师确认”；禁止把模型建议冒充已核实临床结论。漏 verdict 的整药行若已有确定性分类或 reason 明确说明溶媒/载体，宿主补 not_applicable 与分类原因；其他药不猜结论。每轮模型报告 content 在格式修复前保存在运行关联的私有草稿表，仅最终报告同权限用户可主动读取，随运行保留/删除，不进入 trace/日志。
