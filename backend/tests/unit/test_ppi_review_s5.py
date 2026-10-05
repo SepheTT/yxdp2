@@ -1,6 +1,7 @@
 """Synthetic S5 entry, workbook and live export ACL tests; no model calls."""
 from tests.support import test_env  # noqa: F401
 import asyncio
+from copy import deepcopy
 import json
 import tempfile
 import unittest
@@ -154,6 +155,12 @@ class EntryTests(unittest.TestCase):
              patch.object(v2, 'executed_workflow_skill_nodes', return_value={}):
             matched = v2.match_workflow_v2_proof_runs(None, skill_id='s', version_id='pin', workflow_definition=definition, owner_user_id='u')
             self.assertEqual(matched['matched_runs'], ['r'])
+            old = deepcopy(definition)
+            old['nodes'][2]['config']['body']['nodes'][2]['config']['generation']['max_tokens'] = 8192
+            old_proof = {**proof, **v2.workflow_v2_hashes(old)}
+            saved['skill_version_snapshot_json'] = json.dumps({'workflow_v2_proof': old_proof})
+            self.assertEqual(v2.match_workflow_v2_proof_runs(None, skill_id='s', version_id='pin', workflow_definition=definition, owner_user_id='u')['matched_runs'], [])
+            saved['skill_version_snapshot_json'] = json.dumps({'workflow_v2_proof': proof})
             resolve.return_value = (None, {'mode': 'live', 'model_id': 'changed'})
             self.assertEqual(v2.match_workflow_v2_proof_runs(None, skill_id='s', version_id='pin', workflow_definition=definition, owner_user_id='u')['matched_runs'], [])
 
@@ -214,7 +221,7 @@ class ExportACLPGTests(unittest.TestCase):
             definition = json.loads(version['compiled_dsl_json'])
             self.assertTrue(qualified_definition(definition))
             judge = definition['nodes'][2]['config']['body']['nodes'][2]
-            self.assertEqual(judge['config']['generation']['max_tokens'], 8192)
+            self.assertEqual(judge['config']['generation']['max_tokens'], 16384)
             self.assertEqual(version['validation_result'], 'pass')
             self.assertFalse(result['published'])
             self.assertIn('/skill-studio/flow/', result['editor_url'])

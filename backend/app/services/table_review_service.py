@@ -10,6 +10,11 @@ from app.services.ppi_review_workflow import PROFILE, MAX_ITEMS, qualified_defin
 from app.services.general_workflow_v2_executors import NodeFailure, RunCancelled
 
 
+# 16384 output tokens at ~80 tokens/s take ~205s; 360s covers prefill and
+# generation variability, with another 120s here for retrieval and binding.
+TABLE_ITEM_SECONDS = 480
+
+
 def digest(value):
     return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
 
@@ -17,7 +22,7 @@ def digest(value):
 def budget(count):
     if type(count) is not int or not 1 <= count <= MAX_ITEMS:
         raise NodeFailure('workflow_iteration_limit_exceeded', '固定处方流程支持1至60张处方')
-    return count * 300 + 600
+    return count * TABLE_ITEM_SECONDS + 600
 
 
 def marker_for(conn, run_id):
@@ -236,7 +241,7 @@ def execute_items(ctx, run_item):
                               'completion_tokens': 0, 'duration_ms': 0, 'model_duration_ms': 0,
                               'retrieval_cost': 'unknown', 'inflight': False}
             started = time.monotonic()
-            ctx.table_item_deadline = min(ctx.deadline, started + 300)
+            ctx.table_item_deadline = min(ctx.deadline, started + TABLE_ITEM_SECONDS)
             try:
                 prescription = loads_json(saved['frozen_input_json'], {})
                 if prescription['status'] != 'ready' or len(clinical_item(prescription)['judgement']) > 60000:
@@ -251,7 +256,7 @@ def execute_items(ctx, run_item):
                 ensure_not_cancelled(conn, ctx.parent_run_id)
                 ctx.check_budget()
                 if time.monotonic() >= ctx.table_item_deadline:
-                    raise NodeFailure('workflow_table_item_budget_exceeded', '本处方超过300秒预算')
+                    raise NodeFailure('workflow_table_item_budget_exceeded', f'本处方超过{TABLE_ITEM_SECONDS}秒预算')
                 revalidate(conn, row, marker)
                 conn.commit()
                 ctx.table_cost['duration_ms'] = int((time.monotonic() - started) * 1000)
