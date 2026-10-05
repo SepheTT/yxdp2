@@ -1,4 +1,5 @@
 """PPI v3 input/output control. Host facts and current item deliveries only."""
+from app.services.ppi_review_content import content_at_least
 from copy import deepcopy
 from difflib import SequenceMatcher
 import json
@@ -161,6 +162,20 @@ def host_conclusion_drafts(prescription, content, policy_facts, served):
     policy = content['institution_policy']
     duration = policy_facts['duration_policy']
     risk = policy_facts.get('gastroprotection_risk')
+    dose = policy_facts.get('dose_policy')
+    if dose and dose['required_verdict']:
+        reasons = []
+        for drug in dose['ppi_daily_doses']:
+            source = drug['policy_basis']
+            reasons.append(f"{drug['canonical_name']}每日总剂量{drug['daily_mg']} mg/d，"
+                f"在低维持剂量{drug['low_maintenance_mg_per_day']}至标准剂量{drug['standard_mg_per_day']} mg/d范围内。"
+                + (drug['initial_treatment_note'] + '。' if drug['initial_treatment_note'] else '') +
+                f"依据：《{source['document_name'].removesuffix('.pdf')}》第{source['page_no']}页{source['table']}。")
+        drafts['dose'] = dict(check_key='dose', issue_type='dose', assessability='checked',
+            verdict='合理', reason='；'.join(reasons), recommendation='',
+            medication_ids=[], fact_refs=[], basis=[], conflict=False,
+            policy_basis=[deepcopy(d['policy_basis']) for d in dose['ppi_daily_doses']],
+            determination_source='host_institution_reflux_dose_policy')
     def policy_basis(ids):
         entries = [e for e in policy.get('deterministic_evidence_queries', []) if e['id'] in ids]
         basis = []
@@ -191,8 +206,8 @@ def host_conclusion_drafts(prescription, content, policy_facts, served):
     if policy_facts['required_verdict']:
         rules.append(('indication', policy['indication_list_pattern'], None,
             '按本次交付的治疗/预防指征清单核对：'
-            + ('不确定诊断不能作为适应证；' if content.get('content_version') != 'v7' and policy_facts['excluded_diagnoses'] else '')
-            + ('明确否定诊断不成立；' if content.get('content_version') == 'v7' and policy_facts['excluded_diagnoses'] else '')
+            + ('不确定诊断不能作为适应证；' if not content_at_least(content.get('content_version'), 7) and policy_facts['excluded_diagnoses'] else '')
+            + ('明确否定诊断不成立；' if content_at_least(content.get('content_version'), 7) and policy_facts['excluded_diagnoses'] else '')
             + ('仅症状不能提升为疾病或功能性消化不良诊断；' if 'symptom_without_disease_indication' in policy_facts['triggered_rules'] else '')
             + ('PCI术后本处方无抗血小板药，PCI本身不构成适应证；' if 'pci_without_antiplatelet' in policy_facts['triggered_rules'] else '')
             + ('慢性肾功能不全/慢性肾脏病不等同于急性肾衰竭或肾脏替代治疗，不能单独成立预防指征；' if 'chronic_renal_not_sup' in policy_facts['triggered_rules'] else '')
@@ -239,7 +254,7 @@ def host_conclusion_drafts(prescription, content, policy_facts, served):
             recommendation='由药师核实适应证。' if verdict == '需人工' else '',
             medication_ids=[], fact_refs=[], basis=basis, conflict=False,
             determination_source='host_institution_gastritis_policy')
-    if content['checklist_version'] in {'ppi-checklist/v5', 'ppi-checklist/v6', 'ppi-checklist/v7'}:
+    if content_at_least(content['checklist_version'].rsplit('/', 1)[-1], 5):
         if 'gastroprotection' in drafts:
             drafts['conditional_indication'] = deepcopy(drafts['gastroprotection'])
             drafts['conditional_indication'].update(check_key='conditional_indication', issue_type='conditional_indication')
@@ -443,7 +458,7 @@ def validate_io_result(prescription, model_result, *, output, run_id, registry,
     if not isinstance(model_result, dict) or not isinstance(model_result.get('checks'), list):
         raise TableReviewProtocolError('result_envelope_invalid')
     repairs = getattr(model_result, 'io_repairs', [])
-    output.update(io_control_version='ppi-io-control/' + content_version if content_version in {'v4', 'v5', 'v6', 'v7'} else 'ppi-io-control/v3-r2', io_repairs=repairs,
+    output.update(io_control_version='ppi-io-control/' + content_version if content_at_least(content_version, 4) else 'ppi-io-control/v3-r2', io_repairs=repairs,
                   host_facts=host_fact_display(prescription))
     policy = clinical_policy_facts(prescription, content_version)
     output['institution_policy_facts'] = policy
@@ -491,8 +506,8 @@ def validate_io_result(prescription, model_result, *, output, run_id, registry,
                 model_host_conflict=bool(candidate and candidate['verdict'] != '合理'),
                 model_fact_conflicts=conflicts, model_policy_conflicts=policy_conflicts, fact_refs=deepcopy(display_refs),
                 host_facts=deepcopy(output['host_facts']), basis=[], basis_status='未引用指南',
-                gap_reasons=[] if content_version in {'v5', 'v6', 'v7'} else conflicts))
-            if conflicts and content_version not in {'v5', 'v6', 'v7'}:
+                gap_reasons=[] if content_at_least(content_version, 5) else conflicts))
+            if conflicts and not content_at_least(content_version, 5):
                 output['checks'][-1].update(verdict='需人工', assessability='missing')
             continue
         if candidate is None:
@@ -556,7 +571,7 @@ def validate_io_result(prescription, model_result, *, output, run_id, registry,
         output['checks'].append(checked)
     if content_version == 'v4':
         inherit_duration_without_indication(output, policy)
-    if content_version in {'v5', 'v6', 'v7'}:
+    if content_at_least(content_version, 5):
         fill_missing_prevention_checks(output, by_key)
     output.update(execution_status='succeeded', verdict=aggregate_prescription_verdict(output['checks']),
         assessability='missing' if any(c['verdict'] == '需人工' for c in output['checks']) else 'checked')

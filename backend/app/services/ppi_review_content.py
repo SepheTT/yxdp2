@@ -15,8 +15,16 @@ from pathlib import Path
 CONTENT_ROOT = Path(__file__).resolve().parents[1] / "data" / "ppi_review"
 
 
+CONTENT_VERSIONS = tuple(f"v{n}" for n in range(1, 9))
+
+
+def content_at_least(version, minimum: int) -> bool:
+    """Gate only known content versions; unknown/ordinary workflows stay out."""
+    return isinstance(version, str) and version in CONTENT_VERSIONS and int(version[1:]) >= minimum
+
+
 def load_content(version="v1") -> dict:
-    if version not in {"v1", "v2", "v3", "v4", "v5", "v6", "v7"}:
+    if version not in CONTENT_VERSIONS:
         raise ValueError("ppi_content_version_invalid")
     return json.loads((CONTENT_ROOT / f"content.{version}.json").read_text(encoding="utf-8"))
 
@@ -100,7 +108,7 @@ def clinical_policy_facts(prescription, content_version):
     excluded, eligible, symptoms, uncertainties = [], [], [], []
     for diagnosis in diagnoses:
         markers = [m for m in syntax['uncertainty_markers'] if m in diagnosis]
-        if content_version == 'v7':
+        if content_at_least(content_version, 7):
             # Normalize uncertainty before negation: "不能排除" is affirmative
             # under the new institution policy, not an explicit denial.
             normalized = diagnosis
@@ -141,7 +149,7 @@ def clinical_policy_facts(prescription, content_version):
     triggered = []
     if pci and 'antiplatelet' not in classes:
         triggered.append('pci_without_antiplatelet')
-    if excluded and content_version != 'v7':
+    if excluded and not content_at_least(content_version, 7):
         triggered.append('uncertain_diagnosis_excluded')
     if symptoms and not possible_other:
         triggered.append('symptom_without_disease_indication')
@@ -156,12 +164,12 @@ def clinical_policy_facts(prescription, content_version):
             'other_possible_indications': possible_other,
             'triggered_rules': triggered, 'required_verdict': '不合理' if required else None,
             'duration_policy': duration}
-    if content_version in {'v4', 'v5', 'v6', 'v7'}:
+    if content_at_least(content_version, 4):
         facts['certain_diagnoses'] = facts.pop('eligible_diagnoses')
         facts['diagnosis_semantics'] = '确定诊断≠PPI适应证，须对照治疗及预防适应证清单。'
         risks = gastroprotection_policy_facts(prescription, eligible, policy)
         facts['gastroprotection_risk'] = risks
-        if content_version in {'v5', 'v6', 'v7'}:
+        if content_at_least(content_version, 5):
             courses = duration['guideline_courses']
             matched = duration['matched_diagnoses']['chronic']
             def course_covers(diagnosis):
@@ -178,13 +186,65 @@ def clinical_policy_facts(prescription, content_version):
         no_alternative = bool(diagnoses) and not possible_other and not renal_replacement and not (pci and 'antiplatelet' in classes)
         prevention_closed = not classes & {'NSAID', 'antiplatelet', 'anticoagulant', 'glucocorticoid'} or risks['required_verdict'] == '不合理'
         facts['required_verdict'] = '不合理' if no_alternative and prevention_closed and (required or renal or risks['required_verdict'] == '不合理') else None
-        if content_version in {'v6', 'v7'}:
+        if content_at_least(content_version, 6):
             facts['gastritis'] = gastritis_policy_facts(prescription, eligible, policy, risks)
             facts['diagnosis_semantics'] += '确定慢性胃炎/未分型胃炎按版本冻结机构口径推定症状；儿童仍需胃镜糜烂证据。'
-    if content_version == 'v7':
+    if content_at_least(content_version, 7):
         facts.update(raw_diagnoses=diagnoses, disease_diagnoses=list(eligible), symptom_diagnoses=symptoms,
                      uncertainty_as_confirmed=uncertainties,
                      diagnosis_semantics='不确定诊断按确诊；症状不等于疾病或功能性消化不良诊断。' + facts['diagnosis_semantics'])
+    if content_at_least(content_version, 8):
+        facts['dose_policy'] = reflux_dose_policy_facts(prescription, eligible, policy)
+    return facts
+
+
+def reflux_dose_policy_facts(prescription, diagnoses, policy):
+    """Only the frozen table's oral range is host-owned, by daily drug total."""
+    from app.services.table_supply_days import computed_daily_dose_mg
+    rule = policy['reflux_dose_policy']
+    table = json.loads((CONTENT_ROOT / rule['table_asset']).read_text(encoding='utf-8'))
+    matched = [d for d in diagnoses if any(
+        bool(re.search(r'(?<![a-z])' + re.escape(t) + r'(?![a-z])', d, re.I))
+        if t.isascii() else t in d for t in rule['diagnosis_terms'])]
+    facts = {'version': rule['version'], 'source': deepcopy(rule['source']),
+             'matched_diagnoses': matched, 'ppi_daily_doses': [], 'required_verdict': None}
+    if not matched:
+        return facts
+    entries = {e['canonical_name']: e for e in table['entries']}
+    groups = {}
+    for drug in prescription['medications']:
+        if drug['medication_id'] not in prescription['ppi_medication_ids']:
+            continue
+        name = drug['drug_identity'].get('canonical_name')
+        entry = entries.get(name)
+        supply = drug.get('supply_days', {})
+        route = supply.get('terminology', {}).get('route', {})
+        # Table 3-1 explicitly covers oral agents, not injectable doses.
+        if not entry or route.get('concept_id') != 'oral' or route.get('status') != 'matched':
+            return facts
+        daily = computed_daily_dose_mg(drug['fields'], supply)
+        if daily is None:
+            return facts
+        group = groups.setdefault(name, {'entry': entry, 'total': Decimal(0), 'medication_ids': []})
+        group['total'] += daily
+        group['medication_ids'].append(drug['medication_id'])
+    for name, group in groups.items():
+        entry, total = group['entry'], group['total']
+        standard = entry['standard_mg_per_day']
+        facts['ppi_daily_doses'].append({
+            'canonical_name': name, 'medication_ids': group['medication_ids'],
+            'daily_mg': format(total.normalize(), 'f'),
+            'low_maintenance_mg_per_day': entry['low_maintenance_mg_per_day'],
+            'standard_mg_per_day': standard,
+            'in_range': entry['low_maintenance_mg_per_day'] <= total <= standard,
+            'initial_treatment_note': rule['initial_treatment_note'].format(standard_mg_per_day=standard)
+                if total < standard else '',
+            # Frozen rule provenance, never an invented run delivery/source_ref.
+            'policy_basis': {**deepcopy(entry['source']),
+                **{k: table[k] for k in ('version', 'document_id', 'document_name', 'page_no', 'table')},
+                'footnote': deepcopy(table['footnote'])}})
+    if facts['ppi_daily_doses'] and all(d['in_range'] for d in facts['ppi_daily_doses']):
+        facts['required_verdict'] = '合理'
     return facts
 
 
@@ -344,7 +404,7 @@ def host_not_applicable_checks(prescription, *, content_version='v1'):
     """Applicability, never a clinical approval. Unknown routes/ages stay open."""
     from app.services.terminology_vocabulary import load_seed, match_term, match_key
     decisions = {}
-    if content_version in {'v5', 'v6', 'v7'} and not prescription_partner_presence(prescription)['gastroprotection']:
+    if content_at_least(content_version, 5) and not prescription_partner_presence(prescription)['gastroprotection']:
         decisions['conditional_indication'] = {
             'reason': '本处方无抗栓/NSAIDs/激素等需预防的联用药；院外/其他处方用药未知。',
             'fact_refs': [deepcopy(d['cell_refs']['raw_name']) for d in prescription['medications']],

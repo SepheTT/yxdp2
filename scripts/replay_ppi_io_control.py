@@ -154,8 +154,8 @@ def main():
     parser.add_argument('--run-id', default='742ab8a8-6932-4c67-8b7b-903376db81ff')
     parser.add_argument('--gold', type=Path, default=Path.home()/'.yxdp2/ppi-gold/claude-provisional-v2.json')
     parser.add_argument('--output', type=Path, required=True)
-    parser.add_argument('--before-version', choices=['v1', 'v2', 'v3', 'v4', 'v5', 'v6', 'v7'])
-    parser.add_argument('--after-version', choices=['v3', 'v4', 'v5', 'v6', 'v7'], default='v3')
+    parser.add_argument('--before-version', choices=['v1', 'v2', 'v3', 'v4', 'v5', 'v6', 'v7', 'v8'])
+    parser.add_argument('--after-version', choices=['v3', 'v4', 'v5', 'v6', 'v7', 'v8'], default='v3')
     args = parser.parse_args()
     with psycopg.connect('postgresql://postgres:postgres@127.0.0.1:5432/pharmacy_review',
             options='-c default_transaction_read_only=on', row_factory=dict_row) as conn:

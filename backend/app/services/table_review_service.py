@@ -1,4 +1,5 @@
 """Table profile control for the existing V2 scheduler and iteration ledger."""
+from app.services.ppi_review_content import content_at_least
 import hashlib
 import json
 import time
@@ -204,7 +205,7 @@ def revalidate(conn, row, marker, *, material=None, check_model=True):
 
 def execute_items(ctx, run_item):
     """Use V2 run_item callback; this is control/persistence, not a batch runtime."""
-    if definition_content_version(ctx.table_definition) == 'v7':
+    if content_at_least(definition_content_version(ctx.table_definition), 7):
         return _execute_concurrent_items(ctx, run_item)
     with ctx.conn_factory() as conn, store.executor_lock(conn, ctx.parent_run_id + ':table-items') as acquired:
         if not acquired:
@@ -356,7 +357,7 @@ def _execute_concurrent_items(ctx, run_item):
             if not prescription['ppi_medication_ids']:
                 from app.services.table_review_result_contract import validate_table_review_result
                 value = validate_table_review_result(prescription, {}, run_id=ctx.parent_run_id,
-                    registry=local.registry, deliveries=(), allowed_document_ids=frozenset(), content_version='v7')
+                    registry=local.registry, deliveries=(), allowed_document_ids=frozenset(), content_version=definition_content_version(ctx.table_definition))
                 return saved['item_index'], value, frozenset(), {}
             return run_item(saved['item_index'], local)
 
