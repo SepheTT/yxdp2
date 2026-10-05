@@ -11,10 +11,18 @@
       },
       "binding_ref": "template.check_one_record:v1:general_record_check",
       "status": "pending",
-      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "需要此 variant 的完整真实业务核对及审批；不能用另一 variant 或成功父运行替代。",
+        "目录转正后旧 assert_template_selection 仍读全局 CHECK_ONE_RECORD_STATUS，普通用户保存仍可能被拒绝；本轮保留该 gate。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": []
+      }
     },
     {
       "record_id": "acceptance:template.check_one_record:v1:medication_review",
@@ -26,10 +34,43 @@
       },
       "binding_ref": "template.check_one_record:v1:medication_review",
       "status": "pending",
-      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "需要此 variant 的完整真实业务核对及审批；不能用另一 variant 或成功父运行替代。",
+        "目录转正后旧 assert_template_selection 仍读全局 CHECK_ONE_RECORD_STATUS，普通用户保存仍可能被拒绝；本轮保留该 gate。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": [
+          {
+            "count": 20,
+            "variant": "medication_review",
+            "version": "1",
+            "template": "check_one_record",
+            "run_status": "failed",
+            "analysis_status": "not_recorded"
+          },
+          {
+            "count": 26,
+            "variant": "medication_review",
+            "version": "1",
+            "template": "check_one_record",
+            "run_status": "success",
+            "analysis_status": "not_completed"
+          },
+          {
+            "count": 79,
+            "variant": "medication_review",
+            "version": "1",
+            "template": "check_one_record",
+            "run_status": "success",
+            "analysis_status": "partial"
+          }
+        ]
+      }
     },
     {
       "record_id": "acceptance:material.compute.medication_math:material_plan",
@@ -41,10 +82,31 @@
       },
       "binding_ref": "material.compute.medication_math:material_plan",
       "status": "pending",
-      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "预取只是实际交付计数；pending_count/覆盖/模型实际收到的来源及失败降级还需逐绑定验收。",
+        "仅记录声明，缺少逐项计算结果真实核对；日期精度、单位、频次与体重不足不能硬算。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": [
+          {
+            "block": "compute.medication_math",
+            "count": 5,
+            "version": "1",
+            "run_status": "failed"
+          },
+          {
+            "block": "compute.medication_math",
+            "count": 54,
+            "version": "1",
+            "run_status": "success"
+          }
+        ]
+      }
     },
     {
       "record_id": "acceptance:workflow.condition:v1",
@@ -56,10 +118,17 @@
       },
       "binding_ref": "workflow.condition:v1",
       "status": "pending",
-      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "需要节点配置/版本与当前目录 binding 的真实验收对应和审批；父运行 success 不替代节点语义。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": []
+      }
     },
     {
       "record_id": "acceptance:guarantee.controlled_document_evidence:default-agent-composable-anchored-reading/v16",
@@ -71,10 +140,17 @@
       },
       "binding_ref": "guarantee.controlled_document_evidence:default-agent-composable-anchored-reading/v16",
       "status": "pending",
-      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "24 个 profile 全部是独立 binding；近期无受控契约会话/最终交付回执匹配；旧版本不能互替，底线不可勾选关闭。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": []
+      }
     },
     {
       "record_id": "acceptance:guarantee.controlled_document_evidence:default-agent-composable-answer-support/v20",
@@ -86,10 +162,17 @@
       },
       "binding_ref": "guarantee.controlled_document_evidence:default-agent-composable-answer-support/v20",
       "status": "pending",
-      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "24 个 profile 全部是独立 binding；近期无受控契约会话/最终交付回执匹配；旧版本不能互替，底线不可勾选关闭。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": []
+      }
     },
     {
       "record_id": "acceptance:guarantee.controlled_document_evidence:default-agent-composable-delivery/v24",
@@ -101,10 +184,17 @@
       },
       "binding_ref": "guarantee.controlled_document_evidence:default-agent-composable-delivery/v24",
       "status": "pending",
-      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "24 个 profile 全部是独立 binding；近期无受控契约会话/最终交付回执匹配；旧版本不能互替，底线不可勾选关闭。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": []
+      }
     },
     {
       "record_id": "acceptance:guarantee.controlled_document_evidence:default-agent-composable-evidence-completion/v15",
@@ -116,10 +206,17 @@
       },
       "binding_ref": "guarantee.controlled_document_evidence:default-agent-composable-evidence-completion/v15",
       "status": "pending",
-      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "24 个 profile 全部是独立 binding；近期无受控契约会话/最终交付回执匹配；旧版本不能互替，底线不可勾选关闭。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": []
+      }
     },
     {
       "record_id": "acceptance:guarantee.controlled_document_evidence:default-agent-composable-evidence-model-view/v19",
@@ -131,10 +228,17 @@
       },
       "binding_ref": "guarantee.controlled_document_evidence:default-agent-composable-evidence-model-view/v19",
       "status": "pending",
-      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "24 个 profile 全部是独立 binding；近期无受控契约会话/最终交付回执匹配；旧版本不能互替，底线不可勾选关闭。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": []
+      }
     },
     {
       "record_id": "acceptance:guarantee.controlled_document_evidence:default-agent-composable-joined-reading/v21",
@@ -146,10 +250,17 @@
       },
       "binding_ref": "guarantee.controlled_document_evidence:default-agent-composable-joined-reading/v21",
       "status": "pending",
-      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "24 个 profile 全部是独立 binding；近期无受控契约会话/最终交付回执匹配；旧版本不能互替，底线不可勾选关闭。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": []
+      }
     },
     {
       "record_id": "acceptance:guarantee.controlled_document_evidence:default-agent-composable-reference-contract/v17",
@@ -161,10 +272,17 @@
       },
       "binding_ref": "guarantee.controlled_document_evidence:default-agent-composable-reference-contract/v17",
       "status": "pending",
-      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "24 个 profile 全部是独立 binding；近期无受控契约会话/最终交付回执匹配；旧版本不能互替，底线不可勾选关闭。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": []
+      }
     },
     {
       "record_id": "acceptance:guarantee.controlled_document_evidence:default-agent-composable-review-decisions/v22",
@@ -176,10 +294,17 @@
       },
       "binding_ref": "guarantee.controlled_document_evidence:default-agent-composable-review-decisions/v22",
       "status": "pending",
-      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "24 个 profile 全部是独立 binding；近期无受控契约会话/最终交付回执匹配；旧版本不能互替，底线不可勾选关闭。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": []
+      }
     },
     {
       "record_id": "acceptance:guarantee.controlled_document_evidence:default-agent-composable-review-recovery/v23",
@@ -191,10 +316,17 @@
       },
       "binding_ref": "guarantee.controlled_document_evidence:default-agent-composable-review-recovery/v23",
       "status": "pending",
-      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "24 个 profile 全部是独立 binding；近期无受控契约会话/最终交付回执匹配；旧版本不能互替，底线不可勾选关闭。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": []
+      }
     },
     {
       "record_id": "acceptance:guarantee.controlled_document_evidence:default-agent-composable-review-return/v18",
@@ -206,10 +338,17 @@
       },
       "binding_ref": "guarantee.controlled_document_evidence:default-agent-composable-review-return/v18",
       "status": "pending",
-      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "24 个 profile 全部是独立 binding；近期无受控契约会话/最终交付回执匹配；旧版本不能互替，底线不可勾选关闭。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": []
+      }
     },
     {
       "record_id": "acceptance:guarantee.controlled_document_evidence:default-agent-document-bounded-reading/v2",
@@ -221,10 +360,17 @@
       },
       "binding_ref": "guarantee.controlled_document_evidence:default-agent-document-bounded-reading/v2",
       "status": "pending",
-      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "24 个 profile 全部是独立 binding；近期无受控契约会话/最终交付回执匹配；旧版本不能互替，底线不可勾选关闭。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": []
+      }
     },
     {
       "record_id": "acceptance:guarantee.controlled_document_evidence:default-agent-document-bounded-reading/v3",
@@ -236,10 +382,17 @@
       },
       "binding_ref": "guarantee.controlled_document_evidence:default-agent-document-bounded-reading/v3",
       "status": "pending",
-      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "24 个 profile 全部是独立 binding；近期无受控契约会话/最终交付回执匹配；旧版本不能互替，底线不可勾选关闭。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": []
+      }
     },
     {
       "record_id": "acceptance:guarantee.controlled_document_evidence:default-agent-document-excerpt/v1",
@@ -251,10 +404,17 @@
       },
       "binding_ref": "guarantee.controlled_document_evidence:default-agent-document-excerpt/v1",
       "status": "pending",
-      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "24 个 profile 全部是独立 binding；近期无受控契约会话/最终交付回执匹配；旧版本不能互替，底线不可勾选关闭。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": []
+      }
     },
     {
       "record_id": "acceptance:guarantee.controlled_document_evidence:default-agent-document-limited-explanation/v10",
@@ -266,10 +426,17 @@
       },
       "binding_ref": "guarantee.controlled_document_evidence:default-agent-document-limited-explanation/v10",
       "status": "pending",
-      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "24 个 profile 全部是独立 binding；近期无受控契约会话/最终交付回执匹配；旧版本不能互替，底线不可勾选关闭。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": []
+      }
     },
     {
       "record_id": "acceptance:guarantee.controlled_document_evidence:default-agent-document-limited-explanation/v4",
@@ -281,10 +448,17 @@
       },
       "binding_ref": "guarantee.controlled_document_evidence:default-agent-document-limited-explanation/v4",
       "status": "pending",
-      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "24 个 profile 全部是独立 binding；近期无受控契约会话/最终交付回执匹配；旧版本不能互替，底线不可勾选关闭。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": []
+      }
     },
     {
       "record_id": "acceptance:guarantee.controlled_document_evidence:default-agent-document-limited-explanation/v5",
@@ -296,10 +470,17 @@
       },
       "binding_ref": "guarantee.controlled_document_evidence:default-agent-document-limited-explanation/v5",
       "status": "pending",
-      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "24 个 profile 全部是独立 binding；近期无受控契约会话/最终交付回执匹配；旧版本不能互替，底线不可勾选关闭。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": []
+      }
     },
     {
       "record_id": "acceptance:guarantee.controlled_document_evidence:default-agent-document-limited-explanation/v6",
@@ -311,10 +492,17 @@
       },
       "binding_ref": "guarantee.controlled_document_evidence:default-agent-document-limited-explanation/v6",
       "status": "pending",
-      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "24 个 profile 全部是独立 binding；近期无受控契约会话/最终交付回执匹配；旧版本不能互替，底线不可勾选关闭。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": []
+      }
     },
     {
       "record_id": "acceptance:guarantee.controlled_document_evidence:default-agent-document-limited-explanation/v7",
@@ -326,10 +514,17 @@
       },
       "binding_ref": "guarantee.controlled_document_evidence:default-agent-document-limited-explanation/v7",
       "status": "pending",
-      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "24 个 profile 全部是独立 binding；近期无受控契约会话/最终交付回执匹配；旧版本不能互替，底线不可勾选关闭。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": []
+      }
     },
     {
       "record_id": "acceptance:guarantee.controlled_document_evidence:default-agent-document-limited-explanation/v8",
@@ -341,10 +536,17 @@
       },
       "binding_ref": "guarantee.controlled_document_evidence:default-agent-document-limited-explanation/v8",
       "status": "pending",
-      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "24 个 profile 全部是独立 binding；近期无受控契约会话/最终交付回执匹配；旧版本不能互替，底线不可勾选关闭。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": []
+      }
     },
     {
       "record_id": "acceptance:guarantee.controlled_document_evidence:default-agent-document-limited-explanation/v9",
@@ -356,10 +558,17 @@
       },
       "binding_ref": "guarantee.controlled_document_evidence:default-agent-document-limited-explanation/v9",
       "status": "pending",
-      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "24 个 profile 全部是独立 binding；近期无受控契约会话/最终交付回执匹配；旧版本不能互替，底线不可勾选关闭。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": []
+      }
     },
     {
       "record_id": "acceptance:guarantee.controlled_document_evidence:default-agent-medical-document-doctor-test/v13",
@@ -371,10 +580,17 @@
       },
       "binding_ref": "guarantee.controlled_document_evidence:default-agent-medical-document-doctor-test/v13",
       "status": "pending",
-      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "24 个 profile 全部是独立 binding；近期无受控契约会话/最终交付回执匹配；旧版本不能互替，底线不可勾选关闭。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": []
+      }
     },
     {
       "record_id": "acceptance:guarantee.controlled_document_evidence:default-agent-medical-document-doctor-test/v14",
@@ -386,10 +602,17 @@
       },
       "binding_ref": "guarantee.controlled_document_evidence:default-agent-medical-document-doctor-test/v14",
       "status": "pending",
-      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "24 个 profile 全部是独立 binding；近期无受控契约会话/最终交付回执匹配；旧版本不能互替，底线不可勾选关闭。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": []
+      }
     },
     {
       "record_id": "acceptance:guarantee.controlled_document_evidence:default-agent-medical-document-evidence/v11",
@@ -401,10 +624,17 @@
       },
       "binding_ref": "guarantee.controlled_document_evidence:default-agent-medical-document-evidence/v11",
       "status": "pending",
-      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "24 个 profile 全部是独立 binding；近期无受控契约会话/最终交付回执匹配；旧版本不能互替，底线不可勾选关闭。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": []
+      }
     },
     {
       "record_id": "acceptance:guarantee.controlled_document_evidence:default-agent-medical-document-structure-evidence/v12",
@@ -416,10 +646,17 @@
       },
       "binding_ref": "guarantee.controlled_document_evidence:default-agent-medical-document-structure-evidence/v12",
       "status": "pending",
-      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "24 个 profile 全部是独立 binding；近期无受控契约会话/最终交付回执匹配；旧版本不能互替，底线不可勾选关闭。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": []
+      }
     },
     {
       "record_id": "acceptance:workflow.document_extract:v1",
@@ -431,10 +668,17 @@
       },
       "binding_ref": "workflow.document_extract:v1",
       "status": "pending",
-      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "需要节点配置/版本与当前目录 binding 的真实验收对应和审批；父运行 success 不替代节点语义。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": []
+      }
     },
     {
       "record_id": "acceptance:workflow.external_action:v1",
@@ -446,10 +690,18 @@
       },
       "binding_ref": "workflow.external_action:v1",
       "status": "pending",
-      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "需要节点配置/版本与当前目录 binding 的真实验收对应和审批；父运行 success 不替代节点语义。",
+        "缺真实外部读/写/未知结果回执；目录不授予写前确认或外部访问权限。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": []
+      }
     },
     {
       "record_id": "acceptance:workflow.grounded_structure_extract:v1",
@@ -461,10 +713,18 @@
       },
       "binding_ref": "workflow.grounded_structure_extract:v1",
       "status": "pending",
-      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "需要节点配置/版本与当前目录 binding 的真实验收对应和审批；父运行 success 不替代节点语义。",
+        "安全文本与带原文结构化事实分开，unsupported scope/无安全单元需明确降级。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": []
+      }
     },
     {
       "record_id": "acceptance:input.date:authoring",
@@ -476,10 +736,17 @@
       },
       "binding_ref": "input.date:authoring",
       "status": "pending",
-      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "真实字段声明/运行计数不是输入值语义与每个运行绑定的完整验收。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": []
+      }
     },
     {
       "record_id": "acceptance:input.encounter:authoring",
@@ -491,10 +758,31 @@
       },
       "binding_ref": "input.encounter:authoring",
       "status": "pending",
-      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "真实字段声明/运行计数不是输入值语义与每个运行绑定的完整验收。",
+        "authoring 与 workflow_v2 两个绑定必须独立验收；就诊由宿主固定版本与授权。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": [
+          {
+            "runs": 20,
+            "type": "encounter",
+            "count": 20,
+            "run_status": "failed"
+          },
+          {
+            "runs": 105,
+            "type": "encounter",
+            "count": 105,
+            "run_status": "success"
+          }
+        ]
+      }
     },
     {
       "record_id": "acceptance:input.number:authoring",
@@ -506,10 +794,17 @@
       },
       "binding_ref": "input.number:authoring",
       "status": "pending",
-      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "真实字段声明/运行计数不是输入值语义与每个运行绑定的完整验收。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": []
+      }
     },
     {
       "record_id": "acceptance:input.select:authoring",
@@ -521,10 +816,17 @@
       },
       "binding_ref": "input.select:authoring",
       "status": "pending",
-      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "真实字段声明/运行计数不是输入值语义与每个运行绑定的完整验收。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": []
+      }
     },
     {
       "record_id": "acceptance:input.switch:authoring",
@@ -536,10 +838,17 @@
       },
       "binding_ref": "input.switch:authoring",
       "status": "pending",
-      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "真实字段声明/运行计数不是输入值语义与每个运行绑定的完整验收。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": []
+      }
     },
     {
       "record_id": "acceptance:input.text:authoring",
@@ -551,10 +860,30 @@
       },
       "binding_ref": "input.text:authoring",
       "status": "pending",
-      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "真实字段声明/运行计数不是输入值语义与每个运行绑定的完整验收。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": [
+          {
+            "runs": 20,
+            "type": "text",
+            "count": 20,
+            "run_status": "failed"
+          },
+          {
+            "runs": 105,
+            "type": "text",
+            "count": 105,
+            "run_status": "success"
+          }
+        ]
+      }
     },
     {
       "record_id": "acceptance:input.textarea:authoring",
@@ -566,10 +895,17 @@
       },
       "binding_ref": "input.textarea:authoring",
       "status": "pending",
-      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "真实字段声明/运行计数不是输入值语义与每个运行绑定的完整验收。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": []
+      }
     },
     {
       "record_id": "acceptance:workflow.iteration:v1",
@@ -581,10 +917,32 @@
       },
       "binding_ref": "workflow.iteration:v1",
       "status": "pending",
-      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "需要节点配置/版本与当前目录 binding 的真实验收对应和审批；父运行 success 不替代节点语义。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": [
+          {
+            "runs": 1,
+            "type": "iteration",
+            "count": 1,
+            "run_status": "failed",
+            "node_status": "failed"
+          },
+          {
+            "runs": 10,
+            "type": "iteration",
+            "count": 10,
+            "run_status": "success",
+            "node_status": "success"
+          }
+        ]
+      }
     },
     {
       "record_id": "acceptance:material.knowledge.topic_search:material_plan",
@@ -596,10 +954,37 @@
       },
       "binding_ref": "material.knowledge.topic_search:material_plan",
       "status": "pending",
-      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "预取只是实际交付计数；pending_count/覆盖/模型实际收到的来源及失败降级还需逐绑定验收。",
+        "#648 后需真实整段交付与 EvidenceToken 对齐；预算和空/降级检索不证明完整。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": [
+          {
+            "runs": 5,
+            "block": "knowledge.topic_search",
+            "count": 5,
+            "version": "1",
+            "run_status": "failed",
+            "partial_count": 0,
+            "delivered_items": 15
+          },
+          {
+            "runs": 13,
+            "block": "knowledge.topic_search",
+            "count": 13,
+            "version": "1",
+            "run_status": "success",
+            "partial_count": 2,
+            "delivered_items": 38
+          }
+        ]
+      }
     },
     {
       "record_id": "acceptance:workflow.knowledge_retrieval:v1",
@@ -611,10 +996,39 @@
       },
       "binding_ref": "workflow.knowledge_retrieval:v1",
       "status": "pending",
-      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "需要节点配置/版本与当前目录 binding 的真实验收对应和审批；父运行 success 不替代节点语义。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": [
+          {
+            "runs": 1,
+            "type": "knowledge_retrieval",
+            "count": 31,
+            "run_status": "cancelled",
+            "node_status": "success"
+          },
+          {
+            "runs": 2,
+            "type": "knowledge_retrieval",
+            "count": 55,
+            "run_status": "running",
+            "node_status": "success"
+          },
+          {
+            "runs": 10,
+            "type": "knowledge_retrieval",
+            "count": 187,
+            "run_status": "success",
+            "node_status": "success"
+          }
+        ]
+      }
     },
     {
       "record_id": "acceptance:workflow.list_operator:v1",
@@ -626,10 +1040,17 @@
       },
       "binding_ref": "workflow.list_operator:v1",
       "status": "pending",
-      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "需要节点配置/版本与当前目录 binding 的真实验收对应和审批；父运行 success 不替代节点语义。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": []
+      }
     },
     {
       "record_id": "acceptance:workflow.llm:v1",
@@ -641,10 +1062,61 @@
       },
       "binding_ref": "workflow.llm:v1",
       "status": "pending",
-      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "需要节点配置/版本与当前目录 binding 的真实验收对应和审批；父运行 success 不替代节点语义。",
+        "HTTP 200 不证明语义通过；无证据不得出硬结论；不改变全局模型路由。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": [
+          {
+            "runs": 1,
+            "type": "llm",
+            "count": 25,
+            "run_status": "cancelled",
+            "node_status": "failed"
+          },
+          {
+            "runs": 1,
+            "type": "llm",
+            "count": 1,
+            "run_status": "running",
+            "node_status": "failed"
+          },
+          {
+            "runs": 3,
+            "type": "llm",
+            "count": 8,
+            "run_status": "success",
+            "node_status": "failed"
+          },
+          {
+            "runs": 1,
+            "type": "llm",
+            "count": 5,
+            "run_status": "cancelled",
+            "node_status": "success"
+          },
+          {
+            "runs": 2,
+            "type": "llm",
+            "count": 52,
+            "run_status": "running",
+            "node_status": "success"
+          },
+          {
+            "runs": 9,
+            "type": "llm",
+            "count": 179,
+            "run_status": "success",
+            "node_status": "success"
+          }
+        ]
+      }
     },
     {
       "record_id": "acceptance:workflow.merge:v1",
@@ -656,10 +1128,17 @@
       },
       "binding_ref": "workflow.merge:v1",
       "status": "pending",
-      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "需要节点配置/版本与当前目录 binding 的真实验收对应和审批；父运行 success 不替代节点语义。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": []
+      }
     },
     {
       "record_id": "acceptance:workflow.output:v1",
@@ -671,10 +1150,25 @@
       },
       "binding_ref": "workflow.output:v1",
       "status": "pending",
-      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "需要节点配置/版本与当前目录 binding 的真实验收对应和审批；父运行 success 不替代节点语义。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": [
+          {
+            "runs": 10,
+            "type": "output",
+            "count": 10,
+            "run_status": "success",
+            "node_status": "success"
+          }
+        ]
+      }
     },
     {
       "record_id": "acceptance:tool.patient_record_list_records:deep_agent",
@@ -686,10 +1180,17 @@
       },
       "binding_ref": "tool.patient_record_list_records:deep_agent",
       "status": "pending",
-      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "缺少此工具精确绑定的带明确成功状态的真实调用验收；材料预取交付不能冒充逐工具回执。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": []
+      }
     },
     {
       "record_id": "acceptance:tool.patient_record_medication_list:deep_agent",
@@ -701,10 +1202,17 @@
       },
       "binding_ref": "tool.patient_record_medication_list:deep_agent",
       "status": "pending",
-      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "缺少此工具精确绑定的带明确成功状态的真实调用验收；材料预取交付不能冒充逐工具回执。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": []
+      }
     },
     {
       "record_id": "acceptance:tool.patient_record_overview:deep_agent",
@@ -716,10 +1224,17 @@
       },
       "binding_ref": "tool.patient_record_overview:deep_agent",
       "status": "pending",
-      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "缺少此工具精确绑定的带明确成功状态的真实调用验收；材料预取交付不能冒充逐工具回执。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": []
+      }
     },
     {
       "record_id": "acceptance:tool.patient_record_qa:deep_agent",
@@ -731,10 +1246,26 @@
       },
       "binding_ref": "tool.patient_record_qa:deep_agent",
       "status": "pending",
-      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "缺少此工具精确绑定的带明确成功状态的真实调用验收；材料预取交付不能冒充逐工具回执。",
+        "事实问答不作临床判断；insufficient/工具 envelope 成功不证明回答成功。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": [
+          {
+            "runs": 1,
+            "tool": "patient_record_qa",
+            "count": 1,
+            "run_status": "success",
+            "tool_status": "not_recorded"
+          }
+        ]
+      }
     },
     {
       "record_id": "acceptance:tool.patient_record_read_original:deep_agent",
@@ -746,10 +1277,17 @@
       },
       "binding_ref": "tool.patient_record_read_original:deep_agent",
       "status": "pending",
-      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "缺少此工具精确绑定的带明确成功状态的真实调用验收；材料预取交付不能冒充逐工具回执。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": []
+      }
     },
     {
       "record_id": "acceptance:tool.patient_record_search:deep_agent",
@@ -761,10 +1299,17 @@
       },
       "binding_ref": "tool.patient_record_search:deep_agent",
       "status": "pending",
-      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "缺少此工具精确绑定的带明确成功状态的真实调用验收；材料预取交付不能冒充逐工具回执。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": []
+      }
     },
     {
       "record_id": "acceptance:material.record.basics:material_plan",
@@ -776,10 +1321,36 @@
       },
       "binding_ref": "material.record.basics:material_plan",
       "status": "pending",
-      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "预取只是实际交付计数；pending_count/覆盖/模型实际收到的来源及失败降级还需逐绑定验收。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": [
+          {
+            "runs": 14,
+            "block": "record.basics",
+            "count": 14,
+            "version": "1",
+            "run_status": "failed",
+            "partial_count": 14,
+            "delivered_items": 54
+          },
+          {
+            "runs": 105,
+            "block": "record.basics",
+            "count": 105,
+            "version": "1",
+            "run_status": "success",
+            "partial_count": 105,
+            "delivered_items": 459
+          }
+        ]
+      }
     },
     {
       "record_id": "acceptance:material.record.diagnoses:material_plan",
@@ -791,10 +1362,36 @@
       },
       "binding_ref": "material.record.diagnoses:material_plan",
       "status": "pending",
-      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "预取只是实际交付计数；pending_count/覆盖/模型实际收到的来源及失败降级还需逐绑定验收。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": [
+          {
+            "runs": 14,
+            "block": "record.diagnoses",
+            "count": 14,
+            "version": "1",
+            "run_status": "failed",
+            "partial_count": 14,
+            "delivered_items": 102
+          },
+          {
+            "runs": 105,
+            "block": "record.diagnoses",
+            "count": 105,
+            "version": "1",
+            "run_status": "success",
+            "partial_count": 105,
+            "delivered_items": 783
+          }
+        ]
+      }
     },
     {
       "record_id": "acceptance:material.record.key_labs:material_plan",
@@ -806,10 +1403,36 @@
       },
       "binding_ref": "material.record.key_labs:material_plan",
       "status": "pending",
-      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "预取只是实际交付计数；pending_count/覆盖/模型实际收到的来源及失败降级还需逐绑定验收。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": [
+          {
+            "runs": 14,
+            "block": "record.key_labs",
+            "count": 14,
+            "version": "1",
+            "run_status": "failed",
+            "partial_count": 12,
+            "delivered_items": 85
+          },
+          {
+            "runs": 105,
+            "block": "record.key_labs",
+            "count": 105,
+            "version": "1",
+            "run_status": "success",
+            "partial_count": 101,
+            "delivered_items": 513
+          }
+        ]
+      }
     },
     {
       "record_id": "acceptance:material.record.medications:material_plan",
@@ -821,10 +1444,36 @@
       },
       "binding_ref": "material.record.medications:material_plan",
       "status": "pending",
-      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "预取只是实际交付计数；pending_count/覆盖/模型实际收到的来源及失败降级还需逐绑定验收。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": [
+          {
+            "runs": 14,
+            "block": "record.medications",
+            "count": 14,
+            "version": "1",
+            "run_status": "failed",
+            "partial_count": 1,
+            "delivered_items": 140
+          },
+          {
+            "runs": 105,
+            "block": "record.medications",
+            "count": 105,
+            "version": "1",
+            "run_status": "success",
+            "partial_count": 12,
+            "delivered_items": 1306
+          }
+        ]
+      }
     },
     {
       "record_id": "acceptance:material.record.original_pages:material_plan",
@@ -836,10 +1485,18 @@
       },
       "binding_ref": "material.record.original_pages:material_plan",
       "status": "pending",
-      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "预取只是实际交付计数；pending_count/覆盖/模型实际收到的来源及失败降级还需逐绑定验收。",
+        "近期无此预取 block；需指定页/同页单元、续读与实际交付区间验收。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": []
+      }
     },
     {
       "record_id": "acceptance:material.record.procedures:material_plan",
@@ -851,10 +1508,36 @@
       },
       "binding_ref": "material.record.procedures:material_plan",
       "status": "pending",
-      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "预取只是实际交付计数；pending_count/覆盖/模型实际收到的来源及失败降级还需逐绑定验收。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": [
+          {
+            "runs": 14,
+            "block": "record.procedures",
+            "count": 14,
+            "version": "1",
+            "run_status": "failed",
+            "partial_count": 14,
+            "delivered_items": 60
+          },
+          {
+            "runs": 105,
+            "block": "record.procedures",
+            "count": 105,
+            "version": "1",
+            "run_status": "success",
+            "partial_count": 105,
+            "delivered_items": 408
+          }
+        ]
+      }
     },
     {
       "record_id": "acceptance:tool.search_skill_kb:deep_agent",
@@ -866,10 +1549,33 @@
       },
       "binding_ref": "tool.search_skill_kb:deep_agent",
       "status": "pending",
-      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "缺少此工具精确绑定的带明确成功状态的真实调用验收；材料预取交付不能冒充逐工具回执。",
+        "#648 已修复旧 800 字截断；仍有 4000 字软截断标记，parent_context 和未交付尾部不可引用；需修复后真实交付验收。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": [
+          {
+            "runs": 5,
+            "tool": "search_skill_kb",
+            "count": 10,
+            "run_status": "failed",
+            "tool_status": "not_recorded"
+          },
+          {
+            "runs": 12,
+            "tool": "search_skill_kb",
+            "count": 21,
+            "run_status": "success",
+            "tool_status": "not_recorded"
+          }
+        ]
+      }
     },
     {
       "record_id": "acceptance:workflow.skill:v1",
@@ -881,10 +1587,17 @@
       },
       "binding_ref": "workflow.skill:v1",
       "status": "pending",
-      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "需要节点配置/版本与当前目录 binding 的真实验收对应和审批；父运行 success 不替代节点语义。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": []
+      }
     },
     {
       "record_id": "acceptance:workflow.start_input:v1",
@@ -896,10 +1609,46 @@
       },
       "binding_ref": "workflow.start_input:v1",
       "status": "pending",
-      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "需要节点配置/版本与当前目录 binding 的真实验收对应和审批；父运行 success 不替代节点语义。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": [
+          {
+            "runs": 1,
+            "type": "start_input",
+            "count": 1,
+            "run_status": "cancelled",
+            "node_status": "success"
+          },
+          {
+            "runs": 1,
+            "type": "start_input",
+            "count": 1,
+            "run_status": "failed",
+            "node_status": "success"
+          },
+          {
+            "runs": 2,
+            "type": "start_input",
+            "count": 2,
+            "run_status": "running",
+            "node_status": "success"
+          },
+          {
+            "runs": 10,
+            "type": "start_input",
+            "count": 10,
+            "run_status": "success",
+            "node_status": "success"
+          }
+        ]
+      }
     },
     {
       "record_id": "acceptance:workflow.template_transform:v1",
@@ -911,10 +1660,39 @@
       },
       "binding_ref": "workflow.template_transform:v1",
       "status": "pending",
-      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "当前缺少此精确绑定的完整真实数据验收与审批；历史回放、合成试跑和单测不替代业务验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "需要节点配置/版本与当前目录 binding 的真实验收对应和审批；父运行 success 不替代节点语义。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": [
+          {
+            "runs": 1,
+            "type": "template_transform",
+            "count": 31,
+            "run_status": "cancelled",
+            "node_status": "success"
+          },
+          {
+            "runs": 2,
+            "type": "template_transform",
+            "count": 55,
+            "run_status": "running",
+            "node_status": "success"
+          },
+          {
+            "runs": 10,
+            "type": "template_transform",
+            "count": 187,
+            "run_status": "success",
+            "node_status": "success"
+          }
+        ]
+      }
     },
     {
       "record_id": "acceptance:input.encounter:workflow_v2",
@@ -926,10 +1704,31 @@
       },
       "binding_ref": "input.encounter:workflow_v2",
       "status": "pending",
-      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "当前缺少此工作流输入绑定的完整真实数据验收与审批；单份病历的使用记录不能代替批量组合验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "真实字段声明/运行计数不是输入值语义与每个运行绑定的完整验收。",
+        "authoring 与 workflow_v2 两个绑定必须独立验收；就诊由宿主固定版本与授权。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": [
+          {
+            "runs": 20,
+            "type": "encounter",
+            "count": 20,
+            "run_status": "failed"
+          },
+          {
+            "runs": 105,
+            "type": "encounter",
+            "count": 105,
+            "run_status": "success"
+          }
+        ]
+      }
     },
     {
       "record_id": "acceptance:input.list<encounter>:workflow_v2",
@@ -941,10 +1740,18 @@
       },
       "binding_ref": "input.list<encounter>:workflow_v2",
       "status": "pending",
-      "protocol_ref": "tasks/platform-capability/catalog-unify-plan.v1.md",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "当前缺少此工作流输入绑定的完整真实数据验收与审批；单份病历的使用记录不能代替批量组合验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "真实字段声明/运行计数不是输入值语义与每个运行绑定的完整验收。",
+        "批量仍 admin/dev 试用；50 项上限、顺序处理、子 skill 发布资格和取消需真实验收。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": []
+      }
     },
     {
       "record_id": "acceptance:workflow.table_prepare:v1",
@@ -956,10 +1763,47 @@
       },
       "binding_ref": "workflow.table_prepare:v1",
       "status": "pending",
-      "protocol_ref": "tasks/ppi-review/ppi-review-workflow-plan.v1.md#6.3",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "仅合成fixture验证，未进行真实处方表或临床验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "需要节点配置/版本与当前目录 binding 的真实验收对应和审批；父运行 success 不替代节点语义。",
+        "限定 PPI 表格主轨；映射/分组需确认，不得跨处方用指南回执；需核对失败项和回执降级。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": [
+          {
+            "runs": 1,
+            "type": "table_prepare",
+            "count": 1,
+            "run_status": "cancelled",
+            "node_status": "success"
+          },
+          {
+            "runs": 1,
+            "type": "table_prepare",
+            "count": 1,
+            "run_status": "failed",
+            "node_status": "success"
+          },
+          {
+            "runs": 2,
+            "type": "table_prepare",
+            "count": 2,
+            "run_status": "running",
+            "node_status": "success"
+          },
+          {
+            "runs": 10,
+            "type": "table_prepare",
+            "count": 10,
+            "run_status": "success",
+            "node_status": "success"
+          }
+        ]
+      }
     },
     {
       "record_id": "acceptance:workflow.table_review_result:v1",
@@ -971,10 +1815,47 @@
       },
       "binding_ref": "workflow.table_review_result:v1",
       "status": "pending",
-      "protocol_ref": "tasks/ppi-review/ppi-review-workflow-plan.v1.md#6.3",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "仅合成fixture验证，未进行真实处方表或临床验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "需要节点配置/版本与当前目录 binding 的真实验收对应和审批；父运行 success 不替代节点语义。",
+        "限定 PPI 表格主轨；映射/分组需确认，不得跨处方用指南回执；需核对失败项和回执降级。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": [
+          {
+            "runs": 2,
+            "type": "table_review_result",
+            "count": 6,
+            "run_status": "success",
+            "node_status": "failed"
+          },
+          {
+            "runs": 1,
+            "type": "table_review_result",
+            "count": 5,
+            "run_status": "cancelled",
+            "node_status": "success"
+          },
+          {
+            "runs": 2,
+            "type": "table_review_result",
+            "count": 52,
+            "run_status": "running",
+            "node_status": "success"
+          },
+          {
+            "runs": 8,
+            "type": "table_review_result",
+            "count": 173,
+            "run_status": "success",
+            "node_status": "success"
+          }
+        ]
+      }
     },
     {
       "record_id": "acceptance:template.ppi_table_review:v1",
@@ -986,10 +1867,51 @@
       },
       "binding_ref": "template.ppi_table_review:v1:ppi",
       "status": "pending",
-      "protocol_ref": "tasks/ppi-review/ppi-review-workflow-plan.v1.md#6.3",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
       "limitations": [
-        "仅合成fixture验证，未进行真实处方表或临床验收。"
-      ]
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "workflow 总体计数不证明全部是此固定 profile 的精确冻结版本；需完整逐处方结果、未完成项和业务审批。",
+        "限定 60 张、顺序运行、合格专用路由、已确认映射；结果为初评，需药师终审。"
+      ],
+      "result_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+      "result_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+      "metrics": {
+        "evidence_kind": "read_only_observation_not_acceptance",
+        "observations": [
+          {
+            "count": 1,
+            "status": "cancelled",
+            "agent_traces": 1,
+            "runtime_mode": "workflow",
+            "workflow_traces": 1,
+            "execution_protocol": "code_block_v1"
+          },
+          {
+            "count": 2,
+            "status": "failed",
+            "agent_traces": 0,
+            "runtime_mode": "workflow",
+            "workflow_traces": 1,
+            "execution_protocol": "code_block_v1"
+          },
+          {
+            "count": 2,
+            "status": "running",
+            "agent_traces": 0,
+            "runtime_mode": "workflow",
+            "workflow_traces": 2,
+            "execution_protocol": "code_block_v1"
+          },
+          {
+            "count": 10,
+            "status": "success",
+            "agent_traces": 10,
+            "runtime_mode": "workflow",
+            "workflow_traces": 10,
+            "execution_protocol": "code_block_v1"
+          }
+        ]
+      }
     }
   ]
 }
