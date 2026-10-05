@@ -996,8 +996,15 @@ def exec_knowledge_retrieval(ctx: ExecutionContext, node: dict[str, Any], resolv
             if find_quota_error(exc): raise find_quota_error(exc)
             logger.warning("workflow_v2 retrieval call failed on %s: %s", node_id, exc)
             raise NodeFailure("workflow_retrieval_unavailable", "知识检索暂时不可用", retryable=True) from exc
-    if any(payload.get("error") for payload in payloads):
-        raise NodeFailure("workflow_retrieval_failed", "知识检索失败")
+    failed = [str(payload.get("error_code") or payload.get("error"))[:80] for payload in payloads if payload.get("error")]
+    if failed:
+        # One failing query group must not fail the whole item: keep the other
+        # groups' passages; dimensions lacking basis degrade on their own.
+        logger.warning("workflow_v2 retrieval: %d/%d query groups failed on %s: %s",
+                       len(failed), len(payloads), node_id, sorted(set(failed)))
+        if len(failed) == len(payloads):
+            raise NodeFailure("workflow_retrieval_failed", "知识检索失败")
+        payloads = [{"results": []} if payload.get("error") else payload for payload in payloads]
 
     hits: list[dict[str, Any]] = []
     element_refs: list[frozenset[str]] = []
