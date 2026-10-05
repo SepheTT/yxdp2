@@ -2,6 +2,7 @@
 import hashlib
 import json
 import time
+from app.llm.provider_quota import ProviderQuotaExhausted, CODE as QUOTA_CODE
 from datetime import datetime, timezone
 from fastapi import HTTPException
 from app.core.database import execute, fetch_one, dumps_json, loads_json, utc_now_iso
@@ -270,6 +271,15 @@ def execute_items(ctx, run_item):
                 else:
                     snapshot = {'result': value, 'deliveries': [d.__dict__ for d in ctx.table_deliveries]}
                     store.update_table(conn, saved, status='success', result=snapshot, cost=ctx.table_cost)
+            except ProviderQuotaExhausted:
+                # Account failures consume no item retry; saved results stay intact.
+                store.update_table(conn, saved, status='pending', quota_pause=True, cost=ctx.table_cost, error_code=QUOTA_CODE)
+                marker['quota_paused_at'] = utc_now_iso()
+                inputs = loads_json(row['inputs_json'], {})
+                inputs['_table_review'] = marker
+                execute(conn, 'UPDATE general_runs SET inputs_json=%s WHERE run_id=%s', (dumps_json(inputs), ctx.parent_run_id))
+                conn.commit()
+                raise
             except RunCancelled:
                 ctx.table_cost['duration_ms'] = int((time.monotonic() - started) * 1000)
                 ctx.table_cost['outcome_unknown'] = bool(ctx.table_cost['logical_calls'])
@@ -395,6 +405,13 @@ def continue_table(conn, run_id, *, user_id):
                 WHERE run_id=%s""", (dumps_json(output), dumps_json(reports), utc_now_iso(), run_id))
             conn.commit()
             return {'run_id': run_id, 'status': 'success', 'executor_active': False}
+        if marker.get('quota_paused_at'):
+            from datetime import timedelta
+            paused = max(0, (datetime.now(timezone.utc)-datetime.fromisoformat(marker.pop('quota_paused_at'))).total_seconds())
+            marker['started_at'] = (datetime.fromisoformat(marker['started_at'])+timedelta(seconds=paused)).isoformat()
+            inputs = loads_json(row['inputs_json'], {})
+            inputs['_table_review'] = marker
+            execute(conn, 'UPDATE general_runs SET inputs_json=%s WHERE run_id=%s', (dumps_json(inputs),run_id))
         if (datetime.now(timezone.utc) - datetime.fromisoformat(marker['started_at'])).total_seconds() >= marker['budget_seconds']:
             raise HTTPException(409, 'TABLE_REVIEW_BUDGET_EXHAUSTED')
         if not any(r['result_json'] is None and r['attempt'] < 3 for r in rows):

@@ -4,6 +4,7 @@ This runner is intentionally isolated from the legacy code-block deep agent
 path so new protocol failures cannot regress existing skills.
 """
 from __future__ import annotations
+from app.llm.provider_quota import find_quota_error
 
 import json
 import logging
@@ -5596,6 +5597,10 @@ def run_tool_runtime_agent(
         _attach_runtime_snapshots_to_error(exc, dispatch_ctx, trace_steps)
         raise
     except Exception as exc:
+        if find_quota_error(exc):
+            quota = find_quota_error(exc)
+            quota.partial_trace = _build_partial_trace(trace_steps, dispatch_ctx)
+            raise quota
         logger.exception("Tool runtime execution failed for run %s", run_id)
         raise DeepAgentError(
             f"tool runtime failed: {exc}",

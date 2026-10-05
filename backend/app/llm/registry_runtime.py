@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from typing import Any, Optional
 
 import httpx
+from app.llm.provider_quota import (ProviderQuotaExhausted, guarded_post, audit_error_kind, audit_error_text)
 
 from app.core.config import Settings, get_settings
 from app.core.database import get_conn
@@ -142,15 +143,8 @@ def _http_response_body_preview(response: httpx.Response | None) -> str:
     return " ".join(str(text or "").split())[:300]
 
 
-def _audit_error_text(error: Exception | None) -> str | None:
-    if error is None:
-        return None
-    text = str(error)
-    if isinstance(error, httpx.HTTPStatusError):
-        body_preview = _http_response_body_preview(getattr(error, "response", None))
-        if body_preview:
-            text = f"{text}; response_body={body_preview}"
-    return text[:500]
+def _audit_error_text(error):
+    return audit_error_text(error)
 
 
 def _validate_chat_completion_response(data: Any) -> None:
@@ -478,7 +472,7 @@ def record_chat_completion_attempt(
                 elapsed_ms=elapsed_ms,
                 prompt_tokens=(usage or {}).get("prompt_tokens"),
                 completion_tokens=(usage or {}).get("completion_tokens"),
-                error_kind=type(error).__name__ if error else None,
+                error_kind=audit_error_kind(error),
                 error_text=_audit_error_text(error),
             )
             conn.commit()
@@ -742,8 +736,8 @@ def _post_chat_completion_to_target(
                 },
             )
             try:
-                resp = client.post(
-                    target.url,
+                resp = guarded_post(client,
+                    target.url, settings=target.settings, resolved=target.resolved, api_base=target.api_base,
                     json=payload,
                     headers={"Authorization": f"Bearer {target.api_key}"} if target.api_key else {},
                 )
@@ -806,6 +800,14 @@ def _post_chat_completion_to_target(
                         usage=dict(usage),
                     )
                 return data, receipt
+            except ProviderQuotaExhausted as exc:
+                record_chat_completion_attempt(
+                    target, logical_call_id=logical_call_id, retry_index=attempt,
+                    request_hash_value=req_hash, status_code=exc.status_code,
+                    elapsed_ms=int((time.monotonic()-started)*1000), usage=usage,
+                    error=exc, generation_params=generation_params, llm_seed_support=llm_seed_support,
+                )
+                raise
             except httpx.HTTPStatusError as exc:
                 status_code = exc.response.status_code
                 last_error = exc

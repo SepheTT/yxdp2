@@ -22,6 +22,7 @@ frozen contract requires:
 """
 
 from __future__ import annotations
+from app.llm.provider_quota import find_quota_error, ProviderQuotaExhausted, CODE as QUOTA_CODE
 
 from app.services.document_figure_text_access import exclude_figure_text_sql
 
@@ -544,6 +545,7 @@ def _extract_one_document(ctx: ExecutionContext, conn: Any, file_id: str) -> tup
 
         text = extract_inline_context(require_local_path(row), max_chars=MAX_DOCUMENT_TEXT_CHARS)
     except Exception as exc:  # noqa: BLE001 - the concrete reader error is host-internal
+        if find_quota_error(exc): raise find_quota_error(exc)
         logger.warning("workflow_v2 document read failed for %s: %s", file_id, exc)
         raise NodeFailure("workflow_document_extract_failed", f"{file_name} 读取失败") from exc
     if not text:
@@ -989,6 +991,7 @@ def exec_knowledge_retrieval(ctx: ExecutionContext, node: dict[str, Any], resolv
             payloads = [loads_json(search({"query": q}, _run_id=ctx.parent_run_id), {}) or {}
                         for q in queries]
         except Exception as exc:  # noqa: BLE001 - stack details stay host-internal
+            if find_quota_error(exc): raise find_quota_error(exc)
             logger.warning("workflow_v2 retrieval call failed on %s: %s", node_id, exc)
             raise NodeFailure("workflow_retrieval_unavailable", "知识检索暂时不可用", retryable=True) from exc
     if any(payload.get("error") for payload in payloads):
@@ -1150,6 +1153,7 @@ def exec_llm(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResolve
     except NodeFailure:
         raise
     except Exception as exc:  # noqa: BLE001 - provider errors are transient by policy
+        if find_quota_error(exc): raise find_quota_error(exc)
         logger.warning("workflow_v2 llm call failed on %s: %s", node.get("id"), exc)
         raise NodeFailure("workflow_llm_failed", "模型调用失败", retryable=True) from exc
 
@@ -1753,6 +1757,7 @@ def exec_skill(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResol
         except NodeFailure:
             raise
         except Exception as exc:  # noqa: BLE001 - child failure detail stays internal
+            if find_quota_error(exc): raise find_quota_error(exc)
             logger.warning("workflow_v2 child skill run failed on %s: %s", node_id, exc)
             _assert_child_writes_confirmed(ctx, conn, node_id=node_id, child_run_id=child_run_id)
             raise NodeFailure("workflow_skill_run_failed", "调用该能力失败") from exc
@@ -1764,6 +1769,8 @@ def exec_skill(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResol
         # not confirm must never be reported as a plain failure or a plain
         # cancellation, whichever the parent would otherwise have produced.
         _assert_child_writes_confirmed(ctx, conn, node_id=node_id, child_run_id=child_run_id)
+        if child.get("error_stage") == QUOTA_CODE:
+            raise ProviderQuotaExhausted()
         if str(child.get("status") or "success") != "success":
             raise NodeFailure("workflow_skill_run_failed", "该能力没有成功完成")
 
