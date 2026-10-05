@@ -19,7 +19,7 @@ def workbook_bytes(projection):
     append(records, ['序号', '处方号', '科室', '医生工号', '诊断', '状态', '药师审核', '药品行数',
         'PPI行数', '原因与缺口', '技术错误', '尝试次数', '逻辑判断次数', 'HTTP尝试', '输入token', '输出token', '耗时ms'])
     details = book.create_sheet('检查明细')
-    append(details, ['序号', '处方号', '检查类型', '初评', '可判性', '理由', '建议动作', '缺口', '指南出处及原文'])
+    append(details, ['序号', '处方号', '检查类型', '初评', '可判性', '理由', '建议动作', '缺口', '指南出处及原文', '指南依据状态'])
     drugs = book.create_sheet('药品明细')
     append(drugs, ['序号', '处方号', '原行', '药名', '规格', '数量', '剂量', '频次', '途径', 'PPI', '供药天数', '计算式或缺口'])
     for item in projection['items']:
@@ -34,7 +34,7 @@ def workbook_bytes(projection):
             basis = '\n\n'.join(f"{b['document_name']} 第{b['page_no']}页 [{b['document_id']}] {b['source_ref']}\n{b['quote']}" for b in check['basis'])
             append(details, [item['item_index'] + 1, fields.get('prescription_id', ''), check.get('title', check['issue_type']),
                 check['verdict'], check['assessability'], check['reason'], check['recommendation'],
-                '\n'.join(check.get('gap_reasons', [])), basis])
+                '\n'.join(check.get('gap_reasons', [])), basis, check.get('basis_status', '已引用指南' if check['basis'] else '未引用指南')])
         for med in item['medications']:
             f, supply = med['fields'], med['supply_days']
             append(drugs, [item['item_index'] + 1, fields.get('prescription_id', ''), med['row'],
