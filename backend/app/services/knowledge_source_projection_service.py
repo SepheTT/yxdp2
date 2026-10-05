@@ -63,6 +63,8 @@ import hmac
 import json
 import re
 import uuid
+import threading
+from functools import wraps
 from dataclasses import dataclass
 from typing import Any, Iterable, Mapping
 
@@ -482,6 +484,14 @@ class CitationValidation:
         return not self.rejected
 
 
+def _registry_synchronized(method):
+    @wraps(method)
+    def synchronized(self, *args, **kwargs):
+        with self._registry_lock:
+            return method(self, *args, **kwargs)
+    return synchronized
+
+
 class HostReceiptRegistry:
     """Request/run-local registry of everything the host served to the model.
 
@@ -507,6 +517,7 @@ class HostReceiptRegistry:
         self.scope = clean_scope
         self.run_id = _text(run_id, max_chars=120) or None
         self.registry_token = _text(registry_token, max_chars=32) or uuid.uuid4().hex[:12]
+        self._registry_lock = threading.RLock()
         self._receipts: dict[str, SourceReceipt] = {}
         self._aliases: dict[str, SourceReceipt] = {}
         self._identity_index: dict[tuple[Any, ...], str] = {}
@@ -522,6 +533,7 @@ class HostReceiptRegistry:
 
     # -- minting -----------------------------------------------------------
 
+    @_registry_synchronized
     def mint(
         self,
         *,
@@ -620,6 +632,7 @@ class HostReceiptRegistry:
         self._identity_index[identity] = source_ref
         return receipt
 
+    @_registry_synchronized
     def restore_public(self, payload: Mapping[str, Any]) -> SourceReceipt:
         """Restore one host-owned durable receipt without trusting model fields."""
 
@@ -698,6 +711,7 @@ class HostReceiptRegistry:
     def _next_source_ref(self) -> str:
         return f"{_SOURCE_REF_PREFIX}{len(self._receipts) + 1}{_SOURCE_REF_SEP}{self.registry_token}"
 
+    @_registry_synchronized
     def record_access(self, *, channel: str, status: str, detail: str = "") -> dict[str, Any]:
         """Log one knowledge-access attempt. Host-only: feeds status + trace."""
         clean_status = _text(status, max_chars=20)
@@ -715,11 +729,13 @@ class HostReceiptRegistry:
 
     @property
     def receipts(self) -> tuple[SourceReceipt, ...]:
-        return tuple(self._receipts.values())
+        with self._registry_lock:
+            return tuple(self._receipts.values())
 
     @property
     def accesses(self) -> tuple[dict[str, Any], ...]:
-        return tuple(dict(entry) for entry in self._accesses)
+        with self._registry_lock:
+            return tuple(dict(entry) for entry in self._accesses)
 
     def get(self, source_ref: Any) -> SourceReceipt | None:
         ref = _text(source_ref, max_chars=120)

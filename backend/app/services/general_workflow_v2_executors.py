@@ -205,6 +205,10 @@ class ExecutionContext:
     table_guideline_refs: frozenset = frozenset()
     table_guideline_passages: tuple | None = None
     table_store_failed: bool = False
+    table_stop: threading.Event | None = None
+    table_stop_errors: list = field(default_factory=list)
+    table_journal_drain: Callable | None = None
+    llm_invoke_factory: Callable | None = None
     deadline: float = 0.0
     # One immutable chat target for the whole run; see ``llm_invoke``.
     llm_invoke: Callable[..., str] | None = None
@@ -961,58 +965,105 @@ def exec_knowledge_retrieval(ctx: ExecutionContext, node: dict[str, Any], resolv
 
     from app.services.general_task_service import _build_skill_runtime_tools
 
-    with ctx.conn_factory() as conn:
-        _, executors, _ = _build_skill_runtime_tools(
-            conn,
-            ctx.parent_skill_id,
-            user_id=ctx.user_id,
-            is_admin=ctx.is_admin,
-            # The exact frozen doc ids are handed in explicitly; the tool then
-            # intersects them with the Skill's live enabled reference bindings
-            # and the caller's ACL, so drift in either direction narrows scope.
-            runtime_options={"kb_scope": {"doc_ids": doc_ids}},
-            receipt_registry=ctx.registry,
-            receipt_runtime_owner=RUNTIME_OWNER_WORKFLOW,
-            run_purpose=ctx.run_purpose,
-        )
-        search = executors.get("search_skill_kb")
-        if search is None:
-            raise NodeFailure(
-                "workflow_knowledge_unreadable",
-                "所选知识文档当前不可读或未绑定到本流程",
-            )
+    content_version = 'v1'
+    queries = [query_text]
+    if ctx.table_item is not None:
+        from app.services.ppi_review_workflow import retrieval_query_groups, definition_content_version
+        prescription = loads_json(ctx.table_item['frozen_input_json'], {})
+        content_version = definition_content_version(getattr(ctx, 'table_definition', None)) or 'v1'
+        query_groups = retrieval_query_groups(prescription, query_text, content_version=content_version)
+        queries = [q for q, _ in query_groups]
+
+    def search_one(query):
+        # Never share a psycopg connection or its search closure across workers.
+        ctx.check_budget()
         try:
-            queries = [query_text]
-            content_version = 'v1'
-            if ctx.table_item is not None:
-                from app.services.ppi_review_workflow import retrieval_query_groups, definition_content_version
-                prescription = loads_json(ctx.table_item['frozen_input_json'], {})
-                content_version = definition_content_version(getattr(ctx, 'table_definition', None)) or 'v1'
-                query_groups = retrieval_query_groups(prescription, query_text, content_version=content_version)
-                queries = [q for q, _ in query_groups]
-            if content_version == 'v6':
-                payloads = []
-                for query in queries:
-                    try:
-                        payloads.append(loads_json(search({'query': query, 'top_k': 12},
-                            _run_id=ctx.parent_run_id), {}) or {})
-                    except Exception as exc:
-                        if find_quota_error(exc): raise find_quota_error(exc)
-                        payloads.append({'error': True, 'error_code': 'query_unavailable', 'results': []})
-            else:
-                payloads = [loads_json(search({"query": q, **({'top_k': 12} if content_version in {'v2', 'v3', 'v4', 'v5'} else {})}, _run_id=ctx.parent_run_id), {}) or {}
-                            for q in queries]
-        except Exception as exc:  # noqa: BLE001 - stack details stay host-internal
-            if find_quota_error(exc): raise find_quota_error(exc)
-            logger.warning("workflow_v2 retrieval call failed on %s: %s", node_id, exc)
-            raise NodeFailure("workflow_retrieval_unavailable", "知识检索暂时不可用", retryable=True) from exc
+            with ctx.conn_factory() as conn:
+                _, executors, _ = _build_skill_runtime_tools(conn, ctx.parent_skill_id,
+                    user_id=ctx.user_id, is_admin=ctx.is_admin,
+                    runtime_options={"kb_scope": {"doc_ids": doc_ids}},
+                    receipt_registry=ctx.registry, receipt_runtime_owner=RUNTIME_OWNER_WORKFLOW,
+                    run_purpose=ctx.run_purpose)
+                search = executors.get('search_skill_kb')
+                if search is None:
+                    raise NodeFailure('workflow_knowledge_unreadable')
+                ctx.check_budget()
+                return loads_json(search({'query': query, 'top_k': 12}, _run_id=ctx.parent_run_id), {}) or {}
+        except RunCancelled:
+            raise
+        except NodeFailure as exc:
+            if exc.code in {'workflow_run_budget_exceeded', 'workflow_table_item_budget_exceeded',
+                            'workflow_table_dispatch_stopped', 'workflow_table_store_failed'}:
+                raise
+            return {'error': True, 'error_code': 'query_unavailable', 'results': []}
+        except Exception as exc:
+            quota = find_quota_error(exc)
+            if quota:
+                errors = getattr(ctx, 'table_stop_errors', None)
+                if errors is not None: errors.append(quota)
+                if getattr(ctx, 'table_stop', None) is not None: ctx.table_stop.set()
+                raise quota
+            return {'error': True, 'error_code': 'query_unavailable', 'results': []}
+
+    if content_version == 'v7':
+        from concurrent.futures import ThreadPoolExecutor
+        # Four query workers per item bound the connection footprint. map keeps
+        # query-group order despite out-of-order completion; no query-count cap.
+        with ThreadPoolExecutor(max_workers=min(4, len(queries))) as pool:
+            payloads = list(pool.map(search_one, queries))
+    else:
+        with ctx.conn_factory() as conn:
+            _, executors, _ = _build_skill_runtime_tools(
+                conn,
+                ctx.parent_skill_id,
+                user_id=ctx.user_id,
+                is_admin=ctx.is_admin,
+                # The exact frozen doc ids are handed in explicitly; the tool then
+                # intersects them with the Skill's live enabled reference bindings
+                # and the caller's ACL, so drift in either direction narrows scope.
+                runtime_options={"kb_scope": {"doc_ids": doc_ids}},
+                receipt_registry=ctx.registry,
+                receipt_runtime_owner=RUNTIME_OWNER_WORKFLOW,
+                run_purpose=ctx.run_purpose,
+            )
+            search = executors.get("search_skill_kb")
+            if search is None:
+                raise NodeFailure(
+                    "workflow_knowledge_unreadable",
+                    "所选知识文档当前不可读或未绑定到本流程",
+                )
+            try:
+                queries = [query_text]
+                content_version = 'v1'
+                if ctx.table_item is not None:
+                    from app.services.ppi_review_workflow import retrieval_query_groups, definition_content_version
+                    prescription = loads_json(ctx.table_item['frozen_input_json'], {})
+                    content_version = definition_content_version(getattr(ctx, 'table_definition', None)) or 'v1'
+                    query_groups = retrieval_query_groups(prescription, query_text, content_version=content_version)
+                    queries = [q for q, _ in query_groups]
+                if content_version in {'v6', 'v7'}:
+                    payloads = []
+                    for query in queries:
+                        try:
+                            payloads.append(loads_json(search({'query': query, 'top_k': 12},
+                                _run_id=ctx.parent_run_id), {}) or {})
+                        except Exception as exc:
+                            if find_quota_error(exc): raise find_quota_error(exc)
+                            payloads.append({'error': True, 'error_code': 'query_unavailable', 'results': []})
+                else:
+                    payloads = [loads_json(search({"query": q, **({'top_k': 12} if content_version in {'v2', 'v3', 'v4', 'v5'} else {})}, _run_id=ctx.parent_run_id), {}) or {}
+                                for q in queries]
+            except Exception as exc:  # noqa: BLE001 - stack details stay host-internal
+                if find_quota_error(exc): raise find_quota_error(exc)
+                logger.warning("workflow_v2 retrieval call failed on %s: %s", node_id, exc)
+                raise NodeFailure("workflow_retrieval_unavailable", "知识检索暂时不可用", retryable=True) from exc
     failed = [str(payload.get("error_code") or payload.get("error"))[:80] for payload in payloads if payload.get("error")]
     if failed:
         # One failing query group must not fail the whole item: keep the other
         # groups' passages; dimensions lacking basis degrade on their own.
         logger.warning("workflow_v2 retrieval: %d/%d query groups failed on %s: %s",
                        len(failed), len(payloads), node_id, sorted(set(failed)))
-        if len(failed) == len(payloads) and content_version != 'v6':
+        if len(failed) == len(payloads) and content_version not in {'v6', 'v7'}:
             raise NodeFailure("workflow_retrieval_failed", "知识检索失败")
         payloads = [{"results": []} if payload.get("error") else payload for payload in payloads]
 
@@ -1033,7 +1084,7 @@ def exec_knowledge_retrieval(ctx: ExecutionContext, node: dict[str, Any], resolv
             continue
         source_ref = str(item.get("source_ref") or "")
         if ctx.table_item is not None:
-            if not source_ref or source_ref in seen_refs or (content_version != 'v6' and len(hits) >= 12):
+            if not source_ref or source_ref in seen_refs or (content_version not in {'v6', 'v7'} and len(hits) >= 12):
                 continue
             seen_refs.add(source_ref)
         content = str(item.get("content") or item.get("text") or "")
@@ -1055,7 +1106,7 @@ def exec_knowledge_retrieval(ctx: ExecutionContext, node: dict[str, Any], resolv
             run_id=ctx.parent_run_id, item_key=ctx.table_item['item_key'], hits=hits,
             allowed_document_ids=frozenset(doc_ids), max_chars=MAX_RETRIEVAL_TEXT_CHARS)
         article19_status = None
-        if content_version in {'v3', 'v4', 'v5', 'v6'}:
+        if content_version in {'v3', 'v4', 'v5', 'v6', 'v7'}:
             from app.services.ppi_review_content import clinical_policy_facts, load_content
             from app.services.ppi_io_control import article19_delivered, retrieve_article19
             duration = clinical_policy_facts(prescription, content_version)['duration_policy']
@@ -1075,7 +1126,7 @@ def exec_knowledge_retrieval(ctx: ExecutionContext, node: dict[str, Any], resolv
                     hits = extra + hits
                     element_refs = [frozenset({hit['source_ref']}) for hit in hits]
         policy_evidence_status = {}
-        if content_version in {'v4', 'v5', 'v6'}:
+        if content_version in {'v4', 'v5', 'v6', 'v7'}:
             from app.services.ppi_io_control import (required_policy_evidence,
                 policy_evidence_delivered, retrieve_policy_evidence)
             facts = clinical_policy_facts(prescription, content_version)
@@ -1122,7 +1173,7 @@ def exec_knowledge_retrieval(ctx: ExecutionContext, node: dict[str, Any], resolv
             "hit_count": len(hits),
             "source_ref_count": len(refs),
             **({'query_count': len(payloads), 'article19_fallback': article19_status} if ctx.table_item is not None else {}),
-            **({'policy_evidence_fallback': policy_evidence_status} if ctx.table_item is not None and content_version in {'v4', 'v5', 'v6'} else {}),
+            **({'policy_evidence_fallback': policy_evidence_status} if ctx.table_item is not None and content_version in {'v4', 'v5', 'v6', 'v7'} else {}),
             # Candidate hits stay visible in the step detail; whether the answer
             # adopted them is a separate fact recorded on the LLM/output nodes.
             "candidate_hits": [
@@ -1183,7 +1234,7 @@ def exec_llm(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResolve
                 ids = required_medication_ids(frozen, key)
                 required_names[key] = [aliases[d['cell_refs']['raw_name']['ref_id']]
                                       for d in frozen['medications'] if d['medication_id'] in ids]
-            if content_version not in {'v3', 'v4', 'v5', 'v6'}:
+            if content_version not in {'v3', 'v4', 'v5', 'v6', 'v7'}:
                 prompt += '\n宿主各维度必需药名fact_refs（全部绑定）：' + json.dumps(required_names, ensure_ascii=False)
             from app.services.ppi_review_workflow import definition_content_version
             from app.services.ppi_review_content import clinical_policy_facts
@@ -1192,13 +1243,13 @@ def exec_llm(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResolve
                 policy_facts = clinical_policy_facts(frozen, content_version)
                 if policy_facts:
                     for supply in policy_facts['duration_policy']['ppi_supplies']:
-                        if content_version in {'v3', 'v4', 'v5', 'v6'}:
+                        if content_version in {'v3', 'v4', 'v5', 'v6', 'v7'}:
                             supply.pop('input_refs', None)
                         else:
                             supply['input_refs'] = [aliases[r] for r in supply['input_refs']]
                     policy_facts['duration_policy'].pop('emergency_source_refs', None)
                     prompt += '\n[宿主机构口径事实，优先于一般含糊诊断提示；仍须遵守证据门]\n' + json.dumps(policy_facts, ensure_ascii=False)
-                    if content_version not in {'v3', 'v4', 'v5', 'v6'} and 'pci_without_antiplatelet' in policy_facts['triggered_rules']:
+                    if content_version not in {'v3', 'v4', 'v5', 'v6', 'v7'} and 'pci_without_antiplatelet' in policy_facts['triggered_rules']:
                         prompt += '\nPCI无抗血小板药的indication须绑定全部药名fact_refs：' + json.dumps(
                             [aliases[d['cell_refs']['raw_name']['ref_id']] for d in frozen['medications']], ensure_ascii=False)
     if ctx.table_item is not None:
@@ -1228,7 +1279,7 @@ def exec_llm(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResolve
             except TableReviewProtocolError:
                 pass  # invalid receipt cannot support a verdict; S2 downgrades the claim
         ctx.table_deliveries = tuple(deliveries)
-        if content_version in {'v3', 'v4', 'v5', 'v6'}:
+        if content_version in {'v3', 'v4', 'v5', 'v6', 'v7'}:
             from app.services.ppi_io_control import host_conclusion_drafts
             from app.services.ppi_review_content import clinical_policy_facts, load_content
             served = {}
