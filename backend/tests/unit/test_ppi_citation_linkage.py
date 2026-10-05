@@ -175,3 +175,28 @@ class CitationLinkageTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class PartialRetrievalFailureTests(CitationLinkageTests):
+    """Run 9: one failing query group failed whole prescriptions (5/60)."""
+
+    def _bundles(self, failing):
+        bundles = []
+        for group in range(4):
+            if group in failing:
+                bundles.append(RuntimeError('synthetic retrieval outage'))
+                continue
+            hits = [{**self.hit, 'source_chunk_id': f'g{group}-{i}', 'text': f'合成分组{group}第{i}段。'} for i in range(2)]
+            bundles.append(SimpleNamespace(candidates=hits, receipt={'retrieval_status': 'complete'},
+                                           trace={'provider': {}}, limitations=[]))
+        return bundles
+
+    def test_one_failed_query_group_keeps_the_other_passages(self):
+        with self.assertLogs(ex.logger, level='WARNING') as logs:
+            result = self.retrieve(bundles=self._bundles({1}))
+        self.assertGreater(len(result.outputs['hits'].value), 0)
+        self.assertIn('1/4 query groups failed', ''.join(logs.output))
+
+    def test_all_query_groups_failing_still_fails_the_item(self):
+        with self.assertRaises(ex.NodeFailure):
+            self.retrieve(bundles=self._bundles({0, 1, 2, 3}))
