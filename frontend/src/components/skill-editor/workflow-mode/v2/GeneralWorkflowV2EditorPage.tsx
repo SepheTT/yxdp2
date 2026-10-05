@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, CheckCircle2, CircleDashed, Loader2, MessageSquare, Play, XCircle } from "lucide-react";
 import { toast } from "sonner";
+import { useAuth } from "@/lib/auth-context";
 
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
@@ -85,6 +86,7 @@ const AUTOSAVE_DELAY_MS = 900;
  */
 export function GeneralWorkflowV2EditorPage({ skillId }: { skillId?: string }) {
   const router = useRouter();
+  const { user } = useAuth();
   const searchParams = useSearchParams();
   const requestedVersionId = searchParams.get("version_id");
 
@@ -134,7 +136,9 @@ export function GeneralWorkflowV2EditorPage({ skillId }: { skillId?: string }) {
 
   const version = versions.find((item) => item.skill_version_id === versionId) ?? null;
   const fixedView = Boolean(catalog && version && workflowRequiresReadOnlyView(version.compiled_dsl, catalog));
-  const readOnly = !catalog || !version || fixedView || Boolean(version.is_published) || pendingSuggestion;
+  const canManage = Boolean(user && skill && user.role !== "viewer" && (user.role === "admin" || (skill.owner_user_id || skill.updated_by) === user.user_id));
+  const viewOnly = searchParams.get("view") === "readonly" || !canManage;
+  const readOnly = viewOnly || !catalog || !version || fixedView || Boolean(version.is_published) || pendingSuggestion;
 
   // -- load ------------------------------------------------------------------
   useEffect(() => {
@@ -533,10 +537,11 @@ export function GeneralWorkflowV2EditorPage({ skillId }: { skillId?: string }) {
     );
   }
 
-  if (fixedView) {
+  if (fixedView || viewOnly) {
     return (
       <Main className="px-4 py-4">
         <WorkflowV2FixedView
+          readOnlyReason={fixedView ? "这是固定流程，当前编辑器无法完整修改其步骤，只能查看。" : "仅创建者或管理员可以编辑；当前为只读查看。"}
           definition={version.compiled_dsl}
           catalog={catalog}
           name={skill?.skill_name ?? "流程"}
