@@ -124,10 +124,10 @@ class CitationLinkageTests(unittest.TestCase):
         hits = [{**self.hit, 'source_chunk_id': f'synthetic-{i}', 'text': f'合成第{i}段依据。'}
                 for i in range(5)]
         self.retrieve(hits)
-        result, prompt, _ = self.judge('[G5]', '合成第4段依据。')
+        result, prompt, _ = self.judge('[G3]', '合成第2段依据。')
         self.assertEqual(result['checks'][0]['verdict'], '不合理')
-        self.assertEqual(len(self.ctx.table_deliveries), 5)
-        for i in range(1, 6):
+        self.assertEqual(len(self.ctx.table_deliveries), 4)
+        for i in range(1, 5):
             self.assertIn(f'[G{i}]', prompt)
         self.assertEqual({d.run_id for d in self.ctx.table_deliveries}, {'synthetic-run'})
 
@@ -142,12 +142,12 @@ class CitationLinkageTests(unittest.TestCase):
     def test_medication_ids_do_not_substitute_for_all_drug_name_facts(self):
         self.retrieve()
         drug_ref = self.prescription['medications'][-1]['cell_refs']['raw_name']['ref_id']
-        check = next(c for c in self.model['checks'] if c['check_key'] == 'duplicate')
+        check = next(c for c in self.model['checks'] if c['check_key'] == 'ddi_other')
         check['fact_refs'] = [r for r in check['fact_refs'] if r['ref_id'] != drug_ref]
         result, prompt, _ = self.judge()
-        checked = next(c for c in result['checks'] if c['check_key'] == 'duplicate')
+        checked = next(c for c in result['checks'] if c['check_key'] == 'ddi_other')
         self.assertIn('same_prescription_drug_facts_not_bound', checked['gap_reasons'])
-        self.assertIn('medication_ids不能替代', prompt)
+        self.assertIn('溶媒须用fact_refs覆盖同处方全部药名', prompt)
 
     def test_queries_separate_ppi_core_from_co_medications_and_dispensing(self):
         from app.services.ppi_review_workflow import supplementary_queries
@@ -160,17 +160,17 @@ class CitationLinkageTests(unittest.TestCase):
 
     def test_twelve_passage_budget_reserves_dispensing_evidence(self):
         bundles = []
-        for group in range(3):
+        for group in range(4):
             hits = [{**self.hit, 'source_chunk_id': f'group-{group}-{i}',
                      'text': f'合成分组{group}第{i}段依据。'} for i in range(5)]
             bundles.append(SimpleNamespace(candidates=hits, receipt={'retrieval_status': 'complete'},
                                            trace={'provider': {}}, limitations=[]))
         self.retrieve(bundles=bundles)
-        result, prompt, _ = self.judge('[G12]', '合成分组2第2段依据。')
+        result, prompt, _ = self.judge('[G12]', '合成分组3第2段依据。')
         self.assertEqual(result['checks'][0]['verdict'], '不合理')
         self.assertEqual(len(self.ctx.table_deliveries), 12)
-        self.assertNotIn('合成分组1第4段依据。', prompt)
-        self.assertNotIn('合成分组2第3段依据。', prompt)
+        self.assertNotIn('合成分组1第3段依据。', prompt)
+        self.assertNotIn('合成分组3第3段依据。', prompt)
 
 
 if __name__ == '__main__':

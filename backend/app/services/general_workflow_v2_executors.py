@@ -981,9 +981,10 @@ def exec_knowledge_retrieval(ctx: ExecutionContext, node: dict[str, Any], resolv
         try:
             queries = [query_text]
             if ctx.table_item is not None:
-                from app.services.ppi_review_workflow import supplementary_queries
+                from app.services.ppi_review_workflow import retrieval_query_groups
                 prescription = loads_json(ctx.table_item['frozen_input_json'], {})
-                queries += supplementary_queries(prescription)
+                query_groups = retrieval_query_groups(prescription, query_text)
+                queries = [q for q, _ in query_groups]
             payloads = [loads_json(search({"query": q}, _run_id=ctx.parent_run_id), {}) or {}
                         for q in queries]
         except Exception as exc:  # noqa: BLE001 - stack details stay host-internal
@@ -999,7 +1000,7 @@ def exec_knowledge_retrieval(ctx: ExecutionContext, node: dict[str, Any], resolv
     # Reserve space for every query. Blind concatenation can fill all twelve
     # slots before the dispensing query's relevant passage is even considered.
     returned = [(payload.get('results') or [])[:limit] for payload, limit in
-                zip(payloads, (5, 4, 3))] if ctx.table_item is not None else [payloads[0].get('results') or []]
+                zip(payloads, [limit for _, limit in query_groups])] if ctx.table_item is not None else [payloads[0].get('results') or []]
     for item in [hit for group in returned for hit in group]:
         if not isinstance(item, dict):
             continue
@@ -1087,6 +1088,11 @@ def exec_llm(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResolve
         # their hash; the versioned host boundary owns the nested contract.
         output_spec = {**output_spec, "json_schema": model_result_schema()}
         prompt += table_review_result_prompt()
+        from app.services.ppi_review_content import prescription_partner_presence
+        frozen = loads_json(ctx.table_item.get('frozen_input_json'), {})
+        if frozen.get('medications'):
+            host_na = [key for key, present in prescription_partner_presence(frozen).items() if not present]
+            prompt += '\n宿主不适用维度（省略这些检查）：' + ','.join(host_na)
     if ctx.table_item is not None:
         from app.services.table_review_result_contract import bind_guideline_delivery, TableReviewProtocolError
         passages = getattr(ctx, 'table_guideline_passages', None)

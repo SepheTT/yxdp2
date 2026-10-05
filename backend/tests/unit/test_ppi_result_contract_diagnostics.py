@@ -24,7 +24,7 @@ class ResultDiagnosticsTests(unittest.TestCase):
         schema = contract.model_result_schema()
         prompt = contract.table_review_result_prompt()
         self.assertIn(json.dumps(schema, ensure_ascii=False), prompt)
-        self.assertEqual(set(schema['properties']['checks']['items']['properties']), contract.CHECK_FIELDS)
+        self.assertEqual(set(schema['properties']['checks']['items']['properties']), contract.CHECK_FIELDS - {'medication_ids', 'issue_type'})
         self.assertIn('checked', prompt)
         self.assertIn('supply_days.input_refs', prompt)
 
@@ -47,7 +47,7 @@ class ResultDiagnosticsTests(unittest.TestCase):
         self.assertEqual(self.f.run_contract()['verdict'], '合理')
         prompt = contract.table_review_result_prompt()
         for instruction in ['reason不超过60字', 'recommendation不超过40字',
-                            '合理时recommendation可为空字符串', '最短必要原文子串',
+                            'reason不超过30字且省略recommendation', '最短必要原文子串',
                             '不得在reason或recommendation中复述处方事实']:
             self.assertIn(instruction, prompt)
 
