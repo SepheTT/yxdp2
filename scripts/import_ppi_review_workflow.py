@@ -10,12 +10,12 @@ from app.services.general_workflow_v2_service import DbDependencyResolver
 from app.services.kb_service import bind_existing_doc
 
 
-def import_draft(conn, *, user_id, doc_ids, skill_code):
+def import_draft(conn, *, user_id, doc_ids, skill_code, content_version='v4'):
     actor = load_user(conn, user_id)
     if actor.role != 'admin': raise ValueError('admin_required')
     if fetch_one(conn, 'SELECT skill_id FROM skills WHERE skill_code=%s', (skill_code,)):
         raise ValueError('skill_code_exists_choose_another')
-    definition = fixed_definition(doc_ids, content_version="v3")
+    definition = fixed_definition(doc_ids, content_version=content_version)
     resolver = DbDependencyResolver(conn, user_id=user_id, is_admin=True)
     for doc_id in doc_ids: resolver._readable_document(doc_id)
     sid = create_skill(conn, {'skill_name': 'PPI处方表点评（模型初评）', 'skill_code': skill_code,
@@ -23,7 +23,7 @@ def import_draft(conn, *, user_id, doc_ids, skill_code):
         'skill_scope': 'general', 'skill_kind': 'workflow', 'domain_engine': 'general',
         'owner_user_id': user_id, 'updated_by': user_id, 'visibility_scope': 'user'})
     for doc_id in sorted(set(doc_ids)): bind_existing_doc(conn, sid, doc_id)
-    vid = create_skill_version(conn, sid, {'version_label': 'ppi-io-control-20261005-r2', 'runtime_mode': 'workflow',
+    vid = create_skill_version(conn, sid, {'version_label': 'ppi-run7-followup-20261005-v4' if content_version == 'v4' else 'ppi-io-control-20261005-r2', 'runtime_mode': 'workflow',
         'workflow_definition': definition, 'clinical_intent': '逐处方PPI模型初评，待药师审核',
         'input_schema': {'fields': definition['nodes'][0]['config']['fields']},
         'output_schema': {}, 'updated_by': user_id}, caller_is_admin=True, caller_user_id=user_id)
@@ -36,10 +36,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--admin-user-id', required=True)
     parser.add_argument('--doc-id', action='append', required=True)
-    parser.add_argument('--skill-code', default='ppi_review_io_control_20261005_r2')
+    parser.add_argument('--skill-code', default='ppi_review_run7_followup_20261005_v4')
+    parser.add_argument('--content-version', choices=['v3', 'v4'], default='v4')
     args = parser.parse_args()
     with get_conn() as conn:
-        result = import_draft(conn, user_id=args.admin_user_id, doc_ids=args.doc_id, skill_code=args.skill_code)
+        result = import_draft(conn, user_id=args.admin_user_id, doc_ids=args.doc_id, skill_code=args.skill_code, content_version=args.content_version)
         conn.commit()
     print(json.dumps(result, ensure_ascii=False))
 
