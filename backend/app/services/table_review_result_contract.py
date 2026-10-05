@@ -23,7 +23,7 @@ ALWAYS_APPLICABLE = frozenset({"indication", "drug_choice", "dose", "frequency",
 CHECK_FIELDS = frozenset({"check_key", "issue_type", "assessability", "verdict", "reason",
                           "recommendation", "medication_ids", "fact_refs", "basis", "gap_reason",
                           "conflict"})
-REQUIRED_CHECK_FIELDS = CHECK_FIELDS - {"gap_reason", "conflict"}
+REQUIRED_CHECK_FIELDS = CHECK_FIELDS - {"gap_reason", "conflict", "issue_type", "recommendation", "basis"}
 # Keep the published workflow's shallow transport shape unchanged. The nested
 # contract is delivered by the host at invocation, including for frozen assets.
 RESULT_SCHEMA = {'type': 'object', 'properties': {
@@ -67,10 +67,13 @@ def model_result_schema():
 def table_review_result_prompt():
     """Generated at the host boundary, without changing frozen skill hashes."""
     return '\n[处方初评宿主契约]\n' + json.dumps(model_result_schema(), ensure_ascii=False) + (
-        '\n上述结构为checks_json解码后的对象：item_key必须与本处方相同，checks中的check_key不得重复。'
-        '传输时只返回item_key和checks_json；checks_json用JSON序列化checks数组一次，不重复转义。'
+        '\n直接返回上述item_key和checks数组对象，不用checks_json字符串、不嵌套JSON字符串、不写代码围栏。'
+        '此宿主契约优先于旧模板的checks_json传输说明。item_key必须与本处方相同，check_key不得重复。'
         '仅使用结构中的字段，gap_reason可省略或写字符串，conflict可省略或写布尔值，不写null。'
         'reason不超过60字；recommendation不超过40字，合理时recommendation可为空字符串。'
+        '无异常和not_applicable用最短reason，省略issue_type及无内容的recommendation、basis、gap_reason、conflict；'
+        '空数组允许，必要事实绑定仍不可省略。issue_type由check_key确定。'
+        'fact_refs只选本维度必要单元格，不复制全部处方事实；无异常不重复引用同一指南。'
         'quote仅取支撑本项判断的最短必要原文子串，不摘录整段；不得在reason或recommendation中复述处方事实。'
         '必须覆盖check_key枚举的全部维度，漏项由宿主标为未检查、需人工。'
         '每项必须含全部PPI的medication_ids；重复、相互作用、溶媒检查须覆盖同处方全部药品及药名单元格。'
@@ -79,7 +82,10 @@ def table_review_result_prompt():
         'medication_ids不能替代这些药名事实引用，not_applicable也不能省略。'
         '每项须绑定本处方fact_refs；适应证checked须绑定诊断；剂量、频次、途径、药物选择checked须绑定对应药品字段；儿童检查checked须绑定年龄。'
         '疗程checked须绑定supply_days.input_refs全部输入；供药天数不等于实际服药或总疗程。'
-        'checked须有本项已交付且原文匹配的basis（包括合理结论）；未核实需人工。'
+        '只有不合理必须有本项已交付且原文匹配的basis；查不到写依据未核实并需人工。'
+        '合理可基于本处方事实，无指南时basis省略或为空，宿主标记未引用指南；不得编造依据。'
+        '真正需人工限于必要数据缺失、诊断含糊、指南冲突、拟判不合理但依据未核实，须写明缺口；'
+        '事实完整、已检查且未发现不合理时，不得仅因没有指南引用判需人工。'
         '指南按[G1]、[G2]编号；basis使用{"source_ref":"[G1]","quote":"该编号原文的最短子串"}，'
         '宿主将本项编号映射到真实receipt；也可复制同段source_ref。编号只在本处方有效；'
         '不得引用其他编号、目录、模型记忆或未交付原文。不要返回used_source_refs外层包装。'
@@ -118,6 +124,14 @@ def _syntax_diagnostics(value, schema, *, downgrade_claims=False):
 
 
 def decode_table_review_result(result):
+    if isinstance(result, dict) and 'checks' in result:
+        schema = {'type': 'object', 'additionalProperties': False,
+                  'required': ['item_key', 'checks'], 'properties': {
+                      'item_key': {'type': 'string'}, 'checks': {'type': 'array', 'maxItems': 20}}}
+        diagnostics = _syntax_diagnostics(result, schema)
+        if diagnostics:
+            raise TableReviewProtocolError('result_envelope_invalid', diagnostics=diagnostics)
+        return result
     schema = deepcopy(RESULT_SCHEMA)
     schema['additionalProperties'] = False
     schema['properties']['checks_json']['maxLength'] = MAX_CHECKS_JSON_CHARS
@@ -232,9 +246,9 @@ def validate_table_review_result(prescription: dict, model_result: dict, *, run_
     for index, check in enumerate(model_result["checks"]):
         if check["check_key"] in by_key:
             diagnostics.append({"code": "duplicate_check_key", "path": f"/checks/{index}/check_key"})
-        if check["issue_type"] != check["check_key"]:
+        if check.get("issue_type", check["check_key"]) != check["check_key"]:
             diagnostics.append({"code": "issue_type_mismatch", "path": f"/checks/{index}/issue_type"})
-        by_key[check["check_key"]] = check
+        by_key[check["check_key"]] = {"issue_type": check["check_key"], "recommendation": "", "basis": [], **check}
     if diagnostics:
         raise TableReviewProtocolError("check_protocol_invalid", diagnostics=diagnostics)
     material = build_judgement_material(prescription)
@@ -265,7 +279,7 @@ def validate_table_review_result(prescription: dict, model_result: dict, *, run_
             output["checks"].append({"check_key": key, "issue_type": key,
                 "assessability": "not_checked", "verdict": "需人工", "reason": "必要维度未检查",
                 "recommendation": "补充该维度判断", "medication_ids": [], "fact_refs": [],
-                "basis": [], "gap_reasons": ["required_check_missing"]})
+                "basis": [], "basis_status": "未引用指南", "gap_reasons": ["required_check_missing"]})
             continue
         reasons = []
         if not candidate["reason"].strip():
@@ -336,7 +350,7 @@ def validate_table_review_result(prescription: dict, model_result: dict, *, run_
         assessment = candidate["assessability"]
         if key in ALWAYS_APPLICABLE and assessment == "not_applicable":
             reasons.append("required_dimension_not_applicable_invalid")
-        if assessment == "checked" and not basis:
+        if candidate["verdict"] == "不合理" and not basis:
             reasons.append("依据未核实")
         if assessment in {"missing", "not_checked"}:
             reasons.append(candidate.get("gap_reason") or "necessary_data_or_assessment_missing")
@@ -353,15 +367,30 @@ def validate_table_review_result(prescription: dict, model_result: dict, *, run_
                     elif not set(supply["input_refs"]) <= {r["ref_id"] for r in fact_bindings}:
                         reasons.append("supply_days_inputs_not_bound")
         checked = {k: deepcopy(v) for k, v in candidate.items() if k not in {"fact_refs", "basis"}}
-        checked.update(fact_refs=fact_bindings, basis=basis, gap_reasons=sorted(set(reasons)))
+        basis_status = "已引用指南" if basis else "未引用指南"
+        if not basis and (candidate["verdict"] == "不合理" or any(r.startswith("basis_") for r in reasons)):
+            basis_status = "依据未核实"
+        checked.update(fact_refs=fact_bindings, basis=basis, basis_status=basis_status,
+                       gap_reasons=sorted(set(reasons)))
         if reasons:
             checked.update(verdict="需人工", assessability="missing")
             if any(r.startswith("basis_") or r == "依据未核实" for r in reasons):
                 checked["reason"] = "依据未核实；" + checked["reason"]
         output["checks"].append(checked)
-    verdicts = [check["verdict"] for check in output["checks"]]
+    verdict = aggregate_prescription_verdict(output["checks"])
     output.update(execution_status="succeeded",
-                  verdict="不合理" if "不合理" in verdicts else "需人工" if "需人工" in verdicts else "合理",
+                  verdict=verdict,
                   assessability="missing" if any(c["assessability"] in {"missing", "not_checked"}
                                                  for c in output["checks"]) else "checked")
     return output
+
+
+def aggregate_prescription_verdict(checks):
+    """Aggregate host-validated checks; inapplicable dimensions do not vote."""
+    applicable = [c for c in checks if c['assessability'] != 'not_applicable']
+    if any(c['verdict'] == '不合理' and c.get('basis') for c in applicable):
+        return '不合理'
+    if any(c['verdict'] != '合理' or c['assessability'] in {'missing', 'not_checked'}
+           or c.get('gap_reasons') or c.get('conflict') for c in applicable):
+        return '需人工'
+    return '合理'

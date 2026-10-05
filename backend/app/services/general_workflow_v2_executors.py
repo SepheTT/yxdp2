@@ -1082,7 +1082,10 @@ def exec_llm(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResolve
         code="workflow_llm_failed",
     )
     if ctx.table_item is not None:
-        from app.services.table_review_result_contract import table_review_result_prompt
+        from app.services.table_review_result_contract import table_review_result_prompt, model_result_schema
+        # Native arrays avoid JSON-within-JSON generation. Frozen assets keep
+        # their hash; the versioned host boundary owns the nested contract.
+        output_spec = {**output_spec, "json_schema": model_result_schema()}
         prompt += table_review_result_prompt()
     if ctx.table_item is not None:
         from app.services.table_review_result_contract import bind_guideline_delivery, TableReviewProtocolError
@@ -1132,7 +1135,20 @@ def exec_llm(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResolve
         logger.warning("workflow_v2 llm call failed on %s: %s", node.get("id"), exc)
         raise NodeFailure("workflow_llm_failed", "模型调用失败", retryable=True) from exc
 
-    text, obj, claimed, declared_refs = _parse_llm_output(raw, mode=mode, has_sources=bool(catalog))
+    try:
+        text, obj, claimed, declared_refs = _parse_llm_output(raw, mode=mode, has_sources=bool(catalog))
+        if ctx.table_item is not None and mode == "object":
+            from app.services.table_review_result_contract import decode_table_review_result, TableReviewProtocolError
+            try:
+                decode_table_review_result(obj)
+            except TableReviewProtocolError as exc:
+                failure = NodeFailure("workflow_llm_output_invalid", "模型结构化输出不可用")
+                failure.rejection_diagnostics = exc.diagnostics
+                raise failure from None
+    except NodeFailure as exc:
+        if not hasattr(exc, 'rejection_diagnostics'):
+            exc.rejection_diagnostics = [{'code': 'json_object_invalid', 'path': '/'}]
+        raise
     if declared_refs and claimed is None and ctx.table_item is None:
         # The model answered with a used_source_refs field the host cannot read
         # as a list of refs.  That is a broken claim, not "no citation".
@@ -1153,7 +1169,8 @@ def exec_llm(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResolve
         adopted = frozenset(ref for ref in claimed if ref in candidate_refs and ctx.registry.get(ref) is not None)
 
     if mode == "object":
-        _assert_object_matches_schema(obj, output_spec.get("json_schema"))
+        if ctx.table_item is None:
+            _assert_object_matches_schema(obj, output_spec.get("json_schema"))
         outputs = {
             "object": RuntimeValue(value=obj, refs=adopted),
             "used_source_refs": RuntimeValue(value=sorted(adopted)),
