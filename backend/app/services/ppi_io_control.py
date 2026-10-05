@@ -213,7 +213,31 @@ def host_conclusion_drafts(prescription, content, policy_facts, served):
             reason=reason, recommendation='由药师核实并调整处方。', medication_ids=[],
             fact_refs=[], basis=basis, conflict=False,
             determination_source='host_deterministic_rule')
-    if content['checklist_version'] == 'ppi-checklist/v5':
+    gastritis = policy_facts.get('gastritis')
+    if gastritis and gastritis['required_verdict']:
+        verdict = gastritis['required_verdict']
+        basis = policy_basis(['gastritis_indication'])
+        if verdict == '合理':
+            reason = policy['gastritis_policy']['condition_note'] + '。'
+            if gastritis['unspecified_diagnoses']:
+                reason += '胃炎未注明急慢性，按机构慢性胃炎口径。'
+            if not basis:
+                verdict = '需人工'
+                reason += '缺本次交付的表16序号1原文，依据未核实。'
+        elif gastritis['atrophic_diagnoses'] and not gastritis['chronic_diagnoses']:
+            reason = '仅慢性萎缩性胃炎，无其他确定适应证；萎缩性胃炎常胃酸偏低，PPI需谨慎，交药师判断（机构口径）。'
+        else:
+            reason = ('儿童慢性胃炎需胃镜证实胃黏膜糜烂，处方表无胃镜信息，交药师核实。' if gastritis['pediatric']
+                      else '年龄未知，不能确认适用成人症状推定口径或儿童胃镜要求，交药师核实。')
+            basis = policy_basis(['gastritis_indication', 'gastritis_child_table16', 'gastritis_child_endoscopy']) if gastritis['pediatric'] else basis
+        if basis:
+            reason += '共识原文：' + basis[0]['quote']
+        drafts['indication'] = dict(check_key='indication', issue_type='indication',
+            assessability='checked', verdict=verdict, reason=reason,
+            recommendation='由药师核实适应证。' if verdict == '需人工' else '',
+            medication_ids=[], fact_refs=[], basis=basis, conflict=False,
+            determination_source='host_institution_gastritis_policy')
+    if content['checklist_version'] in {'ppi-checklist/v5', 'ppi-checklist/v6'}:
         if 'gastroprotection' in drafts:
             drafts['conditional_indication'] = deepcopy(drafts['gastroprotection'])
             drafts['conditional_indication'].update(check_key='conditional_indication', issue_type='conditional_indication')
@@ -241,6 +265,12 @@ def required_policy_evidence(policy_facts, content):
         ids.update({'nsaid_low_risk', 'nsaid_risks'})
     if risk['oral_anticoagulant_present']:
         ids.update({'antithrombotic_risks', 'antithrombotic_ppi'})
+    gastritis = policy_facts.get('gastritis')
+    if gastritis and gastritis['delivery_required']:
+        ids.update({'gastritis_indication', 'gastritis_course'})
+        ids.update('gastritis_dose_' + name for name in gastritis['ppi_names'])
+        if gastritis['pediatric']:
+            ids.update({'gastritis_child_table16', 'gastritis_child_endoscopy'})
     return [e for e in content['institution_policy']['deterministic_evidence_queries'] if e['id'] in ids]
 
 
@@ -267,7 +297,7 @@ def retrieve_policy_evidence(ctx, entry):
             literal_keyword=entry['literal_keyword'], limit=8, ranking_query=entry['literal_keyword'])
         for row in rows:
             excerpt = delivered_text(render_chunk(row.get('evidence_text', '')))
-            if not policy_evidence_delivered([dict(document_id=document, excerpt=excerpt)], entry):
+            if not policy_evidence_delivered([dict(document_id=document, excerpt=excerpt, page_no=row['page_no'])], entry):
                 continue
             receipt = ctx.registry.mint(document_id=document,
                 document_name=scope.authoritative_doc_title(document), usage='formal_evidence',
@@ -412,7 +442,7 @@ def validate_io_result(prescription, model_result, *, output, run_id, registry,
     if not isinstance(model_result, dict) or not isinstance(model_result.get('checks'), list):
         raise TableReviewProtocolError('result_envelope_invalid')
     repairs = getattr(model_result, 'io_repairs', [])
-    output.update(io_control_version='ppi-io-control/v5' if content_version == 'v5' else 'ppi-io-control/v4' if content_version == 'v4' else 'ppi-io-control/v3-r2', io_repairs=repairs,
+    output.update(io_control_version='ppi-io-control/' + content_version if content_version in {'v4', 'v5', 'v6'} else 'ppi-io-control/v3-r2', io_repairs=repairs,
                   host_facts=host_fact_display(prescription))
     policy = clinical_policy_facts(prescription, content_version)
     output['institution_policy_facts'] = policy
@@ -460,8 +490,8 @@ def validate_io_result(prescription, model_result, *, output, run_id, registry,
                 model_host_conflict=bool(candidate and candidate['verdict'] != '合理'),
                 model_fact_conflicts=conflicts, model_policy_conflicts=policy_conflicts, fact_refs=deepcopy(display_refs),
                 host_facts=deepcopy(output['host_facts']), basis=[], basis_status='未引用指南',
-                gap_reasons=[] if content_version == 'v5' else conflicts))
-            if conflicts and content_version != 'v5':
+                gap_reasons=[] if content_version in {'v5', 'v6'} else conflicts))
+            if conflicts and content_version not in {'v5', 'v6'}:
                 output['checks'][-1].update(verdict='需人工', assessability='missing')
             continue
         if candidate is None:
@@ -529,7 +559,7 @@ def validate_io_result(prescription, model_result, *, output, run_id, registry,
         output['checks'].append(checked)
     if content_version == 'v4':
         inherit_duration_without_indication(output, policy)
-    if content_version == 'v5':
+    if content_version in {'v5', 'v6'}:
         fill_missing_prevention_checks(output, by_key)
     output.update(execution_status='succeeded', verdict=aggregate_prescription_verdict(output['checks']),
         assessability='missing' if any(c['verdict'] == '需人工' for c in output['checks']) else 'checked')

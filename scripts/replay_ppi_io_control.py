@@ -63,8 +63,7 @@ def replay(conn, run_id, gold, *, before_version=None, after_version='v3'):
         'before_verdicts': Counter(), 'after_verdicts': Counter(), 'old_replay_matches': 0,
         'receipt_identity': Counter(), 'classification_before': Counter(), 'classification_after': Counter(),
         'dimensions': {}, 'items': [], 'gold_before_agreement': [], 'gold_after_agreement': [],
-        'quote_failure_categories': Counter(), 'unreplayable_serials': [],
-        'unknown_diagnosis_term_counts': Counter()}
+        'quote_failure_categories': Counter(), 'unreplayable_serials': []}
     dims = defaultdict(lambda: {'before_manual': 0, 'after_manual': 0,
         'before_reasons': Counter(), 'before_reason_only': Counter(), 'after_reasons': Counter(), 'format_repairs': Counter()})
     labels = {int(i['序号']): i['判定'] for i in gold['items']}
@@ -78,10 +77,6 @@ def replay(conn, run_id, gold, *, before_version=None, after_version='v3'):
             report['after_verdicts']['无响应无法重放'] += 1
             report['items'].append({'serial': serial, 'before': '技术失败', 'after': '无响应无法重放', 'dimensions': []})
             continue
-        if before_version:
-            facts = clinical_policy_facts(p, before_version)
-            if facts['duration_policy']['classification'] == 'unknown':
-                report['unknown_diagnosis_term_counts'].update(facts.get('certain_diagnoses', facts.get('eligible_diagnoses', [])))
         saved = json.loads(row['result_json']); before = saved['result']
         raw = saved.get('model_response') or next((a['model_response'] for a in reversed(json.loads(row['attempts_json'])) if a.get('model_response')), None)
         report['response_counts']['present' if raw else 'absent'] += 1
@@ -125,7 +120,7 @@ def replay(conn, run_id, gold, *, before_version=None, after_version='v3'):
         if before['verdict'] == labels[serial]: report['gold_before_agreement'].append(serial)
         if after['verdict'] == labels[serial]: report['gold_after_agreement'].append(serial)
         item = {'serial': serial, 'before': before['verdict'], 'after': after['verdict'],
-                'gold': labels[serial], 'dimensions': []}
+                'gold': labels[serial], 'gastritis': '胃炎' in p['fields'].get('diagnoses', ''), 'dimensions': []}
         for b,a in zip(before['checks'], after['checks']):
             key = a['check_key']; d = dims[key]
             d['before_manual'] += b['verdict'] == '需人工'; d['after_manual'] += a['verdict'] == '需人工'
@@ -155,8 +150,8 @@ def main():
     parser.add_argument('--run-id', default='742ab8a8-6932-4c67-8b7b-903376db81ff')
     parser.add_argument('--gold', type=Path, default=Path.home()/'.yxdp2/ppi-gold/claude-provisional-v2.json')
     parser.add_argument('--output', type=Path, required=True)
-    parser.add_argument('--before-version', choices=['v1', 'v2', 'v3', 'v4'])
-    parser.add_argument('--after-version', choices=['v3', 'v4'], default='v3')
+    parser.add_argument('--before-version', choices=['v1', 'v2', 'v3', 'v4', 'v5', 'v6'])
+    parser.add_argument('--after-version', choices=['v3', 'v4', 'v5', 'v6'], default='v3')
     args = parser.parse_args()
     with psycopg.connect('postgresql://postgres:postgres@127.0.0.1:5432/pharmacy_review',
             options='-c default_transaction_read_only=on', row_factory=dict_row) as conn:

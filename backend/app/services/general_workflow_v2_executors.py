@@ -990,8 +990,18 @@ def exec_knowledge_retrieval(ctx: ExecutionContext, node: dict[str, Any], resolv
                 content_version = definition_content_version(getattr(ctx, 'table_definition', None)) or 'v1'
                 query_groups = retrieval_query_groups(prescription, query_text, content_version=content_version)
                 queries = [q for q, _ in query_groups]
-            payloads = [loads_json(search({"query": q, **({'top_k': 12} if content_version in {'v2', 'v3', 'v4', 'v5'} else {})}, _run_id=ctx.parent_run_id), {}) or {}
-                        for q in queries]
+            if content_version == 'v6':
+                payloads = []
+                for query in queries:
+                    try:
+                        payloads.append(loads_json(search({'query': query, 'top_k': 12},
+                            _run_id=ctx.parent_run_id), {}) or {})
+                    except Exception as exc:
+                        if find_quota_error(exc): raise find_quota_error(exc)
+                        payloads.append({'error': True, 'error_code': 'query_unavailable', 'results': []})
+            else:
+                payloads = [loads_json(search({"query": q, **({'top_k': 12} if content_version in {'v2', 'v3', 'v4', 'v5'} else {})}, _run_id=ctx.parent_run_id), {}) or {}
+                            for q in queries]
         except Exception as exc:  # noqa: BLE001 - stack details stay host-internal
             if find_quota_error(exc): raise find_quota_error(exc)
             logger.warning("workflow_v2 retrieval call failed on %s: %s", node_id, exc)
@@ -1002,7 +1012,7 @@ def exec_knowledge_retrieval(ctx: ExecutionContext, node: dict[str, Any], resolv
         # groups' passages; dimensions lacking basis degrade on their own.
         logger.warning("workflow_v2 retrieval: %d/%d query groups failed on %s: %s",
                        len(failed), len(payloads), node_id, sorted(set(failed)))
-        if len(failed) == len(payloads):
+        if len(failed) == len(payloads) and content_version != 'v6':
             raise NodeFailure("workflow_retrieval_failed", "知识检索失败")
         payloads = [{"results": []} if payload.get("error") else payload for payload in payloads]
 
@@ -1023,7 +1033,7 @@ def exec_knowledge_retrieval(ctx: ExecutionContext, node: dict[str, Any], resolv
             continue
         source_ref = str(item.get("source_ref") or "")
         if ctx.table_item is not None:
-            if not source_ref or source_ref in seen_refs or len(hits) >= 12:
+            if not source_ref or source_ref in seen_refs or (content_version != 'v6' and len(hits) >= 12):
                 continue
             seen_refs.add(source_ref)
         content = str(item.get("content") or item.get("text") or "")
@@ -1045,7 +1055,7 @@ def exec_knowledge_retrieval(ctx: ExecutionContext, node: dict[str, Any], resolv
             run_id=ctx.parent_run_id, item_key=ctx.table_item['item_key'], hits=hits,
             allowed_document_ids=frozenset(doc_ids), max_chars=MAX_RETRIEVAL_TEXT_CHARS)
         article19_status = None
-        if content_version in {'v3', 'v4', 'v5'}:
+        if content_version in {'v3', 'v4', 'v5', 'v6'}:
             from app.services.ppi_review_content import clinical_policy_facts, load_content
             from app.services.ppi_io_control import article19_delivered, retrieve_article19
             duration = clinical_policy_facts(prescription, content_version)['duration_policy']
@@ -1065,7 +1075,7 @@ def exec_knowledge_retrieval(ctx: ExecutionContext, node: dict[str, Any], resolv
                     hits = extra + hits
                     element_refs = [frozenset({hit['source_ref']}) for hit in hits]
         policy_evidence_status = {}
-        if content_version in {'v4', 'v5'}:
+        if content_version in {'v4', 'v5', 'v6'}:
             from app.services.ppi_io_control import (required_policy_evidence,
                 policy_evidence_delivered, retrieve_policy_evidence)
             facts = clinical_policy_facts(prescription, content_version)
@@ -1112,7 +1122,7 @@ def exec_knowledge_retrieval(ctx: ExecutionContext, node: dict[str, Any], resolv
             "hit_count": len(hits),
             "source_ref_count": len(refs),
             **({'query_count': len(payloads), 'article19_fallback': article19_status} if ctx.table_item is not None else {}),
-            **({'policy_evidence_fallback': policy_evidence_status} if ctx.table_item is not None and content_version in {'v4', 'v5'} else {}),
+            **({'policy_evidence_fallback': policy_evidence_status} if ctx.table_item is not None and content_version in {'v4', 'v5', 'v6'} else {}),
             # Candidate hits stay visible in the step detail; whether the answer
             # adopted them is a separate fact recorded on the LLM/output nodes.
             "candidate_hits": [
@@ -1173,7 +1183,7 @@ def exec_llm(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResolve
                 ids = required_medication_ids(frozen, key)
                 required_names[key] = [aliases[d['cell_refs']['raw_name']['ref_id']]
                                       for d in frozen['medications'] if d['medication_id'] in ids]
-            if content_version not in {'v3', 'v4', 'v5'}:
+            if content_version not in {'v3', 'v4', 'v5', 'v6'}:
                 prompt += '\n宿主各维度必需药名fact_refs（全部绑定）：' + json.dumps(required_names, ensure_ascii=False)
             from app.services.ppi_review_workflow import definition_content_version
             from app.services.ppi_review_content import clinical_policy_facts
@@ -1182,13 +1192,13 @@ def exec_llm(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResolve
                 policy_facts = clinical_policy_facts(frozen, content_version)
                 if policy_facts:
                     for supply in policy_facts['duration_policy']['ppi_supplies']:
-                        if content_version in {'v3', 'v4', 'v5'}:
+                        if content_version in {'v3', 'v4', 'v5', 'v6'}:
                             supply.pop('input_refs', None)
                         else:
                             supply['input_refs'] = [aliases[r] for r in supply['input_refs']]
                     policy_facts['duration_policy'].pop('emergency_source_refs', None)
                     prompt += '\n[宿主机构口径事实，优先于一般含糊诊断提示；仍须遵守证据门]\n' + json.dumps(policy_facts, ensure_ascii=False)
-                    if content_version not in {'v3', 'v4', 'v5'} and 'pci_without_antiplatelet' in policy_facts['triggered_rules']:
+                    if content_version not in {'v3', 'v4', 'v5', 'v6'} and 'pci_without_antiplatelet' in policy_facts['triggered_rules']:
                         prompt += '\nPCI无抗血小板药的indication须绑定全部药名fact_refs：' + json.dumps(
                             [aliases[d['cell_refs']['raw_name']['ref_id']] for d in frozen['medications']], ensure_ascii=False)
     if ctx.table_item is not None:
@@ -1218,7 +1228,7 @@ def exec_llm(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResolve
             except TableReviewProtocolError:
                 pass  # invalid receipt cannot support a verdict; S2 downgrades the claim
         ctx.table_deliveries = tuple(deliveries)
-        if content_version in {'v3', 'v4', 'v5'}:
+        if content_version in {'v3', 'v4', 'v5', 'v6'}:
             from app.services.ppi_io_control import host_conclusion_drafts
             from app.services.ppi_review_content import clinical_policy_facts, load_content
             served = {}
