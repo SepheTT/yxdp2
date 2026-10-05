@@ -5,7 +5,12 @@ import json
 import re
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field, RootModel, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, Field, RootModel, field_validator, model_validator
+
+
+from app.core.general_authoring_limits import AUTHORING_MAX_MESSAGE_CHARS, validate_authoring_message
+
+AuthoringMessage = Annotated[str, AfterValidator(validate_authoring_message), Field(max_length=AUTHORING_MAX_MESSAGE_CHARS)]
 
 
 AuthoringObjectType = Literal["skill", "workflow"]
@@ -16,19 +21,19 @@ ResourceRole = Literal["reference", "sample", "data_source"]
 class AuthoringFieldOption(BaseModel):
     model_config = {"extra": "forbid"}
 
-    label: str = Field(min_length=1, max_length=120)
-    value: str = Field(min_length=1, max_length=200)
+    label: str = Field(min_length=1)
+    value: str = Field(min_length=1)
 
 
 class AuthoringField(BaseModel):
     model_config = {"extra": "forbid"}
 
     key: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z][A-Za-z0-9_]*$")
-    label: str = Field(min_length=1, max_length=80)
+    label: str = Field(min_length=1)
     type: Literal["text", "number", "textarea", "select", "date", "switch", "encounter"]
     required: bool = False
-    description: str | None = Field(default=None, max_length=300)
-    options: list[AuthoringFieldOption] = Field(default_factory=list, max_length=50)
+    description: str | None = Field(default=None)
+    options: list[AuthoringFieldOption] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def validate_options(self) -> "AuthoringField":
@@ -47,8 +52,8 @@ class ResultContract(BaseModel):
     model_config = {"extra": "forbid"}
 
     kind: Literal["text", "json", "file", "patient_record_report"]
-    description: str = Field(min_length=1, max_length=500)
-    required_keys: list[str] = Field(default_factory=list, max_length=32)
+    description: str = Field(min_length=1)
+    required_keys: list[str] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def validate_required_keys(self) -> "ResultContract":
@@ -67,7 +72,7 @@ class AuthoringInputSchema(BaseModel):
     model_config = {"extra": "forbid"}
 
     source: Literal["prompt_editor"] = "prompt_editor"
-    fields: list[AuthoringField] = Field(min_length=1, max_length=32)
+    fields: list[AuthoringField] = Field(min_length=1)
 
     @model_validator(mode="after")
     def validate_fields(self) -> "AuthoringInputSchema":
@@ -85,7 +90,7 @@ class AuthoringOutputSchema(BaseModel):
     model_config = {"extra": "forbid"}
 
     source: Literal["prompt_editor"] = "prompt_editor"
-    fields: list[AuthoringOutputField] = Field(default_factory=list, max_length=32)
+    fields: list[AuthoringOutputField] = Field(default_factory=list)
     model_config_values: dict[str, Any] = Field(default_factory=dict, alias="model_config")
     result_contract: ResultContract
 
@@ -123,19 +128,19 @@ class AuthoringResource(BaseModel):
 
     file_id: str = Field(min_length=1, max_length=160)
     role: ResourceRole
-    display_name: str | None = Field(default=None, max_length=255)
+    display_name: str | None = Field(default=None)
     doc_id: str | None = None
     collection_id: str | None = None
     version_policy: Literal["live_bound_document"] | None = None
     readable: bool | None = None
-    index_status: str | None = Field(default=None, max_length=80)
+    index_status: str | None = Field(default=None)
     searchable: bool | None = None
 
 
 class BundleFile(BaseModel):
     model_config = {"extra": "forbid"}
 
-    path: str = Field(min_length=1, max_length=240)
+    path: str = Field(min_length=1)
     content: str = Field(max_length=262_144)
 
 
@@ -160,10 +165,10 @@ class SkillDraftSpec(BaseModel):
     runtime_mode: AuthoringRuntimeMode
     input_schema: AuthoringInputSchema
     output_schema: AuthoringOutputSchema
-    prompt_template: str | None = Field(default=None, max_length=8000)
+    prompt_template: str | None = Field(default=None)
     knowledge_policy: KnowledgePolicy | None = None
     evidence_required: bool = Field(default=False, strict=True)
-    system_prompt: str | None = Field(default=None, max_length=8000)
+    system_prompt: str | None = Field(default=None)
     execution_protocol: Literal["code_block_v1", "tool_runtime_v1"] | None = None
     bundle_files: list[BundleFile] = Field(default_factory=list, max_length=32)
     template: dict[str, Any] | None = None
@@ -273,9 +278,9 @@ class EnvironmentRequirement(BaseModel):
     model_config = {"extra": "forbid"}
 
     name: str = Field(pattern=r"^[A-Z][A-Z0-9_]{0,63}$")
-    purpose: str = Field(min_length=1, max_length=300)
+    purpose: str = Field(min_length=1)
     required: bool = False
-    default: str | None = Field(default=None, max_length=2000)
+    default: str | None = Field(default=None)
 
     @field_validator("name")
     @classmethod
@@ -298,17 +303,17 @@ class EnvironmentRequirement(BaseModel):
 
 #: The editable business envelope every authoring candidate shares, declared
 #: once.  Both the model-facing draft contract and the manual-submit contract
-#: reuse these, so a hand-written candidate can never carry a longer name or a
-#: bigger environment list than the natural-language tools allow.
-AuthoringDisplayName = Annotated[str, Field(min_length=1, max_length=120)]
-AuthoringDescription = Annotated[str, Field(min_length=1, max_length=1000)]
+#: reuse these, so manual and model candidates share the same required fields
+#: and resource guards. Prose length is guidance, never a validity gate.
+AuthoringDisplayName = Annotated[str, Field(min_length=1)]
+AuthoringDescription = Annotated[str, Field(min_length=1)]
 AuthoringEnvironmentList = Annotated[
     list[EnvironmentRequirement], Field(default_factory=list, max_length=32)
 ]
 AuthoringResourceList = Annotated[list[AuthoringResource], Field(default_factory=list, max_length=8)]
 AuthoringOptionalNotes = Annotated[
-    list[Annotated[str, Field(min_length=1, max_length=2000)]],
-    Field(default_factory=list, max_length=8,
+    list[Annotated[str, Field(min_length=1)]],
+    Field(default_factory=list,
           description="草稿的可选细节、默认值及待补资料备注，不阻塞构建；构建决策缺失时应返回 ask。"),
 ]
 
@@ -325,10 +330,10 @@ class GeneralAuthoringModelDraft(BaseModel):
     schema_version: Literal["general_authoring_draft_v1"]
     object_type: Literal["skill"]
     turn_type: Literal["draft", "ask", "refuse"] = "draft"
-    assistant_text: str = Field(default="", max_length=2000)
+    assistant_text: str = Field(default="")
     open_questions: AuthoringOptionalNotes
-    display_name: str | None = Field(default=None, min_length=1, max_length=120)
-    description: str | None = Field(default=None, min_length=1, max_length=1000)
+    display_name: str | None = Field(default=None, min_length=1)
+    description: str | None = Field(default=None, min_length=1)
     skill_spec: SkillDraftSpec | None = None
     environment_requirements: AuthoringEnvironmentList = Field(default_factory=list)
 
@@ -351,7 +356,7 @@ class GenerateAuthoringDraftRequest(BaseModel):
 
     request_id: str = Field(min_length=8, max_length=96, pattern=r"^[A-Za-z0-9_-]+$")
     object_type: AuthoringObjectType
-    description: str = Field(min_length=1, max_length=8000)
+    description: AuthoringMessage = Field(min_length=1)
     resources: list[AuthoringResource] = Field(default_factory=list, max_length=8)
 
 
@@ -359,8 +364,8 @@ class UpdateAuthoringDraftRequest(BaseModel):
     model_config = {"extra": "forbid"}
 
     revision: int = Field(ge=1)
-    display_name: str | None = Field(default=None, min_length=1, max_length=120)
-    description: str | None = Field(default=None, min_length=1, max_length=1000)
+    display_name: str | None = Field(default=None, min_length=1)
+    description: str | None = Field(default=None, min_length=1)
     resources: list[AuthoringResource] | None = Field(default=None, max_length=8)
     environment_defaults: dict[str, str] | None = None
 
@@ -399,7 +404,7 @@ class ExperimentalAgentAuthoringRunCreateRequest(BaseModel):
 
     run_id: str = Field(min_length=1, max_length=128)
     prepare_request_id: str = Field(min_length=1, max_length=128)
-    message: str = Field(min_length=1, max_length=8000)
+    message: AuthoringMessage = Field(min_length=1)
     message_timestamp_ms: int = Field(strict=True, ge=0, le=9_007_199_254_740_991)
 
 
@@ -434,7 +439,7 @@ class CreateAuthoringSessionRequest(BaseModel):
     request_id: str = Field(min_length=8, max_length=96, pattern=r"^[A-Za-z0-9_-]+$")
     object_type: AuthoringObjectType
     operation: Literal["create", "revise"] = "create"
-    description: str = Field(default="", max_length=8000)
+    description: AuthoringMessage = Field(default="")
     resources: list[AuthoringResource] = Field(default_factory=list, max_length=8)
     collections: list[AuthoringCollection] = Field(default_factory=list, max_length=8)
     base: AuthoringSessionBase | None = None
@@ -460,7 +465,7 @@ class AuthoringTurnRequest(BaseModel):
 
     turn_id: str = Field(min_length=8, max_length=96, pattern=r"^[A-Za-z0-9_-]+$")
     expected_revision: int = Field(ge=0)
-    message: str = Field(min_length=1, max_length=8000)
+    message: AuthoringMessage = Field(min_length=1)
 
 
 class WorkflowV2DraftSpec(BaseModel):

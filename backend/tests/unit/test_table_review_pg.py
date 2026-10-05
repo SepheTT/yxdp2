@@ -182,6 +182,48 @@ class TableLedgerPG(unittest.TestCase):
         self.ctx.table_cost.update(logical_calls=1,http_attempts=1,prompt_tokens=10,completion_tokens=2)
         return index, {'item_key':self.material['prescriptions'][index]['item_key'],'run_id':self.parent,'verdict':'需人工'},frozenset(),{}
 
+    def test_old_frozen_batch_budget_requires_new_run(self):
+        with self.connection() as conn:
+            row, marker = table.marker_for(conn, self.parent)
+            marker['budget_seconds'] = marker['item_count'] * 300 + 600
+            with self.assertRaises(NodeFailure) as exc:
+                table.revalidate(conn, row, marker)
+        self.assertEqual(exc.exception.code, 'workflow_table_freeze_drift')
+
+    def test_items_can_take_470_seconds_and_batch_survives_600_seconds(self):
+        clock = [100.0]
+        self.ctx.deadline = clock[0] + table.budget(3)
+        with self.connection() as conn:
+            _, marker = table.marker_for(conn, self.parent)
+        self.assertEqual(marker['budget_seconds'], 2040)
+        def run(index):
+            self.assertEqual(self.ctx.table_item_deadline, clock[0] + 480)
+            clock[0] += 470
+            return self.callback(index)
+        with patch.object(table.time, 'monotonic', side_effect=lambda: clock[0]):
+            result = table.execute_items(self.ctx, run)
+        self.assertEqual([r['status'] for r in result], ['success'] * 3)
+        self.assertEqual(clock[0] - 100, 1410)
+        self.assertEqual([r['attempt'] for r in self.rows()], [1] * 3)
+
+    def test_item_deadline_still_fails_after_480_seconds_and_caps_to_parent(self):
+        clock = [100.0]
+        self.ctx.deadline = 10000
+        def overrun(index):
+            self.assertEqual(self.ctx.table_item_deadline, clock[0] + 480)
+            clock[0] += 481
+            return self.callback(index)
+        with patch.object(table.time, 'monotonic', side_effect=lambda: clock[0]):
+            result = table.execute_items(self.ctx, overrun)
+        self.assertEqual([r['error_code'] for r in result], ['workflow_table_item_budget_exceeded'] * 3)
+        self.ctx.deadline = clock[0] + 200
+        def parent_cap(index):
+            self.assertEqual(self.ctx.table_item_deadline, self.ctx.deadline)
+            return self.callback(index)
+        with patch.object(table.time, 'monotonic', side_effect=lambda: clock[0]):
+            result = table.execute_items(self.ctx, parent_cap)
+        self.assertEqual([r['status'] for r in result], ['success'] * 3)
+
     def test_fail_second_complete_third_immediate_save_success_not_rerun(self):
         calls=[]
         def run(index):

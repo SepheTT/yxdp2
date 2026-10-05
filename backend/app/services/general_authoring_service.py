@@ -384,7 +384,7 @@ def generate_authoring_draft(
         return draft_store.fail_request(
             user_id=user_id, request_id=payload.request_id,
             reason_code="needs_clarification" if reply.turn_type == "ask" else "unsupported_request",
-            assistant_text=reply.text[:2000], turn_type=reply.turn_type,
+            assistant_text=reply.text, turn_type=reply.turn_type,
         )
     except DraftConflict:
         # A concurrent cancel won the CAS after the remote model returned.  Its
@@ -448,8 +448,6 @@ def update_authoring_draft(
             if name not in declared or any(marker in name for marker in ("SECRET", "TOKEN", "PASSWORD", "API_KEY", "PRIVATE_KEY")):
                 raise ValueError("invalid_environment_default_name")
             text = str(value or "")
-            if len(text) > 2000:
-                raise ValueError("environment_default_too_long")
             normalized[name] = text
         patch["environment_defaults"] = normalized
     if not patch:
@@ -1012,7 +1010,7 @@ def _freeze_v2_definition(
     if status == "error":
         raise ValueError(
             "general_workflow_v2_invalid: "
-            + "; ".join(str(item.get("code")) for item in (messages or [])[:8])
+            + "; ".join(str(item.get("code")) for item in (messages or []))
         )
     return frozen
 
@@ -1079,8 +1077,8 @@ def create_personal_workflow_v2_draft(
     draft = {
         "draft_id": f"workflow-import:{receipt}",
         "request_id": f"workflow-import:{receipt}",
-        "display_name": str(display_name or "Imported Workflow").strip()[:120] or "Imported Workflow",
-        "description": str(description or "").strip()[:1000],
+        "display_name": str(display_name or "Imported Workflow").strip() or "Imported Workflow",
+        "description": str(description or "").strip(),
         "workflow_spec": {
             "format": "general_workflow_v2",
             "workflow_definition": deepcopy(workflow_definition),
@@ -1331,7 +1329,7 @@ def apply_session_candidate(
             is_admin=is_admin,
         )
         if blocking:
-            raise ValueError("candidate_invalid: " + "; ".join(blocking[:5]))
+            raise ValueError("candidate_invalid: " + "; ".join(blocking))
     if object_type == "skill":
         # The write boundary re-runs the host validator instead of trusting the
         # Redis snapshot: a revise session's revision 1 is a projection that no
@@ -1341,7 +1339,7 @@ def apply_session_candidate(
         blocking = validate_candidate_for_session(conn, session=session, candidate=draft,
             user_id=user_id, is_admin=is_admin)
         if blocking:
-            raise ValueError("candidate_invalid: " + "; ".join(blocking[:5]))
+            raise ValueError("candidate_invalid: " + "; ".join(blocking))
     base_for_replay = session.get("base") if isinstance(session.get("base"), dict) else {}
     with conn.transaction():
         if operation == "revise":

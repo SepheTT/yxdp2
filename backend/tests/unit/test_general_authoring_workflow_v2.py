@@ -3209,11 +3209,15 @@ class TestManualEnvelopeIsValidated(unittest.TestCase):
             ],
         }))
 
-    def test_an_over_long_name_or_description_cannot_bypass_the_tool_limits(self) -> None:
+    def test_long_name_and_description_keep_the_nonempty_contract(self) -> None:
         from app.schemas.general_authoring import GeneralAuthoringModelDraft
 
-        self._rejected(lambda candidate: candidate.update({"display_name": "长" * 121}))
-        self._rejected(lambda candidate: candidate.update({"description": "长" * 1001}))
+        for field, value in (("display_name", "长" * 121), ("description", "长" * 1001)):
+            store, first = self._prepared()
+            candidate = deepcopy(first["current"])
+            candidate[field] = value
+            result = self._submit(store, candidate)
+            self.assertEqual(result["current"][field], value)
         self._rejected(lambda candidate: candidate.update({"display_name": ""}))
         self._rejected(lambda candidate: candidate.update({"description": ""}))
         # And the limits are the natural-language contract's, not a second copy.

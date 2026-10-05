@@ -1090,11 +1090,21 @@ def exec_llm(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResolve
         # their hash; the versioned host boundary owns the nested contract.
         output_spec = {**output_spec, "json_schema": model_result_schema()}
         prompt += table_review_result_prompt()
-        from app.services.ppi_review_content import prescription_partner_presence
+        from app.services.ppi_review_content import host_not_applicable_checks
         frozen = loads_json(ctx.table_item.get('frozen_input_json'), {})
         if frozen.get('medications'):
-            host_na = [key for key, present in prescription_partner_presence(frozen).items() if not present]
+            host_na = list(host_not_applicable_checks(frozen))
             prompt += '\n宿主不适用维度（省略这些检查）：' + ','.join(host_na)
+            from app.services.table_review_result_contract import (build_judgement_material, ALL_DRUG_CHECKS,
+                                                                   required_medication_ids)
+            facts = build_judgement_material(frozen)['cell_refs']
+            aliases = {r['ref_id']: f'[F{i}]' for i, r in enumerate(facts.values(), 1)}
+            required_names = {}
+            for key in sorted(ALL_DRUG_CHECKS - set(host_na)):
+                ids = required_medication_ids(frozen, key)
+                required_names[key] = [aliases[d['cell_refs']['raw_name']['ref_id']]
+                                      for d in frozen['medications'] if d['medication_id'] in ids]
+            prompt += '\n宿主各维度必需药名fact_refs（全部绑定）：' + json.dumps(required_names, ensure_ascii=False)
     if ctx.table_item is not None:
         from app.services.table_review_result_contract import bind_guideline_delivery, TableReviewProtocolError
         passages = getattr(ctx, 'table_guideline_passages', None)

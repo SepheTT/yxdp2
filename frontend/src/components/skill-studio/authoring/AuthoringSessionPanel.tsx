@@ -75,6 +75,9 @@ export function AuthoringSessionPanel({
   renderCandidate,
 }: AuthoringSessionPanelProps) {
   const [message, setMessage] = useState("");
+  const messageChars = Array.from(message).length;
+  const [showAllDiff, setShowAllDiff] = useState(false);
+  const diffEntries = session.last_diff?.entries_all ?? session.last_diff?.entries ?? [];
   const [busy, setBusy] = useState<"turn" | "undo" | "apply" | "discard" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [activeTurnId, setActiveTurnId] = useState<string | null>(null);
@@ -212,6 +215,10 @@ export function AuthoringSessionPanel({
               <div key={`${entry.role}-${index}`} className="text-sm">
                 <span className="mr-2 text-xs uppercase text-muted-foreground">{entry.role}</span>
                 <span className="whitespace-pre-wrap">{entry.content}</span>
+                {entry.tool_trace?.length ? <details className="mt-1 text-xs text-muted-foreground">
+                  <summary>工具步骤共 {entry.tool_trace_total ?? entry.tool_trace.length} 条{entry.tool_trace_truncated ? "（预览已截断，展开查看全部）" : ""}</summary>
+                  <ol>{(entry.tool_trace_all ?? entry.tool_trace).map((item, i) => <li key={i}>{item.tool}：{item.ok ? "完成" : "失败"}</li>)}</ol>
+                </details> : null}
               </div>
             ))
           )}
@@ -233,13 +240,13 @@ export function AuthoringSessionPanel({
           <textarea
             className="h-20 w-full resize-none rounded-md border border-input bg-background px-3 py-2 text-sm"
             value={message}
-            maxLength={8000}
             placeholder="例如：把找到的资料接到判断这一步；或者把最后的结果改成分项列出"
             onChange={(event) => setMessage(event.target.value)}
             disabled={busy !== null || session.state !== "ready"}
           />
+          <p className="text-xs text-muted-foreground">{messageChars} / 32000 字{messageChars > 32000 ? "；请分段发送，输入内容未截断。" : "；长需求可分段发送。"}</p>
           <div className="flex items-center gap-2">
-            <Button size="sm" onClick={() => void sendTurn()} disabled={!message.trim() || busy !== null || session.state !== "ready"}>
+            <Button size="sm" onClick={() => void sendTurn()} disabled={!message.trim() || messageChars > 32000 || busy !== null || session.state !== "ready"}>
               发送修改
             </Button>
             {busy === "turn" ? (
@@ -286,9 +293,11 @@ export function AuthoringSessionPanel({
             <p className="mt-1 text-xs" data-testid="authoring-diff-summary">
               {summarizeAuthoringDiff(session.last_diff?.entries)}
             </p>
+            <p className="text-xs text-muted-foreground">共 {session.last_diff?.total ?? diffEntries.length} 条{!showAllDiff && diffEntries.length > 12 ? "，仅预览前 12 条（已截断）" : ""}</p>
+            {diffEntries.length > 12 ? <Button size="sm" variant="ghost" onClick={() => setShowAllDiff(!showAllDiff)}>{showAllDiff ? "收起" : "查看全部变更"}</Button> : null}
             {session.last_diff?.entries?.length ? (
               <ul className="mt-2 space-y-1 text-xs text-muted-foreground">
-                {session.last_diff.entries.slice(0, 12).map((entry, index) => (
+                {(showAllDiff ? diffEntries : diffEntries.slice(0, 12)).map((entry, index) => (
                   <li key={`${entry.kind}-${entry.path}-${index}`}>
                     {/* Business wording only: the raw diff kind and the internal
                         path are used to locate the change, not to describe it. */}

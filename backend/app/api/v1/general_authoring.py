@@ -20,6 +20,7 @@ from app.schemas.general_authoring import (
     RevisionRequest,
     UpdateAuthoringDraftRequest,
 )
+from app.core.general_authoring_limits import AUTHORING_MESSAGE_TOO_LONG
 from app.core.config import get_settings
 from app.core.database import fetch_one
 from app.services.agent_authoring_revision_service import (
@@ -115,6 +116,8 @@ def _raise_session_error(exc: Exception) -> None:
     }:
         raise HTTPException(status_code=409, detail=reason) from exc
     if reason:
+        if getattr(exc, "detail", None) == AUTHORING_MESSAGE_TOO_LONG:
+            raise HTTPException(status_code=422, detail=AUTHORING_MESSAGE_TOO_LONG) from exc
         raise HTTPException(status_code=422, detail=reason) from exc
     _raise_authoring_error(exc)
 

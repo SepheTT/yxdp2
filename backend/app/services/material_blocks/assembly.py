@@ -22,14 +22,19 @@ def operational_failure(payload):
 CATEGORY = dict(basics='basic_info', diagnoses='diagnosis', procedures='procedure', key_labs='lab_result')
 DIMENSION = dict(basics='other', diagnoses='diagnosis', procedures='procedure', key_labs='lab', medications='medication')
 MED_FIELDS = ('entry_id', 'name', 'name_raw', 'dose', 'unit', 'route', 'frequency', 'start_time', 'stop_time',
-              'order_type', 'source_role', 'classification', 'quality', 'issues', 'reference_only')
+              'order_type', 'source_role', 'classification', 'quality', 'issues', 'reference_only',
+              'route_raw', 'frequency_raw', 'terminology', 'terminology_ref')
 
 
 def compact_medication(row):
     """Whole navigation fields only; this projection never mints evidence."""
     fields = ('entry_id', 'name', 'dose', 'unit', 'frequency', 'route', 'start_time', 'stop_time',
-              'order_type', 'source_role', 'classification', 'quality', 'issues', 'reference_only')
+              'order_type', 'source_role', 'classification', 'quality', 'issues', 'reference_only',
+              'name_raw', 'route_raw', 'frequency_raw', 'terminology', 'terminology_ref')
     item = {k: row.get(k) for k in fields}
+    if item.get('terminology'):
+        from app.services.patient_record_terminology import compact_matches
+        item['terminology'] = compact_matches(item['terminology'])
     if not item['name']: item['name_raw'] = row.get('name_raw')
     return item
 
