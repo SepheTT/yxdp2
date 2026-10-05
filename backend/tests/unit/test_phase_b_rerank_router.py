@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from tests.support.retrieval_gateway_fixture import GatewaySearchMock
+
 import sys
 import unittest
 from pathlib import Path
@@ -12,17 +14,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 class TestRerankRouter(unittest.TestCase):
     @patch("app.graph.nodes.retrieve_evidence.llm_rerank_evidence")
     @patch("app.graph.nodes.retrieve_evidence.cross_encoder_rerank")
-    @patch("app.graph.nodes.retrieve_evidence.search_kb_hybrid")
+    @patch("app.graph.nodes.retrieve_evidence.search_documents", new_callable=GatewaySearchMock)
     @patch("app.graph.nodes.retrieve_evidence.search_case_hybrid")
     @patch("app.graph.nodes.retrieve_evidence.list_bound_doc_ids_for_skills")
     @patch("app.graph.nodes.retrieve_evidence.check_kb_readiness")
     @patch("app.graph.nodes.retrieve_evidence.index_case_chunks")
-    @patch("app.graph.nodes.retrieve_evidence.choose_retrieval_path")
+
     @patch("app.graph.nodes.retrieve_evidence.get_settings")
     def test_hybrid_prefers_bge_and_skips_llm(
         self,
         mock_get_settings,
-        mock_choose_path,
+
         mock_index_case_chunks,
         mock_check_kb_ready,
         mock_list_bound_doc_ids,
@@ -40,7 +42,7 @@ class TestRerankRouter(unittest.TestCase):
             evidence_rerank_llm_fallback_enabled=True,
             feature_linearrag=False,
         )
-        mock_choose_path.return_value = "pg_qdrant"
+
         mock_check_kb_ready.return_value = {"ready": True, "reason": "ok", "detail": "ready"}
         mock_list_bound_doc_ids.side_effect = (
             lambda conn, skill_ids, include_all_bound=False, require_searchable=False: ["doc-kb-1"]
@@ -96,6 +98,7 @@ class TestRerankRouter(unittest.TestCase):
         ]
 
         state = {
+            "user_id": "test-reviewer",
             "run_id": "run-rerank-1",
             "chunks": [],
             "skill_ids_used": ["skill-1"],
@@ -126,17 +129,17 @@ class TestRerankRouter(unittest.TestCase):
 
     @patch("app.graph.nodes.retrieve_evidence.llm_rerank_evidence")
     @patch("app.graph.nodes.retrieve_evidence.cross_encoder_rerank")
-    @patch("app.graph.nodes.retrieve_evidence.search_kb_hybrid")
+    @patch("app.graph.nodes.retrieve_evidence.search_documents", new_callable=GatewaySearchMock)
     @patch("app.graph.nodes.retrieve_evidence.search_case_hybrid")
     @patch("app.graph.nodes.retrieve_evidence.list_bound_doc_ids_for_skills")
     @patch("app.graph.nodes.retrieve_evidence.check_kb_readiness")
     @patch("app.graph.nodes.retrieve_evidence.index_case_chunks")
-    @patch("app.graph.nodes.retrieve_evidence.choose_retrieval_path")
+
     @patch("app.graph.nodes.retrieve_evidence.get_settings")
     def test_hybrid_falls_back_to_llm_when_bge_has_no_scores(
         self,
         mock_get_settings,
-        mock_choose_path,
+
         mock_index_case_chunks,
         mock_check_kb_ready,
         mock_list_bound_doc_ids,
@@ -154,7 +157,7 @@ class TestRerankRouter(unittest.TestCase):
             evidence_rerank_llm_fallback_enabled=True,
             feature_linearrag=False,
         )
-        mock_choose_path.return_value = "pg_qdrant"
+
         mock_check_kb_ready.return_value = {"ready": True, "reason": "ok", "detail": "ready"}
         mock_list_bound_doc_ids.side_effect = (
             lambda conn, skill_ids, include_all_bound=False, require_searchable=False: ["doc-kb-1"]
@@ -207,6 +210,7 @@ class TestRerankRouter(unittest.TestCase):
         )
 
         state = {
+            "user_id": "test-reviewer",
             "run_id": "run-rerank-2",
             "chunks": [],
             "skill_ids_used": ["skill-1"],
@@ -237,17 +241,17 @@ class TestRerankRouter(unittest.TestCase):
 
     @patch("app.graph.nodes.retrieve_evidence.llm_rerank_evidence")
     @patch("app.graph.nodes.retrieve_evidence.cross_encoder_rerank")
-    @patch("app.graph.nodes.retrieve_evidence.search_kb_hybrid")
+    @patch("app.graph.nodes.retrieve_evidence.search_documents", new_callable=GatewaySearchMock)
     @patch("app.graph.nodes.retrieve_evidence.search_case_hybrid")
     @patch("app.graph.nodes.retrieve_evidence.list_bound_doc_ids_for_skills")
     @patch("app.graph.nodes.retrieve_evidence.check_kb_readiness")
     @patch("app.graph.nodes.retrieve_evidence.index_case_chunks")
-    @patch("app.graph.nodes.retrieve_evidence.choose_retrieval_path")
+
     @patch("app.graph.nodes.retrieve_evidence.get_settings")
     def test_hybrid_uses_passthrough_when_bge_missing_and_llm_fallback_disabled(
         self,
         mock_get_settings,
-        mock_choose_path,
+
         mock_index_case_chunks,
         mock_check_kb_ready,
         mock_list_bound_doc_ids,
@@ -265,7 +269,7 @@ class TestRerankRouter(unittest.TestCase):
             evidence_rerank_llm_fallback_enabled=False,
             feature_linearrag=False,
         )
-        mock_choose_path.return_value = "pg_qdrant"
+
         mock_check_kb_ready.return_value = {"ready": True, "reason": "ok", "detail": "ready"}
         mock_list_bound_doc_ids.return_value = ["doc-kb-1"]
         mock_search_case.return_value = []
@@ -291,6 +295,7 @@ class TestRerankRouter(unittest.TestCase):
         ]
 
         state = {
+            "user_id": "test-reviewer",
             "run_id": "run-rerank-3",
             "chunks": [],
             "skill_ids_used": ["skill-ppi"],

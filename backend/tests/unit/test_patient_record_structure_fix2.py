@@ -13,11 +13,11 @@ from tests.unit.test_patient_record_structure_fix1 import strong_signal_double
 from tests.unit.test_patient_record_structure import unit
 
 
-ROOT = Path(__file__).resolve().parents[3]
+from tests.support.real_recording import REAL_EVIDENCE, require_real_recording
 
 
 def replay_pages():
-    payload = json.loads((ROOT / 'tasks/patient-record-platform/evidence/m2a-real/s3.json').read_text())
+    payload = json.loads(require_real_recording(REAL_EVIDENCE / 'm2a-real/s3.json').read_text())
     result = []
     for item in payload['pages']:
         page = pages.PageResult(**{

@@ -285,6 +285,12 @@ class RuntimeTests(unittest.TestCase):
         draft=copy.deepcopy(self.draft if draft is None else draft)
         return {'content':json.dumps(draft if requests is None else {'draft_report':draft,'supplement_requests':requests},ensure_ascii=False)}
 
+    def test_quota_stops_material_runtime_after_first_model_call(self):
+        from app.llm.provider_quota import ProviderQuotaExhausted
+        model=Mock(side_effect=ProviderQuotaExhausted('Arrearage',400))
+        with self.assertRaises(ProviderQuotaExhausted): self.run_agent(model)
+        self.assertEqual(model.call_count,1)
+
     def test_prefetch_citable_and_ledger_checked(self):
         result,steps=self.run_agent(lambda *a,**kw:self.response())
         self.assertEqual(result['status'],'success');self.assertEqual(result['output_object']['facts'][0]['record_evidence_status'],'verified')

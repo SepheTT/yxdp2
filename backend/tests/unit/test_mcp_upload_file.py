@@ -47,7 +47,9 @@ class TestUploadFileTool(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmpdir:
             uploads_dir = Path(tmpdir)
-            mock_get_settings.return_value = MagicMock(uploads_dir=uploads_dir)
+            from app.core.storage import LocalStorageBackend
+            self.enterContext(patch("app.core.storage.get_storage", return_value=LocalStorageBackend(uploads_dir)))
+            mock_get_settings.return_value = MagicMock(uploads_dir=uploads_dir, storage_root=uploads_dir)
             conn = MagicMock()
             mock_get_conn.return_value = conn
             mock_pool.return_value = MagicMock(putconn=MagicMock())
@@ -84,8 +86,9 @@ class TestUploadFileTool(unittest.TestCase):
             self.assertIn("file_size_bytes", sql)
             self.assertIn("owner_user_id", sql)
             self.assertNotIn("file_size,", sql)
-            self.assertEqual(params[5], "uploader-1")
-            self.assertEqual(params[6], "uploader-1")
+            self.assertEqual(params[8], "uploader-1")  # uploaded_by after storage fields
+            self.assertEqual(params[9], "uploader-1")  # owner_user_id
+            self.assertEqual(params[6], 11)
             self.assertEqual(result["size_bytes"], 11)
             self.assertTrue(Path(params[2]).is_file())
             conn.commit.assert_called_once()
@@ -112,7 +115,9 @@ class TestUploadFileTool(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmpdir:
             uploads_dir = Path(tmpdir)
-            mock_get_settings.return_value = MagicMock(uploads_dir=uploads_dir)
+            from app.core.storage import LocalStorageBackend
+            self.enterContext(patch("app.core.storage.get_storage", return_value=LocalStorageBackend(uploads_dir)))
+            mock_get_settings.return_value = MagicMock(uploads_dir=uploads_dir, storage_root=uploads_dir)
             conn = MagicMock()
             mock_get_conn.return_value = conn
             mock_pool.return_value = MagicMock(putconn=MagicMock())
@@ -147,7 +152,7 @@ class TestUploadFileTool(unittest.TestCase):
 
             mcp_dir = uploads_dir / "mcp"
             self.assertTrue(mcp_dir.exists())
-            self.assertEqual(list(mcp_dir.iterdir()), [])
+            self.assertEqual([p for p in mcp_dir.rglob("*") if p.is_file()], [])
 
 
 if __name__ == "__main__":

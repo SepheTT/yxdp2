@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from tests.support.retrieval_gateway_fixture import GatewaySearchMock
+
 import copy
 import json
 import tempfile
@@ -396,7 +398,7 @@ class PrescriptionReviewEngineV0Tests(unittest.TestCase):
         groups = {finding["rule_group"] for finding in findings}
         self.assertEqual(groups, {"duplicate_medication", "ddi_pair_hit"})
         for finding in findings:
-            self.assertEqual(finding["finding_type"], "issue")
+            self.assertEqual(finding["finding_type"], "needs_plan")
             self.assertTrue(finding["recommendation"])
             self.assertIsInstance(finding["payload"]["recommendation"], dict)
             self.assertIn(finding["rule_id"], finding["_rule_refs"])
@@ -1378,10 +1380,10 @@ class PrescriptionReviewEngineV0Tests(unittest.TestCase):
         }
 
         with (
-            patch("app.graph.nodes.retrieve_evidence.choose_retrieval_path", return_value="pg_qdrant"),
+
             patch("app.graph.nodes.retrieve_evidence.check_kb_readiness", return_value={"ready": True}),
-            patch("app.graph.nodes.retrieve_evidence.resolve_readable_doc_ids", return_value=["doc-rule"]),
-            patch("app.graph.nodes.retrieve_evidence.list_bound_doc_ids_for_skills", return_value=[]),
+            patch("app.services.library_access_service.resolve_readable_doc_ids", return_value=["doc-rule"]),
+            patch("app.graph.nodes.retrieve_evidence.list_bound_doc_ids_for_skills", side_effect=lambda *a, **kw: ["doc-rule"] if kw.get("include_all_bound") else []),
             patch("app.graph.nodes.retrieve_evidence.index_case_chunks"),
             patch("app.graph.nodes.retrieve_evidence.fetch_all", return_value=[{"kb_doc_id": "doc-rule"}]),
             patch(
@@ -1396,7 +1398,7 @@ class PrescriptionReviewEngineV0Tests(unittest.TestCase):
                 ),
             ),
             patch("app.graph.nodes.retrieve_evidence.search_case_hybrid", return_value=[]),
-            patch("app.graph.nodes.retrieve_evidence.search_kb_hybrid", return_value=[kb_hit]) as search_kb,
+            patch("app.graph.nodes.retrieve_evidence.search_documents", new_callable=GatewaySearchMock, return_value=[kb_hit]) as search_kb,
             patch(
                 "app.graph.nodes.retrieve_evidence._select_hits_with_rerank",
                 return_value=([dict(kb_hit, _evidence_source="kb")], {"rationale": "test", "backend": "test", "strategy": "test"}),
@@ -1404,7 +1406,7 @@ class PrescriptionReviewEngineV0Tests(unittest.TestCase):
         ):
             result = retrieve_evidence(state, object())
 
-        self.assertEqual(search_kb.call_args.kwargs["doc_ids"], ["doc-rule"])
+        self.assertEqual(search_kb.call_args.kwargs["requested_scope"].requested_doc_ids, ("doc-rule",))
         candidates = result["findings"][0]["_evidence_candidates"]
         self.assertEqual(candidates[0]["chunk_id"], "chunk-rule")
         self.assertEqual(result["retrieval_trace"][0]["kb_scope"], "rule_asset_sources")
@@ -1460,10 +1462,10 @@ class PrescriptionReviewEngineV0Tests(unittest.TestCase):
             self.assertGreaterEqual(conn.commits, 1)
 
         with (
-            patch("app.graph.nodes.retrieve_evidence.choose_retrieval_path", return_value="pg_qdrant"),
+
             patch("app.graph.nodes.retrieve_evidence.check_kb_readiness", return_value={"ready": True}),
-            patch("app.graph.nodes.retrieve_evidence.resolve_readable_doc_ids", return_value=["doc-rule"]),
-            patch("app.graph.nodes.retrieve_evidence.list_bound_doc_ids_for_skills", return_value=[]),
+            patch("app.services.library_access_service.resolve_readable_doc_ids", return_value=["doc-rule"]),
+            patch("app.graph.nodes.retrieve_evidence.list_bound_doc_ids_for_skills", side_effect=lambda *a, **kw: ["doc-rule"] if kw.get("include_all_bound") else []),
             patch("app.graph.nodes.retrieve_evidence.index_case_chunks", side_effect=_assert_tx_closed_before_index),
             patch(
                 "app.graph.nodes.retrieve_evidence.fetch_all",
@@ -1481,7 +1483,7 @@ class PrescriptionReviewEngineV0Tests(unittest.TestCase):
                 ),
             ),
             patch("app.graph.nodes.retrieve_evidence.search_case_hybrid", return_value=[]),
-            patch("app.graph.nodes.retrieve_evidence.search_kb_hybrid", return_value=[kb_hit]) as search_kb,
+            patch("app.graph.nodes.retrieve_evidence.search_documents", new_callable=GatewaySearchMock, return_value=[kb_hit]) as search_kb,
             patch(
                 "app.graph.nodes.retrieve_evidence._select_hits_with_rerank",
                 return_value=([dict(kb_hit, _evidence_source="kb")], {"rationale": "test", "backend": "test", "strategy": "test"}),
@@ -1526,10 +1528,10 @@ class PrescriptionReviewEngineV0Tests(unittest.TestCase):
         }
 
         with (
-            patch("app.graph.nodes.retrieve_evidence.choose_retrieval_path", return_value="pg_qdrant"),
+
             patch("app.graph.nodes.retrieve_evidence.check_kb_readiness", return_value={"ready": True}),
             patch(
-                "app.graph.nodes.retrieve_evidence.resolve_readable_doc_ids",
+                "app.services.library_access_service.resolve_readable_doc_ids",
                 return_value=["doc-uploaded", "seed-ppi-prescription-review-reference-kb"],
             ),
             patch("app.graph.nodes.retrieve_evidence.list_bound_doc_ids_for_skills", return_value=["doc-uploaded"]),
@@ -1550,7 +1552,7 @@ class PrescriptionReviewEngineV0Tests(unittest.TestCase):
                 ),
             ),
             patch("app.graph.nodes.retrieve_evidence.search_case_hybrid", return_value=[]),
-            patch("app.graph.nodes.retrieve_evidence.search_kb_hybrid", return_value=[kb_hit]) as search_kb,
+            patch("app.graph.nodes.retrieve_evidence.search_documents", new_callable=GatewaySearchMock, return_value=[kb_hit]) as search_kb,
             patch(
                 "app.graph.nodes.retrieve_evidence._select_hits_with_rerank",
                 return_value=([dict(kb_hit, _evidence_source="kb")], {"rationale": "test", "backend": "test", "strategy": "test"}),
@@ -1558,7 +1560,7 @@ class PrescriptionReviewEngineV0Tests(unittest.TestCase):
         ):
             result = retrieve_evidence(state, object())
 
-        self.assertEqual(search_kb.call_args.kwargs["doc_ids"], ["doc-uploaded"])
+        self.assertEqual(search_kb.call_args.kwargs["requested_scope"].requested_doc_ids, ("doc-uploaded",))
         self.assertEqual(result["retrieval_trace"][0]["kb_scope"], "selected_skills")
 
     def test_runtime_reference_scope_wins_when_runtime_and_rule_refs_exist(self) -> None:
@@ -1597,9 +1599,9 @@ class PrescriptionReviewEngineV0Tests(unittest.TestCase):
         }
 
         with (
-            patch("app.graph.nodes.retrieve_evidence.choose_retrieval_path", return_value="pg_qdrant"),
+
             patch("app.graph.nodes.retrieve_evidence.check_kb_readiness", return_value={"ready": True}),
-            patch("app.graph.nodes.retrieve_evidence.resolve_readable_doc_ids", return_value=["doc-readable"]),
+            patch("app.services.library_access_service.resolve_readable_doc_ids", return_value=["doc-readable"]),
             patch("app.graph.nodes.retrieve_evidence.list_bound_doc_ids_for_skills", return_value=[]),
             patch("app.graph.nodes.retrieve_evidence.index_case_chunks"),
             patch("app.graph.nodes.retrieve_evidence.fetch_all", return_value=[{"kb_doc_id": "doc-not-readable"}]),
@@ -1615,7 +1617,7 @@ class PrescriptionReviewEngineV0Tests(unittest.TestCase):
                 ),
             ),
             patch("app.graph.nodes.retrieve_evidence.search_case_hybrid", return_value=[]),
-            patch("app.graph.nodes.retrieve_evidence.search_kb_hybrid") as search_kb,
+            patch("app.graph.nodes.retrieve_evidence.search_documents", new_callable=GatewaySearchMock) as search_kb,
             patch(
                 "app.graph.nodes.retrieve_evidence._select_hits_with_rerank",
                 return_value=([], {"rationale": "test", "backend": "test", "strategy": "test"}),

@@ -35,7 +35,33 @@ def compact_medication(row):
     if item.get('terminology'):
         from app.services.patient_record_terminology import compact_matches
         item['terminology'] = compact_matches(item['terminology'])
+    if 'system_normalization' in row:
+        item.pop('terminology', None)
+        item['system_normalization'] = row['system_normalization']
     if not item['name']: item['name_raw'] = row.get('name_raw')
+    return item
+
+
+def model_medication(row):
+    """Project after host arithmetic; vocabulary coverage is not record coverage."""
+    item = deepcopy(row)
+    terminology = item.get('terminology')
+    if not terminology:
+        return item  # Legacy packets have no vocabulary state to disambiguate.
+    item.pop('terminology')
+    notes = {}
+    labels = dict(matched='已收录该写法', unknown='未收录该写法',
+                  ambiguous='该写法有多义匹配', broader_only='该写法仅匹配到宽泛概念')
+    for key in ('route', 'frequency'):
+        # Raw spelling is the clinical input; host status remains private.
+        raw = item.get(key + '_raw') or (terminology.get(key) or {}).get('raw_text') or item.get(key)
+        if raw:
+            item[key] = item[key + '_raw'] = raw
+        if key in terminology:
+            notes[key] = ('系统标准化：' + labels.get(terminology[key].get('status'), '该写法未完成标准化')
+                          + f'（原文见 {key}_raw）；词库状态不代表病历缺失或未解析')
+    if notes:
+        item['system_normalization'] = notes
     return item
 
 
@@ -168,6 +194,16 @@ class Preparation:
         result = (items, continuation)
         self.original_cache[key] = result
         return result
+
+
+def drop_satisfied_required_gaps(material):
+    """A field counts as delivered once any occurrence with record refs is
+    delivered; skipped repeats of it must not read as a missing fact."""
+    delivered = {str((item.get('fields') or {}).get('name') or '') for item in material.get('items', [])
+                 if item.get('record_refs')}
+    material['gaps'] = [g for g in material.get('gaps', []) if not (
+        g.get('code') == 'required_fact_not_delivered' and str(g.get('field') or '') in delivered)]
+    return material
 
 
 def gap(code, **fields):
@@ -482,6 +518,7 @@ def assemble(preparation, block, params, max_chars):
         result['coverage']['pending_count'] += 1
         result['gaps'] = [g for g in result['gaps'] if g['code'] == 'required_fact_not_delivered'] + [gap('block_budget')]
         if required_gap: result['gaps'].append(required_gap)
+    drop_satisfied_required_gaps(result)
     result['has_more'] = bool(result['coverage']['pending_count'] or result['gaps'])
     result['status'] = 'partial' if result['has_more'] else 'complete'
     refs = [{k:o['source'][k] for k in ('source_ref','start','end')} for o in result['originals']]

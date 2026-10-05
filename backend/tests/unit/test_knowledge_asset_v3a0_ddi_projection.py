@@ -63,7 +63,7 @@ class KnowledgeAssetV3a0DdiProjectionTests(unittest.TestCase):
         self.assertEqual(result["finding_count"], 1)
         self.assertEqual(result["rule_ids"], ["v3a0_ppi_ddi_clopidogrel_omeprazole_v3a0_rule"])
         finding = result["findings"][0]
-        self.assertEqual(finding["finding_type"], "issue")
+        self.assertEqual(finding["finding_type"], "needs_plan")
         self.assertEqual(finding["payload"]["clinical_action"]["severity"], "high")
         asset_ids = {
             asset.get("asset_id")

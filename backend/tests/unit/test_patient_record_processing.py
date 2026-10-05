@@ -1,4 +1,5 @@
 """M2-B durable transcription; only the dedicated test database and OCR replays."""
+from tests.support.real_recording import require_real_recording
 from tests.support import test_env  # noqa: F401
 import asyncio
 import copy
@@ -51,7 +52,7 @@ class PatientRecordProcessingTests(api_tests.PatientRecordApiTests):
 
     def test_long_record_resume_duplicate_and_complete_units(self):
         run = self.create(3)
-        replay = pages.ReplayOCR(FIXTURES / 's3_mineru_table_first.json')
+        replay = pages.ReplayOCR(require_real_recording(FIXTURES / 's3_mineru_table_first.json'))
         with patch.object(pages, 'parse_ocr_batch', side_effect=replay) as calls:
             jobs = service.pending_batches()
             for job in jobs[:3]:
@@ -100,7 +101,7 @@ class PatientRecordProcessingTests(api_tests.PatientRecordApiTests):
     def test_empty_page_singleton_retry_and_exhaustion(self):
         for always in (False, True):
             run = self.create()
-            replay = pages.ReplayOCR(FIXTURES / 's2_mineru_table_first.json')
+            replay = pages.ReplayOCR(require_real_recording(FIXTURES / 's2_mineru_table_first.json'))
             seen = []
             def empty(path, *, physical_pages):
                 seen.append(physical_pages)
@@ -122,7 +123,7 @@ class PatientRecordProcessingTests(api_tests.PatientRecordApiTests):
 
     def test_manual_retry_scope_and_permissions(self):
         run = self.create()
-        replay = pages.ReplayOCR(FIXTURES / 's2_mineru_table_first.json')
+        replay = pages.ReplayOCR(require_real_recording(FIXTURES / 's2_mineru_table_first.json'))
         with patch.object(pages, 'parse_ocr_batch', side_effect=RuntimeError('secret provider error')):
             self.drain()
         for user, role, profile, read, write in [(self.owner,'member','standard',200,200),
@@ -156,7 +157,7 @@ class PatientRecordProcessingTests(api_tests.PatientRecordApiTests):
         self.assertFalse(service.publish_batch(claim, []))
         with self.connection() as conn:
             conn.execute('UPDATE patient_record_parse_batches SET lease_until=0 WHERE batch_id=%s',(job['batch_id'],))
-        with patch.object(pages, 'parse_ocr_batch', side_effect=pages.ReplayOCR(FIXTURES/'s2_mineru_table_first.json')):
+        with patch.object(pages, 'parse_ocr_batch', side_effect=pages.ReplayOCR(require_real_recording(FIXTURES / 's2_mineru_table_first.json'))):
             self.drain()
         self.assertEqual(self.progress()['success_pages'],17)
 
@@ -185,7 +186,7 @@ class PatientRecordProcessingTests(api_tests.PatientRecordApiTests):
             if 'INSERT INTO document_content_units' in sql:
                 raise RuntimeError('injected disk/DB publication failure')
             return original(conn, sql, args)
-        with patch.object(pages, 'parse_ocr_batch', side_effect=pages.ReplayOCR(FIXTURES/'s2_mineru_table_first.json')):
+        with patch.object(pages, 'parse_ocr_batch', side_effect=pages.ReplayOCR(require_real_recording(FIXTURES / 's2_mineru_table_first.json'))):
             with patch.object(service, 'execute', side_effect=broken):
                 with self.assertRaises(RuntimeError):
                     service.process_batch(job['batch_id'])
@@ -221,7 +222,7 @@ class PatientRecordProcessingTests(api_tests.PatientRecordApiTests):
 
     def test_version_binding_void_restore_and_artifact_integrity(self):
         run = self.create()
-        with patch.object(pages,'parse_ocr_batch',side_effect=pages.ReplayOCR(FIXTURES/'s2_mineru_table_first.json')):
+        with patch.object(pages,'parse_ocr_batch',side_effect=pages.ReplayOCR(require_real_recording(FIXTURES / 's2_mineru_table_first.json'))):
             self.drain()
         client = self.client()
         for suffix in ('/progress','/pages','/pages/1/content'):
@@ -255,7 +256,7 @@ class PatientRecordProcessingTests(api_tests.PatientRecordApiTests):
         self.assertEqual(self.progress()['pending_pages'],0)
         self.assertIn('中断',self.client().get(self.base+'/pages').json()['data']['items'][0]['failure_reason'])
         self.client().post(self.base+'/retry',json={'page_numbers':[1]})
-        with patch.object(pages,'parse_ocr_batch',side_effect=pages.ReplayOCR(FIXTURES/'s2_mineru_table_first.json')):
+        with patch.object(pages,'parse_ocr_batch',side_effect=pages.ReplayOCR(require_real_recording(FIXTURES / 's2_mineru_table_first.json'))):
             self.drain()
         self.assertEqual(self.progress()['success_pages'],1)
 
@@ -305,7 +306,7 @@ class PatientRecordProcessingTests(api_tests.PatientRecordApiTests):
 
     def test_byte_limit_split_keeps_physical_page_mapping(self):
         self.create()
-        replay = pages.ReplayOCR(FIXTURES/'s2_mineru_table_first.json')
+        replay = pages.ReplayOCR(require_real_recording(FIXTURES / 's2_mineru_table_first.json'))
         with patch.object(pages,'BATCH_MAX_SIZE_MB',.001), patch.object(pages,'parse_ocr_batch',side_effect=replay) as calls:
             self.drain()
         self.assertEqual([c.kwargs['physical_pages'] for c in calls.call_args_list],[[i] for i in range(1,18)])
@@ -313,7 +314,7 @@ class PatientRecordProcessingTests(api_tests.PatientRecordApiTests):
 
     def test_page_text_without_layout_is_still_a_full_text_unit(self):
         self.create()
-        replay = pages.ReplayOCR(FIXTURES/'s2_mineru_table_first.json')
+        replay = pages.ReplayOCR(require_real_recording(FIXTURES / 's2_mineru_table_first.json'))
         def no_blocks(path, *, physical_pages):
             result = replay(path,physical_pages=physical_pages)
             for p in result.metadata['structured_content']['pages']:
@@ -337,7 +338,7 @@ class PatientRecordProcessingTests(api_tests.PatientRecordApiTests):
                 conn.execute('UPDATE encounter_versions SET parse_run_id=NULL WHERE parse_run_id=%s', (run,))
                 conn.execute('DELETE FROM document_parse_runs WHERE parse_run_id=%s', (run,))
             conn.execute("UPDATE encounter_versions SET status='voided' WHERE version_id=%s", (self.version,))
-        replay = pages.ReplayOCR(FIXTURES/'s2_mineru_table_first.json')
+        replay = pages.ReplayOCR(require_real_recording(FIXTURES / 's2_mineru_table_first.json'))
         with patch.object(pages,'parse_ocr_batch',side_effect=replay):
             self.drain()
         with self.connection() as conn:

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from tests.support.retrieval_gateway_fixture import GatewaySearchMock
+
 import copy
 import unittest
 from unittest.mock import patch
@@ -61,6 +63,8 @@ class AssetModeEndToEndSmokeTests(unittest.TestCase):
             conn.commit()
 
         state = ppi_patient_state()
+        state["user_id"] = "test-reviewer"
+        state["run_id"] = "synthetic-review-run"
         state["runtime_options"] = {
             "selected_skill_ids": [self.fixture.skill_id],
             "strict_mode": True,
@@ -70,14 +74,14 @@ class AssetModeEndToEndSmokeTests(unittest.TestCase):
         with get_conn() as conn:
             loaded = load_skill_version(state, conn)
             engine_state = run_prescription_review_engine(loaded, conn=conn)
-            with patch("app.graph.nodes.retrieve_evidence.choose_retrieval_path", return_value="mock"), patch(
+            with patch(
                 "app.graph.nodes.retrieve_evidence.check_kb_readiness",
                 return_value={"ready": True, "detail": "", "reason": ""},
             ), patch(
                 "app.graph.nodes.retrieve_evidence.search_case_hybrid",
                 return_value=[],
             ), patch(
-                "app.graph.nodes.retrieve_evidence.search_kb_hybrid",
+                "app.graph.nodes.retrieve_evidence.search_documents", new_callable=GatewaySearchMock,
                 return_value=[],
             ):
                 retrieved = retrieve_evidence(engine_state, conn=conn)

@@ -5,7 +5,7 @@ import re
 from copy import deepcopy
 import httpx
 from app.services.tool_call_protocol import ToolCallProtocolError
-from app.services.material_blocks.assembly import DeliverySet, Preparation, prepare_materials, prune_originals, operational_failure, compact_medication
+from app.services.material_blocks.assembly import DeliverySet, Preparation, prepare_materials, prune_originals, operational_failure, compact_medication, model_medication, drop_satisfied_required_gaps
 from app.services.material_blocks.run_budget import RunBudget, BudgetExceeded, budget_scope, estimate_tokens
 from app.services.patient_record_output_budget import encoded, size
 from app.services import patient_record_result_contract as gate
@@ -36,9 +36,9 @@ TOPICS_DONE = ('指南已经查好，就在上面的looked_up_guidelines里，�
 FORMAT_REPAIR = ('上一稿JSON格式无效（例如少了逗号或被截断）。指南已经查好，不能再查，不要输出kb_queries。'
     '现在重新输出完整的最终宿主报告JSON（紧凑、不缩进），台账理由保持简短。')
 REPORT_INSTRUCTION = ('第二步：根据上面的材料和查到的指南片段，直接输出最终宿主报告JSON（encounter_ref/facts/issues/ledger/gaps）；'
-    '查不到依据的写依据未核实；没检查完的药写not_checked并说明原因。')
+    '各检查维度独立给结论，查不到依据仅将该维度写not_checked并标basis_not_found，保留其他已查结论；部分检查的药写partial_checked。')
 FINAL_INSTRUCTION = ('补充次数已用完。只根据上面已交付的材料，直接输出最终宿主报告JSON'
-    '（encounter_ref/facts/issues/ledger/gaps），不要再请求补充；没检查完的药写not_checked并说明原因。')
+    '（encounter_ref/facts/issues/ledger/gaps），不要再请求补充；保留各维度已查结论，未查维度说明原因，部分检查的药写partial_checked。')
 
 
 def strip_code_fence(content):
@@ -59,7 +59,7 @@ def judgement_prompt(prompt, planned=False, phase='topics'):
         '不要请求目录或分类导航。未检查项目必须写not_checked。')
     return prompt + steps + ('等级、分类照抄原文。'
         '输出紧凑JSON（不缩进、不换行）；facts每项只写fact_id、dimension、record_refs，'
-        '不写raw_fields和assertion（系统会补原文）；台账reason一句话、30字以内，写已查项目或未查原因。')
+        '不写raw_fields和assertion（系统会补原文）；台账各维度reason简述结论或未查原因，不为缩短输出丢弃维度。')
 
 
 def item_names(material):
@@ -83,6 +83,9 @@ def select_materials(materials, prompt, user_input, schemas, budget, extra=(), g
     """Fit one request under the per-call cap; `extra` is the rest of that round and
     `reserve_tokens` keeps room for content that a later round will add."""
     selected = deepcopy(materials)
+    for material in selected:
+        if material['block_id'] == 'record.medications':
+            material['items'] = [model_medication(row) for row in material['items']]
     # Declaration order breaks ties only within optional/required classes.
     # One occurrence of each requested basic field and author-priority labs
     # survive optional expansions; medication originals share that priority.
@@ -152,6 +155,7 @@ def select_materials(materials, prompt, user_input, schemas, budget, extra=(), g
         if removing_required:
             last['gaps'].append(dict(code='required_fact_not_delivered', fact_id=removed.get('fact_id'),
                 field=(removed.get('fields') or {}).get('name'), detail=gap_code))
+            drop_satisfied_required_gaps(last)
         prune_originals(last)
         last['coverage']['delivered_count'] -= 1
         last['coverage']['pending_count'] += 1
@@ -190,7 +194,7 @@ def annotate_report(result, delivery, materials, budget, *, bounded=False):
     """Host annotations only. Never manufacture a professional judgement."""
     if result['status'] == 'failed': return result
     report = result['output_object']
-    judged = bool(report['issues'] or any(r['verdict'] == 'no_concern' or r['verdict'].startswith('issue:') for r in report['ledger']))
+    judged = bool(report['issues'] or any(r['verdict'] in ('no_concern', 'partial_checked') or r['verdict'].startswith('issue:') for r in report['ledger']))
     rows = {r['entry_id']:r for r in report['ledger']}
     delivered_ids = {e['entry_id'] for p in delivery.medications for e in p.get('items', [])
         if e.get('classification')=='drug' and e.get('source_role') in ('order','discharge_medication')}
@@ -209,16 +213,16 @@ def annotate_report(result, delivery, materials, budget, *, bounded=False):
             if missing.get('code') == 'required_fact_not_delivered':
                 report['gaps'].append(dict(code='record_evidence_missing', fact_ids=[],
                     detail='必需事实未交付：' + str(missing.get('field') or missing.get('fact_id'))))
-    incomplete = bool(bounded or material_gaps or any(r['verdict']=='not_checked' for r in rows.values()))
+    incomplete = bool(bounded or material_gaps or any(gate.ledger_incomplete(r) for r in rows.values()))
     report['analysis_completion'] = 'not_completed' if not judged else 'partial' if incomplete else 'completed'
-    if rows: report['ledger_status'] = 'partial' if any(r['verdict']=='not_checked' for r in rows.values()) else report['ledger_status']
+    if rows: report['ledger_status'] = 'partial' if any(gate.ledger_incomplete(r) for r in rows.values()) else report['ledger_status']
     report['material_coverage'] = dict(expected_count=len(universe), delivered_count=len(delivered_ids),
                                       pending_count=len(set(universe)-delivered_ids), expected_complete=delivery.expected_complete,
                                       blocks=material_gaps)
     if incomplete or not judged:
         report['gaps'].append(dict(code='coverage_incomplete',fact_ids=[],
             detail=('报告阶段重复返回检索主题，未完成报告。' if budget.reason == 'topics_after_lookup' else '') +
-                (('未形成治疗用药检查结论' if any(r['verdict']=='not_applicable' for r in rows.values()) else '未形成检查结论；全部未检查') if not judged else '预算或材料范围有界，剩余项目未检查'),
+                (('未形成治疗用药检查结论' if any(r['verdict']=='not_applicable' for r in rows.values()) else '未形成检查结论；全部未检查') if not judged else '存在未检查项目或维度；原因见逐药台账和材料缺口'),
             budget_reason=budget.reason))
         report['record_evidence_status'] = 'partial' if report['facts'] else 'not_found'
     result['audit'].update(analysis_completion=report['analysis_completion'],
@@ -284,6 +288,11 @@ def salvage_report(conn, run_id, raw, failed, registry, delivery, steps):
     reduced['issues'] = kept
     removed_verdicts = {f'issue:I{i+1}' for i in removed_issues}
     for row in reduced.get('ledger', []):
+        for dimension in row.get('dimensions', {}).values():
+            if dimension['verdict'] in removed_verdicts:
+                dimension.update(verdict='not_checked', reason='相关问题因引用无法核实已删除')
+            elif dimension['verdict'] in numbering:
+                dimension['verdict'] = numbering[dimension['verdict']]
         if row['verdict'] in removed_verdicts:
             row.update(verdict='not_checked', reason='相关问题因引用无法核实已删除')
         elif row['verdict'] in numbering:

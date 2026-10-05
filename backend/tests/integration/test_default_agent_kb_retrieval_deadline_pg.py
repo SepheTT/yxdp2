@@ -5,8 +5,8 @@ import time
 import unittest
 
 from app.core.database import get_conn
-from app.services.document_dual_layer_rag_service import (
-    _run_retrieval_adapter_with_deadline,
+from app.services.document_retrieval_gateway import (
+    _DeadlineBudget, _RetrievalDeadlineExceeded, _deadline_connection,
 )
 
 
@@ -18,16 +18,11 @@ class DefaultAgentKbRetrievalDeadlinePgTests(unittest.TestCase):
     def test_pg_statement_is_cancelled_and_connection_remains_usable(self) -> None:
         with get_conn() as conn:
             started = time.monotonic()
-            result, timed_out = _run_retrieval_adapter_with_deadline(
-                conn,
-                deadline_monotonic=started + 0.05,
-                call=lambda: conn.execute("SELECT pg_sleep(1)").fetchone(),
-                fallback=None,
-            )
+            proxy = _deadline_connection(conn, _DeadlineBudget(started + 0.05))
+            with self.assertRaises(_RetrievalDeadlineExceeded):
+                proxy.execute("SELECT pg_sleep(1)").fetchone()
             elapsed = time.monotonic() - started
 
-            self.assertIsNone(result)
-            self.assertTrue(timed_out)
             self.assertLess(elapsed, 0.5)
             row = conn.execute("SELECT 1 AS ok").fetchone()
             self.assertEqual(int(row["ok"]), 1)

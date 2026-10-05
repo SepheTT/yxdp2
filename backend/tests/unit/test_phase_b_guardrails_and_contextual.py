@@ -169,11 +169,12 @@ class TestRerankerFailureSentinel(unittest.TestCase):
             self._mod._get_reranker()
         self.assertTrue(self._mod._reranker_load_failed)
 
-        # Second call should short-circuit (not call get_settings again)
+        # Second call still reads remote/local policy, but must not retry the failed local import.
         mock_settings.reset_mock()
-        result = self._mod._get_reranker()
+        with patch("builtins.__import__", side_effect=lambda name, *a, **kw: (_ for _ in ()).throw(AssertionError("local model retry")) if name == "FlagEmbedding" else real_import(name, *a, **kw)):
+            result = self._mod._get_reranker()
         self.assertIsNone(result)
-        mock_settings.assert_not_called()
+        mock_settings.assert_called_once()
 
 
 class TestToVerifyMappingConsistency(unittest.TestCase):

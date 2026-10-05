@@ -62,9 +62,12 @@ def ppi_fixture(count=60):
 
 class PacketTests(unittest.TestCase):
     def setUp(self):
-        packet.OUTPUT_ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
-        self.tmp = tempfile.TemporaryDirectory(prefix="synthetic-tests-", dir=packet.OUTPUT_ROOT)
-        self.directory = Path(self.tmp.name)
+        self.tmp = tempfile.TemporaryDirectory(prefix="synthetic-tests-")
+        self.addCleanup(self.tmp.cleanup)
+        self.directory = Path(self.tmp.name).resolve()
+        root_patch = patch.object(packet, "OUTPUT_ROOT", self.directory)
+        root_patch.start()
+        self.addCleanup(root_patch.stop)
 
     def tearDown(self):
         self.tmp.cleanup()

@@ -386,7 +386,7 @@
             "DDI"
           ],
           "evidence_status": "needs_evidence",
-          "finding_type": "issue",
+          "finding_type": "needs_plan",
           "focus_terms": [
             "PPI",
             "interaction watchlist",
@@ -824,6 +824,7 @@
           },
           "reasoning_path": "deterministic_table_rule_screening",
           "recommendation": "Check clinical relevance, monitoring needs, and whether timing adjustment, alternative therapy, or drug replacement is required.",
+          "requires_structured_kb_evidence": true,
           "review_type": "ppi_medication_review",
           "risk_level": "high",
           "rule_group": "ddi_pair_hit",
@@ -1232,7 +1233,7 @@
                   "route": "oral"
                 },
                 "expected": {
-                  "daily_dose": "20mg-40mg"
+                  "daily_dose": "40mg"
                 },
                 "matched": true,
                 "matched_assets": [
@@ -1319,7 +1320,7 @@
                   "p-dose-rx-1"
                 ],
                 "op": "daily_dose_outside_range",
-                "reason": "实际日剂量100mg，高于推荐日剂量范围20mg-40mg"
+                "reason": "实际日剂量100mg，高于推荐日剂量40mg"
               },
               {
                 "matched": false,
@@ -1341,10 +1342,10 @@
                 "route": "oral"
               },
               "expected": {
-                "daily_dose": "20mg-40mg",
+                "daily_dose": "40mg",
                 "single_dose": "40mg"
               },
-              "reason": "实际单次剂量100mg，高于推荐单次剂量40mg；实际日剂量100mg，高于推荐日剂量范围20mg-40mg",
+              "reason": "实际单次剂量100mg，高于推荐单次剂量40mg；实际日剂量100mg，高于推荐日剂量40mg",
               "violations": [
                 {
                   "actual": {
@@ -1381,13 +1382,13 @@
                     "route": "oral"
                   },
                   "expected": {
-                    "daily_dose": "20mg-40mg"
+                    "daily_dose": "40mg"
                   },
                   "matched_prescription_ids": [
                     "p-dose-rx-1"
                   ],
                   "op": "daily_dose_outside_range",
-                  "reason": "实际日剂量100mg，高于推荐日剂量范围20mg-40mg"
+                  "reason": "实际日剂量100mg，高于推荐日剂量40mg"
                 }
               ]
             },
@@ -1478,10 +1479,11 @@
               "text": "Verify route, single dose, frequency, daily dose, treatment duration, and injectable administration constraints against label-derived regimens before judging PPI dose rationality."
             },
             "rule_dimension": "dose_route_frequency",
-            "trigger_explanation": "PPI route, dose, frequency, duration, and administration constraints must be reviewable：实际单次剂量100mg，高于推荐单次剂量40mg；实际日剂量100mg，高于推荐日剂量范围20mg-40mg"
+            "trigger_explanation": "PPI route, dose, frequency, duration, and administration constraints must be reviewable：实际单次剂量100mg，高于推荐单次剂量40mg；实际日剂量100mg，高于推荐日剂量40mg"
           },
           "reasoning_path": "deterministic_table_rule_screening",
           "recommendation": "Verify route, single dose, frequency, daily dose, treatment duration, and injectable administration constraints against label-derived regimens before judging PPI dose rationality.",
+          "requires_structured_kb_evidence": true,
           "review_type": "ppi_medication_review",
           "risk_level": "medium",
           "rule_group": "dose_out_of_range",
@@ -1553,7 +1555,7 @@
               "rule_ref": "ppi_dose_route_frequency_required_v1"
             }
           ],
-          "trigger_description": "PPI route, dose, frequency, duration, and administration constraints must be reviewable：实际单次剂量100mg，高于推荐单次剂量40mg；实际日剂量100mg，高于推荐日剂量范围20mg-40mg"
+          "trigger_description": "PPI route, dose, frequency, duration, and administration constraints must be reviewable：实际单次剂量100mg，高于推荐单次剂量40mg；实际日剂量100mg，高于推荐日剂量40mg"
         },
         {
           "_evidence_candidates": [
@@ -1661,7 +1663,7 @@
             "duplicate acid suppression"
           ],
           "evidence_status": "needs_evidence",
-          "finding_type": "issue",
+          "finding_type": "needs_plan",
           "focus_terms": [
             "PPI",
             "P-CAB",
@@ -1758,6 +1760,7 @@
           },
           "reasoning_path": "deterministic_table_rule_screening",
           "recommendation": "Keep one clinically justified acid-suppressive agent unless a documented specialist rationale explains temporary combination therapy.",
+          "requires_structured_kb_evidence": true,
           "review_type": "ppi_medication_review",
           "risk_level": "high",
           "rule_group": "duplicate_medication",
@@ -1844,7 +1847,7 @@
             "documented indication"
           ],
           "evidence_status": "needs_evidence",
-          "finding_type": "issue",
+          "finding_type": "needs_plan",
           "focus_terms": [
             "PPI",
             "indication",
@@ -2001,6 +2004,7 @@
           },
           "reasoning_path": "deterministic_table_rule_screening",
           "recommendation": "Confirm GERD, peptic ulcer, Hp eradication, upper GI bleeding, stress-ulcer prophylaxis, or another guideline-supported indication before continuing PPI.",
+          "requires_structured_kb_evidence": true,
           "review_type": "ppi_medication_review",
           "risk_level": "high",
           "rule_group": "indication_missing",
@@ -2096,7 +2100,7 @@
             "organ dysfunction"
           ],
           "evidence_status": "needs_evidence",
-          "finding_type": "issue",
+          "finding_type": "needs_plan",
           "focus_terms": [
             "PPI",
             "special population",
@@ -2238,6 +2242,7 @@
           },
           "reasoning_path": "deterministic_table_rule_screening",
           "recommendation": "Verify whether the selected PPI and route are appropriate for age, liver or renal dysfunction, pregnancy/lactation, and other special-population constraints.",
+          "requires_structured_kb_evidence": true,
           "review_type": "ppi_medication_review",
           "risk_level": "medium",
           "rule_group": "drug_selection_review",
@@ -2710,6 +2715,7 @@
           },
           "reasoning_path": "deterministic_table_rule_screening",
           "recommendation": "Verify route, single dose, frequency, daily dose, treatment duration, and injectable administration constraints against label-derived regimens before judging PPI dose rationality.",
+          "requires_structured_kb_evidence": true,
           "review_type": "ppi_medication_review",
           "risk_level": "medium",
           "rule_group": "dose_out_of_range",
@@ -2889,7 +2895,7 @@
             "duplicate acid suppression"
           ],
           "evidence_status": "needs_evidence",
-          "finding_type": "issue",
+          "finding_type": "needs_plan",
           "focus_terms": [
             "PPI",
             "P-CAB",
@@ -2986,6 +2992,7 @@
           },
           "reasoning_path": "deterministic_table_rule_screening",
           "recommendation": "Keep one clinically justified acid-suppressive agent unless a documented specialist rationale explains temporary combination therapy.",
+          "requires_structured_kb_evidence": true,
           "review_type": "ppi_medication_review",
           "risk_level": "high",
           "rule_group": "duplicate_medication",
@@ -3466,7 +3473,7 @@
             "PPI DDI"
           ],
           "evidence_status": "needs_evidence",
-          "finding_type": "issue",
+          "finding_type": "needs_plan",
           "focus_terms": [
             "clopidogrel",
             "omeprazole",
@@ -3952,6 +3959,7 @@
           },
           "reasoning_path": "deterministic_table_rule_screening",
           "recommendation": "Prefer a PPI with lower CYP2C19 inhibition when gastroprotection is required with clopidogrel, and document the rationale.",
+          "requires_structured_kb_evidence": true,
           "review_type": "ppi_medication_review",
           "risk_level": "high",
           "rule_group": "ddi_pair_hit",
@@ -4063,7 +4071,7 @@
             "organ dysfunction"
           ],
           "evidence_status": "needs_evidence",
-          "finding_type": "issue",
+          "finding_type": "needs_plan",
           "focus_terms": [
             "PPI",
             "special population",
@@ -4205,6 +4213,7 @@
           },
           "reasoning_path": "deterministic_table_rule_screening",
           "recommendation": "Verify whether the selected PPI and route are appropriate for age, liver or renal dysfunction, pregnancy/lactation, and other special-population constraints.",
+          "requires_structured_kb_evidence": true,
           "review_type": "ppi_medication_review",
           "risk_level": "medium",
           "rule_group": "drug_selection_review",
@@ -4721,6 +4730,7 @@
           },
           "reasoning_path": "deterministic_table_rule_screening",
           "recommendation": "Verify route, single dose, frequency, daily dose, treatment duration, and injectable administration constraints against label-derived regimens before judging PPI dose rationality.",
+          "requires_structured_kb_evidence": true,
           "review_type": "ppi_medication_review",
           "risk_level": "medium",
           "rule_group": "dose_out_of_range",
@@ -5178,7 +5188,7 @@
             "DDI"
           ],
           "evidence_status": "needs_evidence",
-          "finding_type": "issue",
+          "finding_type": "needs_plan",
           "focus_terms": [
             "PPI",
             "interaction watchlist",
@@ -5616,6 +5626,7 @@
           },
           "reasoning_path": "deterministic_table_rule_screening",
           "recommendation": "Check clinical relevance, monitoring needs, and whether timing adjustment, alternative therapy, or drug replacement is required.",
+          "requires_structured_kb_evidence": true,
           "review_type": "ppi_medication_review",
           "risk_level": "high",
           "rule_group": "ddi_pair_hit",

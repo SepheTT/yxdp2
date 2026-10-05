@@ -10,19 +10,19 @@ from fastapi import HTTPException
 from app.api.internal.agent_runtime import completion_verify, tool_invoke, tool_receipt_lookup
 
 
-class AgentRuntimePhase4ApiTests(unittest.TestCase):
+class AgentRuntimePhase4ApiTests(unittest.IsolatedAsyncioTestCase):
     token = "python-service-token-at-least-32-characters"
 
     def settings(self):
         return SimpleNamespace(agent_runtime_python_service_token=self.token)
 
-    def test_tool_endpoint_keeps_grant_in_transport_and_commits_the_receipt_transaction(self) -> None:
+    async def test_tool_endpoint_keeps_grant_in_transport_and_commits_the_receipt_transaction(self) -> None:
         conn = MagicMock()
         receipt = {"receipt_id": "tool-receipt-1"}
         with patch("app.api.internal.agent_runtime.get_settings", return_value=self.settings()), patch(
             "app.api.internal.agent_runtime.get_conn", return_value=nullcontext(conn)
         ), patch("app.api.internal.agent_runtime.invoke_tool", return_value=receipt) as invoke:
-            result = tool_invoke(
+            result = await tool_invoke(
                 body={"schema_version": "agent-runtime.v1"},
                 authorization=f"Bearer {self.token}",
                 x_agent_grant_token="opaque-grant-token",
@@ -35,12 +35,12 @@ class AgentRuntimePhase4ApiTests(unittest.TestCase):
         )
         conn.commit.assert_called_once_with()
 
-    def test_tool_endpoint_preserves_missing_grant_as_403(self) -> None:
+    async def test_tool_endpoint_preserves_missing_grant_as_403(self) -> None:
         with patch("app.api.internal.agent_runtime.get_settings", return_value=self.settings()), patch(
             "app.api.internal.agent_runtime.get_conn", return_value=nullcontext(MagicMock())
         ):
             with self.assertRaises(HTTPException) as raised:
-                tool_invoke(
+                await tool_invoke(
                     body={},
                     authorization=f"Bearer {self.token}",
                     x_agent_grant_token=None,

@@ -8,8 +8,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import fixtures  # noqa: E402
-from _base import REPO, SCRIPTS, SKILL_MODULES  # noqa: E402
+from . import fixtures  # noqa: E402
+from ._base import REPO, SCRIPTS, SKILL_MODULES  # noqa: E402
 
 
 RULE_EXPORT_DB = REPO / "backend/app/data/skill_templates/yibao_appeal/references/rule_export.db"

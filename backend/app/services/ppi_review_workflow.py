@@ -1,6 +1,7 @@
 """Versioned fixed PPI V2 asset. No installed/published skill or model policy change."""
 from copy import deepcopy
 import json
+import re
 from app.services.ppi_review_content import load_content
 from app.services.table_review_result_contract import RESULT_SCHEMA
 
@@ -19,7 +20,7 @@ def item(path=None):
     return {'scope': 'iteration', 'output_key': 'item', 'path': path or []}
 
 
-def fixed_definition(doc_ids):
+def fixed_definition(doc_ids, *, content_version='v2'):
     if not isinstance(doc_ids, list) or not doc_ids or len(doc_ids) > 20 or any(not isinstance(d, str) or not d for d in doc_ids):
         raise ValueError('ppi_guidelines_required')
     def node(identity, kind, config):
@@ -28,7 +29,7 @@ def fixed_definition(doc_ids):
     def edge(source, target):
         return {'id': source + '_' + target, 'source': source, 'target': target,
                 'source_port': 'default', 'target_port': 'control'}
-    content = load_content()
+    content = load_content(content_version)
     prompt = ('按本处方字段、全部药品、本处方供药天数和本次交付指南逐维度作模型初评。'
               '诊断含糊或事实/依据不足需人工；不得凭关键词缺失判无指征。'
               '2020指导原则优先；指南冲突必须列出并需人工。溶媒按同处方药品检查。'
@@ -39,6 +40,8 @@ def fixed_definition(doc_ids):
               'basis([{source_ref,quote}]),gap_reason,conflict(布尔)。必须覆盖这些检查：'
               + ','.join(c['check_key'] for c in content['checks'])
               + '\n处方：{{prescription}}\n指南：{{guidelines}}')
+    if content.get('institution_policy'):
+        prompt += '\n[版本冻结机构点评口径]\n' + json.dumps(content['institution_policy'], ensure_ascii=False, sort_keys=True)
     body = [
         node('query', 'template_transform', {'template': '{{query}}', 'inputs': {'query': item(['query'])}}),
         node('guidelines', 'knowledge_retrieval', {'query_ref': ref('query', 'text'),
@@ -63,25 +66,44 @@ def fixed_definition(doc_ids):
 
 def qualified_definition(definition):
     """Exact execution structure/content, not a caller profile or node id."""
+    return definition_content_version(definition) is not None
+
+
+def definition_content_version(definition):
+    """Recognize both immutable legacy and newly imported definitions exactly."""
     from app.services.general_workflow_v2_service import compute_execution_definition_hash
     try:
         iteration = next(n for n in definition['nodes'] if n['id'] == ITERATION_ID)
         retrieval = next(n for n in iteration['config']['body']['nodes'] if n['id'] == 'guidelines')
-        expected = fixed_definition([r['id'] for r in retrieval['config']['scope_refs'] if r['kind'] == 'document'])
-        return compute_execution_definition_hash(definition) == compute_execution_definition_hash(expected)
+        for version in ('v1', 'v2'):
+            expected = fixed_definition([r['id'] for r in retrieval['config']['scope_refs'] if r['kind'] == 'document'],
+                                        content_version=version)
+            if compute_execution_definition_hash(definition) == compute_execution_definition_hash(expected):
+                return version
     except (KeyError, TypeError, StopIteration, ValueError):
-        return False
+        pass
+    return None
 
 
-def clinical_item(prescription):
+def clinical_item(prescription, *, content_version='v1'):
     from app.services.table_review_result_contract import build_judgement_material, compact_judgement_material
     safe = build_judgement_material(prescription)
     safe.update(status=prescription['status'], gaps=deepcopy(prescription['gaps']))
     names = list(dict.fromkeys(m['drug_identity'].get('canonical_name') or m['fields'].get('raw_name', '')
                               for m in safe['medications'] if m['medication_id'] in safe['ppi_medication_ids']))
     query = ' '.join([safe['fields'].get('diagnoses', '')] + names + ['PPI 适应证 用法用量 疗程'])
+    judgement = compact_judgement_material(safe)
+    from app.services.ppi_review_content import clinical_policy_facts
+    policy_facts = clinical_policy_facts(prescription, content_version)
+    if policy_facts:
+        # The compact prompt uses item-local aliases, never unresolvable host IDs.
+        aliases = {r['ref_id']: f'[F{i}]' for i, r in enumerate(safe['cell_refs'].values(), 1)}
+        for supply in policy_facts['duration_policy']['ppi_supplies']:
+            supply['input_refs'] = [aliases[r] for r in supply['input_refs']]
+        policy_facts['duration_policy'].pop('emergency_source_refs', None)
+        judgement['institution_policy_facts'] = policy_facts
     return {'item_key': safe['item_key'], 'prescription': safe,
-            'judgement': json.dumps(compact_judgement_material(safe), ensure_ascii=False), 'query': query}
+            'judgement': json.dumps(judgement, ensure_ascii=False), 'query': query}
 
 
 def diagnosis_query(prescription):
@@ -107,13 +129,54 @@ def supplementary_queries(prescription):
             '处方一般不得超过七日用量 急诊处方一般不得超过三日用量']
 
 
-def retrieval_query_groups(prescription, core_query):
+def retrieval_query_groups(prescription, core_query, *, content_version='v1'):
     """Reserve diagnosis consensus passages within the existing twelve slots."""
     safety, dispensing = supplementary_queries(prescription)
     diagnosis = diagnosis_query(prescription)
+    policy = load_content(content_version).get('institution_policy')
+    if policy:
+        # Four reserved list slots are independent of patient wording. Preserve
+        # diagnosis, safety, and article-19 recall within the same 12 passages.
+        lists = [(q['query'], q['slots']) for q in policy['retrieval_queries']]
+        from app.services.ppi_review_content import clinical_policy_facts
+        courses = clinical_policy_facts(prescription, content_version)['duration_policy']['guideline_courses']
+        if courses:
+            return lists + ([(diagnosis, 1)] if diagnosis else []) + [
+                (core_query, 2 if diagnosis else 3), (safety, 2), (dispensing, 2),
+                (policy['course_retrieval']['query'], 1)]
+        return lists + ([(diagnosis, 2)] if diagnosis else []) + [
+            (core_query, 2 if diagnosis else 4), (safety, 2), (dispensing, 2)]
     if diagnosis:
         return [(diagnosis, 2), (core_query, 3), (safety, 4), (dispensing, 3)]
     return [(core_query, 5), (safety, 4), (dispensing, 3)]
+
+
+def select_policy_retrieval_hits(payloads, query_groups, *, registry, content_version):
+    """Prefer the requested list/article among current tool-returned receipts.
+
+    Navigation only ranks returned candidates. It cannot manufacture evidence,
+    read a stored paragraph, widen ACL, or override the downstream delivery gate.
+    """
+    content = load_content(content_version)
+    policy = content.get('institution_policy')
+    returned = []
+    for payload, (query, limit) in zip(payloads, query_groups):
+        hits = payload.get('results') or []
+        if policy:
+            entry = next((q for q in policy['retrieval_queries'] + [policy['course_retrieval']]
+                          if q['query'] == query), None)
+            if '处方一般不得超过' in query:
+                entry = dict(navigation_document_id=content['prescription_quantity_basis']['navigation']['document_id'],
+                             navigation_page=8, passage_pattern='第十九条')
+            if entry:
+                def preferred(hit):
+                    receipt = registry.get(hit.get('source_ref', '')) if isinstance(hit, dict) else None
+                    return bool(receipt and receipt.document_id == entry['navigation_document_id']
+                        and receipt.page_no == entry['navigation_page'] and re.search(
+                            entry['passage_pattern'], str(hit.get('content') or hit.get('text') or ''), re.I))
+                hits = sorted(hits, key=lambda hit: not preferred(hit))
+        returned.append(hits[:limit])
+    return returned
 
 
 def compile_fixed_ppi(conn, *, parent_skill, doc_ids, user_id):

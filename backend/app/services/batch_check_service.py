@@ -1,4 +1,5 @@
 """Host control for the fixed serial encounter composition (no model calls)."""
+from app.llm.provider_quota import ProviderQuotaExhausted, CODE as QUOTA_CODE
 import concurrent.futures
 import logging
 import time
@@ -273,6 +274,9 @@ def execute_iteration(ctx, *, control_conn=None):
                     row = child_row(conn, item['child_run_id'])
                     if row['status'] not in ('failed', 'cancelled'):
                         raise
+                if row.get('error_stage') == QUOTA_CODE:
+                    store.update(conn, item, status='pending', error_code=QUOTA_CODE)
+                    raise ProviderQuotaExhausted()
                 if row['status'] == 'success':
                     require_saved_report(row)
                 store.update(conn, item, status='success' if row['status'] == 'success' else 'failed',

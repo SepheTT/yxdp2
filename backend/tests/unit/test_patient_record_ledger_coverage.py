@@ -38,10 +38,16 @@ class VerdictTests(unittest.TestCase):
 
     def test_invalid_category_or_reason_degrades_to_not_checked(self):
         for code, reason in [('other', '原因'), (None, '原因'), ('basic_infusion', ''),
-                             ('basic_infusion', ' '*5), ('basic_infusion', '字'*101)]:
+                             ('basic_infusion', ' '*5)]:
             result = self.validate(code, reason)
             self.assertEqual(result['output_object']['ledger'][0]['verdict'], 'not_checked')
             self.assertTrue(result['audit']['ledger_errors'])
+
+    def test_long_exemption_reason_is_soft_truncated(self):
+        result = self.validate('basic_infusion', '字'*101)
+        self.assertEqual(result['output_object']['ledger'][0]['verdict'], 'not_applicable')
+        self.assertIn('已截断', result['output_object']['ledger'][0]['reason'])
+        self.assertFalse(result['audit']['ledger_errors'])
 
     def test_category_code_is_conditional_and_unknown_or_duplicate_still_rejected(self):
         for mutation in ('missing', 'extra_on_checked', 'unknown', 'duplicate'):
@@ -157,8 +163,8 @@ class PackageTests(unittest.TestCase):
         files={f.relative_to(root).as_posix():f.read_bytes() for f in root.rglob('*') if f.is_file()}
         manifest=json.loads(files['skill.pkg.json'])
         prompt=files['SKILL.md'].decode()
-        self.assertEqual(manifest['version'],'0.3.5')
-        self.assertEqual(parse_skill_md(prompt).overrides['version_label'],'0.3.5')
+        self.assertEqual(manifest['version'],'0.3.6')
+        self.assertEqual(parse_skill_md(prompt).overrides['version_label'],'0.3.6')
         self.assertIn(files['references/discharge_rule.md'].decode(),prompt)
         self.assertEqual(compute_package_hash(files),manifest['package_hash'])
         self.assertEqual(validate_checksums_manifest(json.loads(files['checksums.json']),files),[])

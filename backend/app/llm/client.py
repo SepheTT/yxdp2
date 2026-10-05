@@ -9,6 +9,7 @@ from functools import lru_cache
 from typing import Any, Dict, List, Optional, Type
 
 import httpx
+from app.llm.provider_quota import (ProviderQuotaExhausted, guarded_post, audit_error_kind, audit_error_text)
 
 from pydantic import BaseModel, ValidationError
 
@@ -451,7 +452,7 @@ class LLMClient:
                     generation_controls=generation_controls,
                 )
                 llm_mode = "remote"
-            except AuditWriteFailed:
+            except (AuditWriteFailed, ProviderQuotaExhausted):
                 raise
             except Exception as exc:  # noqa: BLE001
                 if registry_mode == "true" and source_context.get("source_kind") in {"review_run", "qc_run"}:
@@ -593,8 +594,8 @@ class LLMClient:
                         min(float(self.settings.llm_timeout_seconds), remaining),
                         connect=min(10.0, remaining),
                     )
-                resp = self._http.post(
-                    url, json=payload, headers={"Authorization": f"Bearer {resolved.api_key}"},
+                resp = guarded_post(self._http,
+                    url, settings=self.settings, resolved=resolved, api_base=api_base, json=payload, headers={"Authorization": f"Bearer {resolved.api_key}"},
                     **request_options,
                 )
                 status_code = resp.status_code
@@ -609,6 +610,15 @@ class LLMClient:
                 httpx.ReadError,
             ) as exc:
                 last_error = exc
+            except ProviderQuotaExhausted as exc:
+                self._record_attempt_audit(
+                    source=source, resolved=resolved, task_name=task_name,
+                    logical_call_id=logical_call_id, retry_index=attempt, request_hash=request_hash,
+                    status_code=exc.status_code, elapsed_ms=int((time.monotonic()-started)*1000),
+                    usage=usage, error=exc, api_base=api_base, model_name=payload["model"],
+                    generation_controls={**controls, "max_tokens": max_tokens, **qwen36_meta}, force_audit=True,
+                )
+                raise
             except httpx.HTTPStatusError as exc:
                 status_code = exc.response.status_code
                 if exc.response.status_code < 500:
@@ -1018,8 +1028,8 @@ class LLMClient:
             status_code: int | None = None
             usage: dict[str, Any] = {}
             try:
-                resp = self._http.post(
-                    url,
+                resp = guarded_post(self._http,
+                    url, settings=self.settings, resolved=resolved, api_base=api_base,
                     json=payload,
                     headers={
                         "Authorization": f"Bearer {api_key}",
@@ -1077,6 +1087,15 @@ class LLMClient:
                     break
                 backoff = max(0.2, self.settings.llm_retry_backoff_seconds) * float(attempt + 1)
                 time.sleep(min(backoff, 4.0))
+            except ProviderQuotaExhausted as exc:
+                self._record_attempt_audit(
+                    source=source, resolved=resolved, task_name=task_name,
+                    logical_call_id=logical_call_id, retry_index=attempt, request_hash=request_hash,
+                    status_code=exc.status_code, elapsed_ms=int((time.monotonic()-started)*1000),
+                    usage=usage, error=exc, api_base=api_base, model_name=payload["model"],
+                    generation_controls={**controls, "max_tokens": max_tokens, **qwen36_meta}, force_audit=True,
+                )
+                raise
             except httpx.HTTPStatusError as exc:
                 status_code = exc.response.status_code
                 self._record_attempt_audit(
@@ -1245,8 +1264,8 @@ class LLMClient:
                     elapsed_ms=elapsed_ms,
                     prompt_tokens=usage.get("prompt_tokens"),
                     completion_tokens=usage.get("completion_tokens"),
-                    error_kind=type(error).__name__ if error else None,
-                    error_text=str(error)[:500] if error else None,
+                    error_kind=audit_error_kind(error),
+                    error_text=audit_error_text(error),
                     generation_params={
                         "temperature": generation_controls.get("temperature"),
                         "top_p": generation_controls.get("top_p"),

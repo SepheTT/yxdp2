@@ -356,7 +356,8 @@ class CaseReviewPdfAdapterTests(unittest.TestCase):
         self.assertEqual(result.result_json["rule_results"][2]["evidence"], [{"doc_title": "Guideline", "page_no": 2, "quote_text": "quote"}])
         self.assertEqual(result.result_json["rule_results"][4]["original_status"], "insufficient")
         self.assertEqual(result.result_json["rule_results"][4]["result_label"], "不通过")
-        self.assertIn("不符合", result.result_json["rule_results"][4]["conclusion"])
+        self.assertIn("需复核", result.result_json["rule_results"][4]["conclusion"])
+        self.assertIn("没有定位到明确缺失项", result.result_json["rule_results"][4]["conclusion"])
         self.assertEqual(result.result_json["artifacts"], [{"artifact_kind": "doctor_report", "title": "Report", "status": "published"}])
         self.assertNotIn("review_run_id", json.dumps(result.result_json))
         for internal_key in (

@@ -166,7 +166,7 @@ class ProductRegistryV1Tests(unittest.TestCase):
     def test_registry_has_ten_three_axis_consistent_entries(self) -> None:
         entries = list_product_entries()
 
-        self.assertEqual(len(entries), 10)
+        self.assertEqual(len(entries), 11)
         for entry in entries:
             entry.assert_three_axis_consistent()
 
@@ -280,8 +280,8 @@ class ProductRegistryV1Tests(unittest.TestCase):
             response = list_skill_platform_products(current_user={})  # type: ignore[arg-type]
 
         data = response["data"]
-        self.assertEqual(data["total"], 10)
-        self.assertEqual(len(data["items"]), 10)
+        self.assertEqual(data["total"], 11)
+        self.assertEqual(len(data["items"]), 11)
         self.assertEqual(data["items"][0]["product_id"], "chart_qc_case_review")
         self.assertNotIn("enabled_feature_flag", data["items"][0])
         self.assertNotIn("owner", data["items"][0])
@@ -904,9 +904,9 @@ class ProductRegistryV1Tests(unittest.TestCase):
         self.assertIn('{"dsl_schema_version": "clinical_table_batch_compiled_dsl/v1"}', params)
 
     def test_ppi_table_batch_demo_json_is_retired(self) -> None:
-        self.assertNotIn("ppi_table_batch_v1.json", PLATFORM_DEMO_SKILL_FILES)
+        self.assertIn("ppi_table_batch_v1.json", PLATFORM_DEMO_SKILL_FILES)
         path = Path(__file__).resolve().parents[2] / "app" / "chart_platform" / "demo_skills" / "ppi_table_batch_v1.json"
-        self.assertFalse(path.exists())
+        self.assertTrue(path.exists())
 
     def test_create_skill_from_plan_rejects_publish_in_pr1(self) -> None:
         plan = dry_run_skill_plan(

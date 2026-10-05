@@ -2,11 +2,13 @@
 import hashlib
 import json
 import time
+from app.llm.provider_quota import ProviderQuotaExhausted, CODE as QUOTA_CODE
 from datetime import datetime, timezone
 from fastapi import HTTPException
 from app.core.database import execute, fetch_one, dumps_json, loads_json, utc_now_iso
 from app.services import workflow_v2_iteration_store as store
-from app.services.ppi_review_workflow import PROFILE, MAX_ITEMS, qualified_definition, clinical_item
+from app.services.ppi_review_workflow import (PROFILE, MAX_ITEMS, qualified_definition, clinical_item,
+                                            definition_content_version)
 from app.services.general_workflow_v2_executors import NodeFailure, RunCancelled
 
 
@@ -130,7 +132,7 @@ def freeze(ctx, material):
                        'version_fingerprint': version_fingerprint(version),
                        'model_snapshot': ctx.table_model_snapshot,
                        'inputs': dict(ctx.workflow_inputs), 'material_hash': digest(material),
-                       'content_hash': digest(load_content()),
+                       'content_hash': digest(load_content(definition_content_version(definition))),
                        'sources': source_snapshot(conn, definition, row['user_id']),
                        'budget_seconds': seconds, 'started_at': utc_now_iso(), 'item_count': count}
             if 'terminology_ref' in material:
@@ -143,7 +145,8 @@ def freeze(ctx, material):
     elapsed = max(0, (datetime.now(timezone.utc) - datetime.fromisoformat(current['started_at'])).total_seconds())
     ctx.deadline = time.monotonic() + max(0, current['budget_seconds'] - elapsed)
     ctx.table_marker = current
-    return [clinical_item(p) for p in material['prescriptions']]
+    return [clinical_item(p, content_version=definition_content_version(definition))
+            for p in material['prescriptions']]
 
 
 def revalidate(conn, row, marker, *, material=None, check_model=True):
@@ -168,7 +171,7 @@ def revalidate(conn, row, marker, *, material=None, check_model=True):
     except WorkflowV2Error as exc:
         raise NodeFailure('workflow_table_freeze_drift', '流程依赖已变化，请新建运行') from exc
     if (hashes != marker['hashes']
-            or digest(load_content()) != marker['content_hash']
+            or digest(load_content(definition_content_version(definition))) != marker['content_hash']
             or source_snapshot(conn, definition, row['user_id']) != marker['sources']
             or (check_model and resolve_model(conn, row['run_id'])[1] != marker['model_snapshot'])
             or marker['budget_seconds'] != budget(marker['item_count'])):
@@ -244,7 +247,8 @@ def execute_items(ctx, run_item):
             ctx.table_item_deadline = min(ctx.deadline, started + TABLE_ITEM_SECONDS)
             try:
                 prescription = loads_json(saved['frozen_input_json'], {})
-                if prescription['status'] != 'ready' or len(clinical_item(prescription)['judgement']) > 60000:
+                if prescription['status'] != 'ready' or len(clinical_item(prescription,
+                        content_version=definition_content_version(ctx.table_definition))['judgement']) > 60000:
                     raise NodeFailure('workflow_table_input_invalid', '处方结构需要核对')
                 if not prescription['ppi_medication_ids']:
                     from app.services.table_review_result_contract import validate_table_review_result
@@ -270,6 +274,15 @@ def execute_items(ctx, run_item):
                 else:
                     snapshot = {'result': value, 'deliveries': [d.__dict__ for d in ctx.table_deliveries]}
                     store.update_table(conn, saved, status='success', result=snapshot, cost=ctx.table_cost)
+            except ProviderQuotaExhausted:
+                # Account failures consume no item retry; saved results stay intact.
+                store.update_table(conn, saved, status='pending', quota_pause=True, cost=ctx.table_cost, error_code=QUOTA_CODE)
+                marker['quota_paused_at'] = utc_now_iso()
+                inputs = loads_json(row['inputs_json'], {})
+                inputs['_table_review'] = marker
+                execute(conn, 'UPDATE general_runs SET inputs_json=%s WHERE run_id=%s', (dumps_json(inputs), ctx.parent_run_id))
+                conn.commit()
+                raise
             except RunCancelled:
                 ctx.table_cost['duration_ms'] = int((time.monotonic() - started) * 1000)
                 ctx.table_cost['outcome_unknown'] = bool(ctx.table_cost['logical_calls'])
@@ -395,6 +408,13 @@ def continue_table(conn, run_id, *, user_id):
                 WHERE run_id=%s""", (dumps_json(output), dumps_json(reports), utc_now_iso(), run_id))
             conn.commit()
             return {'run_id': run_id, 'status': 'success', 'executor_active': False}
+        if marker.get('quota_paused_at'):
+            from datetime import timedelta
+            paused = max(0, (datetime.now(timezone.utc)-datetime.fromisoformat(marker.pop('quota_paused_at'))).total_seconds())
+            marker['started_at'] = (datetime.fromisoformat(marker['started_at'])+timedelta(seconds=paused)).isoformat()
+            inputs = loads_json(row['inputs_json'], {})
+            inputs['_table_review'] = marker
+            execute(conn, 'UPDATE general_runs SET inputs_json=%s WHERE run_id=%s', (dumps_json(inputs),run_id))
         if (datetime.now(timezone.utc) - datetime.fromisoformat(marker['started_at'])).total_seconds() >= marker['budget_seconds']:
             raise HTTPException(409, 'TABLE_REVIEW_BUDGET_EXHAUSTED')
         if not any(r['result_json'] is None and r['attempt'] < 3 for r in rows):

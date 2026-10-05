@@ -4,7 +4,7 @@ import json
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
@@ -29,7 +29,7 @@ class PersistV2FindingsTests(unittest.TestCase):
         with patch.object(v2_persistence, "execute") as mock_execute, \
              patch.object(v2_persistence, "utc_now_iso", return_value="2026-04-27T00:00:00Z"):
             written = v2_persistence.persist_v2_findings(
-                object(),
+                MagicMock(),
                 self._state([
                     {
                         "finding_id": "f-1",
@@ -75,7 +75,7 @@ class PersistV2FindingsTests(unittest.TestCase):
         with patch.object(v2_persistence, "execute") as mock_execute, \
              patch.object(v2_persistence, "utc_now_iso", return_value="2026-04-27T00:00:00Z"):
             v2_persistence.persist_v2_findings(
-                object(),
+                MagicMock(),
                 self._state([
                     {"finding_id": "f-2", "finding_type": "issue", "title": "Y"}
                 ]),
@@ -99,7 +99,7 @@ class PersistV2FindingsTests(unittest.TestCase):
         with patch.object(v2_persistence, "execute") as mock_execute, \
              patch.object(v2_persistence, "utc_now_iso", return_value="2026-04-27T00:00:00Z"):
             v2_persistence.persist_v2_findings(
-                object(),
+                MagicMock(),
                 self._state([
                     {"finding_id": "f-empty", "finding_type": "issue", "evidence": [{}]}
                 ]),
@@ -119,7 +119,7 @@ class PersistV2FindingsTests(unittest.TestCase):
         with patch.object(v2_persistence, "execute") as mock_execute, \
              patch.object(v2_persistence, "utc_now_iso", return_value="2026-04-27T00:00:00Z"):
             v2_persistence.persist_v2_findings(
-                object(),
+                MagicMock(),
                 self._state([
                     {
                         "finding_id": "f-noscope",
@@ -147,7 +147,7 @@ class PersistV2FindingsTests(unittest.TestCase):
         with patch.object(v2_persistence, "execute") as mock_execute, \
              patch.object(v2_persistence, "utc_now_iso", return_value="2026-04-27T00:00:00Z"):
             v2_persistence.persist_v2_findings(
-                object(),
+                MagicMock(),
                 self._state([
                     {
                         "finding_id": "f-mixed",
@@ -187,7 +187,7 @@ class PersistV2FindingsTests(unittest.TestCase):
         with patch.object(v2_persistence, "execute") as mock_execute, \
              patch.object(v2_persistence, "utc_now_iso", return_value="2026-04-27T00:00:00Z"):
             v2_persistence.persist_v2_findings(
-                object(),
+                MagicMock(),
                 self._state([
                     {
                         "finding_id": "f-obs",
@@ -210,7 +210,7 @@ class PersistV2FindingsTests(unittest.TestCase):
         with patch.object(v2_persistence, "execute") as mock_execute, \
              patch.object(v2_persistence, "utc_now_iso", return_value="2026-04-27T00:00:00Z"):
             v2_persistence.persist_v2_findings(
-                object(),
+                MagicMock(),
                 self._state([
                     {"finding_id": "f-3", "finding_type": "issue", "blocked": True}
                 ]),
@@ -227,7 +227,7 @@ class PersistV2FindingsTests(unittest.TestCase):
         with patch.object(v2_persistence, "execute") as mock_execute, \
              patch.object(v2_persistence, "utc_now_iso", return_value="2026-04-27T00:00:00Z"):
             v2_persistence.persist_v2_findings(
-                object(),
+                MagicMock(),
                 self._state([
                     {"finding_id": "f-4", "finding_type": "insufficient_info"}
                 ]),
@@ -244,7 +244,7 @@ class PersistV2FindingsTests(unittest.TestCase):
         with patch.object(v2_persistence, "execute") as mock_execute, \
              patch.object(v2_persistence, "utc_now_iso", return_value="2026-04-27T00:00:00Z"):
             v2_persistence.persist_v2_findings(
-                object(),
+                MagicMock(),
                 self._state([{"finding_id": "f-5", "finding_type": "issue"}]),
             )
         sql_calls = [call.args[1] for call in mock_execute.call_args_list]
@@ -256,7 +256,7 @@ class PersistV2FindingsTests(unittest.TestCase):
         from app.skills_runtime import v2_persistence
 
         with self.assertRaises(RuntimeError):
-            v2_persistence.persist_v2_findings(object(), {"run_id": "rr-1", "findings": []})
+            v2_persistence.persist_v2_findings(MagicMock(), {"run_id": "rr-1", "findings": []})
 
     def test_finding_id_is_namespaced_to_case_skill_run(self) -> None:
         from app.skills_runtime import v2_persistence
@@ -264,7 +264,7 @@ class PersistV2FindingsTests(unittest.TestCase):
         with patch.object(v2_persistence, "execute") as mock_execute, \
              patch.object(v2_persistence, "utc_now_iso", return_value="2026-04-27T00:00:00Z"):
             v2_persistence.persist_v2_findings(
-                object(),
+                MagicMock(),
                 self._state([{"finding_id": "raw-id", "finding_type": "issue"}]),
             )
         finding_inserts = [
@@ -315,7 +315,7 @@ class PersistV2FindingsTests(unittest.TestCase):
         with patch.object(v2_persistence, "execute") as mock_execute, \
              patch.object(v2_persistence, "utc_now_iso", return_value="2026-04-27T00:00:00Z"), \
              patch.object(v2_persistence, "_maybe_persist_rule_gate_qc_rows"):
-            v2_persistence.persist_v2_findings(object(), state)
+            v2_persistence.persist_v2_findings(MagicMock(), state)
 
         sqls = [str(call.args[1]) for call in mock_execute.call_args_list]
         self.assertTrue(any("DELETE FROM qc_projection_manifest" in sql for sql in sqls))
@@ -375,7 +375,7 @@ class RuleGateDelegationTests(unittest.TestCase):
              patch.object(v2_persistence, "utc_now_iso", return_value="2026-04-27T00:00:00Z"), \
              patch.object(v2_persistence, "_maybe_persist_rule_gate_qc_rows") as mock_rule_gate:
             v2_persistence.persist_v2_findings(
-                object(),
+                MagicMock(),
                 {
                     "run_id": "rr-1",
                     "current_case_skill_run": {
@@ -420,7 +420,7 @@ class RuleGateDelegationTests(unittest.TestCase):
              patch.object(v2_persistence, "utc_now_iso", return_value="2026-04-27T00:00:00Z"), \
              patch.object(v2_persistence, "_maybe_persist_rule_gate_qc_rows") as mock_rule_gate:
             v2_persistence.persist_v2_findings(
-                object(),
+                MagicMock(),
                 {
                     "run_id": "rr-1",
                     "current_case_skill_run": {
