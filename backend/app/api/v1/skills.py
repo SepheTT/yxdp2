@@ -121,6 +121,7 @@ def encounter_trial_readiness(skill_id: str, version_id: str, run_id: Optional[s
 class _EncounterTrialApprovalRequest(_BaseModel):
     model_config = {"extra": "forbid"}
     run_id: str = Field(min_length=1, max_length=160)
+    note: Optional[str] = Field(default=None, max_length=2000)
 
 
 @router.post("/{skill_id}/versions/{version_id}/encounter-trial-approval")
@@ -129,7 +130,7 @@ def encounter_trial_approval(skill_id: str, version_id: str, payload: _Encounter
     from app.services.patient_record_publish_service import approve_encounter_trial
     try:
         return ok(approve_encounter_trial(conn, skill_id=skill_id, version_id=version_id,
-            run_id=payload.run_id, user_id=current_user.user_id))
+            run_id=payload.run_id, user_id=current_user.user_id, note=payload.note))
     except PermissionError as exc:
         raise HTTPException(403, str(exc)) from exc
     except ValueError as exc:
@@ -463,6 +464,7 @@ def _raise_for_value_error(exc: ValueError) -> None:
         "approve_next_publish_forbidden",
         "lift_restriction_forbidden",
         "network_permission_admin_required",
+        "batch_admin_publish_required",
     }:
         raise HTTPException(status_code=403, detail=raw) from exc
     if raw in {

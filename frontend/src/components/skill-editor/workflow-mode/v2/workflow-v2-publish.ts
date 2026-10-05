@@ -144,6 +144,20 @@ export function externalWriteDisclosure(
 
 export type RunEntryKey = "run_now" | "use_in_chat" | "schedule" | "developer_api" | "capability_centre";
 
+/** Navigation to the frozen child batch launcher; host revalidates eligibility. */
+export function fixedBatchRunHref(value: unknown): string | null {
+  const definition = value as { format?: string; nodes?: Array<{ id: string; type: string; config?: { fields?: Array<{ type: string }> } }>;
+    frozen_dependencies?: { skills?: { check_record?: { skill_id?: string; skill_version_id?: string } } } } | null;
+  if (definition?.format !== "general_workflow_v2"
+    || !definition.nodes?.some((node) => node.id === "start" && node.type === "start_input"
+      && node.config?.fields?.some((field) => field.type === "list<encounter>"))
+    || !definition.nodes.some((node) => node.id === "check_records" && node.type === "iteration")) return null;
+  const child = definition.frozen_dependencies?.skills?.check_record;
+  return child?.skill_id && child.skill_version_id
+    ? `/skills/${encodeURIComponent(child.skill_id)}/run?skill_version_id=${encodeURIComponent(child.skill_version_id)}&batch=1`
+    : null;
+}
+
 export type RunEntry = {
   key: RunEntryKey;
   label: string;

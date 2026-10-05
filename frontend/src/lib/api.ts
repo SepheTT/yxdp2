@@ -13380,15 +13380,15 @@ export function getRuntimeCapabilityCatalog(): Promise<RuntimeCapabilityCatalog>
 }
 export type EncounterTrialReadiness = {
   run_id: string | null; trial_valid: boolean; reason: string | null; can_approve: boolean; approved: boolean;
-  approval: { approved_by: string; approved_at: string; scope: string } | null;
+  approval: { approved_by: string; approved_at: string; scope: string; note?: string | null } | null;
 };
 export function getEncounterTrialReadiness(skillId: string, versionId: string, runId?: string | null): Promise<EncounterTrialReadiness> {
   const query = runId ? `?run_id=${encodeURIComponent(runId)}` : "";
   return requestJson(`/skills/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/encounter-trial-readiness${query}`);
 }
-export function approveEncounterTrial(skillId: string, versionId: string, runId: string): Promise<unknown> {
+export function approveEncounterTrial(skillId: string, versionId: string, runId: string, note?: string): Promise<unknown> {
   return requestJson(`/skills/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/encounter-trial-approval`, {
-    method: "POST", body: JSON.stringify({ run_id: runId }),
+    method: "POST", body: JSON.stringify({ run_id: runId, ...(note?.trim() ? { note: note.trim() } : {}) }),
   });
 }
 

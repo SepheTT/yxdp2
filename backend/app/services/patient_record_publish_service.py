@@ -153,7 +153,9 @@ def assert_encounter_publish_ready(conn, version):
         raise ValueError(reason)
 
 
-def approve_encounter_trial(conn, *, skill_id, version_id, run_id, user_id):
+def approve_encounter_trial(conn, *, skill_id, version_id, run_id, user_id, note=None):
+    if note is not None and (not isinstance(note, str) or len(note) > 2000):
+        raise ValueError('encounter_trial_note_invalid')
     # Re-read role from DB; an ordinary member cannot supply is_admin=True.
     actor = fetch_one(conn, 'SELECT role,is_active,access_profile FROM users WHERE user_id=%s FOR SHARE', (user_id,))
     if (not actor or actor['role'] != 'admin' or actor['is_active'] is not True
@@ -164,6 +166,7 @@ def approve_encounter_trial(conn, *, skill_id, version_id, run_id, user_id):
     version, proof = trial_proof(conn, skill_id, version_id, run_id)
     approval = {**proof, 'approved_by': user_id, 'approver_role': 'admin', 'approved_at': utc_now_iso(),
                 'scope': APPROVAL_SCOPE, 'audit_event_id': str(uuid.uuid4())}
+    approval['note'] = (note or '').strip() or None
     meta = loads_json(version.get('authoring_meta_json'), {}) or {}
     meta[APPROVAL_KEY] = approval
     execute(conn, '''INSERT INTO nl_authoring_events(event_id,event_type,skill_version_id,payload_json,success,created_at)

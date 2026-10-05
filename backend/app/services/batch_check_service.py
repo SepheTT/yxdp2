@@ -413,6 +413,25 @@ def batch_read_access(conn, run_id, user_id):
     return True, None
 
 
+def all_medications_not_applicable(report):
+    """Completed scope screening, distinct from missing delivery or judgement.
+
+    This also projects historical zero-issue reports whose analysis_completion
+    counted only therapeutic judgements. Preserve that saved field and all gaps.
+    Unrelated material gaps do not negate a fully delivered medication ledger.
+    """
+    ledger = report.get('ledger') or []
+    coverage = report.get('material_coverage') or {}
+    identities = {row.get('entry_id') for row in ledger}
+    return bool(ledger and None not in identities and len(identities) == len(ledger)
+        and all(row.get('verdict') == 'not_applicable' for row in ledger)
+        and report.get('ledger_status') == 'complete' and not report.get('issues')
+        and not report.get('ledger_missing_entries')
+        and coverage.get('expected_complete') is True
+        and coverage.get('pending_count') == 0
+        and coverage.get('expected_count') == coverage.get('delivered_count') == len(ledger))
+
+
 def project_item(item, child, report, *, record_label=None):
     """One deterministic projection; missing reports have unknown counts."""
     result = {key: item[key] for key in ('item_index', 'encounter_id', 'version_id', 'child_run_id')}
@@ -434,6 +453,8 @@ def project_item(item, child, report, *, record_label=None):
         return result
     completion = report.get('analysis_completion') or ('partial' if report.get('ledger_status') == 'partial' else 'completed')
     result['status'] = {'completed': 'success', 'partial': 'partial', 'not_completed': 'not_completed'}.get(completion, 'success')
+    if all_medications_not_applicable(report):
+        result['status'] = 'not_applicable'
     result['report_url'] = '/skill-runs/' + child['run_id']
     for key in ('analysis_completion', 'ledger_status', 'record_evidence_status', 'basis_status', 'clinical_review_status'):
         result[key] = report.get(key)
@@ -498,7 +519,7 @@ def summary(conn, run_id, *, user_id):
         projected.append(project_item(item, child, loads_json((child or {}).get('output_object_json'), None),
                                       record_label=encounter.get('display_summary') or item['encounter_id']))
     counts = {status: sum(item['status'] == status for item in projected)
-              for status in ('success', 'partial', 'not_completed', 'failed', 'not_run')}
+              for status in ('success', 'not_applicable', 'partial', 'not_completed', 'failed', 'not_run')}
     counts.update(total=len(projected), records_with_issues=sum(bool(i['issue_count']) for i in projected),
         issue_count=sum(i['issue_count'] or 0 for i in projected),
         blocked_issue_count=sum(i['blocked_issue_count'] or 0 for i in projected),

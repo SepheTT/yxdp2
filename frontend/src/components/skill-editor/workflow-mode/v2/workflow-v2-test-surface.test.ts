@@ -225,7 +225,7 @@ test("the step detail tabs are real, and there is a way to stop a run", () => {
 
 test("publish is driven by the backend readiness projection", () => {
   assert.match(publishDialog, /buildPublishGate/);
-  assert.match(publishDialog, /disabled=\{!gate\.canPublish \|\| busy\}/);
+  assert.match(publishDialog, /disabled=\{!gate\.canPublish \|\| loading \|\| busy\}/);
   assert.match(editor, /getWorkflowV2PublishReadiness/);
   assert.match(editor, /stablePublishCode\(caught\.detail\)/);
   assert.match(editor, /setNotice\(workflowV2ReasonMessage\(code[\s\S]{0,80}loadReadiness\(\);/);

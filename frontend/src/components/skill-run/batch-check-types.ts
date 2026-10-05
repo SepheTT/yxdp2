@@ -5,7 +5,7 @@ export type BatchIssue = {
 };
 export type BatchItem = BatchResource & {
   item_index: number; child_run_id: string | null; record_label: string | null;
-  execution_status: string; status: 'success' | 'partial' | 'not_completed' | 'failed' | 'not_run';
+  execution_status: string; status: 'success' | 'not_applicable' | 'partial' | 'not_completed' | 'failed' | 'not_run';
   report_url: string | null; issue_count: number | null; blocked_issue_count: number | null;
   not_checked_count: number | null; analysis_completion: string | null; ledger_status: string | null;
   expected_complete: boolean | null; record_evidence_status: string | null; basis_status: string | null;
@@ -15,7 +15,7 @@ export type BatchSummary = {
   kind: 'encounter_batch_summary_v1'; run_id: string; status: string; unfinished: boolean;
   wrapper_version_id: string; counts: Record<string, number>; items: BatchItem[];
 };
-export const batchStatusLabel = { success: '成功', partial: '部分完成', not_completed: '未完成检查', failed: '失败', not_run: '未运行' };
+export const batchStatusLabel = { success: '成功', not_applicable: '无相关用药/不适用（检查已完成）', partial: '部分完成', not_completed: '未完成检查', failed: '失败', not_run: '未运行' };
 export const verificationLabel = (value: string | null) => ({ verified: '已核实', partial: '部分核实', blocked: '已阻断',
   source_verified: '来源已核实', not_found: '未找到', unverified: '未核实', pending_pharmacist_review: '待药师审核',
   complete: '完整', not_applicable: '不适用' }[value || ''] || value || '未知');

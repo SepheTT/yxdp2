@@ -4,6 +4,7 @@ import type { WorkflowV2PublishReadiness } from "@/lib/api";
 import { BANNED_USER_COPY_TERMS } from "./workflow-v2-copy";
 import {
   buildPublishGate,
+  fixedBatchRunHref,
   externalWriteDisclosure,
   publishedRunEntries,
 } from "./workflow-v2-publish";
@@ -159,3 +160,12 @@ assert.match(entries[0].href, /^\/skills\/sk-1\/run\?skill_version_id=ver-9$/);
 assert.equal(entries[4].href, "/my-skills");
 
 console.log("workflow v2 publish gate tests passed");
+
+const batchDefinition = { format: "general_workflow_v2", nodes: [
+  { id: "start", type: "start_input", config: { fields: [{ type: "list<encounter>" }] } },
+  { id: "check_records", type: "iteration" }],
+  frozen_dependencies: { skills: { check_record: { skill_id: "child/id", skill_version_id: "pin/v" } } } };
+assert.equal(fixedBatchRunHref(batchDefinition), "/skills/child%2Fid/run?skill_version_id=pin%2Fv&batch=1");
+assert.equal(fixedBatchRunHref({ ...batchDefinition, nodes: [] }), null);
+assert.equal(fixedBatchRunHref({ ...batchDefinition, frozen_dependencies: {} }), null);
+assert.equal(fixedBatchRunHref(null), null);

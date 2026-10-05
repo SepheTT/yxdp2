@@ -8,13 +8,13 @@ import { BatchEncounterSelector } from './BatchEncounterSelector';
 import { useAuth } from '@/lib/auth-context';
 import type { BatchResource } from './batch-check-types';
 
-export function BatchCheckLauncher({ skillId, versionId, selectionKey }: {
-  skillId: string; versionId: string | null; selectionKey?: string | null;
+export function BatchCheckLauncher({ skillId, versionId, selectionKey, initiallyOpen = false }: {
+  skillId: string; versionId: string | null; selectionKey?: string | null; initiallyOpen?: boolean;
 }) {
   const router = useRouter();
   const { user } = useAuth();
   const [trial, setTrial] = useState(false);
-  const [open, setOpen] = useState(Boolean(selectionKey));
+  const [open, setOpen] = useState(initiallyOpen || Boolean(selectionKey));
   const [resources, setResources] = useState<BatchResource[]>([]);
   const [focus, setFocus] = useState('');
   const [readiness, setReadiness] = useState<{ ready: boolean; reason?: string } | null>(null);

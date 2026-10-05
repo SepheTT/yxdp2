@@ -9,7 +9,7 @@ from app.services.batch_check_service import summary
 
 
 STATUS_LABELS = {'success': '成功', 'partial': '部分完成', 'not_completed': '未完成检查',
-                 'failed': '失败', 'not_run': '未运行'}
+                 'not_applicable': '无相关用药/不适用（检查已完成）', 'failed': '失败', 'not_run': '未运行'}
 
 
 def text_cell(value):
@@ -53,6 +53,7 @@ def workbook_bytes(projection):
         totals.append([labels[key], value])
     totals.append(['批次状态', projection['status']])
     totals.append(['尚未完成', '是' if projection['unfinished'] else '否'])
+    totals.append(['状态口径', '无相关用药/不适用：用药范围已确定、材料全部交付、台账全部不适用且无问题；检查已完成，无需继续检查。未完成检查：材料未交付或未形成检查结论。执行成功仅表示报告已保存；临床结论待药师审核。'])
     for sheet in book:
         sheet.freeze_panes = 'A2'
         sheet.auto_filter.ref = sheet.dimensions

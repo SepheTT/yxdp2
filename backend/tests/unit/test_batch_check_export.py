@@ -1,6 +1,7 @@
 """S5 model-free summary/XLSX contracts, with no services or model calls."""
 from tests.support import test_env  # noqa: F401
 import unittest
+import copy
 from io import BytesIO
 from openpyxl import load_workbook
 from pydantic import ValidationError
@@ -26,6 +27,38 @@ def item(status='success'):
 
 
 class BatchSummaryContracts(unittest.TestCase):
+    def test_complete_all_na_ledger_is_finished_but_missing_delivery_is_not(self):
+        saved = report('not_completed')
+        saved.update(issues=[], ledger=[{'entry_id': str(i), 'verdict': 'not_applicable'} for i in range(21)],
+            ledger_missing_entries=[], material_coverage=dict(expected_count=21, delivered_count=21,
+                pending_count=0, expected_complete=True))
+        # Historical host annotation may still carry unrelated material gaps.
+        saved['gaps'] = [{'code': 'coverage_incomplete', 'detail': '未形成治疗用药检查结论'}]
+        result = project_item(item(), {'run_id': 'c', 'status': 'success'}, saved)
+        self.assertEqual(result['status'], 'not_applicable')
+        self.assertEqual(result['analysis_completion'], 'not_completed')
+        self.assertEqual((result['not_checked_count'], result['issue_count'], result['not_applicable_count']), (0, 0, 21))
+        excel = load_workbook(BytesIO(workbook_bytes(dict(items=[result], counts=dict(not_applicable=1,
+            not_completed=0), status='success', unfinished=False))))
+        self.assertEqual(excel['逐份汇总']['E2'].value, '无相关用药/不适用（检查已完成）')
+        self.assertEqual(excel['总体计数']['B2'].value, 1)
+        for mutate in (
+            lambda r: r['ledger'][0].update(verdict='not_checked', reason='未检查：材料未交付'),
+            lambda r: r['material_coverage'].update(expected_complete=False),
+            lambda r: r['material_coverage'].update(delivered_count=0, pending_count=21),
+            lambda r: r['ledger_missing_entries'].append({'entry_id': 'missing'}),
+            lambda r: r.update(issues=report()['issues']),
+            lambda r: r.update(ledger=[]),
+            lambda r: r.update(ledger_status='partial'),
+            lambda r: r['ledger'].append(r['ledger'][0]),
+        ):
+            negative = copy.deepcopy(saved); mutate(negative)
+            self.assertEqual(project_item(item(), {'run_id': 'c', 'status': 'success'}, negative)['status'], 'not_completed')
+        unchecked = copy.deepcopy(saved)
+        unchecked['ledger'] = [{'entry_id': str(i), 'verdict': 'not_checked', 'reason': '未检查：材料未交付'} for i in range(16)]
+        unchecked['material_coverage'] = dict(expected_count=16, delivered_count=0, pending_count=16, expected_complete=False)
+        self.assertEqual(project_item(item(), {'run_id': 'c', 'status': 'success'}, unchecked)['not_checked_count'], 16)
+
     def test_completion_states_and_execution_status_are_separate(self):
         for completion, expected in [('completed', 'success'), ('partial', 'partial'), ('not_completed', 'not_completed')]:
             result = project_item(item(), {'run_id': 'c', 'status': 'success'}, report(completion))
