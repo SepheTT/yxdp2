@@ -10,7 +10,7 @@ def validate_plan(plan, input_schema, *, runtime_mode='deep_agent', execution_pr
         return None
     def fail(reason):
         raise ValueError('material_plan_invalid:' + reason)
-    if not isinstance(plan, dict) or set(plan) - {'schema_version', 'blocks', 'limits', 'profiles', 'ledger_mode'}:
+    if not isinstance(plan, dict) or set(plan) - {'schema_version', 'blocks', 'limits', 'profiles', 'ledger_mode', 'medication_kb_lookup'}:
         fail('shape')
     if plan.get('schema_version') != 'material_plan_v1': fail('schema_version')
     fields = {f['key']: f for f in input_schema.get('fields', []) if isinstance(f, dict) and 'key' in f}
@@ -64,6 +64,8 @@ def validate_plan(plan, input_schema, *, runtime_mode='deep_agent', execution_pr
     for k,v in limits.items():
         if type(v) is not int or not 0 <= v <= LIMITS[k]: fail('over_budget:' + k)
     mode = 'medication_entries' if 'record.medications' in seen.values() else 'not_applicable'
+    if 'medication_kb_lookup' in plan and (type(plan['medication_kb_lookup']) is not bool or mode != 'medication_entries'):
+        fail('medication_kb_lookup')
     if plan.get('ledger_mode', mode) != mode: fail('ledger_mode_mismatch')
     return {**deepcopy(plan), 'ledger_mode': mode, 'limits': {**LIMITS, **limits}}
 

@@ -67,6 +67,26 @@
       "doc_id": "a11e5c23-eb2f-416a-8d33-93de39a709e3",
       "doc_title": "抗流行性感冒病毒药物合理使用专家共识.pdf",
       "priority": 0
+    },
+    {
+      "doc_id": "66d20800-cc80-492a-ba72-ffedecf1076a",
+      "doc_title": "04_左乙拉西坦注射用浓溶液_汇宇_说明书.pdf",
+      "priority": 100
+    },
+    {
+      "doc_id": "b3cad7ed-4724-4306-9033-bc4a66d0a211",
+      "doc_title": "15_左乙拉西坦片及口服溶液_UCB美国_说明书.pdf",
+      "priority": 100
+    },
+    {
+      "doc_id": "c2ea8223-65e0-441e-8a64-9e748d6d1c80",
+      "doc_title": "06_头孢噻肟钠_东瑞_说明书.pdf",
+      "priority": 100
+    },
+    {
+      "doc_id": "e2ae073a-4a4a-4661-8927-8d97c5e015e0",
+      "doc_title": "01_甲泼尼龙琥珀酸钠_辉瑞_说明书.pdf",
+      "priority": 100
     }
   ],
   "verification": {
@@ -74,6 +94,6 @@
     "read_only": true,
     "all_index_status": "success",
     "all_is_searchable": true,
-    "binding_mechanism": "POST /api/v1/skills/{skill_id}/kb-bindings/bind; this file is authoring metadata, not automatic import behavior"
+    "binding_mechanism": "Authoring metadata only; apply enabled reference bindings before Claude trials using the existing KB binding API. No live database writes in this task."
   }
 }

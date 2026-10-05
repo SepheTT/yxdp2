@@ -1,6 +1,7 @@
 import os, sys, shutil, tempfile
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 
 REPO = Path(__file__).resolve().parents[4]
 SCRIPTS = REPO / "backend/app/data/skill_templates/yibao_appeal/scripts"
@@ -37,6 +38,16 @@ class SkillTestCase(unittest.TestCase):
         })
         for m in SKILL_MODULES:
             sys.modules.pop(m, None)
+        if any(part.startswith('.') for part in self.tmp.parts):
+            # Sandbox fixtures represent /input and /work, whose parents are
+            # visible. A constrained TMPDIR's hidden checkout parent is not
+            # part of that simulated sandbox; keep relative hidden-file rules.
+            import appeal_utils
+            selector = patch.object(appeal_utils, 'list_input_files', side_effect=lambda: [
+                p for root in (self.input, self.work) for p in sorted(root.rglob('*'))
+                if p.is_file() and not any(part.startswith('.') for part in p.relative_to(root).parts)])
+            selector.start()
+            self.addCleanup(selector.stop)
 
     def tearDown(self):
         os.environ.clear()
