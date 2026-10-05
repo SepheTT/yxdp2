@@ -31,8 +31,7 @@ def report_shape(context):
                     'reasoning': '参考 {basis:本运行KB的source_ref}', 'fact_ids': ['f1'],
                     'basis_refs': [{'source_ref': '本运行KB的source_ref'}], 'recommendation': '请药师审核'}],
         'ledger': [{'entry_id': '本次用药清单实际返回的entry_id', 'verdict': 'not_checked', 'reason': '未完成检查',
-                    'dimensions': {key: {'verdict': 'not_checked', 'reason': '该维度未检查',
-                                         'basis_not_found': ''} for key in MEDICATION_CHECKS}}],
+                    'dimensions': {'route': {'verdict': 'checked', 'reason': '途径已查'}}}],
         'gaps': [{'code': 'coverage_incomplete', 'fact_ids': []}],
     }
 
@@ -60,7 +59,9 @@ def report_json_schema():
     schema = shape(report_shape({'encounter_id': '', 'version_id': ''}))
     # Additive contract: old results have no dimensions; a basis gap is optional.
     ledger = schema['properties']['ledger']['items']
-    ledger['required'].remove('dimensions')
+    ledger['required'] = ['entry_id']
+    ledger['properties']['dimensions']['properties'] = {key: shape({'verdict': '', 'reason': '', 'basis_not_found': ''}) for key in MEDICATION_CHECKS}
+    ledger['properties']['dimensions']['required'] = []
     for dimension in ledger['properties']['dimensions']['properties'].values():
         dimension['required'].remove('basis_not_found')
     # Preserve the existing whole-drug exemption in constrained decoding too.
@@ -92,7 +93,10 @@ def report_prompt(context):
         'fact_ids 必须列出全部患者事实引用。无依据用空 basis_refs。'
         '问题按数组顺序编号 I1、I2…（可选 issue_id 必须等于该编号）。'
         'ledger 每个实际交付的医嘱/出院带药 drug entry_id 恰好一行，verdict 为 no_concern、issue:I1、partial_checked、not_checked 或 not_applicable。'
-        '逐维度检查时 dimensions 使用示例的十个键，每项 verdict 为 checked、issue:Ix、not_applicable、not_checked，reason 非空。'
+        '逐维度检查时只写有结论的维度，每项 verdict 为 checked、issue:Ix、not_applicable、not_checked，reason 非空。'
+        '允许的维度键：' + ','.join(MEDICATION_CHECKS) + '。'
+        '省略的维度宿主补 not_checked／模型未判断；已知事实/依据缺口仍写 not_checked 和原因。'
+        '有 dimensions 的行只需 entry_id/dimensions，药级 verdict/reason 由宿主汇总。'
         '各维度独立，缺某维度的事实或依据仅阻断依赖它的检查，不阻断其余可判维度。'
         'not_checked 如因缺依据，加 basis_not_found 写缺哪类资料（如儿童剂量），宿主按药品汇总公开缺口；缺事实不标缺依据。'
         '药级 verdict 由宿主汇总：问题优先；全适用维度已查无问题为 no_concern；部分已查为 partial_checked；全部未查为 not_checked。'
@@ -407,24 +411,46 @@ def ledger_incomplete(row):
         d['verdict'] == 'not_checked' for d in row.get('dimensions', {}).values())
 
 
+def ledger_shape_diagnostics(rows):
+    """Paths/rules only: unknown keys can be patient text, so use ordinals."""
+    errors = []
+    def check(value, path, required, allowed):
+        if not isinstance(value, dict):
+            errors.append(dict(path=path, rule='object_required'))
+            return False
+        errors.extend(dict(path=path + '.' + key, rule='required_field_missing') for key in sorted(required - set(value)))
+        errors.extend(dict(path=path + f'.<extra_field[{n}]>', rule='additional_field_forbidden')
+                      for n, _ in enumerate(set(value) - allowed))
+        for key in sorted(set(value) & (allowed - {'dimensions', 'category_code'})):
+            if not isinstance(value[key], str):
+                errors.append(dict(path=path + '.' + key, rule='string_required'))
+            elif '.dimensions.' in path and key in required and not value[key].strip():
+                errors.append(dict(path=path + '.' + key, rule='nonempty_string_required'))
+        return True
+    for n, row in enumerate(rows):
+        path = f'ledger[{n}]'
+        required = {'entry_id'} if isinstance(row, dict) and 'dimensions' in row else {'entry_id', 'verdict', 'reason'}
+        if not check(row, path, required, {'entry_id', 'verdict', 'reason', 'category_code', 'dimensions'}):
+            continue
+        if 'dimensions' not in row:
+            continue
+        dims = row['dimensions']
+        if not isinstance(dims, dict):
+            errors.append(dict(path=path + '.dimensions', rule='object_required'))
+            continue
+        errors.extend(dict(path=path + f'.dimensions.<unknown_key[{i}]>', rule='unknown_dimension')
+                      for i, _ in enumerate(set(dims) - set(MEDICATION_CHECKS)))
+        for key in sorted(MEDICATION_CHECKS.keys() & dims.keys()):
+            check(dims[key], path + '.dimensions.' + key, {'verdict', 'reason'}, {'verdict', 'reason', 'basis_not_found'})
+    return errors
+
+
 def _validate_ledger(report, draft, deliveries, run_id, context, audit):
     """Use host tool envelopes delivered to the model, never model coverage claims."""
     rows = draft.get('ledger', [])
-    for row in rows:
-        if (not isinstance(row, dict) or not {'entry_id', 'verdict', 'reason'} <= set(row)
-                or set(row) - {'entry_id', 'verdict', 'reason', 'category_code', 'dimensions'} or
-                not all(isinstance(row[k], str) for k in ('entry_id', 'verdict', 'reason'))):
-            raise ValueError('ledger_shape_invalid')
-        if 'dimensions' in row:
-            dimensions = row['dimensions']
-            if not isinstance(dimensions, dict) or set(dimensions) - set(MEDICATION_CHECKS):
-                raise ValueError('ledger_shape_invalid')
-            for dimension in dimensions.values():
-                if (not isinstance(dimension, dict) or not {'verdict', 'reason'} <= set(dimension)
-                        or set(dimension) - {'verdict', 'reason', 'basis_not_found'}
-                        or not all(isinstance(dimension[k], str) and dimension[k].strip() for k in ('verdict', 'reason'))
-                        or ('basis_not_found' in dimension and not isinstance(dimension['basis_not_found'], str))):
-                    raise ValueError('ledger_shape_invalid')
+    audit['ledger_shape_diagnostics'] = ledger_shape_diagnostics(rows)
+    if audit['ledger_shape_diagnostics']:
+        raise ValueError('ledger_shape_invalid')
     entries, delivered = {}, False
     for payload in deliveries:
         if payload.get('ok') is not True or any(payload.get(k) != expected for k, expected in (
@@ -448,7 +474,9 @@ def _validate_ledger(report, draft, deliveries, run_id, context, audit):
     seen, invalid = {}, set()
     for index, row in enumerate(rows):
         row = dict(row)
-        entry_id, verdict = row['entry_id'], row['verdict']
+        entry_id, verdict = row['entry_id'], row.get('verdict', 'not_checked')
+        row.setdefault('verdict', verdict)
+        row.setdefault('reason', '')
         errors = []
         if entry_id not in entries: errors.append('unknown_entry_id')
         if entry_id in seen: errors.append('duplicate_entry_id')
@@ -463,12 +491,13 @@ def _validate_ledger(report, draft, deliveries, run_id, context, audit):
             if verdict == 'not_applicable':
                 errors.append('whole_drug_exemption_with_dimensions')
             dimensions = {key: dict(row['dimensions'].get(key) or dict(
-                verdict='not_checked', reason='该维度未报告检查结论')) for key in MEDICATION_CHECKS}
+                verdict='not_checked', reason='模型未判断（未报告该维度）')) for key in MEDICATION_CHECKS}
             for key, dimension in dimensions.items():
                 state = dimension['verdict']
                 if state not in ('checked', 'not_checked', 'not_applicable'):
                     if not re.fullmatch(r'issue:I[1-9][0-9]*', state):
                         errors.append('dimension_verdict_invalid')
+                        audit['ledger_shape_diagnostics'].append(dict(path=f'ledger[{index}].dimensions.{key}.verdict', rule='dimension_verdict_invalid'))
                     elif state[6:] not in issue_ids:
                         errors.append('issue_not_found')
                     elif next(i for i in report['issues'] if i['issue_id'] == state[6:])['record_evidence_status'] == 'blocked':
@@ -487,6 +516,8 @@ def _validate_ledger(report, draft, deliveries, run_id, context, audit):
             elif next(i for i in report['issues'] if i['issue_id'] == verdict[6:])['record_evidence_status'] == 'blocked':
                 errors.append('issue_blocked')
         if verdict == 'no_concern' and not row['reason'].strip(): errors.append('no_concern_reason_required')
+        if 'invalid_verdict' in errors:
+            audit['ledger_shape_diagnostics'].append(dict(path=f'ledger[{index}].verdict', rule='invalid_verdict'))
         for reason in errors:
             audit['ledger_errors'].append({'path': f'ledger[{index}]', 'entry_id': entry_id, 'reason': reason})
         if errors: invalid.add(entry_id)

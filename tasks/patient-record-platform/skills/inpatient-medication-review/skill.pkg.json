@@ -50,19 +50,19 @@
   "evidence_required": true,
   "agent_policy": {
     "max_steps": 4,
-    "timeout_seconds": 300
+    "timeout_seconds": 900
   },
   "authoring_contract": {
-    "source_draft": "inpatient medication review 0.3.6; per-dimension ledger and public basis gaps",
+    "source_draft": "inpatient medication review 0.3.7; sparse dimensions, delivered fact binding and host per-drug lookup",
     "system_prompt_file": "SKILL.md",
     "output_contract_file": "references/output_contract.md",
     "output_json_schema_file": "references/output_contract.schema.json",
     "kb_binding_file": "kb-bindings.json",
     "lifecycle": "unpublished_only",
-    "host_contract_compatibility": "S3_object_facts_entry_id_verdict_optional_dimensions; 0.3.5_readable; offline_only_real_trial_pending",
+    "host_contract_compatibility": "S3_delivered_id_binding_sparse_dimensions; 0.3.5_readable; offline_only_real_trial_pending",
     "discharge_rule_file": "references/discharge_rule.md"
   },
-  "version": "0.3.6",
+  "version": "0.3.7",
   "template": {
     "id": "check_one_record",
     "version": 1,
@@ -157,7 +157,8 @@
       "max_prefetch_seconds": 45,
       "max_prefetch_responses": 128,
       "max_prepared_chars": 1000000
-    }
+    },
+    "medication_kb_lookup": true
   },
-  "package_hash": "sha256:cb6d3302c91cf8d720f8cbbe192152b6fcf60e4c6d5fa5d6e69962f816f72275"
+  "package_hash": "sha256:da1e5cfe30cb5a56927e1de6612d3ad3ec8236fefb4d291c28702660648ccda9"
 }

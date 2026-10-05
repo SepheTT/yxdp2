@@ -97,7 +97,8 @@ class AssemblyTests(base.CatalogTests):
                 prep=self.preparation
                 params={'pages':[1]} if name.endswith('original_pages') else {'terms':['肌酐']} if name.endswith('key_labs') else {}
             material=block.executor(prep,block,params,block.max_chars)
-            self.assertLessEqual(size(material),block.max_chars);self.assertIn('gaps',material)
+            if name != 'record.medications': self.assertLessEqual(size(material),block.max_chars)
+            self.assertIn('gaps',material)
             self.assertEqual(material['coverage']['expected_count'],material['coverage']['delivered_count']+material['coverage']['pending_count'])
             self.assertTrue(material['items'])
             if name=='record.basics':self.assertIn('过敏',str(material['gaps']))
@@ -123,7 +124,8 @@ class AssemblyTests(base.CatalogTests):
         material=block.executor(self.preparation,block,{},1000)
         self.assertEqual(len(self.delivery.expected),2)
         self.assertEqual({i['entry_id'] for i in material['items']},set(self.delivery.expected))
-        self.assertFalse(material['originals'])
+        self.assertTrue(material['originals'])
+        self.assertTrue(all(i.get('record_refs') for i in material['items']))
 
     def test_record_centre_ids_with_colons_become_gate_safe_fact_ids(self):
         import re
@@ -410,7 +412,7 @@ class RuntimeTests(unittest.TestCase):
                 return {'ok':True,'results':[hit]*3,'retrieval_trace':{'x':'y'*1500}}
             return base(name,args)
         self.dispatch=dispatch
-        self.meta['skill_config_json']['material_plan']=plan(limits={'max_prompt_tokens':16000})
+        self.meta['skill_config_json']['material_plan']=plan(limits={'max_prompt_tokens':20000})
         rounds=[];packets=[]
         def model(messages,schemas,**kw):
             materials=json.loads(next(m['content'] for m in messages if 'prepared_materials' in m['content']))

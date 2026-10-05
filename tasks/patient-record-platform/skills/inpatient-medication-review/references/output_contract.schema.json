@@ -34,9 +34,7 @@
       "items": {
         "type": "object",
         "required": [
-          "fact_id",
-          "dimension",
-          "record_refs"
+          "fact_id"
         ],
         "additionalProperties": false,
         "properties": {
@@ -169,9 +167,7 @@
       "items": {
         "type": "object",
         "required": [
-          "entry_id",
-          "verdict",
-          "reason"
+          "entry_id"
         ],
         "additionalProperties": false,
         "properties": {
@@ -229,7 +225,8 @@
               "antimicrobial": {
                 "$ref": "#/$defs/medication_check"
               }
-            }
+            },
+            "required": []
           }
         },
         "allOf": [
@@ -239,7 +236,10 @@
                 "verdict": {
                   "const": "not_applicable"
                 }
-              }
+              },
+              "required": [
+                "verdict"
+              ]
             },
             "then": {
               "required": [

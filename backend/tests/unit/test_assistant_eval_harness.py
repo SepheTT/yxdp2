@@ -305,13 +305,24 @@ class RunnerTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory(prefix="assistant-eval-offline-")
         self.addCleanup(self.tmp.cleanup)
         self.output = Path(self.tmp.name)
+        # These FakeHTTP tests exercise lifecycle, not output-directory policy
+        # (covered separately). TMPDIR may be constrained inside .codex-out.
         # Any accidental live request from these tests fails immediately.
         self.network = patch("urllib.request.OpenerDirector.open", side_effect=AssertionError("Live HTTP prohibited"))
         self.network.start()
         self.addCleanup(self.network.stop)
 
     def run_fake(self, api, items=None, **kwargs):
-        with patch("builtins.print"):
+        real_guard = harness.validate_output_dir
+        def fixture_guard(path):
+            resolved = Path(path).resolve()
+            # Only the synthetic fixture tree is exempt from its enclosing
+            # checkout. Escaping symlinks still go through the real guard.
+            if resolved == self.output or self.output in resolved.parents:
+                return resolved
+            return real_guard(path)
+        with patch("builtins.print"), patch.object(harness, 'validate_output_dir',
+                side_effect=fixture_guard):
             return harness.run_evaluation(api, items or [item()], self.output, **kwargs)
 
     def test_resume_limit_and_never_applies(self):
