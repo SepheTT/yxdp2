@@ -113,7 +113,7 @@ const REASON_LABELS: Record<string, string> = {
 };
 
 const PACKAGE_FILE_DESCRIPTIONS: Record<string, string> = {
-  "SKILL.md": "技能运行说明，告诉执行器如何按 PPI 表格点评流程工作。",
+  "SKILL.md": "技能运行说明，描述本技能的执行流程、输出要求和使用边界。",
   "checksums.json": "文件校验清单，用来确认包内文件没有缺失或被改动。",
   "compiled/authoring_bundle.json": "编辑端汇总包，给 Skill Studio 还原作者侧配置和资源关系。",
   "compiled/compiled_dsl.json": "已编译的规则 DSL，是运行时可以直接读取的规则结构。",

@@ -437,9 +437,23 @@ function buildCapabilities(
     capabilities.push(
       policyBooleanCapability("允许脚本执行", "allow_code_execution", policy),
       policyBooleanCapability("允许访问互联网", "network_enabled", policy),
-      policyNumberCapability("最大执行步骤", "max_steps", "步", policy),
-      policyNumberCapability("最长运行时间", "timeout_seconds", "秒", policy),
     );
+    const config = asRecord(version?.skill_config);
+    const materialRuntime = executionProtocol === "tool_runtime_v1"
+      && asRecord(asRecord(version?.output_schema)?.result_contract)?.kind === "patient_record_report"
+      && Boolean(config?.material_plan || config?.template);
+    if (materialRuntime) {
+      const limits = parseAgentPolicyJson(version?.material_runtime_limits);
+      capabilities.push(
+        policyNumberCapability("最大模型请求", "max_model_attempts_total", "次", limits),
+        policyNumberCapability("最长运行时间", "max_run_seconds", "秒", limits),
+      );
+    } else {
+      capabilities.push(
+        policyNumberCapability("最大执行步骤", "max_steps", "步", policy),
+        policyNumberCapability("最长运行时间", "timeout_seconds", "秒", policy),
+      );
+    }
   }
 
   if (runtimeMode === "deep_agent" && executionProtocol === "tool_runtime_v1") {

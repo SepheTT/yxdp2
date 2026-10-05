@@ -118,6 +118,27 @@ function requirement(
 console.log("Skill overview mapper tests:");
 
 void (async () => {
+  await test("material runtime displays the host budget instead of the generic agent policy", () => {
+    const materialVersion = version({
+      runtime_mode: "deep_agent",
+      execution_protocol: "tool_runtime_v1",
+      output_schema: { result_contract: { kind: "patient_record_report" } },
+      skill_config: { template: { id: "check_one_record", version: 1, variant: "medication_review" } },
+      agent_policy_json: JSON.stringify({ max_steps: 10, timeout_seconds: 120 }),
+      material_runtime_limits: { max_run_seconds: 900, max_model_attempts_total: 12 },
+    });
+    const overview = skillVersionToOverview(skill(), materialVersion);
+    assert.equal(capability(overview, "最长运行时间").note, "900 秒");
+    assert.equal(capability(overview, "最大模型请求").note, "12 次");
+    assert.equal(overview.capabilities.some(c => c.label === "最大执行步骤"), false);
+    const lower = skillVersionToOverview(skill(), { ...materialVersion,
+      material_runtime_limits: { max_run_seconds: 300, max_model_attempts_total: 7 } });
+    assert.equal(capability(lower, "最长运行时间").note, "300 秒");
+    assert.equal(capability(lower, "最大模型请求").note, "7 次");
+    const unavailable = skillVersionToOverview(skill(), { ...materialVersion, material_runtime_limits: null });
+    assert.equal(capability(unavailable, "最长运行时间").state, "unknown");
+    assert.notEqual(capability(unavailable, "最长运行时间").note, "120 秒");
+  });
   await test("maps default prompt skill to direct LLM overview", () => {
     const overview = skillVersionToOverview(skill(), version());
 

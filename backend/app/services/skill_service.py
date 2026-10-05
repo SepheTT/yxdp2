@@ -1289,6 +1289,18 @@ def _hydrate_version(row: dict) -> dict:
         infer_skill_scope(item.get("skill_scope"), execution_profile=str(item.get("execution_profile") or "")),
         loads_json(item.pop("skill_config_json", None), {}),
     )
+    # Display the same material budget selected by run_record_agent, rather
+    # than the generic agent_policy (whose step loop this runtime bypasses).
+    item["material_runtime_limits"] = None
+    if (item.get('runtime_mode') == 'deep_agent' and item.get('execution_protocol') == 'tool_runtime_v1'
+            and ((item['output_schema'] or {}).get('result_contract') or {}).get('kind') == 'patient_record_report'):
+        from app.services.material_blocks.templates import normalize_material_config
+        try:
+            material_config = normalize_material_config(item['skill_config'], item['input_schema'])
+            if material_config.get('material_plan'):
+                item['material_runtime_limits'] = material_config['material_plan']['limits']
+        except ValueError:
+            pass  # Invalid declarations must not be advertised as runnable limits.
     item["section_schema"] = loads_json(item.pop("section_schema_json", None), None)
     item["facts_contract"] = loads_json(item.pop("facts_contract_json", None), None)
     item["report_template"] = loads_json(item.pop("report_template_json", None), None)
