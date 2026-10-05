@@ -86,7 +86,8 @@ class VerdictRulesTests(unittest.TestCase):
         invoke = Mock(return_value=raw)
         ctx = SimpleNamespace(table_item={'item_key': self.f.prescription['item_key']},
             table_guideline_refs=frozenset(), table_deliveries=(), table_guideline_passages=(),
-            registry=self.f.registry, parent_run_id='synthetic-run', manifest={}, llm_invoke=invoke)
+            registry=self.f.registry, parent_run_id='synthetic-run', manifest={}, llm_invoke=invoke,
+            check_budget=Mock(), table_cost={})
         resolver = ex.ValueResolver({'guidelines': {'text': ex.RuntimeValue('[]')}},
             iteration_vars={'item': ex.RuntimeValue(clinical_item(self.f.prescription))})
         return ex.exec_llm(ctx, judge, resolver), invoke
@@ -101,7 +102,7 @@ class VerdictRulesTests(unittest.TestCase):
             self.assertIn('直接返回checks数组对象', prompt)
             self.assertIn('此宿主契约优先于旧模板', prompt)
 
-    def test_double_json_delimiter_failure_is_diagnosed_without_repair_or_content(self):
+    def test_unrecoverable_json_and_invalid_shape_have_content_free_diagnostics(self):
         legacy = {'item_key': 'synthetic', 'checks_json': json.dumps(self.f.model['checks']) + '}'}
         for raw, code, path in [
             ('```json\n' + json.dumps(legacy) + '}', 'json_object_invalid', '/'),

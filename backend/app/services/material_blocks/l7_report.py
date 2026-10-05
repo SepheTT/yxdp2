@@ -49,7 +49,11 @@ def _parse(content, repairs):
             return value
         except json.JSONDecodeError:
             pass
-    return report_json.repair(content)
+    audit = {}
+    value = report_json.repair(content, audit=audit)
+    if audit:
+        repairs.append(dict(path='report', rule='json_syntax_repaired', action='normalize', **audit))
+    return value
 
 
 def _contains(text, value):

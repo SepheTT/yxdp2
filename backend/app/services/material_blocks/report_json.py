@@ -17,8 +17,9 @@ def unwrap_single(value):
     return value[0] if isinstance(value, list) and len(value) == 1 else value
 
 
-def parse(content):
-    return unwrap_single(json.loads(content, object_pairs_hook=unique_pairs))
+def parse(content, *, unwrap=True):
+    value = json.loads(content, object_pairs_hook=unique_pairs)
+    return unwrap_single(value) if unwrap else value
 
 
 def diagnostics(content, error):
@@ -36,25 +37,120 @@ def diagnostics(content, error):
 
 
 STRING = re.compile(r'"(?:\\.|[^"\\])*"', re.S)
+KEY = re.compile(r'["“＂](?:\\.|[^"”＂\\])*["”＂]\s*:')
+TOKEN = re.compile(r'(?:["“＂{\[]|-?\d|true\b|false\b|null\b)')
 
 
-def repair(content):
+def _normalize_syntax(content):
+    """One linear pass; only value quotes and structural punctuation change.
+
+    Keys are never interpreted as prose. A quote followed by a key/colon is
+    left for strict parsing (including duplicate detection). Curly quotes in
+    ASCII-delimited clinical text stay intact.
+    """
+    actions = set()
+    text = content.strip()
+    if text.startswith('```') and text.endswith('```'):
+        text = re.sub(r'^```[a-zA-Z]*\s*', '', text)[:-3].rstrip()
+        actions.add('strip_fences')
+    out = []
+    in_string = False
+    key = False
+    delimiter = None
+    last = ''
+    containers = []
+    i = 0
+    while i < len(text):
+        c = text[i]
+        if in_string:
+            if ord(c) < 32:
+                out.append(json.dumps(c)[1:-1])
+                actions.add('escape_string_controls')
+                i += 1
+                continue
+            if c == '\\':
+                out.append(text[i:i + 2])
+                i += 2
+                continue
+            closing = c == '"' if delimiter == '"' else c in {'”', '＂', '"'}
+            if closing:
+                j = i + 1
+                while j < len(text) and text[j].isspace():
+                    j += 1
+                following = text[j:j + 1]
+                # Recognizable object keys after a value imply a missing
+                # separator, which the existing bounded repair handles.
+                next_key = KEY.match(text, j)
+                separator = following in {'}', ']'}
+                if following == ',':
+                    k = j + 1
+                    while k < len(text) and text[k].isspace(): k += 1
+                    separator = (text[k:k + 1] in {'}', ']', ','} or
+                                 bool((KEY if containers and containers[-1] == '{' else TOKEN).match(text, k)))
+                if key or not following or separator or next_key:
+                    out.append('"')
+                    if c != '"': actions.add('structural_quotes')
+                    in_string = False
+                    last = '"'
+                else:
+                    out.append('\\"' if c == '"' else c)
+                    if c == '"': actions.add('escape_value_quotes')
+            else:
+                out.append(c)
+        elif c in {'"', '“', '＂'}:
+            delimiter = c
+            key = bool(containers) and containers[-1] == '{' and (last in {'{', ','} or KEY.match(text, i) is not None)
+            in_string = True
+            out.append('"')
+            if c != '"': actions.add('structural_quotes')
+        elif c == ',':
+            j = i + 1
+            while j < len(text) and text[j].isspace():
+                j += 1
+            if text[j:j + 1] in {'}', ']'}:
+                actions.add('trailing_comma')
+            else:
+                out.append(c)
+                last = c
+        else:
+            out.append(c)
+            if c in '{[': containers.append(c)
+            elif c in '}]' and containers: containers.pop()
+            if not c.isspace(): last = c
+        i += 1
+    return ''.join(out), actions
+
+
+def repair(content, *, audit=None, unwrap=True):
     """Try only comma insertion and escaping a premature value-string quote.
 
-    At most 32 strict parses / 16 inserted characters on <=200k characters.
+    Linear punctuation normalization, then at most 32 strict parses / 16 comma
+    or quote insertions on <=200k characters. The size/work guards bound host
+    CPU only; exceeding them returns None so callers can request model repair.
     No completion of truncated output, key/value invention, removal of prose,
     or duplicate-key tolerance. Ambiguous or other errors stay model repairs.
     """
     if len(content) > 200000:
         return None
-    queue = deque([(content, 0)])
-    seen = {content}
+    # Never reinterpret a duplicate key that strict parsing already detects.
+    try:
+        return parse(content, unwrap=unwrap)
+    except json.JSONDecodeError:
+        pass
+    except (ValueError, TypeError):
+        return None
+    normalized, actions = _normalize_syntax(content)
+    queue = deque([(normalized, 0)])
+    seen = {normalized}
     for _ in range(32):
         if not queue:
             break
         draft, edits = queue.popleft()
         try:
-            return parse(draft)
+            result = parse(draft, unwrap=unwrap)
+            if audit is not None:
+                audit.update(json_repaired=True, repair_actions=sorted(actions | ({'delimiter_repair'} if edits else set())))
+            return result
         except json.JSONDecodeError as error:
             if error.msg != "Expecting ',' delimiter" or edits >= 16:
                 continue
