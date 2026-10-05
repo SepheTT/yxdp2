@@ -22,7 +22,7 @@ from __future__ import annotations
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
@@ -205,7 +205,7 @@ class V2DriverPersistsFindingsInComparatorShapeTests(unittest.TestCase):
                 "current_skill_id": "sk-1",
                 "current_capability_type": "pharma_analysis",
             }
-            final_state = v2_driver.execute_v2_declarative(object(), state, decision=decision)
+            final_state = v2_driver.execute_v2_declarative(MagicMock(), state, decision=decision)
 
         self.assertEqual(final_state["execution_path"], "v2_declarative")
         self.assertEqual(len(captured), 1)
@@ -290,7 +290,7 @@ class V1V2SamePayloadParityTests(unittest.TestCase):
              patch("app.graph.workflow.fetch_one", return_value=case_skill_run_row), \
              patch("app.skill_runtime.artifacts.persist_platform_document_outputs"):
             wf = ReviewWorkflow.__new__(ReviewWorkflow)
-            wf.conn = object()
+            wf.conn = MagicMock()
             state = {
                 "run_id": "rr-1",
                 "case_skill_run_id": "csr-1",
@@ -316,7 +316,7 @@ class V1V2SamePayloadParityTests(unittest.TestCase):
         with patch.object(v2_persistence, "execute", side_effect=_exec), \
              patch.object(v2_persistence, "utc_now_iso", return_value="2026-04-27T00:00:00Z"):
             v2_persistence.persist_v2_findings(
-                object(),
+                MagicMock(),
                 {
                     "run_id": "rr-1",
                     "current_case_skill_run": {

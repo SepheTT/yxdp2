@@ -1,12 +1,14 @@
-# 报告输出契约（v0.3.4；复用当前 S3）
+# 报告输出契约（v0.3.6；兼容历史 S3）
 
 最终只输出 encounter_ref/facts/issues/ledger/gaps 五字段 JSON，不加外壳。
 
 - encounter_ref 为宿主冻结的 encounter_id/version_id。
 - facts 是对象数组，每项 fact_id/dimension/record_refs；只引用实际交付原文 source_ref，可选 subrange:{start,end}。原文、页码、质量及字面字段由宿主补齐；raw_fields/assertion 提供时仍按原文字面核对。
 - issues 为 problem/trigger/reasoning/fact_ids/basis_refs/recommendation，按数组顺序编号 I1 起。正文使用 {fact:ID}/{basis:source_ref}；basis_refs 只用本次实际交付的短原文回执。没依据写未核实，算式和事实 ID 写在 reasoning，算术需药师复核。
-- ledger 为 entry_id/verdict/reason，实际交付的医嘱/出院带药 drug entry_id 恰好一行。verdict 为 no_concern / issue:Ix / not_checked / not_applicable。not_applicable 额外必填 category_code，仅 solvent_or_carrier/basic_infusion/contrast_agent/topical_disinfectant，reason 为1–100字非空理由；不计已查/未查，单列不适用。no_concern 必须完成所有适用项，至少适应证、剂量、频次/疗程、途径/溶媒；范围外或未细看写 not_checked。未交付项目由宿主补未检查，不缩小完整清单。
-- gaps 为 code/fact_ids，code 为 record_evidence_missing/basis_not_found/coverage_incomplete/recognition_uncertain。
+- ledger 为 entry_id/verdict/reason/dimensions；verdict 为 no_concern / issue:Ix / partial_checked / not_checked / not_applicable。每个实际交付的医嘱/出院带药 drug entry_id 恰好一行；未交付项目由宿主补未检查，不缩小完整清单。
+- dimensions 使用 indication/dose/frequency/duration/route/solvent/duplication/interaction/contraindication/antimicrobial 十个键，每项 verdict 为 checked / issue:Ix / not_applicable / not_checked，reason 非空；缺依据的 not_checked 可附 basis_not_found（缺失资料类型）。各维度独立，缺儿童剂量依据只影响剂量；其余适用维度继续检查。药级由宿主汇总：问题优先；所有适用维度已查无问题为 no_concern；部分已查、部分未查为 partial_checked；没有任何已查结论为 not_checked。遗漏维度由宿主补未查，不能静默当已查。全药 not_applicable 不填 dimensions，仍必填固定 category_code 和非空 reason，不计已查/未查。历史 0.3.5 无 dimensions 的台账继续按旧语义读取，不补造历史检查结论。
+- gaps 为 code/fact_ids，code 为 record_evidence_missing/basis_not_found/coverage_incomplete/recognition_uncertain。宿主将每个维度的 basis_not_found 汇总到公开 gaps，附 entry_id/name/dimension/basis_type/detail；缺体重只标事实缺口。模型不自行添加这些宿主字段。
+- 途径/频次按 route_raw/frequency_raw 原文检查；system_normalization 仅说明系统词库是否收录或能否标准化，不证明病历数据缺失。宿主 unknown/ambiguous 不算每日量的规则不变。
 
 第一轮候选可附有限补充请求，运行内部 envelope 为 {draft_report:<报告>,supplement_requests:[{tool:工具名,args:{}}]}；不改变公开报告顶层。
 

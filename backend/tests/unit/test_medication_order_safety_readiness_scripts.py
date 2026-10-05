@@ -4,6 +4,7 @@ import json
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -1592,7 +1593,9 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
             with patch(
                 "scripts.medication_order_safety_pilot_candidate_smoke.run_pdf_closure",
                 return_value=_fake_candidate_closure_report(),
-            ):
+            ), patch("scripts.medication_order_safety_pilot_candidate_smoke.datetime") as clock:
+                # The privacy sentinel "68" must not match random timestamp microseconds.
+                clock.now.return_value = datetime(2026, 5, 22, tzinfo=timezone.utc)
                 exit_code = pilot_candidate_smoke_main(
                     [
                         "--manifest",

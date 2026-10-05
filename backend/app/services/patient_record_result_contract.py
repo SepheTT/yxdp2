@@ -14,6 +14,9 @@ TOKEN = re.compile(r'\{(fact|basis):([^{}\s]+)\}')
 DIMENSIONS = ('medication', 'diagnosis', 'lab', 'vital_sign', 'procedure', 'allergy', 'history', 'course', 'observation', 'other')
 GAP_CODES = ('record_evidence_missing', 'basis_not_found', 'coverage_incomplete', 'recognition_uncertain')
 NOT_APPLICABLE_CATEGORIES = ('solvent_or_carrier', 'basic_infusion', 'contrast_agent', 'topical_disinfectant')
+MEDICATION_CHECKS = dict(indication='适应证', dose='剂量', frequency='频次', duration='疗程/时长',
+    route='途径', solvent='溶媒', duplication='重复用药', interaction='相互作用/配伍',
+    contraindication='禁忌/特殊人群', antimicrobial='抗菌药物专项')
 REPORT_CONTRACT_KIND = 'patient_record_report'
 REPORT_FORMAT_NOTICE = {'code': 'patient_record_report_normalized', 'message': '已改用系统规定的病历报告格式'}
 
@@ -27,7 +30,9 @@ def report_shape(context):
         'issues': [{'problem': '请核对 {fact:f1}', 'trigger': '{fact:f1}',
                     'reasoning': '参考 {basis:本运行KB的source_ref}', 'fact_ids': ['f1'],
                     'basis_refs': [{'source_ref': '本运行KB的source_ref'}], 'recommendation': '请药师审核'}],
-        'ledger': [{'entry_id': '本次用药清单实际返回的entry_id', 'verdict': 'not_checked', 'reason': '未完成检查'}],
+        'ledger': [{'entry_id': '本次用药清单实际返回的entry_id', 'verdict': 'not_checked', 'reason': '未完成检查',
+                    'dimensions': {key: {'verdict': 'not_checked', 'reason': '该维度未检查',
+                                         'basis_not_found': ''} for key in MEDICATION_CHECKS}}],
         'gaps': [{'code': 'coverage_incomplete', 'fact_ids': []}],
     }
 
@@ -52,7 +57,15 @@ def report_json_schema():
         if isinstance(value, str):
             return {'type': 'string'}
         raise TypeError('unsupported_report_shape_type')
-    return shape(report_shape({'encounter_id': '', 'version_id': ''}))
+    schema = shape(report_shape({'encounter_id': '', 'version_id': ''}))
+    # Additive contract: old results have no dimensions; a basis gap is optional.
+    ledger = schema['properties']['ledger']['items']
+    ledger['required'].remove('dimensions')
+    for dimension in ledger['properties']['dimensions']['properties'].values():
+        dimension['required'].remove('basis_not_found')
+    # Preserve the existing whole-drug exemption in constrained decoding too.
+    ledger['properties']['category_code'] = {'type': 'string'}
+    return schema
 
 
 def normalize_result_contract(input_schema, output_schema):
@@ -78,13 +91,17 @@ def report_prompt(context):
         '指南中的数字、日期必须引用 basis_refs，且来自本运行实际返回的 KB 段落。'
         'fact_ids 必须列出全部患者事实引用。无依据用空 basis_refs。'
         '问题按数组顺序编号 I1、I2…（可选 issue_id 必须等于该编号）。'
-        'ledger 每个实际交付的医嘱/出院带药 drug entry_id 恰好一行，verdict 只能为 no_concern、issue:I1 、not_checked 或 not_applicable。'
-        'not_applicable 必须有 category_code（solvent_or_carrier/basic_infusion/contrast_agent/topical_disinfectant）及1–100字非空reason，不计已检查或未检查。'
-        'no_concern 的 reason 必须非空，说明已检查项；未完成检查用 not_checked 并说明原因。不要编造 entry_id 或问题编号。'
+        'ledger 每个实际交付的医嘱/出院带药 drug entry_id 恰好一行，verdict 为 no_concern、issue:I1、partial_checked、not_checked 或 not_applicable。'
+        '逐维度检查时 dimensions 使用示例的十个键，每项 verdict 为 checked、issue:Ix、not_applicable、not_checked，reason 非空。'
+        '各维度独立，缺某维度的事实或依据仅阻断依赖它的检查，不阻断其余可判维度。'
+        'not_checked 如因缺依据，加 basis_not_found 写缺哪类资料（如儿童剂量），宿主按药品汇总公开缺口；缺事实不标缺依据。'
+        '药级 verdict 由宿主汇总：问题优先；全适用维度已查无问题为 no_concern；部分已查为 partial_checked；全部未查为 not_checked。'
+        '整药 not_applicable 不填 dimensions，必须有 category_code（solvent_or_carrier/basic_infusion/contrast_agent/topical_disinfectant）及非空reason（建议简短），不计已检查或未检查。'
+        'no_concern 的 reason 必须非空，说明已检查项；未完成的维度用 not_checked 并说明原因。不要编造 entry_id 或问题编号。'
         'raw_fields 字段名仅为英文标识符；dimension 可选：' + ','.join(DIMENSIONS) + '。'
         '补充病人资料 refs 使用交付的 sup_ 回执，facts 来源由宿主标为 supplemental_patient_data；参考附件只能进 basis_refs。'
         '补充资料与病历中心的事实冲突时并列列出，不覆盖、不自行裁决。附件用药不得写入主 ledger。'
-        'gaps 只允许 code/fact_ids，code 可选：' + ','.join(GAP_CODES) + '。不输出附件草稿。'
+        'gaps 只允许 code/fact_ids，code 可选：' + ','.join(GAP_CODES) + '。逐维度依据缺口由 dimensions 的 basis_not_found 汇总，不输出附件草稿。'
     )
 
 
@@ -353,8 +370,12 @@ def render_report(report):
         lines.append(f"【缺失台账】{entry['name']}（{entry['entry_id']}）")
     for row in report.get('ledger', []):
         if row['verdict'] == 'not_applicable': continue
-        verdict = {'no_concern': '未见可疑', 'not_checked': '未检查'}.get(row['verdict'], '见问题 ' + row['verdict'][6:])
+        verdict = {'no_concern': '未见可疑', 'not_checked': '未检查', 'partial_checked': '部分检查'}.get(row['verdict'], '见问题 ' + row['verdict'][6:])
         lines.append(f"{row['name']}（{row['entry_id']}）：{verdict}；{row['reason']}")
+        for key, dimension in row.get('dimensions', {}).items():
+            state = {'checked': '已检查，未见可疑', 'not_checked': '未检查',
+                     'not_applicable': '不适用'}.get(dimension['verdict'], '见问题 ' + dimension['verdict'][6:])
+            lines.append(f"{MEDICATION_CHECKS[key]}：{state}；{dimension['reason']}")
     exempt = [row for row in report.get('ledger', []) if row['verdict'] == 'not_applicable']
     if exempt:
         lines.append('不适用（溶媒/造影剂等）')
@@ -370,13 +391,40 @@ def _report_shape(value):
             _keys(value, ('encounter_ref', 'facts', 'issues', 'ledger', 'gaps')))
 
 
+def _dimension_verdict(dimensions):
+    """Summarize model judgements without supplying a clinical judgement."""
+    states = [d['verdict'] for d in dimensions.values()]
+    issue = next((s for s in states if s.startswith('issue:')), None)
+    if issue:
+        return issue
+    if 'checked' not in states:
+        return 'not_checked'
+    return 'partial_checked' if 'not_checked' in states else 'no_concern'
+
+
+def ledger_incomplete(row):
+    return row['verdict'] in ('not_checked', 'partial_checked') or any(
+        d['verdict'] == 'not_checked' for d in row.get('dimensions', {}).values())
+
+
 def _validate_ledger(report, draft, deliveries, run_id, context, audit):
     """Use host tool envelopes delivered to the model, never model coverage claims."""
     rows = draft.get('ledger', [])
     for row in rows:
-        if (not (_keys(row, ('entry_id', 'verdict', 'reason')) or _keys(row, ('entry_id', 'verdict', 'reason', 'category_code'))) or
+        if (not isinstance(row, dict) or not {'entry_id', 'verdict', 'reason'} <= set(row)
+                or set(row) - {'entry_id', 'verdict', 'reason', 'category_code', 'dimensions'} or
                 not all(isinstance(row[k], str) for k in ('entry_id', 'verdict', 'reason'))):
             raise ValueError('ledger_shape_invalid')
+        if 'dimensions' in row:
+            dimensions = row['dimensions']
+            if not isinstance(dimensions, dict) or set(dimensions) - set(MEDICATION_CHECKS):
+                raise ValueError('ledger_shape_invalid')
+            for dimension in dimensions.values():
+                if (not isinstance(dimension, dict) or not {'verdict', 'reason'} <= set(dimension)
+                        or set(dimension) - {'verdict', 'reason', 'basis_not_found'}
+                        or not all(isinstance(dimension[k], str) and dimension[k].strip() for k in ('verdict', 'reason'))
+                        or ('basis_not_found' in dimension and not isinstance(dimension['basis_not_found'], str))):
+                    raise ValueError('ledger_shape_invalid')
     entries, delivered = {}, False
     for payload in deliveries:
         if payload.get('ok') is not True or any(payload.get(k) != expected for k, expected in (
@@ -399,16 +447,41 @@ def _validate_ledger(report, draft, deliveries, run_id, context, audit):
     issue_ids = {i['issue_id'] for i in report['issues']}
     seen, invalid = {}, set()
     for index, row in enumerate(rows):
+        row = dict(row)
         entry_id, verdict = row['entry_id'], row['verdict']
         errors = []
         if entry_id not in entries: errors.append('unknown_entry_id')
         if entry_id in seen: errors.append('duplicate_entry_id')
         if verdict == 'not_applicable':
             if row.get('category_code') not in NOT_APPLICABLE_CATEGORIES: errors.append('not_applicable_category_invalid')
-            if not 1 <= len(row['reason'].strip()) <= 100: errors.append('not_applicable_reason_required')
+            if not row['reason'].strip(): errors.append('not_applicable_reason_required')
+            elif len(row['reason'].strip()) > 100:
+                row['reason'] = row['reason'].strip()[:100] + '（已截断）'
         elif 'category_code' in row:
             errors.append('category_code_not_applicable_only')
-        if verdict not in ('no_concern', 'not_checked', 'not_applicable'):
+        if 'dimensions' in row:
+            if verdict == 'not_applicable':
+                errors.append('whole_drug_exemption_with_dimensions')
+            dimensions = {key: dict(row['dimensions'].get(key) or dict(
+                verdict='not_checked', reason='该维度未报告检查结论')) for key in MEDICATION_CHECKS}
+            for key, dimension in dimensions.items():
+                state = dimension['verdict']
+                if state not in ('checked', 'not_checked', 'not_applicable'):
+                    if not re.fullmatch(r'issue:I[1-9][0-9]*', state):
+                        errors.append('dimension_verdict_invalid')
+                    elif state[6:] not in issue_ids:
+                        errors.append('issue_not_found')
+                    elif next(i for i in report['issues'] if i['issue_id'] == state[6:])['record_evidence_status'] == 'blocked':
+                        errors.append('issue_blocked')
+                if dimension.get('basis_not_found', '').strip() and state != 'not_checked':
+                    errors.append('dimension_basis_gap_requires_not_checked')
+            row['dimensions'] = dimensions
+            verdict = row['verdict'] = _dimension_verdict(dimensions)
+            # Include every unchecked dimension even when an issue takes priority.
+            row['reason'] = '；'.join(f"{MEDICATION_CHECKS[k]}：{d['reason']}" for k, d in dimensions.items())
+        elif verdict == 'partial_checked':
+            errors.append('partial_checked_dimensions_required')
+        if verdict not in ('no_concern', 'not_checked', 'not_applicable', 'partial_checked'):
             if not verdict.startswith('issue:'): errors.append('invalid_verdict')
             elif verdict[6:] not in issue_ids: errors.append('issue_not_found')
             elif next(i for i in report['issues'] if i['issue_id'] == verdict[6:])['record_evidence_status'] == 'blocked':
@@ -425,11 +498,20 @@ def _validate_ledger(report, draft, deliveries, run_id, context, audit):
             report['ledger_missing_entries'].append(host)
             continue
         row = dict(seen[entry_id])
-        if entry_id in invalid: row.pop('category_code', None)
+        if entry_id in invalid:
+            row.pop('category_code', None)
+            row.pop('dimensions', None)
         report['ledger'].append({**row, **host, **({'verdict': 'not_checked', 'reason': '台账校验未通过，需补查'}
                                                 if entry_id in invalid else {})})
+        if entry_id not in invalid:
+            for key, dimension in row.get('dimensions', {}).items():
+                basis_type = dimension.get('basis_not_found', '').strip()
+                if basis_type:
+                    report['gaps'].append(dict(code='basis_not_found', fact_ids=[], entry_id=entry_id,
+                        dimension=key, basis_type=basis_type, name=host['name'],
+                        detail=f"{host['name']}（{entry_id}）缺{MEDICATION_CHECKS[key]}依据：{basis_type}"))
     partial = bool(not delivered or audit['ledger_errors'] or report['ledger_missing_entries'] or
-                   any(r['verdict'] == 'not_checked' for r in report['ledger']))
+                   any(ledger_incomplete(r) for r in report['ledger']))
     report['ledger_status'] = 'partial' if partial else 'complete'
     if partial:
         report['gaps'].append({'code': 'coverage_incomplete', 'fact_ids': [],

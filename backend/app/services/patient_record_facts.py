@@ -1,5 +1,6 @@
 """Bounded whole-record extraction, row ownership and deterministic provenance gates."""
 from __future__ import annotations
+from app.llm.provider_quota import find_quota_error
 import hashlib
 import json
 import re
@@ -1372,6 +1373,7 @@ def _advance_once(work,cache,version,policy,call,*,_task=None):
                     'fields':validated[i]['fields'],'status':'no_fact','reason_code':'NOT_COUNTED_BY_RULE'}
                     for i in sorted(excluded)]}
     except Exception as exc:
+        if find_quota_error(exc): raise find_quota_error(exc)
         code=safe_error(exc)
         if code in CONFIG_ERRORS: raise ValueError(code) from exc
         return {'status':'failed','retryable':code in {'FACT_STEP_FAILED','MODEL_FALLBACK_REJECTED'},

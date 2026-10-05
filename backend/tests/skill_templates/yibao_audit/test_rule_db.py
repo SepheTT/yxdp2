@@ -1,7 +1,7 @@
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _base import SkillTestCase
+from ._base import SkillTestCase
 
 class TestRuleDb(SkillTestCase):
     def _conn(self):

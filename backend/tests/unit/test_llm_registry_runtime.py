@@ -819,8 +819,7 @@ class TestRegistryRuntimeAuditGuard(unittest.TestCase):
             )
 
         self.assertEqual(captured[0]["error_kind"], "HTTPStatusError")
-        self.assertIn("response_body=", captured[0]["error_text"])
-        self.assertIn("context length exceeded", captured[0]["error_text"])
+        self.assertEqual(captured[0]["error_text"], "provider_http_error; http_status=400; provider_type=bad_request")
         self.assertLessEqual(len(captured[0]["error_text"]), 500)
 
     def test_legacy_non_chart_qc_attempt_does_not_record_audit(self):

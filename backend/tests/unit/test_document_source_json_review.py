@@ -251,7 +251,7 @@ class JsonReviewTests(unittest.TestCase):
         self.assertEqual(["unit:first"], result["rejected_candidate"]["cited_unit_refs"])
 
     def test_complete_unicode_cross_page_text_and_position_binding(self):
-        fixture = json.loads(Path("agent-runtime/src/test/fixtures/host-review-v22.json").read_text())
+        fixture = json.loads((Path(__file__).resolve().parents[3] / "agent-runtime/src/test/fixtures/host-review-v22.json").read_text())
         old = fixture["reviewer_context"]
         ctx = service.with_json_review(old)
         self.assertEqual(old["evidence"], ctx["evidence"])
@@ -275,7 +275,7 @@ class JsonReviewTests(unittest.TestCase):
             review.project_isolated_review_agent_context(altered)
 
     def test_correct_span_identity_is_not_semantic_support_or_permission_to_expand_refs(self):
-        fixture = json.loads(Path("agent-runtime/src/test/fixtures/host-review-v22.json").read_text())
+        fixture = json.loads((Path(__file__).resolve().parents[3] / "agent-runtime/src/test/fixtures/host-review-v22.json").read_text())
         old = fixture["reviewer_context"]
         # Candidate cites only prefix; the other complete fragment is read context.
         old["candidate"]["segments"][0]["evidence_unit_refs"] = ["unit-1"]

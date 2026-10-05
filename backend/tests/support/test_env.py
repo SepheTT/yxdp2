@@ -12,6 +12,7 @@ import os
 import socket
 import shutil
 import tempfile
+import sys
 from pathlib import Path
 
 
@@ -193,9 +194,13 @@ def bootstrap() -> None:
     report_dir.mkdir(parents=True, exist_ok=True)
     backend_dir = Path(__file__).resolve().parents[2]
     support_dir = Path(__file__).resolve().parent
+    repo_dir = backend_dir.parent
+    for local_path in (repo_dir, backend_dir):
+        if str(local_path) not in sys.path:
+            sys.path.insert(0, str(local_path))
     existing_paths = os.environ.get("PYTHONPATH", "").split(os.pathsep)
     os.environ["PYTHONPATH"] = os.pathsep.join(
-        str(path) for path in (support_dir, backend_dir, *existing_paths) if str(path)
+        str(path) for path in (support_dir, backend_dir, repo_dir, *existing_paths) if str(path)
     )
     os.environ["YXDP2_TEST_MODE"] = "1"
     builtins._yxdp2_test_mode = True

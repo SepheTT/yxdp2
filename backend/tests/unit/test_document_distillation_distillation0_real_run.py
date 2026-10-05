@@ -46,6 +46,8 @@ class DocumentDistillation0RealRunTests(unittest.TestCase):
         self.assertNotIn("UPDATE ", source)
         self.assertNotIn("DELETE FROM", source)
 
+    @unittest.skipUnless(RUN_DIR.is_dir() and ANTI_SEIZURE_RUN_DIR.is_dir(),
+                         "local external model capture packs are not delivered by Git; real-run qualification needs both original packs")
     def test_local_only_real_run_validates_and_summary_is_redacted(self) -> None:
         for run_dir, summary_path, expected_doc_type in [
             (RUN_DIR, SUMMARY_PATH, "expert_consensus"),
@@ -89,9 +91,13 @@ class DocumentDistillation0RealRunTests(unittest.TestCase):
                 self.assertEqual(attestation["reviewer_id"], quality["reviewer_id"])
 
     def test_validator_rejects_receipt_hash_mismatch_same_session_review_and_bad_accepted_quote(self) -> None:
+        from tests.support.workbench_fixture import build_run
+        fixture_root = tempfile.TemporaryDirectory(prefix="testdebt-validator-")
+        self.addCleanup(fixture_root.cleanup)
+        synthetic_run = build_run(Path(fixture_root.name) / "run", doc_type="expert_consensus")
         with tempfile.TemporaryDirectory() as tmpdir:
             copied = Path(tmpdir) / "run"
-            shutil.copytree(RUN_DIR, copied)
+            shutil.copytree(synthetic_run, copied)
             receipt_path = copied / "raw_model_outputs" / "ppi_expert_consensus_2022_single_doc_v1.receipt.json"
             receipt = _json(receipt_path)
             receipt["raw_output_hash"] = "sha256:bad"
@@ -102,7 +108,7 @@ class DocumentDistillation0RealRunTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmpdir:
             copied = Path(tmpdir) / "run"
-            shutil.copytree(RUN_DIR, copied)
+            shutil.copytree(synthetic_run, copied)
             decisions_path = copied / "reviewer_decisions" / "ppi_expert_consensus_2022_single_doc_v1.reviewer_decisions.json"
             decisions = _json(decisions_path)
             decisions["reviewer_session_id"] = decisions["distiller_session_id"]
@@ -113,7 +119,7 @@ class DocumentDistillation0RealRunTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmpdir:
             copied = Path(tmpdir) / "run"
-            shutil.copytree(RUN_DIR, copied)
+            shutil.copytree(synthetic_run, copied)
             items_path = copied / "knowledge_item_drafts.json"
             items = _json(items_path)
             first_ref = items["items"][0]["source_refs"][0]

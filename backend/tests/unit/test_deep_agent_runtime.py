@@ -761,6 +761,7 @@ class TestSafeMode(unittest.TestCase):
 
     def test_safe_mode_default_runs_normally(self):
         """safe_mode=true with runtime_mode=default should work."""
+        previous_mock_mode = os.environ.get("LLM_MOCK_MODE")
         os.environ["LLM_MOCK_MODE"] = "true"
         from app.core.config import get_settings
         get_settings.cache_clear()
@@ -784,7 +785,10 @@ class TestSafeMode(unittest.TestCase):
                 )
             self.assertIn("output", result)
         finally:
-            os.environ.pop("LLM_MOCK_MODE", None)
+            if previous_mock_mode is None:
+                os.environ.pop("LLM_MOCK_MODE", None)
+            else:
+                os.environ["LLM_MOCK_MODE"] = previous_mock_mode
             get_settings.cache_clear()
 
 

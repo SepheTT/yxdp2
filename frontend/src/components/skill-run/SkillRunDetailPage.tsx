@@ -568,7 +568,8 @@ function ChartQc0603SkillRunDetailView({
   onRefresh: () => void;
 }) {
   const result = chartQc0603Result(detail);
-  const statusMeta = getSkillRunStatusMeta(detail.status);
+  const baseStatusMeta = getSkillRunStatusMeta(detail.status);
+  const statusMeta = detail.error_stage === "provider_quota_exhausted" ? { ...baseStatusMeta, label: "已暂停" } : baseStatusMeta;
   const runInfoItems = [
     { label: "运行编号", value: detail.run_id, copyable: true },
     { label: "能力 ID", value: detail.primary_skill_id, copyable: true },
@@ -660,7 +661,8 @@ function GeneralSkillRunDetailView({
     ? analysisResult.warnings.map((item) => String(item))
     : [];
   const traceSummary = detail.trace && typeof detail.trace === "object" ? recordValue(detail.trace) : null;
-  const statusMeta = getSkillRunStatusMeta(detail.status);
+  const baseStatusMeta = getSkillRunStatusMeta(detail.status);
+  const statusMeta = detail.error_stage === "provider_quota_exhausted" ? { ...baseStatusMeta, label: "已暂停" } : baseStatusMeta;
   const hasStructuredOutput = output !== undefined && typeof output !== "string";
   const runInfoItems = [
     { label: "运行编号", value: detail.run_id, copyable: true },
@@ -731,8 +733,7 @@ function GeneralSkillRunDetailView({
               {detail.error ? (
                 <Alert variant="destructive">
                   <AlertDescription>
-                    {detail.error_stage ? `错误阶段：${detail.error_stage}。` : null}
-                    {detail.error}
+                    {detail.error_stage === "provider_quota_exhausted" ? "模型账号额度不足，已暂停，充值后可继续" : <>{detail.error_stage ? `错误阶段：${detail.error_stage}。` : null}{detail.error}</>}
                   </AlertDescription>
                 </Alert>
               ) : null}
@@ -884,7 +885,8 @@ function GeneralRunWorkbenchView({
   technicalAccess: boolean;
   eventCount: number;
 }) {
-  const statusMeta = getSkillRunStatusMeta(detail.status);
+  const baseStatusMeta = getSkillRunStatusMeta(detail.status);
+  const statusMeta = detail.error_stage === "provider_quota_exhausted" ? { ...baseStatusMeta, label: "已暂停" } : baseStatusMeta;
   const capabilityType = String(detail.capability_type || "").toLowerCase();
   const isWorkflow = detail.ability_kind === "workflow" || capabilityType.includes("workflow") || capabilityType.includes("flow");
   const statusSummary = detail.error

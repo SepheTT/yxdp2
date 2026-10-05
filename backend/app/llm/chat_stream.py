@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import Any, AsyncGenerator, Dict, List, Optional
 
 import httpx
+from app.llm.provider_quota import circuit, provider_identity, check_response, quota_code, ProviderQuotaExhausted
 
 from app.core.config import get_settings
 from app.llm.output_sanitizer import sanitize_llm_text
@@ -150,6 +151,7 @@ def _context_overflow(error: BaseException) -> bool:
 
 def _stop_reason(finish_reason: str | None, error: BaseException | None) -> tuple[str, str | None]:
     if error is not None:
+        if isinstance(error, ProviderQuotaExhausted): return "error", error.code
         if _context_overflow(error):
             return "error", "agent_context_overflow_v1"
         return "error", "agent_model_stream_error"
@@ -300,6 +302,9 @@ async def stream_chat_completion_to_target(
             transport_observation["response_shape"] = shape
 
     try:
+        breaker = circuit(target.settings)
+        provider = provider_identity(target.resolved, target.api_base)
+        probe_token = breaker.admit(provider)
         timeout = httpx.Timeout(target.settings.chat_stream_timeout_seconds, connect=10.0)
         if material_budget:
             remaining = material_budget.remaining()
@@ -331,6 +336,7 @@ async def stream_chat_completion_to_target(
                     # the actual provider rejection for the existing bounded
                     # audit preview and context-overflow classification.
                     await response.aread()
+                check_response(response, breaker, provider)
                 response.raise_for_status()
                 raw_buffer = ""
                 yielded_len = 0
@@ -368,9 +374,16 @@ async def stream_chat_completion_to_target(
                             if isinstance(details, dict) and isinstance(details.get("reasoning_tokens"), int):
                                 shape["reasoning_usage_tokens"] = details["reasoning_tokens"]
                     if chunk.get("error") is not None:
-                        raise StreamProtocolError(
-                            "agent_model_provider_error:" + json.dumps(chunk["error"], ensure_ascii=False)[:500]
-                        )
+                        code = quota_code(chunk)
+                        if code:
+                            breaker.trip(provider)
+                            raise ProviderQuotaExhausted(code, status_code)
+                        # Classify context overflow in memory, then discard the
+                        # provider message: SSE errors can echo patient input.
+                        observed = StreamProtocolError(json.dumps(chunk["error"], ensure_ascii=False)[:500])
+                        if _context_overflow(observed):
+                            raise StreamProtocolError("context length exceeded")
+                        raise StreamProtocolError("agent_model_provider_error")
                     usage.update(_usage(chunk.get("usage")))
                     choices = chunk.get("choices", [])
                     if not isinstance(choices, list):
@@ -505,9 +518,12 @@ async def stream_chat_completion_to_target(
     )
 
     if terminal_error is None:
+        breaker.success(provider, probe_token)
         for tool_call in completed_tool_calls:
             yield StreamEvent("tool_call_done", tool_call)
 
+    if isinstance(terminal_error, ProviderQuotaExhausted):
+        raise terminal_error
     if emit_terminal_receipt:
         if not audit_call_id:
             raise AuditWriteFailed("agent runtime model audit receipt missing")

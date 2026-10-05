@@ -3057,6 +3057,9 @@ export function getPatientRecordVersion(id: string) {
 export function getPatientRecordProgress(id: string) {
   return requestJson<PatientRecordProgress>(patientRecordPath(`versions/${recordId(id)}/progress`));
 }
+export function resumePatientRecordFacts(id: string) {
+  return requestJson<{ resumed: boolean }>(patientRecordPath(`versions/${recordId(id)}/facts/resume`), { method: "POST" });
+}
 export function getPatientRecordFactsSummary(id: string) {
   return requestJson<PatientRecordFactsSummary>(patientRecordPath(`versions/${recordId(id)}/facts/summary`));
 }

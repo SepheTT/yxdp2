@@ -127,7 +127,7 @@ class TestRunToolContextWiring(unittest.TestCase):
                 patch.object(gts, "_enrich_version_with_skill_metadata", side_effect=lambda conn, version, **kw: version), \
                 patch.object(gts, "_build_file_role_context", return_value={"system": "", "data": "", "has_visible_samples": False}), \
                 patch("app.services.general_agent_runtime_service.resolve_bound_files", return_value=[]), \
-                patch.object(gts, "fetch_one", side_effect=[None, None, {"run_id": "run-ctx"}]), \
+                patch.object(gts, "fetch_one", side_effect=lambda conn, sql, *a: {"run_id": "run-ctx"} if "UPDATE general_runs" in sql else None), \
                 patch.object(gts, "execute"), \
                 patch.object(gts, "append_general_run_event"), \
                 patch.object(gts, "_execute_deep_agent", side_effect=_fake_execute_deep_agent):
@@ -144,7 +144,7 @@ class TestRunToolContextWiring(unittest.TestCase):
 
         self.assertEqual(captured.get("case_context_snapshot")["source"], "synthetic_eval")
         self.assertEqual(captured.get("case_context_snapshot")["patient_context"], {"age": 72})
-        self.assertEqual(captured.get("runtime_options"), {"ordinary": "option"})
+        self.assertEqual(captured.get("runtime_options"), {"ordinary": "option", "kb_scope": {"doc_ids": [], "collection_ids": []}})
 
     def test_background_runner_threads_department_id_into_execute_deep_agent(self):
         """Behavioral: drive _run_task with a mocked general_runs row and assert

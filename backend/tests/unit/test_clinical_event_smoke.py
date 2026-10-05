@@ -86,7 +86,7 @@ class ClinicalEventSmokeTests(unittest.TestCase):
                 skill_code="clinical_event_skill",
                 clinical_mode="clinical_event",
             ),
-            conn=object(),
+            conn=MagicMock(),
             current_user=_admin_user(),
         )
         self.assertEqual(create_response["data"]["skill_id"], "skill-event")
@@ -140,7 +140,7 @@ class ClinicalEventSmokeTests(unittest.TestCase):
                         ]
                     },
                 ),
-                conn=object(),
+                conn=MagicMock(),
                 current_user=_admin_user(),
             )
         self.assertEqual(update_response["data"]["version_id"], "ver-2")
@@ -155,7 +155,7 @@ class ClinicalEventSmokeTests(unittest.TestCase):
             validation_response = validate_authoring(
                 "skill-event",
                 ValidateAuthoringRequest(),
-                conn=object(),
+                conn=MagicMock(),
                 current_user=_admin_user(),
             )
         self.assertTrue(validation_response["data"]["ready"])
@@ -166,7 +166,7 @@ class ClinicalEventSmokeTests(unittest.TestCase):
         ):
             publish_response = publish_chart_skill(
                 "skill-event",
-                conn=object(),
+                conn=MagicMock(),
                 current_user=_admin_user(),
             )
         self.assertEqual(publish_response["data"]["version_id"], "ver-2")
@@ -194,9 +194,9 @@ class ClinicalEventSmokeTests(unittest.TestCase):
 
         with patch(
             "app.services.skill_run_service.fetch_one",
-            side_effect=[public_skill, {"runtime_adapter": "clinical_event"}, public_version],
+            side_effect=lambda conn, sql, *args: public_skill if "FROM skills" in sql else public_version if "FROM skill_versions" in sql else None,
         ):
-            target = resolve_public_run_target(object(), "skill-event", user_id="system", is_admin=False)
+            target = resolve_public_run_target(MagicMock(), "skill-event", user_id="system", is_admin=False)
         self.assertTrue(target["can_run"])
         self.assertEqual(target["version"]["skill_version_id"], "ver-2")
 
@@ -211,7 +211,7 @@ class ClinicalEventSmokeTests(unittest.TestCase):
             return_value="2026-04-13T00:00:00Z",
         ), patch(
             "app.services.general_task_service.fetch_one",
-            side_effect=[public_skill, None, public_version],
+            side_effect=lambda conn, sql, *args: public_skill if "FROM skills" in sql else public_version if "FROM skill_versions" in sql else None,
         ), patch("app.services.general_task_service.execute"):
             general_run = create_general_task(
                 MagicMock(),

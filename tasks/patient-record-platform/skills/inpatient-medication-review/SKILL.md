@@ -1,7 +1,7 @@
 ---
 name: 住院用药合理性点评（开发包 v0.3）
 description: 对一次固定版本住院病历逐药检查，输出有病历与知识依据的可疑问题提示，全部待药师审核。
-version: 0.3.5
+version: 0.3.6
 execution_profile: general_flexible
 runtime_mode: deep_agent
 runtime_adapter: deep_agent
@@ -31,7 +31,9 @@ runtime_adapter: deep_agent
 3. 分两步：第一步系统请你列出最多三个要查的指南或说明书主题；系统查好后，第二步按上述八类要点一次交最终报告。系统要求修改时只改指出的问题；未检查项写清原因。
 4. 要查的主题挑最可疑的问题，写成短句，如“清洁手术 预防用抗菌药物 维持时间”“头孢噻肟 儿童 剂量”。不加入患者详情、具体手术名称或商品名等长叙述。全程最多三次检索，每条只用实际返回的 500 字以内 content 和 source_ref；不逐药无限检索，不引用 parent_context，不伪造指南、页码或 Evidence Token。查不到时 basis_refs 为空，写依据未核实和 basis_not_found。
 5. 按八类问题逐药检查；只把可能存在问题的条目放 issues。使用“可能”及不确定原因，不写成临床定论。问题编号 Ix 为 issues 数组的一起点序号。所有患者事实只引用本运行系统提供的事实 ID，不手写患者原文、页码、剂量或日期；指南数字必须有本次实际返回的 basis_refs。算术放 reasoning 中写出算式及所用事实 ID，结果属于待复核分析，不能当成系统核验过的新事实。
-6. 医嘱和出院带药中每个药品条目一行 ledger，不合并后静默漏掉医嘱。verdict 只能是 no_concern、issue:Ix、not_checked、not_applicable。非治疗目标的溶媒/载体、基础输液、造影剂、外用消毒剂可选 not_applicable，必须提供 category_code（solvent_or_carrier/basic_infusion/contrast_agent/topical_disinfectant）和1–100字非空 reason；单列不适用，不计已检查或未检查。不得用它掩盖真实药物未检查。只有实际完成该药适用检查（至少适应证、剂量、频次/疗程、途径/溶媒）才写 no_concern，并在 reason 中说明检查项；治疗目标条目非重点或没有细看必须写 not_checked；不适用不代表安全性已核实，已发现的问题优先写 issue:Ix。缺关键事实或依据、导致某个适用检查无法完成时不得装作已完成。其余 N 种未见可疑仅表示已实际检查范围内未发现明显问题；总体范围和计数可由 ledger 汇总，不另加自由摘要。
+6. 医嘱和出院带药中每个药品条目一行 ledger，不合并后静默漏掉医嘱。逐维度独立检查，dimensions 固定十个键：indication（适应证）、dose（剂量）、frequency（频次）、duration（疗程/时长）、route（途径）、solvent（溶媒）、duplication（重复用药）、interaction（相互作用/配伍）、contraindication（禁忌/特殊人群）、antimicrobial（抗菌药物专项）。每项 verdict 为 checked（已查未见可疑）、issue:Ix（有问题）、not_applicable（不适用）、not_checked（未检查），每项 reason 说明结论或未查原因。所有适用维度都要写，不适用也要说明理由。缺儿童剂量依据或缺体重仅阻断依赖该事实/依据的剂量检查，不能把频次、途径、重复用药、相互作用、适应证、疗程或溶媒一起改为未检查；这些维度仍按实际交付事实和依据分别检查，缺自身依据才单独保留缺口。依据没查到时，在该维度加 basis_not_found 写清缺哪类资料，例如“儿童单次剂量/每日剂量说明书资料”；宿主汇总药品名和资料类型作为公开缺口，便于补知识库。缺体重属于事实缺口，不冒充 basis_not_found。
+   药级 verdict 由维度汇总：任一维度 issue:Ix ⇒ issue:Ix；全部适用维度 checked、其余不适用且没有问题 ⇒ no_concern；已有已查维度但部分未查 ⇒ partial_checked，列出未查维度和原因；所有维度未查 ⇒ not_checked。不能因缺一种依据而撤销其他维度结论，也不能把部分检查写成全药合理。治疗目标范围外的维度都写 not_checked。非治疗目标的溶媒/载体、基础输液、造影剂、外用消毒剂可用整药 not_applicable，此时不填 dimensions，必须提供 category_code（solvent_or_carrier/basic_infusion/contrast_agent/topical_disinfectant）和非空 reason（建议简短）；单列不适用，不计已检查或未检查。不得用它掩盖真实药物未检查；已发现的问题优先写 issue:Ix。no_concern 仅表示已实际检查范围内未发现明显问题，仍待药师审核，不是临床安全认证。
+   途径和频次以 route_raw/frequency_raw 原文为准。system_normalization 是宿主词库覆盖说明：“未收录该写法”“多义匹配”“宽泛概念”均不等于原文数据缺失或未解析，不能因此拒绝其他检查。仅宿主每日量/每日剂量换算受标准化状态限制；没有 computed.daily_per_kg 不等于途径、频次缺失，不自行补算。
 7. 直接输出下述报告 JSON；完整约束见 references/output_contract.md 与 references/output_contract.schema.json。
 
 ## 出院带药记录完整性（事实问题）
@@ -51,7 +53,7 @@ runtime_adapter: deep_agent
 
 facts 是对象数组，每项填 fact_id、dimension、record_refs（原文 source_ref，可选 subrange:{start,end}）；实际交付材料中的事实 ID 和原文引用可用，原文、页码、质量和字面字段由宿主补齐。raw_fields/assertion 可省略；提供时仍须逐字核对，不编造药名、剂量或日期。issues 每项为 problem、trigger、reasoning、fact_ids、basis_refs、recommendation；正文通过 {fact:ID} 或 {basis:source_ref} 引用，fact_ids 列出全部患者事实 ID，basis_refs 只用实际交付的 source_ref。无依据明确提示未核实、待药师核对。不得自行输出 verified、批准人、人工审核通过或发布资格。
 
-ledger 每项为 entry_id、verdict、reason；仅 not_applicable 额外必填 category_code。每个实际交付的医嘱/出院带药 drug entry_id 恰好一行。verdict=no_concern / issue:I1 / not_checked / not_applicable；reason 写已完成检查项或未检查原因。宿主按完整材料清单补入预算未交付项的“未检查”，不能给未交付项 no_concern，也不能因关注范围缩小台账范围。gaps 每项只有 code、fact_ids；code 为 record_evidence_missing、basis_not_found、coverage_incomplete、recognition_uncertain。未取到事实不编造 ID，fact_ids 可为空。
+ledger 每项为 entry_id、verdict、reason、dimensions；整药 not_applicable 省略 dimensions 并必填 category_code。每个实际交付的医嘱/出院带药 drug entry_id 恰好一行。verdict=no_concern / issue:I1 / partial_checked / not_checked / not_applicable；逐维度格式和药级汇总按步骤6。宿主按完整材料清单补入预算未交付项的“未检查”，不能给未交付项 no_concern，也不能因关注范围缩小台账范围。gaps 每项只有 code、fact_ids；code 为 record_evidence_missing、basis_not_found、coverage_incomplete、recognition_uncertain。未取到事实不编造 ID，fact_ids 可为空。维度中的 basis_not_found 由宿主汇总为含药品、维度、缺失资料类型的公开 gaps，不另造顶层字段。
 
 第一步只输出 {"kb_queries":["…"]}；第二步只交上述五字段的宿主报告。
 

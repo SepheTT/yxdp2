@@ -8,13 +8,14 @@ via resolve-lead, which stamps provenance.channel=search_kb_resolved.
 from __future__ import annotations
 
 import json
+import os
 import pathlib
 import shutil
 import subprocess
 import sys
 import unittest
 
-BUNDLE = pathlib.Path("storage/skill-templates/ppi-single-agentic-v2")
+BUNDLE = (pathlib.Path(__file__).resolve().parents[3] / "storage/skill-templates/ppi-single-agentic-v2")
 TOOLS = BUNDLE / "scripts" / "ppi_review_tools.py"
 
 
@@ -120,7 +121,8 @@ class TestSearchKbLike(unittest.TestCase):
                 self.assertNotEqual(out.returncode, 0, f"validator passed a lead bypass {extra}: {out.stdout}")
                 self.assertIn("search_kb_lead", out.stdout)
 
-    @unittest.skipUnless(shutil.which("docker"), "docker unavailable (local skip; merge gate needs one non-skip pass)")
+    @unittest.skipUnless(os.getenv("PPI_V2_SANDBOX_INTEGRATION") == "1",
+                         "real sandbox image smoke requires PPI_V2_SANDBOX_INTEGRATION=1 and an available Docker daemon/image")
     def test_search_kb_runs_inside_sandbox_image(self):
         """A3.5: search-kb must run inside the real runtime image (skill-runtime:latest).
         Python substring needs no FTS5, so this is expected to pass on any sqlite — the smoke

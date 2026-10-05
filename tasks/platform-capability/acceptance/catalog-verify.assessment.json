@@ -1,0 +1,2572 @@
+{
+  "schema_version": "catalog_verify_assessment_v1",
+  "checked_code_revision": "dafd34344ec53abc00dda8b474a1de2b40c57aba",
+  "scope": "static definitions; admin, all relevant feature flags on; live actor resource instances excluded",
+  "audit_ref": "tasks/platform-capability/acceptance/catalog-verify.audit.json",
+  "audit_hash": "a653899232fded6b59ac7e3b5f16dcd36f9b566cb1b5ea4ceb1f2608e828038d",
+  "implementation_dependencies": {
+    "runtime_capability_catalog_sources.py": "037fd289424a3be4c6d848fb9dc50f41e70d485391ca6e74adccb016f8f6bef8",
+    "tool_runtime/patient_record_tool_catalog.py": "5620b9f048b09e0dc1e6de03c7e7d7f85035a9dc58b7006e9732aa5682c452ad",
+    "tool_runtime/search_skill_kb_tool.py": "1acd39126e97431612b6f29d7d6e45f9de71df0922e6657fde86603703870e8a",
+    "tool_runtime/registry.py": "4037fafdbecd03df56ac3f3b33d4897c7d022f2918e663269cd52883b724c0eb",
+    "tool_runtime/tool_authority.py": "68b47d5db3f44bdc91960a7e98a6a1eb1e5e7687f6a3958cb1af04db42612c0e",
+    "patient_record_output_budget.py": "14b5184e176d90141871d06d4a8e117590214ecceca55c263c340d34721bb024",
+    "patient_record_slim_tools.py": "34e18200cd5b52fa5d1566ce4bfeed26350d9197c4044b6271cf195a33c98a21",
+    "patient_record_medication_tool.py": "0ae29f8932c834219174f69af577c1a8e477abe0f4b9b0d0f83c0ff293010961",
+    "patient_record_result_contract.py": "915cc280037faa51b1c33fa3a2278ec436c08a398a6f75f80f1d541a0d1d3edd",
+    "patient_record_qa_contract.py": "76689a136936e43055fec570e1030ea5b48c25d05c8eb1e0978096481805b3cb",
+    "patient_record_run_context.py": "81f010d4262526bd1af821b0c5001f1a16ab72f524745b3e585df814d0be9883",
+    "material_blocks/registry.py": "50a2b2c6b91ea2a5010d0c6581ad10b4bcadd14e51c2632d1334480c19114280",
+    "material_blocks/templates.py": "e352a46b811a52fde781ee998b6a8be44b5a28e1cfd95d95173433370bd0d23e",
+    "material_blocks/assembly.py": "7ae528ef4e6912a712d53ce7ab032a4d4f66d6353c22489f91c3f135a284b624",
+    "material_blocks/compute.py": "3a9cf4d586cad1bc67b70ebd3a1e38280f497707f28c55e01772c5d39e4f08cd",
+    "material_blocks/run_budget.py": "c7e0ca47695ec4cc620217e6e22729e152f8586d90015dba63e89e4bf27b9134",
+    "material_blocks/contracts.py": "f9aac315528b718e32dc860720e8dd7eb0d40ce5fbc7936fab480cccc4b92848",
+    "general_workflow_v2_registry.py": "5740aadfcfd06f74fa709ec42fc641dc18b71bcf8f813ed88b44138b5eb7f033",
+    "general_workflow_v2_executors.py": "d94eeb10498d0bf157e3bcef6f46a80a0486df3788a9cda14ccdde03cc37967d",
+    "general_workflow_v2_service.py": "6711ebe2ad68c85a90e3dc36cce51edd7155f401cf902c02ce9fdf6634dad50c",
+    "general_workflow_v2_runtime.py": "ed9afa959eab4b2e4194e395a64fe054787d583c3c5617d97233e6b2496a80cc",
+    "agent_controlled_excerpt_contract_service.py": "bdd5925fc544e82a00d700f412e194316b9a92f9abc7485e392afe4bfba17c98"
+  },
+  "entries": [
+    {
+      "entry_ref": {
+        "id": "tool.patient_record_overview",
+        "version": "catalog_metadata_v1"
+      },
+      "current_status": "trial",
+      "recommended_status": "trial",
+      "kind": "tool",
+      "bindings": [
+        {
+          "id": "tool.patient_record_overview:deep_agent",
+          "implementation_hash": "a35b88beaf8e5840b376754e87c77607fb3621f8f873139146719cbc3b97348a",
+          "runtime_mode": "deep_agent",
+          "protocol": "tool_runtime_v1",
+          "selectable_as": [
+            "tool_runtime_tools"
+          ]
+        }
+      ],
+      "observations": [],
+      "evidence_boundary": "只返回文书目录（类型、标题、页范围、数量）与分类计数。返回有上限、可翻页；读原文请按页读。计数不证明完整。",
+      "contract_test_modules": [
+        "unit.test_runtime_capability_catalog_acceptance",
+        "unit.test_patient_record_tool_catalog",
+        "unit.test_patient_record_output_budget"
+      ],
+      "limitations": [
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "缺少此工具精确绑定的带明确成功状态的真实调用验收；材料预取交付不能冒充逐工具回执。"
+      ],
+      "contract_test_results": {
+        "unit.test_runtime_capability_catalog_acceptance": {
+          "pass": 9
+        },
+        "unit.test_patient_record_tool_catalog": {
+          "pass": 7
+        },
+        "unit.test_patient_record_output_budget": {
+          "pass": 19
+        }
+      }
+    },
+    {
+      "entry_ref": {
+        "id": "tool.patient_record_list_records",
+        "version": "catalog_metadata_v1"
+      },
+      "current_status": "trial",
+      "recommended_status": "trial",
+      "kind": "tool",
+      "bindings": [
+        {
+          "id": "tool.patient_record_list_records:deep_agent",
+          "implementation_hash": "af1ee5b91ccc5fa0a93921bd3219d08b0dacc4b2207fce4820e7e0d38f359cf1",
+          "runtime_mode": "deep_agent",
+          "protocol": "tool_runtime_v1",
+          "selectable_as": [
+            "tool_runtime_tools"
+          ]
+        }
+      ],
+      "observations": [],
+      "evidence_boundary": "默认精简分类行与 fact_id/页号；fields 选择字段，query 匹配指定字段或默认名称，detail=true 读完整字段。返回有上限、可翻页；读原文请按页读。候选不可引用。",
+      "contract_test_modules": [
+        "unit.test_runtime_capability_catalog_acceptance",
+        "unit.test_patient_record_tool_catalog",
+        "unit.test_patient_record_output_budget"
+      ],
+      "limitations": [
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "缺少此工具精确绑定的带明确成功状态的真实调用验收；材料预取交付不能冒充逐工具回执。"
+      ],
+      "contract_test_results": {
+        "unit.test_runtime_capability_catalog_acceptance": {
+          "pass": 9
+        },
+        "unit.test_patient_record_tool_catalog": {
+          "pass": 7
+        },
+        "unit.test_patient_record_output_budget": {
+          "pass": 19
+        }
+      }
+    },
+    {
+      "entry_ref": {
+        "id": "tool.patient_record_search",
+        "version": "catalog_metadata_v1"
+      },
+      "current_status": "trial",
+      "recommended_status": "trial",
+      "kind": "tool",
+      "bindings": [
+        {
+          "id": "tool.patient_record_search:deep_agent",
+          "implementation_hash": "23f99d2076961d53ea9a4a831b2ef1b94db67f11b76a99723095c21d8cef38e2",
+          "runtime_mode": "deep_agent",
+          "protocol": "tool_runtime_v1",
+          "selectable_as": [
+            "tool_runtime_tools"
+          ]
+        }
+      ],
+      "observations": [],
+      "evidence_boundary": "搜索本版病历；返回有上限、可翻页；读原文请按页读。命中只是候选。",
+      "contract_test_modules": [
+        "unit.test_runtime_capability_catalog_acceptance",
+        "unit.test_patient_record_tool_catalog",
+        "unit.test_patient_record_output_budget"
+      ],
+      "limitations": [
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "缺少此工具精确绑定的带明确成功状态的真实调用验收；材料预取交付不能冒充逐工具回执。"
+      ],
+      "contract_test_results": {
+        "unit.test_runtime_capability_catalog_acceptance": {
+          "pass": 9
+        },
+        "unit.test_patient_record_tool_catalog": {
+          "pass": 7
+        },
+        "unit.test_patient_record_output_budget": {
+          "pass": 19
+        }
+      }
+    },
+    {
+      "entry_ref": {
+        "id": "tool.patient_record_read_original",
+        "version": "catalog_metadata_v1"
+      },
+      "current_status": "trial",
+      "recommended_status": "trial",
+      "kind": "tool",
+      "bindings": [
+        {
+          "id": "tool.patient_record_read_original:deep_agent",
+          "implementation_hash": "fb6be44b40a852d17c8df2a14a978a227e0b6d9dd3cf71465e75afe654fa3db5",
+          "runtime_mode": "deep_agent",
+          "protocol": "tool_runtime_v1",
+          "selectable_as": [
+            "tool_runtime_tools"
+          ]
+        }
+      ],
+      "observations": [],
+      "evidence_boundary": "读原文请按页读：page_no 读整页，start_unit_id/end_unit_id 读页内连续单元范围；unit_id 保留单单元读取。返回有上限、可翻页；优先使用 continuation，成功交付的每个 unit 区间可引用。",
+      "contract_test_modules": [
+        "unit.test_runtime_capability_catalog_acceptance",
+        "unit.test_patient_record_tool_catalog",
+        "unit.test_patient_record_output_budget"
+      ],
+      "limitations": [
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "缺少此工具精确绑定的带明确成功状态的真实调用验收；材料预取交付不能冒充逐工具回执。"
+      ],
+      "contract_test_results": {
+        "unit.test_runtime_capability_catalog_acceptance": {
+          "pass": 9
+        },
+        "unit.test_patient_record_tool_catalog": {
+          "pass": 7
+        },
+        "unit.test_patient_record_output_budget": {
+          "pass": 19
+        }
+      }
+    },
+    {
+      "entry_ref": {
+        "id": "tool.patient_record_qa",
+        "version": "catalog_metadata_v1"
+      },
+      "current_status": "trial",
+      "recommended_status": "trial",
+      "kind": "tool",
+      "bindings": [
+        {
+          "id": "tool.patient_record_qa:deep_agent",
+          "implementation_hash": "91642bdf7ef071bce7ef1cc16b7910901271d53d8984be4a6b23441948c44773",
+          "runtime_mode": "deep_agent",
+          "protocol": "tool_runtime_v1",
+          "selectable_as": [
+            "tool_runtime_tools"
+          ]
+        }
+      ],
+      "observations": [
+        {
+          "runs": 1,
+          "tool": "patient_record_qa",
+          "count": 1,
+          "run_status": "success",
+          "tool_status": "not_recorded"
+        }
+      ],
+      "evidence_boundary": "仅回答绑定病历事实问题；返回有上限、可翻页（continuation+cursor 复用已保存结果）；读原文请按页读。保留增强核验、缺口和手写提示。",
+      "contract_test_modules": [
+        "unit.test_runtime_capability_catalog_acceptance",
+        "unit.test_patient_record_tool_catalog",
+        "unit.test_patient_record_output_budget",
+        "unit.test_patient_record_sourceqa_degrade",
+        "unit.test_patient_record_sourceqa_isolation"
+      ],
+      "limitations": [
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "缺少此工具精确绑定的带明确成功状态的真实调用验收；材料预取交付不能冒充逐工具回执。",
+        "事实问答不作临床判断；insufficient/工具 envelope 成功不证明回答成功。"
+      ],
+      "contract_test_results": {
+        "unit.test_runtime_capability_catalog_acceptance": {
+          "pass": 9
+        },
+        "unit.test_patient_record_tool_catalog": {
+          "pass": 7
+        },
+        "unit.test_patient_record_output_budget": {
+          "pass": 19
+        },
+        "unit.test_patient_record_sourceqa_degrade": {
+          "pass": 11
+        },
+        "unit.test_patient_record_sourceqa_isolation": {
+          "pass": 6
+        }
+      }
+    },
+    {
+      "entry_ref": {
+        "id": "tool.patient_record_medication_list",
+        "version": "catalog_metadata_v1"
+      },
+      "current_status": "trial",
+      "recommended_status": "trial",
+      "kind": "tool",
+      "bindings": [
+        {
+          "id": "tool.patient_record_medication_list:deep_agent",
+          "implementation_hash": "e626484e455180747ad655742829676d1339d643bfffe33c1b056d7f64587e67",
+          "runtime_mode": "deep_agent",
+          "protocol": "tool_runtime_v1",
+          "selectable_as": [
+            "tool_runtime_tools"
+          ]
+        }
+      ],
+      "observations": [],
+      "evidence_boundary": "读取宿主固定批次的精简用药清单；默认医嘱与出院带药，其他分区仅摘要。partition 可分页读取参考分区。返回有上限、可翻页；默认仅关键字段、组、问题、出现次数和页号，detail=true 查看详情。读原文请按页读。条目与出处仅供导航，必须 patient_record_read_original 交付原文后才能引用；partial 不证明完整。",
+      "contract_test_modules": [
+        "unit.test_runtime_capability_catalog_acceptance",
+        "unit.test_patient_record_tool_catalog",
+        "unit.test_patient_record_output_budget",
+        "unit.test_patient_record_medication_tool"
+      ],
+      "limitations": [
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "缺少此工具精确绑定的带明确成功状态的真实调用验收；材料预取交付不能冒充逐工具回执。"
+      ],
+      "contract_test_results": {
+        "unit.test_runtime_capability_catalog_acceptance": {
+          "pass": 9
+        },
+        "unit.test_patient_record_tool_catalog": {
+          "pass": 7
+        },
+        "unit.test_patient_record_output_budget": {
+          "pass": 19
+        },
+        "unit.test_patient_record_medication_tool": {
+          "pass": 7
+        }
+      }
+    },
+    {
+      "entry_ref": {
+        "id": "tool.search_skill_kb",
+        "version": "catalog_metadata_v1"
+      },
+      "current_status": "trial",
+      "recommended_status": "trial",
+      "kind": "tool",
+      "bindings": [
+        {
+          "id": "tool.search_skill_kb:deep_agent",
+          "implementation_hash": "b728d9963e10720e8819876aab0222fff28b653d521593ef903c2f2843c13cc9",
+          "runtime_mode": "deep_agent",
+          "protocol": "tool_runtime_v1",
+          "selectable_as": [
+            "tool_runtime_tools"
+          ]
+        }
+      ],
+      "observations": [
+        {
+          "runs": 5,
+          "tool": "search_skill_kb",
+          "count": 10,
+          "run_status": "failed",
+          "tool_status": "not_recorded"
+        },
+        {
+          "runs": 12,
+          "tool": "search_skill_kb",
+          "count": 21,
+          "run_status": "success",
+          "tool_status": "not_recorded"
+        }
+      ],
+      "evidence_boundary": "只引用实际返回的 content 与宿主来源回执；parent_context 不可引用，来源身份不证明临床正确。",
+      "contract_test_modules": [
+        "unit.test_runtime_capability_catalog_acceptance",
+        "unit.test_search_skill_kb_tool_builder",
+        "unit.test_l7_kb_relaxed_limits"
+      ],
+      "limitations": [
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "缺少此工具精确绑定的带明确成功状态的真实调用验收；材料预取交付不能冒充逐工具回执。",
+        "#648 已修复旧 800 字截断；仍有 4000 字软截断标记，parent_context 和未交付尾部不可引用；需修复后真实交付验收。"
+      ],
+      "contract_test_results": {
+        "unit.test_runtime_capability_catalog_acceptance": {
+          "pass": 9
+        },
+        "unit.test_search_skill_kb_tool_builder": {
+          "pass": 18
+        },
+        "unit.test_l7_kb_relaxed_limits": {
+          "pass": 9
+        }
+      }
+    },
+    {
+      "entry_ref": {
+        "id": "input.text",
+        "version": "catalog_metadata_v1"
+      },
+      "current_status": "trial",
+      "recommended_status": "trial",
+      "kind": "input_type",
+      "bindings": [
+        {
+          "id": "input.text:authoring",
+          "implementation_hash": "af3e979fef845fff40eb34dd65c234bd3cac42a7bc21d75920987480eed063ca",
+          "selectable_as": [
+            "input_schema.fields"
+          ]
+        }
+      ],
+      "observations": [
+        {
+          "runs": 20,
+          "type": "text",
+          "count": 20,
+          "run_status": "failed"
+        },
+        {
+          "runs": 105,
+          "type": "text",
+          "count": 105,
+          "run_status": "success"
+        }
+      ],
+      "evidence_boundary": "用户输入不自动成为已核验的事实或证据。",
+      "contract_test_modules": [
+        "unit.test_runtime_capability_catalog_acceptance",
+        "unit.test_general_authoring_service",
+        "unit.test_general_authoring_patient_record"
+      ],
+      "limitations": [
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "真实字段声明/运行计数不是输入值语义与每个运行绑定的完整验收。"
+      ],
+      "contract_test_results": {
+        "unit.test_runtime_capability_catalog_acceptance": {
+          "pass": 9
+        },
+        "unit.test_general_authoring_service": {
+          "pass": 21
+        },
+        "unit.test_general_authoring_patient_record": {
+          "pass": 14
+        }
+      }
+    },
+    {
+      "entry_ref": {
+        "id": "input.number",
+        "version": "catalog_metadata_v1"
+      },
+      "current_status": "trial",
+      "recommended_status": "trial",
+      "kind": "input_type",
+      "bindings": [
+        {
+          "id": "input.number:authoring",
+          "implementation_hash": "a8ea42a3d7720cd329e54c829d0b95c1832471eeb033fceff1becfe32f74c142",
+          "selectable_as": [
+            "input_schema.fields"
+          ]
+        }
+      ],
+      "observations": [],
+      "evidence_boundary": "用户输入不自动成为已核验的事实或证据。",
+      "contract_test_modules": [
+        "unit.test_runtime_capability_catalog_acceptance",
+        "unit.test_general_authoring_service",
+        "unit.test_general_authoring_patient_record"
+      ],
+      "limitations": [
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "真实字段声明/运行计数不是输入值语义与每个运行绑定的完整验收。"
+      ],
+      "contract_test_results": {
+        "unit.test_runtime_capability_catalog_acceptance": {
+          "pass": 9
+        },
+        "unit.test_general_authoring_service": {
+          "pass": 21
+        },
+        "unit.test_general_authoring_patient_record": {
+          "pass": 14
+        }
+      }
+    },
+    {
+      "entry_ref": {
+        "id": "input.textarea",
+        "version": "catalog_metadata_v1"
+      },
+      "current_status": "trial",
+      "recommended_status": "trial",
+      "kind": "input_type",
+      "bindings": [
+        {
+          "id": "input.textarea:authoring",
+          "implementation_hash": "8fe24b9b8fb39021b0ef0d56aee6d8fb5fd0233d1b64a02cef91d7c87f67dc41",
+          "selectable_as": [
+            "input_schema.fields"
+          ]
+        }
+      ],
+      "observations": [],
+      "evidence_boundary": "用户输入不自动成为已核验的事实或证据。",
+      "contract_test_modules": [
+        "unit.test_runtime_capability_catalog_acceptance",
+        "unit.test_general_authoring_service",
+        "unit.test_general_authoring_patient_record"
+      ],
+      "limitations": [
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "真实字段声明/运行计数不是输入值语义与每个运行绑定的完整验收。"
+      ],
+      "contract_test_results": {
+        "unit.test_runtime_capability_catalog_acceptance": {
+          "pass": 9
+        },
+        "unit.test_general_authoring_service": {
+          "pass": 21
+        },
+        "unit.test_general_authoring_patient_record": {
+          "pass": 14
+        }
+      }
+    },
+    {
+      "entry_ref": {
+        "id": "input.select",
+        "version": "catalog_metadata_v1"
+      },
+      "current_status": "trial",
+      "recommended_status": "trial",
+      "kind": "input_type",
+      "bindings": [
+        {
+          "id": "input.select:authoring",
+          "implementation_hash": "accf55bffc65c093c2d6d924ef091e29d003f4fcfb9eab6d0e82613dcf87056c",
+          "selectable_as": [
+            "input_schema.fields"
+          ]
+        }
+      ],
+      "observations": [],
+      "evidence_boundary": "用户输入不自动成为已核验的事实或证据。",
+      "contract_test_modules": [
+        "unit.test_runtime_capability_catalog_acceptance",
+        "unit.test_general_authoring_service",
+        "unit.test_general_authoring_patient_record"
+      ],
+      "limitations": [
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "真实字段声明/运行计数不是输入值语义与每个运行绑定的完整验收。"
+      ],
+      "contract_test_results": {
+        "unit.test_runtime_capability_catalog_acceptance": {
+          "pass": 9
+        },
+        "unit.test_general_authoring_service": {
+          "pass": 21
+        },
+        "unit.test_general_authoring_patient_record": {
+          "pass": 14
+        }
+      }
+    },
+    {
+      "entry_ref": {
+        "id": "input.date",
+        "version": "catalog_metadata_v1"
+      },
+      "current_status": "trial",
+      "recommended_status": "trial",
+      "kind": "input_type",
+      "bindings": [
+        {
+          "id": "input.date:authoring",
+          "implementation_hash": "fe44da88a7ef09c01e293b71d105b83330ae8a91e434fb372cfe979fca1320b9",
+          "selectable_as": [
+            "input_schema.fields"
+          ]
+        }
+      ],
+      "observations": [],
+      "evidence_boundary": "用户输入不自动成为已核验的事实或证据。",
+      "contract_test_modules": [
+        "unit.test_runtime_capability_catalog_acceptance",
+        "unit.test_general_authoring_service",
+        "unit.test_general_authoring_patient_record"
+      ],
+      "limitations": [
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "真实字段声明/运行计数不是输入值语义与每个运行绑定的完整验收。"
+      ],
+      "contract_test_results": {
+        "unit.test_runtime_capability_catalog_acceptance": {
+          "pass": 9
+        },
+        "unit.test_general_authoring_service": {
+          "pass": 21
+        },
+        "unit.test_general_authoring_patient_record": {
+          "pass": 14
+        }
+      }
+    },
+    {
+      "entry_ref": {
+        "id": "input.switch",
+        "version": "catalog_metadata_v1"
+      },
+      "current_status": "trial",
+      "recommended_status": "trial",
+      "kind": "input_type",
+      "bindings": [
+        {
+          "id": "input.switch:authoring",
+          "implementation_hash": "e89ee0a3a117bd537593edabd737f21d8af5102d0283fa321f7d92f8aa3a4d35",
+          "selectable_as": [
+            "input_schema.fields"
+          ]
+        }
+      ],
+      "observations": [],
+      "evidence_boundary": "用户输入不自动成为已核验的事实或证据。",
+      "contract_test_modules": [
+        "unit.test_runtime_capability_catalog_acceptance",
+        "unit.test_general_authoring_service",
+        "unit.test_general_authoring_patient_record"
+      ],
+      "limitations": [
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "真实字段声明/运行计数不是输入值语义与每个运行绑定的完整验收。"
+      ],
+      "contract_test_results": {
+        "unit.test_runtime_capability_catalog_acceptance": {
+          "pass": 9
+        },
+        "unit.test_general_authoring_service": {
+          "pass": 21
+        },
+        "unit.test_general_authoring_patient_record": {
+          "pass": 14
+        }
+      }
+    },
+    {
+      "entry_ref": {
+        "id": "input.encounter",
+        "version": "catalog_metadata_v1"
+      },
+      "current_status": "trial",
+      "recommended_status": "trial",
+      "kind": "input_type",
+      "bindings": [
+        {
+          "id": "input.encounter:authoring",
+          "implementation_hash": "f25761cdc23fc33de76f9d7aa8009d69426b33b8c00e908103d9e3c2a460ed25",
+          "runtime_mode": "deep_agent",
+          "protocol": "tool_runtime_v1",
+          "selectable_as": [
+            "input_schema.fields"
+          ]
+        },
+        {
+          "id": "input.encounter:workflow_v2",
+          "implementation_hash": "47f4259565ba98b506da8ff17fd79a1dc006ecf4b641e76fb9b7cebf1f90d384",
+          "runtime_mode": "general_workflow_v2",
+          "protocol": "general_workflow_v2",
+          "selectable_as": [
+            "workflow_v2.start_input.fields",
+            "workflow_v2.value_types"
+          ]
+        }
+      ],
+      "observations": [
+        {
+          "runs": 20,
+          "type": "encounter",
+          "count": 20,
+          "run_status": "failed"
+        },
+        {
+          "runs": 105,
+          "type": "encounter",
+          "count": 105,
+          "run_status": "success"
+        }
+      ],
+      "evidence_boundary": "输入不是可引用证据；就诊由宿主授权并固定版本。",
+      "contract_test_modules": [
+        "unit.test_runtime_capability_catalog_acceptance",
+        "unit.test_general_authoring_service",
+        "unit.test_general_authoring_patient_record"
+      ],
+      "limitations": [
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "真实字段声明/运行计数不是输入值语义与每个运行绑定的完整验收。",
+        "authoring 与 workflow_v2 两个绑定必须独立验收；就诊由宿主固定版本与授权。"
+      ],
+      "contract_test_results": {
+        "unit.test_runtime_capability_catalog_acceptance": {
+          "pass": 9
+        },
+        "unit.test_general_authoring_service": {
+          "pass": 21
+        },
+        "unit.test_general_authoring_patient_record": {
+          "pass": 14
+        }
+      }
+    },
+    {
+      "entry_ref": {
+        "id": "input.list<encounter>",
+        "version": "catalog_metadata_v1"
+      },
+      "current_status": "trial",
+      "recommended_status": "trial",
+      "kind": "input_type",
+      "bindings": [
+        {
+          "id": "input.list<encounter>:workflow_v2",
+          "implementation_hash": "e3ce9b7032d2474cfc4b74bb1be32dcab0f9fb792598ae5f3f4f6ddf558225c8",
+          "runtime_mode": "general_workflow_v2",
+          "protocol": "general_workflow_v2",
+          "selectable_as": [
+            "workflow_v2.start_input.fields"
+          ]
+        }
+      ],
+      "observations": [],
+      "evidence_boundary": "选择清单不代表已检查病历；每次就诊仍须核对访问权限和选定的病历版本，报告仍待药师审核。",
+      "contract_test_modules": [
+        "unit.test_runtime_capability_catalog_acceptance",
+        "unit.test_general_authoring_service",
+        "unit.test_general_authoring_patient_record",
+        "unit.test_general_workflow_v2_encounter_batch"
+      ],
+      "limitations": [
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "真实字段声明/运行计数不是输入值语义与每个运行绑定的完整验收。",
+        "批量仍 admin/dev 试用；50 项上限、顺序处理、子 skill 发布资格和取消需真实验收。"
+      ],
+      "contract_test_results": {
+        "unit.test_runtime_capability_catalog_acceptance": {
+          "pass": 9
+        },
+        "unit.test_general_authoring_service": {
+          "pass": 21
+        },
+        "unit.test_general_authoring_patient_record": {
+          "pass": 14
+        },
+        "unit.test_general_workflow_v2_encounter_batch": {
+          "pass": 5
+        }
+      }
+    },
+    {
+      "entry_ref": {
+        "id": "material.record.medications",
+        "version": 1
+      },
+      "current_status": "trial",
+      "recommended_status": "trial",
+      "kind": "block",
+      "bindings": [
+        {
+          "id": "material.record.medications:material_plan",
+          "implementation_hash": "f70de87f05f301ba58a4da2e78483ecc7f968e8978e6d53e4563882a48209fb7",
+          "runtime_mode": "deep_agent",
+          "protocol": "tool_runtime_v1",
+          "selectable_as": [
+            "material_plan.blocks"
+          ]
+        }
+      ],
+      "observations": [
+        {
+          "runs": 14,
+          "block": "record.medications",
+          "count": 14,
+          "version": "1",
+          "run_status": "failed",
+          "partial_count": 1,
+          "delivered_items": 140
+        },
+        {
+          "runs": 105,
+          "block": "record.medications",
+          "count": 105,
+          "version": "1",
+          "run_status": "success",
+          "partial_count": 12,
+          "delivered_items": 1306
+        }
+      ],
+      "evidence_boundary": "仅本运行实际交付的原文子范围可引用；导航字段与清单ID不是证据。",
+      "contract_test_modules": [
+        "unit.test_runtime_capability_catalog_acceptance",
+        "unit.test_patient_record_material_blocks",
+        "unit.test_patient_record_material_blocks_pg",
+        "unit.test_l7_kb_relaxed_limits"
+      ],
+      "limitations": [
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "预取只是实际交付计数；pending_count/覆盖/模型实际收到的来源及失败降级还需逐绑定验收。"
+      ],
+      "contract_test_results": {
+        "unit.test_runtime_capability_catalog_acceptance": {
+          "pass": 9
+        },
+        "unit.test_patient_record_material_blocks": {
+          "pass": 60
+        },
+        "unit.test_patient_record_material_blocks_pg": {
+          "pass": 3
+        },
+        "unit.test_l7_kb_relaxed_limits": {
+          "pass": 9
+        }
+      }
+    },
+    {
+      "entry_ref": {
+        "id": "material.record.basics",
+        "version": 1
+      },
+      "current_status": "trial",
+      "recommended_status": "trial",
+      "kind": "block",
+      "bindings": [
+        {
+          "id": "material.record.basics:material_plan",
+          "implementation_hash": "a78ced9de2f4ecbfd2660cd4484280212e094050e18ec8b4375ecb9346d46a70",
+          "runtime_mode": "deep_agent",
+          "protocol": "tool_runtime_v1",
+          "selectable_as": [
+            "material_plan.blocks"
+          ]
+        }
+      ],
+      "observations": [
+        {
+          "runs": 14,
+          "block": "record.basics",
+          "count": 14,
+          "version": "1",
+          "run_status": "failed",
+          "partial_count": 14,
+          "delivered_items": 54
+        },
+        {
+          "runs": 105,
+          "block": "record.basics",
+          "count": 105,
+          "version": "1",
+          "run_status": "success",
+          "partial_count": 105,
+          "delivered_items": 459
+        }
+      ],
+      "evidence_boundary": "仅本运行实际交付的原文子范围可引用；导航字段与清单ID不是证据。",
+      "contract_test_modules": [
+        "unit.test_runtime_capability_catalog_acceptance",
+        "unit.test_patient_record_material_blocks",
+        "unit.test_patient_record_material_blocks_pg",
+        "unit.test_l7_kb_relaxed_limits"
+      ],
+      "limitations": [
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "预取只是实际交付计数；pending_count/覆盖/模型实际收到的来源及失败降级还需逐绑定验收。",
+        "任务分支不含运行材料重复值误报缺失的 #649 修复；需在含修复的实际部署版本重新核验。"
+      ],
+      "contract_test_results": {
+        "unit.test_runtime_capability_catalog_acceptance": {
+          "pass": 9
+        },
+        "unit.test_patient_record_material_blocks": {
+          "pass": 60
+        },
+        "unit.test_patient_record_material_blocks_pg": {
+          "pass": 3
+        },
+        "unit.test_l7_kb_relaxed_limits": {
+          "pass": 9
+        }
+      }
+    },
+    {
+      "entry_ref": {
+        "id": "material.record.diagnoses",
+        "version": 1
+      },
+      "current_status": "trial",
+      "recommended_status": "trial",
+      "kind": "block",
+      "bindings": [
+        {
+          "id": "material.record.diagnoses:material_plan",
+          "implementation_hash": "df30a7fccf5d5a8c1d2688a196d613b7109178876926e300d7427f7f5fd4db89",
+          "runtime_mode": "deep_agent",
+          "protocol": "tool_runtime_v1",
+          "selectable_as": [
+            "material_plan.blocks"
+          ]
+        }
+      ],
+      "observations": [
+        {
+          "runs": 14,
+          "block": "record.diagnoses",
+          "count": 14,
+          "version": "1",
+          "run_status": "failed",
+          "partial_count": 14,
+          "delivered_items": 102
+        },
+        {
+          "runs": 105,
+          "block": "record.diagnoses",
+          "count": 105,
+          "version": "1",
+          "run_status": "success",
+          "partial_count": 105,
+          "delivered_items": 783
+        }
+      ],
+      "evidence_boundary": "仅本运行实际交付的原文子范围可引用；导航字段与清单ID不是证据。",
+      "contract_test_modules": [
+        "unit.test_runtime_capability_catalog_acceptance",
+        "unit.test_patient_record_material_blocks",
+        "unit.test_patient_record_material_blocks_pg",
+        "unit.test_l7_kb_relaxed_limits"
+      ],
+      "limitations": [
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "预取只是实际交付计数；pending_count/覆盖/模型实际收到的来源及失败降级还需逐绑定验收。"
+      ],
+      "contract_test_results": {
+        "unit.test_runtime_capability_catalog_acceptance": {
+          "pass": 9
+        },
+        "unit.test_patient_record_material_blocks": {
+          "pass": 60
+        },
+        "unit.test_patient_record_material_blocks_pg": {
+          "pass": 3
+        },
+        "unit.test_l7_kb_relaxed_limits": {
+          "pass": 9
+        }
+      }
+    },
+    {
+      "entry_ref": {
+        "id": "material.record.procedures",
+        "version": 1
+      },
+      "current_status": "trial",
+      "recommended_status": "trial",
+      "kind": "block",
+      "bindings": [
+        {
+          "id": "material.record.procedures:material_plan",
+          "implementation_hash": "e5891f6d50f6d5f04dbf5b96361d93b8d22bf851bc4a43dafcf6b166fa9aad8b",
+          "runtime_mode": "deep_agent",
+          "protocol": "tool_runtime_v1",
+          "selectable_as": [
+            "material_plan.blocks"
+          ]
+        }
+      ],
+      "observations": [
+        {
+          "runs": 14,
+          "block": "record.procedures",
+          "count": 14,
+          "version": "1",
+          "run_status": "failed",
+          "partial_count": 14,
+          "delivered_items": 60
+        },
+        {
+          "runs": 105,
+          "block": "record.procedures",
+          "count": 105,
+          "version": "1",
+          "run_status": "success",
+          "partial_count": 105,
+          "delivered_items": 408
+        }
+      ],
+      "evidence_boundary": "仅本运行实际交付的原文子范围可引用；导航字段与清单ID不是证据。",
+      "contract_test_modules": [
+        "unit.test_runtime_capability_catalog_acceptance",
+        "unit.test_patient_record_material_blocks",
+        "unit.test_patient_record_material_blocks_pg",
+        "unit.test_l7_kb_relaxed_limits"
+      ],
+      "limitations": [
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "预取只是实际交付计数；pending_count/覆盖/模型实际收到的来源及失败降级还需逐绑定验收。"
+      ],
+      "contract_test_results": {
+        "unit.test_runtime_capability_catalog_acceptance": {
+          "pass": 9
+        },
+        "unit.test_patient_record_material_blocks": {
+          "pass": 60
+        },
+        "unit.test_patient_record_material_blocks_pg": {
+          "pass": 3
+        },
+        "unit.test_l7_kb_relaxed_limits": {
+          "pass": 9
+        }
+      }
+    },
+    {
+      "entry_ref": {
+        "id": "material.record.key_labs",
+        "version": 1
+      },
+      "current_status": "trial",
+      "recommended_status": "trial",
+      "kind": "block",
+      "bindings": [
+        {
+          "id": "material.record.key_labs:material_plan",
+          "implementation_hash": "08dcafd9088c5dafc6eff1e1a7b3e2dccd7e889aa0534da18a17481bc226b67b",
+          "runtime_mode": "deep_agent",
+          "protocol": "tool_runtime_v1",
+          "selectable_as": [
+            "material_plan.blocks"
+          ]
+        }
+      ],
+      "observations": [
+        {
+          "runs": 14,
+          "block": "record.key_labs",
+          "count": 14,
+          "version": "1",
+          "run_status": "failed",
+          "partial_count": 12,
+          "delivered_items": 85
+        },
+        {
+          "runs": 105,
+          "block": "record.key_labs",
+          "count": 105,
+          "version": "1",
+          "run_status": "success",
+          "partial_count": 101,
+          "delivered_items": 513
+        }
+      ],
+      "evidence_boundary": "仅本运行实际交付的原文子范围可引用；导航字段与清单ID不是证据。",
+      "contract_test_modules": [
+        "unit.test_runtime_capability_catalog_acceptance",
+        "unit.test_patient_record_material_blocks",
+        "unit.test_patient_record_material_blocks_pg",
+        "unit.test_l7_kb_relaxed_limits"
+      ],
+      "limitations": [
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "预取只是实际交付计数；pending_count/覆盖/模型实际收到的来源及失败降级还需逐绑定验收。"
+      ],
+      "contract_test_results": {
+        "unit.test_runtime_capability_catalog_acceptance": {
+          "pass": 9
+        },
+        "unit.test_patient_record_material_blocks": {
+          "pass": 60
+        },
+        "unit.test_patient_record_material_blocks_pg": {
+          "pass": 3
+        },
+        "unit.test_l7_kb_relaxed_limits": {
+          "pass": 9
+        }
+      }
+    },
+    {
+      "entry_ref": {
+        "id": "material.record.original_pages",
+        "version": 1
+      },
+      "current_status": "trial",
+      "recommended_status": "trial",
+      "kind": "block",
+      "bindings": [
+        {
+          "id": "material.record.original_pages:material_plan",
+          "implementation_hash": "46a98edf3d02dc84a6fcfc7517fe4573b1d265be85d759782601323f40d7d408",
+          "runtime_mode": "deep_agent",
+          "protocol": "tool_runtime_v1",
+          "selectable_as": [
+            "material_plan.blocks"
+          ]
+        }
+      ],
+      "observations": [],
+      "evidence_boundary": "仅本运行实际交付的原文子范围可引用；导航字段与清单ID不是证据。",
+      "contract_test_modules": [
+        "unit.test_runtime_capability_catalog_acceptance",
+        "unit.test_patient_record_material_blocks",
+        "unit.test_patient_record_material_blocks_pg",
+        "unit.test_l7_kb_relaxed_limits"
+      ],
+      "limitations": [
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "预取只是实际交付计数；pending_count/覆盖/模型实际收到的来源及失败降级还需逐绑定验收。",
+        "近期无此预取 block；需指定页/同页单元、续读与实际交付区间验收。"
+      ],
+      "contract_test_results": {
+        "unit.test_runtime_capability_catalog_acceptance": {
+          "pass": 9
+        },
+        "unit.test_patient_record_material_blocks": {
+          "pass": 60
+        },
+        "unit.test_patient_record_material_blocks_pg": {
+          "pass": 3
+        },
+        "unit.test_l7_kb_relaxed_limits": {
+          "pass": 9
+        }
+      }
+    },
+    {
+      "entry_ref": {
+        "id": "material.knowledge.topic_search",
+        "version": 1
+      },
+      "current_status": "trial",
+      "recommended_status": "trial",
+      "kind": "block",
+      "bindings": [
+        {
+          "id": "material.knowledge.topic_search:material_plan",
+          "implementation_hash": "4b94ea4a4dcd5db4226fd18d313a1c1094dd9de40469fbb05bf630b668399515",
+          "runtime_mode": "deep_agent",
+          "protocol": "tool_runtime_v1",
+          "selectable_as": [
+            "material_plan.blocks"
+          ]
+        }
+      ],
+      "observations": [
+        {
+          "runs": 5,
+          "block": "knowledge.topic_search",
+          "count": 5,
+          "version": "1",
+          "run_status": "failed",
+          "partial_count": 0,
+          "delivered_items": 15
+        },
+        {
+          "runs": 13,
+          "block": "knowledge.topic_search",
+          "count": 13,
+          "version": "1",
+          "run_status": "success",
+          "partial_count": 2,
+          "delivered_items": 38
+        }
+      ],
+      "evidence_boundary": "仅本运行实际交付的原文子范围可引用；导航字段与清单ID不是证据。",
+      "contract_test_modules": [
+        "unit.test_runtime_capability_catalog_acceptance",
+        "unit.test_patient_record_material_blocks",
+        "unit.test_patient_record_material_blocks_pg",
+        "unit.test_l7_kb_relaxed_limits"
+      ],
+      "limitations": [
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "预取只是实际交付计数；pending_count/覆盖/模型实际收到的来源及失败降级还需逐绑定验收。",
+        "#648 后需真实整段交付与 EvidenceToken 对齐；预算和空/降级检索不证明完整。"
+      ],
+      "contract_test_results": {
+        "unit.test_runtime_capability_catalog_acceptance": {
+          "pass": 9
+        },
+        "unit.test_patient_record_material_blocks": {
+          "pass": 60
+        },
+        "unit.test_patient_record_material_blocks_pg": {
+          "pass": 3
+        },
+        "unit.test_l7_kb_relaxed_limits": {
+          "pass": 9
+        }
+      }
+    },
+    {
+      "entry_ref": {
+        "id": "material.compute.medication_math",
+        "version": 1
+      },
+      "current_status": "trial",
+      "recommended_status": "trial",
+      "kind": "block",
+      "bindings": [
+        {
+          "id": "material.compute.medication_math:material_plan",
+          "implementation_hash": "1c0fb8d301a639cd1ad595de7afa5a9fb0429da202c27575c80b5afa5b984d14",
+          "runtime_mode": "deep_agent",
+          "protocol": "tool_runtime_v1",
+          "selectable_as": [
+            "material_plan.blocks"
+          ]
+        }
+      ],
+      "observations": [
+        {
+          "block": "compute.medication_math",
+          "count": 5,
+          "version": "1",
+          "run_status": "failed"
+        },
+        {
+          "block": "compute.medication_math",
+          "count": 54,
+          "version": "1",
+          "run_status": "success"
+        }
+      ],
+      "evidence_boundary": "仅本运行实际交付的原文子范围可引用；导航字段与清单ID不是证据。",
+      "contract_test_modules": [
+        "unit.test_runtime_capability_catalog_acceptance",
+        "unit.test_patient_record_material_blocks",
+        "unit.test_patient_record_material_blocks_pg",
+        "unit.test_l7_kb_relaxed_limits",
+        "unit.test_patient_record_material_compute"
+      ],
+      "limitations": [
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "预取只是实际交付计数；pending_count/覆盖/模型实际收到的来源及失败降级还需逐绑定验收。",
+        "仅记录声明，缺少逐项计算结果真实核对；日期精度、单位、频次与体重不足不能硬算。"
+      ],
+      "contract_test_results": {
+        "unit.test_runtime_capability_catalog_acceptance": {
+          "pass": 9
+        },
+        "unit.test_patient_record_material_blocks": {
+          "pass": 60
+        },
+        "unit.test_patient_record_material_blocks_pg": {
+          "pass": 3
+        },
+        "unit.test_l7_kb_relaxed_limits": {
+          "pass": 9
+        },
+        "unit.test_patient_record_material_compute": {
+          "pass": 6
+        }
+      }
+    },
+    {
+      "entry_ref": {
+        "id": "template.check_one_record",
+        "version": 1,
+        "variant": "medication_review"
+      },
+      "current_status": "trial",
+      "recommended_status": "trial",
+      "kind": "template",
+      "bindings": [
+        {
+          "id": "template.check_one_record:v1:medication_review",
+          "implementation_hash": "31b8dac59b28cd9bbc50926d5ab69cedb67d742b97b8803d8f9861deae46a4e4",
+          "runtime_mode": "deep_agent",
+          "protocol": "tool_runtime_v1",
+          "selectable_as": [
+            "template"
+          ]
+        }
+      ],
+      "observations": [
+        {
+          "count": 20,
+          "variant": "medication_review",
+          "version": "1",
+          "template": "check_one_record",
+          "run_status": "failed",
+          "analysis_status": "not_recorded"
+        },
+        {
+          "count": 26,
+          "variant": "medication_review",
+          "version": "1",
+          "template": "check_one_record",
+          "run_status": "success",
+          "analysis_status": "not_completed"
+        },
+        {
+          "count": 79,
+          "variant": "medication_review",
+          "version": "1",
+          "template": "check_one_record",
+          "run_status": "success",
+          "analysis_status": "partial"
+        }
+      ],
+      "evidence_boundary": "仅检查实际交付材料；来源与覆盖核对不证明临床判断正确，临床提示待药师审核。",
+      "contract_test_modules": [
+        "unit.test_runtime_capability_catalog_acceptance",
+        "unit.test_patient_record_templates",
+        "unit.test_general_authoring_material_templates",
+        "unit.test_patient_record_material_blocks_pg"
+      ],
+      "limitations": [
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "需要此 variant 的完整真实业务核对及审批；不能用另一 variant 或成功父运行替代。",
+        "目录转正后旧 assert_template_selection 仍读全局 CHECK_ONE_RECORD_STATUS，普通用户保存仍可能被拒绝；本轮保留该 gate。",
+        "任务分支不含运行材料重复值误报缺失的 #649 修复；需在含修复的实际部署版本重新核验。"
+      ],
+      "contract_test_results": {
+        "unit.test_runtime_capability_catalog_acceptance": {
+          "pass": 9
+        },
+        "unit.test_patient_record_templates": {
+          "pass": 6
+        },
+        "unit.test_general_authoring_material_templates": {
+          "pass": 4
+        },
+        "unit.test_patient_record_material_blocks_pg": {
+          "pass": 3
+        }
+      }
+    },
+    {
+      "entry_ref": {
+        "id": "template.check_one_record",
+        "version": 1,
+        "variant": "general_record_check"
+      },
+      "current_status": "trial",
+      "recommended_status": "trial",
+      "kind": "template",
+      "bindings": [
+        {
+          "id": "template.check_one_record:v1:general_record_check",
+          "implementation_hash": "4bfbb3140dcc9e9fcde1be7ffad81b1e4c119cb0a73c01c1bd8d6ea52957d018",
+          "runtime_mode": "deep_agent",
+          "protocol": "tool_runtime_v1",
+          "selectable_as": [
+            "template"
+          ]
+        }
+      ],
+      "observations": [],
+      "evidence_boundary": "仅检查实际交付材料；来源与覆盖核对不证明临床判断正确，临床提示待药师审核。",
+      "contract_test_modules": [
+        "unit.test_runtime_capability_catalog_acceptance",
+        "unit.test_patient_record_templates",
+        "unit.test_general_authoring_material_templates",
+        "unit.test_patient_record_material_blocks_pg"
+      ],
+      "limitations": [
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "需要此 variant 的完整真实业务核对及审批；不能用另一 variant 或成功父运行替代。",
+        "目录转正后旧 assert_template_selection 仍读全局 CHECK_ONE_RECORD_STATUS，普通用户保存仍可能被拒绝；本轮保留该 gate。",
+        "任务分支不含运行材料重复值误报缺失的 #649 修复；需在含修复的实际部署版本重新核验。"
+      ],
+      "contract_test_results": {
+        "unit.test_runtime_capability_catalog_acceptance": {
+          "pass": 9
+        },
+        "unit.test_patient_record_templates": {
+          "pass": 6
+        },
+        "unit.test_general_authoring_material_templates": {
+          "pass": 4
+        },
+        "unit.test_patient_record_material_blocks_pg": {
+          "pass": 3
+        }
+      }
+    },
+    {
+      "entry_ref": {
+        "id": "workflow.start_input",
+        "version": 1
+      },
+      "current_status": "trial",
+      "recommended_status": "trial",
+      "kind": "node",
+      "bindings": [
+        {
+          "id": "workflow.start_input:v1",
+          "implementation_hash": "e4a3320c032b35358a0cc1be492d65a398fff86dd156c659bed7316d4d86b919",
+          "runtime_mode": "general_workflow_v2",
+          "protocol": "general_workflow_v2",
+          "selectable_as": [
+            "workflow_v2.nodes"
+          ]
+        }
+      ],
+      "observations": [
+        {
+          "runs": 1,
+          "type": "start_input",
+          "count": 1,
+          "run_status": "cancelled",
+          "node_status": "success"
+        },
+        {
+          "runs": 1,
+          "type": "start_input",
+          "count": 1,
+          "run_status": "failed",
+          "node_status": "success"
+        },
+        {
+          "runs": 2,
+          "type": "start_input",
+          "count": 2,
+          "run_status": "running",
+          "node_status": "success"
+        },
+        {
+          "runs": 10,
+          "type": "start_input",
+          "count": 10,
+          "run_status": "success",
+          "node_status": "success"
+        }
+      ],
+      "evidence_boundary": "保留上游来源边界；本步骤不自行新增可引用原文或证明临床正确。",
+      "contract_test_modules": [
+        "unit.test_runtime_capability_catalog_acceptance",
+        "unit.test_general_workflow_v2_service",
+        "unit.test_general_workflow_v2_runtime",
+        "unit.test_general_workflow_v2_grounding"
+      ],
+      "limitations": [
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "需要节点配置/版本与当前目录 binding 的真实验收对应和审批；父运行 success 不替代节点语义。"
+      ],
+      "contract_test_results": {
+        "unit.test_runtime_capability_catalog_acceptance": {
+          "pass": 9
+        },
+        "unit.test_general_workflow_v2_service": {
+          "pass": 102
+        },
+        "unit.test_general_workflow_v2_runtime": {
+          "pass": 57
+        },
+        "unit.test_general_workflow_v2_grounding": {
+          "pass": 19
+        }
+      }
+    },
+    {
+      "entry_ref": {
+        "id": "workflow.document_extract",
+        "version": 1
+      },
+      "current_status": "trial",
+      "recommended_status": "trial",
+      "kind": "node",
+      "bindings": [
+        {
+          "id": "workflow.document_extract:v1",
+          "implementation_hash": "e37c0d30c89fcf01ea1ee42525e145a7d6576361fe8b9e876e1d00492eaa65e9",
+          "runtime_mode": "general_workflow_v2",
+          "protocol": "general_workflow_v2",
+          "selectable_as": [
+            "workflow_v2.nodes"
+          ]
+        }
+      ],
+      "observations": [],
+      "evidence_boundary": "保留上游来源边界；本步骤不自行新增可引用原文或证明临床正确。",
+      "contract_test_modules": [
+        "unit.test_runtime_capability_catalog_acceptance",
+        "unit.test_general_workflow_v2_service",
+        "unit.test_general_workflow_v2_runtime",
+        "unit.test_general_workflow_v2_grounding"
+      ],
+      "limitations": [
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "需要节点配置/版本与当前目录 binding 的真实验收对应和审批；父运行 success 不替代节点语义。"
+      ],
+      "contract_test_results": {
+        "unit.test_runtime_capability_catalog_acceptance": {
+          "pass": 9
+        },
+        "unit.test_general_workflow_v2_service": {
+          "pass": 102
+        },
+        "unit.test_general_workflow_v2_runtime": {
+          "pass": 57
+        },
+        "unit.test_general_workflow_v2_grounding": {
+          "pass": 19
+        }
+      }
+    },
+    {
+      "entry_ref": {
+        "id": "workflow.grounded_structure_extract",
+        "version": 1
+      },
+      "current_status": "trial",
+      "recommended_status": "trial",
+      "kind": "node",
+      "bindings": [
+        {
+          "id": "workflow.grounded_structure_extract:v1",
+          "implementation_hash": "faeb7051fab63a8577f8146be680f71b14ebdb0f4348baa2647dfa41f6c00971",
+          "runtime_mode": "general_workflow_v2",
+          "protocol": "general_workflow_v2",
+          "selectable_as": [
+            "workflow_v2.nodes"
+          ]
+        }
+      ],
+      "observations": [],
+      "evidence_boundary": "返回宿主检索交付的来源；命中、结构和展示不证明临床正确。",
+      "contract_test_modules": [
+        "unit.test_runtime_capability_catalog_acceptance",
+        "unit.test_general_workflow_v2_service",
+        "unit.test_general_workflow_v2_runtime",
+        "unit.test_general_workflow_v2_grounding",
+        "unit.test_workflow_grounded_structure_extract",
+        "unit.test_grounded_extraction_contract"
+      ],
+      "limitations": [
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "需要节点配置/版本与当前目录 binding 的真实验收对应和审批；父运行 success 不替代节点语义。",
+        "安全文本与带原文结构化事实分开，unsupported scope/无安全单元需明确降级。"
+      ],
+      "contract_test_results": {
+        "unit.test_runtime_capability_catalog_acceptance": {
+          "pass": 9
+        },
+        "unit.test_general_workflow_v2_service": {
+          "pass": 102
+        },
+        "unit.test_general_workflow_v2_runtime": {
+          "pass": 57
+        },
+        "unit.test_general_workflow_v2_grounding": {
+          "pass": 19
+        },
+        "unit.test_workflow_grounded_structure_extract": {
+          "pass": 5
+        },
+        "unit.test_grounded_extraction_contract": {
+          "pass": 13
+        }
+      }
+    },
+    {
+      "entry_ref": {
+        "id": "workflow.knowledge_retrieval",
+        "version": 1
+      },
+      "current_status": "trial",
+      "recommended_status": "trial",
+      "kind": "node",
+      "bindings": [
+        {
+          "id": "workflow.knowledge_retrieval:v1",
+          "implementation_hash": "dda3660db611774cb31139215c618b5725e9466f3453a82082492a2557528353",
+          "runtime_mode": "general_workflow_v2",
+          "protocol": "general_workflow_v2",
+          "selectable_as": [
+            "workflow_v2.nodes"
+          ]
+        }
+      ],
+      "observations": [
+        {
+          "runs": 1,
+          "type": "knowledge_retrieval",
+          "count": 31,
+          "run_status": "cancelled",
+          "node_status": "success"
+        },
+        {
+          "runs": 2,
+          "type": "knowledge_retrieval",
+          "count": 55,
+          "run_status": "running",
+          "node_status": "success"
+        },
+        {
+          "runs": 10,
+          "type": "knowledge_retrieval",
+          "count": 187,
+          "run_status": "success",
+          "node_status": "success"
+        }
+      ],
+      "evidence_boundary": "返回宿主检索交付的来源；命中、结构和展示不证明临床正确。",
+      "contract_test_modules": [
+        "unit.test_runtime_capability_catalog_acceptance",
+        "unit.test_general_workflow_v2_service",
+        "unit.test_general_workflow_v2_runtime",
+        "unit.test_general_workflow_v2_grounding"
+      ],
+      "limitations": [
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "需要节点配置/版本与当前目录 binding 的真实验收对应和审批；父运行 success 不替代节点语义。"
+      ],
+      "contract_test_results": {
+        "unit.test_runtime_capability_catalog_acceptance": {
+          "pass": 9
+        },
+        "unit.test_general_workflow_v2_service": {
+          "pass": 102
+        },
+        "unit.test_general_workflow_v2_runtime": {
+          "pass": 57
+        },
+        "unit.test_general_workflow_v2_grounding": {
+          "pass": 19
+        }
+      }
+    },
+    {
+      "entry_ref": {
+        "id": "workflow.llm",
+        "version": 1
+      },
+      "current_status": "trial",
+      "recommended_status": "trial",
+      "kind": "node",
+      "bindings": [
+        {
+          "id": "workflow.llm:v1",
+          "implementation_hash": "28ff0f3fa9308b05697bb347e93e261818305ea4caeb35fe8c231f8074bd6adc",
+          "runtime_mode": "general_workflow_v2",
+          "protocol": "general_workflow_v2",
+          "selectable_as": [
+            "workflow_v2.nodes"
+          ]
+        }
+      ],
+      "observations": [
+        {
+          "runs": 1,
+          "type": "llm",
+          "count": 25,
+          "run_status": "cancelled",
+          "node_status": "failed"
+        },
+        {
+          "runs": 1,
+          "type": "llm",
+          "count": 1,
+          "run_status": "running",
+          "node_status": "failed"
+        },
+        {
+          "runs": 3,
+          "type": "llm",
+          "count": 8,
+          "run_status": "success",
+          "node_status": "failed"
+        },
+        {
+          "runs": 1,
+          "type": "llm",
+          "count": 5,
+          "run_status": "cancelled",
+          "node_status": "success"
+        },
+        {
+          "runs": 2,
+          "type": "llm",
+          "count": 52,
+          "run_status": "running",
+          "node_status": "success"
+        },
+        {
+          "runs": 9,
+          "type": "llm",
+          "count": 179,
+          "run_status": "success",
+          "node_status": "success"
+        }
+      ],
+      "evidence_boundary": "保留上游来源边界；本步骤不自行新增可引用原文或证明临床正确。",
+      "contract_test_modules": [
+        "unit.test_runtime_capability_catalog_acceptance",
+        "unit.test_general_workflow_v2_service",
+        "unit.test_general_workflow_v2_runtime",
+        "unit.test_general_workflow_v2_grounding"
+      ],
+      "limitations": [
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "需要节点配置/版本与当前目录 binding 的真实验收对应和审批；父运行 success 不替代节点语义。",
+        "HTTP 200 不证明语义通过；无证据不得出硬结论；不改变全局模型路由。"
+      ],
+      "contract_test_results": {
+        "unit.test_runtime_capability_catalog_acceptance": {
+          "pass": 9
+        },
+        "unit.test_general_workflow_v2_service": {
+          "pass": 102
+        },
+        "unit.test_general_workflow_v2_runtime": {
+          "pass": 57
+        },
+        "unit.test_general_workflow_v2_grounding": {
+          "pass": 19
+        }
+      }
+    },
+    {
+      "entry_ref": {
+        "id": "workflow.template_transform",
+        "version": 1
+      },
+      "current_status": "trial",
+      "recommended_status": "trial",
+      "kind": "node",
+      "bindings": [
+        {
+          "id": "workflow.template_transform:v1",
+          "implementation_hash": "43365743c9d6ff7f40789efc2f4434c7866549269e519c6c478048e3dc71b3ee",
+          "runtime_mode": "general_workflow_v2",
+          "protocol": "general_workflow_v2",
+          "selectable_as": [
+            "workflow_v2.nodes"
+          ]
+        }
+      ],
+      "observations": [
+        {
+          "runs": 1,
+          "type": "template_transform",
+          "count": 31,
+          "run_status": "cancelled",
+          "node_status": "success"
+        },
+        {
+          "runs": 2,
+          "type": "template_transform",
+          "count": 55,
+          "run_status": "running",
+          "node_status": "success"
+        },
+        {
+          "runs": 10,
+          "type": "template_transform",
+          "count": 187,
+          "run_status": "success",
+          "node_status": "success"
+        }
+      ],
+      "evidence_boundary": "保留上游来源边界；本步骤不自行新增可引用原文或证明临床正确。",
+      "contract_test_modules": [
+        "unit.test_runtime_capability_catalog_acceptance",
+        "unit.test_general_workflow_v2_service",
+        "unit.test_general_workflow_v2_runtime",
+        "unit.test_general_workflow_v2_grounding"
+      ],
+      "limitations": [
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "需要节点配置/版本与当前目录 binding 的真实验收对应和审批；父运行 success 不替代节点语义。"
+      ],
+      "contract_test_results": {
+        "unit.test_runtime_capability_catalog_acceptance": {
+          "pass": 9
+        },
+        "unit.test_general_workflow_v2_service": {
+          "pass": 102
+        },
+        "unit.test_general_workflow_v2_runtime": {
+          "pass": 57
+        },
+        "unit.test_general_workflow_v2_grounding": {
+          "pass": 19
+        }
+      }
+    },
+    {
+      "entry_ref": {
+        "id": "workflow.list_operator",
+        "version": 1
+      },
+      "current_status": "trial",
+      "recommended_status": "trial",
+      "kind": "node",
+      "bindings": [
+        {
+          "id": "workflow.list_operator:v1",
+          "implementation_hash": "c1b4ed89b0808efc61658c864688b5e0257b4289ee50b87a023a293fc5d45db5",
+          "runtime_mode": "general_workflow_v2",
+          "protocol": "general_workflow_v2",
+          "selectable_as": [
+            "workflow_v2.nodes"
+          ]
+        }
+      ],
+      "observations": [],
+      "evidence_boundary": "保留上游来源边界；本步骤不自行新增可引用原文或证明临床正确。",
+      "contract_test_modules": [
+        "unit.test_runtime_capability_catalog_acceptance",
+        "unit.test_general_workflow_v2_service",
+        "unit.test_general_workflow_v2_runtime",
+        "unit.test_general_workflow_v2_grounding"
+      ],
+      "limitations": [
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "需要节点配置/版本与当前目录 binding 的真实验收对应和审批；父运行 success 不替代节点语义。"
+      ],
+      "contract_test_results": {
+        "unit.test_runtime_capability_catalog_acceptance": {
+          "pass": 9
+        },
+        "unit.test_general_workflow_v2_service": {
+          "pass": 102
+        },
+        "unit.test_general_workflow_v2_runtime": {
+          "pass": 57
+        },
+        "unit.test_general_workflow_v2_grounding": {
+          "pass": 19
+        }
+      }
+    },
+    {
+      "entry_ref": {
+        "id": "workflow.skill",
+        "version": 1
+      },
+      "current_status": "trial",
+      "recommended_status": "trial",
+      "kind": "node",
+      "bindings": [
+        {
+          "id": "workflow.skill:v1",
+          "implementation_hash": "1f6cca1363bb2e83bfbe69b15fef582c75287e736ab1dc659dbaaeb77a40c4e3",
+          "runtime_mode": "general_workflow_v2",
+          "protocol": "general_workflow_v2",
+          "selectable_as": [
+            "workflow_v2.nodes"
+          ]
+        }
+      ],
+      "observations": [],
+      "evidence_boundary": "保留上游来源边界；本步骤不自行新增可引用原文或证明临床正确。",
+      "contract_test_modules": [
+        "unit.test_runtime_capability_catalog_acceptance",
+        "unit.test_general_workflow_v2_service",
+        "unit.test_general_workflow_v2_runtime",
+        "unit.test_general_workflow_v2_grounding"
+      ],
+      "limitations": [
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "需要节点配置/版本与当前目录 binding 的真实验收对应和审批；父运行 success 不替代节点语义。"
+      ],
+      "contract_test_results": {
+        "unit.test_runtime_capability_catalog_acceptance": {
+          "pass": 9
+        },
+        "unit.test_general_workflow_v2_service": {
+          "pass": 102
+        },
+        "unit.test_general_workflow_v2_runtime": {
+          "pass": 57
+        },
+        "unit.test_general_workflow_v2_grounding": {
+          "pass": 19
+        }
+      }
+    },
+    {
+      "entry_ref": {
+        "id": "workflow.condition",
+        "version": 1
+      },
+      "current_status": "trial",
+      "recommended_status": "trial",
+      "kind": "node",
+      "bindings": [
+        {
+          "id": "workflow.condition:v1",
+          "implementation_hash": "9888c02b3857344584ffda8b88f18fc77f255cddb996459f48f7a7087b14bfe9",
+          "runtime_mode": "general_workflow_v2",
+          "protocol": "general_workflow_v2",
+          "selectable_as": [
+            "workflow_v2.nodes"
+          ]
+        }
+      ],
+      "observations": [],
+      "evidence_boundary": "保留上游来源边界；本步骤不自行新增可引用原文或证明临床正确。",
+      "contract_test_modules": [
+        "unit.test_runtime_capability_catalog_acceptance",
+        "unit.test_general_workflow_v2_service",
+        "unit.test_general_workflow_v2_runtime",
+        "unit.test_general_workflow_v2_grounding"
+      ],
+      "limitations": [
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "需要节点配置/版本与当前目录 binding 的真实验收对应和审批；父运行 success 不替代节点语义。"
+      ],
+      "contract_test_results": {
+        "unit.test_runtime_capability_catalog_acceptance": {
+          "pass": 9
+        },
+        "unit.test_general_workflow_v2_service": {
+          "pass": 102
+        },
+        "unit.test_general_workflow_v2_runtime": {
+          "pass": 57
+        },
+        "unit.test_general_workflow_v2_grounding": {
+          "pass": 19
+        }
+      }
+    },
+    {
+      "entry_ref": {
+        "id": "workflow.merge",
+        "version": 1
+      },
+      "current_status": "trial",
+      "recommended_status": "trial",
+      "kind": "node",
+      "bindings": [
+        {
+          "id": "workflow.merge:v1",
+          "implementation_hash": "3487c30ec2c1c5eaf28b7d04285b32e3d5167f0a901d40454ab3aeb9a87df438",
+          "runtime_mode": "general_workflow_v2",
+          "protocol": "general_workflow_v2",
+          "selectable_as": [
+            "workflow_v2.nodes"
+          ]
+        }
+      ],
+      "observations": [],
+      "evidence_boundary": "保留上游来源边界；本步骤不自行新增可引用原文或证明临床正确。",
+      "contract_test_modules": [
+        "unit.test_runtime_capability_catalog_acceptance",
+        "unit.test_general_workflow_v2_service",
+        "unit.test_general_workflow_v2_runtime",
+        "unit.test_general_workflow_v2_grounding"
+      ],
+      "limitations": [
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "需要节点配置/版本与当前目录 binding 的真实验收对应和审批；父运行 success 不替代节点语义。"
+      ],
+      "contract_test_results": {
+        "unit.test_runtime_capability_catalog_acceptance": {
+          "pass": 9
+        },
+        "unit.test_general_workflow_v2_service": {
+          "pass": 102
+        },
+        "unit.test_general_workflow_v2_runtime": {
+          "pass": 57
+        },
+        "unit.test_general_workflow_v2_grounding": {
+          "pass": 19
+        }
+      }
+    },
+    {
+      "entry_ref": {
+        "id": "workflow.iteration",
+        "version": 1
+      },
+      "current_status": "trial",
+      "recommended_status": "trial",
+      "kind": "node",
+      "bindings": [
+        {
+          "id": "workflow.iteration:v1",
+          "implementation_hash": "95f908275b7a81b27a2b860873000907ff243898067bd118fe0e1ef5ea38e465",
+          "runtime_mode": "general_workflow_v2",
+          "protocol": "general_workflow_v2",
+          "selectable_as": [
+            "workflow_v2.nodes"
+          ]
+        }
+      ],
+      "observations": [
+        {
+          "runs": 1,
+          "type": "iteration",
+          "count": 1,
+          "run_status": "failed",
+          "node_status": "failed"
+        },
+        {
+          "runs": 10,
+          "type": "iteration",
+          "count": 10,
+          "run_status": "success",
+          "node_status": "success"
+        }
+      ],
+      "evidence_boundary": "保留上游来源边界；本步骤不自行新增可引用原文或证明临床正确。",
+      "contract_test_modules": [
+        "unit.test_runtime_capability_catalog_acceptance",
+        "unit.test_general_workflow_v2_service",
+        "unit.test_general_workflow_v2_runtime",
+        "unit.test_general_workflow_v2_grounding"
+      ],
+      "limitations": [
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "需要节点配置/版本与当前目录 binding 的真实验收对应和审批；父运行 success 不替代节点语义。"
+      ],
+      "contract_test_results": {
+        "unit.test_runtime_capability_catalog_acceptance": {
+          "pass": 9
+        },
+        "unit.test_general_workflow_v2_service": {
+          "pass": 102
+        },
+        "unit.test_general_workflow_v2_runtime": {
+          "pass": 57
+        },
+        "unit.test_general_workflow_v2_grounding": {
+          "pass": 19
+        }
+      }
+    },
+    {
+      "entry_ref": {
+        "id": "workflow.external_action",
+        "version": 1
+      },
+      "current_status": "trial",
+      "recommended_status": "trial",
+      "kind": "node",
+      "bindings": [
+        {
+          "id": "workflow.external_action:v1",
+          "implementation_hash": "83ea06ffc46eeb4384277a301fb9428d1c93522ad608d74e6703372577059ceb",
+          "runtime_mode": "general_workflow_v2",
+          "protocol": "general_workflow_v2",
+          "selectable_as": [
+            "workflow_v2.nodes"
+          ]
+        }
+      ],
+      "observations": [],
+      "evidence_boundary": "保留上游来源边界；本步骤不自行新增可引用原文或证明临床正确。",
+      "contract_test_modules": [
+        "unit.test_runtime_capability_catalog_acceptance",
+        "unit.test_general_workflow_v2_service",
+        "unit.test_general_workflow_v2_runtime",
+        "unit.test_general_workflow_v2_grounding"
+      ],
+      "limitations": [
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "需要节点配置/版本与当前目录 binding 的真实验收对应和审批；父运行 success 不替代节点语义。",
+        "缺真实外部读/写/未知结果回执；目录不授予写前确认或外部访问权限。"
+      ],
+      "contract_test_results": {
+        "unit.test_runtime_capability_catalog_acceptance": {
+          "pass": 9
+        },
+        "unit.test_general_workflow_v2_service": {
+          "pass": 102
+        },
+        "unit.test_general_workflow_v2_runtime": {
+          "pass": 57
+        },
+        "unit.test_general_workflow_v2_grounding": {
+          "pass": 19
+        }
+      }
+    },
+    {
+      "entry_ref": {
+        "id": "workflow.output",
+        "version": 1
+      },
+      "current_status": "trial",
+      "recommended_status": "trial",
+      "kind": "node",
+      "bindings": [
+        {
+          "id": "workflow.output:v1",
+          "implementation_hash": "b0f1b3456e178aa8adf61f304ddb3406ac0ca0b2074a82b15e4254bc5e9eb2ef",
+          "runtime_mode": "general_workflow_v2",
+          "protocol": "general_workflow_v2",
+          "selectable_as": [
+            "workflow_v2.nodes"
+          ]
+        }
+      ],
+      "observations": [
+        {
+          "runs": 10,
+          "type": "output",
+          "count": 10,
+          "run_status": "success",
+          "node_status": "success"
+        }
+      ],
+      "evidence_boundary": "保留上游来源边界；本步骤不自行新增可引用原文或证明临床正确。",
+      "contract_test_modules": [
+        "unit.test_runtime_capability_catalog_acceptance",
+        "unit.test_general_workflow_v2_service",
+        "unit.test_general_workflow_v2_runtime",
+        "unit.test_general_workflow_v2_grounding"
+      ],
+      "limitations": [
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "需要节点配置/版本与当前目录 binding 的真实验收对应和审批；父运行 success 不替代节点语义。"
+      ],
+      "contract_test_results": {
+        "unit.test_runtime_capability_catalog_acceptance": {
+          "pass": 9
+        },
+        "unit.test_general_workflow_v2_service": {
+          "pass": 102
+        },
+        "unit.test_general_workflow_v2_runtime": {
+          "pass": 57
+        },
+        "unit.test_general_workflow_v2_grounding": {
+          "pass": 19
+        }
+      }
+    },
+    {
+      "entry_ref": {
+        "id": "workflow.table_prepare",
+        "version": 1
+      },
+      "current_status": "trial",
+      "recommended_status": "trial",
+      "kind": "node",
+      "bindings": [
+        {
+          "id": "workflow.table_prepare:v1",
+          "implementation_hash": "1ccb1f4404dabe298facba3cc38ede482ca6be567f0a575fb19ac1f0a4bfd030",
+          "runtime_mode": "general_workflow_v2",
+          "protocol": "general_workflow_v2",
+          "selectable_as": [
+            "workflow_v2.nodes"
+          ]
+        }
+      ],
+      "observations": [
+        {
+          "runs": 1,
+          "type": "table_prepare",
+          "count": 1,
+          "run_status": "cancelled",
+          "node_status": "success"
+        },
+        {
+          "runs": 1,
+          "type": "table_prepare",
+          "count": 1,
+          "run_status": "failed",
+          "node_status": "success"
+        },
+        {
+          "runs": 2,
+          "type": "table_prepare",
+          "count": 2,
+          "run_status": "running",
+          "node_status": "success"
+        },
+        {
+          "runs": 10,
+          "type": "table_prepare",
+          "count": 10,
+          "run_status": "success",
+          "node_status": "success"
+        }
+      ],
+      "evidence_boundary": "保留上游来源边界；本步骤不自行新增可引用原文或证明临床正确。",
+      "contract_test_modules": [
+        "unit.test_runtime_capability_catalog_acceptance",
+        "unit.test_general_workflow_v2_service",
+        "unit.test_general_workflow_v2_runtime",
+        "unit.test_general_workflow_v2_grounding",
+        "unit.test_ppi_review_s1s2",
+        "unit.test_ppi_review_s3s4",
+        "unit.test_ppi_result_contract_diagnostics",
+        "unit.test_ppi_review_s5"
+      ],
+      "limitations": [
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "需要节点配置/版本与当前目录 binding 的真实验收对应和审批；父运行 success 不替代节点语义。",
+        "限定 PPI 表格主轨；映射/分组需确认，不得跨处方用指南回执；需核对失败项和回执降级。"
+      ],
+      "contract_test_results": {
+        "unit.test_runtime_capability_catalog_acceptance": {
+          "pass": 9
+        },
+        "unit.test_general_workflow_v2_service": {
+          "pass": 102
+        },
+        "unit.test_general_workflow_v2_runtime": {
+          "pass": 57
+        },
+        "unit.test_general_workflow_v2_grounding": {
+          "pass": 19
+        },
+        "unit.test_ppi_review_s1s2": {
+          "pass": 42
+        },
+        "unit.test_ppi_review_s3s4": {
+          "pass": 16
+        },
+        "unit.test_ppi_result_contract_diagnostics": {
+          "pass": 13
+        },
+        "unit.test_ppi_review_s5": {
+          "pass": 15
+        }
+      }
+    },
+    {
+      "entry_ref": {
+        "id": "workflow.table_review_result",
+        "version": 1
+      },
+      "current_status": "trial",
+      "recommended_status": "trial",
+      "kind": "node",
+      "bindings": [
+        {
+          "id": "workflow.table_review_result:v1",
+          "implementation_hash": "75496bed1737445b2535e9e38ff1d47ab8a3f80e26dfc385020e828a2e09d07b",
+          "runtime_mode": "general_workflow_v2",
+          "protocol": "general_workflow_v2",
+          "selectable_as": [
+            "workflow_v2.nodes"
+          ]
+        }
+      ],
+      "observations": [
+        {
+          "runs": 2,
+          "type": "table_review_result",
+          "count": 6,
+          "run_status": "success",
+          "node_status": "failed"
+        },
+        {
+          "runs": 1,
+          "type": "table_review_result",
+          "count": 5,
+          "run_status": "cancelled",
+          "node_status": "success"
+        },
+        {
+          "runs": 2,
+          "type": "table_review_result",
+          "count": 52,
+          "run_status": "running",
+          "node_status": "success"
+        },
+        {
+          "runs": 8,
+          "type": "table_review_result",
+          "count": 173,
+          "run_status": "success",
+          "node_status": "success"
+        }
+      ],
+      "evidence_boundary": "保留上游来源边界；本步骤不自行新增可引用原文或证明临床正确。",
+      "contract_test_modules": [
+        "unit.test_runtime_capability_catalog_acceptance",
+        "unit.test_general_workflow_v2_service",
+        "unit.test_general_workflow_v2_runtime",
+        "unit.test_general_workflow_v2_grounding",
+        "unit.test_ppi_review_s1s2",
+        "unit.test_ppi_review_s3s4",
+        "unit.test_ppi_result_contract_diagnostics",
+        "unit.test_ppi_review_s5"
+      ],
+      "limitations": [
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "需要节点配置/版本与当前目录 binding 的真实验收对应和审批；父运行 success 不替代节点语义。",
+        "限定 PPI 表格主轨；映射/分组需确认，不得跨处方用指南回执；需核对失败项和回执降级。"
+      ],
+      "contract_test_results": {
+        "unit.test_runtime_capability_catalog_acceptance": {
+          "pass": 9
+        },
+        "unit.test_general_workflow_v2_service": {
+          "pass": 102
+        },
+        "unit.test_general_workflow_v2_runtime": {
+          "pass": 57
+        },
+        "unit.test_general_workflow_v2_grounding": {
+          "pass": 19
+        },
+        "unit.test_ppi_review_s1s2": {
+          "pass": 42
+        },
+        "unit.test_ppi_review_s3s4": {
+          "pass": 16
+        },
+        "unit.test_ppi_result_contract_diagnostics": {
+          "pass": 13
+        },
+        "unit.test_ppi_review_s5": {
+          "pass": 15
+        }
+      }
+    },
+    {
+      "entry_ref": {
+        "id": "template.ppi_table_review",
+        "version": 1,
+        "variant": "ppi"
+      },
+      "current_status": "trial",
+      "recommended_status": "trial",
+      "kind": "template",
+      "bindings": [
+        {
+          "id": "template.ppi_table_review:v1:ppi",
+          "implementation_hash": "2dc228cd913e7573af29f6fbdffaf59f6dbb7bb8bdfa61d4e96b55c4d48ce33e",
+          "runtime_mode": "general_workflow_v2",
+          "protocol": "general_workflow_v2",
+          "profile": "ppi_table_review/v1",
+          "selectable_as": [
+            "template"
+          ]
+        }
+      ],
+      "observations": [
+        {
+          "count": 1,
+          "status": "cancelled",
+          "agent_traces": 1,
+          "runtime_mode": "workflow",
+          "workflow_traces": 1,
+          "execution_protocol": "code_block_v1"
+        },
+        {
+          "count": 2,
+          "status": "failed",
+          "agent_traces": 0,
+          "runtime_mode": "workflow",
+          "workflow_traces": 1,
+          "execution_protocol": "code_block_v1"
+        },
+        {
+          "count": 2,
+          "status": "running",
+          "agent_traces": 0,
+          "runtime_mode": "workflow",
+          "workflow_traces": 2,
+          "execution_protocol": "code_block_v1"
+        },
+        {
+          "count": 10,
+          "status": "success",
+          "agent_traces": 10,
+          "runtime_mode": "workflow",
+          "workflow_traces": 10,
+          "execution_protocol": "code_block_v1"
+        }
+      ],
+      "evidence_boundary": "模型初评待药师终审；每个不合理问题必须绑定本项实际交付的指南回执，否则需人工。",
+      "contract_test_modules": [
+        "unit.test_runtime_capability_catalog_acceptance",
+        "unit.test_ppi_review_s3s4",
+        "unit.test_ppi_review_s5",
+        "unit.test_ppi_result_contract_diagnostics",
+        "unit.test_l7_kb_relaxed_limits"
+      ],
+      "limitations": [
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "workflow 总体计数不证明全部是此固定 profile 的精确冻结版本；需完整逐处方结果、未完成项和业务审批。",
+        "限定 60 张、顺序运行、合格专用路由、已确认映射；结果为初评，需药师终审。"
+      ],
+      "contract_test_results": {
+        "unit.test_runtime_capability_catalog_acceptance": {
+          "pass": 9
+        },
+        "unit.test_ppi_review_s3s4": {
+          "pass": 16
+        },
+        "unit.test_ppi_review_s5": {
+          "pass": 15
+        },
+        "unit.test_ppi_result_contract_diagnostics": {
+          "pass": 13
+        },
+        "unit.test_l7_kb_relaxed_limits": {
+          "pass": 9
+        }
+      }
+    },
+    {
+      "entry_ref": {
+        "id": "guarantee.controlled_document_evidence",
+        "version": "catalog_metadata_v1"
+      },
+      "current_status": "trial",
+      "recommended_status": "trial",
+      "kind": "guarantee",
+      "bindings": [
+        {
+          "id": "guarantee.controlled_document_evidence:default-agent-document-excerpt/v1",
+          "implementation_hash": "f33fe7a931afbb15b82f09633206190fb21a027decca59ee5cbbf0f3eb6e0cec",
+          "runtime_mode": "default_chat_agent",
+          "profile": "default-agent-document-excerpt/v1",
+          "selectable_as": []
+        },
+        {
+          "id": "guarantee.controlled_document_evidence:default-agent-document-bounded-reading/v2",
+          "implementation_hash": "27d703c6cc3dfa5d8b3e5b5ac8c5ef129ba4b8f3ab3dbb546d704b519a1c0a9f",
+          "runtime_mode": "default_chat_agent",
+          "profile": "default-agent-document-bounded-reading/v2",
+          "selectable_as": []
+        },
+        {
+          "id": "guarantee.controlled_document_evidence:default-agent-document-bounded-reading/v3",
+          "implementation_hash": "18a57df9b32d841df23f7cea7243ef996d2f34d5003885c800e54e5ee9026414",
+          "runtime_mode": "default_chat_agent",
+          "profile": "default-agent-document-bounded-reading/v3",
+          "selectable_as": []
+        },
+        {
+          "id": "guarantee.controlled_document_evidence:default-agent-document-limited-explanation/v4",
+          "implementation_hash": "34bded82ff7db4820bb0926ba50e4c948ca24aec329823d385c0b0cf745bfa6a",
+          "runtime_mode": "default_chat_agent",
+          "profile": "default-agent-document-limited-explanation/v4",
+          "selectable_as": []
+        },
+        {
+          "id": "guarantee.controlled_document_evidence:default-agent-document-limited-explanation/v5",
+          "implementation_hash": "6b4de4158d29d441c148ab0131c9a549857147f1a39d2859908839934ea54063",
+          "runtime_mode": "default_chat_agent",
+          "profile": "default-agent-document-limited-explanation/v5",
+          "selectable_as": []
+        },
+        {
+          "id": "guarantee.controlled_document_evidence:default-agent-document-limited-explanation/v6",
+          "implementation_hash": "96f2cb2f3e660b2cdbe9a7596c8ca53864755420f05fdff64024931ed50c2474",
+          "runtime_mode": "default_chat_agent",
+          "profile": "default-agent-document-limited-explanation/v6",
+          "selectable_as": []
+        },
+        {
+          "id": "guarantee.controlled_document_evidence:default-agent-document-limited-explanation/v7",
+          "implementation_hash": "a38fe417e26a12cc7dd01eb53989cb568b35a2fcf17d93293ffa45940c624d68",
+          "runtime_mode": "default_chat_agent",
+          "profile": "default-agent-document-limited-explanation/v7",
+          "selectable_as": []
+        },
+        {
+          "id": "guarantee.controlled_document_evidence:default-agent-document-limited-explanation/v8",
+          "implementation_hash": "b7404c75fc8ff9708123c43b843a29e269e44ab5acf415ca4153c42b1415aa6e",
+          "runtime_mode": "default_chat_agent",
+          "profile": "default-agent-document-limited-explanation/v8",
+          "selectable_as": []
+        },
+        {
+          "id": "guarantee.controlled_document_evidence:default-agent-document-limited-explanation/v9",
+          "implementation_hash": "64fddcb5f8cf97ed77b44a1d25673c819718bace02503a84548870560d4e2d63",
+          "runtime_mode": "default_chat_agent",
+          "profile": "default-agent-document-limited-explanation/v9",
+          "selectable_as": []
+        },
+        {
+          "id": "guarantee.controlled_document_evidence:default-agent-document-limited-explanation/v10",
+          "implementation_hash": "69cfbd06c05b68bd055c4bbc9dd8c05fa5d74e93ff13c14329a380b423fa17f6",
+          "runtime_mode": "default_chat_agent",
+          "profile": "default-agent-document-limited-explanation/v10",
+          "selectable_as": []
+        },
+        {
+          "id": "guarantee.controlled_document_evidence:default-agent-medical-document-evidence/v11",
+          "implementation_hash": "6a5521d8337c7b22fa48450da08784309e457187db63b39ee0e123e283312f95",
+          "runtime_mode": "default_chat_agent",
+          "profile": "default-agent-medical-document-evidence/v11",
+          "selectable_as": []
+        },
+        {
+          "id": "guarantee.controlled_document_evidence:default-agent-medical-document-structure-evidence/v12",
+          "implementation_hash": "2183a21c53324f5b48468f1142213dd295462f2867913ab1fff2804fe7dec141",
+          "runtime_mode": "default_chat_agent",
+          "profile": "default-agent-medical-document-structure-evidence/v12",
+          "selectable_as": []
+        },
+        {
+          "id": "guarantee.controlled_document_evidence:default-agent-medical-document-doctor-test/v13",
+          "implementation_hash": "cc5e0099f53d0f79c22c22c490748287a8fc1d3595579f2afb8809ae8c6cf598",
+          "runtime_mode": "default_chat_agent",
+          "profile": "default-agent-medical-document-doctor-test/v13",
+          "selectable_as": []
+        },
+        {
+          "id": "guarantee.controlled_document_evidence:default-agent-medical-document-doctor-test/v14",
+          "implementation_hash": "b7f669299a1af015edd5b3898e97d4c106ff5de8391b4a26d8a75f313f88df19",
+          "runtime_mode": "default_chat_agent",
+          "profile": "default-agent-medical-document-doctor-test/v14",
+          "selectable_as": []
+        },
+        {
+          "id": "guarantee.controlled_document_evidence:default-agent-composable-evidence-completion/v15",
+          "implementation_hash": "a905d3eb07b68d66d89a2cbb43f6bc8009cb89e98484284a069094df211fbef7",
+          "runtime_mode": "default_chat_agent",
+          "profile": "default-agent-composable-evidence-completion/v15",
+          "selectable_as": []
+        },
+        {
+          "id": "guarantee.controlled_document_evidence:default-agent-composable-anchored-reading/v16",
+          "implementation_hash": "508b502135c854bf1fadb6a77ad5c438a00f855962808fb3e314b68d7faeefc0",
+          "runtime_mode": "default_chat_agent",
+          "profile": "default-agent-composable-anchored-reading/v16",
+          "selectable_as": []
+        },
+        {
+          "id": "guarantee.controlled_document_evidence:default-agent-composable-reference-contract/v17",
+          "implementation_hash": "7c91ed954b1120f738aa4f32b571d907135b5f265d77efb95a013c7a82f2f44f",
+          "runtime_mode": "default_chat_agent",
+          "profile": "default-agent-composable-reference-contract/v17",
+          "selectable_as": []
+        },
+        {
+          "id": "guarantee.controlled_document_evidence:default-agent-composable-review-return/v18",
+          "implementation_hash": "722dbdfb8c620f05058036b489ddb7b8ec8f6c95adfa6accf91d43a9fad5d125",
+          "runtime_mode": "default_chat_agent",
+          "profile": "default-agent-composable-review-return/v18",
+          "selectable_as": []
+        },
+        {
+          "id": "guarantee.controlled_document_evidence:default-agent-composable-evidence-model-view/v19",
+          "implementation_hash": "e7a3b07ef5de67b4184897a0031a481392ff963e21b4e96f0aaf620f6a66b740",
+          "runtime_mode": "default_chat_agent",
+          "profile": "default-agent-composable-evidence-model-view/v19",
+          "selectable_as": []
+        },
+        {
+          "id": "guarantee.controlled_document_evidence:default-agent-composable-answer-support/v20",
+          "implementation_hash": "8c32e9699fd89946382e5f713cd2bf10875fcd437e4dbf963b1c61b1749a7a5f",
+          "runtime_mode": "default_chat_agent",
+          "profile": "default-agent-composable-answer-support/v20",
+          "selectable_as": []
+        },
+        {
+          "id": "guarantee.controlled_document_evidence:default-agent-composable-joined-reading/v21",
+          "implementation_hash": "96d6f68a2a00456af437742d30dd7c4c3000f329ad9f777216efa58cdfdbeb91",
+          "runtime_mode": "default_chat_agent",
+          "profile": "default-agent-composable-joined-reading/v21",
+          "selectable_as": []
+        },
+        {
+          "id": "guarantee.controlled_document_evidence:default-agent-composable-review-decisions/v22",
+          "implementation_hash": "3f9fc396ac8417f69874ae8508c54f889f833e74b698b9db9af8c7eb79378dc3",
+          "runtime_mode": "default_chat_agent",
+          "profile": "default-agent-composable-review-decisions/v22",
+          "selectable_as": []
+        },
+        {
+          "id": "guarantee.controlled_document_evidence:default-agent-composable-review-recovery/v23",
+          "implementation_hash": "39b32bd295dc370395a219d87252af1d5840377a0902af3f666167c80fe21401",
+          "runtime_mode": "default_chat_agent",
+          "profile": "default-agent-composable-review-recovery/v23",
+          "selectable_as": []
+        },
+        {
+          "id": "guarantee.controlled_document_evidence:default-agent-composable-delivery/v24",
+          "implementation_hash": "c4d1fe1cf483fdc2fb2b911447b5982954f41efa02145455463362286d25f6b6",
+          "runtime_mode": "default_chat_agent",
+          "profile": "default-agent-composable-delivery/v24",
+          "selectable_as": []
+        }
+      ],
+      "observations": [],
+      "evidence_boundary": "受控读资料保证来源交付与复核边界；不证明临床正确。各版本不可互换，普通作者不能指定旧版本。",
+      "contract_test_modules": [
+        "unit.test_runtime_capability_catalog_acceptance",
+        "unit.test_agent_controlled_excerpt_native_service"
+      ],
+      "limitations": [
+        "缺少当前实现/依赖对应的完整 real_data 验收结果与有效审批；只读计数、HTTP 成功、离线契约都不能代替。",
+        "24 个 profile 全部是独立 binding；近期无受控契约会话/最终交付回执匹配；旧版本不能互替，底线不可勾选关闭。"
+      ],
+      "contract_test_results": {
+        "unit.test_runtime_capability_catalog_acceptance": {
+          "pass": 9
+        },
+        "unit.test_agent_controlled_excerpt_native_service": {
+          "pass": 40
+        }
+      }
+    }
+  ],
+  "test_evidence_ref": "tasks/platform-capability/acceptance/catalog-verify.tests.json"
+}

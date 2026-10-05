@@ -20,6 +20,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 _BACKEND_DIR = Path(__file__).resolve().parent.parent.parent
@@ -110,6 +111,21 @@ class ReceiptWriteTests(unittest.TestCase):
 
 
 class ReceiptVerificationTests(unittest.TestCase):
+    def setUp(self):
+        # Contract tests supply process metadata; real OS binding is tested below.
+        for name, value in (("process_started_at", "synthetic-start"),
+                            ("process_elapsed_seconds", 100), ("process_cwd", os.getcwd())):
+            fixture = patch.object(identity_module, name, return_value=value)
+            fixture.start()
+            self.addCleanup(fixture.stop)
+
+    def test_unknown_process_start_time_is_not_healthy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self._write(tmp, process_started_at="")
+            result = self._verify(tmp)
+        self.assertFalse(result["ok"])
+        self.assertIn("receipt_start_time_missing", result["problems"])
+
     def _write(self, tmp: str, **overrides) -> Path:
         payload = build_process_identity(WORKER_ROLE, identity=_IDENTITY)
         payload.update(overrides)
@@ -228,6 +244,8 @@ class LiveSubprocessBindingTests(unittest.TestCase):
     """A receipt must bind to the pid/start time/cwd of a *real* other process."""
 
     def test_receipt_written_by_a_fresh_subprocess_binds_to_that_process(self) -> None:
+        if not process_started_at(os.getpid()):
+            self.skipTest("OS ps lstart is unavailable in this sandbox; real process receipt binding cannot be proven")
         with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as workdir:
             ready = Path(tmp) / "ready"
             script = f"""

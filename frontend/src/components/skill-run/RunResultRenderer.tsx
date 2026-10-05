@@ -53,7 +53,7 @@ export function RunResultRenderer({ detail }: { detail: SkillRunDetail }) {
       {detail.error ? (
         <Alert variant="destructive">
           <AlertDescription>
-            {detail.error_stage ? `${detail.error_stage}：` : ""}{detail.error}
+            {detail.error_stage === "provider_quota_exhausted" ? "模型账号额度不足，已暂停，充值后可继续" : <>{detail.error_stage ? `${detail.error_stage}：` : ""}{detail.error}</>}
           </AlertDescription>
         </Alert>
       ) : null}

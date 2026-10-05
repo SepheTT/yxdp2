@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "住院用药合理性点评 v0.3.4（当前 S3 模型报告）",
+  "title": "住院用药合理性点评 v0.3.6（逐维度报告，兼容0.3.5）",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -181,7 +181,7 @@
           },
           "verdict": {
             "type": "string",
-            "pattern": "^(no_concern|issue:I[1-9][0-9]*|not_checked|not_applicable)$"
+            "pattern": "^(no_concern|issue:I[1-9][0-9]*|partial_checked|not_checked|not_applicable)$"
           },
           "reason": {
             "type": "string",
@@ -194,6 +194,42 @@
               "contrast_agent",
               "topical_disinfectant"
             ]
+          },
+          "dimensions": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "indication": {
+                "$ref": "#/$defs/medication_check"
+              },
+              "dose": {
+                "$ref": "#/$defs/medication_check"
+              },
+              "frequency": {
+                "$ref": "#/$defs/medication_check"
+              },
+              "duration": {
+                "$ref": "#/$defs/medication_check"
+              },
+              "route": {
+                "$ref": "#/$defs/medication_check"
+              },
+              "solvent": {
+                "$ref": "#/$defs/medication_check"
+              },
+              "duplication": {
+                "$ref": "#/$defs/medication_check"
+              },
+              "interaction": {
+                "$ref": "#/$defs/medication_check"
+              },
+              "contraindication": {
+                "$ref": "#/$defs/medication_check"
+              },
+              "antimicrobial": {
+                "$ref": "#/$defs/medication_check"
+              }
+            }
           }
         },
         "allOf": [
@@ -213,9 +249,13 @@
                 "reason": {
                   "type": "string",
                   "pattern": "\\S",
-                  "minLength": 1,
-                  "maxLength": 100
+                  "minLength": 1
                 }
+              },
+              "not": {
+                "required": [
+                  "dimensions"
+                ]
               }
             },
             "else": {
@@ -255,6 +295,30 @@
             },
             "uniqueItems": true
           }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "medication_check": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "verdict",
+        "reason"
+      ],
+      "properties": {
+        "verdict": {
+          "type": "string",
+          "pattern": "^(checked|issue:I[1-9][0-9]*|not_applicable|not_checked)$"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "basis_not_found": {
+          "type": "string"
         }
       }
     }

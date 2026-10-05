@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import tempfile
 import unittest
 import uuid
 from pathlib import Path
@@ -23,6 +24,21 @@ ROOT = Path(__file__).resolve().parents[3]
 ANTI_SEIZURE_RUN_DIR = ROOT / "tasks" / "document-distillation-distillation0-anti-seizure-adr-real-run-local-only"
 QUERY_SCRIPT = ROOT / "scripts" / "query_approved_knowledge_source_grounding.py"
 
+
+
+_fixture_root = None
+
+def setUpModule():
+    global _fixture_root, PPI_RUN_DIR, ANTI_SEIZURE_RUN_DIR
+    from tests.support.workbench_fixture import build_run
+    _fixture_root = tempfile.TemporaryDirectory(prefix="testdebt-workbench-")
+    root = Path(_fixture_root.name)
+    PPI_RUN_DIR = build_run(root / "ppi", doc_type="expert_consensus")
+    ANTI_SEIZURE_RUN_DIR = build_run(root / "guideline", doc_type="guideline")
+
+def tearDownModule():
+    if _fixture_root is not None:
+        _fixture_root.cleanup()
 
 class ApprovedSourceGroundingTests(unittest.TestCase):
     @classmethod

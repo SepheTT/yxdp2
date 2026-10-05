@@ -33,6 +33,26 @@ class FactStorageTests(structure_tests.StructureStorageTests):
             if row['status']!='pending': return row
         self.fail('fact queue did not finish')
 
+    def test_quota_pauses_generation_keeps_work_pending_and_resumes_same_generation(self):
+        from app.llm.provider_quota import ProviderQuotaExhausted, CODE
+        v,run,gid=self.create_facts()
+        settings=store.get_settings()
+        from dataclasses import replace
+        with patch.object(store,'get_settings',return_value=replace(settings,patient_record_fact_concurrency=1)), \
+             patch.object(store,'call_model',side_effect=ProviderQuotaExhausted('Arrearage',400)) as model:
+            store.process_step(gid)
+        self.assertEqual(model.call_count,1)
+        with self.connection() as conn:
+            row=conn.execute('SELECT * FROM encounter_fact_generations WHERE generation_id=%s',(gid,)).fetchone()
+            self.assertEqual(row['status'],'failed');self.assertEqual(row['error_code'],CODE)
+            items=conn.execute('SELECT * FROM encounter_fact_work_items WHERE generation_id=%s',(gid,)).fetchall()
+            self.assertTrue(items);self.assertTrue(all(r['status']=='pending' for r in items))
+        self.assertNotIn(gid,[j['generation_id'] for j in store.pending()])
+        response=self.client().post(f'/api/v1/patient-records/versions/{v}/facts/resume')
+        self.assertEqual(response.status_code,200,response.text)
+        self.assertTrue(response.json()['data']['resumed'])
+        self.assertEqual(self.drain_facts(gid)['status'],'published')
+
     def test_auto_schedule_publish_and_version_permissions(self):
         v,run,gid=self.create_facts()
         row=self.drain_facts(gid); self.assertEqual(row['status'],'published',row['error_code'])
