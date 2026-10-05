@@ -68,7 +68,7 @@ _REPLY_SCHEMA = {
     "type": "object",
     "properties": {
         "turn_type": {"type": "string", "enum": ["ask", "refuse"]},
-        "text": {"type": "string", "minLength": 1, "maxLength": 2000},
+        "text": {"type": "string", "minLength": 1},
     },
     "required": ["turn_type", "text"],
     "additionalProperties": False,
@@ -535,8 +535,8 @@ class AuthoringToolLoop:
             schemas = copy.deepcopy(schemas)
             schemas["respond_authoring_turn"] = _REPLY_SCHEMA
             schemas[finalize_tool]["properties"]["open_questions"] = {
-                "type": "array", "maxItems": 8,
-                "items": {"type": "string", "minLength": 1, "maxLength": 2000},
+                "type": "array",
+                "items": {"type": "string", "minLength": 1},
                 "description": "不阻塞构建的可选细节、默认值及待补资料备注；需要决定构建内容时改用 respond_authoring_turn ask。",
             }
             tool_names = [*tool_names, "respond_authoring_turn"]
@@ -584,7 +584,7 @@ class AuthoringToolLoop:
                 if allow_replies and content and not written_call and not candidate_rejected:
                     # Preserve prose questions/refusals without inferring intent
                     # from keywords and without executing written-out tool calls.
-                    raise AuthoringReply("message", content[:2000], trace)
+                    raise AuthoringReply("message", content, trace)
                 # No tool call and no finalize: the model answered in prose, which
                 # is never a commit signal. Prose is never parsed or executed.
                 if protocol_correction and corrections_used == 0:
@@ -594,12 +594,12 @@ class AuthoringToolLoop:
                         # Kept verbatim as the assistant's own turn so the
                         # transcript stays truthful; it is context, not an
                         # instruction, and nothing reads it.
-                        messages.append({"role": "assistant", "content": content[:2000]})
+                        messages.append({"role": "assistant", "content": content})
                     messages.append({"role": "user", "content": NO_TOOL_CALL_CORRECTION})
                     continue
                 raise AuthoringTurnError(
                     "candidate_invalid", "model returned no tool call", tool_failure=last_tool_failure,
-                    assistant_text=(content[:2000] if allow_replies and content and not written_call else None),
+                    assistant_text=(content if allow_replies and content and not written_call else None),
                 )
             if allow_replies:
                 # Explicit ask/refuse wins over every edit in the batch.
@@ -614,10 +614,10 @@ class AuthoringToolLoop:
                         kind, reply = args.get("turn_type"), args.get("text")
                         if kind not in {"ask", "refuse"} or not isinstance(reply, str) or not reply.strip():
                             raise AuthoringTurnError("candidate_invalid", "invalid authoring reply")
-                        raise AuthoringReply(kind, reply.strip()[:2000], trace)
+                        raise AuthoringReply(kind, reply.strip(), trace)
                     questions = args.get("open_questions", [])
-                    if (not isinstance(questions, list) or len(questions) > 8 or
-                            any(not isinstance(q, str) or not q.strip() or len(q) > 2000 for q in questions)):
+                    if (not isinstance(questions, list) or
+                            any(not isinstance(q, str) or not q.strip() for q in questions)):
                         raise AuthoringTurnError("candidate_invalid", "invalid open questions")
             messages.append({
                 "role": "assistant",
@@ -649,7 +649,7 @@ class AuthoringToolLoop:
                         failure = {
                             "tool": name,
                             "message": (exc.public_detail if isinstance(exc, ToolArgumentError) else
-                                        "arguments 必须是合法的 JSON 对象；请检查 JSON 括号、逗号和字符串转义。")[:400],
+                                        "arguments 必须是合法的 JSON 对象；请检查 JSON 括号、逗号和字符串转义。"),
                         }
                         last_tool_failure = failure
                         candidate_rejected = True
@@ -669,7 +669,7 @@ class AuthoringToolLoop:
                                 "content": json.dumps({
                                     "ok": False, "error": "invalid_tool_arguments",
                                     "tool": name,
-                                    "rejected_arguments": str(call.get("arguments") or "")[:32000],
+                                    "rejected_arguments": str(call.get("arguments") or ""),
                                     "message": failure["message"] + "本次未执行任何修改。请修正参数，用合法 JSON 重发同一个工具调用；不要跳过这一步。",
                                 }, ensure_ascii=False),
                             })
@@ -689,7 +689,7 @@ class AuthoringToolLoop:
                                 tool_failure={
                                     "tool": name,
                                     "message": (exc.public_detail if isinstance(exc, ToolArgumentError)
-                                                else "参数类型或结构不符合该工具的定义。")[:400],
+                                                else "参数类型或结构不符合该工具的定义。"),
                                 },
                             ) from exc
                         result = {"ok": False, "error": str(exc)}
@@ -701,7 +701,7 @@ class AuthoringToolLoop:
                 messages.append({
                     "role": "tool",
                     "tool_call_id": str(call.get("id") or name),
-                    "content": json.dumps(result, ensure_ascii=False)[:4000],
+                    "content": json.dumps(result, ensure_ascii=False),
                 })
                 if name == finalize_tool and result.get("ok"):
                     return {"summary": result.get("summary") or "", "trace": trace,

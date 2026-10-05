@@ -164,8 +164,8 @@ class SessionDecisions(unittest.TestCase):
         self.assertIsNone(result["current"])
         self.assertEqual(result["revision"], 0)
 
-    def test_malformed_or_unbounded_notes_cannot_promote_candidate(self):
-        for notes in ([" "], [None], ["x" * 2001], ["备注"] * 9):
+    def test_malformed_notes_cannot_promote_candidate(self):
+        for notes in ([" "], [None]):
             with self.subTest(notes=notes):
                 self.setUp()
                 result = self.run_turn(Model(draft_rounds()[0], [call("finalize_skill_candidate",

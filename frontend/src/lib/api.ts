@@ -4522,7 +4522,7 @@ export type GeneralAuthoringSession = {
   base?: GeneralAuthoringSessionBase | null;
   current?: Record<string, unknown> | null;
   can_undo: boolean;
-  last_diff?: { kind: string; entries: GeneralAuthoringDiffEntry[]; entry_count?: number } | null;
+  last_diff?: { kind: string; entries: GeneralAuthoringDiffEntry[]; entry_count?: number; total?: number; truncated?: boolean; entries_all?: GeneralAuthoringDiffEntry[] } | null;
   /**
    * Skill / workflow_v1 sessions publish the validator's own message strings.
    * general_workflow_v2 publishes host-owned `{code, message}` pairs only, so a
@@ -4539,7 +4539,7 @@ export type GeneralAuthoringSession = {
    * platform proved rather than anything the browser computed.
    */
   collections?: GeneralAuthoringCollection[];
-  conversation: Array<{ role: string; content: string; tool_trace?: Array<{ tool: string; ok: boolean }> }>;
+  conversation: Array<{ role: string; content: string; tool_trace?: Array<{ tool: string; ok: boolean }>; tool_trace_total?: number; tool_trace_truncated?: boolean; tool_trace_all?: Array<{ tool: string; ok: boolean }> }>;
   active_turn?: { turn_id: string; state: string; reason_code?: string | null } | null;
   apply_result?: {
     skill_id: string;
