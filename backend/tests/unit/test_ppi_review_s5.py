@@ -221,8 +221,9 @@ class ExportACLPGTests(unittest.TestCase):
             definition = json.loads(version['compiled_dsl_json'])
             self.assertTrue(qualified_definition(definition))
             from app.services.ppi_review_workflow import definition_content_version
-            self.assertEqual(definition_content_version(definition), 'v6')
-            self.assertEqual(version['version_label'], 'ppi-gastritis-20261005-v6')
+            self.assertEqual(definition_content_version(definition), 'v7')
+            self.assertEqual(version['version_label'], 'ppi-v7-20261005')
+            self.assertEqual(definition['nodes'][2]['config']['max_concurrency'], 6)
             judge = definition['nodes'][2]['config']['body']['nodes'][2]
             self.assertEqual(judge['config']['generation']['max_tokens'], 16384)
             self.assertEqual(version['validation_result'], 'pass')

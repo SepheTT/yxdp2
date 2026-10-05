@@ -72,11 +72,11 @@ def model_result_schema(*, legacy=False, content_version="v1"):
             properties.pop(name)
         properties['fact_refs']['items']['properties'].pop('quote')
         properties['fact_refs']['description'] = '仅引用本处方[F编号]；宿主绑定原单元格，编号无效降为需人工'
-    if content_version in {'v3', 'v4', 'v5', 'v6'}:
+    if content_version in {'v3', 'v4', 'v5', 'v6', 'v7'}:
         properties.pop('fact_refs', None)
         check['required'] = ['check_key', 'verdict']
         properties['basis']['description'] = '不合理须引用本处方交付的文档、页码及原文；宿主解析出处'
-    if content_version in {'v4', 'v5', 'v6'}:
+    if content_version in {'v4', 'v5', 'v6', 'v7'}:
         envelope['checks'].pop('maxItems', None)
         for field in properties.values():
             field.pop('maxItems', None)
@@ -86,7 +86,7 @@ def model_result_schema(*, legacy=False, content_version="v1"):
 
 def table_review_result_prompt(content_version="v1"):
     """Generated at the host boundary, without changing frozen skill hashes."""
-    if content_version in {'v3', 'v4', 'v5', 'v6'}:
+    if content_version in {'v3', 'v4', 'v5', 'v6', 'v7'}:
         return '\n[处方初评宿主契约]\n' + json.dumps(model_result_schema(content_version=content_version), ensure_ascii=False) + (
             '\n直接返回checks数组对象。逐维度作判断，维度为check_key，判定为verdict，说明为reason。'
             '宿主附诊断、全部药品行、年龄和供药天数，无需输出事实编号或选择事实。'
@@ -159,7 +159,7 @@ def _syntax_diagnostics(value, schema, *, downgrade_claims=False):
 
 
 def decode_table_review_result(result, *, content_version="v1"):
-    if content_version in {"v3", "v4", "v5", "v6"}:
+    if content_version in {"v3", "v4", "v5", "v6", "v7"}:
         from app.services.ppi_io_control import repair_result_structure
         repaired = repair_result_structure(result)
         if isinstance(repaired, dict) and isinstance(repaired.get("checks"), list):
@@ -286,6 +286,17 @@ def required_medication_ids(prescription, key):
 def validate_table_review_result(prescription: dict, model_result: dict, *, run_id: str,
                                  registry, deliveries: tuple[GuidelineDelivery, ...],
                                  allowed_document_ids: frozenset[str], content_version='v1') -> dict:
+    from app.services.ppi_reason_cleanup import clean_result
+    # All evidence, facts, clinical policies and verdict aggregation precede
+    # presentation cleanup. An empty cleaned reason never downgrades a check.
+    return clean_result(_validate_table_review_result(prescription, model_result,
+        run_id=run_id, registry=registry, deliveries=deliveries,
+        allowed_document_ids=allowed_document_ids, content_version=content_version))
+
+
+def _validate_table_review_result(prescription: dict, model_result: dict, *, run_id: str,
+                                 registry, deliveries: tuple[GuidelineDelivery, ...],
+                                 allowed_document_ids: frozenset[str], content_version='v1') -> dict:
     """Invalid claims downgrade a check; malformed protocol raises item failure."""
     if prescription["status"] != "ready":
         raise TableReviewProtocolError("prescription_structure_blocked")
@@ -297,7 +308,7 @@ def validate_table_review_result(prescription: dict, model_result: dict, *, run_
     if not prescription["ppi_medication_ids"]:
         output["execution_status"] = "skipped_no_ppi"
         return output
-    if content_version in {'v3', 'v4', 'v5', 'v6'}:
+    if content_version in {'v3', 'v4', 'v5', 'v6', 'v7'}:
         from app.services.ppi_io_control import validate_io_result
         return validate_io_result(prescription, model_result, output=output, run_id=run_id,
             registry=registry, deliveries=deliveries, allowed_document_ids=allowed_document_ids, content_version=content_version)
@@ -513,11 +524,6 @@ def validate_table_review_result(prescription: dict, model_result: dict, *, run_
                 checked['reason'] += '；缺本次交付的第十九条用量限制或适用疾病疗程上限原文'
         # Presentation guard only, after all evidence/verdict decisions. Keep
         # the raw attempt untouched and never reject an item for text length.
-        for field in ('reason', 'recommendation'):
-            if len(checked[field]) > TEXT_RUNAWAY_GUARD_CHARS:
-                checked[field] = (checked[field][:TEXT_RUNAWAY_GUARD_CHARS - len(TEXT_TRUNCATION_MARKER)]
-                                  + TEXT_TRUNCATION_MARKER)
-                checked[field + '_truncated'] = True
         output["checks"].append(checked)
     verdict = aggregate_prescription_verdict(output["checks"])
     output.update(execution_status="succeeded",

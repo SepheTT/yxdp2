@@ -63,30 +63,30 @@ def replay(conn, run_id, gold, *, before_version=None, after_version='v3'):
         'before_verdicts': Counter(), 'after_verdicts': Counter(), 'old_replay_matches': 0,
         'receipt_identity': Counter(), 'classification_before': Counter(), 'classification_after': Counter(),
         'dimensions': {}, 'items': [], 'gold_before_agreement': [], 'gold_after_agreement': [],
-        'quote_failure_categories': Counter(), 'unreplayable_serials': []}
+        'quote_failure_categories': Counter(), 'unreplayable_serials': [],
+        'missing_saved_result_serials': [], 'host_replay_failures': 0}
     dims = defaultdict(lambda: {'before_manual': 0, 'after_manual': 0,
         'before_reasons': Counter(), 'before_reason_only': Counter(), 'after_reasons': Counter(), 'format_repairs': Counter()})
     labels = {int(i['序号']): i['判定'] for i in gold['items']}
     for row in rows:
         p = json.loads(row['frozen_input_json'])
         serial = int(p['fields']['serial'])
-        if not row['result_json']:
-            report['response_counts']['absent'] += 1
-            report['unreplayable_serials'].append(serial)
-            report['before_verdicts']['技术失败'] += 1
-            report['after_verdicts']['无响应无法重放'] += 1
-            report['items'].append({'serial': serial, 'before': '技术失败', 'after': '无响应无法重放', 'dimensions': []})
-            continue
-        saved = json.loads(row['result_json']); before = saved['result']
-        raw = saved.get('model_response') or next((a['model_response'] for a in reversed(json.loads(row['attempts_json'])) if a.get('model_response')), None)
+        saved = json.loads(row['result_json']) if row['result_json'] else {}
+        before = saved.get('result')
+        if before is None:
+            # A complete attempt response can be parsed and host-replayed, but
+            # no delivery snapshot means no evidence can be asserted as served.
+            report['missing_saved_result_serials'].append(serial)
+        raw = saved.get('model_response') or next((a.get('format_repair_response') or a['model_response']
+            for a in reversed(json.loads(row['attempts_json'])) if a.get('model_response')), None)
         report['response_counts']['present' if raw else 'absent'] += 1
         if not raw or raw.get('truncated'):
             raise ValueError('complete_model_response_required')
         report['response_counts']['complete'] += 1
         _, model, _, _ = _parse_llm_output(raw['content'], mode='object', has_sources=True)
-        deliveries = tuple(GuidelineDelivery(**d) for d in saved['deliveries'])
-        registry_id = deliveries[0].registry_id
-        identity = {b['source_ref']: b for c in before['checks'] for b in c.get('basis', [])}
+        deliveries = tuple(GuidelineDelivery(**d) for d in saved.get('deliveries', []))
+        registry_id = deliveries[0].registry_id if deliveries else 'offline-no-saved-delivery'
+        identity = {b['source_ref']: b for c in (before or {}).get('checks', []) for b in c.get('basis', [])}
         receipts = {}
         for d in deliveries:
             b = identity.get(d.source_ref)
@@ -108,20 +108,24 @@ def replay(conn, run_id, gold, *, before_version=None, after_version='v3'):
         registry = SimpleNamespace(run_id=run_id, registry_id=registry_id, get=receipts.get)
         allowed = frozenset(pin['doc_id'] for pin in pins)
         kwargs = dict(run_id=run_id, registry=registry, deliveries=deliveries, allowed_document_ids=allowed)
-        old_version = before_version or ('v2' if before.get('institution_policy_facts') else 'v1')
-        old = validate_table_review_result(p, decode_table_review_result(deepcopy(model), content_version=old_version), content_version=old_version, **kwargs)
-        if all((a['verdict'], a['assessability'], a['gap_reasons']) == (b['verdict'], b['assessability'], b['gap_reasons'])
-               for a,b in zip(old['checks'], before['checks'])) and old['verdict'] == before['verdict']:
-            report['old_replay_matches'] += 1
+        old_version = before_version or ('v2' if (before or {}).get('institution_policy_facts') else 'v1')
+        if before is not None:
+            old = validate_table_review_result(p, decode_table_review_result(deepcopy(model), content_version=old_version), content_version=old_version, **kwargs)
+            if all((a['verdict'], a['assessability'], a['gap_reasons']) == (b['verdict'], b['assessability'], b['gap_reasons'])
+                   for a,b in zip(old['checks'], before['checks'])) and old['verdict'] == before['verdict']:
+                report['old_replay_matches'] += 1
         after = validate_table_review_result(p, decode_table_review_result(deepcopy(model), content_version=after_version), content_version=after_version, **kwargs)
-        report['before_verdicts'][before['verdict']] += 1; report['after_verdicts'][after['verdict']] += 1
-        report['classification_before'][before.get('institution_policy_facts', {}).get('duration_policy', {}).get('classification', 'not_recorded_in_v1')] += 1
+        previous = before or {'verdict': '技术失败', 'checks': [], 'institution_policy_facts': {}}
+        report['before_verdicts'][previous['verdict']] += 1; report['after_verdicts'][after['verdict']] += 1
+        report['classification_before'][previous.get('institution_policy_facts', {}).get('duration_policy', {}).get('classification', 'not_recorded_in_v1')] += 1
         report['classification_after'][after['institution_policy_facts']['duration_policy']['classification']] += 1
-        if before['verdict'] == labels[serial]: report['gold_before_agreement'].append(serial)
+        if previous['verdict'] == labels[serial]: report['gold_before_agreement'].append(serial)
         if after['verdict'] == labels[serial]: report['gold_after_agreement'].append(serial)
-        item = {'serial': serial, 'before': before['verdict'], 'after': after['verdict'],
-                'gold': labels[serial], 'gastritis': '胃炎' in p['fields'].get('diagnoses', ''), 'dimensions': []}
-        for b,a in zip(before['checks'], after['checks']):
+        item = {'serial': serial, 'before': previous['verdict'], 'after': after['verdict'],
+                'gold': labels[serial], 'dimensions': []}
+        old_checks = {c['check_key']:c for c in previous['checks']}
+        for a in after['checks']:
+            b = old_checks.get(a['check_key'], {'verdict': '无旧结果', 'gap_reasons': []})
             key = a['check_key']; d = dims[key]
             d['before_manual'] += b['verdict'] == '需人工'; d['after_manual'] += a['verdict'] == '需人工'
             before_gaps, after_gaps = safe_gap_codes(b['gap_reasons']), safe_gap_codes(a['gap_reasons'])
@@ -150,8 +154,8 @@ def main():
     parser.add_argument('--run-id', default='742ab8a8-6932-4c67-8b7b-903376db81ff')
     parser.add_argument('--gold', type=Path, default=Path.home()/'.yxdp2/ppi-gold/claude-provisional-v2.json')
     parser.add_argument('--output', type=Path, required=True)
-    parser.add_argument('--before-version', choices=['v1', 'v2', 'v3', 'v4', 'v5', 'v6'])
-    parser.add_argument('--after-version', choices=['v3', 'v4', 'v5', 'v6'], default='v3')
+    parser.add_argument('--before-version', choices=['v1', 'v2', 'v3', 'v4', 'v5', 'v6', 'v7'])
+    parser.add_argument('--after-version', choices=['v3', 'v4', 'v5', 'v6', 'v7'], default='v3')
     args = parser.parse_args()
     with psycopg.connect('postgresql://postgres:postgres@127.0.0.1:5432/pharmacy_review',
             options='-c default_transaction_read_only=on', row_factory=dict_row) as conn:

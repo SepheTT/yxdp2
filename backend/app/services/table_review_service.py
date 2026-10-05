@@ -204,6 +204,8 @@ def revalidate(conn, row, marker, *, material=None, check_model=True):
 
 def execute_items(ctx, run_item):
     """Use V2 run_item callback; this is control/persistence, not a batch runtime."""
+    if definition_content_version(ctx.table_definition) == 'v7':
+        return _execute_concurrent_items(ctx, run_item)
     with ctx.conn_factory() as conn, store.executor_lock(conn, ctx.parent_run_id + ':table-items') as acquired:
         if not acquired:
             raise NodeFailure('workflow_table_executor_busy', '该批已有执行者')
@@ -247,8 +249,7 @@ def execute_items(ctx, run_item):
             ctx.table_item_deadline = min(ctx.deadline, started + TABLE_ITEM_SECONDS)
             try:
                 prescription = loads_json(saved['frozen_input_json'], {})
-                if prescription['status'] != 'ready' or len(clinical_item(prescription,
-                        content_version=definition_content_version(ctx.table_definition))['judgement']) > 60000:
+                if prescription['status'] != 'ready':
                     raise NodeFailure('workflow_table_input_invalid', '处方结构需要核对')
                 if not prescription['ppi_medication_ids']:
                     from app.services.table_review_result_contract import validate_table_review_result
@@ -303,6 +304,187 @@ def execute_items(ctx, run_item):
         return store.table_projection(conn, ctx.parent_run_id)
 
 
+def _execute_concurrent_items(ctx, run_item):
+    """One ledger coordinator, bounded rolling dispatch, private item contexts.
+
+    Only this thread transitions item statuses. Provider response/cost writers
+    keep their existing attempt CAS and short connections. In-flight calls are
+    allowed to settle before releasing the batch lock, including on cancellation.
+    """
+    from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
+    from copy import copy
+    from app.services.batch_check_service import heartbeat
+    concurrency = next(n for n in ctx.table_definition['nodes']
+                       if n['id'] == 'review_prescriptions')['config']['max_concurrency']
+    stop = threading.Event()
+    ctx.table_stop = stop
+    ctx.table_stop_errors = []
+    fatal = None
+    with ctx.conn_factory() as conn, store.executor_lock(conn, ctx.parent_run_id + ':table-items') as acquired:
+        if not acquired:
+            raise NodeFailure('workflow_table_executor_busy', '该批已有执行者')
+        row, marker = marker_for(conn, ctx.parent_run_id)
+        revalidate(conn, row, marker)
+        conn.commit()
+        if run_models_active(ctx.parent_run_id):
+            raise NodeFailure('workflow_table_model_active', '上次模型调用尚未终止，已暂停派发')
+        pending = {}
+        queued = iter(store.items(conn, ctx.parent_run_id))
+        exhausted = False
+        pool = ThreadPoolExecutor(max_workers=concurrency)
+
+        last_heartbeat = 0.0
+        def check_dispatch(*, recheck=True):
+            nonlocal last_heartbeat
+            ensure_not_cancelled(conn, ctx.parent_run_id)
+            ctx.check_budget()
+            if ctx.table_stop_errors:
+                raise ctx.table_stop_errors[0]
+            if ctx.table_store_failed or any(local.table_store_failed for _, local, _ in pending.values()):
+                raise NodeFailure('workflow_table_store_failed', '处方保存失败，已停止派发')
+            if recheck: revalidate(conn, row, marker)
+            if time.monotonic() - last_heartbeat >= 5:
+                heartbeat(conn, ctx.parent_run_id)
+                last_heartbeat = time.monotonic()
+            conn.commit()
+
+        def work(saved, local):
+            local.check_budget()
+            prescription = loads_json(saved['frozen_input_json'], {})
+            if prescription['status'] != 'ready':
+                raise NodeFailure('workflow_table_input_invalid', '处方结构需要核对')
+            if not prescription['ppi_medication_ids']:
+                from app.services.table_review_result_contract import validate_table_review_result
+                value = validate_table_review_result(prescription, {}, run_id=ctx.parent_run_id,
+                    registry=local.registry, deliveries=(), allowed_document_ids=frozenset(), content_version='v7')
+                return saved['item_index'], value, frozenset(), {}
+            return run_item(saved['item_index'], local)
+
+        try:
+            while pending or not exhausted:
+                drain = getattr(ctx, 'table_journal_drain', None)
+                if drain is not None: drain()
+                if fatal is None:
+                    try:
+                        check_dispatch(recheck=False)
+                    except Exception as exc:
+                        fatal = exc
+                        stop.set()
+                # Process all observed completions before rolling dispatch. A
+                # quota/storage/contract failure cannot hide behind another success.
+                done = [future for future in pending if future.done()]
+                for future in done:
+                    saved, local, started = pending[future]
+                    local.table_cost['duration_ms'] = int((time.monotonic() - started) * 1000)
+                    try:
+                        _, value, _, failure = future.result()
+                        if local.table_store_failed:
+                            raise NodeFailure('workflow_table_store_failed', '处方保存失败，已停止派发')
+                        if failure and failure.get('error_code') in (
+                                'workflow_run_budget_exceeded', 'workflow_table_freeze_drift',
+                                'workflow_table_store_failed', 'workflow_execution_limit_exceeded'):
+                            raise NodeFailure(failure['error_code'])
+                        if failure:
+                            local.table_cost['outcome_unknown'] = bool(local.table_cost.get('inflight'))
+                            store.update_table(conn, saved, status='failed', cost=local.table_cost,
+                                error_code=failure.get('error_code', 'workflow_table_item_failed'),
+                                rejection_diagnostics=failure.get('rejection_diagnostics'))
+                        else:
+                            # Revalidate before accepting a canonical result, even
+                            # if the worker completed while a sibling stopped dispatch.
+                            ensure_not_cancelled(conn, ctx.parent_run_id)
+                            ctx.check_budget()
+                            revalidate(conn, row, marker)
+                            conn.commit()
+                            if time.monotonic() >= local.table_item_deadline:
+                                raise NodeFailure('workflow_table_item_budget_exceeded')
+                            snapshot = {'result': value, 'deliveries': [d.__dict__ for d in local.table_deliveries]}
+                            store.update_table(conn, saved, status='success', result=snapshot, cost=local.table_cost)
+                    except ProviderQuotaExhausted as exc:
+                        store.update_table(conn, saved, status='pending', quota_pause=True,
+                                           cost=local.table_cost, error_code=QUOTA_CODE)
+                        marker['quota_paused_at'] = utc_now_iso()
+                        inputs = loads_json(row['inputs_json'], {})
+                        inputs['_table_review'] = marker
+                        execute(conn, 'UPDATE general_runs SET inputs_json=%s WHERE run_id=%s',
+                                (dumps_json(inputs), ctx.parent_run_id))
+                        conn.commit()
+                        if fatal is None: fatal = exc
+                        stop.set()
+                    except (RunCancelled, NodeFailure) as exc:
+                        if local.table_store_failed:
+                            ctx.table_store_failed = True
+                            stop.set()
+                        local.table_cost['outcome_unknown'] = bool(local.table_cost.get('inflight'))
+                        code = 'workflow_table_cancelled' if isinstance(exc, RunCancelled) else exc.code
+                        store.update_table(conn, saved, status='failed', cost=local.table_cost, error_code=code,
+                                           rejection_diagnostics=getattr(exc, 'rejection_diagnostics', None))
+                        if isinstance(exc, RunCancelled) or code in (
+                                'workflow_run_budget_exceeded', 'workflow_table_freeze_drift',
+                                'workflow_table_store_failed', 'workflow_execution_limit_exceeded'):
+                            if fatal is None: fatal = exc
+                            stop.set()
+                    except Exception as exc:
+                        # A persistence fault is a batch stop, never converted to
+                        # a synthetic success or followed by another dispatch.
+                        if fatal is None: fatal = exc
+                        stop.set()
+                    finally:
+                        del pending[future]
+                if fatal is None and stop.is_set():
+                    fatal = ctx.table_stop_errors[0] if ctx.table_stop_errors else NodeFailure('workflow_table_store_failed', '处方保存失败，已停止派发')
+                while fatal is None and not exhausted and len(pending) < concurrency:
+                    try:
+                        check_dispatch()
+                        saved = next(queued)
+                    except StopIteration:
+                        exhausted = True
+                        break
+                    except Exception as exc:
+                        fatal = exc
+                        stop.set()
+                        break
+                    if saved['result_json'] is not None:
+                        canonical = loads_json(saved['result_json'], {}).get('result', {})
+                        if canonical.get('item_key') != saved['item_key'] or canonical.get('run_id') != ctx.parent_run_id:
+                            raise NodeFailure('workflow_table_result_identity_invalid')
+                        if saved['status'] != 'success': store.update_table(conn, saved, status='success')
+                        continue
+                    if saved['status'] == 'success': raise NodeFailure('workflow_table_saved_result_missing')
+                    if saved['status'] == 'running' and model_inflight(saved):
+                        raise NodeFailure('workflow_table_model_active')
+                    if saved['attempt'] >= 3: continue
+                    saved = store.update_table(conn, saved, status='running', retry=True, cost={})
+                    local = copy(ctx)
+                    local.table_item = saved
+                    local.table_deliveries = ()
+                    local.table_guideline_refs = frozenset()
+                    local.table_guideline_passages = None
+                    local.table_store_failed = False
+                    local.table_cost = {'logical_calls': 0, 'http_attempts': 0, 'prompt_tokens': 0,
+                        'completion_tokens': 0, 'duration_ms': 0, 'model_duration_ms': 0,
+                        'retrieval_cost': 'unknown', 'inflight': False}
+                    started = time.monotonic()
+                    local.table_item_deadline = min(ctx.deadline, started + TABLE_ITEM_SECONDS)
+                    def check_item(local=local):
+                        ctx.check_budget()
+                        if stop.is_set(): raise NodeFailure('workflow_table_dispatch_stopped')
+                        if time.monotonic() >= local.table_item_deadline:
+                            raise NodeFailure('workflow_table_item_budget_exceeded')
+                    local.check_budget = check_item
+                    factory = getattr(ctx, 'llm_invoke_factory', None)
+                    if factory is not None: local.llm_invoke = factory(local)
+                    future = pool.submit(work, saved, local)
+                    pending[future] = (saved, local, started)
+                if fatal is not None: exhausted = True
+                if pending: wait(pending, timeout=0.1, return_when=FIRST_COMPLETED)
+            if fatal is not None: raise fatal
+            return store.table_projection(conn, ctx.parent_run_id)
+        finally:
+            stop.set()
+            pool.shutdown(wait=True, cancel_futures=False)
+
+
 # Live requests are registered before the HTTP call. A timed-out scheduler
 # cannot allow continuation while that provider thread is still running.
 import threading
@@ -343,13 +525,15 @@ def persist_model_response(ctx, item, content):
             store.save_table_model_response(conn, item, content)
     except Exception:
         ctx.table_store_failed = True
+        if getattr(ctx, 'table_stop', None) is not None: ctx.table_stop.set()
         raise NodeFailure('workflow_table_store_failed', '模型响应保存失败，已停止派发') from None
 
 
 def invoke_model(ctx, invoke):
     saved = dict(ctx.table_item)
     cost = ctx.table_cost  # capture; later items cannot receive this call's cost
-    cost.update(logical_calls=1, http_attempts=None, prompt_tokens=None, completion_tokens=None,
+    previous = {k: cost.get(k, 0) for k in ('http_attempts', 'prompt_tokens', 'completion_tokens', 'model_duration_ms')}
+    cost.update(logical_calls=cost.get('logical_calls', 0) + 1, http_attempts=None, prompt_tokens=None, completion_tokens=None,
                 inflight=True, host_id=HOST_ID)
     key = call_key(saved)
     with _ACTIVE_LOCK:
@@ -360,19 +544,23 @@ def invoke_model(ctx, invoke):
             persist_cost(ctx, saved, cost)  # no call when accounting storage fails
         except Exception:
             ctx.table_store_failed = True
+            if getattr(ctx, 'table_stop', None) is not None: ctx.table_stop.set()
             raise NodeFailure('workflow_table_store_failed', '费用保存失败，已停止派发')
         data = invoke()
         usage = data.get('usage') or {}
-        cost.update(http_attempts=1, prompt_tokens=usage.get('prompt_tokens'), completion_tokens=usage.get('completion_tokens'))
+        for field, value in {'http_attempts': 1, 'prompt_tokens': usage.get('prompt_tokens'),
+                             'completion_tokens': usage.get('completion_tokens')}.items():
+            cost[field] = previous[field] + value if previous[field] is not None and value is not None else None
         persist_model_response(ctx, saved, data['choices'][0]['message'].get('content'))
         return data
     finally:
-        cost.update(inflight=False, model_duration_ms=int((time.monotonic() - started) * 1000))
+        cost.update(inflight=False, model_duration_ms=(previous['model_duration_ms'] or 0) + int((time.monotonic() - started) * 1000))
         try:
             try:
                 persist_cost(ctx, saved, cost)
             except Exception:
                 ctx.table_store_failed = True
+                if getattr(ctx, 'table_stop', None) is not None: ctx.table_stop.set()
                 raise NodeFailure('workflow_table_store_failed', '费用保存失败，已停止派发')
         finally:
             with _ACTIVE_LOCK:
