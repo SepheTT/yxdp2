@@ -7,7 +7,8 @@ from datetime import datetime, timezone
 from fastapi import HTTPException
 from app.core.database import execute, fetch_one, dumps_json, loads_json, utc_now_iso
 from app.services import workflow_v2_iteration_store as store
-from app.services.ppi_review_workflow import PROFILE, MAX_ITEMS, qualified_definition, clinical_item
+from app.services.ppi_review_workflow import (PROFILE, MAX_ITEMS, qualified_definition, clinical_item,
+                                            definition_content_version)
 from app.services.general_workflow_v2_executors import NodeFailure, RunCancelled
 
 
@@ -131,7 +132,7 @@ def freeze(ctx, material):
                        'version_fingerprint': version_fingerprint(version),
                        'model_snapshot': ctx.table_model_snapshot,
                        'inputs': dict(ctx.workflow_inputs), 'material_hash': digest(material),
-                       'content_hash': digest(load_content()),
+                       'content_hash': digest(load_content(definition_content_version(definition))),
                        'sources': source_snapshot(conn, definition, row['user_id']),
                        'budget_seconds': seconds, 'started_at': utc_now_iso(), 'item_count': count}
             if 'terminology_ref' in material:
@@ -144,7 +145,8 @@ def freeze(ctx, material):
     elapsed = max(0, (datetime.now(timezone.utc) - datetime.fromisoformat(current['started_at'])).total_seconds())
     ctx.deadline = time.monotonic() + max(0, current['budget_seconds'] - elapsed)
     ctx.table_marker = current
-    return [clinical_item(p) for p in material['prescriptions']]
+    return [clinical_item(p, content_version=definition_content_version(definition))
+            for p in material['prescriptions']]
 
 
 def revalidate(conn, row, marker, *, material=None, check_model=True):
@@ -169,7 +171,7 @@ def revalidate(conn, row, marker, *, material=None, check_model=True):
     except WorkflowV2Error as exc:
         raise NodeFailure('workflow_table_freeze_drift', '流程依赖已变化，请新建运行') from exc
     if (hashes != marker['hashes']
-            or digest(load_content()) != marker['content_hash']
+            or digest(load_content(definition_content_version(definition))) != marker['content_hash']
             or source_snapshot(conn, definition, row['user_id']) != marker['sources']
             or (check_model and resolve_model(conn, row['run_id'])[1] != marker['model_snapshot'])
             or marker['budget_seconds'] != budget(marker['item_count'])):
@@ -245,7 +247,8 @@ def execute_items(ctx, run_item):
             ctx.table_item_deadline = min(ctx.deadline, started + TABLE_ITEM_SECONDS)
             try:
                 prescription = loads_json(saved['frozen_input_json'], {})
-                if prescription['status'] != 'ready' or len(clinical_item(prescription)['judgement']) > 60000:
+                if prescription['status'] != 'ready' or len(clinical_item(prescription,
+                        content_version=definition_content_version(ctx.table_definition))['judgement']) > 60000:
                     raise NodeFailure('workflow_table_input_invalid', '处方结构需要核对')
                 if not prescription['ppi_medication_ids']:
                     from app.services.table_review_result_contract import validate_table_review_result
