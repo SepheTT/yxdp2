@@ -42,6 +42,7 @@ from app.services.general_authoring_agent_service import (
     AuthoringTurnError,
     SkillCandidateTools,
 )
+from app.core.general_authoring_limits import AUTHORING_MESSAGE_TOO_LONG
 from app.services.general_authoring_draft_store import (
     AUTHORING_MAX_MESSAGE_CHARS,
     AUTHORING_MAX_TURNS,
@@ -355,7 +356,7 @@ def build_diff(previous: dict[str, Any] | None, current: dict[str, Any] | None) 
             "change": "added" if edge_id in after_edges else "removed",
         })
 
-    return {"kind": "turn", "entries": entries[:200], "entry_count": len(entries)}
+    return {"kind": "turn", "entries": entries, "entry_count": len(entries), "total": len(entries), "truncated": False}
 
 
 # ---------------------------------------------------------------------------
@@ -511,7 +512,7 @@ def validate_skill_candidate(candidate: dict[str, Any]) -> list[str]:
         for error in getattr(exc, "errors", lambda: [])():
             location = ".".join(str(part) for part in error.get("loc", ()))
             blocking.append(f"{location}: {error.get('msg')}")
-        return blocking[:20]
+        return blocking
     spec = candidate.get("skill_spec") or {}
     if spec.get("runtime_mode") == "deep_agent":
         from app.services.general_authoring_service import _validate_bundle_files
@@ -520,7 +521,7 @@ def validate_skill_candidate(candidate: dict[str, Any]) -> list[str]:
             _validate_bundle_files([dict(item) for item in (spec.get("bundle_files") or [])])
         except ValueError as exc:
             blocking.append(str(exc))
-    return blocking[:20]
+    return blocking
 
 
 def candidate_validation_warnings(candidate: dict[str, Any], *, session: dict[str, Any]) -> list[dict[str, str]]:
@@ -737,7 +738,7 @@ def validate_workflow_v2_candidate(
             ensure_bindings=False,
         )
     except WorkflowV2Error as exc:
-        return [f"{exc.code}: {exc.message}"[:400]]
+        return [f"{exc.code}: {exc.message}"]
     blocking = [
         f"{item.get('code')}: {item.get('message')}" for item in (messages or [])
     ] if status == "error" else []
@@ -746,7 +747,7 @@ def validate_workflow_v2_candidate(
             conn, normalized, session=session, user_id=user_id, is_admin=is_admin
         )
     )
-    return blocking[:20]
+    return blocking
 
 
 # ---------------------------------------------------------------------------
@@ -791,27 +792,27 @@ def _projected_field(raw: Any) -> dict[str, Any] | None:
     for option in raw.get("options") or []:
         if isinstance(option, str) and option.strip():
             text = option.strip()
-            options.append({"label": text[:120], "value": text[:200]})
+            options.append({"label": text, "value": text})
         elif isinstance(option, dict):
             label = str(option.get("label") or option.get("value") or "").strip()
             value = str(option.get("value") or option.get("label") or "").strip()
             if label and value:
-                options.append({"label": label[:120], "value": value[:200]})
+                options.append({"label": label, "value": value})
     if field_type == "select" and not options:
         # A select with no representable options is not editable input; degrade
         # to free text instead of dropping the field the version really has.
         field_type = "text"
     field: dict[str, Any] = {
         "key": key,
-        "label": (str(raw.get("label") or "").strip() or key)[:80],
+        "label": (str(raw.get("label") or "").strip() or key),
         "type": field_type,
         "required": bool(raw.get("required")),
     }
     description = str(raw.get("description") or "").strip()
     if description:
-        field["description"] = description[:300]
+        field["description"] = description
     if field_type == "select":
-        field["options"] = options[:50]
+        field["options"] = options
     return field
 
 
@@ -824,8 +825,6 @@ def _projected_fields(raw: Any) -> list[dict[str, Any]]:
             continue
         seen.add(field["key"])
         fields.append(field)
-        if len(fields) >= 32:
-            break
     return fields
 
 
@@ -1120,6 +1119,61 @@ def _authorized_subset(session: dict[str, Any], requested: Any) -> list[dict[str
 _PUBLIC_BASE_FIELDS = ("skill_id", "version_id", "runtime_mode", "workflow_format", "was_active_published", "skill_name")
 
 
+def _public_diff(diff: Any) -> dict[str, Any] | None:
+    if not isinstance(diff, dict):
+        return None
+    entries = list(diff.get("entries") or [])
+    total = len(entries)
+    return {**diff, "entries": entries[:200], "total": total,
+            "truncated": total > 200,
+            **({"entries_all": entries} if total > 200 else {})}
+
+
+def _public_trace(trace: Any) -> dict[str, Any]:
+    entries = list(trace or [])
+    total = len(entries)
+    return {"tool_trace": entries[:32], "tool_trace_total": total,
+            "tool_trace_truncated": total > 32,
+            **({"tool_trace_all": entries} if total > 32 else {})}
+
+
+# 2026-10-05 qwen3.8-27b lookup probe: 56,643 actual input tokens passed,
+# 113,242 failed. 40k estimated history/request tokens leaves headroom for
+# system prompts, catalogs, current candidates and subsequent tool results.
+# This is a history selection budget, not a claim about total model capacity.
+AUTHORING_HISTORY_TOKEN_BUDGET = 40000
+
+
+def _model_conversation(conversation: Any, *, message: str = "") -> list[dict[str, str]]:
+    history = [{"role": entry["role"], "content": entry["content"]}
+               for entry in _public_conversation(conversation)]
+    budget_chars = AUTHORING_HISTORY_TOKEN_BUDGET * 2 - len(message)
+
+    def fits(entries: list[dict[str, str]]) -> bool:
+        # Include the JSON envelope in the requested 0.5 * characters estimate.
+        return len(json.dumps(entries, ensure_ascii=False)) <= budget_chars
+
+    if fits(history):
+        return history
+    first_user = next((i for i, entry in enumerate(history) if entry["role"] == "user"), None)
+    prefix = history[:first_user + 1] if first_user is not None else []
+    start = len(prefix)
+
+    def projected(end: int) -> list[dict[str, str]]:
+        if end == start:
+            return history
+        marker = {"role": "system", "content": f"已省略 {end - start} 条（第 {start + 1}–{end} 条）；完整对话可从会话中查看。"}
+        return prefix + [marker] + history[end:]
+
+    # Longest contiguous recent suffix that fits, always preserving the first
+    # user requirement. No substring slicing and no nondeterministic summary.
+    for end in range(start + 1, len(history) + 1):
+        selected = projected(end)
+        if fits(selected):
+            return selected
+    raise AuthoringError("candidate_invalid", "最早需求与本轮输入超过上下文预算；请分段发送或另开会话。")
+
+
 def _public_base(base: Any) -> dict[str, Any] | None:
     """Drop owner, visibility and snapshot_hash: display fields only."""
     if not isinstance(base, dict):
@@ -1135,7 +1189,7 @@ def _public_conversation(conversation: Any) -> list[dict[str, Any]]:
         {
             "role": str(entry.get("role") or ""),
             "content": str(entry.get("content") or ""),
-            **({"tool_trace": entry.get("tool_trace")} if entry.get("tool_trace") else {}),
+            **(_public_trace(entry.get("tool_trace")) if entry.get("tool_trace") else {}),
         }
         for entry in conversation
         if isinstance(entry, dict) and str(entry.get("role") or "") in {"user", "assistant"}
@@ -1161,7 +1215,7 @@ def _public_session(session: dict[str, Any]) -> dict[str, Any]:
         "base": _public_base(session.get("base")),
         "current": session.get("current_valid_snapshot"),
         "can_undo": session.get("previous_valid_snapshot") is not None,
-        "last_diff": session.get("last_diff"),
+        "last_diff": _public_diff(session.get("last_diff")),
         "validation": session.get("validation"),
         "conversation": _public_conversation(session.get("conversation")),
         "active_turn": session.get("active_turn"),
@@ -1189,6 +1243,9 @@ def create_session(
     operation = str(payload.get("operation") or "create")
     if object_type not in {"skill", "workflow"} or operation not in {"create", "revise"}:
         raise AuthoringError("candidate_invalid", "unsupported object_type/operation")
+
+    if len(str(payload.get("description") or "")) > AUTHORING_MAX_MESSAGE_CHARS:
+        raise AuthoringError("candidate_invalid", AUTHORING_MESSAGE_TOO_LONG)
 
     # Reject an unsupported baseline before model readiness can hide the
     # actionable format error. Projection is read-only and still enforces ACL.
@@ -1222,7 +1279,7 @@ def create_session(
         "base": None,
         "resources": [],
         "collections": [],
-        "initial_description": str(payload.get("description") or "")[:AUTHORING_MAX_MESSAGE_CHARS],
+        "initial_description": str(payload.get("description") or ""),
         # Computed, never assumed: Apply requires a usable runtime route, so the
         # UI must be able to block before the user builds a whole draft.
         "runtime_model_ready": _runtime_model_ready(conn),
@@ -1405,7 +1462,7 @@ def _refuse_unavailable_selection(candidate: dict[str, Any], catalog: dict[str, 
         ))
         text = "当前平台不支持" + "、".join(missing) + "，本轮未生成草稿。"
         if alternatives:
-            text += "最接近的可选方案是“" + "、".join(alternatives[:2]) + "”，需要按目录支持的版本和使用条件重新创建；请先确定是否改用。"
+            text += "最接近的可选方案是“" + "、".join(alternatives) + "”，需要按目录支持的版本和使用条件重新创建；请先确定是否改用。"
         else:
             text += "请调整这项要求后再创建。"
         raise AuthoringReply("refuse", text, reason_code=reason)
@@ -1441,7 +1498,7 @@ def _skill_context_message(
         "operation": session.get("operation"),
         "user_request": message,
         "initial_description": session.get("initial_description"),
-        "conversation": _public_conversation(session.get("conversation"))[-16:],
+        "conversation": _model_conversation(session.get("conversation"), message=message),
         "current_candidate": normalize_snapshot(current) if current else None,
         "available_resources": [
             {"file_id": item.get("file_id"), "role": item.get("role"), "display_name": item.get("display_name")}
@@ -1509,7 +1566,7 @@ def validate_candidate_for_session(
         # whether this runtime may hold them at all.
         blocking = selection_errors + validate_skill_candidate(candidate)
         blocking.extend(_assert_skill_operations_from_catalog(conn, candidate, session=session))
-        return blocking[:20]
+        return blocking
     session_format = session_workflow_format(session)
     if session_format != GENERAL_WORKFLOW_V2_FORMAT:
         return ["unsupported_runtime_capability: " + LEGACY_WORKFLOW_MESSAGE]
@@ -1527,7 +1584,7 @@ def validate_candidate_for_session(
             parent_skill=_parent_skill_for_validation(session, user_id),
             user_id=user_id,
             is_admin=is_admin,
-        ))[:20]
+        ))
 
 
 
@@ -1640,16 +1697,16 @@ def _public_blocking(
         seen = [reason_code if reason_code in _PUBLIC_BLOCKING_MESSAGES else "candidate_invalid"]
     findings = [
         {"code": code, "message": _PUBLIC_BLOCKING_MESSAGES.get(code, _GRAPH_BLOCKING_MESSAGE)}
-        for code in seen[:8]
+        for code in seen
     ]
     if tool_failure:
         # Produced by the host's tool boundary, never raw exception text or
         # model arguments. Keep the existing blocking-message UI contract.
         findings = [{
             "code": "candidate_invalid",
-            "message": f"{tool_failure['tool']}: {tool_failure['message']}"[:500],
+            "message": f"{tool_failure['tool']}: {tool_failure['message']}",
         }] + [item for item in findings if item["code"] != "candidate_invalid"]
-    return findings[:8]
+    return findings
 
 
 def _parent_skill_for_validation(session: dict[str, Any], user_id: str) -> dict[str, Any]:
@@ -1842,7 +1899,7 @@ def _workflow_v2_context_message(
         "operation": session.get("operation"),
         "workflow_format": GENERAL_WORKFLOW_V2_FORMAT,
         "user_request": message,
-        "conversation": _public_conversation(session.get("conversation"))[-16:],
+        "conversation": _model_conversation(session.get("conversation"), message=message),
         "initial_description": session.get("initial_description"),
         "current_display_name": (current or {}).get("display_name") if current else None,
         "current_description": (current or {}).get("description") if current else None,
@@ -1922,7 +1979,7 @@ def _workflow_v2_turn_summary(*, trace: list[dict[str, Any]], definition: dict[s
             labels.append(spec.user_label)
     shape = f"当前共 {len(nodes)} 个步骤、{len(edges)} 条流转"
     if labels:
-        shape += "，包含" + "、".join(labels[:12])
+        shape += "，包含" + "、".join(labels)
     if not parts:
         # A round that changed nothing is usually the model declining something
         # the catalogs cannot express; say so instead of leaving a blank line.
@@ -1973,7 +2030,7 @@ def _run_workflow_v2_turn(
     opening = str(session.get("initial_description") or "").strip()
     candidate = deepcopy(current) if current else {
         "object_type": "workflow",
-        "display_name": opening[:60] or "新流程",
+        "display_name": opening[:60] or "新流程",  # provisional title only; the full text stays in description
         "description": opening or "由对话创建的流程，尚未填写说明。",
         "workflow_spec": {"format": GENERAL_WORKFLOW_V2_FORMAT, "workflow_definition": {}},
         "environment_requirements": [],
@@ -2003,8 +2060,8 @@ def _run_workflow_v2_turn(
             description = str(args["description"]).strip()
             if not display_name:
                 raise ValueError("display_name is required")
-            candidate["display_name"] = display_name[:120]
-            candidate["description"] = description[:1000]
+            candidate["display_name"] = display_name
+            candidate["description"] = description
             return {"ok": True}
         if name in {"validate_workflow_candidate", "finalize_workflow_candidate"}:
             _refuse_unavailable_selection(probe(), runtime_catalog)
@@ -2075,13 +2132,13 @@ def _run_workflow_v2_turn(
             # judgement instead of the generic "the model stopped" symptom.
             raise AuthoringTurnError(
                 _stable_turn_reason(last_blocking),
-                "; ".join(last_blocking[:5]),
+                "; ".join(last_blocking),
                 blocking=list(last_blocking),
                 tool_failure={
                     "tool": "validate_workflow_candidate",
                     "message": "; ".join(
                         item["message"] for item in _public_blocking(_stable_turn_reason(last_blocking), last_blocking)
-                    )[:400],
+                    ),
                 },
             ) from exc
         raise
@@ -2114,7 +2171,7 @@ def run_turn(
     """One atomic authoring turn.  On any failure current/revision are untouched."""
     session_store = store or GeneralAuthoringDraftStore()
     if len(message) > AUTHORING_MAX_MESSAGE_CHARS:
-        raise AuthoringError("candidate_invalid", "message exceeds the per-turn limit")
+        raise AuthoringError("candidate_invalid", AUTHORING_MESSAGE_TOO_LONG)
     session = session_store.get_session(user_id=user_id, session_id=session_id)
     if session.get("object_type") == "workflow" and session_workflow_format(session) != GENERAL_WORKFLOW_V2_FORMAT:
         raise AuthoringError("workflow_v1_authoring_unsupported", LEGACY_WORKFLOW_MESSAGE)
@@ -2160,7 +2217,7 @@ def run_turn(
         )
         if blocking:
             raise AuthoringTurnError(
-                _stable_turn_reason(blocking), "; ".join(blocking[:5]), blocking=blocking
+                _stable_turn_reason(blocking), "; ".join(blocking), blocking=blocking
             )
     except AuthoringReply as reply:
         should_continue()
@@ -2169,8 +2226,8 @@ def run_turn(
             reason_code=reply.reason_code,
             turn_validation=({"reason_code": reply.reason_code, "blocking": _public_blocking(reply.reason_code, [reply.reason_code]), "checked": "turn"} if reply.reason_code else None),
             conversation_entries=[
-                {"role": "user", "content": message[:2000]},
-                {"role": "assistant", "content": reply.text[:2000], "tool_trace": reply.trace[:32]},
+                {"role": "user", "content": message},
+                {"role": "assistant", "content": reply.text, "tool_trace": reply.trace},
             ],
         )
         return _public_session(updated)
@@ -2185,7 +2242,7 @@ def run_turn(
                 "reason_code": reason,
                 # Codes only: the messages quote the candidate's own input.
                 "blocking_codes": [
-                    str(item).split(":", 1)[0].strip() for item in round_blocking[:8]
+                    str(item).split(":", 1)[0].strip() for item in round_blocking
                 ],
             },
         )
@@ -2204,9 +2261,9 @@ def run_turn(
             validation=turn_validation,
             turn_validation=turn_validation,
             conversation_entries=[
-                {"role": "user", "content": message[:2000]},
+                {"role": "user", "content": message},
                 {"role": "system", "content": f"turn_failed:{reason}"},
-            ] + ([{"role": "assistant", "content": exc.assistant_text[:2000]}]
+            ] + ([{"role": "assistant", "content": exc.assistant_text}]
                  if isinstance(exc, AuthoringTurnError) and exc.assistant_text else []),
         )
         return _public_session(updated)
@@ -2230,14 +2287,14 @@ def run_turn(
             reason_code="authoring_failed",
             validation=turn_validation,
             turn_validation=turn_validation,
-            conversation_entries=[{"role": "user", "content": message[:2000]}],
+            conversation_entries=[{"role": "user", "content": message}],
         )
         return _public_session(updated)
 
     diff = build_diff(session.get("current_valid_snapshot"), candidate)
     turn_conversation = [
-        {"role": "user", "content": message[:2000]},
-        {"role": "assistant", "content": summary[:2000], "tool_trace": trace[:32]},
+        {"role": "user", "content": message},
+        {"role": "assistant", "content": summary, "tool_trace": trace},
     ]
     if int(diff.get("entry_count") or 0) == 0:
         # The model changed nothing this round -- typically because it refused an
@@ -2418,7 +2475,7 @@ def submit_candidate(
         conn, session=session, candidate=payload, user_id=user_id, is_admin=is_admin,
     )
     if blocking:
-        raise AuthoringError("candidate_invalid", "; ".join(blocking[:5]))
+        raise AuthoringError("candidate_invalid", "; ".join(blocking))
 
     diff = build_diff(session.get("current_valid_snapshot"), payload)
     if int(diff.get("entry_count") or 0) == 0:

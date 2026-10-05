@@ -206,7 +206,7 @@ export function CapabilityAuthoringShell({ onChooseClinical }: CapabilityAuthori
   }, [adoptSession, workflowAvailable, workflowEnabled]);
 
   async function generate() {
-    if (!objectType || !description.trim() || readiness?.authoring_ready !== true) return;
+    if (!objectType || !description.trim() || Array.from(description).length > 32000 || readiness?.authoring_ready !== true) return;
     // Last gate before a session is created: nothing may start a flow draft
     // while the platform has flows turned off.
     if (objectType === "workflow" && !workflowAvailable) {
@@ -341,9 +341,9 @@ export function CapabilityAuthoringShell({ onChooseClinical }: CapabilityAuthori
               value={description}
               onChange={(event) => setDescription(event.target.value)}
               rows={10}
-              maxLength={8000}
               placeholder={objectType === "workflow" ? "例如：先从制度库检索相关条款，再由模型总结；如果风险等级高，就调用风险点评 Skill，否则直接输出建议。" : "例如：根据上传的会议记录整理决策、负责人和截止日期，并输出 JSON。"}
             />
+            <p className="text-xs text-muted-foreground">{Array.from(description).length} / 32000 字{Array.from(description).length > 32000 ? "；请分段发送，输入内容未截断。" : "；长需求可在创建对话中继续补充。"}</p>
             <div className="flex flex-wrap gap-2">
               {files.map((item) => (
                 <Badge key={item.file.file_id} variant="secondary" className="gap-2 py-1">
@@ -368,7 +368,7 @@ export function CapabilityAuthoringShell({ onChooseClinical }: CapabilityAuthori
               </div>
             ) : null}
             <div className="flex justify-end gap-2">
-              <Button disabled={!description.trim() || readiness?.authoring_ready !== true || busy === "generate"} onClick={() => void generate()}>
+              <Button disabled={!description.trim() || Array.from(description).length > 32000 || readiness?.authoring_ready !== true || busy === "generate"} onClick={() => void generate()}>
                 {busy === "generate" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles className="mr-2 h-4 w-4" />}
                 生成 {objectType === "workflow" ? "Workflow" : "Skill"} 草稿
               </Button>

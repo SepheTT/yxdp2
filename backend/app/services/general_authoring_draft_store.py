@@ -6,15 +6,14 @@ import time
 from typing import Any, Callable
 
 from app.core.config import get_settings
+from app.core.general_authoring_limits import AUTHORING_MAX_MESSAGE_CHARS
 
 logger = logging.getLogger(__name__)
 
 AUTHORING_DRAFT_TTL_SECONDS = 24 * 60 * 60
 AUTHORING_APPLY_LEASE_SECONDS = 120
 AUTHORING_SESSION_TTL_SECONDS = 24 * 60 * 60
-AUTHORING_MAX_CONVERSATION_ENTRIES = 40
 AUTHORING_MAX_TURNS = 20
-AUTHORING_MAX_MESSAGE_CHARS = 8000
 
 
 class DraftStoreUnavailable(RuntimeError):
@@ -509,7 +508,7 @@ class GeneralAuthoringDraftStore:
             current["active_turn"] = {**active, "state": "succeeded", "reason_code": None}
             if conversation_entries:
                 conversation = current.get("conversation") if isinstance(current.get("conversation"), list) else []
-                current["conversation"] = (conversation + conversation_entries)[-AUTHORING_MAX_CONVERSATION_ENTRIES:]
+                current["conversation"] = (conversation + conversation_entries)
             if provenance:
                 current["authoring_model_provenance"] = provenance
             return current
@@ -530,7 +529,7 @@ class GeneralAuthoringDraftStore:
             current["active_turn"] = {**active, "state": "failed" if reason_code else "succeeded", "reason_code": reason_code, "turn_type": turn_type}
             if turn_validation is not None:
                 current["active_turn"]["validation"] = turn_validation
-            current["conversation"] = ((current.get("conversation") or []) + conversation_entries)[-AUTHORING_MAX_CONVERSATION_ENTRIES:]
+            current["conversation"] = ((current.get("conversation") or []) + conversation_entries)
             return current
 
         return self._session_update(user_id=user_id, session_id=session_id, mutate=mutate)
@@ -573,7 +572,7 @@ class GeneralAuthoringDraftStore:
                 current["validation"] = validation
             if conversation_entries:
                 conversation = current.get("conversation") if isinstance(current.get("conversation"), list) else []
-                current["conversation"] = (conversation + conversation_entries)[-AUTHORING_MAX_CONVERSATION_ENTRIES:]
+                current["conversation"] = (conversation + conversation_entries)
             return current
 
         return self._session_update(user_id=user_id, session_id=session_id, mutate=mutate)
