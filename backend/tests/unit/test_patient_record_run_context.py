@@ -109,3 +109,25 @@ class RunContextTests(unittest.TestCase):
     def test_continuation_cannot_select_foreign_qa_context(self):
         with patch.object(contexts,'fetch_one',return_value=None):
             with self.assertRaises(HTTPException):contexts.receipt_context(None,'run','foreign-ref')
+
+
+class VocabularyS3RunContext(RunContextTests):
+    def test_run_and_qa_restore_generation_ref_after_current_generation_changes(self):
+        from tests.support.vocabulary_s3 import context
+        pinned=context()
+        with patch.object(contexts.facts,'current',return_value={'generation_id':'g1','snapshot_json':json.dumps({'terminology_context':pinned})}):
+            bound=self.bind()
+        self.assertEqual(bound['terminology_ref'],pinned['ref'])
+        with patch.object(contexts.facts,'current',side_effect=AssertionError('restore must not select latest')):
+            qa,_,_=contexts.new_qa_context(None,'run')
+            restored,_,_=contexts.start_run_context(None,'run',qa['qa_run_id'])
+        self.assertEqual(restored['terminology_ref'],bound['terminology_ref'])
+        forged={**restored,'terminology_ref':{'mode':'seed','content_hash':'bad'}}
+        with self.assertRaises(HTTPException):contexts.revalidate(None,forged)
+
+    def test_legacy_context_remains_legacy(self):
+        from app.services.patient_record_terminology import LEGACY_REF
+        self.assertEqual(self.bind()['terminology_ref'],LEGACY_REF)
+
+for name in dir(RunContextTests):
+    if name.startswith('test_'):setattr(VocabularyS3RunContext,name,None)

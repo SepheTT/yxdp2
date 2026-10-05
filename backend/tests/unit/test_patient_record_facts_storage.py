@@ -321,3 +321,127 @@ class HorizontalPublicationTests(FactStorageTests):
 
 for name in dir(FactStorageTests):
     if name.startswith('test_'): setattr(HorizontalPublicationTests, name, None)
+
+
+class VocabularyS3Storage(FactStorageTests):
+    def pinned_generation(self,concept='bid'):
+        import uuid
+        from app.services import terminology_store as vocabulary
+        from tests.support.vocabulary_s3 import orders
+        v,run,sid=self.create()
+        self.encounter([v])
+        actor='s3-admin-'+uuid.uuid4().hex
+        with self.connection() as conn:
+            conn.execute("INSERT INTO users(user_id,username,password_hash,role,created_at,updated_at) VALUES(%s,%s,'synthetic','admin','now','now')",(actor,actor))
+            hospital=vocabulary.create_hospital_scope(conn,hospital_name='S3合成医院'+uuid.uuid4().hex,approval_basis='合成原件确认',user_id=actor)
+            hospital=vocabulary.save_draft(conn,hospital['scope_id'],expected_revision=hospital['revision'],
+                draft={**hospital['draft_json'],'aliases':[dict(text='院频',dimension='frequency',concept_id=concept,reason='合成人工批准')]},user_id=actor)
+            release=vocabulary.publish(conn,hospital['scope_id'],expected_revision=hospital['revision'],user_id=actor)
+            conn.execute("""INSERT INTO encounter_identity_confirmations(confirmation_id,version_id,candidates_json,confirmed_values_json,
+                modification_basis,config_version,match_result_json,confirmed_by,confirmed_at)
+                VALUES(%s,%s,'[]',%s,'合成原件确认','synthetic','{}',%s,'now')""",
+                (uuid.uuid4().hex,v,json.dumps([{'field':'hospital','value':hospital['hospital_name_raw'],'manual':True}]),actor))
+        frozen=orders([['09:00','甲药 20mg 院频 ivgtt']],pinned=False)
+        frozen['units'][0]['table_ref']['raw_structure']['rows']=[
+            ['年月日时分','医师签名','医嘱内容','医师签名','执行时间','护士签名'],
+            ['09:00','','甲药 20mg 院频 ivgtt','','','']]
+        p=patch.object(store,'load_input',return_value=frozen);p.start();self.addCleanup(p.stop)
+        self.assertEqual(self.drain(sid)['status'],'complete')
+        with self.connection() as conn:
+            g=conn.execute('SELECT * FROM encounter_fact_generations WHERE version_id=%s',(v,)).fetchone()
+        return v,run,g,actor,hospital,release
+
+    def publish_v2(self,actor,hospital):
+        from app.services import terminology_store as vocabulary
+        with self.connection() as conn:
+            scope=vocabulary.get_scope(conn,hospital['scope_id'])
+            scope=vocabulary.save_draft(conn,scope['scope_id'],expected_revision=scope['revision'],
+                draft={**scope['draft_json'],'aliases':[dict(text='院频',dimension='frequency',concept_id='tid',reason='合成V2人工批准')]},user_id=actor)
+            return vocabulary.publish(conn,scope['scope_id'],expected_revision=scope['revision'],user_id=actor)
+
+    def list_generation(self,v,run,g):
+        from app.services.patient_record_medication_service import medication_list_for_scope
+        from app.services.patient_record_medication_contract import MedicationScope
+        from app.services.patient_record_medication_projection import catalog_from_text
+        with self.connection() as conn:
+            conn.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
+            conn.execute('SET LOCAL default_transaction_read_only=on')
+            version=conn.execute('SELECT * FROM encounter_versions WHERE version_id=%s',(v,)).fetchone()
+            scope=MedicationScope(encounter_id=version['encounter_id'],version_id=v,parse_run_id=run,
+                generation_id=g['generation_id'],structure_id=g['structure_id'],file_sha256=version['file_sha256'],expected_page_count=4)
+            return medication_list_for_scope(conn,scope,catalog_from_text('甲药\n',''),computed_at='fixed')
+
+    def test_pending_retry_publication_and_pagination_keep_v1_new_generation_v2(self):
+        from app.services.patient_record_medication_tool import slim_list,MedicationInput
+        v,run,g,actor,hospital,v1=self.pinned_generation()
+        self.assertEqual(json.loads(g['snapshot_json'])['terminology_context']['ref'],v1.ref)
+        v2=self.publish_v2(actor,hospital);old=store.claim(g['generation_id'])
+        with self.connection() as conn:conn.execute('UPDATE encounter_fact_generations SET lease_until=0 WHERE generation_id=%s',(g['generation_id'],))
+        self.assertIn(g['generation_id'],[x['generation_id'] for x in store.pending()])
+        self.assertFalse(store.publish(old))
+        self.assertEqual(self.drain_facts(g['generation_id'])['status'],'published')
+        before=self.list_generation(v,run,g)
+        self.assertEqual(before['terminology_ref'],v1.ref)
+        self.assertEqual(before['items'][0]['terminology']['frequency']['concept_id'],'bid')
+        first=slim_list(before,MedicationInput(page_size=1))
+        with self.connection() as conn:
+            new=store.schedule_version(conn,v)
+            newjob=conn.execute('SELECT * FROM encounter_fact_generations WHERE generation_id=%s',(new,)).fetchone()
+        self.assertNotEqual(new,g['generation_id'])
+        self.assertEqual(json.loads(newjob['snapshot_json'])['terminology_context']['ref'],v2.ref)
+        self.assertEqual(self.drain_facts(new)['status'],'published')
+        after=self.list_generation(v,run,g)
+        self.assertEqual(after,before)
+        self.assertEqual(slim_list(after,MedicationInput(page_size=1))['list_id'],first['list_id'])
+        current=self.list_generation(v,run,newjob)
+        self.assertEqual(current['items'][0]['terminology']['frequency']['concept_id'],'tid')
+        self.assertNotEqual(current['list_id'],before['list_id'])
+
+    def test_running_checkpoint_and_publish_revalidation_keep_release(self):
+        from tests.support.vocabulary_s3 import forbidden
+        v,run,g,actor,hospital,v1=self.pinned_generation();job=store.claim(g['generation_id'])
+        with self.connection() as conn:
+            works=conn.execute('SELECT * FROM encounter_fact_work_items WHERE generation_id=%s ORDER BY work_index',(g['generation_id'],)).fetchall()
+        results=[(w['work_index'],facts.advance(json.loads(w['input_json']),{},v,{},forbidden)) for w in works]
+        self.assertTrue(store.publish(job,results,{},finalize=False))
+        self.publish_v2(actor,hospital)
+        self.assertTrue(store.publish(job))
+        self.assertEqual(self.list_generation(v,run,g)['terminology_ref'],v1.ref)
+
+    def test_content_drift_still_fences_pinned_publication(self):
+        v,run,g,actor,hospital,_=self.pinned_generation();job=store.claim(g['generation_id'])
+        self.publish_v2(actor,hospital)
+        original=store.load_input
+        with patch.object(store,'load_input',return_value={**original.return_value,'failed_pages':[4]}):
+            self.assertFalse(store.publish(job))
+        with self.connection() as conn:
+            version=conn.execute('SELECT current_fact_generation_id FROM encounter_versions WHERE version_id=%s',(v,)).fetchone()
+            self.assertIsNone(version['current_fact_generation_id'])
+
+    def test_source_unknown_selects_public_and_historical_manifest_does_not_upgrade(self):
+        v,run,g,actor,hospital,v1=self.pinned_generation()
+        with self.connection() as conn:
+            version=conn.execute('SELECT * FROM encounter_versions WHERE version_id=%s',(v,)).fetchone()
+            conn.execute('DELETE FROM encounter_identity_confirmations WHERE version_id=%s',(v,))
+            _,_,new=store.manifest(conn,version)
+            self.assertEqual(new['terminology_context']['ref']['scope_id'],'public')
+            _,_,restored=store.manifest(conn,version,pinned=json.loads(g['snapshot_json']))
+            self.assertEqual(restored['terminology_context']['ref'],v1.ref)
+            legacy={k:value for k,value in restored.items() if k!='terminology_context'}
+            _,h1,_=store.manifest(conn,version,pinned=legacy)
+        self.publish_v2(actor,hospital)
+        with self.connection() as conn:
+            _,h2,replayed=store.manifest(conn,version,pinned=legacy)
+        self.assertEqual(h1,h2);self.assertNotIn('terminology_context',replayed)
+
+    def test_two_upload_sources_same_alias_stay_isolated(self):
+        va,ra,ga,actor,scope,_=self.pinned_generation()
+        vb,rb,gb,_,_,_=self.pinned_generation('qid')
+        self.publish_v2(actor,scope)
+        self.assertEqual(self.drain_facts(ga['generation_id'])['status'],'published')
+        self.assertEqual(self.drain_facts(gb['generation_id'])['status'],'published')
+        self.assertEqual(self.list_generation(va,ra,ga)['items'][0]['terminology']['frequency']['concept_id'],'bid')
+        self.assertEqual(self.list_generation(vb,rb,gb)['items'][0]['terminology']['frequency']['concept_id'],'qid')
+
+for name in dir(FactStorageTests):
+    if name.startswith('test_'):setattr(VocabularyS3Storage,name,None)

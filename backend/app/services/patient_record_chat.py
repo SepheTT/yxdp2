@@ -136,6 +136,9 @@ def start_context(conn,session_id,user,revision,qa_run_id=None,*,lock_version=Tr
              'generation_id':generation['generation_id'] if generation else None,
              'structure_id':directory.get('structure_id') or next((d['document_id'].split(':')[0] for d in directory['items']),None),
              'directory':directory}
+    from app.services.patient_record_terminology import restore, LEGACY_REF
+    vocabulary=restore(json.loads(generation.get('snapshot_json') or '{}').get('terminology_context')) if generation else None
+    context['terminology_ref']=vocabulary.ref if vocabulary else dict(LEGACY_REF)
     execute(conn,'INSERT INTO patient_record_qa_runs(qa_run_id,binding_id,context_json,created_at) VALUES(%s,%s,%s,%s)',
             (context['qa_run_id'],bound['binding_id'],json.dumps(context,ensure_ascii=False),utc_now_iso()))
     return context,version,run

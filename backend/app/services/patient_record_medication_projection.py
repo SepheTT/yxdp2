@@ -12,6 +12,17 @@ import re
 
 from app.services.patient_record_medication_vocabulary import ROUTE, FREQ, DOSAGE_FORM_SUFFIXES, strip_name_notes, normalize_width
 
+from app.services import patient_record_terminology as terms
+
+
+def lexical_patterns(vocabulary):
+    if vocabulary is None:
+        return ROUTE, FREQ
+    route, frequency = terms.patterns(vocabulary)
+    # Retain M4 lexical tokens absent from the semantic seed as unknown raw.
+    return (r'(?:' + route + '|' + ROUTE + r'(?![A-Za-z0-9_]))', frequency)
+
+
 PROJECTION_VERSION = 'medication_projection/7-order'
 FIELDS = ('name', 'dose', 'unit', 'route', 'frequency', 'start_time', 'stop_time',
           'order_type', 'source_role', 'administration_note', 'recorded_execution_time')
@@ -51,7 +62,8 @@ def catalog_from_text(names, aliases):
                                       'aliases_sha256': hashlib.sha256(aliases.encode()).hexdigest()}}
 
 
-def classify(parsed, catalog, fields=None):
+def classify(parsed, catalog, fields=None, vocabulary=None):
+    route_pattern, _ = lexical_patterns(vocabulary)
     name = parsed['name']
     candidate = compact(strip_name_notes(name)[0])
     candidate = re.sub(r'^\d+(?:\.\d+)?%', '', candidate)
@@ -60,7 +72,7 @@ def classify(parsed, catalog, fields=None):
     # Only parsed tokens or explicit cells from THIS row: no facts or shared-group usage.
     local = {k: (fields or {}).get(k) or parsed.get(k) for k in ('dose', 'unit', 'route')}
     local_usage = all(local.values()) and all(re.fullmatch(pattern, normalize_width(local[k]), re.I)
-        for k, pattern in (('dose', r'\d+(?:\.\d+)?'), ('unit', UNIT), ('route', ROUTE)))
+        for k, pattern in (('dose', r'\d+(?:\.\d+)?'), ('unit', UNIT), ('route', route_pattern)))
     grammar = form and local_usage
     surgery = bool(SURGERY_ARRANGEMENT.search(compact(parsed['name_raw'])))
     category = 'surgery_arrangement' if surgery else next((k for k, p in NON_DRUG if re.fullmatch(p, name, re.I)), None)
@@ -82,13 +94,17 @@ def classify(parsed, catalog, fields=None):
     return 'undetermined', None, 'unexplained_name_remainder' if mentions else 'catalog_not_recognised'
 
 
-def parse_cell(raw):
+def parse_cell(raw, vocabulary=None):
     """Tokenise suffix, preserving original strings; do not repair numeric noise."""
+    route_pattern, frequency_pattern = lexical_patterns(vocabulary)
     clean = re.sub('[' + MARKS + ']', ' ', raw)
     # The caller supplies ONE physical cell. Join Chinese word wrapping inside
     # that cell only; ASCII/numeric breaks remain whitespace, never OCR repair.
     clean = re.sub(r'(?<=[\u4e00-\u9fff])[ \t]*\r?\n[ \t]*(?=[\u4e00-\u9fff])', '', clean)
     original_clean = re.sub(r'\s+', ' ', clean).strip()
+    if vocabulary is not None:
+        # Keep offsets and original width/wrapping for raw token slices.
+        original_clean = re.sub('[' + MARKS + ']', ' ', raw)
     clean = normalize_width(original_clean)
     result = {k: None for k in ('dose', 'unit', 'route', 'frequency', 'administration_note')}
     raw_values, issues = {}, []
@@ -101,14 +117,15 @@ def parse_cell(raw):
         suffix = clean[match.end():].strip()
     else:
         # Usage-only continuation or a drug with no dose; never consume part of its name.
-        m = re.search(r'\s+(?=' + ROUTE + r'\b|' + FREQ + r'\b)', clean, re.I)
+        boundary = r'\b' if vocabulary is None else ''
+        m = re.search(r'\s+(?=' + route_pattern + boundary + r'|' + frequency_pattern + boundary + r')', clean, re.I)
         name, suffix = (original_clean[:m.start()].strip(), clean[m.end():]) if m else (original_clean, '')
-        if re.fullmatch(r'(?:' + ROUTE + '|' + FREQ + r')(?:\s+.*)?', clean, re.I):
+        if re.fullmatch(r'(?:' + route_pattern + '|' + frequency_pattern + r')(?:\s+.*)?', clean, re.I):
             name, suffix = '', clean
         if re.search(r'\d\s+(?:m\s+g|m\s+l)|\d\.\d+\s+\d', clean, re.I):
             issues.append('dose_unit_noise')
     remainder = suffix
-    for field, pattern in (('route', ROUTE), ('frequency', FREQ), ('administration_note', r'造影用|皮试')):
+    for field, pattern in (('route', route_pattern), ('frequency', frequency_pattern), ('administration_note', r'造影用|皮试')):
         matches = list(re.finditer(r'(?<!\w)(' + pattern + r')(?!\w)', remainder, re.I))
         # Chinese tokens don't have word boundaries around a following dose/name.
         if not matches:
@@ -123,11 +140,33 @@ def parse_cell(raw):
             remainder = remainder[:matches[0].start()] + ' ' + remainder[matches[0].end():]
         elif len(matches) > 1:
             issues.append('conflicting_sources')
+            if vocabulary is not None:
+                raw_values[field + '_raw'] = raw
     if remainder.strip():
         issues.append('unparsed_administration_suffix')
+        if vocabulary is not None:
+            raw_values['usage_remainder_raw'] = remainder.strip()
+            # An unresolved adjunct may qualify a frequency (e.g. pain/PRN).
+            # Do not publish a successful substring from that same suffix.
+            if result.get('frequency'):
+                raw_values['frequency_raw'] = suffix
+            if not result.get('route'):
+                raw_values['route_raw'] = remainder.strip()
+    if vocabulary is not None:
+        # Preserve the existing name/classification grammar while token spans
+        # keep their unmodified cell offsets and name_raw keeps the full cell.
+        name = re.sub(r'(?<=[\u4e00-\u9fff])[ \t]*\r?\n[ \t]*(?=[\u4e00-\u9fff])', '', name)
+        name = re.sub(r'\s+', ' ', name).strip()
     name_for_matching, name_notes = strip_name_notes(name)
     result.update(name=name, name_for_matching=name_for_matching, name_notes=name_notes,
                   **raw_values, name_raw=raw, issues=issues)
+    if vocabulary is not None:
+        # Locate each token in the unmodified physical cell, never joined cells.
+        for field, pattern in (('route', route_pattern), ('frequency', frequency_pattern)):
+            matches=list(re.finditer(pattern, raw, re.I))
+            matches=[m for m in matches if m.start()==0 or not raw[m.start()-1].isascii() or not raw[m.start()-1].isalnum()]
+            if len(matches)==1 and result.get(field) and not remainder.strip():
+                result[field+'_raw']=matches[0].group()
     return result
 
 
@@ -191,6 +230,7 @@ def _clear_page_group_boundaries(snapshot, rows):
 def project_medications(snapshot, catalog):
     """Return a new view without mutating inputs; scan full documents before output."""
     snapshot = copy.deepcopy(snapshot)
+    vocabulary = terms.restore(snapshot.get('terminology_context'))
     output = {k: snapshot.get(k) for k in ('encounter_id', 'version_id', 'parse_run_id', 'structure_id', 'generation_id', 'file_sha256')}
     output.update(schema_version=1, projection_version=PROJECTION_VERSION, catalog_ref=catalog['ref'],
                   list_id=identity([snapshot, PROJECTION_VERSION, catalog['ref']]), items=[], excluded_items=[],
@@ -277,7 +317,7 @@ def project_medications(snapshot, catalog):
                 (row['page_no'] != last_row['page_no'] and not continues(row)) or
                 (row['page_no'] == last_row['page_no'] and row['unit_id'] != last_row['unit_id'] and not row.get('continues_group'))):
             finish(False)
-        parsed = parse_cell(raw)
+        parsed = parse_cell(raw, vocabulary)
         refs = by_row.get(row_key(row), [])
         # Only explicit connector + no new drug/name/time permits continuation.
         if (active and not parsed['name'] and any(c in raw for c in MARKS)
@@ -310,7 +350,7 @@ def project_medications(snapshot, catalog):
                 finish(correct_pair)
             last_row = row
             continue
-        classification, canonical, reason = classify(parsed, catalog, row.get('fields'))
+        classification, canonical, reason = classify(parsed, catalog, row.get('fields'), vocabulary)
         represented.update(row_key(s) for f in refs for s in f['sources'] if row_key(s) == row_key(row))
         item = {**parsed, 'raw_cells': row.get('cells', []), 'item_id': identity([output['list_id'], row_key(row)]), 'canonical_name': canonical,
                 'drug_code': None, 'classification': classification, 'classification_reason': reason,
@@ -420,7 +460,7 @@ def project_medications(snapshot, catalog):
                           'order_drug_members': len(output['items']), 'non_drug_rows': len(output['excluded_items']),
                           'undetermined_order_rows': sum(r['classification'] == 'undetermined' for r in output['row_decisions']),
                           'failed_pages': snapshot.get('failed_pages', [])}
-    return output
+    return terms.attach_items(output, vocabulary, snapshot)
 
 
 # Source types retain independent semantics and never inherit orders.
@@ -502,7 +542,7 @@ def _mentions(text, pattern):
         yield offsets[a], offsets[b - 1] + 1, m.group()
 
 
-def _discharge_lists(raw, kind, before, catalog, fact_names):
+def _discharge_lists(raw, kind, before, catalog, fact_names, vocabulary=None):
     """Explicit route + 、 list in discharge instructions, bounded to a sentence.
 
     At least one member must already have catalogue/local-fact name evidence.
@@ -510,7 +550,8 @@ def _discharge_lists(raw, kind, before, catalog, fact_names):
     or a guessed fact. Purpose clauses and administrative lists are not names.
     """
     result = {}
-    for route in re.finditer(ROUTE, raw, re.I):
+    route_pattern, _ = lexical_patterns(vocabulary)
+    for route in re.finditer(route_pattern, raw, re.I):
         prefix = raw[:route.start()]
         if prefix and re.search(r'[\u4e00-\u9fff]$', prefix) and not re.search(r'(?:继续|建议|给予|予)$', prefix):
             continue
@@ -557,8 +598,9 @@ def _span_source(snapshot, d, u, text, a, b, row_no=None, columns=None):
         'citation_eligible': False}
 
 
-def _usage(text):
+def _usage(text, vocabulary=None):
     """No whitespace/number repair; ambiguous values remain raw and null."""
+    route_pattern, frequency_pattern = lexical_patterns(vocabulary)
     result = dict(dose=None, unit=None, route=None, frequency=None, dose_raw=None, unit_raw=None,
                   route_raw=None, frequency_raw=None, dose_kind='unknown', issues=[])
     noisy = NOISY_DOSE.search(text)
@@ -572,6 +614,9 @@ def _usage(text):
         result['dose_kind'] = ('concentration' if m['unit'] == '%' else 'per_kg_rate' if '/kg' in m['unit'] and 'min' in m['unit'] else
             'per_kg' if '/kg' in m['unit'] else 'infusion_rate' if '/h' in m['unit'] else 'single_dose')
         remainder = text[:m.start()] + text[m.end():]
+        if vocabulary is not None:
+            # Frequency numerals are timing, not a second dose.
+            remainder = re.sub(frequency_pattern, '', remainder, flags=re.I)
         if re.search(r'\d|(?:mg|ug|μg|/kg|·min)', remainder, re.I):
             result.update(dose=None, unit=None, dose_raw=text, unit_raw=None, dose_kind='unknown')
             result['issues'].append('ambiguous_multiple_doses')
@@ -579,7 +624,7 @@ def _usage(text):
         result.update(dose_raw=text, issues=['ambiguous_multiple_doses'])
     elif re.search(r'\d', text):
         result.update(dose_raw=text, issues=['unparsed_dose'])
-    for f, regex in (('route', EXTENDED_ROUTE), ('frequency', FREQ)):
+    for f, regex in (('route', route_pattern), ('frequency', frequency_pattern)):
         matches = list(re.finditer(regex, text, re.I))
         # ASCII routes require a token boundary; Chinese routes don't.
         matches = [m for m in matches if not m.group().isascii() or
@@ -588,6 +633,16 @@ def _usage(text):
             result[f] = result[f + '_raw'] = matches[0].group()
         elif len(matches) > 1:
             result['issues'].append('ambiguous_' + f)
+            if vocabulary is not None:
+                result[f + '_raw'] = text
+    if vocabulary is not None and result.get('frequency'):
+        rest = EXTENDED_DOSE.sub('', text)
+        rest = re.sub(route_pattern, '', rest, flags=re.I)
+        rest = re.sub(frequency_pattern, '', rest, flags=re.I)
+        if rest.strip(' \t\r\n，。;；、,：:'):
+            # Unparsed conditions in this usage span are retained for matching;
+            # the naked timing token cannot alone authorize daily arithmetic.
+            result['frequency_raw'] = text
     return result
 
 
@@ -695,6 +750,8 @@ def _retain_unclassified_spans(snapshot, output, owners, order_unit_ids):
 def project_complete_medications(snapshot, catalog):
     """All-source view of one immutable generation. No DB, model, sum or merge."""
     snapshot = copy.deepcopy(snapshot)
+    vocabulary = terms.restore(snapshot.get('terminology_context'))
+    route_pattern, _ = lexical_patterns(vocabulary)
     units = snapshot.get('units', [])
     if len({u['unit_id'] for u in units}) != len(units):
         raise ValueError('duplicate_transcription_unit_identity')
@@ -770,11 +827,11 @@ def project_complete_medications(snapshot, catalog):
                 if not any(str(c or '').strip() for c in cells):
                     continue
                 raw = str(cells[name_col] or '') if len(cells) > name_col else ''
-                parsed = parse_cell(raw)
-                category, canonical, reason = classify(parsed, catalog)
+                parsed = parse_cell(raw, vocabulary)
+                category, canonical, reason = classify(parsed, catalog, vocabulary=vocabulary)
                 # Name may include a printed pack annotation. Keep it unresolved
                 # if the complete name has no catalogue/accepted form proof.
-                usage = _usage('')
+                usage = _usage('', vocabulary)
                 i = _new_item(snapshot, d, u, raw, 0, len(raw), raw, canonical, usage, 'billing', 'billed', 'current', row=n, columns=[name_col])
                 i['classification'], i['classification_reason'] = category, reason
                 for f, col in cols.items():
@@ -808,7 +865,7 @@ def project_complete_medications(snapshot, catalog):
             mentions = list(_mentions(raw, pattern))
             local_fact_names = {compact(f['payload']['fields'].get('name')) for f in snapshot.get('facts', [])
                                 if any(s.get('unit_id') == u['unit_id'] for s in f.get('sources', []))}
-            lists = _discharge_lists(raw, kind, before, catalog, local_fact_names) if not anesthesia else {}
+            lists = _discharge_lists(raw, kind, before, catalog, local_fact_names, vocabulary) if not anesthesia else {}
             if lists:
                 # Replace catalogue spans inside the list, preserving every
                 # separate occurrence and leaving other sentences untouched.
@@ -849,8 +906,8 @@ def project_complete_medications(snapshot, catalog):
                 # Route can precede name; dose may only follow this name. No
                 # borrowing the dose of a preceding drug in a narrative sentence.
                 usage_text = raw[b:listed['usage_end'] if listed else right]
-                usage = _usage(usage_text)
-                prior_route = list(re.finditer(EXTENDED_ROUTE, raw[left:a], re.I))
+                usage = _usage(usage_text, vocabulary)
+                prior_route = list(re.finditer(route_pattern, raw[left:a], re.I))
                 if listed and not usage['route']:
                     usage['route'] = usage['route_raw'] = listed['route']
                 elif not usage['route'] and prior_route:
@@ -931,4 +988,4 @@ def project_complete_medications(snapshot, catalog):
             partition = 'prior' if i.get('encounter_scope') == 'prior' else i.get('assertion') if i.get('assertion') in ('planned', 'negated', 'consented') else i.get('source_role', 'unknown')
             output['partitions'].setdefault(partition, []).append(i['item_id'])
             output['issues'].extend({'item_id': i['item_id'], 'code': c} for c in i['issues'])
-    return output
+    return terms.attach_items(output, vocabulary, snapshot)

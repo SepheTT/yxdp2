@@ -344,3 +344,71 @@ class RealRunFindingsTests(unittest.TestCase):
         orders=[x for x in out['facts'] if x['dimension']=='medication_order']
         self.assertEqual(len(orders),1,out['outcomes'])
         self.assertEqual(orders[0]['fields']['order_type'],'长期'); self.assertEqual(orders[0]['quality'],'confirmed')
+
+
+class VocabularyS3Facts(unittest.TestCase):
+    def test_multiple_written_frequencies_do_not_grant_final_token_semantics(self):
+        from tests.support.vocabulary_s3 import orders, replay
+        work, results, rows = replay(orders([['09:00', '甲药 bid qd']]))
+        fact = rows[0]
+        self.assertEqual(fact['fields']['frequency'], 'qd')
+        self.assertEqual(fact['terminology']['frequency']['status'], 'ambiguous')
+        self.assertIsNone(fact['terminology']['frequency']['timing'])
+        self.assertTrue(any(c['raw_text'] == '甲药 bid qd' for c in fact['raw_cells']))
+        self.assertEqual(f.coverage(work, results)['uncovered'], 0)
+        atoms = {a['atom_id']: a for w in work for a in w['atoms']}
+        self.assertEqual(f.revalidate_stored_fact(fact, atoms), fact)
+
+    def test_new_terms_keep_physical_spans_and_revalidate_host_semantics(self):
+        from tests.support.vocabulary_s3 import orders, replay
+        work, results, rows = replay(orders())
+        self.assertEqual(len(rows), 1)
+        fact = rows[0]; atoms = {a['atom_id']: a for w in work for a in w['atoms']}
+        self.assertEqual(fact['fields'], {'name': '甲药', 'dose': '20', 'unit': 'mg', 'frequency': '每日两次', 'route': 'ivgtt', 'start_time': '09:00', 'order_type': '临时'})
+        self.assertEqual(fact['terminology']['frequency']['concept_id'], 'bid')
+        self.assertEqual(fact['terminology']['route']['concept_id'], 'iv_drip')
+        self.assertTrue(any(c['raw_text'] == '甲药 20mg 每日两次 ivgtt' and c['column'] == 1 for c in fact['raw_cells']))
+        self.assertEqual(f.coverage(work, results)['uncovered'], 0)
+        self.assertEqual(f.revalidate_stored_fact(fact, atoms), fact)
+        forged = copy.deepcopy(fact); forged['terminology']['frequency']['timing']['count'] = '999'
+        self.assertEqual(f.revalidate_stored_fact(forged, atoms)['terminology']['frequency']['timing']['count'], '2')
+        for key, value in [('unit_id', 'forged'), ('excerpt', '不存在的证据')]:
+            forged = copy.deepcopy(fact); forged['source'][key] = value
+            with self.assertRaises(ValueError): f.revalidate_stored_fact(forged, atoms)
+
+    def test_unknown_raw_cell_survives_destructive_route_split(self):
+        from tests.support.vocabulary_s3 import orders, replay
+        s = orders(); s['units'][0]['table_ref']['raw_structure']['rows'] = [
+            ['起始年月日时分','医嘱内容','医嘱内容','医师签名','护士签名','停止年月日时分','医师签名','护士签名'],
+            ['09:00','甲药 20mg','bid 神秘余文 ivgtt','','','','','']]
+        work, results, rows = replay(s)
+        self.assertEqual(len(rows), 1)
+        fact = rows[0]
+        self.assertEqual(fact['fields']['route'], 'bid 神秘余文 ivgtt')
+        self.assertEqual(fact['terminology']['route']['status'], 'unknown')
+        self.assertEqual(fact['terminology']['frequency']['status'], 'unknown')
+        self.assertTrue(any(c['raw_text'] == 'bid 神秘余文 ivgtt' and c['column'] == 2 for c in fact['raw_cells']))
+        self.assertEqual(f.coverage(work, results)['uncovered'], 0)
+
+    def test_model_cannot_supply_terminology_or_normalized_concept(self):
+        from tests.support.vocabulary_s3 import orders, replay
+        work, _, rows = replay(orders())
+        fact = rows[0]; atom = next(a for w in work for a in w['atoms'] if a['atom_id'] == fact['atom_id'])
+        c = {k: fact[k] for k in ('dimension', 'fields', 'normalized', 'field_columns')}
+        c.update({k: fact['source'][k] for k in ('atom_id', 'unit_id', 'page_no', 'row_no', 'excerpt', 'field_spans')})
+        with self.assertRaisesRegex(ValueError, 'FACT_SCHEMA_INVALID'):
+            f.validate_fact({**c, 'terminology': fact['terminology']}, atom)
+        with self.assertRaisesRegex(ValueError, 'NORMALIZATION_INVALID'):
+            f.validate_fact({**c, 'normalized': {'route': 'iv_drip'}}, atom)
+
+    def test_cross_cell_written_fragments_cannot_mint_semantic_match(self):
+        from tests.support.vocabulary_s3 import orders
+        s=orders();s['units'][0]['table_ref']['raw_structure']['rows']=[
+            ['年月日时分','医嘱内容','医师签名','护士签名'],['09:00','甲药','iv','drip']]
+        work=f.build_work(s);atom=next(a for w in work for a in w['atoms'] if a['row_no']==1)
+        c=dict(atom_id=atom['atom_id'],unit_id=atom['unit_id'],page_no=atom['page_no'],row_no=1,
+            dimension='medication_order',fields={'name':'甲药','route':'iv drip'},
+            excerpt=atom['text'],field_spans={'name':'甲药','route':'iv drip'})
+        fact=f.validate_fact(c,atom)
+        self.assertEqual(fact['terminology']['route']['status'],'unknown')
+        self.assertEqual(fact['terminology']['route']['reason'],'term_not_in_single_source_cell')

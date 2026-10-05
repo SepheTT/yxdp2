@@ -497,3 +497,58 @@ class RealFixtureTests(unittest.TestCase):
         self.assertEqual(len(thick), 42)
         decisions = {tuple(d['row_key']) for d in p['row_decisions']}
         self.assertTrue(all((r['document_id'], r['unit_id'], r['page_no'], r['row_no']) in decisions for r in thick))
+
+
+class VocabularyS3OrderProjection(unittest.TestCase):
+    def test_full_width_chinese_wrap_offsets_and_new_tokens(self):
+        from app.services.terminology_vocabulary import load_seed
+        from app.services.patient_record_medication_projection import classify
+        vocab=load_seed(); raw='甲药 1 mg ｉｖｇｔｔ 每日两次'
+        parsed=parse_cell(raw,vocab)
+        self.assertEqual(parsed['route_raw'],'ｉｖｇｔｔ')
+        self.assertEqual(parsed['name_raw'],raw)
+        self.assertEqual(parsed['issues'],[])
+        raw='甲药 1 mg 静\n脉滴注 每日2次'
+        parsed=parse_cell(raw,vocab)
+        self.assertEqual(parsed['route_raw'],'静\n脉滴注')
+        self.assertEqual(classify(parsed,CATALOG,vocabulary=vocab)[0],'drug')
+        self.assertEqual(classify(parse_cell('普通饮食 每日两次',vocab),CATALOG,vocabulary=vocab)[0],'non_drug')
+        self.assertIsNone(parse_cell('pivot',vocab)['route'])
+
+    def test_bracket_inheritance_uses_raw_not_canonical_equivalence(self):
+        from tests.support.vocabulary_s3 import context
+        s=snapshot(row(1,'甲药 1mg ┐'),row(2,'乙药 2mg ┘ 每日两次 ivgtt'))
+        s['terminology_context']=context(); p=project_medications(s,CATALOG)
+        self.assertEqual(len(p['items']),2)
+        self.assertEqual(p['items'][0]['terminology']['frequency']['concept_id'],'bid')
+        self.assertEqual(p['items'][0]['frequency_raw'],'每日两次')
+        self.assertEqual(p['items'][0]['field_quality']['frequency'],'explicit_inheritance')
+        conflict=snapshot(row(1,'甲药 1mg ┐ 静滴 bid'),row(2,'乙药 2mg ┘ ivgtt 每日两次'))
+        conflict['terminology_context']=context(); p=project_medications(conflict,CATALOG)
+        self.assertTrue(all('conflicting_sources' in x['issues'] for x in p['items']))
+        self.assertEqual([x['route_raw'] for x in p['items']],['静滴','ivgtt'])
+
+    def test_composite_or_unknown_suffix_never_matches_frequency_substring(self):
+        from tests.support.vocabulary_s3 import context
+        for suffix in ('bid prn','qd 疼痛时','神秘频次'):
+            s=snapshot(row(1,'甲药 1mg '+suffix));s['terminology_context']=context()
+            item=project_medications(s,CATALOG)['items'][0]
+            self.assertNotEqual(item['terminology']['frequency']['status'],'matched')
+            self.assertIn(suffix,item['name_raw'])
+        s=snapshot(row(1,'甲药',fields={'route':'未知途径','frequency':'未知频次'}));s['terminology_context']=context()
+        item=project_medications(s,CATALOG)['items'][0]
+        self.assertEqual(item['terminology']['route']['status'],'unknown')
+        self.assertEqual(item['terminology']['frequency']['status'],'unknown')
+
+    def test_legacy_word_boundaries_do_not_split_unknown_ascii_names(self):
+        for raw in ('甲药 bidirectional','甲药 pivot','甲药 poison'):
+            self.assertEqual(parse_cell(raw)['name'],raw)
+
+    def test_raw_offsets_do_not_change_wrapped_non_drug_classification(self):
+        from app.services.terminology_vocabulary import load_seed
+        from app.services.patient_record_medication_projection import classify
+        for raw in ('血清γ-谷氨酰基转移酶测定（化学法或酶\n促法）','拟定于[全身麻醉]下行[颈淋巴结切除术\n]'):
+            old=parse_cell(raw);new=parse_cell(raw,load_seed())
+            self.assertEqual(new['name'],old['name'])
+            self.assertEqual(classify(new,CATALOG,vocabulary=load_seed()),classify(old,CATALOG))
+            self.assertEqual(new['name_raw'],raw)

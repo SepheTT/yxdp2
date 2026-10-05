@@ -211,3 +211,35 @@ class Fix4Tests(unittest.TestCase):
         self.assertNotIn('route',unknown['fields'])
         self.assertEqual(unknown['quality'],'needs_review')
         self.assertIn('7',unknown['source']['excerpt'])
+
+
+class VocabularyS3Continuation(unittest.TestCase):
+    def test_new_suffix_continues_only_without_new_timestamp_or_name(self):
+        from tests.support.vocabulary_s3 import orders, replay
+        work, results, facts = replay(orders([
+            ['09:00', '甲药 20mg'], ['', '¬ 每日两次 ivgtt'], ['10:00', '护理常规 每日两次']]))
+        self.assertEqual(len(facts), 2)
+        drug = next(x for x in facts if x['fields']['name'] == '甲药')
+        self.assertEqual({s['row_no'] for s in drug['sources']}, {1, 2})
+        self.assertEqual(drug['terminology']['frequency']['concept_id'], 'bid')
+        self.assertEqual(f.coverage(work, results)['uncovered'], 0)
+        self.assertIsNone(drug['combination_group'])
+        self.assertTrue(any(x['fields']['name'] == '护理常规' for x in facts))
+        _, _, separated = replay(orders([['09:00','甲药 20mg'], ['10:00','每日两次 ivgtt']]))
+        self.assertEqual(len(separated), 1)
+        self.assertNotIn('frequency', separated[0]['fields'])
+
+    def test_new_token_orphan_cannot_be_medication_name(self):
+        from tests.support.vocabulary_s3 import orders, replay
+        _, results, facts = replay(orders([['','¬ 每日两次 ivgtt']]))
+        self.assertEqual(facts, [])
+        self.assertEqual(results[0]['outcomes'][-1]['reason_code'], 'TABLE_ROW_UNMAPPED')
+
+    def test_new_routes_do_not_create_or_join_combination_groups(self):
+        from tests.support.vocabulary_s3 import orders, replay
+        _, _, facts = replay(orders([['09:00','甲药 1g ivgtt 每日两次'], ['09:00','乙药 1g 静注 每日两次']]))
+        self.assertTrue(all(x['combination_group'] is None for x in facts))
+        self.assertEqual([x['terminology']['route']['concept_id'] for x in facts], ['iv_drip','iv_injection'])
+        _, _, grouped = replay(orders([['09:00','甲药 1g ┐'], ['09:00','乙药 1g ivgtt 每日两次 ┘']]))
+        self.assertEqual(grouped[0]['combination_group'], grouped[1]['combination_group'])
+        self.assertIsNotNone(grouped[0]['combination_group'])
