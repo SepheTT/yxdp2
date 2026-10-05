@@ -24,9 +24,11 @@ def split_sections(text):
     # Brackets are required, whitespace (including PDF line wraps) is spelling.
     pattern = r'[【\[]\s*(' + '|'.join(r'\s*'.join(map(re.escape, h)) for h in CHINESE) + r')\s*[】\]]'
     for m in re.finditer(pattern, normal):
-        # Cross-references in running prose are not headings.
+        # Cross-references in running prose ("详见【注意事项】") are not headings.
+        # OCR often glues a real bracketed heading onto the previous field's text
+        # ("…2.0g 【用法用量】"), so only an explicit reference verb disqualifies.
         prefix = normal[normal.rfind('\n', 0, m.start())+1:m.start()].strip()
-        if prefix and not prefix.endswith(('。', '；')):
+        if re.search(r'(?:见|详见|参见|参阅|参照|请参考|同)$', prefix):
             continue
         name = re.sub(r'\s', '', m[1])
         headings.append((positions[m.start()], positions[m.end()-1]+1, name))
@@ -48,10 +50,25 @@ def catalog():
     return catalog_from_text((root/'drug_names.txt').read_text(), (root/'drug_aliases.txt').read_text())['entries']
 
 
+_PROCUREMENT_OR_NOTE = re.compile(r'\([^)]*\)')
+_FORM_PREFIX = re.compile(r'^(?:注射用|口服|外用)')
+_FORM_SUFFIX = re.compile(r'(?:注射用浓溶液|注射液|注射剂|口服溶液|口服液|混悬液|干混悬剂|肠溶胶囊|肠溶片|缓释片|分散片|咀嚼片|片|胶囊|颗粒|散剂|散|滴剂|喷雾剂|气雾剂|乳膏|软膏|凝胶|滴眼液|栓)$')
+
+
+def core_drug_name(name):
+    """Order names carry dosage form and procurement tags ("注射用头孢噻肟钠（国采）");
+    label titles use the bare drug name ("头孢噻肟钠"). Strip only those affixes."""
+    core = _PROCUREMENT_OR_NOTE.sub('', _compact(name)[0])
+    core = _FORM_PREFIX.sub('', core)
+    stripped = _FORM_SUFFIX.sub('', core)
+    return stripped if len(stripped) >= 2 else core
+
+
 def same_drug(name, title, sections, aliases):
     key = _compact(name)[0]
-    canonical = aliases.get(key, name)
-    names = {key, _compact(canonical)[0]} | {a for a, c in aliases.items() if c == canonical}
+    core = core_drug_name(name)
+    canonical = aliases.get(key) or aliases.get(core) or name
+    names = {key, core, _compact(canonical)[0]} | {a for a, c in aliases.items() if c == canonical}
     identity = title + '\n' + '\n'.join(s['content'] for s in sections if s['section_name']=='药品名称')
     norm = _compact(identity)[0]
     for n in names:
@@ -156,13 +173,15 @@ class LabelReader:
                 cursor = last
             if reason or not chunks:
                 docs.append(dict(doc_id=identity.doc_id,title=title,sections=[],reason=reason or 'label_projection_incomplete')); continue
-            if any(h.get('source_unit_type') == 'unknown' for h in chunks):
-                docs.append(dict(doc_id=identity.doc_id,title=title,sections=[],reason='label_order_unreliable')); continue
+            # An unclassified unit type (not heading/paragraph/table) says nothing
+            # about reading order, which the strictly increasing chunk_order above
+            # already guarantees. Keep the label; record how many such units exist.
+            unclassified = sum(1 for h in chunks if h.get('source_unit_type') == 'unknown')
             try:
                 text, spans = assemble(chunks)
                 sections = split_sections(text)
                 docs.append(dict(doc_id=identity.doc_id,title=title,sections=sections,spans=spans,identity=asdict(identity),
-                    reason=None if sections else 'label_sections_missing'))
+                    unclassified_units=unclassified, reason=None if sections else 'label_sections_missing'))
             except ValueError as exc:
                 docs.append(dict(doc_id=identity.doc_id,title=title,sections=[],reason=str(exc) if str(exc) in ('label_order_unreliable','label_window_discontinuity') else 'label_order_unreliable'))
         self.documents = docs
