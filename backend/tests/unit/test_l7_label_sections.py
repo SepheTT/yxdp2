@@ -186,3 +186,23 @@ class Replay(unittest.TestCase):
         d.kb_section_content[receipt.source_ref]=['编造的剂量']
         r=gate.validate_report(None,'run',lookup.bind_delivered_facts(raw,d),self.f.runtime.registry,model_delivery=d)
         self.assertIn('basis_not_delivered_to_model',str(r['audit']['rejections']))
+
+
+class RealDataRegressions(unittest.TestCase):
+    """L7 0.3.9 real runs: every drug reported label_not_found."""
+
+    def test_order_names_with_form_and_procurement_tags_match_bare_label_titles(self):
+        from app.services.material_blocks.label_sections import same_drug, core_drug_name, catalog
+        aliases = catalog()
+        self.assertEqual(core_drug_name('注射用头孢噻肟钠（国采）'), '头孢噻肟钠')
+        self.assertEqual(core_drug_name('左乙拉西坦口服溶液（集采）'), '左乙拉西坦')
+        self.assertTrue(same_drug('注射用头孢噻肟钠（国采）', '06_头孢噻肟钠_东瑞_说明书.pdf', [], aliases))
+        self.assertTrue(same_drug('注射用甲泼尼龙琥珀酸钠（国采）', '01_甲泼尼龙琥珀酸钠_辉瑞_说明书.pdf', [], aliases))
+        self.assertFalse(same_drug('注射用头孢噻肟钠（国采）', '01_甲泼尼龙琥珀酸钠_辉瑞_说明书.pdf', [], aliases))
+        self.assertFalse(same_drug('维生素C注射液（省集采）', '06_头孢噻肟钠_东瑞_说明书.pdf', [], aliases))
+
+    def test_heading_glued_to_previous_field_is_still_a_heading_but_cross_reference_is_not(self):
+        from app.services.material_blocks.label_sections import split_sections
+        text = '【规格】按C计（1）1.0g （2）2.0g 【用法用量】成人每次1g。\n【注意事项】过敏者慎用，详见【禁忌】。\n【禁忌】对本品过敏者禁用。'
+        names = [s['section_name'] for s in split_sections(text)]
+        self.assertEqual(names, ['规格', '用法用量', '注意事项', '禁忌'])
