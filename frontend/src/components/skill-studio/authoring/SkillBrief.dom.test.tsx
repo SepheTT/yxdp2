@@ -41,6 +41,9 @@ const { createRoot } = require("react-dom/client") as {
 };
 
 const calls: Array<{ name: string; payload: any }> = [];
+const publicFailure = "所选样板在确认后已下线或对当前账号不可用，请重新选择路径并确认。";
+let confirmFails = true;
+let restoredSession: any = null;
 const options = { catalog_revision: "test", workflow_available: true, templates: [], operations: [], objects: [
   { id: "question", title: "资料问答", available: true, note: "" },
   { id: "table", title: "独立表格", available: true, note: "" },
@@ -61,7 +64,13 @@ require.cache[apiPath] = { id: apiPath, filename: apiPath, loaded: true, exports
   getGeneralAuthoringReadiness: async () => ({ authoring_ready: true }),
   listLibraryFolders: async () => ({ folders: [] }),
   createGeneralAuthoringSession: async (payload: any) => { calls.push({ name: "create", payload }); return session(brief(payload.description)); },
-  confirmSkillBrief: async (_id: string, payload: any) => { calls.push({ name: "confirm", payload }); return session({ ...brief("新版要求"), confirmation: { content_hash: payload.content_hash, brief_revision: 1 } }); },
+  confirmSkillBrief: async (_id: string, payload: any) => {
+    calls.push({ name: "confirm", payload });
+    const next = session({ ...brief("新版要求"), confirmation: { content_hash: payload.content_hash, brief_revision: 1 } });
+    return confirmFails ? { ...next, active_turn: { state: "failed", reason_code: "candidate_invalid" },
+      validation: { checked: "turn", blocking: [{ code: "brief_template_unavailable", message: publicFailure }] } } : next;
+  },
+  getGeneralAuthoringSession: async () => restoredSession,
   editSkillBrief: async (_id: string, payload: any) => { calls.push({ name: "edit", payload }); return session({ ...brief(payload.raw_text), revision: 2, content_hash: "c".repeat(64) }); },
   runGeneralAuthoringTurn: async () => { throw new Error("old turn must not run"); },
 } } as never;
@@ -106,10 +115,23 @@ void (async () => {
   assert.equal(calls[2].payload.expected_brief_revision, 2);
   assert.equal(calls[2].payload.content_hash, "c".repeat(64));
   assert.ok(calls[2].payload.turn_id);
+  assert.ok(container.querySelector('[role="alert"]')?.textContent?.includes(publicFailure), "HTTP 200 failed turn must show the host's public reason without a candidate");
+  assert.equal(container.querySelector('[aria-current="step"]')?.textContent?.includes("核对要求"), true);
+  assert.equal(button("确认这些要求并生成草稿").disabled, false, "failure remains retryable");
+  assert.ok(container.textContent?.includes("修改平台选择或绑定资料"));
+  confirmFails = false;
+  await click("确认这些要求并生成草稿");
+  assert.equal(container.querySelector('[role="alert"]'), null, "successful retry clears prior blockers");
+  await act(async () => { root.unmount(); });
+  restoredSession = { ...session(brief("恢复的要求")), active_turn: { state: "failed", reason_code: "authoring_failed" }, validation: { blocking: [] } };
+  const recoveredRoot = createRoot(container);
+  await act(async () => { recoveredRoot.render(React.createElement(CapabilityAuthoringShell)); });
+  await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+  assert.ok(container.querySelector('[role="alert"]')?.textContent?.includes("草稿生成失败"), "restored failed turn shows a fallback if no blocking entries were returned");
   assert.equal(parseBriefExamples(draftBriefExamples).examples.length, 5);
   assert.throws(() => parseBriefExamples({ ...draftBriefExamples, examples: [draftBriefExamples.examples[0], draftBriefExamples.examples[0]] }), /重复/);
   assert.throws(() => parseBriefExamples({ ...draftBriefExamples, examples: [] }), /格式/);
-  await act(async () => { root.unmount(); });
+  await act(async () => { recoveredRoot.unmount(); });
   const batchRoot = createRoot(container);
   const { SkillBriefEditor } = require("./SkillBriefEditor");
   let batchChoices: any = { object: null, source: "runtime", result: "text", multiple_steps: false };

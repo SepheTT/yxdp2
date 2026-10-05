@@ -134,6 +134,31 @@ def make_brief(raw_text, choices, catalog, *, revision=1, resources=None, collec
     return content
 
 
+def route_errors(confirmed, refreshed):
+    """Compare routes rebuilt from the SAME catalog view; never drop freshness.
+
+    catalog_revision is a conservative inventory/code/policy freshness token,
+    not route identity across projections. Live availability is not fully hashed,
+    so exact refs, usable binding refs and platform gaps are checked as well.
+    """
+    old, new = confirmed['route'], refreshed['route']
+    if old == new and not refreshed['platform_gaps']:
+        return []
+    errors = ['brief_route_changed']
+    for ref in old['exact_entry_refs']:
+        if not ref['id'].startswith('template.'):
+            continue
+        current = next((r for r in new['exact_entry_refs'] if
+                        r['id'] == ref['id'] and r.get('variant') == ref.get('variant')), None)
+        if current is None:
+            errors.append('brief_template_unavailable')
+        elif current.get('version') != ref.get('version'):
+            errors.append('brief_template_version_changed')
+    if set(old['binding_refs']) - set(new['binding_refs']):
+        errors.append('brief_binding_unavailable')
+    return errors
+
+
 def assert_confirmed(session):
     brief = session.get("brief")
     if brief and (not brief.get("confirmation") or brief["confirmation"].get("content_hash") != brief["content_hash"] or

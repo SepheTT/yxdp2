@@ -16,7 +16,7 @@ import { AuthoringSessionPanel } from "./AuthoringSessionPanel";
 import { AuthoringCandidateView } from "./AuthoringCandidateView";
 import { AuthoringCollectionPicker } from "./AuthoringCollectionPicker";
 import { authoringCollectionPayload } from "./authoring-collection-selection";
-import { WORKFLOW_ENTRY_DISABLED_TEXT, generalAuthoringReasonMessage, parseStoredAuthoringSessionId } from "./general-authoring-ui-state";
+import { WORKFLOW_ENTRY_DISABLED_TEXT, authoringBlockingEntries, generalAuthoringReasonMessage, generalAuthoringSessionReasonMessage, parseStoredAuthoringSessionId } from "./general-authoring-ui-state";
 import { SkillBriefEditor, initialBriefChoices } from "./SkillBriefEditor";
 import { SkillBriefReview } from "./SkillBriefReview";
 import { draftBriefExamples, loadBriefExamples, type BriefExamples } from "./skill-brief-examples";
@@ -120,6 +120,13 @@ export function CapabilityAuthoringShell({ onChooseClinical }: { onChooseClinica
     setError("已停止等待。请核对会话状态；被取消回合的迟到结果不会成为草稿。");
   }
   const step = !session ? 1 : session.current && session.brief?.confirmation ? 3 : 2;
+  // A rejected turn returns a normal session response (HTTP 200). Before the
+  // first candidate exists the draft panel is absent, so show its public reasons
+  // here too, including when recovering the session after reload.
+  const reviewBlocking = session?.brief && !session.current
+    ? authoringBlockingEntries(session.validation?.blocking) : [];
+  const reviewFailure = session?.brief && !session.current && session.active_turn?.state === "failed"
+    ? generalAuthoringSessionReasonMessage(session.active_turn.reason_code || "authoring_failed") : null;
   const shownOptions = options ? { ...options, workflow_available: workflowAvailable } : null;
   return (
     <div className="mx-auto w-full max-w-6xl space-y-5">
@@ -128,6 +135,7 @@ export function CapabilityAuthoringShell({ onChooseClinical }: { onChooseClinica
         {["写需求", "核对要求", "查看草稿"].map((label, i) => <li key={label} aria-current={step === i + 1 ? "step" : undefined} className="flex items-center gap-2 text-xs sm:text-sm"><span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${step >= i + 1 ? "bg-primary text-primary-foreground" : "bg-secondary text-muted-foreground"}`}>{step > i + 1 ? <Check aria-hidden="true" className="h-3 w-3" /> : i + 1}</span><span>{label}</span></li>)}
       </ol>
       {error ? <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">{error}</div> : null}
+      {busy !== "generate" && (reviewBlocking.length > 0 || reviewFailure) ? <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive"><p className="font-medium">草稿尚未生成</p><ul className="mt-1 space-y-1">{reviewBlocking.length ? reviewBlocking.map((item, i) => <li key={`${item.code}-${i}`}>{item.message}</li>) : <li>{reviewFailure}</li>}</ul></div> : null}
       {!session && workflowEnabled === false ? <p data-testid="authoring-workflow-unavailable" className="text-xs text-muted-foreground">{WORKFLOW_ENTRY_DISABLED_TEXT}</p> : null}
       {!session && choices.multiple_steps && workflowEnabled !== null && !workflowAvailable ? <div role="alert" className="space-y-2 rounded-md border border-warning-border bg-warning-bg p-3 text-sm text-warning-fg"><p>你选择了多步骤处理，但当前账号还不能创建这类流程。请保留需求，等待路径可用；也可以自己决定改成独立处理。</p><Button type="button" variant="outline" size="sm" onClick={() => setChoices(c => ({ ...c, multiple_steps: false }))}>改为独立处理，重新核对</Button></div> : null}
       {!session ? <SkillBriefEditor value={description} onChange={setDescription} choices={choices} onChoicesChange={setChoices} options={shownOptions} examples={examples} examplesNotice={examplesNotice} disabled={busy !== null}>
