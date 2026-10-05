@@ -35,7 +35,33 @@ def compact_medication(row):
     if item.get('terminology'):
         from app.services.patient_record_terminology import compact_matches
         item['terminology'] = compact_matches(item['terminology'])
+    if 'system_normalization' in row:
+        item.pop('terminology', None)
+        item['system_normalization'] = row['system_normalization']
     if not item['name']: item['name_raw'] = row.get('name_raw')
+    return item
+
+
+def model_medication(row):
+    """Project after host arithmetic; vocabulary coverage is not record coverage."""
+    item = deepcopy(row)
+    terminology = item.get('terminology')
+    if not terminology:
+        return item  # Legacy packets have no vocabulary state to disambiguate.
+    item.pop('terminology')
+    notes = {}
+    labels = dict(matched='已收录该写法', unknown='未收录该写法',
+                  ambiguous='该写法有多义匹配', broader_only='该写法仅匹配到宽泛概念')
+    for key in ('route', 'frequency'):
+        # Raw spelling is the clinical input; host status remains private.
+        raw = item.get(key + '_raw') or (terminology.get(key) or {}).get('raw_text') or item.get(key)
+        if raw:
+            item[key] = item[key + '_raw'] = raw
+        if key in terminology:
+            notes[key] = ('系统标准化：' + labels.get(terminology[key].get('status'), '该写法未完成标准化')
+                          + f'（原文见 {key}_raw）；词库状态不代表病历缺失或未解析')
+    if notes:
+        item['system_normalization'] = notes
     return item
 
 

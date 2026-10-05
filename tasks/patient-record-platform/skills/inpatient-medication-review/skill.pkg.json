@@ -53,16 +53,16 @@
     "timeout_seconds": 300
   },
   "authoring_contract": {
-    "source_draft": "inpatient medication review 0.3.4; not_applicable ledger and discharge documentation rule",
+    "source_draft": "inpatient medication review 0.3.6; per-dimension ledger and public basis gaps",
     "system_prompt_file": "SKILL.md",
     "output_contract_file": "references/output_contract.md",
     "output_json_schema_file": "references/output_contract.schema.json",
     "kb_binding_file": "kb-bindings.json",
     "lifecycle": "unpublished_only",
-    "host_contract_compatibility": "S3_object_facts_entry_id_verdict; offline_only_real_trial_pending",
+    "host_contract_compatibility": "S3_object_facts_entry_id_verdict_optional_dimensions; 0.3.5_readable; offline_only_real_trial_pending",
     "discharge_rule_file": "references/discharge_rule.md"
   },
-  "version": "0.3.5",
+  "version": "0.3.6",
   "template": {
     "id": "check_one_record",
     "version": 1,
@@ -159,5 +159,5 @@
       "max_prepared_chars": 1000000
     }
   },
-  "package_hash": "sha256:c0955c3063571773e7224d72df46b036e42c005998a938fc6a7fe19d1ac46cb7"
+  "package_hash": "sha256:cb6d3302c91cf8d720f8cbbe192152b6fcf60e4c6d5fa5d6e69962f816f72275"
 }
