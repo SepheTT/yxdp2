@@ -16,7 +16,7 @@ CONTENT_ROOT = Path(__file__).resolve().parents[1] / "data" / "ppi_review"
 
 
 def load_content(version="v1") -> dict:
-    if version not in {"v1", "v2"}:
+    if version not in {"v1", "v2", "v3"}:
         raise ValueError("ppi_content_version_invalid")
     return json.loads((CONTENT_ROOT / f"content.{version}.json").read_text(encoding="utf-8"))
 
