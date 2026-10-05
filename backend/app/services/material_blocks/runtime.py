@@ -81,7 +81,7 @@ def first_messages(prompt, user_input, materials, control=None):
     return messages
 
 
-def select_materials(materials, prompt, user_input, schemas, budget, extra=(), gap_code='first_input_budget', reserve_tokens=0):
+def select_materials(materials, prompt, user_input, schemas, budget, extra=(), gap_code='first_input_budget', reserve_tokens=0, required_only=False):
     """Fit one request under the per-call cap; `extra` is the rest of that round and
     `reserve_tokens` keeps room for content that a later round will add."""
     selected = deepcopy(materials)
@@ -102,11 +102,13 @@ def select_materials(materials, prompt, user_input, schemas, budget, extra=(), g
         return {n for n, item in enumerate(material['items'])
                 if item.get('fact_id') in material.get('required_fact_ids', [])}
 
-    while estimate_tokens({'messages':first_messages(prompt,user_input,selected) + list(extra), 'tools':schemas}) > budget.limits['max_prompt_tokens'] - 512 - reserve_tokens:
+    while required_only or estimate_tokens({'messages':first_messages(prompt,user_input,selected) + list(extra), 'tools':schemas}) > budget.limits['max_prompt_tokens'] - 512 - reserve_tokens:
         last = next((m for m in order if m['block_id'] != 'record.medications'
                      and any(n not in required_indices(m) for n in range(len(m['items'])))), None)
         removing_required = False
         if last is None:
+            if required_only:
+                break
             # Optional medication metadata cannot displace linked required facts.
             for medication in (m for m in order if m['block_id'] == 'record.medications'):
                 for n, item in enumerate(medication['items']):
@@ -172,6 +174,26 @@ def select_materials(materials, prompt, user_input, schemas, budget, extra=(), g
         material['delivery']['payload_hash'] = hashlib.sha256(encoded(material).encode()).hexdigest()
         material['delivery']['chars'] = size(material)
     return selected
+
+
+def select_medication_materials(materials, packets, prompt, user_input, schemas, budget,
+                                control=None, response_format=None, reserve_tokens=0):
+    """Fit known dose evidence alongside required facts, before optional expansions."""
+    instruction = [{'role':'user','content':encoded(control)}] if control else []
+    def base(selected):
+        return dict(messages=first_messages(prompt,user_input,selected) + instruction,
+                    tools=schemas, **({'response_format':response_format} if response_format else {}))
+    required = select_materials(materials, prompt, user_input, schemas, budget,
+                               extra=instruction, reserve_tokens=reserve_tokens, required_only=True)
+    primary = [{**p, 'payload':{**p['payload'], 'results':[
+        h for h in p['payload']['results'] if h.get('section_name') in medication_lookup.PRIMARY]}}
+        for p in packets]
+    priority, _ = medication_lookup.fit(primary, base(required), budget)
+    extra = [{'role':'user','content':encoded({'looked_up_guidelines':priority})}] + instruction
+    selected = select_materials(materials, prompt, user_input, schemas, budget,
+                               extra=extra, gap_code='round_input_budget', reserve_tokens=reserve_tokens)
+    guidelines, omitted = medication_lookup.fit(packets, base(selected), budget, admitted=priority)
+    return selected, guidelines, omitted
 
 
 def no_judgement(context, delivery):
@@ -389,9 +411,9 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
         # Unknown future KB payloads do not consume a guessed reservation.
         # Re-fit actual report packets below, keeping required facts ahead of
         # optional material in every round.
-        materials = select_materials(materials, report_prompt if per_medication else prompt, user_input, schemas, budget,
-                                     extra=[{'role':'user','content':encoded({'instruction':REPORT_INSTRUCTION})}] if per_medication else [],
-                                     reserve_tokens=schema_tokens)
+        if not per_medication:
+            materials = select_materials(materials, prompt, user_input, schemas, budget,
+                                         reserve_tokens=schema_tokens)
         if per_medication:
             if 'search_skill_kb' in tool_set.executors:
                 from app.services.material_blocks.label_sections import LabelReader
@@ -447,15 +469,10 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
             round_prompt = report_prompt if planned and phase == 'report' else prompt
             round_materials = materials
             if per_medication:
-                empty_packets = [{**p,'payload':{**p['payload'],'results':[]}} for p in kb_candidates]
-                baseline_extra = [{'role':'user','content':encoded({'looked_up_guidelines':empty_packets})}]
-                if control: baseline_extra.append({'role':'user','content':encoded(control)})
-                round_materials = select_materials(materials, round_prompt, user_input, tools_now, budget,
-                    extra=baseline_extra, gap_code='round_input_budget', reserve_tokens=schema_tokens if schema_enabled else 0)
-                supplemental, kb_omissions = medication_lookup.fit(kb_candidates, dict(
-                    messages=first_messages(round_prompt,user_input,round_materials) +
-                        ([{'role':'user','content':encoded(control)}] if control else []),
-                    tools=tools_now, **({'response_format':report_format} if schema_enabled else {})), budget)
+                round_materials, supplemental, kb_omissions = select_medication_materials(
+                    materials, kb_candidates, round_prompt, user_input, tools_now, budget,
+                    control=control, response_format=report_format if schema_enabled else None,
+                    reserve_tokens=schema_tokens if schema_enabled else 0)
                 extra = [{'role':'user','content':encoded({'looked_up_guidelines':supplemental})}]
                 if control: extra.append({'role':'user','content':encoded(control)})
             if model_saw_materials and not per_medication:

@@ -9,7 +9,20 @@ from app.services.material_blocks.run_budget import BudgetExceeded, estimate_tok
 # Not a tool argument: model calls cannot opt out of their search limit.
 HOST_MEDICATION_LOOKUP = ContextVar('host_medication_lookup', default=False)
 FIELDS = ('source_ref', 'doc_title', 'title', 'document_name', 'page_no', 'page',
-          'doc_id', 'section_name', 'section_complete', 'formulation', 'selection_ambiguous', 'content', 'truncated', 'original_chars', 'delivered_start', 'delivered_end')
+          'doc_id', 'section_name', 'section_complete', 'formulation', 'selection_ambiguous', 'formulation_mismatch', 'applicability_note', 'content', 'truncated', 'original_chars', 'delivered_start', 'delivered_end')
+PRIMARY = frozenset(('用法用量','儿童用药','DOSAGE AND ADMINISTRATION','USE IN SPECIFIC POPULATIONS'))
+
+
+def fragment_key(hit):
+    # A chunk can contain distinct sections; source_ref alone loses valid slices.
+    return (hit.get('source_ref'), hit.get('doc_id'), hit.get('section_name'), hit.get('content'))
+
+
+def unique_fragments(hits):
+    unique = {}
+    for hit in hits:
+        unique.setdefault(fragment_key(hit), hit)
+    return list(unique.values())
 
 
 def lookup(materials, tool_set, budget, cancelled=lambda: False, label_reader=None):
@@ -73,57 +86,101 @@ def lookup(materials, tool_set, budget, cancelled=lambda: False, label_reader=No
     return packets
 
 
-def fit(packets, base_payload, budget):
-    """One complete excerpt per drug before a second; never clip clinical text."""
-    selected = [{**p, 'payload': {**p['payload'], 'results': []}} for p in deepcopy(packets)]
+def fit(packets, base_payload, budget, admitted=None):
+    """Fair section prefixes at sentence boundaries; keep admitted dose evidence."""
+    packets = deepcopy(packets)
+    for packet in packets:
+        packet['payload']['results'] = unique_fragments(packet['payload']['results'])
+        notes = dict(packet['payload'].get('label_applicability') or {})
+        for hit in packet['payload']['results']:
+            if hit.get('applicability_note'):
+                notes[hit['doc_id']] = hit.pop('applicability_note')
+        if notes:
+            # One explicit warning per document/medication packet. Repeating it
+            # for every short canonical unit must not displace the dose text.
+            packet['payload']['label_applicability'] = notes
+    selected = deepcopy(admitted) if admitted is not None else [{**p, 'payload': {**p['payload'], 'results': []}} for p in packets]
     def tokens():
         return estimate_tokens({**base_payload, 'messages': base_payload['messages'] + [
             {'role': 'user', 'content': json.dumps({'looked_up_guidelines': selected}, ensure_ascii=False)}]})
     # Allocate a first-pass share to every drug, with exact prefix delivery at
     # sentence boundaries. The original retrieval receipt is unchanged.
-    for target, source in zip(selected, packets):
+    for target, source in zip(selected, packets) if admitted is None else ():
         if source['payload']['results']:
             target['payload']['results'] = [{**source['payload']['results'][0], 'content':'（已截断）',
                 'truncated':True, 'original_chars':len(source['payload']['results'][0]['content']),
                 'delivered_start':0, 'delivered_end':0}]
     available = max(0, budget.limits['max_prompt_tokens'] - 512 - tokens() - 64)
-    for target in selected:
-        target['payload']['results'] = []
-    share_chars = int(available * 2 / max(1, len(packets)))
+    if admitted is None:
+        for target in selected:
+            target['payload']['results'] = []
+    active = sum(bool(p['payload']['results']) for p in packets)
+    share_chars = int(available * 2 / max(1, active))
     candidates = deepcopy(packets)
-    primary = {'用法用量','儿童用药','DOSAGE AND ADMINISTRATION','USE IN SPECIFIC POPULATIONS'}
+    deferred = [[] for _ in candidates]
+    primary = PRIMARY
     from app.services.tool_runtime.kb_delivery import delivered_text, TRUNCATION_NOTICE
-    for packet in candidates:
+    for packet_index, packet in enumerate(candidates):
         hits = packet['payload']['results']
         if not hits:
+            continue
+        if admitted is not None:
+            # Already fitted primary slices are frozen; optional inputs cannot
+            # replace them with a shorter prefix or a duplicate full fragment.
+            packet['payload']['results'] = [h for h in hits if h.get('section_name') not in primary]
             continue
         label_hits = [h for h in hits if h.get('section_name') in primary]
         # Dose and pediatric sections share the drug's allocation. Other drugs
         # cannot spend it first; optional sections wait until every primary pass.
         to_shorten = label_hits or hits[:1]
-        allowance = share_chars // max(1,len(to_shorten))
+        sections = {h.get('section_name') for h in to_shorten}
+        allowances = {s:share_chars // max(1,len(sections)) for s in sections}
+        closed = set()
         for hit in to_shorten:
+            key = (hit.get('doc_id'), hit.get('section_name'))
+            if key in closed:
+                hits.remove(hit)
+                continue
+            allowance = allowances[hit.get('section_name')]
             value = delivered_text(hit)
             if len(value) <= allowance:
+                allowances[hit.get('section_name')] -= len(value)
                 continue
-            boundaries = [m.end() for m in re.finditer(r'[。；;\n]',value[:allowance])]
+            boundaries = sentence_ends(value, allowance)
             if boundaries:
                 end = boundaries[-1]
                 hit.update(content=value[:end]+TRUNCATION_NOTICE,truncated=True,
                     original_chars=hit.get('original_chars',len(value)),delivered_start=0,delivered_end=end)
+                allowances[hit.get('section_name')] -= end
             else:
-                hits.remove(hit)  # One uncuttable dose sentence cannot hide pediatric text.
-    phases = [True,False] if any(h.get('section_name') for p in candidates for h in p['payload']['results']) else [True]
+                hits.remove(hit)
+                # A fair share is a scheduling preference, not a new hard
+                # sentence limit. Try the first complete sentence (or the
+                # indivisible fragment) after the other drugs' primary pass.
+                ends = sentence_ends(value, len(value))
+                end = ends[0] if ends else len(value)
+                prefix = deepcopy(hit)
+                if end < len(value):
+                    prefix.update(content=value[:end]+TRUNCATION_NOTICE,truncated=True,
+                        original_chars=hit.get('original_chars',len(value)),delivered_start=0,delivered_end=end)
+                deferred[packet_index].append(prefix)
+            closed.add(key)  # No later dose fragment after a missing/truncated prefix.
+    phases = [True,'deferred',False] if any(h.get('section_name') for p in packets for h in p['payload']['results']) else [True,'deferred']
+    closed = [set() for _ in candidates]
     for primary_phase in phases:
-        queues = [[h for h in p['payload']['results'] if
+        queues = deferred if primary_phase == 'deferred' else [[h for h in p['payload']['results'] if
             (h.get('section_name') in primary or not h.get('section_name')) == primary_phase] for p in candidates]
         for n in range(max(map(len,queues),default=0)):
             for i,hits in enumerate(queues):
                 if len(hits) <= n:
                     continue
+                key = (hits[n].get('doc_id'), hits[n].get('section_name'))
+                if hits[n].get('section_name') and key in closed[i]:
+                    continue
                 selected[i]['payload']['results'].append(deepcopy(hits[n]))
                 if tokens() > budget.limits['max_prompt_tokens'] - 512:
                     selected[i]['payload']['results'].pop()
+                    closed[i].add(key)
     # Completeness describes the actually delivered section, not merely retrieval.
     for source, target in zip(packets, selected):
         for hit in target['payload']['results']:
@@ -144,6 +201,12 @@ def fit(packets, base_payload, budget):
                                 delivered_count=count, pending_count=len(source['payload']['results'])-count,
                                 truncated_count=truncated))
     return selected, omitted
+
+
+def sentence_ends(value, allowance):
+    # Decimal points are not sentence boundaries. Do not cut a dose mid-clause.
+    return [m.end() for m in re.finditer(r'[。；;\n]|\.(?=\s|$)', value)
+            if m.end() <= allowance]
 
 
 def bind_delivered_facts(draft, delivery):

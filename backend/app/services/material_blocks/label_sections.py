@@ -15,6 +15,8 @@ ENGLISH = ('INDICATIONS AND USAGE','DOSAGE AND ADMINISTRATION','DOSAGE FORMS AND
            'HOW SUPPLIED/STORAGE AND HANDLING','PATIENT COUNSELING INFORMATION')
 PRIORITY = ('用法用量','儿童用药','DOSAGE AND ADMINISTRATION','USE IN SPECIFIC POPULATIONS',
             '禁忌','CONTRAINDICATIONS','药物相互作用','DRUG INTERACTIONS')
+DOSE = frozenset(('用法用量','DOSAGE AND ADMINISTRATION'))
+PEDIATRIC = frozenset(('儿童用药','USE IN SPECIFIC POPULATIONS'))
 
 
 def split_sections(text):
@@ -192,12 +194,46 @@ class LabelReader:
         matches = [d for d in self.documents if same_drug(row.get('name') or row.get('name_raw'), d['title'], d['sections'], self.aliases)]
         selected, ambiguous = select_documents(row, matches)
         results, reasons = [], ([] if matches else ['label_not_found'])
-        for doc in selected:
+        attempted = list(selected)
+        results, initial_reasons = self.fragments(selected, ambiguous)
+        reasons.extend(initial_reasons)
+        present = {r['section_name'] for r in results}
+        missing = (set(DOSE) if not present & DOSE else set()) | (set(PEDIATRIC) if not present & PEDIATRIC else set())
+        if missing:
+            # Fallback only after preferred evidence is actually unavailable,
+            # including uncitable sections. Same core identity was checked above.
+            alternatives = [d for d in matches if d not in selected and not d['reason']
+                            and any(s['section_name'] in missing for s in d['sections'])]
+            fallback, fallback_reasons = self.fragments(alternatives, True, allowed=missing)
+            reasons.extend(fallback_reasons)
+            attempted.extend(alternatives)
+            order_form = form_description(' '.join(str(row.get(k) or '') for k in
+                ('name','name_raw','route','route_raw','dosage_form')))
+            for hit in fallback:
+                label_form = form_description(hit['formulation'])
+                hit.update(formulation_mismatch=True,
+                    applicability_note=f'剂型/途径不同或未能确认一致：说明书为{label_form}，医嘱为{order_form}；'
+                        '按 mg/kg 的儿童剂量可参考，剂型相关内容不适用；须核对适应证、年龄及剂量单位，并在理由中说明适用性。')
+            results.extend(fallback)
+        from app.services.material_blocks.medication_lookup import unique_fragments
+        results = unique_fragments(results)
+        present = {r['section_name'] for r in results}
+        if not present & DOSE:
+            reasons.append('label_dosage_missing')
+        if not present & PEDIATRIC:
+            reasons.append('label_pediatric_missing')
+        results.sort(key=lambda r: PRIORITY.index(r['section_name']))
+        return dict(results=results, matched_doc_ids=[d['doc_id'] for d in attempted],
+            reason_codes=list(dict.fromkeys(reasons)))
+
+    def fragments(self, documents, ambiguous, allowed=PRIORITY):
+        results, reasons = [], []
+        for doc in documents:
             if doc['reason']:
                 reasons.append(doc['reason']); continue
             incomplete_sections = set()
             for section in sorted(doc['sections'], key=lambda s: PRIORITY.index(s['section_name']) if s['section_name'] in PRIORITY else len(PRIORITY)):
-                if section['section_name'] not in PRIORITY:
+                if section['section_name'] not in allowed:
                     continue
                 for a, b, hit, overlap in doc['spans']:
                     left, right = max(a,section['start']), min(b,section['end'])
@@ -218,12 +254,11 @@ class LabelReader:
                     results.append(dict(source_ref=receipt.source_ref,doc_id=doc['doc_id'],doc_title=doc['title'],page_no=hit['page_no'],
                         section_name=section['section_name'],formulation=doc['title'],selection_ambiguous=ambiguous,
                         content=excerpt,section_complete=section['section_name'] not in incomplete_sections))
-        present = {r['section_name'] for r in results}
-        if not present & {'用法用量','DOSAGE AND ADMINISTRATION'}:
-            reasons.append('label_dosage_missing')
-        if not present & {'儿童用药','USE IN SPECIFIC POPULATIONS'}:
-            reasons.append('label_pediatric_missing')
-        # Dose/children first across formulations, rather than optional sections of first doc.
-        results.sort(key=lambda r: PRIORITY.index(r['section_name']))
-        return dict(results=results, matched_doc_ids=[d['doc_id'] for d in selected],
-            reason_codes=list(dict.fromkeys(reasons or ([] if matches else ['label_not_found']))))
+        return results, reasons
+
+
+def form_description(text):
+    forms, route = formulation(text)
+    # Most specific name first, rather than the 注射用 substring of 浓溶液.
+    return '、'.join(sorted(forms, key=lambda f:(-len(f), f))[:1]) or {
+        'oral':'口服剂型','iv':'注射剂型','topical':'外用剂型'}.get(route, '未明确剂型/途径')
