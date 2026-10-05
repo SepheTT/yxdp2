@@ -24,6 +24,7 @@ import queue
 import threading
 import time
 from dataclasses import dataclass, field
+from copy import copy
 from functools import wraps
 from typing import Any, Callable
 
@@ -248,6 +249,7 @@ class _RunState:
     # Top-level nodes whose result was abandoned (timeout): any journal record
     # that arrives late for them is dropped rather than written.
     abandoned: set[str] = field(default_factory=set)
+    execution_owner: Any = None
     executions: int = 0
     lock: threading.Lock = field(default_factory=threading.Lock)
     _last_cancel_check: float = 0.0
@@ -527,8 +529,9 @@ def _run_node_slot(
         },
     })
     with state.lock:
-        state.executions += 1
-        executions = state.executions
+        counter = getattr(state, 'execution_owner', None) or state
+        counter.executions += 1
+        executions = counter.executions
     if executions > MAX_NODE_EXECUTIONS:
         return _failure_entry(
             node,
@@ -779,8 +782,9 @@ def _run_graph(
         ]
         # The fixed batch owns durable dispatch and confirms child termination
         # itself. Never abandon its coordinator in a generic node future.
-        if state.batch_check_active and 'check_records' in ready and 'check_records' not in writes:
-            writes.append('check_records')
+        controlled_iteration = 'review_prescriptions' if state.ctx.table_definition is not None else 'check_records'
+        if state.batch_check_active and controlled_iteration in ready and controlled_iteration not in writes:
+            writes.append(controlled_iteration)
         write_set = set(writes)
         others = [node_id for node_id in ready if node_id not in write_set]
         writes.sort(key=lambda item: (position.get(item, 0), item))
@@ -1071,7 +1075,12 @@ def _make_iteration_runner(state: _RunState) -> Callable[..., NodeResult]:
             concurrency = 1
         concurrency = max(1, min(concurrency, len(items) or 1))
 
-        def run_item(index: int) -> tuple[int, Any, frozenset[str], dict[str, Any]]:
+        def run_item(index: int, item_ctx=None) -> tuple[int, Any, frozenset[str], dict[str, Any]]:
+            item_state = state
+            if item_ctx is not None:
+                item_state = copy(state)
+                item_state.ctx = item_ctx
+                item_state.execution_owner = state.execution_owner or state
             resolver = ValueResolver(
                 {},
                 iteration_vars={
@@ -1081,7 +1090,7 @@ def _make_iteration_runner(state: _RunState) -> Callable[..., NodeResult]:
                 parent=parent_resolver,
             )
             _, failure = _run_graph(
-                state,
+                item_state,
                 graph,
                 resolver,
                 owner=node_id,
@@ -1100,7 +1109,7 @@ def _make_iteration_runner(state: _RunState) -> Callable[..., NodeResult]:
             values = execute_items(state.ctx, run_item)
             return NodeResult(outputs={'items': RuntimeValue(values),
                 'item_statuses': RuntimeValue([{'index': i, 'status': v['status']} for i, v in enumerate(values)]),
-                'count': RuntimeValue(len(values))}, trace={'item_count': len(values), 'max_concurrency': 1})
+                'count': RuntimeValue(len(values))}, trace={'item_count': len(values), 'max_concurrency': concurrency})
 
         results: list[tuple[int, Any, frozenset[str], dict[str, Any]]] = []
         if concurrency == 1 or len(items) <= 1:
@@ -1369,6 +1378,8 @@ def execute_general_workflow_v2(
     ctx.cancel_probe = _make_cancel_probe(state)
     ctx.budget_check = _make_budget_check(state)
     ctx.run_iteration_body = _make_iteration_runner(state)
+    if table_active:
+        ctx.table_journal_drain = lambda: _drain_journal(state)
     # One immutable chat target for the whole run: the snapshot recorded in the
     # proof is the target every ``llm`` node actually calls.
     if table_active:
@@ -1377,6 +1388,8 @@ def execute_general_workflow_v2(
         ctx.table_model_snapshot = model_snapshot
     else:
         chat_target, model_snapshot = resolve_workflow_v2_model(definition, run_id=parent_run_id)
+    if table_active:
+        ctx.llm_invoke_factory = lambda item_ctx: _make_llm_invoke(chat_target, parent_run_id, table_ctx=item_ctx)
     ctx.llm_invoke = _make_llm_invoke(chat_target, parent_run_id, table_ctx=ctx if table_active else None)
 
     record_workflow_v2_run_proof(
@@ -1556,7 +1569,8 @@ def _make_llm_invoke(target: Any, run_id: str, *, table_ctx=None) -> Callable[..
         if target is None:
             # Mock / disabled LLM: the existing helper owns that contract.
             if table_ctx is not None:
-                table_ctx.table_cost.update(logical_calls=1, http_attempts=0, prompt_tokens=None, completion_tokens=None)
+                table_ctx.table_cost.update(logical_calls=table_ctx.table_cost.get('logical_calls', 0) + 1,
+                                            http_attempts=0, prompt_tokens=None, completion_tokens=None)
             text = _call_llm_raw(
                 system_prompt,
                 user_message,

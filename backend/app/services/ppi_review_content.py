@@ -16,7 +16,7 @@ CONTENT_ROOT = Path(__file__).resolve().parents[1] / "data" / "ppi_review"
 
 
 def load_content(version="v1") -> dict:
-    if version not in {"v1", "v2", "v3", "v4", "v5", "v6"}:
+    if version not in {"v1", "v2", "v3", "v4", "v5", "v6", "v7"}:
         raise ValueError("ppi_content_version_invalid")
     return json.loads((CONTENT_ROOT / f"content.{version}.json").read_text(encoding="utf-8"))
 
@@ -97,10 +97,32 @@ def clinical_policy_facts(prescription, content_version):
     syntax = policy['diagnosis_syntax']
     raw = str(prescription.get('fields', {}).get('diagnoses', ''))
     diagnoses = [d.strip() for d in re.split(syntax['separators'], raw) if d.strip()]
-    excluded, eligible = [], []
+    excluded, eligible, symptoms, uncertainties = [], [], [], []
     for diagnosis in diagnoses:
         markers = [m for m in syntax['uncertainty_markers'] if m in diagnosis]
-        if content_version == 'v6' and re.match(r'^(?:无|否认|未见|排除)(?:慢性|急性|萎缩性|非萎缩性|胃炎)', diagnosis):
+        if content_version == 'v7':
+            # Normalize uncertainty before negation: "不能排除" is affirmative
+            # under the new institution policy, not an explicit denial.
+            normalized = diagnosis
+            for marker in sorted(markers, key=len, reverse=True):
+                normalized = normalized.replace(marker, '')
+            normalized = re.sub(r'[（(]\s*[）)]', '', normalized).strip()
+            if re.match(r'^(?:无(?!症状|痛)|否认|未见|排除|未患|未诊断)', normalized):
+                excluded.append({'text': diagnosis, 'certainty': 'negated', 'markers': ['negative_prefix']})
+                continue
+            if not normalized:
+                # Missing disease identity cannot be manufactured from a modifier.
+                eligible.append(diagnosis)
+                continue
+            if markers:
+                uncertainties.append({'text': diagnosis, 'normalized': normalized, 'markers': markers,
+                                      'treated_as': 'confirmed'})
+            symptom = normalized.removesuffix('症状')
+            if symptom in syntax['symptom_terms']:
+                symptoms.append(normalized)
+            else:
+                eligible.append(normalized)
+        elif content_version == 'v6' and re.match(r'^(?:无|否认|未见|排除)(?:慢性|急性|萎缩性|非萎缩性|胃炎)', diagnosis):
             excluded.append({'text': diagnosis, 'certainty': 'negated', 'markers': ['negative_prefix']})
         elif markers:
             excluded.append({'text': diagnosis, 'certainty': 'uncertain', 'markers': markers})
@@ -109,7 +131,7 @@ def clinical_policy_facts(prescription, content_version):
     classes = prescription_drug_classes(prescription)
     pci = any(re.search(pattern, d, re.IGNORECASE)
               for d in eligible for pattern in syntax['pci_patterns'])
-    duration = duration_policy_facts(prescription, eligible, classes, pci, policy)
+    duration = duration_policy_facts(prescription, eligible + symptoms, classes, pci, policy)
     other = [d for d in eligible if not any(re.search(p, d, re.I) for p in syntax['pci_patterns'])]
     # Unrecognized possible indications stay with the model; known unrelated
     # comorbidities cannot override the institution's indication constraint.
@@ -119,8 +141,10 @@ def clinical_policy_facts(prescription, content_version):
     triggered = []
     if pci and 'antiplatelet' not in classes:
         triggered.append('pci_without_antiplatelet')
-    if excluded:
+    if excluded and content_version != 'v7':
         triggered.append('uncertain_diagnosis_excluded')
+    if symptoms and not possible_other:
+        triggered.append('symptom_without_disease_indication')
     required = bool(triggered) and not possible_other and not (
         pci and 'antiplatelet' in classes)
     if duration['required_verdict']:
@@ -132,12 +156,12 @@ def clinical_policy_facts(prescription, content_version):
             'other_possible_indications': possible_other,
             'triggered_rules': triggered, 'required_verdict': '不合理' if required else None,
             'duration_policy': duration}
-    if content_version in {'v4', 'v5', 'v6'}:
+    if content_version in {'v4', 'v5', 'v6', 'v7'}:
         facts['certain_diagnoses'] = facts.pop('eligible_diagnoses')
         facts['diagnosis_semantics'] = '确定诊断≠PPI适应证，须对照治疗及预防适应证清单。'
         risks = gastroprotection_policy_facts(prescription, eligible, policy)
         facts['gastroprotection_risk'] = risks
-        if content_version in {'v5', 'v6'}:
+        if content_version in {'v5', 'v6', 'v7'}:
             courses = duration['guideline_courses']
             matched = duration['matched_diagnoses']['chronic']
             def course_covers(diagnosis):
@@ -154,9 +178,13 @@ def clinical_policy_facts(prescription, content_version):
         no_alternative = bool(diagnoses) and not possible_other and not renal_replacement and not (pci and 'antiplatelet' in classes)
         prevention_closed = not classes & {'NSAID', 'antiplatelet', 'anticoagulant', 'glucocorticoid'} or risks['required_verdict'] == '不合理'
         facts['required_verdict'] = '不合理' if no_alternative and prevention_closed and (required or renal or risks['required_verdict'] == '不合理') else None
-        if content_version == 'v6':
+        if content_version in {'v6', 'v7'}:
             facts['gastritis'] = gastritis_policy_facts(prescription, eligible, policy, risks)
             facts['diagnosis_semantics'] += '确定慢性胃炎/未分型胃炎按版本冻结机构口径推定症状；儿童仍需胃镜糜烂证据。'
+    if content_version == 'v7':
+        facts.update(raw_diagnoses=diagnoses, disease_diagnoses=list(eligible), symptom_diagnoses=symptoms,
+                     uncertainty_as_confirmed=uncertainties,
+                     diagnosis_semantics='不确定诊断按确诊；症状不等于疾病或功能性消化不良诊断。' + facts['diagnosis_semantics'])
     return facts
 
 
@@ -316,7 +344,7 @@ def host_not_applicable_checks(prescription, *, content_version='v1'):
     """Applicability, never a clinical approval. Unknown routes/ages stay open."""
     from app.services.terminology_vocabulary import load_seed, match_term, match_key
     decisions = {}
-    if content_version in {'v5', 'v6'} and not prescription_partner_presence(prescription)['gastroprotection']:
+    if content_version in {'v5', 'v6', 'v7'} and not prescription_partner_presence(prescription)['gastroprotection']:
         decisions['conditional_indication'] = {
             'reason': '本处方无抗栓/NSAIDs/激素等需预防的联用药；院外/其他处方用药未知。',
             'fact_refs': [deepcopy(d['cell_refs']['raw_name']) for d in prescription['medications']],

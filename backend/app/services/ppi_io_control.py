@@ -191,7 +191,9 @@ def host_conclusion_drafts(prescription, content, policy_facts, served):
     if policy_facts['required_verdict']:
         rules.append(('indication', policy['indication_list_pattern'], None,
             '按本次交付的治疗/预防指征清单核对：'
-            + ('不确定诊断不能作为适应证；' if policy_facts['excluded_diagnoses'] else '')
+            + ('不确定诊断不能作为适应证；' if content.get('content_version') != 'v7' and policy_facts['excluded_diagnoses'] else '')
+            + ('明确否定诊断不成立；' if content.get('content_version') == 'v7' and policy_facts['excluded_diagnoses'] else '')
+            + ('仅症状不能提升为疾病或功能性消化不良诊断；' if 'symptom_without_disease_indication' in policy_facts['triggered_rules'] else '')
             + ('PCI术后本处方无抗血小板药，PCI本身不构成适应证；' if 'pci_without_antiplatelet' in policy_facts['triggered_rules'] else '')
             + ('慢性肾功能不全/慢性肾脏病不等同于急性肾衰竭或肾脏替代治疗，不能单独成立预防指征；' if 'chronic_renal_not_sup' in policy_facts['triggered_rules'] else '')
             + ('本处方联用药物的记录内胃黏膜保护风险因素不满足机构预防口径；' if risk and risk['required_verdict'] == '不合理' else '')
@@ -237,7 +239,7 @@ def host_conclusion_drafts(prescription, content, policy_facts, served):
             recommendation='由药师核实适应证。' if verdict == '需人工' else '',
             medication_ids=[], fact_refs=[], basis=basis, conflict=False,
             determination_source='host_institution_gastritis_policy')
-    if content['checklist_version'] in {'ppi-checklist/v5', 'ppi-checklist/v6'}:
+    if content['checklist_version'] in {'ppi-checklist/v5', 'ppi-checklist/v6', 'ppi-checklist/v7'}:
         if 'gastroprotection' in drafts:
             drafts['conditional_indication'] = deepcopy(drafts['gastroprotection'])
             drafts['conditional_indication'].update(check_key='conditional_indication', issue_type='conditional_indication')
@@ -435,14 +437,13 @@ def validate_io_result(prescription, model_result, *, output, run_id, registry,
     """v3 has no cell binding gates. Only current delivery and host truth gate."""
     from app.services.ppi_review_content import load_content, clinical_policy_facts, host_not_applicable_checks
     from app.services.table_review_result_contract import (GuidelineDelivery, bind_guideline_delivery,
-        TableReviewProtocolError, required_medication_ids, aggregate_prescription_verdict,
-        TEXT_RUNAWAY_GUARD_CHARS, TEXT_TRUNCATION_MARKER)
+        TableReviewProtocolError, required_medication_ids, aggregate_prescription_verdict)
     content = load_content(content_version)
     model_result = repair_result_structure(model_result, prescription)
     if not isinstance(model_result, dict) or not isinstance(model_result.get('checks'), list):
         raise TableReviewProtocolError('result_envelope_invalid')
     repairs = getattr(model_result, 'io_repairs', [])
-    output.update(io_control_version='ppi-io-control/' + content_version if content_version in {'v4', 'v5', 'v6'} else 'ppi-io-control/v3-r2', io_repairs=repairs,
+    output.update(io_control_version='ppi-io-control/' + content_version if content_version in {'v4', 'v5', 'v6', 'v7'} else 'ppi-io-control/v3-r2', io_repairs=repairs,
                   host_facts=host_fact_display(prescription))
     policy = clinical_policy_facts(prescription, content_version)
     output['institution_policy_facts'] = policy
@@ -490,8 +491,8 @@ def validate_io_result(prescription, model_result, *, output, run_id, registry,
                 model_host_conflict=bool(candidate and candidate['verdict'] != '合理'),
                 model_fact_conflicts=conflicts, model_policy_conflicts=policy_conflicts, fact_refs=deepcopy(display_refs),
                 host_facts=deepcopy(output['host_facts']), basis=[], basis_status='未引用指南',
-                gap_reasons=[] if content_version in {'v5', 'v6'} else conflicts))
-            if conflicts and content_version not in {'v5', 'v6'}:
+                gap_reasons=[] if content_version in {'v5', 'v6', 'v7'} else conflicts))
+            if conflicts and content_version not in {'v5', 'v6', 'v7'}:
                 output['checks'][-1].update(verdict='需人工', assessability='missing')
             continue
         if candidate is None:
@@ -552,14 +553,10 @@ def validate_io_result(prescription, model_result, *, output, run_id, registry,
         checked['assessability'] = 'missing' if reasons else 'checked'
         if reasons: checked['verdict'] = '需人工'
         if '依据未核实' in reasons: checked['reason'] = '依据未核实；' + checked['reason']
-        for field in ('reason', 'recommendation'):
-            if len(checked[field]) > TEXT_RUNAWAY_GUARD_CHARS:
-                checked[field] = checked[field][:TEXT_RUNAWAY_GUARD_CHARS-len(TEXT_TRUNCATION_MARKER)] + TEXT_TRUNCATION_MARKER
-                checked[field + '_truncated'] = True
         output['checks'].append(checked)
     if content_version == 'v4':
         inherit_duration_without_indication(output, policy)
-    if content_version in {'v5', 'v6'}:
+    if content_version in {'v5', 'v6', 'v7'}:
         fill_missing_prevention_checks(output, by_key)
     output.update(execution_status='succeeded', verdict=aggregate_prescription_verdict(output['checks']),
         assessability='missing' if any(c['verdict'] == '需人工' for c in output['checks']) else 'checked')
