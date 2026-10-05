@@ -14,6 +14,8 @@ import re
 from types import MappingProxyType
 
 DATA_DIR = Path(__file__).resolve().parents[1] / 'data' / 'terminology'
+MATCHER_V1 = 'whole-cell/v1'
+MATCHER_V2 = 'whole-cell-pair/v2'
 LEGACY_REF = {'mode': 'legacy', 'version': 'supply-days/v1'}
 NUMBER = r'(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)'
 
@@ -87,7 +89,46 @@ def validate_legacy_ref(ref: dict) -> None:
         raise ValueError('terminology_legacy_version_unsupported')
 
 
-def match_term(raw_text: str | None, dimension: str, snapshot: VocabularySnapshot) -> dict:
+def match_term(raw_text: str | None, dimension: str, snapshot: VocabularySnapshot, *,
+               matcher_version: str | None = None) -> dict:
+    """Select matching behavior separately from the immutable vocabulary ref.
+
+    v1 callers and retained release hashes stay unchanged. v2 first resolves
+    the entire cell, then permits one non-nested annotation pair only when
+    both complete sides are matched concepts. No substring/alias expansion.
+    """
+    version = snapshot.payload['matcher_version'] if matcher_version is None else matcher_version
+    if version not in {MATCHER_V1, MATCHER_V2}:
+        raise ValueError('terminology_matcher_version_unsupported')
+    result = _match_whole_cell(raw_text, dimension, snapshot)
+    if version == MATCHER_V1:
+        return result
+    result['matcher_version'] = version
+    if result['status'] != 'unknown':
+        return result
+    pair = re.fullmatch(r'([^()（）]+)(?:\(([^()（）]+)\)|（([^()（）]+)）)', result['raw_text'].strip())
+    if not pair:
+        return result
+    left = _match_whole_cell(pair[1].strip(), dimension, snapshot)
+    right = _match_whole_cell((pair[2] or pair[3]).strip(), dimension, snapshot)
+    if left['status'] != 'matched' or right['status'] != 'matched' or not left['concept_id'] or not right['concept_id']:
+        return result
+    result['source_refs'] = list(dict.fromkeys(left['source_refs'] + right['source_refs']))
+    # Parameterized grammar concepts (e.g. count_per_day) also carry their
+    # identity in timing. Equal generic IDs with different counts/events are
+    # different meanings, never permission to silently select the left side.
+    if left['concept_id'] != right['concept_id'] or left['timing'] != right['timing']:
+        result.update(status='ambiguous', candidates=list(dict.fromkeys([left['concept_id'], right['concept_id']])))
+        return result
+    # Preserve the original whole-cell provenance and offsets; copy semantics.
+    for key in ('status', 'recognized', 'concept_id', 'standard_mappings', 'timing', 'is_injection'):
+        if key in left:
+            result[key] = left[key]
+    result['grammar_id'] = 'same-concept-annotation-pair'
+    return result
+
+
+def _match_whole_cell(raw_text: str | None, dimension: str, snapshot: VocabularySnapshot) -> dict:
     if dimension not in {'frequency', 'route'}:
         raise ValueError('terminology_dimension_unsupported')
     raw = '' if raw_text is None else str(raw_text)

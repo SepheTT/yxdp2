@@ -87,8 +87,15 @@ def read_material(conn, inputs, user_id, marker=None):
         snapshot = select_for_version(conn)['snapshot']
     elif ref.get('mode') == 'release':
         snapshot = resolve_snapshot(conn, ref)
-    return prepare_table_prescriptions(files[0]['stored_path'], file_id=inputs['file'],
-                                       terminology_ref=ref, terminology_snapshot=snapshot, **mapping)
+    material = prepare_table_prescriptions(files[0]['stored_path'], file_id=inputs['file'],
+                                          terminology_ref=ref, terminology_snapshot=snapshot, **mapping)
+    if marker is not None and marker.get('matcher_version') is not None:
+        from app.services.ppi_review_content import apply_content_matcher
+        if marker['matcher_version'] != 'whole-cell-pair/v2':
+            raise ValueError('terminology_matcher_version_unsupported')
+        snapshot = snapshot or resolve_snapshot(conn, material['terminology_ref'])
+        material = apply_content_matcher(material, content_version='v9', snapshot=snapshot)
+    return material
 
 
 def source_snapshot(conn, definition, user_id):
@@ -113,8 +120,6 @@ def freeze(ctx, material):
     if not qualified_definition(definition):
         raise NodeFailure('workflow_table_profile_invalid', '处方表流程结构未通过固定组合校验')
     expected = (getattr(ctx, 'runtime_options', {}) or {}).get('table_material_hash')
-    if expected and expected != digest(material):
-        raise NodeFailure('workflow_table_preview_drift', '表格已变化，请重新预览确认')
     count = len(material['prescriptions'])
     seconds = budget(count)
     with ctx.conn_factory() as conn:
@@ -124,11 +129,23 @@ def freeze(ctx, material):
         version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s', (row['skill_version_id'],))
         inputs = loads_json(row['inputs_json'], {})
         current = inputs.get('_table_review')
+        preview_hash = current.get('preview_material_hash') if current and current.get('matcher_version') else digest(material)
+        if expected and expected != preview_hash:
+            raise NodeFailure('workflow_table_preview_drift', '表格已变化，请重新预览确认')
         if current:
             revalidate(conn, row, current, material=material)
             if current['hashes'] != workflow_v2_hashes(definition):
                 raise NodeFailure('workflow_table_freeze_drift', '流程冻结内容已变化')
         else:
+            preview_material_hash = digest(material)
+            version_name = definition_content_version(definition)
+            if content_at_least(version_name, 9):
+                from app.services.ppi_review_content import apply_content_matcher
+                from app.services.terminology_store import resolve_snapshot
+                snapshot = resolve_snapshot(conn, material['terminology_ref'])
+                upgraded = apply_content_matcher(material, content_version=version_name, snapshot=snapshot)
+                material.clear()
+                material.update(upgraded)
             current = {'kind': PROFILE, 'hashes': workflow_v2_hashes(definition),
                        'version_fingerprint': version_fingerprint(version),
                        'model_snapshot': ctx.table_model_snapshot,
@@ -136,6 +153,8 @@ def freeze(ctx, material):
                        'content_hash': digest(load_content(definition_content_version(definition))),
                        'sources': source_snapshot(conn, definition, row['user_id']),
                        'budget_seconds': seconds, 'started_at': utc_now_iso(), 'item_count': count}
+            if 'matcher_version' in material:
+                current.update(matcher_version=material['matcher_version'], preview_material_hash=preview_material_hash)
             if 'terminology_ref' in material:
                 current['terminology_ref'] = dict(material['terminology_ref'])
             for index, prescription in enumerate(material['prescriptions']):
@@ -189,6 +208,9 @@ def revalidate(conn, row, marker, *, material=None, check_model=True):
             load_seed(ref)
     except (ValueError, TypeError, AttributeError) as exc:
         raise NodeFailure('workflow_table_freeze_drift', '固定术语版本不可用，请核查原版本') from exc
+    expected_matcher = load_content(definition_content_version(definition)).get('terminology_matcher_version')
+    if marker.get('matcher_version') != expected_matcher:
+        raise NodeFailure('workflow_table_freeze_drift', '固定匹配版本不一致')
     material = material or read_material(conn, marker['inputs'], row['user_id'], marker)
     expected_ref = None if ref == LEGACY_REF else ref
     if material.get('terminology_ref') != expected_ref:

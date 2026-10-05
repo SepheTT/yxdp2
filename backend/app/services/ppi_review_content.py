@@ -15,7 +15,7 @@ from pathlib import Path
 CONTENT_ROOT = Path(__file__).resolve().parents[1] / "data" / "ppi_review"
 
 
-CONTENT_VERSIONS = tuple(f"v{n}" for n in range(1, 9))
+CONTENT_VERSIONS = tuple(f"v{n}" for n in range(1, 10))
 
 
 def content_at_least(version, minimum: int) -> bool:
@@ -27,6 +27,30 @@ def load_content(version="v1") -> dict:
     if version not in CONTENT_VERSIONS:
         raise ValueError("ppi_content_version_invalid")
     return json.loads((CONTENT_ROOT / f"content.{version}.json").read_text(encoding="utf-8"))
+
+
+def apply_content_matcher(material, *, content_version, snapshot):
+    """v9-only derivation before ledger freeze, using the selected frozen vocab.
+
+    The source cells/identity and vocabulary ref are retained. No DB reads or
+    active-pointer resolution occur here. Legacy content returns unchanged.
+    """
+    version = load_content(content_version).get('terminology_matcher_version')
+    if version is None:
+        return material
+    from app.services.table_supply_days import compute_supply_days
+    from app.services.table_prescription_material import structure_preview
+    if material.get('terminology_ref') != snapshot.ref:
+        raise ValueError('terminology_ref_unavailable')
+    result = deepcopy(material)
+    result['matcher_version'] = version
+    for prescription in result['prescriptions']:
+        prescription['matcher_version'] = version
+        for drug in prescription['medications']:
+            drug['supply_days'] = compute_supply_days(drug['fields'], drug['cell_refs'],
+                                                     snapshot=snapshot, matcher_version=version)
+    result['structure_preview'] = structure_preview(result)
+    return result
 
 
 def identify_drug(name: str, vocabulary: dict | None = None) -> dict:
@@ -424,7 +448,7 @@ def host_not_applicable_checks(prescription, *, content_version='v1'):
             continue
         raw = str(d['fields'].get('route', ''))
         term = d.get('supply_days', {}).get('terminology', {}).get('route', {})
-        if term.get('raw_text') != raw or not term.get('recognized'):
+        if not content_at_least(content_version, 9) and (term.get('raw_text') != raw or not term.get('recognized')):
             term = match_term(raw, 'route', snapshot)
             pair = re.fullmatch(r'([^()（）]+)[(（]([^()（）]+)[)）]', raw.strip())
             if pair:

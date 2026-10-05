@@ -50,9 +50,9 @@ def computed_daily_dose_mg(fields: dict, supply: dict) -> Decimal | None:
 
 def compute_supply_days(fields: dict, cell_refs: dict | None = None, *,
                         snapshot: VocabularySnapshot | None = None,
-                        legacy: bool = False) -> dict:
+                        legacy: bool = False, matcher_version: str | None = None) -> dict:
     if legacy:
-        if snapshot is not None:
+        if snapshot is not None or matcher_version is not None:
             raise ValueError('terminology_legacy_snapshot_conflict')
         from app.services._table_supply_days_legacy import compute_supply_days as legacy_compute
         return legacy_compute(fields, cell_refs)
@@ -60,8 +60,8 @@ def compute_supply_days(fields: dict, cell_refs: dict | None = None, *,
     refs = cell_refs or {}
     raw_frequency = refs.get('frequency', {}).get('raw_text', fields.get('frequency'))
     raw_route = refs.get('route', {}).get('raw_text', fields.get('route'))
-    frequency = match_term(raw_frequency, 'frequency', snapshot)
-    route = match_term(raw_route, 'route', snapshot)
+    frequency = match_term(raw_frequency, 'frequency', snapshot, matcher_version=matcher_version)
+    route = match_term(raw_route, 'route', snapshot, matcher_version=matcher_version)
     per_day = project_per_day(frequency, allow_cross_day_average=True)
     inputs = {key: fields.get(key, "") for key in ("specification", "quantity", "dose", "frequency")}
     result = {"version": "supply-days/v2", "status": "gap", "days": None,
@@ -73,6 +73,9 @@ def compute_supply_days(fields: dict, cell_refs: dict | None = None, *,
               "raw_inputs": {key: refs.get(key, {}).get("raw_text", fields.get(key, "")) for key in
                              ("specification", "quantity", "dose", "frequency", "route", "packaging", "raw_name", "dosage_form")},
               "meaning": "本处方供药天数，不代表实际服药或总疗程"}
+
+    if matcher_version is not None:
+        result['matcher_version'] = matcher_version
 
     def gap(reason: str) -> dict:
         result["reason"] = reason
