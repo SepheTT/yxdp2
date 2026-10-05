@@ -160,12 +160,41 @@ def host_conclusion_drafts(prescription, content, policy_facts, served):
     drafts = {}
     policy = content['institution_policy']
     duration = policy_facts['duration_policy']
+    risk = policy_facts.get('gastroprotection_risk')
+    def policy_basis(ids):
+        entries = [e for e in policy.get('deterministic_evidence_queries', []) if e['id'] in ids]
+        basis = []
+        for entry in entries:
+            found = [{'source_ref': ref, 'quote': text} for ref, texts in served.items()
+                     for text, doc in texts if doc == entry['document_id'] and re.search(entry['passage_pattern'], text, re.I)]
+            if not found:
+                return []
+            basis.extend(found)
+        return basis
+    risk_ids = []
+    if risk:
+        if risk['nsaid_present']:
+            risk_ids += ['nsaid_risks'] if risk['nsaid_verdict'] == '合理' else ['nsaid_low_risk', 'nsaid_risks']
+        if risk['oral_anticoagulant_present']:
+            risk_ids += ['antithrombotic_risks', 'antithrombotic_ppi']
+        if risk['required_verdict']:
+            verdict = risk['required_verdict']
+            drafts['gastroprotection'] = dict(check_key='gastroprotection', issue_type='gastroprotection',
+                assessability='checked', verdict=verdict,
+                reason='按机构口径与本处方记录内的宿主风险因素判断胃黏膜保护：' +
+                    ('存在风险因素。' if verdict == '合理' else '无记录内风险因素；普通NSAIDs须为门诊短期用量，口服抗凝药按共识高风险条件排除。') +
+                    '未记录不代表患者终生无病史；年龄边界按机构≥65岁，指南原文>65岁。',
+                recommendation='由药师核实并调整处方。' if verdict == '不合理' else '',
+                medication_ids=[], fact_refs=[], basis=policy_basis(risk_ids), conflict=False,
+                determination_source='host_deterministic_rule')
     rules = []
     if policy_facts['required_verdict']:
         rules.append(('indication', policy['indication_list_pattern'], None,
             '按本次交付的治疗/预防指征清单核对：'
             + ('不确定诊断不能作为适应证；' if policy_facts['excluded_diagnoses'] else '')
             + ('PCI术后本处方无抗血小板药，PCI本身不构成适应证；' if 'pci_without_antiplatelet' in policy_facts['triggered_rules'] else '')
+            + ('慢性肾功能不全/慢性肾脏病不等同于急性肾衰竭或肾脏替代治疗，不能单独成立预防指征；' if 'chronic_renal_not_sup' in policy_facts['triggered_rules'] else '')
+            + ('本处方联用药物的记录内胃黏膜保护风险因素不满足机构预防口径；' if risk and risk['required_verdict'] == '不合理' else '')
             + '宿主未发现其他确定或未分类的可能适应证；已知无关共病不满足清单条件。'))
     if duration['required_verdict']:
         acute = duration['effective_classification'] == 'acute'
@@ -176,11 +205,63 @@ def host_conclusion_drafts(prescription, content, policy_facts, served):
     for key, pattern, document, reason in rules:
         basis = [{'source_ref': ref, 'quote': text} for ref, texts in served.items()
                  for text, doc_id in texts if (document is None or doc_id == document) and re.search(pattern, text, re.I)]
+        if key == 'indication' and risk:
+            required_ids = (['renal_sup'] if 'chronic_renal_not_sup' in policy_facts['triggered_rules'] else []) + (risk_ids if risk['required_verdict'] == '不合理' else [])
+            extra = policy_basis(required_ids)
+            basis = basis + extra if not required_ids or extra else []
         drafts[key] = dict(check_key=key, issue_type=key, assessability='checked', verdict='不合理',
             reason=reason, recommendation='由药师核实并调整处方。', medication_ids=[],
             fact_refs=[], basis=basis, conflict=False,
             determination_source='host_deterministic_rule')
     return drafts
+
+
+def required_policy_evidence(policy_facts, content):
+    """Only retrieve the clauses needed by this prescription's policy branch."""
+    risk = policy_facts['gastroprotection_risk']
+    ids = set()
+    if 'chronic_renal_not_sup' in policy_facts['triggered_rules']:
+        ids.add('renal_sup')
+    if risk['nsaid_present']:
+        ids.update({'nsaid_low_risk', 'nsaid_risks'})
+    if risk['oral_anticoagulant_present']:
+        ids.update({'antithrombotic_risks', 'antithrombotic_ppi'})
+    return [e for e in content['institution_policy']['deterministic_evidence_queries'] if e['id'] in ids]
+
+
+def policy_evidence_delivered(passages, entry):
+    import re
+    return any(p.get('document_id') == entry['document_id'] and
+               re.search(entry['passage_pattern'], p.get('excerpt', ''), re.I) for p in passages)
+
+
+def retrieve_policy_evidence(ctx, entry):
+    """Existing canonical literal gateway, ACL and active version, like article 19."""
+    from app.services.document_retrieval_gateway import (AuthorizationContext, RequestedScope,
+        resolve_retrieval_scope, find_canonical_children_literal)
+    from app.services.tool_runtime.kb_delivery import render_chunk, delivered_text
+    document = entry['document_id']
+    with ctx.conn_factory() as conn:
+        scope = resolve_retrieval_scope(conn,
+            AuthorizationContext(kind='skill_run', actor_user_id=ctx.user_id, persisted_run_id=ctx.parent_run_id),
+            RequestedScope(requested_doc_ids=(document,)))
+        exact = next((s for s in scope.canonical_scopes if s.doc_id == document), None)
+        if exact is None:
+            return []
+        rows = find_canonical_children_literal(conn, resolved_scope=scope, exact_scope=exact,
+            literal_keyword=entry['literal_keyword'], limit=8, ranking_query=entry['literal_keyword'])
+        for row in rows:
+            excerpt = delivered_text(render_chunk(row.get('evidence_text', '')))
+            if not policy_evidence_delivered([dict(document_id=document, excerpt=excerpt)], entry):
+                continue
+            receipt = ctx.registry.mint(document_id=document,
+                document_name=scope.authoritative_doc_title(document), usage='formal_evidence',
+                runtime_owner='workflow', chunk_id=row['kb_chunk_id'], page_no=row['page_no'],
+                parse_run_id=exact.active_parse_run_id, projection_id=exact.active_projection_id,
+                excerpt=excerpt, evidence_text_hash=row.get('evidence_text_hash'), origin_run_id=ctx.parent_run_id)
+            return [dict(source_ref=receipt.source_ref, excerpt=excerpt,
+                         doc_title=receipt.document_name, page_no=receipt.page_no)]
+    return []
 
 
 def article19_delivered(passages, document_id):
@@ -305,20 +386,20 @@ def explicit_fact_conflicts(prescription, candidate, content):
 
 
 def validate_io_result(prescription, model_result, *, output, run_id, registry,
-                       deliveries, allowed_document_ids):
+                       deliveries, allowed_document_ids, content_version="v3"):
     """v3 has no cell binding gates. Only current delivery and host truth gate."""
     from app.services.ppi_review_content import load_content, clinical_policy_facts, host_not_applicable_checks
     from app.services.table_review_result_contract import (GuidelineDelivery, bind_guideline_delivery,
         TableReviewProtocolError, required_medication_ids, aggregate_prescription_verdict,
         TEXT_RUNAWAY_GUARD_CHARS, TEXT_TRUNCATION_MARKER)
-    content = load_content('v3')
+    content = load_content(content_version)
     model_result = repair_result_structure(model_result, prescription)
     if not isinstance(model_result, dict) or not isinstance(model_result.get('checks'), list):
         raise TableReviewProtocolError('result_envelope_invalid')
     repairs = getattr(model_result, 'io_repairs', [])
-    output.update(io_control_version='ppi-io-control/v3-r2', io_repairs=repairs,
+    output.update(io_control_version='ppi-io-control/v4' if content_version == 'v4' else 'ppi-io-control/v3-r2', io_repairs=repairs,
                   host_facts=host_fact_display(prescription))
-    policy = clinical_policy_facts(prescription, 'v3')
+    policy = clinical_policy_facts(prescription, content_version)
     output['institution_policy_facts'] = policy
     served, citation_refs = {}, {}
     for delivery in deliveries:
@@ -430,9 +511,46 @@ def validate_io_result(prescription, model_result, *, output, run_id, registry,
                 checked[field] = checked[field][:TEXT_RUNAWAY_GUARD_CHARS-len(TEXT_TRUNCATION_MARKER)] + TEXT_TRUNCATION_MARKER
                 checked[field + '_truncated'] = True
         output['checks'].append(checked)
+    if content_version == 'v4':
+        inherit_duration_without_indication(output, policy)
     output.update(execution_status='succeeded', verdict=aggregate_prescription_verdict(output['checks']),
         assessability='missing' if any(c['verdict'] == '需人工' for c in output['checks']) else 'checked')
     return output
+
+
+def inherit_duration_without_indication(output, policy):
+    """Reuse an evidence-validated all-indications exclusion, never a bare negative."""
+    import re
+    checks = {c['check_key']: c for c in output['checks']}
+    indication = checks['indication']
+    if indication['verdict'] != '不合理' or not indication['basis'] or indication['gap_reasons']:
+        return
+    risk = policy['gastroprotection_risk']
+    positive_prevention = any(checks[k]['verdict'] == '合理' and checks[k].get('assessability') != 'not_applicable'
+                              for k in ('gastroprotection',))
+    if positive_prevention:
+        return
+    host_excluded_all = policy['required_verdict'] == '不合理'
+    explicit_model_exclusion = bool(re.search(r'无任何PPI(?:治疗或预防|治疗及预防)适应证', indication['reason'], re.I))
+    # Frozen model responses can be replayed only when no prevention partner
+    # exists and conditional assessment is complete. A partial treatment
+    # exclusion must never cancel unresolved prophylaxis.
+    no_partner = not (policy['antiplatelet_present'] or policy['anticoagulant_present'] or risk['nsaid_present']) and checks['gastroprotection'].get('assessability') == 'not_applicable'
+    conditional_complete = checks['conditional_indication']['verdict'] != '需人工' and not checks['conditional_indication']['gap_reasons']
+    prevention_complete = checks['gastroprotection'].get('assessability') == 'not_applicable' or (
+        checks['gastroprotection']['verdict'] == '不合理' and not checks['gastroprotection']['gap_reasons'])
+    model_excluded = conditional_complete and prevention_complete and (explicit_model_exclusion or (
+        no_partner and bool(re.search(r'(?:无|不构成|不满足|不属于)[^。；]*(?:适应证|指征)', indication['reason']))))
+    if not (host_excluded_all or model_excluded):
+        return
+    duration = checks['duration']
+    duration.update(model_verdict=duration.get('model_verdict', duration['verdict']),
+        model_host_conflict=duration['verdict'] != '不合理', verdict='不合理', assessability='checked',
+        determination_source='host_inherited_no_ppi_indication', gap_reasons=[],
+        basis=deepcopy(indication['basis']), basis_status='已引用指南',
+        reason='随适应证不合理：已按本次交付原文排除本处方全部PPI治疗及预防指征，疗程无依据；不再单独要求急慢性分类。' + indication['reason'],
+        recommendation='由药师核实PPI必要性并调整处方。')
+    policy['duration_policy']['indication_dependency'] = 'no_ppi_indication_evidence_verified'
 
 
 def host_policy_conflicts(candidate, policy):
@@ -456,6 +574,6 @@ def host_policy_conflicts(candidate, policy):
         stripped = diagnosis['text']
         for marker in diagnosis['markers']: stripped = stripped.replace(marker, '')
         stripped = stripped.strip('（）() ')
-        if stripped and re.search(r'确诊\s*' + re.escape(stripped), text) and not any(stripped in d for d in policy['eligible_diagnoses']):
+        if stripped and re.search(r'确诊\s*' + re.escape(stripped), text) and not any(stripped in d for d in policy.get('certain_diagnoses', policy.get('eligible_diagnoses', []))):
             codes.add('model_uncertain_diagnosis_confirmed_conflict')
     return sorted(codes)
