@@ -4335,13 +4335,14 @@ def _call_llm_with_tools(
 
     from app.services.material_blocks.run_budget import ACTIVE
     material_budget = ACTIVE.get() if patient_record_run_id else None
-    with httpx.Client(timeout=httpx.Timeout(settings.llm_timeout_seconds, connect=10.0)) as client:
+    request_timeout = max(settings.llm_timeout_seconds, 360) if patient_record_run_id else settings.llm_timeout_seconds
+    with httpx.Client(timeout=httpx.Timeout(request_timeout, connect=10.0)) as client:
         for attempt in range(attempts):
             reserved = material_budget.reserve(payload, outer=True) if material_budget else None
             request_options = {}
             if material_budget:
                 remaining = material_budget.remaining()
-                request_options["timeout"] = httpx.Timeout(min(settings.llm_timeout_seconds, remaining), connect=min(10.0, remaining))
+                request_options["timeout"] = httpx.Timeout(min(request_timeout, remaining), connect=min(10.0, remaining))
             started = time.monotonic()
             status_code: int | None = None
             try:

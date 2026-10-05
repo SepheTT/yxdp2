@@ -7,6 +7,7 @@ from contextvars import ContextVar
 from fastapi import HTTPException
 from app.services.patient_record_output_budget import size, encoded
 from app.services.material_blocks.run_budget import BudgetExceeded
+from app.services.tool_runtime.kb_delivery import delivered_text
 
 MATERIAL_FETCH = ContextVar('patient_record_material_fetch', default=False)
 ABNORMAL_FLAGS = ('h', 'l', '↑', '↓', '异常', '偏高', '偏低', 'high', 'low', 'abnormal')
@@ -62,7 +63,7 @@ class DeliverySet:
                 if ref and type(value.get('start')) is int and type(value.get('end')) is int:
                     self.ranges.setdefault(ref, []).append((value['start'], value['end']))
                 if ref and isinstance(value.get('content'), str):
-                    self.kb_content[ref] = value['content']
+                    self.kb_content[ref] = delivered_text(value)
                 for child in value.values(): walk(child)
             elif isinstance(value, list):
                 for child in value: walk(child)
@@ -291,8 +292,7 @@ def assemble(preparation, block, params, max_chars):
                     result['gaps'].append(gap('basis_retrieval_failed', error_code=payload['error_code'])); continue
                 for hit in payload.get('results', []):
                     expected += 1
-                    item = {k:hit[k] for k in ('title','doc_title','document_name','document_id','page','page_no','source_ref','source_type','content') if k in hit}
-                    if len(item.get('content', '')) > 500: item['content'] = item['content'][:500]
+                    item = {k:hit[k] for k in ('title','doc_title','document_name','document_id','page','page_no','source_ref','source_type','content','truncated','original_chars','delivered_start','delivered_end') if k in hit}
                     if not add(item): result['gaps'].append(gap('block_budget')); break
                 if not payload.get('results'): result['gaps'].append(gap('basis_not_found'))
             if len(chosen) < len(queries): result['gaps'].append(gap('queries_pending', count=len(queries)-len(chosen)))
@@ -320,6 +320,7 @@ def assemble(preparation, block, params, max_chars):
                 mapped = params.get('focus_areas', {}).get(params['focus'])
                 if mapped: terms = mapped
                 else: result['gaps'].append(gap('focus_mapping_missing'))
+            result['required_fact_ids'] = []
             present = set()
             def selected_rows():
                 # Labs are read in full: listed terms only set priority below.
@@ -416,10 +417,21 @@ def assemble(preparation, block, params, max_chars):
                 # never read discarded entries merely to mint receipts.
                 label = str(fields.get('name') or '')[:12] if kind == 'basics' else None
                 if kind != 'medications' and size(result) + size(item) > max_chars - 1200:
-                    if label is not None: p.diagnostics.append(dict(label=label, outcome='skipped_before_linking'))
+                    if label is not None:
+                        p.diagnostics.append(dict(label=label, outcome='skipped_before_linking'))
+                        result['gaps'].append(gap('required_fact_not_delivered', field=name, fact_id=identity, detail='block_budget'))
+                    elif kind == 'key_labs' and any(t.casefold() in name.casefold() for t in terms):
+                        result['gaps'].append(gap('required_fact_not_delivered', field=name, fact_id=identity, detail='block_budget'))
                     continue
                 item.update(linked(row, identity, DIMENSION[kind]))
                 added = add(item)
+                required = kind == 'basics' or (kind == 'key_labs' and any(t.casefold() in name.casefold() for t in terms))
+                if required:
+                    if added:
+                        result['required_fact_ids'].append(identity)
+                    if not added or not item.get('record_refs'):
+                        result['gaps'].append(gap('required_fact_not_delivered', field=name, fact_id=identity,
+                            detail='block_budget' if not added else 'record_evidence_missing'))
                 if kind == 'medications' and not added:
                     result['gaps'].append(gap('record_evidence_missing', item_id=identity))
                 if label is not None:
@@ -441,21 +453,35 @@ def assemble(preparation, block, params, max_chars):
     if kind == 'medications': result['coverage']['expected_complete'] = p.delivery.expected_complete
     if expected > len(result['items']): result['gaps'].append(gap('material_pending', count=expected-len(result['items'])))
     if not result['items']: result['gaps'].append(gap('material_empty'))
+    # Repeated missing occurrences share a named field gap, without losing counts.
+    required_gaps = {}
+    other_gaps = []
+    for value in result['gaps']:
+        if value['code'] != 'required_fact_not_delivered':
+            other_gaps.append(value)
+            continue
+        key = (value.get('field'), value.get('detail'))
+        if key not in required_gaps:
+            required_gaps[key] = {**value, 'count': 0}
+        required_gaps[key]['count'] += 1
+    result['gaps'] = other_gaps + list(required_gaps.values())
     # Gap descriptions are bounded too. Preserve counts when an audit would
     # consume the block, rather than silently truncate individual fields.
     counts = {}
     for value in result['gaps']: counts[value['code']] = counts.get(value['code'],0)+1
     if size(result) > max_chars - 300:
-        result['gaps'] = [dict(code=k,count=v) for k,v in counts.items()]
+        result['gaps'] = [g for g in result['gaps'] if g['code'] == 'required_fact_not_delivered'] + [dict(code=k,count=v) for k,v in counts.items() if k != 'required_fact_not_delivered']
     if size(result) > max_chars - 200:
         result.pop('reference_summary',None)
         result.pop('drug_names',None)
     while kind != 'medications' and size(result) > max_chars - 200 and result['items']:
-        result['items'].pop()
+        removed = result['items'].pop()
+        required_gap = gap('required_fact_not_delivered', field=(removed.get('fields') or {}).get('name'), fact_id=removed.get('fact_id'), detail='block_budget') if removed.get('fact_id') in result.get('required_fact_ids', []) else None
         prune_originals(result)
         result['coverage']['delivered_count'] -= 1
         result['coverage']['pending_count'] += 1
-        result['gaps'] = [gap('block_budget')]
+        result['gaps'] = [g for g in result['gaps'] if g['code'] == 'required_fact_not_delivered'] + [gap('block_budget')]
+        if required_gap: result['gaps'].append(required_gap)
     result['has_more'] = bool(result['coverage']['pending_count'] or result['gaps'])
     result['status'] = 'partial' if result['has_more'] else 'complete'
     refs = [{k:o['source'][k] for k in ('source_ref','start','end')} for o in result['originals']]

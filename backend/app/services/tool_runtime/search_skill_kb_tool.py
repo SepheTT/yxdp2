@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from app.services.tool_runtime.kb_delivery import render_chunk, delivered_text
+
 import time
 from typing import Any, Callable
 
@@ -150,7 +152,7 @@ def build_search_skill_kb_runtime_tool(
     """Build the tool-runtime `search_skill_kb` tool.
 
     `receipt_minter` is opt-in and forwarded to the payload executor: it sees the
-    raw host hits that were returned and may mint grounding receipts for them.
+    host hits with only the served raw text and may mint grounding receipts for them.
     Callers that pass nothing get today's behaviour verbatim.
     """
     if bound_doc_ids is None:
@@ -404,12 +406,14 @@ def _attach_source_receipts(
 
     Only returned hits are passed here, so a candidate the host retrieved but
     discarded can never become a displayable source. Identity stays host-side:
-    the minter reads the raw hit and may hand back an opaque `source_ref` to
+    the minter reads the host identity and delivered prefix and may hand back an opaque `source_ref` to
     expose (marker-based citation paths need one) or `None` (title-based citation
     paths do not, and then the payload the model sees stays byte-identical).
     """
     for hit, item in zip(hits, results):
-        source_ref = receipt_minter(hit)
+        # Preserve the gateway identity/hash, but mint only the served raw span.
+        served = {**hit, "text": delivered_text(item), "chunk_text": delivered_text(item)}
+        source_ref = receipt_minter(served)
         if source_ref:
             item["source_ref"] = source_ref
 
@@ -427,7 +431,7 @@ def build_search_skill_kb_payload_executor(
     """Build the `search_skill_kb` payload executor.
 
     `receipt_minter` is opt-in: when a caller passes one, it is handed the raw
-    host hit (doc_id / chunk_id / text — none of which the model may see) and may
+    host hit identity and delivered raw text prefix and may
     return an opaque `source_ref` that is attached to the corresponding returned
     result. Callers that pass nothing get today's payload verbatim.
     """
@@ -529,7 +533,7 @@ def build_search_skill_kb_payload_executor(
                         ),
                         "doc_title": candidate.get("doc_title", ""),
                         "page_no": candidate.get("page_no"),
-                        "content": str(candidate.get("text") or "")[:800],
+                        **render_chunk(candidate.get("text")),
                         "score": round(float(
                             (candidate.get("retrieval_scores") or {}).get("reranker")
                             or (candidate.get("retrieval_scores") or {}).get("lexical")
@@ -610,7 +614,7 @@ def build_search_skill_kb_payload_executor(
                 {
                     "doc_title": hit.get("doc_title", ""),
                     "page_no": hit.get("page_no"),
-                    "content": (hit.get("text") or hit.get("chunk_text") or "")[:500],
+                    **render_chunk(hit.get("text") or hit.get("chunk_text")),
                     "score": round(float(hit.get("retrieval_score", 0.0)), 4),
                     "retrieval_mode": (bundle.trace.get("provider") or {}).get("provider"),
                     "source_chunk_id": hit.get("source_chunk_id") or hit.get("chunk_id"),

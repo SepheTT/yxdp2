@@ -62,7 +62,7 @@
     "host_contract_compatibility": "S3_object_facts_entry_id_verdict; offline_only_real_trial_pending",
     "discharge_rule_file": "references/discharge_rule.md"
   },
-  "version": "0.3.4",
+  "version": "0.3.5",
   "template": {
     "id": "check_one_record",
     "version": 1,
@@ -147,17 +147,17 @@
       "max_calls_per_round": 2,
       "max_qa_calls": 1,
       "max_kb_queries_total": 3,
-      "max_prompt_tokens": 30000,
-      "max_total_prompt_tokens": 120000,
+      "max_prompt_tokens": 48000,
+      "max_total_prompt_tokens": 360000,
       "max_outer_model_attempts": 5,
       "max_model_attempts_total": 12,
       "max_qa_model_attempts": 6,
-      "max_run_seconds": 300,
-      "stop_supplement_seconds": 240,
+      "max_run_seconds": 900,
+      "stop_supplement_seconds": 720,
       "max_prefetch_seconds": 45,
       "max_prefetch_responses": 128,
       "max_prepared_chars": 1000000
     }
   },
-  "package_hash": "sha256:658ce0fe451ad1e9ef1c05ab5db1af53c74cbf2e8a29d68be27449bcb4f7c8dd"
+  "package_hash": "sha256:c0955c3063571773e7224d72df46b036e42c005998a938fc6a7fe19d1ac46cb7"
 }

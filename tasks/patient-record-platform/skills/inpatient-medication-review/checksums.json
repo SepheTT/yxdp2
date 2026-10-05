@@ -3,7 +3,7 @@
   "files": [
     {
       "path": "SKILL.md",
-      "sha256": "sha256:f877517565ac74bf94dcbb0525e2c7db95e188a8c39e3bfd9c8174d5f710dfaf"
+      "sha256": "sha256:1ebc97c8533c8d2786ef2398008340b320237a9f62c3eb0c6aa38090b804dbea"
     },
     {
       "path": "kb-bindings.json",
@@ -23,7 +23,7 @@
     },
     {
       "path": "skill.pkg.json",
-      "sha256": "sha256:daeda795cdf42a3938162bb9da07819e0289d847c08eced0abfef5e7f31fc30d"
+      "sha256": "sha256:565b2bcf8b8b9a319334cb41eefc92d6905462deb892603d35defdfdfe17afad"
     }
   ]
 }

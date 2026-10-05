@@ -231,15 +231,15 @@ class KbReceiptRegistrationTest(unittest.TestCase):
         self.assertEqual(registry.receipts, ())
         self.assertEqual(registry.access_counts()["success"], 1)
 
-    def test_excerpt_capped_at_600_chars(self):
+    def test_excerpt_capped_at_4000_chars(self):
         registry = _registry()
         self._search(
-            [{"doc_id": "doc-1", "doc_title": "指南", "chunk_id": "c-1", "text": "a" * 900}],
+            [{"doc_id": "doc-1", "doc_title": "指南", "chunk_id": "c-1", "text": "a" * 4500}],
             registry=registry,
         )
 
         (receipt,) = registry.receipts
-        self.assertEqual(len(receipt.excerpt), 600)
+        self.assertEqual(len(receipt.excerpt), 4000)
 
     # -- result shape ------------------------------------------------------
 

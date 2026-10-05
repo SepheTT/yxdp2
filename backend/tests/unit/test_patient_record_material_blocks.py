@@ -44,7 +44,7 @@ class DeclarationTests(unittest.TestCase):
 
     def test_unknown_input_budget_cycles_profiles_and_identity_fail_closed(self):
         values=[plan([declaration('invented')]),plan([declaration('record.basics',{'user_id':'admin'})]),
-            plan([declaration('record.basics',max_chars=6001)]),plan(limits={'max_prompt_tokens':30001}),
+            plan([declaration('record.basics',max_chars=6001)]),plan(limits={'max_prompt_tokens':48001}),
             plan([declaration('record.basics',{'names':{'input_ref':'focus_scope'}})]),
             plan([declaration('record.key_labs',{'profile':'imagined'})]),
             plan([declaration('knowledge.topic_search',{'queries':['x'],'drug_names_ref':{'material_ref':'later.drug_names'}}),
@@ -579,7 +579,7 @@ class RuntimeTests(unittest.TestCase):
                 if mode=='cumulative':self.meta['skill_config_json']['material_plan']['limits']={'max_total_prompt_tokens':1000}
                 def model(*a,**kw):
                     count[0]+=1
-                    if mode=='time':times[0]=301.0
+                    if mode=='time':times[0]=901.0
                     return {'content':json.dumps({'kb_queries':['剂量']})} if count[0]==1 else self.response()
                 result,steps=self.run_agent(model,clock=lambda:times[0])
                 self.assertEqual(result['status'],'success');self.assertTrue(result['output_object']['gaps'])
@@ -884,10 +884,20 @@ class TransportBudgetTests(unittest.TestCase):
         with patch.object(tasks,'get_settings',return_value=settings),patch.object(models,'skill_run_target',return_value=target),\
              patch.object(tasks.httpx,'Client',return_value=client),patch('app.llm.registry_runtime.record_chat_completion_attempt'),\
              patch.object(tasks.time,'sleep'),budget_scope(budget):
-            with self.assertRaises(BudgetExceeded):tasks._call_llm_with_tools([{'role':'user','content':'fixture'}],[],patient_record_run_id='run')
+            with self.assertRaises(BudgetExceeded):tasks._call_llm_with_tools([{'role':'user','content':'fixture'}],[],patient_record_run_id='run',max_tokens=16384)
         self.assertEqual(client.post.call_count,2);self.assertEqual(budget.outer_attempts,2)
         self.assertGreater(budget.total_tokens,0)
-        self.assertLessEqual(client.post.call_args.kwargs['timeout'].read,300)
+        self.assertEqual(client.post.call_args.kwargs['timeout'].read,360)
+        self.assertEqual(client.post.call_args.kwargs['json']['max_tokens'],16384)
+        # A later request still obeys the remaining run budget, with no retry added.
+        short = RunBudget(clock=lambda:880, started=0)
+        client.post.reset_mock()
+        with patch.object(tasks,'get_settings',return_value=settings),patch.object(models,'skill_run_target',return_value=target), \
+             patch.object(tasks.httpx,'Client',return_value=client),patch('app.llm.registry_runtime.record_chat_completion_attempt'), \
+             patch.object(tasks.time,'sleep'),budget_scope(short):
+            with self.assertRaises(BudgetExceeded):
+                tasks._call_llm_with_tools([{'role':'user','content':'fixture'}],[],patient_record_run_id='run',max_tokens=16384)
+        self.assertEqual(client.post.call_args.kwargs['timeout'].read,20)
 
     def test_nested_structured_http_retry_budget_and_usage(self):
         from app.llm.client import LLMClient

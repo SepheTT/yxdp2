@@ -256,7 +256,7 @@ class ModelTamperingTests(unittest.TestCase):
         )
         self.assertEqual(project_knowledge_grounding(registry, validation)["status"], STATUS_NOT_USED)
 
-    def test_excerpt_is_host_text_capped_at_600_chars(self) -> None:
+    def test_excerpt_is_host_text_capped_at_4000_chars(self) -> None:
         registry = _registry()
         registry.record_access(channel="kb_search", status=ACCESS_STATUS_SUCCESS)
         receipt = registry.mint(
