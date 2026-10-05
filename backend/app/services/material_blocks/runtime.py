@@ -5,7 +5,7 @@ import re
 from copy import deepcopy
 import httpx
 from app.services.tool_call_protocol import ToolCallProtocolError
-from app.services.material_blocks.assembly import DeliverySet, Preparation, prepare_materials, prune_originals, operational_failure, compact_medication
+from app.services.material_blocks.assembly import DeliverySet, Preparation, prepare_materials, prune_originals, operational_failure, compact_medication, drop_satisfied_required_gaps
 from app.services.material_blocks.run_budget import RunBudget, BudgetExceeded, budget_scope, estimate_tokens
 from app.services.patient_record_output_budget import encoded, size
 from app.services import patient_record_result_contract as gate
@@ -152,6 +152,7 @@ def select_materials(materials, prompt, user_input, schemas, budget, extra=(), g
         if removing_required:
             last['gaps'].append(dict(code='required_fact_not_delivered', fact_id=removed.get('fact_id'),
                 field=(removed.get('fields') or {}).get('name'), detail=gap_code))
+            drop_satisfied_required_gaps(last)
         prune_originals(last)
         last['coverage']['delivered_count'] -= 1
         last['coverage']['pending_count'] += 1

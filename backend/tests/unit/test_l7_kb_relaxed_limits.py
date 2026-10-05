@@ -56,6 +56,16 @@ class RelaxedLimitsTests(unittest.TestCase):
         self.assertNotIn('weight', delivery.facts)
         self.assertFalse(delivery.allows('weight-original', 0, 6))
 
+    def test_skipped_repeat_of_a_delivered_field_is_not_a_missing_fact(self):
+        # L7 2026-10-05: age was delivered once, a later repeat did not fit and
+        # was reported as "必需事实未交付：年龄"; the model then checked nothing.
+        from app.services.material_blocks.assembly import drop_satisfied_required_gaps
+        material = weight_material()
+        material['gaps'] = [dict(code='required_fact_not_delivered', field='体重', fact_id='weight-2', detail='block_budget'),
+                            dict(code='required_fact_not_delivered', field='性别', fact_id='sex', detail='block_budget')]
+        drop_satisfied_required_gaps(material)
+        self.assertEqual([g['field'] for g in material['gaps']], ['性别'])
+
     def test_declared_required_labs_survive_optional_material(self):
         lab = weight_material()
         lab.update(block_id='record.key_labs', required_fact_ids=['weight'])
