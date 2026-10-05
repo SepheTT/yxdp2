@@ -1,0 +1,109 @@
+{
+  "version": "ppi-oral-table3-1/2020-v1",
+  "document_id": "d11fb7ad-f11f-446b-a295-f939817dfc5d",
+  "document_name": "质子泵抑制剂临床应用指导原则(2020年版).pdf",
+  "page_no": 4,
+  "table": "表3-1",
+  "scope": "口服剂；标准范围上界为表内较高标准值，不推定表外最大剂量",
+  "entries": [
+    {
+      "canonical_name": "奥美拉唑",
+      "low_maintenance_mg_per_day": 10,
+      "standard_mg_per_day": 20,
+      "standard_values_mg_per_day": [
+        20
+      ],
+      "source": {
+        "chunk_id": "kbc_149fc278968156322b37a391cab85289b5f3c8c6",
+        "source_unit_id": "dsu_8ae7414defbd78851a61a5bb7fd5c2ca",
+        "projection_id": "drp_a402b2a10ff47c79cc207dd6dbc523b2",
+        "quote": "表题：表3-1 质子泵抑制剂口服剂的标准剂量\n表格行：质子泵抑制剂: 奥美拉唑；标准治疗剂量/d: 20 mg；低维持剂量/d: 10 mg",
+        "quote_sha256": "ba124b707856b0b8e9566e2a4607540f7e79b0dc7d7e713c8199af0f0c33ad38"
+      }
+    },
+    {
+      "canonical_name": "兰索拉唑",
+      "low_maintenance_mg_per_day": 15,
+      "standard_mg_per_day": 30,
+      "standard_values_mg_per_day": [
+        30
+      ],
+      "source": {
+        "chunk_id": "kbc_2efe2f7fb54d0fc9aadd36b8445b1969112daf34",
+        "source_unit_id": "dsu_7ed30a430502e98e52d7d70be4ee405b",
+        "projection_id": "drp_a402b2a10ff47c79cc207dd6dbc523b2",
+        "quote": "表题：表3-1 质子泵抑制剂口服剂的标准剂量\n表格行：质子泵抑制剂: 兰索拉唑；标准治疗剂量/d: 30 mg；低维持剂量/d: 15 mg",
+        "quote_sha256": "f240957f0db0f9eeb9801341358444c6d5985abe58c331da6494d29a37032f6b"
+      }
+    },
+    {
+      "canonical_name": "泮托拉唑",
+      "low_maintenance_mg_per_day": 20,
+      "standard_mg_per_day": 40,
+      "standard_values_mg_per_day": [
+        40
+      ],
+      "source": {
+        "chunk_id": "kbc_0cf6062ea461f6c70570bda9219e879ae10afd06",
+        "source_unit_id": "dsu_7e4b3746db736d512fe24e593251a11c",
+        "projection_id": "drp_a402b2a10ff47c79cc207dd6dbc523b2",
+        "quote": "表题：表3-1 质子泵抑制剂口服剂的标准剂量\n表格行：质子泵抑制剂: 泮托拉唑；标准治疗剂量/d: 40 mg；低维持剂量/d: 20 mg",
+        "quote_sha256": "9079c5cd0025443f565a142f724b3129a64cebb9ef029e8c1ebffea5703eb8cb"
+      }
+    },
+    {
+      "canonical_name": "雷贝拉唑",
+      "low_maintenance_mg_per_day": 10,
+      "standard_mg_per_day": 20,
+      "standard_values_mg_per_day": [
+        20
+      ],
+      "source": {
+        "chunk_id": "kbc_71cbd09ce31ae2da2a16d345c63e5f7a7be3e253",
+        "source_unit_id": "dsu_398c5954e2864f4bb401abbc294eb9ea",
+        "projection_id": "drp_a402b2a10ff47c79cc207dd6dbc523b2",
+        "quote": "表题：表3-1 质子泵抑制剂口服剂的标准剂量\n表格行：质子泵抑制剂: 雷贝拉唑；标准治疗剂量/d: 20 mg；低维持剂量/d: 10 mg",
+        "quote_sha256": "5d25b7f6fb404b68e82dc6939ce0b50f6e774f09ea0fa740d4a07e5f0269ef56"
+      }
+    },
+    {
+      "canonical_name": "艾司奥美拉唑",
+      "low_maintenance_mg_per_day": 20,
+      "standard_mg_per_day": 40,
+      "standard_values_mg_per_day": [
+        20,
+        40
+      ],
+      "source": {
+        "chunk_id": "kbc_56019768afe11545bdf7d4f3127bf179c10ae60a",
+        "source_unit_id": "dsu_a66a011a5489570059176249281e88e2",
+        "projection_id": "drp_a402b2a10ff47c79cc207dd6dbc523b2",
+        "quote": "表题：表3-1 质子泵抑制剂口服剂的标准剂量\n表格行：质子泵抑制剂: 艾司奥美拉唑；标准治疗剂量/d: $20 \\text{ mg}^{\\text{a}}$ 或 $40 \\text{ mg}^{\\text{b}}$；低维持剂量/d: 20 mg",
+        "quote_sha256": "f50606b02797c7686c8926ef9311378bcba012422a25911ef823ca257e684125"
+      }
+    },
+    {
+      "canonical_name": "艾普拉唑",
+      "low_maintenance_mg_per_day": 5,
+      "standard_mg_per_day": 10,
+      "standard_values_mg_per_day": [
+        5,
+        10
+      ],
+      "source": {
+        "chunk_id": "kbc_ea322bc6502038fa6389914b6e521b0c69734575",
+        "source_unit_id": "dsu_5fc69f6434284322bc7014ea367ce89c",
+        "projection_id": "drp_a402b2a10ff47c79cc207dd6dbc523b2",
+        "quote": "表题：表3-1 质子泵抑制剂口服剂的标准剂量\n表格行：质子泵抑制剂: 艾普拉唑；标准治疗剂量/d: $5 \\text{ mg}^{\\text{a}}$ 或 $10 \\text{ mg}^{\\text{b}}$；低维持剂量/d: 5 mg",
+        "quote_sha256": "ef3a89bba835dbe7b5f8c7f63a7fb8b4eb68c6e89182338c58bebedcbe311a89"
+      }
+    }
+  ],
+  "footnote": {
+    "chunk_id": "kbc_7ac4b8b58dca0d08a5649d706dfaa3f317c95515",
+    "source_unit_id": "dsu_e9657ef8dcdea58222785281c4de29bc",
+    "projection_id": "drp_a402b2a10ff47c79cc207dd6dbc523b2",
+    "quote": "表注：备注:a非胃食管反流;b反流性食管炎",
+    "quote_sha256": "22872c92712dfd55b6b0709d5c3a9704f20b0f24eb708d3dfe0c019acbdd88a1"
+  }
+}

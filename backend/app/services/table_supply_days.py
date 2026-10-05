@@ -27,6 +27,27 @@ def _amount(text: str) -> tuple[Decimal, str] | None:
     return Decimal(match[1]), match[2] or ""
 
 
+def computed_daily_dose_mg(fields: dict, supply: dict) -> Decimal | None:
+    """Reuse host supply normalization/frequency; mass doses need no quantity.
+
+    Count doses require the existing supply parser's verified strength/unit.
+    Missing/variable frequency or non-mass units remain unassessable.
+    """
+    projection = supply.get('frequency_projection', {})
+    if projection.get('status') != 'computed':
+        return None
+    normalized = supply.get('normalized', {})
+    if supply.get('status') == 'computed' and normalized.get('dimension') == 'mass':
+        single = Decimal(normalized['single_dose'])
+    else:
+        dose = _amount(_text(fields.get('dose')))
+        if not dose or dose[1] not in UNITS or UNITS[dose[1]][0] != 'mass':
+            return None
+        single = dose[0] * UNITS[dose[1]][1]
+    daily = single * Decimal(projection['doses_per_day'])
+    return daily if daily > 0 else None
+
+
 def compute_supply_days(fields: dict, cell_refs: dict | None = None, *,
                         snapshot: VocabularySnapshot | None = None,
                         legacy: bool = False) -> dict:

@@ -1,0 +1,1043 @@
+{
+  "schema_version": "ppi-review-content/v1",
+  "checklist_version": "ppi-checklist/v8",
+  "clinical_status": "draft_unverified_pages",
+  "vocabulary": {
+    "version": "ppi-vocabulary/v1",
+    "source": "content migrated from ppi_table_batch_v1; runtime not reused",
+    "classes": {
+      "PPI": {
+        "Losec": "奥美拉唑",
+        "Nexium": "艾司奥美拉唑",
+        "esomeprazole": "艾司奥美拉唑",
+        "ilaprazole": "艾普拉唑",
+        "lansoprazole": "兰索拉唑",
+        "omeprazole": "奥美拉唑",
+        "pantoprazole": "泮托拉唑",
+        "rabeprazole": "雷贝拉唑",
+        "兰索拉唑": "兰索拉唑",
+        "兰索拉唑口崩片": "兰索拉唑",
+        "兰索拉唑肠溶片": "兰索拉唑",
+        "兰索拉唑肠溶胶囊": "兰索拉唑",
+        "埃索美拉唑": "艾司奥美拉唑",
+        "埃索美拉唑镁": "艾司奥美拉唑",
+        "壹丽安": "艾普拉唑",
+        "奥维加": "兰索拉唑",
+        "奥美拉唑": "奥美拉唑",
+        "奥美拉唑肠溶片": "奥美拉唑",
+        "奥美拉唑肠溶胶囊": "奥美拉唑",
+        "奥美拉唑钠": "奥美拉唑",
+        "奥美拉唑镁": "奥美拉唑",
+        "奥美拉唑镁肠溶片": "奥美拉唑",
+        "波利特": "雷贝拉唑",
+        "注射用兰索拉唑": "兰索拉唑",
+        "注射用奥美拉唑钠": "奥美拉唑",
+        "注射用泮托拉唑钠": "泮托拉唑",
+        "注射用艾司奥美拉唑钠": "艾司奥美拉唑",
+        "注射用艾普拉唑钠": "艾普拉唑",
+        "注射用雷贝拉唑钠": "雷贝拉唑",
+        "泮托拉唑": "泮托拉唑",
+        "泮托拉唑钠": "泮托拉唑",
+        "泮托拉唑钠肠溶片": "泮托拉唑",
+        "洛赛克": "奥美拉唑",
+        "洛赛克MUPS": "奥美拉唑",
+        "潘妥洛克": "泮托拉唑",
+        "耐信": "艾司奥美拉唑",
+        "艾司奥美拉唑": "艾司奥美拉唑",
+        "艾司奥美拉唑镁": "艾司奥美拉唑",
+        "艾司奥美拉唑镁肠溶片": "艾司奥美拉唑",
+        "艾普拉唑": "艾普拉唑",
+        "艾普拉唑肠溶片": "艾普拉唑",
+        "艾普拉唑钠": "艾普拉唑",
+        "达克普隆": "兰索拉唑",
+        "雷贝拉唑": "雷贝拉唑",
+        "雷贝拉唑钠": "雷贝拉唑",
+        "雷贝拉唑钠肠溶片": "雷贝拉唑"
+      },
+      "P-CAB": {
+        "tegoprazan": "替戈拉生",
+        "vonoprazan": "伏诺拉生",
+        "伏诺拉生": "伏诺拉生",
+        "富马酸伏诺拉生": "伏诺拉生",
+        "富马酸伏诺拉生片": "伏诺拉生",
+        "替戈拉生": "替戈拉生"
+      }
+    }
+  },
+  "documents": [
+    {
+      "document_key": "g2020",
+      "title": "质子泵抑制剂临床应用指导原则(2020年版)",
+      "priority": "primary",
+      "identity_status": "requires_current_kb_identity",
+      "pages_status": "lead_to_verify"
+    },
+    {
+      "document_key": "review",
+      "title": "质子泵抑制剂审方规则专家共识",
+      "priority": "supplement",
+      "identity_status": "requires_current_kb_identity",
+      "pages_status": "lead_to_verify"
+    },
+    {
+      "document_key": "optimization",
+      "title": "质子泵抑制剂优化应用专家共识",
+      "priority": "supplement",
+      "identity_status": "requires_current_kb_identity",
+      "pages_status": "lead_to_verify"
+    },
+    {
+      "document_key": "children",
+      "title": "儿童质子泵抑制剂合理使用专家共识(2019年版)",
+      "priority": "supplement",
+      "identity_status": "requires_current_kb_identity",
+      "pages_status": "lead_to_verify"
+    },
+    {
+      "document_key": "laryngeal",
+      "title": "咽喉反流性疾病诊断与治疗专家共识",
+      "priority": "supplement",
+      "identity_status": "requires_current_kb_identity",
+      "pages_status": "lead_to_verify"
+    },
+    {
+      "document_key": "antiplatelet",
+      "title": "抗血小板药物消化道损伤的预防和治疗中国专家共识(2012更新版)",
+      "priority": "supplement",
+      "identity_status": "requires_current_kb_identity",
+      "pages_status": "lead_to_verify"
+    },
+    {
+      "document_key": "antithrombotic",
+      "title": "口服抗栓药物相关消化道损伤防治专家共识",
+      "priority": "supplement",
+      "identity_status": "requires_current_kb_identity",
+      "pages_status": "lead_to_verify"
+    }
+  ],
+  "excluded_sources": [
+    "PPI 表格批量规则筛查参考依据"
+  ],
+  "conflict_policy": "2020指导原则优先；场景或具体药品依据冲突显式列出并需人工",
+  "supply_days_policy": "host-computed only; no inferred units",
+  "prescription_quantity_basis": {
+    "title": "处方管理办法",
+    "availability": "verified_current_kb",
+    "navigation": {
+      "document_id": "2a8fed7b-3954-46a1-8d75-e16c9021a746",
+      "page_no": 8,
+      "chunk_id": "kbc_839c8235c00db27848c25efe3af81c2a137e681a",
+      "runtime_evidence": false
+    },
+    "instruction": "导航不是证据；duration不合理仍引用本次交付第十九条原文。无注明理由栏不是缺口。"
+  },
+  "checks": [
+    {
+      "check_key": "indication",
+      "issue_type": "indication",
+      "title": "治疗指征",
+      "required": true,
+      "instruction": "只评价PPI本身的适应证、品种选择、剂量、频次、途径、疗程、与其他药的相互作用及重复用药；不评价其他药物方案是否完整或合理（包括幽门螺杆菌根除方案抗菌药数量）。 逐张按disease_diagnoses、symptom_diagnoses和全部药品对照交付适应证/预防指征清单；清单条件全部不满足可判无指征不合理，reason逐项说明。不确定诊断按确诊处理，PCI无抗血小板时另有确定适应证按其判断。无清单原文需人工/依据未核实；只有明确允许当前场景才列冲突。 确定诊断≠PPI适应证；腹痛归入symptom_diagnoses，不等于疾病诊断或适应证成立。检查全部治疗/预防条件；确认一条也不满足时明确写“无任何PPI治疗或预防适应证”。 症状不等于功能性消化不良诊断。仅腹痛、上腹痛、腹胀、恶心、呕吐、腹泻、消化不良症状等不构成PPI治疗适应证；功能性消化不良必须明确写为诊断，按共识表16序号1判断，不由症状推定。",
+      "fact_fields": [
+        "diagnoses"
+      ],
+      "page_leads": [
+        {
+          "document_key": "g2020",
+          "pages": [
+            1,
+            2,
+            6,
+            7
+          ],
+          "status": "lead_to_verify",
+          "runtime_evidence": false
+        },
+        {
+          "document_key": "review",
+          "pages": [
+            1,
+            9
+          ],
+          "status": "lead_to_verify",
+          "runtime_evidence": false
+        }
+      ]
+    },
+    {
+      "check_key": "gastroprotection",
+      "issue_type": "gastroprotection",
+      "title": "预防性保护",
+      "required": true,
+      "instruction": "只评价PPI本身的适应证、品种选择、剂量、频次、途径、疗程、与其他药的相互作用及重复用药；不评价其他药物方案是否完整或合理（包括幽门螺杆菌根除方案抗菌药数量）。 结合抗栓/NSAID和出血、溃疡风险；风险信息未提供不能放行或直接判无指征。",
+      "fact_fields": [
+        "diagnoses",
+        "medications"
+      ],
+      "page_leads": [
+        {
+          "document_key": "antithrombotic",
+          "pages": [
+            2,
+            3,
+            5,
+            6
+          ],
+          "status": "lead_to_verify",
+          "runtime_evidence": false
+        },
+        {
+          "document_key": "antiplatelet",
+          "pages": [
+            1,
+            2,
+            3,
+            4
+          ],
+          "status": "lead_to_verify",
+          "runtime_evidence": false
+        },
+        {
+          "document_key": "g2020",
+          "pages": [
+            6
+          ],
+          "status": "lead_to_verify",
+          "runtime_evidence": false
+        }
+      ]
+    },
+    {
+      "check_key": "drug_choice",
+      "issue_type": "drug_choice",
+      "title": "药物剂型选择",
+      "required": true,
+      "instruction": "只评价PPI品种选择，不评价其他药物方案完整性或抗菌药数量。只评价PPI本身的适应证、品种选择、剂量、频次、途径、疗程、与其他药的相互作用及重复用药；不评价其他药物方案是否完整或合理（包括幽门螺杆菌根除方案抗菌药数量）。",
+      "fact_fields": [
+        "medications",
+        "diagnoses"
+      ],
+      "page_leads": [
+        {
+          "document_key": "g2020",
+          "pages": [
+            3,
+            7
+          ],
+          "status": "lead_to_verify",
+          "runtime_evidence": false
+        },
+        {
+          "document_key": "children",
+          "pages": [
+            2,
+            3
+          ],
+          "status": "lead_to_verify",
+          "runtime_evidence": false
+        },
+        {
+          "document_key": "optimization",
+          "pages": [
+            8
+          ],
+          "status": "lead_to_verify",
+          "runtime_evidence": false
+        }
+      ]
+    },
+    {
+      "check_key": "dose",
+      "issue_type": "dose",
+      "title": "单次剂量",
+      "required": true,
+      "instruction": "只评价PPI本身的适应证、品种选择、剂量、频次、途径、疗程、与其他药的相互作用及重复用药；不评价其他药物方案是否完整或合理（包括幽门螺杆菌根除方案抗菌药数量）。 带单位核对，片粒只有明确规格和单位映射才换算；对照本次具体药物和指征段落，不用旧全药类阈值。；反流/食管炎的剂量按reflux_dose_policy及宿主dose_policy事实执行，模型不得覆盖宿主判定。",
+      "fact_fields": [
+        "medications"
+      ],
+      "page_leads": [
+        {
+          "document_key": "g2020",
+          "pages": [
+            3,
+            4
+          ],
+          "status": "lead_to_verify",
+          "runtime_evidence": false
+        },
+        {
+          "document_key": "optimization",
+          "pages": [
+            3
+          ],
+          "status": "lead_to_verify",
+          "runtime_evidence": false
+        }
+      ]
+    },
+    {
+      "check_key": "frequency",
+      "issue_type": "frequency",
+      "title": "给药频次",
+      "required": true,
+      "instruction": "只评价PPI本身的适应证、品种选择、剂量、频次、途径、疗程、与其他药的相互作用及重复用药；不评价其他药物方案是否完整或合理（包括幽门螺杆菌根除方案抗菌药数量）。 按实际处方频次和场景判断；按需或不可解析频次记缺口。",
+      "fact_fields": [
+        "medications"
+      ],
+      "page_leads": [
+        {
+          "document_key": "g2020",
+          "pages": [
+            3,
+            4
+          ],
+          "status": "lead_to_verify",
+          "runtime_evidence": false
+        },
+        {
+          "document_key": "optimization",
+          "pages": [
+            3
+          ],
+          "status": "lead_to_verify",
+          "runtime_evidence": false
+        }
+      ]
+    },
+    {
+      "check_key": "route",
+      "issue_type": "route",
+      "title": "给药途径",
+      "required": true,
+      "instruction": "只评价PPI本身的适应证、品种选择、剂量、频次、途径、疗程、与其他药的相互作用及重复用药；不评价其他药物方案是否完整或合理（包括幽门螺杆菌根除方案抗菌药数量）。 门诊静脉不能一概判不合理；结合诊断判断必要性，缺口服耐受、活动性出血等必要背景时记缺口。",
+      "fact_fields": [
+        "diagnoses",
+        "medications"
+      ],
+      "page_leads": [
+        {
+          "document_key": "g2020",
+          "pages": [
+            3,
+            4,
+            7
+          ],
+          "status": "lead_to_verify",
+          "runtime_evidence": false
+        },
+        {
+          "document_key": "review",
+          "pages": [
+            5
+          ],
+          "status": "lead_to_verify",
+          "runtime_evidence": false
+        }
+      ]
+    },
+    {
+      "check_key": "duration",
+      "issue_type": "duration",
+      "title": "供药天数和疗程",
+      "required": true,
+      "instruction": "只评价PPI本身的适应证、品种选择、剂量、频次、途径、疗程、与其他药的相互作用及重复用药；不评价其他药物方案是否完整或合理（包括幽门螺杆菌根除方案抗菌药数量）。 单张处方供药天数不等于实际服药或总疗程；仅超量（急性>7日、急诊>3日、超过适用指南疗程上限）判duration不合理。短于推荐总疗程可分次续方，不构成疗程不足；判合理并提示需按疗程续方。无适应证的问题只在indication/预防维度指出，不继承为duration不合理。",
+      "fact_fields": [
+        "medications"
+      ],
+      "page_leads": [
+        {
+          "document_key": "g2020",
+          "pages": [
+            6,
+            7
+          ],
+          "status": "lead_to_verify",
+          "runtime_evidence": false
+        },
+        {
+          "document_key": "laryngeal",
+          "pages": [
+            11,
+            12
+          ],
+          "status": "lead_to_verify",
+          "runtime_evidence": false
+        },
+        {
+          "document_key": "prescription_quantity",
+          "pages": [
+            8
+          ],
+          "status": "verified_current_kb_navigation",
+          "runtime_evidence": false
+        }
+      ]
+    },
+    {
+      "check_key": "diluent_admin",
+      "issue_type": "diluent_admin",
+      "title": "溶媒配液输注",
+      "required": true,
+      "instruction": "只评价PPI本身的适应证、品种选择、剂量、频次、途径、疗程、与其他药的相互作用及重复用药；不评价其他药物方案是否完整或合理（包括幽门螺杆菌根除方案抗菌药数量）。 静脉药按同处方其他药品核对候选溶媒和规格；候选并存不能凭空绑定同瓶；多候选、无配制关系或缺输注条件则记缺口。口服可说明不适用。",
+      "fact_fields": [
+        "medications"
+      ],
+      "page_leads": [
+        {
+          "document_key": "g2020",
+          "pages": [
+            4,
+            7
+          ],
+          "status": "lead_to_verify",
+          "runtime_evidence": false
+        },
+        {
+          "document_key": "children",
+          "pages": [
+            3
+          ],
+          "status": "lead_to_verify",
+          "runtime_evidence": false
+        }
+      ]
+    },
+    {
+      "check_key": "duplicate",
+      "issue_type": "duplicate",
+      "title": "重复抑酸",
+      "required": true,
+      "instruction": "只评价PPI本身的适应证、品种选择、剂量、频次、途径、疗程、与其他药的相互作用及重复用药；不评价其他药物方案是否完整或合理（包括幽门螺杆菌根除方案抗菌药数量）。 按真实药品行识别多PPI及H2RA/P-CAB组合；最长别名只算一个实例，组合需场景证据，不能一律判不合理。",
+      "fact_fields": [
+        "medications"
+      ],
+      "page_leads": [
+        {
+          "document_key": "review",
+          "pages": [
+            1,
+            9
+          ],
+          "status": "lead_to_verify",
+          "runtime_evidence": false
+        },
+        {
+          "document_key": "g2020",
+          "pages": [
+            1,
+            3
+          ],
+          "status": "lead_to_verify",
+          "runtime_evidence": false
+        }
+      ]
+    },
+    {
+      "check_key": "ddi_clopidogrel",
+      "issue_type": "ddi_clopidogrel",
+      "title": "氯吡格雷相互作用",
+      "required": true,
+      "instruction": "只评价PPI本身的适应证、品种选择、剂量、频次、途径、疗程、与其他药的相互作用及重复用药；不评价其他药物方案是否完整或合理（包括幽门螺杆菌根除方案抗菌药数量）。 分别核具体PPI，奥美拉唑/艾司奥美拉唑不泛化到全PPI；冲突或缺风险背景记需人工。",
+      "fact_fields": [
+        "medications"
+      ],
+      "page_leads": [
+        {
+          "document_key": "review",
+          "pages": [
+            3
+          ],
+          "status": "lead_to_verify",
+          "runtime_evidence": false
+        },
+        {
+          "document_key": "antithrombotic",
+          "pages": [
+            4
+          ],
+          "status": "lead_to_verify",
+          "runtime_evidence": false
+        },
+        {
+          "document_key": "laryngeal",
+          "pages": [
+            12
+          ],
+          "status": "lead_to_verify",
+          "runtime_evidence": false
+        }
+      ]
+    },
+    {
+      "check_key": "ddi_other",
+      "issue_type": "ddi_other",
+      "title": "其他相互作用",
+      "required": true,
+      "instruction": "只评价PPI本身的适应证、品种选择、剂量、频次、途径、疗程、与其他药的相互作用及重复用药；不评价其他药物方案是否完整或合理（包括幽门螺杆菌根除方案抗菌药数量）。 保留同方所有药：TKI、华法林、甲氨蝶呤、抗病毒药按具体药查；华法林并存不等于禁忌，甲氨蝶呤不默认高剂量。",
+      "fact_fields": [
+        "medications"
+      ],
+      "page_leads": [
+        {
+          "document_key": "review",
+          "pages": [
+            3,
+            5
+          ],
+          "status": "lead_to_verify",
+          "runtime_evidence": false
+        },
+        {
+          "document_key": "optimization",
+          "pages": [
+            8
+          ],
+          "status": "lead_to_verify",
+          "runtime_evidence": false
+        },
+        {
+          "document_key": "children",
+          "pages": [
+            4
+          ],
+          "status": "lead_to_verify",
+          "runtime_evidence": false
+        }
+      ]
+    },
+    {
+      "check_key": "pediatric_special",
+      "issue_type": "pediatric_special",
+      "title": "特殊人群",
+      "required": true,
+      "instruction": "只评价PPI本身的适应证、品种选择、剂量、频次、途径、疗程、与其他药的相互作用及重复用药；不评价其他药物方案是否完整或合理（包括幽门螺杆菌根除方案抗菌药数量）。 年龄触发适用性，儿童无体重不能核mg/kg；未列妊娠、肝肾等不等于不存在。",
+      "fact_fields": [
+        "age",
+        "medications"
+      ],
+      "page_leads": [
+        {
+          "document_key": "children",
+          "pages": [
+            2,
+            3
+          ],
+          "status": "lead_to_verify",
+          "runtime_evidence": false
+        },
+        {
+          "document_key": "g2020",
+          "pages": [
+            3,
+            7
+          ],
+          "status": "lead_to_verify",
+          "runtime_evidence": false
+        },
+        {
+          "document_key": "optimization",
+          "pages": [
+            8
+          ],
+          "status": "lead_to_verify",
+          "runtime_evidence": false
+        }
+      ]
+    },
+    {
+      "check_key": "conditional_indication",
+      "issue_type": "conditional_indication",
+      "title": "条件性指征",
+      "required": true,
+      "instruction": "只评价PPI本身的适应证、品种选择、剂量、频次、途径、疗程、与其他药的相互作用及重复用药；不评价其他药物方案是否完整或合理（包括幽门螺杆菌根除方案抗菌药数量）。 本处方无抗血小板、抗凝、NSAIDs、糖皮质激素等触发联用药，conditional_indication由宿主判not_applicable，省略模型判断，不询问手术史。存在触发联用药时，即使治疗适应证成立，仍按v4风险事实和本次指南判断预防；宿主能确定时宿主补判，未覆盖的真实风险缺口才需人工。",
+      "fact_fields": [
+        "diagnoses",
+        "medications"
+      ],
+      "page_leads": [
+        {
+          "document_key": "g2020",
+          "pages": [
+            8
+          ],
+          "status": "lead_to_verify",
+          "runtime_evidence": false
+        }
+      ]
+    }
+  ],
+  "institution_policy": {
+    "version": "ppi-institution-policy/2026-10-05-v8",
+    "source": {
+      "authority": "产品负责人",
+      "decision_date": "2026-10-05",
+      "confirmation_date": "2026-10-06",
+      "kind": "机构点评口径",
+      "task": "tasks/ppi-review/prompts/ppi-v7.report.md",
+      "authorization": "用户口径变更及2026-10-06回复可以确认接线方案"
+    },
+    "rules": [
+      {
+        "id": "pci_without_antiplatelet",
+        "instruction": "确定PCI术后且本处方无抗血小板药时，PCI本身不构成PPI适应证；另有确定PPI适应证按其判定，没有其他确定适应证才判不合理。抗凝不冒充抗血小板；抗凝预防等其他明确指征仍逐项判断。不得推测院外/其他处方用药。"
+      },
+      {
+        "id": "duration_limit_exceeded",
+        "instruction": "单张处方供药天数不等于实际服药或总疗程；仅超量（急性>7日、急诊>3日、超过适用指南疗程上限）判duration不合理。短于推荐总疗程可分次续方，不构成疗程不足；判合理并提示需按疗程续方。无适应证的问题只在indication/预防维度指出，不继承为duration不合理。"
+      },
+      {
+        "id": "chronic_renal_not_sup",
+        "instruction": "慢性肾功能不全/慢性肾脏病不等同于急性肾衰竭或接受肾脏替代治疗，不单独构成PPI预防指征；无其他确定适应证时适应证不合理。"
+      },
+      {
+        "id": "nsaid_gastroprotection",
+        "instruction": "联用NSAIDs时，年龄≥65、消化性溃疡/出血史、同时糖皮质激素/抗凝/抗血小板任一风险成立则胃黏膜保护合理；无风险因素的门诊短期普通NSAIDs联合PPI不合理。"
+      },
+      {
+        "id": "anticoagulant_gastroprotection",
+        "instruction": "口服抗凝药DOAC/华法林：按口服抗栓共识风险因素，年龄≥65、消化道出血/溃疡史、联合多种抗栓药、合用NSAIDs/激素，以及共识列出的消化道疾病、反流、Hp感染等风险判断；有则合理，无则不合理。只核本处方事实，不推断院外药物。"
+      },
+      {
+        "id": "indication_exclusion_scope",
+        "instruction": "确认无任何PPI治疗或预防指征时只在适应证维度指出，不重复为duration不合理；duration只核本张供药是否超量。"
+      },
+      {
+        "id": "gastritis_indication",
+        "instruction": "确定慢性胃炎视为医生判断存在相关症状，适应证合理。胃炎未注明急慢性按慢性并说明；急性沿用原口径。仅慢性萎缩性胃炎而无其他确定适应证需人工，萎缩性胃炎常胃酸偏低，PPI需谨慎，交药师判断。；儿童慢性胃炎仍需胃镜证实胃黏膜糜烂；成人症状推定不能替代胃镜证据。功能性消化不良仅交付条款，不套用慢性胃炎症状推定。"
+      },
+      {
+        "id": "uncertain_diagnosis_as_confirmed",
+        "instruction": "可疑、疑似、？、待排、待查、不能排除、不除外等修饰一律按确诊参与适应证与急慢性判断；明确否定诊断仍不成立。"
+      },
+      {
+        "id": "symptom_not_disease",
+        "instruction": "症状不等于功能性消化不良诊断。仅腹痛、上腹痛、腹胀、恶心、呕吐、腹泻、消化不良症状等不构成PPI治疗适应证；功能性消化不良必须明确写为诊断，按共识表16序号1判断，不由症状推定。"
+      },
+      {
+        "id": "ppi_only_review",
+        "instruction": "只评价PPI本身的适应证、品种选择、剂量、频次、途径、疗程、与其他药的相互作用及重复用药；不评价其他药物方案是否完整或合理（包括幽门螺杆菌根除方案抗菌药数量）。"
+      }
+    ],
+    "diagnosis_syntax": {
+      "uncertainty_markers": [
+        "可疑",
+        "疑似",
+        "怀疑",
+        "待排",
+        "待查",
+        "可能",
+        "不能排除",
+        "不除外",
+        "?",
+        "？",
+        "考虑",
+        "拟诊",
+        "疑诊"
+      ],
+      "separators": "[;；、,，/|\\n\\r]+",
+      "pci_patterns": [
+        "(?<![A-Za-z])PCI\\s*(?:术后|后)(?![A-Za-z])",
+        "(?:冠脉|冠状动脉)支架(?:置入|植入|植入术|置入术|术)?后",
+        "冠(?:脉|状动脉)(?:介入|介入术|介入治疗|介入治疗术)后"
+      ],
+      "symptom_terms": [
+        "腹痛",
+        "上腹痛",
+        "腹胀",
+        "上腹胀",
+        "恶心",
+        "呕吐",
+        "腹泻",
+        "消化不良",
+        "消化不良症状",
+        "反酸",
+        "烧心",
+        "烧灼感",
+        "上腹烧灼感",
+        "上腹灼烧感",
+        "嗳气",
+        "胃痛",
+        "食欲不振"
+      ]
+    },
+    "evidence_instruction": "机构口径、宿主事实及页码导航不是运行证据。不合理必须引用本次本处方交付原文source_ref/quote。允许依据适应证/预防指征清单原文，结合宿主确认的处方事实排除全部适用条件，判无指征、不合理；reason须写清清单列哪些条件、哪些条件不满足、本处方为何一条不满足，不能只写未见指征。required_verdict=不合理且未交付任何适应证/预防指征清单原文时才记依据未核实、需人工，具体写缺治疗清单还是预防危险因素段落。另有确定适应证按其判定；certain_diagnoses含按确诊处理的不确定疾病诊断，仅证明本次按诊断处理，确定诊断≠PPI适应证，必须对照治疗和预防适应证清单才可用于成立，excluded_diagnoses仅为明确否定诊断；symptom_diagnoses不可提升为疾病。与宿主确定性口径冲突仅记录，结论以宿主为准。 宿主确定性结论草案由宿主附本处方事实和交付原文，模型只确认或补理由。模型与宿主确定性规则冲突时记录冲突但以宿主规则为准。格式由宿主修复，不要求事实编号；必要判断不足保留需人工；不合理缺交付原文则需人工。 症状不等于功能性消化不良诊断。仅腹痛、上腹痛、腹胀、恶心、呕吐、腹泻、消化不良症状等不构成PPI治疗适应证；功能性消化不良必须明确写为诊断，按共识表16序号1判断，不由症状推定。 只评价PPI本身的适应证、品种选择、剂量、频次、途径、疗程、与其他药的相互作用及重复用药；不评价其他药物方案是否完整或合理（包括幽门螺杆菌根除方案抗菌药数量）。",
+    "indication_list_pattern": "(?:适应证|指征|危险因素)[\\s\\S]*(?:GERD|反流|溃疡|应激|抗血小板|机械通气)|(?:GERD|胃食管反流|消化性溃疡)[\\s\\S]*(?:卓.?艾|幽门螺杆菌|H\\.pylori|上消化道出血)|(?:预防NSAIDs|使用双联抗血小板)[\\s\\S]*(?:治疗|风险|患者)",
+    "duration_classification": {
+      "version": "ppi-indication-course-terms/2026-10-05-v7",
+      "source": {
+        "authority": "产品负责人授权临床口径",
+        "plan": "tasks/ppi-review/ppi-review-workflow-plan.v1.md §9.3",
+        "kind": "机构急慢性术语表，分类不是适应证成立证明",
+        "statistics_run_id": "68095c0c-1edc-4809-92cd-a340c9392b2d"
+      },
+      "acute_terms": [
+        "急性胃炎",
+        "急性胃肠炎",
+        "腹痛",
+        "消化不良",
+        "上感",
+        "上呼吸道感染",
+        "急性胃肠道炎",
+        "上感伴护胃"
+      ],
+      "chronic_terms": [
+        "GERD",
+        "胃食管反流",
+        "反流性食管炎",
+        "慢性胃炎",
+        "消化性溃疡",
+        "胃溃疡",
+        "十二指肠溃疡",
+        "Barrett",
+        "巴雷特",
+        "长期抗血小板",
+        "长期抗凝",
+        "胃食管反流病",
+        "Hp根除",
+        "Hp 根除",
+        "H.pylori根除",
+        "幽门螺杆菌根除",
+        "幽门螺杆菌感染",
+        "抗血小板预防",
+        "抗凝预防",
+        "慢性萎缩性胃炎",
+        "喉咽反流",
+        "咽喉反流",
+        "反流性咽喉炎"
+      ],
+      "non_indication_comorbidities": [
+        "高血压",
+        "糖尿病",
+        "冠心病",
+        "高脂血症",
+        "冠状动脉粥样硬化性心脏病",
+        "高胆固醇血症",
+        "慢性心力衰竭",
+        "失眠",
+        "焦虑状态",
+        "焦虑抑郁状态",
+        "支气管炎",
+        "支气管哮喘",
+        "慢性肾功能不全",
+        "慢性肾脏病",
+        "便秘",
+        "鼾症",
+        "肝功能异常",
+        "肝功异常",
+        "急性气管支气管炎",
+        "健康查体",
+        "结缔组织病",
+        "骨质疏松症",
+        "梅尼埃病",
+        "心房颤动"
+      ],
+      "instruction": "certain_diagnoses不证明PPI适应证，只对PPI针对疾病分类；未注明急慢性的胃炎按机构慢性口径；食管炎不强行分类；非PPI共病排除在分类之外。单张处方供药天数不等于实际服药或总疗程；仅超量（急性>7日、急诊>3日、超过适用指南疗程上限）判duration不合理。短于推荐总疗程可分次续方，不构成疗程不足；判合理并提示需按疗程续方。无适应证的问题只在indication/预防维度指出，不继承为duration不合理。",
+      "outpatient_limit_days": 7,
+      "emergency_limit_days": 3,
+      "emergency_pattern": "急诊",
+      "encounter_source": "本表门诊默认；department单元格明确急诊则使用3日。仅向模型交付宿主急诊布尔值和事实，不交付科室标识。",
+      "physician_reason_column": "not_in_table; absence is not a data gap"
+    },
+    "guideline_courses": [
+      {
+        "id": "duodenal_ulcer",
+        "terms": [
+          "十二指肠溃疡"
+        ],
+        "max_days": 42,
+        "navigation": {
+          "document_id": "d11fb7ad-f11f-446b-a295-f939817dfc5d",
+          "page_no": 6,
+          "chunk_id": "kbc_73fea32d35bb262968fccf4957002fdf59352e31",
+          "runtime_evidence": false
+        },
+        "exception_terms": [
+          "巨大溃疡",
+          "高危溃疡"
+        ],
+        "exception_max_days": 84,
+        "recommended_course_min_days": 28,
+        "supply_lower_bound": false,
+        "supply_instruction": "推荐总疗程下限仅作续方提示，不是单张处方供药下限。"
+      },
+      {
+        "id": "peptic_ulcer",
+        "terms": [
+          "胃溃疡",
+          "消化性溃疡"
+        ],
+        "max_days": 56,
+        "navigation": {
+          "document_id": "d11fb7ad-f11f-446b-a295-f939817dfc5d",
+          "page_no": 6,
+          "chunk_id": "kbc_73fea32d35bb262968fccf4957002fdf59352e31",
+          "runtime_evidence": false
+        },
+        "exception_terms": [
+          "巨大溃疡",
+          "高危溃疡"
+        ],
+        "exception_max_days": 84,
+        "instruction": "胃溃疡6–8周；泛称消化性溃疡按4–8周导航，具体类型须模型对照原文，不用该最短天数作自动负向。",
+        "recommended_course_min_days": 42,
+        "supply_lower_bound": false,
+        "supply_instruction": "推荐总疗程下限仅作续方提示，不是单张处方供药下限。"
+      },
+      {
+        "id": "gerd_initial",
+        "terms": [
+          "GERD",
+          "胃食管反流",
+          "反流性食管炎"
+        ],
+        "max_days": null,
+        "navigation": {
+          "document_id": "d11fb7ad-f11f-446b-a295-f939817dfc5d",
+          "page_no": 7,
+          "chunk_id": "kbc_9f9c83ec3786bf9f0c4834aff3fefeccd61e912e",
+          "runtime_evidence": false
+        },
+        "exceptions": "2020指导原则第7页：初始治疗至少8周，未给统一上限；维持可长期。由模型按本次具体场景原文判断，不将至少8周误作最多8周。",
+        "recommended_course_min_days": 56,
+        "supply_lower_bound": false,
+        "supply_instruction": "推荐总疗程下限仅作续方提示，不是单张处方供药下限。"
+      }
+    ],
+    "retrieval_queries": [
+      {
+        "query": "适应证",
+        "slots": 2,
+        "navigation_document_id": "d11fb7ad-f11f-446b-a295-f939817dfc5d",
+        "navigation_page": 2,
+        "passage_pattern": "表1-[12][\\s\\S]*适应证[\\s\\S]*GERD"
+      },
+      {
+        "query": "预防SRMD的药物使用指征",
+        "slots": 2,
+        "navigation_document_id": "d11fb7ad-f11f-446b-a295-f939817dfc5d",
+        "navigation_page": 9,
+        "passage_pattern": "危险因素[\\s\\S]*预防用药"
+      }
+    ],
+    "course_retrieval": {
+      "query": "溃疡 疗程",
+      "navigation_document_id": "d11fb7ad-f11f-446b-a295-f939817dfc5d",
+      "navigation_page": 6,
+      "passage_pattern": "十二指肠溃疡[\\s\\S]*疗程[\\s\\S]*胃溃疡"
+    },
+    "explicit_allowance_pattern": "(?:可疑|疑似|高度怀疑)[\\s\\S]*(?:可以|可使用|可以使用|推荐|建议|可给予|可应用|可接受)[\\s\\S]*(?:PPI|质子泵抑制剂)|(?:PPI|质子泵抑制剂)[\\s\\S]*(?:试验可作为|试验可以)|(?:可以|推荐|建议|可使用|可应用)[\\s\\S]*(?:PPI|质子泵抑制剂)[\\s\\S]*(?:试验|初步诊断)|(?:无抗血小板|未使用抗血小板)[\\s\\S]*(?:允许|可使用|建议使用)|用药仅限于明确或可疑[\\s\\S]*(?:治疗|缓解)|(?:PPI|质子泵抑制剂)[\\s\\S]*试验[\\s\\S]*(?:适合作为|首选药物)",
+    "explicit_allowance_negative_pattern": "不推荐|不建议|不可|不能|不应|禁止|避免|尚无证据|缺乏证据",
+    "risk_model": {
+      "version": "ppi-gastroprotection-risk/2026-10-05-v4",
+      "age_threshold_years": 65,
+      "age_boundary_source": "机构口径≥65；交付指南原文>65，差异显式记录",
+      "short_course_max_days": 7,
+      "short_course_source": "门诊短期按处方管理办法第十九条一般七日用量界定；不是所有NSAIDs疗程上限",
+      "ulcer_bleeding_terms": [
+        "消化性溃疡",
+        "胃溃疡",
+        "十二指肠溃疡",
+        "消化道出血",
+        "胃出血",
+        "上消化道出血",
+        "消化道溃疡"
+      ],
+      "antithrombotic_additional_terms": [
+        "胃食管反流",
+        "反流性食管炎",
+        "GERD",
+        "幽门螺杆菌",
+        "Hp感染",
+        "消化道疾病",
+        "烟酒过量",
+        "药物滥用",
+        "情绪应激"
+      ],
+      "oral_anticoagulant_terms": [
+        "利伐沙班",
+        "rivaroxaban",
+        "阿哌沙班",
+        "apixaban",
+        "达比加群",
+        "dabigatran",
+        "艾多沙班",
+        "edoxaban",
+        "华法林",
+        "warfarin"
+      ],
+      "cox2_terms": [
+        "塞来昔布",
+        "celecoxib",
+        "依托考昔",
+        "etoricoxib"
+      ],
+      "negative_markers": [
+        "无",
+        "否认",
+        "未见",
+        "排除"
+      ],
+      "facts_scope": "本处方记录内风险因素；未记录不是患者终生无病史；按授权机构表格点评口径判断。年龄不可解析且无其他风险，保留需人工。"
+    },
+    "deterministic_evidence_queries": [
+      {
+        "id": "renal_sup",
+        "document_id": "d11fb7ad-f11f-446b-a295-f939817dfc5d",
+        "literal_keyword": "急性肾功能衰竭",
+        "passage_pattern": "急性肾功能衰竭或接受肾脏替代治疗",
+        "page_no": 9
+      },
+      {
+        "id": "nsaid_low_risk",
+        "document_id": "62311f88-6ac6-42b1-b94a-987ac533a2af",
+        "literal_keyword": "没有危险因素的低风险患者",
+        "passage_pattern": "没有危险因素的低风险患者[\\s\\S]*不需要预防性用药",
+        "page_no": 4
+      },
+      {
+        "id": "nsaid_risks",
+        "document_id": "d11fb7ad-f11f-446b-a295-f939817dfc5d",
+        "literal_keyword": "危险因素",
+        "passage_pattern": "年龄[\\s\\S]*65[\\s\\S]*抗凝[\\s\\S]*糖皮质激素",
+        "page_no": 6
+      },
+      {
+        "id": "antithrombotic_risks",
+        "document_id": "f5a8ecf4-5ff6-4f28-907c-d8800794e185",
+        "literal_keyword": "服用抗栓药物发生消化道损伤和出血的危险因素包括",
+        "passage_pattern": "危险因素包括[\\s\\S]*联用其他抗栓药",
+        "page_no": 2
+      },
+      {
+        "id": "antithrombotic_ppi",
+        "document_id": "f5a8ecf4-5ff6-4f28-907c-d8800794e185",
+        "literal_keyword": "建议消化道损伤高风险患者联用",
+        "passage_pattern": "建议消化道损伤高风险患者联用[\\s\\S]*PPI",
+        "page_no": 3
+      },
+      {
+        "id": "gastritis_indication",
+        "document_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+        "page_no": 8,
+        "literal_keyword": "慢性胃炎或功能性消化不良患者只有",
+        "passage_pattern": "表\\s*16[\\s\\S]*序号:\\s*1[；;][\\s\\S]*慢性胃炎或功能性消化不良患者只有[\\s\\S]*胃黏膜糜烂[\\s\\S]*上腹痛[\\s\\S]*反酸[\\s\\S]*烧灼感"
+      },
+      {
+        "id": "gastritis_course",
+        "document_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+        "page_no": 10,
+        "literal_keyword": "无相关推荐",
+        "passage_pattern": "表\\s*17[\\s\\S]*用于慢性胃炎的疗程:\\s*无相关推荐[\\s\\S]*用于功能性消化不良的疗程:"
+      },
+      {
+        "id": "gastritis_child_table16",
+        "document_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+        "page_no": 9,
+        "literal_keyword": "慢性胃炎患儿",
+        "passage_pattern": "续表\\s*16[\\s\\S]*慢性胃炎患儿[\\s\\S]*糜烂[\\s\\S]*序号:\\s*6"
+      },
+      {
+        "id": "gastritis_child_endoscopy",
+        "document_id": "4925d0cf-b06c-4091-a35a-c1273ee2f9b1",
+        "page_no": 3,
+        "literal_keyword": "对儿童慢性胃炎应完善胃镜检查",
+        "passage_pattern": "对儿童慢性胃炎应完善胃镜检查[\\s\\S]*内镜证实胃黏膜存在糜烂表现"
+      },
+      {
+        "id": "gastritis_dose_奥美拉唑",
+        "drug_name": "奥美拉唑",
+        "document_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+        "page_no": 10,
+        "literal_keyword": "药物: 奥美拉唑",
+        "passage_pattern": "表\\s*17[\\s\\S]*药物:\\s*奥美拉唑[；;][\\s\\S]*常规剂量/[\\s\\S]*维持剂量/"
+      },
+      {
+        "id": "gastritis_dose_艾司奥美拉唑",
+        "drug_name": "艾司奥美拉唑",
+        "document_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+        "page_no": 10,
+        "literal_keyword": "药物: 艾司奥美拉唑",
+        "passage_pattern": "表\\s*17[\\s\\S]*药物:\\s*艾司奥美拉唑[；;][\\s\\S]*常规剂量/[\\s\\S]*维持剂量/"
+      },
+      {
+        "id": "gastritis_dose_兰索拉唑",
+        "drug_name": "兰索拉唑",
+        "document_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+        "page_no": 10,
+        "literal_keyword": "药物: 兰索拉唑",
+        "passage_pattern": "表\\s*17[\\s\\S]*药物:\\s*兰索拉唑[；;][\\s\\S]*常规剂量/[\\s\\S]*维持剂量/"
+      },
+      {
+        "id": "gastritis_dose_泮托拉唑",
+        "drug_name": "泮托拉唑",
+        "document_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+        "page_no": 10,
+        "literal_keyword": "药物: 泮托拉唑",
+        "passage_pattern": "表\\s*17[\\s\\S]*药物:\\s*泮托拉唑[；;][\\s\\S]*常规剂量/[\\s\\S]*维持剂量/"
+      },
+      {
+        "id": "gastritis_dose_雷贝拉唑",
+        "drug_name": "雷贝拉唑",
+        "document_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+        "page_no": 10,
+        "literal_keyword": "药物: 雷贝拉唑",
+        "passage_pattern": "表\\s*17[\\s\\S]*药物:\\s*雷贝拉唑[；;][\\s\\S]*常规剂量/[\\s\\S]*维持剂量/"
+      },
+      {
+        "id": "gastritis_dose_艾普拉唑",
+        "drug_name": "艾普拉唑",
+        "document_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a",
+        "page_no": 10,
+        "literal_keyword": "药物: 艾普拉唑",
+        "passage_pattern": "表\\s*17[\\s\\S]*药物:\\s*艾普拉唑[；;][\\s\\S]*常规剂量/[\\s\\S]*维持剂量/"
+      }
+    ],
+    "supply_duration_instruction": "单张处方供药天数不等于实际服药或总疗程；仅超量（急性>7日、急诊>3日、超过适用指南疗程上限）判duration不合理。短于推荐总疗程可分次续方，不构成疗程不足；判合理并提示需按疗程续方。无适应证的问题只在indication/预防维度指出，不继承为duration不合理。",
+    "conditional_indication_instruction": "本处方无抗血小板、抗凝、NSAIDs、糖皮质激素等触发联用药，conditional_indication由宿主判not_applicable，省略模型判断，不询问手术史。存在触发联用药时，即使治疗适应证成立，仍按v4风险事实和本次指南判断预防；宿主能确定时宿主补判，未覆盖的真实风险缺口才需人工。",
+    "gastritis_policy": {
+      "source": {
+        "authority": "产品负责人",
+        "decision_date": "2026-10-05",
+        "kind": "机构点评口径",
+        "drafted_by": "Codex",
+        "authorization": "用户2026-10-05确认选项A及查询修复、canonical literal交付",
+        "task": "tasks/ppi-review/prompts/ppi-gastritis-retrieval.report.md"
+      },
+      "adult_instruction": "确定慢性胃炎视为医生判断存在相关症状，适应证合理。胃炎未注明急慢性按慢性并说明；急性沿用原口径。仅慢性萎缩性胃炎而无其他确定适应证需人工，萎缩性胃炎常胃酸偏低，PPI需谨慎，交药师判断。",
+      "condition_note": "共识要求以糜烂或上腹痛、反酸、烧灼感为主要症状，处方表无症状信息，按机构口径视为满足",
+      "pediatric_instruction": "儿童慢性胃炎仍需胃镜证实胃黏膜糜烂；成人症状推定不能替代胃镜证据。功能性消化不良仅交付条款，不套用慢性胃炎症状推定。"
+    },
+    "change_record": {
+      "supersedes": "v4-v6 uncertain_diagnosis_excluded",
+      "instruction": "不确定诊断按确诊参与适应证和急慢性判断；症状不等于疾病诊断；仅评价PPI。",
+      "source": {
+        "authority": "产品负责人",
+        "decision_date": "2026-10-05",
+        "confirmation_date": "2026-10-06",
+        "kind": "机构点评口径",
+        "task": "tasks/ppi-review/prompts/ppi-v7.report.md",
+        "authorization": "用户口径变更及2026-10-06回复可以确认接线方案"
+      }
+    },
+    "review_scope": "只评价PPI本身的适应证、品种选择、剂量、频次、途径、疗程、与其他药的相互作用及重复用药；不评价其他药物方案是否完整或合理（包括幽门螺杆菌根除方案抗菌药数量）。",
+    "reflux_dose_policy": {
+      "version": "ppi-reflux-dose/v8",
+      "source": {
+        "type": "user_confirmed_institution_policy",
+        "date": "2026-10-06",
+        "option": "A"
+      },
+      "table_asset": "oral_doses.table3-1.2020.json",
+      "diagnosis_terms": [
+        "反流性食管炎",
+        "食管炎",
+        "胃食管反流",
+        "GERD"
+      ],
+      "rule": "上述诊断（含可疑/疑似按确诊）口服PPI每日总剂量在表3-1低维持至标准剂量范围内，剂量维度由宿主判合理；不区分初始/维持，主要抓用多/用错，不抓用少。低于低维持、超出表内标准、频次不可解析或无上述诊断交模型判断。",
+      "initial_treatment_note": "如为初始治疗，剂量低于标准剂量（{standard_mg_per_day} mg/d），请医生确认"
+    }
+  },
+  "io_control_revision": "v7-diagnosis-scope-concurrency",
+  "content_version": "v8"
+}
